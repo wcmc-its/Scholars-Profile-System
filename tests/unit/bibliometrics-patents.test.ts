@@ -210,28 +210,53 @@ describe("the tab load", () => {
         ? PAPERS.map(authorship).map((a) =>
             a.publication.pmid === "90000101"
               ? { ...a, publication: { ...a.publication, clinicalCiteCount: 3, trialCount: 1 } }
-              : a.publication.pmid === "90000102" // a review: not a research article
-                ? { ...a, publication: { ...a.publication, clinicalCiteCount: 9 } }
-                : a,
+              : a.publication.pmid === "90000106"
+                ? { ...a, publication: { ...a.publication, clinicalCiteCount: 1 } }
+                : a.publication.pmid === "90000102" // a review: not a research article
+                  ? { ...a, publication: { ...a.publication, clinicalCiteCount: 9 } }
+                  : a,
           )
         : [],
     );
     const base = h.queryRaw.getMockImplementation()!;
-    h.queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.join("?").includes("d.level IN ('clinical', 'trial')")
-        ? [
-            { level: "clinical", n: 2n },
-            { level: "trial", n: 1n },
-          ]
-        : base(strings, ...values),
-    );
+    h.queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join("?");
+      // The links of both research articles: 501 cites both papers (counted
+      // once), 502 is the authors' own clinical study, 503 a trial whose link
+      // carries a clinical flag (not own for a trial), 504 the authors' own
+      // trial (both flags, so only the trial flag can be what drops it), 505 a
+      // guideline (another level).
+      if (text.includes("AS ownWork")) {
+        return [
+          { id: 501, ownWork: 0, ownTrial: 0 },
+          { id: 501, ownWork: 0, ownTrial: 0 },
+          { id: 502, ownWork: 1, ownTrial: 0 },
+          { id: 503, ownWork: 1, ownTrial: 0 },
+          { id: 504, ownWork: 1, ownTrial: 1n },
+          { id: 505, ownWork: 1, ownTrial: 1 },
+        ];
+      }
+      if (text.includes("FORCE INDEX (citing_document_level_idx)")) {
+        return [
+          { id: 501, level: "clinical" },
+          { id: 502, level: "clinical" },
+          { id: 503, level: "trial" },
+          { id: 504, level: "trial" },
+        ];
+      }
+      return base(strings, ...values);
+    });
     const report = await loadBibliometricsReport(CWID, { authorship: "all", yearFrom: null, yearTo: null });
-    expect(report!.research).toEqual({ clinical: { papers: 1, documents: 2 }, trial: { papers: 1, documents: 1 } });
-    const q = calls().find((c) => c.text.includes("d.level IN ('clinical', 'trial')"))!;
-    expect(q.values).toContain("90000101");
+    expect(report!.research).toEqual({ clinical: { papers: 2, documents: 1 }, trial: { papers: 1, documents: 1 } });
+    const q = calls().find((c) => c.text.includes("AS ownWork"))!;
+    expect(q.values).toEqual(expect.arrayContaining(["90000101", "90000106"]));
     expect(q.values).not.toContain("90000102");
     expect(q.text).toContain("$.ownWork");
     expect(q.text).toContain("$.ownTrial");
+    // The level read is given the distinct ids once each, and never joins.
+    const lv = calls().find((c) => c.text.includes("citing_document_level_idx"))!;
+    expect(lv.values).toEqual([501, 502, 503, 504, 505]);
+    expect(lv.text).not.toContain("JOIN");
   });
 
   it("lists the inventions newest first, with the papers each cites, for every viewer", async () => {

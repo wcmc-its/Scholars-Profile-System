@@ -28,6 +28,10 @@ import {
 
 const num = (d: { toString(): string } | null): number | null => (d === null ? null : Number(d));
 
+/** Document ids per read of their levels: well under MySQL's 65,535 bound
+ *  parameters, and a heavily cited scholar's ~8k documents in one read. */
+const ID_CHUNK = 10_000;
+
 /**
  * The scholar and their confirmed authorships: `all` of them, and the
  * `visible` ones the profile shows. The report and the patents download both
@@ -231,19 +235,36 @@ export async function loadBibliometrics(
 
   // Distinct clinical studies and registered trials citing the articles in
   // scope, the authors' own left out exactly as the rollups (and report 27)
-  // test it.
+  // test it: a link's flag counts only for its document's level (`OWN_FLAG`).
+  // Two reads, not one join: the join looks up each document's wide clustered
+  // row (title, authors, details), 2-4 s from disk for a heavily cited
+  // scholar; `citing_document_level_idx` holds (level, id), so the second read
+  // never leaves the index (0.1-0.4 s cold, staging probe 2026-11-28). A
+  // forced index on the join itself flips it into a scan of every clinical
+  // and trial document, slower still.
   const researchPmids = scoped.filter((p) => (p.clinicalCiteCount ?? 0) + (p.trialCount ?? 0) > 0).map((p) => p.pmid);
   if (researchPmids.length > 0) {
-    const rows = await db.read.$queryRaw<{ level: string; n: bigint | number }[]>`
-      SELECT d.level AS level, COUNT(DISTINCT d.id) AS n
+    const links = await db.read.$queryRaw<{ id: number; ownWork: number | bigint; ownTrial: number | bigint }[]>`
+      SELECT l.citing_document_id AS id,
+             ${ownFlagSql("l", "ownWork")} AS ownWork,
+             ${ownFlagSql("l", "ownTrial")} AS ownTrial
         FROM publication_citing_document l
-        JOIN citing_document d ON d.id = l.citing_document_id
-       WHERE l.pmid IN (${Prisma.join(researchPmids)})
-         AND d.level IN ('clinical', 'trial')
-         AND NOT ((d.level = 'clinical' AND ${ownFlagSql("l", OWN_FLAG.clinical!)})
-               OR (d.level = 'trial' AND ${ownFlagSql("l", OWN_FLAG.trial!)}))
-       GROUP BY d.level`;
-    for (const r of rows) if (r.level === "clinical" || r.level === "trial") report.research[r.level].documents = Number(r.n);
+       WHERE l.pmid IN (${Prisma.join(researchPmids)})`;
+    const ids = [...new Set(links.map((l) => Number(l.id)))];
+    const levelOf = new Map<number, "clinical" | "trial">();
+    for (let i = 0; i < ids.length; i += ID_CHUNK) {
+      const rows = await db.read.$queryRaw<{ id: number; level: "clinical" | "trial" }[]>`
+        SELECT id, level FROM citing_document FORCE INDEX (citing_document_level_idx)
+         WHERE level IN ('clinical', 'trial') AND id IN (${Prisma.join(ids.slice(i, i + ID_CHUNK))})`;
+      for (const r of rows) levelOf.set(Number(r.id), r.level);
+    }
+    const docs = { clinical: new Set<number>(), trial: new Set<number>() };
+    for (const l of links) {
+      const level = levelOf.get(Number(l.id));
+      if (level && Number(l[OWN_FLAG[level]!]) !== 1) docs[level].add(Number(l.id));
+    }
+    report.research.clinical.documents = docs.clinical.size;
+    report.research.trial.documents = docs.trial.size;
   }
 
   // The inventions citing the scholar's papers, listed on the card and under
