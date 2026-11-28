@@ -632,3 +632,58 @@ describe("person type (type)", () => {
     expect(new Map(describePortfolioCriteria(parsePortfolioParams(new URLSearchParams("")), choices, new Date(0))).get("Person type")).toBe("All");
   });
 });
+
+describe("the nightly tables (etl:translational-portfolio)", () => {
+  const choices: PortfolioChoices = { facets: { roleCategories: [], departments: [], centers: [], institutions: [] }, labels: new Map(), areas: [] };
+  const run = async (qs: string, ready: (() => unknown[]) | null) => {
+    const reads = db.read as unknown as Record<string, unknown>;
+    reads.suppression = { findMany: vi.fn(async () => []) };
+    reads.areaSignalTopic = { findMany: vi.fn(async () => []) };
+    reads.scholar = { findMany: vi.fn(async () => []) };
+    const counts: { sql: string; values: unknown[] }[] = [];
+    reads.$queryRaw = vi.fn(async (q: { sql?: string; values?: unknown[] } | TemplateStringsArray) => {
+      // Tagged-template calls pass the strings; Prisma.sql calls pass { sql, values }.
+      const sql = Array.isArray(q) ? q.join("?") : String((q as { sql?: string }).sql);
+      if (sql.includes("translational_portfolio_pub_area LIMIT 1")) {
+        if (!ready) throw new Error("no such table");
+        return ready();
+      }
+      if (sql.includes("WITH x AS")) counts.push({ sql, values: (q as { values?: unknown[] }).values ?? [] });
+      return [];
+    });
+    await loadPortfolio(parsePortfolioParams(new URLSearchParams(qs)), choices);
+    return counts;
+  };
+
+  it("builds every counts query off both tables once they have rows, every filter on them", async () => {
+    // Year windows no other test uses: the grouped counts are cached by their SQL (`cachedRead`).
+    const counts = await run("unit=dept:N1&type=postdoc&inst=HSS&area=area_a&by=area&from=2008&to=2009", () => [{ a: 1, b: 1 }]);
+    expect(counts.length).toBeGreaterThanOrEqual(2);
+    for (const q of counts) {
+      expect(q.sql).toContain("FROM translational_portfolio_author_pub pa");
+      expect(q.sql).toContain("JOIN translational_portfolio_pub_area a ON a.pmid = u.pmid");
+      expect(q.sql).not.toContain("publication_author");
+      expect(q.sql).toContain("AND pa.year BETWEEN ? AND ?");
+      expect(q.values).toEqual(expect.arrayContaining([2008, 2009, "postdoc", "area_a"]));
+      // The institution narrows the unit; the all-of-WCM baseline has neither.
+      expect(q.values.includes("HSS")).toBe(q.values.includes("N1"));
+    }
+    expect(counts.filter((q) => !q.values.includes("N1"))).toHaveLength(1);
+    // The first / senior scope (the Scholars list) keeps its position clause.
+    expect(counts.some((q) => q.sql.includes("(pa.is_first = 1 OR pa.is_last = 1)"))).toBe(true);
+  });
+
+  it("reads live while either table is empty or missing", async () => {
+    for (const [years, ready] of [
+      ["from=2006&to=2007", () => [{ a: 1, b: null }]],
+      ["from=2004&to=2005", null],
+    ] as const) {
+      const counts = await run(years, ready);
+      expect(counts.length).toBeGreaterThan(0);
+      for (const q of counts) {
+        expect(q.sql).toContain("FROM publication_author pa");
+        expect(q.sql).not.toContain("translational_portfolio_author_pub");
+      }
+    }
+  });
+});

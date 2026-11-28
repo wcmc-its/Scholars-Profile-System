@@ -364,7 +364,7 @@ function extraSql(p: PortfolioParams, opts: { insts?: boolean } = {}): Prisma.Sq
       : Prisma.empty
   } ${
     p.areas.length > 0
-      ? Prisma.sql`AND p.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id IN (${Prisma.join(p.areas)}) AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
+      ? Prisma.sql`AND pa.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id IN (${Prisma.join(p.areas)}) AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
       : Prisma.empty
   } ${p.cwid ? Prisma.sql`AND pa.cwid = ${p.cwid}` : Prisma.empty}`;
 }
@@ -374,10 +374,62 @@ function extraSql(p: PortfolioParams, opts: { insts?: boolean } = {}): Prisma.Sq
  *  (`publication(year)`) instead of a full `publication_author` scan: about 2x
  *  faster on staging (3.4 s → 1.6 s), the same rows. Off when the scope is a
  *  handful of CWIDs, where the `publication_author(cwid)` index wins. */
-function scopedSelect(ac: ArticleCountParams, extra: Prisma.Sql, byYear = true): Prisma.Sql {
+function scopedSelect(ac: ArticleCountParams, extra: Prisma.Sql, byYear = true, table = false): Prisma.Sql {
+  if (table) return tableSelect(ac, extra);
   const { fromWhere } = scopeSql(ac, extra);
   const hint = byYear ? Prisma.raw("/*+ JOIN_PREFIX(p) */") : Prisma.empty;
   return Prisma.sql`SELECT ${hint} DISTINCT pa.pmid, pa.cwid, p.year AS y, s.dept_code AS dc, ${stageCase()} AS st ${fromWhere}`;
+}
+
+/** Whether the nightly tables hold this scope: what report 26 asks for
+ *  (research articles, calendar year, no impact-factor, date-added or list
+ *  filter). Anything else reads live. */
+function tableHolds(ac: ArticleCountParams): boolean {
+  return (
+    ac.basis === "cy" &&
+    !ac.added &&
+    !ac.list &&
+    ac.jif === 0 &&
+    ac.atypes.length === PORTFOLIO_ARTICLE_TYPES.length &&
+    ac.atypes.every((t) => PORTFOLIO_ARTICLE_TYPES.includes(t))
+  );
+}
+
+/** `scopedSelect` off `translational_portfolio_author_pub` (etl:translational-portfolio):
+ *  the table already holds confirmed authorships of research articles with their
+ *  displayed stage, so only `scopeSql`'s who, stage, position and year clauses
+ *  remain, on its columns. Same rows (staging parity probe, 11-28: 0 differences
+ *  over 11 views), about 0.26 s instead of about 1.6 s to build. */
+function tableSelect(ac: ArticleCountParams, extra: Prisma.Sql): Prisma.Sql {
+  const pos = {
+    any: Prisma.empty,
+    first: Prisma.sql`AND pa.is_first = 1`,
+    last: Prisma.sql`AND pa.is_last = 1`,
+    either: Prisma.sql`AND (pa.is_first = 1 OR pa.is_last = 1)`,
+  }[ac.pos];
+  return Prisma.sql`SELECT DISTINCT pa.pmid, pa.cwid, pa.year AS y, s.dept_code AS dc, pa.stage AS st
+      FROM translational_portfolio_author_pub pa
+      JOIN scholar s ON s.cwid = pa.cwid
+     WHERE s.deleted_at IS NULL AND s.status = 'active'
+       ${personFilterSql({ types: ac.types, unitValues: ac.units }, { scholar: "s", centerMembership: "cm" })}
+       ${ac.stages && ac.stages.length > 0 ? Prisma.sql`AND pa.stage IN (${Prisma.join(ac.stages)})` : Prisma.empty}
+       ${pos}
+       ${extra}
+       AND pa.year BETWEEN ${ac.from} AND ${ac.to}`;
+}
+
+/** Both nightly tables have rows. Before their first fill in an environment
+ *  (or if either is ever empty), counts read live: correct, only slower.
+ *  Two indexed LIMIT 1 reads per call, so not cached. */
+async function tablesReady(): Promise<boolean> {
+  try {
+    const [r] = await db.read.$queryRaw<{ a: unknown; b: unknown }[]>`
+      SELECT (SELECT 1 FROM translational_portfolio_author_pub LIMIT 1) AS a,
+             (SELECT 1 FROM translational_portfolio_pub_area LIMIT 1) AS b`;
+    return r?.a != null && r?.b != null;
+  } catch {
+    return false;
+  }
 }
 
 function scopedRows(ac: ArticleCountParams, extra: Prisma.Sql, byYear = true): Prisma.Sql {
@@ -455,10 +507,15 @@ async function stageCounts<G extends Grouping>(
     const from = g === "area" ? Prisma.sql`u x` : Prisma.sql`x`;
     return Prisma.sql`SELECT ${g} AS k, ${key} AS g, x.st, COUNT(DISTINCT x.pmid) AS n FROM ${from} ${join} GROUP BY g, x.st`;
   });
-  // publication_topic has a row per (pmid, author, area): dedupe it to `v` once.
-  const sql = Prisma.sql`WITH x AS (${scopedSelect(ac, extra, byYear)}),
+  // publication_topic has a row per (pmid, author, area): dedupe it to `v` once,
+  // or read the pairs the nightly fill already deduplicated.
+  const table = tableHolds(ac) && (await tablesReady());
+  const v = table
+    ? Prisma.sql`SELECT a.pmid, a.area AS g FROM u JOIN translational_portfolio_pub_area a ON a.pmid = u.pmid`
+    : Prisma.sql`SELECT DISTINCT pt.pmid, pt.parent_topic_id AS g FROM u JOIN publication_topic pt ON pt.pmid = u.pmid AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}`;
+  const sql = Prisma.sql`WITH x AS (${scopedSelect(ac, extra, byYear, table)}),
     u AS (SELECT DISTINCT pmid, st FROM x),
-    v AS (SELECT DISTINCT pt.pmid, pt.parent_topic_id AS g FROM u JOIN publication_topic pt ON pt.pmid = u.pmid AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})
+    v AS (${v})
     ${Prisma.join(branches, " UNION ALL ")}`;
   const raw = await cachedRead(`tp26:${sql.sql}:${JSON.stringify(sql.values)}`, () =>
     db.read.$queryRaw<{ k: string; g: string | number | null; st: string | null; n: bigint | number }[]>(sql),
