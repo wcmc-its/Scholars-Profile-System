@@ -290,7 +290,9 @@ function NotableLine({ doc, more, moreHref }: { doc: ReachNotable; more: number;
   const parts = [doc.id, doc.facts, doc.type === "trial" ? null : doc.year].filter((x) => x !== null && x !== "");
   const title = htmlToPlainText(doc.title, Number.POSITIVE_INFINITY);
   return (
-    <div className="mt-1.5 flex min-w-0 items-baseline gap-1.5 text-[13px]" data-testid={`${TEST}-notable`}>
+    // `w-0 min-w-full`: the line fills the cell but adds nothing to its width, so a long
+    // unwrapped title never stretches the column (staging: a 2,169 px table in a 956 px card).
+    <div className="mt-1.5 flex w-0 min-w-full items-baseline gap-1.5 text-[13px]" data-testid={`${TEST}-notable`}>
       <span className="bg-apollo-surface-2 shrink-0 rounded px-1.5 py-px text-xs font-medium">{doc.kind}</span>
       {parts.map((x) => (
         <span key={String(x)} className="text-muted-foreground shrink-0">
@@ -390,11 +392,12 @@ function PublicationTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[860px] border-collapse text-sm tabular-nums" data-testid={`${TEST}-publications`}>
+      {/* Fixed layout: the count columns keep their width and the paper takes the rest. */}
+      <table className="w-full min-w-[860px] table-fixed border-collapse text-sm tabular-nums" data-testid={`${TEST}-publications`}>
         <thead>
           <tr className="bg-apollo-surface-2 text-left">
             <th className={TH}>Publication</th>
-            <SortTH label="Total" sort="cited" current={sorted} sortHref={sortHref} className="font-semibold" />
+            <SortTH label="Total" sort="cited" current={sorted} sortHref={sortHref} className="w-[84px] font-semibold" />
             {types.map((t) => (
               <SortTH
                 key={t}
@@ -403,6 +406,7 @@ function PublicationTable({
                 current={sorted}
                 sortHref={sortHref}
                 help={REACH_TYPE_DEFINITION[t]}
+                className="w-[84px]"
               />
             ))}
           </tr>
