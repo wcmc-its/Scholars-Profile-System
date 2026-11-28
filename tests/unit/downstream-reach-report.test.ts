@@ -678,7 +678,8 @@ describe("where the counts come from", () => {
     vi.useRealTimers();
     expect(usesRollups(p)).toBe(false);
     const counts = calls().find((c) => c.text.includes("AS n_clinical"))!;
-    expect(counts.text).toContain("AND d.year IS NOT NULL AND d.year <= (SELECT pw.year FROM publication pw WHERE pw.pmid = l.pmid) + ?");
+    // The paper's year from `ok`, not a lookup per link.
+    expect(counts.text).toContain("AND d.year IS NOT NULL AND d.year <= ok.year + ?");
     // Own work is still left out on the links.
     expect(counts.text).toContain("AND NOT ((d.level = 'clinical'");
     expect(counts.text).toContain("p.year <= ?");
