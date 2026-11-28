@@ -13,6 +13,8 @@ import ExcelJS from "exceljs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ db: { read: {} }, prisma: {} }));
+const directory = vi.hoisted(() => ({ fetchDirectoryPeopleByCwid: vi.fn(async (_c: string[]) => [] as { cwid: string; name: string }[]) }));
+vi.mock("@/lib/sources/ldap", () => directory);
 
 import { db } from "@/lib/db";
 import {
@@ -561,6 +563,27 @@ describe("loadPortfolio's grant stages", () => {
     expect(d.byYear.find((y) => y.year === 2024)?.grantCounts).toEqual(c(1, 0, 2, 0, 3));
     expect(d.byYear.find((y) => y.year === 2024)?.grants).toBe(6);
     expect(d.byYear.find((y) => y.year === 2020)?.grantCounts).toEqual(c(0, 0, 0, 0, 0));
+  });
+
+  it("names a grant's investigators from the scholar row, else the directory, and shows a CWID only when both fail", async () => {
+    const reads = db.read as unknown as Record<string, unknown>;
+    mock([]);
+    // aaa1001 has no scholar row in this mock, so the name comes from the directory.
+    directory.fetchDirectoryPeopleByCwid.mockResolvedValueOnce([{ cwid: "AAA1001", name: "Directory Name" }]);
+    const d = await loadPortfolio(parsePortfolioParams(new URLSearchParams("from=2017&to=2026&view=grants")), choices);
+    expect(directory.fetchDirectoryPeopleByCwid).toHaveBeenLastCalledWith(["aaa1001"]);
+    expect(d.grantList.rows[0].names.get("aaa1001")).toBe("Directory Name");
+    // A scholar row wins, and the directory is not asked.
+    directory.fetchDirectoryPeopleByCwid.mockClear();
+    reads.scholar = { findMany: vi.fn(async () => [{ cwid: "aaa1001", preferredName: "Scholar Name", primaryTitle: null, primaryDepartment: null, slug: "s" }]) };
+    const e = await loadPortfolio(parsePortfolioParams(new URLSearchParams("from=2016&to=2026&view=grants")), choices);
+    expect(e.grantList.rows[0].names.get("aaa1001")).toBe("Scholar Name");
+    expect(directory.fetchDirectoryPeopleByCwid).not.toHaveBeenCalled();
+    // Both fail: the CWID, and the page still loads.
+    reads.scholar = { findMany: vi.fn(async () => []) };
+    directory.fetchDirectoryPeopleByCwid.mockRejectedValueOnce(new Error("ldap down"));
+    const f = await loadPortfolio(parsePortfolioParams(new URLSearchParams("from=2015&to=2026&view=grants")), choices);
+    expect(f.grantList.rows[0].names.get("aaa1001")).toBe("aaa1001");
   });
 
   it("loads all of WCM's grants for the baseline row on a unit view under act=grants only", async () => {

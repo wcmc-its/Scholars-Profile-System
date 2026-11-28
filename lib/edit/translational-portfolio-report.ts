@@ -89,6 +89,7 @@ import {
 } from "@/lib/edit/translational-portfolio-activities";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { formatRoleCategory } from "@/lib/role-display";
+import { fetchDirectoryPeopleByCwid } from "@/lib/sources/ldap";
 import {
   countsIn,
   countsTotal,
@@ -510,6 +511,25 @@ async function loadScholars(cwids: string[]): Promise<Map<string, PortfolioSchol
   );
 }
 
+/** Investigator names for the Grants and Clinical trials lists, keyed by
+ *  lower-cased CWID: the scholar row, else the enterprise directory. Fail-soft
+ *  like core-queue's: an LDAP error leaves a name unresolved and the list shows
+ *  the CWID, the only case it does.
+ *  ponytail: one uncached directory call per list page, for the rare CWID with no
+ *  scholar row; cache it if the directory gets slow. */
+async function loadListNames(cwids: string[]): Promise<Map<string, string>> {
+  const out = new Map([...(await loadScholars(cwids)).values()].map((s) => [s.cwid.toLowerCase(), s.name]));
+  const missing = cwids.filter((c) => !out.has(c.toLowerCase()));
+  if (missing.length > 0) {
+    try {
+      for (const d of await fetchDirectoryPeopleByCwid(missing)) out.set(d.cwid.toLowerCase(), d.name);
+    } catch (err) {
+      console.error("[translational-portfolio] directory name lookup failed", err);
+    }
+  }
+  return out;
+}
+
 /** Each scholar's most recent staged papers in scope (picked stages, else any
  *  T stage), first or senior author, up to `n` each. */
 async function recentWorks(
@@ -786,10 +806,10 @@ export async function loadPortfolio(
     opts.forExport ? Promise.resolve(new Map<string, RecentWork[]>()) : recentWorks(p, pageCwids, 3),
     p.cwid && !opts.forExport ? recentWorks(p, [p.cwid], 3) : Promise.resolve(new Map<string, RecentWork[]>()),
     opts.forExport || p.view !== "activities" || p.cwid ? Promise.resolve([]) : activityPage(p, acPicked, extra),
-    loadScholars([...new Set([...grantPage, ...trialPage].flatMap(peopleOf))]),
+    loadListNames([...new Set([...grantPage, ...trialPage].flatMap(peopleOf))]),
   ]);
   const withNames = <T extends { people: { cwid: string }[] }>(rows: T[]) =>
-    rows.map((r) => ({ ...r, names: new Map(r.people.map((x) => [x.cwid, listPeople.get(x.cwid)?.name ?? x.cwid])) }));
+    rows.map((r) => ({ ...r, names: new Map(r.people.map((x) => [x.cwid, listPeople.get(x.cwid.toLowerCase()) ?? x.cwid])) }));
   const rankedPage = ranked.filter((r) => pageCwids.includes(r.cwid));
   const personRow = p.cwid ? person.get(p.cwid) : undefined;
 
