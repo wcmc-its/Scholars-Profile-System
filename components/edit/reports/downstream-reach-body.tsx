@@ -101,10 +101,14 @@ import {
   REACH_TYPE_CITED,
   REACH_TYPE_LABEL,
   REACH_TYPES,
+  REACH_WINDOWS,
   reachBaselineLabel,
   reachBaselineParams,
   reachChips,
   reachShare,
+  reachWindowCutoff,
+  reachWindowLabel,
+  reachYoungParams,
   reachTotal,
   reachLinks,
   reachQueryString,
@@ -225,6 +229,23 @@ function Rail({ basePath, params, facets, labels, areas, names, resetHref }: Rai
                 />
                 Leave out the authors&rsquo; own work
               </label>
+            </fieldset>
+            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3">
+              <legend className={RAIL_LEGEND}>Citation window</legend>
+              <select
+                name="win"
+                defaultValue={params.window ?? ""}
+                aria-label="Citation window"
+                className={SELECT}
+                data-testid={`${TEST}-window`}
+              >
+                <option value="">Any time</option>
+                {REACH_WINDOWS.map((w) => (
+                  <option key={w} value={w}>
+                    {reachWindowLabel(w)} of publication
+                  </option>
+                ))}
+              </select>
             </fieldset>
             <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3" data-testid={`${TEST}-stage`}>
               <legend className={RAIL_LEGEND}>Stage of the cited paper</legend>
@@ -618,6 +639,7 @@ export async function renderDownstreamReachReport({
   /** The list behind each number (`reachLinks`). */
   const links = reachLinks(params);
   const baselineLinks = reachLinks(reachBaselineParams(params));
+  const young = reachYoungParams(params);
   const bibliometrics = (cwid: string) => (mayOpenBibliometrics.has(cwid) ? bibliometricsHref(cwid) : null);
   const personFooter: PersonFooter = (cwid) =>
     personCardFooter(
@@ -778,6 +800,48 @@ export async function renderDownstreamReachReport({
               ))}
             </dl>
             <p className="text-muted-foreground m-0 text-xs">A paper can count under more than one type.</p>
+            {young && data.young !== null && data.young > 0 && (
+              <p className="m-0 text-[13px]" data-testid={`${TEST}-young`}>
+                <Link
+                  href={href(reachLinks(young).scope())}
+                  aria-label={`${noun(data.young, PUBLICATIONS)} too young for the window, not counted`}
+                  className={LINK}
+                >
+                  {data.young.toLocaleString()}
+                </Link>{" "}
+                {data.young === 1 ? "paper" : "papers"} published after{" "}
+                <span data-not-a-count>{reachWindowCutoff(params)}</span> {data.young === 1 ? "is" : "are"} not counted: too
+                young for the <span data-not-a-count>{params.window}</span>-year window.
+              </p>
+            )}
+            {data.byYear && data.byYear.length > 1 && (
+              <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs" aria-label="Share cited downstream by publication year" data-testid={`${TEST}-strip`}>
+                {data.byYear.map((y) => {
+                  const yearLinks = reachLinks({ ...params, from: y.year, to: y.year });
+                  return (
+                    <div key={y.year} className="flex flex-col gap-1">
+                      <span className="font-medium" data-not-a-count>
+                        {y.year}
+                      </span>
+                      <span className="bg-apollo-surface-2 block h-1.5 w-14 overflow-hidden rounded-full" aria-hidden>
+                        <span className="bg-apollo-slate block h-full" style={{ width: reachShare(y.cited, y.scope) }} />
+                      </span>
+                      <span className="text-muted-foreground tabular-nums">
+                        {reachShare(y.cited, y.scope)} (
+                        <Link href={href(yearLinks.cited())} aria-label={`${noun(y.cited, PUBLICATIONS)} from ${y.year} cited downstream`} className={LINK}>
+                          {y.cited.toLocaleString()}
+                        </Link>{" "}
+                        of{" "}
+                        <Link href={href(yearLinks.scope())} aria-label={`${noun(y.scope, PUBLICATIONS)} from ${y.year} in scope`} className={LINK}>
+                          {y.scope.toLocaleString()}
+                        </Link>
+                        )
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
           <ReportCard className="overflow-hidden p-0 sm:p-0">
             <nav className="border-apollo-border flex flex-wrap gap-x-5 gap-y-1 border-b px-4" aria-label="Report views">

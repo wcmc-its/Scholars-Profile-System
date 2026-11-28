@@ -156,6 +156,8 @@ const data = (over: Partial<ReachData> = {}): ReachData => ({
   docsWithheld: null,
   people: null,
   peopleTotal: null,
+  byYear: null,
+  young: null,
   ...over,
 });
 
@@ -185,6 +187,8 @@ function expectEveryNumberLinked(root: HTMLElement) {
     const parent = node.parentElement!;
     // A zero's screen-reader text stands for the dash, which counts nothing.
     if (parent.classList.contains("sr-only") && node.textContent === "0") continue;
+    // A year or a window length counts nothing.
+    if (parent.closest("[data-not-a-count]")) continue;
     // A share of two linked counts ("(45%)") counts nothing itself.
     if (/^\(?\d+%\)?$/.test(node.textContent ?? "")) continue;
     expect(parent.closest("a, button"), `"${node.textContent}" is not a link`).not.toBeNull();
@@ -248,6 +252,35 @@ describe("report 27 page", () => {
     cleanup();
     h.scope.value = ["dept:N1"];
     expect((await page({ area: "area_a", basis: "cy" })).getByTestId("downstream-reach-baseline").textContent).toContain("All your units: 31%");
+  });
+
+  it("a citation window: the rail's pick, a chip, the left-out papers linked, and the strip by year", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+    h.reach.mockResolvedValue(
+      data({
+        young: 12,
+        byYear: [
+          { year: 2022, scope: 200, cited: 90 },
+          { year: 2023, scope: 100, cited: 25 },
+        ],
+      }),
+    );
+    const view = await page({ win: "3", basis: "cy" });
+    vi.useRealTimers();
+    expect((view.getAllByTestId("downstream-reach-window")[0] as HTMLSelectElement).value).toBe("3");
+    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Cited within:3 years of publication");
+    const young = view.getByTestId("downstream-reach-young");
+    expect(young.textContent).toBe("12 papers published after 2023 are not counted: too young for the 3-year window.");
+    const p = paramsOf("win=3&basis=cy");
+    expect(within(young).getByRole("link").getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, window: null, from: 2024 }).scope()}`);
+    const strip = view.getByTestId("downstream-reach-strip");
+    expect(strip.textContent).toBe("202245% (90 of 200)202325% (25 of 100)");
+    const [n] = within(strip).getAllByRole("link");
+    expect(n.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, from: 2022, to: 2022 }).cited()}`);
+    expectEveryNumberLinked(view.getByTestId("downstream-reach-tiles"));
+    // The window rides every link.
+    expect(queryOf(view.getByTestId("downstream-reach-tile-cited").getAttribute("href")).get("win")).toBe("3");
   });
 
   it("the tiles: N of M cited downstream and one per citing type, each a link to the list it counts", async () => {

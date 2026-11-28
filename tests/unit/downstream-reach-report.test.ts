@@ -80,6 +80,8 @@ import {
   resolveReachParams,
   sortReachPublications,
   hasReachBaseline,
+  reachWindowCutoff,
+  reachYoungParams,
   loadReachBaseline,
   reachBaselineParams,
   REACH_NOTABLE_ORDER,
@@ -202,7 +204,13 @@ let cur: ReachParams = parse();
 /** Own work is a flagged link to a clinical article or a trial, as the rollups have it: a flag on a
  *  link at any other level (a clinical article since retyped as a guideline keeps its flag) is not. */
 const isOwn = (l: Pub["links"][number]) => l.own === true && ["clinical", "trial"].includes(doc(l.doc).level);
-const counted = (pub: Pub, p: ReachParams) => pub.links.filter((l) => p.includeOwn || !isOwn(l));
+const counted = (pub: Pub, p: ReachParams) =>
+  pub.links.filter(
+    (l) =>
+      (p.includeOwn || !isOwn(l)) &&
+      // The citation window: dated no later than the paper's year plus the window.
+      (p.window === null || (doc(l.doc).year !== null && doc(l.doc).year! <= pub.year + p.window)),
+  );
 function countsOf(pub: Pub, p: ReachParams): ReachCounts {
   const keys = (t: ReachType) =>
     new Set(counted(pub, p).map((l) => doc(l.doc)).filter((d) => (REACH_LEVELS[t] as readonly string[]).includes(d.level)).map(unitKey)).size;
@@ -222,6 +230,8 @@ function matchingAuthors(pub: Pub, p: ReachParams, positions = p.positions, peop
 function pubLevel(pub: Pub, p: ReachParams): boolean {
   if (p.from !== null && pub.year < p.from) return false;
   if (p.to !== null && pub.year > p.to) return false;
+  const cutoff = reachWindowCutoff(p);
+  if (cutoff !== null && pub.year > cutoff) return false;
   if (p.stages.length > 0 && !p.stages.includes(stageKeyOf(pub.stage, pub.confidence))) return false;
   if (p.area && pub.area !== p.area) return false;
   if (p.pmid && pub.pmid !== p.pmid) return false;
@@ -364,6 +374,11 @@ function answer(text: string, values: unknown[]): unknown[] {
     const groups = docGroups(p);
     return groups.slice(offset, offset + limit).map((g) => ({ ...g, total: groups.length }));
   }
+  if (text.includes("GROUP BY p.year")) {
+    const years = new Map<number, number>();
+    for (const pub of inScope(p)) years.set(pub.year, (years.get(pub.year) ?? 0) + 1);
+    return [...years].map(([y, n]) => ({ y, n }));
+  }
   if (text.includes("COUNT(DISTINCT p.pmid) AS n")) return [{ n: inScope(p).length }];
   if (text.includes("ORDER BY year DESC, p.pmid DESC")) {
     const [limit, offset] = lastTwo();
@@ -458,6 +473,7 @@ describe("parseReachParams", () => {
       docRefs: null,
       with: null,
       dir: "cited",
+      window: null,
     });
     expect(DEFAULT_STAGES).toEqual(["T0", "T1"]);
     expect(isReachDefault(parse())).toBe(true);
@@ -655,11 +671,30 @@ describe("the patent source", () => {
 });
 
 describe("where the counts come from", () => {
+  it("a citation window reads the links, dated within the window, and leaves out papers too young for it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+    const { p } = await open("stage=any&win=5");
+    vi.useRealTimers();
+    expect(usesRollups(p)).toBe(false);
+    const counts = calls().find((c) => c.text.includes("AS n_clinical"))!;
+    expect(counts.text).toContain("AND d.year IS NOT NULL AND d.year <= (SELECT pw.year FROM publication pw WHERE pw.pmid = l.pmid) + ?");
+    // Own work is still left out on the links.
+    expect(counts.text).toContain("AND NOT ((d.level = 'clinical'");
+    expect(counts.text).toContain("p.year <= ?");
+    expect(counts.values).toContain(2021);
+    expect(counts.values).toContain(5);
+    // Not on the Connections view, and not on a link to it.
+    expect(parse("win=5&view=connections").window).toBeNull();
+    expect(reachLinks(p).view("connections")).not.toContain("win=");
+  });
+
   it("the default view reads the rollup columns and never the link table", async () => {
     const { p } = await open("");
     expect(usesRollups(p)).toBe(true);
     const texts = calls().map((c) => c.text);
-    expect(texts).toHaveLength(2);
+    // The counts, the scope total and the scope by year (the strip).
+    expect(texts).toHaveLength(3);
     for (const text of texts) {
       expect(text).not.toContain("publication_citing_document");
       expect(text).not.toContain("citing_document");
@@ -921,11 +956,44 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
   ["every stage, any year", "stage=any", SUPER, {}],
   ["two citing types", "ctype=clinical&ctype=patent&from=2020", SUPER, {}],
   ["one research area", "area=area_a&stage=any", SUPER, {}],
+  ["a 3-year citation window", "stage=any&win=3", SUPER, {}],
+  ["a 5-year window, own work included", "stage=any&win=5&own=in", SUPER, {}],
   ["a unit administrator's view", "stage=any", ADMIN, { departments: [{ code: "N2" }] }],
   ["a unit administrator, own work included", "own=in&stage=any", ADMIN, { departments: [{ code: "N1" }] }],
   ["a person filter and last authors", "person=aaa1001&pos=last&stage=any", SUPER, {}],
 ])("every count equals the list its link opens: %s", (_name, qs, session, managed) => {
-  beforeEach(() => h.manageable.mockResolvedValue(units(managed)));
+  beforeEach(() => {
+    h.manageable.mockResolvedValue(units(managed));
+    // The window's cutoff reads the clock: 2026, so a 3-year window ends at 2023 papers.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("the strip: each year's papers in scope and those cited, each its list", async () => {
+    const { p, data } = await open(qs, session);
+    expect(data.byYear).not.toBeNull();
+    for (const y of data.byYear!) {
+      const links = reachLinks({ ...p, from: y.year, to: y.year });
+      expect(await listLength(links.scope(), session), `${y.year} scope`).toBe(y.scope);
+      expect(await listLength(links.cited(), session), `${y.year} cited`).toBe(y.cited);
+    }
+    expect(data.byYear!.reduce((n, y) => n + y.scope, 0)).toBe(data.scopeTotal);
+  });
+
+  it("the window's left-out papers: their list, and none of them counted", async () => {
+    const { p, data } = await open(qs, session);
+    if (p.window === null) return expect(data.young).toBeNull();
+    const young = reachYoungParams(p)!;
+    // The model answers under `cur`, so the left-out count is loaded under its own params here.
+    cur = young;
+    const n = await loadScopeTotal(young);
+    expect(await listLength(reachLinks(young).scope(), session)).toBe(n);
+    expect(n).toBeGreaterThan(0);
+    // Counted and left out together are everything in scope with no window.
+    const { data: all } = await open(reachQueryString({ ...p, window: null }), session);
+    expect(data.scopeTotal + n).toBe(all.scopeTotal);
+  });
 
   it("the baseline: N and M without research area and unit, each its list", async () => {
     const { p } = await open(qs, session);
