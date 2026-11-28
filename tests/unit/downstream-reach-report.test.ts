@@ -382,7 +382,10 @@ function answer(text: string, values: unknown[]): unknown[] {
   if (text.includes("COUNT(DISTINCT p.pmid) AS n")) return [{ n: inScope(p).length }];
   if (text.includes("ORDER BY year DESC, p.pmid DESC")) {
     const [limit, offset] = lastTwo();
+    // `notCitedSql`: only the papers no ticked type cites.
+    const uncited = text.includes("AND NOT (p.") || text.includes("AND NOT EXISTS (SELECT 1 FROM publication_citing_document");
     return inScope(p)
+      .filter((pub) => !uncited || !citedBy(countsOf(pub, p), tickedTypes(p)))
       .sort((a, b) => b.year - a.year || b.pmid.localeCompare(a.pmid))
       .slice(offset, offset + limit)
       .map((pub) => ({ pmid: pub.pmid, year: pub.year, stage: pub.stage, confidence: pub.confidence }));
@@ -1129,13 +1132,24 @@ describe("the rule's edges", () => {
     expect(listedFor(rows, ["trial", "patent"])).toHaveLength(2);
   });
 
-  it("the every-publication listing pages in SQL and takes its counts from the cited rows", async () => {
+  it("the every-publication listing: the cited ones first, in the chosen order, then the rest newest first, paged across both", async () => {
     const { data } = await open("show=all");
     expect(data.pubs).toHaveLength(data.scopeTotal);
     expect(data.pubs.find((r) => r.pmid === "108")).toMatchObject(zeros());
     expect(data.pubs.find((r) => r.pmid === "101")).toMatchObject({ clinical: 1, patent: 1 });
+    const cited = data.pubs.slice(0, data.pubTotal);
+    expect(cited.every((r) => tickedTypes(cur).some((t) => r[t] > 0))).toBe(true);
+    expect(data.pubs.slice(data.pubTotal).every((r) => tickedTypes(cur).every((t) => r[t] === 0))).toBe(true);
     const page = calls().find((c) => c.text.includes("ORDER BY year DESC, p.pmid DESC"))!;
     expect(page.text).toContain("LIMIT ? OFFSET ?");
+    expect(page.text).toContain("AND NOT (p.clinical_cite_count > 0");
+    // A page across the seam: the last cited paper, then the first uncited ones.
+    const { data: all } = await open("show=all");
+    for (const [offset, limit] of [[0, 2], [all.pubTotal - 1, 3], [all.pubTotal + 1, 50]] as const) {
+      const { p } = await open("show=all");
+      const page = await loadReach(p, { views: ["publications"], limit, offset });
+      expect(page.pubs.map((r) => r.pmid), `${offset}`).toEqual(all.pubs.slice(offset, offset + limit).map((r) => r.pmid));
+    }
     h.queryRaw.mockClear();
     cur = { ...parse("show=all"), scope: null };
     // Newest first, then the higher PMID: 114, 104, then 113 and 111.
@@ -1587,8 +1601,8 @@ describe("the workbook", () => {
     );
     expect(wb.worksheets.map((w) => w.name)).toEqual(["Publications", "Citing documents", "People", "Criteria"]);
     const pubs = wb.getWorksheet("Publications")!;
-    expect(pubs.getRow(1).values).toEqual([undefined, "PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Total", "Clinical studies", "Patents", "Top citing document", "DOI"]);
-    expect(pubs.getRow(2).values).toEqual([undefined, "101", "A paper about examples", "Journal of Examples", 2021, "T0 · Basic research", "Ada Example (first author)", 6, 4, 2, undefined, "10.1000/example.101"]);
+    expect(pubs.getRow(1).values).toEqual([undefined, "PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Cited downstream", "Total", "Clinical studies", "Patents", "Top citing document", "DOI"]);
+    expect(pubs.getRow(2).values).toEqual([undefined, "101", "A paper about examples", "Journal of Examples", 2021, "T0 · Basic research", "Ada Example (first author)", "Y", 6, 4, 2, undefined, "10.1000/example.101"]);
     expect(wb.getWorksheet("Citing documents")!.getRow(2).values).toEqual([undefined, "Example method", "Patent", "US90000001B2", 2024, 2, "https://example.org/doc/7"]);
     expect(wb.getWorksheet("People")!.getRow(1).values).toEqual([
       undefined,
@@ -1621,6 +1635,7 @@ describe("the workbook", () => {
     const wb = await read(await buildReachWorkbook(p, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT));
     const pubs = wb.getWorksheet("Publications")!;
     expect((pubs.getRow(1).values as unknown[]).slice(7)).toEqual([
+      "Cited downstream",
       "Total",
       "Clinical studies",
       "Registered trials",
@@ -1630,7 +1645,7 @@ describe("the workbook", () => {
       "Top citing document",
       "DOI",
     ]);
-    expect((pubs.getRow(2).values as unknown[]).slice(7)).toEqual([10, 4, 1, 0, 3, 2, undefined, "10.1000/example.101"]);
+    expect((pubs.getRow(2).values as unknown[]).slice(7)).toEqual(["Y", 10, 4, 1, 0, 3, 2, undefined, "10.1000/example.101"]);
     const people = wb.getWorksheet("People")!;
     expect((people.getRow(1).values as unknown[]).slice(7)).toEqual([
       "Papers cited by clinical studies",
@@ -1644,7 +1659,7 @@ describe("the workbook", () => {
     const only = await read(
       await buildReachWorkbook({ ...parse("ctype=review"), scope: null }, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT),
     );
-    expect((only.getWorksheet("Publications")!.getRow(1).values as unknown[]).slice(7)).toEqual(["Total", "Systematic reviews", "Top citing document", "DOI"]);
+    expect((only.getWorksheet("Publications")!.getRow(1).values as unknown[]).slice(7)).toEqual(["Cited downstream", "Total", "Systematic reviews", "Top citing document", "DOI"]);
     expect((only.getWorksheet("People")!.getRow(1).values as unknown[]).slice(7)).toEqual(["Papers cited in systematic reviews"]);
     const criteria = new Map(
       (only.getWorksheet("Criteria")!.getSheetValues() as unknown[][]).filter(Boolean).map((r) => [String(r[1]), String(r[2])]),

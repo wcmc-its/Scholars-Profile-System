@@ -970,10 +970,24 @@ export async function loadScopeTotal(p: ReachParams): Promise<number> {
 /** One page of every publication in scope, newest first (`show=all`). Paged in
  *  SQL: this list can be several times the cited one. Counts are attached by
  *  the caller from `loadReachCounts`; a paper not in it has none. */
+/** "Not cited by a ticked type", on `p`: the papers `show=all` lists after
+ *  the cited ones. The same test as the counts: the rollups when they apply,
+ *  else the counted links (own work, window). */
+function notCitedSql(p: ReachParams): Prisma.Sql {
+  const types = tickedTypes(p);
+  if (usesRollups(p)) return Prisma.sql`AND NOT ${citedSql(ROLLUP_COL, types)}`;
+  return Prisma.sql`AND NOT EXISTS (SELECT 1 FROM publication_citing_document l
+                     JOIN citing_document d ON d.id = l.citing_document_id
+                    WHERE l.pmid = p.pmid AND d.level IN (${Prisma.join(types.flatMap(levelsOf))})
+                      ${countedLinkSql(p)}${windowLinkSql(p, "d", "l")})`;
+}
+
 export async function loadScopePage(
   p: ReachParams,
   limit: number,
   offset: number,
+  /** Only the papers not cited by a ticked type (`notCitedSql`). */
+  uncited = false,
 ): Promise<Pick<ReachPubCounts, "pmid" | "year" | "stage">[]> {
   const raw = await db.read.$queryRaw<
     { pmid: string; year: Num | null; stage: string | null; confidence: string | null }[]
@@ -985,6 +999,7 @@ export async function loadScopePage(
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE ${policyScopeSql(p)}
        ${reachPubSql(p)}
+       ${uncited ? notCitedSql(p) : Prisma.empty}
      GROUP BY p.pmid
      ORDER BY year DESC, p.pmid DESC
      LIMIT ${limit} OFFSET ${offset}`;
@@ -1539,13 +1554,12 @@ export async function loadReach(
       );
   const youngParams = reachYoungParams(p);
   const strip = want("publications") && p.basis === "cy";
-  const [counts, scopeTotal, hits, scopePage, docPage, people, scopeByYear, young] = await Promise.all([
+  const [counts, scopeTotal, hits, docPage, people, scopeByYear, young] = await Promise.all([
     loadingCounts,
     loadScopeTotal(p),
     p.q && p.view === "publications" && !p.showAll
       ? searchPublications(p, p.q, !p.includeOwn ? citedSql(ROLLUP_COL, types) : Prisma.sql`1 = 1`)
       : null,
-    everything ? loadScopePage(p, opts.limit, offset) : null,
     loadingDocs,
     !want("people")
       ? null
@@ -1557,15 +1571,23 @@ export async function loadReach(
   ]);
   const listed = sortReachPublications(listedFor(counts, types), p.sort, types, p.asc);
   const matched = hits ? listed.filter((r) => hits.has(r.pmid)) : listed;
+  // `show=all` (the "Show papers not cited downstream" toggle, spec Smaller
+  // fixes): the cited papers first, in the chosen order, then the rest,
+  // newest first. The page is cut across the two.
+  const head = everything ? listed.slice(offset, offset + opts.limit) : [];
+  const tail =
+    everything && head.length < opts.limit
+      ? await loadScopePage(p, opts.limit - head.length, Math.max(0, offset - listed.length), true)
+      : [];
   const byPmid = new Map(counts.map((r) => [r.pmid, r]));
   const needle = p.view === "people" ? p.q.toLowerCase() : "";
   return {
     scopeTotal,
     typePapers: papersByType(counts),
     pubTotal: listed.length,
-    pubMatched: scopePage ? scopeTotal : matched.length,
-    pubs: scopePage
-      ? scopePage.map((r) => ({ ...NO_COUNTS, ...byPmid.get(r.pmid), ...r }))
+    pubMatched: everything ? scopeTotal : matched.length,
+    pubs: everything
+      ? [...head, ...tail.map((r) => ({ ...NO_COUNTS, ...byPmid.get(r.pmid), ...r }))]
       : want("publications")
         ? matched.slice(offset, offset + opts.limit)
         : [],
@@ -1641,6 +1663,17 @@ export function reachChips(
 /** The report's subtitle: what it is, with no filter values (spec E1). */
 export const REACH_DEFINITION =
   "WCM publications and the clinical studies, registered trials, guidelines, systematic reviews and patents that cite them.";
+
+/** Each citing type in one line: a column header's tooltip and its entry in
+ *  "How these numbers are counted", from this one place so they cannot drift. */
+export const REACH_TYPE_DEFINITION: Record<ReachType, string> = {
+  clinical: "Clinical articles that cite the paper (NIH iCite's clinical flag), one per article.",
+  trial: "ClinicalTrials.gov registrations that cite the paper, one per trial however many records carry it.",
+  policy:
+    "Health-authority documents (NCBI Bookshelf: National Academies, AHRQ, NICE, WHO, CDC), clinical guidelines and consensus statements (PubMed) that cite the paper.",
+  review: "PubMed systematic reviews and meta-analyses that cite the paper.",
+  patent: "US patents that cite the paper (Reliance on Science), one per invention: related patents are one.",
+};
 
 export const REACH_COUNTING_RULE =
   "A publication is cited downstream when at least one citing document of a checked type cites it. A clinical study counts once per article; a registered trial, a guideline or policy document, a systematic review and a patent count once however many records or journals carry them, and related patents (one patent family) are one invention. Only ReCiter-confirmed authorships of active scholars count; person type, department, division, institution and center membership are the scholar's current values.";
@@ -1763,8 +1796,8 @@ export async function buildReachWorkbook(
 
   const pubs = sheet(
     "Publications",
-    ["PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Total", ...types.map((t) => REACH_TYPE_LABEL[t]), "Top citing document", "DOI"],
-    [12, 70, 30, 8, 30, 40, 10, ...types.map(() => 14), 60, 28],
+    ["PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Cited downstream", "Total", ...types.map((t) => REACH_TYPE_LABEL[t]), "Top citing document", "DOI"],
+    [12, 70, 30, 8, 30, 40, 10, 10, ...types.map(() => 14), 60, 28],
   );
   for (const r of data.pubs) {
     pubs.addRow([
@@ -1774,6 +1807,7 @@ export async function buildReachWorkbook(
       r.year,
       stageKeyLabel(r.stage),
       r.authors.map((a) => `${a.name} (${a.position} author)`).join("; "),
+      reachTotal(r, types) > 0 ? "Y" : "N",
       reachTotal(r, types),
       ...types.map((t) => r[t]),
       r.notable ? [r.notable.kind, r.notable.id, plain(r.notable.title)].filter(Boolean).join(" · ") : null,

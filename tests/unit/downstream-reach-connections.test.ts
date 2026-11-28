@@ -340,6 +340,7 @@ function answer(text: string, values: unknown[]): unknown[] {
   if (text.includes("COUNT(DISTINCT p.pmid) AS n")) return [{ n: inScope(p).length }];
   if (text.includes("ORDER BY year DESC, p.pmid DESC")) {
     const [limit, offset] = values.slice(-2).map(Number);
+    // Nothing here is cited, so the uncited tail is everything in scope.
     return inScope(p)
       .sort((x, y) => y.year - x.year || y.pmid.localeCompare(x.pmid))
       .slice(offset, offset + limit)
