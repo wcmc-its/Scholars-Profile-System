@@ -78,6 +78,7 @@ import type { ScholarCardFooter } from "@/components/edit/scholar-hover-card";
 import {
   parseReachParams,
   REACH_DEFINITION,
+  REACH_TYPE_DEFINITION,
   reachLinks,
   type ModalCounts,
   type ReachData,
@@ -516,7 +517,10 @@ describe("report 27 page", () => {
     h.reach.mockResolvedValue(data({ pubMatched: 4210 }));
     const view = await page({ show: "all", stage: ["T0", "T1"], basis: "cy", from: "2020" });
     const note = view.getByTestId("downstream-reach-show-all");
-    expect(note.textContent).toContain("Every publication in scope, cited or not, newest first.");
+    expect(note.textContent).toContain(
+      "Every publication in scope: those cited downstream first, in the order chosen, then those not cited, newest first.",
+    );
+    expect(within(note).getByRole("link").textContent).toBe("Hide papers not cited downstream");
     expect(queryOf(within(note).getByRole("link").getAttribute("href")).get("show")).toBeNull();
     expect(view.getByTestId("downstream-reach-pager").textContent).toContain("1–50 of 4,210");
     expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Listing:Every publication in scope");
@@ -696,12 +700,35 @@ describe("report 27 page", () => {
     expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Unit:Department of Examples");
   });
 
-  it("the export: the same filters, without the search or the every-publication listing", async () => {
+  it("the uncited toggle: the count of papers not cited, opening the list with them after the cited ones", async () => {
+    const view = await page();
+    const toggle = view.getByTestId("downstream-reach-uncited-toggle");
+    // 4,210 in scope less 1,875 cited.
+    expect(toggle.textContent).toBe("Show papers not cited downstream (2,335)");
+    expect(toggle.getAttribute("href")).toBe(`${BASE}?${reachLinks(paramsOf("")).scope()}`);
+    cleanup();
+    h.reach.mockResolvedValue(data({ scopeTotal: 1875 }));
+    expect((await page()).queryByTestId("downstream-reach-uncited-toggle")).toBeNull();
+  });
+
+  it("the column headers explain each type, from the same text as the definitions", async () => {
+    const view = await page();
+    for (const t of ["clinical", "trial", "policy", "review", "patent"] as const) {
+      const th = view.getByTestId(`downstream-reach-sort-${t}`).closest("th")!;
+      expect(within(th).getByRole("button").getAttribute("aria-label")).toContain(REACH_TYPE_DEFINITION[t]);
+    }
+    const how = view.getByTestId("downstream-reach-how-counted");
+    expect(how.tagName).toBe("DETAILS");
+    expect(how.textContent).toContain("How these numbers are counted");
+    for (const t of ["clinical", "patent"] as const) expect(how.textContent).toContain(REACH_TYPE_DEFINITION[t]);
+  });
+
+  it("the export: the same filters, without the search; the uncited toggle rides along", async () => {
     const view = await page({ q: "kinase", show: "all", ctype: "patent", basis: "cy", own: "in" });
     const href = view.getByTestId("downstream-reach-download").getAttribute("href")!;
     expect(href.startsWith("/api/edit/reports/downstream-reach?")).toBe(true);
     const q = queryOf(href);
-    expect([q.getAll("ctype"), q.get("own"), q.get("q"), q.get("show")]).toEqual([["patent"], "in", null, null]);
+    expect([q.getAll("ctype"), q.get("own"), q.get("q"), q.get("show")]).toEqual([["patent"], "in", null, "all"]);
     expect(view.getByTestId("downstream-reach-download-note").textContent).toBe(
       "Publications, Citing documents, People and Criteria sheets",
     );
@@ -709,12 +736,12 @@ describe("report 27 page", () => {
 
   it("the note states the counting rule, the people rule, the stage caveat and the sources", async () => {
     const view = await page();
-    const note = view.getByRole("note").textContent!;
+    const note = view.getByTestId("downstream-reach-how-counted").textContent!;
     for (const said of [
       "Only ReCiter-confirmed authorships of active scholars count",
       "Every number opens the list of what it counts",
       "first or senior author",
-      "a later stage is not a better one",
+      "A later stage is not a better one",
       "NIH iCite",
       "ClinicalTrials.gov",
       "Reliance on Science",

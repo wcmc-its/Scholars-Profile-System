@@ -36,7 +36,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, Info } from "lucide-react";
 
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
@@ -70,6 +70,7 @@ import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
 import { Button } from "@/components/ui/button";
+import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
@@ -89,6 +90,9 @@ import {
   modalListsExactly,
   parseReachParams,
   REACH_COUNTING_RULE,
+  REACH_OWN_WORK_RULE,
+  REACH_PEOPLE_RULE,
+  REACH_STAGE_RULE,
   REACH_DEFINITION,
   REACH_DOC_SORT_LABEL,
   REACH_DOCS_NARROW_HINT,
@@ -99,6 +103,7 @@ import {
   REACH_SORT_LABEL,
   REACH_SOURCES,
   REACH_TYPE_CITED,
+  REACH_TYPE_DEFINITION,
   REACH_TYPE_LABEL,
   REACH_TYPES,
   REACH_WINDOWS,
@@ -317,12 +322,15 @@ function SortTH({
   current,
   sortHref,
   className,
+  help,
 }: {
   label: string;
   sort: "cited" | ReachType;
   current: { sort: ReachSort; asc: boolean } | null;
   sortHref: (sort: ReachSort, asc: boolean) => string;
   className?: string;
+  /** The type's one-line definition, behind an info button (spec Smaller fixes). */
+  help?: string;
 }) {
   const on = current?.sort === sort;
   const asc = on && current!.asc;
@@ -340,6 +348,13 @@ function SortTH({
             {asc ? "▲" : "▼"}
           </span>
         </Link>
+      )}
+      {help && (
+        <HoverTooltip text={help} wide>
+          <button type="button" aria-label={`What ${label} counts: ${help}`} className="text-muted-foreground ml-1 align-middle">
+            <Info className="inline size-3.5" aria-hidden />
+          </button>
+        </HoverTooltip>
       )}
     </th>
   );
@@ -381,7 +396,14 @@ function PublicationTable({
             <th className={TH}>Publication</th>
             <SortTH label="Total" sort="cited" current={sorted} sortHref={sortHref} className="font-semibold" />
             {types.map((t) => (
-              <SortTH key={t} label={REACH_TYPE_LABEL[t]} sort={t} current={sorted} sortHref={sortHref} />
+              <SortTH
+                key={t}
+                label={REACH_TYPE_LABEL[t]}
+                sort={t}
+                current={sorted}
+                sortHref={sortHref}
+                help={REACH_TYPE_DEFINITION[t]}
+              />
             ))}
           </tr>
         </thead>
@@ -684,6 +706,8 @@ export async function renderDownstreamReachReport({
       .filter((k) => !(REACH_TYPES as readonly string[]).includes(k) || types.includes(k as ReachType))
       .map((k) => [k, REACH_SORT_LABEL[k]]),
   ) as Record<ReachSort, string>;
+  /** In scope, not cited by a ticked type: what the toggle adds after the cited ones. */
+  const uncited = Math.max(0, data.scopeTotal - data.pubTotal);
   const allTypes = params.ctypes.length === 0 || params.ctypes.length === REACH_TYPES.length;
 
   return {
@@ -697,7 +721,7 @@ export async function renderDownstreamReachReport({
       <>
         <Button asChild variant="apollo" size="sm">
           <a
-            href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { q: "", showAll: false })}`}
+            href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { q: "" })}`}
             data-testid={`${TEST}-download`}
           >
             <Download className="size-4" aria-hidden />
@@ -854,9 +878,10 @@ export async function renderDownstreamReachReport({
               <PublicationModalProvider>
                 {params.showAll ? (
                   <p className="text-muted-foreground px-4 py-3 text-[13px]" data-testid={`${TEST}-show-all`}>
-                    Every publication in scope, cited or not, newest first.{" "}
-                    <Link href={href(links.cited())} className={LINK}>
-                      List only those cited downstream
+                    Every publication in scope: those cited downstream first, in the order chosen, then those not
+                    cited, newest first.{" "}
+                    <Link href={href(links.cited())} className={LINK} data-testid={`${TEST}-uncited-toggle`}>
+                      Hide papers not cited downstream
                     </Link>
                   </p>
                 ) : (
@@ -866,6 +891,16 @@ export async function renderDownstreamReachReport({
                     <>
                       <SearchField label="Search title, PMID or author" placeholder="e.g. 12345678" value={params.q} />
                       <SortSelect<ReachSort> name="sort" value={params.sort} options={sortOptions} />
+                      {uncited > 0 && (
+                        <Link
+                          href={href(links.scope())}
+                          className={cn(LINK, "text-[13px]")}
+                          aria-label={`Show the ${noun(uncited, PAPERS)} not cited downstream, after those cited`}
+                          data-testid={`${TEST}-uncited-toggle`}
+                        >
+                          Show papers not cited downstream ({uncited.toLocaleString()})
+                        </Link>
+                      )}
                     </>,
                   )
                 )}
@@ -964,12 +999,26 @@ export async function renderDownstreamReachReport({
               </>
             )}
           </ReportCard>
-          <p className="text-muted-foreground max-w-[760px] text-[13px]" role="note">
-            {REACH_COUNTING_RULE} {REACH_REVIEW_RULE} Every number opens the list of what it counts: a count on a paper opens its
-            citing documents, a count on a citing document or a person opens the papers. People are listed
-            only as first or senior author, with at least {MIN_REACH_PAPERS} such papers, by count. Stages are
-            assigned by a model and not reviewed; a later stage is not a better one. {REACH_SOURCES}
-          </p>
+          {/* The method, one entry per term (spec Smaller fixes); the type entries are the headers' tooltips. */}
+          <details className="text-muted-foreground max-w-[760px] text-[13px]" data-testid={`${TEST}-how-counted`}>
+            <summary className="text-apollo-slate w-fit cursor-pointer hover:underline">How these numbers are counted</summary>
+            <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-[180px_1fr]">
+              {[
+                ["Cited downstream", `${REACH_COUNTING_RULE} Every number opens the list of what it counts.`],
+                ...REACH_TYPES.map((t) => [REACH_TYPE_LABEL[t], REACH_TYPE_DEFINITION[t]]),
+                ["Types", REACH_REVIEW_RULE],
+                ["Authors' own work", REACH_OWN_WORK_RULE],
+                ["People tab", REACH_PEOPLE_RULE],
+                ["Stages", REACH_STAGE_RULE],
+                ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
+              ].map(([term, text]) => (
+                <div key={term} className="contents">
+                  <dt className="text-foreground font-medium">{term}</dt>
+                  <dd className="m-0">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         </div>
       </ReportLayout>
     ),

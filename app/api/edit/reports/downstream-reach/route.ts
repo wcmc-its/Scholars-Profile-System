@@ -56,8 +56,8 @@ export async function GET(request: Request) {
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const parsed = parseReachParams(new URL(request.url).searchParams);
-  // The sheets are the three listings; `show=all` is a page view only.
-  const params = await resolveReachParams({ ...parsed, showAll: false }, session);
+  // `show=all` (the uncited toggle) adds the papers not cited to the Publications sheet.
+  const params = await resolveReachParams(parsed, session);
   if (params.scope !== null && params.scope.length === 0) return new NextResponse("Forbidden", { status: 403 });
 
   const generatedAt = new Date();
