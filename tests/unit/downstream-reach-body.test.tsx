@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   open: vi.fn(),
   scope: { value: null as string[] | null },
   access: vi.fn(),
+  baseline: vi.fn(),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -45,6 +46,7 @@ vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   withReachDocDetails: h.docs,
   loadModalCounts: h.modal,
   loadModalHidden: h.hidden,
+  loadReachBaseline: h.baseline,
   loadReachAreas: async () => [{ id: "area_a", label: "Example area" }],
 }));
 vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
@@ -154,6 +156,8 @@ const data = (over: Partial<ReachData> = {}): ReachData => ({
   docsWithheld: null,
   people: null,
   peopleTotal: null,
+  byYear: null,
+  young: null,
   ...over,
 });
 
@@ -183,6 +187,10 @@ function expectEveryNumberLinked(root: HTMLElement) {
     const parent = node.parentElement!;
     // A zero's screen-reader text stands for the dash, which counts nothing.
     if (parent.classList.contains("sr-only") && node.textContent === "0") continue;
+    // A year or a window length counts nothing.
+    if (parent.closest("[data-not-a-count]")) continue;
+    // A share of two linked counts ("(45%)") counts nothing itself.
+    if (/^\(?\d+%\)?$/.test(node.textContent ?? "")) continue;
     expect(parent.closest("a, button"), `"${node.textContent}" is not a link`).not.toBeNull();
   }
   return seen;
@@ -198,6 +206,7 @@ beforeEach(() => {
   h.docs.mockReset().mockResolvedValue([]);
   h.modal.mockReset().mockResolvedValue(MODAL);
   h.hidden.mockReset().mockResolvedValue(new Set());
+  h.baseline.mockReset().mockResolvedValue(null);
   vi.stubEnv("DOWNSTREAM_REACH_REPORT", "on");
   for (const flag of ON) vi.stubEnv(flag, "on");
 });
@@ -229,6 +238,51 @@ describe("report 27 page", () => {
     expect(subtitle).not.toMatch(/\d|units|Department|Example area|own work/);
   });
 
+  it("a research area or unit: the baseline without them, its N and M linked to their lists", async () => {
+    h.baseline.mockResolvedValue({ cited: 3100, scope: 10000 });
+    const view = await page({ area: "area_a", unit: "dept:N1", basis: "cy" });
+    const base = view.getByTestId("downstream-reach-baseline");
+    expect(base.textContent).toBe("WCM overall: 31% (3,100 of 10,000)");
+    const links = reachLinks({ ...paramsOf("area=area_a&unit=dept:N1&basis=cy"), area: null, units: [] });
+    const [n, m] = within(base).getAllByRole("link");
+    expect([n.getAttribute("href"), m.getAttribute("href")]).toEqual([`${BASE}?${links.cited()}`, `${BASE}?${links.scope()}`]);
+    expect(queryOf(n.getAttribute("href")).get("area")).toBeNull();
+    expect(queryOf(n.getAttribute("href")).getAll("unit")).toEqual([]);
+    expectEveryNumberLinked(base);
+    cleanup();
+    h.scope.value = ["dept:N1"];
+    expect((await page({ area: "area_a", basis: "cy" })).getByTestId("downstream-reach-baseline").textContent).toContain("All your units: 31%");
+  });
+
+  it("a citation window: the rail's pick, a chip, the left-out papers linked, and the strip by year", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+    h.reach.mockResolvedValue(
+      data({
+        young: 12,
+        byYear: [
+          { year: 2022, scope: 200, cited: 90 },
+          { year: 2023, scope: 100, cited: 25 },
+        ],
+      }),
+    );
+    const view = await page({ win: "3", basis: "cy" });
+    vi.useRealTimers();
+    expect((view.getAllByTestId("downstream-reach-window")[0] as HTMLSelectElement).value).toBe("3");
+    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Cited within:3 years of publication");
+    const young = view.getByTestId("downstream-reach-young");
+    expect(young.textContent).toBe("12 papers published after 2023 are not counted: too young for the 3-year window.");
+    const p = paramsOf("win=3&basis=cy");
+    expect(within(young).getByRole("link").getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, window: null, from: 2024 }).scope()}`);
+    const strip = view.getByTestId("downstream-reach-strip");
+    expect(strip.textContent).toBe("202245% (90 of 200)202325% (25 of 100)");
+    const [n] = within(strip).getAllByRole("link");
+    expect(n.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, from: 2022, to: 2022 }).cited()}`);
+    expectEveryNumberLinked(view.getByTestId("downstream-reach-tiles"));
+    // The window rides every link.
+    expect(queryOf(view.getByTestId("downstream-reach-tile-cited").getAttribute("href")).get("win")).toBe("3");
+  });
+
   it("the tiles: N of M cited downstream and one per citing type, each a link to the list it counts", async () => {
     const view = await page();
     const tiles = view.getByTestId("downstream-reach-tiles");
@@ -245,10 +299,18 @@ describe("report 27 page", () => {
       expect(queryOf(tile(t).getAttribute("href")).getAll("ctype")).toEqual([t]);
     }
     expect(tiles.textContent).toContain("publications in scope were cited downstream");
+    // 1,875 of 4,210, rounded; the caption says why the types add up to more.
+    expect(view.getByTestId("downstream-reach-tile-share").textContent).toBe("(45%)");
+    expect(tiles.textContent).toContain("A paper can count under more than one type.");
+    expect(tiles.textContent).toContain("papers cited by clinical studies");
+    // No area or unit: no baseline.
+    expect(view.queryByTestId("downstream-reach-baseline")).toBeNull();
+    expect(h.baseline).toHaveBeenCalledTimes(1);
     expect(tiles.textContent).toContain("cited by clinical studies");
     expect(tiles.textContent).toContain("cited in patents");
     expect(tiles.textContent).toContain("cited in systematic reviews");
-    expect(expectEveryNumberLinked(tiles)).toBe(7);
+    // Seven counts and the share.
+    expect(expectEveryNumberLinked(tiles)).toBe(8);
     // Each tile's link is named for the list it opens, so two numbers side by side can be told apart.
     expect(["cited", "scope", "clinical", "trial", "policy", "review", "patent"].map((id) => tile(id).getAttribute("aria-label"))).toEqual([
       "1,875 publications cited downstream",

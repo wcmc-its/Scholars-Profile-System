@@ -333,7 +333,59 @@ export type ReachParams = WhoParams & {
   with: string | null;
   /** `dir`: which of the two lists `with` is from. Default `cited`. */
   dir: ConnectionDir;
+  /** `win`: count only citing documents dated within this many years of the
+   *  paper, and leave out papers too young to have had the whole window
+   *  (spec D4). null = any time. Not carried on the Connections view. */
+  window: ReachWindow | null;
 };
+
+/** The citation windows the rail offers, in years. */
+export const REACH_WINDOWS = [3, 5] as const;
+export type ReachWindow = (typeof REACH_WINDOWS)[number];
+export const reachWindowLabel = (w: ReachWindow | null): string => (w === null ? "Any time" : `Within ${w} years`);
+
+/**
+ * The last year a paper can have and still have had the whole window: the
+ * current year in the year basis, less the window. The paper's year is the
+ * basis year throughout (`windowPaperYear`), both here and in the window
+ * itself. Citing documents carry a year only, so the window is counted in
+ * whole years. A paper with no year is out of scope under a window.
+ */
+export function reachWindowCutoff(p: Pick<ReachParams, "basis" | "window">, now = new Date()): number | null {
+  if (p.window === null) return null;
+  // A fiscal year starts 1 July: `YEAR(date + INTERVAL 6 MONTH)` in SQL.
+  const year = now.getUTCFullYear() + (p.basis === "fy" && now.getUTCMonth() >= 6 ? 1 : 0);
+  return year - p.window;
+}
+
+/** A paper's year for the window, in the year basis, on the `publication`
+ *  alias given (`articleYearExpr`'s rule). */
+const windowPaperYear = (p: Pick<ReachParams, "basis">, alias: string): Prisma.Sql =>
+  p.basis === "fy"
+    ? Prisma.sql`YEAR(DATE_ADD(${Prisma.raw(alias)}.date_added_to_entrez, INTERVAL 6 MONTH))`
+    : Prisma.sql`${Prisma.raw(alias)}.year`;
+
+/** A counted link, under the window: the citing document `d` dated no later
+ *  than the paper's year plus the window. The paper's year is `ok.wyear`
+ *  where the `ok` derived table carries it (`OK_WYEAR`; twice as fast on
+ *  staging, every stage: 8 s against 13 to 18 s), else looked up from the
+ *  link alias given. */
+const windowLinkSql = (
+  p: Pick<ReachParams, "window" | "basis">,
+  d = "d",
+  paperYear: Prisma.Sql | string = "l",
+): Prisma.Sql =>
+  p.window === null
+    ? Prisma.empty
+    : Prisma.sql` AND ${Prisma.raw(d)}.year IS NOT NULL AND ${Prisma.raw(d)}.year <= ${
+        typeof paperYear === "string"
+          ? Prisma.sql`(SELECT ${windowPaperYear(p, "pw")} FROM publication pw WHERE pw.pmid = ${Prisma.raw(paperYear)}.pmid)`
+          : paperYear
+      } + ${p.window}`;
+const OK_WYEAR = Prisma.sql`ok.wyear`;
+/** `ok`'s column for `OK_WYEAR`, when a window is set. */
+const okWindowCol = (p: Pick<ReachParams, "window" | "basis">): Prisma.Sql =>
+  p.window === null ? Prisma.empty : Prisma.sql`, MAX(${windowPaperYear(p, "p")}) AS wyear`;
 
 /** View state, not filters: a URL with nothing else is bare. */
 const VIEW_KEYS = new Set(["view", "sort", "order", "dsort", "q", "page", "show", "with", "dir"]);
@@ -405,6 +457,7 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
     // The person filter's CWID rule.
     with: /^[A-Za-z0-9]{2,16}$/.test(withCwid) ? withCwid : null,
     dir: one("dir", CONNECTION_DIRS, "cited"),
+    window: connections ? null : (REACH_WINDOWS.find((w) => String(w) === sp.get("win")) ?? null),
   };
 }
 
@@ -424,6 +477,7 @@ export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}
   for (const t of x.ctypes) q.append("ctype", t);
   if (x.includeOwn) q.set("own", "in");
   if (x.area) q.set("area", x.area);
+  if (x.window !== null && x.view !== "connections") q.set("win", String(x.window));
   q.set("basis", x.basis);
   for (const k of ["from", "to"] as const) if (x[k] !== null) q.set(k, String(x[k]));
   if (x.pmid) q.set("pmid", x.pmid);
@@ -600,17 +654,20 @@ function stageSql(stages: readonly StageKey[]): Prisma.Sql {
 /** One `doc` filter, on `p`: the papers that citing document cites, under the
  *  own-work rule (`ownLinkSql`). A clinical study is found by the links' index on its id; any
  *  other document by its level (indexed) and `dedup_key`. */
-function docFilterSql(p: Pick<ReachParams, "includeOwn">, ref: ReachDocRef): Prisma.Sql {
+function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, ref: ReachDocRef): Prisma.Sql {
   // The level is known here, so the own-work test is that level's flag, or
   // nothing for a level that has none.
   const flag = OWN_FLAG[ref.level];
   const counted = p.includeOwn || !flag ? Prisma.empty : Prisma.sql`AND NOT (${ownFlagSql("l2", flag)})`;
-  return ref.level === "clinical"
-    ? Prisma.sql`AND p.pmid IN (SELECT l2.pmid FROM publication_citing_document l2
-                    WHERE l2.citing_document_id = ${ref.id} ${counted})`
-    : Prisma.sql`AND p.pmid IN (SELECT l2.pmid FROM citing_document d2
+  // Under the window the document's year is needed, so a clinical study joins its row too.
+  if (ref.level === "clinical" && p.window === null) {
+    return Prisma.sql`AND p.pmid IN (SELECT l2.pmid FROM publication_citing_document l2
+                    WHERE l2.citing_document_id = ${ref.id} ${counted})`;
+  }
+  const doc = ref.level === "clinical" ? Prisma.sql`d2.id = ${ref.id}` : Prisma.sql`d2.level = ${ref.level} AND d2.dedup_key = ${ref.dedupKey}`;
+  return Prisma.sql`AND p.pmid IN (SELECT l2.pmid FROM citing_document d2
                      JOIN publication_citing_document l2 ON l2.citing_document_id = d2.id
-                    WHERE d2.level = ${ref.level} AND d2.dedup_key = ${ref.dedupKey} ${counted})`;
+                    WHERE ${doc} ${counted}${windowLinkSql(p, "d2", "l2")})`;
 }
 
 /** The paper's own filters, as conditions on `p` (`publication`): years,
@@ -636,14 +693,17 @@ export function reachPubSql(p: ReachParams): Prisma.Sql {
       : p.docRefs === null || p.docRefs.length !== p.docs.length
         ? Prisma.sql`AND 1 = 0`
         : Prisma.join(p.docRefs.map((ref) => docFilterSql(p, ref)), " ");
+  const cutoff = reachWindowCutoff(p);
   return Prisma.sql`${citedPaperSql(p)}
+       ${cutoff === null ? Prisma.empty : Prisma.sql`AND ${windowPaperYear(p, "p")} <= ${cutoff}`}
        ${p.pmid ? Prisma.sql`AND p.pmid = ${p.pmid}` : Prisma.empty}
        ${docs}`;
 }
 
 /** Whether every count can be read off the rollup columns: only while own
- *  work is left out, since that is what the rollups count. */
-export const usesRollups = (p: Pick<ReachParams, "includeOwn">): boolean => !p.includeOwn;
+ *  work is left out, since that is what the rollups count, and with no
+ *  citation window, which the rollups cannot apply. */
+export const usesRollups = (p: Pick<ReachParams, "includeOwn" | "window">): boolean => !p.includeOwn && p.window === null;
 
 /** The rollup column on `publication` for each ranked level (report 24's). */
 const RANKED_ROLLUP: Record<"authority" | "guideline" | "consensus" | "review", string> = {
@@ -756,11 +816,13 @@ export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]>
            MAX(ok.confidence) AS confidence,
            ${Prisma.join(REACH_TYPES.map((t) => Prisma.sql`${LIVE_COUNT[t]} AS ${Prisma.raw(`n_${t}`)}`), ", ")}
       FROM ${okSql(p, {
-        cols: Prisma.sql`, MAX(p.year) AS year, MAX(p.translational_stage) AS stage, MAX(p.translational_stage_confidence) AS confidence`,
+        cols: Prisma.sql`, MAX(p.year) AS year, MAX(p.translational_stage) AS stage, MAX(p.translational_stage_confidence) AS confidence${okWindowCol(p)}`,
       })}
       JOIN publication_citing_document l ON l.pmid = ok.pmid
       JOIN citing_document d ON d.id = l.citing_document_id
      WHERE d.level IN (${Prisma.join(ALL_LEVELS)})
+       ${countedLinkSql(p)}
+       ${windowLinkSql(p, "d", OK_WYEAR)}
      GROUP BY ok.pmid`;
   return raw.map((r) => ({
     pmid: r.pmid,
@@ -823,6 +885,37 @@ export function sortReachPublications<T extends ReachPubCounts>(
   });
 }
 
+// ---------------------------------------------------------------------------
+// Baseline (spec D3)
+// ---------------------------------------------------------------------------
+
+/** The baseline's params: every filter but research area and org unit, so it
+ *  answers "is this area or unit above or below the rest?" The viewer's own
+ *  scope stays: a unit administrator's baseline is their units, not WCM. */
+export const reachBaselineParams = (p: ReachParams): ReachParams => ({ ...p, area: null, units: [] });
+/** Shown only when it differs from the selection: a research area or unit is set. */
+export const hasReachBaseline = (p: Pick<ReachParams, "area" | "units">): boolean => p.area !== null || p.units.length > 0;
+
+export type ReachBaseline = { cited: number; scope: number };
+
+/** The baseline's N of M: a second counts query and scope total (about 1 s
+ *  at T0 and T1 on staging; 3 to 5 s at every stage with no year limit). Its
+ *  links are `reachLinks(reachBaselineParams(p))`. null when not shown. */
+export async function loadReachBaseline(p: ReachParams): Promise<ReachBaseline | null> {
+  if (!hasReachBaseline(p)) return null;
+  const b = reachBaselineParams(p);
+  const [counts, scope] = await Promise.all([loadReachCounts(b), loadScopeTotal(b)]);
+  return { cited: listedFor(counts, tickedTypes(b)).length, scope };
+}
+
+/** "39%": a share of a selection, rounded; "0%" of nothing. */
+export const reachShare = (cited: number, scope: number): string =>
+  `${scope > 0 ? Math.round((cited / scope) * 100) : 0}%`;
+
+/** Whose baseline it is: WCM for a viewer who sees everyone, their units otherwise. */
+export const reachBaselineLabel = (p: Pick<ReachParams, "scope">): string =>
+  p.scope === null ? "WCM overall" : "All your units";
+
 /** Every publication in scope, cited or not: the "of M" in the first tile.
  *  The same scope as `loadScopePage`, which lists them.
  *
@@ -835,6 +928,34 @@ export function sortReachPublications<T extends ReachPubCounts>(
  *  answered the default view in under a second. Do not rewrite the authorship
  *  test as `EXISTS` or `IN (subquery)`: the optimizer turns either into a
  *  semi-join that scans `publication_author` first again (6 to 13 s). */
+/** The papers a window leaves out as too young (spec D4): every paper in
+ *  scope published after the cutoff, with no window. Their list is
+ *  `reachLinks(reachYoungParams(p)).scope()`. null with no window. */
+export function reachYoungParams(p: ReachParams): ReachParams | null {
+  const cutoff = reachWindowCutoff(p);
+  if (cutoff === null || (p.to !== null && p.to <= cutoff)) return null;
+  return { ...p, window: null, from: Math.max(p.from ?? cutoff + 1, cutoff + 1) };
+}
+
+/** Papers in scope per calendar publication year, the strip under the
+ *  headline (spec D4). Calendar basis only: the counts rows carry the
+ *  calendar year. ponytail: a second scope query; fold it into
+ *  `loadScopeTotal` (sum the years) if the page gets slow. */
+export async function loadScopeByYear(p: ReachParams): Promise<Map<number, number>> {
+  const raw = await db.read.$queryRaw<{ y: Num | null; n: Num }[]>`
+    SELECT STRAIGHT_JOIN p.year AS y, COUNT(DISTINCT p.pmid) AS n
+      FROM publication p
+      JOIN publication_author pa ON pa.pmid = p.pmid
+      JOIN scholar s ON s.cwid = pa.cwid
+     WHERE ${policyScopeSql(p)}
+       ${reachPubSql(p)}
+     GROUP BY p.year`;
+  return new Map(raw.filter((r) => r.y != null).map((r) => [Number(r.y), Number(r.n)]));
+}
+
+/** The strip shows at most this many years, the most recent. */
+export const REACH_STRIP_YEARS = 10;
+
 export async function loadScopeTotal(p: ReachParams): Promise<number> {
   const raw = await db.read.$queryRaw<{ n: Num }[]>`
     SELECT STRAIGHT_JOIN COUNT(DISTINCT p.pmid) AS n
@@ -949,6 +1070,7 @@ export async function loadReachNotable(p: ReachParams, pmids: readonly string[])
          WHERE l.pmid IN (${Prisma.join(pmids.slice(i, i + 500))})
            AND d.level IN (${Prisma.join(levels)})
            ${countedLinkSql(p)}
+           ${windowLinkSql(p)}
       ) x WHERE x.rn = 1`;
     for (const r of raw) {
       const type = reachTypeOfLevel(r.level);
@@ -1240,11 +1362,16 @@ function docGroupsSql(p: ReachParams): Prisma.Sql {
   const levels = types.flatMap(levelsOf);
   return Prisma.sql`SELECT STRAIGHT_JOIN d.level AS level, ${UNIT_SQL} AS unit, COUNT(DISTINCT l.pmid) AS papers,
            MIN(${DOC_REP_SQL}) AS rep
-      FROM ${okSql(p, usesRollups(p) ? { cited: citedSql(ROLLUP_COL, types) } : {})}
+      FROM ${okSql(p, {
+        // The rollups count own work left out; a window only narrows what they call cited.
+        ...(!p.includeOwn ? { cited: citedSql(ROLLUP_COL, types) } : {}),
+        ...(p.window === null ? {} : { cols: okWindowCol(p) }),
+      })}
       JOIN publication_citing_document l ON l.pmid = ok.pmid
       JOIN citing_document d ON d.id = l.citing_document_id
      WHERE d.level IN (${Prisma.join(levels)})
        ${countedLinkSql(p)}
+       ${windowLinkSql(p, "d", OK_WYEAR)}
      GROUP BY d.level, unit`;
 }
 
@@ -1371,6 +1498,11 @@ export type ReachData = {
   /** Every listed person, whatever the search: what the People tab counts,
    *  since its link drops the search. null when not asked for. */
   peopleTotal: number | null;
+  /** Per calendar year, newest last: papers in scope and those cited (the
+   *  strip). null in the fiscal-year basis or when not asked for. */
+  byYear: { year: number; scope: number; cited: number }[] | null;
+  /** Papers in scope too young for the window, left out; null with no window. */
+  young: number | null;
 };
 
 /**
@@ -1405,11 +1537,13 @@ export async function loadReach(
           ? null
           : loadReachDocs(p, opts.docLimit ?? opts.limit, opts.docLimit ? 0 : offset),
       );
-  const [counts, scopeTotal, hits, scopePage, docPage, people] = await Promise.all([
+  const youngParams = reachYoungParams(p);
+  const strip = want("publications") && p.basis === "cy";
+  const [counts, scopeTotal, hits, scopePage, docPage, people, scopeByYear, young] = await Promise.all([
     loadingCounts,
     loadScopeTotal(p),
     p.q && p.view === "publications" && !p.showAll
-      ? searchPublications(p, p.q, usesRollups(p) ? citedSql(ROLLUP_COL, types) : Prisma.sql`1 = 1`)
+      ? searchPublications(p, p.q, !p.includeOwn ? citedSql(ROLLUP_COL, types) : Prisma.sql`1 = 1`)
       : null,
     everything ? loadScopePage(p, opts.limit, offset) : null,
     loadingDocs,
@@ -1418,6 +1552,8 @@ export async function loadReach(
       : usesRollups(p)
         ? loadReachPeople(p)
         : loadingCounts.then((rows) => loadReachPeople(p, rows)),
+    strip ? loadScopeByYear(p) : null,
+    p.window === null ? null : youngParams ? loadScopeTotal(youngParams) : 0,
   ]);
   const listed = sortReachPublications(listedFor(counts, types), p.sort, types, p.asc);
   const matched = hits ? listed.filter((r) => hits.has(r.pmid)) : listed;
@@ -1441,6 +1577,14 @@ export async function loadReach(
         ? null
         : people.filter((r) => !needle || r.name.toLowerCase().includes(needle) || r.cwid.toLowerCase() === needle),
     peopleTotal: people?.length ?? null,
+    byYear:
+      scopeByYear === null
+        ? null
+        : [...scopeByYear]
+            .sort(([a], [b]) => a - b)
+            .slice(-REACH_STRIP_YEARS)
+            .map(([year, scope]) => ({ year, scope, cited: listed.filter((r) => r.year === year).length })),
+    young,
   };
 }
 
@@ -1470,6 +1614,9 @@ export function reachChips(
   );
   if (p.includeOwn) {
     chips.push({ group: "Authors' own work", value: "Included", removeQuery: qs({ includeOwn: false }) });
+  }
+  if (p.window !== null) {
+    chips.push({ group: "Cited within", value: `${p.window} years of publication`, removeQuery: qs({ window: null }) });
   }
   if (p.area) {
     chips.push({ group: "Research area", value: areaLabel.get(p.area) ?? p.area, removeQuery: qs({ area: null }) });
@@ -1531,6 +1678,12 @@ export function describeReachCriteria(
     ["Translational stage of the cited paper", list(p.stages.map(stageKeyLabel))],
     ["Citing type", list(p.ctypes.map((t) => REACH_TYPE_LABEL[t]))],
     ["Authors' own work", p.includeOwn ? "Counted" : "Left out"],
+    [
+      "Citation window",
+      p.window === null
+        ? "Any time"
+        : `${reachWindowLabel(p.window)} of publication: a citing document counts only if dated no later than the paper's year plus ${p.window}, and papers published after ${reachWindowCutoff(p)} are left out (too young for the whole window), as are papers with no publication year`,
+    ],
     ["Research area", p.area ? (areaLabel.get(p.area) ?? p.area) : "All"],
     ["Paper (PMID)", p.pmid ?? "All"],
     [
@@ -1585,6 +1738,8 @@ export async function buildReachWorkbook(
     docTotal: number;
     /** `ReachData.docsWithheld`: the sheet then carries a note and no rows. */
     docsWithheld?: number | null;
+    /** `loadReachBaseline`: a Criteria row when a research area or unit is set. */
+    baseline?: ReachBaseline | null;
     people: ReachPersonRow[];
   },
   generatedAt: Date,
@@ -1665,6 +1820,14 @@ export async function buildReachWorkbook(
 
   addCriteriaSheet(wb, [
     ...describeReachCriteria(p, generatedAt, labels, areaLabel),
+    ...(data.baseline
+      ? ([
+          [
+            `Baseline (${reachBaselineLabel(p)})`,
+            `${reachShare(data.baseline.cited, data.baseline.scope)}: ${data.baseline.cited.toLocaleString()} of ${data.baseline.scope.toLocaleString()} publications cited downstream, under every filter above except research area and org unit.`,
+          ],
+        ] as [string, string][])
+      : []),
     ["Publications sheet", sheetNote(data.pubs.length, data.pubTotal, "publications", REACH_LIST_CAP)],
     [
       "Citing documents sheet",
