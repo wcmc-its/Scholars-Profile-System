@@ -679,12 +679,20 @@ describe("where the counts come from", () => {
     expect(usesRollups(p)).toBe(false);
     const counts = calls().find((c) => c.text.includes("AS n_clinical"))!;
     // The paper's year from `ok`, not a lookup per link.
-    expect(counts.text).toContain("AND d.year IS NOT NULL AND d.year <= ok.year + ?");
+    expect(counts.text).toContain("AND d.year IS NOT NULL AND d.year <= ok.wyear + ?");
+    expect(counts.text).toContain("MAX(p.year) AS wyear");
     // Own work is still left out on the links.
     expect(counts.text).toContain("AND NOT ((d.level = 'clinical'");
     expect(counts.text).toContain("p.year <= ?");
     expect(counts.values).toContain(2021);
     expect(counts.values).toContain(5);
+    // The fiscal-year basis measures the cutoff and the window from the same year: the Entrez date's FY.
+    const fy = flat(reachPubSql({ ...parse("stage=any&win=3&basis=fy"), scope: null }));
+    expect(fy.text).toContain("AND YEAR(DATE_ADD(p.date_added_to_entrez, INTERVAL 6 MONTH)) <= ?");
+    // A fiscal year turns over on 1 July, as `INTERVAL 6 MONTH` has it.
+    const at = (iso: string) => reachWindowCutoff({ basis: "fy", window: 3 }, new Date(iso));
+    expect([at("2026-06-30T23:00:00Z"), at("2026-07-01T00:00:00Z")]).toEqual([2023, 2024]);
+    expect(reachWindowCutoff({ basis: "cy", window: 5 }, new Date("2026-07-01T00:00:00Z"))).toBe(2021);
     // Not on the Connections view, and not on a link to it.
     expect(parse("win=5&view=connections").window).toBeNull();
     expect(reachLinks(p).view("connections")).not.toContain("win=");

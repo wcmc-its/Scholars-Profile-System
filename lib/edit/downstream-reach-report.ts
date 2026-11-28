@@ -81,7 +81,7 @@ import {
   trialCitationsModalOn,
 } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
-import { articleYearExpr, NO_STAGE_LABEL, STAGE_NOT_LOW } from "@/lib/edit/article-count-report";
+import { NO_STAGE_LABEL, STAGE_NOT_LOW } from "@/lib/edit/article-count-report";
 import { parseRep } from "@/lib/edit/patent-citations-report";
 import {
   citationParamReader,
@@ -345,31 +345,47 @@ export type ReachWindow = (typeof REACH_WINDOWS)[number];
 export const reachWindowLabel = (w: ReachWindow | null): string => (w === null ? "Any time" : `Within ${w} years`);
 
 /**
- * The last publication year a paper can have and still have had the whole
- * window: the current year (in the year basis) less the window. Citing
- * documents carry a year only, so the window is counted in whole years.
- * ponytail: a fiscal-year paper's window is still measured from its calendar
- * `year`; FY and calendar differ by half a year at most.
+ * The last year a paper can have and still have had the whole window: the
+ * current year in the year basis, less the window. The paper's year is the
+ * basis year throughout (`windowPaperYear`), both here and in the window
+ * itself. Citing documents carry a year only, so the window is counted in
+ * whole years. A paper with no year is out of scope under a window.
  */
 export function reachWindowCutoff(p: Pick<ReachParams, "basis" | "window">, now = new Date()): number | null {
   if (p.window === null) return null;
-  const year = p.basis === "fy" ? new Date(now.getTime() + 183 * 86_400_000).getUTCFullYear() : now.getUTCFullYear();
+  // A fiscal year starts 1 July: `YEAR(date + INTERVAL 6 MONTH)` in SQL.
+  const year = now.getUTCFullYear() + (p.basis === "fy" && now.getUTCMonth() >= 6 ? 1 : 0);
   return year - p.window;
 }
 
+/** A paper's year for the window, in the year basis, on the `publication`
+ *  alias given (`articleYearExpr`'s rule). */
+const windowPaperYear = (p: Pick<ReachParams, "basis">, alias: string): Prisma.Sql =>
+  p.basis === "fy"
+    ? Prisma.sql`YEAR(DATE_ADD(${Prisma.raw(alias)}.date_added_to_entrez, INTERVAL 6 MONTH))`
+    : Prisma.sql`${Prisma.raw(alias)}.year`;
+
 /** A counted link, under the window: the citing document `d` dated no later
- *  than the paper's year plus the window. `paperYear` is that year: `ok.year`
- *  where the `ok` derived table carries it (twice as fast on staging, every
- *  stage: 8 s against 13 to 18 s), else looked up from the link alias `l`. */
-const windowLinkSql = (p: Pick<ReachParams, "window">, d = "d", paperYear: Prisma.Sql | string = "l"): Prisma.Sql =>
+ *  than the paper's year plus the window. The paper's year is `ok.wyear`
+ *  where the `ok` derived table carries it (`OK_WYEAR`; twice as fast on
+ *  staging, every stage: 8 s against 13 to 18 s), else looked up from the
+ *  link alias given. */
+const windowLinkSql = (
+  p: Pick<ReachParams, "window" | "basis">,
+  d = "d",
+  paperYear: Prisma.Sql | string = "l",
+): Prisma.Sql =>
   p.window === null
     ? Prisma.empty
     : Prisma.sql` AND ${Prisma.raw(d)}.year IS NOT NULL AND ${Prisma.raw(d)}.year <= ${
         typeof paperYear === "string"
-          ? Prisma.sql`(SELECT pw.year FROM publication pw WHERE pw.pmid = ${Prisma.raw(paperYear)}.pmid)`
+          ? Prisma.sql`(SELECT ${windowPaperYear(p, "pw")} FROM publication pw WHERE pw.pmid = ${Prisma.raw(paperYear)}.pmid)`
           : paperYear
       } + ${p.window}`;
-const OK_YEAR = Prisma.sql`ok.year`;
+const OK_WYEAR = Prisma.sql`ok.wyear`;
+/** `ok`'s column for `OK_WYEAR`, when a window is set. */
+const okWindowCol = (p: Pick<ReachParams, "window" | "basis">): Prisma.Sql =>
+  p.window === null ? Prisma.empty : Prisma.sql`, MAX(${windowPaperYear(p, "p")}) AS wyear`;
 
 /** View state, not filters: a URL with nothing else is bare. */
 const VIEW_KEYS = new Set(["view", "sort", "order", "dsort", "q", "page", "show", "with", "dir"]);
@@ -638,7 +654,7 @@ function stageSql(stages: readonly StageKey[]): Prisma.Sql {
 /** One `doc` filter, on `p`: the papers that citing document cites, under the
  *  own-work rule (`ownLinkSql`). A clinical study is found by the links' index on its id; any
  *  other document by its level (indexed) and `dedup_key`. */
-function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window">, ref: ReachDocRef): Prisma.Sql {
+function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, ref: ReachDocRef): Prisma.Sql {
   // The level is known here, so the own-work test is that level's flag, or
   // nothing for a level that has none.
   const flag = OWN_FLAG[ref.level];
@@ -679,7 +695,7 @@ export function reachPubSql(p: ReachParams): Prisma.Sql {
         : Prisma.join(p.docRefs.map((ref) => docFilterSql(p, ref)), " ");
   const cutoff = reachWindowCutoff(p);
   return Prisma.sql`${citedPaperSql(p)}
-       ${cutoff === null ? Prisma.empty : Prisma.sql`AND ${articleYearExpr({ basis: p.basis, added: null })} <= ${cutoff}`}
+       ${cutoff === null ? Prisma.empty : Prisma.sql`AND ${windowPaperYear(p, "p")} <= ${cutoff}`}
        ${p.pmid ? Prisma.sql`AND p.pmid = ${p.pmid}` : Prisma.empty}
        ${docs}`;
 }
@@ -800,13 +816,13 @@ export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]>
            MAX(ok.confidence) AS confidence,
            ${Prisma.join(REACH_TYPES.map((t) => Prisma.sql`${LIVE_COUNT[t]} AS ${Prisma.raw(`n_${t}`)}`), ", ")}
       FROM ${okSql(p, {
-        cols: Prisma.sql`, MAX(p.year) AS year, MAX(p.translational_stage) AS stage, MAX(p.translational_stage_confidence) AS confidence`,
+        cols: Prisma.sql`, MAX(p.year) AS year, MAX(p.translational_stage) AS stage, MAX(p.translational_stage_confidence) AS confidence${okWindowCol(p)}`,
       })}
       JOIN publication_citing_document l ON l.pmid = ok.pmid
       JOIN citing_document d ON d.id = l.citing_document_id
      WHERE d.level IN (${Prisma.join(ALL_LEVELS)})
        ${countedLinkSql(p)}
-       ${windowLinkSql(p, "d", OK_YEAR)}
+       ${windowLinkSql(p, "d", OK_WYEAR)}
      GROUP BY ok.pmid`;
   return raw.map((r) => ({
     pmid: r.pmid,
@@ -1347,14 +1363,15 @@ function docGroupsSql(p: ReachParams): Prisma.Sql {
   return Prisma.sql`SELECT STRAIGHT_JOIN d.level AS level, ${UNIT_SQL} AS unit, COUNT(DISTINCT l.pmid) AS papers,
            MIN(${DOC_REP_SQL}) AS rep
       FROM ${okSql(p, {
-        ...(usesRollups(p) ? { cited: citedSql(ROLLUP_COL, types) } : {}),
-        ...(p.window === null ? {} : { cols: Prisma.sql`, MAX(p.year) AS year` }),
+        // The rollups count own work left out; a window only narrows what they call cited.
+        ...(!p.includeOwn ? { cited: citedSql(ROLLUP_COL, types) } : {}),
+        ...(p.window === null ? {} : { cols: okWindowCol(p) }),
       })}
       JOIN publication_citing_document l ON l.pmid = ok.pmid
       JOIN citing_document d ON d.id = l.citing_document_id
      WHERE d.level IN (${Prisma.join(levels)})
        ${countedLinkSql(p)}
-       ${windowLinkSql(p, "d", OK_YEAR)}
+       ${windowLinkSql(p, "d", OK_WYEAR)}
      GROUP BY d.level, unit`;
 }
 
@@ -1526,7 +1543,7 @@ export async function loadReach(
     loadingCounts,
     loadScopeTotal(p),
     p.q && p.view === "publications" && !p.showAll
-      ? searchPublications(p, p.q, usesRollups(p) ? citedSql(ROLLUP_COL, types) : Prisma.sql`1 = 1`)
+      ? searchPublications(p, p.q, !p.includeOwn ? citedSql(ROLLUP_COL, types) : Prisma.sql`1 = 1`)
       : null,
     everything ? loadScopePage(p, opts.limit, offset) : null,
     loadingDocs,
@@ -1665,7 +1682,7 @@ export function describeReachCriteria(
       "Citation window",
       p.window === null
         ? "Any time"
-        : `${reachWindowLabel(p.window)} of publication: a citing document counts only if dated no later than the paper's year plus ${p.window}, and papers published after ${reachWindowCutoff(p)} are left out (too young for the whole window)`,
+        : `${reachWindowLabel(p.window)} of publication: a citing document counts only if dated no later than the paper's year plus ${p.window}, and papers published after ${reachWindowCutoff(p)} are left out (too young for the whole window), as are papers with no publication year`,
     ],
     ["Research area", p.area ? (areaLabel.get(p.area) ?? p.area) : "All"],
     ["Paper (PMID)", p.pmid ?? "All"],
