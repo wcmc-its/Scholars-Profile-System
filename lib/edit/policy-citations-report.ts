@@ -593,6 +593,8 @@ export async function loadPersonCounts(p: PolicyCitationParams): Promise<PersonR
 export type PubDetails = {
   title: string;
   journal: string | null;
+  /** The NLM abbreviation, where stored ("Nat Med"): report 27's one-line metadata. */
+  journalAbbrev?: string | null;
   doi: string | null;
   /** The confirmed, active WCM authors the viewer may see (everyone for a
    *  superuser, their units' people for a unit administrator), in byline order. */
@@ -617,6 +619,7 @@ export async function loadPublicationDetails(
       pmid: string;
       title: string;
       journal: string | null;
+      journal_abbrev: string | null;
       doi: string | null;
       cwid: string;
       preferred_name: string;
@@ -625,7 +628,7 @@ export async function loadPublicationDetails(
       is_last: number | boolean;
     }[]
   >`
-      SELECT p.pmid, p.title, p.journal, p.doi, s.cwid, s.preferred_name, s.role_category, pa.is_first, pa.is_last
+      SELECT p.pmid, p.title, p.journal, p.journal_abbrev, p.doi, s.cwid, s.preferred_name, s.role_category, pa.is_first, pa.is_last
         FROM publication p
         JOIN publication_author pa ON pa.pmid = p.pmid
         JOIN scholar s ON s.cwid = pa.cwid
@@ -635,7 +638,7 @@ export async function loadPublicationDetails(
          ${viewerScopeSql(p)}
        ORDER BY p.pmid, pa.position`;
   for (const r of pubs) {
-    const row = out.get(r.pmid) ?? { title: r.title, journal: r.journal, doi: r.doi, authors: [] };
+    const row = out.get(r.pmid) ?? { title: r.title, journal: r.journal, journalAbbrev: r.journal_abbrev, doi: r.doi, authors: [] };
     out.set(r.pmid, row);
     if (row.authors.some((a) => a.cwid === r.cwid)) continue;
     row.authors.push({

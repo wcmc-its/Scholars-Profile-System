@@ -131,7 +131,7 @@ function answer(text: string, values: unknown[]): unknown[] {
       : [];
   }
   if (text.includes("AS reviews")) return [];
-  if (text.includes("SELECT p.pmid, p.title, p.journal, p.doi, s.cwid")) return [];
+  if (text.includes("SELECT p.pmid, p.title, p.journal, p.journal_abbrev, p.doi, s.cwid")) return [];
   if (text.includes("HAVING COUNT(*) >=")) return [];
   if (text.includes("SELECT COUNT(*) AS n FROM (")) return [{ n: docGroups(p).length }];
   if (text.includes(GROUPED)) {

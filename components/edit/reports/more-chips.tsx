@@ -8,7 +8,16 @@
  */
 import { useState, type ReactNode } from "react";
 
-export function MoreChips({ count, children }: { count: number; children: ReactNode }) {
+export function MoreChips({
+  count,
+  compact = false,
+  children,
+}: {
+  count: number;
+  /** "+2" beside headshots, named for a screen reader. */
+  compact?: boolean;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -16,11 +25,12 @@ export function MoreChips({ count, children }: { count: number; children: ReactN
       <button
         type="button"
         aria-expanded={open}
+        aria-label={compact ? (open ? "Show fewer authors" : `${count.toLocaleString()} more authors`) : undefined}
         onClick={() => setOpen((v) => !v)}
         className="border-border text-apollo-slate rounded-full border px-2.5 py-[3px] text-[13px] leading-[1.3] font-semibold hover:underline"
         data-testid="author-pills-more"
       >
-        {open ? "Show fewer" : `+${count.toLocaleString()} more`}
+        {open ? (compact ? "−" : "Show fewer") : `+${count.toLocaleString()}${compact ? "" : " more"}`}
       </button>
     </>
   );
