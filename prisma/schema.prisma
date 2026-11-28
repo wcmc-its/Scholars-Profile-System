@@ -5665,3 +5665,17 @@ model TranslationalPortfolioAuthorPub {
   @@index([year, stage, isFirst, isLast], map: "translational_portfolio_author_pub_year_idx")
   @@map("translational_portfolio_author_pub")
 }
+
+/// Report 26's (publication, research area) pairs: the distinct
+/// `publication_topic` (pmid, parent_topic_id) pairs at or over
+/// `TOPIC_ACTIVITY_SCORE_FLOOR`, for the publications in
+/// `translational_portfolio_author_pub`. Deduplicated once here because
+/// `publication_topic` has a row per (pmid, author, area). Rebuilt in the same
+/// transaction as that table by etl:translational-portfolio. Nothing reads it yet.
+model TranslationalPortfolioPubArea {
+  pmid String @db.VarChar(32)
+  area String @db.VarChar(128)
+
+  @@id([pmid, area])
+  @@map("translational_portfolio_pub_area")
+}
