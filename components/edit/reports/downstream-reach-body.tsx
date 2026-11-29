@@ -1,6 +1,6 @@
 /**
  * Report 27 — "Downstream reach" body. Report 24's shell (`ReportLayout`,
- * `CitationRail`, `ReportCard`), tabs (`ReportTab`), tables (`TH` / `TD`) for
+ * `ReportCard`) with report 27's own filter panel (`downstream-reach-rail.tsx`), tabs (`ReportTab`), tables (`TH` / `TD`) for
  * Citing documents and People, pager and export button, the neutral stage tag
  * (report 26's `StageTag`) and the public publication modal.
  *
@@ -48,7 +48,6 @@ import { Download } from "lucide-react";
 
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
-  CitationRail,
   ExternalLink,
   LINK,
   Pager,
@@ -57,9 +56,7 @@ import {
   PubMeta,
   ReportTab,
   SearchField,
-  SELECT,
   SortSelect,
-  summarize,
   TD,
   TH,
   Toolbar,
@@ -67,7 +64,6 @@ import {
   type PersonFooter,
 } from "@/components/edit/reports/citation-report-parts";
 import {
-  AtLeastOneChecklist,
   AuthorList,
   PaperTitle,
   RowCitations,
@@ -78,12 +74,13 @@ import {
   connectionsPageCwids,
   loadConnectionsPage,
 } from "@/components/edit/reports/downstream-reach-connections";
-import { RailSection, ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
+import { DownstreamReachRail, reachScopeItems } from "@/components/edit/reports/downstream-reach-rail";
+import { ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
 import { Button } from "@/components/ui/button";
-import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
+import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import {
@@ -117,7 +114,6 @@ import {
   REACH_TYPE_NOUN,
   REACH_TYPE_ORDER,
   REACH_TYPES,
-  REACH_WINDOWS,
   reachAuthorList,
   reachBaselineLabel,
   reachBaselineParams,
@@ -131,12 +127,8 @@ import {
   reachTotal,
   reachTypeCount,
   reachWindowCutoff,
-  reachWindowLabel,
   reachYoungParams,
   resolveReachParams,
-  STAGE_ANY,
-  STAGE_KEYS,
-  stageKeyLabel,
   tickedTypes,
   withReachDocDetails,
   withReachPublicationDetails,
@@ -151,14 +143,12 @@ import {
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
-import { fiscalLabel, loadPersonNames, UNKNOWN_PERSON, yearSpan } from "@/lib/edit/policy-citations-report";
-import { formatRoleCategory } from "@/lib/role-display";
+import { loadPersonNames } from "@/lib/edit/policy-citations-report";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import { cn, htmlToPlainText } from "@/lib/utils";
 
 /** The headline rate: big, and a link like every count. */
 const BIG = "text-[40px] leading-none font-bold tracking-[-0.02em] tabular-nums";
-const RAIL_LEGEND = "mb-1.5 p-0 text-[13px] font-medium";
 const TEST = "downstream-reach";
 
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -182,211 +172,8 @@ function Dash() {
   );
 }
 
-export type ScopeItem = { text: string; title: string; removeHref?: string };
-
-const POSITIONS = ["first", "last", "middle"] as const;
-
-/** "a, b or c". */
-const listJoin = (xs: readonly string[]) =>
-  xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
-/** A label in running text: "Full-time faculty" → "full-time faculty", "MD students" kept. */
-const inline = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
-/** One value by name, several as the first and how many more: "Medicine and 2 more org units". */
-const several = (vs: readonly string[], [one, many]: readonly [string, string]) =>
-  vs.length === 1 ? vs[0] : `${vs[0]} and ${vs.length - 1} more ${vs.length === 2 ? one : many}`;
-
-/**
- * The scope line's items (spec F2): one per active filter, in plain words
- * ("Example Person · first or last author · full-time faculty · published
- * 2020 or later"). A checkbox group is named only when it is narrower than
- * every option (spec E2). A filter with several values is summarized ("3
- * people", "Medicine and 2 more org units"); its `title` has them all. The
- * filters the rail has no control for (a paper, a citing document) carry a
- * link that removes them.
- */
-export function reachScopeItems(
-  p: ReachParams,
-  { units, people, areas }: { units: ReadonlyMap<string, string>; people: ReadonlyMap<string, string>; areas: ReadonlyMap<string, string> },
-  href: (q: string) => string,
-): ScopeItem[] {
-  const out: ScopeItem[] = [];
-  const add = (text: string, title: string, removeQuery?: string) =>
-    out.push({ text, title, ...(removeQuery ? { removeHref: href(removeQuery) } : {}) });
-  const unit = (u: string) => units.get(u) ?? u;
-  if (p.scope !== null) {
-    const v = p.scope.map(unit);
-    add(`within ${several(v, ["unit", "units"])}`, `Your units: ${v.join("; ")}`);
-  }
-  if (p.people.length > 0) {
-    const v = p.people.map((c) => people.get(c) ?? `${UNKNOWN_PERSON} (${c})`);
-    add(v.length === 1 ? v[0] : v.length === 2 ? `${v[0]} and ${v[1]}` : `${v.length} people`, `People: ${v.join("; ")}`);
-  }
-  const positions = POSITIONS.filter((k) => p.positions.includes(k));
-  if (positions.length > 0 && positions.length < POSITIONS.length) {
-    add(`${listJoin(positions)} author`, `Author position: ${listJoin(positions)}`);
-  }
-  if (p.types.length > 0) {
-    const v = p.types.map((t) => formatRoleCategory(t) ?? t);
-    add(v.length === 1 ? inline(v[0]) : `${v.length} person types`, `Person types: ${v.join("; ")}`);
-  }
-  const unitGroups: [(u: string) => boolean, string, readonly [string, string]][] = [
-    [(u) => u.startsWith("dept:") || u.startsWith("div:"), "Org units", ["org unit", "org units"]],
-    [(u) => u.startsWith("center:"), "Centers", ["center", "centers"]],
-    [(u) => u.startsWith("inst:"), "Primary institutions", ["primary institution", "primary institutions"]],
-  ];
-  for (const [inGroup, label, nouns] of unitGroups) {
-    const v = p.units.filter(inGroup).map(unit);
-    if (v.length > 0) add(several(v, nouns), `${label}: ${v.join("; ")}`);
-  }
-  const published = yearSpan(p.from, p.to, fiscalLabel(p));
-  if (published) add(`published ${published}`, `Published: ${published}`);
-  if (p.stages.length > 0) {
-    add(
-      `stage ${p.stages.map((k) => (k === "none" ? "no stage" : k)).join(", ")}`,
-      `Stage of the cited paper: ${p.stages.map(stageKeyLabel).join("; ")}`,
-    );
-  }
-  if (p.area) {
-    const a = areas.get(p.area) ?? p.area;
-    add(a, `Research area: ${a}`);
-  }
-  if (p.ctypes.length > 0) {
-    const v = REACH_TYPES.filter((t) => p.ctypes.includes(t)).map((t) => REACH_TYPE_LABEL[t]);
-    add(`citing types: ${v.map(inline).join(", ")}`, `Citing types: ${v.join("; ")}`);
-  }
-  if (p.includeOwn) add("including the authors' own work", "Authors' own work: counted");
-  if (p.window !== null) {
-    add(`citations within ${p.window} years`, `Cited within ${p.window} years of publication`);
-  }
-  if (p.pmid) add(`paper PMID ${p.pmid}`, `Paper: PMID ${p.pmid}`, reachQueryString(p, { pmid: null }));
-  for (const id of p.docs) {
-    const ref = p.docRefs?.find((r) => r.id === id);
-    const title = ref ? htmlToPlainText(ref.title, 80) : "Unknown citing document";
-    add(`cited by \u201c${title}\u201d`, `Cited by: ${title}`, reachQueryString(p, { docs: p.docs.filter((d) => d !== id) }));
-  }
-  if (p.showAll) add("every publication in scope, cited or not", "Listing: every publication in scope");
-  return out;
-}
-
-type RailProps = {
-  basePath: string;
-  params: ReachParams;
-  facets: DataQualityFacets;
-  labels: ReadonlyMap<string, string>;
-  areas: { id: string; label: string }[];
-  /** A name for every ticked person (`loadPersonNames`). */
-  names: ReadonlyMap<string, string>;
-  resetHref: string | null;
-};
-
-function Rail({ basePath, params, facets, labels, areas, names, resetHref }: RailProps) {
-  return (
-    <CitationRail
-      basePath={basePath}
-      testId={TEST}
-      params={params}
-      facets={facets}
-      labels={labels}
-      resetHref={resetHref}
-      counts={false}
-      hidden={
-        <>
-          <input type="hidden" name="view" value={params.view} />
-          <input type="hidden" name="sort" value={params.sort} />
-          {params.cby && <input type="hidden" name="cby" value={params.cby} />}
-          {params.grp && <input type="hidden" name="grp" value={params.grp} />}
-          {params.showReviews && <input type="hidden" name="rev" value="1" />}
-          <input type="hidden" name="dsort" value={params.docSort} />
-          {params.q && <input type="hidden" name="q" value={params.q} />}
-          {params.pmid && <input type="hidden" name="pmid" value={params.pmid} />}
-          {params.docs.map((d) => (
-            <input key={d} type="hidden" name="doc" value={d} />
-          ))}
-          {params.showAll && <input type="hidden" name="show" value="all" />}
-          {params.view === "connections" && params.with && (
-            <>
-              <input type="hidden" name="with" value={params.with} />
-              <input type="hidden" name="dir" value={params.dir} />
-            </>
-          )}
-          {/* The form was submitted: no stage ticked (no JS) then means every stage. */}
-          <input type="hidden" name="stage" value={STAGE_ANY} />
-          {/* Sent always; the ticked box below adds "out", which wins. */}
-          <input type="hidden" name="own" value="in" />
-        </>
-      }
-      citing={{
-        title: "Downstream citations",
-        help: "Which citing documents are counted, and which papers they are counted for.",
-        children: (
-          <>
-            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3" data-testid={`${TEST}-ctype`}>
-              <legend className={RAIL_LEGEND}>Citing type</legend>
-              <AtLeastOneChecklist
-                name="ctype"
-                options={REACH_TYPES.map((t) => ({ value: t, label: REACH_TYPE_LABEL[t] }))}
-                selected={tickedTypes(params)}
-              />
-              <label className="border-apollo-rail-border mt-3 flex cursor-pointer items-center gap-2 border-t pt-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  name="own"
-                  value="out"
-                  defaultChecked={!params.includeOwn}
-                  className="accent-apollo-maroon size-4"
-                  data-testid={`${TEST}-own`}
-                />
-                Leave out the authors&rsquo; own work
-              </label>
-            </fieldset>
-            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3">
-              <legend className={RAIL_LEGEND}>Citation window</legend>
-              <select
-                name="win"
-                defaultValue={params.window ?? ""}
-                aria-label="Citation window"
-                className={SELECT}
-                data-testid={`${TEST}-window`}
-              >
-                <option value="">Any time</option>
-                {REACH_WINDOWS.map((w) => (
-                  <option key={w} value={w}>
-                    {reachWindowLabel(w)} of publication
-                  </option>
-                ))}
-              </select>
-            </fieldset>
-            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3" data-testid={`${TEST}-stage`}>
-              <legend className={RAIL_LEGEND}>Stage of the cited paper</legend>
-              <AtLeastOneChecklist
-                name="stage"
-                options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
-                selected={params.stages.length > 0 ? params.stages : STAGE_KEYS}
-              />
-            </fieldset>
-            <RailSection
-              label="Research area"
-              summary={summarize(params.area ? [areas.find((a) => a.id === params.area)?.label ?? params.area] : [])}
-              testId={`${TEST}-area`}
-            >
-              <select name="area" defaultValue={params.area ?? ""} aria-label="Research area" className={SELECT}>
-                <option value="">Any</option>
-                {areas.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-            </RailSection>
-          </>
-        ),
-      }}
-      personOptions={params.people.map((c) => ({ value: c, label: names.get(c) ?? UNKNOWN_PERSON }))}
-      personNote="Pick a person from the People tab, or from an author's card on a paper."
-      personSearch={false}
-    />
-  );
-}
+// The scope line and the panel share their words (`downstream-reach-rail.tsx`).
+export { reachScopeItems, type ScopeItem } from "@/components/edit/reports/downstream-reach-rail";
 
 /** The row's most notable citing document (spec C): its kind, then the
  *  registry id, phase and status, or the patent number, journal or issuing
@@ -648,7 +435,8 @@ export async function renderDownstreamReachReport({
   const labels = unitLabels(facets);
   const areaLabel = new Map(areas.map((a) => [a.id, a.label]));
   const href = (q: string) => `${basePath}?${q}`;
-  const scope = reachScopeItems(params, { units: labels, people: names, areas: areaLabel }, href);
+  const reachLabels = { units: labels, people: names, areas: areaLabel };
+  const scope = reachScopeItems(params, reachLabels, href);
   /** The list behind each number (`reachLinks`). */
   const links = reachLinks(params);
   const baselineLinks = reachLinks(reachBaselineParams(params));
@@ -661,13 +449,12 @@ export async function renderDownstreamReachReport({
     );
   const resetHref = isReachDefault(params) ? null : view === "publications" ? basePath : href(`view=${view}`);
   const rail = (
-    <Rail
+    <DownstreamReachRail
       basePath={basePath}
       params={params}
       facets={facets}
-      labels={labels}
+      labels={reachLabels}
       areas={areas}
-      names={names}
       resetHref={resetHref}
     />
   );

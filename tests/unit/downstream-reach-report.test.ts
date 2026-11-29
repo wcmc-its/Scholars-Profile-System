@@ -86,6 +86,7 @@ import {
   reachYoungParams,
   loadReachBaseline,
   reachBaselineParams,
+  reachBaselineLabel,
   REACH_GROUPS,
   REACH_PAPER_DOCS_LIMIT,
   REACH_TYPE_ORDER,
@@ -141,7 +142,8 @@ const units = (over: Record<string, { code: string }[]> = {}) => ({
 // The in-memory dataset
 // ---------------------------------------------------------------------------
 
-type Scholar = { cwid: string; name: string; dept: string; active: boolean };
+/** `org`: the primary affiliation (`primary_org_code`). */
+type Scholar = { cwid: string; name: string; dept: string; org?: string; active: boolean };
 type Doc = { id: number; level: string; dedupKey: string; year: number | null; title: string; application?: boolean };
 type Pub = {
   pmid: string;
@@ -155,7 +157,7 @@ type Pub = {
 
 const SCHOLARS: Scholar[] = [
   { cwid: "aaa1001", name: "Ada Example", dept: "N1", active: true },
-  { cwid: "bbb1002", name: "Ben Sample", dept: "N2", active: true },
+  { cwid: "bbb1002", name: "Ben Sample", dept: "N2", org: "INST2", active: true },
   { cwid: "ccc1003", name: "Cy Former", dept: "N1", active: false },
   { cwid: "ddd1004", name: "Di Placeholder", dept: "N2", active: true },
 ];
@@ -232,6 +234,7 @@ function matchingAuthors(pub: Pub, p: ReachParams, positions = p.positions, peop
     if (!s || !s.active || a.confirmed === false) return false;
     if (p.scope !== null && !inUnits(s, p.scope)) return false;
     if (p.units.length > 0 && !inUnits(s, p.units)) return false;
+    if (p.inst !== null && (s.org ?? "INST1") !== p.inst) return false;
     if (people.length > 0 && !people.includes(a.cwid)) return false;
     return positions.length === 0 || positions.includes(a.position);
   });
@@ -242,7 +245,7 @@ function pubLevel(pub: Pub, p: ReachParams): boolean {
   const cutoff = reachWindowCutoff(p);
   if (cutoff !== null && pub.year > cutoff) return false;
   if (p.stages.length > 0 && !p.stages.includes(stageKeyOf(pub.stage, pub.confidence))) return false;
-  if (p.area && pub.area !== p.area) return false;
+  if (p.areas.length > 0 && !(pub.area && p.areas.includes(pub.area))) return false;
   if (p.pmid && pub.pmid !== p.pmid) return false;
   if (p.docs.length > 0) {
     if (!p.docRefs || p.docRefs.length !== p.docs.length) return false;
@@ -461,7 +464,8 @@ describe("parseReachParams", () => {
       stages: ["T0", "T1"],
       ctypes: [],
       includeOwn: false,
-      area: null,
+      areas: [],
+      inst: null,
       pmid: null,
       docs: [],
       showAll: false,
@@ -537,7 +541,7 @@ describe("parseReachParams", () => {
       stages: ["T0"],
       ctypes: ["clinical", "patent"],
       includeOwn: true,
-      area: "area_a",
+      areas: ["area_a"],
       pmid: "101",
       docs: [7],
       showAll: true,
@@ -548,7 +552,7 @@ describe("parseReachParams", () => {
       page: 4,
     });
     expect(parse("area=bad%20area&pmid=12a&view=inventions&sort=ranked&dsort=x&page=-2")).toMatchObject({
-      area: null,
+      areas: [],
       pmid: null,
       view: "publications",
       sort: "reach",
@@ -750,8 +754,41 @@ describe("where the counts come from", () => {
 
   it("research area is report 26's rule: the area score floor on publication_topic", () => {
     const { text, values } = flat(reachPubSql({ ...parse("area=area_a"), scope: null }));
-    expect(text).toContain("pt_a.parent_topic_id = ? AND pt_a.score >= ?");
+    expect(text).toContain("pt_a.parent_topic_id IN (?) AND pt_a.score >= ?");
     expect(values).toEqual(expect.arrayContaining(["area_a", 0.3]));
+  });
+
+  it("several research areas: a paper in any of them", () => {
+    const { text, values } = flat(reachPubSql({ ...parse("area=area_a&area=area_b&area=area_a"), scope: null }));
+    expect(text).toContain("pt_a.parent_topic_id IN (?,?) AND pt_a.score >= ?");
+    expect(values).toEqual(expect.arrayContaining(["area_a", "area_b"]));
+  });
+
+  it("the primary affiliation is ANDed with the org units, on the scholar; an old unit=inst: link is read as it", async () => {
+    expect(parse("unit=dept:N1&unit=inst:INST2")).toMatchObject({ units: ["dept:N1"], inst: "INST2" });
+    expect(parse("inst=INST1&unit=inst:INST2").inst).toBe("INST1");
+    // Report 26's code rule: a code may hold a space, and round-trips.
+    expect(parse("inst=AB%20CD").inst).toBe("AB CD");
+    expect(parse("unit=inst:AB%20CD").inst).toBe("AB CD");
+    expect(parse(reachQueryString(parse("inst=AB%20CD"))).inst).toBe("AB CD");
+    expect(parse("inst=AB%3BCD").inst).toBeNull();
+    cur = { ...parse("unit=dept:N1&inst=INST2"), scope: null };
+    await loadScopeTotal(cur);
+    const { text, values } = calls().at(-1)!;
+    // Two clauses, not one OR: a scholar of N1 AND at INST2.
+    expect(text).toContain("AND (s.dept_code IN (?)) AND (s.primary_org_code IN (?))");
+    expect(values).toEqual(expect.arrayContaining(["N1", "INST2"]));
+  });
+
+  it("the baseline keeps the primary affiliation, and its label names it", () => {
+    const p = { ...parse("area=area_a&inst=INST2"), scope: null };
+    expect(reachBaselineParams(p)).toMatchObject({ areas: [], units: [], inst: "INST2" });
+    expect(reachBaselineLabel(p)).toBe("INST2 overall");
+    expect(reachBaselineLabel({ scope: null, inst: null })).toBe("WCM overall");
+    expect(reachBaselineLabel({ scope: ["dept:N1"], inst: "INST2" })).toBe("All your units at INST2");
+    expect(reachBaselineLabel({ scope: ["dept:N1"], inst: null })).toBe("All your units");
+    // An affiliation alone: the baseline would be the selection itself, so none is shown.
+    expect(hasReachBaseline(parse("inst=INST2"))).toBe(false);
   });
 
   it("own work included: a live aggregate, driven from the publications in scope, never from the links", async () => {
@@ -1076,6 +1113,9 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
   ["every stage, any year", "stage=any", SUPER, {}],
   ["two citing types", "ctype=clinical&ctype=patent&from=2020", SUPER, {}],
   ["one research area", "area=area_a&stage=any", SUPER, {}],
+  ["two research areas, a paper in either", "area=area_a&area=area_b&stage=any", SUPER, {}],
+  ["a primary affiliation", "inst=INST2&stage=any", SUPER, {}],
+  ["every person type and author position ticked: no filter", "type=any&type=full_time_faculty&pos=first&pos=last&pos=middle&stage=any", SUPER, {}],
   ["a 3-year citation window", "stage=any&win=3", SUPER, {}],
   ["a 5-year window, own work included", "stage=any&win=5&own=in", SUPER, {}],
   ["a unit administrator's view", "stage=any", ADMIN, { departments: [{ code: "N2" }] }],
@@ -1597,6 +1637,31 @@ describe("scope narrowing", () => {
     expect(criteria.get("Authors' own work")).toBe("Counted");
     expect(criteria.get("Cited by (citing document)")).toBe("Example method");
   });
+
+  it("several research areas and a primary affiliation: a chip each, and the Criteria sheet names them all", () => {
+    const p = { ...parse("area=area_a&area=area_b&inst=INST2&stage=any"), scope: null };
+    const labels = new Map([["inst:INST2", "Example Institution"]]);
+    const areas = new Map([["area_a", "Example area"], ["area_b", "Second area"]]);
+    const chips = reachChips(p, labels, new Map(), areas);
+    expect(chips.map((c) => `${c.group}: ${c.value}`)).toEqual([
+      "Research area: Example area",
+      "Research area: Second area",
+      "Primary affiliation: Example Institution",
+    ]);
+    // Removing one area keeps the other.
+    expect(parse(chips[0].removeQuery!)).toMatchObject({ areas: ["area_b"], inst: "INST2" });
+    const criteria = new Map(describeReachCriteria(p, new Date(0), labels, areas));
+    expect(criteria.get("Research area")).toBe("Any of: Example area; Second area");
+    expect(criteria.get("Primary affiliation")).toBe("Example Institution");
+    expect(new Map(describeReachCriteria({ ...parse(), scope: null }, new Date(0))).get("Primary affiliation")).toBe("All");
+  });
+
+  it("every person type or author position ticked is no filter: the same URL as none", () => {
+    expect(parse("type=any&type=full_time_faculty").types).toEqual([]);
+    expect(parse("type=full_time_faculty").types).toEqual(["full_time_faculty"]);
+    expect(parse("pos=first&pos=last&pos=middle").positions).toEqual([]);
+    expect(isReachDefault(parse("pos=first&pos=last&pos=middle&type=any&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(true);
+  });
 });
 
 describe("the Publications listing (spec F3)", () => {
@@ -2014,7 +2079,8 @@ describe("the Bibliometrics tab's Downstream reach block", () => {
         to: null,
         basis: "cy",
         includeOwn: false,
-        area: null,
+        areas: [],
+        inst: null,
         view: "publications",
         showAll: false,
       });
@@ -2103,7 +2169,8 @@ describe("the portfolio report's Downstream reach tile", () => {
     const cited = parse(qsOf(t.citedHref));
     expect(cited).toMatchObject({
       units: ["dept:N1"],
-      area: "area_a",
+      areas: ["area_a"],
+      inst: null,
       from: 2021,
       to: 2023,
       basis: "cy",
@@ -2169,22 +2236,37 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("is absent with more than one research area ticked (report 27 takes one)", async () => {
+  it("carries several research areas, as report 27 takes several (a paper in any)", async () => {
     const two = "area=area_a&area=area_b&from=2020&to=2024";
     expect(portfolio(two).areas).toEqual(["area_a", "area_b"]);
-    expect(portfolioReachParams(portfolio(two))).toBeNull();
-    expect(await loadPortfolioReachTile(portfolio(two), SUPER)).toBeNull();
-    expect(h.queryRaw).not.toHaveBeenCalled();
+    const t = (await tile(two))!;
+    expect(parse(qsOf(t.citedHref)).areas).toEqual(["area_a", "area_b"]);
+    expect(await listLength(qsOf(t.citedHref))).toBe(t.cited);
+    expect(await listLength(qsOf(t.totalHref))).toBe(t.total);
+    // area_b has no paper: the same as area_a alone.
+    expect(t).toMatchObject({ cited: (await tile("area=area_a&from=2020&to=2024"))!.cited });
   });
 
   it("carries a person type to report 27, which takes the same type filter", () => {
     expect(portfolioReachParams(portfolio("unit=dept:N1&type=full_time_faculty&from=2020&to=2024"))?.types).toEqual(["full_time_faculty"]);
   });
 
-  it("is absent under a primary institution filter (report 27 would OR it with the unit)", async () => {
-    const inst = "unit=dept:N1&inst=HSS&from=2020&to=2024";
-    expect(portfolioReachParams(portfolio(inst))).toBeNull();
-    expect(await loadPortfolioReachTile(portfolio(inst), SUPER)).toBeNull();
+  it("carries one primary institution as report 27's primary affiliation, ANDed with the unit", async () => {
+    const inst = "unit=dept:N2&inst=INST2&from=2020&to=2024";
+    const t = (await tile(inst))!;
+    expect(parse(qsOf(t.citedHref))).toMatchObject({ units: ["dept:N2"], inst: "INST2" });
+    expect(await listLength(qsOf(t.citedHref))).toBe(t.cited);
+    expect(await listLength(qsOf(t.totalHref))).toBe(t.total);
+    // N2's papers are Ben Sample's, and he is at INST2: the affiliation narrows nothing here.
+    expect(t).toEqual({ ...(await tile("unit=dept:N2&from=2020&to=2024"))!, citedHref: t.citedHref, totalHref: t.totalHref });
+    // Another institution: nobody in N2 is there.
+    expect(await tile("unit=dept:N2&inst=INST1&from=2020&to=2024")).toMatchObject({ cited: 0, total: 0 });
+  });
+
+  it("is absent under two primary institutions (report 27 takes one)", async () => {
+    const two = "unit=dept:N1&inst=HSS&inst=INST2&from=2020&to=2024";
+    expect(portfolioReachParams(portfolio(two))).toBeNull();
+    expect(await loadPortfolioReachTile(portfolio(two), SUPER)).toBeNull();
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 });
