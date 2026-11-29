@@ -96,10 +96,12 @@ export type ScholarReach = {
 export const SCHOLAR_REACH_NOTE =
   "Counts every publication this scholar is a confirmed author of: any publication type, translational stage, author position and year. A publication counts when at least one document of that kind cites it. Clinical studies and registered trials by the publication's own authors are not counted. Each number opens its list in the Downstream reach report.";
 
-/** The scope of the block: one scholar, every stage, any author position, all
- *  years, the authors' own work left out (the report's default). */
+/** The scope of the block: one scholar of any person type (`type=any`, not
+ *  the report's full-time faculty default, so a postdoc's links are not
+ *  empty), every stage, any author position, all years, the authors' own work
+ *  left out (the report's default). */
 export function scholarReachParams(cwid: string): ReachParams | null {
-  return expressible({ ...base(), people: [cwid], stages: [], from: null, to: null });
+  return expressible({ ...base(), types: [], people: [cwid], stages: [], from: null, to: null });
 }
 
 /**
@@ -182,12 +184,14 @@ export type ScholarSharedReach = {
 };
 
 /** The box's scope: report 27's defaults (its stages and years, every citing
- *  type, the "At least" threshold), this scholar as the Person filter, on the
+ *  type, the "At least" threshold) but any person type (`type=any`, not the
+ *  report's full-time faculty default, so a colleague of any type counts, as
+ *  the block's own links do), this scholar as the Person filter, on the
  *  Shared reach view. Not every stage and year: pairs are found from every
  *  WCM paper in scope (who can be a partner), and report 27 refuses that
  *  above `SHARED_REACH_PAPER_CEILING`, which every stage and year is far over. */
 export function scholarSharedParams(cwid: string): ReachParams | null {
-  return expressible({ ...base(), people: [cwid], view: "shared" });
+  return expressible({ ...base(), types: [], people: [cwid], view: "shared" });
 }
 
 /** "T0 or T1", "every stage"; "2020 or later", "any year". */
@@ -305,6 +309,8 @@ export type PortfolioReachTile = {
  * Report 26's filters as report 27 params: the same units, years and research
  * area, stages T0 and T1, citing type clinical. Each portfolio filter has a
  * report 27 form:
+ *   - `type` (person type): the same values; none picked is every type
+ *     (`type=any` on the link), not report 27's full-time faculty default;
  *   - `unit` (department, division, center): the same who-filter vocabulary;
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
  *   - `area` (several): the same clause on `publication_topic`, a paper in
@@ -312,7 +318,7 @@ export type PortfolioReachTile = {
  *   - `inst` (one): the primary affiliation, the same clause on the scholar,
  *     ANDed with the units as on report 26;
  *   - `cwid`: that scholar's first- or senior-author publications
- *     (`person` plus `pos=first&pos=last`);
+ *     (`person` plus `pos=either`);
  *   - record type: both reports count publications only.
  * The page's stage pick is not carried: the tile is about T0 and T1 whatever
  * is picked, as the page's own totals ignore the pick. null when the link

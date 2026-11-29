@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   scope: { value: null as string[] | null },
   access: vi.fn(),
   baseline: vi.fn(),
+  outside: vi.fn(async (): Promise<string[]> => []),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -45,6 +46,7 @@ vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   withReachDocDetails: h.docs,
   loadModalHidden: h.hidden,
   loadReachBaseline: h.baseline,
+  loadPeopleOutsideTypes: h.outside,
   loadReachAreas: async () => [{ id: "area_a", label: "Example area" }],
 }));
 vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
@@ -175,6 +177,7 @@ async function page(query: Record<string, string | string[]> = {}) {
     <>
       <div data-testid="subtitle">{out.subtitle}</div>
       <div data-testid="aside">{out.aside}</div>
+      <div data-testid="menu">{out.menu}</div>
       {out.main}
     </>,
   );
@@ -274,7 +277,8 @@ describe("report 27 page", () => {
     h.baseline.mockResolvedValue({ reach: 3100, scope: 10000 });
     const view = await page({ area: "area_a", unit: "dept:N1", basis: "cy" });
     const base = view.getByTestId("downstream-reach-baseline");
-    expect(base.textContent).toBe("WCM overall: 31% (3,100 of 10,000)");
+    // The baseline keeps the person type, and its label says so.
+    expect(base.textContent).toBe("WCM overall, full-time faculty: 31% (3,100 of 10,000)");
     const links = reachLinks({ ...paramsOf("area=area_a&unit=dept:N1&basis=cy"), areas: [], units: [] });
     const [n, m] = within(base).getAllByRole("link");
     // The headline's rule: the first reach group.
@@ -284,7 +288,7 @@ describe("report 27 page", () => {
     expectEveryNumberLinked(base);
     cleanup();
     h.scope.value = ["dept:N1"];
-    expect((await page({ area: "area_a", basis: "cy" })).getByTestId("downstream-reach-baseline").textContent).toContain("All your units: 31%");
+    expect((await page({ area: "area_a", basis: "cy" })).getByTestId("downstream-reach-baseline").textContent).toContain("All your units, full-time faculty: 31%");
   });
 
   it("a citation window: the rail's pick, the scope line, the left-out papers linked, and the years behind a disclosure", async () => {
@@ -814,7 +818,9 @@ describe("report 27 page", () => {
   it("the People view (spec G2): one row per person, the share cited beyond reviews, N of M, a bar, and chips; no table", async () => {
     h.reach.mockResolvedValue(data({ pubs: [], people: [PERSON], peopleTotal: 1 }));
     h.pubs.mockResolvedValue([]);
-    const view = await page({ view: "people", basis: "cy" });
+    // Every person type: the row names its person type (spec G2 leaves it out
+    // only while the scope line names one type, as the default does).
+    const view = await page({ view: "people", type: "any", basis: "cy" });
     expect(view.getByTestId("downstream-reach-view-people").textContent).toBe("People (1)");
     expect(view.getByTestId("downstream-reach-people").querySelector("table, th")).toBeNull();
     const row = view.getByTestId("downstream-reach-person-row");
@@ -824,7 +830,7 @@ describe("report 27 page", () => {
     expect(card.textContent).toBe("Example Person");
     expect(within(row).getByText("abc1001").className).toContain("font-mono");
     expect(row.textContent).toContain("Department of Examples · Full-time faculty · abc1001 · 20 papers in scope");
-    const links = reachLinks(paramsOf("view=people&basis=cy"));
+    const links = reachLinks(paramsOf("view=people&type=any&basis=cy"));
     // 7 of 20: 35%, both numbers links to their lists.
     expect(row.textContent).toContain("35%");
     expect(row.textContent).toContain("7 of 20 cited beyond reviews");
@@ -834,7 +840,7 @@ describe("report 27 page", () => {
       expect(a.getAttribute("href")).toBe(`${BASE}?${links.personScope("abc1001")}`);
     }
     const beyondQ = queryOf(label("7 papers by Example Person cited beyond reviews").getAttribute("href"));
-    expect([beyondQ.getAll("person"), beyondQ.getAll("pos"), beyondQ.get("grp")]).toEqual([["abc1001"], ["first", "last"], "reach"]);
+    expect([beyondQ.getAll("person"), beyondQ.getAll("pos"), beyondQ.get("grp")]).toEqual([["abc1001"], ["either"], "reach"]);
     expect(within(row).getByTestId("downstream-reach-person-bar").getAttribute("aria-label")).toBe(
       "7 papers cited beyond reviews, 2 cited only by systematic reviews, 11 not cited downstream, of 20 in scope",
     );
@@ -989,7 +995,7 @@ describe("report 27 page", () => {
     expect(within(person).getByRole("combobox").getAttribute("name")).toBeNull();
   });
 
-  it("the rail: citing type, own work, stage and research area, and no counts beside any option", async () => {
+  it("the rail: citing type, own work, report 9's stage, position and person facets, and research area", async () => {
     const view = await page({ person: ["abc1001"], area: ["area_a"], basis: "cy" });
     const rail = within(view.getAllByTestId("downstream-reach-rail")[0]);
     const boxes = (testId: string) =>
@@ -1004,26 +1010,27 @@ describe("report 27 page", () => {
       ["ctype", "patent", true],
     ]);
     expect(rail.getByTestId<HTMLInputElement>("downstream-reach-own").checked).toBe(true);
+    // Report 9's facets: no "All" box, none checked = all.
     expect(boxes("downstream-reach-stage")).toEqual([
-      ["", "on", false],
       ["stage", "T0", true],
       ["stage", "T1", true],
       ["stage", "T2", false],
       ["stage", "T3-4", false],
       ["stage", "none", false],
     ]);
-    // Author position and person type are checkbox groups too, all ticked when unfiltered.
-    expect(boxes("downstream-reach-position")).toEqual([
-      ["", "on", true],
-      ["pos", "first", true],
-      ["pos", "last", true],
-      ["pos", "middle", true],
+    // Author position is report 9's radio group; the default is any position.
+    expect(
+      [...rail.getByTestId("downstream-reach-position").querySelectorAll<HTMLInputElement>('input[type="radio"]')].map(
+        (i) => [i.name, i.value, i.checked],
+      ),
+    ).toEqual([
+      ["pos", "any", true],
+      ["pos", "first", false],
+      ["pos", "last", false],
+      ["pos", "either", false],
     ]);
-    // Person type's "All" box is sent while ticked: the parser cannot know every type.
-    expect(boxes("downstream-reach-person-type")).toEqual([
-      ["type", "any", true],
-      ["type", "full_time_faculty", true],
-    ]);
+    // Person type: the full-time faculty default ticked.
+    expect(boxes("downstream-reach-person-type")).toEqual([["type", "full_time_faculty", true]]);
     const form = rail.getByTestId("downstream-reach-filters");
     const hidden = (name: string) =>
       [...form.querySelectorAll<HTMLInputElement>(`input[type="hidden"][name="${name}"]`)].map((i) => i.value);
@@ -1038,9 +1045,13 @@ describe("report 27 page", () => {
     expect(within(person).getByTestId("downstream-reach-person-tag").textContent).toBe("Example Person");
     expect(within(person).getByRole("button", { name: "Remove Example Person" })).toBeTruthy();
     expect(within(rail.getByTestId("downstream-reach-area")).getByTestId("downstream-reach-area-tag").textContent).toBe("Example area");
-    // No number beside any option: units and person types carry counts on reports 24 and 25.
+    // Report 9's counts of active people beside the person facets' options, under "People";
+    // none beside citing type, author position or research area.
     // (The stage group's digits are stage names: T0, T3-4.)
-    for (const id of ["org-unit", "person-type", "ctype", "position", "area"]) {
+    for (const id of ["org-unit", "person-type"]) {
+      expect(rail.getByTestId(`downstream-reach-${id}`).textContent, id).toMatch(/People.*\d/);
+    }
+    for (const id of ["ctype", "position", "area"]) {
       expect(rail.getByTestId(`downstream-reach-${id}`).textContent, id).not.toMatch(/\d/);
     }
   });
@@ -1050,9 +1061,9 @@ describe("report 27 page", () => {
     const rail = within(view.getAllByTestId("downstream-reach-rail")[0]);
     expect(rail.getByTestId<HTMLInputElement>("downstream-reach-own").checked).toBe(false);
     expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("including the authors' own work");
-    // Every stage: the stage group is all ticked, and the scope line names no stage (spec E2).
+    // Every stage: report 9's "none checked = all", and the scope line names no stage.
     const stage = rail.getByTestId("downstream-reach-stage");
-    expect([...stage.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((i) => i.checked)).toBe(true);
+    expect([...stage.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].some((i) => i.checked)).toBe(false);
     expect(view.getByTestId("downstream-reach-scope-line").textContent).not.toContain("Stage:");
     // Nor all five citing types.
     expect(view.getByTestId("downstream-reach-scope-line").textContent).not.toContain("Citing type");
@@ -1119,6 +1130,28 @@ describe("report 27 page", () => {
     expect(view.getByTestId("downstream-reach-download-note").textContent).toBe(
       "Publications, Citing documents, People and Criteria sheets",
     );
+    // The title row holds Export; the list of sheets rides the header's ⋯ menu (`ReportHeader` compact).
+    expect(view.getByTestId("aside").textContent).toBe("Export");
+    expect(within(view.getByTestId("menu")).getByTestId("downstream-reach-download-note")).toBeTruthy();
+    // The export carries the page's person type: the default, or every type said out loud.
+    expect(q.getAll("type")).toEqual(["full_time_faculty"]);
+    cleanup();
+    const any = await page({ type: "any", basis: "cy" });
+    expect(queryOf(any.getByTestId("downstream-reach-download").getAttribute("href")).getAll("type")).toEqual(["any"]);
+  });
+
+  it("the default person type: the scope line names it, Reset is offered only away from it, and People rows leave it out", async () => {
+    h.reach.mockResolvedValue(data({ pubs: [], people: [PERSON], peopleTotal: 1 }));
+    h.pubs.mockResolvedValue([]);
+    const view = await page({ view: "people" });
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("full-time faculty");
+    // One type named in the scope line: the row does not repeat it (spec G2).
+    expect(view.getByTestId("downstream-reach-person-row").textContent).toContain("Department of Examples · abc1001");
+    expect(view.queryByRole("link", { name: "Reset to defaults" })).toBeNull();
+    cleanup();
+    const any = await page({ view: "people", type: "any", basis: "cy" });
+    expect(any.getByTestId("downstream-reach-scope-line").textContent).not.toContain("full-time faculty");
+    expect(any.getAllByRole("link", { name: "Reset to defaults" }).length).toBeGreaterThan(0);
   });
 
   it("the note states the counting rule, the people rule, the stage caveat and the sources", async () => {

@@ -80,7 +80,7 @@ import type { EditSession } from "@/lib/auth/superuser";
 import { issuingBody } from "@/lib/citations/issuing-bodies";
 import { trialDisplay } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
-import { NO_STAGE_LABEL, STAGE_NOT_LOW } from "@/lib/edit/article-count-report";
+import { NO_STAGE_LABEL, STAGE_NOT_LOW, type AuthorPosition } from "@/lib/edit/article-count-report";
 import { parseRep } from "@/lib/edit/patent-citations-report";
 import { personFilterSql } from "@/lib/edit/person-filter";
 import {
@@ -558,9 +558,40 @@ export const peopleKey = (people: readonly string[]): string => [...people].sort
 
 /** Research areas one URL can carry (report 26's cap). */
 export const MAX_REACH_AREAS = 50;
-/** The rail's "All" box on Person type: every type ticked is no filter, as
- *  the full list of types is the facet's, not a constant the parser knows. */
+/** Every person type: what the rail's Person type list means with none
+ *  ticked, and what older links (its retired "All" box) say. The canonical
+ *  query string carries it whenever no type is picked, since a URL with no
+ *  `type` gets `DEFAULT_REACH_TYPES`. */
 export const TYPE_ANY = "any";
+/** The value of the hidden `type` input the rail always sends beside the
+ *  Person type boxes: empty, so the type filter drops it, but the key says the
+ *  group was submitted (`parseReachParams`). */
+export const TYPE_SENT = "";
+/** Person type when the URL names none (Paul, 2026-11-29): full-time
+ *  faculty. Every door that means anyone says `type=any`
+ *  (`downstream-reach-entry.ts`, `reachQueryString`). */
+export const DEFAULT_REACH_TYPES: readonly string[] = ["full_time_faculty"];
+/**
+ * Author position is report 9's radio (`POSITION_LABEL` in
+ * `article-count-report.ts`, 2026-11-29): any, first, last, or first or last
+ * (`either`). `positions` holds its meaning as the positions that count:
+ * none (any), `first`, `last`, or both.
+ */
+export const REACH_POS_POSITIONS: Record<AuthorPosition, Position[]> = {
+  any: [],
+  first: ["first"],
+  last: ["last"],
+  either: ["first", "last"],
+};
+/** The radio choice `positions` stands for. */
+export const reachPos = (positions: readonly Position[]): AuthorPosition =>
+  positions.includes("middle") || positions.length === 0
+    ? "any"
+    : positions.includes("first") && positions.includes("last")
+      ? "either"
+      : positions[0] === "first"
+        ? "first"
+        : "last";
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 /** A primary-affiliation code: report 26's rule, since codes can hold a space
  *  (`primary_org_code` is VarChar(32)). */
@@ -579,26 +610,49 @@ const VIEW_KEYS = new Set([
  * Every param is optional; a stray value is dropped. Defaults that do not
  * depend on the rest of the URL, so a link that carries only a person or a
  * unit still gets them: stages T0 and T1 unless a `stage` is given (`any` for
- * every stage), all five citing types, own work left out unless `own=in`.
+ * every stage), full-time faculty unless a `type` is given (`any` for every
+ * person type), all five citing types, own work left out unless `own=in`.
+ * The person type default changed what a URL with no `type` means (it was
+ * every type): accepted, as the report has only run on staging; a URL that
+ * named its types keeps its meaning.
  * The publication years start at `DEFAULT_FROM` on a bare URL only, as on
  * report 24.
  *
  * `own` is the rail's hidden-plus-checkbox pair: the form always sends `in`,
  * and the ticked "Leave out the authors' own work" box adds `out`, which wins.
- * Every author position ticked, or Person type's "All" box (`type=any`), is
- * no filter, as every stage is. `area` repeats (any of them); `inst` is one,
- * and an old link's `unit=inst:CODE` becomes it.
+ * `pos` is report 9's radio value (`any`, `first`, `last`, `either`); an old
+ * link's list of positions (`pos=first&pos=last&pos=middle`, the checkboxes
+ * it replaced) is read as the narrowest choice that keeps every paper it
+ * listed: first and last alone is `either`, and any list with `middle` in it
+ * is `any`, as is every position, so a middle-author link widens rather than
+ * loses papers. `type=any` is every person type, as an empty submitted group
+ * is. `area` repeats (any of them); `inst` is one, and an old link's
+ * `unit=inst:CODE` becomes it.
  */
 export function parseReachParams(sp: URLSearchParams): ReachParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
-  const { among, one, range, types: typesGiven, units: unitsGiven, people, positions: positionsGiven, basis, q, page } =
-    citationParamReader(sp);
+  const { among, one, range, types: typesGiven, units: unitsGiven, people, basis, q, page } = citationParamReader(sp);
   const [from, to] = range("from", "to");
   // Every option ticked is the same as no filter (spec E2): one URL, no chips.
   const full = <T>(xs: T[], all: readonly T[]): T[] => (xs.length === all.length ? [] : xs);
   const stages = full(among("stage", STAGE_KEYS), STAGE_KEYS);
-  const positions = full(positionsGiven, Object.keys(POSITION_LABEL) as Position[]);
-  const types = typesGiven.includes(TYPE_ANY) ? [] : typesGiven;
+  const positions = REACH_POS_POSITIONS[
+    reachPos(
+      sp.getAll("pos").flatMap((v): Position[] =>
+        v === "any" ? ["first", "last", "middle"] : v === "either" ? ["first", "last"] : Object.hasOwn(POSITION_LABEL, v) ? [v as Position] : [],
+      ),
+    )
+  ].slice();
+  // A `type` key with no value is the rail's marker that its Person type
+  // group was submitted (`TYPE_SENT`): a no-JS form with every box unticked
+  // then means every type, as an empty stage group does, not the default.
+  const types = typesGiven.includes(TYPE_ANY)
+    ? []
+    : typesGiven.length > 0
+      ? typesGiven
+      : sp.has("type")
+        ? []
+        : [...DEFAULT_REACH_TYPES];
   // The primary affiliation is its own filter (ANDed); an old link's
   // `unit=inst:CODE` is read as it, and no `inst:` stays among the units.
   // That changes what an old link means, in three ways: an institution beside
@@ -684,16 +738,18 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
 }
 
 /** The canonical query string: the download link, the scope line, the tabs,
- *  the headline filters and every count's link build on it. Always carries `basis` and
- *  `stage`, so it is never bare. `page` rides only when asked for: any other
- *  change starts at page 1. */
+ *  the headline filters and every count's link build on it. Always carries `type`,
+ *  `basis` and `stage`, so it is never bare, and every person type is
+ *  `type=any` (no `type` is the full-time faculty default). `page` rides only
+ *  when asked for: any other change starts at page 1. */
 export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}): string {
   const x = { ...p, page: 1, ...over };
   const q = new URLSearchParams();
+  if (x.types.length === 0) q.set("type", TYPE_ANY);
   for (const t of x.types) q.append("type", t);
   for (const u of x.units) q.append("unit", u);
   for (const c of x.people) q.append("person", c);
-  for (const v of x.positions) q.append("pos", v);
+  if (reachPos(x.positions) !== "any") q.set("pos", reachPos(x.positions));
   if (x.stages.length === 0) q.set("stage", STAGE_ANY);
   for (const s of x.stages) q.append("stage", s);
   for (const t of x.ctypes) q.append("ctype", t);
@@ -1213,12 +1269,17 @@ export const reachShare = (cited: number, scope: number): string =>
   `${scope > 0 ? Math.round((cited / scope) * 100) : 0}%`;
 
 /** Whose baseline it is: WCM for a viewer who sees everyone, their units
- *  otherwise. The baseline keeps the primary affiliation (`reachBaselineParams`),
- *  so the label names it when one is set. */
-export const reachBaselineLabel = (p: Pick<ReachParams, "scope" | "inst">): string => {
+ *  otherwise. The baseline keeps the primary affiliation and the person type
+ *  (`reachBaselineParams`), so the label names them when set: the default
+ *  view's reads "WCM overall, full-time faculty". */
+export const reachBaselineLabel = (p: Pick<ReachParams, "scope" | "inst"> & { types?: readonly string[] }): string => {
   const inst = p.inst ? institutionDisplayName(p.inst) : null;
-  if (p.scope === null) return inst ? `${inst} overall` : "WCM overall";
-  return inst ? `All your units at ${inst}` : "All your units";
+  const who = p.scope === null ? (inst ? `${inst} overall` : "WCM overall") : inst ? `All your units at ${inst}` : "All your units";
+  const types = p.types ?? [];
+  if (types.length === 0) return who;
+  if (types.length > 1) return `${who}, ${types.length} person types`;
+  const label = formatRoleCategory(types[0]) ?? types[0];
+  return `${who}, ${/^\p{Lu}\p{Ll}/u.test(label) ? label[0].toLowerCase() + label.slice(1) : label}`;
 };
 
 /** Every publication in scope, cited or not: the headline's "of N".
@@ -1270,6 +1331,25 @@ export async function loadScopeTotal(p: ReachParams): Promise<number> {
      WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}`;
   return Number(raw[0]?.n ?? 0);
+}
+
+/** The chosen people (`person`) whose person type the Person type filter
+ *  leaves out: the type-ahead suggests anyone, and the full-time faculty
+ *  default would otherwise list nothing for a postdoc added by name, with
+ *  nothing to say why. The rail names them, with a link to every type. Inside
+ *  the viewer's units, as `loadPersonNames` reads; no query without both a
+ *  person and a type. */
+export async function loadPeopleOutsideTypes(p: Pick<ReachParams, "people" | "types" | "scope">): Promise<string[]> {
+  if (p.people.length === 0 || p.types.length === 0) return [];
+  const rows = await db.read.$queryRaw<{ cwid: string }[]>`
+    SELECT s.cwid
+      FROM scholar s
+     WHERE s.cwid IN (${Prisma.join(p.people)})
+       AND s.deleted_at IS NULL
+       AND (s.role_category IS NULL OR s.role_category NOT IN (${Prisma.join(p.types)}))
+       ${viewerScopeSql(p)}`;
+  const outside = new Set(rows.map((r) => r.cwid));
+  return p.people.filter((c) => outside.has(c));
 }
 
 /** One Person type-ahead match (spec E4). */

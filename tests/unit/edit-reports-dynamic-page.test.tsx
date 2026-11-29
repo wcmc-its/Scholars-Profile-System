@@ -119,6 +119,18 @@ vi.mock("@/components/edit/reports/policy-citations-body", () => ({
     main: <div data-testid="body-24" />,
   }),
 }));
+// Report 27's body hands back an Export button and its ⋯ menu items; its gate opens.
+vi.mock("@/lib/edit/downstream-reach-report", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/edit/downstream-reach-report")>()),
+  canViewDownstreamReachReport: async () => true,
+}));
+vi.mock("@/components/edit/reports/downstream-reach-body", () => ({
+  renderDownstreamReachReport: async () => ({
+    aside: <a href="/export">Export</a>,
+    menu: <span data-testid="menu-27">Export sheets</span>,
+    main: <div data-testid="body-27" />,
+  }),
+}));
 vi.mock("@/lib/edit/honor-queue", () => ({
   isHonorsQueueTabVisible: () => false,
   countPendingHonors: vi.fn().mockResolvedValue(null),
@@ -170,6 +182,7 @@ vi.mock("@/components/ui/hover-tooltip", () => ({
 vi.mock("@/components/funding/expanded-grant", () => ({ LowerConfidenceBadge: () => null }));
 
 import EditReportPage, { generateMetadata } from "@/app/edit/reports/[report]/page";
+import { ReportHeader } from "@/components/edit/report-header";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
 import { resolveSuspense } from "@/tests/util/resolve-suspense";
 
@@ -394,6 +407,31 @@ describe("/edit/reports/[report] — the back link", () => {
     h.mockGetEditSession.mockResolvedValue(SUPERUSER);
     render((await page("mentors-and-mentees")) as React.ReactElement);
     expect(screen.getByText("← All reports").parentElement!.textContent).toBe("← All reports");
+  });
+});
+
+describe("/edit/reports/[report] — the compact header (report 27 only)", () => {
+  /** The props the page hands the (mocked) `ReportHeader`. */
+  function headerProps(tree: unknown): Record<string, unknown> {
+    const walk = (node: unknown): Record<string, unknown> | null => {
+      if (Array.isArray(node)) return node.map(walk).find(Boolean) ?? null;
+      if (typeof node !== "object" || node === null || !("props" in node)) return null;
+      const el = node as { type: unknown; props: Record<string, unknown> };
+      if (el.type === ReportHeader) return el.props;
+      return walk(el.props.children);
+    };
+    return walk(tree)!;
+  }
+
+  it("report 27 asks for the one-line title row and hands the header its ⋯ menu items; report 24 does not", async () => {
+    const p27 = headerProps(await page(REPORT_META_DEFAULTS["27"].slug, { unit: "dept:N1" }));
+    expect(p27.compact).toBe(true);
+    render((await resolveSuspense(p27.menu)) as React.ReactElement);
+    expect(screen.getByTestId("menu-27").textContent).toBe("Export sheets");
+    cleanup();
+    const p24 = headerProps(await page(REPORT_META_DEFAULTS["24"].slug, { unit: "dept:N1" }));
+    expect(p24.compact).toBe(false);
+    expect(p24.menu).toBeUndefined();
   });
 });
 

@@ -12,6 +12,14 @@
  * this report" disclosure; and, at the right, the body's own controls
  * (`aside`).
  *
+ * `compact` (report 27 only, spec F2, 2026-11-29) puts the title row on one
+ * line: the `<h1>`, a small muted "Report N · About" whose About shows and
+ * hides the description (no "About this report" line), and at the right the
+ * body's `aside` and a ⋯ menu (`ReportHeaderMenu`) holding the access badge,
+ * "Edit details" and the body's `menu`. It drops the eyebrow line and the
+ * disclosure's summary line: about 60 px of height above the body. Off by
+ * default, and every other report renders exactly as before.
+ *
  * An async SERVER component: the meta read is `cache()`d, so it shares the
  * page's `generateMetadata` read. The request record is read only for a
  * superuser — report editors only, never rendered on the report.
@@ -29,6 +37,12 @@ import { loadReportRequestRecord, reportMetaFor, type ReportKey } from "@/lib/ed
 import { sanitizeOverviewHtml } from "@/lib/edit/validators";
 import { OVERVIEW_HTML_CLASS } from "@/lib/utils";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
+import {
+  ReportAbout,
+  ReportAboutPanel,
+  ReportAboutToggle,
+  ReportHeaderMenu,
+} from "@/components/edit/report-header-client";
 
 export type ReportHeaderProps = {
   /** Which report — the `report_meta.report_key`. */
@@ -48,6 +62,12 @@ export type ReportHeaderProps = {
   /** The body's own controls for the right-hand side (report 24's export
    *  button). */
   aside?: React.ReactNode;
+  /** The one-line title row (report 27): see the module comment. Ignored
+   *  under `underCoreHeader`. */
+  compact?: boolean;
+  /** With `compact`: the body's items for the ⋯ menu, after the badge and
+   *  "Edit details" (report 27's export sheets). */
+  menu?: React.ReactNode;
 };
 
 export async function ReportHeader({
@@ -57,6 +77,8 @@ export async function ReportHeader({
   children,
   underCoreHeader = false,
   aside,
+  compact = false,
+  menu,
 }: ReportHeaderProps) {
   const meta = await reportMetaFor(n);
   const canEditMeta = session.isSuperuser;
@@ -81,6 +103,54 @@ export async function ReportHeader({
       access={access}
     />
   );
+  if (compact && !underCoreHeader) {
+    const hasMenu = Boolean(badge || sheet || menu);
+    const body = (
+      <div data-testid="report-header-compact">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{meta.name}</h1>
+          <span className="text-muted-foreground text-[13px] tabular-nums">
+            Report {n}
+            {meta.descriptionHtml !== null && (
+              <>
+                {" · "}
+                <ReportAboutToggle />
+              </>
+            )}
+          </span>
+          {(aside || hasMenu) && (
+            <div className="ml-auto flex items-center gap-1.5">
+              {aside}
+              {hasMenu && (
+                <ReportHeaderMenu fallback={menu}>
+                  {badge && (
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="text-muted-foreground text-xs">Who can open it</span>
+                      {badge}
+                    </div>
+                  )}
+                  {sheet && <div>{sheet}</div>}
+                  {menu}
+                </ReportHeaderMenu>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="text-muted-foreground mt-1.5 max-w-[760px] text-[15px]" data-testid="report-header-rendered">
+          {children}
+          {meta.descriptionHtml !== null && (
+            <ReportAboutPanel className="mt-2 text-sm">
+              <div
+                className={OVERVIEW_HTML_CLASS}
+                dangerouslySetInnerHTML={{ __html: sanitizeOverviewHtml(meta.descriptionHtml) }}
+              />
+            </ReportAboutPanel>
+          )}
+        </div>
+      </div>
+    );
+    return meta.descriptionHtml !== null ? <ReportAbout>{body}</ReportAbout> : body;
+  }
   return (
     <div className="flex flex-wrap items-start justify-between gap-6">
       <div className="min-w-0 flex-1">

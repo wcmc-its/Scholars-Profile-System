@@ -46,6 +46,8 @@
  * → `ConsoleShell` → "← All reports" → `ReportHeader` (eyebrow, h1, access
  * badge, "Edit details", the body's `subtitle`, the "About this report"
  * disclosure) → the body's `main`. `force-dynamic`, noindex, like every `/edit/*` console page.
+ * A report whose def sets `compactHeader` (27) gets the header's one-line
+ * title row instead, with the body's `menu` in its ⋯ menu.
  *
  * A core (`kind=core`: reports 3, 6, 11, 12, 13) swaps "← All reports" for
  * `CoreReportsHeader` (mockup `Core pub review/Core Reports.dc.html`): "←
@@ -352,6 +354,14 @@ export default async function EditReportPage({
         session={session}
         access={access}
         underCoreHeader={coreHeader !== null}
+        compact={def.gate === "admin" && def.compactHeader === true}
+        menu={
+          def.gate === "admin" && def.compactHeader ? (
+            <Suspense key={bodyKey} fallback={null}>
+              <RenderedPart rendered={rendered} part="menu" />
+            </Suspense>
+          ) : undefined
+        }
         aside={
           def.gate === "admin" && def.headerAside ? (
             <Suspense key={bodyKey} fallback={null}>
