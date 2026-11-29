@@ -131,6 +131,8 @@ function answer(text: string, values: unknown[]): unknown[] {
       : [];
   }
   if (text.includes("AS reviews")) return [];
+  // The rail's papers per research area (`loadReachAreas`).
+  if (text.includes("COUNT(DISTINCT pt.pmid) AS n FROM publication_topic")) return [];
   if (text.includes("SELECT p.pmid, p.title, p.journal, p.journal_abbrev, p.doi, s.cwid")) return [];
   if (text.includes("HAVING COUNT(CASE WHEN")) return [];
   // A page's "Cites" lines: the one clinical study cites every cited paper.

@@ -6,9 +6,9 @@
  *   - People: Person (several, type-ahead, each a removable tag), then report
  *     9's facets: Person type, Department / division, Centers, Institution
  *     (the primary affiliation, one).
- *   - Papers: Published (year basis, from and to), Research area (several,
- *     type-ahead; a paper matches any chosen area), then report 9's Author
- *     position and Stage of the cited paper.
+ *   - Papers: Published (year basis, from and to), then report 9's facets:
+ *     Research area (several, papers per area, searchable; a paper matches any
+ *     chosen area), Author position and Stage of the cited paper.
  *   - Downstream citations: Citing type, Leave out the authors' own work,
  *     Citation window.
  * Each header is a toggle button with a one-line summary of its values and a
@@ -268,7 +268,8 @@ type RailProps = {
   params: ReachParams;
   facets: DataQualityFacets;
   labels: ReachLabels;
-  areas: { id: string; label: string }[];
+  /** Most papers first (`loadReachAreas`). */
+  areas: ReadonlyArray<{ id: string; label: string; count: number }>;
   resetHref: string | null;
   /** The chosen people the Person type filter leaves out (`loadPeopleOutsideTypes`). */
   outsideTypes?: readonly string[];
@@ -498,17 +499,31 @@ export function DownstreamReachRail({
               </p>
             )}
           </fieldset>
-          <TagPicker
-            name="area"
-            label="Research area"
-            selected={params.areas.map((a) => ({ value: a, label: labels.areas.get(a) ?? a }))}
-            options={areas.map((a) => ({ value: a.id, label: a.label }))}
-            placeholder="Add a research area"
-            noun="research area"
-            hint="A paper matches if it is in any of the chosen areas."
-            testId={`${TEST}-area`}
-          />
           <div className="-mx-[18px] -mb-4">
+            <RailSection
+              label="Research area"
+              summary={summarize(params.areas.map((a) => labels.areas.get(a) ?? a))}
+              testId={`${TEST}-area`}
+            >
+              <RailChecklist
+                name="area"
+                roomy
+                // A chosen area no longer offered (retired, hand-typed) still lists, ticked, so it can be unticked.
+                options={[
+                  ...areas.map((a) => ({ value: a.id, label: a.label, count: a.count })),
+                  ...[...new Set(params.areas)]
+                    .filter((a) => !areas.some((o) => o.id === a))
+                    .map((a) => ({ value: a, label: labels.areas.get(a) ?? a, count: 0 })),
+                ]}
+                selected={params.areas}
+                searchPlaceholder="Search research areas…"
+                collapseAfter={8}
+                countLabel="Papers"
+              />
+              <span className="text-muted-foreground text-xs">
+                A paper matches if it is in any of the chosen areas. None checked = all.
+              </span>
+            </RailSection>
             <RailSection
               label="Author position"
               summary={AUTHOR_POSITION_LABEL[pos]}

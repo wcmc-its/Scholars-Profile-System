@@ -55,6 +55,7 @@ import {
   listedFor,
   loadModalHidden,
   loadReach,
+  loadReachAreas,
   loadReachCounts,
   loadReachDocs,
   loadReachDocTypeCounts,
@@ -126,6 +127,7 @@ import {
   scholarSharedParams,
 } from "@/lib/edit/downstream-reach-entry";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
+import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { PATENT_SOURCES } from "@/lib/edit/patent-citations-report";
 import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql } from "@/lib/edit/policy-citations-report";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
@@ -2771,5 +2773,33 @@ describe("the full-time faculty default and the links that mean any person type"
     expect(await sheetPmids(reachQueryString(any.p, { q: "", showReviews: true }))).toContain("115");
     const dflt = await open("");
     expect(await sheetPmids(reachQueryString(dflt.p, { q: "", showReviews: true }))).not.toContain("115");
+  });
+});
+
+describe("loadReachAreas: the rail's research areas", () => {
+  it("counts distinct papers per area at the filter's score floor, most papers first, unscored areas last", async () => {
+    h.topics.mockResolvedValueOnce([
+      { id: "area_a", label: "Alpha area" },
+      { id: "area_b", label: "Beta area" },
+      { id: "area_c", label: "Gamma area" },
+      { id: "area_d", label: "Delta area" },
+    ]);
+    h.queryRaw.mockImplementationOnce(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join("?").replace(/\s+/g, " ");
+      expect(text).toContain("COUNT(DISTINCT pt.pmid)");
+      expect(text).toContain("pt.score >= ?");
+      expect(values).toEqual([TOPIC_ACTIVITY_SCORE_FLOOR]);
+      return [
+        { id: "area_a", n: 5n },
+        { id: "area_b", n: 40n },
+        { id: "area_c", n: 5n },
+      ];
+    });
+    expect(await loadReachAreas()).toEqual([
+      { id: "area_b", label: "Beta area", count: 40 },
+      { id: "area_a", label: "Alpha area", count: 5 },
+      { id: "area_c", label: "Gamma area", count: 5 },
+      { id: "area_d", label: "Delta area", count: 0 },
+    ]);
   });
 });
