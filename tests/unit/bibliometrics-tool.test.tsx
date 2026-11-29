@@ -1200,7 +1200,9 @@ describe("BibliometricsTool", () => {
     // Each colleague's count opens exactly the papers it counts (no bare counts).
     for (const [x, n] of [[counts[0], 4], [counts[1], 3]] as const) {
       expect(x.tagName).toBe("SUMMARY");
-      expect(x.parentElement!.querySelectorAll("ul > li > a")).toHaveLength(n);
+      // Each is one of our papers: it opens the publication modal, not PubMed.
+      expect(x.parentElement!.querySelectorAll('ul > li > button[aria-haspopup="dialog"]')).toHaveLength(n);
+      expect(x.parentElement!.querySelectorAll("ul > li a")).toHaveLength(0);
     }
     expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
     // People are searched by name, in the view's order: no sort.

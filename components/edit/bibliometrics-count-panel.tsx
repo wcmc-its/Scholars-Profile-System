@@ -778,14 +778,8 @@ function PeopleList({ spec, q }: { spec: Extract<PanelSpec, { kind: "people" }>;
                 <ul className="m-0 mt-1 flex list-none flex-col gap-1 pl-3">
                   {p.citing.map((x) => (
                     <li key={x.pmid}>
-                      <a
-                        href={`https://pubmed.ncbi.nlm.nih.gov/${x.pmid}/`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:underline"
-                      >
-                        {htmlToPlainText(x.title, Number.POSITIVE_INFINITY)}
-                      </a>
+                      {/* A colleague's paper in Scholars: its publication modal, like every title on the tab. */}
+                      <PaperTitle pmid={x.pmid} title={x.title} />
                     </li>
                   ))}
                 </ul>
