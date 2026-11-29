@@ -2,7 +2,7 @@
  * Pure shaping for the policy-citations ETL: no I/O, so it is unit-tested
  * directly (tests/unit/policy-citations.test.ts).
  */
-import { issuingBody } from "@/lib/citations/issuing-bodies";
+import { isMeetingRecord, issuingBody } from "@/lib/citations/issuing-bodies";
 import type { PatentDetails } from "../patent-citations/shape";
 
 export type Level = "authority" | "guideline" | "consensus" | "review";
@@ -219,7 +219,8 @@ export function bookLocations(records: readonly BookRecord[]): BookLocation[] {
 
 /**
  * A Bookshelf ESummary record is a section, table or reference list. Roll it up
- * to its book, and keep it only if a listed health authority published it.
+ * to its book, and keep it only if a listed health authority published it and
+ * it is not a meeting record (`isMeetingRecord`).
  */
 export function bookshelfDoc(summary: {
   bookaccessionid?: string;
@@ -233,6 +234,7 @@ export function bookshelfDoc(summary: {
   if (!accession || !body) return null;
   const bookTitle = /<(?:Parent|Self)\b[^>]*\btype="book"[^>]*>\s*<Title>(.*?)<\/Title>/s.exec(info)?.[1];
   const title = cleanTitle(bookTitle ?? summary.title ?? "") || accession;
+  if (isMeetingRecord(body, title)) return null;
   const y = /;\s*c?(\d{4})/.exec(statement);
   const year = y ? Number(y[1]) : null;
   return {
