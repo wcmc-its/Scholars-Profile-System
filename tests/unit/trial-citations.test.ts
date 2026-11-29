@@ -354,7 +354,7 @@ describe("a citing trial or patent changes none of the existing counts", () => {
       return report!.policy;
     };
     const before = await policyOf(counts);
-    expect(call(0).text).toContain("AND d.level IN (?,?,?,?) GROUP BY d.level, d.issuing_body");
+    expect(call(0).text).toContain("AND d.level IN (?,?,?,?) GROUP BY d.level");
     expect(call(0).values).toEqual(["111", ...RANKED]);
     expect(before.find((l) => l.level === "guideline")).toMatchObject({ papers: 1, documents: 2 });
     // And a trial or patent row, were one to come back, moves nothing.

@@ -128,8 +128,11 @@ export type RowChip = {
   type: ReachType;
   /** "9 clinical studies". */
   label: string;
-  /** The Citing documents view filtered to the paper and the type: the list the chip counts. */
-  docsHref: string;
+  /** The Citing documents view filtered to the paper and the type: the list the chip counts.
+   *  Optional: with none, the open list carries no link out. */
+  docsHref?: string;
+  /** Optional hover text, also added to the open list's heading (a type's breakdown). */
+  title?: string;
 };
 
 type Loaded = { status: "loading" } | { status: "error" } | { status: "ok"; groups: ReachPaperDocsGroup[] };
@@ -149,6 +152,7 @@ export function RowCitations({
   allHref,
   endpoint,
   notable,
+  trailing,
 }: {
   /** One per ticked type with a count, in the type order. */
   chips: RowChip[];
@@ -156,11 +160,14 @@ export function RowCitations({
   hot: ReachType | null;
   /** The row's citing documents of every ticked type. */
   total: number;
-  /** The Citing documents view for the paper, every ticked type. */
-  allHref: string;
+  /** The Citing documents view for the paper, every ticked type. Optional:
+   *  with none (and no chip's `docsHref`), the open list carries no link out. */
+  allHref?: string;
   endpoint: string;
   /** The citing-document line (the row's most notable document), server-drawn. */
   notable: ReactNode;
+  /** Optional: drawn at the end of the chips' line. */
+  trailing?: ReactNode;
 }) {
   const panelId = useId();
   const [open, setOpen] = useState<ReachType | "all" | null>(null);
@@ -177,14 +184,16 @@ export function RowCitations({
   };
   const loaded = open ? cache[open] : undefined;
   const chipOf = (t: ReachType) => chips.find((c) => c.type === t);
+  const outHref = open === "all" ? allHref : (chipOf(open as ReachType)?.docsHref ?? allHref);
   return (
     <>
-      {chips.length > 0 && (
+      {(chips.length > 0 || trailing) && (
         <div className="mt-2 flex flex-wrap gap-1.5" data-testid="downstream-reach-chips-row">
           {chips.map((c) => (
             <button
               key={c.type}
               type="button"
+              title={c.title}
               aria-expanded={open === c.type}
               aria-controls={panelId}
               onClick={() => toggle(c.type)}
@@ -201,6 +210,7 @@ export function RowCitations({
               {c.label}
             </button>
           ))}
+          {trailing}
         </div>
       )}
       {(notable || total > 1) && (
@@ -231,20 +241,31 @@ export function RowCitations({
               <p className="m-0">Loading citing documents…</p>
             ) : loaded.status === "error" ? (
               <p className="m-0">
-                The citing documents did not load.{" "}
-                <a href={open === "all" ? allHref : (chipOf(open)?.docsHref ?? allHref)} className={LINK}>
-                  Open them in Citing documents
-                </a>
+                The citing documents did not load.
+                {outHref && (
+                  <>
+                    {" "}
+                    <a href={outHref} className={LINK}>
+                      Open them in Citing documents
+                    </a>
+                  </>
+                )}
               </p>
             ) : (
               <>
                 {loaded.groups.map((g) => {
                   const chip = chipOf(g.type);
+                  const groupHref = chip?.docsHref ?? allHref;
+                  const heading = `${chip?.label ?? g.type}${chip?.title ? ` (${chip.title})` : ""}`;
                   return (
                     <div key={g.type} className="mb-2">
-                      <a href={chip?.docsHref ?? allHref} className="text-foreground font-semibold hover:underline">
-                        {chip?.label ?? g.type}
-                      </a>
+                      {groupHref ? (
+                        <a href={groupHref} className="text-foreground font-semibold hover:underline">
+                          {heading}
+                        </a>
+                      ) : (
+                        <span className="text-foreground font-semibold">{heading}</span>
+                      )}
                       <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
                         {g.docs.map((d, i) => (
                           <li key={i} className="min-w-0">
@@ -268,17 +289,23 @@ export function RowCitations({
                       {g.total > g.docs.length && (
                         <p className="m-0 mt-1">
                           The first <span data-not-a-count>{g.docs.length.toLocaleString()}</span> of{" "}
-                          <a href={chip?.docsHref ?? allHref} className={LINK}>
-                            {g.total.toLocaleString()}
-                          </a>
+                          {groupHref ? (
+                            <a href={groupHref} className={LINK}>
+                              {g.total.toLocaleString()}
+                            </a>
+                          ) : (
+                            g.total.toLocaleString()
+                          )}
                         </p>
                       )}
                     </div>
                   );
                 })}
-                <a href={open === "all" ? allHref : (chipOf(open)?.docsHref ?? allHref)} className={LINK}>
-                  Open in Citing documents
-                </a>
+                {outHref && (
+                  <a href={outHref} className={LINK}>
+                    Open in Citing documents
+                  </a>
+                )}
               </>
             )}
           </div>

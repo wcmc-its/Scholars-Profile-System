@@ -21,6 +21,8 @@ import {
   UNSTAGED_REASONS,
   filtersNote,
   positionOf,
+  reachHeadline,
+  reachTableRows,
   summaryText,
   type BibliometricsPubRow,
   type BibliometricsReport,
@@ -127,6 +129,8 @@ export async function buildBibliometricsWorkbook(
     ["Unrated research articles", String(r.metrics.unratedArticles)],
     ["In the top 10% by NIH percentile", String(r.metrics.topDecileArticles)],
     ["Share in the top 10%", r.metrics.topDecilePct === null ? "–" : `${r.metrics.topDecilePct}%`],
+    [`Share cited by ${r.reach.phrase}`, `${r.reach.share} (${r.reach.groups.reach} of ${r.reach.scope})`],
+    ["Articles cited in guidelines or policy", String(r.cited.policy.length)],
   ]);
   summary.name = "Summary";
 
@@ -187,19 +191,20 @@ export async function buildBibliometricsWorkbook(
   }
   wrap(papers, 4);
 
-  const impact = addListSheet(wb, "Downstream impact", ["Cited in", "Articles cited", "Citing documents", "By body"], [56, 14, 16, 60]);
-  for (const l of r.policy) {
-    impact.addRow([l.label, l.papers, l.documents, l.bodies.map((b) => `${b.body} ${b.count}`).join(" · ")]);
+  const impact = addListSheet(wb, "Downstream reach", ["Cited by", "Articles", "Citing documents", "Note"], [56, 14, 16, 60]);
+  for (const row of reachTableRows(r)) {
+    if ("separator" in row) impact.addRow([row.separator]).font = { italic: true };
+    else {
+      impact.addRow([
+        `${row.sub ? "    " : ""}${row.label}`,
+        row.papers,
+        row.documents,
+        [row.note, row.level === null ? "Citing documents count inventions (patent families)." : null].filter(Boolean).join(". ") || null,
+      ]);
+    }
   }
-  impact.addRow([LEVEL_LABEL.clinical, r.research.clinical.papers, r.research.clinical.documents]);
-  impact.addRow([LEVEL_LABEL.trial, r.research.trial.papers, r.research.trial.documents]);
-  impact.addRow([
-    `Patents${r.patents.dataEnd ? ` (patent data through ${r.patents.dataEnd})` : ""}`,
-    r.patents.papers,
-    r.patents.inventions,
-    "Citing documents count inventions (patent families).",
-  ]);
-  wrap(impact, 4);
+  impact.addRow([reachHeadline(r)]);
+  wrap(impact, 1, 4);
 
   if (r.stages) {
     const s = r.stages;

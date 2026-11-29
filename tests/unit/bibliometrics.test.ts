@@ -6,7 +6,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ identity: vi.fn(), authz: vi.fn(), load: vi.fn(), docx: vi.fn(), patentHref: vi.fn(), reach: vi.fn(), connections: vi.fn(), citing: vi.fn(), cited: vi.fn() }));
+const h = vi.hoisted(() => ({ queryRaw: vi.fn(), identity: vi.fn(), authz: vi.fn(), load: vi.fn(), docx: vi.fn(), patentHref: vi.fn(), reach: vi.fn(), connections: vi.fn(), citing: vi.fn(), cited: vi.fn(), paperDocs: vi.fn() }));
 vi.mock("@/lib/edit/request", async () => {
   const { NextResponse } = await import("next/server");
   return {
@@ -22,11 +22,12 @@ vi.mock("@/lib/edit/bibliometrics-loader", () => ({
   loadBibliometricsReport: h.load,
   loadCitingDocuments: h.citing,
   loadCitedNotable: h.cited,
+  loadPaperDocs: h.paperDocs,
 }));
 vi.mock("@/lib/edit/bibliometrics-docx", () => ({ buildBibliometricsDocx: h.docx }));
 vi.mock("@/lib/edit/bibliometrics-patents", () => ({ patentReportHref: h.patentHref }));
 vi.mock("@/lib/edit/downstream-reach-entry", () => ({ loadScholarReach: h.reach, loadScholarConnections: h.connections }));
-vi.mock("@/lib/db", () => ({ db: { read: {} } }));
+vi.mock("@/lib/db", () => ({ db: { read: { $queryRaw: h.queryRaw } } }));
 
 import { GET } from "@/app/api/edit/bibliometrics/route";
 import { visibleAttrKeys } from "@/components/edit/edit-page";
@@ -38,13 +39,28 @@ import {
   hIndexOf,
   parseBibliometricsFilters,
   patentsLine,
+  listPanel,
   papersFor,
   rankPapers,
+  reachTableRows,
   summaryText,
   unratedNote,
   type BibliometricsFilters,
   type BibliometricsPubRow,
 } from "@/lib/edit/bibliometrics";
+import { BIBLIOMETRICS_REACH_RULES } from "@/lib/edit/bibliometrics-reach-rules";
+import {
+  REACH_TYPE_DEFINITION,
+  REACH_TYPES,
+  listedFor,
+  loadReachCounts,
+  papersByType,
+  parseReachParams,
+  reachBeyondTypes,
+  reachGroupOf,
+  reachShare,
+} from "@/lib/edit/downstream-reach-report";
+import { Prisma } from "@/lib/generated/prisma/client";
 
 const NOW = new Date("2026-11-25T12:00:00Z");
 const NO_FILTERS: BibliometricsFilters = { authorship: "all", yearFrom: null, yearTo: null };
@@ -87,6 +103,7 @@ const build = (visible: BibliometricsPubRow[], filters = NO_FILTERS, all = visib
     all,
     filters,
     now: NOW,
+    rules: BIBLIOMETRICS_REACH_RULES,
   });
 
 describe("hIndexOf", () => {
@@ -148,24 +165,30 @@ describe("buildBibliometricsReport — the minimum-paper rule", () => {
     ]);
     expect(summaryText(r)).toEqual([
       "has published 10 research articles since 2011, 9 as first or senior author.",
+      "1 of them (10%) was cited by clinical studies, trials, guidelines or patents, and 0 more only by systematic reviews.",
       "Of the 10 articles with an NIH percentile, 9 (90%) are in the top 10% of NIH-funded papers for their field and year, where 10% is expected.",
-      "1 article is cited in clinical practice guidelines.",
     ]);
   });
 
-  it("names the health authorities, and leaves the sentence out when nothing cites the work", () => {
-    const cited = pub({
-      nihPercentile: 95,
-      authorityCount: 3,
-      authorityBodies: [
-        { body: "WHO", count: 2 },
-        { body: "National Academies", count: 1 },
-      ],
-    });
-    expect(summaryText(build([...rated(9), cited, pub({ guidelineCount: 1 })]))[2]).toBe(
-      "1 article is cited in clinical practice guidelines, and 1 in documents from the National Academies or the WHO.",
+  it("says report 27's headline after the authorship clause: the reach group's share, then the reviews-only articles", () => {
+    const r = build([
+      ...rated(8),
+      pub({ nihPercentile: 95, authorityCount: 3 }), // guidelines or policy
+      pub({ nihPercentile: 95, trialCount: 1, reviewCount: 2 }), // a trial: the reviews do not matter
+      pub({ nihPercentile: 95, reviewCount: 5 }), // systematic reviews only
+      pub({ nihPercentile: 95, reviewCount: 1 }),
+    ]);
+    expect(summaryText(r)[1]).toBe(
+      "2 of them (17%) were cited by clinical studies, trials, guidelines or patents, and 2 more only by systematic reviews.",
     );
-    expect(build(rated(10)).summary).toHaveLength(2);
+    expect(r.summary[1]!.filter((p) => typeof p !== "string")).toEqual([
+      { n: 2, list: "reach" },
+      { n: 2, list: "reviewsOnly" },
+    ]);
+    // Nothing cites the work: still the sentence, at zero.
+    expect(summaryText(build(rated(10)))[1]).toBe(
+      "0 of them (0%) were cited by clinical studies, trials, guidelines or patents, and 0 more only by systematic reviews.",
+    );
   });
 });
 
@@ -207,6 +230,7 @@ describe("buildBibliometricsReport — figures", () => {
       all: [shown],
       filters: NO_FILTERS,
       now: NOW,
+      rules: BIBLIOMETRICS_REACH_RULES,
     });
     expect(stored.metrics.hIndex).toBe(41);
   });
@@ -288,10 +312,11 @@ describe("most impactful papers", () => {
     const pubs = [...rated({ isLast: true }), pub({ year: 2015, guidelineCount: 1, patentFamilyCount: 3, nihPercentile: 95 })];
     const all = summaryText(build(pubs)).join(" ");
     expect(all).toMatch(/^has published 13 research articles since 2010, 12 as first or senior author\./);
-    expect(all).toMatch(/1 article is cited in clinical practice guidelines, and 1 in patents\.$/);
+    expect(all).toContain("1 of them (8%) was cited by clinical studies, trials, guidelines or patents");
     const lead = summaryText(build(pubs, { authorship: "lead", yearFrom: 2010, yearTo: 2021 })).join(" ");
     expect(lead).toMatch(/^has published 12 research articles as first or senior author from 2010 to 2021\./);
-    expect(lead).not.toContain("patents");
+    // The co-authored paper the patents cite is out of scope: the share follows.
+    expect(lead).toContain("0 of them (0%) were cited by");
   });
 
   it("lists the first three authors and bolds the scholar only in their own slot", () => {
@@ -365,11 +390,188 @@ describe("every count opens its list", () => {
     expect(counts).toEqual([
       { n: 10, list: "all" },
       { n: 4, list: "lead" },
+      { n: 1, list: "reach" },
+      { n: 0, list: "reviewsOnly" },
       { n: 10, list: "rated" },
       { n: 10, list: "topDecile" },
-      { n: 1, list: "guideline" },
     ]);
     expect(summaryText(r)[0]).toBe("has published 10 research articles since 2020, 4 as first or senior author.");
+  });
+});
+
+describe("Downstream reach — report 27's counting", () => {
+  // Invented articles, one per shape: each type alone, reviews only, nothing,
+  // and a paper cited by two policy levels and a trial.
+  const shapes = () => [
+    pub({ nihPercentile: 70, year: 2021, guidelineCount: 6, consensusCount: 2, authorityCount: 1, trialCount: 1, reviewCount: 29 }),
+    pub({ nihPercentile: 99, year: 2022, consensusCount: 1 }),
+    pub({ nihPercentile: 60, year: 2022, trialCount: 2 }),
+    pub({ nihPercentile: 50, year: 2023, clinicalCiteCount: 3 }),
+    pub({ nihPercentile: 40, year: 2023, patentFamilyCount: 1, reviewCount: 3 }),
+    pub({ nihPercentile: 98, year: 2024, reviewCount: 5 }),
+    pub({ nihPercentile: 97, year: 2024 }),
+    pub({ nihPercentile: 20, year: 2024, reviewCount: 1, publicationType: "Review" }), // not a research article
+  ];
+
+  it("gives the same share and per-type article counts as report 27's own counts query over the same articles", async () => {
+    const pubs = shapes();
+    const r = build(pubs);
+    // Report 27's rollup counts query, answered from the same rollup columns.
+    h.queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = Prisma.sql(strings, ...values).sql;
+      expect(text).toContain("MAX((p.authority_count + p.guideline_count + p.consensus_count)) AS n_policy");
+      expect(text).toContain("MAX(p.trial_count) AS n_trial");
+      expect(text).toContain("MAX(p.clinical_cite_count) AS n_clinical");
+      expect(text).toContain("MAX(p.patent_family_count) AS n_patent");
+      expect(text).toContain("MAX(p.review_count) AS n_review");
+      return pubs
+        .filter((p) => p.publicationType === "Academic Article")
+        .map((p) => ({
+          pmid: p.pmid,
+          year: p.year,
+          stage: null,
+          confidence: null,
+          n_policy: p.authorityCount + p.guidelineCount + p.consensusCount,
+          n_trial: p.trialCount ?? 0,
+          n_clinical: p.clinicalCiteCount ?? 0,
+          n_patent: p.patentFamilyCount,
+          n_review: p.reviewCount,
+        }))
+        .filter((x) => x.n_policy + x.n_trial + x.n_clinical + x.n_patent + x.n_review > 0);
+    });
+    const rows = await loadReachCounts({ ...parseReachParams(new URLSearchParams()), stages: [], from: null, to: null, scope: null });
+    const scope = r.output.total;
+    const reach = listedFor(rows, reachBeyondTypes(REACH_TYPES)).length;
+    expect(r.reach.groups).toEqual({
+      reach,
+      reviews: rows.filter((x) => reachGroupOf(x, REACH_TYPES) === "reviews").length,
+      none: scope - rows.length,
+    });
+    expect(r.reach.groups).toEqual({ reach: 5, reviews: 1, none: 1 });
+    expect(r.reach.share).toBe(reachShare(reach, scope));
+    expect(r.reach.share).toBe("71%");
+    expect(r.reach.phrase).toBe("clinical studies, trials, guidelines or patents");
+    // Every type's Articles count is report 27's cited-by count.
+    const byType = papersByType(rows);
+    const rowOf = (key: string) => reachTableRows(r).find((x) => "key" in x && x.key === key) as { papers: number };
+    expect(rowOf("policy").papers).toBe(byType.policy);
+    expect(rowOf("trial").papers).toBe(byType.trial);
+    expect(rowOf("clinical").papers).toBe(byType.clinical);
+    expect(rowOf("patent").papers).toBe(byType.patent);
+    expect(rowOf("review").papers).toBe(byType.review);
+    // The groups' lists are the counts.
+    expect(papersFor(r, "reach")).toHaveLength(5);
+    expect(papersFor(r, "reviewsOnly")).toHaveLength(1);
+    expect(papersFor(r, "notCited")).toHaveLength(1);
+  });
+
+  it("counts guidelines or policy as distinct articles across its three levels, never fewer than the largest", () => {
+    const r = build([
+      pub({ guidelineCount: 1, consensusCount: 1, authorityCount: 1 }),
+      pub({ guidelineCount: 2 }),
+      pub({ consensusCount: 1 }),
+      pub({ authorityCount: 4 }),
+      pub({ reviewCount: 3 }),
+    ]);
+    r.policy.find((l) => l.level === "guideline")!.documents = 3;
+    r.policy.find((l) => l.level === "consensus")!.documents = 2;
+    r.policy.find((l) => l.level === "authority")!.documents = 5;
+    const rows = reachTableRows(r).filter((x): x is Extract<typeof x, { key: string }> => "key" in x);
+    const policy = rows.find((x) => x.key === "policy")!;
+    expect(policy.papers).toBe(4);
+    expect(policy.papers).toBeGreaterThanOrEqual(Math.max(...rows.filter((x) => x.sub).map((x) => x.papers)));
+    expect(papersFor(r, "policy")).toHaveLength(4);
+    // A citing document has one level: the combined row's documents are the three levels' together.
+    expect(policy.documents).toBe(10);
+    expect(policy.level).toBe("policy");
+  });
+
+  it("lays the table out in report 27's type order, the subtypes under guidelines or policy, reviews below the line", () => {
+    const r = build([pub()]);
+    r.patents.dataEnd = "31 December 2025";
+    expect(
+      reachTableRows(r).map((x) => ("separator" in x ? `-- ${x.separator}` : `${x.sub ? "  " : ""}${x.label}${x.note ? ` (${x.note})` : ""}`)),
+    ).toEqual([
+      "Guidelines or policy",
+      "  Clinical practice guidelines",
+      "  Consensus statements",
+      "  Health authorities and national academies",
+      "Registered trials (excluding the article\u2019s own authors)",
+      "Clinical studies (excluding the article\u2019s own authors)",
+      "Patents (patent data through 31 December 2025)",
+      "-- Also cited by \u00b7 not counted in the share above",
+      "Systematic reviews and meta-analyses",
+    ]);
+    // Each type defined in report 27's words, in the Definitions too.
+    for (const t of REACH_TYPES) expect(r.definitions.map((d) => d.text)).toContain(REACH_TYPE_DEFINITION[t]);
+    expect(r.reach.types.map((t) => t.type)).toEqual(["policy", "trial", "clinical", "patent", "review"]);
+  });
+
+  it("ranks every article by Furthest reach, then citing documents, then NIH percentile, and tags its furthest type", () => {
+    const r = build(shapes());
+    const order = r.papers.reach.map((p) => [p.furthest, p.nihPercentile]);
+    expect(order).toEqual([
+      ["policy", 70], // 39 citing documents in all
+      ["policy", 99],
+      ["trial", 60],
+      ["clinical", 50],
+      ["patent", 40],
+      ["review", 98],
+      [null, 97],
+    ]);
+    // The NIH ranking is untouched, and the first paper's chips carry every type.
+    expect(r.papers.rows.map((p) => p.nihPercentile)).toEqual([99, 98, 97, 70, 60, 50, 40]);
+    expect(r.papers.reach[0]!.reach).toEqual({ policy: 9, trial: 1, clinical: 0, patent: 0, review: 29 });
+    expect(r.papers.reach[0]).toMatchObject({ guidelines: 6, consensus: 2, authorities: 1 });
+  });
+
+  it("keeps the top ten under Furthest reach too, ranking articles nothing cites last", () => {
+    const pubs = Array.from({ length: 14 }, (_, i) => pub({ nihPercentile: 90 - i, reviewCount: i === 13 ? 1 : 0 }));
+    const r = build(pubs);
+    expect(r.papers.reach).toHaveLength(10);
+    expect(r.papers.reach[0]!.furthest).toBe("review");
+    expect(r.papers.reach.slice(1).map((p) => p.nihPercentile)).toEqual([90, 89, 88, 87, 86, 85, 84, 83, 82]);
+  });
+
+  it("shows a scholar nothing cites downstream at 0%, all in the not-cited group, with zeros in the table", () => {
+    const r = build([pub(), pub({ year: 2021 })]);
+    expect(r.reach).toMatchObject({ share: "0%", scope: 2, groups: { reach: 0, reviews: 0, none: 2 } });
+    for (const x of reachTableRows(r)) if ("key" in x) expect([x.papers, x.documents]).toEqual([0, 0]);
+    expect(r.papers.reach.every((p) => p.furthest === null)).toBe(true);
+    // No articles at all: 0% of nothing.
+    expect(build([]).reach).toMatchObject({ share: "0%", scope: 0, groups: { reach: 0, reviews: 0, none: 0 }, byYear: [] });
+  });
+
+  it("gives each year in scope its share and reviews-only count, report 27's strip, the last ten years oldest first", () => {
+    const r = build([...shapes(), ...Array.from({ length: 12 }, (_, i) => pub({ year: 2005 + i }))]);
+    expect(r.reach.byYear).toHaveLength(10);
+    expect(r.reach.byYear.at(-1)).toEqual({ year: 2024, scope: 2, reach: 0, reviews: 1, share: "0%" });
+    expect(r.reach.byYear.find((y) => y.year === 2022)).toEqual({ year: 2022, scope: 2, reach: 2, reviews: 0, share: "100%" });
+  });
+
+  it("writes the Word document's Downstream reach with the tab's headline, rows and labels", async () => {
+    const { buildBibliometricsDocx } = await vi.importActual<typeof import("@/lib/edit/bibliometrics-docx")>(
+      "@/lib/edit/bibliometrics-docx",
+    );
+    const JSZip = (await import("jszip")).default;
+    const r = build([...Array.from({ length: 10 }, () => pub({ nihPercentile: 95 })), ...shapes()]);
+    const xml = await (await JSZip.loadAsync(await buildBibliometricsDocx(r))).file("word/document.xml")!.async("string");
+    const text = xml.replace(/<[^>]+>/g, "");
+    expect(text).toContain("Downstream reach");
+    expect(text).not.toContain("Downstream impact");
+    expect(text).toContain("29% of 17 articles were cited by clinical studies, trials, guidelines or patents; 1 more only by systematic reviews; 11 not cited downstream.");
+    expect(text).toContain("5 of them (29%) were cited by clinical studies, trials, guidelines or patents, and 1 more only by systematic reviews.");
+    for (const label of ["Guidelines or policy", "Clinical practice guidelines", "Registered trials", "Also cited by \u00b7 not counted in the share above"]) {
+      expect(text).toContain(label);
+    }
+  });
+
+  it("names each reach group's list in report 27's words", () => {
+    const r = build([pub()]);
+    expect(listPanel(r, "reach").noun[1]).toBe("articles cited by clinical studies, trials, guidelines or patents");
+    expect(listPanel(r, "reviewsOnly").noun[1]).toBe("articles cited only by systematic reviews");
+    expect(listPanel(r, "notCited").noun[1]).toBe("articles not cited downstream");
+    expect(listPanel(r, "policy").noun[1]).toBe("articles cited in guidelines or policy");
   });
 });
 
@@ -430,21 +632,24 @@ describe("GET /api/edit/bibliometrics", () => {
   const FIRST_PAGE = { offset: 0, sort: "newest", q: "" };
 
   it("part=citing answers one level's citing documents, inside the filters, and never loads the report", async () => {
-    const res = await get("cwid=zzz9002&part=citing&level=authority&body=WHO&authorship=lead&from=2018");
+    const res = await get("cwid=zzz9002&part=citing&level=authority&authorship=lead&from=2018");
     expect(await res.json()).toEqual({ ok: true, docs: [DOC], total: 1 });
-    expect(h.citing).toHaveBeenCalledWith("zzz9002", { authorship: "lead", yearFrom: 2018, yearTo: null }, "authority", "WHO", FIRST_PAGE);
+    expect(h.citing).toHaveBeenCalledWith("zzz9002", { authorship: "lead", yearFrom: 2018, yearTo: null }, "authority", FIRST_PAGE);
     expect(h.load).not.toHaveBeenCalled();
     await get("part=citing&level=trial");
-    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", { authorship: "all", yearFrom: null, yearTo: null }, "trial", null, FIRST_PAGE);
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", { authorship: "all", yearFrom: null, yearTo: null }, "trial", FIRST_PAGE);
+    // The Guidelines or policy row: its three levels in one list.
+    await get("part=citing&level=policy");
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "policy", FIRST_PAGE);
   });
 
   it("part=citing passes the page, order and search on, and drops a stray value", async () => {
     await get("part=citing&level=review&offset=200&sort=title&q=%20heart%20");
-    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", null, { offset: 200, sort: "title", q: "heart" });
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", { offset: 200, sort: "title", q: "heart" });
     await get("part=citing&level=review&offset=-5&sort=bogus");
-    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", null, FIRST_PAGE);
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", FIRST_PAGE);
     await get("part=citing&level=review&offset=1.5");
-    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", null, FIRST_PAGE);
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", FIRST_PAGE);
   });
 
   it("part=cited answers each article's Cited by line, for one row and one page of PMIDs", async () => {
@@ -473,6 +678,33 @@ describe("GET /api/edit/bibliometrics", () => {
     expect((await get("part=cited&level=trial&pmids=1")).status).toBe(404);
     h.cited.mockRejectedValueOnce(new Error("boom"));
     expect((await get("part=cited&level=trial&pmids=1")).status).toBe(500);
+  });
+
+  it("part=paper-docs answers a paper's chip lists under this tab's own gate, report 27's shape, no-store", async () => {
+    const GROUPS = { groups: [{ type: "trial", total: 1, docs: [] }] };
+    h.paperDocs.mockResolvedValue(GROUPS);
+    const res = await get("cwid=zzz9002&part=paper-docs&pmid=90000101&only=trial&authorship=lead&from=2018");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(GROUPS);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(h.paperDocs).toHaveBeenCalledWith("zzz9002", { authorship: "lead", yearFrom: 2018, yearTo: null }, "90000101", "trial");
+    expect(h.load).not.toHaveBeenCalled();
+    // Every type without `only`.
+    await get("part=paper-docs&pmid=90000101");
+    expect(h.paperDocs).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "90000101", null);
+    // A bad PMID or type is refused; a paper outside the scholar's visible articles in scope is a 404.
+    expect((await get("part=paper-docs")).status).toBe(400);
+    expect((await get("part=paper-docs&pmid=abc")).status).toBe(400);
+    expect((await get("part=paper-docs&pmid=90000101&only=bogus")).status).toBe(400);
+    h.paperDocs.mockResolvedValueOnce(null);
+    expect((await get("part=paper-docs&pmid=90000199")).status).toBe(404);
+    h.paperDocs.mockRejectedValueOnce(new Error("boom"));
+    expect((await get("part=paper-docs&pmid=90000101")).status).toBe(500);
+    // The CV-export rule runs first: a refused viewer reads nothing.
+    h.paperDocs.mockClear();
+    h.authz.mockResolvedValue({ ok: false, reason: "not_self" });
+    expect((await get("cwid=zzz9002&part=paper-docs&pmid=90000101")).status).toBe(403);
+    expect(h.paperDocs).not.toHaveBeenCalled();
   });
 
   it("part=citing refuses an unknown level, and sits behind the same target check", async () => {
@@ -596,6 +828,7 @@ describe("translational stage section", () => {
       all: visible,
       filters,
       now: NOW,
+      rules: BIBLIOMETRICS_REACH_RULES,
       stagesEnabled: true,
     });
 

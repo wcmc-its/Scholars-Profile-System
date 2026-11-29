@@ -31,6 +31,8 @@ import {
   papersNote,
   stageCoverage,
   percentileText,
+  reachHeadline,
+  reachTableRows,
   summaryText,
   unratedNote,
   type BibliometricsPaper,
@@ -170,6 +172,8 @@ export async function buildBibliometricsDocx(r: BibliometricsReport): Promise<Bu
     para(`h-index (all publications): ${r.metrics.hIndex}`),
     para(`h5-index (last 5 years, all publications): ${r.metrics.h5Index}`),
     ...(r.metrics.topDecilePct !== null ? [para(`${r.metrics.topDecilePct}% ${TOP_DECILE_LABEL}`)] : []),
+    para(`${r.reach.share} cited by ${r.reach.phrase}`),
+    para(`${r.cited.policy.length} articles cited in guidelines or policy`),
     ...(unrated ? [para(unrated)] : []),
 
     heading("Output"),
@@ -198,25 +202,19 @@ export async function buildBibliometricsDocx(r: BibliometricsReport): Promise<Bu
 
     ...(r.stages ? stageBlocks(r.stages, filters) : []),
 
-    heading("Downstream impact"),
+    heading("Downstream reach"),
+    para(reachHeadline(r)),
     table(
-      ["Cited in", "Articles cited", "Citing documents"],
-      [
-        ...r.policy.map((l) => [
-          l.bodies.length > 0
-            ? `${l.label} (${l.bodies.map((b) => `${b.body} · ${b.count}`).join(", ")})`
-            : l.label,
-          String(l.papers),
-          String(l.documents),
-        ]),
-        ["Clinical studies (excluding the article's own authors)", String(r.research.clinical.papers), String(r.research.clinical.documents)],
-        ["Registered trials (excluding the article's own authors)", String(r.research.trial.papers), String(r.research.trial.documents)],
-        [
-          `Patents${r.patents.dataEnd ? ` (patent data through ${r.patents.dataEnd})` : ""}`,
-          String(r.patents.papers),
-          `${r.patents.inventions} inventions`,
-        ],
-      ],
+      ["Cited by", "Articles", "Citing documents"],
+      reachTableRows(r).map((row) =>
+        "separator" in row
+          ? [row.separator, "", ""]
+          : [
+              `${row.sub ? "    " : ""}${row.label}${row.note ? ` (${row.note})` : ""}`,
+              String(row.papers),
+              row.level === null ? `${row.documents} inventions` : String(row.documents),
+            ],
+      ),
     ),
 
     heading("Definitions and sources"),
