@@ -23,3 +23,20 @@ export const ISSUING_BODIES: ReadonlyArray<readonly [publisher: string, body: st
 export function issuingBody(publicationStatement: string): string | null {
   return ISSUING_BODIES.find(([publisher]) => publicationStatement.includes(publisher))?.[1] ?? null;
 }
+
+/**
+ * A National Academies meeting record: workshop and symposium proceedings,
+ * summaries and briefs, conference reports, seminar series. They record what
+ * speakers said, not the Academies' findings (each says so), so they are not
+ * health-authority documents (Paul, 2026-11-29). Matched on the book title,
+ * the Academies' own naming ("…: Proceedings of a Workshop", "Workshop
+ * Summary", "Summary of a Joint Workshop", "Report of a Symposium").
+ * ponytail: a title rule; no other body publishes meeting records on
+ * Bookshelf today (staging, 2026-11-29: 0 of 1,462).
+ */
+const MEETING_RECORD = /\b(?:proceedings|workshops?|symposi(?:um|a)|seminar series|conferences?)\b/i;
+
+/** True for a Bookshelf book that is not a health-authority document. */
+export function isMeetingRecord(body: string | null, title: string): boolean {
+  return body === "National Academies" && MEETING_RECORD.test(title);
+}

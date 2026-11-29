@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issuingBody } from "@/lib/citations/issuing-bodies";
+import { isMeetingRecord, issuingBody } from "@/lib/citations/issuing-bodies";
 import { bookshelfCiters, esummary, harvestPmids } from "@/etl/policy-citations/ncbi";
 import {
   authorityBodies,
@@ -149,6 +149,28 @@ describe("shape", () => {
       }),
     ).toBeNull();
     expect(bookshelfDoc({ bookaccessionid: "NBK1", bookinfo: "" })).toBeNull();
+  });
+
+  it("drops National Academies meeting records, which are not health-authority documents", () => {
+    const nasem = (title: string) =>
+      bookshelfDoc({ bookaccessionid: "NBK900001", bookinfo: bookinfo(title, "Washington (DC): National Academies Press (US); 2019 Jun.") });
+    for (const title of [
+      "An Invented Topic: Proceedings of a Workshop",
+      "An Invented Topic: Workshop Summary",
+      "An Invented Topic: Proceedings of a Workshop\u2014in Brief",
+      "An Invented Topic: Summary of a Joint Workshop by Two Invented Bodies",
+      "An Invented Topic: Proceedings of Two Symposia",
+      "An Invented Topic: Report of a Conference",
+      "An Invented Topic: Proceedings of a Seminar Series",
+      "An Invented Topic: Workshop Reports",
+    ]) {
+      expect(nasem(title), title).toBeNull();
+    }
+    // A consensus report stays, and so does another body's document that names a workshop.
+    expect(nasem("An Invented Topic: Adopting a New Paradigm")).toMatchObject({ issuingBody: "National Academies" });
+    expect(isMeetingRecord("WHO", "Report of a WHO Workshop on an Invented Topic")).toBe(false);
+    expect(isMeetingRecord("National Academies", "Workshops?")).toBe(true);
+    expect(isMeetingRecord("National Academies", "Workshopping is not a word here")).toBe(false);
   });
 
   it("counts authority documents per body, most first", () => {

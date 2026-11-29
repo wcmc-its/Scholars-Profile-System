@@ -37,9 +37,14 @@
  * short read from a source can drop nothing. Every NCBI call returns a whole
  * answer or throws (ncbi.ts).
  *
- * // ponytail: nothing is ever removed. A citation that later disappears at the
- * // source (a corrected reference list, a retyped paper) stays. Add a prune
+ * // ponytail: nothing else is ever removed. A citation that later disappears at
+ * // the source (a corrected reference list, a retyped paper) stays. Add a prune
  * // behind assertPruneVolume if that turns out to happen.
+ *
+ * One exception: National Academies meeting records (`isMeetingRecord`) are
+ * not health-authority documents. Pass 2 no longer stores them, and every run
+ * deletes any stored before that rule (`pruneMeetingRecords`, before the
+ * rollup, so the counts follow in the same run).
  *
  * Env: SCHOLARS_RECITERDB_* (lib/sources/reciterdb.ts), optional NCBI_API_KEY.
  *
@@ -54,10 +59,11 @@
  *   npm run etl:policy-citations -- --trials-only --pmids 24725239   # trials pass alone
  */
 import { db } from "../../lib/db";
-import { assertSourceVolume } from "../../lib/etl-guard";
+import { assertPruneVolume, assertSourceVolume } from "../../lib/etl-guard";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { withEtlRun } from "@/lib/etl-run";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
+import { isMeetingRecord } from "@/lib/citations/issuing-bodies";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import { CLINICAL_COUNT_SQL } from "../clinical-citations/shape";
 import { BACKGROUND_TERM, ctgovStudies, referencesTerm } from "./ctgov";
@@ -452,6 +458,27 @@ async function trialsPass(pmids: string[], partial: boolean): Promise<number> {
 }
 
 /** Step 4: recompute the rollup columns from the link tables. */
+/** Meeting records may stop at this share of the National Academies documents. */
+const MEETING_PRUNE_MAX_PCT = 40;
+
+/**
+ * Deletes the stored National Academies meeting records (`isMeetingRecord`)
+ * and, by cascade, their links. The same title rule as pass 2, in code, over
+ * the Academies' documents only (about 900 titles).
+ */
+async function pruneMeetingRecords(): Promise<number> {
+  const docs = await db.write.citingDocument.findMany({
+    where: { source: "bookshelf", level: "authority", issuingBody: "National Academies" },
+    select: { id: true, title: true },
+  });
+  const ids = docs.filter((d) => isMeetingRecord("National Academies", d.title)).map((d) => d.id);
+  if (ids.length === 0) return 0;
+  assertPruneVolume("policy-citations-meeting-records", { pruning: ids.length, of: docs.length, maxPct: MEETING_PRUNE_MAX_PCT });
+  const { count } = await db.write.citingDocument.deleteMany({ where: { id: { in: ids } } });
+  console.log(`Pruned ${count} National Academies meeting records (proceedings, workshops, symposia) and their links.`);
+  return count;
+}
+
 async function rollup(): Promise<void> {
   // Only rows whose counts changed are written. `<=>` is the NULL-safe equal:
   // the newest citing year is NULL for a paper nothing cites. A trial is not a
@@ -546,6 +573,7 @@ async function main(): Promise<number> {
       trialsError = e;
       return 0;
     });
+    await pruneMeetingRecords();
     await rollup();
     if (trialsError) throw trialsError;
     console.log(`Done in ${Math.round((Date.now() - start) / 1000)}s: ${added} citation links added.`);
