@@ -556,7 +556,8 @@ describe("Downstream reach — report 27's counting", () => {
     const JSZip = (await import("jszip")).default;
     const r = build([...Array.from({ length: 10 }, () => pub({ nihPercentile: 95 })), ...shapes()]);
     const xml = await (await JSZip.loadAsync(await buildBibliometricsDocx(r))).file("word/document.xml")!.async("string");
-    const text = xml.replace(/<[^>]+>/g, "");
+    // The document's text: its <w:t> runs, joined.
+    const text = [...xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("");
     expect(text).toContain("Downstream reach");
     expect(text).not.toContain("Downstream impact");
     expect(text).toContain("29% of 17 articles were cited by clinical studies, trials, guidelines or patents; 1 more only by systematic reviews; 11 not cited downstream.");
