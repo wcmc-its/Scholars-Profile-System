@@ -143,13 +143,18 @@ describe("BibliometricsTool", () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
     render(<BibliometricsTool entityId="zzz9001" />);
     const section = await screen.findByTestId("bibliometrics-stages");
-    // Coverage is among the articles from 2020 on; the earlier ones are said apart.
+    // Coverage is among the articles from 2020 on, in one line; the reasons,
+    // and the years before, wait behind "Why some aren't staged".
     expect(screen.getByTestId("bibliometrics-stage-coverage").textContent).toBe(
-      "Stage assigned for 1 of 4 articles published since 2020 (25%). Not staged: 1 low-confidence; " +
+      "Staged: 1 of 4 articles published since 2020 (25%). Shares below are of the 1. " +
+        "Why some aren\u2019t staged \u25b8 Not staged: 1 low-confidence; " +
         "1 outside the T0\u2013T4 spectrum, which is common for health services and informatics research; " +
         "1 not yet staged by ReCiterAI (no usable abstract, or not yet processed). " +
-        "1 article published before 2020 isn't staged. Shares below are of the 1.",
+        "1 article published before 2020 isn't staged.",
     );
+    const why = screen.getByTestId("bibliometrics-stage-why") as HTMLDetailsElement;
+    expect(why.open).toBe(false);
+    expect(why.querySelector("summary")!.textContent).toBe("Why some aren\u2019t staged \u25b8");
     // Each count opens its own papers in the panel, never under the section.
     const open = (k: string) => fireEvent.click(screen.getByTestId(`bibliometrics-stage-count-${k}`));
     open("before");
@@ -180,8 +185,8 @@ describe("BibliometricsTool", () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: wide }) });
     render(<BibliometricsTool entityId="zzz9001" />);
     expect((await screen.findByTestId("bibliometrics-stage-coverage")).textContent).toBe(
-      "Stage assigned for 2 of 3 articles published since 2020 (67%). Not staged: " +
-        "1 outside the T0\u2013T4 spectrum, which is common for health services and informatics research. Shares below are of the 2.",
+      "Staged: 2 of 3 articles published since 2020 (67%). Shares below are of the 2. Why some aren\u2019t staged \u25b8 Not staged: " +
+        "1 outside the T0\u2013T4 spectrum, which is common for health services and informatics research.",
     );
     expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
     // A zero stays plain text, never a button.
@@ -215,7 +220,8 @@ describe("BibliometricsTool", () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: older }) });
     render(<BibliometricsTool entityId="zzz9001" />);
     expect((await screen.findByTestId("bibliometrics-stage-coverage")).textContent).toBe(
-      "Stage assigned for 1 of 1 article published since 2020 (100%). 5 articles published before 2020 aren't staged. Shares below are of the 1.",
+      "Staged: 1 of 1 article published since 2020 (100%). Shares below are of the 1. " +
+        "Why some aren\u2019t staged \u25b8 5 articles published before 2020 aren't staged.",
     );
     expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
 
@@ -259,7 +265,7 @@ describe("BibliometricsTool", () => {
     render(<BibliometricsTool entityId="zzz9001" />);
     expect(await screen.findByTestId("bibliometrics-no-summary")).toBeTruthy();
     expect(screen.queryByTestId("bibliometrics-summary")).toBeNull();
-    expect(screen.getByText("h5-index, last 5 years")).toBeTruthy();
+    expect(screen.getByText("h5-index, all publications, last 5 years")).toBeTruthy();
   });
 
   it("opens one count's citing documents at a time, counts in a fixed order", async () => {
@@ -299,7 +305,7 @@ describe("BibliometricsTool", () => {
     expect(within(row).queryByText(/citing this paper/)).toBeNull();
   });
 
-  it("shows five papers, then all ten; PMID and DOI on their own line; co-authors as text without the scholar", async () => {
+  it("shows five papers, then all ten, in three columns; position, PMID, DOI and Scopus count in the lines; co-authors behind a toggle", async () => {
     const r = report(12);
     r.papers.rows[0]!.wcmAuthors = [
       { cwid: "zzz9001", name: "Jordan Vale" },
@@ -318,51 +324,49 @@ describe("BibliometricsTool", () => {
     expect(screen.getByRole("button", { name: "Show top 5" })).toBeTruthy();
 
     const row = screen.getByTestId("bibliometrics-paper-90000100");
-    expect(within(row).getByRole("button", { name: "Copy PMID" })).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "DOI 10.5555/example.0" })).toBeTruthy();
-    const co = within(row).getByText(/WCM co-authors:/);
-    expect(co.textContent).toBe("WCM co-authors: Avery Marsh, Blake Okafor, Casey Quill +2 more");
-    fireEvent.click(within(co).getByRole("button", { name: "+2 more" }));
-    expect(co.textContent).toBe("WCM co-authors: Avery Marsh, Blake Okafor, Casey Quill, Devon Reyes, Emery Stone");
-    expect(within(row).getAllByRole("cell")[1]!.textContent).toBe("First");
-    expect(screen.getByRole("columnheader", { name: "Cited by (Scopus)" })).toBeTruthy();
+    // Position rides the author line; PMID, DOI and the Scopus count the reference line.
+    expect(screen.getByTestId("bibliometrics-authors-90000100").textContent).toMatch(/ \u00b7 first author$/);
+    const ref = screen.getByTestId("bibliometrics-ref-90000100");
+    expect(within(ref).getByRole("link", { name: "PMID 90000100" }).getAttribute("href")).toBe(
+      "https://pubmed.ncbi.nlm.nih.gov/90000100/",
+    );
+    expect(within(ref).getByRole("link", { name: "DOI" }).getAttribute("href")).toBe("https://doi.org/10.5555/example.0");
+    expect(ref.textContent).toMatch(/ \u00b7 \d[\d,]* citations? \(Scopus\)$/);
+    expect(within(row).queryByRole("button", { name: "Copy PMID" })).toBeNull();
+    // Co-authors: a toggle, closed, naming every colleague but the scholar when open.
+    const toggle = within(row).getByRole("button", { name: "5 WCM co-authors" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(row).queryByText(/WCM co-authors:/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(row).getByText(/WCM co-authors:/).textContent).toBe(
+      "WCM co-authors: Avery Marsh, Blake Okafor, Casey Quill, Devon Reyes, Emery Stone",
+    );
+    // Three columns: Paper, NIH pctl, Citation ratio.
+    const head = row.closest("table")!;
+    expect(within(head).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Paper", "NIH pctl", "Citation ratio"]);
+    expect(within(row).getAllByRole("cell")).toHaveLength(3);
   });
 
-  it("marks a percentile early for papers from this year and last, and explains each metric behind an info mark", async () => {
+  it("marks a percentile early for papers from this year and last, and explains each metric", async () => {
     const r = report(12);
     r.papers.rows[0]!.year = 2025; // asOf is 2026-11-25
     r.papers.rows[1]!.year = 2024;
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
     render(<BibliometricsTool entityId="zzz9001" />);
-    const pctl = async (pmid: string) => within(await screen.findByTestId(`bibliometrics-paper-${pmid}`)).getAllByRole("cell")[2]!;
+    const pctl = async (pmid: string) => within(await screen.findByTestId(`bibliometrics-paper-${pmid}`)).getAllByRole("cell")[1]!;
     expect((await pctl("90000100")).textContent).toBe("95.0early");
     expect((await pctl("90000101")).textContent).toBe("94.0");
 
-    expect(screen.queryByText(/relative citation ratio/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "About citation ratio" }));
-    expect(await screen.findByText(/relative citation ratio/)).toBeTruthy();
-    for (const name of ["About h-index, all publications", "About h5-index, last 5 years", "About NIH percentile", "About Cited by"]) {
+    // The column labels are dotted buttons; their definition shows on focus
+    // (and hover), with no info icon.
+    expect(screen.queryByText(/NIH-funded papers in the same field/)).toBeNull();
+    act(() => screen.getByRole("button", { name: "Citation ratio" }).focus());
+    expect((await screen.findAllByText(/NIH-funded papers in the same field/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "About NIH percentile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "About citation ratio" })).toBeNull();
+    for (const name of ["About h-index, all publications", "About h5-index, all publications, last 5 years"]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
-  });
-
-  it("copies a PMID and says Copied for 1.5 s", async () => {
-    respond(12);
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    render(<BibliometricsTool entityId="zzz9001" />);
-    const row = await screen.findByTestId("bibliometrics-paper-90000100");
-    vi.useFakeTimers();
-    try {
-      await act(async () => {
-        fireEvent.click(within(row).getByRole("button", { name: "Copy PMID" }));
-      });
-      expect(writeText).toHaveBeenCalledWith("90000100");
-      expect(within(row).getByText("Copied")).toBeTruthy();
-      act(() => vi.advanceTimersByTime(1500));
-      expect(within(row).queryByText("Copied")).toBeNull();
-    } finally {
-      vi.useRealTimers();
     }
   });
 
@@ -433,15 +437,16 @@ describe("BibliometricsTool", () => {
     }
   });
 
-  it("marks the sections that follow the filters as Filtered", async () => {
+  it("carries no Filtered badges: one note under the filters, and the figures that ignore them say so", async () => {
     respond(12);
     render(<BibliometricsTool entityId="zzz9001" />);
     await screen.findByTestId("bibliometrics-report");
-    const marked = [...document.querySelectorAll("h3")]
-      .filter((h) => h.nextElementSibling?.textContent === "Filtered")
-      .map((h) => h.textContent);
-    // Every section; the h-index and h5 tiles say "all publications".
-    expect(marked).toEqual(["Summary", "Output", "Downstream impact", "Most impactful papers"]);
+    expect(screen.queryByText("Filtered")).toBeNull();
+    expect(
+      screen.getByText("Every section follows these settings, except figures labelled \u201call publications\u201d."),
+    ).toBeTruthy();
+    expect(screen.getByText("h-index, all publications")).toBeTruthy();
+    expect(screen.getByText("h5-index, all publications, last 5 years")).toBeTruthy();
     // The filters and Download share the bar above the sections.
     const bar = screen.getByRole("heading", { level: 2, name: "Bibliometrics" }).closest("header")!;
     expect(within(bar).getByLabelText("First or senior author only")).toBeTruthy();
