@@ -79,15 +79,21 @@ const summary = (n: number) => ({
   articleids: [{ idtype: "doi", value: `10.5555/ex.${n}` }],
 });
 
-/** Sources over fixed links; `missing` have no PubMed record. */
-function sources(links: Array<[number, number]>, missing: number[] = []) {
+/** Sources over fixed links; `missing` have no PubMed record; `over` replaces fields of a record. */
+function sources(
+  links: Array<[number, number]>,
+  missing: number[] = [],
+  over: Record<number, { title?: string; pubtype?: string[] }> = {},
+) {
   const asked: number[] = [];
   return {
     asked,
     readLinks: vi.fn(async (cited: string[]) => links.filter(([c]) => cited.includes(String(c)))),
     summaries: vi.fn(async (pmids: number[]) => {
       asked.push(...pmids);
-      return new Map(pmids.filter((p) => !missing.includes(p)).map((p) => [String(p), summary(p)]));
+      return new Map(
+        pmids.filter((p) => !missing.includes(p)).map((p) => [String(p), { ...summary(p), ...over[p] }]),
+      );
     }),
   };
 }
@@ -106,6 +112,12 @@ beforeEach(() => {
 });
 
 describe("clinical shaping", () => {
+  it("leaves out an article the policy rules exclude, read off its publication types", () => {
+    const workshop = { ...summary(778), title: "Invented topic: proceedings of a workshop" };
+    expect(clinicalDoc(778, { ...workshop, pubtype: ["Journal Article", "Guideline"] })).toBeNull();
+    expect(clinicalDoc(778, { ...workshop, pubtype: ["Clinical Trial"] })).toMatchObject({ level: "clinical" });
+  });
+
   it("stores a citing article as a PubMed document at level clinical, citation and all", () => {
     expect(clinicalDoc(777, summary(777))).toEqual({
       source: "pubmed",
@@ -225,6 +237,36 @@ describe("the load", () => {
     expect(out.linksAdded).toBe(1);
     expect(h.t.doc).toHaveLength(2);
     expect(linksOf()).toEqual(["111>701", "111>702", "222>701", "222>702"]);
+  });
+
+  it("stores no article the policy rules leave out, so it gets no link, and asks again next run", async () => {
+    const links: Array<[number, number]> = [
+      [111, 851],
+      [111, 852],
+      [111, 853],
+      [111, 854],
+      [222, 851],
+    ];
+    const over = {
+      // A guideline that is a workshop's proceedings, and a consensus reporting guideline: left out.
+      851: { title: "Example therapy research priorities: summary of a workshop", pubtype: ["Practice Guideline"] },
+      852: { title: "CONSORT 2030 statement for invented trials", pubtype: ["Consensus Statement"] },
+      // A randomized trial of a reporting checklist is a clinical study, and a
+      // workshop's clinical guideline is kept: both stored.
+      853: { title: "Using a reporting checklist in peer review: a randomized trial", pubtype: ["Randomized Controlled Trial"] },
+      854: {
+        title: "Diagnosis of asymptomatic primary hyperparathyroidism: proceedings of the Fourth International Workshop.",
+        pubtype: ["Consensus Statement"],
+      },
+    };
+    const out = await run(["111", "222"], sources(links, [], over));
+    expect(h.t.doc.map((d) => d.externalId)).toEqual(["853", "854"]);
+    expect(linksOf()).toEqual(["111>853", "111>854"]);
+    expect(out.citing).toMatchObject({ fresh: 4, fetched: 2, excluded: 2, noRecord: 0, waiting: 0 });
+    const again = sources(links, [], over);
+    await run(["111", "222"], again);
+    expect(again.asked).toEqual([851, 852]);
+    expect(h.t.doc).toHaveLength(2);
   });
 
   it("writes no link for a citing article PubMed has no record of, and asks again next run", async () => {

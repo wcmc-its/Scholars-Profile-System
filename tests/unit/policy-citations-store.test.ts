@@ -23,14 +23,27 @@ const h = vi.hoisted(() => {
       calls.push([name, arg]);
       return result(arg);
     });
-  return { calls, rec, stored: { pubmed: [] as unknown[], bookshelf: [] as unknown[] } };
+  return {
+    calls,
+    rec,
+    stored: {
+      pubmed: [] as unknown[],
+      bookshelf: [] as unknown[],
+      clinical: [] as Array<{ id: number; source: string; externalId: string; title: string; level: string; issuingBody: null }>,
+    },
+  };
 });
 
 vi.mock("@/lib/db", () => ({
   db: {
     write: {
       citingDocument: {
-        findMany: vi.fn(async (q: { where: { source: "pubmed" | "bookshelf" } }) => h.stored[q.where.source]),
+        findMany: vi.fn(
+          async (q: { where: { source: "pubmed" | "bookshelf"; level?: unknown; id?: { gt: number } }; take?: number }) =>
+            q.where.level === "clinical"
+              ? h.stored.clinical.filter((d) => d.id > q.where.id!.gt).slice(0, q.take)
+              : h.stored[q.where.source],
+        ),
         updateMany: h.rec("citingDocument.updateMany", (a) => ({
           count: (a as { where: { id: { in: number[] } } }).where.id.in.length,
         })),
@@ -57,10 +70,14 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-// Guideline 1 and 2; 2 is also a consensus statement.
+// Guideline 1, 2 and 5; 2 and 7 are consensus statements.
 vi.mock("@/etl/policy-citations/ncbi", () => ({
   harvestPmids: vi.fn(async (term: string) =>
-    term.startsWith("Practice Guideline") ? new Set([1, 2]) : term.startsWith("Consensus") ? new Set([2]) : new Set(),
+    term.startsWith("Practice Guideline")
+      ? new Set([1, 2, 5])
+      : term.startsWith("Consensus")
+        ? new Set([2, 7])
+        : new Set(),
   ),
 }));
 
@@ -81,6 +98,16 @@ beforeEach(() => {
     { id: 21, source: "bookshelf", externalId: "NBK1", title: "Invented Therapy: A Systematic Review", level: "authority", issuingBody: "AHRQ" },
     { id: 22, source: "bookshelf", externalId: "NBK2", title: "WHO guidelines on example infection", level: "authority", issuingBody: "WHO" },
     { id: 23, source: "bookshelf", externalId: "NBK3", title: "Invented Topic: Proceedings of a Workshop", level: "authority", issuingBody: "National Academies" },
+  ];
+  // etl:clinical-citations' rows: a guideline that is workshop proceedings and a
+  // consensus reporting guideline go; the same workshop title with no ranked
+  // type (a clinical study), and a clinical row typed a guideline (pass 1's to
+  // retype), stay.
+  h.stored.clinical = [
+    { id: 31, source: "pubmed", externalId: "5", title: "Invented Topic: summary of a workshop", level: "clinical", issuingBody: null },
+    { id: 32, source: "pubmed", externalId: "6", title: "Invented Topic: summary of a workshop", level: "clinical", issuingBody: null },
+    { id: 33, source: "pubmed", externalId: "8", title: "Clinical practice guideline for example disease", level: "clinical", issuingBody: null },
+    { id: 34, source: "pubmed", externalId: "7", title: "CONSORT 2030 statement for invented trials", level: "clinical", issuingBody: null },
   ];
 });
 
@@ -109,7 +136,7 @@ describe("applyReclassified", () => {
 describe("reclassify (the backfill)", () => {
   it("writes nothing in its dry run, and reports each rule with its titles", async () => {
     const lines: string[] = [];
-    const { changes, pruned } = await reclassify({ apply: false, sample: 10, log: (l) => lines.push(l) });
+    const { changes, pruned, clinical } = await reclassify({ apply: false, sample: 10, log: (l) => lines.push(l) });
     expect(writes()).toEqual([]);
     expect(changes.map((c) => [c.id, c.to, c.rule])).toEqual([
       [11, null, "workshop"],
@@ -118,11 +145,19 @@ describe("reclassify (the backfill)", () => {
     ]);
     // The Academies' meeting record is the weekly prune's: reported apart, not in the totals.
     expect(pruned.map((c) => [c.id, c.rule])).toEqual([[23, "meeting-record"]]);
+    expect(clinical.map((c) => [c.id, c.from, c.to, c.rule])).toEqual([
+      [31, "clinical", null, "workshop"],
+      [34, "clinical", null, "reporting"],
+    ]);
     const out = lines.join("\n");
     expect(out).toContain("bookshelf: 3 documents at a ranked level, 1 to change.");
     expect(out).toContain("(not this script's) meeting-record: 1 National Academies meeting records");
     expect(out).not.toContain("== meeting-record");
-    expect(out).toContain("3 documents to change;");
+    expect(out).toContain("clinical: 4 clinical articles stored, 2 to remove.");
+    expect(out).toContain("== clinical workshop: 1 documents, 2 links, 2 papers");
+    expect(out).toContain("== clinical reporting: 1 documents, 2 links, 2 papers");
+    expect(out).toContain("[7] CONSORT 2030 statement for invented trials");
+    expect(out).toContain("5 documents to change;");
     expect(out).toContain("== workshop: 1 documents, 2 links, 2 papers");
     expect(out).toContain("guideline -> removed: 1");
     expect(out).toContain("[NBK1] Invented Therapy: A Systematic Review");
@@ -144,6 +179,29 @@ describe("reclassify (the backfill)", () => {
       });
     expect(deleted).toContain(11);
     expect(deleted).not.toContain(23);
+    // The excluded clinical rows go, links first; the others stay.
+    expect(deleted).toEqual(expect.arrayContaining([31, 34]));
+    expect(deleted).not.toContain(32);
+    expect(deleted).not.toContain(33);
+    const linkDelete = names.indexOf("publicationCitingDocument.deleteMany");
+    expect(linkDelete).toBeLessThan(names.indexOf("citingDocument.deleteMany"));
+  });
+
+  it("reads every clinical row, a page at a time", async () => {
+    h.stored.clinical = Array.from({ length: 20_001 }, (_, i) => ({
+      id: 1000 + i,
+      source: "pubmed",
+      externalId: String(100_000 + i),
+      title: "Invented Topic: summary of a workshop",
+      level: "clinical",
+      issuingBody: null,
+    }));
+    h.stored.clinical[20_000].externalId = "5";
+    const lines: string[] = [];
+    const { clinical } = await reclassify({ apply: false, sample: 0, log: (l) => lines.push(l) });
+    expect(lines).toContain("clinical: 20001 clinical articles stored, 1 to remove.");
+    expect(clinical.map((c) => c.id)).toEqual([21_000]);
+    expect(writes()).toEqual([]);
   });
 });
 

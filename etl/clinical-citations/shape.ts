@@ -3,7 +3,13 @@
  * directly (tests/unit/clinical-citations.test.ts).
  */
 import { Prisma } from "@/lib/generated/prisma/client";
-import { pubmedDoc, type CitingDoc, type PubmedSummary } from "../policy-citations/shape";
+import {
+  clinicalExclusion,
+  pubmedDoc,
+  typesFromSummary,
+  type CitingDoc,
+  type PubmedSummary,
+} from "../policy-citations/shape";
 
 export const CLINICAL_LEVEL = "clinical";
 
@@ -24,9 +30,16 @@ export function clinicalAction(storedLevel: string | undefined): "fetch" | "link
   return storedLevel === CLINICAL_LEVEL ? "link" : "skip";
 }
 
-/** A citing clinical article as a citing document, from its PubMed summary. */
-export function clinicalDoc(pmid: number, summary: PubmedSummary): CitingDoc {
-  return pubmedDoc(pmid, CLINICAL_LEVEL, summary);
+/**
+ * A citing clinical article as a citing document, from its PubMed summary, or
+ * null when etl:policy-citations' rules leave it out (`clinicalExclusion`:
+ * typed at a ranked level, by the summary's publication types, and titled as
+ * a workshop's proceedings or a reporting guideline). It is then
+ * never stored, so it gets no links and no count here.
+ */
+export function clinicalDoc(pmid: number, summary: PubmedSummary): CitingDoc | null {
+  const doc = pubmedDoc(pmid, CLINICAL_LEVEL, summary);
+  return clinicalExclusion(doc.title, typesFromSummary(summary)) ? null : doc;
 }
 
 /**

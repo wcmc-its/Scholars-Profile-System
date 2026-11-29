@@ -8,15 +8,21 @@
  *   - AHRQ evidence reviews move from `authority` to `review`, and lose their
  *     issuing body as every non-authority row has none;
  *   - a PubMed document typed both a guideline and a consensus statement moves
- *     from `guideline` to `consensus`.
+ *     from `guideline` to `consensus`;
+ *   - a clinical article etl:clinical-citations stored (level `clinical`) that
+ *     the same rules leave out (`excludedClinical`: typed at a ranked level,
+ *     titled as workshop proceedings or a reporting guideline) is removed with its links, so a document removed above does
+ *     not stay counted as a clinical article. The clinical import stores no
+ *     new ones (`clinicalDoc`).
  *
  * Then the publication rollups are recomputed with the ETL's own `rollup()`
  * (store.ts), so report 24 and 25, report 27, the Bibliometrics tab, the
- * public badges and the publication modal read the new levels and counts.
+ * public badges and the publication modal read the new levels and counts, and
+ * `clinical_cite_count` drops by the clinical articles removed.
  *
  * Touches only rows at a ranked level (`POLICY_LEVELS`) from PubMed or
- * Bookshelf. Trials, patents and clinical articles are other imports' and are
- * left alone. Of the tables, only `publication_citing_document` references
+ * Bookshelf, and PubMed rows at `clinical` that the rules leave out. Trials
+ * and patents are other imports' and are left alone. Of the tables, only `publication_citing_document` references
  * `citing_document` (FK, ON DELETE CASCADE); no curated table does (none of
  * `CURATED_TABLES`, scripts/backups/export-curated-tables.ts, has a citing
  * document column, and `suppression` / `field_override` have no citing
