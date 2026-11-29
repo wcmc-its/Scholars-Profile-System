@@ -74,6 +74,7 @@ import type ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import {
   citedPaperSql,
+  reachInstSql,
   reachPubSql,
   reachQueryString,
   stageKeyOf,
@@ -241,7 +242,8 @@ export function connectionLinksSql(p: ReachParams, cwid: string, dir: Connection
      WHERE pa_s.cwid = ${cwid} AND ${firstOrSeniorSql("pa_s")} AND ${activeSql("s")}
        ${citedPaperSql(p)}
        AND ${firstOrSeniorSql("pa_o")} AND pa_o.cwid <> ${cwid} AND ${activeSql("o")}
-       ${who}`;
+       ${who}
+       ${reachInstSql(p, dir === "cited" ? "s" : "o")}`;
 }
 
 /** Which of `candidates` share a publication with scholar `cwid` (both
@@ -438,7 +440,8 @@ export function stageMixParams(
     stages: [stage],
     types: [],
     units: [],
-    area: null,
+    areas: [],
+    inst: null,
     pmid: null,
     docs: [],
     docRefs: [],
