@@ -15,17 +15,24 @@
  * filter change does not run it again. It is scoped to the viewer, so it is
  * not part of the report model or the Word document.
  *
- * `part=citing&level=<level>[&body=<health authority>][&offset=&sort=&q=]`
- * answers `{ docs, total }`: one page of the citing documents behind one Citing
- * documents count of the tab, inside the same filters, each with the articles
- * it cites (`loadCitingDocuments`). `sort` is newest (default), oldest or
- * title; `q` searches titles. Asked for when the count panel opens and as it
- * scrolls, so the report does not ship every document.
+ * `part=citing&level=<level>[&offset=&sort=&q=]` answers `{ docs, total }`:
+ * one page of the citing documents behind one Citing documents count of the
+ * tab, inside the same filters, each with the articles it cites
+ * (`loadCitingDocuments`). `level=policy` is the Guidelines or policy row, its
+ * three levels together. `sort` is newest (default), oldest or title; `q`
+ * searches titles. Asked for when the count panel opens and as it scrolls, so
+ * the report does not ship every document.
  *
- * `part=cited&level=<Downstream impact row>&pmids=<a,b,…>` answers
+ * `part=cited&level=<Downstream reach row>&pmids=<a,b,…>` answers
  * `{ notable }`: each listed article's most notable citing document of that
  * row's type, report 27's pick (`loadCitedNotable`), for the count panel's
  * "Cited by" lines; at most one page of PMIDs, and only articles the row lists.
+ *
+ * `part=paper-docs&pmid=<pmid>[&only=<report 27 type>]` answers `{ groups }`,
+ * report 27's `paper-docs` shape: one Most impactful papers row's citing
+ * documents per type, for its count chips (`loadPaperDocs`). Under this
+ * route's gate, not report 27's, so a scholar can open their own; only for
+ * the scholar's visible research articles inside the filters (404 otherwise).
  *
  * Auth + targeting mirror `GET /api/edit/cv/outline` exactly: `?cwid=` defaults
  * to the session cwid, and a foreign target is gated by the SAME
@@ -50,12 +57,14 @@ import {
   loadBibliometricsReport,
   loadCitedNotable,
   loadCitingDocuments,
+  loadPaperDocs,
 } from "@/lib/edit/bibliometrics-loader";
 import { buildBibliometricsWorkbook, loadCitingDocRows } from "@/lib/edit/bibliometrics-xlsx";
 import { patentReportHref } from "@/lib/edit/bibliometrics-patents";
 import { isTranslationalPortfolioReportEnabled } from "@/lib/edit/translational-portfolio-report";
 import { scholarPortfolioPath } from "@/lib/edit/translational-portfolio-scholar";
 import { loadScholarConnections, loadScholarReach } from "@/lib/edit/downstream-reach-entry";
+import { REACH_TYPES } from "@/lib/edit/downstream-reach-report";
 import { authorizeCvExport } from "@/lib/edit/overview-authz";
 import { type ProxyLookup } from "@/lib/edit/proxy-authz";
 import { editError, editOk, logEditFailure, resolveEditIdentity } from "@/lib/edit/request";
@@ -107,7 +116,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     if (!isCitingLevel(level)) return editError(400, "invalid_level", "level");
     try {
       const offset = Number(params.get("offset") ?? 0);
-      const out = await loadCitingDocuments(targetCwid, parseBibliometricsFilters(params), level, params.get("body"), {
+      const out = await loadCitingDocuments(targetCwid, parseBibliometricsFilters(params), level, {
         offset: Number.isInteger(offset) && offset >= 0 && offset <= 1_000_000 ? offset : 0,
         sort: parsePanelSort(params.get("sort")),
         q: (params.get("q") ?? "").trim().slice(0, 200),
@@ -129,6 +138,22 @@ export async function GET(request: NextRequest): Promise<Response> {
       const notable = await loadCitedNotable(targetCwid, parseBibliometricsFilters(params), level, pmids);
       if (!notable) return editError(404, "scholar_not_found", "cwid");
       return editOk({ notable });
+    } catch (err) {
+      logEditFailure(PATH, err);
+      return editError(500, "read_failed");
+    }
+  }
+
+  if (params.get("part") === "paper-docs") {
+    const pmid = params.get("pmid") ?? "";
+    if (!/^\d{1,16}$/.test(pmid)) return editError(400, "invalid_pmid", "pmid");
+    const only = params.get("only");
+    const type = REACH_TYPES.find((t) => t === only) ?? null;
+    if (only !== null && type === null) return editError(400, "invalid_type", "only");
+    try {
+      const out = await loadPaperDocs(targetCwid, parseBibliometricsFilters(params), pmid, type);
+      if (!out) return editError(404, "not_found", "pmid");
+      return NextResponse.json(out, { headers: { "cache-control": "no-store" } });
     } catch (err) {
       logEditFailure(PATH, err);
       return editError(500, "read_failed");

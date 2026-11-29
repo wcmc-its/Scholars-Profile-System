@@ -15,8 +15,12 @@ vi.mock("@/components/edit/scholar-hover-card", () => ({
   ),
 }));
 
+// Report 27's rules module reads `@/lib/db` at import; nothing here queries.
+vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
+
 import { BibliometricsTool } from "@/components/edit/bibliometrics-tool";
 import { buildBibliometricsReport, type BibliometricsPubRow } from "@/lib/edit/bibliometrics";
+import { BIBLIOMETRICS_REACH_RULES } from "@/lib/edit/bibliometrics-reach-rules";
 import type { ScholarReach } from "@/lib/edit/downstream-reach-entry";
 
 const pub = (i: number, over: Partial<BibliometricsPubRow> = {}): BibliometricsPubRow => ({
@@ -61,6 +65,7 @@ function report(n: number, patents: number[] = []) {
     all: pubs,
     filters: { authorship: "all", yearFrom: null, yearTo: null },
     now: new Date("2026-11-25T12:00:00Z"),
+    rules: BIBLIOMETRICS_REACH_RULES,
   });
   r.papers.rows[0]!.citing = [
     {
@@ -131,6 +136,7 @@ describe("BibliometricsTool", () => {
         all: pubs,
         filters: { authorship: "all", yearFrom: null, yearTo: null },
         now: new Date("2026-11-25T12:00:00Z"),
+        rules: BIBLIOMETRICS_REACH_RULES,
         stagesEnabled: true,
       });
     const r = stagesReport([
@@ -210,6 +216,7 @@ describe("BibliometricsTool", () => {
         all: pubs,
         filters: { authorship: "all", yearFrom: null, yearTo: null },
         now: new Date("2026-11-25T12:00:00Z"),
+        rules: BIBLIOMETRICS_REACH_RULES,
         stagesEnabled: true,
       });
     // Mostly older work: one staged paper of one since 2020, so 100%, shown open.
@@ -268,41 +275,76 @@ describe("BibliometricsTool", () => {
     expect(screen.getByText("h5-index, all publications, last 5 years")).toBeTruthy();
   });
 
-  it("opens one count's citing documents at a time, counts in a fixed order", async () => {
+  it("draws each paper's count chips in report 27's order, the policy levels merged, and lists a chip's documents inside the row", async () => {
     const r = report(12);
     const row0 = r.papers.rows[0]!;
-    const doc = row0.citing[0]!;
-    row0.guidelines = 4;
-    row0.citing = [1, 2, 3, 4].map((i) => ({ ...doc, id: i, title: `An invented guideline ${i}` }));
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
+    Object.assign(row0, { guidelines: 5, consensus: 2, authorities: 1, reach: { policy: 8, trial: 1, clinical: 3, patent: 1, review: 29 } });
+    row0.wcmAuthors = [{ cwid: "zzz9002", name: "Avery Marsh" }];
+    const groups = (only: string | null) =>
+      [
+        { type: "policy", total: 8, docs: [{ kind: "Clinical guideline", source: "Example Society", facts: null, year: 2022, title: "An invented guideline", url: "https://example.org/g" }] },
+        { type: "trial", total: 1, docs: [{ kind: "Registered trial", source: "NCT09000001", facts: "Phase 3", year: 2024, title: "An invented trial", url: "https://clinicaltrials.gov/study/NCT09000001" }] },
+      ].filter((g) => only === null || g.type === only);
+    respondWith(r, (url) => (url.includes("part=paper-docs") ? { groups: groups(new URLSearchParams(url.split("?")[1]).get("only")) } : null));
     render(<BibliometricsTool entityId="zzz9001" />);
     const row = await screen.findByTestId("bibliometrics-paper-90000100");
-    const counts = within(screen.getByTestId("bibliometrics-signals-90000100")).getAllByRole("button");
-    // Guidelines before the health authorities; policy sources bold.
-    expect(counts.map((b) => b.textContent)).toEqual(["Guidelines 4", "WHO 1"]);
-    expect(counts[0]!.className).toContain("font-semibold");
-    // A paper with no citing documents says so; a zero count never shows.
-    expect(screen.getByTestId("bibliometrics-signals-90000101").textContent).toBe(
-      "No guideline, policy or review citations yet",
+    const line = screen.getByTestId("bibliometrics-signals-90000100");
+    const chips = within(line).getAllByRole("button");
+    // Every type with a count, in the shared order, then the co-author toggle on the same line.
+    expect(chips.map((b) => b.textContent)).toEqual([
+      "guidelines or policy 8",
+      "trials 1",
+      "clinical studies 3",
+      "patents 1",
+      "systematic reviews 29",
+      "1 WCM co-author",
+    ]);
+    expect(chips[0]!.getAttribute("title")).toBe("5 guidelines, 2 consensus statements, 1 health authority report");
+    expect(chips[1]!.getAttribute("title")).toBeNull();
+    // A paper nothing cites downstream says so; a zero never shows a chip.
+    expect(screen.getByTestId("bibliometrics-signals-90000101").textContent).toBe("Not cited downstream yet");
+
+    // A chip is a toggle that lists the paper's documents of its type in the row, from this tab's own route.
+    fireEvent.click(chips[0]!);
+    expect(chips[0]!.getAttribute("aria-expanded")).toBe("true");
+    expect(await within(row).findByText("An invented guideline")).toBeTruthy();
+    expect(within(row).getByText("guidelines or policy 8 (5 guidelines, 2 consensus statements, 1 health authority report)")).toBeTruthy();
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=paper-docs&pmid=90000100&only=policy");
+    expect(fetched().some((u) => u.includes("/api/edit/reports/"))).toBe(false);
+    expect(screen.queryByTestId("bibliometrics-panel")).toBeNull();
+    // No report 27 for this viewer: no link out of the list, and no broken one.
+    expect(within(row).queryByRole("link", { name: /Citing documents/ })).toBeNull();
+
+    // Another chip switches the list; the open one closes it.
+    fireEvent.click(chips[1]!);
+    expect(chips[0]!.getAttribute("aria-expanded")).toBe("false");
+    expect(chips[1]!.getAttribute("aria-expanded")).toBe("true");
+    expect(await within(row).findByText("An invented trial")).toBeTruthy();
+    expect(within(row).queryByText("An invented guideline")).toBeNull();
+    fireEvent.click(chips[1]!);
+    expect(chips[1]!.getAttribute("aria-expanded")).toBe("false");
+    expect(within(row).queryByText("An invented trial")).toBeNull();
+  });
+
+  it("links a chip's list to report 27's Citing documents for the paper when the viewer gets the reach block", async () => {
+    const r = report(12);
+    r.papers.rows[0]!.reach = { policy: 0, trial: 1, clinical: 0, patent: 0, review: 0 };
+    const href = "/edit/reports/27?person=zzz9001&stage=any&ctype=trial&basis=cy";
+    const reach: ScholarReach = { note: "", lines: [{ type: "trial", label: "Registered trials", papers: 1, href }] };
+    respondWith(r, (url) =>
+      url.includes("part=reach")
+        ? { reach }
+        : url.includes("part=paper-docs")
+          ? { groups: [{ type: "trial", total: 1, docs: [{ kind: "Registered trial", source: "NCT09000001", facts: null, year: 2024, title: "An invented trial", url: "https://clinicaltrials.gov/study/NCT09000001" }] }] }
+          : null,
     );
-
-    fireEvent.click(counts[0]!);
-    expect(counts[0]!.getAttribute("aria-expanded")).toBe("true");
-    expect(within(row).getByText("4 clinical practice guidelines citing this paper")).toBeTruthy();
-    expect(within(row).getAllByRole("link", { name: /An invented guideline/ })).toHaveLength(3);
-    expect(within(row).getAllByText("Guideline J · 2022 · guideline")).toHaveLength(3);
-    fireEvent.click(within(row).getByRole("button", { name: "See all 4" }));
-    expect(within(row).getAllByRole("link", { name: /An invented guideline/ })).toHaveLength(4);
-
-    // Another count replaces the open list; the same count, or ×, closes it.
-    fireEvent.click(counts[1]!);
-    expect(within(row).queryByRole("link", { name: /An invented guideline/ })).toBeNull();
-    expect(within(row).getByText("1 WHO guideline citing this paper")).toBeTruthy();
-    fireEvent.click(counts[1]!);
-    expect(within(row).queryByText("1 WHO guideline citing this paper")).toBeNull();
-    fireEvent.click(counts[0]!);
-    fireEvent.click(within(row).getByRole("button", { name: "Close list" }));
-    expect(within(row).queryByText(/citing this paper/)).toBeNull();
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const row = await screen.findByTestId("bibliometrics-paper-90000100");
+    await waitFor(() => expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=reach"));
+    await act(async () => {});
+    fireEvent.click(within(row).getByRole("button", { name: "trials 1" }));
+    const out = await within(row).findByRole("link", { name: "Open in Citing documents" });
+    expect(out.getAttribute("href")).toBe(`${href}&view=documents&pmid=90000100`);
   });
 
   it("shows five papers, then all ten, in three columns; position, PMID, DOI and Scopus count in the lines; co-authors behind a toggle", async () => {
@@ -492,17 +534,12 @@ describe("BibliometricsTool", () => {
     expect(screen.queryByText(/is year to date/)).toBeNull();
   });
 
-  it("puts policy, research and invention citations in one Downstream impact table; each Articles cited count lists its articles", async () => {
+  it("puts every citing type in one Downstream reach table in report 27's order; each Articles count lists its articles", async () => {
     const pubs = [
-      pub(0, {
-        title: "A guideline paper",
-        guidelineCount: 1,
-        authorityCount: 1,
-        authorityBodies: [{ body: "WHO", count: 1 }],
-        clinicalCiteCount: 3,
-      }),
+      pub(0, { title: "A guideline paper", guidelineCount: 1, consensusCount: 1, clinicalCiteCount: 3 }),
       pub(1, { title: "A trial paper", year: 2021, trialCount: 2, clinicalCiteCount: 1 }),
-      pub(2),
+      pub(2, { title: "A consensus paper", consensusCount: 2 }),
+      pub(3, { title: "A reviewed paper", reviewCount: 4 }),
     ];
     const r = buildBibliometricsReport({
       scholar: { cwid: "zzz9001", name: "Jordan Vale", hIndex: 12 },
@@ -510,15 +547,17 @@ describe("BibliometricsTool", () => {
       all: pubs,
       filters: { authorship: "all", yearFrom: null, yearTo: null },
       now: new Date("2026-11-25T12:00:00Z"),
+      rules: BIBLIOMETRICS_REACH_RULES,
     });
-    r.policy[0]!.bodies = [{ body: "WHO", count: 4 }];
+    r.policy.find((l) => l.level === "guideline")!.documents = 1;
+    r.policy.find((l) => l.level === "consensus")!.documents = 2;
     r.research.clinical.documents = 5; // the loader's distinct count
     // Report 27's pick for one article; none for the other.
     const notable = {
       "90000101": {
         kind: "Registered trial",
         ref: "NCT09000001",
-        facts: "Phase 3 \u00b7 Completed",
+        facts: "Phase 3 · Completed",
         year: 2024,
         title: "An invented <i>trial</i>",
         url: "https://clinicaltrials.gov/study/NCT09000001",
@@ -527,23 +566,36 @@ describe("BibliometricsTool", () => {
     respondWith(r, (url) => (url.includes("part=cited") ? { notable } : null));
     render(<BibliometricsTool entityId="zzz9001" />);
     const impact = await screen.findByTestId("bibliometrics-impact");
-    expect([...impact.querySelectorAll('th[scope="colgroup"]')].map((th) => th.textContent)).toEqual([
-      "Policy and practice",
-      "Research by others",
-      "Invention",
+    expect(within(impact).getByRole("heading", { level: 3 }).textContent).toBe("Downstream reach");
+    const table = screen.getByTestId("bibliometrics-reach-table");
+    expect([...table.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Cited by", "Articles", "Citing documents"]);
+    const rows = [...table.querySelectorAll("tbody tr")].map((tr) => tr.textContent);
+    expect(rows).toEqual([
+      "Guidelines or policy23",
+      "Clinical practice guidelines11",
+      "Consensus statements22",
+      "Health authorities and national academies00",
+      "Registered trials (excluding the article’s own authors)10",
+      "Clinical studies (excluding the article’s own authors)25",
+      "Patents00",
+      "Also cited by · not counted in the share above",
+      "Systematic reviews and meta-analyses10",
     ]);
-    const line = (label: string) =>
-      [...impact.querySelectorAll('tbody th[scope="row"]')].find((th) => th.textContent!.startsWith(label))!.closest("tr")!;
-    expect(line("Health authorities").textContent).toContain("WHO 4");
-    expect(line("Clinical studies").textContent).toBe("Clinical studies (excluding the article\u2019s own authors)25");
+    // The subtypes are indented and muted; the separator spans the table.
+    expect(screen.getByTestId("bibliometrics-reach-row-authority").querySelector("th")!.className).toContain("pl-8");
     // A zero is plain, muted text, never a button.
-    expect(within(line("Consensus statements")).queryByRole("button")).toBeNull();
-    expect(within(line("Consensus statements")).getAllByText("0")[0]!.className).toContain("text-apollo-ink-2");
+    const authority = screen.getByTestId("bibliometrics-reach-row-authority");
+    expect(within(authority).queryAllByRole("button")).toHaveLength(0);
+    expect(within(authority).getAllByText("0")[0]!.className).toContain("text-apollo-ink-2");
 
+    // The combined row lists its distinct articles, with report 27's pick across the three levels.
+    fireEvent.click(screen.getByTestId("bibliometrics-cited-policy"));
+    expect(panelTitle()).toBe("2 articles cited in guidelines or policy");
+    expect(panelTitles()).toEqual(["A consensus paper", "A guideline paper"]); // newest first, then PMID
+    await waitFor(() => expect(fetched().some((u) => u.includes("part=cited&level=policy&pmids="))).toBe(true));
     fireEvent.click(screen.getByTestId("bibliometrics-cited-clinical"));
     expect(panelTitle()).toBe("2 articles cited by clinical studies");
     expect(panelTitles()).toEqual(["A trial paper", "A guideline paper"]); // newest first
-    expect(within(impact).queryByRole("button", { name: "A trial paper" })).toBeNull();
     fireEvent.click(screen.getByTestId("bibliometrics-cited-trial"));
     expect(panelTitle()).toBe("1 article cited by registered trials");
     expect(panelTitles()).toEqual(["A trial paper"]);
@@ -554,9 +606,210 @@ describe("BibliometricsTool", () => {
     expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=cited&level=trial&pmids=90000101");
     // No reach block for this viewer: no link to report 27.
     expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
-    // Nothing of the three old sections is left.
-    expect(screen.queryByText("Guideline and policy citations")).toBeNull();
-    expect(screen.queryByText("Patents citing this work")).toBeNull();
+    // The old groups and the per-authority breakdown are gone.
+    expect(screen.queryByText("Policy and practice")).toBeNull();
+    expect(screen.queryByText("Research by others")).toBeNull();
+    expect(screen.queryByText("Downstream impact")).toBeNull();
+  });
+
+  it("keeps the table's columns where they are while a count is open: fixed layout and fixed widths", async () => {
+    respond(12);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const table = await screen.findByTestId("bibliometrics-reach-table");
+    expect(table.className).toContain("table-fixed");
+    const cols = [...table.querySelectorAll("colgroup col")].map((c) => c.className);
+    expect(cols).toEqual(["", "w-[84px] sm:w-[110px]", "w-[112px] sm:w-[150px]"]);
+    const widths = () => cols.join("|") + table.className;
+    const before = widths();
+    fireEvent.click(screen.getByTestId("bibliometrics-cited-policy"));
+    expect(screen.getByTestId("bibliometrics-cited-policy").className).toContain("font-semibold");
+    expect(widths()).toBe(before);
+  });
+
+  it("defines each citing type in report 27's words, on hover and on keyboard focus", async () => {
+    respond(12);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const term = await screen.findByTestId("bibliometrics-type-trial");
+    expect(term.tagName).toBe("BUTTON");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => term.focus());
+    expect((await screen.findByRole("tooltip")).textContent).toContain("ClinicalTrials.gov registrations that cite the paper");
+    // The definitions list them too.
+    expect(screen.getByText(/US patents that cite the paper \(Reliance on Science\)/)).toBeTruthy();
+  });
+
+  /** Twelve rated articles: two cited by policy or a trial, one only by reviews, nine by nothing. */
+  function reachReport() {
+    const pubs = Array.from({ length: 12 }, (_, i) =>
+      pub(i, {
+        year: 2015 + (i % 4),
+        nihPercentile: 90 - i,
+        ...(i === 0 ? { guidelineCount: 2, consensusCount: 1, reviewCount: 9 } : {}),
+        ...(i === 3 ? { trialCount: 1, clinicalCiteCount: 2 } : {}),
+        ...(i === 5 ? { reviewCount: 4 } : {}),
+        ...(i === 7 ? { patentFamilyCount: 1 } : {}),
+      }),
+    );
+    return buildBibliometricsReport({
+      scholar: { cwid: "zzz9001", name: "Jordan Vale", hIndex: 12 },
+      visible: pubs,
+      all: pubs,
+      filters: { authorship: "all", yearFrom: null, yearTo: null },
+      now: new Date("2026-11-25T12:00:00Z"),
+      rules: BIBLIOMETRICS_REACH_RULES,
+    });
+  }
+
+  it("says report 27's headline in the summary and the outlined main tile, each count opening its articles", async () => {
+    respondWith(reachReport());
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const summary = await screen.findByTestId("bibliometrics-summary");
+    expect(summary.textContent).toContain(
+      "3 of them (25%) were cited by clinical studies, trials, guidelines or patents, and 1 more only by systematic reviews.",
+    );
+    // The NIH clause stays.
+    expect(summary.textContent).toContain("in the top 10% of NIH-funded papers");
+    fireEvent.click(screen.getByTestId("bibliometrics-summary-count-reach"));
+    expect(panelTitle()).toBe("3 articles cited by clinical studies, trials, guidelines or patents");
+    expect(panelTitles()).toHaveLength(3);
+    fireEvent.click(screen.getByTestId("bibliometrics-summary-count-reviewsOnly"));
+    expect(panelTitle()).toBe("1 article cited only by systematic reviews");
+    expect(panelTitles()).toEqual(["Invented paper 5"]);
+
+    // Five tiles in order; the reach share is the page's main figure.
+    const tiles = screen.getByTestId("bibliometrics-tiles");
+    expect([...tiles.children].map((t) => t.lastElementChild!.textContent)).toEqual([
+      "h-index, all publications",
+      "h5-index, all publications, last 5 years",
+      "in NIH top 10%, of 12 rated (10% expected)",
+      "cited by clinical studies, trials, guidelines or patents",
+      "articles cited in guidelines or policy",
+    ]);
+    const main = tiles.querySelectorAll("[data-main-figure]");
+    expect(main).toHaveLength(1);
+    expect(main[0]!.className).toContain("outline-2");
+    expect(main[0]!.className).toContain("outline-apollo-slate");
+    const share = screen.getByTestId("bibliometrics-tiles-count-reach");
+    expect(share.textContent).toBe("25%");
+    fireEvent.click(share);
+    expect(panelTitle()).toBe("3 articles cited by clinical studies, trials, guidelines or patents");
+    // The guidelines-or-policy tile: distinct articles across the three levels.
+    fireEvent.click(screen.getByTestId("bibliometrics-tiles-count-policy"));
+    expect(panelTitle()).toBe("1 article cited in guidelines or policy");
+    // The old tiles are gone.
+    expect(screen.queryByText("articles cited in clinical guidelines")).toBeNull();
+    expect(screen.queryByText("articles cited in health-authority reports")).toBeNull();
+  });
+
+  it("heads Downstream reach with report 27's share, bar, legend and years, every count opening its list", async () => {
+    respondWith(reachReport());
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const headline = await screen.findByTestId("bibliometrics-reach-headline");
+    expect(headline.textContent).toBe("25%of 12 articles were cited by clinical studies, trials, guidelines or patents");
+    expect(screen.getByText(/How far the articles in scope travel beyond journal citations/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("bibliometrics-reach-scope"));
+    expect(panelTitle()).toBe("12 research articles in scope");
+
+    // The bar: reach navy, reviews-only gray, the rest the empty track.
+    const bar = screen.getByTestId("bibliometrics-reach-bar");
+    expect(bar.getAttribute("aria-label")).toBe(
+      "Clinical studies, trials, guidelines or patents: 3, Systematic reviews only: 1, Not cited downstream: 8",
+    );
+    expect([...bar.children].map((s) => [s.getAttribute("data-group"), (s as HTMLElement).style.width])).toEqual([
+      ["reach", "25%"],
+      ["reviews", expect.stringMatching(/^8\.33/)],
+    ]);
+    // The legend's counts open their groups, not cited downstream too.
+    const legend = screen.getByTestId("bibliometrics-reach-legend");
+    expect(legend.textContent).toBe(
+      "Clinical studies, trials, guidelines or patents 3Systematic reviews only 1Not cited downstream 8",
+    );
+    fireEvent.click(screen.getByTestId("bibliometrics-reach-legend-none"));
+    expect(panelTitle()).toBe("8 articles not cited downstream");
+    expect(panelTitles()).toHaveLength(8);
+
+    // By publication year: closed, each year's share and reviews-only count, each count a list.
+    const years = screen.getByTestId("bibliometrics-reach-years") as HTMLDetailsElement;
+    expect(years.open).toBe(false);
+    expect(within(years).getByText("By publication year").tagName).toBe("SUMMARY");
+    // 2016 holds papers 1, 5 and 9: paper 5 is reviews only.
+    expect(screen.getByTestId("bibliometrics-reach-year-2016").textContent).toBe("0% (0 of 3) · 1 reviews only");
+    expect(screen.getByTestId("bibliometrics-reach-year-2015").textContent).toBe("33% (1 of 3)");
+    fireEvent.click(screen.getByTestId("bibliometrics-reach-year-2016-reviews"));
+    expect(panelTitle()).toBe("1 article cited only by systematic reviews, published 2016");
+    expect(panelTitles()).toEqual(["Invented paper 5"]);
+    fireEvent.click(screen.getByTestId("bibliometrics-reach-year-2015-scope"));
+    expect(panelTitle()).toBe("3 research articles in scope, published 2015");
+  });
+
+  it("ranks the papers by NIH percentile or Furthest reach, with a pressed toggle and each paper's furthest type", async () => {
+    respondWith(reachReport());
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const group = await screen.findByRole("group", { name: "Rank by" });
+    const [nih, furthest] = within(group).getAllByRole("button");
+    expect([nih!.textContent, nih!.getAttribute("aria-pressed")]).toEqual(["NIH percentile", "true"]);
+    expect(furthest!.getAttribute("aria-pressed")).toBe("false");
+    const titles = () => screen.getAllByTestId(/^bibliometrics-paper-/).map((r) => r.dataset.testid!.replace("bibliometrics-paper-", ""));
+    expect(titles()).toEqual(["90000100", "90000101", "90000102", "90000103", "90000104"]);
+    expect(screen.queryByTestId(/^bibliometrics-furthest-/)).toBeNull();
+    expect(screen.getByText(/Showing 5 of the top 10/)).toBeTruthy();
+
+    fireEvent.click(furthest!);
+    expect(furthest!.getAttribute("aria-pressed")).toBe("true");
+    expect(nih!.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("bibliometrics-papers-lead").textContent).toBe(
+      "Ranked by the furthest type of document that cites each paper (guidelines or policy, trials, clinical studies, patents, then systematic reviews), then by citing documents and NIH percentile.",
+    );
+    // Policy, trial, patent, reviews only, then the rest by NIH percentile.
+    expect(titles()).toEqual(["90000100", "90000103", "90000107", "90000105", "90000101"]);
+    expect(screen.getByTestId("bibliometrics-furthest-90000100").textContent).toBe("guidelines or policy");
+    expect(screen.getByTestId("bibliometrics-furthest-90000103").textContent).toBe("trials");
+    expect(screen.getByTestId("bibliometrics-furthest-90000105").textContent).toBe("systematic reviews only");
+    expect(screen.queryByTestId("bibliometrics-furthest-90000101")).toBeNull();
+    // The tag leads the first line, before the title.
+    const row = screen.getByTestId("bibliometrics-paper-90000103");
+    expect(row.querySelector("td")!.firstElementChild!.getAttribute("data-testid")).toBe("bibliometrics-furthest-90000103");
+    // Every paper with a trial, clinical study or patent shows that chip.
+    expect(within(screen.getByTestId("bibliometrics-signals-90000103")).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "trials 1",
+      "clinical studies 2",
+    ]);
+    expect(within(screen.getByTestId("bibliometrics-signals-90000107")).getByRole("button").textContent).toBe("patents 1");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 10" }));
+    expect(titles()).toHaveLength(10);
+  });
+
+  it("shows a scholar nothing cites downstream 0% with an empty bar, zeros in the table and no broken links", async () => {
+    const pubs = Array.from({ length: 12 }, (_, i) => pub(i));
+    respondWith(
+      buildBibliometricsReport({
+        scholar: { cwid: "zzz9001", name: "Jordan Vale", hIndex: 12 },
+        visible: pubs,
+        all: pubs,
+        filters: { authorship: "all", yearFrom: null, yearTo: null },
+        now: new Date("2026-11-25T12:00:00Z"),
+        rules: BIBLIOMETRICS_REACH_RULES,
+      }),
+    );
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const impact = await screen.findByTestId("bibliometrics-impact");
+    // The share is plain 0%, not a button.
+    expect(screen.queryByTestId("bibliometrics-reach-share")).toBeNull();
+    expect(screen.getByTestId("bibliometrics-reach-headline").textContent).toBe(
+      "0%of 12 articles were cited by clinical studies, trials, guidelines or patents",
+    );
+    expect(screen.getByTestId("bibliometrics-reach-bar").children).toHaveLength(0);
+    expect(screen.queryByTestId("bibliometrics-tiles-count-reach")).toBeNull();
+    // Every table count is a plain 0.
+    const table = screen.getByTestId("bibliometrics-reach-table");
+    expect(within(table).queryAllByRole("button").filter((b) => !b.dataset.testid?.startsWith("bibliometrics-type-"))).toHaveLength(0);
+    for (const td of table.querySelectorAll("tbody td")) expect(td.textContent).toBe("0");
+    // Only the not-cited count opens, and lists every article.
+    fireEvent.click(screen.getByTestId("bibliometrics-reach-legend-none"));
+    expect(panelTitle()).toBe("12 articles not cited downstream");
+    // No link anywhere on the page lacks an address.
+    for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href")).toBeTruthy();
+    expect(within(impact).queryAllByRole("link")).toHaveLength(0);
   });
 
   it("opens the papers behind a summary count, a tile and an author position, one list at a time", async () => {
@@ -598,29 +851,31 @@ describe("BibliometricsTool", () => {
 
   it("lists a Citing documents count's documents when opened, asked for inside the filters", async () => {
     const r = report(12);
-    r.policy[0]!.documents = 4;
-    r.policy[0]!.bodies = [{ body: "WHO", count: 4 }];
+    r.policy.find((l) => l.level === "authority")!.documents = 1;
+    r.policy.find((l) => l.level === "guideline")!.documents = 3;
     const docs = [2024, 2023, 2022, 2021].map((year, i) => ({
       id: i + 1,
-      kind: "Health authority",
-      ref: "WHO",
+      kind: i === 0 ? "Health authority" : "Clinical guideline",
+      ref: i === 0 ? "WHO" : "Example Society",
       facts: null,
       year,
-      title: `Invented WHO report ${i + 1}`,
+      title: `Invented policy document ${i + 1}`,
       url: `https://example.org/${i}`,
-      // Report 1 cites four of the scholar's articles, the rest one each.
+      // Document 1 cites four of the scholar's articles, the rest one each.
       pmids: i === 0 ? ["90000100", "90000101", "90000102", "90000103"] : ["90000100"],
     }));
     respondWith(r, (url) => (url.includes("part=citing") ? { docs, total: 4 } : null));
     render(<BibliometricsTool entityId="zzz9001" />);
-    fireEvent.click(await screen.findByTestId("bibliometrics-docs-count-authority-WHO"));
-    expect(panelTitle()).toBe("4 WHO documents");
-    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority&body=WHO");
+    // The combined row: its three levels' documents in one list.
+    fireEvent.click(await screen.findByTestId("bibliometrics-docs-count-policy"));
+    expect(screen.getByTestId("bibliometrics-docs-count-policy").textContent).toBe("4");
+    expect(panelTitle()).toBe("4 guideline or policy documents");
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=policy");
     const items = await within(panel()).findAllByRole("listitem");
     expect(items).toHaveLength(4);
     // The document in its line format, linking to the document itself, not the modal.
     expect(items[0]!.querySelector("a")!.getAttribute("href")).toBe("https://example.org/0");
-    expect(items[0]!.textContent).toContain("Health authority WHO · 2024 · Invented WHO report 1");
+    expect(items[0]!.textContent).toContain("Health authority WHO · 2024 · Invented policy document 1");
     // Then which of the scholar's articles it cites, each opening the publication modal.
     const cites = within(items[0]!).getByTestId("bibliometrics-panel-cites");
     expect(cites.textContent).toBe("Cites Invented paper 0; Invented paper 1; Invented paper 2 and 1 more article");
@@ -628,10 +883,11 @@ describe("BibliometricsTool", () => {
     expect(within(items[1]!).getByTestId("bibliometrics-panel-cites").textContent).toBe("Cites Invented paper 0");
     expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("4 documents");
 
-    // The level's own count asks without a body; × closes.
+    // A sub-row's own count asks for its level; × closes.
     fireEvent.click(screen.getByTestId("bibliometrics-docs-count-authority"));
-    expect(panelTitle()).toBe("4 health-authority documents");
+    expect(panelTitle()).toBe("1 health-authority document");
     expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority");
+    expect(fetched().some((u) => u.includes("body="))).toBe(false);
     fireEvent.click(within(panel()).getByRole("button", { name: "Close list" }));
     expect(screen.queryByTestId("bibliometrics-panel")).toBeNull();
   });
@@ -709,7 +965,6 @@ describe("BibliometricsTool", () => {
       inv(1, "Widget calibration", 2, ["90000100", "90000101"]),
     ];
     r.patents = { ...r.patents, inventions: 5, dataEnd: "31 December 2025", reportHref: null, list };
-    r.papers.rows[1]!.citingPatents = { items: [inv(2, "Compound and uses", 1)], total: 1 };
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
     render(<BibliometricsTool entityId="zzz9001" />);
     const impact = await screen.findByTestId("bibliometrics-impact");
@@ -739,13 +994,9 @@ describe("BibliometricsTool", () => {
       "/api/edit/bibliometrics/patents?cwid=zzz9001",
     );
     expect(within(panel()).queryByTestId("bibliometrics-patents-report")).toBeNull();
-    // A paper row's own count still opens under the paper, not in the panel.
+    // A paper row's own count is a chip that opens in the row, not in the panel.
     const row = screen.getByTestId("bibliometrics-paper-90000101");
-    fireEvent.click(within(row).getByRole("button", { name: "Patents 1" }));
-    const below = document.getElementById("bibliometrics-citing-90000101")!;
-    expect(within(below).getByText("1 patented invention citing this paper")).toBeTruthy();
-    expect(within(below).getByText("Compound and uses")).toBeTruthy();
-    expect(within(below).getByText("Example Biotech, Inc. · granted 2022 · US 90000002 B2")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "patents 1" }).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("links report 25 from the inventions for a viewer who may open it", async () => {
@@ -757,16 +1008,18 @@ describe("BibliometricsTool", () => {
     );
     // Each paper's count is in its impact line, absent for none.
     const signals = (i: number) => screen.getByTestId(`bibliometrics-signals-${90000100 + i}`).textContent ?? "";
-    expect(signals(0)).toContain("Patents 14");
-    expect(signals(1)).toBe("Patents 1");
-    expect(signals(2)).not.toContain("Patents");
+    expect(signals(0)).toContain("patents 14");
+    expect(signals(1)).toBe("patents 1");
+    expect(signals(2)).not.toContain("patents");
   });
 
   it("shows zero inventions, plain, and no download when no patent cites the work", async () => {
     respond(12);
     render(<BibliometricsTool entityId="zzz9001" />);
-    const impact = await screen.findByTestId("bibliometrics-impact");
-    expect(impact.textContent).toContain("0 inventions");
+    await screen.findByTestId("bibliometrics-impact");
+    // A plain, muted 0, as every zero in the table.
+    const patents = screen.getByTestId("bibliometrics-reach-row-patent");
+    expect([...patents.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["0", "0"]);
     expect(screen.queryByTestId("bibliometrics-patents-count")).toBeNull();
     expect(screen.queryByTestId("bibliometrics-patents-download")).toBeNull();
   });
@@ -831,6 +1084,7 @@ describe("BibliometricsTool", () => {
       all: pubs,
       filters: { authorship: "all", yearFrom: null, yearTo: null },
       now: new Date("2026-11-25T12:00:00Z"),
+      rules: BIBLIOMETRICS_REACH_RULES,
     });
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
     render(<BibliometricsTool entityId="zzz9001" />);
@@ -887,7 +1141,7 @@ describe("BibliometricsTool", () => {
 
   const headings = () => [...document.querySelectorAll("h3")].map((x) => x.textContent);
   // In the mockup's order; Definitions and sources is the closing <details>, not an h3.
-  const SECTIONS = ["Summary", "Output", "Downstream impact", "Most impactful papers"];
+  const SECTIONS = ["Summary", "Output", "Downstream reach", "Most impactful papers"];
   const REACH: ScholarReach = {
     note: "What the block counts.",
     lines: [

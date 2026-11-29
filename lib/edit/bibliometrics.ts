@@ -7,9 +7,11 @@
  * types and the tests need no mocks. The loader is `bibliometrics-loader.ts`.
  */
 import type { PolicyCitingDoc } from "@/lib/api/publication-detail";
-import type { CitingInvention, ScholarInvention } from "@/lib/citations/trials-patents";
+import type { ScholarInvention } from "@/lib/citations/trials-patents";
 import { formatVolIssuePages } from "@/lib/citation";
-import { toPolicyRollup } from "@/lib/citations/policy-rollup";
+// Types only: report 27's module is server code (`@/lib/db`); its rules reach
+// this pure module through `ReachRules`, passed in by the loader.
+import type { ReachCounts, ReachGroup, ReachType } from "@/lib/edit/downstream-reach-report";
 import {
   displayStage,
   emptyCounts,
@@ -132,17 +134,22 @@ export type BibliometricsPaper = {
   nihPercentile: number | null;
   relativeCitationRatio: number | null;
   citationCount: number;
-  authority: Array<{ body: string; count: number }>;
+  /** Health-authority documents citing the paper. */
+  authorities: number;
   guidelines: number;
   consensus: number;
   reviews: number;
   /** Inventions (patent families) citing the paper. */
   patents: number;
-  /** Citing documents, filled by the loader for listed papers that have any. */
+  /** The paper's citing documents per report 27 type (the rollups, the
+   *  authors' own clinical studies and trials left out): its count chips. */
+  reach: ReachCounts;
+  /** The first type in report 27's order that cites the paper (Furthest
+   *  reach); null when nothing does. */
+  furthest: ReachType | null;
+  /** Guideline, policy and review documents, filled by the loader for the
+   *  NIH-ranked papers that have any: the Word document lists them. */
   citing: PolicyCitingDoc[];
-  /** Citing inventions, newest first, as the publication modal lists them;
-   *  filled by the loader for listed papers that have any. */
-  citingPatents: { items: CitingInvention[]; total: number } | null;
   reviewTotal: number;
 };
 
@@ -153,8 +160,52 @@ export type BibliometricsPolicyLevel = {
   papers: number;
   /** Distinct citing documents, filled by the loader. */
   documents: number;
-  /** Authority level only: distinct documents per issuing body. */
-  bodies: Array<{ body: string; count: number }>;
+};
+
+/**
+ * Report 27's counting rules (`lib/edit/downstream-reach-report.ts`), passed
+ * in by the loader (`BIBLIOMETRICS_REACH_RULES`): that module is server code
+ * and this one reaches the client, so the tab takes them by value, not by
+ * import, and the two pages cannot disagree.
+ */
+export type ReachRules = {
+  /** `REACH_TYPE_ORDER`: chips, table rows, Furthest reach. */
+  order: readonly ReachType[];
+  groupOf: (r: ReachCounts, types: readonly ReachType[]) => ReachGroup;
+  rank: (r: ReachCounts, types: readonly ReachType[]) => number;
+  total: (r: ReachCounts, types: readonly ReachType[]) => number;
+  share: (cited: number, scope: number) => string;
+  phrase: (types: readonly ReachType[]) => string;
+  groupLabel: (g: ReachGroup, types: readonly ReachType[]) => string;
+  groupShort: (g: ReachGroup, types: readonly ReachType[]) => string;
+  noun: Readonly<Record<ReachType, readonly [string, string]>>;
+  definition: Readonly<Record<ReachType, string>>;
+  /** `REACH_STRIP_YEARS`: the years "By publication year" shows. */
+  stripYears: number;
+};
+
+/** One year of "By publication year": its articles in scope and how many
+ *  are in the first two reach groups. */
+export type BibliometricsReachYear = { year: number; scope: number; reach: number; reviews: number; share: string };
+
+/** Downstream reach, counted as report 27 counts it, over the research
+ *  articles in scope (every citing type ticked). */
+export type BibliometricsReach = {
+  /** "clinical studies, trials, guidelines or patents" (`reachPhrase`). */
+  phrase: string;
+  /** "39%": the first reach group's share of `scope` (`reachShare`). */
+  share: string;
+  /** The research articles in scope. */
+  scope: number;
+  /** Articles per reach group; they add up to `scope`. */
+  groups: Record<ReachGroup, number>;
+  /** The legend's labels (`reachGroupShort`) and the lists' (`reachGroupLabel`). */
+  groupShort: Record<ReachGroup, string>;
+  groupLabel: Record<ReachGroup, string>;
+  /** Report 27's strip: the last years in scope, oldest first. */
+  byYear: BibliometricsReachYear[];
+  /** The citing types in report 27's order, each with its chip noun and definition. */
+  types: Array<{ type: ReachType; noun: readonly [string, string]; definition: string }>;
 };
 
 /** Patents citing the scholar's research articles inside the filters. The
@@ -238,7 +289,10 @@ export type BibliometricsReport = {
     /** Research articles per year, and the same split by author position. */
     byYear: Array<{ year: number; count: number; first: number; senior: number; co: number }>;
   };
-  papers: { rows: BibliometricsPaper[]; matching: number };
+  /** Most impactful papers: the top ten by NIH percentile (`rows`), and by
+   *  Furthest reach (`reach`). */
+  papers: { rows: BibliometricsPaper[]; reach: BibliometricsPaper[]; matching: number };
+  reach: BibliometricsReach;
   /** Null while stage data is off (`SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET`). */
   stages: BibliometricsStages | null;
   policy: BibliometricsPolicyLevel[];
@@ -247,7 +301,7 @@ export type BibliometricsReport = {
   research: Record<"clinical" | "trial", { papers: number; documents: number }>;
   patents: BibliometricsPatents;
   /** The research articles in scope behind each "Articles cited" count of
-   *  Downstream impact, newest first. */
+   *  Downstream reach, newest first. */
   cited: Record<ImpactKey, BibliometricsStagePaper[]>;
   /** Every paper the other counts list, once, by PMID. */
   articles: Record<string, BibliometricsListPaper>;
@@ -257,12 +311,13 @@ export type BibliometricsReport = {
   definitions: Array<{ term: string | null; text: string }>;
 };
 
-/** The rows of Downstream impact, each an "Articles cited" list. */
-export type ImpactKey = PolicyCitingDoc["level"] | "clinical" | "trial" | "patent";
+/** The rows of Downstream reach, each an "Articles" list. `policy` is the
+ *  combined Guidelines or policy row: its three levels together. */
+export type ImpactKey = PolicyCitingDoc["level"] | "policy" | "clinical" | "trial" | "patent";
 
-/** The Downstream impact levels whose Citing documents count lists its
+/** The Downstream reach levels whose Citing documents count lists its
  *  documents (on request: `part=citing`). Patents list as inventions instead. */
-export const CITING_LEVELS = ["authority", "guideline", "consensus", "review", "clinical", "trial"] as const;
+export const CITING_LEVELS = ["policy", "authority", "guideline", "consensus", "review", "clinical", "trial"] as const;
 export type CitingLevel = (typeof CITING_LEVELS)[number];
 export const isCitingLevel = (v: string | null): v is CitingLevel => (CITING_LEVELS as readonly string[]).includes(v ?? "");
 
@@ -300,11 +355,12 @@ export const PANEL_SORT_LABEL: Record<PanelSort, string> = {
 export const parsePanelSort = (v: string | null): (typeof PANEL_SORTS)[number] =>
   (PANEL_SORTS as readonly string[]).includes(v ?? "") ? (v as (typeof PANEL_SORTS)[number]) : "newest";
 
-/** Report 27's citing type for each Downstream impact row, for its "most
+/** Report 27's citing type for each Downstream reach row, for its "most
  *  notable citing document" pick (`REACH_NOTABLE_ORDER`). Guidelines and
  *  policy are one type there: a health authority leads, then a guideline,
  *  then a consensus statement. */
-export const IMPACT_REACH_TYPE: Record<ImpactKey, "policy" | "review" | "clinical" | "trial" | "patent"> = {
+export const IMPACT_REACH_TYPE: Record<ImpactKey, ReachType> = {
+  policy: "policy",
   authority: "policy",
   guideline: "policy",
   consensus: "policy",
@@ -319,8 +375,21 @@ export const isImpactKey = (v: string | null): v is ImpactKey => (IMPACT_KEYS as
 /** The other lists a count opens: every article in scope, the lead ones, each
  *  author position, the rated and top-decile ones, and the papers forming the
  *  h-index and h5-index (all publications, no filters, as the figures). */
-export type ListKey = "all" | "lead" | "first" | "senior" | "co" | "rated" | "topDecile" | "hCore" | "h5Core";
-/** Anything a count on the tab can open: a list, or a Downstream impact row. */
+export type ListKey =
+  | "all"
+  | "lead"
+  | "first"
+  | "senior"
+  | "co"
+  | "rated"
+  | "topDecile"
+  | "hCore"
+  | "h5Core"
+  | ReachListKey;
+/** The lists of the three reach groups. */
+export type ReachListKey = "reach" | "reviewsOnly" | "notCited";
+export const REACH_GROUP_LIST: Record<ReachGroup, ReachListKey> = { reach: "reach", reviews: "reviewsOnly", none: "notCited" };
+/** Anything a count on the tab can open: a list, or a Downstream reach row. */
 export type CountKey = ListKey | ImpactKey;
 /** A summary count, shown as its number. */
 export type SummaryPart = string | { n: number; list: CountKey };
@@ -336,8 +405,9 @@ export function summaryText(r: Pick<BibliometricsReport, "summary">): string[] {
 }
 
 /** What the count panel heads each article list with: "15 articles cited by
- *  registered trials" (`noun`), and the one line under it (`note`). */
-export const LIST_PANEL: Record<CountKey, { noun: readonly [string, string]; note: string }> = {
+ *  registered trials" (`noun`), and the one line under it (`note`). The reach
+ *  groups' nouns are report 27's group labels (`listPanel`). */
+export const LIST_PANEL: Record<Exclude<CountKey, ReachListKey>, { noun: readonly [string, string]; note: string }> = {
   all: { noun: ["research article in scope", "research articles in scope"], note: "Every research article inside the filters." },
   lead: {
     noun: ["article as first or senior author", "articles as first or senior author"],
@@ -358,6 +428,10 @@ export const LIST_PANEL: Record<CountKey, { noun: readonly [string, string]; not
   h5Core: {
     noun: ["publication forming the h5-index", "publications forming the h5-index"],
     note: "Publications added to PubMed in the last five years, ranked by NIH iCite citations. Does not follow the filters.",
+  },
+  policy: {
+    noun: ["article cited in guidelines or policy", "articles cited in guidelines or policy"],
+    note: "Research articles in scope cited in at least one clinical practice guideline, consensus statement, or health-authority or national academies document.",
   },
   authority: {
     noun: ["article cited by health authorities or national academies", "articles cited by health authorities or national academies"],
@@ -386,8 +460,28 @@ export const LIST_PANEL: Record<CountKey, { noun: readonly [string, string]; not
   patent: { noun: ["article cited in patents", "articles cited in patents"], note: "Research articles in scope cited in at least one patent." },
 };
 
+const REACH_GROUP_NOTE: Record<ReachGroup, string> = {
+  reach:
+    "Research articles in scope cited by at least one clinical study, registered trial, guideline or policy document, or patent; clinical studies and trials by the article's own authors left out.",
+  reviews: "Research articles in scope whose only downstream citations are systematic reviews and meta-analyses.",
+  none: "Research articles in scope with no downstream citation of any type.",
+};
+
+/** The heading and note of any article list, a reach group's in report 27's words. */
+export function listPanel(
+  r: Pick<BibliometricsReport, "reach">,
+  key: CountKey,
+): { noun: readonly [string, string]; note: string } {
+  const group = (Object.keys(REACH_GROUP_LIST) as ReachGroup[]).find((g) => REACH_GROUP_LIST[g] === key);
+  if (!group) return LIST_PANEL[key as Exclude<CountKey, ReachListKey>];
+  const label = r.reach.groupLabel[group];
+  const words = label[0]!.toLowerCase() + label.slice(1);
+  return { noun: [`article ${words}`, `articles ${words}`], note: REACH_GROUP_NOTE[group] };
+}
+
 /** What a Citing documents list counts: [one, many]. */
 export const DOC_NOUN: Record<CitingLevel, readonly [string, string]> = {
+  policy: ["guideline or policy document", "guideline or policy documents"],
   authority: ["health-authority document", "health-authority documents"],
   guideline: ["clinical practice guideline", "clinical practice guidelines"],
   consensus: ["consensus statement", "consensus statements"],
@@ -494,16 +588,29 @@ export function rankPapers<T extends BibliometricsPubRow>(pubs: readonly T[]): T
 const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-const BODY_PHRASE: Readonly<Record<string, string>> = {
-  WHO: "the WHO",
-  CDC: "the CDC",
-  "National Academies": "the National Academies",
-};
+/** A research article's citing documents per report 27 type, off the
+ *  rollups (own clinical studies and trials left out, as report 27 counts by
+ *  default): guidelines or policy is its three levels together. */
+export function reachCountsOf(
+  p: Pick<
+    BibliometricsPubRow,
+    "authorityCount" | "guidelineCount" | "consensusCount" | "reviewCount" | "patentFamilyCount" | "clinicalCiteCount" | "trialCount"
+  >,
+): ReachCounts {
+  return {
+    policy: p.authorityCount + p.guidelineCount + p.consensusCount,
+    trial: p.trialCount ?? 0,
+    clinical: p.clinicalCiteCount ?? 0,
+    patent: p.patentFamilyCount,
+    review: p.reviewCount,
+  };
+}
 
-function toPaper(p: BibliometricsPubRow, surname: string): BibliometricsPaper {
+function toPaper(p: BibliometricsPubRow, surname: string, rules: ReachRules): BibliometricsPaper {
   // `authorsString` wraps WCM authors as "((Name))"; the markers never show.
   const names = (p.authorsString ?? "").replace(/\(\(|\)\)/g, "").split(", ").filter(Boolean);
-  const rollup = toPolicyRollup(p);
+  const reach = reachCountsOf(p);
+  const rank = rules.rank(reach, rules.order);
   const locator = formatVolIssuePages(p.volume, p.issue, p.pages);
   return {
     pmid: p.pmid,
@@ -524,13 +631,14 @@ function toPaper(p: BibliometricsPubRow, surname: string): BibliometricsPaper {
     nihPercentile: p.nihPercentile,
     relativeCitationRatio: p.relativeCitationRatio,
     citationCount: p.citationCount,
-    authority: rollup?.authority ?? [],
+    authorities: p.authorityCount,
     guidelines: p.guidelineCount,
     consensus: p.consensusCount,
     reviews: p.reviewCount,
     patents: p.patentFamilyCount,
+    reach,
+    furthest: rules.order[rank] ?? null,
     citing: [],
-    citingPatents: null,
     reviewTotal: p.reviewCount,
   };
 }
@@ -545,17 +653,15 @@ function summarySentences(args: {
   rated: number;
   topDecile: number;
   topDecilePct: number | null;
-  guidelinePapers: number;
-  authorityPapers: number;
-  patentPapers: number;
-  bodies: string[];
+  reach: BibliometricsReach;
 }): SummaryPart[][] {
   // The minimum-paper rule: too few rated articles to say anything about them.
   if (args.rated < BIBLIOMETRICS_MIN_RATED_ARTICLES) return [];
   const span = args.span ? ` ${args.span}` : "";
   const c = (n: number, list: CountKey): SummaryPart => ({ n, list });
   const s = (n: number, one: string, many = `${one}s`) => ` ${n === 1 ? one : many}`;
-  const out: SummaryPart[][] = [
+  const { groups, share, phrase } = args.reach;
+  return [
     args.leadOnly
       ? ["has published ", c(args.total, "all"), `${s(args.total, "research article")} as first or senior author${span}.`]
       : [
@@ -565,6 +671,14 @@ function summarySentences(args: {
           c(args.lead, "lead"),
           " as first or senior author.",
         ],
+    // Report 27's headline over the same articles: the first reach group, then
+    // the reviews-only one, which is shown but not counted in the share.
+    [
+      c(groups.reach, "reach"),
+      ` of them (${share}) ${groups.reach === 1 ? "was" : "were"} cited by ${phrase}, and `,
+      c(groups.reviews, "reviewsOnly"),
+      " more only by systematic reviews.",
+    ],
     // The count and the baseline: "11%" alone reads as average to anyone who
     // does not know 10% is expected.
     [
@@ -576,28 +690,6 @@ function summarySentences(args: {
         "for their field and year, where 10% is expected.",
     ],
   ];
-  const from = args.bodies.map((b) => BODY_PHRASE[b] ?? b);
-  const authorities =
-    from.length > 1 ? `${from.slice(0, -1).join(", ")} or ${from[from.length - 1]}` : (from[0] ?? "");
-  // "19 articles are cited in clinical practice guidelines, 84 in documents
-  // from …, and 8 in patents." Each clause only when its count is above zero.
-  const clauses = (
-    [
-      [args.guidelinePapers, "guideline", "in clinical practice guidelines"],
-      [args.authorityPapers, "authority", `in documents from ${authorities}`],
-      [args.patentPapers, "patent", "in patents"],
-    ] as const
-  ).filter(([n]) => n > 0);
-  if (clauses.length > 0) {
-    const sentence: SummaryPart[] = [];
-    clauses.forEach(([n, list, where], i) => {
-      if (i > 0) sentence.push(i === clauses.length - 1 ? ", and " : ", ");
-      sentence.push(c(n, list), i === 0 ? `${s(n, "article is", "articles are")} cited ${where}` : ` ${where}`);
-    });
-    sentence.push(".");
-    out.push(sentence);
-  }
-  return out;
 }
 
 /** "since 2016" or "from 2016 to 2020": the years the summary covers. */
@@ -624,14 +716,26 @@ const DEFINITIONS: BibliometricsReport["definitions"] = [
   },
   { term: "Cited by", text: "Scopus, the count shown on the public profile." },
   {
-    term: "Downstream impact",
-    text: "Guidelines, health-authority reports, consensus statements and systematic reviews from PubMed, NIH iCite and NCBI Bookshelf; clinical studies from NIH iCite; registered trials from ClinicalTrials.gov; patents from the USPTO. Documents those sources do not index are not counted. Clinical studies and trials by the article's own authors are left out; patents on which the scholar is an inventor are not separated out.",
+    term: "Downstream reach",
+    text: "Counted the same way as the Downstream reach report. Every research article in scope is in one group: cited by clinical studies, trials, guidelines or patents; cited only by systematic reviews; or not cited downstream. The share is the first group's. Systematic reviews are shown but not counted in it. Documents the sources do not index are not counted. Clinical studies and trials by the article's own authors are left out; patents on which the scholar is an inventor are not separated out.",
   },
   {
     term: null,
     text: "Corrections to the publication list are made in Publications. The figures here follow from it.",
   },
 ];
+
+/** Each citing type's definition, report 27's words, after the Downstream reach entry. */
+const typeDefinitions = (reach: BibliometricsReach): BibliometricsReport["definitions"] =>
+  reach.types.map((t) => ({ term: reachTypeLabel(reach, t.type), text: t.definition }));
+const capitalize = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+/** A citing type's name in the Downstream reach table and the definitions:
+ *  "Guidelines or policy" (report 27's chip noun), "Registered trials", …. */
+export function reachTypeLabel(reach: Pick<BibliometricsReach, "types">, t: ReachType): string {
+  if (t === "policy") return capitalize(reach.types.find((x) => x.type === t)!.noun[1]);
+  return { trial: "Registered trials", clinical: "Clinical studies", patent: "Patents", review: "Systematic reviews and meta-analyses" }[t];
+}
 
 /**
  * Build the report from the scholar's authorships.
@@ -649,8 +753,10 @@ export function buildBibliometricsReport(input: {
   now: Date;
   /** `resolveSearchPubsTranslationalStageFacet()`, read by the loader. */
   stagesEnabled?: boolean;
+  /** Report 27's rules (`BIBLIOMETRICS_REACH_RULES`). */
+  rules: ReachRules;
 }): BibliometricsReport {
-  const { scholar, filters, now } = input;
+  const { scholar, filters, now, rules } = input;
   const allArticles = input.visible.filter((p) => p.publicationType === RESEARCH_ARTICLE);
   const allYears = allArticles.flatMap((p) => (p.year ? [p.year] : []));
   const yearRange = allYears.length > 0 ? { min: Math.min(...allYears), max: Math.max(...allYears) } : null;
@@ -692,15 +798,12 @@ export function buildBibliometricsReport(input: {
         ] > 0,
     ).length,
     documents: 0,
-    bodies: [] as Array<{ body: string; count: number }>,
   }));
-  const bodies = [
-    ...new Set(articles.flatMap((p) => toPolicyRollup(p)?.authority.map((a) => a.body) ?? [])),
-  ].sort();
   const patentPapers = articles.filter((p) => p.patentFamilyCount > 0).length;
   const newestFirst = [...articles].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || b.pmid.localeCompare(a.pmid));
   const citedBy = (n: (p: BibliometricsPubRow) => number) => newestFirst.filter((p) => n(p) > 0).map(paperRef);
   const cited: Record<ImpactKey, BibliometricsStagePaper[]> = {
+    policy: citedBy((p) => p.authorityCount + p.guidelineCount + p.consensusCount),
     authority: citedBy((p) => p.authorityCount),
     guideline: citedBy((p) => p.guidelineCount),
     consensus: citedBy((p) => p.consensusCount),
@@ -720,6 +823,11 @@ export function buildBibliometricsReport(input: {
     articleMap[p.pmid] ??= { ...paperRef(p), nihCitations: p.citedByCount };
   }
   const pmids = (pubs: readonly BibliometricsPubRow[]) => pubs.map((p) => p.pmid);
+  // Report 27's reach groups, every type ticked, off the per-paper rollups.
+  const groupOf = (p: BibliometricsPubRow) => rules.groupOf(reachCountsOf(p), rules.order);
+  const inGroup = (g: ReachGroup) => newestFirst.filter((p) => groupOf(p) === g);
+  const grouped = { reach: inGroup("reach"), reviews: inGroup("reviews"), none: inGroup("none") };
+  const reach = reachOf(rules, articles, grouped);
   const lists: Record<ListKey, string[]> = {
     all: pmids(newestFirst),
     lead: pmids(newestFirst.filter((p) => positionOf(p) !== "co")),
@@ -730,9 +838,24 @@ export function buildBibliometricsReport(input: {
     topDecile: pmids(newestFirst.filter((p) => p.nihPercentile !== null && p.nihPercentile >= TOP_DECILE)),
     hCore: pmids(hCore),
     h5Core: pmids(h5Core),
+    reach: pmids(grouped.reach),
+    reviewsOnly: pmids(grouped.reviews),
+    notCited: pmids(grouped.none),
   };
 
   const matching = rankPapers(articles);
+  // Furthest reach (report 27's order, `reachRank`), then citing documents in
+  // all, then NIH percentile: every article in scope is ranked.
+  const furthest = [...articles]
+    .map((p) => ({ p, c: reachCountsOf(p) }))
+    .sort(
+      (a, b) =>
+        rules.rank(a.c, rules.order) - rules.rank(b.c, rules.order) ||
+        rules.total(b.c, rules.order) - rules.total(a.c, rules.order) ||
+        (b.p.nihPercentile ?? -1) - (a.p.nihPercentile ?? -1) ||
+        a.p.pmid.localeCompare(b.p.pmid),
+    )
+    .map((x) => x.p);
   const surname = (scholar.name.split(",")[0] ?? "").trim().split(/\s+/).pop()?.toLowerCase() ?? "";
 
   return {
@@ -748,10 +871,7 @@ export function buildBibliometricsReport(input: {
       rated: rated.length,
       topDecile: topDecileArticles,
       topDecilePct,
-      guidelinePapers: policy[1]!.papers,
-      authorityPapers: policy[0]!.papers,
-      patentPapers,
-      bodies,
+      reach,
     }),
     metrics: {
       // ReCiter's figure when Scholars has one (faculty); the same sum otherwise.
@@ -770,9 +890,11 @@ export function buildBibliometricsReport(input: {
       byYear,
     },
     papers: {
-      rows: matching.slice(0, BIBLIOMETRICS_TOP_PAPERS).map((p) => toPaper(p, surname)),
+      rows: matching.slice(0, BIBLIOMETRICS_TOP_PAPERS).map((p) => toPaper(p, surname, rules)),
+      reach: furthest.slice(0, BIBLIOMETRICS_TOP_PAPERS).map((p) => toPaper(p, surname, rules)),
       matching: matching.length,
     },
+    reach,
     stages: input.stagesEnabled ? stagesOf(matching) : null,
     policy,
     research: {
@@ -789,8 +911,140 @@ export function buildBibliometricsReport(input: {
       dataEnd: null,
       reportHref: null,
     },
-    definitions: input.stagesEnabled ? [...DEFINITIONS.slice(0, -1), STAGE_DEFINITION, DEFINITIONS.at(-1)!] : DEFINITIONS,
+    definitions: [
+      ...DEFINITIONS.slice(0, -1),
+      ...typeDefinitions(reach),
+      ...(input.stagesEnabled ? [STAGE_DEFINITION] : []),
+      DEFINITIONS.at(-1)!,
+    ],
   };
+}
+
+/** Downstream reach over the articles in scope: report 27's headline, legend,
+ *  strip and type order. */
+function reachOf(
+  rules: ReachRules,
+  articles: readonly BibliometricsPubRow[],
+  grouped: Record<ReachGroup, readonly BibliometricsPubRow[]>,
+): BibliometricsReach {
+  const types = rules.order;
+  const groups = { reach: grouped.reach.length, reviews: grouped.reviews.length, none: grouped.none.length };
+  const years = [...new Set(articles.flatMap((p) => (p.year === null ? [] : [p.year])))].sort((a, b) => a - b);
+  const of = (g: ReachGroup, year: number) => grouped[g].filter((p) => p.year === year).length;
+  const each = <T>(f: (g: ReachGroup) => T) => ({ reach: f("reach"), reviews: f("reviews"), none: f("none") });
+  return {
+    phrase: rules.phrase(types),
+    share: rules.share(groups.reach, articles.length),
+    scope: articles.length,
+    groups,
+    groupShort: each((g) => rules.groupShort(g, types)),
+    groupLabel: each((g) => rules.groupLabel(g, types)),
+    byYear: years.slice(-rules.stripYears).map((year) => {
+      const scope = articles.filter((p) => p.year === year).length;
+      return { year, scope, reach: of("reach", year), reviews: of("reviews", year), share: rules.share(of("reach", year), scope) };
+    }),
+    types: types.map((type) => ({ type, noun: rules.noun[type], definition: rules.definition[type] })),
+  };
+}
+
+/** "39% of 120 articles were cited by clinical studies, trials, guidelines or
+ *  patents; 12 more only by systematic reviews; 61 not cited downstream." */
+export function reachHeadline(r: Pick<BibliometricsReport, "reach">): string {
+  const { share, scope, groups, phrase } = r.reach;
+  return (
+    `${share} of ${count(scope, "article")} ${scope === 1 ? "was" : "were"} cited by ${phrase}; ` +
+    `${groups.reviews.toLocaleString("en-US")} more only by systematic reviews; ` +
+    `${groups.none.toLocaleString("en-US")} not cited downstream.`
+  );
+}
+
+/** One row of the Downstream reach table, the tab's and the downloads'. */
+export type ReachTableRow =
+  | {
+      key: ImpactKey;
+      /** The type it counts, for its definition; null on a sub-row. */
+      type: ReachType | null;
+      label: string;
+      /** "excluding the article's own authors", "patent data through …". */
+      note: string | null;
+      /** A guidelines-or-policy subtype: indented and muted. */
+      sub: boolean;
+      papers: number;
+      documents: number;
+      /** What the Citing documents count lists; null for patents (inventions). */
+      level: CitingLevel | null;
+    }
+  | { separator: string };
+
+export const REACH_SEPARATOR = "Also cited by \u00b7 not counted in the share above";
+export const OWN_AUTHORS_NOTE = "excluding the article\u2019s own authors";
+
+/** The Downstream reach table in report 27's type order: Guidelines or policy
+ *  (distinct articles and documents across its three levels) and its three
+ *  levels, trials, clinical studies, patents, then systematic reviews below
+ *  the separator. */
+export function reachTableRows(r: Pick<BibliometricsReport, "policy" | "research" | "patents" | "cited" | "reach">): ReachTableRow[] {
+  const level = (k: PolicyCitingDoc["level"]) => r.policy.find((l) => l.level === k)!;
+  const sub = (k: "guideline" | "consensus" | "authority"): ReachTableRow => ({
+    key: k,
+    type: null,
+    label: level(k).label,
+    note: null,
+    sub: true,
+    papers: level(k).papers,
+    documents: level(k).documents,
+    level: k,
+  });
+  const rows: Record<ReachType, ReachTableRow[]> = {
+    policy: [
+      {
+        key: "policy",
+        type: "policy",
+        label: reachTypeLabel(r.reach, "policy"),
+        note: null,
+        sub: false,
+        papers: r.cited.policy.length,
+        // A citing document has one level, so the three levels' distinct documents add up.
+        documents: (["authority", "guideline", "consensus"] as const).reduce((n, k) => n + level(k).documents, 0),
+        level: "policy",
+      },
+      sub("guideline"),
+      sub("consensus"),
+      sub("authority"),
+    ],
+    trial: [
+      { key: "trial", type: "trial", label: reachTypeLabel(r.reach, "trial"), note: OWN_AUTHORS_NOTE, sub: false, ...r.research.trial, level: "trial" },
+    ],
+    clinical: [
+      { key: "clinical", type: "clinical", label: reachTypeLabel(r.reach, "clinical"), note: OWN_AUTHORS_NOTE, sub: false, ...r.research.clinical, level: "clinical" },
+    ],
+    patent: [
+      {
+        key: "patent",
+        type: "patent",
+        label: reachTypeLabel(r.reach, "patent"),
+        note: r.patents.dataEnd ? `patent data through ${r.patents.dataEnd}` : null,
+        sub: false,
+        papers: r.patents.papers,
+        documents: r.patents.inventions,
+        level: null,
+      },
+    ],
+    review: [
+      { separator: REACH_SEPARATOR },
+      {
+        key: "review",
+        type: "review",
+        label: reachTypeLabel(r.reach, "review"),
+        note: null,
+        sub: false,
+        papers: level("review").papers,
+        documents: level("review").documents,
+        level: "review",
+      },
+    ],
+  };
+  return r.reach.types.flatMap((t) => rows[t.type]);
 }
 
 const paperRef = (p: BibliometricsPubRow): BibliometricsStagePaper => ({

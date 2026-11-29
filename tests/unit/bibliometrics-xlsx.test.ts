@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({ queryRaw: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: { read: { $queryRaw: h.queryRaw }, write: {} } }));
 
 import { buildBibliometricsReport, rankPapers, type BibliometricsPubRow } from "@/lib/edit/bibliometrics";
+import { BIBLIOMETRICS_REACH_RULES } from "@/lib/edit/bibliometrics-reach-rules";
 import { CITING_ROWS_CAP, buildBibliometricsWorkbook, loadCitingDocRows } from "@/lib/edit/bibliometrics-xlsx";
 import { Prisma } from "@/lib/generated/prisma/client";
 
@@ -97,6 +98,7 @@ describe("buildBibliometricsWorkbook", () => {
     all: visible,
     filters: { authorship: "all", yearFrom: null, yearTo: null },
     now: new Date("2026-11-25T12:00:00Z"),
+    rules: BIBLIOMETRICS_REACH_RULES,
   });
   const articles = rankPapers(visible.filter((p) => p.publicationType === "Academic Article"));
 
@@ -116,7 +118,7 @@ describe("buildBibliometricsWorkbook", () => {
       "Summary",
       "Output",
       "Papers",
-      "Downstream impact",
+      "Downstream reach",
       "Citing documents",
       "Definitions",
     ]);
@@ -132,6 +134,22 @@ describe("buildBibliometricsWorkbook", () => {
     expect(docs.getRow(2).getCell(3).value).toBe("Clinical practice guidelines");
     expect(docs.getRow(3).getCell(2).value).toBe("Invented paper 90000201");
     expect(wb.getWorksheet("Summary")!.getRow(3).values).toEqual(expect.arrayContaining(["Calculated", "2026-11-25"]));
+    // The tab's Downstream reach table: report 27's type order, the combined
+    // guidelines-or-policy row over its three levels, reviews below the line.
+    const reach = wb.getWorksheet("Downstream reach")!;
+    const labels = Array.from({ length: reach.rowCount - 1 }, (_, i) => String(reach.getRow(i + 2).getCell(1).value));
+    expect(labels.slice(0, 9)).toEqual([
+      "Guidelines or policy",
+      "    Clinical practice guidelines",
+      "    Consensus statements",
+      "    Health authorities and national academies",
+      "Registered trials",
+      "Clinical studies",
+      "Patents",
+      "Also cited by \u00b7 not counted in the share above",
+      "Systematic reviews and meta-analyses",
+    ]);
+    expect(labels[9]).toMatch(/^\d+% of \d+ articles were cited by clinical studies, trials, guidelines or patents;/);
   });
 
   it("says so on the Citing documents sheet over the cap", async () => {
