@@ -104,6 +104,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The count panel, when open. */
+const panel = () => screen.getByTestId("bibliometrics-panel");
+const panelTitle = () => within(panel()).getByRole("heading", { level: 2 }).textContent;
+const panelTitles = () => within(panel()).queryAllByTestId(/^bibliometrics-title-/).map((b) => b.textContent);
+/** Every URL fetched so far. */
+const fetched = () => fetchMock.mock.calls.map((c) => c[0] as string);
+/** The report for the report's request, `extra(url)` for anything it answers, `{}` else. */
+function respondWith(r: ReturnType<typeof report>, extra: (url: string) => object | null = () => null) {
+  fetchMock.mockImplementation(async (url: string) => {
+    const other = extra(url);
+    return {
+      ok: true,
+      json: async () =>
+        other ? { ok: true, ...other } : url.includes("part=") ? { ok: true, reach: null, notable: {} } : { ok: true, report: r },
+    };
+  });
+}
+
 describe("BibliometricsTool", () => {
   it("states coverage first, splits the unstaged by reason, and every count opens its papers", async () => {
     const stagesReport = (pubs: BibliometricsPubRow[]) =>
@@ -137,17 +155,22 @@ describe("BibliometricsTool", () => {
     const why = screen.getByTestId("bibliometrics-stage-why") as HTMLDetailsElement;
     expect(why.open).toBe(false);
     expect(why.querySelector("summary")!.textContent).toBe("Why some aren\u2019t staged \u25b8");
-    // Each count opens its own papers.
+    // Each count opens its own papers in the panel, never under the section.
     const open = (k: string) => fireEvent.click(screen.getByTestId(`bibliometrics-stage-count-${k}`));
     open("before");
-    expect(within(section).getByRole("button", { name: "An older paper" })).toBeTruthy();
-    expect(within(section).queryByRole("button", { name: "An unsure paper" })).toBeNull();
+    expect(panelTitle()).toBe("1 article published before 2020");
+    expect(panelTitles()).toEqual(["An older paper"]);
+    expect(within(section).queryByRole("button", { name: "An older paper" })).toBeNull();
     open("low");
-    expect(within(section).getByRole("button", { name: "An unsure paper" })).toBeTruthy();
+    expect(panelTitle()).toBe("1 article with a low-confidence stage");
+    expect(panelTitles()).toEqual(["An unsure paper"]);
     // At 25% coverage the breakdown shows; bars are as long as shares.
     expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
     open("T2");
-    expect(within(section).getByRole("button", { name: "A staged paper" })).toBeTruthy();
+    expect(panelTitle()).toBe("1 article staged T2 Clinical trials and efficacy");
+    expect(panelTitles()).toEqual(["A staged paper"]);
+    // No translational profile for this viewer: no link in the footer.
+    expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
     const bars = [...section.querySelectorAll<HTMLElement>(".bg-apollo-slate.h-2")].map((b) => b.style.width);
     expect(bars).toEqual(["0%", "0%", "100%", "0%"]);
     expect(screen.queryByText("Full translational profile", { exact: false })).toBeNull();
@@ -172,6 +195,11 @@ describe("BibliometricsTool", () => {
     expect(screen.getByText("Full translational profile", { exact: false }).getAttribute("href")).toBe(
       "/edit/scholar/zzz9001/translational-portfolio",
     );
+    // The stage lists' panel links the full profile.
+    fireEvent.click(screen.getByTestId("bibliometrics-stage-count-T0"));
+    const link = within(panel()).getByTestId("bibliometrics-panel-link");
+    expect(link.textContent).toBe("Open the full translational profile");
+    expect(link.getAttribute("href")).toBe("/edit/scholar/zzz9001/translational-portfolio");
   });
 
   it("folds the breakdown on low coverage of the 2020-on articles, not on the years before", async () => {
@@ -485,7 +513,18 @@ describe("BibliometricsTool", () => {
     });
     r.policy[0]!.bodies = [{ body: "WHO", count: 4 }];
     r.research.clinical.documents = 5; // the loader's distinct count
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
+    // Report 27's pick for one article; none for the other.
+    const notable = {
+      "90000101": {
+        kind: "Registered trial",
+        ref: "NCT09000001",
+        facts: "Phase 3 \u00b7 Completed",
+        year: 2024,
+        title: "An invented <i>trial</i>",
+        url: "https://clinicaltrials.gov/study/NCT09000001",
+      },
+    };
+    respondWith(r, (url) => (url.includes("part=cited") ? { notable } : null));
     render(<BibliometricsTool entityId="zzz9001" />);
     const impact = await screen.findByTestId("bibliometrics-impact");
     expect([...impact.querySelectorAll('th[scope="colgroup"]')].map((th) => th.textContent)).toEqual([
@@ -497,15 +536,24 @@ describe("BibliometricsTool", () => {
       [...impact.querySelectorAll('tbody th[scope="row"]')].find((th) => th.textContent!.startsWith(label))!.closest("tr")!;
     expect(line("Health authorities").textContent).toContain("WHO 4");
     expect(line("Clinical studies").textContent).toBe("Clinical studies (excluding the article\u2019s own authors)25");
-    // A zero is plain text, never a button.
+    // A zero is plain, muted text, never a button.
     expect(within(line("Consensus statements")).queryByRole("button")).toBeNull();
+    expect(within(line("Consensus statements")).getAllByText("0")[0]!.className).toContain("text-apollo-ink-2");
 
     fireEvent.click(screen.getByTestId("bibliometrics-cited-clinical"));
-    expect(within(impact).getByRole("button", { name: "A trial paper" })).toBeTruthy(); // newest first
-    expect(within(impact).getByRole("button", { name: "A guideline paper" })).toBeTruthy();
+    expect(panelTitle()).toBe("2 articles cited by clinical studies");
+    expect(panelTitles()).toEqual(["A trial paper", "A guideline paper"]); // newest first
+    expect(within(impact).queryByRole("button", { name: "A trial paper" })).toBeNull();
     fireEvent.click(screen.getByTestId("bibliometrics-cited-trial"));
-    expect(within(impact).queryByRole("button", { name: "A guideline paper" })).toBeNull();
-    expect(within(impact).getByRole("button", { name: "A trial paper" })).toBeTruthy();
+    expect(panelTitle()).toBe("1 article cited by registered trials");
+    expect(panelTitles()).toEqual(["A trial paper"]);
+    // Each article's "Cited by" line, asked for the articles on screen, in report 27's line format.
+    const cited = await within(panel()).findByTestId("bibliometrics-panel-cited-by");
+    expect(cited.textContent).toBe("Cited by Registered trial NCT09000001 · Phase 3 · Completed · An invented trial");
+    expect(within(cited).getByRole("link").getAttribute("href")).toBe("https://clinicaltrials.gov/study/NCT09000001");
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=cited&level=trial&pmids=90000101");
+    // No reach block for this viewer: no link to report 27.
+    expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
     // Nothing of the three old sections is left.
     expect(screen.queryByText("Guideline and policy citations")).toBeNull();
     expect(screen.queryByText("Patents citing this work")).toBeNull();
@@ -515,58 +563,114 @@ describe("BibliometricsTool", () => {
     respond(12);
     render(<BibliometricsTool entityId="zzz9001" />);
     fireEvent.click(await screen.findByTestId("bibliometrics-summary-count-all"));
-    const all = screen.getByTestId("bibliometrics-list-all");
-    expect(all.textContent).toContain("Research articles in scope, newest first");
-    expect(within(all).getAllByTestId(/^bibliometrics-title-/)).toHaveLength(12);
+    expect(panelTitle()).toBe("12 research articles in scope");
+    expect(within(panel()).getByText("Every research article inside the filters.")).toBeTruthy();
+    expect(panelTitles()).toHaveLength(12);
+    expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("12 articles");
+    // The Publications tab of the page the tab is on.
+    expect(within(panel()).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe("?attr=publications");
+    // Article lines only: no "Cited by" outside Downstream impact, and nothing asked for it.
+    expect(within(panel()).queryByTestId("bibliometrics-panel-cited-by")).toBeNull();
 
-    // A tile's list replaces the sentence's.
+    // A tile's list replaces the sentence's: one panel.
     fireEvent.click(screen.getByTestId("bibliometrics-tiles-count-topDecile"));
-    expect(screen.queryByTestId("bibliometrics-list-all")).toBeNull();
-    expect(within(screen.getByTestId("bibliometrics-list-topDecile")).getAllByTestId(/^bibliometrics-title-/)).toHaveLength(6);
+    expect(screen.getAllByTestId("bibliometrics-panel")).toHaveLength(1);
+    expect(panelTitle()).toBe("6 articles in the NIH top 10%");
+    expect(panelTitles()).toHaveLength(6);
+    expect(screen.getByTestId("bibliometrics-summary-count-all").getAttribute("aria-expanded")).toBe("false");
 
-    // The h-index list shows each paper's NIH iCite citations.
+    // The h-index list keeps its own order and shows each paper's NIH iCite citations.
     fireEvent.click(screen.getByTestId("bibliometrics-tiles-count-hCore"));
-    const core = screen.getByTestId("bibliometrics-list-hCore");
-    expect(core.textContent).toContain("most cited first");
-    expect(core.textContent).toContain("30 citations");
+    expect(panelTitle()).toBe("12 publications forming the h-index");
+    expect((within(panel()).getByLabelText("Sort this list") as HTMLSelectElement).value).toBe("cited");
+    expect(panel().textContent).toContain("30 citations");
+    // The same count again closes it.
     fireEvent.click(screen.getByTestId("bibliometrics-tiles-count-hCore"));
-    expect(screen.queryByTestId("bibliometrics-list-hCore")).toBeNull();
+    expect(screen.queryByTestId("bibliometrics-panel")).toBeNull();
 
     // Author positions: each count lists its articles; a zero stays plain.
     fireEvent.click(screen.getByTestId("bibliometrics-output-count-first"));
-    expect(within(screen.getByTestId("bibliometrics-list-first")).getAllByTestId(/^bibliometrics-title-/)).toHaveLength(12);
+    expect(panelTitle()).toBe("12 articles as first author");
+    expect(panelTitles()).toHaveLength(12);
     expect(screen.queryByTestId("bibliometrics-output-count-senior")).toBeNull();
+    expect(fetched().some((u) => u.includes("part=cited"))).toBe(false);
   });
 
   it("lists a Citing documents count's documents when opened, asked for inside the filters", async () => {
     const r = report(12);
     r.policy[0]!.documents = 4;
     r.policy[0]!.bodies = [{ body: "WHO", count: 4 }];
-    const docs = [2024, 2023, 2022, 2021].map((year, i) => ({ id: i + 1, title: `Invented WHO report ${i + 1}`, url: `https://example.org/${i}`, year, source: "WHO" }));
-    fetchMock.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url.includes("part=citing") ? { ok: true, docs, total: 4 } : url.includes("part=reach") ? { ok: true, reach: null } : { ok: true, report: r },
+    const docs = [2024, 2023, 2022, 2021].map((year, i) => ({
+      id: i + 1,
+      kind: "Health authority",
+      ref: "WHO",
+      facts: null,
+      year,
+      title: `Invented WHO report ${i + 1}`,
+      url: `https://example.org/${i}`,
+      // Report 1 cites four of the scholar's articles, the rest one each.
+      pmids: i === 0 ? ["90000100", "90000101", "90000102", "90000103"] : ["90000100"],
     }));
+    respondWith(r, (url) => (url.includes("part=citing") ? { docs, total: 4 } : null));
     render(<BibliometricsTool entityId="zzz9001" />);
     fireEvent.click(await screen.findByTestId("bibliometrics-docs-count-authority-WHO"));
-    const panel = await screen.findByText("4 WHO documents citing these articles");
-    expect(fetchMock.mock.calls.map((c) => c[0])).toContain(
-      "/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority&body=WHO",
-    );
-    const box = panel.closest("div[id]") as HTMLElement;
-    // Citing documents link to the document itself, not the modal.
-    expect(within(box).getAllByRole("link")).toHaveLength(3);
-    expect(box.textContent).toContain("WHO · 2024");
-    fireEvent.click(within(box).getByText("See all 4"));
-    expect(within(box).getAllByRole("link")).toHaveLength(4);
+    expect(panelTitle()).toBe("4 WHO documents");
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority&body=WHO");
+    const items = await within(panel()).findAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    // The document in its line format, linking to the document itself, not the modal.
+    expect(items[0]!.querySelector("a")!.getAttribute("href")).toBe("https://example.org/0");
+    expect(items[0]!.textContent).toContain("Health authority WHO · 2024 · Invented WHO report 1");
+    // Then which of the scholar's articles it cites, each opening the publication modal.
+    const cites = within(items[0]!).getByTestId("bibliometrics-panel-cites");
+    expect(cites.textContent).toBe("Cites Invented paper 0; Invented paper 1; Invented paper 2 and 1 more article");
+    expect(within(cites).getAllByRole("button")).toHaveLength(3);
+    expect(within(items[1]!).getByTestId("bibliometrics-panel-cites").textContent).toBe("Cites Invented paper 0");
+    expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("4 documents");
 
     // The level's own count asks without a body; × closes.
     fireEvent.click(screen.getByTestId("bibliometrics-docs-count-authority"));
-    expect(await screen.findByText("4 health-authority documents citing these articles")).toBeTruthy();
-    expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority");
-    fireEvent.click(screen.getByRole("button", { name: "Close list" }));
-    expect(screen.queryByText("4 health-authority documents citing these articles")).toBeNull();
+    expect(panelTitle()).toBe("4 health-authority documents");
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority");
+    fireEvent.click(within(panel()).getByRole("button", { name: "Close list" }));
+    expect(screen.queryByTestId("bibliometrics-panel")).toBeNull();
+  });
+
+  it("pages citing documents 100 at a time, and asks the route again for a new order or search", async () => {
+    const r = report(12);
+    r.research.trial = { papers: 1, documents: 150 };
+    const doc = (id: number) => ({
+      id,
+      kind: "Registered trial",
+      ref: `NCT0${9000000 + id}`,
+      facts: null,
+      year: 2020,
+      title: `Invented trial ${id}`,
+      url: null,
+      pmids: ["90000100"],
+    });
+    respondWith(r, (url) => {
+      if (!url.includes("part=citing")) return null;
+      const q = new URLSearchParams(url.split("?")[1]);
+      const offset = Number(q.get("offset") ?? 0);
+      if (q.get("q")) return { docs: [doc(7)], total: 1 };
+      return { docs: Array.from({ length: Math.min(100, 150 - offset) }, (_, i) => doc(offset + i + 1)), total: 150 };
+    });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    fireEvent.click(await screen.findByTestId("bibliometrics-docs-count-trial"));
+    expect(panelTitle()).toBe("150 registered trials");
+    expect(await within(panel()).findAllByRole("listitem")).toHaveLength(100);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Show more" }));
+    await waitFor(() => expect(within(panel()).getAllByRole("listitem")).toHaveLength(150));
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=trial&offset=100");
+    expect(within(panel()).queryByRole("button", { name: "Show more" })).toBeNull();
+
+    fireEvent.change(within(panel()).getByLabelText("Sort this list"), { target: { value: "oldest" } });
+    await waitFor(() => expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=trial&sort=oldest"));
+    fireEvent.change(within(panel()).getByLabelText("Search this list"), { target: { value: "trial 7" } });
+    await waitFor(() => expect(within(panel()).getAllByRole("listitem")).toHaveLength(1));
+    expect(fetched()).toContain("/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=trial&sort=oldest&q=trial+7");
+    expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("1 of 150 documents");
   });
 
   it("says so when a Citing documents list cannot be loaded", async () => {
@@ -580,10 +684,10 @@ describe("BibliometricsTool", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     render(<BibliometricsTool entityId="zzz9001" />);
     fireEvent.click(await screen.findByTestId("bibliometrics-docs-count-guideline"));
-    expect(await screen.findByTestId("bibliometrics-docs-failed")).toBeTruthy();
+    expect(await within(panel()).findByTestId("bibliometrics-docs-failed")).toBeTruthy();
   });
 
-  it("lists the citing inventions newest first under the Patents row, each with the paper it cites", async () => {
+  it("opens the citing inventions in the panel from the Patents count, each with the paper it cites", async () => {
     const r = report(12, [14, 1]);
     const inv = (id: number, title: string, papers: number, pmids: string[] = []) => ({
       id,
@@ -610,27 +714,32 @@ describe("BibliometricsTool", () => {
     render(<BibliometricsTool entityId="zzz9001" />);
     const impact = await screen.findByTestId("bibliometrics-impact");
     expect(impact.textContent).toContain("Patents (patent data through 31 December 2025)");
-    expect(screen.queryByTestId("bibliometrics-inventions")).toBeNull();
-    fireEvent.click(screen.getByTestId("bibliometrics-inventions-toggle"));
-    const panel = screen.getByTestId("bibliometrics-inventions");
-    expect(within(panel).getAllByRole("listitem").map((li) => li.querySelector("a")!.textContent)).toEqual([
+    // No separate toggle: the count itself opens the inventions.
+    expect(screen.queryByTestId("bibliometrics-inventions-toggle")).toBeNull();
+    const count = screen.getByTestId("bibliometrics-patents-count");
+    expect(count.textContent).toBe("5 inventions");
+    fireEvent.click(count);
+    expect(panelTitle()).toBe("5 inventions (patent families)");
+    const items = within(panel()).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector("a")!.textContent)).toEqual([
       "Sensor housing",
       "Assay kit",
       "Dosing regimen",
+      "Compound and uses",
+      "Widget calibration",
     ]);
-    fireEvent.click(within(panel).getByRole("button", { name: "Show all 5" }));
-    const widget = within(panel).getByText("Widget calibration").closest("li")!;
+    const widget = items[4]!;
     expect(widget.querySelector("a")!.getAttribute("href")).toBe("https://patents.google.com/patent/US90000001B2/en");
     expect(widget.textContent).toBe(
-      "Widget calibrationExample Biotech, Inc. · granted 2021 · US 90000001 B2 · cites Invented paper 0 and 1 more paper",
+      "Widget calibrationExample Biotech, Inc. · granted 2021 · US 90000001 B2Cites Invented paper 0 and Invented paper 1",
     );
-    expect(within(panel).getByText("Dosing regimen").closest("li")!.textContent).toContain("cites Invented paper 0");
-    // The download for every viewer; report 25 only for one who may open it.
-    expect(within(panel).getByTestId("bibliometrics-patents-download").getAttribute("href")).toBe(
+    expect(within(items[2]!).getByTestId("bibliometrics-panel-cites").textContent).toBe("Cites Invented paper 0");
+    // The download for every viewer, in the panel's footer; report 25 only for one who may open it.
+    expect(within(panel()).getByTestId("bibliometrics-patents-download").getAttribute("href")).toBe(
       "/api/edit/bibliometrics/patents?cwid=zzz9001",
     );
-    expect(within(panel).queryByTestId("bibliometrics-patents-report")).toBeNull();
-    // Under the paper, behind its Patents count.
+    expect(within(panel()).queryByTestId("bibliometrics-patents-report")).toBeNull();
+    // A paper row's own count still opens under the paper, not in the panel.
     const row = screen.getByTestId("bibliometrics-paper-90000101");
     fireEvent.click(within(row).getByRole("button", { name: "Patents 1" }));
     const below = document.getElementById("bibliometrics-citing-90000101")!;
@@ -642,8 +751,8 @@ describe("BibliometricsTool", () => {
   it("links report 25 from the inventions for a viewer who may open it", async () => {
     respondWithPatents("/edit/reports/patent-citations?person=zzz9001");
     render(<BibliometricsTool entityId="zzz9001" />);
-    fireEvent.click(await screen.findByTestId("bibliometrics-inventions-toggle"));
-    expect(screen.getByTestId("bibliometrics-patents-report").getAttribute("href")).toBe(
+    fireEvent.click(await screen.findByTestId("bibliometrics-patents-count"));
+    expect(within(panel()).getByTestId("bibliometrics-patents-report").getAttribute("href")).toBe(
       "/edit/reports/patent-citations?person=zzz9001",
     );
     // Each paper's count is in its impact line, absent for none.
@@ -653,13 +762,127 @@ describe("BibliometricsTool", () => {
     expect(signals(2)).not.toContain("Patents");
   });
 
-  it("shows zero inventions and no toggle or download when no patent cites the work", async () => {
+  it("shows zero inventions, plain, and no download when no patent cites the work", async () => {
     respond(12);
     render(<BibliometricsTool entityId="zzz9001" />);
     const impact = await screen.findByTestId("bibliometrics-impact");
     expect(impact.textContent).toContain("0 inventions");
-    expect(screen.queryByTestId("bibliometrics-inventions-toggle")).toBeNull();
+    expect(screen.queryByTestId("bibliometrics-patents-count")).toBeNull();
     expect(screen.queryByTestId("bibliometrics-patents-download")).toBeNull();
+  });
+
+  it("is a non-modal dialog named by its title; the count says it opens one and stays marked", async () => {
+    respond(12);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const count = await screen.findByTestId("bibliometrics-summary-count-lead");
+    expect(count.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(count.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(count);
+    const dialog = screen.getByRole("dialog", { name: "12 articles as first or senior author" });
+    expect(dialog).toBe(panel());
+    expect(dialog.getAttribute("aria-modal")).toBe("false");
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)!.textContent).toBe(
+      "12 articles as first or senior author",
+    );
+    expect(count.getAttribute("aria-expanded")).toBe("true");
+    expect(count.getAttribute("aria-controls")).toBe(dialog.id);
+    expect(count.className).toContain("bg-apollo-slate-tint");
+    expect(screen.getByTestId("bibliometrics-panel-scrim")).toBeTruthy();
+    // Focus moves into the panel, to its close button.
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Close list" }));
+  });
+
+  it("closes on Esc, the close button or a click outside, and gives focus back to the count", async () => {
+    respond(12);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const count = await screen.findByTestId("bibliometrics-tiles-count-topDecile");
+    const reopen = () => {
+      fireEvent.click(count);
+      expect(screen.getByTestId("bibliometrics-panel")).toBeTruthy();
+    };
+    const closed = () => {
+      expect(screen.queryByTestId("bibliometrics-panel")).toBeNull();
+      expect(count.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(count);
+    };
+    reopen();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    closed();
+    reopen();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Close list" }));
+    closed();
+    reopen();
+    // A click inside the panel keeps it; one on the page behind closes it.
+    fireEvent.pointerDown(within(panel()).getByLabelText("Search this list"));
+    expect(screen.getByTestId("bibliometrics-panel")).toBeTruthy();
+    fireEvent.pointerDown(screen.getByTestId("bibliometrics-summary"));
+    closed();
+  });
+
+  it("searches titles and sorts newest, oldest or A to Z", async () => {
+    const pubs = [
+      pub(1, { year: 2019, title: "Beta trial of a widget" }),
+      pub(2, { year: 2023, title: "Alpha study of a widget" }),
+      pub(3, { year: 2021, title: "Gamma <i>in vitro</i> work" }),
+    ];
+    const r = buildBibliometricsReport({
+      scholar: { cwid: "zzz9001", name: "Jordan Vale", hIndex: 12 },
+      visible: pubs,
+      all: pubs,
+      filters: { authorship: "all", yearFrom: null, yearTo: null },
+      now: new Date("2026-11-25T12:00:00Z"),
+    });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    fireEvent.click(await screen.findByTestId("bibliometrics-output-count-first"));
+    const sort = within(panel()).getByLabelText("Sort this list") as HTMLSelectElement;
+    expect([...sort.options].map((o) => o.textContent)).toEqual(["Newest first", "Oldest first", "Title A to Z"]);
+    expect(panelTitles()).toEqual(["Alpha study of a widget", "Gamma in vitro work", "Beta trial of a widget"]);
+    fireEvent.change(sort, { target: { value: "oldest" } });
+    expect(panelTitles()).toEqual(["Beta trial of a widget", "Gamma in vitro work", "Alpha study of a widget"]);
+    fireEvent.change(sort, { target: { value: "title" } });
+    expect(panelTitles()).toEqual(["Alpha study of a widget", "Beta trial of a widget", "Gamma in vitro work"]);
+    // The search reads the title as shown, markup aside.
+    fireEvent.change(within(panel()).getByLabelText("Search this list"), { target: { value: "VITRO WORK" } });
+    expect(panelTitles()).toEqual(["Gamma in vitro work"]);
+    expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("1 of 3 articles");
+    fireEvent.change(within(panel()).getByLabelText("Search this list"), { target: { value: "nothing like it" } });
+    expect(panelTitles()).toEqual([]);
+    expect(panel().textContent).toContain("No titles match \u201cnothing like it\u201d.");
+    // Another count starts afresh: no search, its own order.
+    fireEvent.click(screen.getByTestId("bibliometrics-output-count-all"));
+    expect((within(panel()).getByLabelText("Search this list") as HTMLInputElement).value).toBe("");
+    expect(panelTitles()).toHaveLength(3);
+  });
+
+  it("renders a list over 100 in pages of 100, the title counting them all", async () => {
+    respond(150);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    fireEvent.click(await screen.findByTestId("bibliometrics-summary-count-all"));
+    expect(panelTitle()).toBe("150 research articles in scope");
+    expect(panelTitles()).toHaveLength(100);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Show more" }));
+    expect(panelTitles()).toHaveLength(150);
+    expect(within(panel()).queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("opens a paper's publication modal from a title in the panel, which Esc closes alone", async () => {
+    const r = report(12);
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith("/api/publications/")
+        ? { ok: false, status: 404, json: async () => ({}) }
+        : { ok: true, json: async () => ({ ok: true, report: r }) },
+    );
+    render(<BibliometricsTool entityId="zzz9001" />);
+    fireEvent.click(await screen.findByTestId("bibliometrics-summary-count-all"));
+    fireEvent.click(within(panel()).getByTestId("bibliometrics-title-90000105"));
+    const modal = await screen.findByTestId("publication-modal-backdrop");
+    expect(fetched()).toContain("/api/publications/90000105");
+    // A click in the modal is the modal's; the panel stays.
+    fireEvent.pointerDown(modal);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("publication-modal-backdrop")).toBeNull());
+    expect(screen.getByTestId("bibliometrics-panel")).toBeTruthy();
   });
 
   const headings = () => [...document.querySelectorAll("h3")].map((x) => x.textContent);
@@ -717,11 +940,46 @@ describe("BibliometricsTool", () => {
     expect(within(block).getByRole("link", { name: "Open in the Downstream reach report" }).getAttribute("href")).toBe(
       CONNECTIONS.href,
     );
-    expect(within(block).queryByText("Ada Tie")).toBeNull();
+    expect(screen.queryByText("Ada Tie")).toBeNull();
     fireEvent.click(screen.getByTestId("bibliometrics-connections-count"));
-    const items = within(block).getAllByRole("listitem").map((li) => li.textContent);
+    expect(panelTitle()).toBe("2 WCM colleagues citing this work");
+    const items = within(panel()).getAllByRole("listitem").map((li) => li.textContent);
     expect(items).toEqual(["Ada Tie · 4 citing papers", "Bea Sample · 3 citing papers"]);
+    expect(within(panel()).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(CONNECTIONS.href);
+    // People are searched by name, in the view's order: no sort.
+    expect(within(panel()).queryByLabelText("Sort this list")).toBeNull();
+    fireEvent.change(within(panel()).getByLabelText("Search this list"), { target: { value: "bea" } });
+    expect(within(panel()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Bea Sample · 3 citing papers"]);
     expect(line.textContent).not.toMatch(/stage/i);
+  });
+
+  it("links report 27 from a Downstream impact list for a viewer with the reach block", async () => {
+    respondWithReach(REACH);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    await waitFor(() => expect(reachRequests()).toBe(1));
+    // The report's clinical count is 0 in `report(12)`; the guideline row has one article.
+    fireEvent.click(await screen.findByTestId("bibliometrics-cited-guideline"));
+    // Report 27 has no guideline line in this block: no link.
+    expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
+    cleanup();
+    fetchMock.mockClear();
+    const r = report(12);
+    r.research.clinical = { papers: 1, documents: 2 };
+    r.cited.clinical = [r.cited.guideline[0]!];
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === REACH_URL ? { ok: true, reach: REACH } : url.includes("part=") ? { ok: true, docs: [], total: 0 } : { ok: true, report: r },
+    }));
+    render(<BibliometricsTool entityId="zzz9001" />);
+    await screen.findByTestId("bibliometrics-impact");
+    await waitFor(() => expect(reachRequests()).toBe(1));
+    fireEvent.click(screen.getByTestId("bibliometrics-cited-clinical"));
+    expect(within(panel()).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(REACH.lines[0]!.href);
+    fireEvent.click(screen.getByTestId("bibliometrics-docs-count-clinical"));
+    expect(within(panel()).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(
+      `${REACH.lines[0]!.href}&view=documents`,
+    );
   });
 
   it("asks for the Connections line once per scholar: a filter change reloads the report and leaves it alone", async () => {
