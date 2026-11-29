@@ -14,6 +14,7 @@ import {
   displayStage,
   emptyCounts,
   STAGE_BUCKETS,
+  TRANSLATIONAL_STAGES,
   stagedShares,
   type StageBucket,
   type StageCounts,
@@ -682,9 +683,10 @@ const STAGE_DEFINITION = {
 };
 
 function unstagedReason(p: BibliometricsPubRow): UnstagedReason {
+  // Before the years ReCiterAI stages first, whatever an older backfill left.
+  if (p.year !== null && p.year < STAGE_FIRST_YEAR) return "before";
   if (p.translationalStageConfidence === "low") return "low";
   if (p.translationalStage === "NA") return "outside";
-  if (p.year !== null && p.year < STAGE_FIRST_YEAR) return "before";
   return "pending";
 }
 
@@ -709,16 +711,26 @@ function stagesOf(pubs: readonly BibliometricsPubRow[]): BibliometricsStages {
   return { counts, shares: stagedShares(counts), papers, unstaged, portfolioHref: null };
 }
 
-/** Below this share of articles with a stage, the stage breakdown starts
- *  folded: the shares would claim more than the coverage supports. */
+/** Below this share of articles with a stage (among those published in the
+ *  years ReCiterAI stages), the stage breakdown starts folded: the shares
+ *  would claim more than the coverage supports. */
 export const STAGE_FOLD_BELOW_PCT = 25;
+
+/** The coverage line's figures: of the articles ReCiterAI could stage (all
+ *  but the unstaged ones published before `STAGE_FIRST_YEAR`), how many have
+ *  a stage. */
+export function stageCoverage(s: BibliometricsStages): { staged: number; eligible: number; pct: number } {
+  const staged = TRANSLATIONAL_STAGES.reduce((n, k) => n + s.counts[k], 0);
+  const eligible = staged + s.counts.none - s.unstaged.before;
+  return { staged, eligible, pct: eligible > 0 ? Math.round((staged / eligible) * 100) : 0 };
+}
 
 /** "published before 2020", "low-confidence", … for the coverage line. */
 export const UNSTAGED_LABEL: Record<UnstagedReason, string> = {
   before: `published before ${STAGE_FIRST_YEAR}, outside the years ReCiterAI stages`,
   low: "low-confidence",
   outside: "outside the T0\u2013T4 spectrum, which is common for health services and informatics research",
-  pending: `from ${STAGE_FIRST_YEAR} on that ReCiterAI has not staged (no usable abstract, or not yet processed)`,
+  pending: "not yet staged by ReCiterAI (no usable abstract, or not yet processed)",
 };
 
 /** What the stage section counts, under its heading. */

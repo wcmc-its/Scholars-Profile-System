@@ -678,9 +678,19 @@
 
 /* The Bibliometrics PDF is the tab printed (its Download menu). Popovers
    never print; sections, table rows and list items keep together. */
+/* The Bibliometrics tab is one panel: the console card is its only border,
+   and its sections run edge to edge with their own padding (no card in card). */
+.apollo-card:has([data-slot="bibliometrics-tool"]) {
+  padding: 0;
+}
+
 @media print {
   [data-slot="popover-content"] {
     display: none;
+  }
+  .apollo-card:has([data-slot="bibliometrics-tool"]) {
+    border: 0;
+    box-shadow: none;
   }
   [data-slot="bibliometrics-tool"] :is(section, tr, li) {
     break-inside: avoid;
