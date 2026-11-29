@@ -77,6 +77,7 @@ import { parsePatentId } from "@/etl/patent-citations/shape";
 import { loadPublicationSuppressions, resolveDarkPmids } from "@/lib/api/manual-layer";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import type { EditSession } from "@/lib/auth/superuser";
+import { issuingBody } from "@/lib/citations/issuing-bodies";
 import { trialDisplay } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
 import { NO_STAGE_LABEL, STAGE_NOT_LOW } from "@/lib/edit/article-count-report";
@@ -174,6 +175,26 @@ const ALL_LEVELS = REACH_TYPES.flatMap(levelsOf);
 
 export function reachTypeOfLevel(level: string): ReachType | null {
   return REACH_TYPES.find((t) => levelsOf(t).includes(level)) ?? null;
+}
+
+/**
+ * The issuer or journal a guideline, policy or review document is labelled
+ * with. A Bookshelf review (an AHRQ evidence review) has no issuing body,
+ * since only an authority document carries one, and no journal, so its
+ * publication statement names the issuer: "AHRQ", else the statement itself.
+ */
+export function citingSource(r: {
+  issuing_body: string | null;
+  journal_abbrev: string | null;
+  journal: string | null;
+  publisher?: string | null;
+}): string | null {
+  return (
+    r.issuing_body ??
+    r.journal_abbrev ??
+    r.journal ??
+    (r.publisher ? (issuingBody(r.publisher) ?? r.publisher) : null)
+  );
 }
 
 /** Which section of the publication modal lists a type. */
@@ -1398,13 +1419,14 @@ export async function loadReachNotable(
         journal: string | null;
         journal_abbrev: string | null;
         issuing_body: string | null;
+        publisher: string | null;
         phase: string | null;
         status: string | null;
         kind: string | null;
       }[]
     >`
       SELECT x.* FROM (
-        SELECT l.pmid, d.level, d.year, d.title, d.url, d.external_id, d.journal, d.journal_abbrev, d.issuing_body,
+        SELECT l.pmid, d.level, d.year, d.title, d.url, d.external_id, d.journal, d.journal_abbrev, d.issuing_body, d.publisher,
                ${detail("phase")} AS phase, ${detail("status")} AS status, ${detail("kind")} AS kind,
                ROW_NUMBER() OVER (PARTITION BY l.pmid ORDER BY ${NOTABLE_ORDER}) AS rn
           FROM publication_citing_document l
@@ -1428,7 +1450,7 @@ export async function loadReachNotable(
             ? (parsePatentId(r.external_id)?.display ?? r.external_id.toUpperCase())
             : type === "trial"
               ? r.external_id
-              : (r.issuing_body ?? r.journal_abbrev ?? r.journal),
+              : citingSource(r),
         facts: trial ? [trial.phase, trial.status].filter(Boolean).join(" · ") || null : null,
         year: num(r.year),
         title: r.title,
@@ -2006,11 +2028,12 @@ export async function withReachDocDetails(rows: readonly ReachDocCounts[]): Prom
         journal: string | null;
         journal_abbrev: string | null;
         issuing_body: string | null;
+        publisher: string | null;
         phase?: string | null;
         status?: string | null;
       }[]
     >`
-      SELECT d.id, d.title, d.url, d.level, d.external_id, d.journal, d.journal_abbrev, d.issuing_body,
+      SELECT d.id, d.title, d.url, d.level, d.external_id, d.journal, d.journal_abbrev, d.issuing_body, d.publisher,
              ${detail("phase")} AS phase, ${detail("status")} AS status
         FROM citing_document d
        WHERE d.id IN (${Prisma.join(rows.slice(i, i + 5000).map((r) => r.docId))})`;
@@ -2027,7 +2050,7 @@ export async function withReachDocDetails(rows: readonly ReachDocCounts[]): Prom
             ? (parsePatentId(r.external_id)?.display ?? r.external_id.toUpperCase())
             : r.level === "trial"
               ? r.external_id
-              : (r.issuing_body ?? r.journal_abbrev ?? r.journal),
+              : citingSource(r),
       });
     }
   }

@@ -1,0 +1,609 @@
+/**
+ * The citing-document classifier (`classifyCitingDoc`, etl/policy-citations/
+ * shape.ts) against a labelled sample, so the 2026-11-29 rules cannot drift
+ * silently: every title below is invented, and each is labelled with the
+ * level it must get (null: not a citing document of any counted type) and the
+ * rule that must fire. A change to the patterns that moves any of them fails
+ * here.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  bookshelfDoc,
+  classifyCitingDoc,
+  pubmedLevel,
+  reclassifyStored,
+  type CitingDocInput,
+  type CitingRule,
+  type Level,
+  type PubmedTypes,
+} from "@/etl/policy-citations/shape";
+
+const T = (t: Partial<PubmedTypes>): PubmedTypes => ({
+  guideline: false,
+  consensus: false,
+  review: false,
+  ...t,
+});
+const pubmed = (title: string, types: Partial<PubmedTypes>): CitingDocInput => ({
+  source: "pubmed",
+  title,
+  issuingBody: null,
+  types: T(types),
+});
+const book = (title: string, issuingBody: string | null): CitingDocInput => ({
+  source: "bookshelf",
+  title,
+  issuingBody,
+});
+
+type Sample = [input: CitingDocInput, level: Level | null, rule: CitingRule | null];
+
+const SAMPLES: Sample[] = [
+  // Rule 1: workshop and symposium proceedings, from any issuer, count as nothing.
+  [
+    book("Advancing Imaginary Therapies: Proceedings of a Workshop", "National Academies"),
+    null,
+    "workshop",
+  ],
+  [
+    book("Rethinking Example Care: Proceedings of a Workshop—in Brief", "National Academies"),
+    null,
+    "workshop",
+  ],
+  [
+    book("Sample Health Futures: Proceedings of a Workshop Series", "National Academies"),
+    null,
+    "workshop",
+  ],
+  [book("Placeholder Medicine: Workshop Summary", "National Academies"), null, "workshop"],
+  [book("Invented Outcomes: Proceedings of a Symposium", "National Academies"), null, "workshop"],
+  [book("Fictional Data Sharing: Workshop in Brief", "National Academies"), null, "workshop"],
+  [book("Notional Screening: Summary of a Joint Workshop", "National Academies"), null, "workshop"],
+  [book("Hypothetical Vaccines: Proceedings of a Virtual Workshop", "WHO"), null, "workshop"],
+  [
+    pubmed("Made-up biomarkers: proceedings of the second international symposium", {
+      consensus: true,
+    }),
+    null,
+    "workshop",
+  ],
+  [
+    pubmed("Example therapy research priorities: summary of a workshop", { guideline: true }),
+    null,
+    "workshop",
+  ],
+  [
+    book("Example Care Costs: Proceedings of the National Example Policy Forum Workshop", "National Academies"),
+    null,
+    "workshop",
+  ],
+  [
+    pubmed("Global strategy for example lung disease. An invented global initiative workshop summary", {
+      consensus: true,
+    }),
+    null,
+    "workshop",
+  ],
+  [
+    pubmed("Example disease research priorities: summary of a workshop organized by an invented society", {
+      consensus: true,
+    }),
+    null,
+    "workshop",
+  ],
+  [book("Placeholder Science Symposia Summary", "National Academies"), null, "workshop"],
+  [book("Notional Topic: Workshop\u2014in Brief", "National Academies"), null, "workshop"],
+
+  // Rule 2: reporting guidelines are not clinical-practice guidelines; they count as nothing.
+  [
+    pubmed("ESMO Guidance for Reporting Oncology real-World evidence (GROW)", { guideline: true }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("CONSORT 2030 statement: updated guidelines for reporting imaginary trials", {
+      guideline: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("The PRISMA 2030 statement: an updated guideline for reporting example reviews", {
+      guideline: true,
+      review: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("STROBE-Example: an extension for invented cohort studies", { guideline: true }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Standards for reporting placeholder qualitative research", { consensus: true }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("A reporting checklist for made-up prediction models", {
+      guideline: true,
+      consensus: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Consolidated Example Economic Evaluation Reporting Standards 2030", { guideline: true }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Transparent reporting of an invented prediction model: the TRIPOD-Example statement", {
+      guideline: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [book("Reporting guidelines for fictional surveillance studies", "CDC"), null, "reporting"],
+  [
+    pubmed("CONSORT-Example extension for invented cluster trials", { guideline: true }),
+    null,
+    "reporting",
+  ],
+  [pubmed("The ARRIVE guidelines 3.0 for invented animal research", { guideline: true }), null, "reporting"],
+  [
+    pubmed("PRISMA-Example checklist and explanation for invented reviews", { consensus: true }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Minimum reporting standards for studies of an invented intervention", {
+      consensus: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Placeholder Research Reporting Standards for an example procedure", {
+      guideline: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("A checklist for reporting and appraising example laboratory studies", {
+      consensus: true,
+    }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Uniform reporting of outcomes from invented education research: a consensus report", {
+      consensus: true,
+    }),
+    null,
+    "reporting",
+  ],
+
+  // Rule 3: an AHRQ evidence review is a systematic review.
+  [book("Treatments for Imaginary Pain: A Systematic Review", "AHRQ"), "review", "ahrq-review"],
+  [
+    book("Example Therapy in Adults: Comparative Effectiveness Review No. 999", "AHRQ"),
+    "review",
+    "ahrq-review",
+  ],
+  [book("Invented Screening Tools: Evidence Review", "AHRQ"), "review", "ahrq-review"],
+  [
+    book("Placeholder Interventions. Evidence Report/Technology Assessment No. 999", "AHRQ"),
+    "review",
+    "ahrq-review",
+  ],
+  [book("Notional Drug Classes: An Updated Meta-Analysis", "AHRQ"), "review", "ahrq-review"],
+  [
+    book("Screening for Example Disease: A Systematic Evidence Review for an Invented Task Force", "AHRQ"),
+    "review",
+    "ahrq-review",
+  ],
+  [book("Invented Therapy: An Update of a Systematic Review", "AHRQ"), "review", "ahrq-review"],
+  // ...but an AHRQ document about doing reviews, or one that only mentions them, does not move,
+  [
+    book("Methods Guide for Effectiveness and Comparative Effectiveness Reviews", "AHRQ"),
+    "authority",
+    null,
+  ],
+  [book("Future Research Needs for Systematic Reviews of Example Therapy", "AHRQ"), "authority", null],
+  [
+    book("Comparative Effectiveness Review Summary Guides for Clinicians", "AHRQ"),
+    "authority",
+    null,
+  ],
+  [book("Example Therapy: Research Protocol for a Systematic Review", "AHRQ"), "authority", null],
+  // an AHRQ technology assessment not framed as a review stays an authority document,
+  [
+    book("Placeholder Device for Example Conditions: Technology Assessment", "AHRQ"),
+    "authority",
+    null,
+  ],
+  [book("Making Healthcare Safer: An Invented Patient Safety Practice", "AHRQ"), "authority", null],
+  // and no other issuer's evidence review moves.
+  [book("Evidence review for an invented intervention", "NICE"), "authority", null],
+
+  // Rule 4: a guideline that is also a consensus statement is a consensus statement.
+  [
+    pubmed("Expert consensus recommendations on managing example disease", {
+      guideline: true,
+      consensus: true,
+    }),
+    "consensus",
+    "guideline-and-consensus",
+  ],
+  [
+    pubmed("Joint society guidance on imaginary syndrome", {
+      guideline: true,
+      consensus: true,
+      review: true,
+    }),
+    "consensus",
+    "guideline-and-consensus",
+  ],
+
+  // True guidelines, consensus statements, reviews and authority documents keep their level.
+  [
+    pubmed("Clinical practice guideline for the management of example disease", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Guidelines for the treatment of invented infection: 2030 update", {
+      guideline: true,
+      review: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Recommendations for screening placeholder cancer", { guideline: true }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Guideline on reporting of suspected example abuse by clinicians", { guideline: true }),
+    "guideline",
+    null,
+  ],
+  // How a clinician reports a scan, a biopsy or a lab value is clinical practice, not a reporting guideline.
+  [
+    pubmed("Updated recommendations for reporting example MRI in patients on active surveillance", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Consensus reporting standards for CT and MRI of invented pancreatitis", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Clinical practice guidelines for reporting example capillaroscopy: a Delphi consensus",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Best practice guidelines for analysis and reporting of an invented tumour marker", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed(
+      "Minimum reporting standards for example assessments by dietitians in invented practice: a consensus study",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("An international consensus statement on imaginary syndrome", { consensus: true }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("NIH Consensus Development Conference statement on example therapy", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("Example therapy for invented disease: a systematic review and meta-analysis", {
+      review: true,
+    }),
+    "review",
+    null,
+  ],
+  // A systematic review about reporting quality is still a review.
+  [
+    pubmed("Adherence to the CONSORT reporting guideline in example trials: a systematic review", {
+      review: true,
+    }),
+    "review",
+    null,
+  ],
+  [
+    pubmed("Spirit of collaboration in invented care: a meta-analysis", { review: true }),
+    "review",
+    null,
+  ],
+  [book("WHO guidelines on the management of example infection", "WHO"), "authority", null],
+  [
+    book("Example condition: diagnosis and management. NICE guideline NG999", "NICE"),
+    "authority",
+    null,
+  ],
+  [book("Sample Vaccine Recommendations of the Advisory Committee", "CDC"), "authority", null],
+  [book("Strengthening the Fictional Health Workforce", "National Academies"), "authority", null],
+  [book("IARC Monographs on an Invented Agent, Volume 999", "WHO"), "authority", null],
+  [book("ALL CAPS TITLE ABOUT THE SPIRIT OF A NATIONAL STRATEGY", "WHO"), "authority", null],
+  // A trial, consensus or review that shares a reporting guideline's name is not one.
+  [
+    pubmed("Example society statement on elective induction in invented patients: the ARRIVE trial", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Selecting end points for example trials: the SPIRIT consensus from an invented group", {
+      consensus: true,
+      review: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("Example allergy care: a PRISMA-compliant systematic review - an invented position paper", {
+      consensus: true,
+      review: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("Guidelines for blood pressure targets: results from the SPIRIT trial cohort", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Recommendations from the CONSORT group's invented clinical network on example care", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  // Clinical and public-health reporting of data, evaluations and evidence is practice, not research reporting.
+  [
+    pubmed("Recommendations for reporting histopathology data in example resections", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Guidelines for reporting of the evaluation of example nodules on ultrasound", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Consensus statement on standardized reporting elements for the evaluation of example MRI", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [book("WHO guidelines for reporting of surveillance data on example influenza", "WHO"), "authority", null],
+  [book("Guidelines for reporting of notifiable example disease data", "CDC"), "authority", null],
+  // A guideline written by a standing workshop group, or a society's workshop report, is not proceedings.
+  [
+    pubmed(
+      "Guidelines for the treatment of example leukemia: a report from the international workshop on example leukemia",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("An official example society workshop report: management of invented crisis", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Example research society workshop summary: consensus guidelines for invented therapy", {
+      consensus: true,
+      review: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("Updated consensus diagnostic criteria for example disease: proceedings of an invented conference", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [book("Invented Futures: Proceedings of a Conference", "National Academies"), "authority", null],
+  // Returning results to participants is research ethics, not a reporting guideline.
+  [
+    pubmed("Ethical and practical guidelines for reporting example research results to study participants", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Proceedings of the example consensus development conference on invented therapy", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+
+  // Not a citing document of any counted type, and no rule involved.
+  [pubmed("An ordinary cohort study of example disease", {}), null, null],
+  [book("A textbook chapter on example disease", null), null, null],
+];
+
+describe("classifyCitingDoc: labelled sample", () => {
+  it.each(SAMPLES)("%#: %o", (input, level, rule) => {
+    expect(classifyCitingDoc(input)).toEqual({ level, rule });
+  });
+
+  it("covers every rule, and both outcomes for every source", () => {
+    const rules = new Set(SAMPLES.map((s) => s[2]));
+    for (const r of ["workshop", "reporting", "ahrq-review", "guideline-and-consensus", null])
+      expect(rules).toContain(r);
+    expect(SAMPLES.filter((s) => s[2] === null && s[1] !== null).length).toBeGreaterThanOrEqual(15);
+  });
+});
+
+describe("pubmedLevel", () => {
+  it("makes a guideline that is also a consensus statement a consensus statement", () => {
+    const sets = {
+      guideline: new Set([1, 3]),
+      consensus: new Set([1]),
+      review: new Set([1, 2, 3]),
+    };
+    expect([1, 2, 3, 4].map((p) => pubmedLevel(p, sets))).toEqual([
+      "consensus",
+      "review",
+      "guideline",
+      null,
+    ]);
+  });
+});
+
+describe("bookshelfDoc goes through the classifier", () => {
+  const info = (title: string, statement: string) =>
+    `<Info><Path><Parent id="b" role="source" type="book" uid="1"><Title>${title}</Title></Parent></Path>` +
+    `<Citation><ParentRecord><PublicationStatement>${statement}</PublicationStatement></ParentRecord></Citation></Info>`;
+
+  it("drops workshop proceedings", () => {
+    expect(
+      bookshelfDoc({
+        bookaccessionid: "NBK1",
+        bookinfo: info(
+          "Invented Topic: Proceedings of a Workshop",
+          "Washington (DC): National Academies Press (US); 2030.",
+        ),
+      }),
+    ).toBeNull();
+  });
+
+  it("stores an AHRQ evidence review as a review with no issuing body", () => {
+    expect(
+      bookshelfDoc({
+        bookaccessionid: "NBK2",
+        bookinfo: info(
+          "Invented Therapy: A Systematic Review",
+          "Rockville (MD): Agency for Healthcare Research and Quality (US); 2030 Jan.",
+        ),
+      }),
+    ).toMatchObject({
+      level: "review",
+      issuingBody: null,
+      publisher: expect.stringContaining("Agency for Healthcare"),
+    });
+  });
+
+  it("keeps an AHRQ technology assessment as an authority document", () => {
+    expect(
+      bookshelfDoc({
+        bookaccessionid: "NBK3",
+        bookinfo: info(
+          "Placeholder Device: Technology Assessment",
+          "Rockville (MD): Agency for Healthcare Research and Quality (US); 2030.",
+        ),
+      }),
+    ).toMatchObject({ level: "authority", issuingBody: "AHRQ" });
+  });
+});
+
+describe("reclassifyStored", () => {
+  const row = (over: Partial<Parameters<typeof reclassifyStored>[0]>) => ({
+    id: 1,
+    source: "pubmed",
+    externalId: "1",
+    title: "Clinical practice guideline for example disease",
+    level: "guideline",
+    issuingBody: null,
+    ...over,
+  });
+
+  it("removes an excluded row and retypes the others a rule moves", () => {
+    expect(
+      reclassifyStored(row({ title: "X: proceedings of a workshop" }), T({ guideline: true })),
+    ).toMatchObject({
+      to: null,
+      rule: "workshop",
+      from: "guideline",
+    });
+    expect(reclassifyStored(row({}), T({ guideline: true, consensus: true }))).toMatchObject({
+      to: "consensus",
+      rule: "guideline-and-consensus",
+    });
+    expect(
+      reclassifyStored(
+        row({
+          source: "bookshelf",
+          level: "authority",
+          issuingBody: "AHRQ",
+          title: "Y: A Systematic Review",
+        }),
+      ),
+    ).toMatchObject({ to: "review", rule: "ahrq-review" });
+  });
+
+  it("leaves alone what no rule moves", () => {
+    // An ordinary guideline; one already a consensus statement; one whose types are gone.
+    expect(reclassifyStored(row({}), T({ guideline: true }))).toBeNull();
+    expect(
+      reclassifyStored(row({ level: "consensus" }), T({ guideline: true, consensus: true })),
+    ).toBeNull();
+    expect(reclassifyStored(row({ title: "X: proceedings of a workshop" }), T({}))).toBeNull();
+    // Reclassified once, an AHRQ review has no issuing body, so it stays put.
+    expect(
+      reclassifyStored(
+        row({ source: "bookshelf", level: "review", title: "Y: A Systematic Review" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("never touches another import's rows", () => {
+    const workshop = "X: proceedings of a workshop";
+    for (const level of ["clinical", "trial", "patent"]) {
+      expect(reclassifyStored(row({ level, title: workshop }), T({ guideline: true }))).toBeNull();
+    }
+    expect(
+      reclassifyStored(
+        row({ source: "ctgov", level: "guideline", title: workshop }),
+        T({ guideline: true }),
+      ),
+    ).toBeNull();
+  });
+});

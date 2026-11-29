@@ -49,8 +49,9 @@ describe("shape", () => {
   });
 
   it("types a citing paper by its strongest publication type", () => {
-    const sets = { guideline: new Set([1]), consensus: new Set([1, 2]), review: new Set([1, 2, 3]) };
-    expect([1, 2, 3, 4].map((p) => pubmedLevel(p, sets))).toEqual(["guideline", "consensus", "review", null]);
+    const sets = { guideline: new Set([1, 5]), consensus: new Set([1, 2]), review: new Set([1, 2, 3, 5]) };
+    // A guideline that is also a consensus statement is a consensus statement (2026-11-29).
+    expect([1, 2, 3, 4, 5].map((p) => pubmedLevel(p, sets))).toEqual(["consensus", "consensus", "review", null, "guideline"]);
   });
 
   it("builds a PubMed document", () => {

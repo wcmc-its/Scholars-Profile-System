@@ -109,18 +109,230 @@ export function dedupKey(title: string, year: number | null): string {
   return `${norm}|${year ?? ""}`;
 }
 
+/** PubMed publication types behind each level (harvested whole by pass 1). */
+export const TYPE_TERMS = {
+  guideline: "Practice Guideline[pt] OR Guideline[pt]",
+  consensus:
+    "Consensus Statement[pt] OR Consensus Development Conference[pt] OR Consensus Development Conference, NIH[pt]",
+  review: "Systematic Review[pt] OR Meta-Analysis[pt]",
+} as const;
+
+export type TypeSets = {
+  guideline: ReadonlySet<number>;
+  consensus: ReadonlySet<number>;
+  review: ReadonlySet<number>;
+};
+
+/** Which of the `TYPE_TERMS` sets a PubMed document is in. */
+export type PubmedTypes = { guideline: boolean; consensus: boolean; review: boolean };
+
+export function typesOf(pmid: number, sets: TypeSets): PubmedTypes {
+  return { guideline: sets.guideline.has(pmid), consensus: sets.consensus.has(pmid), review: sets.review.has(pmid) };
+}
+
 /**
- * A citing PMID can carry several publication types. The strongest wins:
- * a guideline that is also a systematic review is a guideline.
+ * A citing PMID can carry several publication types. The strongest wins: a
+ * guideline that is also a systematic review is a guideline. One exception
+ * (decided 2026-11-29): a document typed both a guideline and a consensus
+ * statement is a consensus statement. This reads the types only; the level a
+ * document is stored at is `classifyCitingDoc`'s, which also reads its title.
  */
-export function pubmedLevel(
-  pmid: number,
-  sets: { guideline: ReadonlySet<number>; consensus: ReadonlySet<number>; review: ReadonlySet<number> },
-): Exclude<Level, "authority"> | null {
-  if (sets.guideline.has(pmid)) return "guideline";
-  if (sets.consensus.has(pmid)) return "consensus";
-  if (sets.review.has(pmid)) return "review";
+export function pubmedLevel(pmid: number, sets: TypeSets): Exclude<Level, "authority"> | null {
+  return typedLevel(typesOf(pmid, sets));
+}
+
+function typedLevel(t: PubmedTypes): Exclude<Level, "authority"> | null {
+  if (t.guideline && t.consensus) return "consensus";
+  if (t.guideline) return "guideline";
+  if (t.consensus) return "consensus";
+  if (t.review) return "review";
   return null;
+}
+
+/**
+ * The rules (decided 2026-11-29) that take a document off the level its
+ * publication types or its issuer would give it:
+ *   - "workshop": workshop or symposium proceedings, from any issuer, are not
+ *     guidelines or policy. Not a citing document of any counted type.
+ *   - "reporting": a reporting guideline or checklist (CONSORT, PRISMA, STROBE
+ *     and the like) is not a clinical-practice guideline. Not a citing
+ *     document of any counted type. Read only where the document would rank as
+ *     a guideline, consensus statement or authority document: a systematic
+ *     review about how well studies are reported is still a review.
+ *   - "ahrq-review": an AHRQ Bookshelf document framed as a systematic or
+ *     evidence review is a systematic review (`review`), not an authority
+ *     document. An AHRQ technology assessment not framed that way stays
+ *     `authority`. AHRQ only: no other issuer's evidence reviews move.
+ *   - "guideline-and-consensus": typed both a guideline and a consensus
+ *     statement, so a consensus statement (`typedLevel`).
+ */
+export type CitingRule = "workshop" | "reporting" | "ahrq-review" | "guideline-and-consensus";
+export const CITING_RULES: readonly CitingRule[] = ["workshop", "reporting", "ahrq-review", "guideline-and-consensus"];
+
+// "Proceedings of a Workshop", "Proceedings of a Workshop—in Brief", "Proceedings
+// of a Workshop Series", "Proceedings of a Symposium", "Proceedings of the
+// National Example Policy Forum Workshop", "Workshop Summary", "Summary of a
+// Workshop", "Workshop in Brief". Not conference proceedings: staging's
+// "proceedings of the ... conference" titles are consensus criteria and
+// guidelines. Not "a report from the International Workshop on ...":
+// guidelines written by a standing workshop group (iwCLL and the like) are
+// guidelines. And not a title that also calls itself guidelines or
+// recommendations ("... workshop summary: consensus guidelines for ...").
+const GATHERING = "(?:workshops?|symposi(?:um|a))";
+const WORKSHOP = [
+  new RegExp(`\\b(?:proceedings (?:of|from)|summary of) (?:an? |the )?(?:[\\w-]+ ){0,6}${GATHERING}\\b`, "i"),
+  new RegExp(`\\b${GATHERING}[\\s\u2014\u2013-]+(?:series )?(?:summary|in brief|proceedings)\\b`, "i"),
+];
+const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?)\b/i;
+
+function isWorkshop(title: string): boolean {
+  return WORKSHOP.some((re) => re.test(title)) && !SAYS_GUIDANCE.test(title);
+}
+
+// A reporting guideline says how to write up RESEARCH; a guideline on how a
+// clinician reports a scan, a biopsy, a lab value or surveillance data
+// ("recommendations for reporting prostate MRI", "guidelines for reporting
+// notifiable disease data") is clinical or public-health practice and keeps
+// its level. So, apart from the named guidelines and "reporting guideline",
+// the title has to name what research it is about. Not "data", "evidence" or
+// "evaluation" alone: clinicians report those too.
+const RESEARCH =
+  "(?:stud(?:y|ies)|trials?|research|(?:systematic )?reviews?|case reports?|experiments?|economic evaluations?|real[- ]world (?:evidence|data)|prediction models?|meta-analys[ie]s|abstracts?|manuscripts?|publications?)";
+// The guideline names, in capitals and not in a title written all in capitals
+// (so "spirit" in an ordinary title is not one), and only where the title is
+// the guideline itself: "CONSORT 2010 statement", "PRISMA-ScR checklist",
+// "STROBE-Example: an extension", "ARRIVE guidelines". A trial or initiative
+// of the same name ("the ARRIVE trial", "the SPIRIT consensus") or a review
+// done to one ("a PRISMA-compliant systematic review") is not.
+const REPORTING_NAMES =
+  /\b(?:CONSORT|PRISMA|STROBE|STARD|SPIRIT|TRIPOD|ARRIVE|CHEERS|SQUIRE|MOOSE|COREQ|SRQR|STREGA|REMARK)\b/g;
+const AFTER_NAME =
+  /^(?:[-+][\w-]+)?(?:\s+\d{4})?:?\s+(?:an? |the )?(?:updated? )?(?:statements?|checklists?|extensions?|guidelines?|explanation|reporting)\b/i;
+const REPORTING = [
+  /\breporting (?:guidelines?|checklists?)\b/i,
+  // "guideline for reporting randomized trials", "Guidance for Reporting Oncology real-World evidence"
+  new RegExp(
+    `\\b(?:guidelines?|guidance|standards?|recommendations?|checklists?|statement|items|framework|criteria) for (?:the )?` +
+      `(?:transparent |standardi[sz]ed )?reporting (?:of |on )?(?:[\\w-]+,? ){0,4}?${RESEARCH}\\b`,
+    "i",
+  ),
+  // "minimum reporting standards for studies of ...", "Transparent reporting of a
+  // multivariable prediction model", "Research Reporting Standards for ...". The
+  // research has to be what is reported, so it comes right before or soon after;
+  // "...: a Delphi study" naming how the document itself was made does not count.
+  new RegExp(
+    `\\b(?:reporting (?:standards|items|elements)|(?:transparent|strengthening the|improving the|uniform) reporting (?:of|on))\\b` +
+      ` (?:[\\w-]+,? ){0,5}?${RESEARCH}\\b`,
+    "i",
+  ),
+  new RegExp(`\\b${RESEARCH} reporting (?:standards|items|elements)\\b`, "i"),
+];
+
+// Returning results to study participants or patients is research ethics, not
+// how research is written up.
+const RESULTS_TO = /\breporting (?:of )?(?:[\w-]+ ){0,4}results to\b/i;
+
+function isReporting(title: string): boolean {
+  if (RESULTS_TO.test(title)) return false;
+  if (REPORTING.some((re) => re.test(title))) return true;
+  if (title === title.toUpperCase()) return false;
+  for (const m of title.matchAll(REPORTING_NAMES)) {
+    if (AFTER_NAME.test(title.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
+
+// Framed as a review: the phrase opens the title or a part of it ("X: A
+// Systematic Review", "X. Comparative Effectiveness Review No. 12", "Evidence
+// Review: X"), not a mention of reviews ("Methods Guide for ... Comparative
+// Effectiveness Reviews", "Future Research Needs for Systematic Reviews of X").
+const AHRQ_REVIEW =
+  /(?:^|[:.;(\u2014\u2013]|\s-)\s*(?:(?:an?|the)\s+)?(?:(?:an?\s+)?update of (?:an?|the)\s+)?(?:updated?\s+|rapid\s+)?(?:systematic (?:evidence |literature )?reviews?|comparative effectiveness reviews?|evidence (?:reviews?|reports?|synthes[ie]s)|meta-?analys[ie]s)\b/i;
+// AHRQ's documents about doing reviews, not reviews themselves.
+const AHRQ_NOT_REVIEW =
+  /\b(?:methods? (?:guide|guidance|research)|guides? for|summary guides?|future research needs|research protocols?|technical brief|user'?s guide)\b/i;
+
+export type CitingDocInput = {
+  source: CitingDoc["source"];
+  title: string;
+  /** `issuingBody` for a Bookshelf book; null for PubMed. */
+  issuingBody: string | null;
+  /** PubMed only: the publication types it carries. */
+  types?: PubmedTypes;
+};
+
+/**
+ * THE classifier for the ranked levels: the level a citing document is stored
+ * at, or null when it is not a citing document of any counted type (it is
+ * then never stored, and a stored one is removed with its links). `rule` names
+ * the rule above that moved it off its plain reading (types for PubMed, issuer
+ * for Bookshelf), null when none did. Every pass of etl/policy-citations that
+ * assigns or retypes a ranked level goes through here, and so does the
+ * one-off reclassify.ts. Labelled samples: tests/unit/policy-citations-classifier.test.ts.
+ */
+export function classifyCitingDoc(d: CitingDocInput): { level: Level | null; rule: CitingRule | null } {
+  const base: Level | null =
+    d.source === "pubmed"
+      ? d.types
+        ? typedLevel(d.types)
+        : null
+      : d.source === "bookshelf" && d.issuingBody
+        ? "authority"
+        : null;
+  if (!base) return { level: null, rule: null };
+  if (isWorkshop(d.title)) return { level: null, rule: "workshop" };
+  if (base !== "review" && isReporting(d.title)) return { level: null, rule: "reporting" };
+  if (
+    base === "authority" &&
+    d.issuingBody === "AHRQ" &&
+    AHRQ_REVIEW.test(d.title) &&
+    !AHRQ_NOT_REVIEW.test(d.title)
+  ) {
+    return { level: "review", rule: "ahrq-review" };
+  }
+  if (d.source === "pubmed" && d.types?.guideline && d.types.consensus) {
+    return { level: base, rule: "guideline-and-consensus" };
+  }
+  return { level: base, rule: null };
+}
+
+/** The level alone: `classifyCitingDoc(d).level`. */
+export function citingLevel(d: CitingDocInput): Level | null {
+  return classifyCitingDoc(d).level;
+}
+
+/** A stored row, as reclassifying it needs it. */
+export type StoredDoc = {
+  id: number;
+  source: string;
+  externalId: string;
+  title: string;
+  level: string;
+  issuingBody: string | null;
+};
+
+/** What a rule does to one stored row: a new ranked level, or `to: null` (remove it and its links). */
+export type Reclassified = { id: number; externalId: string; title: string; from: string; to: Level | null; rule: CitingRule };
+
+const RANKED: ReadonlySet<string> = new Set<Level>(["authority", "guideline", "consensus", "review"]);
+
+/**
+ * The change one of the rules makes to a row stored at a ranked level, or null
+ * for none. Only a rule moves a stored row here: a row whose types merely
+ * changed is pass 1's ordinary retype (`retypedLevel`), and a row that lost
+ * its types is left alone, as the ETL has always done. Rows at other levels
+ * (trial, patent, clinical) are other imports' and are never touched.
+ */
+export function reclassifyStored(doc: StoredDoc, types?: PubmedTypes): Reclassified | null {
+  if (!RANKED.has(doc.level) || (doc.source !== "pubmed" && doc.source !== "bookshelf")) return null;
+  const { level, rule } = classifyCitingDoc({
+    source: doc.source,
+    title: doc.title,
+    issuingBody: doc.issuingBody,
+    types,
+  });
+  if (!rule || level === doc.level) return null;
+  return { id: doc.id, externalId: doc.externalId, title: doc.title, from: doc.level, to: level, rule };
 }
 
 /**
@@ -165,6 +377,33 @@ export function pubmedDoc(
     doi: text(summary.articleids?.find((a) => a.idtype === "doi")?.value, 255),
     publisher: null,
   };
+}
+
+/**
+ * Pass 1's level for a new PubMed citing document: the classifier's (from its
+ * types and title), or null when the rules leave it out, and it is then never
+ * stored.
+ */
+export function newPubmedDoc(pmid: number, summary: PubmedSummary, types: PubmedTypes): CitingDoc | null {
+  const typed = typedLevel(types);
+  if (!typed) return null;
+  const doc = pubmedDoc(pmid, typed, summary);
+  const level = citingLevel({ source: "pubmed", title: doc.title, issuingBody: null, types });
+  return level ? { ...doc, level } : null;
+}
+
+/**
+ * Pass 1's retype of a stored PubMed row: the classifier's level through
+ * `retypedLevel`, so a guideline now also typed a consensus statement moves to
+ * `consensus`. A row the rules exclude is left as it is: the weekly ETL never
+ * removes a stored row (the one-off reclassify.ts does, by hand).
+ */
+export function pubmedRetype(
+  stored: { level: string; title: string },
+  types: PubmedTypes,
+): Exclude<Level, "authority"> | null {
+  const to = citingLevel({ source: "pubmed", title: stored.title, issuingBody: null, types });
+  return to && to !== "authority" ? retypedLevel(stored.level, to) : null;
 }
 
 /** A place in a book that cites a paper: a chapter, or a section of one. */
@@ -219,7 +458,9 @@ export function bookLocations(records: readonly BookRecord[]): BookLocation[] {
 
 /**
  * A Bookshelf ESummary record is a section, table or reference list. Roll it up
- * to its book, and keep it only if a listed health authority published it.
+ * to its book, and keep it only if a listed health authority published it and
+ * `classifyCitingDoc` gives it a level (an AHRQ evidence review is a `review`;
+ * workshop proceedings and reporting guidelines are dropped).
  */
 export function bookshelfDoc(summary: {
   bookaccessionid?: string;
@@ -233,6 +474,8 @@ export function bookshelfDoc(summary: {
   if (!accession || !body) return null;
   const bookTitle = /<(?:Parent|Self)\b[^>]*\btype="book"[^>]*>\s*<Title>(.*?)<\/Title>/s.exec(info)?.[1];
   const title = cleanTitle(bookTitle ?? summary.title ?? "") || accession;
+  const level = citingLevel({ source: "bookshelf", title, issuingBody: body });
+  if (!level) return null;
   const y = /;\s*c?(\d{4})/.exec(statement);
   const year = y ? Number(y[1]) : null;
   return {
@@ -241,8 +484,11 @@ export function bookshelfDoc(summary: {
     title,
     year,
     url: `https://www.ncbi.nlm.nih.gov/books/${accession}/`,
-    level: "authority",
-    issuingBody: body,
+    level,
+    // Only an authority document names its issuer: the readers take a non-null
+    // issuing body for an authority's (report 24's body filter lists by it), so
+    // an AHRQ evidence review is a review like any other. Its publisher still says AHRQ.
+    issuingBody: level === "authority" ? body : null,
     dedupKey: dedupKey(title, year),
     // ponytail: Bookshelf's summary has no author list or DOI, only the
     // publication statement. Fetch the book record if a DOI is ever needed.
