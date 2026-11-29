@@ -306,6 +306,8 @@ function answer(text: string, values: unknown[]): unknown[] {
       primary_department: s.dept === "N1" ? "Department of Examples" : "Department of Samples",
     }));
   }
+  // Everyone in the model is full-time faculty: no one is outside the type filter.
+  if (text.includes("SELECT s.cwid FROM scholar s WHERE s.cwid IN") && text.includes("role_category NOT IN")) return [];
   if (text.includes("SELECT s.cwid, s.preferred_name FROM scholar s WHERE s.cwid IN")) {
     return SCHOLARS.filter((s) => values.includes(s.cwid)).map((s) => ({
       cwid: s.cwid,
@@ -637,7 +639,7 @@ describe("the URL", () => {
   it("an old Connections link opens Shared reach on its person, and its pairs-list params are dropped", () => {
     const p = parse("view=connections&person=aaa1001&stage=any&with=bbb1002&dir=cites");
     expect(p).toMatchObject({ view: "shared", people: ["aaa1001"], stages: [] });
-    expect(reachQueryString(p)).toBe("person=aaa1001&stage=any&basis=cy&view=shared");
+    expect(reachQueryString(p)).toBe("type=full_time_faculty&person=aaa1001&stage=any&basis=cy&view=shared");
   });
 
   it("a paper filter is not carried: one paper leaves only its co-authors, who are never a pair", () => {
@@ -659,7 +661,7 @@ describe("the URL", () => {
   });
 
   it("Sort by (xsort) rides on Shared reach only, takes a ticked counted type or most shared, and round-trips", () => {
-    const qs = "stage=T0&stage=T1&basis=cy&from=2020&view=shared&xsort=clinical";
+    const qs = "type=full_time_faculty&stage=T0&stage=T1&basis=cy&from=2020&view=shared&xsort=clinical";
     expect(parse(qs).pairSort).toBe("clinical");
     expect(reachQueryString(parse(qs))).toBe(qs);
     expect(parse("view=shared&xsort=shared").pairSort).toBe("shared");
@@ -668,13 +670,13 @@ describe("the URL", () => {
     expect(parse("xsort=clinical").pairSort).toBeNull();
     // `psort` is the People tab's order, never the pair sort: the two ride together.
     expect(parse("view=shared&psort=clinical")).toMatchObject({ pairSort: null, peopleSort: "clinical" });
-    const both = "stage=T0&stage=T1&basis=cy&from=2020&view=shared&xsort=trial&psort=clinical";
+    const both = "type=full_time_faculty&stage=T0&stage=T1&basis=cy&from=2020&view=shared&xsort=trial&psort=clinical";
     expect(parse(both)).toMatchObject({ pairSort: "trial", peopleSort: "clinical" });
     expect(reachQueryString(parse(both))).toBe(both);
   });
 
   it("threshold, focus and cited-by ride on Shared reach only, and round-trip", () => {
-    const qs = "stage=T0&stage=T1&basis=cy&from=2020&view=shared&cby=trial&min=2&focus=aaa1001";
+    const qs = "type=full_time_faculty&stage=T0&stage=T1&basis=cy&from=2020&view=shared&cby=trial&min=2&focus=aaa1001";
     const p = parse(qs);
     expect(p).toMatchObject({ minShared: 2, focus: "aaa1001", cby: "trial" });
     expect(reachQueryString(p)).toBe(qs);
@@ -708,6 +710,7 @@ async function page(query: Record<string, string | string[]>) {
   return render(
     <>
       <div data-testid="aside">{out.aside}</div>
+      <div data-testid="menu">{out.menu}</div>
       {out.main}
     </>,
   );
@@ -719,7 +722,7 @@ describe("the tab", () => {
     expect(view.getByTestId("downstream-reach-view-shared").textContent).toBe("Shared reach");
     expect(view.queryByTestId("downstream-reach-view-connections")).toBeNull();
     expect(calls().filter((c) => c.text.includes("AS external_id, "))).toEqual([]);
-    expect(view.getByTestId("aside").textContent).toContain("People and Criteria sheets");
+    expect(view.getByTestId("menu").textContent).toContain("People and Criteria sheets");
   });
 
   it("each row: both names with org units, the shared count, chips in the type order, an example document", async () => {
@@ -753,7 +756,7 @@ describe("the tab", () => {
       "Trial one",
     );
     expect(view.getByTestId("downstream-reach-shared-pager").textContent).toContain("1–3 of 3");
-    expect(view.getByTestId("aside").textContent).toContain("Shared reach and Criteria sheets");
+    expect(view.getByTestId("menu").textContent).toContain("Shared reach and Criteria sheets");
   });
 
   it("every count opens exactly the documents it counts, by keyboard-reachable toggles", async () => {

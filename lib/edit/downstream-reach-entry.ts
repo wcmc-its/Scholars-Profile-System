@@ -94,10 +94,12 @@ export type ScholarConnections = {
 export const SCHOLAR_REACH_NOTE =
   "Counts every publication this scholar is a confirmed author of: any publication type, translational stage, author position and year. A publication counts when at least one document of that kind cites it. Clinical studies and registered trials by the publication's own authors are not counted. Each number opens its list in the Downstream reach report.";
 
-/** The scope of the block: one scholar, every stage, any author position, all
- *  years, the authors' own work left out (the report's default). */
+/** The scope of the block: one scholar of any person type (`type=any`, not
+ *  the report's full-time faculty default, so a postdoc's links are not
+ *  empty), every stage, any author position, all years, the authors' own work
+ *  left out (the report's default). */
 export function scholarReachParams(cwid: string): ReachParams | null {
-  return expressible({ ...base(), people: [cwid], stages: [], from: null, to: null });
+  return expressible({ ...base(), types: [], people: [cwid], stages: [], from: null, to: null });
 }
 
 /**
@@ -127,10 +129,10 @@ export async function loadScholarReach(cwid: string, session: SessionLike): Prom
   return { lines, note: SCHOLAR_REACH_NOTE };
 }
 
-/** The Connections line's scope: the block's own (one scholar, every stage,
- *  all years). */
+/** The Connections line's scope: the block's own (one scholar of any person
+ *  type, every stage, all years). */
 export function scholarConnectionsParams(cwid: string): ReachParams | null {
-  return expressible({ ...base(), people: [cwid], stages: [], from: null, to: null });
+  return expressible({ ...base(), types: [], people: [cwid], stages: [], from: null, to: null });
 }
 
 /**
@@ -198,6 +200,8 @@ export type PortfolioReachTile = {
  * Report 26's filters as report 27 params: the same units, years and research
  * area, stages T0 and T1, citing type clinical. Each portfolio filter has a
  * report 27 form:
+ *   - `type` (person type): the same values; none picked is every type
+ *     (`type=any` on the link), not report 27's full-time faculty default;
  *   - `unit` (department, division, center): the same who-filter vocabulary;
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
  *   - `area` (several): the same clause on `publication_topic`, a paper in
@@ -205,7 +209,7 @@ export type PortfolioReachTile = {
  *   - `inst` (one): the primary affiliation, the same clause on the scholar,
  *     ANDed with the units as on report 26;
  *   - `cwid`: that scholar's first- or senior-author publications
- *     (`person` plus `pos=first&pos=last`);
+ *     (`person` plus `pos=either`);
  *   - record type: both reports count publications only.
  * The page's stage pick is not carried: the tile is about T0 and T1 whatever
  * is picked, as the page's own totals ignore the pick. null when the link

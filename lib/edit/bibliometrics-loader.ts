@@ -311,7 +311,13 @@ export async function loadCitedNotable(
   );
   const asked = [...new Set(pmids)].filter((p) => listed.has(p)).slice(0, CITED_PMIDS_MAX);
   if (asked.length === 0) return {};
-  const picks = await loadReachNotable({ ...parseReachParams(new URLSearchParams()), ctypes: [IMPACT_REACH_TYPE[key]] }, asked);
+  // Any person type: the scholar's own papers, whatever their type.
+  // `loadReachNotable` reads no person filter today; pinned so a change there
+  // cannot bring report 27's full-time faculty default in.
+  const picks = await loadReachNotable(
+    { ...parseReachParams(new URLSearchParams()), types: [], ctypes: [IMPACT_REACH_TYPE[key]] },
+    asked,
+  );
   return Object.fromEntries(
     [...picks].map(([pmid, n]) => [pmid, { kind: n.kind, ref: n.id, facts: n.facts, year: n.year, title: n.title, url: n.url }]),
   );
@@ -322,7 +328,7 @@ export async function loadCitedNotable(
  * answer of report 27's `paper-docs` route (`{ groups }`), built the same way
  * (`loadReachDocs` filtered to the paper and one type, `withReachDocDetails`),
  * so each group's `total` is the chip's count. Report 27's params with the
- * paper pinned, every stage and year, own work left out, and no unit scope:
+ * paper pinned, any person type, every stage and year, own work left out, and no unit scope:
  * this tab's own gate (`authorizeCvExport`) has already run, and only the
  * scholar's visible research articles inside the filters are answered for.
  * Null for a cwid with no scholar, or a paper outside that set.
@@ -337,6 +343,9 @@ export async function loadPaperDocs(
   if (!pubs || !scopedArticles(pubs.visible, filters).some((p) => p.pmid === pmid)) return null;
   const base = {
     ...parseReachParams(new URLSearchParams()),
+    // Any person type: report 27's full-time faculty default would drop a
+    // paper with no full-time faculty author (a postdoc's).
+    types: [],
     from: null,
     to: null,
     stages: [],

@@ -3,24 +3,28 @@
  * from one set of words so the two cannot disagree.
  *
  * Three sections in order, who, then which papers, then which citations:
- *   - People: Person (several, type-ahead, each a removable tag), Person
- *     type, Org unit (several, type-ahead: departments, divisions and
- *     centers), Primary affiliation (one).
- *   - Papers: Author position, Published (year basis, from and to), Stage of
- *     the cited paper, Research area (several, type-ahead; a paper matches
- *     any chosen area).
+ *   - People: Person (several, type-ahead, each a removable tag), then report
+ *     9's facets: Person type, Department / division, Centers, Institution
+ *     (the primary affiliation, one).
+ *   - Papers: Published (year basis, from and to), Research area (several,
+ *     type-ahead; a paper matches any chosen area), then report 9's Author
+ *     position and Stage of the cited paper.
  *   - Downstream citations: Citing type, Leave out the authors' own work,
  *     Citation window.
  * Each header is a toggle button with a one-line summary of its values and a
  * dot when it differs from the report's defaults (`reachRailSummaries`); all
- * start open. Every checkbox group can never be left empty (spec E2,
- * `AtLeastOneChecklist`). The panel is one GET `AutoSubmitForm`: every
+ * start open. The facets are report 9's (`RailSection`, `RailChecklist`,
+ * `personFacetOptions`, 2026-11-29): each a collapsed section with its value
+ * as the summary, none checked = all, and a count of active people per
+ * option. Citing type keeps its "All" box and can never be left empty (spec
+ * E2, `AtLeastOneChecklist`). The panel is one GET `AutoSubmitForm`: every
  * change is a navigation to the new query string, so the URL stays the
  * state, and "Reset to defaults" is a link to the bare report.
  *
  * Shares the rail frame (`ReportRail`) and year controls with reports 24 and
  * 25, not their `CitationRail`. Server-safe: the client halves are
- * `downstream-reach-rail-client.tsx` and `downstream-reach-client.tsx`.
+ * `downstream-reach-rail-client.tsx`, `downstream-reach-client.tsx` and
+ * `rail-checklist.tsx`.
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import {
@@ -30,36 +34,34 @@ import {
   YearRange,
 } from "@/components/edit/reports/citation-report-parts";
 import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-client";
-import {
-  RailToggleSection,
-  TagPicker,
-  type TagOption,
-} from "@/components/edit/reports/downstream-reach-rail-client";
-import { ReportRail } from "@/components/edit/reports/report-ui";
+import { RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
+import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
+import { RailChecklist } from "@/components/edit/reports/rail-checklist";
+import { RailSection, ReportRail } from "@/components/edit/reports/report-ui";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
-import { BASIS_LABEL, type YearBasis } from "@/lib/edit/article-count-report";
+import {
+  BASIS_LABEL,
+  POSITION_LABEL as AUTHOR_POSITION_LABEL,
+  type AuthorPosition,
+  type YearBasis,
+} from "@/lib/edit/article-count-report";
 import {
   parseReachParams,
   peopleKey,
   REACH_TYPE_LABEL,
   REACH_TYPES,
   REACH_WINDOWS,
+  reachPos,
   reachQueryString,
   reachWindowLabel,
   STAGE_ANY,
   STAGE_KEYS,
   stageKeyLabel,
   tickedTypes,
-  TYPE_ANY,
+  TYPE_SENT,
   type ReachParams,
 } from "@/lib/edit/downstream-reach-report";
-import {
-  fiscalLabel,
-  POSITION_LABEL,
-  UNKNOWN_PERSON,
-  yearSpan,
-  type Position,
-} from "@/lib/edit/policy-citations-report";
+import { fiscalLabel, UNKNOWN_PERSON, yearSpan } from "@/lib/edit/policy-citations-report";
 import { institutionDisplayName } from "@/lib/institutions";
 import { formatRoleCategory } from "@/lib/role-display";
 import { htmlToPlainText } from "@/lib/utils";
@@ -70,11 +72,6 @@ const FIELDSET = "m-0 min-w-0 border-0 p-0";
 /** The Person type-ahead's route (`app/api/edit/reports/downstream-reach/people`). */
 export const REACH_PEOPLE_LOOKUP = "/api/edit/reports/downstream-reach/people";
 
-const POSITIONS = Object.keys(POSITION_LABEL) as Position[];
-
-/** "a, b or c". */
-const listJoin = (xs: readonly string[]) =>
-  xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
 /** A label in running text: "Full-time faculty" → "full-time faculty", "MD students" kept. */
 const inline = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 /** One value by name, several as the first and how many more: "Medicine and 2 more org units". */
@@ -131,10 +128,8 @@ export function reachScopeItems(
     const v = p.people.map((c) => personLabel(c, people));
     add(peopleText(v), `People: ${v.join("; ")}`);
   }
-  const positions = POSITIONS.filter((k) => p.positions.includes(k));
-  if (positions.length > 0 && positions.length < POSITIONS.length) {
-    add(`${listJoin(positions)} author`, `Author position: ${listJoin(positions)}`);
-  }
+  const pos = reachPos(p.positions);
+  if (pos !== "any") add(inline(AUTHOR_POSITION_LABEL[pos]), `Author position: ${AUTHOR_POSITION_LABEL[pos]}`);
   if (p.types.length > 0) {
     const v = p.types.map(typeLabel);
     add(
@@ -215,11 +210,9 @@ export function reachRailSummaries(
       : []),
     ...(p.inst ? [instLabel(p.inst, units)] : []),
   ];
-  const positions = POSITIONS.filter((k) => p.positions.includes(k));
+  const pos = reachPos(p.positions);
   const papers = [
-    positions.length > 0 && positions.length < POSITIONS.length
-      ? `${listJoin(positions)} author`
-      : "any author position",
+    pos === "any" ? "any author position" : inline(AUTHOR_POSITION_LABEL[pos]),
     yearSpan(p.from, p.to, fiscalLabel(p)) ?? "any year",
     p.stages.length > 0
       ? `stage ${p.stages.map((k) => (k === "none" ? "no stage" : k)).join(", ")}`
@@ -277,6 +270,8 @@ type RailProps = {
   labels: ReachLabels;
   areas: { id: string; label: string }[];
   resetHref: string | null;
+  /** The chosen people the Person type filter leaves out (`loadPeopleOutsideTypes`). */
+  outsideTypes?: readonly string[];
 };
 
 /** The view state the form carries along, as hidden inputs. */
@@ -307,7 +302,7 @@ function ViewState({ params }: { params: ReachParams }) {
         </>
       )}
       {params.view === "shared" && params.pairSort && <input type="hidden" name="xsort" value={params.pairSort} />}
-      {/* The form was submitted: no stage ticked (no JS) then means every stage. */}
+      {/* The form was submitted: no stage ticked then means every stage, not the default. */}
       <input type="hidden" name="stage" value={STAGE_ANY} />
       {/* Sent always; the ticked box below adds "out", which wins. */}
       <input type="hidden" name="own" value="in" />
@@ -322,42 +317,34 @@ export function DownstreamReachRail({
   labels,
   areas,
   resetHref,
+  outsideTypes = [],
 }: RailProps) {
   // A viewer narrowed to their units is offered only those (a department's
   // divisions ride along), as on reports 24 and 25: anything else could only
-  // return nothing.
+  // return nothing. A chosen value outside them still lists, ticked, so it can
+  // be unticked (`personFacetOptions`).
   const scope = params.scope === null ? null : new Set(params.scope);
-  const allowed = (v: string) => scope === null || scope.has(v);
-  const unitOptions: TagOption[] = [
-    ...facets.departments
-      .filter((d) => allowed(d.value))
-      .map((d) => ({ value: d.value, label: d.label, hint: "Department" })),
-    ...facets.departments.flatMap((d) =>
-      d.divisions
-        .filter((v) => allowed(d.value) || allowed(v.value))
-        .map((v) => ({ value: v.value, label: v.label, hint: "Division" })),
-    ),
-    // A memberless center can only return nothing.
-    ...facets.centers
-      .filter((c) => allowed(c.value) && c.count > 0)
-      .map((c) => ({ value: c.value, label: c.label, hint: "Center" })),
-  ];
-  const institutions = facets.institutions
-    .filter((i) => allowed(i.value))
-    .map((i) => ({ code: i.value.replace(/^inst:/, ""), label: i.label }));
-  // A chosen value no option carries (renamed, retired, hand-typed) still shows, so it can be cleared.
-  if (params.inst && !institutions.some((i) => i.code === params.inst)) {
-    institutions.push({ code: params.inst, label: instLabel(params.inst, labels.units) });
+  const opts = personFacetOptions(facets, params, labels.units, {
+    allowed: (v) => scope === null || scope.has(v),
+    typeLabel,
+  });
+  // The primary affiliation is one value (`inst`, a code): report 9's
+  // checklist as radios, "Any" first. A chosen code no option carries still
+  // shows, so it can be cleared.
+  const instOptions = opts.institutions.map((i) => ({ ...i, value: i.value.replace(/^inst:/, "") }));
+  if (params.inst && !instOptions.some((i) => i.value === params.inst)) {
+    instOptions.push({ value: params.inst, label: instLabel(params.inst, labels.units), count: 0 });
   }
-  const typeOptions = [
-    ...facets.roleCategories.map((o) => ({ value: o.value, label: o.label })),
-    ...params.types
-      .filter((t) => !facets.roleCategories.some((o) => o.value === t))
-      .map((t) => ({ value: t, label: typeLabel(t) })),
-  ];
+  const unitNames = (prefixes: string[]) =>
+    params.units.filter((u) => prefixes.some((x) => u.startsWith(x))).map((u) => labels.units.get(u) ?? u);
+  const pos = reachPos(params.positions);
   const sum = reachRailSummaries(params, labels);
   return (
-    <ReportRail resetHref={resetHref} help="Filters apply automatically." testId={`${TEST}-rail`}>
+    <ReportRail
+      resetHref={resetHref}
+      help="Filters apply automatically. Numbers next to options count active people."
+      testId={`${TEST}-rail`}
+    >
       {params.scope !== null && (
         <div
           className="border-apollo-rail-border border-t px-[18px] py-3"
@@ -384,56 +371,104 @@ export function DownstreamReachRail({
             lookup={REACH_PEOPLE_LOOKUP}
             placeholder="Add a person by name or CWID"
             noun="active scholar"
+            hint="Counted only if their person type is ticked, or none is."
             testId={`${TEST}-person`}
           />
-          {typeOptions.length > 0 && (
-            <fieldset className={FIELDSET} data-testid={`${TEST}-person-type`}>
-              <legend className={LEGEND}>Person type</legend>
-              <AtLeastOneChecklist
-                name="type"
-                allValue={TYPE_ANY}
-                options={typeOptions}
-                selected={params.types.length > 0 ? params.types : typeOptions.map((o) => o.value)}
-              />
-            </fieldset>
+          {outsideTypes.length > 0 && (
+            <p className="text-muted-foreground m-0 text-[13px]" data-testid={`${TEST}-person-outside`}>
+              {peopleText(outsideTypes.map((c) => personLabel(c, labels.people)))}{" "}
+              {outsideTypes.length === 1 ? "is" : "are"} not{" "}
+              {params.types.length === 1 ? inline(typeLabel(params.types[0])) : "of a ticked person type"}, so{" "}
+              their papers are left out.{" "}
+              <a
+                href={`${basePath}?${reachQueryString(params, { types: [] })}`}
+                className="text-primary underline underline-offset-2"
+                data-testid={`${TEST}-person-outside-any`}
+              >
+                Include every person type
+              </a>
+            </p>
           )}
-          {/* Spec E4's "Include sub-units" box (on by default) is not built: a
-              department always includes its divisions (`personFilterSql`
-              matches its column), and what "off" should mean (only people in
-              no division?) is open. The hint says what the filter does. */}
-          <TagPicker
-            name="unit"
-            label="Org unit"
-            selected={params.units.map((u) => ({ value: u, label: labels.units.get(u) ?? u }))}
-            options={unitOptions}
-            placeholder="Add an org unit"
-            noun="org unit"
-            hint="A department includes its divisions."
-            testId={`${TEST}-org-unit`}
-          />
-          {institutions.length > 0 && (
-            <label className="flex flex-col gap-1.5" data-testid={`${TEST}-affiliation`}>
-              <span className="text-[13px] font-medium">Primary affiliation</span>
-              <select name="inst" defaultValue={params.inst ?? ""} className={SELECT}>
-                <option value="">Any</option>
-                {institutions.map((i) => (
-                  <option key={i.code} value={i.code}>
-                    {i.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {/* Report 9's facets, edge to edge as on its rail. */}
+          <div className="-mx-[18px] -mb-4">
+            {opts.types.length > 0 && (
+              <RailSection
+                label="Person type"
+                summary={summarize(params.types.map(typeLabel))}
+                testId={`${TEST}-person-type`}
+              >
+                {/* Says the group was submitted: no type ticked then means
+                    every type, not the full-time faculty default. */}
+                <input type="hidden" name="type" value={TYPE_SENT} />
+                <RailChecklist
+                  name="type"
+                  roomy
+                  options={opts.types}
+                  selected={params.types}
+                  countLabel="People"
+                />
+                <span className="text-muted-foreground text-xs">None checked = all.</span>
+              </RailSection>
+            )}
+            {/* Spec E4's "Include sub-units" box (on by default) is not built: a
+                department always includes its divisions (`personFilterSql`
+                matches its column), and what "off" should mean (only people in
+                no division?) is open. The note says what the filter does. */}
+            {opts.units.length > 0 && (
+              <RailSection
+                label="Department / division"
+                summary={summarize(unitNames(["dept:", "div:"]))}
+                testId={`${TEST}-org-unit`}
+              >
+                <RailChecklist
+                  name="unit"
+                  roomy
+                  options={opts.units}
+                  selected={params.units}
+                  searchPlaceholder="Search departments…"
+                  collapseAfter={8}
+                  countLabel="People"
+                />
+                <span className="text-muted-foreground text-xs">A department includes its divisions.</span>
+              </RailSection>
+            )}
+            {opts.centers.length > 0 && (
+              <RailSection
+                label="Centers"
+                summary={summarize(unitNames(["center:"]))}
+                testId={`${TEST}-centers`}
+              >
+                <RailChecklist
+                  name="unit"
+                  roomy
+                  options={opts.centers}
+                  selected={params.units}
+                  searchPlaceholder="Search centers…"
+                  collapseAfter={6}
+                  countLabel="People"
+                />
+              </RailSection>
+            )}
+            {instOptions.length > 0 && (
+              <RailSection
+                label="Institution"
+                summary={params.inst ? instLabel(params.inst, labels.units) : "Any"}
+                testId={`${TEST}-affiliation`}
+              >
+                <RailChecklist
+                  name="inst"
+                  single
+                  roomy
+                  options={[{ value: "", label: "Any" }, ...instOptions]}
+                  selected={[params.inst ?? ""]}
+                  countLabel="People"
+                />
+                <span className="text-muted-foreground text-xs">The primary affiliation: one at a time.</span>
+              </RailSection>
+            )}
+          </div>
         </RailToggleSection>
         <RailToggleSection title="Papers" {...sum.papers} testId={`${TEST}-section-papers`}>
-          <fieldset className={FIELDSET} data-testid={`${TEST}-position`}>
-            <legend className={LEGEND}>Author position</legend>
-            <AtLeastOneChecklist
-              name="pos"
-              options={POSITIONS.map((k) => ({ value: k, label: POSITION_LABEL[k] }))}
-              selected={params.positions.length > 0 ? params.positions : POSITIONS}
-            />
-          </fieldset>
           <fieldset className={`${FIELDSET} flex flex-col gap-2`} data-testid={`${TEST}-years`}>
             <legend className={LEGEND}>Published</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -463,14 +498,6 @@ export function DownstreamReachRail({
               </p>
             )}
           </fieldset>
-          <fieldset className={FIELDSET} data-testid={`${TEST}-stage`}>
-            <legend className={LEGEND}>Stage of the cited paper</legend>
-            <AtLeastOneChecklist
-              name="stage"
-              options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
-              selected={params.stages.length > 0 ? params.stages : STAGE_KEYS}
-            />
-          </fieldset>
           <TagPicker
             name="area"
             label="Research area"
@@ -481,6 +508,41 @@ export function DownstreamReachRail({
             hint="A paper matches if it is in any of the chosen areas."
             testId={`${TEST}-area`}
           />
+          <div className="-mx-[18px] -mb-4">
+            <RailSection
+              label="Author position"
+              summary={AUTHOR_POSITION_LABEL[pos]}
+              testId={`${TEST}-position`}
+            >
+              <div className="flex flex-col gap-2">
+                {(Object.keys(AUTHOR_POSITION_LABEL) as AuthorPosition[]).map((k) => (
+                  <label key={k} className={RADIO}>
+                    <input
+                      type="radio"
+                      name="pos"
+                      value={k}
+                      defaultChecked={pos === k}
+                      className={RADIO_INPUT}
+                    />
+                    {AUTHOR_POSITION_LABEL[k]}
+                  </label>
+                ))}
+              </div>
+            </RailSection>
+            <RailSection
+              label="Stage of the cited paper"
+              summary={summarize(params.stages.map(stageKeyLabel))}
+              testId={`${TEST}-stage`}
+            >
+              <RailChecklist
+                name="stage"
+                roomy
+                options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
+                selected={params.stages}
+              />
+              <span className="text-muted-foreground text-xs">None checked = all.</span>
+            </RailSection>
+          </div>
         </RailToggleSection>
         <RailToggleSection
           title="Downstream citations"

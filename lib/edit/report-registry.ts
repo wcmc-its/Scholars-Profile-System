@@ -176,6 +176,9 @@ export type ReportRender = {
   /** The header's right-hand side (report 24's export button and its note).
    *  Rendered only for a report whose def sets `headerAside`. */
   aside?: React.ReactNode;
+  /** The ⋯ menu's own items under a compact header (report 27's export
+   *  sheets). Rendered only for a report whose def sets `compactHeader`. */
+  menu?: React.ReactNode;
   /** Beside the "All reports" link (reports 24 and 25 name each other). */
   related?: React.ReactNode;
   main: React.ReactNode;
@@ -207,6 +210,9 @@ export type ReportDef =
       accessRule?: string;
       /** The body renders `ReportRender.aside` into the header. */
       headerAside?: boolean;
+      /** `ReportHeader`'s one-line title row, with `ReportRender.menu` in its
+       *  ⋯ menu (report 27 only, 2026-11-29). */
+      compactHeader?: boolean;
       /** A URL this report hands off to instead of rendering (report 26's
        *  `?cwid=` → the scholar's own page), or null. Asked before the gate:
        *  the target runs its own, and the URL only echoes the request. */
@@ -315,6 +321,7 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     canView: canViewDownstreamReachReport,
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
     headerAside: true,
+    compactHeader: true,
     render: renderDownstreamReachReport,
   },
 };

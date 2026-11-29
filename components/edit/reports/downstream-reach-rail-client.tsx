@@ -2,8 +2,8 @@
 
 /**
  * Report 27's filter panel, client half (spec E4): a section whose header is
- * a toggle button, and the type-ahead tag picker behind Person, Org unit and
- * Research area. The panel itself (`downstream-reach-rail.tsx`) is server
+ * a toggle button, and the type-ahead tag picker behind Person and Research
+ * area. The panel itself (`downstream-reach-rail.tsx`) is server
  * code; nothing here reaches `@/lib/db`: Person matches come from the
  * `people` route, which runs the report's own gate.
  *

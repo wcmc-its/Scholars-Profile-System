@@ -2,13 +2,13 @@
  * Report 27's filter panel (spec E4, `downstream-reach-rail.tsx`): the three
  * sections in order, each header a toggle button with a summary and a
  * "changed" dot; the summaries and the scope line (spec F2) agreeing in every
- * filter state; the type-ahead tags (Person, Org unit, Research area) adding
- * and removing through the GET form; Person type's "All" box; the primary
- * affiliation; and the Person type-ahead's route and its gate. Fixture
- * people, units and areas are invented.
+ * filter state; the type-ahead tags (Person, Research area) adding and
+ * removing through the GET form; report 9's facets (Person type, Department /
+ * division, Centers, Institution, Author position, Stage) with "none checked
+ * = all" and their counts; and the Person type-ahead's route and its gate.
+ * Fixture people, units and areas are invented.
  */
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -26,7 +26,6 @@ vi.mock("@/lib/edit/translational-portfolio-report", async (actual) => ({
 }));
 
 import { GET as PEOPLE } from "@/app/api/edit/reports/downstream-reach/people/route";
-import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-client";
 import {
   DownstreamReachRail,
   reachRailSummaries,
@@ -35,7 +34,7 @@ import {
   type ReachLabels,
 } from "@/components/edit/reports/downstream-reach-rail";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
-import { parseReachParams, type ReachParams } from "@/lib/edit/downstream-reach-report";
+import { parseReachParams, reachQueryString, type ReachParams } from "@/lib/edit/downstream-reach-report";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 const FACETS: DataQualityFacets = {
@@ -115,6 +114,17 @@ const scopeLine = (qs: string) =>
     .map((i) => i.text)
     .join(" · ");
 
+/** The values of a facet's ticked boxes or radios. */
+const checked = (view: ReturnType<typeof rail>, testId: string) =>
+  [...view.getByTestId(testId).querySelectorAll<HTMLInputElement>("input:checked")].map((i) => i.value);
+/** A facet's options: value, label, count, ticked, shown. */
+const facetRows = (view: ReturnType<typeof rail>, testId: string) =>
+  [...view.getByTestId(testId).querySelectorAll("li")].map((li) => {
+    const box = li.querySelector("input")!;
+    const spans = li.querySelectorAll("label > span");
+    return [box.value, spans[0].textContent, spans[1]?.textContent ?? null, box.checked, !li.hidden];
+  });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
@@ -146,7 +156,7 @@ describe("the panel's sections (spec E4)", () => {
     }
     // The sections hold their controls.
     const people = view.getByTestId("downstream-reach-section-people");
-    for (const id of ["person", "person-type", "org-unit", "affiliation"])
+    for (const id of ["person", "person-type", "org-unit", "centers", "affiliation"])
       expect(within(people).getByTestId(`downstream-reach-${id}`)).toBeTruthy();
     const papers = view.getByTestId("downstream-reach-section-papers");
     for (const id of ["position", "years", "stage", "area"])
@@ -196,6 +206,16 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
       "the defaults",
       "",
       {
+        people: "Full-time faculty",
+        papers: "Any author position · 2020 or later · stage T0, T1",
+        citations: "All citing types · own work left out · any time",
+      },
+      "full-time faculty · published 2020 or later · stage T0, T1",
+    ],
+    [
+      "every person type (type=any)",
+      "type=any&stage=T0&stage=T1&from=2020&basis=cy",
+      {
         people: "Anyone",
         papers: "Any author position · 2020 or later · stage T0, T1",
         citations: "All citing types · own work left out · any time",
@@ -224,7 +244,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
     ],
     [
       "three people, three org units, two areas, an affiliation and narrowed citations",
-      "person=abc1001&person=abc1002&person=abc1003&unit=dept:N1&unit=div:D1&unit=center:C1&inst=INST2" +
+      "type=any&person=abc1001&person=abc1002&person=abc1003&unit=dept:N1&unit=div:D1&unit=center:C1&inst=INST2" +
         "&area=area_a&area=area_b&stage=any&basis=cy&from=2018&to=2022&ctype=clinical&ctype=trial&own=in&win=5",
       {
         people: "3 people · 3 org units · Second Institution",
@@ -262,18 +282,12 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
   });
 
   it("an old single-area link and an old unit=inst: link still work", () => {
-    expect(scopeLine("area=area_c&stage=any&basis=cy")).toBe("Third area");
+    expect(scopeLine("type=any&area=area_c&stage=any&basis=cy")).toBe("Third area");
     const p = params("unit=inst:INST1&unit=dept:N2&stage=any&basis=cy");
     expect([p.units, p.inst]).toEqual([["dept:N2"], "INST1"]);
     const view = rail("unit=inst:INST1&unit=dept:N2&stage=any&basis=cy");
-    expect(
-      within(view.getByTestId("downstream-reach-affiliation")).getByRole<HTMLSelectElement>(
-        "combobox",
-      ).value,
-    ).toBe("INST1");
-    expect(view.getAllByTestId("downstream-reach-org-unit-tag").map((t) => t.textContent)).toEqual([
-      "Department of Samples",
-    ]);
+    expect(checked(view, "downstream-reach-affiliation")).toEqual(["INST1"]);
+    expect(checked(view, "downstream-reach-org-unit")).toEqual(["dept:N2"]);
   });
 });
 
@@ -287,35 +301,6 @@ describe("the type-ahead tags", () => {
     expect(view.getByTestId("downstream-reach-person").textContent).toContain(
       "Removed Example Person",
     );
-  });
-
-  it("an org unit: matches by name (departments, divisions, centers with members), arrow keys and Enter add it", () => {
-    const view = rail("unit=dept:N2&stage=any&basis=cy");
-    const sent = catchSubmit(view);
-    const box = within(view.getByTestId("downstream-reach-org-unit")).getByRole("combobox", {
-      name: "Org unit",
-    });
-    fireEvent.change(box, { target: { value: "example" } });
-    // Typing is not a filter change.
-    expect(sent).toHaveLength(0);
-    const options = view
-      .getAllByTestId("downstream-reach-org-unit-option")
-      .map((o) => o.textContent);
-    expect(options).toEqual([
-      "Department of ExamplesDepartment",
-      "Sample Division (Department of Examples)Division",
-      "Example CenterCenter",
-    ]);
-    fireEvent.change(box, { target: { value: "center" } });
-    // A memberless center can only return nothing, so it is not offered.
-    expect(
-      view.getAllByTestId("downstream-reach-org-unit-option").map((o) => o.textContent),
-    ).toEqual(["Example CenterCenter"]);
-    fireEvent.keyDown(box, { key: "ArrowDown" });
-    expect(box.getAttribute("aria-activedescendant")).toBeTruthy();
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(sent).toHaveLength(1);
-    expect(sent[0].getAll("unit")).toEqual(["dept:N2", "center:C1"]);
   });
 
   it("a research area: several, a paper in any; a chosen one is not offered again", () => {
@@ -363,65 +348,183 @@ describe("the type-ahead tags", () => {
   });
 });
 
-describe("Person type, author position and primary affiliation", () => {
-  it("Person type's 'All' box is sent while ticked; unticking one option sends the rest alone", () => {
-    const view = rail("stage=any&basis=cy");
+describe("report 9's facets: Person type, units, institution, author position and stage", () => {
+  it("Person type defaults to full-time faculty: that box ticked, the rest listed unticked with counts, and the dot off", () => {
+    const view = rail();
+    expect(facetRows(view, "downstream-reach-person-type")).toEqual([
+      ["full_time_faculty", "Full-time faculty", "1", true, true],
+      ["postdoc", "Postdoc", "1", false, true],
+    ]);
+    expect(within(view.getByTestId("downstream-reach-person-type")).getByText("People")).toBeTruthy();
+    // Report 9's collapsed section, its value the summary.
+    const section = view.getByTestId("downstream-reach-person-type");
+    expect(section.tagName).toBe("DETAILS");
+    expect(section.querySelector("summary")!.textContent).toBe("Person typeFull-time faculty");
+    expect(view.queryByTestId("downstream-reach-section-people-changed")).toBeNull();
+    // Ticking one sends both, after the group's marker.
     const sent = catchSubmit(view);
-    const group = view.getByTestId("downstream-reach-person-type");
-    const [all, ftf] = within(group).getAllByRole("checkbox") as HTMLInputElement[];
-    expect(all.checked).toBe(true);
-    fireEvent.click(ftf);
-    expect(sent).toHaveLength(1);
-    expect(sent[0].getAll("type")).toEqual(["postdoc"]);
-    expect(params(sent[0].toString()).types).toEqual(["postdoc"]);
-    fireEvent.click(all);
-    expect(sent[1].getAll("type")).toEqual(["any", "full_time_faculty", "postdoc"]);
-    expect(params(sent[1].toString()).types).toEqual([]);
+    fireEvent.click(section.querySelector<HTMLInputElement>('input[value="postdoc"]')!);
+    expect(sent[0].getAll("type")).toEqual(["", "full_time_faculty", "postdoc"]);
+    expect(params(sent[0].toString()).types).toEqual(["full_time_faculty", "postdoc"]);
   });
 
-  it("without JS the 'All' box is not sent, so unticking one type still narrows", () => {
-    const html = renderToStaticMarkup(
-      <AtLeastOneChecklist
-        name="type"
-        allValue="any"
-        options={[
-          { value: "full_time_faculty", label: "Full-time faculty" },
-          { value: "postdoc", label: "Postdoc" },
-        ]}
-        selected={["full_time_faculty", "postdoc"]}
+  it("unticking every person type is every type (none checked = all), and the URL says type=any", () => {
+    const view = rail();
+    const sent = catchSubmit(view);
+    fireEvent.click(view.getByTestId("downstream-reach-person-type").querySelector<HTMLInputElement>('input[value="full_time_faculty"]')!);
+    expect(sent[0].getAll("type")).toEqual([""]);
+    const p = params(sent[0].toString());
+    expect(p.types).toEqual([]);
+    expect(new URLSearchParams(reachQueryString(p)).getAll("type")).toEqual(["any"]);
+    cleanup();
+    // type=any: nothing ticked, the summary "Any", and the People dot on (the default is full-time faculty).
+    const any = rail("type=any&stage=T0&stage=T1&from=2020&basis=cy");
+    expect(checked(any, "downstream-reach-person-type")).toEqual([]);
+    expect(any.getByTestId("downstream-reach-person-type").querySelector("summary")!.textContent).toBe("Person typeAny");
+    expect(any.getByTestId("downstream-reach-section-people-changed")).toBeTruthy();
+    cleanup();
+    // A type no active scholar holds still lists, ticked, so it can be unticked.
+    const gone = rail("type=retired_type&stage=any&basis=cy");
+    expect(facetRows(gone, "downstream-reach-person-type").at(-1)).toEqual(["retired_type", "retired_type", "0", true, true]);
+  });
+
+  it("without JS an emptied Person type group means every type, not the default (the hidden marker)", () => {
+    const view = rail();
+    const form = view.getByTestId("downstream-reach-filters") as HTMLFormElement;
+    const marker = form.querySelector<HTMLInputElement>('input[type=hidden][name="type"]')!;
+    expect(marker.value).toBe("");
+    // Every box unticked: the marker alone is sent.
+    for (const b of form.querySelectorAll<HTMLInputElement>('input[type=checkbox][name="type"]')) b.checked = false;
+    const sent = new URLSearchParams([...new FormData(form)].map(([k, v]) => [k, String(v)]));
+    expect(sent.getAll("type")).toEqual([""]);
+    expect(params(sent.toString()).types).toEqual([]);
+    // A URL with no `type` at all is still the default.
+    expect(params("stage=any&basis=cy").types).toEqual(["full_time_faculty"]);
+  });
+
+  it("a chosen person outside the ticked person type: named, with a link to every type", () => {
+    const qs = "person=abc1001&type=full_time_faculty&stage=any&basis=cy";
+    const view = render(
+      <DownstreamReachRail
+        basePath={BASE}
+        params={params(qs)}
+        facets={FACETS}
+        labels={LABELS}
+        areas={AREAS}
+        resetHref={null}
+        outsideTypes={["abc1001"]}
       />,
     );
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const [all, ...rest] = [...doc.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
-    expect(all.hasAttribute("data-all")).toBe(true);
-    expect(all.getAttribute("name")).toBeNull();
-    expect(rest.map((b) => b.getAttribute("name"))).toEqual(["type", "type"]);
+    const note = view.getByTestId("downstream-reach-person-outside");
+    expect(note.textContent).toContain("is not full-time faculty, so their papers are left out.");
+    const any = view.getByTestId("downstream-reach-person-outside-any");
+    const q = new URLSearchParams(any.getAttribute("href")!.split("?")[1]);
+    expect(q.getAll("type")).toEqual(["any"]);
+    expect(q.getAll("person")).toEqual(["abc1001"]);
+    expect(params(q.toString()).types).toEqual([]);
+    cleanup();
+    // No one outside: no note.
+    expect(rail(qs).queryByTestId("downstream-reach-person-outside")).toBeNull();
   });
 
-  it("the affiliation is one select of the institutions, 'Any' first; a unit administrator gets only theirs", () => {
-    const view = rail("inst=INST2&stage=any&basis=cy");
-    const select = within(
-      view.getByTestId("downstream-reach-affiliation"),
-    ).getByRole<HTMLSelectElement>("combobox");
-    expect(select.name).toBe("inst");
-    expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
-      ["", "Any"],
-      ["INST1", "Example Institution"],
-      ["INST2", "Second Institution"],
+  it("Department / division: departments, then divisions by count, searchable, counts; ticking one submits it", () => {
+    const view = rail("unit=dept:N2&stage=any&basis=cy");
+    expect(facetRows(view, "downstream-reach-org-unit")).toEqual([
+      ["dept:N1", "Department of Examples", "1", false, true],
+      ["dept:N2", "Department of Samples", "1", true, true],
+      ["dept:N3", "Department of Tests", "1", false, true],
+      ["div:D1", "Sample Division (Department of Examples)", "1", false, true],
     ]);
-    expect(select.value).toBe("INST2");
+    const section = view.getByTestId("downstream-reach-org-unit");
+    expect(within(section).getByRole("searchbox", { name: "Search departments…" })).toBeTruthy();
+    expect(section.textContent).toContain("A department includes its divisions.");
+    expect(section.querySelector("summary")!.textContent).toBe("Department / divisionDepartment of Samples");
+    const sent = catchSubmit(view);
+    fireEvent.click(section.querySelector<HTMLInputElement>('input[value="div:D1"]')!);
+    expect(sent[0].getAll("unit")).toEqual(["dept:N2", "div:D1"]);
+  });
+
+  it("Centers: a memberless center is hidden unless selected; an unknown selected unit still lists, ticked", () => {
+    const view = rail("stage=any&basis=cy");
+    expect(facetRows(view, "downstream-reach-centers")).toEqual([["center:C1", "Example Center", "4", false, true]]);
     cleanup();
-    // A department administrator: their department and its divisions, no institution to pick.
+    const picked = rail("unit=center:C0&unit=center:GONE&unit=dept:GONE&stage=any&basis=cy");
+    expect(facetRows(picked, "downstream-reach-centers")).toEqual([
+      ["center:C1", "Example Center", "4", false, true],
+      ["center:C0", "Empty Center", "0", true, true],
+      ["center:GONE", "center:GONE", "0", true, true],
+    ]);
+    expect(facetRows(picked, "downstream-reach-org-unit").at(-1)).toEqual(["dept:GONE", "dept:GONE", "0", true, true]);
+    // Both checklists submit under `unit`, one value each.
+    const form = picked.getByTestId("downstream-reach-filters") as HTMLFormElement;
+    expect(new FormData(form).getAll("unit")).toEqual(["dept:GONE", "center:C0", "center:GONE"]);
+  });
+
+  it("Institution: one primary affiliation (`inst`), report 9's list as radios, 'Any' first; a unit administrator gets only theirs", () => {
+    const view = rail("inst=INST2&stage=any&basis=cy");
+    const section = view.getByTestId("downstream-reach-affiliation");
+    const radios = [...section.querySelectorAll<HTMLInputElement>("input")];
+    expect(radios.every((r) => r.type === "radio" && r.name === "inst")).toBe(true);
+    expect(facetRows(view, "downstream-reach-affiliation")).toEqual([
+      ["", "Any", null, false, true],
+      ["INST1", "Example Institution", "1", false, true],
+      ["INST2", "Second Institution", "1", true, true],
+    ]);
+    expect(section.querySelector("summary")!.textContent).toBe("InstitutionSecond Institution");
+    const sent = catchSubmit(view);
+    fireEvent.click(radios[0]);
+    expect(sent[0].getAll("inst")).toEqual([""]);
+    expect(params(sent[0].toString()).inst).toBeNull();
+    cleanup();
+    // A department administrator: their department and its divisions, no center or institution to pick.
     const admin = rail("stage=any&basis=cy", ["dept:N1"]);
     expect(admin.queryByTestId("downstream-reach-affiliation")).toBeNull();
-    const box = within(admin.getByTestId("downstream-reach-org-unit")).getByRole("combobox");
-    fireEvent.change(box, { target: { value: "e" } });
+    expect(admin.queryByTestId("downstream-reach-centers")).toBeNull();
+    expect(facetRows(admin, "downstream-reach-org-unit").map((r) => r[0])).toEqual(["dept:N1", "div:D1"]);
+  });
+
+  it("Author position: report 9's radio, any by default; an old first-and-last link is 'First or last author'", () => {
+    const view = rail();
+    const section = view.getByTestId("downstream-reach-position");
     expect(
-      admin.getAllByTestId("downstream-reach-org-unit-option").map((o) => o.textContent),
+      [...section.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((r) => [r.name, r.value, r.checked]),
     ).toEqual([
-      "Department of ExamplesDepartment",
-      "Sample Division (Department of Examples)Division",
+      ["pos", "any", true],
+      ["pos", "first", false],
+      ["pos", "last", false],
+      ["pos", "either", false],
     ]);
+    expect(section.textContent).toContain("First or last author");
+    const sent = catchSubmit(view);
+    fireEvent.click(section.querySelector<HTMLInputElement>('input[value="either"]')!);
+    expect(sent[0].getAll("pos")).toEqual(["either"]);
+    expect(params(sent[0].toString()).positions).toEqual(["first", "last"]);
+    expect(view.queryByTestId("downstream-reach-section-papers-changed")).toBeNull();
+    cleanup();
+    const old = rail("pos=first&pos=last&stage=T0&stage=T1&from=2020&basis=cy");
+    expect(checked(old, "downstream-reach-position")).toEqual(["either"]);
+    expect(old.getByTestId("downstream-reach-position").querySelector("summary")!.textContent).toBe("Author positionFirst or last author");
+    expect(old.getByTestId("downstream-reach-section-papers-changed")).toBeTruthy();
+  });
+
+  it("Stage: T0 and T1 by default, 'No stage' offered; none checked = every stage", () => {
+    const view = rail();
+    expect(facetRows(view, "downstream-reach-stage").map((r) => [r[0], r[3]])).toEqual([
+      ["T0", true],
+      ["T1", true],
+      ["T2", false],
+      ["T3-4", false],
+      ["none", false],
+    ]);
+    expect(view.getByTestId("downstream-reach-stage").textContent).toContain("No stage");
+    const sent = catchSubmit(view);
+    const box = (v: string) => view.getByTestId("downstream-reach-stage").querySelector<HTMLInputElement>(`input[value="${v}"]`)!;
+    fireEvent.click(box("T0"));
+    fireEvent.click(box("T1"));
+    expect(sent[1].getAll("stage")).toEqual(["any"]);
+    expect(params(sent[1].toString()).stages).toEqual([]);
+    cleanup();
+    expect(checked(rail("stage=any&basis=cy"), "downstream-reach-stage")).toEqual([]);
   });
 });
 

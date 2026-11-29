@@ -146,6 +146,9 @@ function answer(text: string, values: unknown[]): unknown[] {
     return groups.slice(offset, offset + limit).map((g) => ({ ...g, ...counts }));
   }
   if (text.includes("COUNT(DISTINCT p.pmid) AS n")) return [{ n: distinctPapers(p) }];
+  // The authors that put a page's papers in scope (`loadMatchedAuthors`): read
+  // under any person, type or unit filter, and the report's default has one.
+  if (text.includes("SELECT pa.pmid AS pmid, pa.cwid AS cwid")) return joinRows(p).filter((r) => values.includes(r.pmid));
   if (text.includes("MAX(p.translational_stage) AS stage")) {
     return citedInScope(p).map((pub) => ({ pmid: pub.pmid, year: pub.year, stage: "T0", confidence: "high", n_clinical: 1, n_trial: 0, n_policy: 0, n_patent: 0 }));
   }
@@ -175,7 +178,13 @@ async function page(query: Record<string, string | string[]>) {
   const props = { n: "27", session: SUPER, searchParams: query, basePath: BASE };
   const out = await renderDownstreamReachReport(props as unknown as AdminReportProps);
   return render(
-    createElement(Fragment, null, createElement("div", { "data-testid": "aside" }, out.aside), out.main),
+    createElement(
+      Fragment,
+      null,
+      createElement("div", { "data-testid": "aside" }, out.aside),
+      createElement("div", { "data-testid": "menu" }, out.menu),
+      out.main,
+    ),
   );
 }
 
@@ -368,7 +377,7 @@ describe("the Citing documents tab above the ceiling", () => {
     expect(view.queryByTestId("downstream-reach-pager")).toBeNull();
     expect(view.queryByTestId("downstream-reach-toolbar")).toBeNull();
     expect(view.queryByText(/No citing documents match/)).toBeNull();
-    expect(view.getByTestId("aside").textContent).toContain("Citing documents is not listed for a selection this wide");
+    expect(view.getByTestId("menu").textContent).toContain("Citing documents is not listed for a selection this wide");
   });
 
   it("the export note says so on the other tabs too, from the count they already have", async () => {
@@ -376,7 +385,7 @@ describe("the Citing documents tab above the ceiling", () => {
     const view = await page({ view: "people" });
     expect(view.queryByTestId("downstream-reach-docs-too-wide")).toBeNull();
     expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents");
-    expect(view.getByTestId("aside").textContent).toContain("Citing documents is not listed for a selection this wide");
+    expect(view.getByTestId("menu").textContent).toContain("Citing documents is not listed for a selection this wide");
   });
 
   it("at or below the ceiling the tab is as before: the count, the list and its rows", async () => {
@@ -388,7 +397,7 @@ describe("the Citing documents tab above the ceiling", () => {
     // Its Cites line names both papers it counts.
     expect(within(row.getByTestId("downstream-reach-doc-cites")).getAllByRole("link")).toHaveLength(2);
     expect(view.getByTestId("downstream-reach-toolbar")).toBeTruthy();
-    expect(view.getByTestId("aside").textContent).not.toContain("not listed");
+    expect(view.getByTestId("menu").textContent).not.toContain("not listed");
   });
 });
 

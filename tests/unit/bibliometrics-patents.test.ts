@@ -538,6 +538,10 @@ describe("the count panel's reads", () => {
     expect(groups.text).not.toContain("1 = 0");
     expect(groups.text).not.toContain("translational_stage IN");
     expect(groups.text).toContain("$.ownTrial");
+    // Any person type, not report 27's full-time faculty default: a postdoc's
+    // paper keeps its chips.
+    expect(groups.values).not.toContain("full_time_faculty");
+    expect(groups.text).not.toContain("role_category IN");
     // Every type in report 27's order when no `only`; empty groups dropped.
     h.queryRaw.mockClear();
     await loadPaperDocs(CWID, filters, "90000101", null);
@@ -598,6 +602,10 @@ describe("the count panel's reads", () => {
     // The row's type alone: registered trials.
     expect(q.text).toContain("AND d.level IN (?)");
     expect(q.values).toContain("trial");
+    // No person type: the scholar's own papers, whatever their type (a guard:
+    // `loadReachNotable` reads no person filter today).
+    expect(q.values).not.toContain("full_time_faculty");
+    expect(q.text).not.toContain("role_category");
     // Nothing to ask: no read.
     h.queryRaw.mockClear();
     expect(await loadCitedNotable(CWID, { authorship: "all", yearFrom: null, yearTo: null }, "trial", ["90000106"])).toEqual({});
