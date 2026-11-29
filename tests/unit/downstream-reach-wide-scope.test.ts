@@ -120,7 +120,7 @@ const docGroups = (p: ReachParams) => {
   return papers > 0 ? [{ level: "clinical", unit: "1", papers, rep: "020220000000001" }] : [];
 };
 
-const GROUPED = "SELECT g.level, g.unit, g.papers, g.rep";
+const GROUPED = "SELECT x.level, x.unit, x.papers, x.rep";
 
 /** What the database would return for one `$queryRaw`, under `cur`. */
 function answer(text: string, values: unknown[]): unknown[] {
@@ -132,12 +132,18 @@ function answer(text: string, values: unknown[]): unknown[] {
   }
   if (text.includes("AS reviews")) return [];
   if (text.includes("SELECT p.pmid, p.title, p.journal, p.journal_abbrev, p.doi, s.cwid")) return [];
-  if (text.includes("HAVING COUNT(*) >=")) return [];
-  if (text.includes("SELECT COUNT(*) AS n FROM (")) return [{ n: docGroups(p).length }];
+  if (text.includes("HAVING COUNT(CASE WHEN")) return [];
+  // A page's "Cites" lines: the one clinical study cites every cited paper.
+  if (text.includes("p.title AS title, p.year AS year FROM citing_document d")) {
+    return citedInScope(p).map((pub) => ({ level: "clinical", unit: "1", pmid: pub.pmid, title: `Paper ${pub.pmid}`, year: pub.year }));
+  }
+  if (text.includes("SELECT g.level AS level, COUNT(*) AS n FROM (")) return docGroups(p).map((g) => ({ level: g.level, n: 1 }));
   if (text.includes(GROUPED)) {
     const [limit, offset] = values.slice(-2).map(Number);
     const groups = docGroups(p);
-    return groups.slice(offset, offset + limit).map((g) => ({ ...g, total: groups.length }));
+    const n = (level: string) => groups.filter((g) => g.level === level).length;
+    const counts = { docs_clinical: n("clinical"), docs_trial: 0, docs_policy: 0, docs_review: 0, docs_patent: 0 };
+    return groups.slice(offset, offset + limit).map((g) => ({ ...g, ...counts }));
   }
   if (text.includes("COUNT(DISTINCT p.pmid) AS n")) return [{ n: distinctPapers(p) }];
   if (text.includes("MAX(p.translational_stage) AS stage")) {
@@ -283,7 +289,7 @@ describe("the Citing documents ceiling", () => {
     expect(groupedCalls()).toHaveLength(1);
     expect(data.docsWithheld).toBeNull();
     expect(data.docTotal).toBe(1);
-    expect(data.docs).toEqual([{ docId: 1, level: "clinical", type: "clinical", year: 2022, application: false, papers: 20_000 }]);
+    expect(data.docs).toEqual([{ docId: 1, level: "clinical", unit: "1", type: "clinical", year: 2022, application: false, papers: 20_000 }]);
   });
 
   it("well below it nothing changes: the listing, its total and its paging", async () => {
@@ -291,11 +297,11 @@ describe("the Citing documents ceiling", () => {
     expect(groupedCalls()).toHaveLength(1);
     expect(groupedCalls()[0].values.slice(-2)).toEqual([50, 0]);
     expect([data.docsWithheld, data.docTotal, data.docs.map((d) => d.papers)]).toEqual([null, 1, [2]]);
-    // A page past the end still asks for the total on its own.
+    // A page past the end still asks for the counts on their own.
     h.queryRaw.mockClear();
     const past = await loadReach(p, { views: ["documents"], limit: 50, offset: 50 });
     expect([past.docTotal, past.docs, past.docsWithheld]).toEqual([1, [], null]);
-    expect(calls().filter((c) => c.text.includes("SELECT COUNT(*) AS n FROM (")).length).toBe(1);
+    expect(calls().filter((c) => c.text.includes("SELECT g.level AS level, COUNT(*) AS n FROM (")).length).toBe(1);
   });
 
   it("a view that was not asked for is neither loaded nor withheld, however wide", async () => {
@@ -373,13 +379,14 @@ describe("the Citing documents tab above the ceiling", () => {
     expect(view.getByTestId("aside").textContent).toContain("Citing documents is not listed for a selection this wide");
   });
 
-  it("at or below the ceiling the tab is as before: the count, the table and its rows", async () => {
+  it("at or below the ceiling the tab is as before: the count, the list and its rows", async () => {
     const view = await page({ view: "documents" });
     expect(groupedCalls()).toHaveLength(1);
     expect(view.queryByTestId("downstream-reach-docs-too-wide")).toBeNull();
     expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents (1)");
     const row = within(view.getByTestId("downstream-reach-doc-row"));
-    expect(row.getByRole("link", { name: "2 papers cited by this document" }).textContent).toBe("2");
+    // Its Cites line names both papers it counts.
+    expect(within(row.getByTestId("downstream-reach-doc-cites")).getAllByRole("link")).toHaveLength(2);
     expect(view.getByTestId("downstream-reach-toolbar")).toBeTruthy();
     expect(view.getByTestId("aside").textContent).not.toContain("not listed");
   });
