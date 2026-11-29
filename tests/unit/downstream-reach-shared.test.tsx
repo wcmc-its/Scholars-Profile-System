@@ -745,6 +745,9 @@ describe("the tab", () => {
     expect(rows[0].textContent).toContain("Department of Examples");
     const ab = within(rows[0]);
     expect(ab.getByTestId("downstream-reach-shared-pair-shared").textContent).toBe("2shared");
+    // Two names fill two lines: the chips keep the full width (the one-name layout is the tab's).
+    expect(ab.getByTestId("downstream-reach-shared-pair-shared").className).not.toContain("row-span-2");
+    expect(ab.getByTestId("downstream-reach-shared-pair-chips").className).toContain("col-span-2");
     // The type order: trials before clinical studies; the review chip last, dashed, and not in the count.
     expect(ab.getAllByRole("button", { name: /shared by/ }).map((b) => b.textContent)).toEqual([
       "1 trial",

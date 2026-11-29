@@ -835,6 +835,7 @@ export function SharedRow({ row, scholar, testId }: { row: ScholarSharedRow; sch
           : null
       }
       example={row.example ? <DocLine line={row.example} /> : null}
+      oneName
     />
   );
 }

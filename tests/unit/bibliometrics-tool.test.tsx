@@ -1288,6 +1288,9 @@ describe("BibliometricsTool", () => {
     expect(name.closest("[data-hover-cwid]")?.getAttribute("data-hover-cwid")).toBe("yyy8001");
     expect(within(row).getByTestId("bibliometrics-shared-row-who").textContent).toContain("Department of Examples");
     expect(within(row).getByTestId("bibliometrics-shared-row-shared").textContent).toBe("3shared");
+    // One name, so the count spans the name and chip rows: no blank line under the name.
+    expect(within(row).getByTestId("bibliometrics-shared-row-shared").className).toContain("row-span-2");
+    expect(within(row).getByTestId("bibliometrics-shared-row-chips").className).not.toContain("col-span-2");
     // The chips: one per counted type, summing to the count; the reviews chip is dashed and not counted.
     const chip = (t: string) => within(row).getByTestId(`bibliometrics-shared-row-chip-${t}`);
     expect([chip("trial").textContent, chip("clinical").textContent]).toEqual(["1 trial", "2 clinical studies"]);
