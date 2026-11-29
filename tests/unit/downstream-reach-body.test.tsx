@@ -16,7 +16,6 @@ const h = vi.hoisted(() => ({
   reach: vi.fn(),
   pubs: vi.fn(),
   docs: vi.fn(),
-  modal: vi.fn(),
   hidden: vi.fn(),
   open: vi.fn(),
   scope: { value: null as string[] | null },
@@ -44,7 +43,6 @@ vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   loadReach: h.reach,
   withReachPublicationDetails: h.pubs,
   withReachDocDetails: h.docs,
-  loadModalCounts: h.modal,
   loadModalHidden: h.hidden,
   loadReachBaseline: h.baseline,
   loadReachAreas: async () => [{ id: "area_a", label: "Example area" }],
@@ -80,7 +78,7 @@ import {
   REACH_DEFINITION,
   REACH_TYPE_DEFINITION,
   reachLinks,
-  type ModalCounts,
+  reachQueryString,
   type ReachData,
   type ReachDocRow,
   type ReachPersonRow,
@@ -115,12 +113,6 @@ const PUBS: ReachPubRow[] = [
   pub("10000001", { clinical: 12, trial: 2, policy: 3, review: 2, patent: 1 }),
   pub("10000002", { stage: "none", clinical: 7, trial: 60, policy: 140, review: 120, patent: 0 }),
 ];
-const MODAL = new Map<string, ModalCounts>([
-  ["10000001", { clinical: 12, trial: 2, policy: 3, review: 2, ranked: 5, patent: 1 }],
-  // One more clinical article than counted (the authors' own), trials past the cap, one guideline
-  // document at two policy levels (the modal lists it once), and reviews past their cap.
-  ["10000002", { clinical: 8, trial: 60, policy: 139, review: 120, ranked: 259, patent: 0 }],
-]);
 const DOC: ReachDocRow = {
   docId: 4,
   level: "guideline",
@@ -149,6 +141,7 @@ const PERSON: ReachPersonRow = {
 const data = (over: Partial<ReachData> = {}): ReachData => ({
   scopeTotal: 4210,
   typePapers: { clinical: 1300, trial: 210, policy: 640, review: 2222, patent: 95 },
+  groups: { reach: 1200, reviews: 675, none: 2335 },
   pubTotal: 1875,
   pubMatched: 1875,
   pubs: PUBS,
@@ -205,7 +198,6 @@ beforeEach(() => {
   h.reach.mockReset().mockResolvedValue(data());
   h.pubs.mockReset().mockResolvedValue(PUBS);
   h.docs.mockReset().mockResolvedValue([]);
-  h.modal.mockReset().mockResolvedValue(MODAL);
   h.hidden.mockReset().mockResolvedValue(new Set());
   h.baseline.mockReset().mockResolvedValue(null);
   vi.stubEnv("DOWNSTREAM_REACH_REPORT", "on");
@@ -217,7 +209,6 @@ describe("report 27 page", () => {
     vi.stubEnv("DOWNSTREAM_REACH_REPORT", "off");
     await expect(page()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
     expect(h.reach).not.toHaveBeenCalled();
-    expect(h.modal).not.toHaveBeenCalled();
   });
 
   it("a viewer with no unit is not found", async () => {
@@ -232,21 +223,49 @@ describe("report 27 page", () => {
     expect(h.reach.mock.calls[0][1]).toEqual({ views: ["people"], limit: 50, offset: 100 });
   });
 
-  it("the header is a fixed definition: no filter values, which the chips carry", async () => {
-    const view = await page({ unit: "dept:N1", area: "area_a", type: "full_time_faculty", own: "in", stage: "T2" });
-    const subtitle = view.getByTestId("downstream-reach-subtitle").textContent!;
-    expect(subtitle).toBe(REACH_DEFINITION);
-    expect(subtitle).not.toMatch(/\d|units|Department|Example area|own work/);
+  it("the scope line: every active filter in one line, several values summarized; the definition is in About", async () => {
+    const view = await page({
+      unit: "dept:N1",
+      area: "area_a",
+      type: "full_time_faculty",
+      own: "in",
+      stage: "T2",
+      person: ["abc1001", "zzz9999", "yyy8888"],
+    });
+    const line = view.getByTestId("downstream-reach-scope-line");
+    const items = [...line.querySelectorAll("p > span")];
+    const text = items.map((i) => i.textContent!.replace(/^ · /, ""));
+    // Plain values, in the reference's order; several values summarized.
+    expect(text).toEqual([
+      "3 people",
+      "full-time faculty",
+      "Department of Examples",
+      "stage T2",
+      "Example area",
+      "including the authors' own work",
+    ]);
+    // The summary's full values are its title.
+    expect(items[0].getAttribute("title")).toBe("People: Example Person; Unknown person (zzz9999); Unknown person (yyy8888)");
+    expect(items[3].getAttribute("title")).toBe("Stage of the cited paper: T2 · Clinical trials and efficacy");
+    // One line of text: no chip row, no removable chips, and the definition is not the subtitle.
+    expect(view.queryByTestId("downstream-reach-chips")).toBeNull();
+    expect(line.textContent).not.toContain(REACH_DEFINITION);
+    expect(line.querySelector("p")!.className).toContain("line-clamp-2");
+    const how = view.getByTestId("downstream-reach-how-counted");
+    expect(how.querySelector("dd")!.textContent).toBe(REACH_DEFINITION);
+    // The Filters button counts the scope line's items.
+    expect(view.getByTestId("downstream-reach-filters-sheet-trigger").textContent).toBe(`Filters (${items.length})`);
   });
 
   it("a research area or unit: the baseline without them, its N and M linked to their lists", async () => {
-    h.baseline.mockResolvedValue({ cited: 3100, scope: 10000 });
+    h.baseline.mockResolvedValue({ reach: 3100, scope: 10000 });
     const view = await page({ area: "area_a", unit: "dept:N1", basis: "cy" });
     const base = view.getByTestId("downstream-reach-baseline");
     expect(base.textContent).toBe("WCM overall: 31% (3,100 of 10,000)");
     const links = reachLinks({ ...paramsOf("area=area_a&unit=dept:N1&basis=cy"), area: null, units: [] });
     const [n, m] = within(base).getAllByRole("link");
-    expect([n.getAttribute("href"), m.getAttribute("href")]).toEqual([`${BASE}?${links.cited()}`, `${BASE}?${links.scope()}`]);
+    // The headline's rule: the first reach group.
+    expect([n.getAttribute("href"), m.getAttribute("href")]).toEqual([`${BASE}?${links.group("reach")}`, `${BASE}?${links.scope()}`]);
     expect(queryOf(n.getAttribute("href")).get("area")).toBeNull();
     expect(queryOf(n.getAttribute("href")).getAll("unit")).toEqual([]);
     expectEveryNumberLinked(base);
@@ -255,80 +274,155 @@ describe("report 27 page", () => {
     expect((await page({ area: "area_a", basis: "cy" })).getByTestId("downstream-reach-baseline").textContent).toContain("All your units: 31%");
   });
 
-  it("a citation window: the rail's pick, a chip, the left-out papers linked, and the strip by year", async () => {
+  it("a citation window: the rail's pick, the scope line, the left-out papers linked, and the years behind a disclosure", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
     h.reach.mockResolvedValue(
       data({
         young: 12,
         byYear: [
-          { year: 2022, scope: 200, cited: 90 },
-          { year: 2023, scope: 100, cited: 25 },
+          { year: 2022, scope: 200, reach: 90, reviews: 10 },
+          { year: 2023, scope: 100, reach: 25, reviews: 0 },
         ],
       }),
     );
     const view = await page({ win: "3", basis: "cy" });
     vi.useRealTimers();
     expect((view.getAllByTestId("downstream-reach-window")[0] as HTMLSelectElement).value).toBe("3");
-    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Cited within:3 years of publication");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("citations within 3 years");
     const young = view.getByTestId("downstream-reach-young");
     expect(young.textContent).toBe("12 papers published after 2023 are not counted: too young for the 3-year window.");
     const p = paramsOf("win=3&basis=cy");
     expect(within(young).getByRole("link").getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, window: null, from: 2024 }).scope()}`);
     const strip = view.getByTestId("downstream-reach-strip");
-    expect(strip.textContent).toBe("202245% (90 of 200)202325% (25 of 100)");
-    const [n] = within(strip).getAllByRole("link");
-    expect(n.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, from: 2022, to: 2022 }).cited()}`);
-    expectEveryNumberLinked(view.getByTestId("downstream-reach-tiles"));
+    // Collapsed by default; each year its first group's share, and its reviews-only count.
+    expect(strip.tagName).toBe("DETAILS");
+    expect((strip as HTMLDetailsElement).open).toBe(false);
+    expect(strip.textContent).toBe("By publication year202245% (90 of 200) · 10 reviews only202325% (25 of 100)");
+    const yl = reachLinks({ ...p, from: 2022, to: 2022 });
+    expect(within(strip).getAllByRole("link").slice(0, 3).map((a) => a.getAttribute("href"))).toEqual([
+      `${BASE}?${yl.group("reach")}`,
+      `${BASE}?${yl.scope()}`,
+      `${BASE}?${yl.group("reviews")}`,
+    ]);
+    expectEveryNumberLinked(view.getByTestId("downstream-reach-headline"));
     // The window rides every link.
-    expect(queryOf(view.getByTestId("downstream-reach-tile-cited").getAttribute("href")).get("win")).toBe("3");
+    expect(queryOf(view.getByTestId("downstream-reach-rate").getAttribute("href")).get("win")).toBe("3");
   });
 
-  it("the tiles: N of M cited downstream and one per citing type, each a link to the list it counts", async () => {
+  it("the headline: the first group's share of the papers in scope, then its count and the reviews-only count, each a link", async () => {
     const view = await page();
-    const tiles = view.getByTestId("downstream-reach-tiles");
     const links = reachLinks(paramsOf(""));
-    const tile = (id: string) => view.getByTestId(`downstream-reach-tile-${id}`);
-    expect(tile("cited").textContent).toBe("1,875");
-    expect(tile("cited").getAttribute("href")).toBe(`${BASE}?${links.cited()}`);
-    expect(tile("scope").textContent).toBe("4,210");
-    expect(tile("scope").getAttribute("href")).toBe(`${BASE}?${links.scope()}`);
-    expect(queryOf(tile("scope").getAttribute("href")).get("show")).toBe("all");
-    for (const [t, n] of [["clinical", "1,300"], ["trial", "210"], ["policy", "640"], ["review", "2,222"], ["patent", "95"]] as const) {
-      expect(tile(t).textContent).toBe(n);
-      expect(tile(t).getAttribute("href")).toBe(`${BASE}?${links.type(t)}`);
-      expect(queryOf(tile(t).getAttribute("href")).getAll("ctype")).toEqual([t]);
-    }
-    expect(tiles.textContent).toContain("publications in scope were cited downstream");
-    // 1,875 of 4,210, rounded; the caption says why the types add up to more.
-    expect(view.getByTestId("downstream-reach-tile-share").textContent).toBe("(45%)");
-    expect(tiles.textContent).toContain("A paper can count under more than one type.");
-    expect(tiles.textContent).toContain("papers cited by clinical studies");
-    // No area or unit: no baseline.
+    const headline = view.getByTestId("downstream-reach-headline");
+    const rate = view.getByTestId("downstream-reach-rate");
+    // 1,200 of 4,210, rounded.
+    expect(rate.textContent).toBe("29%");
+    expect(rate.getAttribute("href")).toBe(`${BASE}?${links.group("reach")}`);
+    expect(view.getByTestId("downstream-reach-rate-text").textContent).toBe(
+      "of 4,210 papers were cited by clinical studies, trials, guidelines or patents",
+    );
+    const scope = view.getByTestId("downstream-reach-scope-total");
+    expect(scope.getAttribute("href")).toBe(`${BASE}?${links.scope()}`);
+    expect(queryOf(scope.getAttribute("href")).get("show")).toBe("all");
+    expect(view.getByTestId("downstream-reach-rate-sub").textContent).toBe("1,200 papers · 675 more cited only by systematic reviews");
+    expect(view.getByTestId("downstream-reach-reach-count").getAttribute("href")).toBe(`${BASE}?${links.group("reach")}`);
+    expect(view.getByTestId("downstream-reach-reviews-count").getAttribute("href")).toBe(`${BASE}?${links.group("reviews")}`);
+    // The five type figures and their caption are gone.
+    expect(headline.textContent).not.toContain("A paper can count under more than one type");
+    expect(view.queryByTestId("downstream-reach-tile-clinical")).toBeNull();
     expect(view.queryByTestId("downstream-reach-baseline")).toBeNull();
     expect(h.baseline).toHaveBeenCalledTimes(1);
-    expect(tiles.textContent).toContain("cited by clinical studies");
-    expect(tiles.textContent).toContain("cited in patents");
-    expect(tiles.textContent).toContain("cited in systematic reviews");
-    // Seven counts and the share.
-    expect(expectEveryNumberLinked(tiles)).toBe(8);
-    // Each tile's link is named for the list it opens, so two numbers side by side can be told apart.
-    expect(["cited", "scope", "clinical", "trial", "policy", "review", "patent"].map((id) => tile(id).getAttribute("aria-label"))).toEqual([
-      "1,875 publications cited downstream",
-      "4,210 publications in scope, cited or not",
-      "1,300 publications cited by clinical studies",
-      "210 publications cited by registered trials",
-      "640 publications cited in guidelines or policy",
-      "2,222 publications cited in systematic reviews",
-      "95 publications cited in patents",
-    ]);
+    expectEveryNumberLinked(headline);
+    expect(rate.getAttribute("aria-label")).toBe("29%: 1,200 publications cited by clinical studies, trials, guidelines or patents");
   });
 
-  it("the first tile names the types when only some are ticked", async () => {
-    const view = await page({ ctype: ["clinical", "patent"], basis: "cy" });
-    expect(view.getByTestId("downstream-reach-tiles").textContent).toContain(
-      "publications in scope were cited by clinical studies or patents",
+  it("the headline names the ticked types, and has no rate when only systematic reviews are ticked", async () => {
+    const some = await page({ ctype: ["clinical", "patent"], basis: "cy" });
+    expect(some.getByTestId("downstream-reach-rate-text").textContent).toBe("of 4,210 papers were cited by clinical studies or patents");
+    // Reviews not ticked: no reviews-only count, and no reviews legend item.
+    expect(some.getByTestId("downstream-reach-rate-sub").textContent).toBe("1,200 papers");
+    expect(some.queryByTestId("downstream-reach-legend-reviews")).toBeNull();
+    cleanup();
+    const reviews = await page({ ctype: ["review"], basis: "cy" });
+    expect(reviews.getByTestId("downstream-reach-rate").textContent).toBe("–");
+    expect(reviews.getByTestId("downstream-reach-rate").tagName).not.toBe("A");
+    expect(reviews.getByTestId("downstream-reach-rate-text").textContent).toBe(
+      "Check a citing type other than systematic reviews to see a rate",
     );
+    expect(reviews.getByTestId("downstream-reach-rate-sub").textContent).toBe("675 cited only by systematic reviews");
+  });
+
+  it("the reach bar: the three groups of the papers in scope; its legend items are toggles to each group", async () => {
+    const view = await page();
+    const links = reachLinks(paramsOf(""));
+    const bar = view.getByTestId("downstream-reach-bar");
+    expect(bar.getAttribute("role")).toBe("img");
+    expect(bar.getAttribute("aria-label")).toBe(
+      "Clinical studies, trials, guidelines or patents: 1,200, Systematic reviews only: 675, Not cited downstream: 2,335",
+    );
+    const widths = [...bar.querySelectorAll("span")].map((x) => Number.parseFloat((x as HTMLElement).style.width));
+    expect(widths).toHaveLength(2);
+    expect(widths[0]).toBeCloseTo((1200 / 4210) * 100, 2);
+    expect(widths[1]).toBeCloseTo((675 / 4210) * 100, 2);
+    const legend = view.getByTestId("downstream-reach-legend");
+    expect(legend.getAttribute("role")).toBe("group");
+    for (const [g, text] of [
+      ["reach", "Clinical studies, trials, guidelines or patents 1,200"],
+      ["reviews", "Systematic reviews only 675"],
+      ["none", "Not cited downstream 2,335"],
+    ] as const) {
+      const item = view.getByTestId(`downstream-reach-legend-${g}`);
+      expect(item.textContent).toBe(text);
+      expect(item.getAttribute("href")).toBe(`${BASE}?${links.group(g)}`);
+      expect(item.getAttribute("aria-current")).toBeNull();
+    }
+    expectEveryNumberLinked(legend);
+    cleanup();
+    // Active: pressed, its link clears it, and the toolbar names it.
+    const on = await page({ grp: "reviews", basis: "cy" });
+    const item = on.getByTestId("downstream-reach-legend-reviews");
+    expect(item.getAttribute("aria-current")).toBe("true");
+    expect(queryOf(item.getAttribute("href")).get("grp")).toBeNull();
+    expect(on.getByTestId("downstream-reach-legend-none").getAttribute("aria-current")).toBeNull();
+    const showing = on.getByTestId("downstream-reach-showing");
+    expect(showing.textContent).toBe("Showing papers cited only by systematic reviews · Clear");
+    expect(within(showing).getByRole("link").getAttribute("href")).toBe(item.getAttribute("href"));
+  });
+
+  it("the cited-by filters: one per ticked type in the type order, each the papers it cited, a toggle that sorts by it", async () => {
+    const view = await page();
+    const links = reachLinks(paramsOf(""));
+    const row = view.getByTestId("downstream-reach-cited-by");
+    expect(row.getAttribute("role")).toBe("group");
+    const buttons = within(row).getAllByRole("link");
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      "guidelines or policy640",
+      "trials210",
+      "clinical studies1,300",
+      "patents95",
+      "systematic reviews2,222",
+    ]);
+    for (const [t, b] of (["policy", "trial", "clinical", "patent", "review"] as const).map((t, i) => [t, buttons[i]] as const)) {
+      expect(b.getAttribute("href")).toBe(`${BASE}?${links.citedBy(t)}`);
+      expect([queryOf(b.getAttribute("href")).get("cby"), queryOf(b.getAttribute("href")).get("sort")]).toEqual([t, t]);
+      // The type's definition, from the same text as About.
+      expect(b.getAttribute("title")).toBe(REACH_TYPE_DEFINITION[t]);
+    }
+    expectEveryNumberLinked(row);
+    cleanup();
+    const on = await page({ cby: "trial", sort: "trial", basis: "cy" });
+    const trial = on.getByTestId("downstream-reach-cited-by-trial");
+    expect(trial.getAttribute("aria-current")).toBe("true");
+    expect([queryOf(trial.getAttribute("href")).get("cby"), queryOf(trial.getAttribute("href")).get("sort")]).toEqual([null, null]);
+    expect(on.getByTestId("downstream-reach-showing").textContent).toBe("Showing papers cited by trials · Clear");
+    // A flat list: no group headers.
+    expect(on.queryByTestId("downstream-reach-group-reach")).toBeNull();
+    // The rail keeps the filter across a filter change.
+    const form = on.getAllByTestId("downstream-reach-filters")[0];
+    expect(form.querySelector<HTMLInputElement>('input[type="hidden"][name="cby"]')?.value).toBe("trial");
+    cleanup();
+    const one = await page({ ctype: "clinical", basis: "cy" });
+    expect(within(one.getByTestId("downstream-reach-cited-by")).getAllByRole("link").map((b) => b.textContent)).toEqual(["clinical studies1,300"]);
   });
 
   it("the tabs: a count only on a view that was loaded, and each a link to that view", async () => {
@@ -336,98 +430,133 @@ describe("report 27 page", () => {
     const tab = (v: string) => view.getByTestId(`downstream-reach-view-${v}`);
     expect(tab("publications").textContent).toBe("Publications (1,875)");
     expect(tab("publications").getAttribute("aria-current")).toBe("page");
+    // Its count is both groups: the link unfolds the reviews-only one.
+    expect(queryOf(tab("publications").getAttribute("href")).get("rev")).toBe("1");
     // Not loaded on this view: no number without its list.
     expect(tab("documents").textContent).toBe("Citing documents");
     expect(tab("people").textContent).toBe("People");
     expect(queryOf(tab("documents").getAttribute("href")).get("view")).toBe("documents");
   });
 
-  it("a Publications row: the title opens the modal, the stage sits in the metadata line, a Total then one column per ticked type", async () => {
+  it("a Publications row: the title opens the modal, then journal, year, the stage when one is assigned, the authors as text, the PMID", async () => {
     const view = await page();
     expect(view.getByTestId("modal-provider")).toBeTruthy();
     const rows = view.getAllByTestId("downstream-reach-pub-row");
     expect(rows).toHaveLength(2);
-    const table = view.getByTestId("downstream-reach-publications");
-    expect([...table.querySelectorAll("th")].map((th) => th.textContent)).toEqual([
-      "Publication",
-      "Total▼",
-      "Clinical studies▼",
-      "Registered trials▼",
-      "Guidelines and policy▼",
-      "Systematic reviews▼",
-      "Patents▼",
-    ]);
+    expect(view.getByTestId("downstream-reach-publications").querySelector("table")).toBeNull();
     const first = within(rows[0]);
     fireEvent.click(first.getByTestId("downstream-reach-title"));
     expect(h.open).toHaveBeenLastCalledWith("10000001");
     expect(first.getByTestId("pub-row-stage").textContent).toBe("T0Basic research");
-    // No stage is words, not a badge.
+    // No stage: nothing, not "No stage".
     expect(within(rows[1]).queryByTestId("pub-row-stage")).toBeNull();
-    expect(rows[1].textContent).toContain("No stage");
-    // The author is named through the hover card.
-    expect(first.getByTestId("hover-card").getAttribute("data-cwid")).toBe("abc1001");
-    expect(first.getByTestId("hover-card").textContent).toContain("Example Person");
+    expect(rows[1].textContent).not.toContain("No stage");
+    // Authors as text, not headshots.
+    expect(first.queryByTestId("hover-card")).toBeNull();
+    expect(first.getByTestId("downstream-reach-authors").textContent).toBe("Person E (first)");
+    // The PMID links to PubMed, with no copy button.
+    const pmid = first.getByRole("link", { name: "PMID 10000001" });
+    expect(pmid.getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/10000001/");
+    expect(first.queryByRole("button", { name: /copy/i })).toBeNull();
   });
 
-  it("a cell opens the modal at its section when the modal lists exactly what it counts", async () => {
-    const view = await page();
-    const row = within(view.getAllByTestId("downstream-reach-pub-row")[0]);
-    const cell = (t: string) => within(row.getByTestId(`downstream-reach-cell-${t}`));
-    for (const [t, n, section, label] of [
-      ["clinical", "12", "trials", "12 clinical studies citing this paper"],
-      ["trial", "2", "trials", "2 registered trials citing this paper"],
-      ["policy", "3", "policy", "3 guideline and policy documents citing this paper"],
-      ["review", "2", "policy", "2 systematic reviews citing this paper"],
-      ["patent", "1", "trials", "1 invention citing this paper"],
-    ] as const) {
-      const button = cell(t).getByRole("button", { name: label });
-      expect(button.textContent).toBe(n);
-      expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-      fireEvent.click(button);
-      expect(h.open).toHaveBeenLastCalledWith("10000001", { section });
-    }
-  });
-
-  it("a cell the modal cannot list exactly links to that paper's citing documents instead", async () => {
-    const view = await page();
-    const row = within(view.getAllByTestId("downstream-reach-pub-row")[1]);
-    const links = reachLinks(paramsOf(""));
-    for (const [t, n] of [["clinical", "7"], ["trial", "60"], ["policy", "140"], ["review", "120"]] as const) {
-      const cell = within(row.getByTestId(`downstream-reach-cell-${t}`));
-      expect(cell.queryByRole("button")).toBeNull();
-      const link = cell.getByRole("link");
-      expect(link.textContent).toBe(n);
-      expect(link.getAttribute("href")).toBe(`${BASE}?${links.paperDocs("10000002", t)}`);
-      const q = queryOf(link.getAttribute("href"));
-      expect([q.get("view"), q.get("pmid"), q.getAll("ctype")]).toEqual(["documents", "10000002", [t]]);
-    }
-    // A zero is a dash and links nowhere.
-    const zero = row.getByTestId("downstream-reach-cell-patent");
-    expect(within(zero).queryByRole("link")).toBeNull();
-    expect(zero.textContent).toBe("–0");
-  });
-
-  it("a paper the public modal will not open: a plain title, and its counts link to the citing documents", async () => {
+  it("a paper the public modal will not open: a plain title", async () => {
     h.hidden.mockResolvedValue(new Set(["10000001"]));
     const view = await page();
     const row = within(view.getAllByTestId("downstream-reach-pub-row")[0]);
     expect(row.queryByTestId("downstream-reach-title")).toBeNull();
     expect(row.getByText("An example study 10000001")).toBeTruthy();
-    expect(row.queryAllByTestId("downstream-reach-modal-count")).toHaveLength(0);
-    const link = within(row.getByTestId("downstream-reach-cell-clinical")).getByRole("link");
-    expect(link.textContent).toBe("12");
-    expect(queryOf(link.getAttribute("href")).get("pmid")).toBe("10000001");
   });
 
-  it("with the modal's groups off, every cell links to the citing documents", async () => {
-    for (const flag of ON) vi.stubEnv(flag, "off");
+  it("count chips: one per ticked type with a count, in the type order, singular or plural; the cited-by type emphasized", async () => {
     const view = await page();
-    expect(view.queryAllByTestId("downstream-reach-modal-count")).toHaveLength(0);
-    const row = within(view.getAllByTestId("downstream-reach-pub-row")[0]);
-    expect(queryOf(within(row.getByTestId("downstream-reach-cell-clinical")).getByRole("link").getAttribute("href")).get("view")).toBe("documents");
+    const chips = (row: HTMLElement) => within(row).getByTestId("downstream-reach-chips-row");
+    const [one, two] = view.getAllByTestId("downstream-reach-pub-row");
+    expect([...chips(one).querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "3 guidelines or policy",
+      "2 trials",
+      "12 clinical studies",
+      "1 patent",
+      "2 systematic reviews",
+    ]);
+    // A zero has no chip.
+    expect([...chips(two).querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "140 guidelines or policy",
+      "60 trials",
+      "7 clinical studies",
+      "120 systematic reviews",
+    ]);
+    for (const b of chips(one).querySelectorAll("button")) {
+      expect(b.getAttribute("aria-expanded")).toBe("false");
+      expectEveryNumberLinked(b as HTMLElement);
+    }
+    cleanup();
+    const ticked = await page({ ctype: ["clinical", "trial"], basis: "cy" });
+    expect(
+      [...within(ticked.getAllByTestId("downstream-reach-pub-row")[0]).getByTestId("downstream-reach-chips-row").querySelectorAll("button")].map(
+        (b) => b.textContent,
+      ),
+    ).toEqual(["2 trials", "12 clinical studies"]);
+    cleanup();
+    const hot = await page({ cby: "trial", sort: "trial", basis: "cy" });
+    const row = within(hot.getAllByTestId("downstream-reach-pub-row")[0]);
+    expect(row.getByTestId("downstream-reach-chip-trial").className).toContain("bg-apollo-slate");
+    expect(row.getByTestId("downstream-reach-chip-clinical").className).not.toContain("bg-apollo-slate");
   });
 
-  it("the most notable citing document: one line under the metadata, its title linked, then +N more", async () => {
+  it("a chip lists the paper's citing documents of its type in the row; another switches the list; the open one closes it", async () => {
+    const fetchMock = vi.fn(async (u: string) => {
+      const only = new URL(u, "https://x.example").searchParams.get("only");
+      const group = (type: string, total: number) => ({
+        type,
+        total,
+        docs: [{ kind: type === "trial" ? "Registered trial" : "Clinical study", source: "NCT01234567", facts: "Phase 2 · Completed", year: 2024, title: `A ${type} document`, url: "https://example.org/d" }],
+      });
+      return { ok: true, json: async () => ({ groups: only ? [group(only, only === "trial" ? 2 : 12)] : [group("trial", 2), group("clinical", 12)] }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const view = await page({ basis: "cy" });
+    const p = paramsOf("basis=cy");
+    const links = reachLinks(p);
+    const row = within(view.getAllByTestId("downstream-reach-pub-row")[0]);
+    const endpoint = `/api/edit/reports/downstream-reach/paper-docs?${reachQueryString(p, { view: "documents", pmid: "10000001", q: "", showAll: false })}`;
+    const trial = row.getByTestId("downstream-reach-chip-trial");
+    fireEvent.click(trial);
+    expect(fetchMock).toHaveBeenLastCalledWith(`${endpoint}&only=trial`, expect.anything());
+    expect(trial.getAttribute("aria-expanded")).toBe("true");
+    expect(await row.findByText("A trial document")).toBeTruthy();
+    const list = row.getByTestId("downstream-reach-row-docs");
+    expect(within(list).getByRole("link", { name: "2 trials" }).getAttribute("href")).toBe(`${BASE}?${links.paperDocs("10000001", "trial")}`);
+    expect(within(list).getByRole("link", { name: "Open in Citing documents" }).getAttribute("href")).toBe(
+      `${BASE}?${links.paperDocs("10000001", "trial")}`,
+    );
+    expectEveryNumberLinked(list);
+    // Another chip switches the list.
+    fireEvent.click(row.getByTestId("downstream-reach-chip-clinical"));
+    expect(trial.getAttribute("aria-expanded")).toBe("false");
+    expect(await row.findByText("A clinical document")).toBeTruthy();
+    expect(row.queryByText("A trial document")).toBeNull();
+    // The open one closes it.
+    fireEvent.click(row.getByTestId("downstream-reach-chip-clinical"));
+    expect(row.queryByTestId("downstream-reach-row-docs")).toBeNull();
+    // Show all: every type, grouped in the chips' order, and the drill-down for the paper.
+    const all = row.getByTestId("downstream-reach-show-all-docs");
+    expect(all.textContent).toBe("Show all 20");
+    fireEvent.click(all);
+    expect(fetchMock).toHaveBeenLastCalledWith(endpoint, expect.anything());
+    expect(await row.findByText("A clinical document")).toBeTruthy();
+    expect(all.getAttribute("aria-expanded")).toBe("true");
+    expect(all.textContent).toBe("Hide list");
+    expect(within(row.getByTestId("downstream-reach-row-docs")).getByRole("link", { name: "Open in Citing documents" }).getAttribute("href")).toBe(
+      `${BASE}?${links.paperDocs("10000001", null)}`,
+    );
+    // Reopening a list fetches nothing new.
+    fireEvent.click(trial);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    vi.unstubAllGlobals();
+  });
+
+  it("the citing-document line: the top document, its full title wrapping to two lines, then Show all N", async () => {
     const trial = { type: "trial" as const, kind: "Registered trial", id: "NCT01234567", facts: "Phase 2 · Completed", year: 2023, title: "A long <i>trial</i> title", url: "https://clinicaltrials.gov/study/NCT01234567" };
     h.pubs.mockResolvedValue([
       pub("10000001", { clinical: 2, trial: 1, notable: trial }),
@@ -435,61 +564,107 @@ describe("report 27 page", () => {
     ]);
     const view = await page({ basis: "cy" });
     const [one, two] = view.getAllByTestId("downstream-reach-notable");
-    expect(one.textContent).toBe("Registered trialNCT01234567 ·Phase 2 · Completed ·A long trial title+2 more");
+    expect(one.textContent).toBe("Registered trialNCT01234567 · Phase 2 · Completed · A long trial title");
+    expect(one.className).toContain("line-clamp-2");
     const title = within(one).getByRole("link", { name: "A long trial title" });
     expect([title.getAttribute("href"), title.getAttribute("title"), title.getAttribute("target")]).toEqual([trial.url, "A long trial title", "_blank"]);
-    const more = within(one).getByRole("link", { name: "2 more citing documents of this paper" });
-    expect(more.getAttribute("href")).toBe(`${BASE}?${reachLinks(paramsOf("basis=cy")).paperDocs("10000001", null)}`);
-    // A patent shows its year; with nothing else counted there is no "+0 more".
-    expect(two.textContent).toBe("PatentUS 9,000,001 B2 ·2020 ·A method");
+    // "Show all N" in place of "+N more".
+    const rows = view.getAllByTestId("downstream-reach-pub-row");
+    expect(within(rows[0]).getByTestId("downstream-reach-show-all-docs").textContent).toBe("Show all 3");
+    expect(rows[0].textContent).not.toContain("more");
+    // A patent shows its year; with one document there is nothing more to show.
+    expect(two.textContent).toBe("PatentUS 9,000,001 B2 · 2020 · A method");
+    expect(within(rows[1]).queryByTestId("downstream-reach-show-all-docs")).toBeNull();
   });
 
-  it("the Total opens the paper's citing documents of every ticked type; each header sorts, then reverses", async () => {
-    const view = await page({ ctype: ["clinical", "trial"], basis: "cy" });
-    const row = within(view.getAllByTestId("downstream-reach-pub-row")[0]);
-    const total = within(row.getByTestId("downstream-reach-cell-total")).getByRole("link");
-    expect(total.textContent).toBe("14");
-    expect(total.getAttribute("href")).toBe(`${BASE}?${reachLinks(paramsOf("ctype=clinical&ctype=trial&basis=cy")).paperDocs("10000001", null)}`);
-    expect(queryOf(total.getAttribute("href")).getAll("ctype")).toEqual(["clinical", "trial"]);
-    const th = (sort: string) => view.getByTestId(`downstream-reach-sort-${sort}`).closest("th")!;
-    expect(th("cited").getAttribute("aria-sort")).toBe("descending");
-    expect(th("clinical").getAttribute("aria-sort")).toBe("none");
-    // The current column's link reverses it; another column's sorts by it, highest first.
-    expect(queryOf(view.getByTestId("downstream-reach-sort-cited").getAttribute("href")).get("order")).toBe("asc");
-    const byClinical = queryOf(view.getByTestId("downstream-reach-sort-clinical").getAttribute("href"));
-    expect([byClinical.get("sort"), byClinical.get("order")]).toEqual(["clinical", null]);
-    // Sort by offers the ticked types only.
-    const options = [...view.container.querySelectorAll<HTMLOptionElement>('select[name="sort"] option')].map((o) => o.value);
-    expect(options).toEqual(["cited", "clinical", "trial", "year", "oldest"]);
+  it("groups: a header per group with its count; the reviews-only group folds into one bar at the end of the list", async () => {
+    // The last page of the first group.
+    h.reach.mockResolvedValue(data({ pubMatched: 2 }));
+    const view = await page({ basis: "cy" });
+    const links = reachLinks(paramsOf("basis=cy"));
+    const head = view.getByTestId("downstream-reach-group-reach");
+    expect(head.textContent).toBe("Cited by clinical studies, trials, guidelines or patents1,200 papers");
+    expect(within(head).getByRole("link").getAttribute("href")).toBe(`${BASE}?${links.group("reach")}`);
+    const fold = view.getByTestId("downstream-reach-reviews-fold");
+    // 675 of the 1,875 cited, rounded.
+    expect(fold.textContent).toBe("675 papers cited only by systematic reviews · 36% of the 1,875Show");
+    const [group, cited, show] = within(fold).getAllByRole("link");
+    expect([group.getAttribute("href"), cited.getAttribute("href")]).toEqual([`${BASE}?${links.group("reviews")}`, `${BASE}?${links.cited()}`]);
+    expect(queryOf(show.getAttribute("href")).get("rev")).toBe("1");
+    // Show opens the page the reviews-only group starts on: 1,200 first-group papers fill 24
+    // pages of 50, so page 25 (spec F3: paging runs through the first group).
+    expect(queryOf(show.getAttribute("href")).get("page")).toBe("25");
+    expectEveryNumberLinked(fold);
+    expectEveryNumberLinked(head);
     cleanup();
-    const asc = await page({ ctype: ["clinical", "trial"], basis: "cy", sort: "clinical", order: "asc" });
-    const clinical = asc.getByTestId("downstream-reach-sort-clinical");
-    expect(clinical.closest("th")!.getAttribute("aria-sort")).toBe("ascending");
-    // The rail keeps the order across a filter change.
-    const form = asc.getAllByTestId("downstream-reach-filters")[0];
-    expect(form.querySelector<HTMLInputElement>('input[type="hidden"][name="order"]')?.value).toBe("asc");
-    expect(queryOf(clinical.getAttribute("href")).get("order")).toBeNull();
+    // Paged: the bar is on the first group's last page, and Show carries on from there.
+    h.reach.mockResolvedValue(data({ pubMatched: 1200 }));
+    const paged = await page({ basis: "cy", page: "24" });
+    expect(queryOf(paged.getByTestId("downstream-reach-reviews-show").getAttribute("href")).get("page")).toBe("25");
+    // No live region around the whole list: only a row's opened chip list announces itself.
+    expect(paged.getByTestId("downstream-reach-publications").getAttribute("aria-live")).toBeNull();
+    cleanup();
+    // Not the last page: the bar waits for the end of the first group.
+    h.reach.mockResolvedValue(data({ pubMatched: 120 }));
+    expect((await page({ basis: "cy" })).queryByTestId("downstream-reach-reviews-fold")).toBeNull();
+    cleanup();
+    // Unfolded: the reviews-only group under its own header, with Hide.
+    h.reach.mockResolvedValue(data());
+    h.pubs.mockResolvedValue([...PUBS, pub("10000003", { review: 4 })]);
+    const unfolded = await page({ rev: "1", basis: "cy" });
+    expect(unfolded.queryByTestId("downstream-reach-reviews-fold")).toBeNull();
+    const reviews = unfolded.getByTestId("downstream-reach-group-reviews");
+    expect(reviews.textContent).toBe("Cited only by systematic reviews675 papers · Hide");
+    const hide = queryOf(within(reviews).getByRole("link", { name: "Hide" }).getAttribute("href"));
+    expect(hide.get("rev")).toBeNull();
+    // Hide goes back to the first group's last page, where the folded bar is.
+    expect(hide.get("page")).toBe("24");
+    const list = unfolded.getByTestId("downstream-reach-publications");
+    const order = [...list.children].map((el) => el.getAttribute("data-testid"));
+    expect(order).toEqual([
+      "downstream-reach-group-reach",
+      "downstream-reach-pub-row",
+      "downstream-reach-pub-row",
+      "downstream-reach-group-reviews",
+      "downstream-reach-pub-row",
+    ]);
   });
 
-  it("author chips: three, picked by the person-type filter, then first and senior author; the rest behind +N more", async () => {
-    const a = (cwid: string, position: "first" | "middle" | "last", roleCategory: string) => ({ cwid, name: `Person ${cwid}`, position, roleCategory });
+  it("Sort by: Furthest reach, Most citing documents, the ticked types in the type order, Newest, Oldest; no header sorting", async () => {
+    const view = await page({ ctype: ["clinical", "trial"], basis: "cy" });
+    const options = [...view.container.querySelectorAll<HTMLOptionElement>('select[name="sort"] option')].map((o) => [o.value, o.textContent]);
+    expect(options).toEqual([
+      ["reach", "Furthest reach"],
+      ["cited", "Most citing documents"],
+      ["trial", "Registered trials"],
+      ["clinical", "Clinical studies"],
+      ["year", "Newest"],
+      ["oldest", "Oldest"],
+    ]);
+    expect((view.container.querySelector<HTMLSelectElement>('select[name="sort"]'))!.value).toBe("reach");
+    expect(view.container.querySelector("[aria-sort]")).toBeNull();
+    const form = view.getAllByTestId("downstream-reach-filters")[0];
+    expect(form.querySelector('input[type="hidden"][name="order"]')).toBeNull();
+  });
+
+  it("authors: the ones that put the paper in scope, with positions, three then +N", async () => {
+    const a = (cwid: string, name: string, position: "first" | "middle" | "last") => ({ cwid, name, position, roleCategory: "full_time_faculty" });
     h.pubs.mockResolvedValue([
       pub("10000001", {
         clinical: 1,
-        authors: [a("m1", "first", "postdoc"), a("m2", "middle", "postdoc"), a("m3", "middle", "full_time_faculty"), a("m4", "middle", "postdoc"), a("m5", "last", "postdoc")],
+        authors: [a("m1", "Ana First", "first"), a("m2", "Bo Middle", "middle"), a("m3", "Cy Middle", "middle"), a("m4", "Di Other", "middle"), a("m5", "Eve Sample", "last")],
+        matched: ["m5", "m3", "m1", "m2"],
       }),
     ]);
     const view = await page({ type: "full_time_faculty", basis: "cy" });
-    const row = within(view.getAllByTestId("downstream-reach-pub-row")[0]);
-    const shown = () => row.getAllByTestId("hover-card").map((c) => c.getAttribute("data-cwid"));
-    expect(shown()).toEqual(["m3", "m1", "m5"]);
-    const more = row.getByTestId("author-pills-more");
-    // Headshots only, on the metadata line: "+2", named for a screen reader.
-    expect([more.textContent, more.getAttribute("aria-expanded"), more.getAttribute("aria-label")]).toEqual(["+2", "false", "2 more authors"]);
-    expect(row.getAllByTestId("hover-card")[0].textContent).toContain("Person m3");
+    const authors = within(view.getAllByTestId("downstream-reach-pub-row")[0]).getByTestId("downstream-reach-authors");
+    expect(authors.textContent).toBe("First A (first), Sample E (last), Middle B (middle) +1");
+    const more = within(authors).getByRole("button");
+    expect([more.textContent, more.getAttribute("aria-expanded"), more.getAttribute("aria-label")]).toEqual(["+1", "false", "1 more author"]);
     fireEvent.click(more);
-    expect(shown()).toEqual(["m3", "m1", "m5", "m2", "m4"]);
+    expect(authors.textContent).toBe("First A (first), Sample E (last), Middle B (middle), Middle C (middle) less");
     expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(authors.querySelector("span")!.getAttribute("title")).toBe("Ana First, first author");
   });
 
   it("the metadata line gives the journal's abbreviation, the full name on hover", async () => {
@@ -499,29 +674,6 @@ describe("report 27 page", () => {
     const meta = row.querySelector<HTMLElement>('[title="Journal of Examples in Medicine"]')!;
     expect(meta.textContent).toContain("J Ex Med");
     expect(meta.textContent).not.toContain("Journal of Examples in Medicine");
-  });
-
-  it("only the ticked types have columns", async () => {
-    const view = await page({ ctype: ["patent"], basis: "cy" });
-    const heads = [...view.getByTestId("downstream-reach-publications").querySelectorAll("th")].map((th) => th.textContent);
-    expect(heads).toEqual(["Publication", "Total▼", "Patents▼"]);
-    cleanup();
-    const reviews = await page({ ctype: ["review"], basis: "cy" });
-    expect([...reviews.getByTestId("downstream-reach-publications").querySelectorAll("th")].map((th) => th.textContent)).toEqual([
-      "Publication",
-      "Total▼",
-      "Systematic reviews▼",
-    ]);
-    // The headline keeps a figure for every type, on one wrapping row.
-    expect(reviews.getByTestId("downstream-reach-tile-review").textContent).toBe("2,222");
-  });
-
-  it("every number in the Publications table is a link or a button", async () => {
-    const view = await page();
-    for (const cell of view.getByTestId("downstream-reach-publications").querySelectorAll("td.text-right")) {
-      expectEveryNumberLinked(cell as HTMLElement);
-    }
-    expect(view.getByTestId("downstream-reach-publications").querySelectorAll("td.text-right")).toHaveLength(12);
   });
 
   it("the every-publication listing says what it is and how to leave it", async () => {
@@ -534,7 +686,7 @@ describe("report 27 page", () => {
     expect(within(note).getByRole("link").textContent).toBe("Hide papers not cited downstream");
     expect(queryOf(within(note).getByRole("link").getAttribute("href")).get("show")).toBeNull();
     expect(view.getByTestId("downstream-reach-pager").textContent).toContain("1–50 of 4,210");
-    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Listing:Every publication in scope");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("every publication in scope, cited or not");
   });
 
   it("the Citing documents view: the title links out, with type and year, and the count opens the papers it cites", async () => {
@@ -564,8 +716,11 @@ describe("report 27 page", () => {
     const row = view.getByTestId("downstream-reach-doc-row");
     expect(row.textContent).not.toContain("17");
     expect(row.textContent).toContain("Remove a “Cited by” filter to open");
-    // Each filter is a chip that can be removed.
-    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Cited by:Example guideline 11");
+    // Each filter is named in the scope line, with a link that removes it (the rail has no control for it).
+    const line = view.getByTestId("downstream-reach-scope-line");
+    expect(line.textContent).toContain("cited by “Example guideline 11”");
+    const remove = within(line).getByRole("link", { name: "Remove cited by “Example guideline 11”" });
+    expect(queryOf(remove.getAttribute("href")).getAll("doc")).toEqual(["12", "13", "14", "15"]);
   });
 
   it("the People view: resolved names in the hover card, the CWID in monospace, and every count a link to that person's papers", async () => {
@@ -693,40 +848,62 @@ describe("report 27 page", () => {
     expect(rail.getByTestId("downstream-reach-ctype").textContent).not.toMatch(/\d/);
   });
 
-  it("own work included: the box is unticked and a chip says so", async () => {
+  it("own work included: the box is unticked and the scope line says so", async () => {
     const view = await page({ own: "in", stage: "any", basis: "cy" });
     const rail = within(view.getAllByTestId("downstream-reach-rail")[0]);
     expect(rail.getByTestId<HTMLInputElement>("downstream-reach-own").checked).toBe(false);
-    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Authors' own work:Included");
-    // Every stage: the stage group is all ticked, and no Stage chip.
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("including the authors' own work");
+    // Every stage: the stage group is all ticked, and the scope line names no stage (spec E2).
     const stage = rail.getByTestId("downstream-reach-stage");
     expect([...stage.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((i) => i.checked)).toBe(true);
-    expect(view.getByTestId("downstream-reach-chips").textContent).not.toContain("Stage:");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).not.toContain("Stage:");
+    // Nor all five citing types.
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).not.toContain("Citing type");
+  });
+
+  it("the scope line summarizes several org units, and names one person's position plainly", async () => {
+    const view = await page({ unit: ["dept:N1", "dept:N2", "dept:N3"], person: "abc1001", pos: ["first", "last"] });
+    const text = view.getByTestId("downstream-reach-scope-line").textContent!;
+    expect(text).toContain("Department of Examples and 2 more org units");
+    expect(text).toContain("Example Person · first or last author");
   });
 
   it("a unit administrator's units are named, and offered alone", async () => {
     h.scope.value = ["dept:N1"];
     const view = await page();
     expect(view.getAllByTestId("downstream-reach-scope")[0].textContent).toContain("Department of Examples");
-    expect(view.getByTestId("downstream-reach-chips").textContent).toContain("Unit:Department of Examples");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("within Department of Examples");
   });
 
   it("the uncited toggle: the count of papers not cited, opening the list with them after the cited ones", async () => {
     const view = await page();
     const toggle = view.getByTestId("downstream-reach-uncited-toggle");
-    // 4,210 in scope less 1,875 cited.
-    expect(toggle.textContent).toBe("Show papers not cited downstream (2,335)");
+    // The not-cited group: 4,210 in scope less 1,875 cited.
+    expect(toggle.textContent).toBe("Show papers not cited downstream");
+    expect(toggle.parentElement!.textContent).toBe("Show papers not cited downstream (2,335)");
     expect(toggle.getAttribute("href")).toBe(`${BASE}?${reachLinks(paramsOf("")).scope()}`);
+    // Its count opens exactly the papers it counts: those not cited, alone.
+    const count = view.getByTestId("downstream-reach-uncited-count");
+    expect(count.getAttribute("href")).toBe(`${BASE}?${reachLinks(paramsOf("")).group("none")}`);
     cleanup();
-    h.reach.mockResolvedValue(data({ scopeTotal: 1875 }));
+    h.reach.mockResolvedValue(data({ scopeTotal: 1875, groups: { reach: 1200, reviews: 675, none: 0 } }));
     expect((await page()).queryByTestId("downstream-reach-uncited-toggle")).toBeNull();
+    cleanup();
+    // A filter is active: the toolbar names it instead.
+    h.reach.mockResolvedValue(data());
+    const filtered = await page({ cby: "trial", basis: "cy" });
+    expect(filtered.queryByTestId("downstream-reach-uncited-toggle")).toBeNull();
+    cleanup();
+    // The not-cited group alone: no search or sort, just what is shown and how to clear it.
+    const none = await page({ grp: "none", basis: "cy" });
+    expect(none.getByTestId("downstream-reach-showing").textContent).toBe("Showing papers not cited downstream, newest first · Clear");
+    expect(none.container.querySelector('select[name="sort"]')).toBeNull();
   });
 
-  it("the column headers explain each type, from the same text as the definitions", async () => {
+  it("each cited-by filter explains its type, from the same text as the definitions", async () => {
     const view = await page();
     for (const t of ["clinical", "trial", "policy", "review", "patent"] as const) {
-      const th = view.getByTestId(`downstream-reach-sort-${t}`).closest("th")!;
-      expect(within(th).getByRole("button").getAttribute("aria-label")).toContain(REACH_TYPE_DEFINITION[t]);
+      expect(view.getByTestId(`downstream-reach-cited-by-${t}`).getAttribute("title")).toBe(REACH_TYPE_DEFINITION[t]);
     }
     const how = view.getByTestId("downstream-reach-how-counted");
     expect(how.tagName).toBe("DETAILS");
@@ -739,7 +916,9 @@ describe("report 27 page", () => {
     const href = view.getByTestId("downstream-reach-download").getAttribute("href")!;
     expect(href.startsWith("/api/edit/reports/downstream-reach?")).toBe(true);
     const q = queryOf(href);
-    expect([q.getAll("ctype"), q.get("own"), q.get("q"), q.get("show")]).toEqual([["patent"], "in", null, "all"]);
+    // Every cited paper: the reviews-only group is never folded in the download.
+    expect([q.getAll("ctype"), q.get("own"), q.get("q"), q.get("show"), q.get("rev")]).toEqual([["patent"], "in", null, "all", "1"]);
+    expect(view.getByTestId("downstream-reach-download").textContent).toBe("Export");
     expect(view.getByTestId("downstream-reach-download-note").textContent).toBe(
       "Publications, Citing documents, People and Criteria sheets",
     );

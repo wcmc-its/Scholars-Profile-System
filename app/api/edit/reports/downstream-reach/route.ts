@@ -57,7 +57,8 @@ export async function GET(request: Request) {
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const parsed = parseReachParams(new URL(request.url).searchParams);
   // `show=all` (the uncited toggle) adds the papers not cited to the Publications sheet.
-  const params = await resolveReachParams(parsed, session);
+  // The reviews-only group is never folded in the sheet, from whichever tab.
+  const params = await resolveReachParams({ ...parsed, showReviews: true }, session);
   if (params.scope !== null && params.scope.length === 0) return new NextResponse("Forbidden", { status: 403 });
 
   const generatedAt = new Date();
