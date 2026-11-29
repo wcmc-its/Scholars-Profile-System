@@ -32,8 +32,10 @@
  *     links to the Publications view that lists them.
  *   - Every count's link is named for what it opens (`aria-label`), not by
  *     its digits alone.
- *   - The Connections view (`downstream-reach-connections.tsx`) needs one
- *     scholar; its tab carries no count, and is loaded only when open.
+ *   - The Shared reach tab (`downstream-reach-shared.tsx`) carries no count,
+ *     and is loaded only when open; each pair's numbers open their lists in
+ *     the row. While it lists pairs, the header's Cited by chips count the
+ *     pairs sharing each type (the list each opens), not papers.
  *
  * Filters, search, sort, the cited-by and group filters, tab and page are the
  * URL: every toggle here is a link, and works without JS. Parser, access
@@ -73,11 +75,7 @@ import {
   RowCitations,
   ScopeLine,
 } from "@/components/edit/reports/downstream-reach-client";
-import {
-  ConnectionsPanel,
-  connectionsPageCwids,
-  loadConnectionsPage,
-} from "@/components/edit/reports/downstream-reach-connections";
+import { loadSharedTab, SharedReachPanel } from "@/components/edit/reports/downstream-reach-shared";
 import { RailSection, ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
@@ -86,6 +84,7 @@ import { Button } from "@/components/ui/button";
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
+import { SHARED_REACH_RULE } from "@/lib/edit/downstream-reach-shared";
 import {
   docsTooWide,
   isDownstreamReachReportEnabled,
@@ -124,6 +123,7 @@ import {
   reachGroupLabel,
   reachGroupOf,
   reachGroupShort,
+  peopleKey,
   reachLinks,
   reachPhrase,
   reachQueryString,
@@ -163,6 +163,7 @@ const TEST = "downstream-reach";
 
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const PAPERS: [string, string] = ["paper", "papers"];
+const PAIRS: [string, string] = ["pair", "pairs"];
 const PUBLICATIONS: [string, string] = ["publication", "publications"];
 
 /** A reach group's colour: the first group navy, reviews-only gray, not cited the empty track. */
@@ -303,12 +304,17 @@ function Rail({ basePath, params, facets, labels, areas, names, resetHref }: Rai
             <input key={d} type="hidden" name="doc" value={d} />
           ))}
           {params.showAll && <input type="hidden" name="show" value="all" />}
-          {params.view === "connections" && params.with && (
+          {params.view === "shared" && params.minShared !== 1 && (
+            <input type="hidden" name="min" value={params.minShared} />
+          )}
+          {params.view === "shared" && params.focus && (
             <>
-              <input type="hidden" name="with" value={params.with} />
-              <input type="hidden" name="dir" value={params.dir} />
+              <input type="hidden" name="focus" value={params.focus} />
+              {/* The Person filter the name was clicked under: a new one drops the focus. */}
+              <input type="hidden" name="fp" value={peopleKey(params.people)} />
             </>
           )}
+          {params.view === "shared" && params.pairSort && <input type="hidden" name="psort" value={params.pairSort} />}
           {/* The form was submitted: no stage ticked (no JS) then means every stage. */}
           <input type="hidden" name="stage" value={STAGE_ANY} />
           {/* Sent always; the ticked box below adds "out", which wins. */}
@@ -623,12 +629,14 @@ export async function renderDownstreamReachReport({
   const { view } = params;
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
-  const [facets, areas, data, connections, baseline] = await Promise.all([
+  const loadingData = loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset });
+  const [facets, areas, data, shared, baseline] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadReachAreas(),
-    loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset }),
-    // Only when its tab is open: no Connections query runs for another view.
-    view === "connections" ? loadConnectionsPage(params, offset, REACH_PAGE_SIZE) : null,
+    loadingData,
+    // Only when its tab is open, and only under the ceiling, which reads the
+    // headline's first reach group: no pair query runs otherwise.
+    view === "shared" ? loadingData.then((d) => loadSharedTab(params, d.groups.reach, offset, REACH_PAGE_SIZE)) : null,
     // A research area or unit set: the same figure without them (spec D3).
     loadReachBaseline(params),
   ]);
@@ -643,7 +651,7 @@ export async function renderDownstreamReachReport({
   ]);
   // One decision for everyone named on this page, not one per row.
   const mayOpenBibliometrics = await loadBibliometricsAccess(
-    view === "people" ? people.map((r) => r.cwid) : view === "connections" ? connectionsPageCwids(connections) : [],
+    view === "people" ? people.map((r) => r.cwid) : [],
   );
   const labels = unitLabels(facets);
   const areaLabel = new Map(areas.map((a) => [a.id, a.label]));
@@ -703,6 +711,9 @@ export async function renderDownstreamReachReport({
   const groupName = (g: ReachGroup) => reachGroupLabel(g, types);
   /** The header's filters (spec F2): at most one, and the link of the active one clears it. */
   const clearHref = href(reachQueryString(params, { cby: null, grp: null, sort: "reach", showReviews: false }));
+  // The Cited by chips count pairs on the Shared reach tab while it lists
+  // them; else (and on every other tab) papers, opening them on Publications.
+  const pairChips = view === "shared" && shared?.status === "ok" ? shared.byType : null;
   const filtered = params.cby !== null || params.grp !== null;
   const showing = params.cby
     ? `papers cited by ${REACH_TYPE_NOUN[params.cby][1]}`
@@ -810,12 +821,14 @@ export async function renderDownstreamReachReport({
           </summary>
           <div className="bg-background border-apollo-border absolute top-full right-0 z-20 mt-1 w-72 rounded-md border p-3 text-left shadow-md">
             <span className="text-muted-foreground text-xs" data-testid={`${TEST}-download-note`}>
-              {connections?.status === "lists" || connections?.status === "pairs"
-                ? "Publications, Citing documents, People, Connections and Criteria sheets"
+              {view === "shared" && shared?.status !== "types"
+                ? "Publications, Citing documents, People, Shared reach and Criteria sheets"
                 : "Publications, Citing documents, People and Criteria sheets"}
               {data.pubTotal > REACH_LIST_CAP && " · Publications lists the first rows only; the Criteria sheet says how many"}
               {docsTooWide(data.pubTotal) &&
                 " · Citing documents is not listed for a selection this wide; the Criteria sheet says so"}
+              {shared?.status === "wide" &&
+                " · Shared reach is not listed for a selection this wide; the Criteria sheet says so"}
             </span>
           </div>
         </details>
@@ -963,17 +976,23 @@ export async function renderDownstreamReachReport({
                   );
                 })}
             </div>
-            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label="Filter Publications by citing type" data-testid={`${TEST}-cited-by`}>
+            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label={pairChips ? "Filter Shared reach pairs by citing type" : "Filter Publications by citing type"} data-testid={`${TEST}-cited-by`}>
               <span className="text-muted-foreground text-[13px]">Cited by</span>
               {REACH_TYPE_ORDER.filter((t) => types.includes(t)).map((t) => {
                 const on = params.cby === t;
-                const n = data.typePapers[t];
+                // On Shared reach the chip counts the pairs its link lists; on
+                // every other tab, the papers that type cited (Publications).
+                const n = pairChips ? (pairChips[t] ?? 0) : data.typePapers[t];
                 return (
                   <Link
                     key={t}
-                    href={on ? clearHref : href(links.citedBy(t))}
+                    href={on ? clearHref : pairChips ? href(reachQueryString(params, { cby: t })) : href(links.citedBy(t))}
                     aria-current={on ? "true" : undefined}
-                    aria-label={`${on ? "Showing" : "Show"} the ${noun(n, PAPERS)} ${REACH_TYPE_CITED[t]}`}
+                    aria-label={
+                      pairChips
+                        ? `${on ? "Showing" : "Show"} the ${noun(n, PAIRS)} sharing ${REACH_TYPE_NOUN[t][1]}`
+                        : `${on ? "Showing" : "Show"} the ${noun(n, PAPERS)} ${REACH_TYPE_CITED[t]}`
+                    }
                     title={REACH_TYPE_DEFINITION[t]}
                     className={cn(
                       "inline-flex min-h-8 items-center rounded-full border px-3 py-1 text-[13px]",
@@ -1043,7 +1062,7 @@ export async function renderDownstreamReachReport({
               {tab("publications", "Publications", data.pubTotal)}
               {tab("documents", "Citing documents", data.docTotal)}
               {tab("people", "People", data.peopleTotal)}
-              {tab("connections", "Connections", null)}
+              {tab("shared", "Shared reach", null)}
             </nav>
             {view === "publications" ? (
               <PublicationModalProvider>
@@ -1184,15 +1203,14 @@ export async function renderDownstreamReachReport({
                 )}
                 {pager(data.docTotal ?? 0)}
               </>
-            ) : view === "connections" && connections ? (
-              <ConnectionsPanel
-                page={connections}
+            ) : view === "shared" && shared ? (
+              <SharedReachPanel
+                tab={shared}
                 params={params}
-                pageSize={REACH_PAGE_SIZE}
+                basePath={basePath}
                 href={href}
-                footer={personFooter}
-                bibliometrics={bibliometrics}
-                peopleHref={href(links.view("people"))}
+                pageSize={REACH_PAGE_SIZE}
+                names={names}
               />
             ) : (
               <>
@@ -1230,6 +1248,7 @@ export async function renderDownstreamReachReport({
                 ["Types", REACH_REVIEW_RULE],
                 ["Authors' own work", REACH_OWN_WORK_RULE],
                 ["People tab", REACH_PEOPLE_RULE],
+                ["Shared reach tab", SHARED_REACH_RULE],
                 ["Stages", REACH_STAGE_RULE],
                 ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
               ].map(([term, text]) => (

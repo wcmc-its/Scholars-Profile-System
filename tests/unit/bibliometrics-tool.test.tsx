@@ -682,11 +682,10 @@ describe("BibliometricsTool", () => {
   const CONNECTIONS = {
     colleagues: 2,
     people: [
-      { cwid: "yyy8001", name: "Ada Tie", papers: 4 },
-      { cwid: "yyy8002", name: "Bea Sample", papers: 3 },
+      { cwid: "yyy8001", name: "Ada Tie", papers: 4, citing: ["71", "72", "73", "74"].map((pmid) => ({ pmid, title: `Citing paper ${pmid}` })) },
+      { cwid: "yyy8002", name: "Bea Sample", papers: 3, citing: ["81", "82", "83"].map((pmid) => ({ pmid, title: `Citing paper ${pmid}` })) },
     ],
     minPapers: 3,
-    href: "/edit/reports/27?person=zzz9001&stage=any&basis=cy&view=connections",
   };
 
   it("draws the same sections, and no report 27 lines, whatever the route sends", async () => {
@@ -709,13 +708,25 @@ describe("BibliometricsTool", () => {
     expect(within(block).getByRole("heading", { level: 4 }).textContent).toBe("Within WCM");
     expect(line.textContent).toBe("WCM colleagues citing this work who have never co-authored with this scholar: 2");
     expect(block.textContent).toContain("in at least 3 papers, and the two share no publication.");
-    expect(within(block).getByRole("link", { name: "Open in the Downstream reach report" }).getAttribute("href")).toBe(
-      CONNECTIONS.href,
-    );
+    // Report 27 has no Connections view any more (spec G3): the line links nowhere, its count opens the list.
+    expect(within(block).queryByRole("link", { name: "Open in the Downstream reach report" })).toBeNull();
     expect(within(block).queryByText("Ada Tie")).toBeNull();
     fireEvent.click(screen.getByTestId("bibliometrics-connections-count"));
-    const items = within(block).getAllByRole("listitem").map((li) => li.textContent);
+    const list = document.getElementById("bibliometrics-connections-list")!;
+    const items = [...list.children].map((li) => li.textContent);
     expect(items).toEqual(["Ada Tie · 4 citing papers", "Bea Sample · 3 citing papers"]);
+    // Each colleague's count opens exactly those citing papers, in place, each a title opening its modal.
+    for (const [cwid, n] of [["yyy8001", 4], ["yyy8002", 3]] as const) {
+      const count = screen.getByTestId(`bibliometrics-connections-${cwid}-count`);
+      expect(count.tagName).toBe("BUTTON");
+      expect(count.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(count);
+      expect(count.getAttribute("aria-expanded")).toBe("true");
+      const papers = screen.getByTestId(`bibliometrics-connections-${cwid}`);
+      expect(count.getAttribute("aria-controls")).toBe(papers.id);
+      expect(within(papers).getAllByRole("button")).toHaveLength(n);
+      expect(Number(count.textContent)).toBe(n);
+    }
     expect(line.textContent).not.toMatch(/stage/i);
   });
 

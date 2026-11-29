@@ -17,7 +17,8 @@
  *
  * Server-only (`@/lib/db`, through the report's loader).
  */
-import { MIN_CONNECTION_PAPERS, connectionLinks, loadReachConnections } from "@/lib/edit/downstream-reach-connections";
+import { db } from "@/lib/db";
+import { MIN_CONNECTION_PAPERS, loadReachConnections } from "@/lib/edit/downstream-reach-connections";
 import {
   canViewDownstreamReachReport,
   loadReach,
@@ -34,6 +35,7 @@ import {
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
 import type { PortfolioParams } from "@/lib/edit/translational-portfolio-report";
+import { Prisma } from "@/lib/generated/prisma/client";
 
 type SessionLike = Parameters<typeof canViewDownstreamReachReport>[0];
 
@@ -81,12 +83,11 @@ export type ScholarReach = {
 export type ScholarConnections = {
   /** Rows of the Connections view's "Cite S's work" list. */
   colleagues: number;
-  /** Those colleagues, as the view orders them, with their citing papers. */
-  people: Array<{ cwid: string; name: string; papers: number }>;
-  /** The view's minimum of citing papers, for the rule the tab states. */
+  /** Those colleagues, as the view orders them, with their citing papers:
+   *  `papers` is `citing.length`, and opens `citing` in place. */
+  people: Array<{ cwid: string; name: string; papers: number; citing: Array<{ pmid: string; title: string }> }>;
+  /** The minimum of citing papers, for the rule the tab states. */
   minPapers: number;
-  /** Report 27's Connections view for this scholar, which lists them. */
-  href: string;
 };
 
 /** The block's scope, stated: it is what every link in it carries. */
@@ -127,17 +128,20 @@ export async function loadScholarReach(cwid: string, session: SessionLike): Prom
 }
 
 /** The Connections line's scope: the block's own (one scholar, every stage,
- *  all years), on the Connections view. */
+ *  all years). */
 export function scholarConnectionsParams(cwid: string): ReachParams | null {
-  return expressible({ ...base(), people: [cwid], stages: [], from: null, to: null, view: "connections" });
+  return expressible({ ...base(), people: [cwid], stages: [], from: null, to: null });
 }
 
 /**
  * The block's line "Colleagues citing this work who have never co-authored
- * with this scholar: N" (every stage, all years), where N is the row count of the Connections view's "Cite S's work" list under the
- * params its link carries, loaded by that view's own loader. null when the
- * flag is off, the viewer cannot open report 27, or the view would not open
- * for this scholar for this viewer (inactive, or outside their units).
+ * with this scholar: N" (every stage, all years), where N is the length of
+ * the "Cite S's work" list it carries (`people`), which the line opens in
+ * place; each colleague's count of citing papers opens those papers in place
+ * too (`citing`, each opening its publication modal). Report 27 no longer has a Connections view to link to (spec G3
+ * replaced it with Shared reach), so the line carries no link out. null when
+ * the flag is off, the viewer cannot open report 27, or the scholar is
+ * inactive or outside the viewer's units.
  *
  * Kept apart from `loadScholarReach` so the block's other lines do not wait
  * on it: the route runs the two side by side. The cost is the view's own: a
@@ -154,11 +158,24 @@ export async function loadScholarConnections(
   const params = await resolveReachParams(want, session);
   const c = await loadReachConnections(params, ["cited"]);
   if (c.status !== "ok") return null;
+  const pmids = [...new Set(c.cited.flatMap((p) => p.pairs.map((x) => x.citing.pmid)))];
+  const titles = new Map(
+    pmids.length === 0
+      ? []
+      : (
+          await db.read.$queryRaw<{ pmid: string; title: string }[]>`
+            SELECT p.pmid, p.title FROM publication p WHERE p.pmid IN (${Prisma.join(pmids)})`
+        ).map((r) => [r.pmid, r.title]),
+  );
   return {
     colleagues: c.cited.length,
-    people: c.cited.map((p) => ({ cwid: p.cwid, name: p.name, papers: p.papers })),
+    people: c.cited.map((p) => ({
+      cwid: p.cwid,
+      name: p.name,
+      papers: p.pairs.length,
+      citing: p.pairs.map((x) => ({ pmid: x.citing.pmid, title: titles.get(x.citing.pmid) ?? `PMID ${x.citing.pmid}` })),
+    })),
     minPapers: MIN_CONNECTION_PAPERS,
-    href: reachHref(connectionLinks(params).lists()),
   };
 }
 

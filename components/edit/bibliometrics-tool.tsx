@@ -1402,24 +1402,51 @@ function Connections({ connections: c }: { connections: NonNullable<ScholarReach
       </p>
       <p className="text-apollo-ink-2 px-3 pt-1 text-[13px]">
         Counted when a colleague, as first or senior author, cites this scholar&rsquo;s first- or senior-author papers in
-        at least {c.minPapers} papers, and the two share no publication.{" "}
-        <a href={c.href} className={LINK}>
-          Open in the Downstream reach report
-        </a>
+        at least {c.minPapers} papers, and the two share no publication.
       </p>
       {open ? (
         <ul id="bibliometrics-connections-list" className={`${LIGHT_BOX} mx-3 my-2 flex flex-col gap-1.5 px-3.5 py-2.5 text-sm`}>
           {c.people.map((p) => (
-            <li key={p.cwid}>
-              <ScholarHoverCard cwid={p.cwid}>
-                <span>{p.name}</span>
-              </ScholarHoverCard>
-              <span className="text-apollo-ink-2"> · {plural(p.papers, "citing paper", "citing papers")}</span>
-            </li>
+            <ConnectionsColleague key={p.cwid} person={p} />
           ))}
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/** One colleague of the Connections list: their count of citing papers opens
+ *  those papers in place, each title opening its publication modal. */
+function ConnectionsColleague({ person: p }: { person: NonNullable<ScholarReach["connections"]>["people"][number] }) {
+  const [open, setOpen] = React.useState(false);
+  const id = `bibliometrics-connections-${p.cwid}`;
+  return (
+    <li>
+      <ScholarHoverCard cwid={p.cwid}>
+        <span>{p.name}</span>
+      </ScholarHoverCard>
+      <span className="text-apollo-ink-2">
+        {" · "}
+        <CountButton
+          n={p.papers}
+          open={open}
+          onToggle={() => setOpen((v) => !v)}
+          controls={id}
+          testId={`${id}-count`}
+          className="font-normal"
+        />{" "}
+        {p.papers === 1 ? "citing paper" : "citing papers"}
+      </span>
+      {open ? (
+        <ul id={id} className="m-0 mt-1 flex list-none flex-col gap-1 pl-3" data-testid={id}>
+          {p.citing.map((x) => (
+            <li key={x.pmid}>
+              <PaperTitle pmid={x.pmid} title={x.title} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
   );
 }
 

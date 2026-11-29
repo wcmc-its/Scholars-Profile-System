@@ -475,8 +475,9 @@ describe("parseReachParams", () => {
       page: 1,
       scope: [],
       docRefs: null,
-      with: null,
-      dir: "cited",
+      minShared: 1,
+      pairSort: null,
+      focus: null,
       window: null,
     });
     expect(DEFAULT_STAGES).toEqual(["T0", "T1"]);
@@ -697,9 +698,9 @@ describe("where the counts come from", () => {
     const at = (iso: string) => reachWindowCutoff({ basis: "fy", window: 3 }, new Date(iso));
     expect([at("2026-06-30T23:00:00Z"), at("2026-07-01T00:00:00Z")]).toEqual([2023, 2024]);
     expect(reachWindowCutoff({ basis: "cy", window: 5 }, new Date("2026-07-01T00:00:00Z"))).toBe(2021);
-    // Not on the Connections view, and not on a link to it.
-    expect(parse("win=5&view=connections").window).toBeNull();
-    expect(reachLinks(p).view("connections")).not.toContain("win=");
+    // Every view carries it, Shared reach too (the Connections view, which dropped it, is gone).
+    expect(parse("win=5&view=shared").window).toBe(5);
+    expect(reachLinks(p).view("shared")).toContain("win=");
   });
 
   it("the default view reads the rollup columns and never the link table", async () => {

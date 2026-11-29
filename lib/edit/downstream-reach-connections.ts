@@ -1,7 +1,15 @@
 /**
- * Report 27's fourth view, "Connections": colleagues who cite one scholar's
- * work, or whose work the scholar cites, and who have never co-authored with
- * them (plan step 5). Reads `publication_citation` (filled by
+ * "Connections": colleagues who cite one scholar's work, or whose work the
+ * scholar cites, and who have never co-authored with them (plan step 5).
+ *
+ * Report 27's Connections tab and its export sheet were replaced by Shared
+ * reach (spec G3, `downstream-reach-shared.ts`). What remains here is the one
+ * caller left: the Bibliometrics tab's "Within WCM" line
+ * (`loadScholarConnections` in `downstream-reach-entry.ts`), which counts and
+ * lists, in place, the colleagues citing a scholar's work. Where the full
+ * view should live now is an open question for Paul (spec, Open questions).
+ *
+ * Reads `publication_citation` (filled by
  * `etl/citation-links`: both ends are Scholars publications, self-citations
  * left out) and the authorship tables; writes nothing. Behind the report's
  * flag and access rule (`DOWNSTREAM_REACH_REPORT`,
@@ -17,10 +25,8 @@
  *     both are confirmed authors, in any position or year);
  *   - and there are at least `MIN_CONNECTION_PAPERS` distinct citing papers Y.
  * X and Y need not have a translational stage, and their stages need not
- * differ: each paper's stage, and each colleague's stage mix, are shown as
- * context only. The count shown is the number of distinct citing papers Y,
- * and the pairs list it opens has one row per Y (with the cited papers X it
- * cites beside it), so the count is the list's length.
+ * differ. The count is the number of distinct citing papers Y (`pairs`, one
+ * per Y, with the cited papers X it cites).
  *
  * Why stage is not in the rule (decision 7, 2026-11-28). The first rule asked
  * for X and Y to have displayed stages that differ. Measured on staging on
@@ -29,17 +35,13 @@
  * clause there are 1,956 pairs for 739 cited scholars. Stage can return as a
  * filter once coverage improves.
  *
- * The view needs one scholar S (the `person` filter). "Cite S's work" lists
- * pairs with A = S (direction `cited`); "S cites" lists pairs with B = S
- * (`cites`). The report's years, stage and research area apply to the cited
- * paper X, exactly as on the other views (`citedPaperSql`), so the report's
- * default stage filter (T0 and T1) narrows X unless the viewer widens it; Y
- * is never filtered by stage or year. Its person-type and unit filters apply
- * to the cited scholar A, as the author of X. The citing-type filter and the
- * own-work toggle are about clinical and policy documents, not about Scholars
- * papers citing each other, so they do not apply here; `pos`, `pmid` and
- * `doc` do not apply either, and `parseReachParams` drops them on this view so
- * no chip names them.
+ * It needs one scholar S (the `person` filter). "Cite S's work" lists pairs
+ * with A = S (direction `cited`); "S cites" lists pairs with B = S
+ * (`cites`). The params' years, stage and research area apply to the cited
+ * paper X (`citedPaperSql`); Y is never filtered by stage or year. The
+ * person-type and unit filters apply to the cited scholar A, as the author of
+ * X. The citing-type filter, the own-work toggle, `pos`, `pmid` and `doc` do
+ * not apply. The Bibliometrics line asks with every stage and all years.
  *
  * Access. The viewer must be able to open report 27, and a unit-scoped viewer
  * may open the view only for a scholar inside their units, as the People view
@@ -69,20 +71,10 @@
  *
  * Server-only (`@/lib/db`).
  */
-import type ExcelJS from "exceljs";
-
 import { db } from "@/lib/db";
-import {
-  citedPaperSql,
-  reachPubSql,
-  reachQueryString,
-  stageKeyOf,
-  type ConnectionDir,
-  type ReachParams,
-} from "@/lib/edit/downstream-reach-report";
+import { citedPaperSql, type ReachParams } from "@/lib/edit/downstream-reach-report";
 import { personFilterSql } from "@/lib/edit/person-filter";
-import { policyScopeSql, viewerScopeSql } from "@/lib/edit/policy-citations-report";
-import { boldRow } from "@/lib/edit/report-xlsx";
+import { viewerScopeSql } from "@/lib/edit/policy-citations-report";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { institutionDisplayName } from "@/lib/institutions";
 import { formatRoleCategory } from "@/lib/role-display";
@@ -96,10 +88,11 @@ import { displayStage, type TranslationalStage } from "@/lib/translational-stage
  */
 export const MIN_CONNECTION_PAPERS = 3;
 
-export const CONNECTIONS_RULE = `A connection is a colleague who cites the scholar's work, or whose work the scholar cites, and who has never been a co-author with them. Each pair of papers is a citation between two Scholars publications where each scholar is first or senior author of their own paper. The papers need not have a translational stage; each colleague's papers by stage are shown for context. Both scholars are active and share no publication in any author position or year. A colleague is listed with at least ${MIN_CONNECTION_PAPERS} citing papers, and the count is the number of distinct citing papers.`;
-
-export const CONNECTIONS_FILTER_NOTE =
-  "The report's years, stage and research area apply to the cited paper only (so the default stage filter, T0 and T1, limits the cited papers unless you widen it); the citing paper is not filtered by stage or year. The report's person type and unit apply to the cited scholar. The citing-type filter and the own-work setting do not apply to this view, and the position, paper and citing-document filters are cleared on it. The colleagues listed may be in any unit, also for a viewer limited to some units.";
+/** Which list a connection is in: `cited` = colleagues whose papers cite the
+ *  scholar's work ("Cite S's work"); `cites` = colleagues whose work the
+ *  scholar's papers cite ("S cites"). */
+export const CONNECTION_DIRS = ["cited", "cites"] as const;
+export type ConnectionDir = (typeof CONNECTION_DIRS)[number];
 
 // ---------------------------------------------------------------------------
 // The fold: the pairing rule over link rows
@@ -412,185 +405,5 @@ export async function loadReachConnections(
     scholar: { cwid, name: found[0].preferred_name },
     cited: rows(kept.cited),
     cites: rows(kept.cites),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Links
-// ---------------------------------------------------------------------------
-
-/**
- * The report 27 params behind one stage-mix count: the colleague's first- or
- * senior-author papers at that stage in the report's years, every one of them
- * (`show=all`), in the Publications view. Their own portfolio, so the
- * report's unit, person-type and research-area filters are not carried.
- */
-export function stageMixParams(
-  p: ReachParams,
-  cwid: string,
-  stage: TranslationalStage,
-): ReachParams {
-  return {
-    ...p,
-    view: "publications",
-    people: [cwid],
-    positions: ["first", "last"],
-    stages: [stage],
-    types: [],
-    units: [],
-    area: null,
-    pmid: null,
-    docs: [],
-    docRefs: [],
-    ctypes: [],
-    includeOwn: false,
-    showAll: true,
-    cby: null,
-    grp: null,
-    sort: "cited",
-    docSort: "papers",
-    q: "",
-    page: 1,
-    with: null,
-    dir: "cited",
-  };
-}
-
-/** The query string behind every number in the view. */
-export function connectionLinks(p: ReachParams) {
-  const qs = (over: Partial<ReachParams>) =>
-    reachQueryString(p, { q: "", showAll: false, ...over });
-  return {
-    /** The two lists. */
-    lists: () => qs({ view: "connections", with: null }),
-    /** A row's count: the pairs list for that colleague, in that direction. */
-    pairs: (cwid: string, dir: ConnectionDir) => qs({ view: "connections", with: cwid, dir }),
-    /** A stage-mix count: report 27's Publications view (`stageMixParams`). */
-    stageMix: (cwid: string, stage: TranslationalStage) =>
-      reachQueryString(stageMixParams(p, cwid, stage)),
-  };
-}
-
-export type StageMix = Partial<Record<TranslationalStage, number>>;
-
-/**
- * The stage mix of each colleague: their first- or senior-author papers per
- * displayed stage, each the length of the list `connectionLinks.stageMix`
- * opens (that view's `loadScopeTotal`, with the same scope clause: for a
- * unit-scoped viewer a colleague outside their units has no papers there, so
- * no mix is shown for them). One grouped query for the colleagues on a page,
- * driven from `scholar` by primary key, then each one's authorships by the
- * `cwid` index.
- */
-export async function loadConnectionStageMix(
-  p: ReachParams,
-  cwids: readonly string[],
-): Promise<Map<string, StageMix>> {
-  const out = new Map<string, StageMix>();
-  if (cwids.length === 0) return out;
-  const mix = { ...stageMixParams(p, cwids[0], "T0"), people: [...cwids], stages: [] };
-  const rows = await db.read.$queryRaw<
-    { cwid: string; stage: string | null; confidence: string | null; n: Num }[]
-  >`
-    SELECT STRAIGHT_JOIN s.cwid AS cwid, p.translational_stage AS stage,
-           p.translational_stage_confidence AS confidence, COUNT(DISTINCT p.pmid) AS n
-      FROM scholar s
-      JOIN publication_author pa ON pa.cwid = s.cwid
-      JOIN publication p ON p.pmid = pa.pmid
-     WHERE ${policyScopeSql(mix)}
-       ${reachPubSql(mix)}
-     GROUP BY s.cwid, p.translational_stage, p.translational_stage_confidence`;
-  for (const r of rows) {
-    const key = stageKeyOf(r.stage, r.confidence);
-    if (key === "none") continue;
-    const m = out.get(r.cwid) ?? {};
-    out.set(r.cwid, m);
-    m[key] = (m[key] ?? 0) + Number(r.n);
-  }
-  return out;
-}
-
-/** Titles and journals for the papers on one page of a pairs list. Public
- *  facts about a paper, so not scoped. */
-export async function loadConnectionPapers(
-  pmids: readonly string[],
-): Promise<Map<string, { title: string; journal: string | null }>> {
-  if (pmids.length === 0) return new Map();
-  const rows = await db.read.$queryRaw<{ pmid: string; title: string; journal: string | null }[]>`
-    SELECT p.pmid, p.title, p.journal
-      FROM publication p
-     WHERE p.pmid IN (${Prisma.join([...pmids])})`;
-  return new Map(rows.map((r) => [r.pmid, { title: r.title, journal: r.journal }]));
-}
-
-// ---------------------------------------------------------------------------
-// Export
-// ---------------------------------------------------------------------------
-
-export const connectionsListLabel = (dir: ConnectionDir, name: string): string =>
-  dir === "cited" ? `Cite ${name}'s work` : `${name} cites`;
-
-/**
- * The Connections sheet and its Criteria rows, for `buildReachWorkbook`'s
- * `extra`: both directions, one row per pair of scholars, every row. A list
- * of scholars is a scholar export; this sheet falls under the same named
- * exception to the 50-scholar cap (`SCHOLAR_EXPORT_CAP`,
- * `lib/api/export-scholars.ts`) as report 27's People sheet (plan decision 3,
- * 2026-11-26, extended to this sheet by decision 9, 2026-11-28). The
- * exception covers the People and Connections sheets of report 27's download
- * route only. Name, CWID, org unit, person type, primary institution and the
- * counts, with the PMIDs behind each count; no contact details.
- */
-export function connectionsSheet(c: Extract<ReachConnections, { status: "ok" }>): {
-  addSheet: (wb: ExcelJS.Workbook) => void;
-  criteria: [string, string][];
-} {
-  const name = c.scholar.name;
-  return {
-    addSheet: (wb) => {
-      const ws = wb.addWorksheet("Connections");
-      ws.addRow([
-        "List",
-        "Name",
-        "CWID",
-        "Org unit",
-        "Person type",
-        "Primary institution",
-        "Citing papers",
-        "Cited papers",
-        "Citing PMIDs",
-        "Cited PMIDs",
-      ]);
-      boldRow(ws, 1);
-      ws.views = [{ state: "frozen", ySplit: 1 }];
-      for (const [i, w] of [24, 28, 10, 30, 22, 28, 12, 12, 40, 40].entries())
-        ws.getColumn(i + 1).width = w;
-      for (const dir of ["cited", "cites"] as const) {
-        for (const r of c[dir]) {
-          const cited = [...new Set(r.pairs.flatMap((x) => x.cited.map((y) => y.pmid)))];
-          ws.addRow([
-            connectionsListLabel(dir, name),
-            r.name,
-            r.cwid,
-            r.orgUnit,
-            r.personType,
-            r.institution,
-            r.papers,
-            cited.length,
-            r.pairs.map((x) => x.citing.pmid).join("; "),
-            cited.join("; "),
-          ]);
-        }
-      }
-    },
-    criteria: [
-      ["Connections scholar", `${name} (${c.scholar.cwid})`],
-      ["Connections rule", CONNECTIONS_RULE],
-      ["Connections filters", CONNECTIONS_FILTER_NOTE],
-      [
-        "Connections sheet",
-        `Lists all ${c.cited.length.toLocaleString()} colleagues who cite ${name}'s work and all ${c.cites.length.toLocaleString()} whose work ${name} cites, one row per pair, with no contact details. Citing papers is the count shown on the page. Like the People sheet, this sheet is exempt from the 50-person limit on scholar exports (decided 2026-11-28).`,
-      ],
-    ],
   };
 }
