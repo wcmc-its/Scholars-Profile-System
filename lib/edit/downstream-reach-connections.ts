@@ -445,6 +445,8 @@ export function stageMixParams(
     ctypes: [],
     includeOwn: false,
     showAll: true,
+    cby: null,
+    grp: null,
     sort: "cited",
     docSort: "papers",
     q: "",
