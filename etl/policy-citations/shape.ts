@@ -74,6 +74,8 @@ export interface PubmedSummary {
   issue?: string;
   pages?: string;
   articleids?: Array<{ idtype?: string; value?: string }>;
+  /** PubMed publication types ("Practice Guideline", "Journal Article", ...). */
+  pubtype?: string[];
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -130,6 +132,13 @@ export function typesOf(pmid: number, sets: TypeSets): PubmedTypes {
   return { guideline: sets.guideline.has(pmid), consensus: sets.consensus.has(pmid), review: sets.review.has(pmid) };
 }
 
+/** The `TYPE_TERMS` publication types, read off one ESummary record's `pubtype` instead of the harvested sets. */
+export function typesFromSummary(summary: PubmedSummary): PubmedTypes {
+  const has = (terms: string) =>
+    terms.split(" OR ").some((t) => summary.pubtype?.includes(t.replace(/\[pt\]$/, "")) ?? false);
+  return { guideline: has(TYPE_TERMS.guideline), consensus: has(TYPE_TERMS.consensus), review: has(TYPE_TERMS.review) };
+}
+
 /**
  * A citing PMID can carry several publication types. The strongest wins: a
  * guideline that is also a systematic review is a guideline. One exception
@@ -161,12 +170,14 @@ function typedLevel(t: PubmedTypes): Exclude<Level, "authority"> | null {
  *     the one-off reclassify.ts.
  *   - "workshop": workshop or symposium proceedings from any other issuer, or
  *     on PubMed, are not guidelines or policy. Not a citing document of any
- *     counted type.
+ *     counted type. Except a workshop's clinical guideline (`CLINICAL_AIM`,
+ *     `KEPT_WORKSHOPS`: the GOLD strategy, the hyperparathyroidism workshops).
  *   - "reporting": a reporting guideline or checklist (CONSORT, PRISMA, STROBE
  *     and the like) is not a clinical-practice guideline. Not a citing
  *     document of any counted type. Read only where the document would rank as
  *     a guideline, consensus statement or authority document: a systematic
- *     review about how well studies are reported is still a review.
+ *     review about how well studies are reported is still a review. Except
+ *     trial eligibility and response criteria (`TRIAL_CRITERIA`).
  *   - "ahrq-review": an AHRQ Bookshelf document framed as a systematic or
  *     evidence review is a systematic review (`review`), not an authority
  *     document. An AHRQ technology assessment not framed that way stays
@@ -199,9 +210,33 @@ const WORKSHOP = [
   new RegExp(`\\b${GATHERING}[\\s\u2014\u2013-]+(?:series )?(?:summary|in brief|proceedings)\\b`, "i"),
 ];
 const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?)\b/i;
+// Kept (decided 2026-11-29): a workshop that wrote a clinical guideline. The
+// title opens with how to diagnose, manage, treat or prevent a condition, and
+// the workshop is only where it was written: "Global strategy for the
+// diagnosis, management, and prevention of COPD. NHLBI/WHO ... (GOLD) Workshop
+// summary", "Diagnosis of asymptomatic primary hyperparathyroidism: proceedings
+// of the Fourth International Workshop". It has to OPEN the title: "Approaches
+// to the treatment of ...: a workshop summary" and "Research initiatives on
+// ..." are proceedings. Over every PubMed guideline and consensus statement
+// with a workshop or symposium in its title (968, 2026-11-29), this and
+// KEPT_WORKSHOPS below keep the GOLD guideline and the four hyperparathyroidism
+// workshop papers the rule hit, and nothing else.
+const CLINICAL_AIM =
+  /^(?:global strateg(?:y|ies) for (?:the )?|(?:the )?(?:medical |surgical )?)(?:diagnosis|management|treatment|prevention)\b/i;
+// Kept by name: the International Workshops on asymptomatic primary
+// hyperparathyroidism write that condition's guideline as a series of papers,
+// "proceedings of the Fourth International Workshop" each, and not every one
+// opens with its aim ("Current issues in the presentation of ...").
+const KEPT_WORKSHOPS = [/\bprimary hyperparathyroidism\b.*\binternational workshop\b/i];
 
-function isWorkshop(title: string): boolean {
-  return WORKSHOP.some((re) => re.test(title)) && !SAYS_GUIDANCE.test(title);
+/** Workshop or symposium proceedings (rule "workshop"), for any issuer but the National Academies. */
+export function isWorkshop(title: string): boolean {
+  return (
+    WORKSHOP.some((re) => re.test(title)) &&
+    !SAYS_GUIDANCE.test(title) &&
+    !CLINICAL_AIM.test(title) &&
+    !KEPT_WORKSHOPS.some((re) => re.test(title))
+  );
 }
 
 // A reporting guideline says how to write up RESEARCH; a guideline on how a
@@ -246,9 +281,23 @@ const REPORTING = [
 // Returning results to study participants or patients is research ethics, not
 // how research is written up.
 const RESULTS_TO = /\breporting (?:of )?(?:[\w-]+ ){0,4}results to\b/i;
+// Kept (decided 2026-11-29): criteria for clinical trials in a disease, who is
+// eligible and how response is judged, are that disease's clinical criteria,
+// even when the title also says how to report the trials: "Revised
+// recommendations of the International Working Group for Diagnosis,
+// Standardization of Response Criteria, Treatment Outcomes, and Reporting
+// Standards for Therapeutic Trials in Acute Myeloid Leukemia", "Eligibility and
+// outcomes reporting guidelines for clinical trials for patients in the state
+// of a rising prostate-specific antigen". Over every PubMed guideline and
+// consensus statement this rule removes (187 of 923 with a reporting word or a
+// guideline's name in the title, 2026-11-29), it keeps those two and nothing else.
+const TRIAL_CRITERIA = /\b(?:response criteria|eligibility)\b/i;
+const TRIALS = /\btrials?\b/i;
 
-function isReporting(title: string): boolean {
+/** A reporting guideline or checklist for research (rule "reporting"). */
+export function isReporting(title: string): boolean {
   if (RESULTS_TO.test(title)) return false;
+  if (TRIAL_CRITERIA.test(title) && TRIALS.test(title)) return false;
   if (REPORTING.some((re) => re.test(title))) return true;
   if (title === title.toUpperCase()) return false;
   for (const m of title.matchAll(REPORTING_NAMES)) {
@@ -352,6 +401,32 @@ export function reclassifyStored(doc: StoredDoc, types?: PubmedTypes): Reclassif
   });
   if (!rule || level === doc.level) return null;
   return { id: doc.id, externalId: doc.externalId, title: doc.title, from: doc.level, to: level, rule };
+}
+
+/**
+ * The rule that keeps a PubMed article out of etl:clinical-citations, or null.
+ * It is `classifyCitingDoc`'s own verdict, not a copy of its patterns: an
+ * article its types give a ranked level (guideline, consensus statement or
+ * review), left out because its title is a workshop's proceedings
+ * ("workshop") or a reporting guideline ("reporting"; never for a review).
+ * The same types as pass 1, from `typesOf` or `typesFromSummary`. So a document etl:policy-citations will not store does not
+ * come back as a clinical article. An article with no ranked type is never
+ * left out: a randomized trial of a reporting checklist is a clinical study.
+ */
+export function clinicalExclusion(title: string, types: PubmedTypes): CitingRule | null {
+  const { level, rule } = classifyCitingDoc({ source: "pubmed", title, issuingBody: null, types });
+  return level === null ? rule : null;
+}
+
+/**
+ * A row etl:clinical-citations stored as `clinical` that `clinicalExclusion`
+ * now leaves out, as a removal (`to: null`), or null. For the backfill only
+ * (store.ts `reclassify`); rows at any other level are `reclassifyStored`'s.
+ */
+export function excludedClinical(doc: StoredDoc, types: PubmedTypes): Reclassified | null {
+  if (doc.level !== "clinical" || doc.source !== "pubmed") return null;
+  const rule = clinicalExclusion(doc.title, types);
+  return rule ? { id: doc.id, externalId: doc.externalId, title: doc.title, from: doc.level, to: null, rule } : null;
 }
 
 /**

@@ -1,8 +1,9 @@
 /**
  * The citing-document classifier (`classifyCitingDoc`, etl/policy-citations/
  * shape.ts) against a labelled sample, so the 2026-11-29 rules cannot drift
- * silently: every title below is invented, and each is labelled with the
- * level it must get (null: not a citing document of any counted type) and the
+ * silently: every title below is invented, apart from the public guidelines
+ * kept by name (decided 2026-11-29, quoted as PubMed titles them), and each is
+ * labelled with the level it must get (null: not a citing document of any counted type) and the
  * rule that must fire. A change to the patterns that moves any of them fails
  * here.
  */
@@ -10,8 +11,11 @@ import { describe, expect, it } from "vitest";
 import {
   bookshelfDoc,
   classifyCitingDoc,
+  clinicalExclusion,
+  excludedClinical,
   pubmedLevel,
   reclassifyStored,
+  typesFromSummary,
   type CitingDocInput,
   type CitingRule,
   type Level,
@@ -478,6 +482,146 @@ const SAMPLES: Sample[] = [
     null,
   ],
 
+  // Kept (decided 2026-11-29): de-facto clinical guidelines and criteria the
+  // workshop and reporting rules would remove. Real titles, as PubMed has them.
+  [
+    pubmed(
+      "Global strategy for the diagnosis, management, and prevention of chronic obstructive pulmonary disease. NHLBI/WHO Global Initiative for Chronic Obstructive Lung Disease (GOLD) Workshop summary.",
+      { consensus: true, review: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Diagnosis of asymptomatic primary hyperparathyroidism: proceedings of the Fourth International Workshop.",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Current issues in the presentation of asymptomatic primary hyperparathyroidism: proceedings of the Fourth International Workshop.",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Medical management of primary hyperparathyroidism: proceedings of the fourth International Workshop on the Management of Asymptomatic Primary Hyperparathyroidism.",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "The surgical management of asymptomatic primary hyperparathyroidism: proceedings of the Fourth International Workshop.",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Guidelines for the management of asymptomatic primary hyperparathyroidism: summary statement from the Fourth International Workshop.",
+      { guideline: true, consensus: true },
+    ),
+    "consensus",
+    "guideline-and-consensus",
+  ],
+  [
+    pubmed(
+      "Revised recommendations of the International Working Group for Diagnosis, Standardization of Response Criteria, Treatment Outcomes, and Reporting Standards for Therapeutic Trials in Acute Myeloid Leukemia.",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed(
+      "Eligibility and outcomes reporting guidelines for clinical trials for patients in the state of a rising prostate-specific antigen: recommendations from the Prostate-Specific Antigen Working Group.",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed(
+      "Design and end points of clinical trials for patients with progressive prostate cancer and castrate levels of testosterone: recommendations of the Prostate Cancer Clinical Trials Working Group.",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed(
+      "Trial Design and Objectives for Castration-Resistant Prostate Cancer: Updated Recommendations From the Prostate Cancer Clinical Trials Working Group 3.",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  // The general rules behind those keeps, on invented titles: a workshop title
+  // that OPENS with a clinical aim, and trial eligibility or response criteria.
+  [
+    pubmed("Management of invented disease: proceedings of the second international workshop", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    book("Prevention of example infection: summary of a workshop", "WHO"),
+    "authority",
+    null,
+  ],
+  [
+    pubmed("Standardized response criteria and reporting standards for invented trials in example lymphoma", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  // ...which do not reopen the classes removed: an aim further into the title,
+  // another workshop series, eligibility outside trials, or a trial reporting
+  // guideline with no criteria are still removed.
+  [
+    pubmed("Approaches to the treatment of example syndrome: a workshop summary report", {
+      consensus: true,
+    }),
+    null,
+    "workshop",
+  ],
+  [
+    pubmed("Research priorities in the diagnosis of example disease: summary of a workshop", {
+      consensus: true,
+    }),
+    null,
+    "workshop",
+  ],
+  [
+    pubmed("Current issues in invented osteoporosis: proceedings of the Fourth International Workshop", {
+      consensus: true,
+    }),
+    null,
+    "workshop",
+  ],
+  [
+    pubmed("Reporting standards for eligibility in example cohort studies", { guideline: true }),
+    null,
+    "reporting",
+  ],
+  [
+    pubmed("Guidelines for reporting outcomes in invented trial protocols: the SPIRIT-Example extension", {
+      guideline: true,
+    }),
+    null,
+    "reporting",
+  ],
+
   // Not a citing document of any counted type, and no rule involved.
   [pubmed("An ordinary cohort study of example disease", {}), null, null],
   [book("A textbook chapter on example disease", null), null, null],
@@ -630,5 +774,66 @@ describe("reclassifyStored", () => {
         T({ guideline: true }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("the clinical import's exclusion is the classifier's", () => {
+  it("reads the TYPE_TERMS publication types off an ESummary record", () => {
+    expect(typesFromSummary({ pubtype: ["Journal Article", "Practice Guideline"] })).toEqual(T({ guideline: true }));
+    expect(
+      typesFromSummary({ pubtype: ["Consensus Development Conference, NIH", "Meta-Analysis"] }),
+    ).toEqual(T({ consensus: true, review: true }));
+    expect(typesFromSummary({ pubtype: ["Randomized Controlled Trial"] })).toEqual(T({}));
+    expect(typesFromSummary({})).toEqual(T({}));
+  });
+
+  it("leaves out exactly what classifyCitingDoc leaves out by a title rule", () => {
+    for (const [input, level, rule] of SAMPLES) {
+      if (input.source !== "pubmed") continue;
+      expect(clinicalExclusion(input.title, input.types!)).toBe(level === null ? rule : null);
+    }
+  });
+
+  it("never leaves out a clinical study with no ranked type, nor a workshop's guideline", () => {
+    const workshop = "Example therapy research priorities: summary of a workshop";
+    const reporting = "CONSORT 2030 statement: updated guidelines for reporting imaginary trials";
+    expect(clinicalExclusion(workshop, T({ guideline: true }))).toBe("workshop");
+    expect(clinicalExclusion(reporting, T({ guideline: true }))).toBe("reporting");
+    expect(clinicalExclusion(workshop, T({}))).toBeNull();
+    expect(clinicalExclusion(reporting, T({}))).toBeNull();
+    // A systematic review of reporting is a review; a workshop-titled review is still proceedings.
+    expect(clinicalExclusion(reporting, T({ review: true }))).toBeNull();
+    expect(clinicalExclusion(workshop, T({ review: true }))).toBe("workshop");
+    expect(
+      clinicalExclusion(
+        "Diagnosis of asymptomatic primary hyperparathyroidism: proceedings of the Fourth International Workshop.",
+        T({ consensus: true }),
+      ),
+    ).toBeNull();
+  });
+
+  it("excludedClinical removes only clinical PubMed rows", () => {
+    const row = {
+      id: 7,
+      source: "pubmed",
+      externalId: "7",
+      title: "X: proceedings of a workshop",
+      level: "clinical",
+      issuingBody: null,
+    };
+    expect(excludedClinical(row, T({ guideline: true }))).toEqual({
+      id: 7,
+      externalId: "7",
+      title: row.title,
+      from: "clinical",
+      to: null,
+      rule: "workshop",
+    });
+    expect(excludedClinical(row, T({}))).toBeNull();
+    expect(excludedClinical({ ...row, title: "A randomized trial of example therapy" }, T({ guideline: true }))).toBeNull();
+    for (const level of ["guideline", "consensus", "trial", "patent"]) {
+      expect(excludedClinical({ ...row, level }, T({ guideline: true }))).toBeNull();
+    }
+    expect(excludedClinical({ ...row, source: "bookshelf" }, T({ guideline: true }))).toBeNull();
   });
 });

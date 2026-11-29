@@ -7,11 +7,12 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
-import { CLINICAL_COUNT_SQL } from "../clinical-citations/shape";
+import { CLINICAL_COUNT_SQL, CLINICAL_LEVEL } from "../clinical-citations/shape";
 import { harvestPmids } from "./ncbi";
 import {
   authorityBodies,
   CITING_RULES,
+  excludedClinical,
   reclassifyStored,
   TYPE_TERMS,
   typesOf,
@@ -54,6 +55,30 @@ export function storedRanked(source: "pubmed" | "bookshelf"): Promise<StoredDoc[
   });
 }
 
+/** Rows read per query from the clinical articles (some 445,000, with their titles). */
+const CLINICAL_PAGE = 20_000;
+
+/** The `clinical` rows (etl:clinical-citations) that `excludedClinical` removes. Reads only. */
+async function excludedClinicalRows(sets: TypeSets): Promise<{ stored: number; excluded: Reclassified[] }> {
+  const excluded: Reclassified[] = [];
+  let stored = 0;
+  for (let after = 0; ; ) {
+    const page = await db.write.citingDocument.findMany({
+      where: { source: "pubmed", level: CLINICAL_LEVEL, id: { gt: after } },
+      select: { id: true, source: true, externalId: true, title: true, level: true, issuingBody: true },
+      orderBy: { id: "asc" },
+      take: CLINICAL_PAGE,
+    });
+    stored += page.length;
+    for (const d of page) {
+      const c = excludedClinical(d, typesOf(Number(d.externalId), sets));
+      if (c) excluded.push(c);
+    }
+    if (page.length < CLINICAL_PAGE) return { stored, excluded };
+    after = page[page.length - 1].id;
+  }
+}
+
 /**
  * Write `reclassifyStored` changes: retype each row, or remove a row the rules
  * exclude together with its links. Only `publication_citing_document`
@@ -61,7 +86,8 @@ export function storedRanked(source: "pubmed" | "bookshelf"): Promise<StoredDoc[
  * so a removed document takes nothing else with it. The links are deleted
  * explicitly anyway, then a document only once none is left. A row moved off
  * `authority` loses its issuing body (see `bookshelfDoc`). Rollups are the
- * caller's: run `rollup()` after. Only the backfill calls this (`reclassify`):
+ * caller's: run `rollup()` after. `excludedClinical` removals go through here
+ * the same way. Only the backfill calls this (`reclassify`):
  * the weekly ETL never removes or retypes a stored row by a rule, apart from
  * deleting National Academies meeting records (`pruneMeetingRecords`, index.ts).
  */
@@ -176,6 +202,14 @@ export async function rollup(): Promise<void> {
  * the links and papers each reaches and a sample of titles, and writes
  * nothing. With `apply` it writes the changes and recomputes the rollups.
  *
+ * It also removes the `clinical` rows (etl:clinical-citations) the same rules
+ * leave out (`excludedClinical`: typed at a ranked level, titled as a
+ * workshop's proceedings or a reporting guideline), reported on
+ * lines of their own ("== clinical workshop", "== clinical reporting") and
+ * counted in the totals. The clinical import stores none of these from now on
+ * (`clinicalDoc`), so once removed they stay out. The rollup recomputes
+ * `clinical_cite_count` with the rest.
+ *
  * National Academies meeting records (rule "meeting-record") are not the
  * backfill's: every ETL run deletes them (`pruneMeetingRecords`, index.ts).
  * They are counted on a line of their own, outside the totals, and never
@@ -185,7 +219,7 @@ export async function reclassify(opts: {
   apply: boolean;
   sample: number;
   log?: (line: string) => void;
-}): Promise<{ changes: Reclassified[]; pruned: Reclassified[] }> {
+}): Promise<{ changes: Reclassified[]; pruned: Reclassified[]; clinical: Reclassified[] }> {
   const log = opts.log ?? ((line: string) => console.log(line));
   const sets = await harvestTypeSets();
   log(
@@ -207,6 +241,8 @@ export async function reclassify(opts: {
     }
     log(`${source}: ${stored.length} documents at a ranked level, ${n} to change.`);
   }
+  const { stored: clinicalStored, excluded: clinical } = await excludedClinicalRows(sets);
+  log(`clinical: ${clinicalStored} clinical articles stored, ${clinical.length} to remove.`);
 
   if (pruned.length > 0) {
     const { links, papers } = await reach(pruned.map((c) => c.id));
@@ -235,16 +271,24 @@ export async function reclassify(opts: {
       }
     }
   }
-  log(`\n${changes.length} documents to change; ${allPapers.size} papers' rollups can move.`);
+  for (const rule of ["workshop", "reporting"] as const) {
+    const of = clinical.filter((c) => c.rule === rule);
+    const { links, papers } = await reach(of.map((c) => c.id));
+    for (const p of papers) allPapers.add(p);
+    log(`\n== clinical ${rule}: ${of.length} documents, ${links} links, ${papers.size} papers`);
+    if (of.length > 0) log(`   clinical -> removed: ${of.length}`);
+    for (const c of of.slice(0, opts.sample)) log(`     - [${c.externalId}] ${c.title.slice(0, 160)}`);
+  }
+  log(`\n${changes.length + clinical.length} documents to change; ${allPapers.size} papers' rollups can move.`);
 
   if (!opts.apply) {
     log("Dry run: nothing written. Re-run with --apply to write.");
-    return { changes, pruned };
+    return { changes, pruned, clinical };
   }
-  const r = await applyReclassified(changes);
+  const r = await applyReclassified([...changes, ...clinical]);
   log(`Applied: ${r.retyped} retyped, ${r.removed} removed with ${r.linksRemoved} links.`);
   await rollup();
-  return { changes, pruned };
+  return { changes, pruned, clinical };
 }
 
 /** Links and distinct papers per citing document id (read only). */

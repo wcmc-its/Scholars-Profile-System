@@ -40,8 +40,17 @@
  * the first load is a hand run with a long budget, repeated until it reports
  * nothing waiting. Counts are short until then.
  *
+ * Left out, never stored: an article etl:policy-citations' rules leave out
+ * (`clinicalDoc`, `clinicalExclusion`: typed at a ranked level, titled as a
+ * workshop's proceedings or a reporting guideline), so
+ * a document removed from the ranked levels does not come back as a clinical
+ * article. One stored before that rule keeps getting links here until the
+ * backfill (etl/policy-citations/reclassify.ts) removes it.
+ *
  * // ponytail: nothing is ever removed, as in etl:policy-citations. A citation
  * // iCite later drops, or an article it stops flagging as clinical, stays.
+ * // ponytail: an article left out is never stored, so it is "new" and its
+ * // summary is fetched again every run, as in etl:policy-citations' pass 1.
  * // ponytail: every confirmed authorship is read to flag own work, also on a
  * // `--pmids` spot check. Narrow it to the PMIDs in play if that read grows.
  *

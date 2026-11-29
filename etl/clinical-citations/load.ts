@@ -28,7 +28,16 @@ export type ClinicalSources = {
 export type ClinicalSummary = {
   /** Citation links the source holds for these publications. */
   links: number;
-  citing: { stored: number; atAnotherLevel: number; fresh: number; fetched: number; noRecord: number; waiting: number };
+  citing: {
+    stored: number;
+    atAnotherLevel: number;
+    fresh: number;
+    fetched: number;
+    noRecord: number;
+    /** Fetched, and left out by etl:policy-citations' rules (`clinicalDoc`): never stored. */
+    excluded: number;
+    waiting: number;
+  };
   linksAdded: number;
   ownWork: number;
   rollup: number;
@@ -75,7 +84,7 @@ export async function loadClinicalCitations(
 
   const summary: ClinicalSummary = {
     links: scanned,
-    citing: { stored: 0, atAnotherLevel: 0, fresh: 0, fetched: 0, noRecord: 0, waiting: 0 },
+    citing: { stored: 0, atAnotherLevel: 0, fresh: 0, fetched: 0, noRecord: 0, excluded: 0, waiting: 0 },
     linksAdded: 0,
     ownWork: 0,
     rollup: 0,
@@ -175,7 +184,9 @@ export async function loadClinicalCitations(
         asked += batch.length;
         for (const p of batch) {
           const s = records.get(String(p));
-          if (s) docs.push(clinicalDoc(p, s));
+          const doc = s && clinicalDoc(p, s);
+          if (doc) docs.push(doc);
+          else if (s) summary.citing.excluded++;
           else summary.citing.noRecord++;
         }
       }
@@ -251,7 +262,8 @@ export async function loadClinicalCitations(
        SET p.clinical_cite_count = COALESCE(x.cc, 0)
      WHERE p.clinical_cite_count <> COALESCE(x.cc, 0)`;
   console.log(
-    `Written: ${summary.citing.fetched} citing articles added (${summary.citing.noRecord} with no PubMed record), ` +
+    `Written: ${summary.citing.fetched} citing articles added (${summary.citing.noRecord} with no PubMed record, ` +
+      `${summary.citing.excluded} left out as workshop proceedings or reporting guidelines), ` +
       `${summary.linksAdded} links added, ${summary.ownWork} links are the authors' own work ` +
       `(${toFlag.length} newly flagged, ${lapsed.length} no longer); ` +
       `clinical_cite_count changed on ${summary.rollup} publications.`,
