@@ -15,10 +15,17 @@
  * filter change does not run it again. It is scoped to the viewer, so it is
  * not part of the report model or the Word document.
  *
- * `part=citing&level=<level>[&body=<health authority>]` answers `{ docs, total }`:
- * the citing documents behind one Citing documents count of the tab, inside
- * the same filters (`loadCitingDocuments`). Asked for when a count is opened,
- * so the report does not ship every document.
+ * `part=citing&level=<level>[&body=<health authority>][&offset=&sort=&q=]`
+ * answers `{ docs, total }`: one page of the citing documents behind one Citing
+ * documents count of the tab, inside the same filters, each with the articles
+ * it cites (`loadCitingDocuments`). `sort` is newest (default), oldest or
+ * title; `q` searches titles. Asked for when the count panel opens and as it
+ * scrolls, so the report does not ship every document.
+ *
+ * `part=cited&level=<Downstream impact row>&pmids=<a,b,…>` answers
+ * `{ notable }`: each listed article's most notable citing document of that
+ * row's type, report 27's pick (`loadCitedNotable`), for the count panel's
+ * "Cited by" lines; at most one page of PMIDs, and only articles the row lists.
  *
  * Auth + targeting mirror `GET /api/edit/cv/outline` exactly: `?cwid=` defaults
  * to the session cwid, and a foreign target is gated by the SAME
@@ -29,9 +36,21 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
-import { isBibliometricsEnabled, isCitingLevel, parseBibliometricsFilters } from "@/lib/edit/bibliometrics";
+import {
+  CITED_PMIDS_MAX,
+  isBibliometricsEnabled,
+  isCitingLevel,
+  isImpactKey,
+  parseBibliometricsFilters,
+  parsePanelSort,
+} from "@/lib/edit/bibliometrics";
 import { buildBibliometricsDocx } from "@/lib/edit/bibliometrics-docx";
-import { loadBibliometrics, loadBibliometricsReport, loadCitingDocuments } from "@/lib/edit/bibliometrics-loader";
+import {
+  loadBibliometrics,
+  loadBibliometricsReport,
+  loadCitedNotable,
+  loadCitingDocuments,
+} from "@/lib/edit/bibliometrics-loader";
 import { buildBibliometricsWorkbook, loadCitingDocRows } from "@/lib/edit/bibliometrics-xlsx";
 import { patentReportHref } from "@/lib/edit/bibliometrics-patents";
 import { isTranslationalPortfolioReportEnabled } from "@/lib/edit/translational-portfolio-report";
@@ -87,9 +106,29 @@ export async function GET(request: NextRequest): Promise<Response> {
     const level = params.get("level");
     if (!isCitingLevel(level)) return editError(400, "invalid_level", "level");
     try {
-      const out = await loadCitingDocuments(targetCwid, parseBibliometricsFilters(params), level, params.get("body"));
+      const offset = Number(params.get("offset") ?? 0);
+      const out = await loadCitingDocuments(targetCwid, parseBibliometricsFilters(params), level, params.get("body"), {
+        offset: Number.isInteger(offset) && offset >= 0 && offset <= 1_000_000 ? offset : 0,
+        sort: parsePanelSort(params.get("sort")),
+        q: (params.get("q") ?? "").trim().slice(0, 200),
+      });
       if (!out) return editError(404, "scholar_not_found", "cwid");
       return editOk(out);
+    } catch (err) {
+      logEditFailure(PATH, err);
+      return editError(500, "read_failed");
+    }
+  }
+
+  if (params.get("part") === "cited") {
+    const level = params.get("level");
+    if (!isImpactKey(level)) return editError(400, "invalid_level", "level");
+    const pmids = (params.get("pmids") ?? "").split(",").filter((p) => /^\d{1,16}$/.test(p));
+    if (pmids.length === 0 || pmids.length > CITED_PMIDS_MAX) return editError(400, "invalid_pmids", "pmids");
+    try {
+      const notable = await loadCitedNotable(targetCwid, parseBibliometricsFilters(params), level, pmids);
+      if (!notable) return editError(404, "scholar_not_found", "cwid");
+      return editOk({ notable });
     } catch (err) {
       logEditFailure(PATH, err);
       return editError(500, "read_failed");

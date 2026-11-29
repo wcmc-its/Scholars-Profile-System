@@ -6,7 +6,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ identity: vi.fn(), authz: vi.fn(), load: vi.fn(), docx: vi.fn(), patentHref: vi.fn(), reach: vi.fn(), connections: vi.fn(), citing: vi.fn() }));
+const h = vi.hoisted(() => ({ identity: vi.fn(), authz: vi.fn(), load: vi.fn(), docx: vi.fn(), patentHref: vi.fn(), reach: vi.fn(), connections: vi.fn(), citing: vi.fn(), cited: vi.fn() }));
 vi.mock("@/lib/edit/request", async () => {
   const { NextResponse } = await import("next/server");
   return {
@@ -18,7 +18,11 @@ vi.mock("@/lib/edit/request", async () => {
 });
 vi.mock("@/lib/edit/overview-authz", () => ({ authorizeCvExport: h.authz }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: vi.fn() }));
-vi.mock("@/lib/edit/bibliometrics-loader", () => ({ loadBibliometricsReport: h.load, loadCitingDocuments: h.citing }));
+vi.mock("@/lib/edit/bibliometrics-loader", () => ({
+  loadBibliometricsReport: h.load,
+  loadCitingDocuments: h.citing,
+  loadCitedNotable: h.cited,
+}));
 vi.mock("@/lib/edit/bibliometrics-docx", () => ({ buildBibliometricsDocx: h.docx }));
 vi.mock("@/lib/edit/bibliometrics-patents", () => ({ patentReportHref: h.patentHref }));
 vi.mock("@/lib/edit/downstream-reach-entry", () => ({ loadScholarReach: h.reach, loadScholarConnections: h.connections }));
@@ -418,16 +422,57 @@ describe("GET /api/edit/bibliometrics", () => {
     h.docx.mockResolvedValue(Buffer.from("docx"));
     h.reach.mockResolvedValue(null);
     h.connections.mockResolvedValue(null);
-    h.citing.mockResolvedValue({ docs: [{ id: 7, title: "An invented guideline", url: null, year: 2023, source: "WHO" }], total: 1 });
+    h.citing.mockResolvedValue({ docs: [DOC], total: 1 });
+    h.cited.mockResolvedValue({ "90000101": LINE });
   });
+  const LINE = { kind: "Health authority report", ref: "WHO", facts: null, year: 2023, title: "An invented guideline", url: null };
+  const DOC = { id: 7, ...LINE, pmids: ["90000101"] };
+  const FIRST_PAGE = { offset: 0, sort: "newest", q: "" };
 
   it("part=citing answers one level's citing documents, inside the filters, and never loads the report", async () => {
     const res = await get("cwid=zzz9002&part=citing&level=authority&body=WHO&authorship=lead&from=2018");
-    expect(await res.json()).toEqual({ ok: true, docs: [{ id: 7, title: "An invented guideline", url: null, year: 2023, source: "WHO" }], total: 1 });
-    expect(h.citing).toHaveBeenCalledWith("zzz9002", { authorship: "lead", yearFrom: 2018, yearTo: null }, "authority", "WHO");
+    expect(await res.json()).toEqual({ ok: true, docs: [DOC], total: 1 });
+    expect(h.citing).toHaveBeenCalledWith("zzz9002", { authorship: "lead", yearFrom: 2018, yearTo: null }, "authority", "WHO", FIRST_PAGE);
     expect(h.load).not.toHaveBeenCalled();
     await get("part=citing&level=trial");
-    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", { authorship: "all", yearFrom: null, yearTo: null }, "trial", null);
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", { authorship: "all", yearFrom: null, yearTo: null }, "trial", null, FIRST_PAGE);
+  });
+
+  it("part=citing passes the page, order and search on, and drops a stray value", async () => {
+    await get("part=citing&level=review&offset=200&sort=title&q=%20heart%20");
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", null, { offset: 200, sort: "title", q: "heart" });
+    await get("part=citing&level=review&offset=-5&sort=bogus");
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", null, FIRST_PAGE);
+    await get("part=citing&level=review&offset=1.5");
+    expect(h.citing).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "review", null, FIRST_PAGE);
+  });
+
+  it("part=cited answers each article's Cited by line, for one row and one page of PMIDs", async () => {
+    const res = await get("cwid=zzz9002&part=cited&level=trial&pmids=90000101,90000102&authorship=lead");
+    expect(await res.json()).toEqual({ ok: true, notable: { "90000101": LINE } });
+    expect(h.cited).toHaveBeenCalledWith("zzz9002", { authorship: "lead", yearFrom: null, yearTo: null }, "trial", [
+      "90000101",
+      "90000102",
+    ]);
+    expect(h.load).not.toHaveBeenCalled();
+    // Patents too: their row lists articles.
+    await get("part=cited&level=patent&pmids=90000101,x1");
+    expect(h.cited).toHaveBeenLastCalledWith("zzz9001", expect.anything(), "patent", ["90000101"]);
+  });
+
+  it("part=cited refuses an unknown row, no PMIDs or more than a page, behind the same target check", async () => {
+    const many = Array.from({ length: 101 }, (_, i) => String(90000000 + i)).join(",");
+    for (const qs of ["part=cited&pmids=1", "part=cited&level=bogus&pmids=1", "part=cited&level=trial", `part=cited&level=trial&pmids=${many}`]) {
+      expect((await get(qs)).status).toBe(400);
+    }
+    h.authz.mockResolvedValue({ ok: false, reason: "not_self" });
+    expect((await get("cwid=zzz9002&part=cited&level=trial&pmids=1")).status).toBe(403);
+    expect(h.cited).not.toHaveBeenCalled();
+    h.authz.mockResolvedValue({ ok: true, viaUnitAdminUnit: null });
+    h.cited.mockResolvedValueOnce(null);
+    expect((await get("part=cited&level=trial&pmids=1")).status).toBe(404);
+    h.cited.mockRejectedValueOnce(new Error("boom"));
+    expect((await get("part=cited&level=trial&pmids=1")).status).toBe(500);
   });
 
   it("part=citing refuses an unknown level, and sits behind the same target check", async () => {
