@@ -47,6 +47,7 @@ import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import {
   buildReachWorkbook,
   canViewDownstreamReachReport,
+  loadPeopleOutsideTypes,
   DEFAULT_STAGES,
   describeReachCriteria,
   isDownstreamReachReportEnabled,
@@ -81,6 +82,7 @@ import {
   reachChips,
   reachLinks,
   reachPubSql,
+  reachPos,
   reachQueryString,
   reachTypeOfLevel,
   resolveReachParams,
@@ -121,10 +123,11 @@ import {
   REACH_REPORT_PATH,
   SCHOLAR_REACH_NOTE,
   scholarReachParams,
+  scholarSharedParams,
 } from "@/lib/edit/downstream-reach-entry";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import { PATENT_SOURCES } from "@/lib/edit/patent-citations-report";
-import { POLICY_CITATIONS_ACCESS_RULE } from "@/lib/edit/policy-citations-report";
+import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql } from "@/lib/edit/policy-citations-report";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
 import { REPORTS } from "@/lib/edit/report-registry";
 import { parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
@@ -148,7 +151,8 @@ const units = (over: Record<string, { code: string }[]> = {}) => ({
 // ---------------------------------------------------------------------------
 
 /** `org`: the primary affiliation (`primary_org_code`). */
-type Scholar = { cwid: string; name: string; dept: string; org?: string; active: boolean };
+/** `role` is the person type (`role_category`); full-time faculty when absent. */
+type Scholar = { cwid: string; name: string; dept: string; org?: string; role?: string; active: boolean };
 type Doc = { id: number; level: string; dedupKey: string; year: number | null; title: string; application?: boolean };
 type Pub = {
   pmid: string;
@@ -165,6 +169,8 @@ const SCHOLARS: Scholar[] = [
   { cwid: "bbb1002", name: "Ben Sample", dept: "N2", org: "INST2", active: true },
   { cwid: "ccc1003", name: "Cy Former", dept: "N1", active: false },
   { cwid: "ddd1004", name: "Di Placeholder", dept: "N2", active: true },
+  // A postdoc: outside the report's full-time faculty default.
+  { cwid: "eee1005", name: "Eve Postdoc", dept: "N2", role: "postdoc", active: true },
 ];
 const DOCS: Doc[] = [
   { id: 1, level: "clinical", dedupKey: "trial of an example 2022", year: 2022, title: "A trial of an example" },
@@ -207,6 +213,8 @@ const PUBS: Pub[] = [
   // Three first-author papers for a second person, two of them cited.
   { pmid: "113", year: 2022, stage: "T0", confidence: "high", authors: [{ cwid: "bbb1002", position: "first" }], links: [{ doc: 10 }] },
   { pmid: "114", year: 2024, stage: "T1", confidence: "high", authors: [{ cwid: "bbb1002", position: "last" }], links: [{ doc: 10 }, { doc: 3 }] },
+  // A postdoc's paper: in the default stages and years, out of the default person type.
+  { pmid: "115", year: 2025, stage: "T1", confidence: "high", authors: [{ cwid: "eee1005", position: "first" }], links: [{ doc: 10 }] },
 ];
 
 const fx = { scholars: SCHOLARS, docs: DOCS, pubs: PUBS };
@@ -240,6 +248,7 @@ function matchingAuthors(pub: Pub, p: ReachParams, positions = p.positions, peop
     if (p.scope !== null && !inUnits(s, p.scope)) return false;
     if (p.units.length > 0 && !inUnits(s, p.units)) return false;
     if (p.inst !== null && (s.org ?? "INST1") !== p.inst) return false;
+    if (p.types.length > 0 && !p.types.includes(s.role ?? "full_time_faculty")) return false;
     if (people.length > 0 && !people.includes(a.cwid)) return false;
     return positions.length === 0 || positions.includes(a.position);
   });
@@ -503,9 +512,9 @@ afterEach(() => vi.unstubAllEnvs());
 // ---------------------------------------------------------------------------
 
 describe("parseReachParams", () => {
-  it("a bare URL: T0 and T1 papers since 2020, all five citing types, own work left out", () => {
+  it("a bare URL: full-time faculty, T0 and T1 papers since 2020, all five citing types, own work left out", () => {
     expect(parse()).toEqual({
-      types: [],
+      types: ["full_time_faculty"],
       units: [],
       people: [],
       positions: [],
@@ -622,18 +631,53 @@ describe("parseReachParams", () => {
     expect(flat(reachPubSql(p)).text).toContain("AND 1 = 0");
   });
 
-  it("the query string round-trips, always carries basis and stage, and carries page only when asked", () => {
+  it("the query string round-trips, always carries type, basis and stage, and carries page only when asked", () => {
     const qs =
-      "unit=dept%3AN1&person=aaa1001&pos=first&stage=T0&stage=none&ctype=clinical&own=in&area=area_a&basis=cy&from=2015" +
+      "type=postdoc&unit=dept%3AN1&person=aaa1001&pos=first&stage=T0&stage=none&ctype=clinical&own=in&area=area_a&basis=cy&from=2015" +
       "&pmid=101&doc=7&doc=3&show=all&view=documents&sort=year&dsort=recent&q=kinase";
     const p = parse(`${qs}&page=3`);
     expect(reachQueryString(p)).toBe(qs);
     expect(reachQueryString(p, { page: 3 })).toBe(`${qs}&page=3`);
     expect(parse(reachQueryString(p, { page: 3 }))).toEqual(p);
     // Never bare: a link built here does not fall back to the bare-URL years.
-    expect(reachQueryString(parse())).toBe("stage=T0&stage=T1&basis=cy&from=2020");
-    expect(reachQueryString(parse("stage=any"))).toBe("stage=any&basis=cy");
+    expect(reachQueryString(parse())).toBe("type=full_time_faculty&stage=T0&stage=T1&basis=cy&from=2020");
+    expect(reachQueryString(parse("stage=any"))).toBe("type=full_time_faculty&stage=any&basis=cy");
     expect(parse(reachQueryString(parse("stage=any"))).stages).toEqual([]);
+    // Every person type is said out loud, so it does not read back as the default.
+    expect(reachQueryString(parse("type=any&stage=any"))).toBe("type=any&stage=any&basis=cy");
+    expect(parse(reachQueryString(parse("type=any&stage=any"))).types).toEqual([]);
+  });
+
+  it("person type defaults to full-time faculty; type=any is every type; a URL that names types keeps them", () => {
+    // No `type` at all, bare or not: the default.
+    expect(parse().types).toEqual(["full_time_faculty"]);
+    expect(parse("unit=dept%3AN1&basis=cy").types).toEqual(["full_time_faculty"]);
+    expect(parse("person=aaa1001").types).toEqual(["full_time_faculty"]);
+    // type=any (older links: the retired All box), alone or with the boxes it ticked.
+    expect(parse("type=any").types).toEqual([]);
+    expect(parse("type=any&type=postdoc&type=full_time_faculty").types).toEqual([]);
+    // Old links that named their types.
+    expect(parse("type=postdoc").types).toEqual(["postdoc"]);
+    expect(parse("type=postdoc&type=voluntary_faculty").types).toEqual(["postdoc", "voluntary_faculty"]);
+    expect(parse("type=full_time_faculty").types).toEqual(["full_time_faculty"]);
+    // The rail's empty marker (`TYPE_SENT`): an emptied group (no JS) is every
+    // type; beside ticked boxes it is dropped.
+    expect(parse("type=&stage=any&basis=cy").types).toEqual([]);
+    expect(parse("type=&type=postdoc").types).toEqual(["postdoc"]);
+    // The default is the default; every type is not.
+    expect(isReachDefault(parse())).toBe(true);
+    expect(isReachDefault(parse("type=full_time_faculty&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(true);
+    expect(isReachDefault(parse("type=any&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(false);
+    expect(isReachDefault(parse("type=postdoc&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(false);
+    // The scope narrows by it: the person filter's role-category clause.
+    expect(flat(policyScopeSql(parse())).values).toContain("full_time_faculty");
+    expect(flat(policyScopeSql(parse("type=any"))).values).not.toContain("full_time_faculty");
+  });
+
+  it("the D3 baseline keeps the person type, default or picked", () => {
+    expect(reachBaselineParams(parse("area=area_a")).types).toEqual(["full_time_faculty"]);
+    expect(reachBaselineParams(parse("area=area_a&type=postdoc")).types).toEqual(["postdoc"]);
+    expect(reachBaselineParams(parse("area=area_a&type=any")).types).toEqual([]);
   });
 
   it("a stage counts only under the display rule; everything else is No stage", () => {
@@ -844,10 +888,29 @@ describe("where the counts come from", () => {
     expect(values).toEqual(expect.arrayContaining(["N1", "INST2"]));
   });
 
+  it("the chosen people a person type leaves out: one query, inside the viewer's units, none without a person and a type", async () => {
+    h.queryRaw.mockClear();
+    expect(await loadPeopleOutsideTypes({ ...parse(), scope: null })).toEqual([]);
+    expect(await loadPeopleOutsideTypes({ ...parse("person=aaa1001&type=any"), scope: null })).toEqual([]);
+    expect(calls()).toHaveLength(0);
+    h.queryRaw.mockImplementationOnce(async () => [{ cwid: "aaa1002" }]);
+    const p = { ...parse("person=aaa1001&person=aaa1002"), scope: ["dept:N1"] };
+    expect(await loadPeopleOutsideTypes(p)).toEqual(["aaa1002"]);
+    const { text, values } = calls().at(-1)!;
+    expect(text).toContain("s.role_category IS NULL OR s.role_category NOT IN (?)");
+    expect(text).toContain("s.deleted_at IS NULL");
+    expect(values).toEqual(expect.arrayContaining(["aaa1001", "aaa1002", "full_time_faculty", "N1"]));
+  });
+
   it("the baseline keeps the primary affiliation, and its label names it", () => {
     const p = { ...parse("area=area_a&inst=INST2"), scope: null };
     expect(reachBaselineParams(p)).toMatchObject({ areas: [], units: [], inst: "INST2" });
-    expect(reachBaselineLabel(p)).toBe("INST2 overall");
+    // The default person type rides along, and the label names it too.
+    expect(reachBaselineLabel(p)).toBe("INST2 overall, full-time faculty");
+    expect(reachBaselineLabel({ ...p, types: [] })).toBe("INST2 overall");
+    expect(reachBaselineLabel({ scope: null, inst: null, types: ["full_time_faculty", "postdoc"] })).toBe(
+      "WCM overall, 2 person types",
+    );
     expect(reachBaselineLabel({ scope: null, inst: null })).toBe("WCM overall");
     expect(reachBaselineLabel({ scope: ["dept:N1"], inst: "INST2" })).toBe("All your units at INST2");
     expect(reachBaselineLabel({ scope: ["dept:N1"], inst: null })).toBe("All your units");
@@ -1187,11 +1250,13 @@ describe("the fixture, read through the loaders", () => {
     expect(data.people!.map((r) => [r.cwid, r.papers])).toEqual([["aaa1001", 4]]);
     expect(data.people![0]).toMatchObject({ name: "Ada Example", clinical: 2, trial: 1, policy: 1, review: 2, patent: 3 });
     expect(peoplePositions(parse())).toEqual(["first", "last"]);
-    expect(peoplePositions(parse("pos=last&pos=middle"))).toEqual(["last"]);
-    // Middle authors only: nobody qualifies, and no query is needed to say so.
-    expect(peoplePositions(parse("pos=middle"))).toBeNull();
+    expect(peoplePositions(parse("pos=last"))).toEqual(["last"]);
+    // An old link's list with middle in it is read as any position (`reachPos`).
+    expect(peoplePositions(parse("pos=last&pos=middle"))).toEqual(["first", "last"]);
+    // Middle authors only (no URL says it now): nobody qualifies, and no query is needed to say so.
+    expect(peoplePositions({ positions: ["middle"] })).toBeNull();
     h.queryRaw.mockClear();
-    expect(await loadReachPeople({ ...parse("pos=middle"), scope: null })).toEqual([]);
+    expect(await loadReachPeople({ ...parse(), positions: ["middle"], scope: null })).toEqual([]);
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
@@ -1690,7 +1755,7 @@ describe("systematic reviews are a citing type of their own (plan decision 10)",
     const old = parse("ctype=policy&stage=T0&stage=T1&from=2020");
     expect(old.ctypes).toEqual(["policy"]);
     expect(tickedTypes(old)).toEqual(["policy"]);
-    expect(reachQueryString(old)).toBe("stage=T0&stage=T1&ctype=policy&basis=cy&from=2020");
+    expect(reachQueryString(old)).toBe("type=full_time_faculty&stage=T0&stage=T1&ctype=policy&basis=cy&from=2020");
     const { data } = await open("ctype=policy&stage=T0&stage=T1&from=2020");
     expect(data.pubs.map((r) => r.pmid)).toEqual(["102"]);
     // `review` is a value of its own and round-trips; no ctype is all five.
@@ -1858,6 +1923,7 @@ describe("scope narrowing", () => {
     expect(chips[0]).toEqual({ group: "Unit", value: "Department of Examples", removeQuery: null });
     expect(chips.map((c) => `${c.group}: ${c.value}`)).toEqual([
       "Unit: Department of Examples",
+      "Person type: Full-time faculty",
       "Stage: T0 · Basic research",
       "Citing type: Patents",
       "Authors' own work: Included",
@@ -1878,7 +1944,7 @@ describe("scope narrowing", () => {
   });
 
   it("several research areas and a primary affiliation: a chip each, and the Criteria sheet names them all", () => {
-    const p = { ...parse("area=area_a&area=area_b&inst=INST2&stage=any"), scope: null };
+    const p = { ...parse("type=any&area=area_a&area=area_b&inst=INST2&stage=any"), scope: null };
     const labels = new Map([["inst:INST2", "Example Institution"]]);
     const areas = new Map([["area_a", "Example area"], ["area_b", "Second area"]]);
     const chips = reachChips(p, labels, new Map(), areas);
@@ -1899,7 +1965,30 @@ describe("scope narrowing", () => {
     expect(parse("type=any&type=full_time_faculty").types).toEqual([]);
     expect(parse("type=full_time_faculty").types).toEqual(["full_time_faculty"]);
     expect(parse("pos=first&pos=last&pos=middle").positions).toEqual([]);
-    expect(isReachDefault(parse("pos=first&pos=last&pos=middle&type=any&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(true);
+    expect(isReachDefault(parse("pos=first&pos=last&pos=middle&type=full_time_faculty&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(true);
+    // Every person type is a choice now: the default is full-time faculty.
+    expect(isReachDefault(parse("pos=first&pos=last&pos=middle&type=any&stage=T0&stage=T1&basis=cy&from=2020"))).toBe(false);
+  });
+
+  it("author position is report 9's radio; an old list of positions reads as the narrowest choice that keeps its papers", () => {
+    const pos = (qs: string) => [parse(qs).positions, reachPos(parse(qs).positions), reachQueryString(parse(qs)).match(/pos=[a-z]+/g)];
+    // The radio's four values.
+    expect(pos("")).toEqual([[], "any", null]);
+    expect(pos("pos=any")).toEqual([[], "any", null]);
+    expect(pos("pos=first")).toEqual([["first"], "first", ["pos=first"]]);
+    expect(pos("pos=last")).toEqual([["last"], "last", ["pos=last"]]);
+    expect(pos("pos=either")).toEqual([["first", "last"], "either", ["pos=either"]]);
+    // Old checkbox lists: first and last is `either`; any list with middle is any position.
+    expect(pos("pos=first&pos=last")).toEqual([["first", "last"], "either", ["pos=either"]]);
+    expect(pos("pos=last&pos=first")).toEqual([["first", "last"], "either", ["pos=either"]]);
+    expect(pos("pos=middle")).toEqual([[], "any", null]);
+    expect(pos("pos=first&pos=middle")).toEqual([[], "any", null]);
+    expect(pos("pos=first&pos=last&pos=middle")).toEqual([[], "any", null]);
+    // `any` wins; a stray value is dropped.
+    expect(pos("pos=any&pos=first")).toEqual([[], "any", null]);
+    expect(pos("pos=first&pos=nope&pos=toString")).toEqual([["first"], "first", ["pos=first"]]);
+    // The canonical form round-trips.
+    expect(parse(reachQueryString(parse("pos=either&stage=any"))).positions).toEqual(["first", "last"]);
   });
 });
 
@@ -1981,9 +2070,9 @@ describe("the Publications listing (spec F3)", () => {
     expect(reachAuthorList(rows.find((r) => r.pmid === "102")!).map((a) => a.short)).toEqual(["Sample B (middle)"]);
     const sql = calls().find((c) => c.text.includes("SELECT pa.pmid AS pmid, pa.cwid AS cwid"))!;
     expect(sql.text).toContain("pa.is_confirmed = 1");
-    // No person, type or unit filter: no such query, and every author the viewer may see.
+    // No person, type or unit filter (every person type): no such query, and every author the viewer may see.
     h.queryRaw.mockClear();
-    const plain = await open("stage=any");
+    const plain = await open("type=any&stage=any");
     const all = await withReachPublicationDetails(plain.p, plain.data.pubs);
     expect(calls().some((c) => c.text.includes("SELECT pa.pmid AS pmid, pa.cwid AS cwid"))).toBe(false);
     expect(all.find((r) => r.pmid === "102")!.matched).toBeNull();
@@ -2218,7 +2307,7 @@ describe("the workbook", () => {
     const criteria = new Map(
       (wb.getWorksheet("Criteria")!.getSheetValues() as unknown[][]).filter(Boolean).map((r) => [String(r[1]), String(r[2])]),
     );
-    expect(criteria.get("Baseline (WCM overall)")).toBe(
+    expect(criteria.get("Baseline (WCM overall, full-time faculty)")).toBe(
       "31%: 31 of 100 publications cited by clinical studies, trials, guidelines or patents, under every filter above except research area and org unit.",
     );
   });
@@ -2579,5 +2668,108 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(portfolioReachParams(portfolio(two))).toBeNull();
     expect(await loadPortfolioReachTile(portfolio(two), SUPER)).toBeNull();
     expect(h.queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The person type default (full-time faculty, 2026-11-29): every door that
+// pins a person or a set says `type=any`, so a postdoc's links are not empty.
+// ---------------------------------------------------------------------------
+
+describe("the full-time faculty default and the links that mean any person type", () => {
+  const POSTDOC = "eee1005";
+  const pmidsOf = async (qs: string) => (await open(qs)).data.pubs.map((r) => r.pmid);
+  /** The same link with no `type`: what it would mean without `type=any`. */
+  const withoutType = (qs: string) => {
+    const sp = new URLSearchParams(qs);
+    sp.delete("type");
+    return sp.toString();
+  };
+
+  it("a bare URL leaves out a postdoc's paper; type=any lists it, under the same stages and years", async () => {
+    expect(await pmidsOf("")).not.toContain("115");
+    expect(await pmidsOf("type=any&stage=T0&stage=T1&from=2020")).toContain("115");
+    expect(await pmidsOf("type=postdoc&stage=T0&stage=T1&from=2020")).toEqual(["115"]);
+  });
+
+  it("the Bibliometrics block's links say type=any, and a postdoc's open their papers", async () => {
+    cur = await resolveReachParams(scholarReachParams(POSTDOC)!, SUPER);
+    const reach = (await loadScholarReach(POSTDOC, SUPER))!;
+    const clinical = reach.lines.find((l) => l.type === "clinical")!;
+    expect(clinical.papers).toBe(1);
+    for (const l of reach.lines) {
+      expect(new URLSearchParams(qsOf(l.href)).getAll("type"), l.type).toEqual(["any"]);
+      expect(await listLength(qsOf(l.href)), l.type).toBe(l.papers);
+    }
+    // Without it, the default person type would open nothing.
+    expect(await listLength(withoutType(qsOf(clinical.href)))).toBe(0);
+  });
+
+  it("the Shared reach box's scope is any person type", () => {
+    const p = scholarSharedParams(POSTDOC)!;
+    expect(p.types).toEqual([]);
+    expect(new URLSearchParams(reachQueryString(p)).getAll("type")).toEqual(["any"]);
+  });
+
+  it("the portfolio tile says type=any when report 26 has no person type, and keeps one it has", async () => {
+    const portfolio = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
+    const qs = `cwid=${POSTDOC}&from=2020&to=2025`;
+    cur = await resolveReachParams(portfolioReachParams(portfolio(qs))!, SUPER);
+    const t = (await loadPortfolioReachTile(portfolio(qs), SUPER))!;
+    expect(t).toMatchObject({ cited: 1, total: 1 });
+    for (const href of [t.citedHref, t.totalHref]) {
+      expect(new URLSearchParams(qsOf(href)).getAll("type")).toEqual(["any"]);
+    }
+    expect(await listLength(qsOf(t.citedHref))).toBe(1);
+    expect(await listLength(withoutType(qsOf(t.citedHref)))).toBe(0);
+    const typed = portfolioReachParams(portfolio("type=postdoc&from=2020&to=2025"))!;
+    expect(new URLSearchParams(reachQueryString(typed)).getAll("type")).toEqual(["postdoc"]);
+  });
+
+  it("People-row links keep the page's person type: any on an any-type page, the default on the default page", async () => {
+    // The links a People row would carry (one paper is under the tab's
+    // minimum, so the row itself is not listed here).
+    const { p } = await open("view=people&type=any&stage=any");
+    const links = reachLinks(p);
+    for (const q of [links.personScope(POSTDOC), links.personBeyond(POSTDOC), links.personCitedBy(POSTDOC, "clinical")]) {
+      expect(new URLSearchParams(q).getAll("type")).toEqual(["any"]);
+      expect(await listLength(q)).toBe(1);
+    }
+    const dflt = await open("view=people");
+    expect(new URLSearchParams(reachLinks(dflt.p).personScope("aaa1001")).getAll("type")).toEqual(["full_time_faculty"]);
+  });
+
+  it("the person-papers and paper-docs routes read the page's type=any: a postdoc's chip lists their paper", async () => {
+    h.session.mockResolvedValue(SUPER);
+    const { p } = await open("type=any&stage=any");
+    const person = reachLinks(p).personCitedBy(POSTDOC, "clinical");
+    cur = await resolveReachParams(parse(person), SUPER);
+    const people = await PERSON_PAPERS(
+      new Request(`https://scholars.example/api/edit/reports/downstream-reach/person-papers?${person}`),
+    );
+    expect(((await people.json()) as { total: number }).total).toBe(1);
+    const docs = reachQueryString(p, { view: "documents", pmid: "115", q: "", showAll: false, cby: null, showReviews: false });
+    expect(new URLSearchParams(docs).getAll("type")).toEqual(["any"]);
+    cur = { ...(await resolveReachParams(parse(docs), SUPER)), ctypes: ["clinical"], docSort: "recent" };
+    const res = await PAPER_DOCS(
+      new Request(`https://scholars.example/api/edit/reports/downstream-reach/paper-docs?${docs}&only=clinical`),
+    );
+    const body = (await res.json()) as { groups: { type: string; total: number }[] };
+    expect(body.groups.map((g) => [g.type, g.total])).toEqual([["clinical", 1]]);
+  });
+
+  it("the export carries the page's person type: type=any lists the postdoc's paper, the default does not", async () => {
+    h.session.mockResolvedValue(SUPER);
+    const sheetPmids = async (qs: string) => {
+      cur = await resolveReachParams(parse(qs), SUPER);
+      const res = await GET(new Request(`https://scholars.example/api/edit/reports/downstream-reach?${qs}`));
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await res.arrayBuffer());
+      return (wb.getWorksheet("Publications")!.getSheetValues() as unknown[][]).filter(Boolean).slice(1).map((r) => String(r[1]));
+    };
+    const any = await open("type=any&stage=T0&stage=T1&from=2020");
+    expect(await sheetPmids(reachQueryString(any.p, { q: "", showReviews: true }))).toContain("115");
+    const dflt = await open("");
+    expect(await sheetPmids(reachQueryString(dflt.p, { q: "", showReviews: true }))).not.toContain("115");
   });
 });

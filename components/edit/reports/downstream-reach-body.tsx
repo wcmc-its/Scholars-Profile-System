@@ -130,6 +130,7 @@ import {
   REACH_TYPE_ORDER,
   REACH_TYPES,
   reachAuthorList,
+  loadPeopleOutsideTypes,
   reachBaselineLabel,
   reachBaselineParams,
   reachGroupLabel,
@@ -492,12 +493,13 @@ export async function renderDownstreamReachReport({
   ]);
   const people = (data.people ?? []).slice(offset, offset + REACH_PAGE_SIZE);
   const pagePmids = data.pubs.map((r) => r.pmid);
-  const [pubs, hidden, docs, names] = await Promise.all([
+  const [pubs, hidden, docs, names, outsideTypes] = await Promise.all([
     withReachPublicationDetails(params, data.pubs),
     // Papers the public modal will not open at all: a plain title.
     loadModalHidden(pagePmids),
     withReachDocDetails(data.docs),
     loadPersonNames(params, data.people ?? []),
+    loadPeopleOutsideTypes(params),
   ]);
   // One decision for everyone named on this page, not one per row.
   const mayOpenBibliometrics = await loadBibliometricsAccess(
@@ -527,6 +529,7 @@ export async function renderDownstreamReachReport({
       labels={reachLabels}
       areas={areas}
       resetHref={resetHref}
+      outsideTypes={outsideTypes}
     />
   );
   const tab = (v: ReachParams["view"], label: string, count: number | null) => (
@@ -760,40 +763,33 @@ export async function renderDownstreamReachReport({
   return {
     // The scope line (spec F2): the one summary of the filters, which change in the rail.
     subtitle: <ScopeLine items={scope} testId={`${TEST}-scope-line`} />,
-    // The title row (spec F2): Export, and a ⋯ menu with the export's sheets
-    // so their note adds no height. Visibility and Edit details stay in the
-    // shared header (`ReportHeader`), which every report uses.
+    // The title row (spec F2): Export beside the header's ⋯ menu
+    // (`ReportHeader`'s `compact`), which holds the visibility setting, Edit
+    // details and, from here, the list of export sheets.
     aside: (
-      <div className="flex items-center gap-1.5">
-        <Button asChild variant="apollo" size="sm">
-          <a
-            href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { q: "", showReviews: true })}`}
-            data-testid={`${TEST}-download`}
-          >
-            <Download className="size-4" aria-hidden />
-            Export
-          </a>
-        </Button>
-        <details className="relative" data-testid={`${TEST}-export-menu`}>
-          <summary
-            className="hover:bg-apollo-surface-2 flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-lg leading-none [&::-webkit-details-marker]:hidden"
-            aria-label="What the export holds"
-          >
-            <span aria-hidden>⋯</span>
-          </summary>
-          <div className="bg-background border-apollo-border absolute top-full right-0 z-20 mt-1 w-72 rounded-md border p-3 text-left shadow-md">
-            <span className="text-muted-foreground text-xs" data-testid={`${TEST}-download-note`}>
-              {view === "shared" && shared?.status !== "types"
-                ? "Publications, Citing documents, People, Shared reach and Criteria sheets"
-                : "Publications, Citing documents, People and Criteria sheets"}
-              {data.pubTotal > REACH_LIST_CAP && " · Publications lists the first rows only; the Criteria sheet says how many"}
-              {docsTooWide(data.pubTotal) &&
-                " · Citing documents is not listed for a selection this wide; the Criteria sheet says so"}
-              {shared?.status === "wide" &&
-                " · Shared reach is not listed for a selection this wide; the Criteria sheet says so"}
-            </span>
-          </div>
-        </details>
+      <Button asChild variant="apollo" size="sm">
+        <a
+          href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { q: "", showReviews: true })}`}
+          data-testid={`${TEST}-download`}
+        >
+          <Download className="size-4" aria-hidden />
+          Export
+        </a>
+      </Button>
+    ),
+    menu: (
+      <div className="flex flex-col gap-0.5" data-testid={`${TEST}-export-menu`}>
+        <span className="text-xs font-medium">What the export holds</span>
+        <span className="text-muted-foreground text-xs" data-testid={`${TEST}-download-note`}>
+          {view === "shared" && shared?.status !== "types"
+            ? "Publications, Citing documents, People, Shared reach and Criteria sheets"
+            : "Publications, Citing documents, People and Criteria sheets"}
+          {data.pubTotal > REACH_LIST_CAP && " · Publications lists the first rows only; the Criteria sheet says how many"}
+          {docsTooWide(data.pubTotal) &&
+            " · Citing documents is not listed for a selection this wide; the Criteria sheet says so"}
+          {shared?.status === "wide" &&
+            " · Shared reach is not listed for a selection this wide; the Criteria sheet says so"}
+        </span>
       </div>
     ),
     main: (

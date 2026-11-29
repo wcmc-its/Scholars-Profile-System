@@ -367,31 +367,24 @@ export function RowCitations({
  * form. Inputs stay uncontrolled: "All" ticks the boxes
  * in the DOM before its `change` bubbles, so the form submits them. Without
  * JS a group can still be emptied; the parser reads that as every option.
- * `allValue`: the "All" box itself is sent under `name` while ticked, for a
- * group whose full option list the parser does not know (Person type). Only
- * once hydrated: without JS nothing unticks "All" when one option is
- * unticked, so a sent `allValue` would undo every narrowing. A no-JS form
- * with every option ticked sends them one by one instead.
+ * The rail's Citing type uses it; Person type and Stage are report 9's
+ * `RailChecklist` instead, where none checked means all.
  */
 export function AtLeastOneChecklist({
   name,
   options,
   selected,
-  allValue,
   testId,
 }: {
   name: string;
   options: ReadonlyArray<{ value: string; label: string }>;
   /** What the filter includes now; every option when it is unfiltered. */
   selected: ReadonlyArray<string>;
-  allValue?: string;
   testId?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const all = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
   const boxes = () => [...root.current!.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:not([data-all])`)];
   // React derives a checkbox's `change` from its click, so cancelling the click
   // would not stop the form's `onChange`: refuse in `change`, stop it there,
@@ -420,7 +413,6 @@ export function AtLeastOneChecklist({
           ref={all}
           type="checkbox"
           data-all=""
-          {...(allValue && hydrated ? { name, value: allValue } : {})}
           defaultChecked={options.every((o) => selected.includes(o.value))}
           onChange={onAll}
           className={box}

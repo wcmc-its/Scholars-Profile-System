@@ -342,7 +342,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the box's scope", () => {
-  it("is report 27's defaults with this scholar as the Person filter, on the Shared reach view", () => {
+  it("is report 27's defaults but any person type, with this scholar as the Person filter, on the Shared reach view", () => {
     const p = scholarSharedParams(ADA)!;
     expect(p).toMatchObject({
       view: "shared",
@@ -353,6 +353,8 @@ describe("the box's scope", () => {
       to: null,
       minShared: 1,
       ctypes: [],
+      // Any person type, not report 27's full-time faculty default.
+      types: [],
     });
   });
 });
@@ -370,6 +372,7 @@ describe("the colleagues", () => {
     const sp = new URLSearchParams(s.href.split("?")[1]);
     expect(sp.getAll("person")).toEqual([ADA]);
     expect(sp.get("view")).toBe("shared");
+    expect(sp.getAll("type")).toEqual(["any"]);
     // What the report lists under that link is these rows.
     const linked = await resolveReachParams(parseReachParams(sp), SUPER);
     cur = linked;

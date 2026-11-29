@@ -23,7 +23,8 @@ import {
   HighImpactResults,
   type HighImpactPub,
 } from "@/components/edit/reports/high-impact-results";
-import { RailChecklist, type RailChecklistOption } from "@/components/edit/reports/rail-checklist";
+import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
+import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
   FilterChips,
   RailSection,
@@ -76,12 +77,6 @@ function toSearchParams(sp: PersonReportProps["searchParams"]): URLSearchParams 
   return out;
 }
 
-/** A section's current value: "Any" (or `all`), up to two labels, else "N selected". */
-function summarize(labels: string[], all = "Any"): string {
-  if (labels.length === 0) return all;
-  return labels.length <= 2 ? labels.join(", ") : `${labels.length} selected`;
-}
-
 type RailProps = {
   basePath: string;
   params: HighImpactParams;
@@ -95,36 +90,13 @@ function Rail({ basePath, params, facets, atypes, labels, resetHref }: RailProps
   const thisYear = new Date().getFullYear();
   // The fiscal basis runs a year ahead (FY2027 starts July 2026).
   const years = Array.from({ length: 30 }, (_, i) => thisYear + 1 - i);
-  // A selected unit no rail option carries (renamed, retired, hand-typed)
-  // still lists in its group, ticked, so the next submit keeps it and it can be
-  // unticked. Centers and institutions by prefix; anything else under departments.
-  const known = new Set(
-    [
-      ...facets.departments.flatMap((d) => [d, ...d.divisions]),
-      ...facets.centers,
-      ...facets.institutions,
-    ].map((o) => o.value),
-  );
-  const groupOf = (u: string) =>
-    u.startsWith("center:") ? "center" : u.startsWith("inst:") ? "inst" : "dept";
-  // Deduped: a hand-typed `unit=X&unit=X` must render one checkbox, not two.
-  const unknownUnits = (group: string): RailChecklistOption[] =>
-    [...new Set(params.units)]
-      .filter((u) => !known.has(u) && groupOf(u) === group)
-      .map((u) => ({ value: u, label: labels.get(u) ?? u, count: 0 }));
-  const unitOptions: RailChecklistOption[] = [
-    ...facets.departments.map(({ value, label, count }) => ({ value, label, count })),
-    ...facets.departments
-      .flatMap((d) => d.divisions)
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
-    ...unknownUnits("dept"),
-  ];
-  // A memberless center can only return zero — hidden unless already selected.
-  const centerOptions = [
-    ...facets.centers.filter((c) => c.count > 0 || params.units.includes(c.value)),
-    ...unknownUnits("center"),
-  ];
-  const institutionOptions = [...facets.institutions, ...unknownUnits("inst")];
+  // Unknown selected units still list, ticked; memberless centers hide (`personFacetOptions`).
+  const {
+    types: typeOptions,
+    units: unitOptions,
+    centers: centerOptions,
+    institutions: institutionOptions,
+  } = personFacetOptions(facets, params, labels);
   const unitsOf = (prefixes: string[]) =>
     params.units
       .filter((u) => prefixes.some((p) => u.startsWith(p)))
@@ -144,13 +116,6 @@ function Rail({ basePath, params, facets, atypes, labels, resetHref }: RailProps
       ))}
     </select>
   );
-  // A selected person type no active scholar holds still lists, so it can be unticked.
-  const typeOptions: RailChecklistOption[] = [
-    ...facets.roleCategories,
-    ...params.types
-      .filter((t) => !facets.roleCategories.some((o) => o.value === t))
-      .map((t) => ({ value: t, label: t, count: 0 })),
-  ];
   return (
     <ReportRail
       resetHref={resetHref}
