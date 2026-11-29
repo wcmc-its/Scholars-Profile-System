@@ -934,8 +934,7 @@ function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, r
 }
 
 /** The paper's own filters, as conditions on `p` (`publication`): years,
- *  stage and research area. What the Bibliometrics Connections line applies to the cited
- *  paper (`downstream-reach-connections.ts`). */
+ *  stage and research area. */
 export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "areas">): Prisma.Sql {
   return Prisma.sql`${pubYearSql(p)}
        ${stageSql(p.stages)}
