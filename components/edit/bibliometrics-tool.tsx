@@ -19,21 +19,21 @@ import {
   type PanelSpec,
 } from "@/components/edit/bibliometrics-count-panel";
 import { EDIT_PANEL_HEADING_ID } from "@/components/edit/edit-panel";
-import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
+import { RowCitations, type RowChip } from "@/components/edit/reports/downstream-reach-client";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
-import { PubJournal, pubTitleProps } from "@/components/publication/pub-html";
+import { PubJournal } from "@/components/publication/pub-html";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { citationIdentifier } from "@/lib/citation";
-import { authorityBadgeLabel, plural } from "@/lib/citations/policy-rollup";
+import { plural } from "@/lib/citations/policy-rollup";
 import {
   DOC_NOUN,
   IMPACT_REACH_TYPE,
-  LIST_PANEL,
   NO_SUMMARY_NOTE,
+  REACH_GROUP_LIST,
   METRIC_HELP,
   PATENTS_DOWNLOAD_PATH,
   STAGE_FIRST_YEAR,
@@ -46,12 +46,14 @@ import {
   filtersNote,
   stageCoverage,
   isEarlyPercentile,
+  listPanel,
   papersFor,
   percentileText,
+  reachTableRows,
   unratedNote,
   type BibliometricsFilters,
   type BibliometricsPaper,
-  type BibliometricsPolicyLevel,
+  type BibliometricsReach,
   type ImpactKey,
   type BibliometricsReport,
   type BibliometricsStages,
@@ -60,8 +62,8 @@ import {
   type UnstagedReason,
 } from "@/lib/edit/bibliometrics";
 import type { ScholarReach } from "@/lib/edit/downstream-reach-entry";
+import type { ReachGroup, ReachType } from "@/lib/edit/downstream-reach-report";
 import { TRANSLATIONAL_STAGES, TRANSLATIONAL_STAGE_LABELS, type StageBucket } from "@/lib/translational-stage";
-import { htmlToPlainText, sanitizePubTitle } from "@/lib/utils";
 
 const PATH = "/api/edit/bibliometrics";
 const FAILED = "We couldn't load the bibliometrics report just now. Please try again.";
@@ -371,7 +373,7 @@ function Report({
   const thisYear = Number(r.asOf.slice(0, 4));
   return (
     <div className="flex flex-col pb-2" data-testid="bibliometrics-report">
-      <SummarySection report={r} />
+      <SummarySection report={r} reach={reach} />
 
       <section className={SECTION}>
         <SectionHead title="Output" />
@@ -444,15 +446,14 @@ function Report({
         </div>
       </section>
 
-      <DownstreamImpact report={r} reach={reach} />
+      <DownstreamReach report={r} reach={reach} />
 
       {r.stages ? <StagesSection stages={r.stages} /> : null}
 
-      <section className={SECTION}>
+      <section className={SECTION} data-testid="bibliometrics-papers">
         <SectionHead title="Most impactful papers" />
-        <p className="text-apollo-ink-2">Ranked by NIH percentile, then author position, citation ratio and citation count.</p>
         {r.papers.rows.length > 0 ? (
-          <PapersList report={r} />
+          <PapersList report={r} reach={reach} />
         ) : (
           <p className="text-apollo-ink-2 text-sm">No research articles match.</p>
         )}
@@ -485,20 +486,20 @@ function Report({
 const PUBLICATIONS_LINK: PanelLink = { href: "?attr=publications", label: "Open in Publications" };
 
 /** The panel for an article list: a summary count, a tile, an author
- *  position, or (with `citedBy`) a Downstream impact Articles cited count. */
+ *  position, a reach group, or (with `citedBy`) a Downstream reach Articles count. */
 function articlesSpec(
   r: BibliometricsReport,
   key: CountKey,
   from: string,
-  opts: { citedBy?: ImpactKey; link?: PanelLink | null } = {},
+  opts: { citedBy?: ImpactKey; link?: PanelLink | null; papers?: ReturnType<typeof papersFor>; title?: string } = {},
 ): PanelSpec {
-  const papers = papersFor(r, key);
-  const { noun, note } = LIST_PANEL[key];
+  const papers = opts.papers ?? papersFor(r, key);
+  const { noun, note } = listPanel(r, key);
   const ranked = key === "hCore" || key === "h5Core";
   return {
     kind: "articles",
     key: `${from}:${key}`,
-    title: plural(papers.length, noun[0], noun[1]),
+    title: opts.title ?? plural(papers.length, noun[0], noun[1]),
     note: opts.citedBy ? `${note} Each with its most notable citing document, as the Downstream reach report picks it.` : note,
     papers,
     citations: ranked,
@@ -508,8 +509,20 @@ function articlesSpec(
   };
 }
 
+/** Report 27 for this scholar, filtered to a row's citing type: there when
+ *  the viewer gets the reach block. */
+function reachLinkOf(reach: ScholarReach | null, key: ImpactKey, view?: "documents"): PanelLink | null {
+  const href = reach?.lines.find((l) => l.type === IMPACT_REACH_TYPE[key])?.href;
+  return href ? { href: view ? `${href}&view=${view}` : href, label: "Open in the Downstream reach report" } : null;
+}
+
+/** What the reach share counts, behind its info mark. */
+const reachShareHelp = (reach: BibliometricsReach) =>
+  `Research articles in scope cited by at least one of ${reach.phrase}, counted the same way as the Downstream reach report. ` +
+  "Systematic reviews are shown but not counted in this share.";
+
 /** The summary sentence and the five tiles; each count opens its list in the panel. */
-function SummarySection({ report: r }: { report: BibliometricsReport }) {
+function SummarySection({ report: r, reach }: { report: BibliometricsReport; reach: ScholarReach | null }) {
   const unrated = unratedNote(r);
   const countOf = (key: CountKey, n: number, from: "summary" | "tiles", className?: string) => (
     <PanelCount
@@ -520,6 +533,7 @@ function SummarySection({ report: r }: { report: BibliometricsReport }) {
     />
   );
   const tile = (key: CountKey, n: number) => countOf(key, n, "tiles", "font-semibold");
+  const policy = r.reach.types.find((t) => t.type === "policy")!;
   return (
     <section className={`${SECTION} pt-6`}>
       <SectionHead title="Summary" />
@@ -563,8 +577,33 @@ function SummarySection({ report: r }: { report: BibliometricsReport }) {
             }
             help={METRIC_HELP.topDecile}
           />
-          <Tile value={tile("guideline", r.policy[1]!.papers)} label="articles cited in clinical guidelines" />
-          <Tile value={tile("authority", r.policy[0]!.papers)} label="articles cited in health-authority reports" />
+          {/* The page's main figure: report 27's headline over the articles in scope. */}
+          <Tile
+            main
+            value={
+              <PanelCount
+                n={r.reach.groups.reach}
+                display={r.reach.share}
+                spec={articlesSpec(r, "reach", "tiles")}
+                testId="bibliometrics-tiles-count-reach"
+                className="font-semibold"
+              />
+            }
+            label={`cited by ${r.reach.phrase}`}
+            help={reachShareHelp(r.reach)}
+          />
+          <Tile
+            value={
+              <PanelCount
+                n={r.cited.policy.length}
+                spec={articlesSpec(r, "policy", "tiles", { citedBy: "policy", link: reachLinkOf(reach, "policy") })}
+                testId="bibliometrics-tiles-count-policy"
+                className="font-semibold"
+              />
+            }
+            label="articles cited in guidelines or policy"
+            help={policy.definition}
+          />
         </div>
       </div>
       {unrated ? <p className="text-apollo-ink-2 text-[13px]">{unrated}</p> : null}
@@ -632,9 +671,25 @@ function InfoMark({ label, text }: { label: string; text: string }) {
   );
 }
 
-function Tile({ value, share, label, help }: { value: React.ReactNode; share?: string; label: string; help?: string }) {
+function Tile({
+  value,
+  share,
+  label,
+  help,
+  main = false,
+}: {
+  value: React.ReactNode;
+  share?: string;
+  label: string;
+  help?: string;
+  /** The page's main figure: outlined in navy. */
+  main?: boolean;
+}) {
   return (
-    <div className={`${LIGHT_BOX} px-4 py-3.5`}>
+    <div
+      className={`${LIGHT_BOX} px-4 py-3.5 ${main ? "outline-apollo-slate outline-2 -outline-offset-2" : ""}`}
+      data-main-figure={main ? "" : undefined}
+    >
       <div className="text-[30px] leading-[1.1] font-semibold tabular-nums">
         {value}
         {share ? <span className="text-apollo-ink-2 text-base font-medium"> · {share}</span> : null}
@@ -791,115 +846,62 @@ const yearTip = (y: BibliometricsReport["output"]["byYear"][number]) =>
 
 /** Papers shown before "Show all". */
 const PAPERS_SHOWN = 5;
-/** Citing documents an open count lists before "See all". */
-const DOCS_SHOWN = 3;
 /** The scholar's position, after the author list. */
 const POSITION_TEXT: Record<BibliometricsPaper["position"], string> = {
   first: "first author",
   senior: "senior author",
   co: "co-author",
 };
-/** Health authorities in the impact line's fixed order. */
-const AUTHORITY_ORDER = ["AHRQ", "CDC", "National Academies", "NICE", "WHO"];
-const AUTHORITY_SHORT: Readonly<Record<string, string>> = { "National Academies": "Nat\u2019l Academies" };
 /** Cell padding: 20px top and bottom, 16px at the row's ends, 16px between
  *  columns; the header uses the same sides, so labels sit over their values. */
 const CELL = "px-2 py-5 align-top first:pl-4 last:pr-4";
 /** Sticky under the console bar (56px), and from md up under the tab's own bar too. */
 const HEAD =
   "bg-apollo-surface-2 sticky top-14 z-10 px-2 py-2.5 text-left text-[13px] font-medium shadow-[0_1px_0_var(--color-apollo-border)] first:pl-4 last:pr-4 md:top-[calc(3.5rem+var(--bibliometrics-bar,0px))] print:static";
+const TAG = "mr-1.5 inline-block rounded px-1.5 py-px align-[1px] text-[11px] font-semibold";
 
-/** One count in a paper's impact line, and what it lists when opened. */
-type Signal = {
-  key: string;
-  label: string;
-  n: number;
-  /** Policy sources are bold; research sources are not. */
-  policy: boolean;
-  noun: readonly [string, string];
-  docs: Array<{ id: string; title: string; url: string | null; meta: string }>;
-};
+type RankBy = "nih" | "reach";
+const RANK_BY: ReadonlyArray<[RankBy, string]> = [
+  ["nih", "NIH percentile"],
+  ["reach", "Furthest reach"],
+];
 
-const policyDoc = (d: BibliometricsPaper["citing"][number], kind: string) => ({
-  id: `d${d.id}`,
-  title: d.title,
-  url: d.url,
-  meta: [d.issuingBody ?? (d.journal ? htmlToPlainText(d.journal, Number.POSITIVE_INFINITY) : d.publisher), d.year, kind]
-    .filter(Boolean)
-    .join(" \u00b7 "),
-});
+/** "a, b, c, then d": report 27's type order in the Furthest reach lead. */
+const thenList = (xs: readonly string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")}, then ${xs.at(-1)}`);
 
-/** Guidelines, the health authorities, consensus, systematic reviews, patents:
- *  always that order; a zero leaves its count out. */
-function signalsOf(p: BibliometricsPaper): Signal[] {
-  const docs = (level: string, body?: string) =>
-    p.citing.filter((d) => d.level === level && (body === undefined || d.issuingBody === body));
-  const authority = [...p.authority].sort(
-    (a, b) => AUTHORITY_ORDER.indexOf(a.body) - AUTHORITY_ORDER.indexOf(b.body) || a.body.localeCompare(b.body),
-  );
-  const all: Signal[] = [
-    {
-      key: "guideline",
-      label: "Guidelines",
-      n: p.guidelines,
-      policy: true,
-      noun: ["clinical practice guideline", "clinical practice guidelines"],
-      docs: docs("guideline").map((d) => policyDoc(d, "guideline")),
-    },
-    ...authority.map((a) => {
-      // "AHRQ report", "WHO guideline": the badge wording, made plural.
-      const one = authorityBadgeLabel(a.body, 1);
-      return {
-        key: `authority:${a.body}`,
-        label: AUTHORITY_SHORT[a.body] ?? a.body,
-        n: a.count,
-        policy: true,
-        noun: [one, `${one}s`] as const,
-        docs: docs("authority", a.body).map((d) => policyDoc(d, one.slice(a.body.length + 1))),
-      };
-    }),
-    {
-      key: "consensus",
-      label: "Consensus",
-      n: p.consensus,
-      policy: false,
-      noun: ["consensus statement", "consensus statements"],
-      docs: docs("consensus").map((d) => policyDoc(d, "consensus statement")),
-    },
-    {
-      key: "review",
-      label: "Syst. reviews",
-      n: p.reviews,
-      policy: false,
-      noun: ["systematic review or meta-analysis", "systematic reviews and meta-analyses"],
-      docs: docs("review").map((d) => policyDoc(d, "systematic review")),
-    },
-    {
-      key: "patent",
-      label: "Patents",
-      n: p.patents,
-      policy: false,
-      noun: ["patented invention", "patented inventions"],
-      docs: (p.citingPatents?.items ?? []).map((inv) => ({
-        id: `p${inv.id}`,
-        title: inv.title,
-        url: inv.url,
-        meta: [inv.holder, inv.year ? `${inv.granted ? "granted" : "published"} ${inv.year}` : null, inv.number]
-          .filter(Boolean)
-          .join(" \u00b7 "),
-      })),
-    },
-  ];
-  return all.filter((x) => x.n > 0);
-}
-
-/** Most impactful papers: five, then all ten; one count's list open at a time. */
-function PapersList({ report: r }: { report: BibliometricsReport }) {
+/** Most impactful papers: ranked by NIH percentile or by Furthest reach; five,
+ *  then all ten. */
+function PapersList({ report: r, reach }: { report: BibliometricsReport; reach: ScholarReach | null }) {
+  const [rankBy, setRankBy] = React.useState<RankBy>("nih");
   const [showAll, setShowAll] = React.useState(false);
-  const [open, setOpen] = React.useState<{ pmid: string; key: string } | null>(null);
-  const rows = showAll ? r.papers.rows : r.papers.rows.slice(0, PAPERS_SHOWN);
+  const list = rankBy === "nih" ? r.papers.rows : r.papers.reach;
+  const rows = showAll ? list : list.slice(0, PAPERS_SHOWN);
+  const query = bibliometricsQuery(r.scholar.cwid, r.filters);
   return (
     <>
+      <p className="text-apollo-ink-2" data-testid="bibliometrics-papers-lead">
+        {rankBy === "nih"
+          ? "Ranked by NIH percentile, then author position, citation ratio and citation count."
+          : `Ranked by the furthest type of document that cites each paper (${thenList(r.reach.types.map((t) => t.noun[1]))}), then by citing documents and NIH percentile.`}
+      </p>
+      <div
+        role="group"
+        aria-label="Rank by"
+        className="border-apollo-border-strong inline-flex self-start overflow-hidden rounded-lg border print:hidden"
+        data-testid="bibliometrics-rank-by"
+      >
+        {RANK_BY.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={rankBy === value}
+            onClick={() => setRankBy(value)}
+            className={`min-h-9 px-3 text-sm ${rankBy === value ? "bg-apollo-slate font-semibold text-white" : "bg-apollo-surface"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {/* No overflow wrapper: it would stop the header sticking. Fixed
           layout keeps the numbers under their labels; phones drop the ratio. */}
       <div>
@@ -920,12 +922,14 @@ function PapersList({ report: r }: { report: BibliometricsReport }) {
           <tbody>
             {rows.map((p) => (
               <PaperRow
-                key={p.pmid}
+                // Keyed by the ranking too: a paper in both lists starts closed in each.
+                key={`${rankBy}:${p.pmid}`}
                 paper={p}
-                scholarCwid={r.scholar.cwid}
+                report={r}
+                reach={reach}
+                endpoint={`${PATH}?${query}&${new URLSearchParams({ part: "paper-docs", pmid: p.pmid })}`}
+                tagged={rankBy === "reach"}
                 early={isEarlyPercentile(p, r.asOf)}
-                openKey={open?.pmid === p.pmid ? open.key : null}
-                setOpenKey={(key) => setOpen(key ? { pmid: p.pmid, key } : null)}
               />
             ))}
           </tbody>
@@ -933,16 +937,16 @@ function PapersList({ report: r }: { report: BibliometricsReport }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-apollo-ink-2 text-[13px]">
-          Showing {rows.length} of the top {r.papers.rows.length} · {r.papers.matching.toLocaleString()}{" "}
+          Showing {rows.length} of the top {list.length} · {r.papers.matching.toLocaleString()}{" "}
           {r.papers.matching === 1 ? "article" : "articles"} in scope
         </span>
-        {r.papers.rows.length > PAPERS_SHOWN ? (
+        {list.length > PAPERS_SHOWN ? (
           <button
             type="button"
             onClick={() => setShowAll((v) => !v)}
             className="border-apollo-border-strong bg-apollo-surface min-h-10 rounded-lg border px-3.5 text-sm font-medium"
           >
-            {showAll ? `Show top ${PAPERS_SHOWN}` : `Show all ${r.papers.rows.length}`}
+            {showAll ? `Show top ${PAPERS_SHOWN}` : `Show all ${list.length}`}
           </button>
         ) : null}
       </div>
@@ -950,32 +954,90 @@ function PapersList({ report: r }: { report: BibliometricsReport }) {
   );
 }
 
+/** "6 guidelines, 2 consensus statements, 1 health authority report": what a
+ *  guidelines-or-policy chip merges. */
+function policySplit(p: BibliometricsPaper): string {
+  return (
+    [
+      [p.guidelines, "guideline", "guidelines"],
+      [p.consensus, "consensus statement", "consensus statements"],
+      [p.authorities, "health authority report", "health authority reports"],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => plural(n, one, many))
+    .join(", ");
+}
+
+/** The tag under Furthest reach: the paper's furthest citing type. */
+function FurthestTag({ paper: p, report: r }: { paper: BibliometricsPaper; report: BibliometricsReport }) {
+  if (!p.furthest) return null;
+  const reviews = p.furthest === "review";
+  return (
+    <span
+      className={`${TAG} ${reviews ? "bg-apollo-surface-2 text-apollo-ink" : "bg-apollo-slate text-white"}`}
+      data-testid={`bibliometrics-furthest-${p.pmid}`}
+    >
+      {reviews ? "systematic reviews only" : r.reach.types.find((t) => t.type === p.furthest)!.noun[1]}
+    </span>
+  );
+}
+
 function PaperRow({
   paper: p,
-  scholarCwid,
+  report: r,
+  reach,
+  endpoint,
+  tagged,
   early,
-  openKey,
-  setOpenKey,
 }: {
   paper: BibliometricsPaper;
-  scholarCwid: string;
+  report: BibliometricsReport;
+  reach: ScholarReach | null;
+  /** This tab's `part=paper-docs` request for the paper. */
+  endpoint: string;
+  /** Furthest reach: the first line starts with the paper's furthest type. */
+  tagged: boolean;
   /** The percentile is an early figure (this year or last). */
   early: boolean;
-  /** The count whose list is open under this paper, if any. */
-  openKey: string | null;
-  setOpenKey: (key: string | null) => void;
 }) {
   const id = citationIdentifier(p.pmid);
-  const signals = signalsOf(p);
-  const opened = signals.find((s) => s.key === openKey) ?? null;
-  const panelId = `bibliometrics-citing-${p.pmid}`;
   const coId = `bibliometrics-coauthors-${p.pmid}`;
   const [coOpen, setCoOpen] = React.useState(false);
   // The scholar's own name would repeat on every row and say nothing.
-  const coauthors = p.wcmAuthors.filter((a) => a.cwid !== scholarCwid);
+  const coauthors = p.wcmAuthors.filter((a) => a.cwid !== r.scholar.cwid);
+  // One chip per citing type with a count, in report 27's order; each lists
+  // the paper's documents of that type inside the row.
+  const chips: RowChip[] = r.reach.types.flatMap((t) => {
+    const n = p.reach[t.type];
+    if (n === 0) return [];
+    const href = reach?.lines.find((l) => l.type === t.type)?.href;
+    return [
+      {
+        type: t.type,
+        label: `${t.noun[1]} ${n.toLocaleString()}`,
+        title: t.type === "policy" ? policySplit(p) : undefined,
+        docsHref: href ? `${href}&${new URLSearchParams({ view: "documents", pmid: p.pmid })}` : undefined,
+      },
+    ];
+  });
+  const coToggle =
+    coauthors.length > 0 ? (
+      <button
+        type="button"
+        aria-expanded={coOpen}
+        aria-controls={coId}
+        onClick={() => setCoOpen((v) => !v)}
+        className={`${LINK} min-h-[26px] rounded px-1 text-xs`}
+        data-testid={`bibliometrics-coauthors-toggle-${p.pmid}`}
+      >
+        {plural(coauthors.length, "WCM co-author", "WCM co-authors")}
+      </button>
+    ) : null;
   return (
     <tr className="border-apollo-border border-b" data-testid={`bibliometrics-paper-${p.pmid}`}>
       <td className={CELL}>
+        {tagged ? <FurthestTag paper={p} report={r} /> : null}
         <PaperTitle pmid={p.pmid} title={p.title} className="font-medium" />
         <div className="text-apollo-ink-2 mt-1 text-[13px] leading-normal" data-testid={`bibliometrics-authors-${p.pmid}`}>
           {p.authors.map((a, i) => (
@@ -985,14 +1047,14 @@ function PaperRow({
             </React.Fragment>
           ))}
           {p.etAl ? ", et al." : ""}
-          {p.authors.length > 0 ? " \u00b7 " : ""}
+          {p.authors.length > 0 ? " · " : ""}
           <span className="text-apollo-ink">{POSITION_TEXT[p.position]}</span>
         </div>
         <div className="text-apollo-ink-2 mt-0.5 text-[13px] leading-normal" data-testid={`bibliometrics-ref-${p.pmid}`}>
           {p.journal ? <PubJournal value={p.journal} /> : null}
           {p.journal && p.dated ? ". " : ""}
           {p.dated ? `${p.dated}.` : ""}
-          {p.journal || p.dated ? " \u00b7 " : ""}
+          {p.journal || p.dated ? " · " : ""}
           {id.label === "PMID" ? (
             <a href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`} target="_blank" rel="noopener noreferrer" className={LINK}>
               PMID {id.value}
@@ -1004,62 +1066,36 @@ function PaperRow({
           )}
           {p.doi ? (
             <>
-              {" \u00b7 "}
+              {" · "}
               <a href={`https://doi.org/${p.doi}`} target="_blank" rel="noopener noreferrer" className={LINK} title={p.doi}>
                 DOI
               </a>
             </>
           ) : null}
-          {" \u00b7 "}
+          {" · "}
           {plural(p.citationCount, "citation", "citations")} (Scopus)
         </div>
-        {/* -ml-1 offsets the buttons' own padding, so the line starts flush
-            with the title; each dot rides with the item before it, so a wrap
-            never starts a line with one. */}
-        <div className="mt-2 -ml-1 text-[13px] leading-6" data-testid={`bibliometrics-signals-${p.pmid}`}>
-          {signals.length > 0 ? (
-            signals.map((s, i) => (
-              <React.Fragment key={s.key}>
-                <span className="whitespace-nowrap">
-                  <button
-                    type="button"
-                    aria-expanded={opened?.key === s.key}
-                    aria-controls={panelId}
-                    onClick={() => setOpenKey(opened?.key === s.key ? null : s.key)}
-                    className={`text-apollo-slate min-h-6 rounded px-1 ${s.policy ? "font-semibold" : "font-normal"} ${
-                      opened?.key === s.key ? "bg-apollo-slate-tint" : ""
-                    }`}
-                  >
-                    {s.label} {s.n.toLocaleString()}
-                  </button>
-                  {i < signals.length - 1 || coauthors.length > 0 ? (
-                    <span aria-hidden className="text-apollo-ink-2">
-                      ·
-                    </span>
-                  ) : null}
-                </span>
-                {i < signals.length - 1 || coauthors.length > 0 ? " " : null}
-              </React.Fragment>
-            ))
-          ) : (
-            <span className="text-apollo-ink-2 px-1">
-              No guideline, policy or review citations yet{coauthors.length > 0 ? " \u00b7" : ""}
-            </span>
-          )}
-          {coauthors.length > 0 ? (
-            <button
-              type="button"
-              aria-expanded={coOpen}
-              aria-controls={coId}
-              onClick={() => setCoOpen((v) => !v)}
-              className={`${LINK} min-h-6 rounded px-1`}
-              data-testid={`bibliometrics-coauthors-toggle-${p.pmid}`}
-            >
-              {plural(coauthors.length, "WCM co-author", "WCM co-authors")}
-            </button>
-          ) : null}
+        <div data-testid={`bibliometrics-signals-${p.pmid}`}>
+          <RowCitations
+            chips={chips}
+            hot={null}
+            total={0}
+            endpoint={endpoint}
+            notable={null}
+            trailing={
+              chips.length > 0 ? (
+                coToggle
+              ) : (
+                <>
+                  <span className="text-apollo-ink-2 py-0.5 text-xs leading-[22px]">
+                    Not cited downstream yet{coToggle ? " ·" : ""}
+                  </span>
+                  {coToggle}
+                </>
+              )
+            }
+          />
         </div>
-        {opened ? <CitingPanel key={opened.key} id={panelId} signal={opened} onClose={() => setOpenKey(null)} /> : null}
         {coOpen ? <CoAuthors id={coId} authors={coauthors} /> : null}
       </td>
       <td className={`${CELL} text-right text-[15px] font-medium`}>
@@ -1094,64 +1130,27 @@ function MetricHead({ label, term, text }: { label: string; term: string; text: 
   );
 }
 
-/** The documents behind one count: the first three, then all of them. */
-function CitingPanel({
-  id,
-  signal: s,
-  onClose,
-  subject = "this paper",
-}: {
-  id: string;
-  signal: Pick<Signal, "n" | "noun" | "docs">;
-  onClose: () => void;
-  /** What the documents cite: "this paper", or "these articles" for a Downstream impact count. */
-  subject?: string;
-}) {
-  const [all, setAll] = React.useState(false);
-  const docs = all ? s.docs : s.docs.slice(0, DOCS_SHOWN);
+/** A citing type's name in the Downstream reach table: its definition (report
+ *  27's `REACH_TYPE_DEFINITION`) shows on hover and on keyboard focus. */
+function TypeTerm({ label, text, testId }: { label: string; text: string; testId: string }) {
   return (
-    <div id={id} className={`${LIGHT_BOX} mt-2 px-3.5 py-2.5 text-[13px]`}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-semibold">
-          {plural(s.n, s.noun[0], s.noun[1])} citing {subject}
-        </span>
-        <button
-          type="button"
-          aria-label="Close list"
-          onClick={onClose}
-          className="text-apollo-ink-2 min-h-8 min-w-8 text-lg leading-none"
-        >
-          ×
-        </button>
-      </div>
-      <ul>
-        {docs.map((d) => (
-          <li key={d.id} className="border-apollo-border border-b py-1.5 last:border-b-0">
-            {d.url ? (
-              <a
-                href={d.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                {...pubTitleProps(sanitizePubTitle(d.title), LINK)}
-              />
-            ) : (
-              <span {...pubTitleProps(sanitizePubTitle(d.title))} />
-            )}
-            <div className="text-apollo-ink-2">{d.meta}</div>
-          </li>
-        ))}
-      </ul>
-      {!all && s.n > DOCS_SHOWN ? (
-        <button type="button" onClick={() => setAll(true)} className={`${LINK} mt-1.5 min-h-7`}>
-          See all {s.n.toLocaleString()}
-        </button>
-      ) : null}
-      {all && s.docs.length < s.n ? (
-        <p className="text-apollo-ink-2 mt-1.5">
-          Listing the {s.docs.length.toLocaleString()} most recent of {s.n.toLocaleString()}.
-        </p>
-      ) : null}
-    </div>
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="hover:text-apollo-slate cursor-help text-left underline decoration-dotted underline-offset-[3px]"
+            data-testid={testId}
+          >
+            {label}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start" className="max-w-[300px] text-left text-[12.5px] leading-[1.45]">
+          <span className="block font-semibold">{label}</span>
+          {text}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
@@ -1174,151 +1173,241 @@ function CoAuthors({ id, authors }: { id: string; authors: BibliometricsPaper["w
   );
 }
 
-/** Where the work is cited outside ordinary journal citations: one table,
- *  one scope (the research articles in the filters). Both columns' counts
- *  open their lists in the panel. */
-function DownstreamImpact({ report: r, reach }: { report: BibliometricsReport; reach: ScholarReach | null }) {
-  const level = (k: BibliometricsPolicyLevel["level"]) => r.policy.find((l) => l.level === k)!;
-  const authority = level("authority");
-  /** Report 27 for this scholar, filtered to the row's citing type: there when the viewer gets the reach block. */
-  const reachLink = (key: ImpactKey, view?: "documents"): PanelLink | null => {
-    const href = reach?.lines.find((l) => l.type === IMPACT_REACH_TYPE[key])?.href;
-    return href ? { href: view ? `${href}&view=${view}` : href, label: "Open in the Downstream reach report" } : null;
-  };
+/** A reach group's colour, report 27's: the first group navy, reviews-only
+ *  gray, not cited the empty track. */
+const GROUP_FILL: Record<ReachGroup, string> = {
+  reach: "bg-apollo-slate",
+  reviews: "bg-muted-foreground/45",
+  none: "bg-apollo-surface-2 border border-apollo-border",
+};
+const GROUPS: readonly ReachGroup[] = ["reach", "reviews", "none"];
+const BIG = "text-[36px] leading-none font-semibold tracking-[-0.02em] tabular-nums";
+
+function Swatch({ g }: { g: ReachGroup }) {
+  return <span aria-hidden className={`inline-block size-[11px] shrink-0 rounded-[3px] ${GROUP_FILL[g]}`} />;
+}
+
+/** How far the articles in scope travel beyond journal citations, counted as
+ *  report 27 counts them: its headline, reach bar, legend and years, then one
+ *  table in its type order. Every count opens its list in the panel. */
+function DownstreamReach({ report: r, reach }: { report: BibliometricsReport; reach: ScholarReach | null }) {
+  const { groups, scope, share, phrase } = r.reach;
+  const group = (g: ReachGroup, n: number, testId: string, papers?: ReturnType<typeof papersFor>, from = "reach") => (
+    <PanelCount
+      n={n}
+      spec={articlesSpec(r, REACH_GROUP_LIST[g], from, papers ? { papers } : {})}
+      testId={testId}
+      className="font-semibold"
+    />
+  );
+  const definition = (t: ReachType) => r.reach.types.find((x) => x.type === t)!.definition;
   /** A Citing documents count, its documents asked for when the panel opens. */
-  const docs = (lv: CitingLevel, n: number, body?: string, className?: string) => (
+  const docs = (lv: CitingLevel, n: number) => (
     <PanelCount
       n={n}
       spec={{
         kind: "docs",
-        key: body ? `docs:${lv}:${body}` : `docs:${lv}`,
-        title: body ? plural(n, `${body} document`, `${body} documents`) : plural(n, DOC_NOUN[lv][0], DOC_NOUN[lv][1]),
+        key: `docs:${lv}`,
+        title: plural(n, DOC_NOUN[lv][0], DOC_NOUN[lv][1]),
         note: citingDocsNote(lv),
         level: lv,
-        body,
         n,
-        link: reachLink(lv, "documents"),
+        link: reachLinkOf(reach, lv, "documents"),
       }}
-      testId={`bibliometrics-docs-count-${body ? `${lv}-${body}` : lv}`}
-      className={className}
+      testId={`bibliometrics-docs-count-${lv}`}
+      className="min-h-6 font-medium"
     />
   );
-  const row = (
-    key: ImpactKey,
-    label: React.ReactNode,
-    papers: number,
-    documents: React.ReactNode,
-    extra?: React.ReactNode,
-  ) => (
-    <tr key={key} className="border-apollo-border border-b">
-      {/* Baseline, not top: a count button and a plain 0 sit on one line
-          across both columns and the label. */}
-      <th scope="row" className="px-3 py-2.5 text-left align-baseline font-normal">
-        {label}
-        {extra}
-      </th>
-      <td className="px-3 py-2.5 text-right align-baseline">
-        <PanelCount
-          n={papers}
-          spec={articlesSpec(r, key, "cited", { citedBy: key, link: reachLink(key) })}
-          testId={`bibliometrics-cited-${key}`}
-          className="min-h-6 font-medium"
-        />
-      </td>
-      <td className="px-3 py-2.5 text-right align-baseline">{documents}</td>
-    </tr>
-  );
-  const group = (title: string) => (
-    <tr>
-      <th
-        colSpan={3}
-        scope="colgroup"
-        className="border-apollo-border-strong border-b-2 px-3 pt-5 pb-1.5 text-left text-[13px] font-semibold tracking-[0.06em] text-[#1f1d1b] uppercase"
-      >
-        {title}
-      </th>
-    </tr>
-  );
-  const own = <span className="text-apollo-ink-2"> (excluding the article&rsquo;s own authors)</span>;
   const inventions = r.patents.inventions;
+  const patentsCount = (
+    // The inventions open in the panel, with the Excel download and report 25 in its footer.
+    <PanelCount
+      n={inventions}
+      unit={inventions === 1 ? "invention" : "inventions"}
+      spec={{
+        kind: "inventions",
+        key: "patents",
+        title: plural(inventions, "invention (patent family)", "inventions (patent families)"),
+        note:
+          "Inventions citing the research articles in scope, newest first; related patents of one invention are grouped." +
+          (r.patents.list.length < inventions
+            ? ` Listing the newest ${r.patents.list.length.toLocaleString("en-US")}; the download lists them all.`
+            : ""),
+        inventions: r.patents.list,
+        n: inventions,
+        download: `${PATENTS_DOWNLOAD_PATH}?cwid=${encodeURIComponent(r.scholar.cwid)}`,
+        reportHref: r.patents.reportHref,
+      }}
+      testId="bibliometrics-patents-count"
+      className="min-h-6 font-medium"
+    />
+  );
+  const yearPapers = (key: CountKey, year: number) => papersFor(r, key).filter((p) => p.year === year);
   return (
     <section className={SECTION} data-testid="bibliometrics-impact">
-      <SectionHead title="Downstream impact" />
+      <SectionHead title="Downstream reach" />
       <p className="text-apollo-ink-2">
-        Where the research articles in scope are cited outside ordinary journal citations. Select a count to see its list.
+        How far the articles in scope travel beyond journal citations, counted the same way as the Downstream reach report.
       </p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-sm tabular-nums">
-          <thead>
-            <tr className="bg-apollo-surface-2 text-apollo-ink-2 text-[13px]">
-              <th scope="col" className="px-3 py-2 text-left font-medium">
-                Cited in
-              </th>
-              <th scope="col" className="w-[130px] px-3 py-2 text-right font-medium">
-                Articles cited
-              </th>
-              <th scope="col" className="w-[150px] px-3 py-2 text-right font-medium">
-                Citing documents
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {group("Policy and practice")}
-            {row(
-              "authority",
-              authority.label,
-              authority.papers,
-              docs("authority", authority.documents),
-              authority.bodies.length > 0 ? (
-                <div className="text-apollo-ink-2 mt-0.5 text-[13px]">
-                  {authority.bodies.map((b, i) => (
-                    <React.Fragment key={b.body}>
-                      {i > 0 ? " \u00b7 " : ""}
-                      {b.body} {docs("authority", b.count, b.body, "font-normal")}
-                    </React.Fragment>
-                  ))}
-                </div>
-              ) : null,
-            )}
-            {row("guideline", level("guideline").label, level("guideline").papers, docs("guideline", level("guideline").documents))}
-            {row("consensus", level("consensus").label, level("consensus").papers, docs("consensus", level("consensus").documents))}
-            {group("Research by others")}
-            {row("review", level("review").label, level("review").papers, docs("review", level("review").documents))}
-            {row("clinical", <>Clinical studies{own}</>, r.research.clinical.papers, docs("clinical", r.research.clinical.documents))}
-            {row("trial", <>Registered trials{own}</>, r.research.trial.papers, docs("trial", r.research.trial.documents))}
-            {group("Invention")}
-            {row(
-              "patent",
-              <>
-                Patents
-                {r.patents.dataEnd ? <span className="text-apollo-ink-2"> (patent data through {r.patents.dataEnd})</span> : null}
-              </>,
-              r.patents.papers,
-              // The inventions open in the panel, with the Excel download and report 25 in its footer.
-              <PanelCount
-                n={inventions}
-                unit={inventions === 1 ? "invention" : "inventions"}
-                spec={{
-                  kind: "inventions",
-                  key: "patents",
-                  title: plural(inventions, "invention (patent family)", "inventions (patent families)"),
-                  note:
-                    "Inventions citing the research articles in scope, newest first; related patents of one invention are grouped." +
-                    (r.patents.list.length < inventions
-                      ? ` Listing the newest ${r.patents.list.length.toLocaleString("en-US")}; the download lists them all.`
-                      : ""),
-                  inventions: r.patents.list,
-                  n: inventions,
-                  download: `${PATENTS_DOWNLOAD_PATH}?cwid=${encodeURIComponent(r.scholar.cwid)}`,
-                  reportHref: r.patents.reportHref,
-                }}
-                testId="bibliometrics-patents-count"
-                className="min-h-6 font-medium"
-              />,
-            )}
-          </tbody>
-        </table>
+      {/* The headline: report 27's first reach group's share, and what it is of. */}
+      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1" data-testid="bibliometrics-reach-headline">
+        <span className={BIG}>
+          <PanelCount
+            n={groups.reach}
+            display={share}
+            label={`${share}: ${plural(groups.reach, "article", "articles")} cited by ${phrase}`}
+            spec={articlesSpec(r, "reach", "headline")}
+            testId="bibliometrics-reach-share"
+            className="font-semibold"
+          />
+        </span>
+        <span className="text-[15px]">
+          of <PanelCount n={scope} spec={articlesSpec(r, "all", "headline")} testId="bibliometrics-reach-scope" />{" "}
+          {scope === 1 ? "article was" : "articles were"} cited by {phrase}
+        </span>
       </div>
+      {/* The reach bar: every article in scope, in its one group; not cited is the empty track. */}
+      <div
+        role="img"
+        aria-label={GROUPS.map((g) => `${r.reach.groupShort[g]}: ${groups[g].toLocaleString()}`).join(", ")}
+        className="bg-apollo-surface-2 flex h-3.5 gap-0.5 overflow-hidden rounded"
+        data-testid="bibliometrics-reach-bar"
+      >
+        {(["reach", "reviews"] as const).map((g) =>
+          groups[g] > 0 ? (
+            <span
+              key={g}
+              data-group={g}
+              className={`block h-full ${GROUP_FILL[g]}`}
+              style={{ width: `${(groups[g] / Math.max(1, scope)) * 100}%` }}
+            />
+          ) : null,
+        )}
+      </div>
+      <div className="text-apollo-ink-2 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px]" data-testid="bibliometrics-reach-legend">
+        {GROUPS.map((g) => (
+          <span key={g} className="inline-flex items-center gap-1.5">
+            <Swatch g={g} />
+            {r.reach.groupShort[g]} {group(g, groups[g], `bibliometrics-reach-legend-${g}`)}
+          </span>
+        ))}
+      </div>
+      {r.reach.byYear.length > 1 ? (
+        <details className="text-apollo-ink-2 text-[13px]" data-testid="bibliometrics-reach-years">
+          <summary className="w-fit min-h-6 cursor-pointer">By publication year</summary>
+          <div className="mt-2.5 ml-1 grid grid-cols-[44px_minmax(0,260px)_auto] items-center gap-x-2.5 gap-y-1">
+            {r.reach.byYear.map((y) => {
+              const width = (n: number) => `${(n / Math.max(1, y.scope)) * 100}%`;
+              const from = `year:${y.year}`;
+              const titled = (key: CountKey, papers: ReturnType<typeof papersFor>) => {
+                const { noun } = listPanel(r, key);
+                return { papers, title: `${plural(papers.length, noun[0], noun[1])}, published ${y.year}` };
+              };
+              return (
+                <React.Fragment key={y.year}>
+                  <span className="text-apollo-ink font-medium">{y.year}</span>
+                  <span className="bg-apollo-surface-2 flex h-2 overflow-hidden rounded-[3px]" aria-hidden>
+                    <span className={`block h-full ${GROUP_FILL.reach}`} style={{ width: width(y.reach) }} />
+                    <span className={`block h-full ${GROUP_FILL.reviews}`} style={{ width: width(y.reviews) }} />
+                  </span>
+                  <span className="tabular-nums" data-testid={`bibliometrics-reach-year-${y.year}`}>
+                    {y.share} (
+                    <PanelCount
+                      n={y.reach}
+                      spec={articlesSpec(r, "reach", from, titled("reach", yearPapers("reach", y.year)))}
+                      testId={`bibliometrics-reach-year-${y.year}-reach`}
+                    />{" "}
+                    of{" "}
+                    <PanelCount
+                      n={y.scope}
+                      spec={articlesSpec(r, "all", from, titled("all", yearPapers("all", y.year)))}
+                      testId={`bibliometrics-reach-year-${y.year}-scope`}
+                    />
+                    )
+                    {y.reviews > 0 ? (
+                      <>
+                        {" · "}
+                        <PanelCount
+                          n={y.reviews}
+                          spec={articlesSpec(r, "reviewsOnly", from, titled("reviewsOnly", yearPapers("reviewsOnly", y.year)))}
+                          testId={`bibliometrics-reach-year-${y.year}-reviews`}
+                        />{" "}
+                        reviews only
+                      </>
+                    ) : null}
+                  </span>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </details>
+      ) : null}
+      {/* Fixed layout and fixed column widths: opening a count (which bolds
+          it) never moves a column. */}
+      <table className="mt-3 w-full table-fixed text-sm tabular-nums" data-testid="bibliometrics-reach-table">
+        <colgroup>
+          <col />
+          <col className="w-[84px] sm:w-[110px]" />
+          <col className="w-[112px] sm:w-[150px]" />
+        </colgroup>
+        <thead>
+          <tr className="bg-apollo-surface-2 text-apollo-ink-2 text-[13px]">
+            <th scope="col" className="px-3 py-2 text-left font-medium">
+              Cited by
+            </th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">
+              Articles
+            </th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">
+              Citing documents
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {reachTableRows(r).map((row) =>
+            "separator" in row ? (
+              <tr key="separator">
+                <th
+                  colSpan={3}
+                  scope="colgroup"
+                  className="text-apollo-ink-2 border-apollo-border border-b px-3 pt-5 pb-1.5 text-left text-xs font-semibold tracking-[0.05em] uppercase"
+                >
+                  {row.separator}
+                </th>
+              </tr>
+            ) : (
+              <tr key={row.key} className="border-apollo-border border-b" data-testid={`bibliometrics-reach-row-${row.key}`}>
+                {/* Baseline, not top: a count button and a plain 0 sit on one
+                    line across both columns and the label. */}
+                <th
+                  scope="row"
+                  className={`py-2.5 pr-3 text-left align-baseline font-normal break-words ${
+                    row.sub ? "text-apollo-ink-2 pl-8 text-[13px]" : "pl-3"
+                  }`}
+                >
+                  {row.type ? (
+                    <TypeTerm label={row.label} text={definition(row.type)} testId={`bibliometrics-type-${row.type}`} />
+                  ) : (
+                    row.label
+                  )}
+                  {row.note ? <span className="text-apollo-ink-2"> ({row.note})</span> : null}
+                </th>
+                <td className="px-3 py-2.5 text-right align-baseline">
+                  <PanelCount
+                    n={row.papers}
+                    spec={articlesSpec(r, row.key, "cited", { citedBy: row.key, link: reachLinkOf(reach, row.key) })}
+                    testId={`bibliometrics-cited-${row.key}`}
+                    className="min-h-6 font-medium"
+                  />
+                </td>
+                <td className="px-3 py-2.5 text-right align-baseline">
+                  {row.level === null ? patentsCount : docs(row.level, row.documents)}
+                </td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
       {reach?.connections ? <Connections connections={reach.connections} /> : null}
     </section>
   );

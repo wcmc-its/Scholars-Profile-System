@@ -1,7 +1,7 @@
 /**
  * The Bibliometrics tab's count panel: every count of things on the tab
- * (Summary, tiles, author positions, translational stages, both columns of
- * Downstream impact, Within WCM) opens its list here, one at a time, in a
+ * (Summary, tiles, author positions, translational stages, the Downstream
+ * reach headline, legend, years and both table columns, Within WCM) opens its list here, one at a time, in a
  * side panel from the right. Lists run to hundreds of items, so opening one in
  * place would push the page thousands of pixels down, and a modal would hide
  * the table the reader came from.
@@ -12,8 +12,8 @@
  * focus to the count. On phones it fills the screen. Lists render (or, for
  * citing documents, load) in pages of `PAGE` as the reader scrolls.
  *
- * Paper rows' own impact counts in "Most impactful papers" keep opening
- * inside the row (`CitingPanel`); they are not counts of the tab's scope.
+ * Paper rows' own count chips in "Most impactful papers" open inside the row
+ * (report 27's `RowCitations`); they are not counts of the tab's scope.
  */
 "use client";
 
@@ -66,7 +66,7 @@ export type PanelSpec = { key: string; title: string; note: string } & (
       papers: PanelArticle[];
       /** Show each paper's NIH iCite citations (the h-index lists). */
       citations?: boolean;
-      /** A Downstream impact row: each article carries a "Cited by" line. */
+      /** A Downstream reach row: each article carries a "Cited by" line. */
       citedBy?: ImpactKey;
       /** The list's own order; "cited" for the h-index lists. */
       sort?: PanelSort;
@@ -122,6 +122,8 @@ export function PanelCount({
   n,
   spec,
   unit,
+  display,
+  label: ariaLabel,
   testId,
   className = "font-medium",
 }: {
@@ -129,11 +131,16 @@ export function PanelCount({
   spec: PanelSpec;
   /** A word after the number, inside the button: "8 inventions". */
   unit?: string;
+  /** Shown in place of the number ("39%" for the reach share); `n` still
+   *  decides whether there is anything to open. */
+  display?: string;
+  /** The button's accessible name, when the text alone does not say what it opens. */
+  label?: string;
   testId?: string;
   className?: string;
 }) {
   const ctx = React.useContext(PanelContext);
-  const label = `${n.toLocaleString("en-US")}${unit ? ` ${unit}` : ""}`;
+  const label = display ?? `${n.toLocaleString("en-US")}${unit && n > 0 ? ` ${unit}` : ""}`;
   if (n === 0 || !ctx) return <span className="text-apollo-ink-2">{label}</span>;
   const open = ctx.openKey === spec.key;
   return (
@@ -143,6 +150,7 @@ export function PanelCount({
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? PANEL_ID : undefined}
+      aria-label={ariaLabel}
       onClick={(e) => (open ? ctx.close() : ctx.open(spec, e.currentTarget))}
       data-testid={testId}
       className={`${LINK} rounded-sm tabular-nums ${className} ${open ? "bg-apollo-slate-tint font-semibold underline" : ""}`}
@@ -534,7 +542,7 @@ function ArticlesList({
 }
 
 /** The "Cited by" line of each article on screen, asked for a page at a time
- *  (`part=cited`); none for a list outside Downstream impact. */
+ *  (`part=cited`); none for a list outside Downstream reach. */
 function useCitedBy(level: ImpactKey | undefined, query: string, page: readonly PanelArticle[]) {
   const [notable, setNotable] = React.useState<ReadonlyMap<string, BibliometricsDocLine | null>>(
     new Map(),

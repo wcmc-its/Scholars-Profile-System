@@ -10,8 +10,21 @@ import { isAuthorHidden, loadPublicationSuppressions } from "@/lib/api/manual-la
 import { readPolicyCitations } from "@/lib/api/publication-detail";
 import { resolveSearchPubsTranslationalStageFacet } from "@/lib/api/search-flags";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
-import { shapeScholarInventions, shapeTrialPatentCitations, trialDisplay } from "@/lib/citations/trials-patents";
-import { OWN_FLAG, docKind, loadReachNotable, ownFlagSql, parseReachParams } from "@/lib/edit/downstream-reach-report";
+import { shapeScholarInventions, trialDisplay } from "@/lib/citations/trials-patents";
+import { BIBLIOMETRICS_REACH_RULES } from "@/lib/edit/bibliometrics-reach-rules";
+import {
+  OWN_FLAG,
+  REACH_LEVELS,
+  REACH_PAPER_DOCS_LIMIT,
+  docKind,
+  loadReachDocs,
+  loadReachNotable,
+  ownFlagSql,
+  parseReachParams,
+  withReachDocDetails,
+  type ReachPaperDocsGroup,
+  type ReachType,
+} from "@/lib/edit/downstream-reach-report";
 import { loadPatentDataEnd } from "@/lib/edit/patent-citations-report";
 import { NEVER_DISPLAY_TYPES } from "@/lib/publication-types";
 import { htmlToPlainText } from "@/lib/utils";
@@ -119,6 +132,7 @@ const scopedArticles = (visible: readonly BibliometricsPubRow[], filters: Biblio
   visible.filter((p) => p.publicationType === "Academic Article" && inScope(p, filters));
 
 const LEVEL_COUNT: Record<CitingLevel, (p: BibliometricsPubRow) => number> = {
+  policy: (p) => p.authorityCount + p.guidelineCount + p.consensusCount,
   authority: (p) => p.authorityCount,
   guideline: (p) => p.guidelineCount,
   consensus: (p) => p.consensusCount,
@@ -137,11 +151,13 @@ const chunks = <T>(xs: readonly T[], n = ID_CHUNK): T[][] =>
   Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 /**
- * The citing documents behind one Citing documents count of the tab (or one
- * health authority's count with `body`), one page of `CITING_PAGE_SIZE` at
- * `offset`: the research articles in scope, counted as the report counts them
- * (policy levels once per `dedup_key`, clinical studies and trials once per
- * document, the authors' own left out). Each carries the articles in scope it
+ * The citing documents behind one Citing documents count of the tab, one page
+ * of `CITING_PAGE_SIZE` at `offset`: the research articles in scope, counted
+ * as the report counts them (policy levels once per level and `dedup_key`,
+ * clinical studies and trials once per document, the authors' own left out).
+ * `policy` is the Guidelines or policy row: its three levels (report 27's
+ * `REACH_LEVELS.policy`) in one list; a document has one level, so the list
+ * is the three levels' lists together. Each carries the articles in scope it
  * cites. `total` counts every document the search `q` (title, any case)
  * keeps. Null for a cwid with no scholar.
  *
@@ -157,7 +173,6 @@ export async function loadCitingDocuments(
   cwid: string,
   filters: BibliometricsFilters,
   level: CitingLevel,
-  body: string | null,
   opts: { offset?: number; sort?: PanelSort; q?: string } = {},
 ): Promise<{ docs: BibliometricsCitingDoc[]; total: number } | null> {
   const { offset = 0, sort = "newest", q = "" } = opts;
@@ -174,12 +189,13 @@ export async function loadCitingDocuments(
       FROM publication_citing_document l
      WHERE l.pmid IN (${Prisma.join(pmids)})`;
   const linked = [...new Set(links.map((l) => Number(l.id)))];
-  const ofLevel = new Set<number>();
+  const levels: readonly string[] = level === "policy" ? REACH_LEVELS.policy : [level];
+  const ofLevel = new Map<number, string>();
   for (const ids of chunks(linked)) {
-    const rows = await db.read.$queryRaw<{ id: number | bigint }[]>`
-      SELECT id FROM citing_document FORCE INDEX (citing_document_level_idx)
-       WHERE level = ${level} AND id IN (${Prisma.join(ids)})`;
-    for (const r of rows) ofLevel.add(Number(r.id));
+    const rows = await db.read.$queryRaw<{ id: number | bigint; level: string }[]>`
+      SELECT id, level FROM citing_document FORCE INDEX (citing_document_level_idx)
+       WHERE level IN (${Prisma.join([...levels])}) AND id IN (${Prisma.join(ids)})`;
+    for (const r of rows) ofLevel.set(Number(r.id), r.level);
   }
   const cites = new Map<number, Set<string>>();
   for (const l of links) {
@@ -191,20 +207,18 @@ export async function loadCitingDocuments(
 
   const needle = q.trim().toLowerCase();
   const withTitle = needle !== "" || sort === "title";
-  const facts: { id: number; year: number | null; dk: string; body: string | null; title: string }[] = [];
+  const facts: { id: number; level: string; year: number | null; dk: string; title: string }[] = [];
   for (const ids of chunks([...cites.keys()])) {
-    const rows = await db.read.$queryRaw<
-      { id: number | bigint; year: number | bigint | null; dk: string; body: string | null; title?: string }[]
-    >`
-      SELECT id, year, dedup_key AS dk, issuing_body AS body${withTitle ? Prisma.sql`, title` : Prisma.empty}
+    const rows = await db.read.$queryRaw<{ id: number | bigint; year: number | bigint | null; dk: string; title?: string }[]>`
+      SELECT id, year, dedup_key AS dk${withTitle ? Prisma.sql`, title` : Prisma.empty}
         FROM citing_document
        WHERE id IN (${Prisma.join(ids)})`;
     for (const r of rows) {
       facts.push({
         id: Number(r.id),
+        level: ofLevel.get(Number(r.id))!,
         year: r.year === null ? null : Number(r.year),
         dk: r.dk,
-        body: r.body,
         title: r.title ? htmlToPlainText(r.title, Number.POSITIVE_INFINITY) : "",
       });
     }
@@ -213,12 +227,12 @@ export async function loadCitingDocuments(
   const byYear = (dir: 1 | -1) => (a: (typeof facts)[number], b: (typeof facts)[number]) =>
     a.year === b.year ? a.id - b.id : a.year === null ? 1 : b.year === null ? -1 : dir * (a.year - b.year);
   facts.sort(byYear(-1));
-  // The counts on the tab: policy documents once per dedup key, the rest once per document.
+  // The counts on the tab: policy documents once per level and dedup key, the
+  // rest once per document.
   const perDoc = level === "clinical" || level === "trial";
   const units = new Map<string, { fact: (typeof facts)[number]; pmids: Set<string> }>();
   for (const f of facts) {
-    if (level === "authority" && body && f.body !== body) continue;
-    const key = perDoc ? `#${f.id}` : f.dk;
+    const key = perDoc ? `#${f.id}` : `${f.level}|${f.dk}`;
     const unit = units.get(key);
     if (unit) for (const pmid of cites.get(f.id)!) unit.pmids.add(pmid);
     else units.set(key, { fact: f, pmids: new Set(cites.get(f.id)) });
@@ -252,12 +266,13 @@ export async function loadCitingDocuments(
       FROM citing_document
      WHERE id IN (${Prisma.join(page.map((u) => u.fact.id))})`;
   const type = IMPACT_REACH_TYPE[level];
+  const levelOf = new Map(page.map((u) => [u.fact.id, u.fact.level]));
   for (const r of rows) {
     const trial = level === "trial" ? trialDisplay({ phase: jsonText(r.phase), status: jsonText(r.status) }) : null;
     const journal = r.journal_abbrev ?? (r.journal ? htmlToPlainText(r.journal, Number.POSITIVE_INFINITY) : null);
     lines.set(Number(r.id), {
       // Report 27's line (`loadReachNotable`): kind, reference, facts, year, title.
-      kind: docKind({ type, level, application: false }),
+      kind: docKind({ type, level: levelOf.get(Number(r.id)) ?? level, application: false }),
       ref: level === "trial" ? r.external_id : (r.issuing_body ?? journal ?? r.publisher),
       facts: trial ? [trial.phase, trial.status].filter(Boolean).join(" \u00b7 ") || null : null,
       year: r.year === null ? null : Number(r.year),
@@ -275,7 +290,7 @@ export async function loadCitingDocuments(
 }
 
 /**
- * The "Cited by" line of each article on one page of a Downstream impact
+ * The "Cited by" line of each article on one page of a Downstream reach
  * Articles cited list: report 27's most notable citing document of that row's
  * type (`loadReachNotable`, `REACH_NOTABLE_ORDER`), the authors' own work left
  * out as there. Only the research articles in scope that the row lists are
@@ -300,6 +315,57 @@ export async function loadCitedNotable(
   return Object.fromEntries(
     [...picks].map(([pmid, n]) => [pmid, { kind: n.kind, ref: n.id, facts: n.facts, year: n.year, title: n.title, url: n.url }]),
   );
+}
+
+/**
+ * One Most impactful papers row's citing documents, for its count chips: the
+ * answer of report 27's `paper-docs` route (`{ groups }`), built the same way
+ * (`loadReachDocs` filtered to the paper and one type, `withReachDocDetails`),
+ * so each group's `total` is the chip's count. Report 27's params with the
+ * paper pinned, every stage and year, own work left out, and no unit scope:
+ * this tab's own gate (`authorizeCvExport`) has already run, and only the
+ * scholar's visible research articles inside the filters are answered for.
+ * Null for a cwid with no scholar, or a paper outside that set.
+ */
+export async function loadPaperDocs(
+  cwid: string,
+  filters: BibliometricsFilters,
+  pmid: string,
+  only: ReachType | null,
+): Promise<{ groups: ReachPaperDocsGroup[] } | null> {
+  const pubs = await loadScholarPublications(cwid);
+  if (!pubs || !scopedArticles(pubs.visible, filters).some((p) => p.pmid === pmid)) return null;
+  const base = {
+    ...parseReachParams(new URLSearchParams()),
+    from: null,
+    to: null,
+    stages: [],
+    pmid,
+    scope: null,
+    view: "documents" as const,
+    docSort: "recent" as const,
+    page: 1,
+  };
+  const types = BIBLIOMETRICS_REACH_RULES.order.filter((t) => only === null || t === only);
+  const groups = await Promise.all(
+    types.map(async (t): Promise<ReachPaperDocsGroup> => {
+      const page = await loadReachDocs({ ...base, ctypes: [t] }, REACH_PAPER_DOCS_LIMIT, 0);
+      const rows = await withReachDocDetails(page.rows);
+      return {
+        type: t,
+        total: page.total,
+        docs: rows.map((d) => ({
+          kind: d.kind,
+          source: d.source,
+          facts: d.facts ?? null,
+          year: d.year,
+          title: htmlToPlainText(d.title, Number.POSITIVE_INFINITY),
+          url: d.url,
+        })),
+      };
+    }),
+  );
+  return { groups: groups.filter((g) => g.total > 0) };
 }
 
 export async function loadBibliometricsReport(
@@ -328,6 +394,7 @@ export async function loadBibliometrics(
     filters,
     now,
     stagesEnabled: resolveSearchPubsTranslationalStageFacet(),
+    rules: BIBLIOMETRICS_REACH_RULES,
   });
 
   // Distinct citing documents per level: a guideline citing two of the
@@ -337,22 +404,17 @@ export async function loadBibliometrics(
   const citedPmids = scoped
     .filter((p) => p.authorityCount + p.guidelineCount + p.consensusCount + p.reviewCount > 0)
     .map((p) => p.pmid);
+  // Once per level and dedup key, as `loadCitingDocuments` lists them.
   if (citedPmids.length > 0) {
-    const rows = await db.read.$queryRaw<{ level: string; body: string | null; n: bigint | number }[]>`
-      SELECT d.level AS level, d.issuing_body AS body, COUNT(DISTINCT d.dedup_key) AS n
+    const rows = await db.read.$queryRaw<{ level: string; n: bigint | number }[]>`
+      SELECT d.level AS level, COUNT(DISTINCT d.dedup_key) AS n
         FROM publication_citing_document l
         JOIN citing_document d ON d.id = l.citing_document_id
        WHERE l.pmid IN (${Prisma.join(citedPmids)})
          AND d.level IN (${Prisma.join([...POLICY_LEVELS])})
-       GROUP BY d.level, d.issuing_body`;
+       GROUP BY d.level`;
     for (const level of report.policy) {
-      const mine = rows.filter((r) => r.level === level.level);
-      level.documents = mine.reduce((sum, r) => sum + Number(r.n), 0);
-      if (level.level === "authority") {
-        level.bodies = mine
-          .flatMap((r) => (r.body ? [{ body: r.body, count: Number(r.n) }] : []))
-          .sort((a, b) => b.count - a.count || a.body.localeCompare(b.body));
-      }
+      level.documents = Number(rows.find((r) => r.level === level.level)?.n ?? 0);
     }
   }
 
@@ -390,9 +452,9 @@ export async function loadBibliometrics(
     report.research.trial.documents = docs.trial.size;
   }
 
-  // The inventions citing the scholar's papers, listed on the card and under
-  // each listed paper: one patent family citing two papers counts once. The
-  // papers come off the rollup column.
+  // The inventions citing the scholar's papers, listed in the panel: one
+  // patent family citing two papers counts once. The papers come off the
+  // rollup column.
   // ponytail: every patent link of the scholar's cited papers is read (the
   // modal reads one paper's, about 2,700 rows at most). Group in SQL if a
   // heavily cited scholar's tab ever shows it in latency.
@@ -412,24 +474,20 @@ export async function loadBibliometrics(
     report.patents.inventions = all.total;
     report.patents.list = all.items;
     report.patents.dataEnd = await loadPatentDataEnd();
-    for (const p of report.papers.rows) {
-      if (p.patents === 0) continue;
-      const mine = shapeTrialPatentCitations(links.filter((l) => l.pmid === p.pmid), { trials: false, patents: true });
-      p.citingPatents = mine?.inventions ?? null;
-    }
   }
 
-  // The listed papers' WCM authors, for the author chips. Unranked rows
-  // (position 0, #2227) go last, not first.
+  // The listed papers' WCM authors (either ranking), for the co-author
+  // toggle. Unranked rows (position 0, #2227) go last, not first.
+  const listed = [...report.papers.rows, ...report.papers.reach];
   const coauthors = await db.read.publicationAuthor.findMany({
     where: {
-      pmid: { in: report.papers.rows.map((p) => p.pmid) },
+      pmid: { in: [...new Set(listed.map((p) => p.pmid))] },
       isConfirmed: true,
       scholar: { deletedAt: null },
     },
     select: { pmid: true, position: true, scholar: { select: { cwid: true, preferredName: true } } },
   });
-  for (const p of report.papers.rows) {
+  for (const p of listed) {
     p.wcmAuthors = coauthors
       .filter((a) => a.pmid === p.pmid && a.scholar)
       .sort((a, b) => (a.position || Infinity) - (b.position || Infinity))
@@ -440,7 +498,7 @@ export async function loadBibliometrics(
   // and counts the rest, so the Word document inherits that ceiling.
   await Promise.all(
     report.papers.rows
-      .filter((p) => p.authority.length + p.guidelines + p.consensus + p.reviews > 0)
+      .filter((p) => p.authorities + p.guidelines + p.consensus + p.reviews > 0)
       .map(async (p) => {
         const citations = await readPolicyCitations(p.pmid);
         if (citations) {

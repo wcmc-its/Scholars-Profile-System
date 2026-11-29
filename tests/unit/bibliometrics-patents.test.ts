@@ -51,7 +51,7 @@ vi.mock("@/lib/edit/report-meta", () => ({ reportMetaFor: vi.fn(async () => ({ s
 
 import { GET } from "@/app/api/edit/bibliometrics/patents/route";
 import { OWN_PATENTS_NOTE } from "@/lib/edit/bibliometrics";
-import { loadBibliometricsReport, loadCitedNotable, loadCitingDocuments } from "@/lib/edit/bibliometrics-loader";
+import { loadBibliometricsReport, loadCitedNotable, loadCitingDocuments, loadPaperDocs } from "@/lib/edit/bibliometrics-loader";
 import {
   buildScholarPatentWorkbook,
   loadScholarPatentCitations,
@@ -268,13 +268,17 @@ describe("the tab load", () => {
     expect(report!.patents.list[1]!.holder).toBe("Example Biotech, Inc.");
   });
 
-  it("lists each listed paper's own citing inventions, as the publication modal does", async () => {
+  it("gives each listed paper its per-type counts for the chips, and no in-row patent list: the chips fetch theirs", async () => {
     const report = await loadBibliometricsReport(CWID, { authorship: "all", yearFrom: null, yearTo: null });
     const first = report!.papers.rows.find((p) => p.pmid === "90000101")!;
-    expect(first.citingPatents!.total).toBe(2);
-    expect(first.citingPatents!.items.map((i) => i.year)).toEqual([2022, 2019]); // newest first
-    // Only listed papers get a list; one no patent cites gets none.
-    for (const p of report!.papers.rows) if (p.patents === 0) expect(p.citingPatents).toBeNull();
+    expect(first.reach).toEqual({ policy: 0, trial: 0, clinical: 0, patent: 2, review: 0 });
+    expect(first.furthest).toBe("patent");
+    expect(first).not.toHaveProperty("citingPatents");
+    expect(first).not.toHaveProperty("authority");
+    // Both rankings are filled with the WCM authors.
+    expect(report!.papers.reach.map((p) => p.pmid)).toEqual(["90000101", "90000106"]);
+    // The patent links are read once, for the inventions panel only.
+    expect(h.links).toHaveBeenCalledTimes(1);
   });
 
   it("asks nothing about patents when no visible paper is cited in one", async () => {
@@ -314,18 +318,22 @@ describe("the count panel's reads", () => {
   function answer(opts: {
     links: object[];
     ofLevel: number[];
-    facts: Array<{ id: number; year: number | null; dk?: string; body?: string | null; title?: string }>;
+    /** A document's level, where the read asks for several. */
+    levels?: Record<number, string>;
+    facts: Array<{ id: number; year: number | null; dk?: string; title?: string }>;
     rows: Array<ReturnType<typeof doc>>;
   }) {
     h.queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = Prisma.sql(strings, ...values).sql.replace(/\s+/g, " ");
       const ids = new Set(values.flatMap((v) => (v && typeof v === "object" && "values" in v ? (v as { values: unknown[] }).values : [v])));
       if (text.includes("AS own FROM publication_citing_document")) return opts.links;
-      if (text.includes("citing_document_level_idx")) return opts.ofLevel.filter((id) => ids.has(id)).map((id) => ({ id }));
+      if (text.includes("citing_document_level_idx")) {
+        return opts.ofLevel.filter((id) => ids.has(id)).map((id) => ({ id, level: opts.levels?.[id] ?? values.find((v) => typeof v === "string") }));
+      }
       if (text.includes("dedup_key AS dk")) {
         return opts.facts
           .filter((f) => ids.has(f.id))
-          .map((f) => ({ dk: `k${f.id}`, body: null, ...f, ...(text.includes(", title") ? {} : { title: undefined }) }));
+          .map((f) => ({ dk: `k${f.id}`, ...f, ...(text.includes(", title") ? {} : { title: undefined }) }));
       }
       if (text.includes("$.phase")) return opts.rows.filter((r) => ids.has(r.id));
       return [];
@@ -351,7 +359,7 @@ describe("the count panel's reads", () => {
       ],
       rows: [doc(601, 2021, { journal_abbrev: "J Ex" }), doc(603, 2023)],
     });
-    const out = await loadCitingDocuments(CWID, { authorship: "all", yearFrom: null, yearTo: null }, "clinical", null);
+    const out = await loadCitingDocuments(CWID, { authorship: "all", yearFrom: null, yearTo: null }, "clinical");
     expect(out).toEqual({
       docs: [
         {
@@ -385,8 +393,8 @@ describe("the count panel's reads", () => {
     // The next page, the other order, a search (which reads titles).
     h.queryRaw.mockClear();
     const filters = { authorship: "all", yearFrom: null, yearTo: null } as const;
-    expect((await loadCitingDocuments(CWID, filters, "clinical", null, { offset: 1 }))!.docs.map((d) => d.id)).toEqual([601]);
-    expect((await loadCitingDocuments(CWID, filters, "clinical", null, { sort: "oldest" }))!.docs.map((d) => d.id)).toEqual([601, 603]);
+    expect((await loadCitingDocuments(CWID, filters, "clinical", { offset: 1 }))!.docs.map((d) => d.id)).toEqual([601]);
+    expect((await loadCitingDocuments(CWID, filters, "clinical", { sort: "oldest" }))!.docs.map((d) => d.id)).toEqual([601, 603]);
     answer({
       links: [{ id: 601, pmid: "90000101", own: 0 }, { id: 603, pmid: "90000106", own: 0 }],
       ofLevel: [601, 603],
@@ -396,13 +404,13 @@ describe("the count panel's reads", () => {
       ],
       rows: [doc(601, 2021)],
     });
-    const found = await loadCitingDocuments(CWID, filters, "clinical", null, { q: "HEART FAILURE" });
+    const found = await loadCitingDocuments(CWID, filters, "clinical", { q: "HEART FAILURE" });
     expect(found!.docs.map((d) => d.id)).toEqual([601]);
     expect(found!.total).toBe(1);
     expect(calls().find((c) => c.text.includes("dedup_key AS dk") && c.text.includes(", title"))).toBeTruthy();
   });
 
-  it("counts a policy document once per dedup key, one health authority's alone, with every article the group cites", async () => {
+  it("counts a policy document once per dedup key, with every article the group cites", async () => {
     withCounts({ "90000101": { authorityCount: 2 }, "90000106": { authorityCount: 1 } });
     answer({
       links: [
@@ -413,14 +421,14 @@ describe("the count panel's reads", () => {
       ofLevel: [701, 702, 703],
       // 701 and 702 are one WHO report printed twice; 703 is the CDC's.
       facts: [
-        { id: 702, year: 2020, dk: "same", body: "WHO" },
-        { id: 701, year: 2022, dk: "same", body: "WHO" },
-        { id: 703, year: 2023, dk: "cdc", body: "CDC" },
+        { id: 702, year: 2020, dk: "same" },
+        { id: 701, year: 2022, dk: "same" },
+        { id: 703, year: 2023, dk: "cdc" },
       ],
       rows: [doc(701, 2022, { issuing_body: "WHO" }), doc(703, 2023, { issuing_body: "CDC" })],
     });
     const filters = { authorship: "all", yearFrom: null, yearTo: null } as const;
-    const all = await loadCitingDocuments(CWID, filters, "authority", null);
+    const all = await loadCitingDocuments(CWID, filters, "authority");
     expect(all!.total).toBe(2);
     expect(all!.docs.map((d) => [d.id, d.kind, d.ref])).toEqual([
       [703, "Health authority", "CDC"],
@@ -428,9 +436,121 @@ describe("the count panel's reads", () => {
     ]);
     // The newest of the group stands for it, and cites what any of its printings cites.
     expect(all!.docs[1]!.pmids.sort()).toEqual(["90000101", "90000106"]);
-    const who = await loadCitingDocuments(CWID, filters, "authority", "WHO");
-    expect(who!.docs.map((d) => d.id)).toEqual([701]);
-    expect(who!.total).toBe(1);
+  });
+
+  it("lists the Guidelines or policy row as its three levels together, once per level and dedup key, each with its own kind", async () => {
+    withCounts({
+      "90000101": { guidelineCount: 1, consensusCount: 1 },
+      "90000106": { authorityCount: 1, reviewCount: 4 },
+    });
+    answer({
+      links: [
+        { id: 801, pmid: "90000101", own: 0 },
+        { id: 802, pmid: "90000101", own: 0 },
+        { id: 803, pmid: "90000106", own: 0 },
+        { id: 804, pmid: "90000106", own: 0 }, // a systematic review: not this row
+      ],
+      ofLevel: [801, 802, 803],
+      levels: { 801: "guideline", 802: "consensus", 803: "authority" },
+      // A guideline and a consensus statement sharing a dedup key are two documents: one level each.
+      facts: [
+        { id: 801, year: 2021, dk: "shared" },
+        { id: 802, year: 2022, dk: "shared" },
+        { id: 803, year: 2023, dk: "who" },
+      ],
+      rows: [doc(801, 2021), doc(802, 2022), doc(803, 2023, { issuing_body: "WHO" })],
+    });
+    const out = await loadCitingDocuments(CWID, { authorship: "all", yearFrom: null, yearTo: null }, "policy");
+    expect(out!.total).toBe(3);
+    expect(out!.docs.map((d) => [d.id, d.kind])).toEqual([
+      [803, "Health authority"],
+      [802, "Consensus statement"],
+      [801, "Clinical guideline"],
+    ]);
+    // Only papers a policy level cites are read, and the three levels off the index.
+    const reads = calls().filter((c) => c.text.includes("citing_document"));
+    expect(reads[1]!.text).toContain("FORCE INDEX (citing_document_level_idx)");
+    expect(reads[1]!.values.slice(0, 3)).toEqual(["authority", "guideline", "consensus"]);
+  });
+
+  it("answers a paper's chip lists, report 27's paper-docs groups, only for the scholar's visible research articles in scope", async () => {
+    withCounts({ "90000101": { trialCount: 1 } });
+    h.queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = Prisma.sql(strings, ...values).sql.replace(/\s+/g, " ");
+      // Report 27's grouped documents query (#3667): per-type window counts.
+      if (text.includes("OVER () AS docs_trial")) {
+        return [
+          {
+            level: "trial",
+            unit: "NCT09000001",
+            papers: 1n,
+            rep: rep(false, 2024, 901),
+            docs_clinical: 0n,
+            docs_trial: 1n,
+            docs_policy: 0n,
+            docs_review: 0n,
+            docs_patent: 0n,
+          },
+        ];
+      }
+      if (text.includes("d.external_id, d.journal")) {
+        return [
+          {
+            id: 901,
+            title: "An invented <i>trial</i>",
+            url: "https://clinicaltrials.gov/study/NCT09000001",
+            level: "trial",
+            external_id: "NCT09000001",
+            journal: null,
+            journal_abbrev: null,
+            issuing_body: null,
+            phase: null,
+            status: null,
+          },
+        ];
+      }
+      return [];
+    });
+    const filters = { authorship: "all", yearFrom: null, yearTo: null } as const;
+    expect(await loadPaperDocs(CWID, filters, "90000101", "trial")).toEqual({
+      groups: [
+        {
+          type: "trial",
+          total: 1,
+          docs: [
+            {
+              kind: "Registered trial",
+              source: "NCT09000001",
+              facts: null,
+              year: 2024,
+              title: "An invented trial",
+              url: "https://clinicaltrials.gov/study/NCT09000001",
+            },
+          ],
+        },
+      ],
+    });
+    // Report 27's list pinned to the paper and the type: every stage and year,
+    // own work left out, no unit scope (this tab's own gate has run).
+    const groups = calls().find((c) => c.text.includes("OVER () AS docs_trial"))!;
+    expect(groups.values).toContain("90000101");
+    expect(groups.text).toContain("p.pmid = ?");
+    expect(groups.text).not.toContain("1 = 0");
+    expect(groups.text).not.toContain("translational_stage IN");
+    expect(groups.text).toContain("$.ownTrial");
+    // Every type in report 27's order when no `only`; empty groups dropped.
+    h.queryRaw.mockClear();
+    await loadPaperDocs(CWID, filters, "90000101", null);
+    expect(calls().filter((c) => c.text.includes("OVER () AS docs_trial"))).toHaveLength(5);
+
+    // Outside the set the tab lists: no answer, and no read of citing documents.
+    h.queryRaw.mockClear();
+    expect(await loadPaperDocs(CWID, filters, "90000102", null)).toBeNull(); // a review
+    expect(await loadPaperDocs(CWID, filters, "90000103", null)).toBeNull(); // hidden by the scholar
+    expect(await loadPaperDocs(CWID, filters, "90000104", null)).toBeNull(); // taken down whole
+    expect(await loadPaperDocs(CWID, { ...filters, yearFrom: 2013 }, "90000101", null)).toBeNull(); // outside the years
+    expect(await loadPaperDocs(CWID, filters, "90009999", null)).toBeNull(); // not the scholar's
+    expect(calls().filter((c) => c.text.includes("citing_document"))).toHaveLength(0);
   });
 
   it("names each listed article's most notable citing document of its row's type, report 27's pick", async () => {
