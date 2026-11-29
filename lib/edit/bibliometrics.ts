@@ -266,9 +266,55 @@ export const CITING_LEVELS = ["authority", "guideline", "consensus", "review", "
 export type CitingLevel = (typeof CITING_LEVELS)[number];
 export const isCitingLevel = (v: string | null): v is CitingLevel => (CITING_LEVELS as readonly string[]).includes(v ?? "");
 
-/** One citing document behind a Citing documents count. `source` is the
- *  issuing body, journal or publisher. */
-export type BibliometricsCitingDoc = { id: number; title: string; url: string | null; year: number | null; source: string | null };
+/** A citing document in report 27's line format (`ReachNotable`, drawn by its
+ *  `NotableLine`): the kind ("Clinical guideline", "Registered trial"), its
+ *  reference (NCT number, patent number, issuing body or journal), a trial's
+ *  phase and status, the year, and the title. */
+export type BibliometricsDocLine = {
+  kind: string;
+  ref: string | null;
+  facts: string | null;
+  year: number | null;
+  title: string;
+  url: string | null;
+};
+
+/** One citing document behind a Citing documents count, with the research
+ *  articles in scope it cites (`pmids`; titles from `report.articles`). */
+export type BibliometricsCitingDoc = BibliometricsDocLine & { id: number; pmids: string[] };
+
+/** Citing documents one `part=citing` page sends. */
+export const CITING_PAGE_SIZE = 100;
+/** Most PMIDs one `part=cited` request names: one page of a list. */
+export const CITED_PMIDS_MAX = 100;
+
+/** The count panel's orders. `cited` is the h-index lists' own (most cited first). */
+export const PANEL_SORTS = ["newest", "oldest", "title"] as const;
+export type PanelSort = (typeof PANEL_SORTS)[number] | "cited";
+export const PANEL_SORT_LABEL: Record<PanelSort, string> = {
+  newest: "Newest first",
+  oldest: "Oldest first",
+  title: "Title A to Z",
+  cited: "Most cited first",
+};
+export const parsePanelSort = (v: string | null): (typeof PANEL_SORTS)[number] =>
+  (PANEL_SORTS as readonly string[]).includes(v ?? "") ? (v as (typeof PANEL_SORTS)[number]) : "newest";
+
+/** Report 27's citing type for each Downstream impact row, for its "most
+ *  notable citing document" pick (`REACH_NOTABLE_ORDER`). Guidelines and
+ *  policy are one type there: a health authority leads, then a guideline,
+ *  then a consensus statement. */
+export const IMPACT_REACH_TYPE: Record<ImpactKey, "policy" | "review" | "clinical" | "trial" | "patent"> = {
+  authority: "policy",
+  guideline: "policy",
+  consensus: "policy",
+  review: "review",
+  clinical: "clinical",
+  trial: "trial",
+  patent: "patent",
+};
+export const IMPACT_KEYS = Object.keys(IMPACT_REACH_TYPE) as ImpactKey[];
+export const isImpactKey = (v: string | null): v is ImpactKey => (IMPACT_KEYS as readonly string[]).includes(v ?? "");
 
 /** The other lists a count opens: every article in scope, the lead ones, each
  *  author position, the rated and top-decile ones, and the papers forming the
@@ -288,6 +334,83 @@ export function summaryText(r: Pick<BibliometricsReport, "summary">): string[] {
     parts.map((p) => (typeof p === "string" ? p : p.n.toLocaleString("en-US"))).join(""),
   );
 }
+
+/** What the count panel heads each article list with: "15 articles cited by
+ *  registered trials" (`noun`), and the one line under it (`note`). */
+export const LIST_PANEL: Record<CountKey, { noun: readonly [string, string]; note: string }> = {
+  all: { noun: ["research article in scope", "research articles in scope"], note: "Every research article inside the filters." },
+  lead: {
+    noun: ["article as first or senior author", "articles as first or senior author"],
+    note: "Research articles in scope with the scholar as first or senior author.",
+  },
+  first: { noun: ["article as first author", "articles as first author"], note: "Research articles in scope with the scholar as first author." },
+  senior: { noun: ["article as senior author", "articles as senior author"], note: "Research articles in scope with the scholar as senior (last) author." },
+  co: { noun: ["article as co-author", "articles as co-author"], note: "Research articles in scope with the scholar neither first nor senior author." },
+  rated: { noun: ["article with an NIH percentile", "articles with an NIH percentile"], note: "Research articles in scope that NIH iCite has rated." },
+  topDecile: {
+    noun: ["article in the NIH top 10%", "articles in the NIH top 10%"],
+    note: "Rated research articles at or above the 90th NIH percentile for their field and year.",
+  },
+  hCore: {
+    noun: ["publication forming the h-index", "publications forming the h-index"],
+    note: "Every publication type, ranked by NIH iCite citations. Does not follow the filters.",
+  },
+  h5Core: {
+    noun: ["publication forming the h5-index", "publications forming the h5-index"],
+    note: "Publications added to PubMed in the last five years, ranked by NIH iCite citations. Does not follow the filters.",
+  },
+  authority: {
+    noun: ["article cited by health authorities or national academies", "articles cited by health authorities or national academies"],
+    note: "Research articles in scope cited in at least one health-authority or national academies document.",
+  },
+  guideline: {
+    noun: ["article cited by clinical practice guidelines", "articles cited by clinical practice guidelines"],
+    note: "Research articles in scope cited in at least one clinical practice guideline.",
+  },
+  consensus: {
+    noun: ["article cited by consensus statements", "articles cited by consensus statements"],
+    note: "Research articles in scope cited in at least one consensus statement.",
+  },
+  review: {
+    noun: ["article cited by systematic reviews", "articles cited by systematic reviews"],
+    note: "Research articles in scope cited in at least one systematic review or meta-analysis.",
+  },
+  clinical: {
+    noun: ["article cited by clinical studies", "articles cited by clinical studies"],
+    note: "Research articles in scope cited by at least one clinical study, the article's own authors left out.",
+  },
+  trial: {
+    noun: ["article cited by registered trials", "articles cited by registered trials"],
+    note: "Research articles in scope cited by at least one registered trial, the article's own authors left out.",
+  },
+  patent: { noun: ["article cited in patents", "articles cited in patents"], note: "Research articles in scope cited in at least one patent." },
+};
+
+/** What a Citing documents list counts: [one, many]. */
+export const DOC_NOUN: Record<CitingLevel, readonly [string, string]> = {
+  authority: ["health-authority document", "health-authority documents"],
+  guideline: ["clinical practice guideline", "clinical practice guidelines"],
+  consensus: ["consensus statement", "consensus statements"],
+  review: ["systematic review or meta-analysis", "systematic reviews and meta-analyses"],
+  clinical: ["clinical study", "clinical studies"],
+  trial: ["registered trial", "registered trials"],
+};
+
+/** The line under a Citing documents list's title. */
+export function citingDocsNote(level: CitingLevel): string {
+  const own = level === "clinical" || level === "trial" ? " Those by the article's own authors are left out." : "";
+  const once =
+    level === "clinical" || level === "trial" ? "" : " A document printed in several journals counts once.";
+  return `Documents citing the research articles in scope, each with the articles it cites.${own}${once}`;
+}
+
+/** "15 articles staged T1 Early translation": the stage lists' wording after the count. */
+export const UNSTAGED_PANEL: Record<UnstagedReason, readonly [string, string]> = {
+  before: [`article published before ${STAGE_FIRST_YEAR}`, `articles published before ${STAGE_FIRST_YEAR}`],
+  low: ["article with a low-confidence stage", "articles with a low-confidence stage"],
+  outside: ["article outside the T0\u2013T4 spectrum", "articles outside the T0\u2013T4 spectrum"],
+  pending: ["article not yet staged", "articles not yet staged"],
+};
 
 /** The papers a count opens, in the list's order. */
 export function papersFor(r: Pick<BibliometricsReport, "articles" | "lists" | "cited">, key: CountKey): BibliometricsListPaper[] {
