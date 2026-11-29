@@ -2345,9 +2345,28 @@ export async function loadReach(
 // Chips, criteria, workbook
 // ---------------------------------------------------------------------------
 
-/** The research areas the rail offers. */
-export async function loadReachAreas(): Promise<{ id: string; label: string }[]> {
-  return db.read.topic.findMany({ select: { id: true, label: true }, orderBy: { label: "asc" } });
+export type ReachArea = { id: string; label: string; count: number };
+
+/**
+ * The research areas the rail offers, most papers first: each with its count
+ * of distinct WCM papers in the area at the score the filter uses
+ * (`TOPIC_ACTIVITY_SCORE_FLOOR`, `citedPaperSql`). WCM-wide, like report 9's
+ * people counts beside the other facets, not narrowed by the other filters.
+ */
+export async function loadReachAreas(): Promise<ReachArea[]> {
+  // ponytail: one grouped scan of publication_topic per page load (67 areas); cache it if it shows up in timings.
+  const [topics, counts] = await Promise.all([
+    db.read.topic.findMany({ select: { id: true, label: true } }),
+    db.read.$queryRaw<{ id: string; n: Num }[]>`
+      SELECT pt.parent_topic_id AS id, COUNT(DISTINCT pt.pmid) AS n
+        FROM publication_topic pt
+       WHERE pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}
+       GROUP BY pt.parent_topic_id`,
+  ]);
+  const n = new Map(counts.map((r) => [r.id, Number(r.n)]));
+  return topics
+    .map((t) => ({ ...t, count: n.get(t.id) ?? 0 }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 /** The active filters as chips; the viewer's scope first, and not removable. */

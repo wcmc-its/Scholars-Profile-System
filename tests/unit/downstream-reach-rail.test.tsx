@@ -80,7 +80,8 @@ const LABELS: ReachLabels = {
     ["area_c", "Third area"],
   ]),
 };
-const AREAS = [...LABELS.areas].map(([id, label]) => ({ id, label }));
+// Most papers first, as `loadReachAreas` returns them.
+const AREAS = [...LABELS.areas].map(([id, label], i) => ({ id, label, count: 30 - i * 10 }));
 const BASE = "/edit/reports/downstream-reach";
 const params = (qs = "", scope: string[] | null = null): ReachParams => ({
   ...parseReachParams(new URLSearchParams(qs)),
@@ -303,19 +304,24 @@ describe("the type-ahead tags", () => {
     );
   });
 
-  it("a research area: several, a paper in any; a chosen one is not offered again", () => {
-    const view = rail("area=area_a&stage=any&basis=cy");
+  it("a research area: report 9's checklist, most papers first, several ticked, a paper in any", () => {
+    const view = rail("area=area_a&area=area_zz&stage=any&basis=cy");
     const sent = catchSubmit(view);
     const area = view.getByTestId("downstream-reach-area");
-    expect(area.textContent).toContain("A paper matches if it is in any of the chosen areas.");
-    const box = within(area).getByRole("combobox", { name: "Research area" });
-    fireEvent.change(box, { target: { value: "area" } });
-    expect(view.getAllByTestId("downstream-reach-area-option").map((o) => o.textContent)).toEqual([
-      "Second area",
-      "Third area",
+    expect(area.textContent).toContain("A paper matches if it is in any of the chosen areas. None checked = all.");
+    expect(within(area).getByPlaceholderText("Search research areas…")).toBeTruthy();
+    const boxes = [...area.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="area"]')];
+    // Most papers first; a chosen area no longer offered still lists, ticked, so it can be unticked.
+    expect(boxes.map((b) => [b.value, b.checked])).toEqual([
+      ["area_a", true],
+      ["area_b", false],
+      ["area_c", false],
+      ["area_zz", true],
     ]);
-    fireEvent.click(view.getAllByTestId("downstream-reach-area-option")[1]);
-    expect(sent[0].getAll("area")).toEqual(["area_a", "area_c"]);
+    expect(area.textContent).toMatch(/Papers/);
+    expect(area.textContent).toMatch(/Example area\s*30/);
+    fireEvent.click(boxes[2]);
+    expect(sent[0].getAll("area")).toEqual(["area_a", "area_c", "area_zz"]);
   });
 
   it("a person: matches from the people route, named with their CWID in monospace", async () => {

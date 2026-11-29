@@ -47,7 +47,7 @@ vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   loadModalHidden: h.hidden,
   loadReachBaseline: h.baseline,
   loadPeopleOutsideTypes: h.outside,
-  loadReachAreas: async () => [{ id: "area_a", label: "Example area" }],
+  loadReachAreas: async () => [{ id: "area_a", label: "Example area", count: 12 }],
 }));
 vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/policy-citations-report")>()),
@@ -1037,21 +1037,21 @@ describe("report 27 page", () => {
     // The submitted form says so: no stage ticked is every stage, and own work is in unless the box is ticked.
     expect(hidden("stage")).toEqual(["any"]);
     expect(hidden("own")).toEqual(["in"]);
-    // A chosen person and research area are tags, sent as hidden inputs.
+    // A chosen person is a tag, sent as a hidden input; a chosen research area is a ticked box.
     expect(hidden("person")).toEqual(["abc1001"]);
-    expect(hidden("area")).toEqual(["area_a"]);
+    expect(boxes("downstream-reach-area")).toEqual([["area", "area_a", true]]);
     // A chosen person is named, never shown as a bare CWID, and can be removed.
     const person = rail.getByTestId("downstream-reach-person");
     expect(within(person).getByTestId("downstream-reach-person-tag").textContent).toBe("Example Person");
     expect(within(person).getByRole("button", { name: "Remove Example Person" })).toBeTruthy();
-    expect(within(rail.getByTestId("downstream-reach-area")).getByTestId("downstream-reach-area-tag").textContent).toBe("Example area");
     // Report 9's counts of active people beside the person facets' options, under "People";
-    // none beside citing type, author position or research area.
-    // (The stage group's digits are stage names: T0, T3-4.)
+    // papers per area beside the research areas, under "Papers"; none beside citing type or
+    // author position. (The stage group's digits are stage names: T0, T3-4.)
     for (const id of ["org-unit", "person-type"]) {
       expect(rail.getByTestId(`downstream-reach-${id}`).textContent, id).toMatch(/People.*\d/);
     }
-    for (const id of ["ctype", "position", "area"]) {
+    expect(rail.getByTestId("downstream-reach-area").textContent).toMatch(/Papers.*Example area.*12/);
+    for (const id of ["ctype", "position"]) {
       expect(rail.getByTestId(`downstream-reach-${id}`).textContent, id).not.toMatch(/\d/);
     }
   });
