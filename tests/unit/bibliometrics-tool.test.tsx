@@ -263,7 +263,7 @@ describe("BibliometricsTool", () => {
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/edit/bibliometrics?cwid=zzz9001");
     expect(summary.textContent).toContain("Jordan Vale has published 12 research articles since 2019");
     expect(summary.querySelector('[data-hover-cwid="zzz9001"]')?.textContent).toBe("Jordan Vale");
-    expect(screen.getByText("h-index, all publications").previousSibling?.textContent).toBe("12");
+    expect(screen.getByText("h-index, all publications").parentElement!.previousSibling?.textContent).toBe("12");
     // Five tiles, in the Summary section: no separate Citation metrics card.
     expect(screen.getByTestId("bibliometrics-tiles").children).toHaveLength(5);
     expect(screen.getByText("Showing 5 of the top 10 · 12 articles in scope")).toBeTruthy();
@@ -277,7 +277,7 @@ describe("BibliometricsTool", () => {
     render(<BibliometricsTool entityId="zzz9001" />);
     expect(await screen.findByTestId("bibliometrics-no-summary")).toBeTruthy();
     expect(screen.queryByTestId("bibliometrics-summary")).toBeNull();
-    expect(screen.getByText("h5-index, all publications, last 5 years")).toBeTruthy();
+    expect(screen.getByText("h5-index, last 5 years, all publications")).toBeTruthy();
   });
 
   it("draws each paper's count chips in report 27's order, the policy levels merged, and lists a chip's documents inside the row", async () => {
@@ -395,6 +395,22 @@ describe("BibliometricsTool", () => {
     expect(within(row).getAllByRole("cell")).toHaveLength(3);
   });
 
+  it("names the scholar after et al. when they are past the first three, and gives a consortium's author total", async () => {
+    const r = report(12);
+    const firstThree = ["Quill A", "Marsh T", "Okafor N"].map((name) => ({ name, bold: false }));
+    Object.assign(r.papers.rows[0]!, { authors: firstThree, etAl: true, scholarAuthor: "Vale J", authorCount: 612, position: "co" });
+    Object.assign(r.papers.rows[1]!, { authors: firstThree, etAl: true, scholarAuthor: "Vale J", authorCount: 8, position: "senior" });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const line = await screen.findByTestId(`bibliometrics-authors-${r.papers.rows[0]!.pmid}`);
+    expect(line.textContent).toMatch(/, et al\., Vale J \u00b7 co-author, one of 612 authors$/);
+    expect(within(line).getByText("Vale J").tagName).toBe("STRONG");
+    // A short byline keeps the plain position.
+    expect(screen.getByTestId(`bibliometrics-authors-${r.papers.rows[1]!.pmid}`).textContent).toMatch(
+      /, et al\., Vale J \u00b7 senior author$/,
+    );
+  });
+
   it("marks a percentile early for papers from this year and last, and explains each metric", async () => {
     const r = report(12);
     r.papers.rows[0]!.year = 2025; // asOf is 2026-11-25
@@ -412,9 +428,11 @@ describe("BibliometricsTool", () => {
     expect((await screen.findAllByText(/NIH-funded papers in the same field/)).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "About NIH percentile" })).toBeNull();
     expect(screen.queryByRole("button", { name: "About citation ratio" })).toBeNull();
-    for (const name of ["About h-index, all publications", "About h5-index, all publications, last 5 years"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
+    // The tiles too: the label is the dotted button, with no info icon.
+    expect(screen.queryByRole("button", { name: /^About / })).toBeNull();
+    act(() => screen.getByRole("button", { name: "h-index, all publications" }).focus());
+    expect((await screen.findAllByText(/The largest h such that/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "h5-index, last 5 years, all publications" })).toBeTruthy();
   });
 
   it("opens a paper's publication modal from its title, so every citing source is one click away", async () => {
@@ -493,7 +511,7 @@ describe("BibliometricsTool", () => {
       screen.getByText("Every section follows these settings, except figures labelled \u201call publications\u201d."),
     ).toBeTruthy();
     expect(screen.getByText("h-index, all publications")).toBeTruthy();
-    expect(screen.getByText("h5-index, all publications, last 5 years")).toBeTruthy();
+    expect(screen.getByText("h5-index, last 5 years, all publications")).toBeTruthy();
     // The filters and Download share the bar above the sections.
     const bar = screen.getByRole("heading", { level: 2, name: "Bibliometrics" }).closest("header")!;
     expect(within(bar).getByLabelText("First or senior author only")).toBeTruthy();
@@ -685,7 +703,7 @@ describe("BibliometricsTool", () => {
     const tiles = screen.getByTestId("bibliometrics-tiles");
     expect([...tiles.children].map((t) => t.lastElementChild!.textContent)).toEqual([
       "h-index, all publications",
-      "h5-index, all publications, last 5 years",
+      "h5-index, last 5 years, all publications",
       "in NIH top 10%, of 12 rated (10% expected)",
       "cited by clinical studies, trials, guidelines or patents",
       "articles cited in guidelines or policy",
