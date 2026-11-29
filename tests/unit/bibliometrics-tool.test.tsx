@@ -21,7 +21,12 @@ vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 import { BibliometricsTool } from "@/components/edit/bibliometrics-tool";
 import { buildBibliometricsReport, type BibliometricsPubRow } from "@/lib/edit/bibliometrics";
 import { BIBLIOMETRICS_REACH_RULES } from "@/lib/edit/bibliometrics-reach-rules";
-import type { ScholarReach } from "@/lib/edit/downstream-reach-entry";
+import type {
+  ScholarReach,
+  ScholarSharedDoc,
+  ScholarSharedReach,
+  ScholarSharedRow,
+} from "@/lib/edit/downstream-reach-entry";
 
 const pub = (i: number, over: Partial<BibliometricsPubRow> = {}): BibliometricsPubRow => ({
   pmid: String(90000100 + i),
@@ -1161,14 +1166,59 @@ describe("BibliometricsTool", () => {
     );
   }
   const reachRequests = () => fetchMock.mock.calls.filter((c) => c[0] === REACH_URL).length;
-  const CONNECTIONS = {
-    colleagues: 2,
-    people: [
-      { cwid: "yyy8001", name: "Ada Tie", papers: 4, citing: ["71", "72", "73", "74"].map((pmid) => ({ pmid, title: `Citing paper ${pmid}` })) },
-      { cwid: "yyy8002", name: "Bea Sample", papers: 3, citing: ["81", "82", "83"].map((pmid) => ({ pmid, title: `Citing paper ${pmid}` })) },
-    ],
-    minPapers: 3,
+  const HREF_27 = "/edit/reports/27?person=zzz9001&stage=T0&stage=T1&basis=cy&from=2020&view=shared";
+  const sdoc = (key: string, kind: string, title: string, over: Partial<ScholarSharedDoc> = {}): ScholarSharedDoc => ({
+    key,
+    kind,
+    ref: "Journal of Examples",
+    facts: null,
+    year: 2024,
+    title,
+    url: `https://example.org/doc/${key}`,
+    mine: [{ pmid: "90000100", title: "Invented paper 0" }],
+    theirs: [{ pmid: "91000001", title: "A colleague's invented paper" }],
+    ...over,
+  });
+  const srow = (cwid: string, name: string, orgUnit: string, over: Partial<ScholarSharedRow> = {}): ScholarSharedRow => {
+    const one = sdoc(`clinical|${cwid}`, "Clinical study", `Clinical study shared with ${name}`);
+    return {
+      cwid,
+      name,
+      orgUnit,
+      profileHref: `/${name.toLowerCase().replace(/ /g, "-")}`,
+      shared: 1,
+      groups: [{ type: "clinical", label: "1 clinical study", docs: [one] }],
+      reviews: null,
+      example: one,
+      ...over,
+    };
   };
+  const trial = sdoc("trial|NCT00000001", "Registered trial", "An invented trial", { ref: "NCT00000001", facts: "Phase 3 · Recruiting" });
+  const studies = [sdoc("clinical|1", "Clinical study", "Invented study one"), sdoc("clinical|2", "Clinical study", "Invented study two")];
+  const reviews = [sdoc("review|1", "Systematic review", "Invented review one"), sdoc("review|2", "Systematic review", "Invented review two")];
+  const SHARED: ScholarSharedReach = {
+    definition:
+      "Pairs of WCM scholars who have never co-authored, whose papers are cited by the same clinical studies, trials, guidelines or patents. A document either of them wrote does not count. At least 1 shared document. Counted over papers staged T0 or T1, published 2020 or later.",
+    minShared: 1,
+    tooWide: false,
+    href: HREF_27,
+    rows: [
+      srow("yyy8001", "Ada Tie", "Department of Examples", {
+        shared: 3,
+        groups: [
+          { type: "trial", label: "1 trial", docs: [trial] },
+          { type: "clinical", label: "2 clinical studies", docs: studies },
+        ],
+        reviews: { type: "review", label: "also 2 systematic reviews", docs: reviews },
+        example: trial,
+      }),
+      srow("yyy8002", "Bea Sample", "Department of Samples"),
+      srow("yyy8003", "Cal Instance", "Department of Examples"),
+      srow("yyy8004", "Dee Placeholder", "Department of Tests"),
+    ],
+  };
+  const sharedRows = (root: HTMLElement) => within(root).getAllByTestId(/^bibliometrics-(shared|panel-shared)-row$|^bibliometrics-panel-shared$/);
+  const rowNames = (root: HTMLElement) => sharedRows(root).map((r) => within(r).getAllByTestId(/-name$/)[0]!.textContent);
 
   it("draws the same sections, and no report 27 lines, whatever the route sends", async () => {
     respondWithReach(REACH);
@@ -1181,36 +1231,122 @@ describe("BibliometricsTool", () => {
     expect(screen.queryByText("1,204")).toBeNull();
   });
 
-  it("draws the Connections line in its own Within WCM group: its number opens who, the rule stated", async () => {
-    respondWithReach({ ...REACH, connections: CONNECTIONS });
+  it("draws the Shared reach box in place of Within WCM: header, definition, and a count opening every colleague", async () => {
+    respondWithReach({ ...REACH, shared: SHARED });
     render(<BibliometricsTool entityId="zzz9001" />);
-    const line = await screen.findByTestId("bibliometrics-reach-connections");
-    const block = screen.getByTestId("bibliometrics-connections");
-    expect(block.closest('[data-testid="bibliometrics-impact"]')).toBeTruthy();
-    expect(within(block).getByRole("heading", { level: 4 }).textContent).toBe("Within WCM");
-    expect(line.textContent).toBe("WCM colleagues citing this work who have never co-authored with this scholar: 2");
-    expect(block.textContent).toContain("in at least 3 papers, and the two share no publication.");
-    // Report 27 has no Connections view any more (spec G3): nothing links there.
-    expect(within(block).queryByRole("link", { name: "Open in the Downstream reach report" })).toBeNull();
-    expect(screen.queryByText("Ada Tie")).toBeNull();
-    fireEvent.click(screen.getByTestId("bibliometrics-connections-count"));
-    expect(panelTitle()).toBe("2 WCM colleagues citing this work");
-    const counts = ["yyy8001", "yyy8002"].map((c) => within(panel()).getByTestId(`bibliometrics-colleague-${c}`));
-    expect(counts.map((x) => x.textContent?.trim())).toEqual(["· 4 citing papers", "· 3 citing papers"]);
-    // Each colleague's count opens exactly the papers it counts (no bare counts).
-    for (const [x, n] of [[counts[0], 4], [counts[1], 3]] as const) {
-      expect(x.tagName).toBe("SUMMARY");
-      // Each is one of our papers: it opens the publication modal, not PubMed.
-      expect(x.parentElement!.querySelectorAll('ul > li > button[aria-haspopup="dialog"]')).toHaveLength(n);
-      expect(x.parentElement!.querySelectorAll("ul > li a")).toHaveLength(0);
-    }
-    expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
-    // People are searched by name, in the view's order: no sort.
+    const box = await screen.findByTestId("bibliometrics-shared");
+    expect(box.closest('[data-testid="bibliometrics-impact"]')).toBeTruthy();
+    expect(screen.queryByText("Within WCM")).toBeNull();
+    expect(within(box).getByRole("heading", { level: 4 }).textContent).toBe("Shared reach at WCM");
+    expect(within(box).getByTestId("bibliometrics-shared-definition").textContent).toBe(SHARED.definition);
+    expect(SHARED.definition).toContain("At least 1 shared document.");
+    const count = within(box).getByTestId("bibliometrics-shared-count");
+    expect(count.textContent).toBe("4 colleagues");
+    fireEvent.click(count);
+    expect(panelTitle()).toBe("4 colleagues with shared reach");
+    expect(rowNames(panel())).toEqual(["Ada Tie", "Bea Sample", "Cal Instance", "Dee Placeholder"]);
+    expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("4 colleagues");
+    expect(within(panel()).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(HREF_27);
+    // Searched by name or org unit; no sort.
     expect(within(panel()).queryByLabelText("Sort this list")).toBeNull();
-    fireEvent.change(within(panel()).getByLabelText("Search this list"), { target: { value: "bea" } });
-    expect(within(panel()).queryByTestId("bibliometrics-colleague-yyy8001")).toBeNull();
-    expect(within(panel()).getByTestId("bibliometrics-colleague-yyy8002")).toBeTruthy();
-    expect(line.textContent).not.toMatch(/stage/i);
+    const search = within(panel()).getByLabelText("Search this list");
+    fireEvent.change(search, { target: { value: "bea" } });
+    expect(rowNames(panel())).toEqual(["Bea Sample"]);
+    fireEvent.change(search, { target: { value: "of examples" } });
+    expect(rowNames(panel())).toEqual(["Ada Tie", "Cal Instance"]);
+    expect(within(panel()).getByTestId("bibliometrics-panel-count").textContent).toBe("2 of 4 colleagues");
+    fireEvent.change(search, { target: { value: "nobody" } });
+    expect(within(panel()).getByText("No colleagues match “nobody”.")).toBeTruthy();
+  });
+
+  it("shows the top three colleagues, each in report 27's row: name and org unit, count, chips opening in the row, an example", async () => {
+    respondWithReach({ ...REACH, shared: SHARED });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const box = await screen.findByTestId("bibliometrics-shared");
+    expect(rowNames(box)).toEqual(["Ada Tie", "Bea Sample", "Cal Instance"]);
+    const row = sharedRows(box)[0]!;
+    const name = within(row).getByTestId("bibliometrics-shared-row-name");
+    expect(name.getAttribute("href")).toBe("/ada-tie");
+    expect(name.closest("[data-hover-cwid]")?.getAttribute("data-hover-cwid")).toBe("yyy8001");
+    expect(within(row).getByTestId("bibliometrics-shared-row-who").textContent).toContain("Department of Examples");
+    expect(within(row).getByTestId("bibliometrics-shared-row-shared").textContent).toBe("3shared");
+    // The chips: one per counted type, summing to the count; the reviews chip is dashed and not counted.
+    const chip = (t: string) => within(row).getByTestId(`bibliometrics-shared-row-chip-${t}`);
+    expect([chip("trial").textContent, chip("clinical").textContent]).toEqual(["1 trial", "2 clinical studies"]);
+    expect(chip("review").textContent).toBe("also 2 systematic reviews");
+    expect(chip("review").className).toContain("border-dashed");
+    expect(chip("trial").className).not.toContain("border-dashed");
+    // One example document, in its line format, linking to its record.
+    const example = within(row).getByTestId("bibliometrics-shared-row-example");
+    expect(example.textContent).toBe("Registered trial NCT00000001 · Phase 3 · Recruiting · An invented trial");
+    expect(within(example).getByRole("link").getAttribute("href")).toBe("https://example.org/doc/trial|NCT00000001");
+    // Each chip opens exactly its documents inside the row.
+    expect(within(row).queryByTestId("bibliometrics-shared-row-docs")).toBeNull();
+    fireEvent.click(chip("clinical"));
+    expect(chip("clinical").getAttribute("aria-expanded")).toBe("true");
+    const docs = () => within(within(row).getByTestId("bibliometrics-shared-row-docs")).getAllByTestId("bibliometrics-shared-row-doc");
+    expect(docs()).toHaveLength(2);
+    // A paper of ours opens the publication modal (a button, never a PubMed link); the document links to its record.
+    const first = docs()[0]!;
+    expect(first.textContent).toContain("Cites Jordan Vale: Invented paper 0; Ada Tie: A colleague's invented paper");
+    expect(within(first).getByTestId("bibliometrics-title-90000100").tagName).toBe("BUTTON");
+    expect(within(first).getByTestId("bibliometrics-title-91000001").tagName).toBe("BUTTON");
+    expect(within(first).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["https://example.org/doc/clinical|1"]);
+    fireEvent.click(chip("review"));
+    expect(docs().map((d) => d.textContent)).toEqual([
+      expect.stringContaining("Invented review one"),
+      expect.stringContaining("Invented review two"),
+    ]);
+    // The count opens every counted document: the chips' lists, not the reviews.
+    fireEvent.click(within(row).getByTestId("bibliometrics-shared-row-shared"));
+    expect(docs()).toHaveLength(3);
+    // Nothing opened the panel.
+    expect(screen.queryByTestId("bibliometrics-panel")).toBeNull();
+  });
+
+  it("its footer: See all opens the panel; the report link opens report 27's Shared reach tab with this scholar", async () => {
+    respondWithReach({ ...REACH, shared: SHARED });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const box = await screen.findByTestId("bibliometrics-shared");
+    const all = within(box).getByTestId("bibliometrics-shared-see-all");
+    expect(all.textContent).toBe("See all 4 colleagues");
+    fireEvent.click(all);
+    expect(panelTitle()).toBe("4 colleagues with shared reach");
+    expect(sharedRows(panel())).toHaveLength(4);
+    const link = within(box).getByTestId("bibliometrics-shared-report");
+    expect(link.textContent).toBe("Open in the Downstream reach report");
+    const sp = new URLSearchParams(link.getAttribute("href")!.split("?")[1]);
+    expect(sp.getAll("person")).toEqual(["zzz9001"]);
+    expect(sp.get("view")).toBe("shared");
+  });
+
+  it("with no colleagues at the threshold: one line saying so and the report link, no count to open", async () => {
+    respondWithReach({ ...REACH, shared: { ...SHARED, rows: [] } });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const box = await screen.findByTestId("bibliometrics-shared");
+    expect(within(box).getByTestId("bibliometrics-shared-empty").textContent).toBe(
+      "No colleagues share reach with this scholar at this threshold.Open in the Downstream reach report",
+    );
+    expect(within(box).getByTestId("bibliometrics-shared-report").getAttribute("href")).toBe(HREF_27);
+    expect(within(box).queryByTestId("bibliometrics-shared-count")).toBeNull();
+    expect(within(box).queryByTestId("bibliometrics-shared-see-all")).toBeNull();
+    expect(within(box).queryAllByTestId("bibliometrics-shared-row")).toHaveLength(0);
+  });
+
+  it("too wide for report 27's guard: says so, with the report link", async () => {
+    respondWithReach({ ...REACH, shared: { ...SHARED, rows: [], tooWide: true } });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const empty = await screen.findByTestId("bibliometrics-shared-empty");
+    expect(empty.textContent).toContain("Too many papers are in scope to find shared reach here.");
+  });
+
+  it("no box for a viewer the route gives none (cannot open report 27, or the scholar is outside their units)", async () => {
+    respondWithReach(REACH);
+    render(<BibliometricsTool entityId="zzz9001" />);
+    await screen.findByTestId("bibliometrics-impact");
+    await waitFor(() => expect(reachRequests()).toBe(1));
+    expect(screen.queryByTestId("bibliometrics-shared")).toBeNull();
+    expect(screen.queryByText("Shared reach at WCM")).toBeNull();
   });
 
   it("links report 27 from a Downstream impact list for a viewer with the reach block", async () => {
@@ -1242,16 +1378,16 @@ describe("BibliometricsTool", () => {
     );
   });
 
-  it("asks for the Connections line once per scholar: a filter change reloads the report and leaves it alone", async () => {
-    respondWithReach({ ...REACH, connections: CONNECTIONS });
+  it("asks for the Shared reach box once per scholar: a filter change reloads the report and leaves it alone", async () => {
+    respondWithReach({ ...REACH, shared: SHARED });
     render(<BibliometricsTool entityId="zzz9001" />);
-    await screen.findByTestId("bibliometrics-reach-connections");
+    await screen.findByTestId("bibliometrics-shared");
     fireEvent.click(screen.getByLabelText("First or senior author only"));
     await waitFor(() =>
       expect(fetchMock.mock.calls.at(-1)![0]).toBe("/api/edit/bibliometrics?cwid=zzz9001&authorship=lead"),
     );
     expect(reachRequests()).toBe(1);
-    expect(screen.getByTestId("bibliometrics-reach-connections")).toBeTruthy();
+    expect(screen.getByTestId("bibliometrics-shared")).toBeTruthy();
   });
 
   it("draws the report without the block when the block's request fails", async () => {
@@ -1259,7 +1395,7 @@ describe("BibliometricsTool", () => {
     render(<BibliometricsTool entityId="zzz9001" />);
     await screen.findByTestId("bibliometrics-report");
     await waitFor(() => expect(reachRequests()).toBe(1));
-    expect(screen.queryByTestId("bibliometrics-reach-connections")).toBeNull();
+    expect(screen.queryByTestId("bibliometrics-shared")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
