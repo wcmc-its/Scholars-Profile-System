@@ -33,8 +33,10 @@
  *     senior author): every paper in scope, the first reach group, or the
  *     cited-by filter of that type, which the chip's in-row list matches.
  *   - The header's cited-by filters apply on the open tab (spec G); their
- *     count is the papers that type cited, as on Publications. The reach bar
- *     legend switches to Publications.
+ *     count is the list each opens there (`reachLinks.citedByHere`): that
+ *     type's documents on Citing documents, the people with a paper it cites
+ *     on People, the pairs sharing it on Shared reach, else the papers it
+ *     cites. The reach bar legend switches to Publications.
  *   - The rail shows no counts beside its options, and a tab that was not
  *     loaded carries no count. The People tab counts everyone listed, whatever
  *     the search, because its link drops the search.
@@ -44,8 +46,10 @@
  *     links to the Publications view that lists them.
  *   - Every count's link is named for what it opens (`aria-label`), not by
  *     its digits alone.
- *   - The Connections view (`downstream-reach-connections.tsx`) needs one
- *     scholar; its tab carries no count, and is loaded only when open.
+ *   - The Shared reach tab (`downstream-reach-shared.tsx`) carries no count,
+ *     and is loaded only when open; each pair's numbers open their lists in
+ *     the row. While it lists pairs, the header's Cited by chips count the
+ *     pairs sharing each type (the list each opens), not papers.
  *
  * Filters, search, sort, the cited-by and group filters, tab and page are the
  * URL: every toggle here is a link, and works without JS. Parser, access
@@ -80,12 +84,8 @@ import {
   RowCitations,
   ScopeLine,
 } from "@/components/edit/reports/downstream-reach-client";
-import {
-  ConnectionsPanel,
-  connectionsPageCwids,
-  loadConnectionsPage,
-} from "@/components/edit/reports/downstream-reach-connections";
 import { DownstreamReachRail, reachScopeItems } from "@/components/edit/reports/downstream-reach-rail";
+import { loadSharedTab, SharedReachPanel } from "@/components/edit/reports/downstream-reach-shared";
 import { ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
@@ -94,6 +94,7 @@ import { Button } from "@/components/ui/button";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
+import { SHARED_REACH_RULE } from "@/lib/edit/downstream-reach-shared";
 import {
   docsTooWide,
   isDownstreamReachReportEnabled,
@@ -169,6 +170,7 @@ const TEST = "downstream-reach";
 
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const PAPERS: [string, string] = ["paper", "papers"];
+const PAIRS: [string, string] = ["pair", "pairs"];
 const PUBLICATIONS: [string, string] = ["publication", "publications"];
 
 /** A reach group's colour: the first group navy, reviews-only gray, not cited the empty track. */
@@ -477,12 +479,14 @@ export async function renderDownstreamReachReport({
   const { view } = params;
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
-  const [facets, areas, data, connections, baseline] = await Promise.all([
+  const loadingData = loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true });
+  const [facets, areas, data, shared, baseline] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadReachAreas(),
-    loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true }),
-    // Only when its tab is open: no Connections query runs for another view.
-    view === "connections" ? loadConnectionsPage(params, offset, REACH_PAGE_SIZE) : null,
+    loadingData,
+    // Only when its tab is open, and only under the ceiling, which reads the
+    // headline's first reach group: no pair query runs otherwise.
+    view === "shared" ? loadingData.then((d) => loadSharedTab(params, d.groups.reach, offset, REACH_PAGE_SIZE)) : null,
     // A research area or unit set: the same figure without them (spec D3).
     loadReachBaseline(params),
   ]);
@@ -497,7 +501,7 @@ export async function renderDownstreamReachReport({
   ]);
   // One decision for everyone named on this page, not one per row.
   const mayOpenBibliometrics = await loadBibliometricsAccess(
-    view === "people" ? people.map((r) => r.cwid) : view === "connections" ? connectionsPageCwids(connections) : [],
+    view === "people" ? people.map((r) => r.cwid) : [],
   );
   const labels = unitLabels(facets);
   const areaLabel = new Map(areas.map((a) => [a.id, a.label]));
@@ -565,6 +569,10 @@ export async function renderDownstreamReachReport({
       ...(params.cby && params.peopleSort === params.cby ? { peopleSort: "beyond" as const } : {}),
     }),
   );
+  // The Cited by chips count pairs on the Shared reach tab while it lists
+  // them; while it does not (too wide, or no type to share), papers, opening
+  // them on Publications.
+  const pairChips = view === "shared" && shared?.status === "ok" ? shared.byType : null;
   const filtered = params.cby !== null || params.grp !== null;
   const showing = params.cby
     ? `papers cited by ${REACH_TYPE_NOUN[params.cby][1]}`
@@ -775,12 +783,14 @@ export async function renderDownstreamReachReport({
           </summary>
           <div className="bg-background border-apollo-border absolute top-full right-0 z-20 mt-1 w-72 rounded-md border p-3 text-left shadow-md">
             <span className="text-muted-foreground text-xs" data-testid={`${TEST}-download-note`}>
-              {connections?.status === "lists" || connections?.status === "pairs"
-                ? "Publications, Citing documents, People, Connections and Criteria sheets"
+              {view === "shared" && shared?.status !== "types"
+                ? "Publications, Citing documents, People, Shared reach and Criteria sheets"
                 : "Publications, Citing documents, People and Criteria sheets"}
               {data.pubTotal > REACH_LIST_CAP && " · Publications lists the first rows only; the Criteria sheet says how many"}
               {docsTooWide(data.pubTotal) &&
                 " · Citing documents is not listed for a selection this wide; the Criteria sheet says so"}
+              {shared?.status === "wide" &&
+                " · Shared reach is not listed for a selection this wide; the Criteria sheet says so"}
             </span>
           </div>
         </details>
@@ -928,19 +938,22 @@ export async function renderDownstreamReachReport({
                   );
                 })}
             </div>
-            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label="Filter Publications by citing type" data-testid={`${TEST}-cited-by`}>
+            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label={`Filter ${pairChips ? "Shared reach pairs" : view === "documents" ? "Citing documents" : view === "people" ? "People" : "Publications"} by citing type`} data-testid={`${TEST}-cited-by`}>
               <span className="text-muted-foreground text-[13px]">Cited by</span>
               {REACH_TYPE_ORDER.filter((t) => types.includes(t)).map((t) => {
                 const on = params.cby === t;
                 // The count of the list the filter opens on this tab: that
-                // type's documents, the people with a paper it cites, or the
-                // papers it cites. None while the documents are withheld.
+                // type's documents, the people with a paper it cites, the
+                // Shared reach pairs sharing it (while the tab lists pairs),
+                // or the papers it cites. None while the documents are withheld.
                 const n =
                   view === "documents"
                     ? (data.docTypes?.[t] ?? null)
                     : view === "people"
                       ? (data.peopleByType?.[t] ?? null)
-                      : data.typePapers[t];
+                      : pairChips
+                        ? (pairChips[t] ?? 0)
+                        : data.typePapers[t];
                 const what =
                   n === null
                     ? null
@@ -948,18 +961,25 @@ export async function renderDownstreamReachReport({
                       ? reachTypeCount(t, n)
                       : view === "people"
                         ? noun(n, ["person", "people"])
-                        : noun(n, PAPERS);
+                        : pairChips
+                          ? noun(n, PAIRS)
+                          : noun(n, PAPERS);
+                // Shared reach not listing pairs (too wide, or no type to
+                // share): the chip counts papers, so it opens them on Publications.
+                const chipHref = view === "shared" && !pairChips ? links.citedBy(t) : links.citedByHere(t);
                 return (
                   <Link
                     key={t}
-                    href={on ? clearHref : href(links.citedByHere(t))}
+                    href={on ? clearHref : href(chipHref)}
                     aria-current={on ? "true" : undefined}
                     aria-label={
                       view === "documents"
                         ? `${on ? "Showing" : "Show"} ${REACH_TYPE_NOUN[t][1]} only${what ? ` (${what})` : ""}`
                         : view === "people"
                           ? `${on ? "Showing" : "Show"} people with papers ${REACH_TYPE_CITED[t]}${what ? ` (${what})` : ""}`
-                          : `${on ? "Showing" : "Show"} the ${what} ${REACH_TYPE_CITED[t]}`
+                          : pairChips
+                            ? `${on ? "Showing" : "Show"} the ${what} sharing ${REACH_TYPE_NOUN[t][1]}`
+                            : `${on ? "Showing" : "Show"} the ${what} ${REACH_TYPE_CITED[t]}`
                     }
                     title={REACH_TYPE_DEFINITION[t]}
                     className={cn(
@@ -1032,7 +1052,7 @@ export async function renderDownstreamReachReport({
               {tab("publications", "Publications", data.pubTotal)}
               {tab("documents", "Citing documents", data.docAll)}
               {tab("people", "People", data.peopleTotal)}
-              {tab("connections", "Connections", null)}
+              {tab("shared", "Shared reach", null)}
             </nav>
             {view === "publications" ? (
               <PublicationModalProvider>
@@ -1170,15 +1190,14 @@ export async function renderDownstreamReachReport({
                 )}
                 {pager(data.docTotal ?? 0)}
               </>
-            ) : view === "connections" && connections ? (
-              <ConnectionsPanel
-                page={connections}
+            ) : view === "shared" && shared ? (
+              <SharedReachPanel
+                tab={shared}
                 params={params}
-                pageSize={REACH_PAGE_SIZE}
+                basePath={basePath}
                 href={href}
-                footer={personFooter}
-                bibliometrics={bibliometrics}
-                peopleHref={href(links.view("people"))}
+                pageSize={REACH_PAGE_SIZE}
+                names={names}
               />
             ) : (
               <>
@@ -1237,6 +1256,7 @@ export async function renderDownstreamReachReport({
                 ["Types", REACH_REVIEW_RULE],
                 ["Authors' own work", REACH_OWN_WORK_RULE],
                 ["People tab", REACH_PEOPLE_RULE],
+                ["Shared reach tab", SHARED_REACH_RULE],
                 ["Stages", REACH_STAGE_RULE],
                 ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
               ].map(([term, text]) => (

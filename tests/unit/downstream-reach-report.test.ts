@@ -531,8 +531,9 @@ describe("parseReachParams", () => {
       page: 1,
       scope: [],
       docRefs: null,
-      with: null,
-      dir: "cited",
+      minShared: 1,
+      pairSort: null,
+      focus: null,
       window: null,
     });
     expect(DEFAULT_STAGES).toEqual(["T0", "T1"]);
@@ -753,9 +754,9 @@ describe("where the counts come from", () => {
     const at = (iso: string) => reachWindowCutoff({ basis: "fy", window: 3 }, new Date(iso));
     expect([at("2026-06-30T23:00:00Z"), at("2026-07-01T00:00:00Z")]).toEqual([2023, 2024]);
     expect(reachWindowCutoff({ basis: "cy", window: 5 }, new Date("2026-07-01T00:00:00Z"))).toBe(2021);
-    // Not on the Connections view, and not on a link to it.
-    expect(parse("win=5&view=connections").window).toBeNull();
-    expect(reachLinks(p).view("connections")).not.toContain("win=");
+    // Every view carries it, Shared reach too (the Connections view, which dropped it, is gone).
+    expect(parse("win=5&view=shared").window).toBe(5);
+    expect(reachLinks(p).view("shared")).toContain("win=");
   });
 
   it("the default view reads the rollup columns and never the link table", async () => {
@@ -1079,7 +1080,9 @@ describe("where the counts come from", () => {
     expect(parse("view=documents&cby=trial&grp=none&rev=1")).toMatchObject({ cby: "trial", grp: null, showReviews: true });
     expect(parse("view=people&cby=trial&grp=none&rev=1")).toMatchObject({ cby: "trial", grp: null, showReviews: false });
     expect(parse("view=people&grp=none")).toMatchObject({ cby: null, grp: null });
-    expect(parse("view=connections&cby=trial")).toMatchObject({ cby: null });
+    // Shared reach takes the cited-by filter too (spec G3), and an old Connections link opens it.
+    expect(parse("view=shared&cby=trial&grp=none&rev=1")).toMatchObject({ cby: "trial", grp: null, showReviews: false });
+    expect(parse("view=connections&cby=trial")).toMatchObject({ view: "shared", cby: "trial" });
     for (const qs of ["view=documents&cby=trial&rev=1", "view=people&cby=patent&psort=patent", "view=people&psort=share"]) {
       const p = parse(`stage=any&basis=cy&${qs}`);
       expect(parse(reachQueryString(p))).toEqual(p);
@@ -1604,7 +1607,15 @@ describe("the rule's edges", () => {
     expect(data.people!.map((r) => r.name)).toEqual([...data.people!.map((r) => r.name)].sort((a, b) => a.localeCompare(b)));
     expect(parse(reachLinks(p).citedByHere("trial"))).toMatchObject({ view: "people", cby: "trial", peopleSort: "trial" });
     expect(parse(reachLinks(parse("view=documents")).citedByHere("trial"))).toMatchObject({ view: "documents", cby: "trial", showReviews: false });
-    expect(parse(reachLinks(parse("view=connections")).citedByHere("trial"))).toMatchObject({ view: "publications", cby: "trial", sort: "trial" });
+    expect(parse(reachLinks(parse("view=publications")).citedByHere("trial"))).toMatchObject({ view: "publications", cby: "trial", sort: "trial" });
+    // On Shared reach the pairs sharing it, under the tab's own threshold, focus and pair sort.
+    expect(parse(reachLinks(parse("view=shared&min=2&xsort=clinical&q=ada")).citedByHere("trial"))).toMatchObject({
+      view: "shared",
+      cby: "trial",
+      minShared: 2,
+      pairSort: "clinical",
+      q: "ada",
+    });
     // A cited-by filter on Citing documents: one flat list, not grouped.
     h.queryRaw.mockClear();
     await open("view=documents&stage=any&cby=clinical");

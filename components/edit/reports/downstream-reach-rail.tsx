@@ -40,6 +40,7 @@ import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { BASIS_LABEL, type YearBasis } from "@/lib/edit/article-count-report";
 import {
   parseReachParams,
+  peopleKey,
   REACH_TYPE_LABEL,
   REACH_TYPES,
   REACH_WINDOWS,
@@ -295,12 +296,17 @@ function ViewState({ params }: { params: ReachParams }) {
         <input key={d} type="hidden" name="doc" value={d} />
       ))}
       {params.showAll && <input type="hidden" name="show" value="all" />}
-      {params.view === "connections" && params.with && (
+      {params.view === "shared" && params.minShared !== 1 && (
+        <input type="hidden" name="min" value={params.minShared} />
+      )}
+      {params.view === "shared" && params.focus && (
         <>
-          <input type="hidden" name="with" value={params.with} />
-          <input type="hidden" name="dir" value={params.dir} />
+          <input type="hidden" name="focus" value={params.focus} />
+          {/* The Person filter the name was clicked under: a new one drops the focus. */}
+          <input type="hidden" name="fp" value={peopleKey(params.people)} />
         </>
       )}
+      {params.view === "shared" && params.pairSort && <input type="hidden" name="xsort" value={params.pairSort} />}
       {/* The form was submitted: no stage ticked (no JS) then means every stage. */}
       <input type="hidden" name="stage" value={STAGE_ANY} />
       {/* Sent always; the ticked box below adds "out", which wins. */}

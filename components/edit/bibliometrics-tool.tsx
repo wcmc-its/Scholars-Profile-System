@@ -1431,17 +1431,14 @@ function Connections({ connections: c }: { connections: NonNullable<ScholarReach
             title: plural(c.colleagues, "WCM colleague citing this work", "WCM colleagues citing this work"),
             note: `Never co-authored with this scholar; as first or senior author, each cites this scholar\u2019s first- or senior-author papers in at least ${c.minPapers} papers.`,
             people: c.people,
-            link: { href: c.href, label: "Open in the Downstream reach report" },
+            link: null,
           }}
           testId="bibliometrics-connections-count"
         />
       </p>
       <p className="text-apollo-ink-2 px-3 pt-1 text-[13px]">
         Counted when a colleague, as first or senior author, cites this scholar&rsquo;s first- or senior-author papers in
-        at least {c.minPapers} papers, and the two share no publication.{" "}
-        <a href={c.href} className={LINK}>
-          Open in the Downstream reach report
-        </a>
+        at least {c.minPapers} papers, and the two share no publication.
       </p>
     </div>
   );

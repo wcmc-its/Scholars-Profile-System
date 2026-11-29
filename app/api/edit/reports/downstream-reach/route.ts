@@ -9,31 +9,32 @@
  * narrow within them. `DOWNSTREAM_REACH_REPORT` off → 404, before the session
  * or any query is read · no session → 401 · no unit to see → 403. `no-store`.
  *
- * The People sheet lists every matching person, and the Connections sheet
- * (below) every colleague. This is a NAMED EXCEPTION to the 50-scholar export
- * cap (`SCHOLAR_EXPORT_CAP`, `lib/api/export-scholars.ts`), covering the
- * People and Connections sheets of this route only; the shared cap stays as
- * it is for every other export. It is report 24's exception (the report
+ * The People sheet lists every matching person, and the Shared reach sheet
+ * (below) every listed pair. This is a NAMED EXCEPTION to the 50-scholar
+ * export cap (`SCHOLAR_EXPORT_CAP`, `lib/api/export-scholars.ts`), covering
+ * the People and Shared reach sheets of this route only; the shared cap stays
+ * as it is for every other export. It is report 24's exception (the report
  * owner, 2026-11-24: "I'm fine with breaking our per person rule. The report
  * is kind of pointless otherwise."), extended to this report's People view by
  * the same owner on 2026-11-26 (downstream reach plan, decision 3) and to its
- * Connections sheet on 2026-11-28 (decision 9). Both sheets carry name, CWID,
- * org unit, person type, primary institution and counts, and no contact
- * details.
+ * Connections sheet on 2026-11-28 (decision 9), whose place the Shared reach
+ * sheet takes (spec G3). The People sheet carries name, CWID, org unit,
+ * person type, primary institution and counts; the Shared reach sheet names
+ * and CWIDs only; neither any contact detail.
  *
- * Taken from the Connections view with one scholar (`view=connections`), the
- * workbook adds a Connections sheet (`connectionsSheet`): both lists, every
- * row, one row per pair of scholars, with no contact details; the Criteria
- * sheet records the scholar and the rule. From any other view, or without one
- * scholar the view opens for, there is no such sheet and no Connections query
- * runs.
+ * Taken from the Shared reach view (`view=shared`), the workbook adds a
+ * Shared reach sheet (`sharedReachSheet`): every pair the tab lists (search
+ * aside), one row each, with the shared count by type and the shared
+ * documents' identifiers; the Criteria sheet records the rule. Above
+ * `SHARED_REACH_PAPER_CEILING` papers cited beyond reviews the sheet carries a
+ * note and no pair query runs. From any other view there is no such sheet and
+ * no pair query runs.
  */
 import { NextResponse } from "next/server";
 
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
-import { connectionsSheet, loadReachConnections } from "@/lib/edit/downstream-reach-connections";
 import {
   buildReachWorkbook,
   isDownstreamReachReportEnabled,
@@ -44,9 +45,18 @@ import {
   REACH_DOCS_CAP,
   REACH_LIST_CAP,
   resolveReachParams,
+  tickedTypes,
   withReachDocDetails,
   withReachPublicationDetails,
 } from "@/lib/edit/downstream-reach-report";
+import {
+  listSharedPairs,
+  loadSharedReach,
+  sharedReachDefinition,
+  sharedReachPapers,
+  sharedReachSheet,
+  sharedReachTooWide,
+} from "@/lib/edit/downstream-reach-shared";
 import { unitLabels } from "@/lib/edit/person-filter";
 
 export const dynamic = "force-dynamic";
@@ -67,12 +77,19 @@ export async function GET(request: Request) {
     limit: REACH_LIST_CAP,
     docLimit: REACH_DOCS_CAP,
   });
-  const [pubs, docs, labels, areas, connections, baseline] = await Promise.all([
+  const [pubs, docs, labels, areas, shared, baseline] = await Promise.all([
     withReachPublicationDetails(params, data.pubs),
     withReachDocDetails(data.docs),
     params.units.length > 0 || params.scope !== null ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
     params.areas.length > 0 ? loadReachAreas() : [],
-    params.view === "connections" ? loadReachConnections(params) : null,
+    params.view !== "shared" || !sharedReachDefinition(tickedTypes(params))
+      ? null
+      : (async (): Promise<Parameters<typeof sharedReachSheet>[1]> => {
+          const n = await sharedReachPapers(params, data.groups.reach);
+          if (sharedReachTooWide(n)) return { withheld: n };
+          const s = await loadSharedReach(params);
+          return { pairs: listSharedPairs(s, { ...params, q: "" }), people: s.people };
+        })(),
     loadReachBaseline(params),
   ]);
   const buffer = await buildReachWorkbook(
@@ -89,7 +106,7 @@ export async function GET(request: Request) {
     generatedAt,
     labels,
     new Map(areas.map((a) => [a.id, a.label])),
-    connections?.status === "ok" ? connectionsSheet(connections) : undefined,
+    shared ? sharedReachSheet(params, shared) : undefined,
   );
   const filename = `Downstream reach ${generatedAt.toISOString().slice(0, 10)}.xlsx`;
 

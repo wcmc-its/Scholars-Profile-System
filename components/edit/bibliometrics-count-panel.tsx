@@ -82,7 +82,8 @@ export type PanelSpec = { key: string; title: string; note: string } & (
     }
   | {
       kind: "people";
-      people: Array<{ cwid: string; name: string; papers: number }>;
+      /** `citing`, when given, is what `papers` counts: the count opens it. */
+      people: Array<{ cwid: string; name: string; papers: number; citing?: Array<{ pmid: string; title: string }> }>;
       link: PanelLink | null;
     }
 );
@@ -767,10 +768,34 @@ function PeopleList({ spec, q }: { spec: Extract<PanelSpec, { kind: "people" }>;
             <ScholarHoverCard cwid={p.cwid}>
               <span>{p.name}</span>
             </ScholarHoverCard>
-            <span className="text-apollo-ink-2">
-              {" "}
-              · {plural(p.papers, "citing paper", "citing papers")}
-            </span>
+            {p.citing ? (
+              // ponytail: native disclosure, so the count opens exactly the papers it counts.
+              <details className="text-apollo-ink-2 inline">
+                <summary className="inline cursor-pointer hover:underline" data-testid={`bibliometrics-colleague-${p.cwid}`}>
+                  {" "}
+                  · {plural(p.papers, "citing paper", "citing papers")}
+                </summary>
+                <ul className="m-0 mt-1 flex list-none flex-col gap-1 pl-3">
+                  {p.citing.map((x) => (
+                    <li key={x.pmid}>
+                      <a
+                        href={`https://pubmed.ncbi.nlm.nih.gov/${x.pmid}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline"
+                      >
+                        {htmlToPlainText(x.title, Number.POSITIVE_INFINITY)}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <span className="text-apollo-ink-2">
+                {" "}
+                · {plural(p.papers, "citing paper", "citing papers")}
+              </span>
+            )}
           </li>
         ))}
       </Scroller>

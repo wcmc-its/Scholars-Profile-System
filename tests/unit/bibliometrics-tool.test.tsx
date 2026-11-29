@@ -1164,11 +1164,10 @@ describe("BibliometricsTool", () => {
   const CONNECTIONS = {
     colleagues: 2,
     people: [
-      { cwid: "yyy8001", name: "Ada Tie", papers: 4 },
-      { cwid: "yyy8002", name: "Bea Sample", papers: 3 },
+      { cwid: "yyy8001", name: "Ada Tie", papers: 4, citing: ["71", "72", "73", "74"].map((pmid) => ({ pmid, title: `Citing paper ${pmid}` })) },
+      { cwid: "yyy8002", name: "Bea Sample", papers: 3, citing: ["81", "82", "83"].map((pmid) => ({ pmid, title: `Citing paper ${pmid}` })) },
     ],
     minPapers: 3,
-    href: "/edit/reports/27?person=zzz9001&stage=any&basis=cy&view=connections",
   };
 
   it("draws the same sections, and no report 27 lines, whatever the route sends", async () => {
@@ -1191,19 +1190,24 @@ describe("BibliometricsTool", () => {
     expect(within(block).getByRole("heading", { level: 4 }).textContent).toBe("Within WCM");
     expect(line.textContent).toBe("WCM colleagues citing this work who have never co-authored with this scholar: 2");
     expect(block.textContent).toContain("in at least 3 papers, and the two share no publication.");
-    expect(within(block).getByRole("link", { name: "Open in the Downstream reach report" }).getAttribute("href")).toBe(
-      CONNECTIONS.href,
-    );
+    // Report 27 has no Connections view any more (spec G3): nothing links there.
+    expect(within(block).queryByRole("link", { name: "Open in the Downstream reach report" })).toBeNull();
     expect(screen.queryByText("Ada Tie")).toBeNull();
     fireEvent.click(screen.getByTestId("bibliometrics-connections-count"));
     expect(panelTitle()).toBe("2 WCM colleagues citing this work");
-    const items = within(panel()).getAllByRole("listitem").map((li) => li.textContent);
-    expect(items).toEqual(["Ada Tie · 4 citing papers", "Bea Sample · 3 citing papers"]);
-    expect(within(panel()).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(CONNECTIONS.href);
+    const counts = ["yyy8001", "yyy8002"].map((c) => within(panel()).getByTestId(`bibliometrics-colleague-${c}`));
+    expect(counts.map((x) => x.textContent?.trim())).toEqual(["· 4 citing papers", "· 3 citing papers"]);
+    // Each colleague's count opens exactly the papers it counts (no bare counts).
+    for (const [x, n] of [[counts[0], 4], [counts[1], 3]] as const) {
+      expect(x.tagName).toBe("SUMMARY");
+      expect(x.parentElement!.querySelectorAll("ul > li > a")).toHaveLength(n);
+    }
+    expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();
     // People are searched by name, in the view's order: no sort.
     expect(within(panel()).queryByLabelText("Sort this list")).toBeNull();
     fireEvent.change(within(panel()).getByLabelText("Search this list"), { target: { value: "bea" } });
-    expect(within(panel()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Bea Sample · 3 citing papers"]);
+    expect(within(panel()).queryByTestId("bibliometrics-colleague-yyy8001")).toBeNull();
+    expect(within(panel()).getByTestId("bibliometrics-colleague-yyy8002")).toBeTruthy();
     expect(line.textContent).not.toMatch(/stage/i);
   });
 
