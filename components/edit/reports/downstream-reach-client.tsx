@@ -3,19 +3,62 @@
 /**
  * Report 27's client half: a Publications row's title, which opens the
  * publication modal (`components/publication/publication-modal.tsx`, the one
- * the public pages use); its author list and its count chips (spec F3); the
+ * the public pages use); its author list and its count chips (spec F3); a
+ * People row's "Papers cited by" chips (spec G2, the `person-papers` route); the
  * header's scope line (spec F2); and the rail's checkbox groups that can
  * never be left empty. The body mounts `PublicationModalProvider` around the
  * list. Nothing here reaches `@/lib/db`: a row's citing documents come from
  * the `paper-docs` route, which runs the report's own access checks.
  */
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
+import { ScholarHoverCard, type ScholarCardFooter } from "@/components/edit/scholar-hover-card";
 import { pubTitleProps } from "@/components/publication/pub-html";
 import { usePublicationModal } from "@/components/publication/publication-modal";
 // Types only: the report module is server code (`@/lib/db`).
-import type { ReachPaperDocsGroup, ReachType } from "@/lib/edit/downstream-reach-report";
+import type { ReachPaperDocsGroup, ReachPersonPapers, ReachType } from "@/lib/edit/downstream-reach-report";
 import { cn, sanitizePubTitle } from "@/lib/utils";
+
+/** A People row's name (spec G2): the scholar hover card on every name, and,
+ *  when the viewer may open it, a link to the bibliometrics report. Radix's
+ *  trigger cancels a link's click on iOS, so the touch re-issues it (#2588,
+ *  `components/edit/matcha-tab.tsx`). */
+export function ReachPersonName({
+  cwid,
+  name,
+  href,
+  footer,
+  testId,
+}: {
+  cwid: string;
+  name: string;
+  href: string | null;
+  footer?: ScholarCardFooter;
+  testId: string;
+}) {
+  return (
+    <ScholarHoverCard cwid={cwid} footer={footer}>
+      {href ? (
+        <Link
+          href={href}
+          prefetch={false}
+          onTouchEnd={(e) => {
+            e.preventDefault();
+            e.currentTarget.click();
+          }}
+          className="hover:underline"
+          title="Full bibliometrics report"
+          data-testid={testId}
+        >
+          {name}
+        </Link>
+      ) : (
+        <span data-testid={testId}>{name}</span>
+      )}
+    </ScholarHoverCard>
+  );
+}
 
 /** The paper's title, as the search and profile rows have it: a button that
  *  opens the publication modal. */
@@ -168,7 +211,8 @@ export function RowCitations({
   const toggle = (key: ReachType | "all") => {
     const next = open === key ? null : key;
     setOpen(next);
-    if (next === null || cache[next]) return;
+    // A failed load is tried again on the next open.
+    if (next === null || (cache[next] && cache[next].status !== "error")) return;
     setCache((c) => ({ ...c, [next]: { status: "loading" } }));
     fetch(next === "all" ? endpoint : `${endpoint}&only=${next}`, { headers: { accept: "application/json" } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -366,5 +410,137 @@ export function AtLeastOneChecklist({
         {refused ? "Choose at least one." : ""}
       </p>
     </div>
+  );
+}
+
+export type PersonChip = {
+  type: ReachType;
+  /** "guidelines or policy". */
+  label: string;
+  /** The person's papers this type cites. */
+  count: number;
+  /** The Publications view with the person and the cited-by filter: the list the chip counts. */
+  openHref: string;
+  /** The `person-papers` route under the same query string. */
+  endpoint: string;
+};
+
+type LoadedPapers =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ok"; total: number; papers: ReachPersonPapers["papers"] };
+
+/**
+ * A People row's "Papers cited by" chips (spec G2). Each chip is a toggle
+ * (`aria-expanded`) that lists the person's papers of its type inside the
+ * row, fetched on demand from its `endpoint` (the `person-papers` route, the
+ * same list as `openHref`), once each; another chip switches the list, the
+ * open one closes it. The list ends with "Open in Publications", which adds
+ * the person and the type as filters.
+ */
+export function PersonChips({ chips, hot, name }: { chips: PersonChip[]; hot: ReachType | null; name: string }) {
+  const panelId = useId();
+  const [open, setOpen] = useState<ReachType | null>(null);
+  const [cache, setCache] = useState<Partial<Record<ReachType, LoadedPapers>>>({});
+  const toggle = (c: PersonChip) => {
+    const next = open === c.type ? null : c.type;
+    setOpen(next);
+    // A failed load is tried again on the next open.
+    if (next === null || (cache[next] && cache[next].status !== "error")) return;
+    setCache((m) => ({ ...m, [next]: { status: "loading" } }));
+    fetch(c.endpoint, { headers: { accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: ReachPersonPapers) => setCache((m) => ({ ...m, [next]: { status: "ok", total: j.total, papers: j.papers } })))
+      .catch(() => setCache((m) => ({ ...m, [next]: { status: "error" } })));
+  };
+  const chip = open ? chips.find((c) => c.type === open) : undefined;
+  const loaded = open ? cache[open] : undefined;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="downstream-reach-person-chips">
+        <span className="text-muted-foreground mr-0.5 text-xs">Papers cited by</span>
+        {chips.map((c) => (
+          <button
+            key={c.type}
+            type="button"
+            aria-expanded={open === c.type}
+            aria-controls={panelId}
+            aria-label={`${c.count.toLocaleString()} ${c.count === 1 ? "paper" : "papers"} by ${name} cited by ${c.label}`}
+            onClick={() => toggle(c)}
+            data-testid={`downstream-reach-person-chip-${c.type}`}
+            className={cn(
+              "min-h-[26px] rounded-full border px-2.5 py-0.5 text-xs whitespace-nowrap tabular-nums",
+              c.type === hot
+                ? "bg-apollo-slate border-apollo-slate font-semibold text-white"
+                : open === c.type
+                  ? "border-apollo-slate text-apollo-slate bg-background"
+                  : "bg-apollo-surface-2 text-muted-foreground hover:border-apollo-slate hover:text-apollo-slate border-transparent",
+            )}
+          >
+            {c.label}{" "}
+            <b className={cn("font-semibold", c.type === hot ? "text-white" : "text-apollo-slate")}>{c.count.toLocaleString()}</b>
+          </button>
+        ))}
+      </div>
+      <div id={panelId} aria-live="polite">
+        {chip && (
+          <div className="border-apollo-border text-muted-foreground mt-2.5 border-l-[3px] py-1 pl-3 text-[13px]" data-testid="downstream-reach-person-papers">
+            {!loaded || loaded.status === "loading" ? (
+              <p className="m-0">Loading papers…</p>
+            ) : loaded.status === "error" ? (
+              <p className="m-0">
+                The papers did not load.{" "}
+                <a href={chip.openHref} className={LINK}>
+                  Open them in Publications
+                </a>
+              </p>
+            ) : (
+              <>
+                <p className="text-foreground m-0 font-semibold">
+                  <a href={chip.openHref} className="hover:underline">
+                    {loaded.total.toLocaleString()} {loaded.total === 1 ? "paper" : "papers"}
+                  </a>{" "}
+                  cited by {chip.label}
+                </p>
+                <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+                  {loaded.papers.map((r) => (
+                    <li key={r.pmid} className="min-w-0">
+                      <span className="text-foreground" data-not-a-count>
+                        {r.title}
+                      </span>
+                      <span data-not-a-count>
+                        {r.year !== null && ` · ${r.year}`} ·{" "}
+                        <a
+                          href={`https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={cn(LINK, "whitespace-nowrap")}
+                        >
+                          PMID {r.pmid}
+                        </a>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {loaded.total > loaded.papers.length && (
+                  <p className="m-0 mt-1">
+                    The first <span data-not-a-count>{loaded.papers.length.toLocaleString()}</span> of{" "}
+                    <a href={chip.openHref} className={LINK}>
+                      {loaded.total.toLocaleString()}
+                    </a>
+                  </p>
+                )}
+                <p className="m-0 mt-1.5">
+                  <a href={chip.openHref} className={LINK} data-testid="downstream-reach-person-open">
+                    Open in Publications
+                  </a>{" "}
+                  <span>(adds {name} and the {chip.label} filter)</span>
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
