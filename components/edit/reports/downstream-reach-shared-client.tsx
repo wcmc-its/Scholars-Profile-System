@@ -35,6 +35,7 @@ export function SharedPairToggles({
   hot,
   example,
   testId,
+  oneName = false,
 }: {
   /** The two names and org units, server-drawn. */
   who: ReactNode;
@@ -50,6 +51,9 @@ export function SharedPairToggles({
   /** The example document's line, server-drawn. */
   example: ReactNode;
   testId: string;
+  /** `who` is one line (the Bibliometrics tab names only the colleague):
+   *  the count spans two rows so the chips sit right under the name. */
+  oneName?: boolean;
 }) {
   const panelId = useId();
   const [open, setOpen] = useState<ReachType | "all" | null>(null);
@@ -97,7 +101,7 @@ export function SharedPairToggles({
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">{who}</div>
       <button
         type="button"
-        className="text-muted-foreground text-right text-xs leading-tight"
+        className={cn("text-muted-foreground text-right text-xs leading-tight", oneName && "row-span-2")}
         aria-expanded={open === "all"}
         aria-controls={panelId}
         aria-label={sharedAria}
@@ -109,7 +113,7 @@ export function SharedPairToggles({
         </b>
         shared
       </button>
-      <div className="col-span-2 flex flex-wrap gap-1.5">
+      <div className={cn("flex flex-wrap gap-1.5", !oneName && "col-span-2")} data-testid={`${testId}-chips`}>
         {chips.map((c) => chip(c, false))}
         {reviews && chip(reviews, true)}
       </div>
