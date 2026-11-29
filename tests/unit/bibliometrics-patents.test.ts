@@ -477,8 +477,21 @@ describe("the count panel's reads", () => {
     withCounts({ "90000101": { trialCount: 1 } });
     h.queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = Prisma.sql(strings, ...values).sql.replace(/\s+/g, " ");
-      if (text.includes("COUNT(*) OVER ()")) {
-        return [{ level: "trial", unit: "NCT09000001", papers: 1n, rep: rep(false, 2024, 901), total: 1n }];
+      // Report 27's grouped documents query (#3667): per-type window counts.
+      if (text.includes("OVER () AS docs_trial")) {
+        return [
+          {
+            level: "trial",
+            unit: "NCT09000001",
+            papers: 1n,
+            rep: rep(false, 2024, 901),
+            docs_clinical: 0n,
+            docs_trial: 1n,
+            docs_policy: 0n,
+            docs_review: 0n,
+            docs_patent: 0n,
+          },
+        ];
       }
       if (text.includes("d.external_id, d.journal")) {
         return [
@@ -519,7 +532,7 @@ describe("the count panel's reads", () => {
     });
     // Report 27's list pinned to the paper and the type: every stage and year,
     // own work left out, no unit scope (this tab's own gate has run).
-    const groups = calls().find((c) => c.text.includes("COUNT(*) OVER ()"))!;
+    const groups = calls().find((c) => c.text.includes("OVER () AS docs_trial"))!;
     expect(groups.values).toContain("90000101");
     expect(groups.text).toContain("p.pmid = ?");
     expect(groups.text).not.toContain("1 = 0");
@@ -528,7 +541,7 @@ describe("the count panel's reads", () => {
     // Every type in report 27's order when no `only`; empty groups dropped.
     h.queryRaw.mockClear();
     await loadPaperDocs(CWID, filters, "90000101", null);
-    expect(calls().filter((c) => c.text.includes("COUNT(*) OVER ()"))).toHaveLength(5);
+    expect(calls().filter((c) => c.text.includes("OVER () AS docs_trial"))).toHaveLength(5);
 
     // Outside the set the tab lists: no answer, and no read of citing documents.
     h.queryRaw.mockClear();
