@@ -25,9 +25,11 @@ import {
   POSITION_LABEL,
   TOP_DECILE_LABEL,
   filtersNote,
+  STAGE_FIRST_YEAR,
   UNSTAGED_LABEL,
   UNSTAGED_REASONS,
   papersNote,
+  stageCoverage,
   percentileText,
   summaryText,
   unratedNote,
@@ -106,21 +108,32 @@ function paperParagraphs(p: BibliometricsPaper, index: number): Paragraph[] {
   return out;
 }
 
+function coverageLine(s: NonNullable<BibliometricsReport["stages"]>): string {
+  const { staged, eligible, pct } = stageCoverage(s);
+  const reasons = UNSTAGED_REASONS.filter((k) => k !== "before" && s.unstaged[k] > 0);
+  const before = s.unstaged.before;
+  return [
+    eligible > 0
+      ? `Stage assigned for ${staged} of ${eligible} ${eligible === 1 ? "article" : "articles"} published since ${STAGE_FIRST_YEAR} (${pct}%).`
+      : `None of these articles is from ${STAGE_FIRST_YEAR} on, the years ReCiterAI stages.`,
+    reasons.length > 0 ? `Not staged: ${reasons.map((k) => `${s.unstaged[k]} ${UNSTAGED_LABEL[k]}`).join("; ")}.` : null,
+    before > 0
+      ? `${before} ${before === 1 ? "article" : "articles"} published before ${STAGE_FIRST_YEAR} ${before === 1 ? "isn't" : "aren't"} staged.`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** The tab's stage table, without its paper lists. */
 function stageBlocks(s: NonNullable<BibliometricsReport["stages"]>, filters: string | null): Array<Paragraph | Table> {
   const total = STAGE_BUCKETS.reduce((n, k) => n + s.counts[k], 0);
   return [
     heading("Translational stage"),
     para(`Research articles${filters ? `, filters: ${filters}` : ""}. Shares are among papers with a stage.`),
-    // The tab's coverage line: how many have a stage, and why the rest do not.
-    para(
-      `Stage assigned for ${total - s.counts.none} of ${total} (${total > 0 ? Math.round(((total - s.counts.none) / total) * 100) : 0}%).` +
-        (s.counts.none > 0
-          ? ` Unstaged: ${UNSTAGED_REASONS.filter((k) => s.unstaged[k] > 0)
-              .map((k) => `${s.unstaged[k]} ${UNSTAGED_LABEL[k]}`)
-              .join("; ")}.`
-          : ""),
-    ),
+    // The tab's coverage line: how many of the articles ReCiterAI could stage
+    // have a stage, why the rest do not, and the earlier years apart.
+    para(coverageLine(s)),
     table(
       ["Stage", "Papers", "Share"],
       [

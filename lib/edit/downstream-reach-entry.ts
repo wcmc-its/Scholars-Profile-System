@@ -17,7 +17,7 @@
  *
  * Server-only (`@/lib/db`, through the report's loader).
  */
-import { connectionLinks, loadReachConnections } from "@/lib/edit/downstream-reach-connections";
+import { MIN_CONNECTION_PAPERS, connectionLinks, loadReachConnections } from "@/lib/edit/downstream-reach-connections";
 import {
   canViewDownstreamReachReport,
   loadReach,
@@ -81,6 +81,10 @@ export type ScholarReach = {
 export type ScholarConnections = {
   /** Rows of the Connections view's "Cite S's work" list. */
   colleagues: number;
+  /** Those colleagues, as the view orders them, with their citing papers. */
+  people: Array<{ cwid: string; name: string; papers: number }>;
+  /** The view's minimum of citing papers, for the rule the tab states. */
+  minPapers: number;
   /** Report 27's Connections view for this scholar, which lists them. */
   href: string;
 };
@@ -150,7 +154,12 @@ export async function loadScholarConnections(
   const params = await resolveReachParams(want, session);
   const c = await loadReachConnections(params, ["cited"]);
   if (c.status !== "ok") return null;
-  return { colleagues: c.cited.length, href: reachHref(connectionLinks(params).lists()) };
+  return {
+    colleagues: c.cited.length,
+    people: c.cited.map((p) => ({ cwid: p.cwid, name: p.name, papers: p.papers })),
+    minPapers: MIN_CONNECTION_PAPERS,
+    href: reachHref(connectionLinks(params).lists()),
+  };
 }
 
 // ---------------------------------------------------------------------------

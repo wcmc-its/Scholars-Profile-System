@@ -125,24 +125,24 @@ describe("BibliometricsTool", () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: r }) });
     render(<BibliometricsTool entityId="zzz9001" />);
     const section = await screen.findByTestId("bibliometrics-stages");
+    // Coverage is among the articles from 2020 on; the earlier ones are said apart.
     expect(screen.getByTestId("bibliometrics-stage-coverage").textContent).toBe(
-      "Stage assigned for 1 of 5 articles (20%). The other 4 are unstaged: " +
-        "1 published before 2020, outside the years ReCiterAI stages; 1 low-confidence; " +
+      "Stage assigned for 1 of 4 articles published since 2020 (25%). Not staged: 1 low-confidence; " +
         "1 outside the T0\u2013T4 spectrum, which is common for health services and informatics research; " +
-        "1 from 2020 on that ReCiterAI has not staged (no usable abstract, or not yet processed). Shares below are of the 1.",
+        "1 not yet staged by ReCiterAI (no usable abstract, or not yet processed). " +
+        "1 article published before 2020 isn't staged. Shares below are of the 1.",
     );
-    // Each reason opens its own papers; "4" opens all of them.
+    // Each count opens its own papers.
     const open = (k: string) => fireEvent.click(screen.getByTestId(`bibliometrics-stage-count-${k}`));
     open("before");
-    expect(within(section).getByRole("link", { name: "An older paper" })).toBeTruthy();
-    expect(within(section).queryByRole("link", { name: "An unsure paper" })).toBeNull();
-    open("none");
-    expect(within(section).getAllByRole("listitem")).toHaveLength(4);
-    // Under 25% coverage the breakdown starts folded; bars are as long as shares.
-    const fold = screen.getByTestId("bibliometrics-stage-fold") as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
+    expect(within(section).getByRole("button", { name: "An older paper" })).toBeTruthy();
+    expect(within(section).queryByRole("button", { name: "An unsure paper" })).toBeNull();
+    open("low");
+    expect(within(section).getByRole("button", { name: "An unsure paper" })).toBeTruthy();
+    // At 25% coverage the breakdown shows; bars are as long as shares.
+    expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
     open("T2");
-    expect(within(section).getByRole("link", { name: "A staged paper" })).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "A staged paper" })).toBeTruthy();
     const bars = [...section.querySelectorAll<HTMLElement>(".bg-apollo-slate.h-2")].map((b) => b.style.width);
     expect(bars).toEqual(["0%", "0%", "100%", "0%"]);
     expect(screen.queryByText("Full translational profile", { exact: false })).toBeNull();
@@ -157,15 +157,50 @@ describe("BibliometricsTool", () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: wide }) });
     render(<BibliometricsTool entityId="zzz9001" />);
     expect((await screen.findByTestId("bibliometrics-stage-coverage")).textContent).toBe(
-      "Stage assigned for 2 of 3 articles (67%). The other 1 is unstaged: " +
+      "Stage assigned for 2 of 3 articles published since 2020 (67%). Not staged: " +
         "1 outside the T0\u2013T4 spectrum, which is common for health services and informatics research. Shares below are of the 2.",
     );
     expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
     // A zero stays plain text, never a button.
+    // (Folding is tested below, with coverage counted among 2020-on articles.)
     expect(screen.queryByTestId("bibliometrics-stage-count-T1")).toBeNull();
     expect(screen.getByText("Full translational profile", { exact: false }).getAttribute("href")).toBe(
       "/edit/scholar/zzz9001/translational-portfolio",
     );
+  });
+
+  it("folds the breakdown on low coverage of the 2020-on articles, not on the years before", async () => {
+    const stagesOf = (pubs: BibliometricsPubRow[]) =>
+      buildBibliometricsReport({
+        scholar: { cwid: "zzz9001", name: "Jordan Vale", hIndex: 12 },
+        visible: pubs,
+        all: pubs,
+        filters: { authorship: "all", yearFrom: null, yearTo: null },
+        now: new Date("2026-11-25T12:00:00Z"),
+        stagesEnabled: true,
+      });
+    // Mostly older work: one staged paper of one since 2020, so 100%, shown open.
+    const older = stagesOf([
+      pub(1, { year: 2022, translationalStage: "T1", translationalStageConfidence: "high" }),
+      ...[2, 3, 4, 5, 6].map((i) => pub(i, { year: 2010 + i, translationalStage: null })),
+    ]);
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: older }) });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    expect((await screen.findByTestId("bibliometrics-stage-coverage")).textContent).toBe(
+      "Stage assigned for 1 of 1 article published since 2020 (100%). 5 articles published before 2020 aren't staged. Shares below are of the 1.",
+    );
+    expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
+
+    // One of five since 2020: 20%, folded and closed.
+    cleanup();
+    const thin = stagesOf([
+      pub(1, { year: 2022, translationalStage: "T1", translationalStageConfidence: "high" }),
+      ...[2, 3, 4, 5].map((i) => pub(i, { year: 2023, translationalStage: null })),
+    ]);
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, report: thin }) });
+    render(<BibliometricsTool entityId="zzz9001" />);
+    const fold = (await screen.findByTestId("bibliometrics-stage-fold")) as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
   });
 
   it("has no stage section while stage data is off", async () => {
@@ -301,6 +336,27 @@ describe("BibliometricsTool", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("opens a paper's publication modal from its title, so every citing source is one click away", async () => {
+    const r = report(12);
+    // The modal's own read answers 404 here: the test is that the title opens
+    // it for this paper, not what the public payload renders.
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith("/api/publications/")
+        ? { ok: false, status: 404, json: async () => ({}) }
+        : { ok: true, json: async () => ({ ok: true, report: r }) },
+    );
+    render(<BibliometricsTool entityId="zzz9001" />);
+    await screen.findByTestId("bibliometrics-report");
+    const row = screen.getAllByTestId(/^bibliometrics-paper-/)[0]!;
+    const pmid = row.dataset.testid!.replace("bibliometrics-paper-", "");
+    const title = within(row).getByTestId(`bibliometrics-title-${pmid}`);
+    expect(title.tagName).toBe("BUTTON");
+    expect(title.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(title);
+    await waitFor(() => expect(fetchMock.mock.calls.map((c) => c[0])).toContain(`/api/publications/${pmid}`));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
   it("refetches on a filter change and points the Word and spreadsheet downloads at the same filters", async () => {
@@ -440,11 +496,11 @@ describe("BibliometricsTool", () => {
     expect(within(line("Consensus statements")).queryByRole("button")).toBeNull();
 
     fireEvent.click(screen.getByTestId("bibliometrics-cited-clinical"));
-    expect(within(impact).getByRole("link", { name: "A trial paper" })).toBeTruthy(); // newest first
-    expect(within(impact).getByRole("link", { name: "A guideline paper" })).toBeTruthy();
+    expect(within(impact).getByRole("button", { name: "A trial paper" })).toBeTruthy(); // newest first
+    expect(within(impact).getByRole("button", { name: "A guideline paper" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("bibliometrics-cited-trial"));
-    expect(within(impact).queryByRole("link", { name: "A guideline paper" })).toBeNull();
-    expect(within(impact).getByRole("link", { name: "A trial paper" })).toBeTruthy();
+    expect(within(impact).queryByRole("button", { name: "A guideline paper" })).toBeNull();
+    expect(within(impact).getByRole("button", { name: "A trial paper" })).toBeTruthy();
     // Nothing of the three old sections is left.
     expect(screen.queryByText("Guideline and policy citations")).toBeNull();
     expect(screen.queryByText("Patents citing this work")).toBeNull();
@@ -456,12 +512,12 @@ describe("BibliometricsTool", () => {
     fireEvent.click(await screen.findByTestId("bibliometrics-summary-count-all"));
     const all = screen.getByTestId("bibliometrics-list-all");
     expect(all.textContent).toContain("Research articles in scope, newest first");
-    expect(within(all).getAllByRole("link")).toHaveLength(12);
+    expect(within(all).getAllByTestId(/^bibliometrics-title-/)).toHaveLength(12);
 
     // A tile's list replaces the sentence's.
     fireEvent.click(screen.getByTestId("bibliometrics-tiles-count-topDecile"));
     expect(screen.queryByTestId("bibliometrics-list-all")).toBeNull();
-    expect(within(screen.getByTestId("bibliometrics-list-topDecile")).getAllByRole("link")).toHaveLength(6);
+    expect(within(screen.getByTestId("bibliometrics-list-topDecile")).getAllByTestId(/^bibliometrics-title-/)).toHaveLength(6);
 
     // The h-index list shows each paper's NIH iCite citations.
     fireEvent.click(screen.getByTestId("bibliometrics-tiles-count-hCore"));
@@ -473,7 +529,7 @@ describe("BibliometricsTool", () => {
 
     // Author positions: each count lists its articles; a zero stays plain.
     fireEvent.click(screen.getByTestId("bibliometrics-output-count-first"));
-    expect(within(screen.getByTestId("bibliometrics-list-first")).getAllByRole("link")).toHaveLength(12);
+    expect(within(screen.getByTestId("bibliometrics-list-first")).getAllByTestId(/^bibliometrics-title-/)).toHaveLength(12);
     expect(screen.queryByTestId("bibliometrics-output-count-senior")).toBeNull();
   });
 
@@ -494,6 +550,7 @@ describe("BibliometricsTool", () => {
       "/api/edit/bibliometrics?cwid=zzz9001&part=citing&level=authority&body=WHO",
     );
     const box = panel.closest("div[id]") as HTMLElement;
+    // Citing documents link to the document itself, not the modal.
     expect(within(box).getAllByRole("link")).toHaveLength(3);
     expect(box.textContent).toContain("WHO · 2024");
     fireEvent.click(within(box).getByText("See all 4"));
@@ -622,7 +679,15 @@ describe("BibliometricsTool", () => {
     );
   }
   const reachRequests = () => fetchMock.mock.calls.filter((c) => c[0] === REACH_URL).length;
-  const CONNECTIONS = { colleagues: 7, href: "/edit/reports/27?person=zzz9001&stage=any&basis=cy&view=connections" };
+  const CONNECTIONS = {
+    colleagues: 2,
+    people: [
+      { cwid: "yyy8001", name: "Ada Tie", papers: 4 },
+      { cwid: "yyy8002", name: "Bea Sample", papers: 3 },
+    ],
+    minPapers: 3,
+    href: "/edit/reports/27?person=zzz9001&stage=any&basis=cy&view=connections",
+  };
 
   it("draws the same sections, and no report 27 lines, whatever the route sends", async () => {
     respondWithReach(REACH);
@@ -635,16 +700,22 @@ describe("BibliometricsTool", () => {
     expect(screen.queryByText("1,204")).toBeNull();
   });
 
-  it("draws the Connections line the route sends under Downstream impact: its number a link to the list", async () => {
+  it("draws the Connections line in its own Within WCM group: its number opens who, the rule stated", async () => {
     respondWithReach({ ...REACH, connections: CONNECTIONS });
     render(<BibliometricsTool entityId="zzz9001" />);
     const line = await screen.findByTestId("bibliometrics-reach-connections");
-    expect(line.closest('[data-testid="bibliometrics-impact"]')).toBeTruthy();
-    expect(line.textContent).toBe("Colleagues citing this work who have never co-authored with this scholar: 7");
-    const link = screen.getByRole("link", {
-      name: "7 colleagues citing this work who have never co-authored with this scholar, in the Downstream reach report",
-    });
-    expect(link.getAttribute("href")).toBe(CONNECTIONS.href);
+    const block = screen.getByTestId("bibliometrics-connections");
+    expect(block.closest('[data-testid="bibliometrics-impact"]')).toBeTruthy();
+    expect(within(block).getByRole("heading", { level: 4 }).textContent).toBe("Within WCM");
+    expect(line.textContent).toBe("WCM colleagues citing this work who have never co-authored with this scholar: 2");
+    expect(block.textContent).toContain("in at least 3 papers, and the two share no publication.");
+    expect(within(block).getByRole("link", { name: "Open in the Downstream reach report" }).getAttribute("href")).toBe(
+      CONNECTIONS.href,
+    );
+    expect(within(block).queryByText("Ada Tie")).toBeNull();
+    fireEvent.click(screen.getByTestId("bibliometrics-connections-count"));
+    const items = within(block).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(["Ada Tie · 4 citing papers", "Bea Sample · 3 citing papers"]);
     expect(line.textContent).not.toMatch(/stage/i);
   });
 
