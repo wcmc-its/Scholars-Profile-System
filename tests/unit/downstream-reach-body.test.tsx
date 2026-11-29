@@ -484,10 +484,21 @@ describe("report 27 page", () => {
     const shown = () => row.getAllByTestId("hover-card").map((c) => c.getAttribute("data-cwid"));
     expect(shown()).toEqual(["m3", "m1", "m5"]);
     const more = row.getByTestId("author-pills-more");
-    expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["+2 more", "false"]);
+    // Headshots only, on the metadata line: "+2", named for a screen reader.
+    expect([more.textContent, more.getAttribute("aria-expanded"), more.getAttribute("aria-label")]).toEqual(["+2", "false", "2 more authors"]);
+    expect(row.getAllByTestId("hover-card")[0].textContent).toContain("Person m3");
     fireEvent.click(more);
     expect(shown()).toEqual(["m3", "m1", "m5", "m2", "m4"]);
     expect(more.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("the metadata line gives the journal's abbreviation, the full name on hover", async () => {
+    h.pubs.mockResolvedValue([pub("10000001", { clinical: 1, journal: "Journal of Examples in Medicine", journalAbbrev: "J Ex Med" })]);
+    const view = await page({ basis: "cy" });
+    const row = view.getAllByTestId("downstream-reach-pub-row")[0];
+    const meta = row.querySelector<HTMLElement>('[title="Journal of Examples in Medicine"]')!;
+    expect(meta.textContent).toContain("J Ex Med");
+    expect(meta.textContent).not.toContain("Journal of Examples in Medicine");
   });
 
   it("only the ticked types have columns", async () => {

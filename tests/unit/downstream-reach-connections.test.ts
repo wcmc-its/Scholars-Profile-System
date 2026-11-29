@@ -349,7 +349,7 @@ function answer(text: string, values: unknown[]): unknown[] {
   if (text.includes("MAX(p.translational_stage) AS stage")) return [];
   if (text.includes("SELECT g.level, g.unit, g.papers, g.rep")) return [];
   if (text.includes("HAVING COUNT(*) >=")) return [];
-  if (text.includes("SELECT p.pmid, p.title, p.journal, p.doi, s.cwid")) return [];
+  if (text.includes("SELECT p.pmid, p.title, p.journal, p.journal_abbrev, p.doi, s.cwid")) return [];
   throw new Error(`unmodelled query: ${text.slice(0, 200)}`);
 }
 

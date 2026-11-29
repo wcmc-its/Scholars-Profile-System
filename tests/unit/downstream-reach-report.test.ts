@@ -320,7 +320,7 @@ function answer(text: string, values: unknown[]): unknown[] {
         };
       });
   }
-  if (text.includes("SELECT p.pmid, p.title, p.journal, p.doi, s.cwid")) {
+  if (text.includes("SELECT p.pmid, p.title, p.journal, p.journal_abbrev, p.doi, s.cwid")) {
     return fx.pubs
       .filter((pub) => values.includes(pub.pmid))
       .flatMap((pub) =>

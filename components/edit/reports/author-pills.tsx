@@ -7,6 +7,9 @@
  * as: authors `match` says put the paper in scope, then the first author, the
  * senior (last) author, then byline order. With `match` given, the rest are
  * muted.
+ *
+ * `compact` (report 27's row height): headshots only, the name in the hover
+ * card and for a screen reader, so the chips sit on the metadata line.
  */
 import { MoreChips } from "@/components/edit/reports/more-chips";
 import { ScholarHoverCard, type ScholarCardFooter } from "@/components/edit/scholar-hover-card";
@@ -20,11 +23,13 @@ export function AuthorPills<A extends Author>({
   footer,
   max = Infinity,
   match,
+  compact = false,
 }: {
   authors: readonly A[];
   footer?: (cwid: string) => ScholarCardFooter;
   max?: number;
   match?: (a: A) => boolean;
+  compact?: boolean;
 }) {
   const ordered =
     max === Infinity
@@ -34,11 +39,20 @@ export function AuthorPills<A extends Author>({
             Number(match ? !match(a) : 0) - Number(match ? !match(b) : 0) ||
             (RANK[a.position ?? ""] ?? 2) - (RANK[b.position ?? ""] ?? 2),
         );
-  const pill = (a: A) => (
+  const muted = (a: A) => match !== undefined && !match(a);
+  const pill = (a: A) =>
+    compact ? (
+      <ScholarHoverCard key={a.cwid} cwid={a.cwid} footer={footer?.(a.cwid)}>
+        <span className={`ring-background inline-flex rounded-full ring-2 ${muted(a) ? "opacity-50" : ""}`}>
+          <HeadshotAvatar size="sm" cwid={a.cwid} preferredName={a.name} />
+          <span className="sr-only">{a.name}</span>
+        </span>
+      </ScholarHoverCard>
+    ) : (
     <ScholarHoverCard key={a.cwid} cwid={a.cwid} footer={footer?.(a.cwid)}>
       <span
         className={`border-border bg-background inline-flex items-center gap-2 rounded-full border py-[3px] pr-3 pl-1 text-[13px] leading-[1.3] font-semibold ${
-          match && !match(a) ? "text-muted-foreground opacity-70" : ""
+          muted(a) ? "text-muted-foreground opacity-70" : ""
         }`}
       >
         <HeadshotAvatar size="sm" cwid={a.cwid} preferredName={a.name} />
@@ -48,9 +62,13 @@ export function AuthorPills<A extends Author>({
   );
   const rest = ordered.slice(max);
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5">
+    <div className={compact ? "flex shrink-0 flex-wrap items-center gap-1" : "mt-2 flex flex-wrap gap-1.5"}>
       {ordered.slice(0, max).map(pill)}
-      {rest.length > 0 && <MoreChips count={rest.length}>{rest.map(pill)}</MoreChips>}
+      {rest.length > 0 && (
+        <MoreChips count={rest.length} compact={compact}>
+          {rest.map(pill)}
+        </MoreChips>
+      )}
     </div>
   );
 }

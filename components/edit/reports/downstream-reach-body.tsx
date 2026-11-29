@@ -422,9 +422,11 @@ function PublicationTable({
                 ) : (
                   <PaperTitle pmid={r.pmid} title={r.title} />
                 )}
-                <div className="text-muted-foreground mt-0.5 leading-normal">
+                {/* One line where it fits: the abbreviated journal, and the authors as headshots beside it. */}
+                <div className="mt-0.5 flex items-start justify-between gap-3">
+                <div className="text-muted-foreground min-w-0 leading-normal" title={r.journal ?? undefined}>
                   <PubMeta
-                    pub={r}
+                    pub={{ ...r, journal: r.journalAbbrev ?? r.journal }}
                     copy
                     extra={
                       r.stage === "none" ? (
@@ -437,6 +439,8 @@ function PublicationTable({
                     }
                   />
                 </div>
+                <AuthorPills authors={r.authors} footer={footer} max={3} match={match} compact />
+                </div>
                 {r.notable && (
                   <NotableLine
                     doc={r.notable}
@@ -444,7 +448,6 @@ function PublicationTable({
                     moreHref={docsHref(r.pmid, null)}
                   />
                 )}
-                <AuthorPills authors={r.authors} footer={footer} max={3} match={match} />
               </td>
               <td className={cn(TD, "text-right text-[15px] font-semibold")} data-testid={`${TEST}-cell-total`}>
                 {reachTotal(r, types) > 0 ? (
