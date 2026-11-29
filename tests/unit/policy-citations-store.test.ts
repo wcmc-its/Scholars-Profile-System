@@ -5,7 +5,8 @@
  *     issuing body of a row moved off `authority`, and deletes an excluded
  *     document's links before the document, only once nothing links to it;
  *   - the backfill `reclassify` writes nothing in its default dry run, and
- *     with `apply` writes the plan and recomputes the rollups;
+ *     with `apply` writes the plan and recomputes the rollups; it leaves
+ *     National Academies meeting records to the ETL's own prune;
  *   - pass 1's pure steps (`newPubmedDoc`, `pubmedRetype`) follow the
  *     classifier, and index.ts calls them, never the type-only level;
  *   - report 27 still labels an AHRQ evidence review "AHRQ".
@@ -79,6 +80,7 @@ beforeEach(() => {
   h.stored.bookshelf = [
     { id: 21, source: "bookshelf", externalId: "NBK1", title: "Invented Therapy: A Systematic Review", level: "authority", issuingBody: "AHRQ" },
     { id: 22, source: "bookshelf", externalId: "NBK2", title: "WHO guidelines on example infection", level: "authority", issuingBody: "WHO" },
+    { id: 23, source: "bookshelf", externalId: "NBK3", title: "Invented Topic: Proceedings of a Workshop", level: "authority", issuingBody: "National Academies" },
   ];
 });
 
@@ -107,14 +109,20 @@ describe("applyReclassified", () => {
 describe("reclassify (the backfill)", () => {
   it("writes nothing in its dry run, and reports each rule with its titles", async () => {
     const lines: string[] = [];
-    const { changes } = await reclassify({ apply: false, sample: 10, log: (l) => lines.push(l) });
+    const { changes, pruned } = await reclassify({ apply: false, sample: 10, log: (l) => lines.push(l) });
     expect(writes()).toEqual([]);
     expect(changes.map((c) => [c.id, c.to, c.rule])).toEqual([
       [11, null, "workshop"],
       [12, "consensus", "guideline-and-consensus"],
       [21, "review", "ahrq-review"],
     ]);
+    // The Academies' meeting record is the weekly prune's: reported apart, not in the totals.
+    expect(pruned.map((c) => [c.id, c.rule])).toEqual([[23, "meeting-record"]]);
     const out = lines.join("\n");
+    expect(out).toContain("bookshelf: 3 documents at a ranked level, 1 to change.");
+    expect(out).toContain("(not this script's) meeting-record: 1 National Academies meeting records");
+    expect(out).not.toContain("== meeting-record");
+    expect(out).toContain("3 documents to change;");
     expect(out).toContain("== workshop: 1 documents, 2 links, 2 papers");
     expect(out).toContain("guideline -> removed: 1");
     expect(out).toContain("[NBK1] Invented Therapy: A Systematic Review");
@@ -127,6 +135,15 @@ describe("reclassify (the backfill)", () => {
     expect(names).toContain("citingDocument.deleteMany");
     expect(names).toContain("publicationCitingDocument.deleteMany");
     expect(names.indexOf("$executeRaw")).toBeGreaterThan(names.lastIndexOf("citingDocument.deleteMany"));
+    // The meeting record (id 23) is never the backfill's to delete.
+    const deleted = h.calls
+      .filter(([n]) => n.endsWith("deleteMany"))
+      .flatMap(([, a]) => {
+        const w = (a as { where: { id?: { in: number[] }; citingDocumentId?: { in: number[] } } }).where;
+        return w.id?.in ?? w.citingDocumentId?.in ?? [];
+      });
+    expect(deleted).toContain(11);
+    expect(deleted).not.toContain(23);
   });
 });
 
@@ -152,7 +169,7 @@ describe("pass 1 goes through the classifier", () => {
     expect(pubmedRetype(g, T({}))).toBeNull();
   });
 
-  it("index.ts stores and retypes through those steps, and never removes a row by a rule", () => {
+  it("index.ts stores and retypes through those steps, and removes by a rule only the meeting records", () => {
     const src = readFileSync(path.resolve(__dirname, "../../etl/policy-citations/index.ts"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
@@ -162,6 +179,9 @@ describe("pass 1 goes through the classifier", () => {
     expect(src).toMatch(/levelOf\.get\(citingPmid\) \?/);
     expect(src).not.toMatch(/retypedLevel\(/);
     expect(src).not.toMatch(/applyReclassified|reclassifyStored|reclassify\(/);
+    // #3676's prune runs every time, before the rollup, on `isMeetingRecord`.
+    expect(src).toMatch(/isMeetingRecord\("National Academies", d\.title\)/);
+    expect(src).toMatch(/await pruneMeetingRecords\(\);\s*await rollup\(\);/);
   });
 });
 

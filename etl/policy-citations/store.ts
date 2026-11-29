@@ -62,7 +62,8 @@ export function storedRanked(source: "pubmed" | "bookshelf"): Promise<StoredDoc[
  * explicitly anyway, then a document only once none is left. A row moved off
  * `authority` loses its issuing body (see `bookshelfDoc`). Rollups are the
  * caller's: run `rollup()` after. Only the backfill calls this (`reclassify`):
- * the weekly ETL never removes or retypes a stored row by a rule.
+ * the weekly ETL never removes or retypes a stored row by a rule, apart from
+ * deleting National Academies meeting records (`pruneMeetingRecords`, index.ts).
  */
 export async function applyReclassified(
   changes: readonly Reclassified[],
@@ -174,12 +175,17 @@ export async function rollup(): Promise<void> {
  * PubMed type harvest from NCBI and SELECTs), prints the count per rule with
  * the links and papers each reaches and a sample of titles, and writes
  * nothing. With `apply` it writes the changes and recomputes the rollups.
+ *
+ * National Academies meeting records (rule "meeting-record") are not the
+ * backfill's: every ETL run deletes them (`pruneMeetingRecords`, index.ts).
+ * They are counted on a line of their own, outside the totals, and never
+ * written here, so the two never count or delete the same row twice.
  */
 export async function reclassify(opts: {
   apply: boolean;
   sample: number;
   log?: (line: string) => void;
-}): Promise<{ changes: Reclassified[] }> {
+}): Promise<{ changes: Reclassified[]; pruned: Reclassified[] }> {
   const log = opts.log ?? ((line: string) => console.log(line));
   const sets = await harvestTypeSets();
   log(
@@ -187,12 +193,14 @@ export async function reclassify(opts: {
       `${sets.review.size} systematic reviews.`,
   );
   const changes: Reclassified[] = [];
+  const pruned: Reclassified[] = [];
   for (const source of ["pubmed", "bookshelf"] as const) {
     const stored = await storedRanked(source);
     let n = 0;
     for (const d of stored) {
       const c = reclassifyStored(d, source === "pubmed" ? typesOf(Number(d.externalId), sets) : undefined);
-      if (c) {
+      if (c?.rule === "meeting-record") pruned.push(c);
+      else if (c) {
         changes.push(c);
         n++;
       }
@@ -200,8 +208,16 @@ export async function reclassify(opts: {
     log(`${source}: ${stored.length} documents at a ranked level, ${n} to change.`);
   }
 
+  if (pruned.length > 0) {
+    const { links, papers } = await reach(pruned.map((c) => c.id));
+    log(
+      `\n(not this script's) meeting-record: ${pruned.length} National Academies meeting records, ` +
+        `${links} links, ${papers.size} papers, still stored; the next policy-citations ETL run prunes them.`,
+    );
+  }
+
   const allPapers = new Set<string>();
-  for (const rule of CITING_RULES) {
+  for (const rule of CITING_RULES.filter((r) => r !== "meeting-record")) {
     const of = changes.filter((c) => c.rule === rule);
     const moves = new Map<string, number>();
     for (const c of of) {
@@ -223,12 +239,12 @@ export async function reclassify(opts: {
 
   if (!opts.apply) {
     log("Dry run: nothing written. Re-run with --apply to write.");
-    return { changes };
+    return { changes, pruned };
   }
   const r = await applyReclassified(changes);
   log(`Applied: ${r.retyped} retyped, ${r.removed} removed with ${r.linksRemoved} links.`);
   await rollup();
-  return { changes };
+  return { changes, pruned };
 }
 
 /** Links and distinct papers per citing document id (read only). */

@@ -122,6 +122,11 @@ export type BibliometricsPaper = {
   /** First three authors; `bold` marks the scholar when among them. */
   authors: Array<{ name: string; bold: boolean }>;
   etAl: boolean;
+  /** The scholar's byline name when it falls after the first three, shown
+   *  bold after "et al." so the row always says whose position it is. */
+  scholarAuthor: string | null;
+  /** Authors on the byline. */
+  authorCount: number;
   /** The paper's WCM authors in byline order, filled by the loader. */
   wcmAuthors: Array<{ cwid: string; name: string }>;
   journal: string | null;
@@ -606,6 +611,15 @@ export function reachCountsOf(
   };
 }
 
+/** The scholar's name on a byline when it is not among the first three: the
+ *  name in their slot, else the first later name carrying their surname. */
+function scholarAfterThree(names: readonly string[], position: number, surname: string): string | null {
+  if (surname === "" || position <= 3) return null;
+  const has = (n: string | undefined) => n !== undefined && n.toLowerCase().includes(surname);
+  if (has(names[position - 1])) return names[position - 1]!;
+  return names.slice(3).find(has) ?? null;
+}
+
 function toPaper(p: BibliometricsPubRow, surname: string, rules: ReachRules): BibliometricsPaper {
   // `authorsString` wraps WCM authors as "((Name))"; the markers never show.
   const names = (p.authorsString ?? "").replace(/\(\(|\)\)/g, "").split(", ").filter(Boolean);
@@ -622,6 +636,8 @@ function toPaper(p: BibliometricsPubRow, surname: string, rules: ReachRules): Bi
       bold: i === p.position - 1 && surname !== "" && name.toLowerCase().includes(surname),
     })),
     etAl: names.length > 3,
+    scholarAuthor: scholarAfterThree(names, p.position, surname),
+    authorCount: names.length,
     wcmAuthors: [],
     journal: p.journal ? htmlToPlainText(p.journal, Number.POSITIVE_INFINITY) : null,
     dated: [p.year, locator].filter(Boolean).join(";"),
@@ -1144,7 +1160,7 @@ export function unratedNote(r: BibliometricsReport): string | null {
   if (n === 0) return null;
   return `${count(n, "article has", "articles have")} no NIH percentile, usually because ${
     n === 1 ? "it is" : "they are"
-  } too recent, and ${n === 1 ? "is" : "are"} not counted in the share.`;
+  } too recent, and ${n === 1 ? "is" : "are"} not counted in the NIH top 10% figure.`;
 }
 
 export function papersNote(r: BibliometricsReport): string {

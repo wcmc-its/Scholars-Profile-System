@@ -39,26 +39,28 @@ const book = (title: string, issuingBody: string | null): CitingDocInput => ({
 type Sample = [input: CitingDocInput, level: Level | null, rule: CitingRule | null];
 
 const SAMPLES: Sample[] = [
-  // Rule 1: workshop and symposium proceedings, from any issuer, count as nothing.
+  // Rule 1: workshop and symposium proceedings count as nothing. A National
+  // Academies book is decided by `isMeetingRecord` (#3676, rule "meeting-record",
+  // pruned by every ETL run); any other issuer's, or a PubMed document, by "workshop".
   [
     book("Advancing Imaginary Therapies: Proceedings of a Workshop", "National Academies"),
     null,
-    "workshop",
+    "meeting-record",
   ],
   [
     book("Rethinking Example Care: Proceedings of a Workshop—in Brief", "National Academies"),
     null,
-    "workshop",
+    "meeting-record",
   ],
   [
     book("Sample Health Futures: Proceedings of a Workshop Series", "National Academies"),
     null,
-    "workshop",
+    "meeting-record",
   ],
-  [book("Placeholder Medicine: Workshop Summary", "National Academies"), null, "workshop"],
-  [book("Invented Outcomes: Proceedings of a Symposium", "National Academies"), null, "workshop"],
-  [book("Fictional Data Sharing: Workshop in Brief", "National Academies"), null, "workshop"],
-  [book("Notional Screening: Summary of a Joint Workshop", "National Academies"), null, "workshop"],
+  [book("Placeholder Medicine: Workshop Summary", "National Academies"), null, "meeting-record"],
+  [book("Invented Outcomes: Proceedings of a Symposium", "National Academies"), null, "meeting-record"],
+  [book("Fictional Data Sharing: Workshop in Brief", "National Academies"), null, "meeting-record"],
+  [book("Notional Screening: Summary of a Joint Workshop", "National Academies"), null, "meeting-record"],
   [book("Hypothetical Vaccines: Proceedings of a Virtual Workshop", "WHO"), null, "workshop"],
   [
     pubmed("Made-up biomarkers: proceedings of the second international symposium", {
@@ -75,7 +77,7 @@ const SAMPLES: Sample[] = [
   [
     book("Example Care Costs: Proceedings of the National Example Policy Forum Workshop", "National Academies"),
     null,
-    "workshop",
+    "meeting-record",
   ],
   [
     pubmed("Global strategy for example lung disease. An invented global initiative workshop summary", {
@@ -91,8 +93,19 @@ const SAMPLES: Sample[] = [
     null,
     "workshop",
   ],
-  [book("Placeholder Science Symposia Summary", "National Academies"), null, "workshop"],
-  [book("Notional Topic: Workshop\u2014in Brief", "National Academies"), null, "workshop"],
+  [book("Placeholder Science Symposia Summary", "National Academies"), null, "meeting-record"],
+  [book("Notional Topic: Workshop\u2014in Brief", "National Academies"), null, "meeting-record"],
+  // #3676's rule is wider for the Academies: conferences, seminar series, and a
+  // workshop title that also names guidelines are meeting records too.
+  [book("Invented Topic: Report of a Conference", "National Academies"), null, "meeting-record"],
+  [book("Invented Topic: Proceedings of a Seminar Series", "National Academies"), null, "meeting-record"],
+  [
+    book("Invented Guidelines for Example Care: Proceedings of a Workshop", "National Academies"),
+    null,
+    "meeting-record",
+  ],
+  // Another issuer's conference proceedings are not the Academies' rule, and keep their level.
+  [book("Invented Futures: Proceedings of a Conference", "WHO"), "authority", null],
 
   // Rule 2: reporting guidelines are not clinical-practice guidelines; they count as nothing.
   [
@@ -447,7 +460,8 @@ const SAMPLES: Sample[] = [
     "consensus",
     null,
   ],
-  [book("Invented Futures: Proceedings of a Conference", "National Academies"), "authority", null],
+  // (Was "Invented Futures: Proceedings of a Conference" from the National
+  // Academies at `authority`; #3676 makes that a meeting record, above.)
   // Returning results to participants is research ethics, not a reporting guideline.
   [
     pubmed("Ethical and practical guidelines for reporting example research results to study participants", {
@@ -476,7 +490,7 @@ describe("classifyCitingDoc: labelled sample", () => {
 
   it("covers every rule, and both outcomes for every source", () => {
     const rules = new Set(SAMPLES.map((s) => s[2]));
-    for (const r of ["workshop", "reporting", "ahrq-review", "guideline-and-consensus", null])
+    for (const r of ["meeting-record", "workshop", "reporting", "ahrq-review", "guideline-and-consensus", null])
       expect(rules).toContain(r);
     expect(SAMPLES.filter((s) => s[2] === null && s[1] !== null).length).toBeGreaterThanOrEqual(15);
   });
@@ -577,6 +591,17 @@ describe("reclassifyStored", () => {
         }),
       ),
     ).toMatchObject({ to: "review", rule: "ahrq-review" });
+    // A stored National Academies meeting record is named for the weekly prune.
+    expect(
+      reclassifyStored(
+        row({
+          source: "bookshelf",
+          level: "authority",
+          issuingBody: "National Academies",
+          title: "Z: Proceedings of a Workshop",
+        }),
+      ),
+    ).toMatchObject({ to: null, rule: "meeting-record" });
   });
 
   it("leaves alone what no rule moves", () => {

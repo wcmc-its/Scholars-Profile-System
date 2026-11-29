@@ -2,8 +2,9 @@
  * One-off: put the citing documents stored before the 2026-11-29 rules through
  * `classifyCitingDoc` (shape.ts) and fix what it disagrees with:
  *
- *   - workshop and symposium proceedings, and reporting guidelines, are
- *     removed with their links (not a citing document of any counted type);
+ *   - workshop and symposium proceedings (PubMed, and Bookshelf issuers other
+ *     than the National Academies), and reporting guidelines, are removed with
+ *     their links (not a citing document of any counted type);
  *   - AHRQ evidence reviews move from `authority` to `review`, and lose their
  *     issuing body as every non-authority row has none;
  *   - a PubMed document typed both a guideline and a consensus statement moves
@@ -27,11 +28,16 @@
  * NCBI), prints the count per rule, the links and papers each rule reaches,
  * and a sample of titles, and writes nothing. `--apply` writes.
  *
+ * National Academies meeting records (`isMeetingRecord`, the classifier's
+ * "meeting-record") are not this script's: every weekly ETL run deletes them
+ * (`pruneMeetingRecords`, index.ts). The dry run lists any still stored on a
+ * line of their own, outside its totals, and `--apply` never touches them.
+ *
  * The weekly ETL classifies every document it adds with the same rules, and
  * retypes a stored PubMed row the way it always has (now through the rules,
- * so a guideline also typed a consensus statement moves to consensus), but it
- * never removes a stored row or moves one off `authority`: that is this
- * script's, run by hand per env once it is approved.
+ * so a guideline also typed a consensus statement moves to consensus), but
+ * apart from that prune it never removes a stored row or moves one off
+ * `authority`: that is this script's, run by hand per env once it is approved.
  *
  * Usage:
  *   npm run etl:policy-citations:reclassify                 # dry run

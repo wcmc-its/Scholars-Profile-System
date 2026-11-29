@@ -2,7 +2,7 @@
  * Pure shaping for the policy-citations ETL: no I/O, so it is unit-tested
  * directly (tests/unit/policy-citations.test.ts).
  */
-import { issuingBody } from "@/lib/citations/issuing-bodies";
+import { isMeetingRecord, issuingBody } from "@/lib/citations/issuing-bodies";
 import type { PatentDetails } from "../patent-citations/shape";
 
 export type Level = "authority" | "guideline" | "consensus" | "review";
@@ -152,8 +152,16 @@ function typedLevel(t: PubmedTypes): Exclude<Level, "authority"> | null {
 /**
  * The rules (decided 2026-11-29) that take a document off the level its
  * publication types or its issuer would give it:
- *   - "workshop": workshop or symposium proceedings, from any issuer, are not
- *     guidelines or policy. Not a citing document of any counted type.
+ *   - "meeting-record": a National Academies Bookshelf book that
+ *     `isMeetingRecord` (lib/citations/issuing-bodies.ts) calls a meeting
+ *     record (proceedings, workshops, symposia, seminar series, conferences)
+ *     is not a health-authority document. That rule alone decides the
+ *     Academies' books: "workshop" below is never read for them. Stored ones
+ *     are deleted by every ETL run (`pruneMeetingRecords`, index.ts), not by
+ *     the one-off reclassify.ts.
+ *   - "workshop": workshop or symposium proceedings from any other issuer, or
+ *     on PubMed, are not guidelines or policy. Not a citing document of any
+ *     counted type.
  *   - "reporting": a reporting guideline or checklist (CONSORT, PRISMA, STROBE
  *     and the like) is not a clinical-practice guideline. Not a citing
  *     document of any counted type. Read only where the document would rank as
@@ -166,9 +174,16 @@ function typedLevel(t: PubmedTypes): Exclude<Level, "authority"> | null {
  *   - "guideline-and-consensus": typed both a guideline and a consensus
  *     statement, so a consensus statement (`typedLevel`).
  */
-export type CitingRule = "workshop" | "reporting" | "ahrq-review" | "guideline-and-consensus";
-export const CITING_RULES: readonly CitingRule[] = ["workshop", "reporting", "ahrq-review", "guideline-and-consensus"];
+export type CitingRule = "meeting-record" | "workshop" | "reporting" | "ahrq-review" | "guideline-and-consensus";
+export const CITING_RULES: readonly CitingRule[] = [
+  "meeting-record",
+  "workshop",
+  "reporting",
+  "ahrq-review",
+  "guideline-and-consensus",
+];
 
+// Other issuers and PubMed (the Academies' books are `isMeetingRecord`'s):
 // "Proceedings of a Workshop", "Proceedings of a Workshop—in Brief", "Proceedings
 // of a Workshop Series", "Proceedings of a Symposium", "Proceedings of the
 // National Example Policy Forum Workshop", "Workshop Summary", "Summary of a
@@ -280,7 +295,11 @@ export function classifyCitingDoc(d: CitingDocInput): { level: Level | null; rul
         ? "authority"
         : null;
   if (!base) return { level: null, rule: null };
-  if (isWorkshop(d.title)) return { level: null, rule: "workshop" };
+  if (d.source === "bookshelf" && d.issuingBody === "National Academies") {
+    if (isMeetingRecord(d.issuingBody, d.title)) return { level: null, rule: "meeting-record" };
+  } else if (isWorkshop(d.title)) {
+    return { level: null, rule: "workshop" };
+  }
   if (base !== "review" && isReporting(d.title)) return { level: null, rule: "reporting" };
   if (
     base === "authority" &&
@@ -460,7 +479,8 @@ export function bookLocations(records: readonly BookRecord[]): BookLocation[] {
  * A Bookshelf ESummary record is a section, table or reference list. Roll it up
  * to its book, and keep it only if a listed health authority published it and
  * `classifyCitingDoc` gives it a level (an AHRQ evidence review is a `review`;
- * workshop proceedings and reporting guidelines are dropped).
+ * a National Academies meeting record (`isMeetingRecord`), other workshop
+ * proceedings and reporting guidelines are dropped).
  */
 export function bookshelfDoc(summary: {
   bookaccessionid?: string;
