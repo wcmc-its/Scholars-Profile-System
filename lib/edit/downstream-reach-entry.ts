@@ -200,7 +200,10 @@ export type PortfolioReachTile = {
  * report 27 form:
  *   - `unit` (department, division, center): the same who-filter vocabulary;
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
- *   - `area`: the same clause on `publication_topic`;
+ *   - `area` (several): the same clause on `publication_topic`, a paper in
+ *     any of them;
+ *   - `inst` (one): the primary affiliation, the same clause on the scholar,
+ *     ANDed with the units as on report 26;
  *   - `cwid`: that scholar's first- or senior-author publications
  *     (`person` plus `pos=first&pos=last`);
  *   - record type: both reports count publications only.
@@ -209,10 +212,8 @@ export type PortfolioReachTile = {
  * cannot carry a value (`expressible`).
  */
 export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
-  // Report 27 takes one research area; several have no form there.
-  if (p.areas.length > 1) return null;
-  // ponytail: report 27 ORs `inst:` with its units, so an institution filter has no form there; carry it if anyone asks for the tile under one.
-  if (p.insts.length > 0) return null;
+  // Report 27 takes one primary affiliation; several have no form there.
+  if (p.insts.length > 1) return null;
   return expressible({
     ...base(),
     types: p.types,
@@ -222,7 +223,8 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
     basis: "cy",
     from: p.from,
     to: p.to,
-    area: p.areas[0] ?? null,
+    areas: p.areas,
+    inst: p.insts[0] ?? null,
     stages: ["T0", "T1"],
     ctypes: ["clinical"],
   });

@@ -81,7 +81,7 @@ export async function GET(request: Request) {
     withReachPublicationDetails(params, data.pubs),
     withReachDocDetails(data.docs),
     params.units.length > 0 || params.scope !== null ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
-    params.area ? loadReachAreas() : [],
+    params.areas.length > 0 ? loadReachAreas() : [],
     params.view !== "shared" || !sharedReachDefinition(tickedTypes(params))
       ? null
       : (async (): Promise<Parameters<typeof sharedReachSheet>[1]> => {

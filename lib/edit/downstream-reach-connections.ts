@@ -72,7 +72,7 @@
  * Server-only (`@/lib/db`).
  */
 import { db } from "@/lib/db";
-import { citedPaperSql, type ReachParams } from "@/lib/edit/downstream-reach-report";
+import { citedPaperSql, reachInstSql, type ReachParams } from "@/lib/edit/downstream-reach-report";
 import { personFilterSql } from "@/lib/edit/person-filter";
 import { viewerScopeSql } from "@/lib/edit/policy-citations-report";
 import { Prisma } from "@/lib/generated/prisma/client";
@@ -234,7 +234,8 @@ export function connectionLinksSql(p: ReachParams, cwid: string, dir: Connection
      WHERE pa_s.cwid = ${cwid} AND ${firstOrSeniorSql("pa_s")} AND ${activeSql("s")}
        ${citedPaperSql(p)}
        AND ${firstOrSeniorSql("pa_o")} AND pa_o.cwid <> ${cwid} AND ${activeSql("o")}
-       ${who}`;
+       ${who}
+       ${reachInstSql(p, dir === "cited" ? "s" : "o")}`;
 }
 
 /** Which of `candidates` share a publication with scholar `cwid` (both

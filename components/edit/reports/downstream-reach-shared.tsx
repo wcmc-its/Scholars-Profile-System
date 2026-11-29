@@ -264,7 +264,7 @@ export function SharedReachPanel({
           </select>
         </label>
         <SortSelect<ReachPairSort>
-          name="psort"
+          name="xsort"
           value={sharedPairSort(params) ?? "shared"}
           options={sortOptions}
         />

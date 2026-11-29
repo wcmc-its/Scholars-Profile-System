@@ -20,7 +20,13 @@
  *     (`typePapers`), a tab and a People cell count rows of the Publications
  *     view under a stated query string (`reachLinks`, `reachQueryString`);
  *   - a Citing documents row counts the Publications view filtered to that
- *     document (`doc`);
+ *     document (`doc`), and its "Cites" line names exactly those papers,
+ *     each the Publications view filtered to that paper (`pmid`); a type's
+ *     header counts the Citing documents view under that cited-by filter;
+ *   - a People row's papers in scope, papers cited beyond reviews and chips
+ *     count the Publications view filtered to that person and to every
+ *     paper (`show=all`), the first reach group (`grp`) or a type (`cby`);
+ *     the `person-papers` route lists a chip's papers in the row;
  *   - a Publications row's count chip counts citing documents: the Citing
  *     documents view filtered to that paper (`pmid`) and type, which pages to
  *     the end, and which the `paper-docs` route lists in the row.
@@ -75,6 +81,7 @@ import { trialDisplay } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
 import { NO_STAGE_LABEL, STAGE_NOT_LOW } from "@/lib/edit/article-count-report";
 import { parseRep } from "@/lib/edit/patent-citations-report";
+import { personFilterSql } from "@/lib/edit/person-filter";
 import {
   citationParamReader,
   DEFAULT_FROM,
@@ -88,6 +95,7 @@ import {
   pubYearCriteria,
   pubYearSql,
   searchPublications,
+  viewerScopeSql,
   whoChips,
   whoCriteria,
   yearSpan,
@@ -330,6 +338,17 @@ export type ReachPaperDocsGroup = {
   docs: { kind: string; source: string | null; facts: string | null; year: number | null; title: string; url: string }[];
 };
 
+/** Papers a People row's chip lists inline (the `person-papers` route); the
+ *  list links to the Publications view for the rest. */
+export const REACH_PERSON_PAPERS_LIMIT = 50;
+
+/** The `person-papers` route's answer: one person's papers a type cites. */
+export type ReachPersonPapers = {
+  /** All of them: the chip's count, and the rows "Open in Publications" lists. */
+  total: number;
+  papers: { pmid: string; title: string; year: number | null }[];
+};
+
 /** Citing-document filters one URL can carry (each narrows the papers further). */
 export const MAX_DOC_FILTERS = 5;
 
@@ -351,11 +370,35 @@ export type ReachSort = keyof typeof REACH_SORT_LABEL;
 /** The Sort by dropdown's order: the type options follow `REACH_TYPE_ORDER`. */
 export const REACH_SORT_ORDER: readonly ReachSort[] = ["reach", "cited", ...REACH_TYPE_ORDER, "year", "oldest"];
 
+/** The Citing documents order (spec G1): most WCM papers cited (the
+ *  default), then by the document's year. `recent` keeps its old URL value. */
 export const REACH_DOC_SORT_LABEL = {
-  papers: "Most papers cited",
-  recent: "Most recent first",
+  papers: "Most WCM papers cited",
+  recent: "Newest",
+  oldest: "Oldest",
 } as const;
 export type ReachDocSort = keyof typeof REACH_DOC_SORT_LABEL;
+
+/** A share is shown for a person with at least this many papers in scope
+ *  (spec G2); below it the row gives the count alone, and Highest share sorts
+ *  them last. */
+export const REACH_SHARE_MIN_PAPERS = 10;
+
+/** The People order (spec G2, `psort`): papers cited beyond reviews (the
+ *  default), the share of papers in scope, one per type, then by name. The
+ *  dropdown's order is `REACH_PEOPLE_SORT_ORDER`. */
+export const REACH_PEOPLE_SORT_LABEL = {
+  beyond: "Most papers cited beyond reviews",
+  share: `Highest share (${REACH_SHARE_MIN_PAPERS}+ papers in scope)`,
+  policy: "Guidelines or policy",
+  trial: "Registered trials",
+  clinical: "Clinical studies",
+  patent: "Patents",
+  review: "Systematic reviews",
+  name: "Name",
+} as const;
+export type ReachPeopleSort = keyof typeof REACH_PEOPLE_SORT_LABEL;
+export const REACH_PEOPLE_SORT_ORDER: readonly ReachPeopleSort[] = ["beyond", "share", ...REACH_TYPE_ORDER, "name"];
 
 export type ReachView = "publications" | "documents" | "people" | "shared";
 export const REACH_VIEWS: readonly ReachView[] = ["publications", "documents", "people", "shared"];
@@ -366,7 +409,7 @@ export const REACH_VIEWS: readonly ReachView[] = ["publications", "documents", "
 export const REACH_SHARED_MINS = [1, 2, 3] as const;
 export type ReachSharedMin = (typeof REACH_SHARED_MINS)[number];
 
-/** The Shared reach tab's Sort by (`psort`, the reference page's): most
+/** The Shared reach tab's Sort by (`xsort`, the reference page's): most
  *  shared documents, or most shared of one counted type. */
 export type ReachPairSort = "shared" | Exclude<ReachType, "review">;
 
@@ -382,8 +425,13 @@ export type ReachParams = WhoParams & {
   ctypes: ReachType[];
   /** `own=in`: count the authors' own work too. Off by default. */
   includeOwn: boolean;
-  /** `area`: a research area (topic id); null = any. */
-  area: string | null;
+  /** `area`, repeated: research areas (topic ids); a paper matches if it is
+   *  in ANY of them. Empty = any. An old link's single `area` is a list of one. */
+  areas: string[];
+  /** `inst`: the scholar's primary affiliation (an institution code, the
+   *  `inst:` unit without its prefix), ANDed with the other people filters;
+   *  null = any. An old link's `unit=inst:CODE` is read as this. */
+  inst: string | null;
   /** `pmid`: one paper only (a Publications cell's link into Citing documents). */
   pmid: string | null;
   /** `doc`: papers cited by each of these citing documents (their ids). */
@@ -394,18 +442,23 @@ export type ReachParams = WhoParams & {
   showAll: boolean;
   view: ReachView;
   sort: ReachSort;
-  /** `cby`: the cited-by filter (spec F2): every paper with at least one
-   *  counted citing document of this type. Ticked types only; never with
-   *  `grp`. Publications view only. */
+  /** `cby`: the cited-by filter (spec F2, G): every paper with at least one
+   *  counted citing document of this type; on Citing documents, the
+   *  documents of that type alone; on People, the people with a paper it
+   *  cites. Ticked types only; never with `grp`. Publications, Citing
+   *  documents and People views. */
   cby: ReachType | null;
   /** `grp`: the reach-group filter (spec F1): that group's papers only.
    *  Never with `cby`. Publications view only. */
   grp: ReachGroup | null;
-  /** `rev=1`: the reviews-only group is listed after the first group instead
-   *  of folded into one bar. Publications view only. */
+  /** `rev=1`: the reviews-only group (Publications), or the systematic
+   *  reviews (Citing documents), are listed after the rest instead of folded
+   *  into one bar. Those two views only. */
   showReviews: boolean;
   /** The Citing documents tab's order (`dsort`). */
   docSort: ReachDocSort;
+  /** The People tab's order (`psort`). A type's order needs the type ticked. */
+  peopleSort: ReachPeopleSort;
   /** The current tab's search (`q`); "" = none. */
   q: string;
   /** 1-based (`page`). */
@@ -420,7 +473,8 @@ export type ReachParams = WhoParams & {
    *  first (a CWID; a name clicked in a row). null = every pair, or the
    *  Person filter's people. Carried only on that view. */
   focus: string | null;
-  /** `psort`: the Shared reach tab's Sort by. null = not chosen: most of the
+  /** `xsort`: the Shared reach tab's Sort by (not `psort`, which is the
+   *  People tab's). null = not chosen: most of the
    *  cited-by filter's type under one (not systematic reviews, which do not
    *  count), else most shared (`sharedPairSort`). Carried only on that view. */
   pairSort: ReachPairSort | null;
@@ -481,10 +535,24 @@ const okWindowCol = (p: Pick<ReachParams, "window" | "basis">): Prisma.Sql =>
 /** The Person filter as the rail's `fp` records it: order does not matter. */
 export const peopleKey = (people: readonly string[]): string => [...people].sort().join(",");
 
+/** Research areas one URL can carry (report 26's cap). */
+export const MAX_REACH_AREAS = 50;
+/** The rail's "All" box on Person type: every type ticked is no filter, as
+ *  the full list of types is the facet's, not a constant the parser knows. */
+export const TYPE_ANY = "any";
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+/** A primary-affiliation code: report 26's rule, since codes can hold a space
+ *  (`primary_org_code` is VarChar(32)). */
+const INST_RE = /^[A-Za-z0-9 _-]{1,32}$/;
+const INST_PREFIX = "inst:";
+
 /** View state, not filters: a URL with nothing else is bare. */
 // `with` and `dir` are the retired Connections view's: ignored, and still not filters.
 // `fp` is the rail's record of the Person filter a `focus` was clicked under.
-const VIEW_KEYS = new Set(["view", "sort", "order", "dsort", "q", "page", "show", "with", "dir", "cby", "grp", "rev", "min", "focus", "fp", "psort"]);
+const VIEW_KEYS = new Set([
+  "view", "sort", "order", "dsort", "psort", "q", "page", "show", "with", "dir", "cby", "grp", "rev",
+  "min", "focus", "fp", "xsort",
+]);
 
 /**
  * Every param is optional; a stray value is dropped. Defaults that do not
@@ -496,16 +564,33 @@ const VIEW_KEYS = new Set(["view", "sort", "order", "dsort", "q", "page", "show"
  *
  * `own` is the rail's hidden-plus-checkbox pair: the form always sends `in`,
  * and the ticked "Leave out the authors' own work" box adds `out`, which wins.
+ * Every author position ticked, or Person type's "All" box (`type=any`), is
+ * no filter, as every stage is. `area` repeats (any of them); `inst` is one,
+ * and an old link's `unit=inst:CODE` becomes it.
  */
 export function parseReachParams(sp: URLSearchParams): ReachParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
-  const { among, one, range, types, units, people, positions, basis, q, page } = citationParamReader(sp);
+  const { among, one, range, types: typesGiven, units: unitsGiven, people, positions: positionsGiven, basis, q, page } =
+    citationParamReader(sp);
   const [from, to] = range("from", "to");
   // Every option ticked is the same as no filter (spec E2): one URL, no chips.
   const full = <T>(xs: T[], all: readonly T[]): T[] => (xs.length === all.length ? [] : xs);
   const stages = full(among("stage", STAGE_KEYS), STAGE_KEYS);
+  const positions = full(positionsGiven, Object.keys(POSITION_LABEL) as Position[]);
+  const types = typesGiven.includes(TYPE_ANY) ? [] : typesGiven;
+  // The primary affiliation is its own filter (ANDed); an old link's
+  // `unit=inst:CODE` is read as it, and no `inst:` stays among the units.
+  // That changes what an old link means, in three ways: an institution beside
+  // a unit used to be ORed with it and is now ANDed; only the first of several
+  // institutions is kept; and an institution alone no longer shows the D3
+  // baseline, which keeps the affiliation and would equal the selection.
+  // Accepted: the report has only run on staging (`DOWNSTREAM_REACH_REPORT`
+  // is off in production), so no long-lived link carries the old reading.
+  const units = unitsGiven.filter((u) => !u.startsWith(INST_PREFIX));
+  const legacyInsts = unitsGiven.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
+  const inst = [sp.get("inst")?.trim() ?? "", ...legacyInsts.map((c) => c.trim())].find((c) => INST_RE.test(c)) ?? null;
   const own = sp.getAll("own");
-  const area = sp.get("area")?.trim() ?? "";
+  const areas = [...new Set(sp.getAll("area").map((a) => a.trim()))].filter((a) => ID_RE.test(a)).slice(0, MAX_REACH_AREAS);
   const pmid = sp.get("pmid")?.trim() ?? "";
   const focus = sp.get("focus")?.trim() ?? "";
   const fp = sp.get("fp");
@@ -522,12 +607,16 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
   // A type's sort needs the type: a type not ticked sorts by Furthest reach.
   const sortGiven = one("sort", Object.keys(REACH_SORT_LABEL) as ReachSort[], "reach");
   const sort = (REACH_TYPES as readonly string[]).includes(sortGiven) && !ticked.includes(sortGiven as ReachType) ? "reach" : sortGiven;
-  // The cited-by filter lists Publications rows, or Shared reach pairs that
-  // share that type; the group filter Publications rows only. One at a time:
-  // a cited-by filter wins, and one for a type not ticked is dropped.
+  // The cited-by filter applies on every view: Publications, Citing
+  // documents and People (spec G), and Shared reach, as the pairs that share
+  // that type (spec G3); the group filter on Publications alone. One at a
+  // time: a cited-by filter wins, and one for a type not ticked is dropped.
   const pubsView = view === "publications";
-  const cby = pubsView || shared ? (ticked.find((t) => t === sp.get("cby")) ?? null) : null;
+  const cby = ticked.find((t) => t === sp.get("cby")) ?? null;
   const grp = pubsView && cby === null ? (REACH_GROUPS.find((g) => g === sp.get("grp")) ?? null) : null;
+  const psortGiven = one("psort", Object.keys(REACH_PEOPLE_SORT_LABEL) as ReachPeopleSort[], "beyond");
+  const peopleSort =
+    (REACH_TYPES as readonly string[]).includes(psortGiven) && !ticked.includes(psortGiven as ReachType) ? "beyond" : psortGiven;
   return {
     types,
     units,
@@ -542,7 +631,8 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
         : [...DEFAULT_STAGES],
     ctypes,
     includeOwn: own.includes("in") && !own.includes("out"),
-    area: /^[A-Za-z0-9_-]{1,128}$/.test(area) ? area : null,
+    areas,
+    inst,
     // One paper (`pmid`) leaves only its co-authors in scope, and co-authors
     // are never a pair: Shared reach does not carry it, as Connections did not.
     pmid: !shared && /^\d{1,16}$/.test(pmid) ? pmid : null,
@@ -553,8 +643,9 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
     sort,
     cby,
     grp,
-    showReviews: pubsView && sp.get("rev") === "1",
+    showReviews: (pubsView || view === "documents") && sp.get("rev") === "1",
     docSort: one("dsort", Object.keys(REACH_DOC_SORT_LABEL) as ReachDocSort[], "papers"),
+    peopleSort,
     q,
     page,
     scope: [],
@@ -565,7 +656,7 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
     // is dropped when that filter changed: the tab then opens on the new one.
     focus: shared && /^[A-Za-z0-9]{2,16}$/.test(focus) && (fp === null || fp === peopleKey(people)) ? focus : null,
     pairSort: shared
-      ? (["shared", ...reachBeyondTypes(ticked)] as ReachPairSort[]).find((s) => s === sp.get("psort")) ?? null
+      ? (["shared", ...reachBeyondTypes(ticked)] as ReachPairSort[]).find((s) => s === sp.get("xsort")) ?? null
       : null,
     window: REACH_WINDOWS.find((w) => String(w) === sp.get("win")) ?? null,
   };
@@ -586,7 +677,8 @@ export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}
   for (const s of x.stages) q.append("stage", s);
   for (const t of x.ctypes) q.append("ctype", t);
   if (x.includeOwn) q.set("own", "in");
-  if (x.area) q.set("area", x.area);
+  for (const a of x.areas) q.append("area", a);
+  if (x.inst) q.set("inst", x.inst);
   if (x.window !== null) q.set("win", String(x.window));
   q.set("basis", x.basis);
   for (const k of ["from", "to"] as const) if (x[k] !== null) q.set(k, String(x[k]));
@@ -595,22 +687,21 @@ export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}
   // A cited-by or group filter wins over `show=all` (`parseReachParams`).
   if (x.showAll && !(x.view === "publications" && (x.cby || x.grp))) q.set("show", "all");
   if (x.view !== "publications") q.set("view", x.view);
-  // The cited-by and group filters, and the unfolded reviews, exist only on
-  // the Publications view; at most one filter (`parseReachParams`). Shared
-  // reach takes the cited-by filter, its threshold and its focus.
-  if (x.view === "publications") {
-    if (x.cby) q.set("cby", x.cby);
-    else if (x.grp) q.set("grp", x.grp);
-    if (x.showReviews) q.set("rev", "1");
-  }
+  // The cited-by filter rides on every view, the group filter on
+  // Publications alone, the unfolded reviews on Publications and Citing
+  // documents; at most one filter (`parseReachParams`). Shared reach also
+  // takes its threshold, its focus and its pair sort (`xsort`).
+  if (x.cby) q.set("cby", x.cby);
+  else if (x.view === "publications" && x.grp) q.set("grp", x.grp);
+  if ((x.view === "publications" || x.view === "documents") && x.showReviews) q.set("rev", "1");
   if (x.view === "shared") {
-    if (x.cby) q.set("cby", x.cby);
     if (x.minShared !== 1) q.set("min", String(x.minShared));
     if (x.focus) q.set("focus", x.focus);
-    if (x.pairSort) q.set("psort", x.pairSort);
+    if (x.pairSort) q.set("xsort", x.pairSort);
   }
   if (x.sort !== "reach") q.set("sort", x.sort);
   if (x.docSort !== "papers") q.set("dsort", x.docSort);
+  if (x.peopleSort !== "beyond") q.set("psort", x.peopleSort);
   if (x.q) q.set("q", x.q);
   if (x.page > 1) q.set("page", String(x.page));
   return q.toString();
@@ -623,6 +714,7 @@ export function isReachDefault(p: ReachParams): boolean {
       view: "publications",
       sort: "reach",
       docSort: "papers",
+      peopleSort: "beyond",
       q: "",
       showAll: false,
       cby: null,
@@ -660,6 +752,28 @@ export function reachLinks(p: ReachParams) {
     /** A cited-by filter (spec F2): every paper with a counted citing
      *  document of that type, sorted by it. */
     citedBy: (t: ReachType) => qs({ view: "publications", cby: t, sort: t, showReviews: false }),
+    /** The header's cited-by filter on the open tab (spec G: it applies on
+     *  every tab): on Citing documents, that type's documents alone; on
+     *  People, the people with a paper it cites, sorted by it; on Shared
+     *  reach, the pairs sharing that type (spec G3), keeping the tab's
+     *  search, threshold, focus and Sort by, under which the pairs are
+     *  counted; on Publications, `citedBy`. Its count is that list's:
+     *  `docTypes[t]`, `peopleByType[t]`, the Shared reach tab's `byType[t]`
+     *  or `typePapers[t]`. */
+    citedByHere: (t: ReachType) =>
+      p.view === "documents"
+        ? qs({ view: "documents", cby: t, showReviews: false })
+        : p.view === "people"
+          ? qs({ view: "people", cby: t, peopleSort: t })
+          : p.view === "shared"
+            ? reachQueryString(p, { cby: t, grp: null, showAll: false })
+            : qs({ view: "publications", cby: t, sort: t, showReviews: false }),
+    /** One paper on the Publications view (a Citing documents row's "Cites"
+     *  line): the `pmid` filter, so the list is exactly that paper. */
+    paper: (pmid: string) => qs({ view: "publications", pmid }),
+    /** A Citing documents group header and the folded reviews bar (spec G1):
+     *  the documents of that type, one flat list. */
+    docType: (t: ReachType) => qs({ view: "documents", cby: t }),
     /** A reach group (spec F1): the reach bar's legend and the headline. */
     group: (g: ReachGroup) => qs({ view: "publications", grp: g, sort: "reach", showReviews: false }),
     /** A Publications row's drill-down (a count chip's list, and "Show all
@@ -672,13 +786,27 @@ export function reachLinks(p: ReachParams) {
       p.docs.includes(docId) || p.docs.length < MAX_DOC_FILTERS
         ? qs({ view: "publications", docs: [...new Set([...p.docs, docId])] })
         : null,
-    /** A People cell: that person's first- or senior-author papers, cited by
-     *  the ticked types or by one. */
-    person: (cwid: string, t: ReachType | null) =>
-      qs({ view: "publications", people: [cwid], positions: peoplePositions(p) ?? [], ...(t ? { ctypes: [t] } : {}) }),
+    /** A People row's papers in scope (spec G2): every first- or senior-author
+     *  paper of theirs under the filters, cited or not. */
+    personScope: (cwid: string) =>
+      qs({ view: "publications", people: [cwid], positions: peoplePositions(p) ?? [], showAll: true, showReviews: false }),
+    /** A People row's papers cited beyond reviews: their first reach group. */
+    personBeyond: (cwid: string) =>
+      qs({ view: "publications", people: [cwid], positions: peoplePositions(p) ?? [], grp: "reach", sort: "reach", showReviews: false }),
+    /** A People row's chip (spec G2): their papers a type cites, sorted by it
+     *  ("Open in Publications"); the `person-papers` route lists the same. */
+    personCitedBy: (cwid: string, t: ReachType) =>
+      qs({ view: "publications", people: [cwid], positions: peoplePositions(p) ?? [], cby: t, sort: t, showReviews: false }),
     /** A tab. Shared reach opens with no focus (every pair, or the Person
      *  filter's people) at the threshold already chosen. */
-    view: (v: ReachView) => qs({ view: v, focus: null, showReviews: v === "publications" }),
+    view: (v: ReachView) =>
+      qs({
+        view: v,
+        focus: null,
+        // As on Publications, the tab's count is every citing document, so
+        // the tab opens with the systematic reviews unfolded.
+        showReviews: v === "publications" || v === "documents",
+      }),
   };
 }
 
@@ -808,19 +936,28 @@ function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, r
 /** The paper's own filters, as conditions on `p` (`publication`): years,
  *  stage and research area. What the Bibliometrics Connections line applies to the cited
  *  paper (`downstream-reach-connections.ts`). */
-export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "area">): Prisma.Sql {
+export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "areas">): Prisma.Sql {
   return Prisma.sql`${pubYearSql(p)}
        ${stageSql(p.stages)}
        ${
-         p.area
-           ? Prisma.sql`AND p.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id = ${p.area} AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
+         p.areas.length > 0
+           ? Prisma.sql`AND p.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id IN (${Prisma.join(p.areas)}) AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
            : Prisma.empty
        }`;
 }
 
+/** The primary affiliation, on a `scholar` alias: report 26's clause, ANDed
+ *  with the rest of the people filters. */
+export const reachInstSql = (p: Pick<ReachParams, "inst">, scholar = "s"): Prisma.Sql =>
+  p.inst ? personFilterSql({ types: [], unitValues: [`${INST_PREFIX}${p.inst}`] }, { scholar }) : Prisma.empty;
+
+/** The authorship half of the scope (`policyScopeSql`, on `pa` and `s`), and
+ *  the primary affiliation. */
+const reachScopeSql = (p: ReachParams): Prisma.Sql => Prisma.sql`${policyScopeSql(p)} ${reachInstSql(p)}`;
+
 /** Which publications are in scope, as conditions on `p` (`publication`):
  *  years, stage, research area, one paper, and the citing-document filters.
- *  The authorship half of the scope is `policyScopeSql`. */
+ *  The authorship half of the scope is `reachScopeSql`. */
 export function reachPubSql(p: ReachParams): Prisma.Sql {
   const docs =
     p.docs.length === 0
@@ -887,7 +1024,7 @@ function okSql(p: ReachParams, opts: { cited?: Prisma.Sql; cols?: Prisma.Sql } =
               FROM publication p
               JOIN publication_author pa ON pa.pmid = p.pmid
               JOIN scholar s ON s.cwid = pa.cwid
-             WHERE ${opts.cited ? Prisma.sql`${opts.cited} AND` : Prisma.empty} ${policyScopeSql(p)}
+             WHERE ${opts.cited ? Prisma.sql`${opts.cited} AND` : Prisma.empty} ${reachScopeSql(p)}
                ${reachPubSql(p)}
              GROUP BY p.pmid) ok`;
 }
@@ -944,7 +1081,7 @@ export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]>
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE ${citedSql(ROLLUP_COL, REACH_TYPES)}
-       AND ${policyScopeSql(p)}
+       AND ${reachScopeSql(p)}
        ${reachPubSql(p)}
      GROUP BY p.pmid`
     : await db.read.$queryRaw<Row[]>`
@@ -1033,9 +1170,9 @@ export function sortReachPublications<T extends ReachPubCounts>(
 /** The baseline's params: every filter but research area and org unit, so it
  *  answers "is this area or unit above or below the rest?" The viewer's own
  *  scope stays: a unit administrator's baseline is their units, not WCM. */
-export const reachBaselineParams = (p: ReachParams): ReachParams => ({ ...p, area: null, units: [] });
+export const reachBaselineParams = (p: ReachParams): ReachParams => ({ ...p, areas: [], units: [] });
 /** Shown only when it differs from the selection: a research area or unit is set. */
-export const hasReachBaseline = (p: Pick<ReachParams, "area" | "units">): boolean => p.area !== null || p.units.length > 0;
+export const hasReachBaseline = (p: Pick<ReachParams, "areas" | "units">): boolean => p.areas.length > 0 || p.units.length > 0;
 
 /** `reach`: the baseline's first reach group (the headline's rule, spec F1). */
 export type ReachBaseline = { reach: number; scope: number };
@@ -1055,9 +1192,14 @@ export async function loadReachBaseline(p: ReachParams): Promise<ReachBaseline |
 export const reachShare = (cited: number, scope: number): string =>
   `${scope > 0 ? Math.round((cited / scope) * 100) : 0}%`;
 
-/** Whose baseline it is: WCM for a viewer who sees everyone, their units otherwise. */
-export const reachBaselineLabel = (p: Pick<ReachParams, "scope">): string =>
-  p.scope === null ? "WCM overall" : "All your units";
+/** Whose baseline it is: WCM for a viewer who sees everyone, their units
+ *  otherwise. The baseline keeps the primary affiliation (`reachBaselineParams`),
+ *  so the label names it when one is set. */
+export const reachBaselineLabel = (p: Pick<ReachParams, "scope" | "inst">): string => {
+  const inst = p.inst ? institutionDisplayName(p.inst) : null;
+  if (p.scope === null) return inst ? `${inst} overall` : "WCM overall";
+  return inst ? `All your units at ${inst}` : "All your units";
+};
 
 /** Every publication in scope, cited or not: the headline's "of N".
  *  The same scope as `loadScopePage`, which lists them.
@@ -1090,7 +1232,7 @@ export async function loadScopeByYear(p: ReachParams): Promise<Map<number, numbe
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(p)}
+     WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}
      GROUP BY p.year`;
   return new Map(raw.filter((r) => r.y != null).map((r) => [Number(r.y), Number(r.n)]));
@@ -1105,9 +1247,33 @@ export async function loadScopeTotal(p: ReachParams): Promise<number> {
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(p)}
+     WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}`;
   return Number(raw[0]?.n ?? 0);
+}
+
+/** One Person type-ahead match (spec E4). */
+export type ReachScholarMatch = { cwid: string; name: string; title: string | null; department: string | null };
+
+/** The Person type-ahead for a unit-scoped viewer: report 26's match
+ *  (`lookupScholars`: up to 8 active scholars by exact CWID or a name
+ *  containing `q`, by name), cut to the viewer's units (`viewerScopeSql`), so
+ *  no scholar outside them is read or returned. The Bibliometrics
+ *  Connections line's gate (`scholarSql`) applies the same clause. */
+export async function lookupScopedReachScholars(q: string, p: Pick<ReachParams, "scope">): Promise<ReachScholarMatch[]> {
+  if (q.length < 2) return [];
+  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = await db.read.$queryRaw<
+    { cwid: string; preferred_name: string; primary_title: string | null; primary_department: string | null }[]
+  >`
+    SELECT s.cwid, s.preferred_name, s.primary_title, s.primary_department
+      FROM scholar s
+     WHERE s.deleted_at IS NULL AND s.status = 'active'
+       AND (s.cwid = ${q.toLowerCase()} OR s.preferred_name LIKE ${like})
+       ${viewerScopeSql(p)}
+     ORDER BY s.preferred_name
+     LIMIT 8`;
+  return rows.map((r) => ({ cwid: r.cwid, name: r.preferred_name, title: r.primary_title, department: r.primary_department }));
 }
 
 /** One page of every publication in scope, newest first (`show=all`). Paged in
@@ -1140,7 +1306,7 @@ export async function loadScopePage(
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(p)}
+     WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}
        ${uncited ? notCitedSql(p) : Prisma.empty}
      GROUP BY p.pmid
@@ -1284,8 +1450,8 @@ export type ReachPubRow = ReachPubCounts &
 
 /** Whether a filter picks the authors (spec F3): person, person type, or a
  *  unit (org unit, center, primary institution). */
-export const picksAuthors = (p: Pick<ReachParams, "people" | "types" | "units">): boolean =>
-  p.people.length > 0 || p.types.length > 0 || p.units.length > 0;
+export const picksAuthors = (p: Pick<ReachParams, "people" | "types" | "units" | "inst">): boolean =>
+  p.people.length > 0 || p.types.length > 0 || p.units.length > 0 || p.inst !== null;
 
 /** Per PMID, the authors whose authorship matches the filters: the scope's own
  *  authorship test (`policyScopeSql`), so exactly the authors that put each
@@ -1298,7 +1464,7 @@ export async function loadMatchedAuthors(p: ReachParams, pmids: readonly string[
       FROM publication_author pa
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE pa.pmid IN (${Prisma.join([...pmids])})
-       AND ${policyScopeSql(p)}`;
+       AND ${reachScopeSql(p)}`;
   for (const r of raw) out.set(r.pmid, [...(out.get(r.pmid) ?? []), r.cwid]);
   return out;
 }
@@ -1390,6 +1556,11 @@ export type ReachPersonRow = ReachCounts & {
   institution: string;
   /** Their first- or senior-author papers in scope cited by a ticked type. */
   papers: number;
+  /** Their first- or senior-author papers in scope, cited or not (spec G2). */
+  scope: number;
+  /** Of `papers`, those cited beyond reviews: the headline's rule, at least
+   *  one ticked type other than systematic reviews (`reachGroupOf` = reach). */
+  beyond: number;
 };
 
 type PersonCols = {
@@ -1403,21 +1574,25 @@ const PERSON_COLS = Prisma.sql`s.cwid, s.preferred_name, s.primary_department, s
 
 /**
  * One row per scholar with at least `MIN_REACH_PAPERS` first- or
- * senior-author papers in scope cited by a ticked type, most papers first
- * (the portfolio report's person rules: counts only, no shares).
+ * senior-author papers in scope cited by a ticked type, most papers cited
+ * beyond reviews first (the portfolio report's inclusion rule).
  *
  * `(pmid, cwid)` is unique among confirmed authorships, so counting rows is
  * counting papers. Each count is the length of the Publications view under
  * the same params narrowed to that person and `peoplePositions` (and, for a
- * type's column, to that type): the same scope clause builds both.
+ * type's chip, to that type; for `beyond`, to the first reach group; for
+ * `scope`, to every paper in scope): the same scope clause builds both.
  *
- * Rollups (own work left out): counted in SQL off the rollup columns.
+ * Rollups (own work left out): one grouped query off the rollup columns,
+ * over every first- or senior-author paper in scope, so the papers in scope
+ * (`scope`) come from the same pass as the cited counts.
  *
- * Live (own work included): folded in Node from `counts`, the rows
- * `loadReachCounts` already fetched for this request, and one query for the
- * first- and senior-author authorships of the papers in scope that have a
- * link at all (a keyed probe; the links are not aggregated a second time).
- * `counts` is loaded here when the caller has none.
+ * Live (own work included, or a window): `scope` from one grouped query;
+ * the rest folded in Node from `counts`, the rows `loadReachCounts` already
+ * fetched for this request, and one query for the first- and senior-author
+ * authorships of the papers in scope that have a link (the links are not
+ * aggregated a second time). `counts` is loaded here when the caller has
+ * none.
  */
 export async function loadReachPeople(
   p: ReachParams,
@@ -1426,11 +1601,15 @@ export async function loadReachPeople(
   const positions = peoplePositions(p);
   if (positions === null) return [];
   const types = tickedTypes(p);
-  let raw: (PersonCols & CountCols & { papers: Num })[];
+  const beyondTypes = reachBeyondTypes(types);
+  let raw: (PersonCols & CountCols & { papers: Num; scope: Num; n_beyond: Num })[];
   if (usesRollups(p)) {
+    const cited = citedSql(ROLLUP_COL, types);
     raw = await db.read.$queryRaw<typeof raw>`
     SELECT STRAIGHT_JOIN ${PERSON_COLS},
-           COUNT(*) AS papers,
+           COUNT(*) AS scope,
+           COUNT(CASE WHEN ${cited} THEN 1 END) AS papers,
+           ${beyondTypes.length > 0 ? Prisma.sql`COUNT(CASE WHEN ${citedSql(ROLLUP_COL, beyondTypes)} THEN 1 END)` : Prisma.sql`0`} AS n_beyond,
            ${Prisma.join(
              REACH_TYPES.map(
                (t) => Prisma.sql`COUNT(CASE WHEN ${ROLLUP_COL[t]} > 0 THEN 1 END) AS ${Prisma.raw(`n_${t}`)}`,
@@ -1440,46 +1619,85 @@ export async function loadReachPeople(
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${citedSql(ROLLUP_COL, types)}
-       AND ${policyScopeSql({ ...p, positions })}
+     WHERE ${reachScopeSql({ ...p, positions })}
        ${reachPubSql(p)}
      GROUP BY ${PERSON_COLS}
-    HAVING COUNT(*) >= ${MIN_REACH_PAPERS}`;
+    HAVING COUNT(CASE WHEN ${cited} THEN 1 END) >= ${MIN_REACH_PAPERS}`;
   } else {
-    const [listed, authorships] = await Promise.all([
+    const [listed, scope, authorships] = await Promise.all([
       counts ?? loadReachCounts(p),
-      db.read.$queryRaw<(PersonCols & { pmid: string })[]>`
-    SELECT STRAIGHT_JOIN ${PERSON_COLS}, p.pmid AS pmid
+      db.read.$queryRaw<(PersonCols & { scope: Num })[]>`
+    SELECT STRAIGHT_JOIN ${PERSON_COLS}, COUNT(*) AS scope
+      FROM publication p
+      JOIN publication_author pa ON pa.pmid = p.pmid
+      JOIN scholar s ON s.cwid = pa.cwid
+     WHERE ${reachScopeSql({ ...p, positions })}
+       ${reachPubSql(p)}
+     GROUP BY ${PERSON_COLS}`,
+      // Only the authorships of papers with a link at all: the rest add to
+      // `scope` alone, which the grouped query above counts.
+      db.read.$queryRaw<{ cwid: string; pmid: string }[]>`
+    SELECT STRAIGHT_JOIN s.cwid AS cwid, p.pmid AS pmid
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE EXISTS (SELECT 1 FROM publication_citing_document l WHERE l.pmid = p.pmid)
-       AND ${policyScopeSql({ ...p, positions })}
+       AND ${reachScopeSql({ ...p, positions })}
        ${reachPubSql(p)}`,
     ]);
     const byPmid = new Map(listedFor(listed, types).map((r) => [r.pmid, r]));
-    const rows = new Map<string, PersonCols & CountCols & { papers: number }>();
+    const rows = new Map<string, PersonCols & CountCols & { papers: number; scope: number; n_beyond: number }>(
+      scope.map((r) => [r.cwid, { ...r, scope: Number(r.scope), papers: 0, n_beyond: 0, ...NO_COUNT_COLS }]),
+    );
     for (const a of authorships) {
+      const r = rows.get(a.cwid);
       const c = byPmid.get(a.pmid);
-      if (!c) continue;
-      const r = rows.get(a.cwid) ?? { ...a, papers: 0, ...NO_COUNT_COLS };
-      rows.set(a.cwid, r);
+      if (!r || !c) continue;
       r.papers += 1;
+      if (reachGroupOf(c, types) === "reach") r.n_beyond += 1;
       for (const t of REACH_TYPES) if (c[t] > 0) r[`n_${t}`] = Number(r[`n_${t}`]) + 1;
     }
     raw = [...rows.values()].filter((r) => r.papers >= MIN_REACH_PAPERS);
   }
-  return raw
-    .map((r) => ({
+  return sortReachPeople(
+    raw.map((r) => ({
       cwid: r.cwid,
       name: r.preferred_name,
       orgUnit: r.primary_department,
       personType: formatRoleCategory(r.role_category) ?? "",
       institution: r.primary_org_code ? institutionDisplayName(r.primary_org_code) : "",
       papers: Number(r.papers),
+      scope: Number(r.scope),
+      beyond: Number(r.n_beyond),
       ...toCounts(r),
-    }))
-    .sort((a, b) => b.papers - a.papers || a.name.localeCompare(b.name) || a.cwid.localeCompare(b.cwid));
+    })),
+    "beyond",
+  );
+}
+
+/** A person's share of papers in scope cited beyond reviews, or null under
+ *  `REACH_SHARE_MIN_PAPERS` papers in scope (no share is shown). */
+export const reachPersonShare = (r: Pick<ReachPersonRow, "beyond" | "scope">): number | null =>
+  r.scope >= REACH_SHARE_MIN_PAPERS ? r.beyond / r.scope : null;
+
+/** The People order (spec G2): papers cited beyond reviews, highest first
+ *  (the default); Highest share, with everyone under
+ *  `REACH_SHARE_MIN_PAPERS` papers in scope last; a type's papers; or by
+ *  name. Ties: papers cited beyond reviews, papers in scope, then the name
+ *  and the CWID, so the order is stable. */
+export function sortReachPeople<T extends ReachPersonRow>(rows: readonly T[], sort: ReachPeopleSort): T[] {
+  const share = (r: T) => reachPersonShare(r) ?? -1;
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name) || a.cwid.localeCompare(b.cwid);
+  const byBeyond = (a: T, b: T) => b.beyond - a.beyond || b.scope - a.scope;
+  return [...rows].sort((a, b) =>
+    sort === "name"
+      ? byName(a, b)
+      : (sort === "share"
+          ? share(b) - share(a) || byBeyond(a, b)
+          : sort === "beyond"
+            ? byBeyond(a, b)
+            : b[sort] - a[sort] || byBeyond(a, b)) || byName(a, b),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1490,6 +1708,9 @@ export type ReachDocCounts = {
   /** The document that stands for the row, and what a `doc` filter carries. */
   docId: number;
   level: string;
+  /** What one row is within its level (`UNIT_SQL`): the article id for a
+   *  clinical study, else the `dedup_key`. */
+  unit: string;
   type: ReachType;
   /** Its year: published, registered, or granted. */
   year: number | null;
@@ -1497,7 +1718,13 @@ export type ReachDocCounts = {
   application: boolean;
   /** The listed papers in scope it cites. */
   papers: number;
+  /** Those papers, newest first (the "Cites" line, spec G1): loaded for the
+   *  page's rows only (`loadReach`'s `docCites`). */
+  cites?: ReachDocCite[];
 };
+
+/** A paper a citing document cites, as its "Cites" line names it. */
+export type ReachDocCite = { pmid: string; title: string; year: number | null };
 
 /** `g`: one row per citing document of a ticked type citing a listed paper.
  *  `ok` is the papers in scope, one row each; their links are read by primary
@@ -1579,46 +1806,171 @@ export async function loadReachLinkRows(p: ReachParams, types: readonly ReachTyp
   }));
 }
 
-/** How many citing documents the view lists, on its own: only for a page past
- *  the end, which has no row to carry the total (`loadReachDocs`). */
-export async function loadReachDocTotal(p: ReachParams): Promise<number> {
-  const raw = await db.read.$queryRaw<{ n: Num }[]>`SELECT COUNT(*) AS n FROM (${docGroupsSql(p)}) g`;
-  return Number(raw[0]?.n ?? 0);
+/** A type's levels as SQL literals, for the listing's outer query: the
+ *  constants of `REACH_LEVELS`, never input, so the bound values stay those
+ *  of the selection (`docGroupsSql`). */
+const levelList = (t: ReachType): Prisma.Sql => Prisma.raw(levelsOf(t).map((l) => `'${l}'`).join(", "));
+
+/** A grouped row's type, as its place in `REACH_TYPE_ORDER` (`x.trank`). */
+const docRankSql = (col: string): Prisma.Sql =>
+  Prisma.raw(
+    `CASE ${REACH_TYPE_ORDER.map((t, i) => `WHEN ${col} IN (${levelList(t).sql}) THEN ${i}`).join(" ")} END`,
+  );
+
+/** How many citing documents of each type the view lists, on their own: only
+ *  for a page with no row to carry them (`loadReachDocs`). */
+export async function loadReachDocTypeCounts(p: ReachParams): Promise<ReachCounts> {
+  const raw = await db.read.$queryRaw<{ level: string; n: Num }[]>`
+    SELECT g.level AS level, COUNT(*) AS n FROM (${docGroupsSql(p)}) g GROUP BY g.level`;
+  const out = { ...NO_COUNTS };
+  for (const r of raw) {
+    const t = reachTypeOfLevel(r.level);
+    if (t) out[t] += Number(r.n);
+  }
+  return out;
 }
 
-/** One page (or one sheet) of the citing documents in the chosen order, and
- *  how many there are in all, from ONE evaluation of the grouping: each row
- *  carries the total (`COUNT(*) OVER ()`, taken before the `LIMIT`). Paged in
- *  SQL: the list can run to hundreds of thousands of clinical articles.
- *  Characters 2 to 5 of `rep` are the year ("9999" for none, which sorts
- *  last).
+/**
+ * One page (or one sheet) of the citing documents in the chosen order, how
+ * many the listing holds (`total`), and how many there are of each ticked
+ * type (`byType`, whatever is listed: the group headers and the folded
+ * reviews bar), all from ONE evaluation of the grouping: each row carries the
+ * per-type counts (window sums, taken over every group before the type
+ * filter and the `LIMIT`). Paged in SQL: the list can run to hundreds of
+ * thousands of clinical articles. Characters 2 to 5 of `rep` are the year
+ * ("9999" for none, which sorts last either way).
  *
- *  Not guarded here: a caller checks `docsTooWide` against the cited papers
- *  first, as `loadReach` does, and does not call this above the ceiling. */
+ * `list`: the types listed (default every ticked type); a page lists none of
+ * the others, and its `total` is theirs alone. `grouped`: the rows come in
+ * `REACH_TYPE_ORDER`, each type in the chosen order (spec G1); otherwise one
+ * flat list in the chosen order.
+ *
+ * Not guarded here: a caller checks `docsTooWide` against the cited papers
+ * first, as `loadReach` does, and does not call this above the ceiling.
+ */
 export async function loadReachDocs(
   p: ReachParams,
   limit: number,
   offset: number,
-): Promise<{ total: number; rows: ReachDocCounts[] }> {
-  const year = Prisma.sql`NULLIF(SUBSTRING(g.rep, 2, 4), '9999') DESC`;
-  const order =
+  opts: { list?: readonly ReachType[]; grouped?: boolean } = {},
+): Promise<{ total: number; byType: ReachCounts; rows: ReachDocCounts[] }> {
+  const ticked = tickedTypes(p);
+  const list = (opts.list ?? ticked).filter((t) => ticked.includes(t));
+  if (list.length === 0) return { total: 0, byType: await loadReachDocTypeCounts(p), rows: [] };
+  const year = Prisma.sql`NULLIF(SUBSTRING(x.rep, 2, 4), '9999')`;
+  const within =
     p.docSort === "recent"
-      ? Prisma.sql`${year}, g.papers DESC, g.rep`
-      : Prisma.sql`g.papers DESC, ${year}, g.rep`;
-  const raw = await db.read.$queryRaw<{ level: string; unit: string; papers: Num; rep: string; total: Num }[]>`
-    SELECT g.level, g.unit, g.papers, g.rep, COUNT(*) OVER () AS total
-      FROM (${docGroupsSql(p)}) g
-     ORDER BY ${order}
+      ? Prisma.sql`${year} DESC, x.papers DESC, x.rep`
+      : p.docSort === "oldest"
+        ? Prisma.sql`SUBSTRING(x.rep, 2, 4), x.papers DESC, x.rep`
+        : Prisma.sql`x.papers DESC, ${year} DESC, x.rep`;
+  const ranks = Prisma.raw(
+    list
+      .map((t) => REACH_TYPE_ORDER.indexOf(t))
+      .sort((a, b) => a - b)
+      .join(","),
+  );
+  const raw = await db.read.$queryRaw<
+    ({ level: string; unit: string; papers: Num; rep: string } & Record<`docs_${ReachType}`, Num>)[]
+  >`
+    SELECT x.level, x.unit, x.papers, x.rep, ${Prisma.join(REACH_TYPES.map((t) => Prisma.raw(`x.docs_${t}`)), ", ")}
+      FROM (SELECT g.level, g.unit, g.papers, g.rep, ${docRankSql("g.level")} AS trank,
+                   ${Prisma.join(
+                     REACH_TYPES.map(
+                       (t) =>
+                         Prisma.sql`SUM(CASE WHEN g.level IN (${levelList(t)}) THEN 1 ELSE 0 END) OVER () AS ${Prisma.raw(`docs_${t}`)}`,
+                     ),
+                     ", ",
+                   )}
+              FROM (${docGroupsSql(p)}) g) x
+     WHERE x.trank IN (${ranks})
+     ORDER BY ${opts.grouped ? Prisma.sql`x.trank, ` : Prisma.empty}${within}
      LIMIT ${limit} OFFSET ${offset}`;
   const rows = raw.flatMap((r) => {
     const type = reachTypeOfLevel(r.level);
     if (!type) return [];
     const rep = parseRep(String(r.rep));
-    return [{ docId: rep.id, level: r.level, type, year: rep.year, application: rep.application, papers: Number(r.papers) }];
+    return [
+      {
+        docId: rep.id,
+        level: r.level,
+        unit: String(r.unit),
+        type,
+        year: rep.year,
+        application: rep.application,
+        papers: Number(r.papers),
+      },
+    ];
   });
-  // No row, no total: nothing matches, or the page is past the end.
-  const total = raw.length > 0 ? Number(raw[0].total) : offset > 0 ? await loadReachDocTotal(p) : 0;
-  return { total, rows };
+  // No row, no counts: nothing matches, or the page is past the end, or
+  // only unlisted types have documents.
+  const first = raw[0];
+  const byType = first
+    ? (Object.fromEntries(REACH_TYPES.map((t) => [t, Number(first[`docs_${t}`])])) as ReachCounts)
+    : await loadReachDocTypeCounts(p);
+  return { total: reachTotal(byType, list), byType, rows };
+}
+
+/** Each page row's "Cites" line (spec G1): the listed papers it cites, at
+ *  most two keyed queries for the page, under the own-work rule and the
+ *  window, as the grouping counts them; then cut in Node to the page's rows
+ *  and the listed papers (`listed`), which is what the grouping's `ok` holds,
+ *  so each row's list is its `papers`.
+ *
+ *  A clinical study by its id: its own links, by index. Any other document is
+ *  a `dedup_key`, which has no index, so it is never looked up by key: the
+ *  pairs come off the grouping's own path (`docGroupsSql`), the papers in
+ *  scope, cut by the rollups to those the page's other types cite, then each
+ *  one's links by primary key, at the page's levels only. That reads the rows
+ *  the grouping has just read, and never a document that cites nothing in
+ *  scope. */
+export async function loadReachDocCites(
+  p: ReachParams,
+  rows: readonly ReachDocCounts[],
+  listed: ReadonlySet<string>,
+): Promise<Map<string, ReachDocCite[]>> {
+  const out = new Map<string, ReachDocCite[]>();
+  if (rows.length === 0) return out;
+  const clinical = rows.filter((r) => r.level === "clinical");
+  const other = rows.filter((r) => r.level !== "clinical");
+  const want = new Set(rows.map((r) => `${r.level}|${r.unit}`));
+  type Pair = { level: string; unit: string; pmid: string; title: string; year: Num | null };
+  const [byId, byPath] = await Promise.all([
+    clinical.length === 0
+      ? []
+      : db.read.$queryRaw<Pair[]>`
+    SELECT d.level AS level, ${UNIT_SQL} AS unit, l.pmid AS pmid, p.title AS title, p.year AS year
+      FROM citing_document d
+      JOIN publication_citing_document l ON l.citing_document_id = d.id
+      JOIN publication p ON p.pmid = l.pmid
+     WHERE d.id IN (${Prisma.join(clinical.map((r) => Number(r.unit)))})
+       ${countedLinkSql(p)}
+       ${windowLinkSql(p, "d", windowPaperYear(p, "p"))}`,
+    other.length === 0
+      ? []
+      : db.read.$queryRaw<Pair[]>`
+    SELECT STRAIGHT_JOIN d.level AS level, d.dedup_key AS unit, ok.pmid AS pmid, pt.title AS title, ok.year AS year
+      FROM ${okSql(p, {
+        ...(!p.includeOwn ? { cited: citedSql(ROLLUP_COL, [...new Set(other.map((r) => r.type))]) } : {}),
+        cols: Prisma.sql`, MAX(p.year) AS year${okWindowCol(p)}`,
+      })}
+      JOIN publication_citing_document l ON l.pmid = ok.pmid
+      JOIN citing_document d ON d.id = l.citing_document_id
+      JOIN publication pt ON pt.pmid = ok.pmid
+     WHERE d.level IN (${Prisma.join([...new Set(other.map((r) => r.level))])})
+       AND d.dedup_key IN (${Prisma.join([...new Set(other.map((r) => r.unit))])})
+       ${countedLinkSql(p)}
+       ${windowLinkSql(p, "d", OK_WYEAR)}`,
+  ]);
+  const seen = new Set<string>();
+  for (const r of [...byId, ...byPath]) {
+    const key = `${r.level}|${r.unit}`;
+    if (!want.has(key) || !listed.has(r.pmid) || seen.has(`${key}|${r.pmid}`)) continue;
+    seen.add(`${key}|${r.pmid}`);
+    out.set(key, [...(out.get(key) ?? []), { pmid: r.pmid, title: r.title, year: num(r.year) }]);
+  }
+  for (const list of out.values()) list.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || b.pmid.localeCompare(a.pmid));
+  return out;
 }
 
 export type ReachDocRow = ReachDocCounts & {
@@ -1706,19 +2058,33 @@ export type ReachData = {
   pubMatched: number;
   /** `limit` of them from `offset`, counts only (no row details). */
   pubs: ReachPubCounts[];
-  /** Citing documents listed; null when the view was not asked for, or was
-   *  withheld (`docsWithheld`): no list, so no count. */
+  /** Citing documents the listing holds (the pager: the folded reviews and,
+   *  under a cited-by filter, the other types left out); null when the view
+   *  was not asked for, or was withheld (`docsWithheld`): no list, so no
+   *  count. */
   docTotal: number | null;
+  /** Citing documents of each ticked type, whatever is listed (spec G1's
+   *  group headers and folded bar; each is `reachLinks.docType`'s list).
+   *  null when `docTotal` is. */
+  docTypes: ReachCounts | null;
+  /** Every citing document of a ticked type: the tab, whose link lists them
+   *  all (`reachLinks.view("documents")`). null when `docTotal` is. */
+  docAll: number | null;
   docs: ReachDocCounts[];
   /** Set when the Citing documents view was asked for and not computed because
    *  the selection is too wide (`docsTooWide`): the cited papers it covers,
    *  which is `pubTotal`. null otherwise. */
   docsWithheld: number | null;
-  /** Every listed person (the search applied); null when not asked for. */
+  /** Every listed person, the search and a cited-by filter applied, in the
+   *  People order (spec G2); null when not asked for. */
   people: ReachPersonRow[] | null;
-  /** Every listed person, whatever the search: what the People tab counts,
-   *  since its link drops the search. null when not asked for. */
+  /** Every listed person, whatever the search or cited-by filter: what the
+   *  People tab counts, since its link drops both. null when not asked for. */
   peopleTotal: number | null;
+  /** Of those, the people with a paper each type cites: the header's cited-by
+   *  filter on the People tab counts them, since there it opens that list
+   *  (`reachLinks.citedByHere`). null when not asked for. */
+  peopleByType: ReachCounts | null;
   /** Per calendar year, newest last: papers in scope, and those in the first
    *  two reach groups (the strip). null in the fiscal-year basis or when not
    *  asked for. */
@@ -1752,21 +2118,39 @@ export type ReachData = {
  */
 export async function loadReach(
   p: ReachParams,
-  opts: { views: readonly ReachView[]; limit: number; offset?: number; docLimit?: number },
+  opts: {
+    views: readonly ReachView[];
+    limit: number;
+    offset?: number;
+    docLimit?: number;
+    /** Load each listed citing document's "Cites" line (the page's rows). */
+    docCites?: boolean;
+  },
 ): Promise<ReachData> {
   const offset = opts.offset ?? 0;
   const want = (v: ReachView) => opts.views.includes(v);
   const types = tickedTypes(p);
+  // The Citing documents listing (spec G1): a cited-by filter's type alone,
+  // one flat list; otherwise grouped by type, the systematic reviews folded
+  // on the tab itself while another type is ticked, unless unfolded (`rev=1`).
+  const foldDocReviews = p.view === "documents" && !p.showReviews && types.some((t) => t !== "review");
+  const docList = p.cby ? [p.cby] : types.filter((t) => t !== "review" || !foldDocReviews);
   // Fetched once: the People view, with own work counted, is folded from it,
   // and the Citing documents view is run only if these are few enough.
   const loadingCounts = loadReachCounts(p);
   const loadingDocs = !want("documents")
     ? null
-    : loadingCounts.then((rows) =>
-        docsTooWide(listedFor(rows, types).length)
-          ? null
-          : loadReachDocs(p, opts.docLimit ?? opts.limit, opts.docLimit ? 0 : offset),
-      );
+    : loadingCounts.then(async (rows) => {
+        const cited = listedFor(rows, types);
+        if (docsTooWide(cited.length)) return null;
+        const page = await loadReachDocs(p, opts.docLimit ?? opts.limit, opts.docLimit ? 0 : offset, {
+          list: docList,
+          grouped: p.cby === null,
+        });
+        if (!opts.docCites) return page;
+        const cites = await loadReachDocCites(p, page.rows, new Set(cited.map((r) => r.pmid)));
+        return { ...page, rows: page.rows.map((r) => ({ ...r, cites: cites.get(`${r.level}|${r.unit}`) ?? [] })) };
+      });
   const youngParams = reachYoungParams(p);
   const strip = want("publications") && p.basis === "cy";
   const [counts, scopeTotal, hits, docPage, people, scopeByYear, young] = await Promise.all([
@@ -1817,6 +2201,10 @@ export async function loadReach(
       : [];
   const byPmid = new Map(counts.map((r) => [r.pmid, r]));
   const needle = p.view === "people" ? p.q.toLowerCase() : "";
+  const cbyPeople = p.cby;
+  const personMatches = (r: ReachPersonRow) =>
+    (!needle || r.name.toLowerCase().includes(needle) || r.cwid.toLowerCase() === needle) &&
+    (cbyPeople === null || r[cbyPeople] > 0);
   return {
     scopeTotal,
     typePapers: papersByType(counts),
@@ -1825,13 +2213,16 @@ export async function loadReach(
     pubMatched: inMemory.length + (uncited ? groups.none : 0),
     pubs: [...head, ...tail.map((r) => ({ ...NO_COUNTS, ...byPmid.get(r.pmid), ...r }))],
     docTotal: docPage?.total ?? null,
+    docTypes: docPage?.byType ?? null,
+    docAll: docPage ? reachTotal(docPage.byType, types) : null,
     docs: docPage?.rows ?? [],
     docsWithheld: want("documents") && docPage === null ? listed.length : null,
-    people:
+    people: people === null ? null : sortReachPeople(people.filter(personMatches), p.peopleSort),
+    peopleTotal: people?.length ?? null,
+    peopleByType:
       people === null
         ? null
-        : people.filter((r) => !needle || r.name.toLowerCase().includes(needle) || r.cwid.toLowerCase() === needle),
-    peopleTotal: people?.length ?? null,
+        : (Object.fromEntries(REACH_TYPES.map((t) => [t, people.filter((r) => r[t] > 0).length])) as ReachCounts),
     byYear:
       scopeByYear === null
         ? null
@@ -1878,8 +2269,15 @@ export function reachChips(
   if (p.window !== null) {
     chips.push({ group: "Cited within", value: `${p.window} years of publication`, removeQuery: qs({ window: null }) });
   }
-  if (p.area) {
-    chips.push({ group: "Research area", value: areaLabel.get(p.area) ?? p.area, removeQuery: qs({ area: null }) });
+  for (const a of p.areas) {
+    chips.push({ group: "Research area", value: areaLabel.get(a) ?? a, removeQuery: qs({ areas: p.areas.filter((x) => x !== a) }) });
+  }
+  if (p.inst) {
+    chips.push({
+      group: "Primary affiliation",
+      value: unitLabel.get(`${INST_PREFIX}${p.inst}`) ?? institutionDisplayName(p.inst),
+      removeQuery: qs({ inst: null }),
+    });
   }
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
   if (published) chips.push({ group: "Published", value: published, removeQuery: qs({ from: null, to: null }) });
@@ -1930,7 +2328,7 @@ export const REACH_OWN_WORK_RULE =
 export const REACH_STAGE_RULE =
   "ReCiterAI assigns a translational stage from the abstract or summary, and nobody reviews the stages by hand. A stage counts only when the model was not unsure; everything else is under No stage. A later stage is not a better one.";
 
-export const REACH_PEOPLE_RULE = `The People view counts publications where the scholar is first or senior author and lists only scholars with at least ${MIN_REACH_PAPERS}, ordered by count.`;
+export const REACH_PEOPLE_RULE = `The People view counts publications where the scholar is first or senior author, and lists only scholars with at least ${MIN_REACH_PAPERS} such papers cited downstream by a checked type. Papers in scope are all their first- or senior-author papers under the filters, cited or not. Cited beyond reviews is the headline's rule: at least one clinical study, trial, guideline or patent cites the paper. The share is those papers out of the papers in scope, shown only with ${REACH_SHARE_MIN_PAPERS} or more papers in scope; Highest share lists everyone else last.`;
 
 export const REACH_SOURCES =
   "Sources: NIH iCite's clinical flag with article details from PubMed (clinical studies), ClinicalTrials.gov (registered trials), NCBI Bookshelf and PubMed (guidelines and policy), PubMed (systematic reviews), and Reliance on Science (Marx and Fuegi), CC BY-NC 4.0, with patent details from USPTO PatentsView (patents, US only). A patent citing a paper does not mean the paper's authors hold the patent.";
@@ -1948,6 +2346,7 @@ export function describeReachCriteria(
     ["Report", "27. Downstream reach"],
     ["Generated", generatedAt.toISOString()],
     ...whoCriteria(p, labels),
+    ["Primary affiliation", p.inst ? (labels.get(`${INST_PREFIX}${p.inst}`) ?? institutionDisplayName(p.inst)) : "All"],
     ...pubYearCriteria(p),
     ["Translational stage of the cited paper", list(p.stages.map(stageKeyLabel))],
     ["Citing type", list(p.ctypes.map((t) => REACH_TYPE_LABEL[t]))],
@@ -1958,23 +2357,28 @@ export function describeReachCriteria(
         ? "Any time"
         : `${reachWindowLabel(p.window)} of publication: a citing document counts only if dated no later than the paper's year plus ${p.window}, and papers published after ${reachWindowCutoff(p)} are left out (too young for the whole window), as are papers with no publication year`,
     ],
-    ["Research area", p.area ? (areaLabel.get(p.area) ?? p.area) : "All"],
+    [
+      "Research area",
+      p.areas.length > 1
+        ? `Any of: ${list(p.areas.map((a) => areaLabel.get(a) ?? a))}`
+        : list(p.areas.map((a) => areaLabel.get(a) ?? a)),
+    ],
     ["Paper (PMID)", p.pmid ?? "All"],
     [
       "Cited by (citing document)",
       list(p.docs.map((id) => p.docRefs?.find((r) => r.id === id)?.title ?? `Unknown citing document ${id}`)),
     ],
     [
-      "Showing (publications)",
+      "Showing",
       p.cby
-        ? `Papers cited by ${REACH_TYPE_NOUN[p.cby][1]}`
+        ? `Papers cited by ${REACH_TYPE_NOUN[p.cby][1]}; ${REACH_TYPE_NOUN[p.cby][1]} alone (citing documents); people with a paper ${REACH_TYPE_CITED[p.cby]} (people)`
         : p.grp
           ? reachGroupLabel(p.grp, tickedTypes(p))
           : "Every paper cited by a citing type above",
     ],
     [
       "Order",
-      `${REACH_SORT_LABEL[p.sort]} (publications); ${REACH_DOC_SORT_LABEL[p.docSort].toLowerCase()} (citing documents)`,
+      `${REACH_SORT_LABEL[p.sort]} (publications); ${REACH_DOC_SORT_LABEL[p.docSort].toLowerCase()} (citing documents); ${REACH_PEOPLE_SORT_LABEL[p.peopleSort].toLowerCase()} (people)`,
     ],
     ...(p.q ? ([[p.view === "people" ? "Search (people)" : "Search (publications)", p.q]] as [string, string][]) : []),
     ["Counting rule", REACH_COUNTING_RULE],
@@ -2105,14 +2509,31 @@ export async function buildReachWorkbook(
       "Org unit",
       "Person type",
       "Primary institution",
+      "Papers in scope",
       "Papers cited downstream",
+      "Papers cited beyond reviews",
+      "Share",
       ...types.map((t) => `Papers ${REACH_TYPE_CITED[t]}`),
     ],
-    [28, 10, 30, 22, 28, 16, ...types.map(() => 16)],
+    [28, 10, 30, 22, 28, 14, 16, 16, 18, ...types.map(() => 16)],
   );
   for (const r of data.people) {
-    people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, r.papers, ...types.map((t) => r[t])]);
+    const share = reachPersonShare(r);
+    people.addRow([
+      r.name,
+      r.cwid,
+      r.orgUnit,
+      r.personType,
+      r.institution,
+      r.scope,
+      r.papers,
+      r.beyond,
+      // A number, shown as a percentage; under the floor, why there is none.
+      share ?? `under ${REACH_SHARE_MIN_PAPERS} in scope`,
+      ...types.map((t) => r[t]),
+    ]);
   }
+  people.getColumn(9).numFmt = "0%";
 
   extra?.addSheet(wb);
 

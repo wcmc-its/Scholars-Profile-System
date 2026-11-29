@@ -395,10 +395,13 @@ const reachData = (over: Partial<ReachData> = {}): ReachData => ({
   pubMatched: 5,
   pubs: [],
   docTotal: null,
+  docTypes: null,
+  docAll: null,
   docs: [],
   docsWithheld: null,
   people: null,
   peopleTotal: null,
+  peopleByType: null,
   byYear: null,
   young: null,
   ...over,
@@ -514,16 +517,16 @@ describe("the pairing rule", () => {
     ]);
     expect(await listed("view=shared&cby=trial")).toEqual(["Ada Example + Ben Sample: 2"]);
     // Sort by: most clinical studies first (Ada + Cy share two), then most shared.
-    expect(await listed("view=shared&psort=clinical")).toEqual([
+    expect(await listed("view=shared&xsort=clinical")).toEqual([
       "Ada Example + Cy Placeholder: 2",
       "Ada Example + Ben Sample: 2",
       "Ben Sample + Cy Placeholder: 1",
     ]);
     // Under a cited-by filter, its type unless the Sort by says otherwise; reviews (not counted) sort by the count.
     expect(await listed("view=shared&cby=clinical")).toEqual(
-      await listed("view=shared&psort=clinical"),
+      await listed("view=shared&xsort=clinical"),
     );
-    expect(await listed("view=shared&cby=clinical&psort=shared")).toEqual(
+    expect(await listed("view=shared&cby=clinical&xsort=shared")).toEqual(
       await listed("view=shared"),
     );
     expect(await listed("view=shared&cby=review")).toEqual(["Ada Example + Ben Sample: 2"]);
@@ -655,14 +658,19 @@ describe("the URL", () => {
     expect(parse("view=shared&fp=").from).toBe(parse("view=shared").from);
   });
 
-  it("Sort by (psort) rides on Shared reach only, takes a ticked counted type or most shared, and round-trips", () => {
-    const qs = "stage=T0&stage=T1&basis=cy&from=2020&view=shared&psort=clinical";
+  it("Sort by (xsort) rides on Shared reach only, takes a ticked counted type or most shared, and round-trips", () => {
+    const qs = "stage=T0&stage=T1&basis=cy&from=2020&view=shared&xsort=clinical";
     expect(parse(qs).pairSort).toBe("clinical");
     expect(reachQueryString(parse(qs))).toBe(qs);
-    expect(parse("view=shared&psort=shared").pairSort).toBe("shared");
-    expect(parse("view=shared&psort=review").pairSort).toBeNull();
-    expect(parse("view=shared&psort=trial&ctype=clinical").pairSort).toBeNull();
-    expect(parse("psort=clinical").pairSort).toBeNull();
+    expect(parse("view=shared&xsort=shared").pairSort).toBe("shared");
+    expect(parse("view=shared&xsort=review").pairSort).toBeNull();
+    expect(parse("view=shared&xsort=trial&ctype=clinical").pairSort).toBeNull();
+    expect(parse("xsort=clinical").pairSort).toBeNull();
+    // `psort` is the People tab's order, never the pair sort: the two ride together.
+    expect(parse("view=shared&psort=clinical")).toMatchObject({ pairSort: null, peopleSort: "clinical" });
+    const both = "stage=T0&stage=T1&basis=cy&from=2020&view=shared&xsort=trial&psort=clinical";
+    expect(parse(both)).toMatchObject({ pairSort: "trial", peopleSort: "clinical" });
+    expect(reachQueryString(parse(both))).toBe(both);
   });
 
   it("threshold, focus and cited-by ride on Shared reach only, and round-trip", () => {
@@ -672,7 +680,9 @@ describe("the URL", () => {
     expect(reachQueryString(p)).toBe(qs);
     expect(parse("view=shared&min=7&focus=no%20cwid")).toMatchObject({ minShared: 1, focus: null });
     expect(parse("min=2&focus=aaa1001")).toMatchObject({ minShared: 1, focus: null });
-    expect(reachQueryString({ ...p, view: "people" })).not.toMatch(/min=|focus=|cby=/);
+    expect(reachQueryString({ ...p, view: "people" })).not.toMatch(/min=|focus=|xsort=/);
+    // The cited-by filter rides on every tab (spec G), People included.
+    expect(reachQueryString({ ...p, view: "people" })).toContain("cby=trial");
     // The tab opens with no focus, at the threshold chosen.
     const tab = parse(reachLinks(p).view("shared"));
     expect(tab).toMatchObject({ view: "shared", focus: null, minShared: 2 });
@@ -850,9 +860,10 @@ describe("the tab", () => {
       const opened = await page(Object.fromEntries(new URLSearchParams(c.href.split("?")[1])));
       expect(opened.queryAllByTestId("downstream-reach-shared-pair"), c.href).toHaveLength(c.n);
     }
-    // On another tab the chips still count papers and open Publications.
+    // On Publications the chips count papers and open Publications (People
+    // and Citing documents count their own lists, spec G).
     cleanup();
-    const pubs = await page({ view: "people" });
+    const pubs = await page({ view: "publications" });
     const trial = pubs.getByTestId("downstream-reach-cited-by-trial");
     expect(trial.querySelector("b")!.textContent).toBe("3");
     expect(parse(trial.getAttribute("href")!.split("?")[1])).toMatchObject({
@@ -864,7 +875,7 @@ describe("the tab", () => {
   it("Sort by: most shared documents or one counted type, the cited-by filter's by default", async () => {
     const view = await page({ view: "shared", cby: "clinical" });
     const select = view.getByRole("combobox", { name: "Sort by" }) as HTMLSelectElement;
-    expect(select.name).toBe("psort");
+    expect(select.name).toBe("xsort");
     expect(select.value).toBe("clinical");
     expect([...select.options].map((o) => o.textContent)).toEqual([
       "Most shared documents",
@@ -873,9 +884,9 @@ describe("the tab", () => {
       "Clinical studies",
       "Patents",
     ]);
-    // The toolbar form does not send a second psort of its own.
+    // The toolbar form does not send a second xsort of its own.
     const form = view.getByTestId("downstream-reach-shared-toolbar");
-    expect(form.querySelectorAll('[name="psort"]')).toHaveLength(1);
+    expect(form.querySelectorAll('[name="xsort"]')).toHaveLength(1);
     cleanup();
     const plain = await page({ view: "shared" });
     expect((plain.getByRole("combobox", { name: "Sort by" }) as HTMLSelectElement).value).toBe(
@@ -907,7 +918,7 @@ describe("the tab", () => {
   });
 
   it("the sidebar form carries a focus with the Person filter it was clicked under", async () => {
-    const view = await page({ view: "shared", focus: "ccc1003", min: "2", psort: "clinical" });
+    const view = await page({ view: "shared", focus: "ccc1003", min: "2", xsort: "clinical" });
     // The rail's form: the one carrying the view.
     const form = view.container
       .querySelector('input[type="hidden"][name="view"]')!
@@ -919,7 +930,7 @@ describe("the tab", () => {
     expect(hidden("focus")).toEqual(["ccc1003"]);
     expect(hidden("fp")).toEqual([""]);
     expect(hidden("min")).toEqual(["2"]);
-    expect(hidden("psort")).toEqual(["clinical"]);
+    expect(hidden("xsort")).toEqual(["clinical"]);
   });
 
   it("a person with no pair is still named, never shown as a CWID", async () => {

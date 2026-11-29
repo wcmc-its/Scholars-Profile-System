@@ -526,6 +526,8 @@ export async function loadSharedPage(
         return {
           docId: u.docId,
           level: u.level,
+          // `key` is `level|unit` (`foldSharedUnits`).
+          unit: u.key.slice(u.level.length + 1),
           type: u.type,
           year: rep.year,
           application: rep.application,

@@ -1,15 +1,19 @@
 /**
  * Report 27 — "Downstream reach" body. Report 24's shell (`ReportLayout`,
- * `CitationRail`, `ReportCard`), tabs (`ReportTab`), tables (`TH` / `TD`) for
- * Citing documents and People, pager and export button, the neutral stage tag
- * (report 26's `StageTag`) and the public publication modal.
+ * `ReportCard`) with report 27's own filter panel (`downstream-reach-rail.tsx`), tabs (`ReportTab`), pager and export button,
+ * the neutral stage tag (report 26's `StageTag`) and the public publication
+ * modal. Every tab lists rows, not tables (spec F3, G1, G2).
  *
  * The header (spec F2): the scope line (the subtitle: every active filter in
  * plain text), the headline rate (the first reach group's share), the reach
  * bar and its legend, the cited-by filters, and the years behind a
  * disclosure. The Publications tab (spec F3): one row per paper, grouped by
  * reach group, with count chips that list the paper's citing documents in
- * the row.
+ * the row. The Citing documents tab (spec G1): rows grouped by type, the
+ * systematic reviews folded, each with a "Cites" line naming the WCM papers
+ * it cites. The People tab (spec G2): one row per person, the share of their
+ * papers in scope cited beyond reviews, and chips that list their papers of
+ * a type in the row (the `person-papers` route).
  *
  * THE RULE (plan, "The rule this plan is built on"): no number without a link
  * to the paged list of exactly the records it counts.
@@ -20,9 +24,19 @@
  *     of the type in the row (the `paper-docs` route, the same list as the
  *     Citing documents view filtered to the paper and type, which the list
  *     links to); "Show all N" lists every type.
- *   - A Citing documents row's count links to the Publications view filtered
- *     to that document; a People count to the Publications view filtered to
- *     that person (first or senior author) and type.
+ *   - A Citing documents group header and the folded reviews bar link to
+ *     that type's documents alone; a row's "Cites" names each paper, a link
+ *     to it alone on Publications, and its "all N" opens the Publications
+ *     view filtered to that document.
+ *   - A People row's papers in scope, papers cited beyond reviews and each
+ *     chip open the Publications view filtered to that person (first or
+ *     senior author): every paper in scope, the first reach group, or the
+ *     cited-by filter of that type, which the chip's in-row list matches.
+ *   - The header's cited-by filters apply on the open tab (spec G); their
+ *     count is the list each opens there (`reachLinks.citedByHere`): that
+ *     type's documents on Citing documents, the people with a paper it cites
+ *     on People, the pairs sharing it on Shared reach, else the papers it
+ *     cites. The reach bar legend switches to Publications.
  *   - The rail shows no counts beside its options, and a tab that was not
  *     loaded carries no count. The People tab counts everyone listed, whatever
  *     the search, because its link drops the search.
@@ -50,38 +64,34 @@ import { Download } from "lucide-react";
 
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
-  CitationRail,
   ExternalLink,
   LINK,
   Pager,
-  PersonCell,
   personCardFooter,
   PubMeta,
   ReportTab,
   SearchField,
-  SELECT,
   SortSelect,
-  summarize,
-  TD,
-  TH,
   Toolbar,
   toSearchParams,
   type PersonFooter,
 } from "@/components/edit/reports/citation-report-parts";
 import {
-  AtLeastOneChecklist,
   AuthorList,
   PaperTitle,
+  PersonChips,
+  ReachPersonName,
   RowCitations,
   ScopeLine,
 } from "@/components/edit/reports/downstream-reach-client";
+import { DownstreamReachRail, reachScopeItems } from "@/components/edit/reports/downstream-reach-rail";
 import { loadSharedTab, SharedReachPanel } from "@/components/edit/reports/downstream-reach-shared";
-import { RailSection, ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
+import { ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
 import { Button } from "@/components/ui/button";
-import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
+import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import { SHARED_REACH_RULE } from "@/lib/edit/downstream-reach-shared";
@@ -105,6 +115,9 @@ import {
   REACH_OWN_WORK_RULE,
   REACH_PAGE_SIZE,
   REACH_PEOPLE_RULE,
+  REACH_PEOPLE_SORT_LABEL,
+  REACH_PEOPLE_SORT_ORDER,
+  REACH_SHARE_MIN_PAPERS,
   REACH_REVIEW_RULE,
   REACH_SORT_LABEL,
   REACH_SORT_ORDER,
@@ -116,27 +129,22 @@ import {
   REACH_TYPE_NOUN,
   REACH_TYPE_ORDER,
   REACH_TYPES,
-  REACH_WINDOWS,
   reachAuthorList,
   reachBaselineLabel,
   reachBaselineParams,
   reachGroupLabel,
   reachGroupOf,
   reachGroupShort,
-  peopleKey,
   reachLinks,
+  reachPersonShare,
   reachPhrase,
   reachQueryString,
   reachShare,
   reachTotal,
   reachTypeCount,
   reachWindowCutoff,
-  reachWindowLabel,
   reachYoungParams,
   resolveReachParams,
-  STAGE_ANY,
-  STAGE_KEYS,
-  stageKeyLabel,
   tickedTypes,
   withReachDocDetails,
   withReachPublicationDetails,
@@ -145,20 +153,19 @@ import {
   type ReachGroup,
   type ReachNotable,
   type ReachParams,
+  type ReachPeopleSort,
   type ReachPersonRow,
   type ReachPubRow,
   type ReachSort,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
-import { fiscalLabel, loadPersonNames, UNKNOWN_PERSON, yearSpan } from "@/lib/edit/policy-citations-report";
-import { formatRoleCategory } from "@/lib/role-display";
+import { loadPersonNames } from "@/lib/edit/policy-citations-report";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import { cn, htmlToPlainText } from "@/lib/utils";
 
 /** The headline rate: big, and a link like every count. */
 const BIG = "text-[40px] leading-none font-bold tracking-[-0.02em] tabular-nums";
-const RAIL_LEGEND = "mb-1.5 p-0 text-[13px] font-medium";
 const TEST = "downstream-reach";
 
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -173,226 +180,8 @@ const GROUP_FILL: Record<ReachGroup, string> = {
   none: "bg-apollo-surface-2 border border-apollo-border",
 };
 
-/** A zero: a dash, with the number for a screen reader (report 24's cell). */
-function Dash() {
-  return (
-    <span className="text-muted-foreground/70">
-      <span aria-hidden>–</span>
-      <span className="sr-only">0</span>
-    </span>
-  );
-}
-
-export type ScopeItem = { text: string; title: string; removeHref?: string };
-
-const POSITIONS = ["first", "last", "middle"] as const;
-
-/** "a, b or c". */
-const listJoin = (xs: readonly string[]) =>
-  xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
-/** A label in running text: "Full-time faculty" → "full-time faculty", "MD students" kept. */
-const inline = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
-/** One value by name, several as the first and how many more: "Medicine and 2 more org units". */
-const several = (vs: readonly string[], [one, many]: readonly [string, string]) =>
-  vs.length === 1 ? vs[0] : `${vs[0]} and ${vs.length - 1} more ${vs.length === 2 ? one : many}`;
-
-/**
- * The scope line's items (spec F2): one per active filter, in plain words
- * ("Example Person · first or last author · full-time faculty · published
- * 2020 or later"). A checkbox group is named only when it is narrower than
- * every option (spec E2). A filter with several values is summarized ("3
- * people", "Medicine and 2 more org units"); its `title` has them all. The
- * filters the rail has no control for (a paper, a citing document) carry a
- * link that removes them.
- */
-export function reachScopeItems(
-  p: ReachParams,
-  { units, people, areas }: { units: ReadonlyMap<string, string>; people: ReadonlyMap<string, string>; areas: ReadonlyMap<string, string> },
-  href: (q: string) => string,
-): ScopeItem[] {
-  const out: ScopeItem[] = [];
-  const add = (text: string, title: string, removeQuery?: string) =>
-    out.push({ text, title, ...(removeQuery ? { removeHref: href(removeQuery) } : {}) });
-  const unit = (u: string) => units.get(u) ?? u;
-  if (p.scope !== null) {
-    const v = p.scope.map(unit);
-    add(`within ${several(v, ["unit", "units"])}`, `Your units: ${v.join("; ")}`);
-  }
-  if (p.people.length > 0) {
-    const v = p.people.map((c) => people.get(c) ?? `${UNKNOWN_PERSON} (${c})`);
-    add(v.length === 1 ? v[0] : v.length === 2 ? `${v[0]} and ${v[1]}` : `${v.length} people`, `People: ${v.join("; ")}`);
-  }
-  const positions = POSITIONS.filter((k) => p.positions.includes(k));
-  if (positions.length > 0 && positions.length < POSITIONS.length) {
-    add(`${listJoin(positions)} author`, `Author position: ${listJoin(positions)}`);
-  }
-  if (p.types.length > 0) {
-    const v = p.types.map((t) => formatRoleCategory(t) ?? t);
-    add(v.length === 1 ? inline(v[0]) : `${v.length} person types`, `Person types: ${v.join("; ")}`);
-  }
-  const unitGroups: [(u: string) => boolean, string, readonly [string, string]][] = [
-    [(u) => u.startsWith("dept:") || u.startsWith("div:"), "Org units", ["org unit", "org units"]],
-    [(u) => u.startsWith("center:"), "Centers", ["center", "centers"]],
-    [(u) => u.startsWith("inst:"), "Primary institutions", ["primary institution", "primary institutions"]],
-  ];
-  for (const [inGroup, label, nouns] of unitGroups) {
-    const v = p.units.filter(inGroup).map(unit);
-    if (v.length > 0) add(several(v, nouns), `${label}: ${v.join("; ")}`);
-  }
-  const published = yearSpan(p.from, p.to, fiscalLabel(p));
-  if (published) add(`published ${published}`, `Published: ${published}`);
-  if (p.stages.length > 0) {
-    add(
-      `stage ${p.stages.map((k) => (k === "none" ? "no stage" : k)).join(", ")}`,
-      `Stage of the cited paper: ${p.stages.map(stageKeyLabel).join("; ")}`,
-    );
-  }
-  if (p.area) {
-    const a = areas.get(p.area) ?? p.area;
-    add(a, `Research area: ${a}`);
-  }
-  if (p.ctypes.length > 0) {
-    const v = REACH_TYPES.filter((t) => p.ctypes.includes(t)).map((t) => REACH_TYPE_LABEL[t]);
-    add(`citing types: ${v.map(inline).join(", ")}`, `Citing types: ${v.join("; ")}`);
-  }
-  if (p.includeOwn) add("including the authors' own work", "Authors' own work: counted");
-  if (p.window !== null) {
-    add(`citations within ${p.window} years`, `Cited within ${p.window} years of publication`);
-  }
-  if (p.pmid) add(`paper PMID ${p.pmid}`, `Paper: PMID ${p.pmid}`, reachQueryString(p, { pmid: null }));
-  for (const id of p.docs) {
-    const ref = p.docRefs?.find((r) => r.id === id);
-    const title = ref ? htmlToPlainText(ref.title, 80) : "Unknown citing document";
-    add(`cited by \u201c${title}\u201d`, `Cited by: ${title}`, reachQueryString(p, { docs: p.docs.filter((d) => d !== id) }));
-  }
-  if (p.showAll) add("every publication in scope, cited or not", "Listing: every publication in scope");
-  return out;
-}
-
-type RailProps = {
-  basePath: string;
-  params: ReachParams;
-  facets: DataQualityFacets;
-  labels: ReadonlyMap<string, string>;
-  areas: { id: string; label: string }[];
-  /** A name for every ticked person (`loadPersonNames`). */
-  names: ReadonlyMap<string, string>;
-  resetHref: string | null;
-};
-
-function Rail({ basePath, params, facets, labels, areas, names, resetHref }: RailProps) {
-  return (
-    <CitationRail
-      basePath={basePath}
-      testId={TEST}
-      params={params}
-      facets={facets}
-      labels={labels}
-      resetHref={resetHref}
-      counts={false}
-      hidden={
-        <>
-          <input type="hidden" name="view" value={params.view} />
-          <input type="hidden" name="sort" value={params.sort} />
-          {params.cby && <input type="hidden" name="cby" value={params.cby} />}
-          {params.grp && <input type="hidden" name="grp" value={params.grp} />}
-          {params.showReviews && <input type="hidden" name="rev" value="1" />}
-          <input type="hidden" name="dsort" value={params.docSort} />
-          {params.q && <input type="hidden" name="q" value={params.q} />}
-          {params.pmid && <input type="hidden" name="pmid" value={params.pmid} />}
-          {params.docs.map((d) => (
-            <input key={d} type="hidden" name="doc" value={d} />
-          ))}
-          {params.showAll && <input type="hidden" name="show" value="all" />}
-          {params.view === "shared" && params.minShared !== 1 && (
-            <input type="hidden" name="min" value={params.minShared} />
-          )}
-          {params.view === "shared" && params.focus && (
-            <>
-              <input type="hidden" name="focus" value={params.focus} />
-              {/* The Person filter the name was clicked under: a new one drops the focus. */}
-              <input type="hidden" name="fp" value={peopleKey(params.people)} />
-            </>
-          )}
-          {params.view === "shared" && params.pairSort && <input type="hidden" name="psort" value={params.pairSort} />}
-          {/* The form was submitted: no stage ticked (no JS) then means every stage. */}
-          <input type="hidden" name="stage" value={STAGE_ANY} />
-          {/* Sent always; the ticked box below adds "out", which wins. */}
-          <input type="hidden" name="own" value="in" />
-        </>
-      }
-      citing={{
-        title: "Downstream citations",
-        help: "Which citing documents are counted, and which papers they are counted for.",
-        children: (
-          <>
-            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3" data-testid={`${TEST}-ctype`}>
-              <legend className={RAIL_LEGEND}>Citing type</legend>
-              <AtLeastOneChecklist
-                name="ctype"
-                options={REACH_TYPES.map((t) => ({ value: t, label: REACH_TYPE_LABEL[t] }))}
-                selected={tickedTypes(params)}
-              />
-              <label className="border-apollo-rail-border mt-3 flex cursor-pointer items-center gap-2 border-t pt-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  name="own"
-                  value="out"
-                  defaultChecked={!params.includeOwn}
-                  className="accent-apollo-maroon size-4"
-                  data-testid={`${TEST}-own`}
-                />
-                Leave out the authors&rsquo; own work
-              </label>
-            </fieldset>
-            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3">
-              <legend className={RAIL_LEGEND}>Citation window</legend>
-              <select
-                name="win"
-                defaultValue={params.window ?? ""}
-                aria-label="Citation window"
-                className={SELECT}
-                data-testid={`${TEST}-window`}
-              >
-                <option value="">Any time</option>
-                {REACH_WINDOWS.map((w) => (
-                  <option key={w} value={w}>
-                    {reachWindowLabel(w)} of publication
-                  </option>
-                ))}
-              </select>
-            </fieldset>
-            <fieldset className="m-0 border-0 px-[18px] pt-0 pb-3" data-testid={`${TEST}-stage`}>
-              <legend className={RAIL_LEGEND}>Stage of the cited paper</legend>
-              <AtLeastOneChecklist
-                name="stage"
-                options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
-                selected={params.stages.length > 0 ? params.stages : STAGE_KEYS}
-              />
-            </fieldset>
-            <RailSection
-              label="Research area"
-              summary={summarize(params.area ? [areas.find((a) => a.id === params.area)?.label ?? params.area] : [])}
-              testId={`${TEST}-area`}
-            >
-              <select name="area" defaultValue={params.area ?? ""} aria-label="Research area" className={SELECT}>
-                <option value="">Any</option>
-                {areas.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-            </RailSection>
-          </>
-        ),
-      }}
-      personOptions={params.people.map((c) => ({ value: c, label: names.get(c) ?? UNKNOWN_PERSON }))}
-      personNote="Pick a person from the People tab, or from an author's card on a paper."
-      personSearch={false}
-    />
-  );
-}
+// The scope line and the panel share their words (`downstream-reach-rail.tsx`).
+export { reachScopeItems, type ScopeItem } from "@/components/edit/reports/downstream-reach-rail";
 
 /** The row's most notable citing document (spec C): its kind, then the
  *  registry id, phase and status, or the patent number, journal or issuing
@@ -493,126 +282,187 @@ function Swatch({ g }: { g: ReachGroup }) {
   return <span aria-hidden className={cn("inline-block size-[11px] shrink-0 rounded-[3px]", GROUP_FILL[g])} />;
 }
 
-function DocumentTable({
-  docs,
+/** A Citing documents row (spec G1): the title, linked to the source record,
+ *  the year at the right; then the type tag and the C line for its type (a
+ *  trial's NCT ID, phase and status; a guideline's issuing body; a clinical
+ *  study's or review's journal; a patent's number); then the "Cites" line,
+ *  each WCM paper a link that opens it alone on the Publications tab. */
+function DocRowView({
+  d,
+  paperHref,
   papersHref,
 }: {
-  docs: ReachDocRow[];
-  /** The Publications view filtered to one citing document; null when the URL
-   *  can carry no more of them (the count is then not shown). */
-  papersHref: (docId: number) => string | null;
+  d: ReachDocRow;
+  /** The Publications view listing exactly that paper (`reachLinks.paper`). */
+  paperHref: (pmid: string) => string;
+  /** The Publications view filtered to this document; null when the URL can
+   *  carry no more `doc` filters (the count is then not shown). */
+  papersHref: string | null;
 }) {
+  const title = htmlToPlainText(d.title, Number.POSITIVE_INFINITY);
+  const line = [d.source, d.facts].filter((x): x is string => !!x);
+  const cites = (d.cites ?? []).slice(0, DOC_CITES_SHOWN);
+  const all = papersHref ? (
+    <Link href={papersHref} aria-label={`${noun(d.papers, PAPERS)} cited by this document`} className={LINK}>
+      {d.cites ? `all ${d.papers.toLocaleString()}` : d.papers.toLocaleString()}
+    </Link>
+  ) : null;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] border-collapse text-sm tabular-nums" data-testid={`${TEST}-documents`}>
-        <thead>
-          <tr className="bg-apollo-surface-2 text-left">
-            <th className={TH}>Citing document</th>
-            <th className={TH}>Type</th>
-            <th className={TH}>Year</th>
-            <th className={cn(TH, "text-right whitespace-normal")}>WCM papers cited</th>
-          </tr>
-        </thead>
-        <tbody>
-          {docs.map((d) => {
-            const href = papersHref(d.docId);
-            return (
-              <tr key={`${d.level}:${d.docId}`} className="border-apollo-border border-b" data-testid={`${TEST}-doc-row`}>
-                <td className={cn(TD, "min-w-[320px]")}>
-                  <ExternalLink href={d.url} className="font-medium">
-                    <PubTitle value={d.title} />
-                  </ExternalLink>
-                  {d.source && <div className="text-muted-foreground text-[13px]">{d.source}</div>}
-                </td>
-                <td className={TD}>{d.kind}</td>
-                <td className={TD}>{d.year}</td>
-                <td className={cn(TD, "text-right")}>
-                  {href ? (
-                    <Link
-                      href={href}
-                      aria-label={`${noun(d.papers, PAPERS)} cited by this document`}
-                      className={LINK}
-                    >
-                      {d.papers.toLocaleString()}
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground text-xs">Remove a &ldquo;Cited by&rdquo; filter to open</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <article
+      className="border-apollo-border grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 border-b px-4 py-3"
+      data-testid={`${TEST}-doc-row`}
+    >
+      <h4 className="m-0 text-[14px] leading-snug font-semibold">
+        <ExternalLink href={d.url} className="font-semibold">
+          {title}
+        </ExternalLink>
+      </h4>
+      <span className="text-muted-foreground text-[13px] tabular-nums" data-not-a-count>
+        {d.year}
+      </span>
+      <div className="text-muted-foreground col-span-2 text-[12.5px]" data-not-a-count>
+        <span className="bg-apollo-surface-2 text-foreground mr-1.5 rounded px-1.5 py-px text-[11.5px] font-medium">{d.kind}</span>
+        {line.join(" · ")}
+      </div>
+      <div className="text-muted-foreground col-span-2 text-[12.5px]" data-testid={`${TEST}-doc-cites`}>
+        {d.cites ? (
+          <>
+            Cites{" "}
+            {cites.map((c, i) => (
+              <Fragment key={c.pmid}>
+                {i > 0 && " · "}
+                <Link href={paperHref(c.pmid)} className={LINK} title={htmlToPlainText(c.title, Number.POSITIVE_INFINITY)}>
+                  {htmlToPlainText(c.title, 80)}
+                </Link>
+              </Fragment>
+            ))}
+            {d.papers > cites.length &&
+              (all ? (
+                <>
+                  {" · "}
+                  {all}
+                </>
+              ) : (
+                <span> · and more: remove a &ldquo;Cited by&rdquo; filter to open them all</span>
+              ))}
+          </>
+        ) : all ? (
+          <>Cites {all} WCM {d.papers === 1 ? "paper" : "papers"}</>
+        ) : (
+          <span>Remove a &ldquo;Cited by&rdquo; filter to open the papers it cites</span>
+        )}
+      </div>
+    </article>
   );
 }
 
-function PeopleTable({
-  people,
+/** The papers a Citing documents row names before "all N". */
+const DOC_CITES_SHOWN = 3;
+
+/** A People row (spec G2): the name (linked to the full bibliometrics report
+ *  when the viewer may open it), org unit, person type unless the scope names
+ *  one, CWID and papers in scope; at the right the share cited beyond reviews
+ *  (the count alone under `REACH_SHARE_MIN_PAPERS` in scope), "N of M", and a
+ *  three-part bar as in the header; then the "Papers cited by" chips. */
+function PersonRowView({
+  r,
   types,
-  countHref,
-  footer,
+  hot,
+  showType,
   bibliometrics,
+  footer,
+  links,
+  href,
 }: {
-  people: ReachPersonRow[];
+  r: ReachPersonRow;
   types: readonly ReachType[];
-  /** The Publications view filtered to the person, and to one type when given. */
-  countHref: (cwid: string, type: ReachType | null) => string;
+  hot: ReachType | null;
+  showType: boolean;
+  bibliometrics: string | null;
   footer: PersonFooter;
-  bibliometrics: (cwid: string) => string | null;
+  links: ReturnType<typeof reachLinks>;
+  href: (q: string) => string;
 }) {
+  const share = reachPersonShare(r);
+  const reviewsOnly = r.papers - r.beyond;
+  const width = (n: number) => `${(n / Math.max(1, r.scope)) * 100}%`;
+  const scopeLink = (
+    <Link href={href(links.personScope(r.cwid))} aria-label={`${noun(r.scope, PAPERS)} by ${r.name} in scope`} className={LINK}>
+      {r.scope.toLocaleString()}
+    </Link>
+  );
+  const beyondLink = (className: string) => (
+    <Link
+      href={href(links.personBeyond(r.cwid))}
+      aria-label={`${noun(r.beyond, PAPERS)} by ${r.name} cited beyond reviews`}
+      className={className}
+    >
+      {r.beyond.toLocaleString()}
+    </Link>
+  );
+  const chips = REACH_TYPE_ORDER.filter((t) => types.includes(t) && r[t] > 0).map((t) => {
+    const q = links.personCitedBy(r.cwid, t);
+    return {
+      type: t,
+      label: REACH_TYPE_NOUN[t][1],
+      count: r[t],
+      openHref: href(q),
+      endpoint: `/api/edit/reports/downstream-reach/person-papers?${q}`,
+    };
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] border-collapse text-sm tabular-nums" data-testid={`${TEST}-people`}>
-        <thead>
-          <tr className="bg-apollo-surface-2 text-left">
-            <th className={TH}>Person</th>
-            <th className={TH}>Org unit</th>
-            <th className={TH}>Person type</th>
-            <th className={cn(TH, "text-right whitespace-normal")}>Papers cited downstream</th>
-            {types.map((t) => (
-              <th key={t} className={cn(TH, "text-right whitespace-normal")}>
-                Papers {REACH_TYPE_CITED[t]}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((r) => (
-            <tr key={r.cwid} className="border-apollo-border border-b" data-testid={`${TEST}-person-row`}>
-              <PersonCell cwid={r.cwid} name={r.name} footer={footer} bibliometrics={bibliometrics(r.cwid)} />
-              <td className={TD}>{r.orgUnit}</td>
-              <td className={TD}>{r.personType}</td>
-              <td className={cn(TD, "text-right")}>
-                <Link
-                  href={countHref(r.cwid, null)}
-                  aria-label={`${noun(r.papers, PAPERS)} by ${r.name} cited downstream`}
-                  className={LINK}
-                >
-                  {r.papers.toLocaleString()}
-                </Link>
-              </td>
-              {types.map((t) => (
-                <td key={t} className={cn(TD, "text-right")}>
-                  {r[t] > 0 ? (
-                    <Link
-                      href={countHref(r.cwid, t)}
-                      aria-label={`${noun(r[t], PAPERS)} by ${r.name} ${REACH_TYPE_CITED[t]}`}
-                      className={LINK}
-                    >
-                      {r[t].toLocaleString()}
-                    </Link>
-                  ) : (
-                    <Dash />
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <article
+      className="border-apollo-border grid grid-cols-[minmax(0,1fr)_110px] items-start gap-x-6 gap-y-2 border-b px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_200px]"
+      data-testid={`${TEST}-person-row`}
+    >
+      <div className="min-w-0">
+        <div className="text-[14.5px] font-semibold">
+          <ReachPersonName cwid={r.cwid} name={r.name} href={bibliometrics} footer={footer(r.cwid)} testId={`${TEST}-person-name`} />
+        </div>
+        <div className="text-muted-foreground mt-px text-[12.5px]">
+          {[r.orgUnit, showType ? r.personType : null].filter(Boolean).join(" · ")}
+          {(r.orgUnit || (showType && r.personType)) && " · "}
+          <span className="font-mono" data-not-a-count>
+            {r.cwid}
+          </span> · {scopeLink} {r.scope === 1 ? "paper" : "papers"} in scope
+        </div>
+      </div>
+      <div className="text-right">
+        {share !== null ? (
+          <b className="text-apollo-slate block text-[22px] leading-none font-semibold tabular-nums">
+            {reachShare(r.beyond, r.scope)}
+          </b>
+        ) : (
+          beyondLink("text-apollo-slate block text-[22px] leading-none font-semibold tabular-nums hover:underline")
+        )}
+        <span className="text-muted-foreground mt-1 block text-xs">
+          {share !== null ? (
+            <>
+              {beyondLink(LINK)} of {scopeLink} cited beyond reviews
+            </>
+          ) : (
+            <>
+              {r.beyond === 1 ? "paper" : "papers"} cited beyond reviews (under{" "}
+              <span data-not-a-count>{REACH_SHARE_MIN_PAPERS}</span> in scope, no share)
+            </>
+          )}
+        </span>
+        <div
+          role="img"
+          aria-label={`${noun(r.beyond, PAPERS)} cited beyond reviews, ${reviewsOnly.toLocaleString()} cited only by systematic reviews, ${(r.scope - r.papers).toLocaleString()} not cited downstream, of ${r.scope.toLocaleString()} in scope`}
+          className="bg-apollo-surface-2 mt-1.5 ml-auto flex h-2 w-full overflow-hidden rounded-[2px]"
+          data-testid={`${TEST}-person-bar`}
+        >
+          <span className={cn("block h-full", GROUP_FILL.reach)} style={{ width: width(r.beyond) }} />
+          <span className={cn("block h-full", GROUP_FILL.reviews)} style={{ width: width(reviewsOnly) }} />
+        </div>
+      </div>
+      {chips.length > 0 && (
+        <div className="col-span-2">
+          <PersonChips chips={chips} hot={hot} name={r.name} />
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -629,7 +479,7 @@ export async function renderDownstreamReachReport({
   const { view } = params;
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
-  const loadingData = loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset });
+  const loadingData = loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true });
   const [facets, areas, data, shared, baseline] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadReachAreas(),
@@ -656,7 +506,8 @@ export async function renderDownstreamReachReport({
   const labels = unitLabels(facets);
   const areaLabel = new Map(areas.map((a) => [a.id, a.label]));
   const href = (q: string) => `${basePath}?${q}`;
-  const scope = reachScopeItems(params, { units: labels, people: names, areas: areaLabel }, href);
+  const reachLabels = { units: labels, people: names, areas: areaLabel };
+  const scope = reachScopeItems(params, reachLabels, href);
   /** The list behind each number (`reachLinks`). */
   const links = reachLinks(params);
   const baselineLinks = reachLinks(reachBaselineParams(params));
@@ -669,13 +520,12 @@ export async function renderDownstreamReachReport({
     );
   const resetHref = isReachDefault(params) ? null : view === "publications" ? basePath : href(`view=${view}`);
   const rail = (
-    <Rail
+    <DownstreamReachRail
       basePath={basePath}
       params={params}
       facets={facets}
-      labels={labels}
+      labels={reachLabels}
       areas={areas}
-      names={names}
       resetHref={resetHref}
     />
   );
@@ -710,9 +560,18 @@ export async function renderDownstreamReachReport({
   const reviewsTicked = types.includes("review");
   const groupName = (g: ReachGroup) => reachGroupLabel(g, types);
   /** The header's filters (spec F2): at most one, and the link of the active one clears it. */
-  const clearHref = href(reachQueryString(params, { cby: null, grp: null, sort: "reach", showReviews: false }));
+  const clearHref = href(
+    reachQueryString(params, {
+      cby: null,
+      grp: null,
+      sort: "reach",
+      showReviews: false,
+      ...(params.cby && params.peopleSort === params.cby ? { peopleSort: "beyond" as const } : {}),
+    }),
+  );
   // The Cited by chips count pairs on the Shared reach tab while it lists
-  // them; else (and on every other tab) papers, opening them on Publications.
+  // them; while it does not (too wide, or no type to share), papers, opening
+  // them on Publications.
   const pairChips = view === "shared" && shared?.status === "ok" ? shared.byType : null;
   const filtered = params.cby !== null || params.grp !== null;
   const showing = params.cby
@@ -790,10 +649,113 @@ export async function renderDownstreamReachReport({
           pmid: r.pmid,
           q: "",
           showAll: false,
+          cby: null,
+          showReviews: false,
         })}`}
       />,
     );
   }
+
+  // Citing documents (spec G1): grouped by type in the type order, each
+  // header with its count from the query; a cited-by filter is one flat
+  // list. The systematic reviews fold into one bar at the end of the list,
+  // on its last page, until unfolded (`rev=1`); `loadReach` leaves them out
+  // of the listing meanwhile.
+  const docTypes = data.docTypes;
+  const docsFolded =
+    view === "documents" &&
+    docTypes !== null &&
+    !params.cby &&
+    !params.showReviews &&
+    reviewsTicked &&
+    types.some((t) => t !== "review") &&
+    docTypes.review > 0 &&
+    offset + REACH_PAGE_SIZE >= (data.docTotal ?? 0);
+  const docsBeforeReviews = docTypes ? reachTotal(docTypes, types.filter((t) => t !== "review")) : 0;
+  const docList: ReactNode[] = [];
+  let prevType: ReachType | null = null;
+  for (const d of docs) {
+    if (!params.cby && docTypes && d.type !== prevType) {
+      const n = docTypes[d.type];
+      docList.push(
+        <div
+          key={`type-${d.type}`}
+          className="bg-apollo-surface-2/50 border-apollo-border flex flex-wrap items-baseline justify-between gap-2 border-b px-4 pt-4 pb-2"
+          data-testid={`${TEST}-doc-group-${d.type}`}
+        >
+          <h3 className="m-0 text-[14.5px] font-semibold">{REACH_TYPE_LABEL[d.type]}</h3>
+          <span className="text-muted-foreground text-[13px]">
+            <Link href={href(links.docType(d.type))} aria-label={`${reachTypeCount(d.type, n)}, listed alone`} className={LINK}>
+              {n.toLocaleString()}
+            </Link>{" "}
+            {n === 1 ? "document" : "documents"}
+            {d.type === "review" && params.showReviews && types.some((t) => t !== "review") && (
+              <>
+                {" · "}
+                <Link
+                  href={href(
+                    reachQueryString(params, {
+                      showReviews: false,
+                      page: Math.max(1, Math.ceil(docsBeforeReviews / REACH_PAGE_SIZE)),
+                    }),
+                  )}
+                  className={LINK}
+                >
+                  Hide
+                </Link>
+              </>
+            )}
+          </span>
+        </div>,
+      );
+      prevType = d.type;
+    }
+    const papersQuery = links.docPapers(d.docId);
+    docList.push(
+      <DocRowView
+        key={`${d.level}:${d.docId}`}
+        d={d}
+        paperHref={(pmid) => href(links.paper(pmid))}
+        papersHref={papersQuery === null ? null : href(papersQuery)}
+      />,
+    );
+  }
+  if (docsFolded && docTypes) {
+    docList.push(
+      <div
+        key="reviews-fold"
+        className="border-apollo-border mx-4 my-3.5 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-3.5 py-3"
+        data-testid={`${TEST}-doc-reviews-fold`}
+      >
+        <span>
+          <Link
+            href={href(links.docType("review"))}
+            aria-label={`${reachTypeCount("review", docTypes.review)}, listed alone`}
+            className="font-semibold hover:underline"
+          >
+            {reachTypeCount("review", docTypes.review)}
+          </Link>
+          <span className="text-muted-foreground"> · folded so the other types lead</span>
+        </span>
+        <Button asChild variant="outline" size="sm">
+          <Link
+            href={href(
+              reachQueryString(params, { showReviews: true, page: Math.floor(docsBeforeReviews / REACH_PAGE_SIZE) + 1 }),
+            )}
+            data-testid={`${TEST}-doc-reviews-show`}
+          >
+            Show
+          </Link>
+        </Button>
+      </div>,
+    );
+  }
+  // Sort by (spec G2): papers cited beyond reviews, the share, the ticked types in the type order, the name.
+  const peopleSortOptions = Object.fromEntries(
+    REACH_PEOPLE_SORT_ORDER
+      .filter((k) => !(REACH_TYPES as readonly string[]).includes(k) || types.includes(k as ReachType))
+      .map((k) => [k, REACH_PEOPLE_SORT_LABEL[k]]),
+  ) as Record<ReachPeopleSort, string>;
 
   return {
     // The scope line (spec F2): the one summary of the filters, which change in the rail.
@@ -976,22 +938,48 @@ export async function renderDownstreamReachReport({
                   );
                 })}
             </div>
-            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label={pairChips ? "Filter Shared reach pairs by citing type" : "Filter Publications by citing type"} data-testid={`${TEST}-cited-by`}>
+            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label={`Filter ${pairChips ? "Shared reach pairs" : view === "documents" ? "Citing documents" : view === "people" ? "People" : "Publications"} by citing type`} data-testid={`${TEST}-cited-by`}>
               <span className="text-muted-foreground text-[13px]">Cited by</span>
               {REACH_TYPE_ORDER.filter((t) => types.includes(t)).map((t) => {
                 const on = params.cby === t;
-                // On Shared reach the chip counts the pairs its link lists; on
-                // every other tab, the papers that type cited (Publications).
-                const n = pairChips ? (pairChips[t] ?? 0) : data.typePapers[t];
+                // The count of the list the filter opens on this tab: that
+                // type's documents, the people with a paper it cites, the
+                // Shared reach pairs sharing it (while the tab lists pairs),
+                // or the papers it cites. None while the documents are withheld.
+                const n =
+                  view === "documents"
+                    ? (data.docTypes?.[t] ?? null)
+                    : view === "people"
+                      ? (data.peopleByType?.[t] ?? null)
+                      : pairChips
+                        ? (pairChips[t] ?? 0)
+                        : data.typePapers[t];
+                const what =
+                  n === null
+                    ? null
+                    : view === "documents"
+                      ? reachTypeCount(t, n)
+                      : view === "people"
+                        ? noun(n, ["person", "people"])
+                        : pairChips
+                          ? noun(n, PAIRS)
+                          : noun(n, PAPERS);
+                // Shared reach not listing pairs (too wide, or no type to
+                // share): the chip counts papers, so it opens them on Publications.
+                const chipHref = view === "shared" && !pairChips ? links.citedBy(t) : links.citedByHere(t);
                 return (
                   <Link
                     key={t}
-                    href={on ? clearHref : pairChips ? href(reachQueryString(params, { cby: t })) : href(links.citedBy(t))}
+                    href={on ? clearHref : href(chipHref)}
                     aria-current={on ? "true" : undefined}
                     aria-label={
-                      pairChips
-                        ? `${on ? "Showing" : "Show"} the ${noun(n, PAIRS)} sharing ${REACH_TYPE_NOUN[t][1]}`
-                        : `${on ? "Showing" : "Show"} the ${noun(n, PAPERS)} ${REACH_TYPE_CITED[t]}`
+                      view === "documents"
+                        ? `${on ? "Showing" : "Show"} ${REACH_TYPE_NOUN[t][1]} only${what ? ` (${what})` : ""}`
+                        : view === "people"
+                          ? `${on ? "Showing" : "Show"} people with papers ${REACH_TYPE_CITED[t]}${what ? ` (${what})` : ""}`
+                          : pairChips
+                            ? `${on ? "Showing" : "Show"} the ${what} sharing ${REACH_TYPE_NOUN[t][1]}`
+                            : `${on ? "Showing" : "Show"} the ${what} ${REACH_TYPE_CITED[t]}`
                     }
                     title={REACH_TYPE_DEFINITION[t]}
                     className={cn(
@@ -1001,7 +989,9 @@ export async function renderDownstreamReachReport({
                     data-testid={`${TEST}-cited-by-${t}`}
                   >
                     {REACH_TYPE_NOUN[t][1]}
-                    <b className={cn("ml-1 font-semibold tabular-nums", on ? "text-white" : "text-apollo-slate")}>{n.toLocaleString()}</b>
+                    {n !== null && (
+                      <b className={cn("ml-1 font-semibold tabular-nums", on ? "text-white" : "text-apollo-slate")}>{n.toLocaleString()}</b>
+                    )}
                   </Link>
                 );
               })}
@@ -1060,7 +1050,7 @@ export async function renderDownstreamReachReport({
           <ReportCard className="overflow-hidden p-0 sm:p-0">
             <nav className="border-apollo-border flex flex-wrap gap-x-5 gap-y-1 border-b px-4" aria-label="Report views">
               {tab("publications", "Publications", data.pubTotal)}
-              {tab("documents", "Citing documents", data.docTotal)}
+              {tab("documents", "Citing documents", data.docAll)}
               {tab("people", "People", data.peopleTotal)}
               {tab("shared", "Shared reach", null)}
             </nav>
@@ -1181,22 +1171,19 @@ export async function renderDownstreamReachReport({
                 {toolbar(
                   { docSort: "papers" },
                   <>
-                    <span className="text-muted-foreground flex-[1_1_220px] text-[13px]">
-                      One row per clinical study, registered trial, guideline or policy document, systematic
-                      review, or invention
-                      (related patents are one row).
-                    </span>
                     <SortSelect<ReachDocSort> name="dsort" value={params.docSort} options={REACH_DOC_SORT_LABEL} />
+                    {params.cby && (
+                      <p className="text-muted-foreground m-0 ml-auto self-center text-[13px]" data-testid={`${TEST}-showing`}>
+                        Showing {REACH_TYPE_NOUN[params.cby][1]} only ·{" "}
+                        <Link href={clearHref} className={LINK}>
+                          Clear
+                        </Link>
+                      </p>
+                    )}
                   </>,
                 )}
-                <DocumentTable
-                  docs={docs}
-                  papersHref={(docId) => {
-                    const q = links.docPapers(docId);
-                    return q === null ? null : href(q);
-                  }}
-                />
-                {data.docTotal === 0 && (
+                <div data-testid={`${TEST}-documents`}>{docList}</div>
+                {data.docTotal === 0 && !docsFolded && (
                   <p className="text-muted-foreground px-4 pt-3 text-[13px]">
                     No citing documents match. Try another stage or citing type, or widen the years.
                   </p>
@@ -1215,21 +1202,42 @@ export async function renderDownstreamReachReport({
             ) : (
               <>
                 {toolbar(
-                  { q: "" },
-                  <SearchField label="Search name or CWID" placeholder="e.g. a name" value={params.q} />,
+                  { q: "", peopleSort: "beyond" },
+                  <>
+                    <SearchField label="Search name or CWID" placeholder="e.g. a name" value={params.q} />
+                    <SortSelect<ReachPeopleSort> name="psort" value={params.peopleSort} options={peopleSortOptions} />
+                    {params.cby && (
+                      <p className="text-muted-foreground m-0 ml-auto self-center text-[13px]" data-testid={`${TEST}-showing`}>
+                        Showing people with papers {REACH_TYPE_CITED[params.cby]} ·{" "}
+                        <Link href={clearHref} className={LINK}>
+                          Clear
+                        </Link>
+                      </p>
+                    )}
+                  </>,
                 )}
-                <PeopleTable
-                  people={people}
-                  types={types}
-                  countHref={(cwid, type) => href(links.person(cwid, type))}
-                  footer={personFooter}
-                  bibliometrics={bibliometrics}
-                />
+                <div data-testid={`${TEST}-people`}>
+                  {people.map((r) => (
+                    <PersonRowView
+                      key={r.cwid}
+                      r={r}
+                      types={types}
+                      hot={params.cby}
+                      showType={params.types.length !== 1}
+                      bibliometrics={bibliometrics(r.cwid)}
+                      footer={personFooter}
+                      links={links}
+                      href={href}
+                    />
+                  ))}
+                </div>
                 {(data.people ?? []).length === 0 && (
                   <p className="text-muted-foreground px-4 pt-3 text-[13px]">
                     {params.q
                       ? "No people match the search."
-                      : `No scholar has ${MIN_REACH_PAPERS} or more first- or senior-author papers cited downstream for this combination.`}
+                      : params.cby
+                        ? `No one listed has a first- or senior-author paper ${REACH_TYPE_CITED[params.cby]}.`
+                        : `No scholar has ${MIN_REACH_PAPERS} or more first- or senior-author papers cited downstream for this combination.`}
                   </p>
                 )}
                 {pager((data.people ?? []).length)}
