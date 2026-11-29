@@ -1,7 +1,8 @@
 /**
  * The Bibliometrics tab's count panel: every count of things on the tab
  * (Summary, tiles, author positions, translational stages, the Downstream
- * reach headline, legend, years and both table columns, Within WCM) opens its list here, one at a time, in a
+ * reach headline, legend, years and both table columns, the Shared reach box's
+ * colleague count) opens its list here, one at a time, in a
  * side panel from the right. Lists run to hundreds of items, so opening one in
  * place would push the page thousands of pixels down, and a modal would hide
  * the table the reader came from.
@@ -13,7 +14,9 @@
  * citing documents, load) in pages of `PAGE` as the reader scrolls.
  *
  * Paper rows' own count chips in "Most impactful papers" open inside the row
- * (report 27's `RowCitations`); they are not counts of the tab's scope.
+ * (report 27's `RowCitations`); they are not counts of the tab's scope. So do
+ * a Shared reach row's chips (report 27's `SharedPairToggles`), in the box and
+ * in the panel alike (`SharedRow`).
  */
 "use client";
 
@@ -21,6 +24,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Download } from "lucide-react";
 
+import { SharedPairToggles } from "@/components/edit/reports/downstream-reach-shared-client";
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { PubJournal, pubTitleProps } from "@/components/publication/pub-html";
@@ -41,6 +45,7 @@ import {
   type ImpactKey,
   type PanelSort,
 } from "@/lib/edit/bibliometrics";
+import type { ScholarSharedDoc, ScholarSharedPaper, ScholarSharedRow } from "@/lib/edit/downstream-reach-entry";
 import { htmlToPlainText, sanitizePubTitle } from "@/lib/utils";
 
 const PATH = "/api/edit/bibliometrics";
@@ -81,9 +86,11 @@ export type PanelSpec = { key: string; title: string; note: string } & (
       reportHref: string | null;
     }
   | {
-      kind: "people";
-      /** `citing`, when given, is what `papers` counts: the count opens it. */
-      people: Array<{ cwid: string; name: string; papers: number; citing?: Array<{ pmid: string; title: string }> }>;
+      kind: "shared";
+      /** Every colleague with shared reach, in report 27's order: the box's rows. */
+      rows: ScholarSharedRow[];
+      /** The scholar's name, for the rows' "Cites" lines. */
+      scholar: string;
       link: PanelLink | null;
     }
 );
@@ -303,7 +310,7 @@ function PanelBody({
   articles: Readonly<Record<string, BibliometricsListPaper>>;
 }) {
   const sorts: PanelSort[] =
-    spec.kind === "people"
+    spec.kind === "shared"
       ? []
       : spec.kind === "articles" && spec.sort === "cited"
         ? ["cited", "newest", "oldest", "title"]
@@ -316,7 +323,7 @@ function PanelBody({
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder={spec.kind === "people" ? "Search names" : "Search titles"}
+        placeholder={spec.kind === "shared" ? "Search names or org units" : "Search titles"}
         aria-label="Search this list"
         className={`${FIELD} min-w-0 flex-1`}
       />
@@ -346,7 +353,7 @@ function PanelBody({
       ) : spec.kind === "inventions" ? (
         <InventionsList spec={spec} q={q} sort={sort} articles={articles} />
       ) : (
-        <PeopleList spec={spec} q={q} />
+        <SharedList spec={spec} q={q} />
       )}
     </>
   );
@@ -445,7 +452,7 @@ function ArticleLine({ p, citations }: { p: PanelArticle; citations?: boolean })
 /** A citing document in report 27's line format (its `NotableLine`): the kind,
  *  the reference, a trial's phase and status, the year, then the title,
  *  linking to the document itself. */
-function DocLine({ line }: { line: BibliometricsDocLine }) {
+export function DocLine({ line }: { line: BibliometricsDocLine }) {
   const parts = [line.ref, line.facts, line.kind === "Registered trial" ? null : line.year].filter(
     (x): x is string | number => x !== null && x !== "",
   );
@@ -749,57 +756,112 @@ function InventionsList({
   );
 }
 
-function PeopleList({ spec, q }: { spec: Extract<PanelSpec, { kind: "people" }>; q: string }) {
+/** "Title, Title": papers of ours, each opening its publication modal. */
+function PaperTitles({ papers }: { papers: readonly ScholarSharedPaper[] }) {
+  return (
+    <>
+      {papers.map((p, i) => (
+        <React.Fragment key={p.pmid}>
+          {i > 0 ? ", " : ""}
+          <PaperTitle pmid={p.pmid} title={p.title} />
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * One colleague with shared reach, in report 27's Shared reach row format
+ * (`SharedPairToggles`): the name, linked to their profile, and org unit; the
+ * shared count; a chip per counted type and the dashed "also N systematic
+ * reviews" chip (not counted), each opening its documents inside the row;
+ * the example document. Each document names the papers it cites by each of
+ * the two, every title opening its publication modal.
+ */
+export function SharedRow({ row, scholar, testId }: { row: ScholarSharedRow; scholar: string; testId: string }) {
+  const docList = (docs: ScholarSharedDoc[]) => (
+    <ul className="m-0 mt-1 flex list-none flex-col gap-1.5 p-0">
+      {docs.map((d) => (
+        <li key={d.key} className="min-w-0" data-testid={`${testId}-doc`}>
+          <DocLine line={d} />
+          <div className="mt-0.5 pl-2">
+            Cites {scholar}: <PaperTitles papers={d.mine} />; {row.name}: <PaperTitles papers={d.theirs} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+  const docs = (n: number) => `${n.toLocaleString("en-US")} shared ${n === 1 ? "document" : "documents"}`;
+  return (
+    <SharedPairToggles
+      testId={testId}
+      who={
+        <span className="inline-flex flex-wrap items-baseline gap-x-1.5" data-testid={`${testId}-who`}>
+          <ScholarHoverCard cwid={row.cwid}>
+            {row.profileHref ? (
+              <a
+                href={row.profileHref}
+                className="text-foreground hover:text-apollo-slate font-semibold hover:underline"
+                data-testid={`${testId}-name`}
+              >
+                {row.name}
+              </a>
+            ) : (
+              <span className="font-semibold" data-testid={`${testId}-name`}>
+                {row.name}
+              </span>
+            )}
+          </ScholarHoverCard>
+          {row.orgUnit ? <small className="text-apollo-ink-2 text-xs">{row.orgUnit}</small> : null}
+        </span>
+      }
+      shared={row.shared}
+      sharedAria={`${docs(row.shared)} with ${row.name}`}
+      hot={null}
+      chips={row.groups.map((g) => ({
+        type: g.type,
+        label: g.label,
+        aria: `${g.label} shared with ${row.name}`,
+        panel: docList(g.docs),
+      }))}
+      reviews={
+        row.reviews
+          ? {
+              type: row.reviews.type,
+              label: row.reviews.label,
+              aria: `${row.reviews.label[0]!.toUpperCase()}${row.reviews.label.slice(1)} shared with ${row.name}, not counted`,
+              panel: docList(row.reviews.docs),
+            }
+          : null
+      }
+      example={row.example ? <DocLine line={row.example} /> : null}
+    />
+  );
+}
+
+function SharedList({ spec, q }: { spec: Extract<PanelSpec, { kind: "shared" }>; q: string }) {
   const [shown, setShown] = React.useState(PAGE);
   const needle = q.trim().toLowerCase();
   const list = needle
-    ? spec.people.filter((p) => p.name.toLowerCase().includes(needle))
-    : spec.people;
+    ? spec.rows.filter(
+        (r) => r.name.toLowerCase().includes(needle) || (r.orgUnit ?? "").toLowerCase().includes(needle),
+      )
+    : spec.rows;
   return (
     <>
       <Scroller
         size={Math.min(shown, list.length)}
         more={list.length > shown}
         onMore={() => setShown((n) => n + PAGE)}
-        empty={list.length === 0 ? `No names match “${q.trim()}”.` : null}
+        empty={list.length === 0 ? `No colleagues match “${q.trim()}”.` : null}
       >
-        {list.slice(0, shown).map((p) => (
-          <li key={p.cwid} className={ITEM}>
-            <ScholarHoverCard cwid={p.cwid}>
-              <span>{p.name}</span>
-            </ScholarHoverCard>
-            {p.citing ? (
-              // ponytail: native disclosure, so the count opens exactly the papers it counts.
-              <details className="text-apollo-ink-2 inline">
-                <summary className="inline cursor-pointer hover:underline" data-testid={`bibliometrics-colleague-${p.cwid}`}>
-                  {" "}
-                  · {plural(p.papers, "citing paper", "citing papers")}
-                </summary>
-                <ul className="m-0 mt-1 flex list-none flex-col gap-1 pl-3">
-                  {p.citing.map((x) => (
-                    <li key={x.pmid}>
-                      <a
-                        href={`https://pubmed.ncbi.nlm.nih.gov/${x.pmid}/`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:underline"
-                      >
-                        {htmlToPlainText(x.title, Number.POSITIVE_INFINITY)}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : (
-              <span className="text-apollo-ink-2">
-                {" "}
-                · {plural(p.papers, "citing paper", "citing papers")}
-              </span>
-            )}
+        {list.slice(0, shown).map((r) => (
+          <li key={r.cwid} className="-mx-4">
+            <SharedRow row={r} scholar={spec.scholar} testId="bibliometrics-panel-shared" />
           </li>
         ))}
       </Scroller>
-      <Footer count={countText(list.length, spec.people.length, ["colleague", "colleagues"])}>
+      <Footer count={countText(list.length, spec.rows.length, ["colleague", "colleagues"])}>
         <FooterLink link={spec.link} />
       </Footer>
     </>

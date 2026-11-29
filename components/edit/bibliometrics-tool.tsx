@@ -15,6 +15,7 @@ import {
   CountPanelProvider,
   PaperTitle,
   PanelCount,
+  SharedRow,
   type PanelLink,
   type PanelSpec,
 } from "@/components/edit/bibliometrics-count-panel";
@@ -1408,38 +1409,88 @@ function DownstreamReach({ report: r, reach }: { report: BibliometricsReport; re
           )}
         </tbody>
       </table>
-      {reach?.connections ? <Connections connections={reach.connections} /> : null}
+      {reach?.shared ? <SharedReachBox shared={reach.shared} scholar={r.scholar.name} /> : null}
     </section>
   );
 }
 
-/** "Within WCM": a different kind of reach from the table above (Scholars
- *  colleagues, not documents), so its own group, its count opening who. */
-function Connections({ connections: c }: { connections: NonNullable<ScholarReach["connections"]> }) {
+/** How many of the box's rows show: the rest are in the panel. */
+const SHARED_BOX_ROWS = 3;
+
+/**
+ * "Shared reach at WCM" (report 27's G3, scoped to this scholar): colleagues
+ * who have never co-authored with this scholar whose papers are cited by the
+ * same documents. A different kind of reach from the table above (colleagues,
+ * not documents), so its own box. The colleague count and "See all" open every
+ * row in the panel; the top rows show here, each opening its documents in
+ * place. The report link opens report 27's Shared reach tab on the same list.
+ */
+function SharedReachBox({ shared: s, scholar }: { shared: NonNullable<ScholarReach["shared"]>; scholar: string }) {
+  const n = s.rows.length;
+  const spec: PanelSpec = {
+    kind: "shared",
+    key: "shared",
+    title: plural(n, "colleague with shared reach", "colleagues with shared reach"),
+    note: s.definition,
+    rows: s.rows,
+    scholar,
+    link: { href: s.href, label: "Open in the Downstream reach report" },
+  };
+  const reportLink = (
+    <a href={s.href} className="text-apollo-slate font-medium hover:underline" data-testid="bibliometrics-shared-report">
+      Open in the Downstream reach report
+    </a>
+  );
   return (
-    <div className="mt-2" data-testid="bibliometrics-connections">
-      <h4 className="border-apollo-border-strong border-b-2 px-3 pt-3 pb-1.5 text-[13px] font-semibold tracking-[0.06em] text-[#1f1d1b] uppercase">
-        Within WCM
-      </h4>
-      <p className="px-3 pt-2.5 text-sm" data-testid="bibliometrics-reach-connections">
-        WCM colleagues citing this work who have never co-authored with this scholar:{" "}
-        <PanelCount
-          n={c.colleagues}
-          spec={{
-            kind: "people",
-            key: "connections",
-            title: plural(c.colleagues, "WCM colleague citing this work", "WCM colleagues citing this work"),
-            note: `Never co-authored with this scholar; as first or senior author, each cites this scholar\u2019s first- or senior-author papers in at least ${c.minPapers} papers.`,
-            people: c.people,
-            link: null,
-          }}
-          testId="bibliometrics-connections-count"
-        />
-      </p>
-      <p className="text-apollo-ink-2 px-3 pt-1 text-[13px]">
-        Counted when a colleague, as first or senior author, cites this scholar&rsquo;s first- or senior-author papers in
-        at least {c.minPapers} papers, and the two share no publication.
-      </p>
+    <div className="border-apollo-border mt-4 overflow-hidden rounded-xl border" data-testid="bibliometrics-shared">
+      <div className="flex items-start justify-between gap-4 px-4 pt-3.5 pb-2.5">
+        <div className="min-w-0">
+          <h4 className="m-0 text-[15px] font-semibold">Shared reach at WCM</h4>
+          <p className="text-apollo-ink-2 mt-0.5 max-w-[60ch] text-[12.5px]" data-testid="bibliometrics-shared-definition">
+            {s.definition}
+          </p>
+        </div>
+        {n > 0 ? (
+          <span className="mt-0.5 text-sm whitespace-nowrap">
+            <PanelCount
+              n={n}
+              unit={n === 1 ? "colleague" : "colleagues"}
+              spec={spec}
+              testId="bibliometrics-shared-count"
+            />
+          </span>
+        ) : null}
+      </div>
+      {n === 0 ? (
+        <p
+          className="border-apollo-border text-apollo-ink-2 flex flex-wrap items-baseline justify-between gap-2.5 border-t px-4 py-3 text-[13px]"
+          data-testid="bibliometrics-shared-empty"
+        >
+          <span>
+            {s.tooWide
+              ? "Too many papers are in scope to find shared reach here."
+              : `No colleagues share reach with this scholar at this threshold.`}
+          </span>
+          {reportLink}
+        </p>
+      ) : (
+        <>
+          <div className="border-apollo-border border-t" data-testid="bibliometrics-shared-rows">
+            {s.rows.slice(0, SHARED_BOX_ROWS).map((row) => (
+              <SharedRow key={row.cwid} row={row} scholar={scholar} testId="bibliometrics-shared-row" />
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 text-[13px]">
+            <PanelCount
+              n={n}
+              display={`See all ${n.toLocaleString("en-US")} ${n === 1 ? "colleague" : "colleagues"}`}
+              spec={spec}
+              testId="bibliometrics-shared-see-all"
+            />
+            {reportLink}
+          </div>
+        </>
+      )}
     </div>
   );
 }

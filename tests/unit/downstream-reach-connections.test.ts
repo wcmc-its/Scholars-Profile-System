@@ -1,8 +1,8 @@
-/** The Connections rule (`downstream-reach-connections.ts`) and the one caller
- *  it has left, the Bibliometrics tab's "Within WCM" line: the pairing rule,
- *  the line's count against the list it carries, the flag, access and query
- *  shape. Report 27's Connections tab and sheet were replaced by Shared reach
- *  (`downstream-reach-shared.test.ts`).
+/** The Connections rule (`downstream-reach-connections.ts`): the pairing rule,
+ *  the flag, access and query shape. Report 27's Connections tab and sheet
+ *  were replaced by Shared reach (`downstream-reach-shared.test.ts`), and the
+ *  Bibliometrics tab's "Within WCM" line by its Shared reach box
+ *  (`downstream-reach-entry-shared.test.ts`): nothing calls the loader now.
  *
  *  As in `downstream-reach-report.test.ts`, `$queryRaw` is answered by a small
  *  model of the tables (`answer`), which reads the params of the call being
@@ -16,7 +16,6 @@
  *  Fixture people and papers are invented. */
 import { createElement, type ReactNode } from "react";
 import { cleanup } from "@testing-library/react";
-import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -69,7 +68,6 @@ vi.mock("@/lib/edit/bibliometrics-loader", () => ({ loadBibliometricsReport: vi.
 vi.mock("@/lib/edit/bibliometrics-docx", () => ({ buildBibliometricsDocx: vi.fn() }));
 vi.mock("@/lib/edit/bibliometrics-patents", () => ({ patentReportHref: vi.fn() }));
 
-import { GET as bibliometricsGET } from "@/app/api/edit/bibliometrics/route";
 import { GET as downloadGET } from "@/app/api/edit/reports/downstream-reach/route";
 import { renderDownstreamReachReport } from "@/components/edit/reports/downstream-reach-body";
 import {
@@ -82,10 +80,8 @@ import {
   type ConnectionLink,
   type ReachConnections,
 } from "@/lib/edit/downstream-reach-connections";
-import { loadScholarConnections, loadScholarReach, scholarConnectionsParams } from "@/lib/edit/downstream-reach-entry";
 import {
   parseReachParams,
-  REACH_TYPES,
   resolveReachParams,
   stageKeyOf,
   type ReachParams,
@@ -532,34 +528,9 @@ describe("the SQL", () => {
   });
 });
 
-describe("the Bibliometrics line", () => {
-  it("its number is the length of the list it carries, which it opens in place, and it links nowhere", async () => {
-    for (const cwid of [S, "bbb0002", "hhh0008"]) {
-      cur = await resolveReachParams(scholarConnectionsParams(cwid)!, SUPER);
-      expect(cur).toMatchObject({ view: "publications", people: [cwid], stages: [], from: null, to: null });
-      const line = await loadScholarConnections(cwid, SUPER);
-      expect(line).not.toBeNull();
-      expect(line!.colleagues, cwid).toBe(line!.people.length);
-      expect(line!.colleagues, cwid).toBe(ok(await loadReachConnections(cur)).cited.length);
-      expect(line).not.toHaveProperty("href");
-      // Each colleague's count is the citing papers it opens, each with its title.
-      const listed = ok(await loadReachConnections(cur)).cited;
-      for (const [i, p] of line!.people.entries()) {
-        expect(p.citing, p.cwid).toHaveLength(p.papers);
-        expect(p.citing.map((x) => x.pmid)).toEqual(listed[i].pairs.map((x) => x.citing.pmid));
-        for (const x of p.citing) expect(x.title).toBe(`Paper ${x.pmid}`);
-      }
-    }
-    cur = await resolveReachParams(scholarConnectionsParams(S)!, SUPER);
-    // Every stage and all years: Bea, Gil, Ivy and Ada.
-    expect((await loadScholarConnections(S, SUPER))!.colleagues).toBe(4);
-  });
-});
-
 describe("flag and access", () => {
-  it("with the flag off: no Bibliometrics line, no page, no download, and nothing read", async () => {
+  it("with the flag off: no page, no download, and nothing read", async () => {
     vi.stubEnv("DOWNSTREAM_REACH_REPORT", "off");
-    expect(await loadScholarConnections(S, SUPER)).toBeNull();
     await expect(
       renderDownstreamReachReport({ session: SUPER, searchParams: { view: "shared", person: S }, basePath: "/x" } as unknown as AdminReportProps),
     ).rejects.toThrow();
@@ -567,17 +538,10 @@ describe("flag and access", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("a viewer who cannot open report 27 gets no Bibliometrics line", async () => {
-    expect(await loadScholarConnections(S, ADMIN)).toBeNull();
-    expect(h.queryRaw).not.toHaveBeenCalled();
-  });
-
   it("a unit administrator: only for a scholar inside their units, with colleagues from anywhere", async () => {
     N2_ADMIN();
     expect(await connections(`person=${S}&stage=any`, ADMIN)).toEqual({ status: "unavailable", cwid: S });
     expect(touchesCitations()).toEqual([]);
-    cur = await resolveReachParams(scholarConnectionsParams(S)!, ADMIN);
-    expect(await loadScholarConnections(S, ADMIN)).toBeNull();
     // Bea is in N2; Sam, in N1, cites Bea and is cited by Bea: listed for this viewer as for a superuser (decision 8).
     const c = ok(await connections("person=bbb0002&stage=any", ADMIN));
     expect(c.cited.map((r) => r.cwid)).toContain(S);
@@ -594,34 +558,5 @@ describe("flag and access", () => {
       expect(text).not.toContain("1 = 0");
       expect(values).not.toContain("N2");
     }
-  });
-});
-
-describe("the Bibliometrics tab's request", () => {
-  const get = async (qs: string) => (await bibliometricsGET(new NextRequest(`https://example.org/api/edit/bibliometrics?${qs}`))).json();
-  // The model answers under the Connections line's params (the block's own queries answer the same either way).
-  beforeEach(async () => {
-    cur = await resolveReachParams(scholarConnectionsParams(S)!, SUPER);
-  });
-
-  it("part=reach carries the Connections line beside the block's own lines", async () => {
-    const body = await get(`cwid=${S}&part=reach`);
-    expect(body.reach.lines.map((l: { type: string }) => l.type)).toEqual([...REACH_TYPES]);
-    expect(body.reach.connections.colleagues).toBe(4);
-    expect(body.reach.connections).not.toHaveProperty("href");
-  });
-
-  it("the block's own lines are unchanged by it, and the line is absent where the view would not open", async () => {
-    const withLine = (await get(`cwid=${S}&part=reach`)).reach;
-    expect({ ...withLine, connections: undefined }).toEqual({ ...(await loadScholarReach(S, SUPER)), connections: undefined });
-    // An inactive scholar: the block, no line.
-    const inactive = (await get("cwid=eee0005&part=reach")).reach;
-    expect(inactive.lines.map((l: { type: string }) => l.type)).toEqual([...REACH_TYPES]);
-    expect(inactive).not.toHaveProperty("connections");
-  });
-
-  it("the report request itself runs no Connections query", async () => {
-    await get(`cwid=${S}`).catch(() => null);
-    expect(touchesCitations()).toEqual([]);
   });
 });
