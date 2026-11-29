@@ -32,10 +32,21 @@
  * clinical articles at level `clinical`. Pass 1 moves such a row up when PubMed
  * types it as a guideline, consensus statement or review (`retypedLevel`).
  *
- * Writes only ever add: a document or link is inserted if new and left alone
- * otherwise, so `first_seen_at` is the date we first saw a citation and a
- * short read from a source can drop nothing. Every NCBI call returns a whole
- * answer or throws (ncbi.ts).
+ * Every ranked level is assigned by one classifier, `classifyCitingDoc`
+ * (shape.ts): PubMed types for PubMed documents, the issuer for Bookshelf
+ * books, then the rules decided 2026-11-29 (National Academies meeting records
+ * by `isMeetingRecord`, other workshop proceedings and reporting guidelines are
+ * not counted at all, an AHRQ evidence review is a systematic review, a
+ * guideline that is also a consensus statement is a consensus statement). A
+ * document the rules exclude is never stored, and gets no new links. Rows
+ * stored before the rules are left as they are, apart from pass 1's ordinary
+ * retype and the meeting-record prune below: removing or moving the rest is the
+ * one-off reclassify.ts, run by hand per env, never this ETL.
+ *
+ * Otherwise writes only ever add: a document or link is inserted if new and
+ * left alone otherwise, so `first_seen_at` is the date we first saw a citation
+ * and a short read from a source can drop nothing. Every NCBI call returns a
+ * whole answer or throws (ncbi.ts).
  *
  * // ponytail: nothing else is ever removed. A citation that later disappears at
  * // the source (a corrected reference list, a retyped paper) stays. Add a prune
@@ -65,32 +76,27 @@ import { withEtlRun } from "@/lib/etl-run";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
 import { isMeetingRecord } from "@/lib/citations/issuing-bodies";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
-import { CLINICAL_COUNT_SQL } from "../clinical-citations/shape";
 import { BACKGROUND_TERM, ctgovStudies, referencesTerm } from "./ctgov";
-import { bookshelfCiters, esummary, harvestPmids } from "./ncbi";
+import { bookshelfCiters, esummary } from "./ncbi";
+import { harvestTypeSets, rollup } from "./store";
 import {
-  authorityBodies,
   backgroundRefs,
   bookLocations,
   bookshelfDoc,
+  citingLevel,
   isOwnTrial,
+  newPubmedDoc,
+  pubmedRetype,
   trialDoc,
+  typesOf,
   type BookRecord,
   CITATION_FIELDS,
   pubmedDoc,
   pubmedLevel,
-  retypedLevel,
   type CitingDoc,
+  type Level,
   type PubmedSummary,
 } from "./shape";
-
-/** PubMed publication types behind each level. */
-const TYPE_TERMS = {
-  guideline: "Practice Guideline[pt] OR Guideline[pt]",
-  consensus:
-    "Consensus Statement[pt] OR Consensus Development Conference[pt] OR Consensus Development Conference, NIH[pt]",
-  review: "Systematic Review[pt] OR Meta-Analysis[pt]",
-} as const;
 
 const CITED_BATCH = 500;
 const SUMMARY_BATCH = 200;
@@ -159,13 +165,7 @@ async function saveLinks(links: Array<{ pmid: string; citingDocumentId: number }
 
 /** Pass 1: PubMed-indexed guidelines, consensus statements and reviews. */
 async function pubmedPass(pmids: string[], partial: boolean): Promise<number> {
-  const from = new Date(Date.UTC(1900, 0, 1));
-  const to = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 11, 31));
-  const sets = {
-    guideline: await harvestPmids(TYPE_TERMS.guideline, from, to),
-    consensus: await harvestPmids(TYPE_TERMS.consensus, from, to),
-    review: await harvestPmids(TYPE_TERMS.review, from, to),
-  };
+  const sets = await harvestTypeSets();
   console.log(
     `PubMed sets: ${sets.guideline.size} guidelines, ${sets.consensus.size} consensus statements, ` +
       `${sets.review.size} systematic reviews.`,
@@ -208,10 +208,12 @@ async function pubmedPass(pmids: string[], partial: boolean): Promise<number> {
     (
       await db.write.citingDocument.findMany({
         where: { source: "pubmed" },
-        select: { externalId: true, level: true, journalAbbrev: true },
+        select: { externalId: true, level: true, journalAbbrev: true, title: true },
       })
     ).map((d) => [d.externalId, d]),
   );
+  /** The classifier's level for each citing document, or null when the rules exclude it. */
+  const levelOf = new Map<number, Level | null>();
   const citing = [...new Set(links.map((l) => l[1]))];
   const fresh = citing.filter((p) => !existing.has(String(p)));
   // Rows saved before the citation fields existed. Every PubMed record has a
@@ -221,22 +223,42 @@ async function pubmedPass(pmids: string[], partial: boolean): Promise<number> {
     `${citing.length} distinct citing documents, ${fresh.length} new, ${unfilled.size} missing citation fields.`,
   );
 
+  for (const p of citing) {
+    const stored = existing.get(String(p));
+    if (stored) {
+      levelOf.set(p, citingLevel({ source: "pubmed", title: stored.title, issuingBody: null, types: typesOf(p, sets) }));
+    }
+  }
+
+  // ponytail: a document the rules exclude is never stored, so it is "new"
+  // and its summary is fetched again every run (a few calls a week).
   const docs: CitingDoc[] = [];
   const refill: CitingDoc[] = [];
   for (const batch of chunks([...fresh, ...unfilled], SUMMARY_BATCH)) {
     const summaries = await esummary("pubmed", batch);
     for (const p of batch) {
       const s = summaries.get(String(p));
-      if (s) (unfilled.has(p) ? refill : docs).push(pubmedDoc(p, pubmedLevel(p, sets)!, s as PubmedSummary));
+      if (!s) continue;
+      if (unfilled.has(p)) {
+        refill.push(pubmedDoc(p, pubmedLevel(p, sets)!, s as PubmedSummary));
+        continue;
+      }
+      const doc = newPubmedDoc(p, s as PubmedSummary, typesOf(p, sets));
+      levelOf.set(p, doc ? (doc.level as Level) : null);
+      if (doc) docs.push(doc);
     }
   }
   await backfillCitations(refill);
 
   // A paper indexed as a review can later be typed as a guideline, and one
-  // stored as a clinical article can turn out to be any of the three.
+  // stored as a clinical article can turn out to be any of the three. A row
+  // the rules exclude stays as it is (reclassify.ts removes it, by hand).
   for (const level of ["guideline", "consensus", "review"] as const) {
     const retyped = citing
-      .filter((p) => existing.has(String(p)) && retypedLevel(existing.get(String(p))!.level, pubmedLevel(p, sets)) === level)
+      .filter((p) => {
+        const stored = existing.get(String(p));
+        return stored && pubmedRetype(stored, typesOf(p, sets)) === level;
+      })
       .map(String);
     for (const batch of chunks(retyped, INSERT_BATCH)) {
       await db.write.citingDocument.updateMany({
@@ -249,11 +271,15 @@ async function pubmedPass(pmids: string[], partial: boolean): Promise<number> {
   const ids = await saveDocs("pubmed", docs);
   const added = await saveLinks(
     links.flatMap(([cited, citingPmid]) => {
-      const id = ids.get(String(citingPmid));
+      const id = levelOf.get(citingPmid) ? ids.get(String(citingPmid)) : undefined;
       return id ? [{ pmid: String(cited), citingDocumentId: id }] : [];
     }),
   );
-  console.log(`PubMed pass: ${docs.length} documents added, ${added} links added.`);
+  const excluded = citing.filter((p) => levelOf.has(p) && !levelOf.get(p)).length;
+  console.log(
+    `PubMed pass: ${docs.length} documents added, ${added} links added; ` +
+      `${excluded} citing documents left out by the rules.`,
+  );
   return added;
 }
 
@@ -457,14 +483,14 @@ async function trialsPass(pmids: string[], partial: boolean): Promise<number> {
   return added;
 }
 
-/** Step 4: recompute the rollup columns from the link tables. */
 /** Meeting records may stop at this share of the National Academies documents. */
 const MEETING_PRUNE_MAX_PCT = 40;
 
 /**
  * Deletes the stored National Academies meeting records (`isMeetingRecord`)
- * and, by cascade, their links. The same title rule as pass 2, in code, over
- * the Academies' documents only (about 900 titles).
+ * and, by cascade, their links. The same title rule as pass 2 (the
+ * classifier's "meeting-record"), in code, over the Academies' documents only
+ * (about 900 titles). The backfill (reclassify.ts) leaves these to this prune.
  */
 async function pruneMeetingRecords(): Promise<number> {
   const docs = await db.write.citingDocument.findMany({
@@ -477,73 +503,6 @@ async function pruneMeetingRecords(): Promise<number> {
   const { count } = await db.write.citingDocument.deleteMany({ where: { id: { in: ids } } });
   console.log(`Pruned ${count} National Academies meeting records (proceedings, workshops, symposia) and their links.`);
   return count;
-}
-
-async function rollup(): Promise<void> {
-  // Only rows whose counts changed are written. `<=>` is the NULL-safe equal:
-  // the newest citing year is NULL for a paper nothing cites. A trial is not a
-  // ranked level: it has its own count, and its year never reaches
-  // `latest_citing_year`, which report 24 sorts on. Own trials are not counted.
-  // Nor is a patent: `patent_family_count` is distinct inventions, since a patent
-  // document's dedup key is its family (etl/patent-citations, which loads them
-  // and keeps this one column current between weekly runs). Nor is a clinical
-  // article: `clinical_cite_count` is the same expression etl/clinical-citations
-  // writes, recomputed here because pass 1 can move a clinical row up a level.
-  const counts = await db.write.$executeRaw`
-    UPDATE publication p
-      LEFT JOIN (
-        SELECT l.pmid,
-               COUNT(DISTINCT CASE WHEN d.level = 'authority' THEN d.dedup_key END) AS a,
-               COUNT(DISTINCT CASE WHEN d.level = 'guideline' THEN d.dedup_key END) AS g,
-               COUNT(DISTINCT CASE WHEN d.level = 'consensus' THEN d.dedup_key END) AS c,
-               COUNT(DISTINCT CASE WHEN d.level = 'review' THEN d.dedup_key END) AS r,
-               COUNT(DISTINCT CASE WHEN d.level = 'trial'
-                     AND COALESCE(JSON_CONTAINS(l.evidence, 'true', '$.ownTrial'), 0) = 0 THEN d.dedup_key END) AS t,
-               COUNT(DISTINCT CASE WHEN d.level = 'patent' THEN d.dedup_key END) AS pf,
-               ${CLINICAL_COUNT_SQL} AS cc,
-               MAX(CASE WHEN d.level IN ('authority', 'guideline', 'consensus', 'review') THEN d.year END) AS y
-          FROM publication_citing_document l
-          JOIN citing_document d ON d.id = l.citing_document_id
-         GROUP BY l.pmid
-      ) x ON x.pmid = p.pmid
-       SET p.authority_count = COALESCE(x.a, 0), p.guideline_count = COALESCE(x.g, 0),
-           p.consensus_count = COALESCE(x.c, 0), p.review_count = COALESCE(x.r, 0),
-           p.latest_citing_year = x.y, p.trial_count = COALESCE(x.t, 0),
-           p.patent_family_count = COALESCE(x.pf, 0), p.clinical_cite_count = COALESCE(x.cc, 0)
-     WHERE p.authority_count <> COALESCE(x.a, 0) OR p.guideline_count <> COALESCE(x.g, 0)
-        OR p.consensus_count <> COALESCE(x.c, 0) OR p.review_count <> COALESCE(x.r, 0)
-        OR NOT (p.latest_citing_year <=> x.y) OR p.trial_count <> COALESCE(x.t, 0)
-        OR p.patent_family_count <> COALESCE(x.pf, 0) OR p.clinical_cite_count <> COALESCE(x.cc, 0)`;
-
-  const authority = await db.write.publicationCitingDocument.findMany({
-    where: { citingDocument: { level: "authority" } },
-    select: { pmid: true, citingDocument: { select: { issuingBody: true, dedupKey: true } } },
-  });
-  const byPmid = new Map<string, Map<string, string>>(); // pmid -> dedupKey -> body
-  for (const a of authority) {
-    const m = byPmid.get(a.pmid) ?? new Map<string, string>();
-    m.set(a.citingDocument.dedupKey, a.citingDocument.issuingBody ?? "");
-    byPmid.set(a.pmid, m);
-  }
-  const current = new Map(
-    (
-      await db.write.publication.findMany({
-        where: { OR: [{ pmid: { in: [...byPmid.keys()] } }, { authorityBodies: { not: Prisma.DbNull } }] },
-        select: { pmid: true, authorityBodies: true },
-      })
-    ).map((p) => [p.pmid, JSON.stringify(p.authorityBodies)]),
-  );
-  let bodies = 0;
-  for (const [pmid, was] of current) {
-    const now = byPmid.has(pmid) ? authorityBodies([...byPmid.get(pmid)!.values()]) : null;
-    if (JSON.stringify(now) === was) continue;
-    await db.write.publication.updateMany({
-      where: { pmid },
-      data: { authorityBodies: now ?? Prisma.DbNull },
-    });
-    bodies++;
-  }
-  console.log(`Rollup: ${counts} publications' counts and ${bodies} publications' authority bodies updated.`);
 }
 
 async function main(): Promise<number> {
