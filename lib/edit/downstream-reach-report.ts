@@ -81,6 +81,7 @@ import { trialDisplay } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
 import { NO_STAGE_LABEL, STAGE_NOT_LOW } from "@/lib/edit/article-count-report";
 import { parseRep } from "@/lib/edit/patent-citations-report";
+import { personFilterSql } from "@/lib/edit/person-filter";
 import {
   citationParamReader,
   DEFAULT_FROM,
@@ -94,6 +95,7 @@ import {
   pubYearCriteria,
   pubYearSql,
   searchPublications,
+  viewerScopeSql,
   whoChips,
   whoCriteria,
   yearSpan,
@@ -423,8 +425,13 @@ export type ReachParams = WhoParams & {
   ctypes: ReachType[];
   /** `own=in`: count the authors' own work too. Off by default. */
   includeOwn: boolean;
-  /** `area`: a research area (topic id); null = any. */
-  area: string | null;
+  /** `area`, repeated: research areas (topic ids); a paper matches if it is
+   *  in ANY of them. Empty = any. An old link's single `area` is a list of one. */
+  areas: string[];
+  /** `inst`: the scholar's primary affiliation (an institution code, the
+   *  `inst:` unit without its prefix), ANDed with the other people filters;
+   *  null = any. An old link's `unit=inst:CODE` is read as this. */
+  inst: string | null;
   /** `pmid`: one paper only (a Publications cell's link into Citing documents). */
   pmid: string | null;
   /** `doc`: papers cited by each of these citing documents (their ids). */
@@ -519,6 +526,17 @@ const OK_WYEAR = Prisma.sql`ok.wyear`;
 const okWindowCol = (p: Pick<ReachParams, "window" | "basis">): Prisma.Sql =>
   p.window === null ? Prisma.empty : Prisma.sql`, MAX(${windowPaperYear(p, "p")}) AS wyear`;
 
+/** Research areas one URL can carry (report 26's cap). */
+export const MAX_REACH_AREAS = 50;
+/** The rail's "All" box on Person type: every type ticked is no filter, as
+ *  the full list of types is the facet's, not a constant the parser knows. */
+export const TYPE_ANY = "any";
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+/** A primary-affiliation code: report 26's rule, since codes can hold a space
+ *  (`primary_org_code` is VarChar(32)). */
+const INST_RE = /^[A-Za-z0-9 _-]{1,32}$/;
+const INST_PREFIX = "inst:";
+
 /** View state, not filters: a URL with nothing else is bare. */
 const VIEW_KEYS = new Set(["view", "sort", "order", "dsort", "psort", "q", "page", "show", "with", "dir", "cby", "grp", "rev"]);
 
@@ -532,16 +550,33 @@ const VIEW_KEYS = new Set(["view", "sort", "order", "dsort", "psort", "q", "page
  *
  * `own` is the rail's hidden-plus-checkbox pair: the form always sends `in`,
  * and the ticked "Leave out the authors' own work" box adds `out`, which wins.
+ * Every author position ticked, or Person type's "All" box (`type=any`), is
+ * no filter, as every stage is. `area` repeats (any of them); `inst` is one,
+ * and an old link's `unit=inst:CODE` becomes it.
  */
 export function parseReachParams(sp: URLSearchParams): ReachParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
-  const { among, one, range, types, units, people, positions, basis, q, page } = citationParamReader(sp);
+  const { among, one, range, types: typesGiven, units: unitsGiven, people, positions: positionsGiven, basis, q, page } =
+    citationParamReader(sp);
   const [from, to] = range("from", "to");
   // Every option ticked is the same as no filter (spec E2): one URL, no chips.
   const full = <T>(xs: T[], all: readonly T[]): T[] => (xs.length === all.length ? [] : xs);
   const stages = full(among("stage", STAGE_KEYS), STAGE_KEYS);
+  const positions = full(positionsGiven, Object.keys(POSITION_LABEL) as Position[]);
+  const types = typesGiven.includes(TYPE_ANY) ? [] : typesGiven;
+  // The primary affiliation is its own filter (ANDed); an old link's
+  // `unit=inst:CODE` is read as it, and no `inst:` stays among the units.
+  // That changes what an old link means, in three ways: an institution beside
+  // a unit used to be ORed with it and is now ANDed; only the first of several
+  // institutions is kept; and an institution alone no longer shows the D3
+  // baseline, which keeps the affiliation and would equal the selection.
+  // Accepted: the report has only run on staging (`DOWNSTREAM_REACH_REPORT`
+  // is off in production), so no long-lived link carries the old reading.
+  const units = unitsGiven.filter((u) => !u.startsWith(INST_PREFIX));
+  const legacyInsts = unitsGiven.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
+  const inst = [sp.get("inst")?.trim() ?? "", ...legacyInsts.map((c) => c.trim())].find((c) => INST_RE.test(c)) ?? null;
   const own = sp.getAll("own");
-  const area = sp.get("area")?.trim() ?? "";
+  const areas = [...new Set(sp.getAll("area").map((a) => a.trim()))].filter((a) => ID_RE.test(a)).slice(0, MAX_REACH_AREAS);
   const pmid = sp.get("pmid")?.trim() ?? "";
   const withCwid = sp.get("with")?.trim() ?? "";
   const docs = [...new Set(sp.getAll("doc").map((v) => (/^[1-9]\d{0,9}$/.test(v) ? Number(v) : 0)))]
@@ -581,7 +616,8 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
         : [...DEFAULT_STAGES],
     ctypes,
     includeOwn: own.includes("in") && !own.includes("out"),
-    area: /^[A-Za-z0-9_-]{1,128}$/.test(area) ? area : null,
+    areas,
+    inst,
     pmid: !connections && /^\d{1,16}$/.test(pmid) ? pmid : null,
     docs: connections ? [] : docs,
     // A cited-by or group filter lists its own papers, so it wins over `show=all`.
@@ -619,7 +655,8 @@ export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}
   for (const s of x.stages) q.append("stage", s);
   for (const t of x.ctypes) q.append("ctype", t);
   if (x.includeOwn) q.set("own", "in");
-  if (x.area) q.set("area", x.area);
+  for (const a of x.areas) q.append("area", a);
+  if (x.inst) q.set("inst", x.inst);
   if (x.window !== null && x.view !== "connections") q.set("win", String(x.window));
   q.set("basis", x.basis);
   for (const k of ["from", "to"] as const) if (x[k] !== null) q.set(k, String(x[k]));
@@ -875,19 +912,28 @@ function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, r
 /** The paper's own filters, as conditions on `p` (`publication`): years,
  *  stage and research area. What the Connections view applies to the cited
  *  paper (`downstream-reach-connections.ts`). */
-export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "area">): Prisma.Sql {
+export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "areas">): Prisma.Sql {
   return Prisma.sql`${pubYearSql(p)}
        ${stageSql(p.stages)}
        ${
-         p.area
-           ? Prisma.sql`AND p.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id = ${p.area} AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
+         p.areas.length > 0
+           ? Prisma.sql`AND p.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id IN (${Prisma.join(p.areas)}) AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
            : Prisma.empty
        }`;
 }
 
+/** The primary affiliation, on a `scholar` alias: report 26's clause, ANDed
+ *  with the rest of the people filters. */
+export const reachInstSql = (p: Pick<ReachParams, "inst">, scholar = "s"): Prisma.Sql =>
+  p.inst ? personFilterSql({ types: [], unitValues: [`${INST_PREFIX}${p.inst}`] }, { scholar }) : Prisma.empty;
+
+/** The authorship half of the scope (`policyScopeSql`, on `pa` and `s`), and
+ *  the primary affiliation. */
+const reachScopeSql = (p: ReachParams): Prisma.Sql => Prisma.sql`${policyScopeSql(p)} ${reachInstSql(p)}`;
+
 /** Which publications are in scope, as conditions on `p` (`publication`):
  *  years, stage, research area, one paper, and the citing-document filters.
- *  The authorship half of the scope is `policyScopeSql`. */
+ *  The authorship half of the scope is `reachScopeSql`. */
 export function reachPubSql(p: ReachParams): Prisma.Sql {
   const docs =
     p.docs.length === 0
@@ -954,7 +1000,7 @@ function okSql(p: ReachParams, opts: { cited?: Prisma.Sql; cols?: Prisma.Sql } =
               FROM publication p
               JOIN publication_author pa ON pa.pmid = p.pmid
               JOIN scholar s ON s.cwid = pa.cwid
-             WHERE ${opts.cited ? Prisma.sql`${opts.cited} AND` : Prisma.empty} ${policyScopeSql(p)}
+             WHERE ${opts.cited ? Prisma.sql`${opts.cited} AND` : Prisma.empty} ${reachScopeSql(p)}
                ${reachPubSql(p)}
              GROUP BY p.pmid) ok`;
 }
@@ -1011,7 +1057,7 @@ export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]>
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE ${citedSql(ROLLUP_COL, REACH_TYPES)}
-       AND ${policyScopeSql(p)}
+       AND ${reachScopeSql(p)}
        ${reachPubSql(p)}
      GROUP BY p.pmid`
     : await db.read.$queryRaw<Row[]>`
@@ -1100,9 +1146,9 @@ export function sortReachPublications<T extends ReachPubCounts>(
 /** The baseline's params: every filter but research area and org unit, so it
  *  answers "is this area or unit above or below the rest?" The viewer's own
  *  scope stays: a unit administrator's baseline is their units, not WCM. */
-export const reachBaselineParams = (p: ReachParams): ReachParams => ({ ...p, area: null, units: [] });
+export const reachBaselineParams = (p: ReachParams): ReachParams => ({ ...p, areas: [], units: [] });
 /** Shown only when it differs from the selection: a research area or unit is set. */
-export const hasReachBaseline = (p: Pick<ReachParams, "area" | "units">): boolean => p.area !== null || p.units.length > 0;
+export const hasReachBaseline = (p: Pick<ReachParams, "areas" | "units">): boolean => p.areas.length > 0 || p.units.length > 0;
 
 /** `reach`: the baseline's first reach group (the headline's rule, spec F1). */
 export type ReachBaseline = { reach: number; scope: number };
@@ -1122,9 +1168,14 @@ export async function loadReachBaseline(p: ReachParams): Promise<ReachBaseline |
 export const reachShare = (cited: number, scope: number): string =>
   `${scope > 0 ? Math.round((cited / scope) * 100) : 0}%`;
 
-/** Whose baseline it is: WCM for a viewer who sees everyone, their units otherwise. */
-export const reachBaselineLabel = (p: Pick<ReachParams, "scope">): string =>
-  p.scope === null ? "WCM overall" : "All your units";
+/** Whose baseline it is: WCM for a viewer who sees everyone, their units
+ *  otherwise. The baseline keeps the primary affiliation (`reachBaselineParams`),
+ *  so the label names it when one is set. */
+export const reachBaselineLabel = (p: Pick<ReachParams, "scope" | "inst">): string => {
+  const inst = p.inst ? institutionDisplayName(p.inst) : null;
+  if (p.scope === null) return inst ? `${inst} overall` : "WCM overall";
+  return inst ? `All your units at ${inst}` : "All your units";
+};
 
 /** Every publication in scope, cited or not: the headline's "of N".
  *  The same scope as `loadScopePage`, which lists them.
@@ -1157,7 +1208,7 @@ export async function loadScopeByYear(p: ReachParams): Promise<Map<number, numbe
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(p)}
+     WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}
      GROUP BY p.year`;
   return new Map(raw.filter((r) => r.y != null).map((r) => [Number(r.y), Number(r.n)]));
@@ -1172,9 +1223,33 @@ export async function loadScopeTotal(p: ReachParams): Promise<number> {
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(p)}
+     WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}`;
   return Number(raw[0]?.n ?? 0);
+}
+
+/** One Person type-ahead match (spec E4). */
+export type ReachScholarMatch = { cwid: string; name: string; title: string | null; department: string | null };
+
+/** The Person type-ahead for a unit-scoped viewer: report 26's match
+ *  (`lookupScholars`: up to 8 active scholars by exact CWID or a name
+ *  containing `q`, by name), cut to the viewer's units (`viewerScopeSql`), so
+ *  no scholar outside them is read or returned. The Connections tab's gate
+ *  (`scholarSql`) applies the same clause. */
+export async function lookupScopedReachScholars(q: string, p: Pick<ReachParams, "scope">): Promise<ReachScholarMatch[]> {
+  if (q.length < 2) return [];
+  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = await db.read.$queryRaw<
+    { cwid: string; preferred_name: string; primary_title: string | null; primary_department: string | null }[]
+  >`
+    SELECT s.cwid, s.preferred_name, s.primary_title, s.primary_department
+      FROM scholar s
+     WHERE s.deleted_at IS NULL AND s.status = 'active'
+       AND (s.cwid = ${q.toLowerCase()} OR s.preferred_name LIKE ${like})
+       ${viewerScopeSql(p)}
+     ORDER BY s.preferred_name
+     LIMIT 8`;
+  return rows.map((r) => ({ cwid: r.cwid, name: r.preferred_name, title: r.primary_title, department: r.primary_department }));
 }
 
 /** One page of every publication in scope, newest first (`show=all`). Paged in
@@ -1207,7 +1282,7 @@ export async function loadScopePage(
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(p)}
+     WHERE ${reachScopeSql(p)}
        ${reachPubSql(p)}
        ${uncited ? notCitedSql(p) : Prisma.empty}
      GROUP BY p.pmid
@@ -1337,8 +1412,8 @@ export type ReachPubRow = ReachPubCounts &
 
 /** Whether a filter picks the authors (spec F3): person, person type, or a
  *  unit (org unit, center, primary institution). */
-export const picksAuthors = (p: Pick<ReachParams, "people" | "types" | "units">): boolean =>
-  p.people.length > 0 || p.types.length > 0 || p.units.length > 0;
+export const picksAuthors = (p: Pick<ReachParams, "people" | "types" | "units" | "inst">): boolean =>
+  p.people.length > 0 || p.types.length > 0 || p.units.length > 0 || p.inst !== null;
 
 /** Per PMID, the authors whose authorship matches the filters: the scope's own
  *  authorship test (`policyScopeSql`), so exactly the authors that put each
@@ -1351,7 +1426,7 @@ export async function loadMatchedAuthors(p: ReachParams, pmids: readonly string[
       FROM publication_author pa
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE pa.pmid IN (${Prisma.join([...pmids])})
-       AND ${policyScopeSql(p)}`;
+       AND ${reachScopeSql(p)}`;
   for (const r of raw) out.set(r.pmid, [...(out.get(r.pmid) ?? []), r.cwid]);
   return out;
 }
@@ -1506,7 +1581,7 @@ export async function loadReachPeople(
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql({ ...p, positions })}
+     WHERE ${reachScopeSql({ ...p, positions })}
        ${reachPubSql(p)}
      GROUP BY ${PERSON_COLS}
     HAVING COUNT(CASE WHEN ${cited} THEN 1 END) >= ${MIN_REACH_PAPERS}`;
@@ -1518,7 +1593,7 @@ export async function loadReachPeople(
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql({ ...p, positions })}
+     WHERE ${reachScopeSql({ ...p, positions })}
        ${reachPubSql(p)}
      GROUP BY ${PERSON_COLS}`,
       // Only the authorships of papers with a link at all: the rest add to
@@ -1529,7 +1604,7 @@ export async function loadReachPeople(
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE EXISTS (SELECT 1 FROM publication_citing_document l WHERE l.pmid = p.pmid)
-       AND ${policyScopeSql({ ...p, positions })}
+       AND ${reachScopeSql({ ...p, positions })}
        ${reachPubSql(p)}`,
     ]);
     const byPmid = new Map(listedFor(listed, types).map((r) => [r.pmid, r]));
@@ -2104,8 +2179,15 @@ export function reachChips(
   if (p.window !== null) {
     chips.push({ group: "Cited within", value: `${p.window} years of publication`, removeQuery: qs({ window: null }) });
   }
-  if (p.area) {
-    chips.push({ group: "Research area", value: areaLabel.get(p.area) ?? p.area, removeQuery: qs({ area: null }) });
+  for (const a of p.areas) {
+    chips.push({ group: "Research area", value: areaLabel.get(a) ?? a, removeQuery: qs({ areas: p.areas.filter((x) => x !== a) }) });
+  }
+  if (p.inst) {
+    chips.push({
+      group: "Primary affiliation",
+      value: unitLabel.get(`${INST_PREFIX}${p.inst}`) ?? institutionDisplayName(p.inst),
+      removeQuery: qs({ inst: null }),
+    });
   }
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
   if (published) chips.push({ group: "Published", value: published, removeQuery: qs({ from: null, to: null }) });
@@ -2174,6 +2256,7 @@ export function describeReachCriteria(
     ["Report", "27. Downstream reach"],
     ["Generated", generatedAt.toISOString()],
     ...whoCriteria(p, labels),
+    ["Primary affiliation", p.inst ? (labels.get(`${INST_PREFIX}${p.inst}`) ?? institutionDisplayName(p.inst)) : "All"],
     ...pubYearCriteria(p),
     ["Translational stage of the cited paper", list(p.stages.map(stageKeyLabel))],
     ["Citing type", list(p.ctypes.map((t) => REACH_TYPE_LABEL[t]))],
@@ -2184,7 +2267,12 @@ export function describeReachCriteria(
         ? "Any time"
         : `${reachWindowLabel(p.window)} of publication: a citing document counts only if dated no later than the paper's year plus ${p.window}, and papers published after ${reachWindowCutoff(p)} are left out (too young for the whole window), as are papers with no publication year`,
     ],
-    ["Research area", p.area ? (areaLabel.get(p.area) ?? p.area) : "All"],
+    [
+      "Research area",
+      p.areas.length > 1
+        ? `Any of: ${list(p.areas.map((a) => areaLabel.get(a) ?? a))}`
+        : list(p.areas.map((a) => areaLabel.get(a) ?? a)),
+    ],
     ["Paper (PMID)", p.pmid ?? "All"],
     [
       "Cited by (citing document)",

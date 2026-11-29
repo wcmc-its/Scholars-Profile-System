@@ -275,7 +275,7 @@ describe("report 27 page", () => {
     const view = await page({ area: "area_a", unit: "dept:N1", basis: "cy" });
     const base = view.getByTestId("downstream-reach-baseline");
     expect(base.textContent).toBe("WCM overall: 31% (3,100 of 10,000)");
-    const links = reachLinks({ ...paramsOf("area=area_a&unit=dept:N1&basis=cy"), area: null, units: [] });
+    const links = reachLinks({ ...paramsOf("area=area_a&unit=dept:N1&basis=cy"), areas: [], units: [] });
     const [n, m] = within(base).getAllByRole("link");
     // The headline's rule: the first reach group.
     expect([n.getAttribute("href"), m.getAttribute("href")]).toEqual([`${BASE}?${links.group("reach")}`, `${BASE}?${links.scope()}`]);
@@ -979,16 +979,18 @@ describe("report 27 page", () => {
     );
   });
 
-  it("the Person facet with nobody ticked is its note alone, not an empty list under a search box", async () => {
+  it("the Person box with nobody chosen is the type-ahead alone: no tag, no person sent", async () => {
     const view = await page();
     const person = within(view.getAllByTestId("downstream-reach-rail")[0]).getByTestId("downstream-reach-person");
-    expect(person.querySelector("input")).toBeNull();
-    expect(person.textContent).not.toContain("No matches.");
-    expect(person.textContent).toContain("Pick a person from the People tab");
+    expect(within(person).getByRole("combobox", { name: "Person" })).toBeTruthy();
+    expect(within(person).queryAllByTestId("downstream-reach-person-tag")).toHaveLength(0);
+    expect(person.querySelector('input[name="person"]')).toBeNull();
+    // The box itself is not a filter: it has no name, so the form never sends what is typed.
+    expect(within(person).getByRole("combobox").getAttribute("name")).toBeNull();
   });
 
   it("the rail: citing type, own work, stage and research area, and no counts beside any option", async () => {
-    const view = await page({ person: ["abc1001"], basis: "cy" });
+    const view = await page({ person: ["abc1001"], area: ["area_a"], basis: "cy" });
     const rail = within(view.getAllByTestId("downstream-reach-rail")[0]);
     const boxes = (testId: string) =>
       [...rail.getByTestId(testId).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((i) => [i.name, i.value, i.checked]);
@@ -1000,8 +1002,8 @@ describe("report 27 page", () => {
       ["ctype", "policy", true],
       ["ctype", "review", true],
       ["ctype", "patent", true],
-      ["own", "out", true],
     ]);
+    expect(rail.getByTestId<HTMLInputElement>("downstream-reach-own").checked).toBe(true);
     expect(boxes("downstream-reach-stage")).toEqual([
       ["", "on", false],
       ["stage", "T0", true],
@@ -1010,23 +1012,37 @@ describe("report 27 page", () => {
       ["stage", "T3-4", false],
       ["stage", "none", false],
     ]);
+    // Author position and person type are checkbox groups too, all ticked when unfiltered.
+    expect(boxes("downstream-reach-position")).toEqual([
+      ["", "on", true],
+      ["pos", "first", true],
+      ["pos", "last", true],
+      ["pos", "middle", true],
+    ]);
+    // Person type's "All" box is sent while ticked: the parser cannot know every type.
+    expect(boxes("downstream-reach-person-type")).toEqual([
+      ["type", "any", true],
+      ["type", "full_time_faculty", true],
+    ]);
     const form = rail.getByTestId("downstream-reach-filters");
     const hidden = (name: string) =>
       [...form.querySelectorAll<HTMLInputElement>(`input[type="hidden"][name="${name}"]`)].map((i) => i.value);
     // The submitted form says so: no stage ticked is every stage, and own work is in unless the box is ticked.
     expect(hidden("stage")).toEqual(["any"]);
     expect(hidden("own")).toEqual(["in"]);
-    expect(form.querySelector<HTMLSelectElement>('select[name="area"]')!.textContent).toContain("Example area");
-    // A ticked person is named, never shown as a bare CWID.
-    expect(rail.getByTestId("downstream-reach-person").textContent).toContain("Example Person");
-    // The facet lists only ticked people, so it offers no search box that could find nobody.
-    expect(within(rail.getByTestId("downstream-reach-person")).queryByRole("searchbox")).toBeNull();
-    expect(rail.getByTestId("downstream-reach-person").textContent).not.toContain("No matches.");
+    // A chosen person and research area are tags, sent as hidden inputs.
+    expect(hidden("person")).toEqual(["abc1001"]);
+    expect(hidden("area")).toEqual(["area_a"]);
+    // A chosen person is named, never shown as a bare CWID, and can be removed.
+    const person = rail.getByTestId("downstream-reach-person");
+    expect(within(person).getByTestId("downstream-reach-person-tag").textContent).toBe("Example Person");
+    expect(within(person).getByRole("button", { name: "Remove Example Person" })).toBeTruthy();
+    expect(within(rail.getByTestId("downstream-reach-area")).getByTestId("downstream-reach-area-tag").textContent).toBe("Example area");
     // No number beside any option: units and person types carry counts on reports 24 and 25.
-    expect(rail.getByTestId("downstream-reach-org-unit").textContent).toContain("Department of Examples");
-    expect(rail.getByTestId("downstream-reach-org-unit").textContent).not.toMatch(/\d/);
-    expect(rail.getByTestId("downstream-reach-person-type").textContent).not.toMatch(/\d/);
-    expect(rail.getByTestId("downstream-reach-ctype").textContent).not.toMatch(/\d/);
+    // (The stage group's digits are stage names: T0, T3-4.)
+    for (const id of ["org-unit", "person-type", "ctype", "position", "area"]) {
+      expect(rail.getByTestId(`downstream-reach-${id}`).textContent, id).not.toMatch(/\d/);
+    }
   });
 
   it("own work included: the box is unticked and the scope line says so", async () => {
