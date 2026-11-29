@@ -990,8 +990,7 @@ function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, r
 }
 
 /** The paper's own filters, as conditions on `p` (`publication`): years,
- *  stage and research area. What the Bibliometrics Connections line applies to the cited
- *  paper (`downstream-reach-connections.ts`). */
+ *  stage and research area. */
 export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "areas">): Prisma.Sql {
   return Prisma.sql`${pubYearSql(p)}
        ${stageSql(p.stages)}
@@ -2387,7 +2386,7 @@ export const REACH_TYPE_DEFINITION: Record<ReachType, string> = {
   clinical: "Clinical articles that cite the paper (NIH iCite's clinical flag), one per article.",
   trial: "ClinicalTrials.gov registrations that cite the paper, one per trial however many records carry it.",
   policy:
-    "Health-authority documents (NCBI Bookshelf: National Academies, AHRQ, NICE, WHO, CDC), clinical guidelines and consensus statements (PubMed) that cite the paper.",
+    "Health-authority documents (NCBI Bookshelf: National Academies, not their workshop proceedings; AHRQ, NICE, WHO, CDC), clinical guidelines and consensus statements (PubMed) that cite the paper.",
   review: "PubMed systematic reviews and meta-analyses that cite the paper.",
   patent: "US patents that cite the paper (Reliance on Science), one per invention: related patents are one.",
 };

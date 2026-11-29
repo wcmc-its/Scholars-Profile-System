@@ -18,7 +18,7 @@
  * Server-only (`@/lib/db`, through the report's loader).
  */
 import { db } from "@/lib/db";
-import { MIN_CONNECTION_PAPERS, loadReachConnections } from "@/lib/edit/downstream-reach-connections";
+import type { BibliometricsDocLine } from "@/lib/edit/bibliometrics";
 import {
   canViewDownstreamReachReport,
   loadReach,
@@ -30,12 +30,25 @@ import {
   REACH_TYPES,
   reachLinks,
   reachQueryString,
+  reachTypeCount,
   resolveReachParams,
+  tickedTypes,
   type ReachParams,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
+import {
+  listSharedPairs,
+  loadSharedPage,
+  loadSharedReach,
+  sharedReachDefinition,
+  sharedReachPapers,
+  sharedReachTooWide,
+  type SharedDoc,
+} from "@/lib/edit/downstream-reach-shared";
+import { viewerScopeSql } from "@/lib/edit/policy-citations-report";
 import type { PortfolioParams } from "@/lib/edit/translational-portfolio-report";
 import { Prisma } from "@/lib/generated/prisma/client";
+import { profilePath } from "@/lib/profile-url";
 
 type SessionLike = Parameters<typeof canViewDownstreamReachReport>[0];
 
@@ -74,20 +87,9 @@ export type ScholarReach = {
   lines: ScholarReachLine[];
   /** What the block counts, in the words the tab shows. */
   note: string;
-  /** "Colleagues citing this work who have never co-authored with this
-   *  scholar" (`loadScholarConnections`);
-   *  absent when the viewer gets no such line. */
-  connections?: ScholarConnections;
-};
-
-export type ScholarConnections = {
-  /** Rows of the Connections view's "Cite S's work" list. */
-  colleagues: number;
-  /** Those colleagues, as the view orders them, with their citing papers:
-   *  `papers` is `citing.length`, and opens `citing` in place. */
-  people: Array<{ cwid: string; name: string; papers: number; citing: Array<{ pmid: string; title: string }> }>;
-  /** The minimum of citing papers, for the rule the tab states. */
-  minPapers: number;
+  /** The Shared reach box (`loadScholarSharedReach`); absent when the viewer
+   *  gets no box. */
+  shared?: ScholarSharedReach;
 };
 
 /** The block's scope, stated: it is what every link in it carries. */
@@ -129,55 +131,162 @@ export async function loadScholarReach(cwid: string, session: SessionLike): Prom
   return { lines, note: SCHOLAR_REACH_NOTE };
 }
 
-/** The Connections line's scope: the block's own (one scholar of any person
- *  type, every stage, all years). */
-export function scholarConnectionsParams(cwid: string): ReachParams | null {
-  return expressible({ ...base(), types: [], people: [cwid], stages: [], from: null, to: null });
+// ---------------------------------------------------------------------------
+// The Bibliometrics tab's Shared reach box
+// ---------------------------------------------------------------------------
+
+/** One of the two scholars' papers a shared document cites. */
+export type ScholarSharedPaper = { pmid: string; title: string };
+
+/** A shared document in report 27's line format (the tab's `DocLine`), with
+ *  the papers it cites by this scholar (`mine`) and by the colleague. */
+export type ScholarSharedDoc = BibliometricsDocLine & {
+  key: string;
+  mine: ScholarSharedPaper[];
+  theirs: ScholarSharedPaper[];
+};
+
+/** A type chip: "2 trials", or "also 3 systematic reviews"; `docs.length` is
+ *  its number. */
+export type ScholarSharedGroup = { type: ReachType; label: string; docs: ScholarSharedDoc[] };
+
+/** One colleague, as a row of report 27's Shared reach tab lists the pair. */
+export type ScholarSharedRow = {
+  cwid: string;
+  name: string;
+  orgUnit: string | null;
+  /** Their public profile. */
+  profileHref: string | null;
+  /** Shared documents of the counted types: the chips' documents together. */
+  shared: number;
+  /** The counted types the two share, in report 27's type order. */
+  groups: ScholarSharedGroup[];
+  /** Shared systematic reviews: shown, never counted. */
+  reviews: ScholarSharedGroup | null;
+  /** Report 27's example pick (spec C). */
+  example: ScholarSharedDoc | null;
+};
+
+export type ScholarSharedReach = {
+  /** Report 27's G3 definition, the threshold and the scope it is counted over. */
+  definition: string;
+  minShared: number;
+  /** Every colleague at the threshold, in report 27's order: the colleague
+   *  count is `rows.length`; the box shows the first three. Empty when
+   *  `tooWide`. */
+  rows: ScholarSharedRow[];
+  /** Report 27's guard refused the selection (`sharedReachTooWide`): no
+   *  colleague is counted, and the box says so. */
+  tooWide: boolean;
+  /** Report 27's Shared reach tab with this scholar selected: it lists
+   *  exactly `rows`. */
+  href: string;
+};
+
+/** The box's scope: report 27's defaults (its stages and years, every citing
+ *  type, the "At least" threshold) but any person type (`type=any`, not the
+ *  report's full-time faculty default, so a colleague of any type counts, as
+ *  the block's own links do), this scholar as the Person filter, on the
+ *  Shared reach view. Not every stage and year: pairs are found from every
+ *  WCM paper in scope (who can be a partner), and report 27 refuses that
+ *  above `SHARED_REACH_PAPER_CEILING`, which every stage and year is far over. */
+export function scholarSharedParams(cwid: string): ReachParams | null {
+  return expressible({ ...base(), types: [], people: [cwid], view: "shared" });
+}
+
+/** "T0 or T1", "every stage"; "2020 or later", "any year". */
+function sharedScopeText(p: Pick<ReachParams, "stages" | "from" | "to">): string {
+  const stages = p.stages.length === 0 ? "at any stage" : `staged ${p.stages.join(" or ")}`;
+  const years =
+    p.from !== null && p.to !== null
+      ? `published ${p.from} to ${p.to}`
+      : p.from !== null
+        ? `published ${p.from} or later`
+        : p.to !== null
+          ? `published ${p.to} or earlier`
+          : "published in any year";
+  return `Counted over papers ${stages}, ${years}.`;
 }
 
 /**
- * The block's line "Colleagues citing this work who have never co-authored
- * with this scholar: N" (every stage, all years), where N is the length of
- * the "Cite S's work" list it carries (`people`), which the line opens in
- * place; each colleague's count of citing papers opens those papers in place
- * too (`citing`, each opening its publication modal). Report 27 no longer has a Connections view to link to (spec G3
- * replaced it with Shared reach), so the line carries no link out. null when
- * the flag is off, the viewer cannot open report 27, or the scholar is
- * inactive or outside the viewer's units.
+ * The box for one scholar as this viewer may see it: report 27's Shared reach
+ * pairs that include this scholar, each pair as the colleague's row, counted
+ * by report 27's own loader (`loadSharedReach`, `listSharedPairs`,
+ * `loadSharedPage`) under the params its link carries, so the colleague count
+ * is the length of the list the link opens. null when the flag is off, the
+ * viewer cannot open report 27, or the scholar is inactive or outside the
+ * viewer's units (the box names colleagues).
  *
- * Kept apart from `loadScholarReach` so the block's other lines do not wait
- * on it: the route runs the two side by side. The cost is the view's own: a
- * few indexed lookups from the scholar's first- and senior-author papers
- * (`downstream-reach-connections.ts`).
+ * Cost: report 27's at its default scope (spec G0 note: about 3 s warm, the
+ * link read about 9 s cold), plus its guard's counts query. Run beside
+ * `loadScholarReach`, so the block's other lines do not wait on it.
  */
-export async function loadScholarConnections(
-  cwid: string,
-  session: SessionLike,
-): Promise<ScholarConnections | null> {
+export async function loadScholarSharedReach(cwid: string, session: SessionLike): Promise<ScholarSharedReach | null> {
   if (!(await canViewDownstreamReachReport(session))) return null;
-  const want = scholarConnectionsParams(cwid);
+  const want = scholarSharedParams(cwid);
   if (!want) return null;
   const params = await resolveReachParams(want, session);
-  const c = await loadReachConnections(params, ["cited"]);
-  if (c.status !== "ok") return null;
-  const pmids = [...new Set(c.cited.flatMap((p) => p.pairs.map((x) => x.citing.pmid)))];
-  const titles = new Map(
-    pmids.length === 0
-      ? []
-      : (
-          await db.read.$queryRaw<{ pmid: string; title: string }[]>`
-            SELECT p.pmid, p.title FROM publication p WHERE p.pmid IN (${Prisma.join(pmids)})`
-        ).map((r) => [r.pmid, r.title]),
-  );
+  if (params.scope !== null && params.scope.length === 0) return null;
+  const found = await db.read.$queryRaw<{ cwid: string; slug: string }[]>`
+    SELECT s.cwid, s.slug FROM scholar s
+     WHERE s.cwid = ${cwid} AND s.deleted_at IS NULL AND s.status = 'active'
+       ${viewerScopeSql(params)}`;
+  if (found.length === 0) return null;
+  const types = tickedTypes(params);
+  const counted = sharedReachDefinition(types);
+  if (!counted) return null;
+  const n = params.minShared;
+  const definition = `${counted} At least ${n} shared ${n === 1 ? "document" : "documents"}. ${sharedScopeText(params)}`;
+  const box = { definition, minShared: n, href: reachHref(reachQueryString(params)) };
+  // Report 27's guard, read before any pair query; `headline` is unused with a Person filter.
+  if (sharedReachTooWide(await sharedReachPapers(params, 0))) return { ...box, rows: [], tooWide: true };
+  const all = await loadSharedReach(params);
+  const listed = listSharedPairs(all, params);
+  if (listed.length === 0) return { ...box, rows: [], tooWide: false };
+  const [{ rows, titles }, slugs] = await Promise.all([
+    loadSharedPage(listed, params),
+    db.read.$queryRaw<{ cwid: string; slug: string }[]>`
+      SELECT s.cwid, s.slug FROM scholar s WHERE s.cwid IN (${Prisma.join(listed.map((x) => x.b))})`,
+  ]);
+  const slugOf = new Map(slugs.map((r) => [r.cwid, r.slug]));
+  const papers = (pmids: string[]) => pmids.map((pmid) => ({ pmid, title: titles.get(pmid) ?? `PMID ${pmid}` }));
+  const line = (d: SharedDoc): ScholarSharedDoc => ({
+    key: d.key,
+    kind: d.kind,
+    ref: d.source,
+    facts: d.facts ?? null,
+    year: d.year,
+    title: d.title,
+    url: d.url,
+    mine: papers(d.aPapers),
+    theirs: papers(d.bPapers),
+  });
   return {
-    colleagues: c.cited.length,
-    people: c.cited.map((p) => ({
-      cwid: p.cwid,
-      name: p.name,
-      papers: p.pairs.length,
-      citing: p.pairs.map((x) => ({ pmid: x.citing.pmid, title: titles.get(x.citing.pmid) ?? `PMID ${x.citing.pmid}` })),
-    })),
-    minPapers: MIN_CONNECTION_PAPERS,
+    ...box,
+    tooWide: false,
+    rows: rows.map(({ pair: x, groups, example }) => {
+      const person = all.people.get(x.b);
+      const slug = slugOf.get(x.b);
+      const reviews = groups.find((g) => g.type === "review");
+      return {
+        cwid: x.b,
+        name: person?.name ?? x.b,
+        orgUnit: person?.orgUnit ?? null,
+        profileHref: slug ? profilePath(slug) : null,
+        shared: x.shared,
+        groups: groups
+          .filter((g) => g.type !== "review")
+          .map((g) => ({ type: g.type, label: reachTypeCount(g.type, g.docs.length), docs: g.docs.map(line) })),
+        reviews: reviews
+          ? {
+              type: "review" as const,
+              label: `also ${reachTypeCount("review", reviews.docs.length)}`,
+              docs: reviews.docs.map(line),
+            }
+          : null,
+        example: example ? line(example) : null,
+      };
+    }),
   };
 }
 

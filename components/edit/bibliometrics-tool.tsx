@@ -9,12 +9,13 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, Download, Info, Lock } from "lucide-react";
+import { ChevronDown, Download, Lock } from "lucide-react";
 
 import {
   CountPanelProvider,
   PaperTitle,
   PanelCount,
+  SharedRow,
   type PanelLink,
   type PanelSpec,
 } from "@/components/edit/bibliometrics-count-panel";
@@ -566,7 +567,7 @@ function SummarySection({ report: r, reach }: { report: BibliometricsReport; rea
         <div className="grid grid-cols-2 gap-3 @lg:grid-cols-3 @3xl:grid-cols-5" data-testid="bibliometrics-tiles">
           {/* The h-index and h5-index never follow the filters; their labels say so. */}
           <Tile value={tile("hCore", r.metrics.hIndex)} label="h-index, all publications" help={METRIC_HELP.hIndex} />
-          <Tile value={tile("h5Core", r.metrics.h5Index)} label="h5-index, all publications, last 5 years" help={METRIC_HELP.h5Index} />
+          <Tile value={tile("h5Core", r.metrics.h5Index)} label="h5-index, last 5 years, all publications" help={METRIC_HELP.h5Index} />
           <Tile
             value={r.metrics.topDecilePct === null ? "n/a" : tile("topDecile", r.metrics.topDecileArticles)}
             share={r.metrics.topDecilePct === null ? undefined : `${r.metrics.topDecilePct}%`}
@@ -652,24 +653,6 @@ function PositionTable({ report: r }: { report: BibliometricsReport }) {
   );
 }
 
-/** An ⓘ that opens its text on click, tap or keyboard (a hover tooltip never
- *  opens on a phone). */
-function InfoMark({ label, text }: { label: string; text: string }) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`About ${label}`}
-          className="text-apollo-ink-2 hover:text-apollo-slate inline-flex size-6 items-center justify-center rounded align-middle print:hidden"
-        >
-          <Info aria-hidden className="size-3.5" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 text-[13px] leading-normal font-normal">{text}</PopoverContent>
-    </Popover>
-  );
-}
 
 function Tile({
   value,
@@ -695,8 +678,8 @@ function Tile({
         {share ? <span className="text-apollo-ink-2 text-base font-medium"> · {share}</span> : null}
       </div>
       <div className="text-apollo-ink-2 mt-1 text-sm">
-        {label}
-        {help ? <InfoMark label={label} text={help} /> : null}
+        {/* The label itself carries the definition, as the paper columns do. */}
+        {help ? <MetricHead label={label} text={help} align="start" /> : label}
       </div>
     </div>
   );
@@ -846,6 +829,8 @@ const yearTip = (y: BibliometricsReport["output"]["byYear"][number]) =>
 
 /** Papers shown before "Show all". */
 const PAPERS_SHOWN = 5;
+/** Bylines longer than this give the author total beside "co-author". */
+const LARGE_BYLINE = 10;
 /** The scholar's position, after the author list. */
 const POSITION_TEXT: Record<BibliometricsPaper["position"], string> = {
   first: "first author",
@@ -1047,8 +1032,17 @@ function PaperRow({
             </React.Fragment>
           ))}
           {p.etAl ? ", et al." : ""}
+          {p.scholarAuthor ? (
+            <>
+              , <strong className="text-apollo-ink font-semibold">{p.scholarAuthor}</strong>
+            </>
+          ) : null}
           {p.authors.length > 0 ? " · " : ""}
-          <span className="text-apollo-ink">{POSITION_TEXT[p.position]}</span>
+          <span className="text-apollo-ink">
+            {POSITION_TEXT[p.position]}
+            {/* On a consortium paper "co-author" means one of hundreds: say so. */}
+            {p.position === "co" && p.authorCount > LARGE_BYLINE ? `, one of ${p.authorCount.toLocaleString()} authors` : ""}
+          </span>
         </div>
         <div className="text-apollo-ink-2 mt-0.5 text-[13px] leading-normal" data-testid={`bibliometrics-ref-${p.pmid}`}>
           {p.journal ? <PubJournal value={p.journal} /> : null}
@@ -1109,20 +1103,33 @@ function PaperRow({
 
 /** A metric column's label: a dotted-underlined button whose definition shows
  *  on hover and on keyboard focus. */
-function MetricHead({ label, term, text }: { label: string; term: string; text: string }) {
+function MetricHead({
+  label,
+  term,
+  text,
+  align = "end",
+}: {
+  label: string;
+  /** The tooltip's heading; none when the label already names the figure. */
+  term?: string;
+  text: string;
+  align?: "start" | "end";
+}) {
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="hover:text-apollo-slate cursor-help text-right underline decoration-dotted underline-offset-[3px]"
+            className={`hover:text-apollo-slate cursor-help underline decoration-dotted underline-offset-[3px] ${
+              align === "end" ? "text-right" : "text-left"
+            }`}
           >
             {label}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom" align="end" className="max-w-[280px] text-left text-[12.5px] leading-[1.45]">
-          <span className="block font-semibold">{term}</span>
+        <TooltipContent side="bottom" align={align} className="max-w-[280px] text-left text-[12.5px] leading-[1.45]">
+          {term ? <span className="block font-semibold">{term}</span> : null}
           {text}
         </TooltipContent>
       </Tooltip>
@@ -1408,38 +1415,88 @@ function DownstreamReach({ report: r, reach }: { report: BibliometricsReport; re
           )}
         </tbody>
       </table>
-      {reach?.connections ? <Connections connections={reach.connections} /> : null}
+      {reach?.shared ? <SharedReachBox shared={reach.shared} scholar={r.scholar.name} /> : null}
     </section>
   );
 }
 
-/** "Within WCM": a different kind of reach from the table above (Scholars
- *  colleagues, not documents), so its own group, its count opening who. */
-function Connections({ connections: c }: { connections: NonNullable<ScholarReach["connections"]> }) {
+/** How many of the box's rows show: the rest are in the panel. */
+const SHARED_BOX_ROWS = 3;
+
+/**
+ * "Shared reach at WCM" (report 27's G3, scoped to this scholar): colleagues
+ * who have never co-authored with this scholar whose papers are cited by the
+ * same documents. A different kind of reach from the table above (colleagues,
+ * not documents), so its own box. The colleague count and "See all" open every
+ * row in the panel; the top rows show here, each opening its documents in
+ * place. The report link opens report 27's Shared reach tab on the same list.
+ */
+function SharedReachBox({ shared: s, scholar }: { shared: NonNullable<ScholarReach["shared"]>; scholar: string }) {
+  const n = s.rows.length;
+  const spec: PanelSpec = {
+    kind: "shared",
+    key: "shared",
+    title: plural(n, "colleague with shared reach", "colleagues with shared reach"),
+    note: s.definition,
+    rows: s.rows,
+    scholar,
+    link: { href: s.href, label: "Open in the Downstream reach report" },
+  };
+  const reportLink = (
+    <a href={s.href} className="text-apollo-slate font-medium hover:underline" data-testid="bibliometrics-shared-report">
+      Open in the Downstream reach report
+    </a>
+  );
   return (
-    <div className="mt-2" data-testid="bibliometrics-connections">
-      <h4 className="border-apollo-border-strong border-b-2 px-3 pt-3 pb-1.5 text-[13px] font-semibold tracking-[0.06em] text-[#1f1d1b] uppercase">
-        Within WCM
-      </h4>
-      <p className="px-3 pt-2.5 text-sm" data-testid="bibliometrics-reach-connections">
-        WCM colleagues citing this work who have never co-authored with this scholar:{" "}
-        <PanelCount
-          n={c.colleagues}
-          spec={{
-            kind: "people",
-            key: "connections",
-            title: plural(c.colleagues, "WCM colleague citing this work", "WCM colleagues citing this work"),
-            note: `Never co-authored with this scholar; as first or senior author, each cites this scholar\u2019s first- or senior-author papers in at least ${c.minPapers} papers.`,
-            people: c.people,
-            link: null,
-          }}
-          testId="bibliometrics-connections-count"
-        />
-      </p>
-      <p className="text-apollo-ink-2 px-3 pt-1 text-[13px]">
-        Counted when a colleague, as first or senior author, cites this scholar&rsquo;s first- or senior-author papers in
-        at least {c.minPapers} papers, and the two share no publication.
-      </p>
+    <div className="border-apollo-border mt-4 overflow-hidden rounded-xl border" data-testid="bibliometrics-shared">
+      <div className="flex items-start justify-between gap-4 px-4 pt-3.5 pb-2.5">
+        <div className="min-w-0">
+          <h4 className="m-0 text-[15px] font-semibold">Shared reach at WCM</h4>
+          <p className="text-apollo-ink-2 mt-0.5 max-w-[60ch] text-[12.5px]" data-testid="bibliometrics-shared-definition">
+            {s.definition}
+          </p>
+        </div>
+        {n > 0 ? (
+          <span className="mt-0.5 text-sm whitespace-nowrap">
+            <PanelCount
+              n={n}
+              unit={n === 1 ? "colleague" : "colleagues"}
+              spec={spec}
+              testId="bibliometrics-shared-count"
+            />
+          </span>
+        ) : null}
+      </div>
+      {n === 0 ? (
+        <p
+          className="border-apollo-border text-apollo-ink-2 flex flex-wrap items-baseline justify-between gap-2.5 border-t px-4 py-3 text-[13px]"
+          data-testid="bibliometrics-shared-empty"
+        >
+          <span>
+            {s.tooWide
+              ? "Too many papers are in scope to find shared reach here."
+              : `No colleagues share reach with this scholar at this threshold.`}
+          </span>
+          {reportLink}
+        </p>
+      ) : (
+        <>
+          <div className="border-apollo-border border-t" data-testid="bibliometrics-shared-rows">
+            {s.rows.slice(0, SHARED_BOX_ROWS).map((row) => (
+              <SharedRow key={row.cwid} row={row} scholar={scholar} testId="bibliometrics-shared-row" />
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 text-[13px]">
+            <PanelCount
+              n={n}
+              display={`See all ${n.toLocaleString("en-US")} ${n === 1 ? "colleague" : "colleagues"}`}
+              spec={spec}
+              testId="bibliometrics-shared-see-all"
+            />
+            {reportLink}
+          </div>
+        </>
+      )}
     </div>
   );
 }

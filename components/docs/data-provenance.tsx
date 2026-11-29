@@ -64,7 +64,7 @@ const EXT: Source[] = [
   { name: "NSF Awards", data: "NSF grant abstracts", cad: "weekly" },
   { name: "Gates Foundation", data: "Gates grant summaries", cad: "weekly" },
   { name: "ClinicalTrials.gov", data: "Trial details, status, whether results are posted; condition MeSH terms for search; registered trials that cite your papers", cad: "weekly" },
-  { name: "NCBI Bookshelf", data: "Health-authority reports that cite your papers (WHO, NICE, CDC, AHRQ, National Academies)", cad: "weekly" },
+  { name: "NCBI Bookshelf", data: "Health-authority reports that cite your papers (WHO, NICE, CDC, AHRQ, National Academies, not their workshop proceedings)", cad: "weekly" },
   { name: "Reliance on Science", data: "Which US patents cite your papers", cad: "occasional" },
   { name: "USPTO PatentsView", data: "Details of those patents: title, assignees, inventors, dates", cad: "occasional" },
   { name: "NLM MeSH", data: "Subject vocabulary for search", cad: "annual" },

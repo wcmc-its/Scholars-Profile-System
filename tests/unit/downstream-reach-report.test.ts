@@ -122,8 +122,8 @@ import {
   portfolioReachParams,
   REACH_REPORT_PATH,
   SCHOLAR_REACH_NOTE,
-  scholarConnectionsParams,
   scholarReachParams,
+  scholarSharedParams,
 } from "@/lib/edit/downstream-reach-entry";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import { PATENT_SOURCES } from "@/lib/edit/patent-citations-report";
@@ -2705,8 +2705,8 @@ describe("the full-time faculty default and the links that mean any person type"
     expect(await listLength(withoutType(qsOf(clinical.href)))).toBe(0);
   });
 
-  it("the Connections line's scope is any person type", () => {
-    const p = scholarConnectionsParams(POSTDOC)!;
+  it("the Shared reach box's scope is any person type", () => {
+    const p = scholarSharedParams(POSTDOC)!;
     expect(p.types).toEqual([]);
     expect(new URLSearchParams(reachQueryString(p)).getAll("type")).toEqual(["any"]);
   });
