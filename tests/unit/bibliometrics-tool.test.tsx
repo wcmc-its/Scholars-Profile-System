@@ -339,7 +339,14 @@ describe("BibliometricsTool", () => {
   });
 
   it("opens a paper's publication modal from its title, so every citing source is one click away", async () => {
-    respond(12);
+    const r = report(12);
+    // The modal's own read answers 404 here: the test is that the title opens
+    // it for this paper, not what the public payload renders.
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith("/api/publications/")
+        ? { ok: false, status: 404, json: async () => ({}) }
+        : { ok: true, json: async () => ({ ok: true, report: r }) },
+    );
     render(<BibliometricsTool entityId="zzz9001" />);
     await screen.findByTestId("bibliometrics-report");
     const row = screen.getAllByTestId(/^bibliometrics-paper-/)[0]!;
@@ -349,6 +356,7 @@ describe("BibliometricsTool", () => {
     expect(title.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(title);
     await waitFor(() => expect(fetchMock.mock.calls.map((c) => c[0])).toContain(`/api/publications/${pmid}`));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
   it("refetches on a filter change and points the Word and spreadsheet downloads at the same filters", async () => {
