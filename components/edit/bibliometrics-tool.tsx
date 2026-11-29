@@ -9,7 +9,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, Download, Info, Lock } from "lucide-react";
+import { ChevronDown, Download, Lock } from "lucide-react";
 
 import {
   CountPanelProvider,
@@ -567,7 +567,7 @@ function SummarySection({ report: r, reach }: { report: BibliometricsReport; rea
         <div className="grid grid-cols-2 gap-3 @lg:grid-cols-3 @3xl:grid-cols-5" data-testid="bibliometrics-tiles">
           {/* The h-index and h5-index never follow the filters; their labels say so. */}
           <Tile value={tile("hCore", r.metrics.hIndex)} label="h-index, all publications" help={METRIC_HELP.hIndex} />
-          <Tile value={tile("h5Core", r.metrics.h5Index)} label="h5-index, all publications, last 5 years" help={METRIC_HELP.h5Index} />
+          <Tile value={tile("h5Core", r.metrics.h5Index)} label="h5-index, last 5 years, all publications" help={METRIC_HELP.h5Index} />
           <Tile
             value={r.metrics.topDecilePct === null ? "n/a" : tile("topDecile", r.metrics.topDecileArticles)}
             share={r.metrics.topDecilePct === null ? undefined : `${r.metrics.topDecilePct}%`}
@@ -653,24 +653,6 @@ function PositionTable({ report: r }: { report: BibliometricsReport }) {
   );
 }
 
-/** An ⓘ that opens its text on click, tap or keyboard (a hover tooltip never
- *  opens on a phone). */
-function InfoMark({ label, text }: { label: string; text: string }) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`About ${label}`}
-          className="text-apollo-ink-2 hover:text-apollo-slate inline-flex size-6 items-center justify-center rounded align-middle print:hidden"
-        >
-          <Info aria-hidden className="size-3.5" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 text-[13px] leading-normal font-normal">{text}</PopoverContent>
-    </Popover>
-  );
-}
 
 function Tile({
   value,
@@ -696,8 +678,8 @@ function Tile({
         {share ? <span className="text-apollo-ink-2 text-base font-medium"> · {share}</span> : null}
       </div>
       <div className="text-apollo-ink-2 mt-1 text-sm">
-        {label}
-        {help ? <InfoMark label={label} text={help} /> : null}
+        {/* The label itself carries the definition, as the paper columns do. */}
+        {help ? <MetricHead label={label} text={help} align="start" /> : label}
       </div>
     </div>
   );
@@ -847,6 +829,8 @@ const yearTip = (y: BibliometricsReport["output"]["byYear"][number]) =>
 
 /** Papers shown before "Show all". */
 const PAPERS_SHOWN = 5;
+/** Bylines longer than this give the author total beside "co-author". */
+const LARGE_BYLINE = 10;
 /** The scholar's position, after the author list. */
 const POSITION_TEXT: Record<BibliometricsPaper["position"], string> = {
   first: "first author",
@@ -1048,8 +1032,17 @@ function PaperRow({
             </React.Fragment>
           ))}
           {p.etAl ? ", et al." : ""}
+          {p.scholarAuthor ? (
+            <>
+              , <strong className="text-apollo-ink font-semibold">{p.scholarAuthor}</strong>
+            </>
+          ) : null}
           {p.authors.length > 0 ? " · " : ""}
-          <span className="text-apollo-ink">{POSITION_TEXT[p.position]}</span>
+          <span className="text-apollo-ink">
+            {POSITION_TEXT[p.position]}
+            {/* On a consortium paper "co-author" means one of hundreds: say so. */}
+            {p.position === "co" && p.authorCount > LARGE_BYLINE ? `, one of ${p.authorCount.toLocaleString()} authors` : ""}
+          </span>
         </div>
         <div className="text-apollo-ink-2 mt-0.5 text-[13px] leading-normal" data-testid={`bibliometrics-ref-${p.pmid}`}>
           {p.journal ? <PubJournal value={p.journal} /> : null}
@@ -1110,20 +1103,33 @@ function PaperRow({
 
 /** A metric column's label: a dotted-underlined button whose definition shows
  *  on hover and on keyboard focus. */
-function MetricHead({ label, term, text }: { label: string; term: string; text: string }) {
+function MetricHead({
+  label,
+  term,
+  text,
+  align = "end",
+}: {
+  label: string;
+  /** The tooltip's heading; none when the label already names the figure. */
+  term?: string;
+  text: string;
+  align?: "start" | "end";
+}) {
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="hover:text-apollo-slate cursor-help text-right underline decoration-dotted underline-offset-[3px]"
+            className={`hover:text-apollo-slate cursor-help underline decoration-dotted underline-offset-[3px] ${
+              align === "end" ? "text-right" : "text-left"
+            }`}
           >
             {label}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom" align="end" className="max-w-[280px] text-left text-[12.5px] leading-[1.45]">
-          <span className="block font-semibold">{term}</span>
+        <TooltipContent side="bottom" align={align} className="max-w-[280px] text-left text-[12.5px] leading-[1.45]">
+          {term ? <span className="block font-semibold">{term}</span> : null}
           {text}
         </TooltipContent>
       </Tooltip>

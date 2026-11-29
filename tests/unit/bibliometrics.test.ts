@@ -214,6 +214,8 @@ describe("buildBibliometricsReport — figures", () => {
     const r = build([pub({ nihPercentile: 90 }), pub({ nihPercentile: 89.9 }), pub({ nihPercentile: null })]);
     expect(r.metrics).toMatchObject({ ratedArticles: 2, unratedArticles: 1, topDecilePct: 50 });
     expect(unratedNote(r)).toContain("1 article has no NIH percentile");
+    // Beside the reach share, the note names the figure it is left out of.
+    expect(unratedNote(r)).toMatch(/not counted in the NIH top 10% figure\.$/);
     expect(unratedNote(build([pub()]))).toBeNull();
   });
 
@@ -333,6 +335,10 @@ describe("most impactful papers", () => {
     expect(second!.etAl).toBe(true);
     expect(second!.dated).toBe("2020;12(3):100-9");
     expect(late!.authors.some((a) => a.bold)).toBe(false);
+    // Past the first three, the scholar is named after "et al." so the row says whose position it is.
+    expect(late!.scholarAuthor).toBe("Vale J");
+    expect(late!.authorCount).toBe(4);
+    expect(second!.scholarAuthor).toBeNull();
     // The name in the scholar's slot is someone else's: no bold.
     expect(other!.authors.some((a) => a.bold)).toBe(false);
     expect(other!.etAl).toBe(false);

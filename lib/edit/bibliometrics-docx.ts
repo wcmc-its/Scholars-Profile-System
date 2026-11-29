@@ -65,7 +65,9 @@ function paperParagraphs(p: BibliometricsPaper, index: number): Paragraph[] {
       children: [
         text(`${index + 1}. `),
         ...p.authors.flatMap((a, i) => [text(i > 0 ? ", " : ""), text(a.name, { bold: a.bold })]),
-        text(p.etAl ? ", et al. " : p.authors.length > 0 ? ". " : ""),
+        text(p.etAl ? ", et al." : ""),
+        ...(p.scholarAuthor ? [text(", "), text(p.scholarAuthor, { bold: true })] : []),
+        text(p.authors.length > 0 ? ". " : p.etAl ? " " : ""),
         ...buildPubmedRuns(p.title.replace(/[.\s]+$/, "")),
         text(". "),
         ...(p.journal ? [text(p.journal, { italics: true }), text(". ")] : []),
