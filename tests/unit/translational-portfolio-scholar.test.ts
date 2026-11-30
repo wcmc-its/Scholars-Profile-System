@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   findScholar: vi.fn(),
   queryRaw: vi.fn(),
   topics: vi.fn(),
+  suppressions: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -28,6 +29,7 @@ vi.mock("@/lib/db", () => ({
       $queryRaw: h.queryRaw,
       scholar: { findUnique: h.findScholar },
       topic: { findMany: h.topics },
+      suppression: { findMany: h.suppressions },
     },
     write: {},
   },
@@ -77,11 +79,14 @@ beforeEach(() => {
   h.findScholar.mockResolvedValue(SCHOLAR_ROW);
   h.queryRaw.mockResolvedValue([]);
   h.topics.mockResolvedValue([]);
+  h.suppressions.mockResolvedValue([]);
 });
 
 /** A Prisma.Sql, or a tagged-template call's strings, as one line of SQL. */
 const sqlText = (q: { sql: string } | readonly string[]) =>
   (Array.isArray(q) ? q.join("?") : (q as { sql: string }).sql).replace(/\s+/g, " ");
+
+const NO_REACH = { policy: 0, trial: 0, clinical: 0, patent: 0, review: 0 };
 
 describe("who may open one scholar's portfolio", () => {
   it("lets in a viewer authorizeCvExport allows, asked about exactly this scholar, and names them as the profile does", async () => {
@@ -242,7 +247,22 @@ describe("the authorship rule", () => {
       sqlText(q).includes("publication_topic")
         ? []
         : [
-            { pmid: "1", title: "a", journal: null, y: 2024, f: 1, l: 1, st: null },
+            {
+              pmid: "1",
+              title: "a",
+              journal: null,
+              y: 2024,
+              f: 1,
+              l: 1,
+              st: null,
+              authorityCount: 1,
+              guidelineCount: 2,
+              consensusCount: 3,
+              reviewCount: 4,
+              patentFamilyCount: 5,
+              clinicalCiteCount: 6,
+              trialCount: 7,
+            },
             { pmid: "2", title: "b", journal: null, y: 2024, f: 0, l: 1, st: "T0" },
             { pmid: "3", title: "c", journal: null, y: 2023, f: false, l: false, st: "NA" },
           ],
@@ -252,6 +272,22 @@ describe("the authorship rule", () => {
       ["1", "First", null],
       ["2", "Senior", "T0"],
       ["3", "Middle", null],
+    ]);
+    // Report 27's chip counts off the rollups: policy is its three levels together.
+    expect(d.papers[0]!.reach).toEqual({ policy: 6, trial: 7, clinical: 6, patent: 5, review: 4 });
+    expect(d.papers[1]!.reach).toEqual(NO_REACH);
+  });
+
+  it("gives a paper the scholar hid no chip counts: Bibliometrics, which lists them, drops it", async () => {
+    const row = { title: "a", journal: null, y: 2024, f: 1, l: 0, st: null, reviewCount: 4 };
+    h.queryRaw.mockImplementation(async (q: { sql: string }) =>
+      sqlText(q).includes("publication_topic") ? [] : [{ pmid: "1", ...row }, { pmid: "2", ...row }],
+    );
+    h.suppressions.mockResolvedValue([{ entityId: "1", contributorCwid: "abc1234" }]);
+    const d = await loadScholarPortfolio("abc1234", P);
+    expect(d.papers.map((x) => [x.pmid, x.reach.review])).toEqual([
+      ["1", 0],
+      ["2", 4],
     ]);
   });
 });
@@ -351,6 +387,7 @@ describe("the year chart", () => {
       role: "First",
       stage: null,
       areas: [],
+      reach: NO_REACH,
     }));
 
   it("has every year of the window, zeros included", () => {
@@ -421,6 +458,7 @@ describe("the workbook", () => {
       role: "Middle",
       stage,
       areas: [],
+      reach: NO_REACH,
     });
     const buf = await buildScholarPortfolioWorkbook(
       p,

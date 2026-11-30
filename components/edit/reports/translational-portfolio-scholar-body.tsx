@@ -29,6 +29,7 @@ import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { CountPanelProvider, PanelCount, type PanelSpec } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
+import { RowCitations, type RowChip } from "@/components/edit/reports/downstream-reach-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
   RailSection,
@@ -59,6 +60,7 @@ import { SUMMARY_NO_MARKER } from "@/components/ui/caret";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
+import { REACH_TYPE_ORDER, reachTypeCount } from "@/lib/edit/downstream-reach-report";
 import { COUNTING_RULE, defaultYears, grantItemRow, trialItemRow } from "@/lib/edit/translational-portfolio-report";
 import {
   ACTIVITY_AREA_RULE,
@@ -629,7 +631,12 @@ export async function ScholarPortfolioBody({
             ) : (
               <ul className="m-0 list-none p-0" data-testid="scholar-portfolio-papers">
                 {shown.map((w) => (
-                  <PaperRow key={w.pmid} w={w} focusHref={(k) => href({ stages: [k] }, "#p-pubs")} />
+                  <PaperRow
+                    key={w.pmid}
+                    w={w}
+                    focusHref={(k) => href({ stages: [k] }, "#p-pubs")}
+                    endpoint={`${BIBLIOMETRICS_PATH}?${new URLSearchParams({ cwid: scholar.cwid, part: "paper-docs", pmid: w.pmid })}`}
+                  />
                 ))}
               </ul>
             )}
@@ -794,9 +801,28 @@ function PaperSquare({ w, faded }: { w: ScholarPaper; faded: boolean }) {
 }
 
 /** A Publications row (spec K5): no copy icon; the stage badge focuses the stage. */
-function PaperRow({ w, focusHref }: { w: ScholarPaper; focusHref: (k: StageBucket) => string }) {
+/** The per-scholar list behind a row's reach chips: Bibliometrics' `part=paper-docs`,
+ *  under the same `authorizeCvExport` gate this page passed. */
+const BIBLIOMETRICS_PATH = "/api/edit/bibliometrics";
+
+function PaperRow({
+  w,
+  focusHref,
+  endpoint,
+}: {
+  w: ScholarPaper;
+  focusHref: (k: StageBucket) => string;
+  /** The paper's `paper-docs` request, for Report 27's count chips (spec K5). */
+  endpoint: string;
+}) {
   const pubmed = `https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`;
   const k = w.stage ?? "none";
+  // Report 27's chips, in its type order, for each type with a count; each lists the
+  // paper's citing documents of that type inside the row.
+  const chips: RowChip[] = REACH_TYPE_ORDER.filter((t) => w.reach[t] > 0).map((t) => ({
+    type: t,
+    label: reachTypeCount(t, w.reach[t]),
+  }));
   return (
     <li className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid" data-testid="scholar-portfolio-paper">
       <a href={pubmed} target="_blank" rel="noopener noreferrer" className="text-foreground text-sm leading-[1.45] hover:underline">
@@ -831,11 +857,15 @@ function PaperRow({ w, focusHref }: { w: ScholarPaper; focusHref: (k: StageBucke
           )}
         </Link>
       </span>
+      {chips.length > 0 && (
+        <div className="-mt-1 print:hidden" data-testid="scholar-portfolio-paper-reach">
+          <RowCitations chips={chips} hot={null} total={0} endpoint={endpoint} notable={null} />
+        </div>
+      )}
     </li>
   );
 }
 
-/** Funding or Clinical trials, folded (spec K7): the summary line opens the list in place. */
 /** Funding or Clinical trials, folded (spec K7): a summary line whose button
  *  opens the list in the side panel. The list also prints, under the line. */
 function ActivityFold({

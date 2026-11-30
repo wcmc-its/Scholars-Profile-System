@@ -35,6 +35,7 @@
  */
 import ExcelJS from "exceljs";
 
+import { isAuthorHidden, loadPublicationSuppressions } from "@/lib/api/manual-layer";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import type { EditSession } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
@@ -45,6 +46,8 @@ import {
   type ArticleCountParams,
 } from "@/lib/edit/article-count-report";
 import { logEditDenial } from "@/lib/edit/authz";
+import { reachCountsOf } from "@/lib/edit/bibliometrics";
+import type { ReachCounts } from "@/lib/edit/downstream-reach-report";
 import { authorizeCvExport } from "@/lib/edit/overview-authz";
 import { type ProxyLookup } from "@/lib/edit/proxy-authz";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
@@ -277,6 +280,8 @@ export type ScholarPaper = {
   stage: TranslationalStage | null;
   /** Research area ids at or over the score floor. */
   areas: string[];
+  /** Citing documents per report 27 type, off the rollups (Report 27's count chips). */
+  reach: ReachCounts;
 };
 
 export type ScholarArea = {
@@ -342,11 +347,26 @@ export function scholarPapersSql(
 ): Prisma.Sql {
   const { fromWhere } = scopeSql(scholarScope(p), Prisma.sql`AND pa.cwid = ${cwid}`);
   return Prisma.sql`SELECT p.pmid, p.title, p.journal, p.year AS y,
-           MAX(pa.is_first) AS f, MAX(pa.is_last) AS l, ${stageCase()} AS st
+           MAX(pa.is_first) AS f, MAX(pa.is_last) AS l, ${stageCase()} AS st,
+           p.authority_count AS authorityCount, p.guideline_count AS guidelineCount,
+           p.consensus_count AS consensusCount, p.review_count AS reviewCount,
+           p.patent_family_count AS patentFamilyCount, p.clinical_cite_count AS clinicalCiteCount,
+           p.trial_count AS trialCount
       ${fromWhere}
      GROUP BY p.pmid
      ORDER BY y DESC, p.pmid DESC`;
 }
+
+const REACH_ROLLUPS = [
+  "authorityCount",
+  "guidelineCount",
+  "consensusCount",
+  "reviewCount",
+  "patentFamilyCount",
+  "clinicalCiteCount",
+  "trialCount",
+] as const;
+type ReachRollup = (typeof REACH_ROLLUPS)[number];
 
 const flag = (v: unknown) => v === true || Number(v) === 1;
 
@@ -357,7 +377,7 @@ export async function loadScholarPortfolio(
   const activityScope = { from: p.from, to: p.to, units: [], insts: [], areas: p.areas, cwid };
   const [raw, grants, trials] = await Promise.all([
     db.read.$queryRaw<
-    {
+    ({
       pmid: string;
       title: string;
       journal: string | null;
@@ -365,7 +385,7 @@ export async function loadScholarPortfolio(
       f: unknown;
       l: unknown;
       st: string | null;
-    }[]
+    } & Record<ReachRollup, unknown>)[]
   >(scholarPapersSql(cwid, p)),
     loadPortfolioGrants(activityScope),
     loadPortfolioTrials(activityScope),
@@ -373,12 +393,17 @@ export async function loadScholarPortfolio(
   const pmids = raw.map((r) => r.pmid);
   // publication_topic has a row per (pmid, author, area): the report's rule is
   // any row of the paper at or over the floor, so dedupe to (pmid, area).
-  const topicRows =
+  const [topicRows, suppressions] = await Promise.all([
     pmids.length > 0
-      ? await db.read.$queryRaw<{ pmid: string; g: string }[]>`
+      ? db.read.$queryRaw<{ pmid: string; g: string }[]>`
           SELECT DISTINCT pt.pmid, pt.parent_topic_id AS g FROM publication_topic pt
            WHERE pt.pmid IN (${Prisma.join(pmids)}) AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}`
-      : [];
+      : [],
+    loadPublicationSuppressions(pmids, db.read),
+  ]);
+  // The chips' lists come from Bibliometrics, which drops a paper the scholar
+  // hid or that was taken down: such a paper keeps its place here, without chips.
+  const hidden = (pmid: string) => isAuthorHidden(suppressions, pmid, cwid) || suppressions.darkPmids.has(pmid);
   const areasOf = new Map<string, string[]>();
   for (const r of topicRows) areasOf.set(r.pmid, [...(areasOf.get(r.pmid) ?? []), r.g]);
 
@@ -390,6 +415,9 @@ export async function loadScholarPortfolio(
     role: flag(r.f) ? "First" : flag(r.l) ? "Senior" : "Middle",
     stage: isTranslationalStage(r.st) ? r.st : null,
     areas: areasOf.get(r.pmid) ?? [],
+    reach: reachCountsOf(
+      Object.fromEntries(REACH_ROLLUPS.map((k) => [k, hidden(r.pmid) ? 0 : Number(r[k] ?? 0)])) as Record<ReachRollup, number>,
+    ),
   }));
   const picked = new Set(p.areas);
   const papers = picked.size === 0 ? all : all.filter((x) => x.areas.some((a) => picked.has(a)));
