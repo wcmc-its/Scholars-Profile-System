@@ -1216,7 +1216,6 @@ describe("report 27 page", () => {
       "Types",
       "Authors' own work",
       "People tab",
-      "Shared reach tab",
       "Stages",
       "Sources",
     ]);
