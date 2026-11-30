@@ -539,10 +539,13 @@ export const reachWindowLabel = (w: ReachWindow | null): string => (w === null ?
  */
 export function reachWindowCutoff(p: Pick<ReachParams, "basis" | "window">, now = new Date()): number | null {
   if (p.window === null) return null;
-  // A fiscal year starts 1 July: `YEAR(date + INTERVAL 6 MONTH)` in SQL.
-  const year = now.getUTCFullYear() + (p.basis === "fy" && now.getUTCMonth() >= 6 ? 1 : 0);
-  return year - p.window;
+  return reachCurrentYear(p.basis, now) - p.window;
 }
+
+/** The current year in the year basis: the last one the rail's Published
+ *  selects offer. A fiscal year starts 1 July: `YEAR(date + INTERVAL 6 MONTH)` in SQL. */
+export const reachCurrentYear = (basis: ReachParams["basis"], now = new Date()): number =>
+  now.getUTCFullYear() + (basis === "fy" && now.getUTCMonth() >= 6 ? 1 : 0);
 
 /** A paper's year for the window, in the year basis, on the `publication`
  *  alias given (`articleYearExpr`'s rule). */
@@ -824,6 +827,15 @@ export function reachLinks(p: ReachParams) {
   // (`group("reviews")`) open the reviews-only papers.
   const qs = (over: Partial<ReachParams>) =>
     reachQueryString(p, { q: "", showAll: false, cby: null, grp: null, sub: null, showReviews: true, ...over });
+  // The header's filters keep the order the reader chose. A cited-by filter
+  // brings its type's order only over the default, or over the order the
+  // filter it replaces brought (`byFilter`); leaving a filter takes that one
+  // back to the default and keeps any other.
+  const byFilter = p.cby !== null && p.sort === p.cby;
+  const sortUnder = (t: ReachType): ReachSort => (p.sort === "reach" || byFilter ? t : p.sort);
+  const sortWithout: ReachSort = byFilter ? "reach" : p.sort;
+  const peopleSortUnder = (t: ReachType): ReachPeopleSort =>
+    p.peopleSort === "beyond" || p.peopleSort === p.cby ? t : p.peopleSort;
   return {
     /** The Publications tab: papers cited by a ticked type. */
     cited: () => qs({ view: "publications" }),
@@ -833,34 +845,41 @@ export function reachLinks(p: ReachParams) {
      *  Bibliometrics block's lines). */
     type: (t: ReachType) => qs({ view: "publications", ctypes: [t] }),
     /** A cited-by filter (spec F2): every paper with a counted citing
-     *  document of that type, sorted by it. */
-    citedBy: (t: ReachType) => qs({ view: "publications", cby: t, sort: t, showReviews: false }),
+     *  document of that type, sorted by it unless another order was chosen. */
+    citedBy: (t: ReachType) => qs({ view: "publications", cby: t, sort: sortUnder(t), showReviews: false }),
     /** The header's cited-by filter on the open tab (spec G: it applies on
      *  every tab): on Citing documents, that type's documents alone; on
-     *  People, the people with a paper it cites, sorted by it; on
-     *  Publications, `citedBy`. Its count is that list's: `docTypes[t]`,
+     *  People, the people with a paper it cites, sorted by it unless another
+     *  order was chosen; on Publications, `citedBy`. Its count is that list's: `docTypes[t]`,
      *  `peopleByType[t]` or `typePapers[t]`. */
     citedByHere: (t: ReachType) =>
       p.view === "documents"
         ? qs({ view: "documents", cby: t, showReviews: false })
         : p.view === "people"
-          ? qs({ view: "people", cby: t, peopleSort: t })
-          : qs({ view: "publications", cby: t, sort: t, showReviews: false }),
+          ? qs({ view: "people", cby: t, peopleSort: peopleSortUnder(t) })
+          : qs({ view: "publications", cby: t, sort: sortUnder(t), showReviews: false }),
     /** One paper on the Publications view (a Citing documents row's "Cites"
      *  line): the `pmid` filter, so the list is exactly that paper. */
     paper: (pmid: string) => qs({ view: "publications", pmid }),
+    /** A Publications row's research area: the list the row is on, narrowed
+     *  to that one area in place of any ticked (the search, the cited-by or
+     *  group filter and `show=all` stay; page 1). */
+    area: (id: string) => reachQueryString(p, { view: "publications", areas: [id] }),
     /** A Citing documents group header and the folded reviews bar (spec G1):
      *  the documents of that type, one flat list. */
     docType: (t: ReachType) => qs({ view: "documents", cby: t }),
     /** A reach group (spec F1): the reach bar's legend and the headline. */
-    group: (g: ReachGroup) => qs({ view: "publications", grp: g, sort: "reach", showReviews: false }),
+    group: (g: ReachGroup) => qs({ view: "publications", grp: g, sort: sortWithout, showReviews: false }),
     /** One part of the reach group (the headline's split line, Paul,
      *  2026-11-30): `ReachData.subs[s]`'s list. */
-    subgroup: (s: ReachSub) => qs({ view: "publications", grp: "reach", sub: s, sort: "reach", showReviews: false }),
+    subgroup: (s: ReachSub) => qs({ view: "publications", grp: "reach", sub: s, sort: sortWithout, showReviews: false }),
     /** A Publications row's drill-down (a count chip's list, and "Show all
-     *  N"'s): that paper's citing documents of one type; with no type, of
-     *  every ticked type. */
-    paperDocs: (pmid: string, t: ReachType | null) => qs({ view: "documents", pmid, ...(t ? { ctypes: [t] } : {}) }),
+     *  N"'s): that paper's citing documents of one type (the cited-by filter,
+     *  so the rail's Citing type stays as the reader set it; a type not
+     *  ticked has no cited-by filter, and is ticked alone instead); with no
+     *  type, of every ticked type. */
+    paperDocs: (pmid: string, t: ReachType | null) =>
+      qs({ view: "documents", pmid, ...(t === null ? {} : tickedTypes(p).includes(t) ? { cby: t, showReviews: false } : { ctypes: [t] }) }),
     /** A Citing documents row: the listed papers it cites. null when the URL
      *  can carry no more `doc` filters; the count is then not shown. */
     docPapers: (docId: number) =>
@@ -878,13 +897,16 @@ export function reachLinks(p: ReachParams) {
      *  ("Open in Publications"); the `person-papers` route lists the same. */
     personCitedBy: (cwid: string, t: ReachType) =>
       qs({ view: "publications", people: [cwid], positions: peoplePositions(p) ?? [], cby: t, sort: t, showReviews: false }),
-    /** A tab. */
+    /** A tab. The cited-by filter applies on every tab, so it rides along;
+     *  the search does not (it means a different thing on each tab). */
     view: (v: ReachView) =>
       qs({
         view: v,
+        cby: p.cby,
         // As on Publications, the tab's count is every citing document, so
-        // the tab opens with the systematic reviews unfolded.
-        showReviews: v === "publications" || v === "documents",
+        // the tab opens with the systematic reviews unfolded. A cited-by
+        // filter's list is flat: nothing to unfold.
+        showReviews: p.cby === null && (v === "publications" || v === "documents"),
       }),
   };
 }
@@ -1536,7 +1558,36 @@ export type ReachPubRow = ReachPubCounts &
      *  person type or unit filter (`loadMatchedAuthors`); absent or null with
      *  none of those set. */
     matched?: string[] | null;
+    /** The paper's research areas, highest score first (`loadPubAreas`). */
+    areas?: ReachPubArea[];
   };
+
+export type ReachPubArea = { id: string; label: string };
+
+/** Per PMID, the paper's research areas, highest score first: the area
+ *  filter's own rule (`citedPaperSql`: a `publication_topic` row at
+ *  `TOPIC_ACTIVITY_SCORE_FLOOR` or above), so a paper listed under an area
+ *  always shows it. One keyed query per page; in chunks, for the download. */
+export async function loadPubAreas(pmids: readonly string[]): Promise<Map<string, ReachPubArea[]>> {
+  const scored = new Map<string, (ReachPubArea & { score: number })[]>();
+  for (let i = 0; i < pmids.length; i += 5000) {
+    // One row per author in `publication_topic`: the area's best score.
+    const raw = await db.read.$queryRaw<{ pmid: string; id: string; label: string; score: unknown }[]>`
+      SELECT pt.pmid AS pmid, pt.parent_topic_id AS id, t.label AS label, MAX(pt.score) AS score
+        FROM publication_topic pt
+        JOIN topic t ON t.id = pt.parent_topic_id
+       WHERE pt.pmid IN (${Prisma.join(pmids.slice(i, i + 5000))})
+         AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}
+       GROUP BY pt.pmid, pt.parent_topic_id, t.label`;
+    for (const r of raw) scored.set(r.pmid, [...(scored.get(r.pmid) ?? []), { id: r.id, label: r.label, score: Number(r.score) }]);
+  }
+  return new Map(
+    [...scored].map(([pmid, list]) => [
+      pmid,
+      list.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label)).map(({ id, label }) => ({ id, label })),
+    ]),
+  );
+}
 
 /** Whether a filter picks the authors (spec F3): person, person type, or a
  *  unit (org unit, center, primary institution). */
@@ -1600,7 +1651,7 @@ export function reachAuthorList(
 /** The rows of one page, or one sheet, with each publication's own columns,
  *  the authors the viewer may see (`loadPublicationDetails`, report 24's),
  *  those that put it in scope (`loadMatchedAuthors`, when a filter picks
- *  them), and its most notable citing document (`loadReachNotable`; under a
+ *  them), its research areas (`loadPubAreas`), and its most notable citing document (`loadReachNotable`; under a
  *  cited-by filter, of that type). */
 export async function withReachPublicationDetails(
   p: ReachParams,
@@ -1608,8 +1659,9 @@ export async function withReachPublicationDetails(
 ): Promise<ReachPubRow[]> {
   const types = p.cby ? [p.cby] : tickedTypes(p);
   const pmids = rows.map((r) => r.pmid);
-  const [pubs, notable, matched] = await Promise.all([
+  const [pubs, areas, notable, matched] = await Promise.all([
     loadPublicationDetails(p, pmids),
+    loadPubAreas(pmids),
     loadReachNotable(
       p,
       rows.filter((r) => types.some((t) => r[t] > 0)).map((r) => r.pmid),
@@ -1622,6 +1674,7 @@ export async function withReachPublicationDetails(
     ...(pubs.get(r.pmid) ?? { title: "", journal: null, doi: null, authors: [] }),
     notable: notable.get(r.pmid) ?? null,
     matched: matched ? (matched.get(r.pmid) ?? []) : null,
+    areas: areas.get(r.pmid) ?? [],
   }));
 }
 
@@ -2099,6 +2152,10 @@ export type ReachData = {
   pubTotal: number;
   /** What the pager runs over: the rows the listing holds (`loadReach`). */
   pubMatched: number;
+  /** Under a search, the listing's rows in each of the first two groups: what
+   *  a group header counts then, and the length of the same search narrowed
+   *  to that group (`grp`). null with no search applied. */
+  pubGroupsMatched: Record<Exclude<ReachGroup, "none">, number> | null;
   /** `limit` of them from `offset`, counts only (no row details). */
   pubs: ReachPubCounts[];
   /** Citing documents the listing holds (the pager: the folded reviews and,
@@ -2132,6 +2189,9 @@ export type ReachData = {
    *  two reach groups (the strip). null in the fiscal-year basis or when not
    *  asked for. */
   byYear: { year: number; scope: number; reach: number; reviews: number }[] | null;
+  /** How many calendar years hold a paper in scope: more than `byYear` lists
+   *  when the strip was cut to `REACH_STRIP_YEARS`. null when `byYear` is. */
+  byYearTotal: number | null;
   /** Papers in scope too young for the window, left out; null with no window. */
   young: number | null;
 };
@@ -2257,6 +2317,9 @@ export async function loadReach(
     subs,
     pubTotal: listed.length,
     pubMatched: inMemory.length + (uncited ? groups.none : 0),
+    pubGroupsMatched: hits
+      ? { reach: inMemory.filter(inGroup("reach")).length, reviews: inMemory.filter(inGroup("reviews")).length }
+      : null,
     pubs: [...head, ...tail.map((r) => ({ ...NO_COUNTS, ...byPmid.get(r.pmid), ...r }))],
     docTotal: docPage?.total ?? null,
     docTypes: docPage?.byType ?? null,
@@ -2281,6 +2344,7 @@ export async function loadReach(
               reach: listed.filter((r) => r.year === year && groupOf(r) === "reach").length,
               reviews: listed.filter((r) => r.year === year && groupOf(r) === "reviews").length,
             })),
+    byYearTotal: scopeByYear?.size ?? null,
     young,
   };
 }
@@ -2522,6 +2586,7 @@ export async function buildReachWorkbook(
       "Journal",
       "Year",
       "Stage",
+      "Research areas",
       "WCM authors",
       "Cited downstream",
       "Reach group",
@@ -2531,7 +2596,7 @@ export async function buildReachWorkbook(
       "Top citing document",
       "DOI",
     ],
-    [12, 70, 30, 8, 30, 40, 10, 36, ...(split ? [36] : []), 10, ...types.map(() => 14), 60, 28],
+    [12, 70, 30, 8, 30, 36, 40, 10, 36, ...(split ? [36] : []), 10, ...types.map(() => 14), 60, 28],
   );
   const part = (r: ReachCounts) => {
     const s = reachSubOf(r, types);
@@ -2544,6 +2609,8 @@ export async function buildReachWorkbook(
       r.journal ? plain(r.journal) : r.journal,
       r.year,
       stageKeyLabel(r.stage),
+      // Every area, highest score first (`loadPubAreas`).
+      (r.areas ?? []).map((a) => a.label).join("; ") || null,
       r.authors.map((a) => `${a.name} (${a.position} author)`).join("; "),
       reachTotal(r, types) > 0 ? "Y" : "N",
       reachGroupLabel(reachGroupOf(r, types), types),
@@ -2555,7 +2622,7 @@ export async function buildReachWorkbook(
     ]);
   }
   pubs.getColumn(2).alignment = { wrapText: true, vertical: "top" };
-  pubs.getColumn(6).alignment = { wrapText: true, vertical: "top" };
+  pubs.getColumn(7).alignment = { wrapText: true, vertical: "top" };
 
   const docs = sheet(
     "Citing documents",

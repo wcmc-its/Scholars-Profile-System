@@ -67,6 +67,8 @@ import {
   loadScopeTotal,
   MAX_DOC_FILTERS,
   MIN_REACH_PAPERS,
+  REACH_PEOPLE_SORT_LABEL,
+  REACH_STRIP_YEARS,
   papersByType,
   parseReachParams,
   peoplePositions,
@@ -89,6 +91,7 @@ import {
   resolveReachParams,
   sortReachPublications,
   hasReachBaseline,
+  loadPubAreas,
   reachWindowCutoff,
   reachYoungParams,
   loadReachBaseline,
@@ -336,6 +339,12 @@ function answer(text: string, values: unknown[]): unknown[] {
     return fx.docs
       .filter((d) => values.includes(d.id))
       .map((d) => ({ id: d.id, title: d.title, url: `https://example.org/doc/${d.id}`, level: d.level, external_id: `x${d.id}`, journal: "Journal of Examples", journal_abbrev: null, issuing_body: null }));
+  }
+  // A page's research areas: one row per paper and area at the floor or above.
+  if (text.includes("MAX(pt.score) AS score")) {
+    return fx.pubs
+      .filter((pub) => values.includes(pub.pmid) && pub.area)
+      .map((pub) => ({ pmid: pub.pmid, id: pub.area, label: "Example area", score: "0.8000" }));
   }
   // The authors that put each paper in scope: the scope's own authorship test.
   if (text.includes("SELECT pa.pmid AS pmid, pa.cwid AS cwid")) {
@@ -1755,10 +1764,13 @@ describe("the rule's edges", () => {
     expect(parse("stage=T2&xsort=shared")).toEqual(parse("stage=T2"));
   });
 
-  it("the People view sorts by psort, and a cited-by link from People sorts by its type", async () => {
+  it("the People view sorts by psort, and a cited-by link from People sorts by its type unless an order was chosen", async () => {
     const { p, data } = await open("view=people&stage=any&own=in&psort=name");
     expect(data.people!.map((r) => r.name)).toEqual([...data.people!.map((r) => r.name)].sort((a, b) => a.localeCompare(b)));
-    expect(parse(reachLinks(p).citedByHere("trial"))).toMatchObject({ view: "people", cby: "trial", peopleSort: "trial" });
+    // A chosen order stays; the default, or the order the last filter brought, gives way to the type's.
+    expect(parse(reachLinks(p).citedByHere("trial"))).toMatchObject({ view: "people", cby: "trial", peopleSort: "name" });
+    expect(parse(reachLinks(parse("view=people")).citedByHere("trial"))).toMatchObject({ view: "people", cby: "trial", peopleSort: "trial" });
+    expect(parse(reachLinks(parse("view=people&cby=patent&psort=patent")).citedByHere("trial")).peopleSort).toBe("trial");
     expect(parse(reachLinks(parse("view=documents")).citedByHere("trial"))).toMatchObject({ view: "documents", cby: "trial", showReviews: false });
     expect(parse(reachLinks(parse("view=publications")).citedByHere("trial"))).toMatchObject({ view: "publications", cby: "trial", sort: "trial" });
     // A cited-by filter on Citing documents: one flat list, not grouped.
@@ -1766,6 +1778,105 @@ describe("the rule's edges", () => {
     await open("view=documents&stage=any&cby=clinical");
     const listing = calls().find((c) => c.text.includes("SELECT x.level, x.unit"))!;
     expect(listing.text).toContain("WHERE x.trank IN (3) ORDER BY x.papers DESC");
+  });
+
+  it("the header's filters keep a chosen Publications order; only the order a cited-by filter brought goes with it", () => {
+    // Chosen: kept by a group, a part of the group and a cited-by filter.
+    const chosen = reachLinks(parse("sort=year"));
+    for (const link of [chosen.group("reviews"), chosen.subgroup("gtp"), chosen.citedBy("trial"), chosen.citedByHere("trial")]) {
+      expect(parse(link).sort, link).toBe("year");
+    }
+    // A type's order chosen with no filter on is a choice too.
+    expect(parse(reachLinks(parse("sort=patent")).citedBy("trial")).sort).toBe("patent");
+    expect(parse(reachLinks(parse("sort=patent")).group("reach")).sort).toBe("patent");
+    // The default gives way to the filter's type, and that order moves with the filter and leaves with it.
+    expect(parse(reachLinks(parse("")).citedBy("trial")).sort).toBe("trial");
+    const filtered = reachLinks(parse("cby=trial&sort=trial"));
+    expect(parse(filtered.citedBy("patent")).sort).toBe("patent");
+    expect(parse(filtered.group("reach")).sort).toBe("reach");
+    expect(parse(reachLinks(parse("cby=trial&sort=year")).group("reach")).sort).toBe("year");
+  });
+
+  it("a tab link keeps the cited-by filter and drops the search, and still opens the list its tab counts", async () => {
+    for (const view of ["publications", "documents", "people"] as const) {
+      const { p, data } = await open(`view=${view}&stage=any&own=in&cby=clinical&q=101`, SUPER, ["publications", "documents", "people"]);
+      const links = reachLinks(p);
+      for (const v of ["publications", "documents", "people"] as const) {
+        expect(parse(links.view(v)), `${view} to ${v}`).toMatchObject({ view: v, cby: "clinical", q: "", showReviews: false });
+      }
+      // What each tab shows under the filter: the papers it cites, its documents, the people with one.
+      expect(await listLength(links.view("publications"))).toBe(data.typePapers.clinical);
+      expect(await listLength(links.view("documents"))).toBe(data.docTypes!.clinical);
+      expect(await listLength(links.view("people"))).toBe(data.peopleByType!.clinical);
+    }
+    // The open Publications tab is the list on the page: the pager's total, folded or not.
+    for (const qs of ["stage=any", "stage=any&rev=1", "stage=any&grp=reviews", "stage=any&show=all", "stage=any&cby=review&sort=review"]) {
+      const { p, data } = await open(qs);
+      expect(await listLength(reachQueryString(p)), qs).toBe(data.pubMatched);
+    }
+    const folded = (await open("stage=any&ctype=policy&ctype=review")).data;
+    expect(folded.pubMatched).toBe(folded.groups.reach);
+    expect(folded.pubTotal).toBe(folded.groups.reach + folded.groups.reviews);
+    expect(folded.groups.reviews).toBeGreaterThan(0);
+  });
+
+  it("a row's citing documents of one type: narrowed by the cited-by filter, the Citing type filter untouched, the same documents", async () => {
+    const { p, data } = await open("stage=any&rev=1");
+    let checked = 0;
+    for (const r of data.pubs) {
+      for (const t of tickedTypes(p)) {
+        if (r[t] === 0) continue;
+        const link = reachLinks(p).paperDocs(r.pmid, t);
+        expect(parse(link)).toMatchObject({ view: "documents", pmid: r.pmid, cby: t, ctypes: p.ctypes });
+        const byFilter = (await open(link)).data.docs.map((d) => `${d.level}|${d.unit}`).sort();
+        // What the link used to do: that type ticked alone.
+        const byType = (await open(reachQueryString(p, { view: "documents", pmid: r.pmid, ctypes: [t], q: "" }))).data.docs.map((d) => `${d.level}|${d.unit}`).sort();
+        expect(byFilter, `${r.pmid} ${t}`).toEqual(byType);
+        expect(byFilter, `${r.pmid} ${t}`).toHaveLength(r[t]);
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    // A narrower Citing type filter stays as the reader set it.
+    const narrow = parse("stage=any&ctype=trial&ctype=clinical");
+    expect(parse(reachLinks(narrow).paperDocs("101", "trial"))).toMatchObject({ cby: "trial", ctypes: ["clinical", "trial"] });
+  });
+
+  it("under a search each group's matched count is the length of the search narrowed to that group", async () => {
+    const { p, data } = await open("stage=any&rev=1&q=101");
+    expect(data.pubGroupsMatched).not.toBeNull();
+    const matched = data.pubGroupsMatched!;
+    expect(matched.reach + matched.reviews).toBe(data.pubMatched);
+    expect(matched.reach + matched.reviews).toBeLessThan(data.groups.reach + data.groups.reviews);
+    for (const g of ["reach", "reviews"] as const) {
+      expect(await listLength(reachQueryString(p, { grp: g, showReviews: false })), g).toBe(matched[g]);
+    }
+    // No search: the headers keep the group totals.
+    expect((await open("stage=any&rev=1")).data.pubGroupsMatched).toBeNull();
+  });
+
+  it("the strip reports how many years the selection holds, so a cut can be said", async () => {
+    const { data } = await open("stage=any&basis=cy");
+    expect(data.byYear!.length).toBeGreaterThan(1);
+    expect(data.byYearTotal).toBe(data.byYear!.length);
+    expect((await open("stage=any&basis=fy")).data.byYearTotal).toBeNull();
+    // Fourteen years in scope: the strip keeps the last ten, and says how many there were.
+    const saved = fx.pubs;
+    fx.pubs = Array.from({ length: 14 }, (_, i) => ({ ...PUBS[0], pmid: String(900 + i), year: 2010 + i }));
+    const cut = (await open("stage=any&basis=cy")).data;
+    fx.pubs = saved;
+    expect([cut.byYear!.length, cut.byYearTotal, cut.byYear![0].year]).toEqual([REACH_STRIP_YEARS, 14, 2014]);
+  });
+
+  it("the About text's People sentence states the lib's threshold and default order", () => {
+    const about = REPORT_META_DEFAULTS["27"].descriptionHtml!;
+    expect(MIN_REACH_PAPERS).toBe(3);
+    expect(about).toContain(
+      "lists scholars with at least three of them cited downstream by a checked type, those with the most papers cited beyond systematic reviews first.",
+    );
+    expect(about).not.toContain("ordered by count");
+    expect(parse("view=people").peopleSort).toBe("beyond");
+    expect(REACH_PEOPLE_SORT_LABEL.beyond).toBe("Most papers cited beyond reviews");
   });
 
   it("the People tab counts everyone listed, whatever the search, because its link drops the search", async () => {
@@ -1905,7 +2016,7 @@ describe("scope narrowing", () => {
   const expectEveryQueryScoped = (listed: readonly string[] = []) => {
     let scopedQueries = 0;
     for (const { text, values } of calls()) {
-      if (text.includes("ROW_NUMBER() OVER (PARTITION BY l.pmid")) {
+      if (text.includes("ROW_NUMBER() OVER (PARTITION BY l.pmid") || text.includes("MAX(pt.score) AS score")) {
         const pmids = values.filter((v) => typeof v === "string" && /^\d+$/.test(v));
         expect(pmids.length, text).toBeGreaterThan(0);
         for (const v of pmids) expect(listed, text).toContain(v);
@@ -2136,7 +2247,9 @@ describe("the Publications listing (spec F3)", () => {
       await wb.xlsx.load(await res.arrayBuffer());
       const sheet = wb.getWorksheet("Publications")!;
       const rows = (sheet.getSheetValues() as unknown[][]).filter(Boolean).slice(1);
-      const group = new Map(rows.map((r) => [String(r[1]), String(r[8])]));
+      const group = new Map(rows.map((r) => [String(r[1]), String(r[9])]));
+      // The row's research areas, beside its stage.
+      expect(new Map(rows.map((r) => [String(r[1]), r[6]])).get("101"), qs).toBe("Example area");
       expect(group.get("111"), qs).toBe("Cited only by systematic reviews");
       expect(group.get("101"), qs).toBe("Cited by clinical studies");
     }
@@ -2345,11 +2458,17 @@ describe("the workbook", () => {
 
   it("four sheets, in order, with plain titles and one column per ticked type", async () => {
     const p = { ...parse("ctype=clinical&ctype=patent"), scope: null };
+    // Every area of the paper, in the order loaded (highest score first), with no cap.
+    const areas = [
+      { id: "area_b", label: "Second area" },
+      { id: "area_a", label: "Example area" },
+      { id: "area_c", label: "Third area" },
+    ];
     const wb = await read(
       await buildReachWorkbook(
         p,
         {
-          pubs: [pub()],
+          pubs: [pub({ areas }), pub({ pmid: "102", areas: [] })],
           pubTotal: 1,
           docs: [{ docId: 7, level: "patent", unit: "fam-1", type: "patent", year: 2024, application: false, papers: 2, title: "Example method", url: "https://example.org/doc/7", kind: "Patent", source: "US90000001B2" }],
           docTotal: 1,
@@ -2360,9 +2479,12 @@ describe("the workbook", () => {
     );
     expect(wb.worksheets.map((w) => w.name)).toEqual(["Publications", "Citing documents", "People", "Criteria"]);
     const pubs = wb.getWorksheet("Publications")!;
-    expect(pubs.getRow(1).values).toEqual([undefined, "PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Cited downstream", "Reach group", "Reach group part", "Total", "Clinical studies", "Patents", "Top citing document", "DOI"]);
+    expect(pubs.getRow(1).values).toEqual([undefined, "PMID", "Title", "Journal", "Year", "Stage", "Research areas", "WCM authors", "Cited downstream", "Reach group", "Reach group part", "Total", "Clinical studies", "Patents", "Top citing document", "DOI"]);
     // The reach group's part (the headline's split line, Paul, 2026-11-30): patents ticked and citing it.
-    expect(pubs.getRow(2).values).toEqual([undefined, "101", "A paper about examples", "Journal of Examples", 2021, "T0 · Basic research", "Ada Example (first author)", "Y", "Cited by clinical studies or patents", "Cited by patents", 6, 4, 2, undefined, "10.1000/example.101"]);
+    expect(pubs.getRow(2).values).toEqual([undefined, "101", "A paper about examples", "Journal of Examples", 2021, "T0 · Basic research", "Second area; Example area; Third area", "Ada Example (first author)", "Y", "Cited by clinical studies or patents", "Cited by patents", 6, 4, 2, undefined, "10.1000/example.101"]);
+    // A paper with no area: an empty cell.
+    expect(pubs.getRow(3).getCell(6).value).toBeNull();
+    expect(pubs.getRow(3).getCell(7).value).toBe("Ada Example (first author)");
     expect(wb.getWorksheet("Citing documents")!.getRow(2).values).toEqual([undefined, "Example method", "Patent", "US90000001B2", 2024, 2, "https://example.org/doc/7"]);
     expect(wb.getWorksheet("People")!.getRow(1).values).toEqual([
       undefined,
@@ -2397,7 +2519,7 @@ describe("the workbook", () => {
     const p = { ...parse(), scope: null };
     const wb = await read(await buildReachWorkbook(p, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT));
     const pubs = wb.getWorksheet("Publications")!;
-    expect((pubs.getRow(1).values as unknown[]).slice(7)).toEqual([
+    expect((pubs.getRow(1).values as unknown[]).slice(8)).toEqual([
       "Cited downstream",
       "Reach group",
       "Reach group part",
@@ -2410,7 +2532,7 @@ describe("the workbook", () => {
       "Top citing document",
       "DOI",
     ]);
-    expect((pubs.getRow(2).values as unknown[]).slice(7)).toEqual([
+    expect((pubs.getRow(2).values as unknown[]).slice(8)).toEqual([
       "Y",
       "Cited by clinical studies, trials, guidelines or patents",
       "Cited by guidelines, trials or patents",
@@ -2444,9 +2566,9 @@ describe("the workbook", () => {
       await buildReachWorkbook({ ...parse("ctype=review"), scope: null }, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT),
     );
     // No split with reviews alone: no part column.
-    expect((only.getWorksheet("Publications")!.getRow(1).values as unknown[]).slice(7)).toEqual(["Cited downstream", "Reach group", "Total", "Systematic reviews", "Top citing document", "DOI"]);
+    expect((only.getWorksheet("Publications")!.getRow(1).values as unknown[]).slice(8)).toEqual(["Cited downstream", "Reach group", "Total", "Systematic reviews", "Top citing document", "DOI"]);
     // With reviews alone ticked, a paper they cite is in the reviews-only group.
-    expect((only.getWorksheet("Publications")!.getRow(2).values as unknown[])[8]).toBe("Cited only by systematic reviews");
+    expect((only.getWorksheet("Publications")!.getRow(2).values as unknown[])[9]).toBe("Cited only by systematic reviews");
     expect((only.getWorksheet("People")!.getRow(1).values as unknown[]).slice(10)).toEqual(["Papers cited in systematic reviews"]);
     const criteria = new Map(
       (only.getWorksheet("Criteria")!.getSheetValues() as unknown[][]).filter(Boolean).map((r) => [String(r[1]), String(r[2])]),
@@ -2893,6 +3015,73 @@ describe("the full-time faculty default and the links that mean any person type"
     expect(await sheetPmids(reachQueryString(any.p, { q: "", showReviews: true }))).toContain("115");
     const dflt = await open("");
     expect(await sheetPmids(reachQueryString(dflt.p, { q: "", showReviews: true }))).not.toContain("115");
+  });
+});
+
+describe("a Publications row's research areas", () => {
+  const row = (pmid: string, id: string, label: string, score: string) => ({ pmid, id, label, score });
+
+  it("loadPubAreas: the filter's rule, one keyed query, each paper's areas by score, highest first", async () => {
+    h.queryRaw.mockImplementationOnce(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join("?").replace(/\s+/g, " ");
+      expect(text).toContain("FROM publication_topic pt JOIN topic t ON t.id = pt.parent_topic_id");
+      expect(text).toContain("pt.score >= ?");
+      expect(text).toContain("GROUP BY pt.pmid, pt.parent_topic_id");
+      const sql = Prisma.sql(strings, ...values);
+      expect(sql.values).toEqual(["901", "902", "903", TOPIC_ACTIVITY_SCORE_FLOOR]);
+      return [
+        row("901", "area_low", "Low area", "0.4000"),
+        row("901", "area_top", "Top area", "0.9000"),
+        row("901", "area_mid", "Mid area", "0.6000"),
+        // A tie: by name.
+        row("902", "area_z", "Zeta area", "0.5000"),
+        row("902", "area_b", "Beta area", "0.5000"),
+      ];
+    });
+    const areas = await loadPubAreas(["901", "902", "903"]);
+    expect(h.queryRaw).toHaveBeenCalledTimes(1);
+    expect(areas.get("901")).toEqual([
+      { id: "area_top", label: "Top area" },
+      { id: "area_mid", label: "Mid area" },
+      { id: "area_low", label: "Low area" },
+    ]);
+    expect(areas.get("902")!.map((a) => a.label)).toEqual(["Beta area", "Zeta area"]);
+    // No area at the floor: no entry.
+    expect(areas.has("903")).toBe(false);
+  });
+
+  it("no rows: no query; the download's rows: in chunks, never one query per row", async () => {
+    h.queryRaw.mockClear();
+    expect((await loadPubAreas([])).size).toBe(0);
+    expect(h.queryRaw).not.toHaveBeenCalled();
+    h.queryRaw.mockResolvedValue([]);
+    await loadPubAreas(Array.from({ length: 5001 }, (_, i) => String(900_000 + i)));
+    expect(h.queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("the page's rows carry their areas from ONE extra query on the page's pmids, not from the listing", async () => {
+    const { p, data } = await open("stage=any");
+    h.queryRaw.mockClear();
+    const rows = await withReachPublicationDetails(p, data.pubs);
+    const areaQueries = calls().filter((c) => c.text.includes("publication_topic"));
+    expect(areaQueries).toHaveLength(1);
+    expect(areaQueries[0].values).toEqual([...data.pubs.map((r) => r.pmid), TOPIC_ACTIVITY_SCORE_FLOOR]);
+    expect(rows.find((r) => r.pmid === "101")!.areas).toEqual([{ id: "area_a", label: "Example area" }]);
+    // No area: an empty list.
+    expect(rows.find((r) => r.pmid === "102")!.areas).toEqual([]);
+    // A paper listed under an area filter always shows that area.
+    const under = await open("area=area_a&stage=any");
+    const listed = await withReachPublicationDetails(under.p, under.data.pubs);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const r of listed) expect(r.areas!.map((a) => a.id)).toContain("area_a");
+  });
+
+  it("an area's link: the same list with that one area in place of any ticked, the other filters kept, page 1", () => {
+    const p = parse("area=area_a&area=area_b&unit=dept%3AN1&stage=T2&cby=patent&sort=year&q=example&page=3");
+    const q = parse(reachLinks(p).area("area_c"));
+    expect(q).toMatchObject({ ...p, areas: ["area_c"], page: 1 });
+    // From another tab's params it still opens Publications.
+    expect(parse(reachLinks({ ...p, view: "people" }).area("area_c")).view).toBe("publications");
   });
 });
 
