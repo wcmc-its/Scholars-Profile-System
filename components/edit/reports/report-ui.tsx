@@ -186,11 +186,30 @@ export function ReportCard({ children, className }: { children: React.ReactNode;
 /** Rail + results: a 290px rail beside the card on large screens; stacked
  *  (the body puts its rail in `FiltersSheet` for phones) below `lg`. The rail
  *  sticks below the console bar (h-14) and scrolls inside itself, so a rail
- *  taller than the window is reachable to its end. */
-export function ReportLayout({ rail, children }: { rail: React.ReactNode; children: React.ReactNode }) {
+ *  taller than the window is reachable to its end. `railScrollsWithPage`
+ *  (report 27, Paul, 2026-11-30): the rail is not pinned and has no scroll
+ *  area of its own, so every section is reached by scrolling the page. */
+export function ReportLayout({
+  rail,
+  railScrollsWithPage = false,
+  children,
+}: {
+  rail: React.ReactNode;
+  railScrollsWithPage?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div className="mt-7 grid items-start gap-6 lg:grid-cols-[290px_minmax(0,1fr)]">
-      <div className="hidden lg:sticky lg:top-[4.5rem] lg:block lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto">{rail}</div>
+      <div
+        className={
+          railScrollsWithPage
+            ? "hidden lg:block"
+            : "hidden lg:sticky lg:top-[4.5rem] lg:block lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
+        }
+        data-testid="report-layout-rail"
+      >
+        {rail}
+      </div>
       {children}
     </div>
   );

@@ -119,17 +119,17 @@ const MENTORED_PUBS_DESCRIPTION_HTML = [
  *  comes from, the own-work rule and the stage caveat. On the `overview` tag
  *  allowlist; re-sanitized on read like a stored row (`ReportHeader`). */
 const DOWNSTREAM_REACH_DESCRIPTION_HTML = [
-  "<p>How publications, especially basic (T0) and early-translation (T1) ones, were later taken up by clinical work. A publication counts when at least one citing document of a checked type cites it. Every number on the page opens the list of what it counts.</p>",
+  "<p>How papers, especially basic (T0) and early-translation (T1) ones, were later taken up by clinical work. A paper counts when at least one citing document of a checked type cites it. Every number on the page opens the list of what it counts.</p>",
   "<ul>",
-  "<li><strong>Clinical studies</strong>: articles that cite the paper and that NIH iCite flags as clinical, meaning a clinical trial, clinical study or guideline by PubMed publication type. Titles, journals and years come from PubMed.</li>",
-  "<li><strong>Registered trials</strong>: studies on ClinicalTrials.gov that list the paper as a background reference.</li>",
   "<li><strong>Guidelines and policy</strong>: health authority documents on NCBI Bookshelf (WHO, NICE, CDC, AHRQ, the National Academies, not their workshop proceedings), and clinical guidelines and consensus statements in PubMed. Report 24 lists the same documents.</li>",
-  "<li><strong>Systematic reviews</strong>: PubMed articles typed Systematic Review or Meta-Analysis (by publication type), as the policy import classifies them; one also typed as a guideline or consensus statement counts under Guidelines and policy. Report 24 lists the same reviews.</li>",
+  "<li><strong>Registered trials</strong>: studies on ClinicalTrials.gov that list the paper as a background reference.</li>",
   "<li><strong>Patents</strong>: US patents that cite the paper, from Reliance on Science (Marx and Fuegi), CC BY-NC 4.0, with patent details from USPTO PatentsView. Related patents (one patent family) count as one invention. A patent citing a paper does not mean the paper's authors hold the patent. Report 25 lists the same inventions.</li>",
+  "<li><strong>Clinical studies</strong>: articles that cite the paper and that NIH iCite flags as clinical, meaning a clinical trial, clinical study or guideline by PubMed publication type. Titles, journals and years come from PubMed.</li>",
+  "<li><strong>Systematic reviews</strong>: PubMed articles typed Systematic Review or Meta-Analysis (by publication type), as the policy import classifies them; one also typed as a guideline or consensus statement counts under Guidelines and policy. Report 24 lists the same reviews.</li>",
   "</ul>",
-  "<p>The authors' own work is left out unless you uncheck that filter: a clinical article that shares a confirmed WCM author with the paper it cites, or a registered trial one of the paper's authors is an investigator on.</p>",
-  "<p>ReCiterAI assigns each publication's translational stage from its abstract or summary. Nobody reviews the stages by hand. A stage counts only when the model was not unsure, and everything else is under No stage. A later stage is not a better one.</p>",
-  "<p>The People view counts a scholar's first- or senior-author publications and lists scholars with at least three of them cited downstream by a checked type, those with the most papers cited beyond systematic reviews first. It describes where their work was taken up, not its quality.</p>",
+  "<p>The authors' own work is left out unless you uncheck that filter: a registered trial one of the paper's authors is an investigator on, or a clinical study that shares a confirmed WCM author with the paper it cites.</p>",
+  "<p>ReCiterAI assigns each paper's translational stage from its abstract or summary. Nobody reviews the stages by hand. A stage counts only when the model was not unsure, and everything else is under No stage. A later stage is not a better one.</p>",
+  "<p>The People tab counts a person's first- or senior-author papers and lists people with at least three of them cited downstream by a checked type, those with the most papers cited beyond reviews first. It describes where their work was taken up, not its quality.</p>",
 ].join("\n");
 
 /** The hardcoded defaults — the strings `app/edit/reports/page.tsx` and the
@@ -321,7 +321,7 @@ export const REPORT_META_DEFAULTS: Record<
     slug: "downstream-reach",
     name: "Downstream reach",
     summary:
-      "How publications, especially basic and early-translation ones, were later cited by clinical studies, registered trials, guidelines and policy documents, systematic reviews and patents, by publication, by citing document or by person. Open to every unit administrator, for the units they administer.",
+      "How papers, especially basic and early-translation ones, were later cited by guidelines and policy, registered trials, patents, clinical studies and systematic reviews, by paper, by citing document or by person. Open to every unit administrator, for the units they administer.",
     descriptionHtml: DOWNSTREAM_REACH_DESCRIPTION_HTML,
   },
 };

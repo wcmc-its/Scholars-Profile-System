@@ -493,9 +493,11 @@ export function AtLeastOneChecklist({
 
 export type PersonChip = {
   type: ReachType;
-  /** "guidelines or policy". */
+  /** "Guidelines and policy": the name the row shows. */
+  name: string;
+  /** "guidelines and policy". */
   label: string;
-  /** The person's papers this type cites. */
+  /** The person's papers this type cites; zero shows a dash and opens nothing. */
   count: number;
   /** The Publications view with the person and the cited-by filter: the list the chip counts. */
   openHref: string;
@@ -509,14 +511,27 @@ type LoadedPapers =
   | { status: "ok"; total: number; papers: ReachPersonPapers["papers"] };
 
 /**
- * A People row's "Papers cited by" chips (spec G2). Each chip is a toggle
- * (`aria-expanded`) that lists the person's papers of its type inside the
- * row, fetched on demand from its `endpoint` (the `person-papers` route, the
- * same list as `openHref`), once each; another chip switches the list, the
- * open one closes it. The list ends with "Open in Publications", which adds
- * the person and the type as filters.
+ * A People row's right column and the list under the row (spec G2, shaped
+ * as report 26's scholar row): `children` (the reach bar) across the top,
+ * then one line of the citing types with the person's papers each cites, a
+ * dash for none. Each count is a toggle (`aria-expanded`) that lists the
+ * person's papers of its type under the row, fetched on demand from its
+ * `endpoint` (the `person-papers` route, the same list as `openHref`), once
+ * each; another count switches the list, the open one closes it. The list
+ * ends with "Open in Publications", which adds the person and the type as
+ * filters. Renders two cells of the row's grid.
  */
-export function PersonChips({ chips, hot, name }: { chips: PersonChip[]; hot: ReachType | null; name: string }) {
+export function PersonChips({
+  chips,
+  hot,
+  name,
+  children,
+}: {
+  chips: PersonChip[];
+  hot: ReachType | null;
+  name: string;
+  children?: ReactNode;
+}) {
   const panelId = useId();
   const [open, setOpen] = useState<ReachType | null>(null);
   const [cache, setCache] = useState<Partial<Record<ReachType, LoadedPapers>>>({});
@@ -535,34 +550,50 @@ export function PersonChips({ chips, hot, name }: { chips: PersonChip[]; hot: Re
   const loaded = open ? cache[open] : undefined;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1.5" data-testid="downstream-reach-person-chips">
-        <span className="text-muted-foreground mr-0.5 text-xs">Papers cited by</span>
-        {chips.map((c) => (
-          <button
-            key={c.type}
-            type="button"
-            aria-expanded={open === c.type}
-            aria-controls={panelId}
-            aria-label={`${c.count.toLocaleString()} ${c.count === 1 ? "paper" : "papers"} by ${name} cited by ${c.label}`}
-            onClick={() => toggle(c)}
-            data-testid={`downstream-reach-person-chip-${c.type}`}
-            className={cn(
-              "min-h-[26px] rounded-full border px-2.5 py-0.5 text-xs whitespace-nowrap tabular-nums",
-              c.type === hot
-                ? "bg-apollo-slate border-apollo-slate font-semibold text-white"
-                : open === c.type
-                  ? "border-apollo-slate text-apollo-slate bg-background"
-                  : "bg-apollo-surface-2 text-muted-foreground hover:border-apollo-slate hover:text-apollo-slate border-transparent",
-            )}
-          >
-            {c.label}{" "}
-            <b className={cn("font-semibold", c.type === hot ? "text-white" : "text-apollo-slate")}>{c.count.toLocaleString()}</b>
-          </button>
-        ))}
+      <div className="col-span-2 mt-2 flex min-w-0 flex-col gap-1.5 md:col-span-1 md:mt-0 md:pt-1">
+        {children}
+        <div
+          role="group"
+          aria-label={`Papers by ${name} cited by`}
+          className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs"
+          data-testid="downstream-reach-person-chips"
+        >
+          {chips.map((c) => {
+            const label = `${c.count.toLocaleString()} ${c.count === 1 ? "paper" : "papers"} by ${name} cited by ${c.label}`;
+            const cell = cn("inline-flex items-center gap-1.5 whitespace-nowrap", c.type === hot && "bg-apollo-slate rounded-[3px] px-1.5 text-white");
+            const text = <span className={c.type === hot ? "text-white" : "text-muted-foreground"}>{c.name}</span>;
+            return c.count > 0 ? (
+              <button
+                key={c.type}
+                type="button"
+                aria-expanded={open === c.type}
+                aria-controls={panelId}
+                aria-label={label}
+                title={label}
+                onClick={() => toggle(c)}
+                data-testid={`downstream-reach-person-chip-${c.type}`}
+                className={cn(cell, "group cursor-pointer", open === c.type && c.type !== hot && "underline")}
+              >
+                {text}
+                <span className={cn("font-semibold tabular-nums group-hover:underline", c.type === hot ? "text-white" : "text-foreground")}>
+                  {c.count.toLocaleString()}
+                </span>
+              </button>
+            ) : (
+              <span key={c.type} className={cell} data-testid={`downstream-reach-person-chip-${c.type}`}>
+                {text}
+                <span aria-hidden className="text-[#6f6a5e]">
+                  –
+                </span>
+                <span className="sr-only">0</span>
+              </span>
+            );
+          })}
+        </div>
       </div>
-      <div id={panelId} aria-live="polite">
+      <div id={panelId} aria-live="polite" className="col-span-full min-w-0">
         {chip && (
-          <div className="border-apollo-border text-muted-foreground mt-2.5 border-l-[3px] py-1 pl-3 text-[13px]" data-testid="downstream-reach-person-papers">
+          <div className="border-apollo-border text-muted-foreground mt-2.5 border-l-[3px] py-1 pl-3 text-[13px] md:ml-[52px]" data-testid="downstream-reach-person-papers">
             {!loaded || loaded.status === "loading" ? (
               <p className="m-0">Loading papers…</p>
             ) : loaded.status === "error" ? (

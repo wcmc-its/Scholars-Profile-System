@@ -370,7 +370,7 @@ describe("the Citing documents tab above the ceiling", () => {
       "This selection is too wide to list citing documents. It covers 20,001 cited papers, and citing documents are listed for at most 20,000. Narrow it by unit, years, stage, research area or person.",
     );
     // The one count in it opens the list of exactly those papers.
-    const link = within(note).getByRole("link", { name: "20,001 publications cited downstream in this selection" });
+    const link = within(note).getByRole("link", { name: "20,001 papers cited downstream in this selection" });
     expect(link.textContent).toBe("20,001");
     expect(link.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...parse("view=documents"), scope: null }).cited()}`);
     expect(new URLSearchParams(link.getAttribute("href")!.split("?")[1]).get("view")).toBeNull();
@@ -382,7 +382,9 @@ describe("the Citing documents tab above the ceiling", () => {
     expect(view.queryByTestId("downstream-reach-pager")).toBeNull();
     expect(view.queryByTestId("downstream-reach-toolbar")).toBeNull();
     expect(view.queryByText(/No citing documents match/)).toBeNull();
-    expect(view.getByTestId("menu").textContent).toContain("Citing documents is not listed for a selection this wide");
+    expect(view.getByTestId("menu").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
+    // Said beside the Download button too, not only inside the menu.
+    expect(view.getByTestId("downstream-reach-download-warning").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
   });
 
   it("the export note says so on the other tabs too, from the count they already have", async () => {
@@ -390,7 +392,9 @@ describe("the Citing documents tab above the ceiling", () => {
     const view = await page({ view: "people" });
     expect(view.queryByTestId("downstream-reach-docs-too-wide")).toBeNull();
     expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents");
-    expect(view.getByTestId("menu").textContent).toContain("Citing documents is not listed for a selection this wide");
+    expect(view.getByTestId("menu").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
+    // Said beside the Download button too, not only inside the menu.
+    expect(view.getByTestId("downstream-reach-download-warning").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
   });
 
   it("at or below the ceiling the tab is as before: the count, the list and its rows", async () => {
@@ -413,7 +417,7 @@ describe("the download above the ceiling", () => {
     expect(groupedCalls()).toHaveLength(0);
     const note = docsWithheldNote(20_001);
     expect(note).toBe(
-      "Not listed: this selection is too wide to list citing documents. It covers 20,001 cited publications (the Publications sheet), and citing documents are listed for at most 20,000. Narrow it by unit, years, stage, research area or person.",
+      "Not listed: this selection is too wide to list citing documents. It covers 20,001 cited papers (the Publications sheet), and citing documents are listed for at most 20,000. Narrow it by unit, years, stage, research area or person.",
     );
     const docs = wb.getWorksheet("Citing documents")!;
     expect(docs.rowCount).toBe(2);
@@ -423,7 +427,7 @@ describe("the download above the ceiling", () => {
     expect(criteriaOf(wb).get("Citing documents sheet")).toBe(note);
     // The other sheets are untouched: the Publications sheet is cut at its own cap.
     expect(wb.getWorksheet("Publications")!.rowCount - 1).toBe(REACH_LIST_CAP);
-    expect(criteriaOf(wb).get("Publications sheet")).toMatch(/^Lists the first 5,000 of 20,001 publications/);
+    expect(criteriaOf(wb).get("Publications sheet")).toMatch(/^Lists the first 5,000 of 20,001 papers/);
   });
 
   it("at or below the ceiling the sheet lists the citing documents, as before", async () => {

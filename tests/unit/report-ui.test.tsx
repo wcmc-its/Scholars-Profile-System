@@ -10,12 +10,112 @@
 import { act, cleanup, render, renderHook, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { FilterChips, RailSection, ReportRail, ReportStats } from "@/components/edit/reports/report-ui";
+import { FiltersSheet } from "@/components/edit/filters-sheet";
+import { ReportTab } from "@/components/edit/reports/citation-report-parts";
+import { FilterChips, RailSection, ReportLayout, ReportRail, ReportStats } from "@/components/edit/reports/report-ui";
 import { useShowMore } from "@/components/edit/reports/report-show-more";
 
 afterEach(cleanup);
 
 describe("report-ui", () => {
+  it("the rail is pinned with its own scroll area unless a report asks for it to scroll with the page (report 27)", () => {
+    const pinned = render(<ReportLayout rail={<aside>rail</aside>}>body</ReportLayout>);
+    expect(pinned.getByTestId("report-layout-rail").className).toBe(
+      "hidden lg:sticky lg:top-[4.5rem] lg:block lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto",
+    );
+    cleanup();
+    const inPage = render(
+      <ReportLayout rail={<aside>rail</aside>} railScrollsWithPage>
+        body
+      </ReportLayout>,
+    );
+    const cls = inPage.getByTestId("report-layout-rail").className;
+    expect(cls).toBe("hidden lg:block");
+    for (const c of ["sticky", "max-h", "overflow"]) expect(cls).not.toContain(c);
+  });
+
+  it("a tab is as reports 24 and 25 have it unless asked to be prominent (report 27, report 8's tab type)", () => {
+    const view = render(
+      <>
+        <ReportTab href="/a" current testId="open">A</ReportTab>
+        <ReportTab href="/b" current={false} testId="other">B</ReportTab>
+        <ReportTab href="/c" current prominent testId="big-open">C</ReportTab>
+        <ReportTab href="/d" current={false} prominent testId="big-other">D</ReportTab>
+      </>,
+    );
+    const cls = (id: string) => view.getByTestId(id).className;
+    expect(cls("open")).toBe("-mb-px border-b-2 px-0.5 pt-3.5 pb-3 font-medium whitespace-nowrap border-apollo-maroon text-foreground");
+    expect(cls("other")).toBe("-mb-px border-b-2 px-0.5 pt-3.5 pb-3 font-medium whitespace-nowrap text-muted-foreground hover:text-foreground border-transparent");
+    expect(cls("big-open")).toBe("-mb-px border-b-2 py-2.5 text-base whitespace-nowrap border-apollo-maroon text-foreground font-semibold");
+    expect(cls("big-other")).toBe("-mb-px border-b-2 py-2.5 text-base whitespace-nowrap text-muted-foreground hover:text-foreground border-transparent");
+    expect(view.getByTestId("big-open").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("the phone filters sheet starts closed and keeps nothing, unless a report gives it a key to stay open across reloads (report 27)", () => {
+    const KEY = "example-sheet-open";
+    sessionStorage.clear();
+    try {
+      // No key: whatever is stored, it starts closed, and opening it stores nothing.
+      sessionStorage.setItem(KEY, "1");
+      const plain = render(
+        <FiltersSheet activeCount={0} testId="plain">
+          <p>the rail</p>
+        </FiltersSheet>,
+      );
+      expect(plain.queryByRole("dialog")).toBeNull();
+      act(() => plain.getByTestId("plain").click());
+      expect(plain.getByRole("dialog")).toBeTruthy();
+      expect(sessionStorage.length).toBe(1);
+      cleanup();
+      sessionStorage.clear();
+      // A key: opening is remembered, so the sheet is open again on the next page, until it is closed.
+      const first = render(
+        <FiltersSheet activeCount={2} testId="keyed" rememberKey={KEY}>
+          <p>the rail</p>
+        </FiltersSheet>,
+      );
+      expect(first.queryByRole("dialog")).toBeNull();
+      expect(first.getByTestId("keyed").textContent).toBe("Filters (2)");
+      act(() => first.getByTestId("keyed").click());
+      expect(sessionStorage.getItem(KEY)).toBe("1");
+      cleanup();
+      const reloaded = render(
+        <FiltersSheet activeCount={2} testId="keyed" rememberKey={KEY}>
+          <p>the rail</p>
+        </FiltersSheet>,
+      );
+      expect(within(reloaded.getByRole("dialog")).getByText("the rail")).toBeTruthy();
+      act(() => (within(reloaded.getByRole("dialog")).getByRole("button", { name: /close/i }) as HTMLButtonElement).click());
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+      cleanup();
+      expect(
+        render(
+          <FiltersSheet activeCount={2} testId="keyed" rememberKey={KEY}>
+            <p>the rail</p>
+          </FiltersSheet>,
+        ).queryByRole("dialog"),
+      ).toBeNull();
+      cleanup();
+      // On desktop the sheet's content is hidden: it is never reopened there.
+      sessionStorage.setItem(KEY, "1");
+      const matchMedia = window.matchMedia;
+      window.matchMedia = ((q: string) => ({ matches: q === "(min-width: 1024px)" })) as typeof window.matchMedia;
+      try {
+        expect(
+          render(
+            <FiltersSheet activeCount={0} testId="keyed" rememberKey={KEY}>
+              <p>the rail</p>
+            </FiltersSheet>,
+          ).queryByRole("dialog"),
+        ).toBeNull();
+      } finally {
+        window.matchMedia = matchMedia;
+      }
+    } finally {
+      sessionStorage.clear();
+    }
+  });
+
   it("a collapsed rail section keeps its inputs in the form", () => {
     const { container } = render(
       <form data-testid="f">
