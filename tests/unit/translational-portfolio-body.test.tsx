@@ -363,7 +363,7 @@ describe("report 26's redesigned page", () => {
     expect(toggle.textContent).toBe("6 staged publications");
     expect(within(li).getByTestId("portfolio-scholar-papers").textContent).toBe("View all 6 staged publications");
     // The list spans the row, under the name and stage columns.
-    expect(recent.parentElement!.className).toContain("md:col-span-2");
+    expect(recent.parentElement!.className).toContain("col-start-2 -col-end-1");
     // A title opens the publication modal; the PMID links to PubMed and copies.
     const title = within(recent).getByRole("button", { name: "An example paper", hidden: true });
     expect(title.getAttribute("aria-haspopup")).toBe("dialog");
