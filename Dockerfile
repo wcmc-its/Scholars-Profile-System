@@ -52,7 +52,7 @@ RUN npx prisma generate && npm run build
 
 # ---- Prisma CLI closure -----------------------------------------------------
 # The migrate task (sps-migrate-*) reuses the runtime image with entrypoint
-# `npx prisma migrate deploy`, but Next standalone tracing drops the Prisma CLI
+# `node node_modules/prisma/build/index.js migrate deploy`, but Next standalone tracing drops the Prisma CLI
 # and its full dependency closure -- the CLI is never imported by server code,
 # and its config loader (@prisma/config) eagerly requires effect, c12,
 # deepmerge-ts, empathic, etc. (plus dotenv, which prisma.config.ts imports).
@@ -113,6 +113,11 @@ ENV HOSTNAME=0.0.0.0
 # so the correct engine is selected. Run as root before dropping to `node`.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
+# #3340: drop the npm CLI the node base image bundles. Nothing here runs npm
+# (the server is `node server.js`; migrate calls the Prisma CLI through node),
+# and its own deps carry the Inspector critical/high findings. The ETL stage
+# keeps npm because its tasks run `npm run` / `npx tsx`.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 USER node
 # Next standalone output: a self-contained server with a trimmed node_modules.
 # `.next/static` is copied alongside it per the Next.js deployment docs. The
@@ -123,7 +128,7 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 
 # Prisma migrate assets for the shared `sps-migrate-*` task (entrypoint
-# `npx prisma migrate deploy`). Next standalone tracing omits the schema, the
+# `node node_modules/prisma/build/index.js migrate deploy`). Next standalone tracing omits the schema, the
 # migration SQL, the config file, and the CLI closure -- none are server-code
 # imports -- so add them here. The CLI closure comes from the `prismacli` stage
 # (the locked transitive closure incl. the Linux schema-engine binary) overlaid
