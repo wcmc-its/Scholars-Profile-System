@@ -128,7 +128,6 @@ import {
   REACH_REPORT_PATH,
   SCHOLAR_REACH_NOTE,
   scholarReachParams,
-  scholarSharedParams,
 } from "@/lib/edit/downstream-reach-entry";
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
@@ -547,9 +546,6 @@ describe("parseReachParams", () => {
       page: 1,
       scope: [],
       docRefs: null,
-      minShared: 1,
-      pairSort: null,
-      focus: null,
       window: null,
     });
     expect(DEFAULT_STAGES).toEqual(["T0", "T1"]);
@@ -805,9 +801,9 @@ describe("where the counts come from", () => {
     const at = (iso: string) => reachWindowCutoff({ basis: "fy", window: 3 }, new Date(iso));
     expect([at("2026-06-30T23:00:00Z"), at("2026-07-01T00:00:00Z")]).toEqual([2023, 2024]);
     expect(reachWindowCutoff({ basis: "cy", window: 5 }, new Date("2026-07-01T00:00:00Z"))).toBe(2021);
-    // Every view carries it, Shared reach too (the Connections view, which dropped it, is gone).
-    expect(parse("win=5&view=shared").window).toBe(5);
-    expect(reachLinks(p).view("shared")).toContain("win=");
+    // Every view carries it.
+    expect(parse("win=5&view=people").window).toBe(5);
+    expect(reachLinks(p).view("people")).toContain("win=");
   });
 
   it("the default view reads the rollup columns and never the link table", async () => {
@@ -1152,9 +1148,6 @@ describe("where the counts come from", () => {
     expect(parse("view=documents&cby=trial&grp=none&rev=1")).toMatchObject({ cby: "trial", grp: null, showReviews: true });
     expect(parse("view=people&cby=trial&grp=none&rev=1")).toMatchObject({ cby: "trial", grp: null, showReviews: false });
     expect(parse("view=people&grp=none")).toMatchObject({ cby: null, grp: null });
-    // Shared reach takes the cited-by filter too (spec G3), and an old Connections link opens it.
-    expect(parse("view=shared&cby=trial&grp=none&rev=1")).toMatchObject({ cby: "trial", grp: null, showReviews: false });
-    expect(parse("view=connections&cby=trial")).toMatchObject({ view: "shared", cby: "trial" });
     for (const qs of ["view=documents&cby=trial&rev=1", "view=people&cby=patent&psort=patent", "view=people&psort=share"]) {
       const p = parse(`stage=any&basis=cy&${qs}`);
       expect(parse(reachQueryString(p))).toEqual(p);
@@ -1742,20 +1735,32 @@ describe("the rule's edges", () => {
     expect(REACH_PEOPLE_SORT_ORDER).toEqual(["beyond", "share", ...REACH_TYPE_ORDER, "name"]);
   });
 
+  // Shared reach, and Connections before it, are retired (Paul, 2026-11-30); links to them still land.
+  it("an old Shared reach or Connections link opens Publications, and its retired params are dropped", () => {
+    const retired = ["view", "min", "focus", "fp", "xsort", "with", "dir"];
+    for (const view of ["shared", "connections"]) {
+      const p = parse(
+        `view=${view}&person=aaa1001&stage=any&cby=trial&min=2&focus=bbb1002&fp=aaa1001&xsort=clinical&with=bbb1002&dir=cites`,
+      );
+      expect(p, view).toMatchObject({ view: "publications", people: ["aaa1001"], stages: [], cby: "trial" });
+      const qs = new URLSearchParams(reachQueryString(p));
+      expect(retired.filter((k) => qs.has(k)), view).toEqual([]);
+      expect(parse(qs.toString()), view).toEqual(p);
+    }
+    // Only retired view state on the URL: still bare, so the bare URL's defaults apply.
+    expect(parse("view=shared&xsort=trial&min=3")).toEqual(parse(""));
+    expect(parse("view=connections&with=bbb1002")).toEqual(parse(""));
+    // A stray `xsort` on a live view is ignored.
+    expect(parse("view=people&xsort=trial")).toEqual(parse("view=people"));
+    expect(parse("stage=T2&xsort=shared")).toEqual(parse("stage=T2"));
+  });
+
   it("the People view sorts by psort, and a cited-by link from People sorts by its type", async () => {
     const { p, data } = await open("view=people&stage=any&own=in&psort=name");
     expect(data.people!.map((r) => r.name)).toEqual([...data.people!.map((r) => r.name)].sort((a, b) => a.localeCompare(b)));
     expect(parse(reachLinks(p).citedByHere("trial"))).toMatchObject({ view: "people", cby: "trial", peopleSort: "trial" });
     expect(parse(reachLinks(parse("view=documents")).citedByHere("trial"))).toMatchObject({ view: "documents", cby: "trial", showReviews: false });
     expect(parse(reachLinks(parse("view=publications")).citedByHere("trial"))).toMatchObject({ view: "publications", cby: "trial", sort: "trial" });
-    // On Shared reach the pairs sharing it, under the tab's own threshold, focus and pair sort.
-    expect(parse(reachLinks(parse("view=shared&min=2&xsort=clinical&q=ada")).citedByHere("trial"))).toMatchObject({
-      view: "shared",
-      cby: "trial",
-      minShared: 2,
-      pairSort: "clinical",
-      q: "ada",
-    });
     // A cited-by filter on Citing documents: one flat list, not grouped.
     h.queryRaw.mockClear();
     await open("view=documents&stage=any&cby=clinical");
@@ -2809,12 +2814,6 @@ describe("the full-time faculty default and the links that mean any person type"
     }
     // Without it, the default person type would open nothing.
     expect(await listLength(withoutType(qsOf(clinical.href)))).toBe(0);
-  });
-
-  it("the Shared reach box's scope is any person type", () => {
-    const p = scholarSharedParams(POSTDOC)!;
-    expect(p.types).toEqual([]);
-    expect(new URLSearchParams(reachQueryString(p)).getAll("type")).toEqual(["any"]);
   });
 
   it("the portfolio tile: full-time faculty when report 26 has no person type, any type for one scholar, and the page's types when picked", async () => {

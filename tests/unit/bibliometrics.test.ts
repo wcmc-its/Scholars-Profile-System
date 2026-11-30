@@ -6,7 +6,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ queryRaw: vi.fn(), identity: vi.fn(), authz: vi.fn(), load: vi.fn(), docx: vi.fn(), patentHref: vi.fn(), reach: vi.fn(), shared: vi.fn(), citing: vi.fn(), cited: vi.fn(), paperDocs: vi.fn() }));
+const h = vi.hoisted(() => ({ queryRaw: vi.fn(), identity: vi.fn(), authz: vi.fn(), load: vi.fn(), docx: vi.fn(), patentHref: vi.fn(), reach: vi.fn(), citing: vi.fn(), cited: vi.fn(), paperDocs: vi.fn() }));
 vi.mock("@/lib/edit/request", async () => {
   const { NextResponse } = await import("next/server");
   return {
@@ -26,7 +26,7 @@ vi.mock("@/lib/edit/bibliometrics-loader", () => ({
 }));
 vi.mock("@/lib/edit/bibliometrics-docx", () => ({ buildBibliometricsDocx: h.docx }));
 vi.mock("@/lib/edit/bibliometrics-patents", () => ({ patentReportHref: h.patentHref }));
-vi.mock("@/lib/edit/downstream-reach-entry", () => ({ loadScholarReach: h.reach, loadScholarSharedReach: h.shared }));
+vi.mock("@/lib/edit/downstream-reach-entry", () => ({ loadScholarReach: h.reach }));
 vi.mock("@/lib/db", () => ({ db: { read: { $queryRaw: h.queryRaw } } }));
 
 import { GET } from "@/app/api/edit/bibliometrics/route";
@@ -631,7 +631,6 @@ describe("GET /api/edit/bibliometrics", () => {
     h.patentHref.mockResolvedValue("/edit/reports/patent-citations?person=zzz9002");
     h.docx.mockResolvedValue(Buffer.from("docx"));
     h.reach.mockResolvedValue(null);
-    h.shared.mockResolvedValue(null);
     h.citing.mockResolvedValue({ docs: [DOC], total: 1 });
     h.cited.mockResolvedValue({ "90000101": LINE });
   });
@@ -815,23 +814,6 @@ describe("GET /api/edit/bibliometrics", () => {
     vi.stubEnv("EDIT_BIBLIOMETRICS", "off");
     expect((await get("part=reach")).status).toBe(404);
     expect(h.reach).not.toHaveBeenCalled();
-  });
-
-  it("part=reach carries the Shared reach box inside the block, loaded beside it for the same scholar and session", async () => {
-    const reach = { lines: [], note: "n" };
-    const shared = { definition: "d", minShared: 1, rows: [], tooWide: false, href: "/edit/reports/27?person=zzz9002&view=shared" };
-    h.reach.mockResolvedValue(reach);
-    h.shared.mockResolvedValue(shared);
-    expect(await (await get("cwid=zzz9002&part=reach")).json()).toEqual({ ok: true, reach: { ...reach, shared } });
-    expect(h.shared).toHaveBeenCalledWith("zzz9002", SESSION);
-    // No box for this viewer (or it failed): the block alone. No block: no box either.
-    h.shared.mockResolvedValue(null);
-    expect(await (await get("cwid=zzz9002&part=reach")).json()).toEqual({ ok: true, reach });
-    h.shared.mockRejectedValue(new Error("boom"));
-    expect(await (await get("cwid=zzz9002&part=reach")).json()).toEqual({ ok: true, reach });
-    h.reach.mockResolvedValue(null);
-    h.shared.mockResolvedValue(shared);
-    expect(await (await get("cwid=zzz9002&part=reach")).json()).toEqual({ ok: true, reach: null });
   });
 
   it("part=reach answers null when there is no block, or it fails to load", async () => {
