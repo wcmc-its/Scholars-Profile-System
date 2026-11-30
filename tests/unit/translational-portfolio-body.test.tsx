@@ -359,7 +359,11 @@ describe("report 26's redesigned page", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const recent = within(li).getByTestId("portfolio-scholar-recent");
     expect(recent.parentElement!.hidden).toBe(true);
-    expect(toggle.textContent).toBe("Recent publications");
+    // The publication count is the toggle; "View all" opens the full list in the side panel.
+    expect(toggle.textContent).toBe("6 staged publications");
+    expect(within(li).getByTestId("portfolio-scholar-papers").textContent).toBe("View all 6 staged publications");
+    // The list spans the row, under the name and stage columns.
+    expect(recent.parentElement!.className).toContain("md:col-span-2");
     // A title opens the publication modal; the PMID links to PubMed and copies.
     const title = within(recent).getByRole("button", { name: "An example paper", hidden: true });
     expect(title.getAttribute("aria-haspopup")).toBe("dialog");
