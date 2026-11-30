@@ -141,12 +141,13 @@ export function sanitizePubmedHtml(input: string): string {
 /** @deprecated Renamed to {@link sanitizePubmedHtml} — kept for back-compat. */
 export const sanitizePubTitle = sanitizePubmedHtml;
 
+/** First and last name's initials ("Augustine M.K. Choi" is AC); a trailing
+ *  generational suffix is not a last name. */
 export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .map((p) => p[0])
-    .filter(Boolean)
-    .slice(0, 2)
+  // "Jane Doe, MD": a degree after the comma is not a last name.
+  const parts = name.split(",")[0].split(/\s+/).filter((p) => p && !/^(jr|sr|ii|iii|iv)\.?$/i.test(p));
+  return [parts[0], parts.length > 1 ? parts[parts.length - 1] : undefined]
+    .map((p) => p?.[0] ?? "")
     .join("")
     .toUpperCase();
 }

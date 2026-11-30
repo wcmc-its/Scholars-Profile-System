@@ -84,6 +84,10 @@ describe("the page states (spec M)", () => {
     expect(p("unit=dept:N1&by=dept").by).toBe("div");
     expect(p("area=a1&by=area").by).toBe("dept");
     expect(p("unit=dept:N1&by=center").by).toBe("center");
+    // A center's page never lists the other centers beside it: Centers is off, Departments the default.
+    expect(disabledUnitTabs(p("unit=center:C1"))).toEqual(["center"]);
+    expect(p("unit=center:C1&by=center").by).toBe("dept");
+    expect(p("unit=center:C1&by=area").by).toBe("area");
     expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021"))).toBe("unit=dept%3AN1&from=2020&to=2021");
     expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021&by=area"))).toBe("unit=dept%3AN1&from=2020&to=2021&by=area");
   });

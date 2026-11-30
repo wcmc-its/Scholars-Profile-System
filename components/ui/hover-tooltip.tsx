@@ -24,10 +24,18 @@
  * coverage strip is exactly that case — each segment's width IS its concept's weight —
  * and the collapse is invisible to tests (pure pixels). Both default to undefined, so
  * every existing call site renders byte-identically.
+ *
+ * Focus handed back by script (a side panel closing returns focus to the count
+ * that opened it) should not reopen the tooltip, which would then stay until
+ * the next blur: the caller sets `NO_FOCUS_TOOLTIP` on the element around its
+ * `focus()` call.
  */
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 
 import { cn } from "@/lib/utils";
+
+/** While set on an element, focusing it does not open its tooltip. */
+export const NO_FOCUS_TOOLTIP = "data-no-focus-tooltip";
 
 export function HoverTooltip({
   text,
@@ -66,7 +74,13 @@ export function HoverTooltip({
   return (
     <TooltipPrimitive.Provider delayDuration={immediate ? 0 : 200}>
       <TooltipPrimitive.Root>
-        <TooltipPrimitive.Trigger asChild>
+        <TooltipPrimitive.Trigger
+          asChild
+          // Radix skips its own focus handler once the event is default-prevented.
+          onFocus={(e) => {
+            if ((e.target as Element).hasAttribute(NO_FOCUS_TOOLTIP)) e.preventDefault();
+          }}
+        >
           <span className={cn("relative inline-flex", triggerClassName)} style={triggerStyle}>
             {children}
           </span>

@@ -176,12 +176,14 @@ export function defaultUnitTab(p: Pick<PortfolioParams, "units" | "areas">): Uni
 }
 
 /** Tabs the page has nothing under: a department's own Departments, a
- *  division's Departments and Divisions, an area's Research areas. */
+ *  division's Departments and Divisions, a center's Centers, an area's
+ *  Research areas. */
 export function disabledUnitTabs(p: Pick<PortfolioParams, "units" | "areas">): UnitTab[] {
   const st = portfolioState(p);
   if (st.kind === "area") return ["area"];
   if (st.kind !== "unit") return [];
-  return st.type === "dept" ? ["dept"] : st.type === "div" ? ["dept", "div"] : [];
+  // A center's page never lists the other centers beside it.
+  return st.type === "dept" ? ["dept"] : st.type === "div" ? ["dept", "div"] : ["center"];
 }
 
 /** The list under the table: scholars (the default), publications
@@ -238,7 +240,8 @@ export type PortfolioParams = {
   view: PortfolioView;
   /** `act=trials` / `act=grants`: the stage charts and table columns show that series' stages. */
   act: StageActivity;
-  /** The Scholars list's order (`sort`); "staged" when absent. */
+  /** The Scholars list's order (`sort`); "selected" when absent: most
+   *  publications in the picked stages, which with no pick is every staged one. */
   sort: ScholarSort;
   /** The unit table's column sort (`tsort`); null = by stage focus, else Publications. */
   tsort: TableSort | null;
@@ -301,7 +304,11 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
     // The Scholars list is the default; `view=activities` is the publication list.
     view: (PORTFOLIO_VIEWS as readonly string[]).includes(sp.get("view") ?? "") ? (sp.get("view") as PortfolioView) : "scholars",
     act: (STAGE_ACTIVITIES as readonly string[]).includes(sp.get("act") ?? "") ? (sp.get("act") as StageActivity) : "pubs",
-    sort: (SCHOLAR_SORTS as readonly string[]).includes(sp.get("sort") ?? "") ? (sp.get("sort") as ScholarSort) : "staged",
+    // "selected" is the default: with no stage picked it is every staged
+    // publication, which is what "staged" is, so the two are one there.
+    sort: ((s) => (s === "staged" && !TRANSLATIONAL_STAGES.some((k) => sp.getAll("stage").includes(k)) ? "selected" : s))(
+      (SCHOLAR_SORTS as readonly string[]).includes(sp.get("sort") ?? "") ? (sp.get("sort") as ScholarSort) : "selected",
+    ),
     tsort: (TABLE_SORTS as readonly string[]).includes(sp.get("tsort") ?? "") ? (sp.get("tsort") as TableSort) : null,
     page: int("page", 1, 1, 10_000),
   };
@@ -332,7 +339,7 @@ export function portfolioQueryString(p: PortfolioParams): string {
   if (p.by !== defaultUnitTab(p)) q.set("by", p.by);
   if (p.view !== "scholars") q.set("view", p.view);
   if (p.act !== "pubs") q.set("act", p.act);
-  if (p.sort !== "staged") q.set("sort", p.sort);
+  if (p.sort !== "selected") q.set("sort", p.sort);
   if (p.tsort) q.set("tsort", p.tsort);
   if (p.page > 1) q.set("page", String(p.page));
   return q.toString();
@@ -1210,7 +1217,7 @@ export type PortfolioItemKind = (typeof PORTFOLIO_ITEM_KINDS)[number];
 export type PortfolioItemRow =
   | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null }
   | { kind: "grant"; id: string; title: string; meta: string; people: string; stage: TranslationalStage | null }
-  | { kind: "trial"; id: string; title: string; meta: string; people: string; href: string | null };
+  | { kind: "trial"; id: string; title: string; nct: string | null; meta: string; people: string; href: string | null };
 
 const span = (a: number | string, b: number | string | null) => `${a}–${b ?? ""}`;
 
@@ -1233,7 +1240,9 @@ export function trialItemRow(t: PortfolioTrial, people: string): PortfolioItemRo
     kind: "trial",
     id: t.key,
     title: t.title,
-    meta: [t.nct ?? `Protocol ${t.protocolNumber}`, t.trialPhase, status, span(t.startYear, t.endYear)].filter(Boolean).join(" · "),
+    nct: t.nct,
+    // The NCT number is drawn as a link, ahead of this line.
+    meta: [t.nct ? null : `Protocol ${t.protocolNumber}`, t.trialPhase, status, span(t.startYear, t.endYear)].filter(Boolean).join(" · "),
     people,
     href: t.nct ? `https://clinicaltrials.gov/study/${t.nct}` : null,
   };

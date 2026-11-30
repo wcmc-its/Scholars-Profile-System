@@ -13,6 +13,8 @@
  */
 import { useMemo, useState, type ReactNode } from "react";
 
+import { PaperTitle } from "@/components/edit/bibliometrics-count-panel";
+import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { useShowMore } from "@/components/edit/reports/report-show-more";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
@@ -73,6 +75,7 @@ export function ArticleCitationList({
   yearChip,
   showDateAdded = false,
   rangeLabel,
+  modal = false,
 }: {
   rows: CitationRow[];
   /** The Year pick's chip (`Year: 2024` + its remove link), beside the range label. */
@@ -81,6 +84,9 @@ export function ArticleCitationList({
   showDateAdded?: boolean;
   /** Replaces "Showing 1–N of M" when the caller pages on the server (report 26). */
   rangeLabel?: string;
+  /** Report 26: a PubMed title opens the publication modal (the caller mounts
+   *  `PublicationModalProvider`) and the PMID gets its copy icon. */
+  modal?: boolean;
 }) {
   const [sort, setSort] = useState<CitationSort>("new");
   const sorted = useMemo(() => [...rows].sort(COMPARE[sort]), [rows, sort]);
@@ -120,7 +126,11 @@ export function ArticleCitationList({
         <ol className="border-apollo-border m-0 list-none border-t p-0">
           {visible.map((c) => (
             <li key={c.key} className="border-apollo-border flex flex-col gap-1.5 border-b py-4" data-testid="article-row">
-              {c.href ? (
+              {modal && c.id.label === "PMID" ? (
+                <span>
+                  <PaperTitle pmid={c.id.value} title={c.title} className="text-[15px] leading-[1.4] font-semibold break-words" />
+                </span>
+              ) : c.href ? (
                 <a
                   href={c.href}
                   target="_blank"
@@ -176,9 +186,12 @@ export function ArticleCitationList({
                 )}
                 <span className="tabular-nums">{c.jif === null ? "No JIF on file" : `JIF ${c.jif.toFixed(1)}`}</span>
                 {c.id.href ? (
-                  <a href={c.id.href} target="_blank" rel="noreferrer" className="text-apollo-slate tabular-nums hover:underline">
-                    {c.id.label} {c.id.value}
-                  </a>
+                  <span>
+                    <a href={c.id.href} target="_blank" rel="noreferrer" className="text-apollo-slate tabular-nums hover:underline">
+                      {c.id.label} {c.id.value}
+                    </a>
+                    {modal && c.id.label === "PMID" && <CopyPmid pmid={c.id.value} />}
+                  </span>
                 ) : (
                   <span className="tabular-nums">
                     {c.id.label} {c.id.value}

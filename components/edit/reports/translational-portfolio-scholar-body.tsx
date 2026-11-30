@@ -26,9 +26,10 @@
 import Link from "next/link";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
-import { CountPanelProvider, PanelCount, type PanelSpec } from "@/components/edit/bibliometrics-count-panel";
+import { CountPanelProvider, PanelCount, PaperTitle, type PanelSpec } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
+import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { RowCitations, type RowChip } from "@/components/edit/reports/downstream-reach-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
@@ -37,13 +38,14 @@ import {
   ReportLayout,
   ReportRail,
 } from "@/components/edit/reports/report-ui";
-import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
 import {
   AboutDisclosure,
+  NoStageTag,
   STAGE_FILL,
   StageDefinitions,
   StageKey,
   StageSwatch,
+  StageTag,
   selectionLabel,
   stageName,
   TipBody,
@@ -54,7 +56,8 @@ import {
   ScrollToHash,
 } from "@/components/edit/reports/translational-portfolio-client";
 import { AreaTerm } from "@/components/edit/reports/translational-portfolio-scholar-client";
-import { PubTitle, pubTitleAccessibleName } from "@/components/publication/pub-html";
+import { pubTitleAccessibleName } from "@/components/publication/pub-html";
+import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
 import { SUMMARY_NO_MARKER } from "@/components/ui/caret";
@@ -469,6 +472,7 @@ export async function ScholarPortfolioBody({
   return (
     <div data-testid="scholar-portfolio">
       <ScrollToHash />
+      <PublicationModalProvider>
       <CountPanelProvider query={scholarPortfolioQueryString(p)} articles={{}}>
       <KeepScroll />
       <ReportLayout rail={rail}>
@@ -584,7 +588,7 @@ export async function ScholarPortfolioBody({
           <section
             id="p-time"
             aria-labelledby="p-time-h"
-            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid"
+            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-36 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1">
@@ -666,8 +670,8 @@ export async function ScholarPortfolioBody({
           </section>
 
           {/* Publications (spec K5): above research areas and funding. */}
-          <ReportCard className="flex scroll-mt-24 flex-col gap-1 px-6 py-5 sm:px-6 sm:py-5">
-            <div id="p-pubs" className="mb-2 flex scroll-mt-24 flex-wrap items-baseline justify-between gap-2">
+          <ReportCard className="flex scroll-mt-36 flex-col gap-1 px-6 py-5 sm:px-6 sm:py-5">
+            <div id="p-pubs" className="mb-2 flex scroll-mt-36 flex-wrap items-baseline justify-between gap-2">
               <div className="flex flex-col gap-1">
                 <h2 className={H2}>Publications</h2>
                 <span className="text-muted-foreground text-[13px]" data-testid="scholar-portfolio-range">
@@ -729,7 +733,7 @@ export async function ScholarPortfolioBody({
           <section
             id="p-areas"
             aria-labelledby="p-areas-h"
-            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-1 rounded-xl border px-6 py-5"
+            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-36 flex-col gap-1 rounded-xl border px-6 py-5"
             data-testid="scholar-portfolio-areas"
           >
             <div className="mb-2 flex flex-col gap-1">
@@ -767,7 +771,7 @@ export async function ScholarPortfolioBody({
           <section
             id="funding"
             aria-labelledby="funding-h"
-            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col rounded-xl border px-6 py-5"
+            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-36 flex-col rounded-xl border px-6 py-5"
             data-testid="scholar-portfolio-funding"
           >
             <h2 id="funding-h" className={cn(H2, "mb-2")}>
@@ -796,6 +800,7 @@ export async function ScholarPortfolioBody({
                           spec={{
                             key: `grants-${k}`,
                             title: `${scholar.name}: ${code(k)} awards`,
+                            who: { cwid: scholar.cwid, name: scholar.name },
                             note: yearsLabel,
                             kind: "items",
                             n: rows.length,
@@ -815,6 +820,7 @@ export async function ScholarPortfolioBody({
               spec={{
                 key: "grants",
                 title: `${scholar.name}: awards`,
+                who: { cwid: scholar.cwid, name: scholar.name },
                 kind: "items",
                 noun: ["award", "awards"],
                 rows: data.grants.map((g) => grantItemRow(g, rolesOf(g, scholar.cwid).join(", "))),
@@ -843,6 +849,7 @@ export async function ScholarPortfolioBody({
               spec={{
                 key: "trials",
                 title: `${scholar.name}: clinical trials`,
+                who: { cwid: scholar.cwid, name: scholar.name },
                 kind: "items",
                 noun: ["clinical trial", "clinical trials"],
                 rows: data.trials.map((t) => trialItemRow(t, "Principal investigator")),
@@ -857,6 +864,7 @@ export async function ScholarPortfolioBody({
         </div>
       </ReportLayout>
       </CountPanelProvider>
+      </PublicationModalProvider>
     </div>
   );
 }
@@ -884,7 +892,8 @@ function PaperSquare({ w, faded }: { w: ScholarPaper; faded: boolean }) {
   );
 }
 
-/** A Publications row (spec K5): no copy icon; the stage badge focuses the stage. */
+/** A Publications row (spec K5): the title opens the publication modal, the
+ *  PMID links to PubMed and copies; the stage badge focuses the stage. */
 /** The per-scholar list behind a row's reach chips: Bibliometrics' `part=paper-docs`,
  *  under the same `authorizeCvExport` gate this page passed. */
 const BIBLIOMETRICS_PATH = "/api/edit/bibliometrics";
@@ -909,9 +918,9 @@ function PaperRow({
   }));
   return (
     <li className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid" data-testid="scholar-portfolio-paper">
-      <a href={pubmed} target="_blank" rel="noopener noreferrer" className="text-foreground text-sm leading-[1.45] hover:underline">
-        <PubTitle value={w.title.trim().replace(/\.+$/, "")} />
-      </a>
+      <span>
+        <PaperTitle pmid={w.pmid} title={w.title.trim().replace(/\.+$/, "")} className="text-sm leading-[1.45]" />
+      </span>
       <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
         {w.journal && (
           <>
@@ -928,6 +937,7 @@ function PaperRow({
           <a href={pubmed} target="_blank" rel="noopener noreferrer" className={LINK}>
             {w.pmid}
           </a>
+          <CopyPmid pmid={w.pmid} />
         </span>
       </span>
       <span>
@@ -935,9 +945,7 @@ function PaperRow({
           {w.stage ? (
             <StageTag stage={w.stage} />
           ) : (
-            <span className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal" style={{ borderColor: NO_STAGE_EDGE }}>
-              {NO_STAGE_LABEL}
-            </span>
+            <NoStageTag />
           )}
         </Link>
       </span>
@@ -971,7 +979,7 @@ function ActivityFold({
   children: React.ReactNode[];
 }) {
   return (
-    <div id={id} className="border-apollo-border scroll-mt-24 border-t" data-testid={testId}>
+    <div id={id} className="border-apollo-border scroll-mt-36 border-t" data-testid={testId}>
       <p className={cn("m-0 flex items-baseline justify-between gap-3 py-3 text-sm", children.length === 0 && "text-muted-foreground")}>
         <span className="min-w-0">
           {summary}
@@ -1000,9 +1008,7 @@ function ActivityStage({ stage }: { stage: TranslationalStage | null }) {
       {stage ? (
         <StageTag stage={stage} />
       ) : (
-        <span className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal" style={{ borderColor: NO_STAGE_EDGE }}>
-          {NO_STAGE_LABEL}
-        </span>
+        <NoStageTag />
       )}
     </span>
   );
