@@ -78,6 +78,7 @@ const paper = (
   year: number,
   stage: ScholarPaper["stage"],
   role: ScholarPaper["role"] = "First",
+  reach: Partial<ScholarPaper["reach"]> = {},
 ): ScholarPaper => ({
   pmid: String(90000 + i),
   title: `Example paper ${i}`,
@@ -86,6 +87,7 @@ const paper = (
   role,
   stage,
   areas: [],
+  reach: { policy: 0, trial: 0, clinical: 0, patent: 0, review: 0, ...reach },
 });
 // 2021: 2 T0, 1 none; 2022: 1 T2 (senior), 1 T3-4 (middle).
 const PAPERS = [
@@ -300,6 +302,35 @@ describe("the body", () => {
     expect(badge.getAttribute("aria-label")).toMatch(/^Focus the page on /);
     expect(noR(badge.getAttribute("href"))).toMatch(/[?&]stage=[^&#]+#p-pubs$/);
     expect(within(c).queryByTestId("scholar-portfolio-unstaged")).toBeNull();
+  });
+
+  it("gives a paper with downstream citations Report 27's count chips, each listing its documents in the row (K5)", async () => {
+    h.data.mockResolvedValue({
+      ...DATA,
+      papers: [paper(5, 2022, "T2", "Senior", { policy: 2, clinical: 1 }), ...PAPERS.slice(1)],
+    });
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ groups: [{ type: "clinical", total: 1, docs: [] }] }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const c = await open();
+      const [first, second] = within(c).getAllByTestId("scholar-portfolio-paper");
+      expect(within(second).queryByTestId("scholar-portfolio-paper-reach")).toBeNull();
+      // Report 27's type order: guidelines or policy before clinical studies.
+      expect(within(first).getAllByRole("button", { expanded: false }).map((b) => b.textContent)).toEqual([
+        "2 guidelines or policy",
+        "1 clinical study",
+      ]);
+      fireEvent.click(within(first).getByTestId("downstream-reach-chip-clinical"));
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/edit/bibliometrics?cwid=abc1234&part=paper-docs&pmid=90005&only=clinical",
+        expect.anything(),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("pages the list 25 at a time", async () => {
