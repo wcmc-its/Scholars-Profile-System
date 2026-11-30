@@ -192,6 +192,15 @@ export const PORTFOLIO_VIEWS = ["scholars", "activities", "grants", "trials"] as
  *  options, never added to papers; "Most staged grants" waits for spec L. */
 export const SCHOLAR_SORTS = ["staged", "selected", "trials", "grants", "name"] as const;
 export type ScholarSort = (typeof SCHOLAR_SORTS)[number];
+
+/** The unit table's column sorts (spec J6), largest first; with none, a stage
+ *  focus sorts by the focused stages' share, else Publications. */
+export const TABLE_SORTS = ["pubs", "grants", "trials", "assigned"] as const;
+export type TableSort = (typeof TABLE_SORTS)[number];
+
+/** A unit table row (or a unit page) with fewer staged papers than this is
+ *  faded, with a caution that its shares are unstable (spec J6, M). */
+export const SMALL_UNIT_STAGED = 50;
 export type PortfolioView = (typeof PORTFOLIO_VIEWS)[number];
 
 /** Whose stages the charts and table show (`act`): publications, clinical trials or grants. */
@@ -230,6 +239,8 @@ export type PortfolioParams = {
   act: StageActivity;
   /** The Scholars list's order (`sort`); "staged" when absent. */
   sort: ScholarSort;
+  /** The unit table's column sort (`tsort`); null = by stage focus, else Publications. */
+  tsort: TableSort | null;
   page: number;
 };
 
@@ -290,6 +301,7 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
     view: (PORTFOLIO_VIEWS as readonly string[]).includes(sp.get("view") ?? "") ? (sp.get("view") as PortfolioView) : "scholars",
     act: (STAGE_ACTIVITIES as readonly string[]).includes(sp.get("act") ?? "") ? (sp.get("act") as StageActivity) : "pubs",
     sort: (SCHOLAR_SORTS as readonly string[]).includes(sp.get("sort") ?? "") ? (sp.get("sort") as ScholarSort) : "staged",
+    tsort: (TABLE_SORTS as readonly string[]).includes(sp.get("tsort") ?? "") ? (sp.get("tsort") as TableSort) : null,
     page: int("page", 1, 1, 10_000),
   };
 }
@@ -320,6 +332,7 @@ export function portfolioQueryString(p: PortfolioParams): string {
   if (p.view !== "scholars") q.set("view", p.view);
   if (p.act !== "pubs") q.set("act", p.act);
   if (p.sort !== "staged") q.set("sort", p.sort);
+  if (p.tsort) q.set("tsort", p.tsort);
   if (p.page > 1) q.set("page", String(p.page));
   return q.toString();
 }
@@ -404,31 +417,29 @@ export function gapStages(c: StageCounts): TranslationalStage[] {
   return TRANSLATIONAL_STAGES.filter((s) => ex[s] < GAP_SHARE);
 }
 
-export type TableRow = { key: string; counts: StageCounts };
+export type TableRow = { key: string; counts: StageCounts; grants?: number; trials?: number };
 
-/** The unit table's order: with stages picked, by share in the pick; on
- *  Research areas with nothing picked, the sized areas by thinnest stage
- *  first, then the small ones by volume; else by volume. */
+/** The unit table's order (spec J6), largest first: by the column sort; with
+ *  none and stages focused, by the share in the focused stages; else by
+ *  publications. Ties: publications, then the key. */
 export function sortTableRows<T extends TableRow>(
   rows: T[],
-  tab: UnitTab,
   stages: readonly TranslationalStage[],
-  /** The stage counts to sort on (a row's trials or grants under `act`). */
+  /** The stage counts the bar shows (a row's trials or grants under `act`). */
   countsOf: (r: T) => StageCounts = (r) => r.counts,
+  col: TableSort | null = null,
 ): T[] {
-  const vol = (a: T, b: T) => countsTotal(countsOf(b)) - countsTotal(countsOf(a)) || a.key.localeCompare(b.key);
-  if (stages.length > 0) {
-    const share = (r: T) => stages.reduce((n, s) => n + exactStagedShares(countsOf(r))[s], 0);
-    return [...rows].sort((a, b) => share(b) - share(a) || vol(a, b));
-  }
-  if (tab === "area") {
-    const sized = (r: T) => stagedTotal(countsOf(r)) >= MIN_AREA_SIZE;
-    const thin = (r: T) => Math.min(...TRANSLATIONAL_STAGES.map((s) => exactStagedShares(countsOf(r))[s]));
-    return [...rows].sort(
-      (a, b) => Number(sized(b)) - Number(sized(a)) || (sized(a) ? thin(a) - thin(b) : 0) || vol(a, b),
-    );
-  }
-  return [...rows].sort(vol);
+  const key: (r: T) => number =
+    col === null && stages.length > 0
+      ? (r) => stages.reduce((n, s) => n + exactStagedShares(countsOf(r))[s], 0)
+      : col === "grants"
+        ? (r) => r.grants ?? 0
+        : col === "trials"
+          ? (r) => r.trials ?? 0
+          : col === "assigned"
+            ? (r) => stageAssignedShare(countsOf(r))
+            : (r) => countsTotal(r.counts);
+  return [...rows].sort((a, b) => key(b) - key(a) || countsTotal(b.counts) - countsTotal(a.counts) || a.key.localeCompare(b.key));
 }
 
 /** The Scholars list: each scholar's count in the picked stages (all four T
@@ -1114,9 +1125,9 @@ export async function loadPortfolio(
     grantStages: { all: stageCountsOfItems(grants), baseline: stageCountsOfItems(wcmGrants ?? grants) },
     table: sortTableRows(
       shownTable,
-      p.by,
       p.stages,
       p.act === "trials" ? (r) => r.trialCounts : p.act === "grants" ? (r) => r.grantCounts : undefined,
+      p.tsort,
     ),
     areaOrder,
     scholars: {
