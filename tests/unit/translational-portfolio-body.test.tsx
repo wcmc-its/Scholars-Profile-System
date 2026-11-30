@@ -238,7 +238,9 @@ describe("report 26's Downstream reach tile", () => {
   });
 
   it("leaves the rest of the page as it was", async () => {
-    const strip = (html: string) => html.replace(/ id="[^"]*"| aria-labelledby="[^"]*"| aria-controls="[^"]*"| for="[^"]*"/g, "");
+    // The tile row gives the reach tile a wider column; nothing else may differ.
+    const strip = (html: string) =>
+      html.replace(/ id="[^"]*"| aria-labelledby="[^"]*"| aria-controls="[^"]*"| for="[^"]*"| lg:grid-cols-\[1fr_1fr_1fr_1\.6fr\]/g, "");
     const before = strip((await page()).container.innerHTML);
     cleanup();
     h.tile.mockResolvedValue(TILE);

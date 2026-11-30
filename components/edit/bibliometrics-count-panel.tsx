@@ -865,7 +865,8 @@ function ItemLine({ row }: { row: PortfolioItemRow }) {
             </a>
             <CopyPmid pmid={row.id} />
           </span>
-          {row.stage ? <StageTag stage={row.stage} /> : <NoStageTag />}
+          {/* Always its own line, so rows match whatever the journal name's length. */}
+          <span className="basis-full">{row.stage ? <StageTag stage={row.stage} /> : <NoStageTag />}</span>
         </div>
       </>
     );

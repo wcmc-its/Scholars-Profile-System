@@ -442,7 +442,7 @@ export async function ScholarPortfolioBody({
       </AutoSubmitForm>
       <nav
         aria-label="On this page"
-        className="border-apollo-rail-border flex flex-col gap-0.5 border-t px-3 pt-[18px] pb-6"
+        className="border-apollo-rail-border bg-apollo-rail sticky bottom-0 flex flex-col gap-0.5 rounded-b-[var(--apollo-radius-card)] border-t px-3 pt-3 pb-3"
       >
         <span className={cn(EYEBROW, "mx-2 mb-2 tracking-[0.08em]")}>On this page</span>
         {[
