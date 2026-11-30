@@ -18,6 +18,7 @@ import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { useShowMore } from "@/components/edit/reports/report-show-more";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
+import { PaperAreas } from "@/components/edit/reports/translational-portfolio-parts";
 import { StageBadge } from "@/components/publication/stage-badge";
 import { Button } from "@/components/ui/button";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
@@ -48,6 +49,8 @@ export type CitationRow = {
   /** Report 26: the stage badge (`StageBadge`) and its stored confidence. */
   stage?: TranslationalStage | null;
   stageConfidence?: string | null;
+  /** Report 26: the paper's research areas, drawn under the row's line. */
+  areas?: { id: string; label: string; href?: string; picked?: boolean }[];
 };
 
 export type CitationSort = "new" | "jif" | "journal";
@@ -223,6 +226,7 @@ export function ArticleCitationList({
                   </span>
                 )}
               </div>
+              {c.areas && <PaperAreas areas={c.areas} />}
             </li>
           ))}
         </ol>
