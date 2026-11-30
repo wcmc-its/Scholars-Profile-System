@@ -218,7 +218,10 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
       .slice(0, 50),
     gaps: sp.get("gaps") === "1",
     allRows: sp.get("rows") === "all",
-    stages: TRANSLATIONAL_STAGES.filter((s) => sp.getAll("stage").includes(s)),
+    // Every stage picked is no pick (the stage key clears itself the same way).
+    stages: ((s) => (s.length === TRANSLATIONAL_STAGES.length ? [] : s))(
+      TRANSLATIONAL_STAGES.filter((s) => sp.getAll("stage").includes(s)),
+    ),
     cwid: /^[A-Za-z0-9]{2,32}$/.test(cwid) ? cwid : null,
     q: (sp.get("q") ?? "").trim().slice(0, 100),
     by: by && by in UNIT_TABS ? (by as UnitTab) : "dept",
@@ -256,6 +259,52 @@ export function portfolioQueryString(p: PortfolioParams): string {
   if (p.act !== "pubs") q.set("act", p.act);
   if (p.page > 1) q.set("page", String(p.page));
   return q.toString();
+}
+
+/** One part of the scope line (report 27's `ScopeItem` shape): its words and,
+ *  as the hover title, every value. */
+export type PortfolioScopeItem = { text: string; title: string };
+
+/**
+ * The scope line (revision spec J1, report 27's F2): the filters in plain
+ * words, "All of WCM · full-time faculty · published 2020 or later · all
+ * research areas". The unit (or "All of WCM") and the research areas always
+ * show; person types and institutions only when set. Stages are not here:
+ * the stage key shows them.
+ */
+export function portfolioScopeItems(
+  p: PortfolioParams,
+  labels: { units: ReadonlyMap<string, string>; areas: ReadonlyMap<string, string>; type: (t: string) => string; inst: (c: string) => string },
+  now = new Date(),
+): PortfolioScopeItem[] {
+  const several = (v: string[], one: string, many: string) =>
+    v.length === 1 ? v[0] : `${v[0]} and ${v.length - 1} more ${v.length === 2 ? one : many}`;
+  const lower = (t: string) => (/^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+  const out: PortfolioScopeItem[] = [];
+  const units = p.units.map((u) => labels.units.get(u) ?? u);
+  out.push(
+    units.length === 0
+      ? { text: "All of WCM", title: "Org unit: all of Weill Cornell Medicine" }
+      : { text: several(units, "org unit", "org units"), title: `Org units: ${units.join("; ")}` },
+  );
+  if (p.types.length > 0) {
+    const v = p.types.map(labels.type);
+    out.push({ text: v.length === 1 ? lower(v[0]) : `${v.length} person types`, title: `Person types: ${v.join("; ")}` });
+  }
+  if (p.insts.length > 0) {
+    const v = p.insts.map(labels.inst);
+    out.push({ text: `primary institution ${several(v, "institution", "institutions")}`, title: `Primary institution: ${v.join("; ")}` });
+  }
+  const years =
+    p.from === p.to ? String(p.from) : p.to === defaultYears(now).to ? `${p.from} or later` : `${p.from} to ${p.to}`;
+  out.push({ text: `published ${years}`, title: `Published: ${p.from}–${p.to}` });
+  const areas = p.areas.map((a) => labels.areas.get(a) ?? a);
+  out.push(
+    areas.length === 0
+      ? { text: "all research areas", title: "Research areas: all" }
+      : { text: several(areas, "research area", "research areas"), title: `Research areas: ${areas.join("; ")}` },
+  );
+  return out;
 }
 
 /** "T0 + T2" — the selection as the page names it. */

@@ -31,20 +31,44 @@ export const TRANSLATIONAL_STAGE_LABELS: Record<TranslationalStage, string> = {
 };
 
 /** One-line definitions, shared by the About page (`/about#translational-stage`,
- *  which prints them after "(T0): ") and the console's stage hovers, so the two
- *  cannot drift. Lower-case first letter as the About sentence reads; a hover
- *  shows it with `stageDefinition`. */
+ *  which prints them after "(T0): "), report 26's stage key and About, and the
+ *  console's stage hovers, so they cannot drift. Lower-case first letter as the
+ *  About sentence reads; a hover shows it with `stageDefinition`.
+ *
+ *  Source of truth: ReciterAI's classifier prompt (`_STAGE_DEFINITIONS`,
+ *  `pipeline_enrichment/prompts.py`), restated in plain words with nothing
+ *  added, so a hover never promises a boundary the model does not draw. If
+ *  ReciterAI changes its definitions, change these to match. */
 export const TRANSLATIONAL_STAGE_DEFINITIONS: Record<TranslationalStage, string> = {
-  T0: "how biology and disease work, studied in cells, animals or models.",
-  T1: "moving a discovery toward people, including first studies in humans.",
-  T2: "testing whether an intervention works in patients.",
-  "T3-4": "how care is delivered in practice and what it does for the health of populations.",
+  T0: "lab work using cells, molecules or animal models.",
+  T1: "taking lab findings into people: first human safety, proof of concept and early-phase clinical studies.",
+  T2: "testing interventions in larger groups of patients to show that they work.",
+  "T3-4": "moving interventions into routine practice: real-world outcomes, epidemiology, health services, and community and public health.",
 };
 
 export const NO_STAGE_DEFINITION =
-  "No stage is shown when the model is unsure, when the record does not fit this spectrum, or when ReCiterAI has not summarized it yet.";
+  "No stage is shown when the model is unsure, when the work is not on this spectrum (methods or software with no biomedical finding, education, case reports, policy, history), or when ReCiterAI has not read it yet.";
 
-/** A stage's definition as a stand-alone sentence ("T0" → "How biology…"). */
+/** Said wherever stages are defined. */
+export const STAGE_NOT_BETTER = "A later stage is not a better one.";
+
+/**
+ * One press on a multi-select stage key (report 26's, spec J2): toggles `k`,
+ * keeps the result in `order`, and a selection of every key is no selection.
+ */
+export function toggleInSelection<K extends string>(sel: readonly K[], k: K, order: readonly K[]): K[] {
+  const next = sel.includes(k) ? sel.filter((s) => s !== k) : order.filter((s) => s === k || sel.includes(s));
+  return next.length === order.length ? [] : next;
+}
+
+/** Whether `sel` is one unbroken run of `order` (T0 + T1, not T0 + T3–4): only
+ *  then does a combined share describe a part of the spectrum. */
+export function isAdjacentRun<K extends string>(sel: readonly K[], order: readonly K[]): boolean {
+  const ix = order.map((k, i) => (sel.includes(k) ? i : -1)).filter((i) => i >= 0);
+  return ix.length > 0 && ix[ix.length - 1] - ix[0] === ix.length - 1;
+}
+
+/** A stage's definition as a stand-alone sentence ("T0" → "Lab work using…"). */
 export function stageDefinition(s: TranslationalStage): string {
   const d = TRANSLATIONAL_STAGE_DEFINITIONS[s];
   return d.charAt(0).toUpperCase() + d.slice(1);

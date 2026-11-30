@@ -1,17 +1,21 @@
 /**
  * Report 26 for one scholar: the page body of
  * `/edit/scholar/[cwid]/translational-portfolio`. Mockup: the Design canvas
- * "Translational portfolio" (Person artboard; sample data only). Built: the
- * header, Summary, Publications by year, By research area, Publications and
- * stages, Funding and Clinical trials (each grant and trial with its stage),
- * How to read this, the rail and the Download. Not yet: From discovery to
+ * "Translational portfolio" (Person artboard; sample data only), revised by
+ * the report 26 revision spec (K1, K2, 2026-11-29). Built: the header, the
+ * scope line and "About this page" (the definitions, once), the stage key with
+ * counts and a strip of every paper (the page's one stage control: it fades
+ * the other stages in the year squares and areas and filters the paper list),
+ * Publications by year, By research area, Publications and stages, Funding and
+ * Clinical trials, the rail and the Download. Not yet: From discovery to
  * trial and Flag stage (plan PR 7), and Clinical uptake (report 27's
  * per-scholar block counts every stage and year, not this page's T0 and T1 in
  * scope).
  *
  * Counts only, never a percentage, a rank or another person. Every count opens
- * the list it counts: a stage's count filters the paper list (`stage`), an
- * area's narrows the page to that area, a year's to that year.
+ * the list it counts: the stage key filters the paper list (repeated `stage`,
+ * `none` included), an area's count narrows the page to that area, a year's to
+ * that year; narrowing keeps the stage selection.
  *
  * Server-rendered: every selection is a link or the rail's GET form, so it
  * lives in the URL. Printing (the Download's PDF) hides the rail and the
@@ -31,12 +35,16 @@ import {
   ReportLayout,
   ReportRail,
 } from "@/components/edit/reports/report-ui";
+import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
 import {
+  AboutDisclosure,
   STAGE_FILL,
-  StageTag,
-  StageTerm,
-} from "@/components/edit/reports/translational-portfolio-body";
+  StageDefinitions,
+  StageKey,
+  selectionLabel,
+} from "@/components/edit/reports/translational-portfolio-parts";
 import {
+  KeepScroll,
   PortfolioDownloadMenu,
   ScrollToHash,
 } from "@/components/edit/reports/translational-portfolio-client";
@@ -70,7 +78,6 @@ import {
   stageSpan,
   yearChartKind,
   type AuthorRole,
-  type ListStage,
   type PortfolioScholarHead,
   type ScholarPaper,
   type ScholarPortfolioParams,
@@ -83,7 +90,6 @@ import {
   GRANT_STAGE_RULE,
   STAGE_BUCKETS,
   TRIAL_STAGE_RULE,
-  TRANSLATIONAL_STAGE_LABELS,
   type StageBucket,
   type StageCounts,
   type TranslationalStage,
@@ -183,13 +189,14 @@ export function ScholarPortfolioHeader({
   );
 }
 
-/** One square per paper, coloured by stage (No stage outlined). */
-function Square({ k }: { k: StageBucket }) {
+/** One square per paper, coloured by stage (No stage outlined); `faded` when
+ *  the stage key has other stages selected. */
+function Square({ k, faded = false }: { k: StageBucket; faded?: boolean }) {
   const bg = k === "none" ? "#ffffff" : STAGE_FILL[k].bg;
   const edge = k === "none" ? NO_STAGE_EDGE : bg;
   return (
     <span
-      className="block shrink-0 rounded-[3px]"
+      className={cn("block shrink-0 rounded-[3px]", faded && "opacity-20")}
       style={{
         width: SQUARE,
         height: SQUARE,
@@ -228,13 +235,14 @@ export async function ScholarPortfolioBody({
   const maxYear = Math.max(1, ...byYear.map((r) => countsTotal(r.counts)));
   const cols = Math.max(1, Math.ceil(maxYear / SQUARE_ROWS));
 
-  const listed = filterByStage(data.papers, p.stage);
+  const listed = filterByStage(data.papers, p.stages);
+  /** A stage the key's selection leaves out: its squares and segments fade. */
+  const dim = (k: StageBucket) => p.stages.length > 0 && !p.stages.includes(k);
   const pages = Math.max(1, Math.ceil(listed.length / SCHOLAR_PAGE_SIZE));
   const page = Math.min(p.page, pages);
   const shown = listed.slice((page - 1) * SCHOLAR_PAGE_SIZE, page * SCHOLAR_PAGE_SIZE);
   const fromN = listed.length === 0 ? 0 : (page - 1) * SCHOLAR_PAGE_SIZE + 1;
   const toN = Math.min(listed.length, page * SCHOLAR_PAGE_SIZE);
-  const stageHref = (k: ListStage | null) => href({ stage: k }, "#p-pubs");
 
   // The rail.
   const defaults = defaultYears();
@@ -243,7 +251,7 @@ export async function ScholarPortfolioBody({
     p.to === defaults.to &&
     p.areas.length === 0 &&
     !p.middle &&
-    p.stage === null;
+    p.stages.length === 0;
   const areaLabel = new Map(data.areaChoices.map((a) => [a.id, a.label]));
   const years = Array.from({ length: 40 }, (_, i) => new Date().getUTCFullYear() - i);
   const rail = (
@@ -251,7 +259,7 @@ export async function ScholarPortfolioBody({
       resetHref={
         isDefault
           ? null
-          : href({ from: defaults.from, to: defaults.to, areas: [], middle: false, stage: null })
+          : href({ from: defaults.from, to: defaults.to, areas: [], middle: false, stages: [] })
       }
       resetLabel="Clear all"
       help="Filters apply automatically."
@@ -261,7 +269,9 @@ export async function ScholarPortfolioBody({
       <AutoSubmitForm action={base} className="group" data-testid="scholar-portfolio-filters">
         {/* The report's state, for the link back; and the list's stage. */}
         <input type="hidden" name="r" value={p.back} />
-        {p.stage && <input type="hidden" name="stage" value={p.stage} />}
+        {p.stages.map((k) => (
+          <input key={k} type="hidden" name="stage" value={k} />
+        ))}
         <RailSection
           label="Publication year"
           summary={`${yearsLabel} · Calendar`}
@@ -351,13 +361,12 @@ export async function ScholarPortfolioBody({
       >
         <span className={cn(EYEBROW, "mx-2 mb-2 tracking-[0.08em]")}>On this page</span>
         {[
-          ["#p-summary", "Summary"],
+          ["#p-summary", "Stages"],
           ["#p-time", "Publications by year"],
           ["#p-areas", "By research area"],
           ["#funding", "Funding"],
           ["#trials", "Clinical trials"],
           ["#p-pubs", "Publications and stages"],
-          ["#p-howto", "How to read this"],
         ].map(([to, label]) => (
           <a
             key={to}
@@ -379,6 +388,7 @@ export async function ScholarPortfolioBody({
   return (
     <div data-testid="scholar-portfolio">
       <ScrollToHash />
+      <KeepScroll />
       <ReportLayout rail={rail}>
         <div className="flex min-w-0 flex-col gap-6">
           <div className="lg:hidden print:hidden">
@@ -387,62 +397,72 @@ export async function ScholarPortfolioBody({
             </FiltersSheet>
           </div>
 
-          <div
-            role="note"
-            className="bg-apollo-surface-2 border-apollo-border-strong flex flex-col gap-0.5 rounded-[10px] border px-4 py-3"
-          >
-            <span className="text-[13px] font-medium">Stages assigned by ReCiterAI</span>
-            <span className="text-apollo-ink-2 text-[13px]">
-              Each stage comes from the publication&rsquo;s abstract and nobody reviews them by
-              hand. Corrections are made in ReCiter, not here. A later stage is not a better one.
-            </span>
+          {/* The scope line and the page's one About (spec K1). */}
+          <div className="-mt-2 flex flex-col">
+            <p className="text-muted-foreground m-0 text-sm" data-testid="scholar-portfolio-scope-line">
+              {[
+                authorship,
+                `published ${yearsLabel}`,
+                p.areas.length === 0 ? "all research areas" : p.areas.map((a) => areaLabel.get(a) ?? a).join(", "),
+              ].join(" · ")}
+            </p>
+            <AboutDisclosure
+              summary="About this page"
+              testId="scholar-portfolio-about"
+              entries={[
+                [
+                  "What it is",
+                  "Where one person's work sits between basic research and population health. Not a measure of quality or productivity, and not for comparing people: there are no rankings or percentiles here on purpose.",
+                ],
+                ["Stage definitions", <StageDefinitions key="defs" />],
+                [
+                  "Stages",
+                  <>
+                    Assigned by ReCiterAI from each abstract or summary; nobody reviews them by hand, and corrections are made in
+                    ReCiter, not here. With a few dozen papers one misassigned stage changes the picture, so counts are shown, not
+                    percentages.{" "}
+                    <a href={methodologyHref("translationalStage")} className={cn(LINK, "print:hidden")}>
+                      How stages are defined
+                    </a>
+                  </>,
+                ],
+                ["Counting", `${p.middle ? AUTHORSHIP_RULE_ALL : AUTHORSHIP_RULE_DEFAULT} ${COUNTING_RULE} A paper can sit in more than one research area.`],
+                ["Grants and trials", `${GRANT_RULE} ${GRANT_STAGE_RULE} ${TRIAL_RULE} ${TRIAL_STAGE_RULE} ${ACTIVITY_AREA_RULE}`],
+              ]}
+            />
           </div>
 
-          {/* Summary: a count per stage, each opening the list it counts. */}
-          <section
-            id="p-summary"
-            aria-labelledby="p-summary-h"
-            className="flex scroll-mt-24 flex-col gap-3"
-          >
-            <div className="flex flex-col gap-1">
-              <h2 id="p-summary-h" className={H2}>
-                Summary
-              </h2>
-              <span className="text-muted-foreground text-[13px]">
-                {authorship}, {yearsLabel}
-                {p.areas.length > 0
-                  ? `, ${p.areas.map((a) => areaLabel.get(a) ?? a).join(", ")}`
-                  : ""}
-                .
+          {/* The stage key with counts and a strip of every paper (spec K2). */}
+          {/* `contents`: the key sticks within the page column, not this section. */}
+          <section id="p-summary" aria-label="Stages" className="contents" data-testid="scholar-portfolio-summary">
+            <StageKey
+              selected={p.stages}
+              withNone
+              counts={counts}
+              action={base}
+              qsFor={(next) => scholarPortfolioQueryString({ ...p, stages: next, page: 1 })}
+              testId="scholar-portfolio-stage-key"
+            />
+            {total > 0 && (
+              <span
+                role="img"
+                aria-label={`${total} publications: ${ariaCounts(counts)}`}
+                className="-mt-4 flex h-2.5 gap-px overflow-hidden rounded-[3px]"
+                data-testid="scholar-portfolio-strip"
+              >
+                {STAGE_BUCKETS.filter((k) => counts[k] > 0).map((k) => (
+                  <span
+                    key={k}
+                    className={cn(dim(k) && "opacity-20")}
+                    style={{
+                      flexGrow: counts[k],
+                      background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
+                      boxShadow: k === "none" ? `inset 0 0 0 1px ${NO_STAGE_EDGE}` : undefined,
+                    }}
+                  />
+                ))}
               </span>
-            </div>
-            <div
-              className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3"
-              data-testid="scholar-portfolio-summary"
-            >
-              <SummaryTile
-                label="Publications"
-                value={total}
-                href={stageHref(null)}
-                aria={`${total} publications. Show them all.`}
-              />
-              {STAGE_BUCKETS.map((k) => (
-                <SummaryTile
-                  key={k}
-                  stage={k}
-                  label={
-                    <StageTerm k={k}>
-                      {k === "none"
-                        ? NO_STAGE_LABEL
-                        : `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`}
-                    </StageTerm>
-                  }
-                  value={counts[k]}
-                  href={stageHref(k)}
-                  aria={`${counts[k]} ${k === "none" ? "publications without a stage" : `${code(k)} publications`}. Show them.`}
-                />
-              ))}
-            </div>
+            )}
           </section>
 
           {/* Publications by year. */}
@@ -483,7 +503,7 @@ export async function ScholarPortfolioBody({
                   return (
                     <Link
                       key={r.year}
-                      href={href({ from: r.year, to: r.year, stage: null })}
+                      href={href({ from: r.year, to: r.year })}
                       aria-label={`${r.year}: ${n} publications (${ariaCounts(r.counts)}). Show only ${r.year}.`}
                       className="hover:bg-apollo-surface-2 flex flex-col items-center gap-2 rounded-md p-1"
                       data-testid="year-column"
@@ -496,7 +516,7 @@ export async function ScholarPortfolioBody({
                           data-testid="year-squares"
                         >
                           {cellsOf(r.counts).map((k, i) => (
-                            <Square key={i} k={k} />
+                            <Square key={i} k={k} faded={dim(k)} />
                           ))}
                         </span>
                       ) : (
@@ -509,6 +529,7 @@ export async function ScholarPortfolioBody({
                           {STAGE_BUCKETS.filter((k) => r.counts[k] > 0).map((k) => (
                             <span
                               key={k}
+                              className={cn(dim(k) && "opacity-20")}
                               style={{
                                 flexGrow: r.counts[k],
                                 background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
@@ -594,7 +615,7 @@ export async function ScholarPortfolioBody({
                     />
                   </span>
                   <Link
-                    href={href({ areas: [a.id], stage: null }, "#p-pubs")}
+                    href={href({ areas: [a.id] }, "#p-pubs")}
                     aria-label={`${a.n} papers in ${a.label}. Show only this area.`}
                     className={cn(LINK, "text-right text-sm font-medium tabular-nums")}
                   >
@@ -606,12 +627,13 @@ export async function ScholarPortfolioBody({
                     className="col-span-2 flex min-w-0 flex-wrap gap-[3px] md:col-span-1"
                   >
                     {a.n <= WAFFLE_MAX_PER_YEAR ? (
-                      cellsOf(a.counts).map((k, i) => <Square key={i} k={k} />)
+                      cellsOf(a.counts).map((k, i) => <Square key={i} k={k} faded={dim(k)} />)
                     ) : (
                       <span className="flex h-3.5 w-full gap-0.5 overflow-hidden rounded-[3px]">
                         {STAGE_BUCKETS.filter((k) => a.counts[k] > 0).map((k) => (
                           <span
                             key={k}
+                            className={cn(dim(k) && "opacity-20")}
                             style={{
                               flexGrow: a.counts[k],
                               background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
@@ -673,46 +695,13 @@ export async function ScholarPortfolioBody({
                   data-testid="scholar-portfolio-range"
                 >
                   Newest first.{" "}
+                  {p.stages.length > 0 && `${listed.length.toLocaleString()} of ${total.toLocaleString()} with the current selection (${selectionLabel(p.stages)}). `}
                   {listed.length === 0
                     ? "No publications match."
                     : `${fromN.toLocaleString()} to ${toN.toLocaleString()} of ${listed.length.toLocaleString()}.`}
                 </span>
               </div>
-              {p.stage !== "none" && counts.none > 0 && (
-                <Link
-                  href={stageHref("none")}
-                  className={cn(LINK, "text-[13px] print:hidden")}
-                  data-testid="scholar-portfolio-unstaged"
-                >
-                  Show only papers without a stage ({counts.none.toLocaleString()})
-                </Link>
-              )}
             </div>
-            <nav
-              aria-label="Filter by stage"
-              className="bg-apollo-surface-2 mb-2 flex flex-wrap items-center gap-1.5 rounded-lg px-3.5 py-3 print:hidden"
-              data-testid="scholar-portfolio-stage-filter"
-            >
-              {([null, ...STAGE_BUCKETS] as (ListStage | null)[]).map((k) => {
-                const on = p.stage === k;
-                return (
-                  <Link
-                    key={k ?? "all"}
-                    href={stageHref(k)}
-                    aria-current={on ? "true" : undefined}
-                    className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px]",
-                      on
-                        ? "bg-apollo-slate-tint border-apollo-slate"
-                        : "bg-apollo-surface border-apollo-border-strong hover:bg-apollo-page",
-                    )}
-                  >
-                    {k !== null && <Square k={k} />}
-                    {k === null ? "Every stage" : code(k)}
-                  </Link>
-                );
-              })}
-            </nav>
             {shown.length === 0 ? (
               <p className="text-muted-foreground border-apollo-border border-t py-4 text-sm">
                 No publications for this combination.
@@ -760,73 +749,8 @@ export async function ScholarPortfolioBody({
             )}
           </ReportCard>
 
-          <section
-            id="p-howto"
-            aria-labelledby="p-howto-h"
-            className="bg-apollo-slate-tint border-apollo-slate-tint-border flex scroll-mt-24 flex-col gap-2 rounded-xl border px-6 py-[18px]"
-          >
-            <h2 id="p-howto-h" className="text-base font-semibold">
-              How to read this
-            </h2>
-            <p className="text-sm leading-[1.625]">
-              This page describes where one person&rsquo;s work sits between basic research and
-              population health. It is not a measure of quality or productivity, and it is not meant
-              for comparing people: there are no rankings or percentiles here on purpose. With a few
-              dozen papers, one misassigned stage changes the picture, so counts are shown rather
-              than percentages. ReCiterAI assigns each stage from the publication&rsquo;s abstract
-              or summary, and nobody reviews the stages by hand; corrections are made in ReCiter,
-              not here. A later stage is not a better one.
-            </p>
-            <p className="text-muted-foreground text-xs">
-              {p.middle ? AUTHORSHIP_RULE_ALL : AUTHORSHIP_RULE_DEFAULT} {COUNTING_RULE}
-            </p>
-            <p className="text-muted-foreground text-xs">
-              {GRANT_RULE} {GRANT_STAGE_RULE} {TRIAL_RULE} {TRIAL_STAGE_RULE} {ACTIVITY_AREA_RULE}
-            </p>
-            <a
-              href={methodologyHref("translationalStage")}
-              className={cn(LINK, "self-start text-[13px] font-medium print:hidden")}
-            >
-              How stages are defined
-            </a>
-          </section>
         </div>
       </ReportLayout>
-    </div>
-  );
-}
-
-function SummaryTile({
-  label,
-  value,
-  href,
-  aria,
-  stage,
-}: {
-  label: React.ReactNode;
-  value: number;
-  href: string;
-  aria: string;
-  stage?: StageBucket;
-}) {
-  return (
-    <div
-      className="bg-apollo-surface border-apollo-border flex flex-col gap-1.5 rounded-xl border p-4"
-      data-testid="summary-tile"
-    >
-      <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs leading-[1.35] font-medium">
-        {stage && <Square k={stage} />}
-        {label}
-      </span>
-      <span className="text-[30px] leading-[1.15] font-semibold tracking-[-0.025em] tabular-nums">
-        {value > 0 ? (
-          <Link href={href} aria-label={aria} className="hover:underline">
-            {value.toLocaleString()}
-          </Link>
-        ) : (
-          "0"
-        )}
-      </span>
     </div>
   );
 }

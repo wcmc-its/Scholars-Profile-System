@@ -382,9 +382,14 @@ describe("the URL", () => {
   it("round-trips every selection, with the report's state apart in r", () => {
     const qs = `from=2021&to=2024&area=area_a&authorship=all&stage=none&page=3&r=${encodeURIComponent("unit=dept%3AN1&from=2020&to=2026&inst=INST1&by=area")}`;
     const p = parseScholarPortfolioParams(new URLSearchParams(qs));
-    expect(p).toMatchObject({ from: 2021, to: 2024, areas: ["area_a"], middle: true, stage: "none", page: 3 });
+    expect(p).toMatchObject({ from: 2021, to: 2024, areas: ["area_a"], middle: true, stages: ["none"], page: 3 });
     expect(scholarPortfolioQueryString(p)).toBe(qs);
-    expect(parseScholarPortfolioParams(new URLSearchParams("stage=T5&authorship=yes"))).toMatchObject({ stage: null, middle: false });
+    expect(parseScholarPortfolioParams(new URLSearchParams("stage=T5&authorship=yes"))).toMatchObject({ stages: [], middle: false });
+    // Several stages in key order; every one of the five is no selection.
+    expect(parseScholarPortfolioParams(new URLSearchParams("stage=none&stage=T2&stage=T0")).stages).toEqual(["T0", "T2", "none"]);
+    expect(
+      parseScholarPortfolioParams(new URLSearchParams("stage=T0&stage=T1&stage=T2&stage=T3-4&stage=none")).stages,
+    ).toEqual([]);
   });
 
   it("never lets the page's own filters into the link back, so they never reach the report or the next scholar", () => {
@@ -458,7 +463,7 @@ describe("the workbook", () => {
     );
     expect(criteria.Scholar).toBe("Example Person (abc1234)");
     expect(criteria.Authorship).toBe("First- or senior-author publications only.");
-    expect(criteria["Translational stage"]).toBe("No stage only");
+    expect(criteria["Translational stage"]).toBe("No stage");
   });
 });
 

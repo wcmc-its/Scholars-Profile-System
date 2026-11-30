@@ -230,20 +230,44 @@ describe("the header", () => {
 });
 
 describe("the body", () => {
-  it("counts each stage, and each count opens the list filtered to it", async () => {
+  it("counts each stage in the one stage key, No stage included, and each button filters the list", async () => {
     const c = await open();
-    const tiles = within(c).getByTestId("scholar-portfolio-summary");
-    const link = (name: RegExp) => noR(within(tiles).getByRole("link", { name }).getAttribute("href"));
-    expect(link(/^5 publications/)).toBe(`${BASE}?from=2021&to=2022#p-pubs`);
-    expect(link(/^2 T0 publications/)).toBe(`${BASE}?from=2021&to=2022&stage=T0#p-pubs`);
-    expect(link(/^1 T2 publications/)).toBe(`${BASE}?from=2021&to=2022&stage=T2#p-pubs`);
-    expect(link(/^1 T3–4 publications/)).toBe(`${BASE}?from=2021&to=2022&stage=T3-4#p-pubs`);
-    expect(link(/^1 publications without a stage/)).toBe(
-      `${BASE}?from=2021&to=2022&stage=none#p-pubs`,
+    const key = within(c).getByTestId("scholar-portfolio-stage-key");
+    expect(c.querySelectorAll('[role="group"][aria-label="Stage focus"]')).toHaveLength(1);
+    const btn = (k: string) => within(key).getByTestId(`scholar-portfolio-stage-key-${k}`);
+    expect(["T0", "T1", "T2", "T3-4", "none"].map((k) => btn(k).textContent)).toEqual(["T02", "T10", "T21", "T3–41", "No stage1"]);
+    const submits = (b: HTMLElement) =>
+      new URLSearchParams([...b.closest("form")!.querySelectorAll<HTMLInputElement>('input[type="hidden"]')].map((i) => [i.name, i.value]));
+    expect(btn("T0").closest("form")!.getAttribute("action")).toBe(BASE);
+    expect(btn("T0").getAttribute("aria-label")).toBe("T0 Basic research, 2 papers. Add it to the selection.");
+    expect(submits(btn("T0")).getAll("stage")).toEqual(["T0"]);
+    expect(submits(btn("none")).getAll("stage")).toEqual(["none"]);
+    // A strip of the five papers under the key; no tiles, no percentages.
+    expect(within(c).getByTestId("scholar-portfolio-strip").getAttribute("aria-label")).toBe(
+      "5 publications: T0 2, T1 0, T2 1, T3–4 1, No stage 1",
     );
-    // T1 has none: a zero, not a link to an empty list.
-    expect(within(tiles).queryByRole("link", { name: /T1 publications/ })).toBeNull();
+    expect(within(c).queryAllByTestId("summary-tile")).toHaveLength(0);
+    expect(within(c).queryByTestId("scholar-portfolio-stage-filter")).toBeNull();
     expect(c.textContent).not.toMatch(/\d%/);
+  });
+
+  it("puts the scope line and About this page under the header, and no How to read this", async () => {
+    const c = await open();
+    expect(within(c).getByTestId("scholar-portfolio-scope-line").textContent).toBe(
+      "First or senior author · published 2021 to 2022 · all research areas",
+    );
+    const about = within(c).getByTestId("scholar-portfolio-about");
+    expect(about.textContent).toContain("not for comparing people");
+    expect(about.textContent).toContain("No stage: No stage is shown when the model is unsure");
+    expect(c.textContent).not.toContain("How to read this");
+    expect(c.textContent).not.toContain("Stages assigned by ReCiterAI");
+  });
+
+  it("takes several stages, No stage among them, and says how many papers the selection keeps", async () => {
+    const c = await open({ from: "2021", to: "2022", stage: ["T0", "none"] });
+    expect(within(c).getAllByTestId("scholar-portfolio-paper")).toHaveLength(3);
+    expect(within(c).getByTestId("scholar-portfolio-range").textContent).toContain("3 of 5 with the current selection (T0 + No stage).");
+    expect(within(c).getByTestId("scholar-portfolio-stage-key-note").textContent).toBe("T0 + No stage selected");
   });
 
   it("filters the list to a stage, or to the papers without one", async () => {
@@ -272,9 +296,7 @@ describe("the body", () => {
     );
     expect(within(first).getByRole("button", { name: "Copy PMID" })).toBeTruthy();
     expect(first.textContent).toContain("Clinical trials and efficacy");
-    expect(within(c).getByTestId("scholar-portfolio-unstaged").textContent).toBe(
-      "Show only papers without a stage (1)",
-    );
+    expect(within(c).queryByTestId("scholar-portfolio-unstaged")).toBeNull();
   });
 
   it("pages the list 25 at a time", async () => {
@@ -352,18 +374,18 @@ describe("the body", () => {
     expect(row.textContent).toContain("Runs T0 to T2");
   });
 
-  it("opens the list each year or area count counts: the list's stage filter does not carry", async () => {
+  it("narrows to a year or an area and keeps the stage selection", async () => {
     const c = await open({ from: "2021", to: "2022", stage: "T0", authorship: "all" });
     const year = within(within(c).getByTestId("scholar-portfolio-years")).getAllByTestId(
       "year-column",
     )[0];
-    expect(noR(year.getAttribute("href"))).toBe(`${BASE}?from=2021&to=2021&authorship=all`);
+    expect(noR(year.getAttribute("href"))).toBe(`${BASE}?from=2021&to=2021&authorship=all&stage=T0`);
     const row = within(c).getByTestId("scholar-portfolio-area");
     expect(
       within(row)
         .getByRole("link", { name: "3 papers in Example area. Show only this area." })
         .getAttribute("href")?.replace(R_PARAM, ""),
-    ).toBe(`${BASE}?from=2021&to=2022&area=area_a&authorship=all#p-pubs`);
+    ).toBe(`${BASE}?from=2021&to=2022&area=area_a&authorship=all&stage=T0#p-pubs`);
   });
 
   it("keeps the rail's authorship toggle, areas and the report's filters in its form", async () => {
