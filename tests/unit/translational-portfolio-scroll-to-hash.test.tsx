@@ -1,6 +1,5 @@
 /**
- * Report 26's ScrollToHash: a count linking to a folded list (`<details id>`)
- * opens it, and folded lists print open, then close again.
+ * Report 26's ScrollToHash: folded lists (`<details>`) print open, then close again.
  */
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,14 +29,6 @@ const page = () =>
   ).container;
 
 describe("ScrollToHash", () => {
-  it("opens the folded list the URL's hash names", () => {
-    Element.prototype.scrollIntoView = () => {};
-    window.location.hash = "#trials";
-    const c = page();
-    expect((c.querySelector("#trials") as HTMLDetailsElement).open).toBe(true);
-    expect((c.querySelector("#other") as HTMLDetailsElement).open).toBe(false);
-  });
-
   it("prints every fold open and closes the ones it opened afterwards", () => {
     const c = page();
     const [trials, other, kept] = ["#trials", "#other", "#kept"].map((s) => c.querySelector(s) as HTMLDetailsElement);

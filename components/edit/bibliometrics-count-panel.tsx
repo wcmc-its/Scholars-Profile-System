@@ -17,6 +17,10 @@
  * (report 27's `RowCitations`); they are not counts of the tab's scope. So do
  * a Shared reach row's chips (report 27's `SharedPairToggles`), in the box and
  * in the panel alike (`SharedRow`).
+ *
+ * Report 26 (Translational portfolio) uses the same panel for its counts: the
+ * `items` kind lists papers, grants or trials, handed over whole (a scholar's
+ * own grants) or loaded a page at a time from `url` (the report's items route).
  */
 "use client";
 
@@ -46,6 +50,7 @@ import {
   type PanelSort,
 } from "@/lib/edit/bibliometrics";
 import type { ScholarSharedDoc, ScholarSharedPaper, ScholarSharedRow } from "@/lib/edit/downstream-reach-entry";
+import type { PortfolioItemRow } from "@/lib/edit/translational-portfolio-report";
 import { htmlToPlainText, sanitizePubTitle } from "@/lib/utils";
 
 const PATH = "/api/edit/bibliometrics";
@@ -93,6 +98,16 @@ export type PanelSpec = { key: string; title: string; note: string } & (
       scholar: string;
       link: PanelLink | null;
     }
+  | {
+      kind: "items";
+      n: number;
+      noun: [string, string];
+      /** Every row, when the page already holds them … */
+      rows?: PortfolioItemRow[];
+      /** … else the route that serves them a page at a time (`&page=N`). */
+      url?: string;
+      link?: PanelLink | null;
+    }
 );
 
 type Ctx = {
@@ -133,9 +148,17 @@ export function PanelCount({
   label: ariaLabel,
   testId,
   className = "font-medium",
+  children,
+  ...rest
 }: {
   n: number;
   spec: PanelSpec;
+  /** Drawn in place of the label (a swatch and a count); `label` should then name it. */
+  children?: React.ReactNode;
+  /** A bar segment repeating a count: out of the tab order and hidden from readers. */
+  tabIndex?: number;
+  "aria-hidden"?: boolean;
+  style?: React.CSSProperties;
   /** A word after the number, inside the button: "8 inventions". */
   unit?: string;
   /** Shown in place of the number ("39%" for the reach share); `n` still
@@ -148,7 +171,7 @@ export function PanelCount({
 }) {
   const ctx = React.useContext(PanelContext);
   const label = display ?? `${n.toLocaleString("en-US")}${unit && n > 0 ? ` ${unit}` : ""}`;
-  if (n === 0 || !ctx) return <span className="text-apollo-ink-2">{label}</span>;
+  if (n === 0 || !ctx) return <span className="text-apollo-ink-2">{children ?? label}</span>;
   const open = ctx.openKey === spec.key;
   return (
     <button
@@ -160,9 +183,10 @@ export function PanelCount({
       aria-label={ariaLabel}
       onClick={(e) => (open ? ctx.close() : ctx.open(spec, e.currentTarget))}
       data-testid={testId}
+      {...rest}
       className={`${LINK} rounded-sm tabular-nums ${className} ${open ? "bg-apollo-slate-tint font-semibold underline" : ""}`}
     >
-      {label}
+      {children ?? label}
     </button>
   );
 }
@@ -186,7 +210,8 @@ export function CountPanelProvider({
 
   const close = React.useCallback(() => {
     setSpec(null);
-    trigger.current?.focus();
+    // A bar segment is a pointer-only twin of a count (`aria-hidden`): focus stays put.
+    if (trigger.current?.getAttribute("aria-hidden") !== "true") trigger.current?.focus();
     trigger.current = null;
   }, []);
   const open = React.useCallback((next: PanelSpec, el: HTMLElement) => {
@@ -343,6 +368,7 @@ function PanelBody({
       ) : null}
     </div>
   );
+  if (spec.kind === "items") return <ItemsList spec={spec} />;
   return (
     <>
       {tools}
@@ -865,6 +891,106 @@ function SharedList({ spec, q }: { spec: Extract<PanelSpec, { kind: "shared" }>;
       <Footer count={countText(list.length, spec.rows.length, ["colleague", "colleagues"])}>
         <FooterLink link={spec.link} />
       </Footer>
+    </>
+  );
+}
+
+type ItemsState = { rows: PortfolioItemRow[]; total: number; page: number; done: boolean; failed: boolean; loading: boolean };
+
+/** Report 26's lists: rows handed over whole are paged here; a `url` list
+ *  loads `&page=N` from the server as the reader scrolls. */
+function ItemsList({ spec }: { spec: Extract<PanelSpec, { kind: "items" }> }) {
+  const local = spec.rows;
+  const [shown, setShown] = React.useState(PAGE);
+  const [state, setState] = React.useState<ItemsState>({ rows: [], total: spec.n, page: 0, done: false, failed: false, loading: !local });
+  const ctrl = React.useRef<AbortController | null>(null);
+  const load = React.useCallback(
+    (page: number) => {
+      if (!spec.url) return;
+      ctrl.current?.abort();
+      const c = new AbortController();
+      ctrl.current = c;
+      setState((s) => ({ ...s, loading: true, failed: false }));
+      fetch(`${spec.url}&page=${page}`, { signal: c.signal })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        // A short page is the last, whatever `total` says (the nightly counts can run ahead of the rows).
+        .then((d: { rows: PortfolioItemRow[]; total: number; pageSize: number }) =>
+          setState((s) => ({
+            rows: page > 1 ? [...s.rows, ...d.rows] : d.rows,
+            total: d.total,
+            page,
+            done: d.rows.length < d.pageSize,
+            failed: false,
+            loading: false,
+          })),
+        )
+        .catch((err: unknown) => {
+          if (c.signal.aborted) return;
+          console.error("[translational-portfolio] panel list load failed", err);
+          setState((s) => ({ ...s, failed: true, loading: false }));
+        });
+    },
+    [spec.url],
+  );
+  React.useEffect(() => {
+    if (!local) load(1);
+    return () => ctrl.current?.abort();
+  }, [local, load]);
+
+  const rows = local ? local.slice(0, shown) : state.rows;
+  const total = local ? local.length : state.total;
+  const more = local ? shown < local.length : !state.loading && !state.failed && !state.done && rows.length < total;
+  const onMore = () => (local ? setShown((n) => n + PAGE) : load(state.page + 1));
+  return (
+    <>
+      {state.failed ? (
+        <p className="text-apollo-ink-2 px-5 py-3 text-[13px]" data-testid="portfolio-panel-failed">
+          We couldn&rsquo;t load this list just now. Please try again.
+        </p>
+      ) : null}
+      <Scroller size={rows.length} more={more} onMore={onMore} empty={state.failed ? null : rows.length === 0 ? (state.loading ? "Loading…" : "Nothing to list.") : null}>
+        {rows.map((r) => (
+          <li key={`${r.kind}-${r.id}`} className={ITEM} data-testid="portfolio-panel-item">
+            <ItemLine row={r} />
+          </li>
+        ))}
+      </Scroller>
+      <Footer count={plural(spec.n, spec.noun[0], spec.noun[1])}>{spec.link ? <FooterLink link={spec.link} /> : null}</Footer>
+    </>
+  );
+}
+
+const STAGE_TAG = "bg-apollo-surface-2 text-apollo-ink rounded px-1.5 py-px text-[11px] font-semibold";
+
+function ItemLine({ row }: { row: PortfolioItemRow }) {
+  if (row.kind === "paper")
+    return (
+      <>
+        {row.href ? (
+          <a href={row.href} target="_blank" rel="noopener noreferrer" {...pubTitleProps(sanitizePubTitle(row.title), `${LINK} text-left`)} />
+        ) : (
+          <span {...pubTitleProps(sanitizePubTitle(row.title), "text-left")} />
+        )}
+        <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+          {row.journal ? <PubJournal value={row.journal} /> : null}
+          {row.journal ? <span aria-hidden>·</span> : null}
+          <span className="tabular-nums">{row.year}</span>
+          <span aria-hidden>·</span>
+          <span className={STAGE_TAG}>{row.stage ? row.stage.replace("-", "–") : "No stage"}</span>
+        </div>
+      </>
+    );
+  return (
+    <>
+      {row.kind === "trial" && row.href ? (
+        <a href={row.href} target="_blank" rel="noopener noreferrer" className={`${LINK} font-medium`}>
+          {row.title}
+        </a>
+      ) : (
+        <span className="font-medium">{row.title}</span>
+      )}
+      <div className="text-apollo-ink-2 text-[13px]">{row.meta}</div>
+      {row.people ? <div className="text-[13px]">{row.people}</div> : null}
     </>
   );
 }

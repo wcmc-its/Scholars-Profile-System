@@ -26,6 +26,7 @@
 import Link from "next/link";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
+import { CountPanelProvider, PanelCount, type PanelSpec } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
@@ -58,7 +59,7 @@ import { SUMMARY_NO_MARKER } from "@/components/ui/caret";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
-import { COUNTING_RULE, defaultYears } from "@/lib/edit/translational-portfolio-report";
+import { COUNTING_RULE, defaultYears, grantItemRow, trialItemRow } from "@/lib/edit/translational-portfolio-report";
 import {
   ACTIVITY_AREA_RULE,
   GRANT_RULE,
@@ -446,6 +447,7 @@ export async function ScholarPortfolioBody({
   return (
     <div data-testid="scholar-portfolio">
       <ScrollToHash />
+      <CountPanelProvider query={scholarPortfolioQueryString(p)} articles={{}}>
       <KeepScroll />
       <ReportLayout rail={rail}>
         <div className="flex min-w-0 flex-col gap-6">
@@ -719,6 +721,13 @@ export async function ScholarPortfolioBody({
                   : `${data.grants.length.toLocaleString()} award${data.grants.length === 1 ? "" : "s"} · stages appear here when grant staging ships`
               }
               note={`Awards active ${yearsLabel} where they are PI, Co-PI or subaward PI, from WCM sponsored research and NIH RePORTER records. Each award counts once, renewal years included.${p.areas.length > 0 ? " Under an area filter, only grants with a research area are listed." : ""}`}
+              spec={{
+                key: "grants",
+                title: `${scholar.name}: awards`,
+                kind: "items",
+                noun: ["award", "awards"],
+                rows: data.grants.map((g) => grantItemRow(g, rolesOf(g, scholar.cwid).join(", "))),
+              }}
             >
               {data.grants.map((g) => (
                 <GrantRow key={g.key} g={g} roles={rolesOf(g, scholar.cwid)} />
@@ -740,6 +749,13 @@ export async function ScholarPortfolioBody({
                     : `${data.trials.length.toLocaleString()} clinical trials`
               }
               note={`Trials active ${yearsLabel} with them as principal investigator, staged by trial phase.${p.areas.length > 0 ? " Under an area filter, only trials with a research area are listed." : ""}`}
+              spec={{
+                key: "trials",
+                title: `${scholar.name}: clinical trials`,
+                kind: "items",
+                noun: ["clinical trial", "clinical trials"],
+                rows: data.trials.map((t) => trialItemRow(t, "Principal investigator")),
+              }}
             >
               {data.trials.map((x) => (
                 <TrialRow key={x.key} t={x} />
@@ -749,6 +765,7 @@ export async function ScholarPortfolioBody({
 
         </div>
       </ReportLayout>
+      </CountPanelProvider>
     </div>
   );
 }
@@ -819,37 +836,40 @@ function PaperRow({ w, focusHref }: { w: ScholarPaper; focusHref: (k: StageBucke
 }
 
 /** Funding or Clinical trials, folded (spec K7): the summary line opens the list in place. */
+/** Funding or Clinical trials, folded (spec K7): a summary line whose button
+ *  opens the list in the side panel. The list also prints, under the line. */
 function ActivityFold({
   id,
   summary,
   note,
   testId,
+  spec,
   children,
 }: {
   id?: string;
   summary: string;
   note: string;
   testId: string;
+  spec: Omit<Extract<PanelSpec, { kind: "items" }>, "n" | "note">;
   children: React.ReactNode[];
 }) {
-  if (children.length === 0)
-    return (
-      <p id={id} className="text-muted-foreground border-apollo-border scroll-mt-24 border-t py-3 text-sm" data-testid={testId}>
-        {summary}
-      </p>
-    );
   return (
-    <details id={id} className="group border-apollo-border scroll-mt-24 border-t" data-testid={testId}>
-      <summary className={cn(SUMMARY_NO_MARKER, "flex cursor-pointer items-baseline justify-between gap-3 py-3 text-sm")}>
+    <div id={id} className="border-apollo-border scroll-mt-24 border-t" data-testid={testId}>
+      <p className={cn("m-0 flex items-baseline justify-between gap-3 py-3 text-sm", children.length === 0 && "text-muted-foreground")}>
         <span className="min-w-0">{summary}</span>
-        <span className={cn(LINK, "shrink-0 text-[13px] print:hidden")}>
-          <span className="group-open:hidden">Show list</span>
-          <span className="hidden group-open:inline">Hide list</span>
-        </span>
-      </summary>
-      <p className="text-muted-foreground m-0 pb-2 text-[13px]">{note}</p>
-      <ul className="m-0 list-none p-0">{children}</ul>
-    </details>
+        {children.length > 0 && (
+          <span className="shrink-0 text-[13px] print:hidden">
+            <PanelCount n={children.length} display="Show list" label={`Show the list: ${summary}`} spec={{ ...spec, note, n: children.length }} testId={`${testId}-open`} />
+          </span>
+        )}
+      </p>
+      {children.length > 0 && (
+        <div className="hidden print:block">
+          <p className="text-muted-foreground m-0 pb-2 text-[13px]">{note}</p>
+          <ul className="m-0 list-none p-0">{children}</ul>
+        </div>
+      )}
+    </div>
   );
 }
 
