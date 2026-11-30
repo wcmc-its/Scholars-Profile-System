@@ -19,16 +19,69 @@ import { Caret } from "@/components/ui/caret";
 import { cn } from "@/lib/utils";
 
 /**
+ * Which rail sections the reader opened or closed, by section id, under one
+ * sessionStorage key (report 27, Paul, 2026-11-30). Every tick in the rail is
+ * a full-page GET, so the page is loaded anew and each section would go back
+ * to how it starts: the state rides in sessionStorage and is put back after
+ * the new page mounts. Read in an effect, never while rendering, so the
+ * server and the first client render agree.
+ */
+function readOpen(key: string): Record<string, boolean> {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+    return saved && typeof saved === "object" ? (saved as Record<string, boolean>) : {};
+  } catch {
+    return {}; // no sessionStorage, or not ours
+  }
+}
+function writeOpen(key: string, id: string, open: boolean) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ ...readOpen(key), [id]: open }));
+  } catch {
+    // No sessionStorage (private mode, disabled storage): nothing is kept.
+  }
+}
+
+/**
+ * Keeps the facet sections of the form it sits in (`RailSection`, a native
+ * `<details>`) as the reader left them across the rail's reloads. A section
+ * is known by its `data-testid`, the one id it carries. `toggle` does not
+ * bubble, so it is heard in the capture phase. Renders nothing visible.
+ */
+export function RailOpenMemory({ storageKey }: { storageKey: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const root = ref.current?.closest("form");
+    if (!root) return;
+    const saved = readOpen(storageKey);
+    for (const d of root.querySelectorAll<HTMLDetailsElement>("details[data-testid]")) {
+      const open = saved[d.dataset.testid!];
+      if (typeof open === "boolean") d.open = open;
+    }
+    const onToggle = (e: Event) => {
+      const d = e.target;
+      if (d instanceof HTMLDetailsElement && d.dataset.testid) writeOpen(storageKey, d.dataset.testid, d.open);
+    };
+    root.addEventListener("toggle", onToggle, true);
+    return () => root.removeEventListener("toggle", onToggle, true);
+  }, [storageKey]);
+  return <span ref={ref} hidden />;
+}
+
+/**
  * One panel section: the header is a button (`aria-expanded`) with the
  * section's name, a dot when it differs from the report's defaults, and a
  * one-line summary of its values. Opening and closing is client-only; the
- * body stays in the form either way. Starts open.
+ * body stays in the form either way. Starts open; with `rememberKey` (and a
+ * `testId`, its id there) it comes back as the reader left it after the rail
+ * reloads the page (`readOpen`).
  */
 export function RailToggleSection({
   title,
   summary,
   changed,
   wrapSummary = false,
+  rememberKey,
   children,
   testId,
 }: {
@@ -39,18 +92,28 @@ export function RailToggleSection({
   /** Two lines before the ellipsis, not one (report 27, Paul, 2026-11-30);
    *  off, one line, as on report 26. */
   wrapSummary?: boolean;
+  /** A sessionStorage key (report 27); without one, as on report 26. */
+  rememberKey?: string;
   children: ReactNode;
   testId?: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (!rememberKey || !testId) return;
+    const saved = readOpen(rememberKey)[testId];
+    if (typeof saved === "boolean") setOpen(saved);
+  }, [rememberKey, testId]);
   return (
     <section className="border-apollo-rail-border border-t" data-testid={testId}>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={`${id}-body`}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          setOpen(!open);
+          if (rememberKey && testId) writeOpen(rememberKey, testId, !open);
+        }}
         className="hover:bg-apollo-rail-hover flex w-full items-center gap-2.5 px-[18px] py-3 text-left"
         data-testid={testId && `${testId}-toggle`}
       >

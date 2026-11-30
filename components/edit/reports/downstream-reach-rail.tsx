@@ -36,7 +36,7 @@ import {
   YearRange,
 } from "@/components/edit/reports/citation-report-parts";
 import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-client";
-import { RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
+import { RailOpenMemory, RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import { RailSection, ReportRail } from "@/components/edit/reports/report-ui";
@@ -50,7 +50,7 @@ import {
 import {
   parseReachParams,
   REACH_TYPE_LABEL,
-  REACH_TYPES,
+  REACH_TYPE_ORDER,
   REACH_WINDOWS,
   reachCurrentYear,
   reachPos,
@@ -72,6 +72,10 @@ import { htmlToPlainText } from "@/lib/utils";
 const TEST = "downstream-reach";
 const LEGEND = "mb-1.5 p-0 text-[13px] font-medium";
 const FIELDSET = "m-0 min-w-0 border-0 p-0";
+/** Where the rail keeps which sections are open, and the phone sheet that it
+ *  is open, across its reloads (sessionStorage; `RailOpenMemory`, `FiltersSheet`). */
+export const REACH_RAIL_OPEN_KEY = "downstream-reach-rail-open";
+export const REACH_SHEET_OPEN_KEY = "downstream-reach-filters-sheet";
 /** The Person type-ahead's route (`app/api/edit/reports/downstream-reach/people`). */
 export const REACH_PEOPLE_LOOKUP = "/api/edit/reports/downstream-reach/people";
 
@@ -161,7 +165,7 @@ export function reachScopeItems(
     add(several(v, ["research area", "research areas"]), `Research areas: ${v.join("; ")}`);
   }
   if (p.ctypes.length > 0) {
-    const v = REACH_TYPES.filter((t) => p.ctypes.includes(t)).map((t) => REACH_TYPE_LABEL[t]);
+    const v = REACH_TYPE_ORDER.filter((t) => p.ctypes.includes(t)).map((t) => REACH_TYPE_LABEL[t]);
     add(`citing types: ${v.map(inline).join(", ")}`, `Citing types: ${v.join("; ")}`);
   }
   if (p.includeOwn) add("including the authors' own work", "Authors' own work: counted");
@@ -187,7 +191,7 @@ export function reachScopeItems(
     add(what, `Showing: ${what}`, reachQueryString(p, { sub: null }));
   }
   if (p.showAll)
-    add("every publication in scope, cited or not", "Listing: every publication in scope");
+    add("every paper in scope, cited or not", "Listing: every paper in scope");
   return out;
 }
 
@@ -390,7 +394,14 @@ export function DownstreamReachRail({
       )}
       <AutoSubmitForm action={basePath} className="group" data-testid={`${TEST}-filters`}>
         <ViewState params={params} />
-        <RailToggleSection title="People" {...sum.people} wrapSummary testId={`${TEST}-section-people`}>
+        <RailOpenMemory storageKey={REACH_RAIL_OPEN_KEY} />
+        <RailToggleSection
+          title="People"
+          {...sum.people}
+          wrapSummary
+          rememberKey={REACH_RAIL_OPEN_KEY}
+          testId={`${TEST}-section-people`}
+        >
           <TagPicker
             name="person"
             label="Person"
@@ -502,7 +513,13 @@ export function DownstreamReachRail({
             )}
           </div>
         </RailToggleSection>
-        <RailToggleSection title="Papers" {...sum.papers} wrapSummary testId={`${TEST}-section-papers`}>
+        <RailToggleSection
+          title="Papers"
+          {...sum.papers}
+          wrapSummary
+          rememberKey={REACH_RAIL_OPEN_KEY}
+          testId={`${TEST}-section-papers`}
+        >
           <fieldset className={`${FIELDSET} flex flex-col gap-2`} data-testid={`${TEST}-years`}>
             <legend className={LEGEND}>Published</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -600,13 +617,14 @@ export function DownstreamReachRail({
           title="Downstream citations"
           {...sum.citations}
           wrapSummary
+          rememberKey={REACH_RAIL_OPEN_KEY}
           testId={`${TEST}-section-citations`}
         >
           <fieldset className={FIELDSET} data-testid={`${TEST}-ctype`}>
             <legend className={LEGEND}>Citing type</legend>
             <AtLeastOneChecklist
               name="ctype"
-              options={REACH_TYPES.map((t) => ({ value: t, label: REACH_TYPE_LABEL[t] }))}
+              options={REACH_TYPE_ORDER.map((t) => ({ value: t, label: REACH_TYPE_LABEL[t] }))}
               selected={tickedTypes(params)}
             />
           </fieldset>

@@ -31,7 +31,7 @@ import {
   REACH_TYPES,
   reachLinks,
   reachQueryString,
-  reachSubLabel,
+  REACH_LEGACY_WORDING,
   resolveReachParams,
   tickedTypes,
   type ReachParams,
@@ -221,7 +221,8 @@ export async function loadPortfolioReachTile(p: PortfolioParams, session: Sessio
     parts: hasReachSplit(types)
       ? REACH_SUBS.map((s) => ({
           sub: s,
-          label: reachSubLabel(s, types),
+          // Report 26's box keeps its words (`REACH_LEGACY_WORDING`).
+          label: REACH_LEGACY_WORDING.subLabel(s, types),
           papers: data.subs[s],
           href: reachHref(links.subgroup(s)),
         }))

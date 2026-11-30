@@ -7,14 +7,11 @@
  */
 import type { ReachRules } from "@/lib/edit/bibliometrics";
 import {
+  REACH_LEGACY_WORDING,
   REACH_STRIP_YEARS,
   REACH_TYPE_DEFINITION,
-  REACH_TYPE_NOUN,
   REACH_TYPE_ORDER,
-  reachGroupLabel,
   reachGroupOf,
-  reachGroupShort,
-  reachPhrase,
   reachRank,
   reachShare,
   reachTotal,
@@ -26,10 +23,12 @@ export const BIBLIOMETRICS_REACH_RULES: ReachRules = {
   rank: reachRank,
   total: reachTotal,
   share: reachShare,
-  phrase: reachPhrase,
-  groupLabel: reachGroupLabel,
-  groupShort: reachGroupShort,
-  noun: REACH_TYPE_NOUN,
+  // The words this tab has always shown: report 27's own names changed on
+  // report 27 alone (`REACH_LEGACY_WORDING`).
+  phrase: REACH_LEGACY_WORDING.phrase,
+  groupLabel: REACH_LEGACY_WORDING.groupLabel,
+  groupShort: REACH_LEGACY_WORDING.groupShort,
+  noun: REACH_LEGACY_WORDING.noun,
   definition: REACH_TYPE_DEFINITION,
   stripYears: REACH_STRIP_YEARS,
 };

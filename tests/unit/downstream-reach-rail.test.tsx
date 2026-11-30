@@ -31,6 +31,7 @@ import {
   reachRailSummaries,
   reachScopeItems,
   REACH_PEOPLE_LOOKUP,
+  REACH_RAIL_OPEN_KEY,
   type ReachLabels,
 } from "@/components/edit/reports/downstream-reach-rail";
 import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
@@ -255,7 +256,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
         citations: "2 citing types · own work included · within 5 years",
       },
       "3 people · Department of Examples and 2 more org units · primary affiliation Second Institution · published 2018 to 2022" +
-        " · Example area and 1 more research area · citing types: clinical studies, registered trials · including the authors' own work · citations within 5 years",
+        " · Example area and 1 more research area · citing types: registered trials, clinical studies · including the authors' own work · citations within 5 years",
     ],
     [
       "every option of every group ticked: no filter",
@@ -594,6 +595,62 @@ describe("report 9's facets: Person type, units, institution, author position an
       </RailToggleSection>,
     );
     expect(toggle.getByTestId("r26-summary").className).toBe("mt-0.5 block truncate text-sm");
+  });
+
+  it("a section the reader opened stays open after a tick reloads the page, and one they closed stays closed (sessionStorage)", () => {
+    sessionStorage.removeItem(REACH_RAIL_OPEN_KEY);
+    try {
+      const view = rail("stage=any&basis=cy");
+      const facet = (v: ReturnType<typeof rail>, id: string) => v.getByTestId(`downstream-reach-${id}`) as HTMLDetailsElement;
+      // As rendered: the facets closed, the three sections open. Nothing stored, nothing changed.
+      expect(facet(view, "person-type").open).toBe(false);
+      expect(facet(view, "stage").open).toBe(false);
+      expect(sessionStorage.getItem(REACH_RAIL_OPEN_KEY)).toBeNull();
+      // The reader opens Person type (a native <details>: jsdom fires no `toggle`, so it is sent by hand)
+      // and closes the Downstream citations section.
+      facet(view, "person-type").open = true;
+      facet(view, "person-type").dispatchEvent(new Event("toggle"));
+      fireEvent.click(view.getByTestId("downstream-reach-section-citations-toggle"));
+      expect(view.getByTestId("downstream-reach-section-citations-toggle").getAttribute("aria-expanded")).toBe("false");
+      expect(JSON.parse(sessionStorage.getItem(REACH_RAIL_OPEN_KEY)!)).toEqual({
+        "downstream-reach-person-type": true,
+        "downstream-reach-section-citations": false,
+      });
+      // A tick is a full-page GET: the page, and the rail, are built anew.
+      cleanup();
+      const again = rail("type=postdoc&stage=any&basis=cy");
+      expect(facet(again, "person-type").open).toBe(true);
+      expect(facet(again, "stage").open).toBe(false);
+      expect(again.getByTestId("downstream-reach-section-citations-toggle").getAttribute("aria-expanded")).toBe("false");
+      expect(again.getByTestId("downstream-reach-section-people-toggle").getAttribute("aria-expanded")).toBe("true");
+      // A closed section still sends its inputs.
+      const form = again.getByTestId("downstream-reach-filters") as HTMLFormElement;
+      expect(new FormData(form).getAll("ctype")).toHaveLength(5);
+      // Closing it again is remembered too.
+      facet(again, "person-type").open = false;
+      facet(again, "person-type").dispatchEvent(new Event("toggle"));
+      cleanup();
+      expect(facet(rail("stage=any&basis=cy"), "person-type").open).toBe(false);
+    } finally {
+      sessionStorage.removeItem(REACH_RAIL_OPEN_KEY);
+    }
+  });
+
+  it("report 26's sections keep no memory: RailToggleSection without a key reads and writes nothing", () => {
+    sessionStorage.setItem(REACH_RAIL_OPEN_KEY, JSON.stringify({ r26: false }));
+    try {
+      const view = render(
+        <RailToggleSection title="People" summary="Anyone" changed={false} testId="r26">
+          <span />
+        </RailToggleSection>,
+      );
+      expect(view.getByTestId("r26-toggle").getAttribute("aria-expanded")).toBe("true");
+      fireEvent.click(view.getByTestId("r26-toggle"));
+      expect(JSON.parse(sessionStorage.getItem(REACH_RAIL_OPEN_KEY)!)).toEqual({ r26: false });
+      expect(sessionStorage.length).toBe(1);
+    } finally {
+      sessionStorage.removeItem(REACH_RAIL_OPEN_KEY);
+    }
   });
 
   it("Institution: one primary affiliation (`inst`), report 9's list as radios, 'Any' first; a unit administrator gets only theirs", () => {

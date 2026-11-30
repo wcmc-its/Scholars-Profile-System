@@ -66,7 +66,7 @@ import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
 import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
-import { REACH_TYPE_ORDER, reachTypeCount } from "@/lib/edit/downstream-reach-report";
+import { REACH_LEGACY_WORDING, REACH_TYPE_ORDER } from "@/lib/edit/downstream-reach-report";
 import { COUNTING_RULE, defaultYears, grantItemRow, parsePortfolioParams, trialItemRow } from "@/lib/edit/translational-portfolio-report";
 import {
   ACTIVITY_AREA_RULE,
@@ -921,7 +921,7 @@ function PaperRow({
   // paper's citing documents of that type inside the row.
   const chips: RowChip[] = REACH_TYPE_ORDER.filter((t) => w.reach[t] > 0).map((t) => ({
     type: t,
-    label: reachTypeCount(t, w.reach[t]),
+    label: REACH_LEGACY_WORDING.typeCount(t, w.reach[t]),
   }));
   return (
     <li className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid" data-testid="scholar-portfolio-paper">
