@@ -99,7 +99,7 @@ export type EtlSourceRow = {
   /** When the newest attempt finished; null while it is (or looks) in flight. */
   lastAttemptEndedAt: Date | null;
   lastAttemptStatus: string | null;
-  /** Carried only when the newest attempt failed. */
+  /** Carried only when the newest attempt failed, or finished `partial`. */
   errorMessage: string | null;
   /** The acknowledgement on record, whether or not it still applies. */
   ack?: FreshnessAck;
@@ -217,7 +217,12 @@ export function toSourceRow(
     lastAttemptStartedAt: lastAttempt?.startedAt ?? null,
     lastAttemptEndedAt: lastAttempt?.completedAt ?? null,
     lastAttemptStatus: lastAttempt?.status ?? null,
-    errorMessage: state === "failed" ? (lastAttempt?.errorMessage ?? null) : null,
+    // `partial` too: the run counts as alive, so without this the names of the
+    // steps that failed would never reach the page.
+    errorMessage:
+      state === "failed" || lastAttempt?.status === "partial"
+        ? (lastAttempt?.errorMessage ?? null)
+        : null,
     ack: graded.ack,
     ackActive: graded.acknowledged,
     ackExpired: graded.ackExpired,

@@ -548,6 +548,51 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
   // because the producer is not deployed yet (ReciterAI build plan R2/R3,
   // 2026-10-14): until its first run there is no row and this would read
   // never-ran. Remove the ack once the first run is mirrored.
+  // The ReCiter-side cluster jobs, mirrored from `reciterdb.job_run` by
+  // etl/reciter (job-run-mapper.ts). `-mirrored` because we sample them once a
+  // night: the 14:30 UTC nightly is ~11.5 h old when our 07:00 run copies it.
+  // `partial` is live for the nightly: only a non-blocking step failed, and the
+  // core data did refresh (the failed step names show on the page). `skipped`
+  // is live for the weekly and monthly jobs, same rule as the spotlight gate.
+  // Each carries an ack because no row exists until the ReCiterDB side has
+  // deployed and run; remove each ack once its first run is mirrored.
+  // `ReCiter-batch` (the institutional client) is NOT here yet: register it
+  // when its first row is mirrored.
+  "ReCiterDB-nightly": {
+    cadence: "nightly-mirrored",
+    liveStatuses: ["success", "partial"],
+    ack: {
+      until: "2026-12-14",
+      reason:
+        "reciterdb job_run ledger is new: no run on record until the ReCiterDB change deploys and the nightly runs; remove once the first run is mirrored",
+    },
+  },
+  "ReCiterDB-identity": {
+    cadence: "nightly-mirrored",
+    ack: {
+      until: "2026-12-14",
+      reason:
+        "reciterdb job_run ledger is new: no run on record until the ReCiterDB change deploys and the identity build runs; remove once the first run is mirrored",
+    },
+  },
+  "ReCiterDB-web-seeds": {
+    cadence: "weekly-mirrored",
+    liveStatuses: ["success", "skipped"],
+    ack: {
+      until: "2026-12-14",
+      reason:
+        "reciterdb job_run ledger is new: no run on record until the first Sunday crawl after the ReCiterDB change deploys; remove once the first run is mirrored",
+    },
+  },
+  "ReCiterDB-cornell-sync": {
+    cadence: "monthly",
+    liveStatuses: ["success", "skipped"],
+    ack: {
+      until: "2026-12-10",
+      reason:
+        "reciterdb job_run ledger is new: the monthly Cornell sync next runs on 2026-12-08; remove once that run is mirrored",
+    },
+  },
   "ReciterAI-area-signals": {
     cadence: "nightly-mirrored",
     ack: {

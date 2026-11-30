@@ -51,6 +51,7 @@ import {
   planAuthorshipReconcile,
   type IncomingAuthorship,
 } from "./change-detection";
+import { JOB_RUN_SQL, type JobRunRow, buildJobRunWrites } from "./job-run-mapper";
 import { buildMenteeSuggestions } from "./mentee-suggestions";
 import { fetchPubmedTitles, isBlankTitle } from "./pubmed-titles";
 import { syncPendingMyncbiPmids, syncRejectedPmids } from "./rejected-pmids";
@@ -390,8 +391,35 @@ export function buildAuthorshipRows(
   return authorshipRows;
 }
 
+/**
+ * Mirror reciterdb's finished cluster-job runs (`job_run`) into `etl_run`, so
+ * /edit/etl-status grades the jobs that fill reciterdb and not only our copy of
+ * it. See ./job-run-mapper.ts. Idempotent: a deterministic id + skipDuplicates.
+ */
+async function mirrorJobRuns() {
+  const rows = await withReciterConnection(
+    async (conn) => (await conn.query(JOB_RUN_SQL)) as JobRunRow[],
+  );
+  const { writes, unknownJobs } = buildJobRunWrites(rows);
+  if (unknownJobs.length > 0) {
+    console.warn(`[job-runs] unmapped job_run.job (not mirrored): ${unknownJobs.join(", ")}`);
+  }
+  const { count } = await db.write.etlRun.createMany({ data: writes, skipDuplicates: true });
+  console.log(`[job-runs] ${rows.length} finished runs read, ${count} new`);
+}
+
 async function main() {
   const start = Date.now();
+
+  // Best-effort, and BEFORE the load on purpose: after it, a night the load
+  // fails would also skip this and age every mirrored job for a reason that has
+  // nothing to do with the jobs. Also fails soft until reciterdb has the table.
+  try {
+    await mirrorJobRuns();
+  } catch (err) {
+    console.error("[job-runs] failed (non-fatal):", err instanceof Error ? err.message : err);
+  }
+
   const run = await db.write.etlRun.create({
     data: { source: "ReCiter", status: "running" },
   });

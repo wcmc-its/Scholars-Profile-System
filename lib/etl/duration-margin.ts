@@ -10,8 +10,8 @@
  * timeout its step actually runs under, so the creep is visible while there is
  * still headroom.
  *
- * Pure. Its only import is `lib/etl/freshness-policy.ts`, which imports nothing
- * — keep it that way (no `@/lib/db` edge), so the heartbeat
+ * Pure. Its only imports are `lib/etl/freshness-policy.ts` and the source map
+ * in `etl/reciter/job-run-mapper.ts`, which import nothing — keep it that way (no `@/lib/db` edge), so the heartbeat
  * (`etl/freshness/index.ts`) and any console page can share it.
  *
  * 🔴 The timeouts below MIRROR values that live in `cdk/lib/etl-stack.ts` and
@@ -21,6 +21,7 @@
  * reads those files as TEXT and fails when a mirrored number drifts.
  */
 
+import { JOB_SOURCES } from "@/etl/reciter/job-run-mapper";
 import { HOUR_MS, SLA_HOURS, type Cadence } from "@/lib/etl/freshness-policy";
 
 /** `buildStep` taskTimeout — every nightly/weekly/annual cadence step (etl-stack.ts). */
@@ -60,6 +61,7 @@ export const MARGIN_WARN_FRACTION = 0.8;
  * is OUR `etl:dynamodb` step and IS graded.
  */
 const PRODUCER_MIRRORED_PREFIX = "ReciterAI-";
+const JOB_RUN_MIRRORED: ReadonlySet<string> = new Set(Object.values(JOB_SOURCES));
 
 const TIMEOUT_OVERRIDES_SECONDS: Readonly<Record<string, number>> = {
   InfoEd: INFOED_REQUEST_TIMEOUT_SECONDS,
@@ -76,6 +78,9 @@ const TIMEOUT_OVERRIDES_SECONDS: Readonly<Record<string, number>> = {
  */
 export function stepTimeoutSeconds(source: string): number | null {
   if (source.startsWith(PRODUCER_MIRRORED_PREFIX)) return null;
+  // The ReCiter cluster jobs mirrored from reciterdb.job_run run for hours under
+  // Kubernetes deadlines, not under any SPS step timeout.
+  if (JOB_RUN_MIRRORED.has(source)) return null;
   return TIMEOUT_OVERRIDES_SECONDS[source] ?? CADENCE_STEP_TIMEOUT_SECONDS;
 }
 
