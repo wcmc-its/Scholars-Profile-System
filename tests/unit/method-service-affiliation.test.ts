@@ -175,6 +175,7 @@ describe("fetchAuthorAffiliations", () => {
   const range = (n: number, from = 1000) => Array.from({ length: n }, (_, i) => String(from + i));
 
   it("POSTs EFetch in batches of 200 and merges the answers", async () => {
+    vi.stubEnv("NCBI_API_KEY", ""); // a key in the dev shell must not leak in
     const pmids = range(201);
     const fetchFn = pubmed();
     const out = await run(pmids, fetchFn);
