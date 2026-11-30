@@ -146,6 +146,10 @@ describe("rankScholars", () => {
     // Ties on trials fall back to staged papers.
     expect(rankScholars(wide, [], "trials", { trials }).map((x) => x.cwid)).toEqual(["c", "d", "a"]);
     expect(rankScholars(wide, [], "grants", { grants: new Map([["a", 1]]) }).map((x) => x.cwid)).toEqual(["a", "c", "d"]);
+    // Most staged grants (spec L): only the grants with a stage count, not every grant.
+    expect(
+      rankScholars(wide, [], "sgrants", { grants: new Map([["a", 9]]), stagedGrants: new Map([["d", 2]]) }).map((x) => x.cwid),
+    ).toEqual(["d", "a", "c"]);
     const names = new Map([["a", "Zoe Young"], ["c", "Ann Zhu"], ["d", "Bo Adams"]]);
     expect(rankScholars(wide, [], "name", { names }).map((x) => x.cwid)).toEqual(["d", "a", "c"]);
     // The trials sort still lists only scholars at the minimum.
@@ -485,7 +489,7 @@ describe("loadPortfolioItems (the side panel's lists)", () => {
     const one = await loadPortfolioItems(parsePortfolioParams(new URLSearchParams("from=2023&to=2025&cwid=aaa1001")), "grants");
     expect(one.total).toBe(1);
     expect(one.rows).toEqual([
-      { kind: "grant", id: expect.any(String), title: "Award 1", meta: "NCI · 1 R01 CA000001-01 · 2023–2025", people: "Example Person (PI)" },
+      { kind: "grant", id: expect.any(String), title: "Award 1", meta: "NCI · 1 R01 CA000001-01 · 2023–2025", people: "Example Person (PI)", stage: null },
     ]);
     const all = await loadPortfolioItems(parsePortfolioParams(new URLSearchParams("from=2023&to=2025")), "grants");
     expect(all.total).toBe(2);

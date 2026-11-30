@@ -506,7 +506,8 @@ describe("funding and clinical trials", () => {
     expect(section.querySelector("h2")!.textContent).toBe("Funding and clinical trials");
     const grants = within(c).getByTestId("scholar-portfolio-grants");
     // Folded: a summary line whose button opens the list in the side panel; the list itself prints only.
-    expect(grants.textContent).toContain("1 award · stages appear here when grant staging ships");
+    // The fixture's award has a stage, so spec L is on: no "stages appear here" line.
+    expect(grants.textContent).not.toContain("stages appear here");
     fireEvent.click(within(grants).getByTestId("scholar-portfolio-grants-open"));
     const panel = within(document.body).getByTestId("bibliometrics-panel");
     expect(panel.querySelector("h2")!.textContent).toMatch(/: awards$/);
@@ -517,7 +518,6 @@ describe("funding and clinical trials", () => {
     expect(g.parentElement!.parentElement!.className).toContain("print:block");
     expect(g.textContent).toContain("PI·2021–2026");
     expect(g.textContent).toContain("Award 5 R01 CA000001-03");
-    expect(g.textContent).not.toContain("T1Early translation");
     expect(c.textContent).not.toMatch(/not yet assigned|no translational stage yet|no stage yet/i);
     expect(c.textContent).toContain("A grant's stage comes from ReciterAI's reading of its abstract; grants with only a title have no stage.");
 
@@ -551,12 +551,30 @@ describe("trial stages on the scholar page", () => {
 });
 
 describe("grant stages on the scholar page", () => {
-  it("shows no grant stage, staged or not, until grant stages switch on (spec L)", async () => {
-    const g = within(await open()).getByTestId("scholar-portfolio-grant");
-    expect(g.textContent).not.toContain("T1");
-    cleanup();
+  it("shows no grant stage until one of the scholar's awards has one (spec L)", async () => {
     h.data.mockResolvedValue({ ...DATA, grants: [{ ...DATA.grants[0], stage: null }] });
-    const bare = within(await open()).getByTestId("scholar-portfolio-grant");
-    expect(bare.textContent).not.toContain("No stage");
+    const off = within(await open()).getByTestId("scholar-portfolio-grants");
+    expect(off.textContent).toContain("1 award · stages appear here when grant staging ships");
+    expect(within(off).getByTestId("scholar-portfolio-grant").textContent).not.toContain("No stage");
+    expect(within(off).queryByTestId("scholar-portfolio-grant-stages")).toBeNull();
+  });
+
+  it("once an award has a stage, tags each award and counts them by stage, each count opening its awards (spec L)", async () => {
+    h.data.mockResolvedValue({ ...DATA, grants: [DATA.grants[0], { ...DATA.grants[0], key: "R01CA000002", title: "An unstaged award", stage: null }] });
+    const c = await open();
+    const grants = within(c).getByTestId("scholar-portfolio-grants");
+    expect(within(grants).getByTestId("scholar-portfolio-grants-open").getAttribute("aria-label")).toBe("Show the list: 2 awards");
+    const [staged, bare] = within(grants).getAllByTestId("scholar-portfolio-grant");
+    expect(staged.textContent).toContain("T1Early translation");
+    expect(bare.textContent).toContain("No stage");
+    const chips = within(grants).getByTestId("scholar-portfolio-grant-stages");
+    expect(chips.textContent).toBe("T1 1No stage 1");
+    fireEvent.click(within(chips).getByTestId("scholar-portfolio-grant-stage-T1"));
+    const panel = within(document.body).getByTestId("bibliometrics-panel");
+    expect(panel.querySelector("h2")!.textContent).toMatch(/: T1 awards$/);
+    const item = within(panel).getByTestId("portfolio-panel-item");
+    expect(item.textContent).toContain("An example award");
+    // The panel row carries the grant's stage.
+    expect(item.textContent).toContain("T1");
   });
 });
