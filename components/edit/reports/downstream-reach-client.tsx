@@ -168,6 +168,41 @@ export function AuthorList({ authors }: { authors: { short: string; full: string
   );
 }
 
+/** A row's research areas as links: up to two, then "+N", a button that shows
+ *  the rest in place (as `AuthorList`'s does). */
+export function AreaList({ areas }: { areas: { id: string; label: string; href: string; picked: boolean }[] }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? areas : areas.slice(0, 2);
+  const rest = areas.length - 2;
+  return (
+    <span data-testid="paper-areas">
+      {shown.map((a, i) => (
+        <span key={a.id}>
+          {i > 0 && " · "}
+          <Link href={a.href} aria-label={`${a.label}. Show only this area.`} className={cn(LINK, a.picked && "font-medium")}>
+            {a.label}
+          </Link>
+        </span>
+      ))}
+      {rest > 0 && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className={LINK}
+            aria-expanded={open}
+            aria-label={open ? "Show fewer research areas" : `${rest} more research ${rest === 1 ? "area" : "areas"}`}
+            onClick={() => setOpen(!open)}
+            data-testid="paper-areas-more"
+          >
+            {open ? "less" : `+${rest}`}
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
 export type RowChip = {
   type: ReachType;
   /** "9 clinical studies". */

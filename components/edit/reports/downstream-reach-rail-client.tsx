@@ -137,6 +137,7 @@ export function TagPicker({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [found, setFound] = useState<TagOption[] | null>(null);
+  const [lookupState, setLookupState] = useState<"idle" | "searching" | "failed">("idle");
   const [said, setSaid] = useState("");
   const submit = useRef(false);
   const abort = useRef<AbortController | null>(null);
@@ -151,22 +152,26 @@ export function TagPicker({
           .filter((o) => !chosen.has(o.value) && o.label.toLowerCase().includes(text.toLowerCase()))
           .slice(0, MAX_MATCHES)
       : null;
-  // Remote matches: debounced, a stale request aborted.
+  // Remote matches: debounced, a stale request aborted. The last query's
+  // matches go as soon as the query changes, so Enter cannot add one of them.
   useEffect(() => {
     if (!lookup) return;
     abort.current?.abort();
+    setFound(null);
     if (text.length < minChars) {
-      setFound(null);
+      setLookupState("idle");
       return;
     }
+    setLookupState("searching");
     const ctl = new AbortController();
     abort.current = ctl;
     const t = setTimeout(() => {
       fetch(`${lookup}?${new URLSearchParams({ q: text })}`, { signal: ctl.signal })
         .then((res) =>
-          res.ok ? (res.json() as Promise<{ matches: PersonMatch[] }>) : { matches: [] },
+          res.ok ? (res.json() as Promise<{ matches: PersonMatch[] }>) : Promise.reject(new Error(String(res.status))),
         )
         .then((body) => {
+          if (ctl.signal.aborted) return;
           setFound(
             body.matches.map((m) => ({
               value: m.cwid,
@@ -175,9 +180,13 @@ export function TagPicker({
               mono: m.cwid,
             })),
           );
+          setLookupState("idle");
           setActive(-1);
         })
-        .catch(() => {});
+        .catch(() => {
+          // An aborted request was replaced by a newer one: not a failure.
+          if (!ctl.signal.aborted) setLookupState("failed");
+        });
     }, 200);
     return () => clearTimeout(t);
   }, [lookup, text, minChars]);
@@ -204,7 +213,7 @@ export function TagPicker({
     setSaid(`Removed ${v.label}`);
   };
   const listId = `${id}-list`;
-  const showList = open && matches !== null;
+  const showList = open && (matches !== null || lookupState !== "idle");
 
   return (
     <div ref={root} className="flex flex-col gap-1.5" data-testid={testId}>
@@ -280,7 +289,11 @@ export function TagPicker({
             className="bg-apollo-surface border-apollo-border-strong absolute inset-x-0 top-full z-20 mt-1 max-h-72 list-none overflow-y-auto rounded-lg border p-1 shadow-md"
             data-testid={testId && `${testId}-list`}
           >
-            {matches.length === 0 ? (
+            {matches === null ? (
+              <li className="text-muted-foreground px-2.5 py-2 text-sm" data-testid={testId && `${testId}-${lookupState}`}>
+                {lookupState === "failed" ? "Search failed. Try again." : "Searching…"}
+              </li>
+            ) : matches.length === 0 ? (
               <li className="text-muted-foreground px-2.5 py-2 text-sm">No {noun} matches.</li>
             ) : (
               matches.map((m, i) => (

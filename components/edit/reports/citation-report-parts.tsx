@@ -62,23 +62,29 @@ export function summarize(labels: string[], all = "Any"): string {
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** A year `<select>`, "Any" first, from next year (the fiscal basis runs a
- *  year ahead: FY2027 starts July 2026) back sixty. */
+ *  year ahead: FY2027 starts July 2026) back sixty. `max` (report 27): the
+ *  last year offered instead; a later year already chosen still lists, so the
+ *  select shows it and it can be changed. */
 export function YearSelect({
   name,
   value,
   label = String,
   aria,
+  max,
 }: {
   name: string;
   value: number | null;
   label?: (y: number) => string;
   aria: string;
+  max?: number;
 }) {
-  const next = new Date().getFullYear() + 1;
+  const top = max ?? new Date().getFullYear() + 1;
+  const years = Array.from({ length: 60 }, (_, i) => top - i);
+  if (max !== undefined && value !== null && value > max) years.unshift(value);
   return (
     <select name={name} defaultValue={value ?? ""} aria-label={aria} className={SELECT}>
       <option value="">Any</option>
-      {Array.from({ length: 60 }, (_, i) => next - i).map((y) => (
+      {years.map((y) => (
         <option key={y} value={y}>
           {label(y)}
         </option>
@@ -93,18 +99,21 @@ export function YearRange({
   to,
   label,
   what,
+  max,
 }: {
   from: { name: string; value: number | null };
   to: { name: string; value: number | null };
   label?: (y: number) => string;
   /** "publication year": the selects' accessible names. */
   what: string;
+  /** The last year offered (`YearSelect`); without it, next year. */
+  max?: number;
 }) {
   return (
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-      <YearSelect {...from} label={label} aria={`From ${what}`} />
+      <YearSelect {...from} label={label} aria={`From ${what}`} max={max} />
       <span className="text-muted-foreground text-[13px]">to</span>
-      <YearSelect {...to} label={label} aria={`To ${what}`} />
+      <YearSelect {...to} label={label} aria={`To ${what}`} max={max} />
     </div>
   );
 }

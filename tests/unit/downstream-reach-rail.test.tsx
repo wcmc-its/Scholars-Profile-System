@@ -356,6 +356,100 @@ describe("the type-ahead tags", () => {
   });
 });
 
+describe("the Person type-ahead says what the lookup is doing", () => {
+  const typeIn = (view: ReturnType<typeof rail>, value: string) => {
+    const box = within(view.getByTestId("downstream-reach-person")).getByRole("combobox", { name: "Person" });
+    fireEvent.change(box, { target: { value } });
+    return box;
+  };
+  const person = (cwid: string, name: string) => ({ cwid, name, title: null, department: null });
+
+  it("a refused lookup and a failed request both say the search failed, not that nobody matches", async () => {
+    for (const fetch of [
+      vi.fn(async () => new Response("nope", { status: 500 })),
+      vi.fn(async () => Promise.reject(new TypeError("network down"))),
+    ]) {
+      vi.stubGlobal("fetch", fetch);
+      const view = rail("stage=any&basis=cy");
+      typeIn(view, "Te");
+      const line = await view.findByTestId("downstream-reach-person-failed");
+      expect(line.textContent).toBe("Search failed. Try again.");
+      expect(view.getByTestId("downstream-reach-person-list").textContent).not.toContain("No active scholar matches.");
+      cleanup();
+    }
+  });
+
+  it("no match is still said as no match", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ matches: [] })));
+    const view = rail("stage=any&basis=cy");
+    typeIn(view, "Zz");
+    await waitFor(() => expect(view.getByTestId("downstream-reach-person-list").textContent).toBe("No active scholar matches."));
+  });
+
+  it("a changed query drops the last matches at once and shows Searching, so Enter adds nobody stale", async () => {
+    let answerSecond: (r: Response) => void = () => {};
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(async () => Response.json({ matches: [person("abc1003", "Test Person")] }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (answerSecond = resolve)));
+    vi.stubGlobal("fetch", fetch);
+    const view = rail("stage=any&basis=cy");
+    const sent = catchSubmit(view);
+    const box = typeIn(view, "Te");
+    // In flight: no stale line, no premature "no matches".
+    expect(view.getByTestId("downstream-reach-person-searching").textContent).toBe("Searching…");
+    await view.findByTestId("downstream-reach-person-option");
+    typeIn(view, "Sam");
+    expect(view.queryByTestId("downstream-reach-person-option")).toBeNull();
+    expect(view.getByTestId("downstream-reach-person-searching").textContent).toBe("Searching…");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(sent).toHaveLength(0);
+    expect(view.queryAllByTestId("downstream-reach-person-tag")).toHaveLength(0);
+    // The new query's answer lists, and Enter adds its first match.
+    answerSecond(Response.json({ matches: [person("abc1002", "Sample Person")] }));
+    expect((await view.findByTestId("downstream-reach-person-option")).textContent).toContain("Sample Person");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].getAll("person")).toEqual(["abc1002"]);
+  });
+});
+
+describe("the Published year selects stop at the current year of the basis", () => {
+  const years = (view: ReturnType<typeof rail>, name: "From" | "To") =>
+    [...(view.getByRole("combobox", { name: `${name} publication year` }) as HTMLSelectElement).options].map((o) => o.value);
+  afterEach(() => vi.useRealTimers());
+
+  it("calendar: nothing after this calendar year; fiscal: nothing after this fiscal year", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    for (const name of ["From", "To"] as const) {
+      const cy = rail("stage=any&basis=cy");
+      expect(years(cy, name).slice(0, 3)).toEqual(["", "2026", "2025"]);
+      expect(years(cy, name)).not.toContain("2027");
+      cleanup();
+      // November 2026 is in fiscal year 2027.
+      const fy = rail("stage=any&basis=fy");
+      expect(years(fy, name).slice(0, 3)).toEqual(["", "2027", "2026"]);
+      expect(years(fy, name)).not.toContain("2028");
+      cleanup();
+    }
+    // Before July the fiscal year is the calendar year.
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+    expect(years(rail("stage=any&basis=fy"), "To").slice(0, 2)).toEqual(["", "2026"]);
+  });
+
+  it("a later year already in the URL still lists, selected, so it shows and can be changed", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    const view = rail("stage=any&basis=cy&to=2027");
+    expect(years(view, "To").slice(0, 3)).toEqual(["", "2027", "2026"]);
+    expect((view.getByRole("combobox", { name: "To publication year" }) as HTMLSelectElement).value).toBe("2027");
+    expect(years(view, "From")).not.toContain("2027");
+  });
+});
+
 describe("report 9's facets: Person type, units, institution, author position and stage", () => {
   it("Person type defaults to full-time faculty: that box ticked, the rest listed unticked with counts, and the dot off", () => {
     const view = rail();

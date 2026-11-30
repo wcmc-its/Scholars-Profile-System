@@ -154,6 +154,8 @@ function answer(text: string, values: unknown[]): unknown[] {
   if (text.includes("MAX(p.translational_stage) AS stage")) {
     return citedInScope(p).map((pub) => ({ pmid: pub.pmid, year: pub.year, stage: "T0", confidence: "high", n_clinical: 1, n_trial: 0, n_policy: 0, n_patent: 0 }));
   }
+  // A sheet's research areas (`loadPubAreas`): none in this fixture.
+  if (text.includes("MAX(pt.score) AS score")) return [];
   throw new Error(`unmodelled query: ${text.slice(0, 160)}`);
 }
 
@@ -332,7 +334,8 @@ describe("the Citing documents ceiling", () => {
     // The link a Publications cell carries (`reachLinks.paperDocs`).
     h.queryRaw.mockClear();
     const { p, data } = await open(reachLinks(unfiltered.p).paperDocs("1000007", "clinical"));
-    expect([p.view, p.pmid, p.ctypes]).toEqual(["documents", "1000007", ["clinical"]]);
+    // Narrowed by the cited-by filter: the Citing type filter stays as it was.
+    expect([p.view, p.pmid, p.cby, p.ctypes]).toEqual(["documents", "1000007", "clinical", []]);
     expect(groupedCalls()).toHaveLength(1);
     expect(groupedCalls()[0].values).toContain("1000007");
     expect([data.pubTotal, data.docsWithheld, data.docTotal]).toEqual([1, null, 1]);

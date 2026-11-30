@@ -52,6 +52,7 @@ import {
   REACH_TYPE_LABEL,
   REACH_TYPES,
   REACH_WINDOWS,
+  reachCurrentYear,
   reachPos,
   reachQueryString,
   reachSubLabel,
@@ -270,6 +271,35 @@ export function reachRailSummaries(
       changed: !same(p.ctypes, d.ctypes) || p.includeOwn !== d.includeOwn || p.window !== d.window,
     },
   };
+}
+
+/**
+ * How many filters differ from the report's defaults (a bare URL): the phone
+ * "Filters (N)" button's N, so it shows no number while "Reset to defaults"
+ * has nothing to reset. One per filter, whatever it holds: a default left as
+ * it is counts nothing, and one emptied ("every person type") counts. The
+ * header's cited-by or group filter is one more.
+ */
+export function reachActiveFilters(p: ReachParams): number {
+  const d = parseReachParams(new URLSearchParams());
+  const same = (a: readonly unknown[], b: readonly unknown[]) =>
+    a.length === b.length && a.every((x) => b.includes(x));
+  return [
+    !same(p.people, d.people),
+    !same(p.types, d.types),
+    !same(p.units, d.units),
+    p.inst !== d.inst,
+    !same(p.positions, d.positions),
+    p.basis !== d.basis || p.from !== d.from || p.to !== d.to,
+    !same(p.stages, d.stages),
+    !same(p.areas, d.areas),
+    !same(p.ctypes, d.ctypes),
+    p.includeOwn !== d.includeOwn,
+    p.window !== d.window,
+    p.pmid !== null,
+    p.docs.length > 0,
+    p.cby !== null || p.grp !== null,
+  ].filter(Boolean).length;
 }
 
 type RailProps = {
@@ -494,6 +524,7 @@ export function DownstreamReachRail({
               to={{ name: "to", value: params.to }}
               label={fiscalLabel(params)}
               what="publication year"
+              max={reachCurrentYear(params.basis)}
             />
             {params.basis === "fy" && (
               <p className="text-muted-foreground m-0 text-xs">

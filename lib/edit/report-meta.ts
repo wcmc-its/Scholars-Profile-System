@@ -129,7 +129,7 @@ const DOWNSTREAM_REACH_DESCRIPTION_HTML = [
   "</ul>",
   "<p>The authors' own work is left out unless you uncheck that filter: a clinical article that shares a confirmed WCM author with the paper it cites, or a registered trial one of the paper's authors is an investigator on.</p>",
   "<p>ReCiterAI assigns each publication's translational stage from its abstract or summary. Nobody reviews the stages by hand. A stage counts only when the model was not unsure, and everything else is under No stage. A later stage is not a better one.</p>",
-  "<p>The People view counts a scholar's first- or senior-author publications and lists scholars with at least three, ordered by count. It describes where their work was taken up, not its quality.</p>",
+  "<p>The People view counts a scholar's first- or senior-author publications and lists scholars with at least three of them cited downstream by a checked type, those with the most papers cited beyond systematic reviews first. It describes where their work was taken up, not its quality.</p>",
 ].join("\n");
 
 /** The hardcoded defaults — the strings `app/edit/reports/page.tsx` and the
