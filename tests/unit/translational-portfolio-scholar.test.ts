@@ -470,7 +470,7 @@ describe("the workbook", () => {
         department: null,
         slug: null,
       },
-      { papers: [mk("1", "T0"), mk("2", null)], areaChoices: [], areas: [], grants: [], trials: [] },
+      { papers: [mk("1", "T0"), mk("2", null)], areaChoices: [], areaLabels: {}, areas: [], grants: [], trials: [] },
       new Date("2026-11-27T00:00:00Z"),
     );
     const wb = new ExcelJS.Workbook();
@@ -507,7 +507,7 @@ describe("the grants sheet", () => {
     const buf = await buildScholarPortfolioWorkbook(
       parseScholarPortfolioParams(new URLSearchParams("from=2020&to=2025")),
       { cwid: "abc1234", name: "Example Person", preferredName: "Example Person", title: null, department: null, slug: null },
-      { papers: [], areaChoices: [], areas: [], grants: [grant("a", "T2"), grant("b", null)], trials: [] },
+      { papers: [], areaChoices: [], areaLabels: {}, areas: [], grants: [grant("a", "T2"), grant("b", null)], trials: [] },
       new Date("2026-11-28T00:00:00Z"),
     );
     const wb = new ExcelJS.Workbook();

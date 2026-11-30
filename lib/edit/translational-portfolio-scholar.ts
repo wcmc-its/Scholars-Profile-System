@@ -298,6 +298,8 @@ export type ScholarPortfolio = {
   /** The rail's areas: over the scope without the area filter, at least
    *  `MIN_SCHOLAR_AREA_PAPERS` papers, plus any area the URL checks. */
   areaChoices: { id: string; label: string; n: number }[];
+  /** The name of every research area any paper in scope sits in, for the rows. */
+  areaLabels: Record<string, string>;
   /** The section's areas: over the scope, at least `MIN_SCHOLAR_AREA_PAPERS`;
    *  with an area filter, only the checked areas, so each count is exactly
    *  the list its link opens (the filter is OR: a checked area's papers are
@@ -443,6 +445,7 @@ export async function loadScholarPortfolio(
 
   return {
     papers,
+    areaLabels: Object.fromEntries(topics.map((t) => [t.id, t.label])),
     areaChoices: ids
       .map((id) => ({ id, label: topic.get(id)?.label ?? id, n: choiceTally.get(id)?.length ?? 0 }))
       .filter((a) => a.n >= MIN_SCHOLAR_AREA_PAPERS || picked.has(a.id))

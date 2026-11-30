@@ -102,6 +102,7 @@ const PAPERS = [
 const DATA: ScholarPortfolio = {
   papers: PAPERS,
   areaChoices: [{ id: "area_a", label: "Example area", n: 3 }],
+  areaLabels: { area_a: "Example area" },
   areas: [
     {
       id: "area_a",
@@ -254,6 +255,19 @@ describe("the body", () => {
     expect(within(c).queryAllByTestId("summary-tile")).toHaveLength(0);
     expect(within(c).queryByTestId("scholar-portfolio-stage-filter")).toBeNull();
     expect(c.textContent).not.toMatch(/\d%/);
+  });
+
+  it("names each paper's research areas on its row, each a link that narrows the page to that area", async () => {
+    h.data.mockResolvedValue({
+      ...DATA,
+      papers: [{ ...PAPERS[0], areas: ["area_a", "area_b"] }, PAPERS[1]],
+      areaLabels: { area_a: "Example area", area_b: "Another area" },
+    });
+    const rows = within(await open()).getAllByTestId("scholar-portfolio-paper");
+    const line = within(rows[0]).getByTestId("paper-areas");
+    expect(line.textContent).toBe("Another area · Example area");
+    expect([...line.querySelectorAll("a")].map((a) => new URLSearchParams(a.getAttribute("href")!.split("?")[1].split("#")[0]).getAll("area"))).toEqual([["area_b"], ["area_a"]]);
+    expect(within(rows[1]).queryByTestId("paper-areas")).toBeNull();
   });
 
   it("puts the scope line and About this page under the header, and no How to read this", async () => {
