@@ -269,7 +269,14 @@ export function RowCitations({
               onClick={() => toggle("all")}
               data-testid="downstream-reach-show-all-docs"
             >
-              {open === "all" ? "Hide list" : `All ${total.toLocaleString()} citing documents ›`}
+              {open === "all" ? (
+                "Hide list"
+              ) : (
+                // The chevron is decoration; read aloud it is a stray quotation mark.
+                <>
+                  All {total.toLocaleString()} citing documents <span aria-hidden="true">›</span>
+                </>
+              )}
             </button>
           )}
           {trailing}

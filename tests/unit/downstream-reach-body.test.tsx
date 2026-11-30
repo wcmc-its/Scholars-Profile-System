@@ -384,7 +384,6 @@ describe("report 27 page", () => {
     expect(noClinical.queryByTestId("downstream-reach-split")).toBeNull();
     expect(noClinical.getByTestId("downstream-reach-rate-sub").textContent).toBe("1,200 papers");
     cleanup();
-    cleanup();
     const reviews = await page({ ctype: ["review"], basis: "cy" });
     expect(reviews.getByTestId("downstream-reach-rate").textContent).toBe("–");
     expect(reviews.getByTestId("downstream-reach-rate").tagName).not.toBe("A");
@@ -413,6 +412,12 @@ describe("report 27 page", () => {
     expect(header.textContent).toBe("Cited by guidelines, trials or patents300 papers");
     expect(within(header).getByRole("link").getAttribute("href")).toBe(`${BASE}?${reachLinks(p).subgroup("gtp")}`);
     expect(view.getByTestId("downstream-reach-split-gtp").getAttribute("aria-current")).toBe("true");
+    // The reach legend item is not the list shown: it widens to the whole group.
+    const legendReach = view.getByTestId("downstream-reach-legend-reach");
+    expect(legendReach.getAttribute("aria-current")).toBeNull();
+    expect(legendReach.getAttribute("href")).toBe(`${BASE}?${reachLinks(p).group("reach")}`);
+    expect(queryOf(legendReach.getAttribute("href")).get("sub")).toBeNull();
+    expect(legendReach.getAttribute("aria-label")!.startsWith("Show the ")).toBe(true);
     // The rail keeps it across a filter change.
     const form = view.getAllByTestId("downstream-reach-filters")[0];
     expect(form.querySelector<HTMLInputElement>('input[type="hidden"][name="sub"]')?.value).toBe("gtp");
@@ -606,6 +611,8 @@ describe("report 27 page", () => {
     // "All N citing documents ›", the chip row's last item: every type, grouped in the chips' order, and the drill-down for the paper.
     const all = row.getByTestId("downstream-reach-show-all-docs");
     expect(all.textContent).toBe("All 20 citing documents ›");
+    // The chevron is aria-hidden: not part of the button's name.
+    expect(row.getByRole("button", { name: "All 20 citing documents" })).toBe(all);
     expect(all.parentElement).toBe(row.getByTestId("downstream-reach-chips-row"));
     expect(all.parentElement!.lastElementChild).toBe(all);
     fireEvent.click(all);

@@ -90,8 +90,10 @@ export function RailSection({
             {label}
           </span>
           <span
-            className={wrapSummary ? "mt-0.5 block line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
+            className={wrapSummary ? "mt-0.5 line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
             data-testid={wrapSummary && testId ? `${testId}-summary` : undefined}
+            // A clamped summary can still lose its tail; the hover title keeps it reachable.
+            title={wrapSummary && typeof summary === "string" ? summary : undefined}
           >
             {summary}
           </span>

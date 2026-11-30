@@ -2646,10 +2646,12 @@ describe("the portfolio report's Downstream reach tile", () => {
     // group (cited by a clinical study, trial, guideline or patent; 103 is cited only by its
     // authors' own article). With clinical studies alone it was five.
     expect(await tile("from=2020&to=2024")).toMatchObject({ cited: 7, total: 9 });
+    // Of the seven, five have a guideline, trial or patent citation; the other two only
+    // clinical studies (three of the five clinical-cited papers also have one).
     const parts = (await tile("from=2020&to=2024"))!.parts;
     expect(parts.map((x) => [x.label, x.papers])).toEqual([
-      ["cited by guidelines, trials or patents", parts[0].papers],
-      ["cited by clinical studies only", 7 - parts[0].papers],
+      ["cited by guidelines, trials or patents", 5],
+      ["cited by clinical studies only", 2],
     ]);
   });
 

@@ -68,7 +68,7 @@ export function RailToggleSection({
             )}
           </span>
           <span
-            className={wrapSummary ? "mt-0.5 block line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
+            className={wrapSummary ? "mt-0.5 line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
             title={summary}
             data-testid={testId && `${testId}-summary`}
           >

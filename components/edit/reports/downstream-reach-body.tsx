@@ -997,7 +997,10 @@ export async function renderDownstreamReachReport({
               {(["reach", "reviews", "none"] as const)
                 .filter((g) => g !== "reviews" || reviewsTicked)
                 .map((g) => {
-                  const on = params.grp === g;
+                  // With a split-line part on, the list is a part of the reach
+                  // group, not all of it: the reach item widens to the whole
+                  // group rather than claiming to show it (and clearing it).
+                  const on = params.grp === g && !(g === "reach" && params.sub !== null);
                   return (
                     <Link
                       key={g}

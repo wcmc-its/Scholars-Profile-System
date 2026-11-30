@@ -29,6 +29,7 @@ import {
   papersByType,
   parseReachParams,
   REACH_TYPE_LABEL,
+  REACH_SUBS,
   REACH_TYPES,
   reachLinks,
   reachQueryString,
@@ -395,7 +396,7 @@ export async function loadPortfolioReachTile(p: PortfolioParams, session: Sessio
     cited: data.groups.reach,
     // Every citing type is ticked here, so the split always has both parts.
     parts: hasReachSplit(types)
-      ? (["gtp", "clinical"] as const).map((s) => ({
+      ? REACH_SUBS.map((s) => ({
           sub: s,
           label: reachSubLabel(s, types),
           papers: data.subs[s],

@@ -473,11 +473,14 @@ describe("report 9's facets: Person type, units, institution, author position an
     for (const s of ["people", "papers", "citations"]) {
       const line = view.getByTestId(`downstream-reach-section-${s}-summary`);
       expect(line.className, s).toContain("line-clamp-2");
+      // `block` is emitted after `line-clamp-2` and its display:block beats -webkit-box, so the clamp would do nothing.
+      expect(line.className.split(" "), s).not.toContain("block");
       expect(line.className, s).not.toContain("truncate");
     }
     for (const id of ["person-type", "org-unit", "affiliation", "area", "position", "stage"]) {
       const line = view.getByTestId(`downstream-reach-${id}-summary`);
       expect(line.className, id).toContain("line-clamp-2");
+      expect(line.className.split(" "), id).not.toContain("block");
       expect(line.className, id).not.toContain("truncate");
     }
     cleanup();
