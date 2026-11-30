@@ -19,17 +19,23 @@
  */
 import {
   canViewDownstreamReachReport,
+  DEFAULT_REACH_TYPES,
+  hasReachSplit,
   loadReach,
   loadReachCounts,
   loadScopeTotal,
   papersByType,
   parseReachParams,
   REACH_TYPE_LABEL,
+  REACH_SUBS,
   REACH_TYPES,
   reachLinks,
   reachQueryString,
+  reachSubLabel,
   resolveReachParams,
+  tickedTypes,
   type ReachParams,
+  type ReachSub,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
 import type { PortfolioParams } from "@/lib/edit/translational-portfolio-report";
@@ -116,11 +122,27 @@ export async function loadScholarReach(cwid: string, session: SessionLike): Prom
 // The portfolio report's tile
 // ---------------------------------------------------------------------------
 
+/** One part of the tile's `cited` (report 27's headline split line). */
+export type PortfolioReachPart = {
+  sub: ReachSub;
+  /** "cited by guidelines, trials or patents", "cited by clinical studies only". */
+  label: string;
+  papers: number;
+  /** Report 27's Publications view listing exactly those papers (`sub`). */
+  href: string;
+};
+
 export type PortfolioReachTile = {
   /** T0 and T1 publications in the page's filters cited downstream: report
    *  27's reach group (clinical studies, trials, guidelines or patents; a
    *  paper cited only by systematic reviews is not in it). */
   cited: number;
+  /** `cited` in report 27's two parts (Paul, 2026-11-30), guidelines, trials
+   *  or patents first; they sum to `cited`. */
+  parts: PortfolioReachPart[];
+  /** The page has no person type picked, so the tile counts report 27's
+   *  default, full-time faculty (Paul, 2026-11-30): the tile says so. */
+  fullTimeFaculty: boolean;
   /** Every T0 and T1 publication in the page's filters. */
   total: number;
   /** Report 27's Publications view listing the `cited` ones (the reach group). */
@@ -135,8 +157,12 @@ export type PortfolioReachTile = {
  * Report 26's filters as report 27 params: the same units, years and research
  * area, stages T0 and T1, every citing type (report 27's rule). Each portfolio filter has a
  * report 27 form:
- *   - `type` (person type): the same values; none picked is every type
- *     (`type=any` on the link), not report 27's full-time faculty default;
+ *   - `type` (person type): the same values; none picked is report 27's
+ *     default, full-time faculty (`DEFAULT_REACH_TYPES`; Paul, 2026-11-30:
+ *     person type defaults to full-time faculty everywhere), so the link
+ *     opens report 27 with that box ticked. One scholar (`cwid`, the scholar
+ *     page's line) is every type (`type=any`), as on the Bibliometrics block,
+ *     so a postdoc's line is not empty;
  *   - `unit` (department, division, center): the same who-filter vocabulary;
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
  *   - `area` (several): the same clause on `publication_topic`, a paper in
@@ -155,7 +181,7 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
   if (p.insts.length > 1) return null;
   return expressible({
     ...base(),
-    types: p.types,
+    types: p.types.length > 0 ? p.types : p.cwid ? [] : [...DEFAULT_REACH_TYPES],
     units: p.units,
     people: p.cwid ? [p.cwid] : [],
     positions: p.cwid ? ["first", "last"] : [],
@@ -188,8 +214,19 @@ export async function loadPortfolioReachTile(p: PortfolioParams, session: Sessio
   if (scope !== null && !(p.units.length > 0 && p.units.every((u) => scope.includes(u)))) return null;
   const data = await loadReach(params, { views: [], limit: 0 });
   const links = reachLinks(params);
+  const types = tickedTypes(params);
   return {
     cited: data.groups.reach,
+    // Every citing type is ticked here, so the split always has both parts.
+    parts: hasReachSplit(types)
+      ? REACH_SUBS.map((s) => ({
+          sub: s,
+          label: reachSubLabel(s, types),
+          papers: data.subs[s],
+          href: reachHref(links.subgroup(s)),
+        }))
+      : [],
+    fullTimeFaculty: p.types.length === 0 && !p.cwid,
     total: data.scopeTotal,
     citedHref: reachHref(links.group("reach")),
     totalHref: reachHref(links.scope()),

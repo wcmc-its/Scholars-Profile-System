@@ -33,6 +33,8 @@ import {
   REACH_PEOPLE_LOOKUP,
   type ReachLabels,
 } from "@/components/edit/reports/downstream-reach-rail";
+import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
+import { RailSection } from "@/components/edit/reports/report-ui";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { parseReachParams, reachQueryString, type ReachParams } from "@/lib/edit/downstream-reach-report";
 import { Prisma } from "@/lib/generated/prisma/client";
@@ -464,6 +466,40 @@ describe("report 9's facets: Person type, units, institution, author position an
     // Both checklists submit under `unit`, one value each.
     const form = picked.getByTestId("downstream-reach-filters") as HTMLFormElement;
     expect(new FormData(form).getAll("unit")).toEqual(["dept:GONE", "center:C0", "center:GONE"]);
+  });
+
+  it("every summary wraps to two lines, not one cut short (Paul, 2026-11-30); report 9's RailSection keeps one line", () => {
+    const view = rail("inst=INST2&unit=dept:N1&stage=any&basis=cy");
+    for (const s of ["people", "papers", "citations"]) {
+      const line = view.getByTestId(`downstream-reach-section-${s}-summary`);
+      expect(line.className, s).toContain("line-clamp-2");
+      // `block` is emitted after `line-clamp-2` and its display:block beats -webkit-box, so the clamp would do nothing.
+      expect(line.className.split(" "), s).not.toContain("block");
+      expect(line.className, s).not.toContain("truncate");
+    }
+    for (const id of ["person-type", "org-unit", "affiliation", "area", "position", "stage"]) {
+      const line = view.getByTestId(`downstream-reach-${id}-summary`);
+      expect(line.className, id).toContain("line-clamp-2");
+      expect(line.className.split(" "), id).not.toContain("block");
+      expect(line.className, id).not.toContain("truncate");
+    }
+    cleanup();
+    // Off by default: one line, and no test id added (report 9's markup unchanged).
+    const plain = render(
+      <RailSection label="Person type" summary="Full-time faculty" testId="r9">
+        <span />
+      </RailSection>,
+    );
+    const summary = plain.getByTestId("r9").querySelector("summary span span:last-child")!;
+    expect(summary.className).toBe("mt-0.5 block truncate text-sm");
+    expect(plain.queryByTestId("r9-summary")).toBeNull();
+    cleanup();
+    const toggle = render(
+      <RailToggleSection title="People" summary="Anyone" changed={false} testId="r26">
+        <span />
+      </RailToggleSection>,
+    );
+    expect(toggle.getByTestId("r26-summary").className).toBe("mt-0.5 block truncate text-sm");
   });
 
   it("Institution: one primary affiliation (`inst`), report 9's list as radios, 'Any' first; a unit administrator gets only theirs", () => {

@@ -503,14 +503,15 @@ describe("Downstream reach — report 27's counting", () => {
       "  Consensus statements",
       "  Health authorities and national academies",
       "Registered trials (excluding the article\u2019s own authors)",
-      "Clinical studies (excluding the article\u2019s own authors)",
       "Patents (patent data through 31 December 2025)",
+      "Clinical studies (excluding the article\u2019s own authors)",
       "-- Also cited by \u00b7 not counted in the share above",
       "Systematic reviews and meta-analyses",
     ]);
     // Each type defined in report 27's words, in the Definitions too.
     for (const t of REACH_TYPES) expect(r.definitions.map((d) => d.text)).toContain(REACH_TYPE_DEFINITION[t]);
-    expect(r.reach.types.map((t) => t.type)).toEqual(["policy", "trial", "clinical", "patent", "review"]);
+    // Patents above clinical studies (Paul, 2026-11-30), as report 27.
+    expect(r.reach.types.map((t) => t.type)).toEqual(["policy", "trial", "patent", "clinical", "review"]);
   });
 
   it("ranks every article by Furthest reach, then citing documents, then NIH percentile, and tags its furthest type", () => {
@@ -520,8 +521,8 @@ describe("Downstream reach — report 27's counting", () => {
       ["policy", 70], // 39 citing documents in all
       ["policy", 99],
       ["trial", 60],
-      ["clinical", 50],
       ["patent", 40],
+      ["clinical", 50],
       ["review", 98],
       [null, 97],
     ]);

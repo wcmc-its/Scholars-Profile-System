@@ -28,6 +28,7 @@ export function RailToggleSection({
   title,
   summary,
   changed,
+  wrapSummary = false,
   children,
   testId,
 }: {
@@ -35,6 +36,9 @@ export function RailToggleSection({
   summary: string;
   /** Differs from the report's defaults: the dot. */
   changed: boolean;
+  /** Two lines before the ellipsis, not one (report 27, Paul, 2026-11-30);
+   *  off, one line, as on report 26. */
+  wrapSummary?: boolean;
   children: ReactNode;
   testId?: string;
 }) {
@@ -64,7 +68,7 @@ export function RailToggleSection({
             )}
           </span>
           <span
-            className="mt-0.5 block truncate text-sm"
+            className={wrapSummary ? "mt-0.5 line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
             title={summary}
             data-testid={testId && `${testId}-summary`}
           >

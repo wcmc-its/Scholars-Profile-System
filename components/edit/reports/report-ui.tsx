@@ -63,17 +63,22 @@ export function ReportRail({
 }
 
 /** One rail section: an uppercase label, the current value as the summary
- *  line, a 20px chevron; the controls below when open. */
+ *  line, a 20px chevron; the controls below when open. `wrapSummary` lets
+ *  the summary run to two lines before its ellipsis (report 27, Paul,
+ *  2026-11-30: "Weill Cornell Medical College in Q…" said too little); off,
+ *  it is one line, as on report 9. */
 export function RailSection({
   label,
   summary,
   defaultOpen = false,
+  wrapSummary = false,
   children,
   testId,
 }: {
   label: string;
   summary: React.ReactNode;
   defaultOpen?: boolean;
+  wrapSummary?: boolean;
   children: React.ReactNode;
   testId?: string;
 }) {
@@ -84,7 +89,14 @@ export function RailSection({
           <span className="text-muted-foreground block text-xs font-semibold tracking-[0.08em] uppercase">
             {label}
           </span>
-          <span className="mt-0.5 block truncate text-sm">{summary}</span>
+          <span
+            className={wrapSummary ? "mt-0.5 line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
+            data-testid={wrapSummary && testId ? `${testId}-summary` : undefined}
+            // A clamped summary can still lose its tail; the hover title keeps it reachable.
+            title={wrapSummary && typeof summary === "string" ? summary : undefined}
+          >
+            {summary}
+          </span>
         </span>
         <Caret dropdown className="text-muted-foreground size-5" />
       </summary>

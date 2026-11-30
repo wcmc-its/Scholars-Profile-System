@@ -11,9 +11,11 @@
  *     chosen area), Author position and Stage of the cited paper.
  *   - Downstream citations: Citing type, Leave out the authors' own work,
  *     Citation window.
- * Each header is a toggle button with a one-line summary of its values and a
- * dot when it differs from the report's defaults (`reachRailSummaries`); all
- * start open. The facets are report 9's (`RailSection`, `RailChecklist`,
+ * Each header is a toggle button with a summary of its values and a dot when
+ * it differs from the report's defaults (`reachRailSummaries`); all start
+ * open. Every summary here, the facets' too, wraps to two lines before its
+ * ellipsis (`wrapSummary`, Paul, 2026-11-30: "Full-time faculty · Weill
+ * Cornell Me…" cut off the value that mattered). The facets are report 9's (`RailSection`, `RailChecklist`,
  * `personFacetOptions`, 2026-11-29): each a collapsed section with its value
  * as the summary, none checked = all, and a count of active people per
  * option. Citing type keeps its "All" box and can never be left empty (spec
@@ -52,6 +54,7 @@ import {
   REACH_WINDOWS,
   reachPos,
   reachQueryString,
+  reachSubLabel,
   reachWindowLabel,
   STAGE_ANY,
   STAGE_KEYS,
@@ -175,6 +178,13 @@ export function reachScopeItems(
       reachQueryString(p, { docs: p.docs.filter((d) => d !== id) }),
     );
   }
+  // A part of the reach group (the headline's split line, Paul, 2026-11-30):
+  // the rail has no control for it, so the line removes it, back to the
+  // whole group.
+  if (p.sub) {
+    const what = `papers ${reachSubLabel(p.sub, tickedTypes(p))}`;
+    add(what, `Showing: ${what}`, reachQueryString(p, { sub: null }));
+  }
   if (p.showAll)
     add("every publication in scope, cited or not", "Listing: every publication in scope");
   return out;
@@ -282,6 +292,7 @@ function ViewState({ params }: { params: ReachParams }) {
       <input type="hidden" name="sort" value={params.sort} />
       {params.cby && <input type="hidden" name="cby" value={params.cby} />}
       {params.grp && <input type="hidden" name="grp" value={params.grp} />}
+      {params.sub && <input type="hidden" name="sub" value={params.sub} />}
       {params.showReviews && <input type="hidden" name="rev" value="1" />}
       <input type="hidden" name="dsort" value={params.docSort} />
       {params.peopleSort !== "beyond" && <input type="hidden" name="psort" value={params.peopleSort} />}
@@ -349,7 +360,7 @@ export function DownstreamReachRail({
       )}
       <AutoSubmitForm action={basePath} className="group" data-testid={`${TEST}-filters`}>
         <ViewState params={params} />
-        <RailToggleSection title="People" {...sum.people} testId={`${TEST}-section-people`}>
+        <RailToggleSection title="People" {...sum.people} wrapSummary testId={`${TEST}-section-people`}>
           <TagPicker
             name="person"
             label="Person"
@@ -382,6 +393,7 @@ export function DownstreamReachRail({
           <div className="-mx-[18px] -mb-4">
             {opts.types.length > 0 && (
               <RailSection
+              wrapSummary
                 label="Person type"
                 summary={summarize(params.types.map(typeLabel))}
                 testId={`${TEST}-person-type`}
@@ -405,6 +417,7 @@ export function DownstreamReachRail({
                 no division?) is open. The note says what the filter does. */}
             {opts.units.length > 0 && (
               <RailSection
+              wrapSummary
                 label="Department / division"
                 summary={summarize(unitNames(["dept:", "div:"]))}
                 testId={`${TEST}-org-unit`}
@@ -423,6 +436,7 @@ export function DownstreamReachRail({
             )}
             {opts.centers.length > 0 && (
               <RailSection
+              wrapSummary
                 label="Centers"
                 summary={summarize(unitNames(["center:"]))}
                 testId={`${TEST}-centers`}
@@ -440,6 +454,7 @@ export function DownstreamReachRail({
             )}
             {instOptions.length > 0 && (
               <RailSection
+              wrapSummary
                 label="Institution"
                 summary={params.inst ? instLabel(params.inst, labels.units) : "Any"}
                 testId={`${TEST}-affiliation`}
@@ -457,7 +472,7 @@ export function DownstreamReachRail({
             )}
           </div>
         </RailToggleSection>
-        <RailToggleSection title="Papers" {...sum.papers} testId={`${TEST}-section-papers`}>
+        <RailToggleSection title="Papers" {...sum.papers} wrapSummary testId={`${TEST}-section-papers`}>
           <fieldset className={`${FIELDSET} flex flex-col gap-2`} data-testid={`${TEST}-years`}>
             <legend className={LEGEND}>Published</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -489,6 +504,7 @@ export function DownstreamReachRail({
           </fieldset>
           <div className="-mx-[18px] -mb-4">
             <RailSection
+              wrapSummary
               label="Research area"
               summary={summarize(params.areas.map((a) => labels.areas.get(a) ?? a))}
               testId={`${TEST}-area`}
@@ -513,6 +529,7 @@ export function DownstreamReachRail({
               </span>
             </RailSection>
             <RailSection
+              wrapSummary
               label="Author position"
               summary={AUTHOR_POSITION_LABEL[pos]}
               testId={`${TEST}-position`}
@@ -533,6 +550,7 @@ export function DownstreamReachRail({
               </div>
             </RailSection>
             <RailSection
+              wrapSummary
               label="Stage of the cited paper"
               summary={summarize(params.stages.map(stageKeyLabel))}
               testId={`${TEST}-stage`}
@@ -550,6 +568,7 @@ export function DownstreamReachRail({
         <RailToggleSection
           title="Downstream citations"
           {...sum.citations}
+          wrapSummary
           testId={`${TEST}-section-citations`}
         >
           <fieldset className={FIELDSET} data-testid={`${TEST}-ctype`}>

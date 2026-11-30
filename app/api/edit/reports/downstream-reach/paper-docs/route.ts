@@ -1,7 +1,7 @@
 /**
  * GET /api/edit/reports/downstream-reach/paper-docs — one Publications row's
- * citing documents, as JSON, for the row's count chips and "Show all N"
- * (report 27, spec F3). Takes the page's query string with `pmid` set, and
+ * citing documents, as JSON, for the row's count chips and "All N citing
+ * documents ›" (report 27, spec F3). Takes the page's query string with `pmid` set, and
  * `only=<type>` for one type; without it, every ticked type, one group each,
  * in `REACH_TYPE_ORDER` (the row's chips' order).
  *

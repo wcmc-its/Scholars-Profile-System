@@ -1081,7 +1081,12 @@ export async function renderTranslationalPortfolioReport({
                         <TipBody
                           title="T0 and T1 cited downstream"
                           lines={[
-                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications (${pct((reach.cited / reach.total) * 100)}) are cited by clinical studies, trials, guidelines or patents.`,
+                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} (${pct((reach.cited / reach.total) * 100)}) are cited by clinical studies, trials, guidelines or patents.`,
+                            ...(reach.parts.length > 0
+                              ? [reach.parts.map((x, i) => `${x.papers.toLocaleString()} ${i === 0 ? x.label : x.label.replace(/^cited /, "")}`).join("; ") + "."]
+                              : []),
+                            // Report 27's default person type (Paul, 2026-11-30); the page's own counts take everyone.
+                            ...(reach.fullTimeFaculty ? ["Full-time faculty only, as in the Downstream reach report; pick a person type to count others."] : []),
                             "Counted as in the Downstream reach report; citing work by a paper's own authors is not counted.",
                           ]}
                           action="Click for the list in the Downstream reach report"
@@ -1091,7 +1096,7 @@ export async function renderTranslationalPortfolioReport({
                       <span>
                         <Link
                           href={reach.citedHref}
-                          aria-label={`${reach.cited.toLocaleString()} T0 and T1 publications cited downstream, in the Downstream reach report`}
+                          aria-label={`${reach.cited.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} cited downstream, in the Downstream reach report`}
                           className="text-apollo-slate hover:underline"
                           data-testid="portfolio-reach-cited"
                         >
@@ -1101,7 +1106,7 @@ export async function renderTranslationalPortfolioReport({
                           of{" "}
                           <Link
                             href={reach.totalHref}
-                            aria-label={`${reach.total.toLocaleString()} T0 and T1 publications in scope, in the Downstream reach report`}
+                            aria-label={`${reach.total.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} in scope, in the Downstream reach report`}
                             className="text-apollo-slate hover:underline"
                             data-testid="portfolio-reach-total"
                           >
@@ -1113,9 +1118,33 @@ export async function renderTranslationalPortfolioReport({
                     </HoverTooltip>
                   }
                   sub={
-                    <Link href={reach.openHref} className={LINK} data-testid="portfolio-reach-open">
-                      Open in Downstream reach
-                    </Link>
+                    <span className="flex flex-col gap-0.5">
+                      {/* Report 27's split line (Paul, 2026-11-30): each number opens its part there. */}
+                      {reach.parts.length > 0 && (
+                        <span data-testid="portfolio-reach-split">
+                          {reach.parts.map((x, i) => (
+                            <Fragment key={x.sub}>
+                              {i > 0 && " · "}
+                              <Link
+                                href={x.href}
+                                aria-label={`${x.papers.toLocaleString()} T0 and T1 ${x.papers === 1 ? "publication" : "publications"} ${x.label}, in the Downstream reach report`}
+                                className={LINK}
+                                data-testid={`portfolio-reach-split-${x.sub}`}
+                              >
+                                {x.papers.toLocaleString()}
+                              </Link>{" "}
+                              {i === 0 ? x.label : x.label.replace(/^cited /, "")}
+                            </Fragment>
+                          ))}
+                        </span>
+                      )}
+                      <span>
+                        {reach.fullTimeFaculty && <span data-testid="portfolio-reach-population">Full-time faculty · </span>}
+                        <Link href={reach.openHref} className={LINK} data-testid="portfolio-reach-open">
+                          Open in Downstream reach
+                        </Link>
+                      </span>
+                    </span>
                   }
                 />
               )}

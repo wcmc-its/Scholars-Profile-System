@@ -128,6 +128,7 @@ vi.mock("@/components/edit/reports/downstream-reach-body", () => ({
   renderDownstreamReachReport: async () => ({
     aside: <a href="/export">Export</a>,
     menu: <span data-testid="menu-27">Export sheets</span>,
+    about: <div data-testid="downstream-reach-how-counted">How these numbers are counted</div>,
     main: <div data-testid="body-27" />,
   }),
 }));
@@ -429,9 +430,14 @@ describe("/edit/reports/[report] — the compact header (report 27 only)", () =>
     render((await resolveSuspense(p27.menu)) as React.ReactElement);
     expect(screen.getByTestId("menu-27").textContent).toBe("Export sheets");
     cleanup();
+    // One About (Paul, 2026-11-30): the body's counting rules reach the title row's About.
+    render((await resolveSuspense(p27.about)) as React.ReactElement);
+    expect(screen.getByTestId("downstream-reach-how-counted")).toBeTruthy();
+    cleanup();
     const p24 = headerProps(await page(REPORT_META_DEFAULTS["24"].slug, { unit: "dept:N1" }));
     expect(p24.compact).toBe(false);
     expect(p24.menu).toBeUndefined();
+    expect(p24.about).toBeUndefined();
   });
 });
 

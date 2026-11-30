@@ -144,8 +144,8 @@ describe("buildBibliometricsWorkbook", () => {
       "    Consensus statements",
       "    Health authorities and national academies",
       "Registered trials",
-      "Clinical studies",
       "Patents",
+      "Clinical studies",
       "Also cited by \u00b7 not counted in the share above",
       "Systematic reviews and meta-analyses",
     ]);

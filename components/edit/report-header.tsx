@@ -18,7 +18,9 @@
  * body's `aside` and a ⋯ menu (`ReportHeaderMenu`) holding the access badge,
  * "Edit details" and the body's `menu`. It drops the eyebrow line and the
  * disclosure's summary line: about 60 px of height above the body. Off by
- * default, and every other report renders exactly as before.
+ * default, and every other report renders exactly as before. With `about`
+ * (report 27, 2026-11-30: one About), the panel also holds the body's own
+ * definitions after the description.
  *
  * An async SERVER component: the meta read is `cache()`d, so it shares the
  * page's `generateMetadata` read. The request record is read only for a
@@ -72,6 +74,11 @@ export type ReportHeaderProps = {
    *  26's unit page), streamed in; the report's name shows until it arrives
    *  and whenever it is empty. */
   heading?: Promise<React.ReactNode | undefined>;
+  /** With `compact`: the body's own About content (`ReportRender.about`,
+   *  report 27's definitions), shown in the About panel after the
+   *  description. Given, About shows even when the report has no
+   *  description. Omitted → the description alone, as before. */
+  about?: React.ReactNode;
   /** With `heading`: the page's query, so a filter change shows the title
    *  fallback at once instead of holding the old page (the body's boundaries
    *  are keyed the same way). */
@@ -94,6 +101,7 @@ export async function ReportHeader({
   menu,
   heading,
   headingKey,
+  about,
 }: ReportHeaderProps) {
   const meta = await reportMetaFor(n);
   const canEditMeta = session.isSuperuser;
@@ -120,6 +128,7 @@ export async function ReportHeader({
   );
   if (compact && !underCoreHeader) {
     const hasMenu = Boolean(badge || sheet || menu);
+    const hasAbout = meta.descriptionHtml !== null || about !== undefined;
     const body = (
       <div data-testid="report-header-compact">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -129,7 +138,7 @@ export async function ReportHeader({
                 <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{meta.name}</h1>
                 <span className="text-muted-foreground text-[13px] tabular-nums">
                   Report {n}
-                  {meta.descriptionHtml !== null && (
+                  {hasAbout && (
                     <>
                       {" · "}
                       <ReportAboutToggle />
@@ -166,18 +175,21 @@ export async function ReportHeader({
         </div>
         <div className="text-muted-foreground mt-1.5 max-w-[760px] text-[15px]" data-testid="report-header-rendered">
           {children}
-          {meta.descriptionHtml !== null && (
+          {hasAbout && (
             <ReportAboutPanel className="mt-2 text-sm">
-              <div
-                className={OVERVIEW_HTML_CLASS}
-                dangerouslySetInnerHTML={{ __html: sanitizeOverviewHtml(meta.descriptionHtml) }}
-              />
+              {meta.descriptionHtml !== null && (
+                <div
+                  className={OVERVIEW_HTML_CLASS}
+                  dangerouslySetInnerHTML={{ __html: sanitizeOverviewHtml(meta.descriptionHtml) }}
+                />
+              )}
+              {about}
             </ReportAboutPanel>
           )}
         </div>
       </div>
     );
-    return meta.descriptionHtml !== null ? <ReportAbout>{body}</ReportAbout> : body;
+    return hasAbout ? <ReportAbout>{body}</ReportAbout> : body;
   }
   return (
     <div className="flex flex-wrap items-start justify-between gap-6">

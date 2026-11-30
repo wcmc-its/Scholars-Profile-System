@@ -102,8 +102,12 @@ import {
   reachAuthorName,
   reachBeyondTypes,
   reachGroupOf,
+  hasReachSplit,
+  REACH_SUBS,
   reachPhrase,
   reachRank,
+  reachSubLabel,
+  reachSubOf,
   stageKeyOf,
   tickedTypes,
   usesRollups,
@@ -534,6 +538,7 @@ describe("parseReachParams", () => {
       sort: "reach",
       cby: null,
       grp: null,
+      sub: null,
       showReviews: false,
       docSort: "papers",
       peopleSort: "beyond",
@@ -986,10 +991,10 @@ describe("where the counts come from", () => {
     expect(docs).toHaveLength(1);
     const [{ text, values }] = docs;
     // The page's rows carry each type's count, summed over every group before the type filter.
-    expect(text).toContain("SELECT x.level, x.unit, x.papers, x.rep, x.docs_clinical, x.docs_trial, x.docs_policy, x.docs_review, x.docs_patent FROM (SELECT g.level, g.unit, g.papers, g.rep, CASE WHEN g.level IN ('authority', 'guideline', 'consensus') THEN 0 WHEN g.level IN ('trial') THEN 1 WHEN g.level IN ('clinical') THEN 2 WHEN g.level IN ('patent') THEN 3 WHEN g.level IN ('review') THEN 4 END AS trank,");
+    expect(text).toContain("SELECT x.level, x.unit, x.papers, x.rep, x.docs_clinical, x.docs_trial, x.docs_policy, x.docs_review, x.docs_patent FROM (SELECT g.level, g.unit, g.papers, g.rep, CASE WHEN g.level IN ('authority', 'guideline', 'consensus') THEN 0 WHEN g.level IN ('trial') THEN 1 WHEN g.level IN ('patent') THEN 2 WHEN g.level IN ('clinical') THEN 3 WHEN g.level IN ('review') THEN 4 END AS trank,");
     expect(text).toContain("SUM(CASE WHEN g.level IN ('authority', 'guideline', 'consensus') THEN 1 ELSE 0 END) OVER () AS docs_policy");
     // Grouped in the type order, the two ticked types listed.
-    expect(text).toContain("WHERE x.trank IN (1,2) ORDER BY x.trank, x.papers DESC");
+    expect(text).toContain("WHERE x.trank IN (1,3) ORDER BY x.trank, x.papers DESC");
     expect(text).toContain("FROM (SELECT STRAIGHT_JOIN p.pmid FROM publication p JOIN publication_author pa");
     expect(text).toContain("WHERE (p.clinical_cite_count > 0 OR p.trial_count > 0) AND");
     expect(text).toContain("GROUP BY p.pmid) ok JOIN publication_citing_document l ON l.pmid = ok.pmid JOIN citing_document d ON d.id = l.citing_document_id WHERE d.level IN (?,?)");
@@ -1058,8 +1063,9 @@ describe("where the counts come from", () => {
     expect(row("101").notable).toMatchObject({ type: "trial", id: "NCT00000003", facts: "Phase 2 · Completed" });
     const sql = calls().find((c) => c.text.includes("ROW_NUMBER() OVER (PARTITION BY l.pmid"))!;
     expect(sql.text).toContain("AND NOT ((d.level = 'clinical'");
-    // The type order is the constant's, levels and all: patents before systematic reviews (spec F1).
-    expect(REACH_TYPE_ORDER).toEqual(["policy", "trial", "clinical", "patent", "review"]);
+    // The type order is the constant's, levels and all: patents before clinical
+    // studies (Paul, 2026-11-30), systematic reviews last (spec F1).
+    expect(REACH_TYPE_ORDER).toEqual(["policy", "trial", "patent", "clinical", "review"]);
     const order = REACH_TYPE_ORDER.flatMap((t) => [...REACH_LEVELS[t]]);
     expect(sql.values.filter((v) => typeof v === "string" && order.includes(v as never)).slice(0, order.length)).toEqual(order);
     // Only the ticked types are picked from.
@@ -1095,7 +1101,8 @@ describe("where the counts come from", () => {
 
   it("Furthest reach: the first type in the order that cites a paper, then the Total, then the newest", () => {
     const row = (pmid: string, year: number, c: Partial<ReachCounts>) => ({ pmid, year, stage: "T0" as const, ...zeros(), ...c });
-    // The capture's case (spec F1): 9 reviews and 13 patents sort below a guideline, a trial and 9 clinical studies.
+    // The capture's case (spec F1): 9 reviews and 13 patents sort below a guideline and a trial, and,
+    // since patents moved above clinical studies (Paul, 2026-11-30), above 9 clinical studies.
     const rows = [
       row("p", 2022, { review: 9, patent: 13 }),
       row("g", 2021, { policy: 1, trial: 1, clinical: 9 }),
@@ -1107,9 +1114,9 @@ describe("where the counts come from", () => {
       row("none", 2024, {}),
     ];
     expect(sortReachPublications(rows, "reach", REACH_TYPES).map((r) => r.pmid)).toEqual([
-      "g", "t", "c-big", "c-new", "c-old", "p", "r", "none",
+      "g", "t", "p", "c-big", "c-new", "c-old", "r", "none",
     ]);
-    expect(rows.map((r) => reachRank(r, REACH_TYPES))).toEqual([3, 0, 1, 2, 2, 2, 4, 5]);
+    expect(rows.map((r) => reachRank(r, REACH_TYPES))).toEqual([2, 0, 1, 3, 3, 3, 4, 5]);
     // An unticked type does not affect the order: with guidelines unticked, "g" is a trial paper.
     expect(reachRank(rows[1], ["trial", "clinical", "patent", "review"])).toBe(0);
     expect(reachRank(rows[0], ["clinical", "review"])).toBe(1);
@@ -1171,6 +1178,54 @@ describe("where the counts come from", () => {
     }
     // Every option ticked is not a filter, so no reach group or cited-by count changes.
     expect(REACH_GROUPS).toEqual(["reach", "reviews", "none"]);
+  });
+
+  it("the reach group's two parts (Paul, 2026-11-30): guidelines, trials or patents, else clinical studies only; ticked types only", () => {
+    const c = (over: Partial<ReachCounts>): ReachCounts => ({ ...zeros(), ...over });
+    expect(REACH_SUBS).toEqual(["gtp", "clinical"]);
+    expect(reachSubOf(c({ clinical: 9, patent: 1 }), REACH_TYPES)).toBe("gtp");
+    expect(reachSubOf(c({ clinical: 9, review: 4 }), REACH_TYPES)).toBe("clinical");
+    expect(reachSubOf(c({ trial: 1 }), REACH_TYPES)).toBe("gtp");
+    // Outside the reach group: no part.
+    expect(reachSubOf(c({ review: 4 }), REACH_TYPES)).toBeNull();
+    expect(reachSubOf(c({}), REACH_TYPES)).toBeNull();
+    // An unticked guideline does not lift a clinically cited paper.
+    expect(reachSubOf(c({ clinical: 2, policy: 1 }), ["clinical", "trial"])).toBe("clinical");
+    // The split needs clinical studies and at least one of the other three ticked.
+    expect(hasReachSplit(REACH_TYPES)).toBe(true);
+    expect(hasReachSplit(["clinical", "patent"])).toBe(true);
+    expect(hasReachSplit(["clinical", "review"])).toBe(false);
+    expect(hasReachSplit(["trial", "policy"])).toBe(false);
+    // The labels name the ticked types in the type order.
+    expect(reachSubLabel("gtp", REACH_TYPES)).toBe("cited by guidelines, trials or patents");
+    expect(reachSubLabel("gtp", ["patent", "clinical", "trial"])).toBe("cited by trials or patents");
+    expect(reachSubLabel("gtp", ["clinical", "patent"])).toBe("cited by patents");
+    expect(reachSubLabel("clinical", REACH_TYPES)).toBe("cited by clinical studies only");
+  });
+
+  it("the sub param: only with grp=reach on Publications while the split applies; round-trips; links set and clear it", () => {
+    expect(parse("grp=reach&sub=gtp")).toMatchObject({ grp: "reach", sub: "gtp" });
+    expect(parse("grp=reach&sub=clinical")).toMatchObject({ grp: "reach", sub: "clinical" });
+    // Not without grp=reach, not on another view, not a stray value, not when the split does not apply.
+    expect(parse("sub=gtp").sub).toBeNull();
+    expect(parse("grp=reviews&sub=gtp").sub).toBeNull();
+    expect(parse("view=documents&grp=reach&sub=gtp").sub).toBeNull();
+    expect(parse("grp=reach&sub=nope").sub).toBeNull();
+    expect(parse("grp=reach&sub=gtp&ctype=clinical&ctype=review").sub).toBeNull();
+    expect(parse("cby=trial&grp=reach&sub=gtp")).toMatchObject({ cby: "trial", grp: null, sub: null });
+    for (const qs of ["grp=reach&sub=gtp", "grp=reach&sub=clinical", "grp=reach&sub=clinical&ctype=clinical&ctype=trial"]) {
+      const p = parse(`stage=any&basis=cy&${qs}`);
+      expect(parse(reachQueryString(p)), qs).toEqual(p);
+      expect(new URLSearchParams(reachQueryString(p)).get("sub"), qs).toBe(p.sub);
+    }
+    // View state, not a filter: Reset is not offered for it alone.
+    expect(isReachDefault(parse("grp=reach&sub=gtp"))).toBe(true);
+    const links = reachLinks(parse("grp=reach&sub=gtp"));
+    expect(parse(links.subgroup("clinical"))).toMatchObject({ grp: "reach", sub: "clinical", sort: "reach", showReviews: false });
+    // Every other link drops it.
+    for (const link of [links.group("reach"), links.cited(), links.citedBy("trial"), links.scope()]) {
+      expect(parse(link).sub).toBeNull();
+    }
   });
 
   it("the reach groups: reach beats reviews, an unticked type places a paper nowhere, and the phrase names the ticked types", () => {
@@ -1349,6 +1404,24 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
     expect(reach.data.pubs.every((r) => beyond.some((t) => r[t] > 0))).toBe(true);
     const reviews = await open(links.group("reviews"), session);
     expect(reviews.data.pubs.every((r) => r.review > 0 && beyond.every((t) => r[t] === 0))).toBe(true);
+  });
+
+  it("the split line: the reach group's two parts sum to it, each its list, under the ticked types (Paul, 2026-11-30)", async () => {
+    const { p, data } = await open(qs, session);
+    const links = reachLinks(p);
+    const types = tickedTypes(p);
+    expect(data.subs.gtp + data.subs.clinical).toBe(data.groups.reach);
+    for (const sub of REACH_SUBS) {
+      const list = await open(links.subgroup(sub), session);
+      if (!hasReachSplit(types)) {
+        // No split: the param is dropped and the link is the whole group.
+        expect(list.p.sub).toBeNull();
+        continue;
+      }
+      expect(list.data.pubs, sub).toHaveLength(data.subs[sub]);
+      expect(list.data.pubMatched, sub).toBe(data.subs[sub]);
+      expect(list.data.pubs.every((r) => reachSubOf(r, types) === sub), sub).toBe(true);
+    }
   });
 
   it("the Publications tab: every cited paper, both groups", async () => {
@@ -1692,7 +1765,7 @@ describe("the rule's edges", () => {
     h.queryRaw.mockClear();
     await open("view=documents&stage=any&cby=clinical");
     const listing = calls().find((c) => c.text.includes("SELECT x.level, x.unit"))!;
-    expect(listing.text).toContain("WHERE x.trank IN (2) ORDER BY x.papers DESC");
+    expect(listing.text).toContain("WHERE x.trank IN (3) ORDER BY x.papers DESC");
   });
 
   it("the People tab counts everyone listed, whatever the search, because its link drops the search", async () => {
@@ -2287,8 +2360,9 @@ describe("the workbook", () => {
     );
     expect(wb.worksheets.map((w) => w.name)).toEqual(["Publications", "Citing documents", "People", "Criteria"]);
     const pubs = wb.getWorksheet("Publications")!;
-    expect(pubs.getRow(1).values).toEqual([undefined, "PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Cited downstream", "Reach group", "Total", "Clinical studies", "Patents", "Top citing document", "DOI"]);
-    expect(pubs.getRow(2).values).toEqual([undefined, "101", "A paper about examples", "Journal of Examples", 2021, "T0 · Basic research", "Ada Example (first author)", "Y", "Cited by clinical studies or patents", 6, 4, 2, undefined, "10.1000/example.101"]);
+    expect(pubs.getRow(1).values).toEqual([undefined, "PMID", "Title", "Journal", "Year", "Stage", "WCM authors", "Cited downstream", "Reach group", "Reach group part", "Total", "Clinical studies", "Patents", "Top citing document", "DOI"]);
+    // The reach group's part (the headline's split line, Paul, 2026-11-30): patents ticked and citing it.
+    expect(pubs.getRow(2).values).toEqual([undefined, "101", "A paper about examples", "Journal of Examples", 2021, "T0 · Basic research", "Ada Example (first author)", "Y", "Cited by clinical studies or patents", "Cited by patents", 6, 4, 2, undefined, "10.1000/example.101"]);
     expect(wb.getWorksheet("Citing documents")!.getRow(2).values).toEqual([undefined, "Example method", "Patent", "US90000001B2", 2024, 2, "https://example.org/doc/7"]);
     expect(wb.getWorksheet("People")!.getRow(1).values).toEqual([
       undefined,
@@ -2326,6 +2400,7 @@ describe("the workbook", () => {
     expect((pubs.getRow(1).values as unknown[]).slice(7)).toEqual([
       "Cited downstream",
       "Reach group",
+      "Reach group part",
       "Total",
       "Clinical studies",
       "Registered trials",
@@ -2338,6 +2413,7 @@ describe("the workbook", () => {
     expect((pubs.getRow(2).values as unknown[]).slice(7)).toEqual([
       "Y",
       "Cited by clinical studies, trials, guidelines or patents",
+      "Cited by guidelines, trials or patents",
       10,
       4,
       1,
@@ -2367,6 +2443,7 @@ describe("the workbook", () => {
     const only = await read(
       await buildReachWorkbook({ ...parse("ctype=review"), scope: null }, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT),
     );
+    // No split with reviews alone: no part column.
     expect((only.getWorksheet("Publications")!.getRow(1).values as unknown[]).slice(7)).toEqual(["Cited downstream", "Reach group", "Total", "Systematic reviews", "Top citing document", "DOI"]);
     // With reviews alone ticked, a paper they cite is in the reviews-only group.
     expect((only.getWorksheet("Publications")!.getRow(2).values as unknown[])[8]).toBe("Cited only by systematic reviews");
@@ -2565,11 +2642,22 @@ describe("the portfolio report's Downstream reach tile", () => {
       expect(await listLength(qsOf(t.citedHref)), `N ${qs}`).toBe(t.cited);
       expect(await listLength(qsOf(t.totalHref)), `M ${qs}`).toBe(t.total);
       expect(t.cited).toBeLessThanOrEqual(t.total);
+      // The split line's two numbers (Paul, 2026-11-30): each its list's length, together N.
+      expect(t.parts.map((x) => x.sub), qs).toEqual(["gtp", "clinical"]);
+      for (const x of t.parts) expect(await listLength(qsOf(x.href)), `${x.sub} ${qs}`).toBe(x.papers);
+      expect(t.parts[0].papers + t.parts[1].papers, qs).toBe(t.cited);
     }
     // Seven of the nine T0 and T1 papers of 2020 to 2024 in scope are in report 27's reach
     // group (cited by a clinical study, trial, guideline or patent; 103 is cited only by its
     // authors' own article). With clinical studies alone it was five.
     expect(await tile("from=2020&to=2024")).toMatchObject({ cited: 7, total: 9 });
+    // Of the seven, five have a guideline, trial or patent citation; the other two only
+    // clinical studies (three of the five clinical-cited papers also have one).
+    const parts = (await tile("from=2020&to=2024"))!.parts;
+    expect(parts.map((x) => [x.label, x.papers])).toEqual([
+      ["cited by guidelines, trials or patents", 5],
+      ["cited by clinical studies only", 2],
+    ]);
   });
 
   it("the links carry the page's unit, years and area, stage T0 and T1, every citing type (report 27's rule)", async () => {
@@ -2586,15 +2674,22 @@ describe("the portfolio report's Downstream reach tile", () => {
       ctypes: [],
       people: [],
       positions: [],
-      types: [],
+      // No person type on the page: report 27's default, full-time faculty (Paul, 2026-11-30).
+      types: ["full_time_faculty"],
       includeOwn: false,
       view: "publications",
       showAll: false,
       page: 1,
     });
+    expect(t.fullTimeFaculty).toBe(true);
     // N: the same filters, the reach group. M: every publication in scope.
     expect(parse(qsOf(t.citedHref))).toMatchObject({ ...open, grp: "reach", showReviews: false, sort: "reach" });
     expect(parse(qsOf(t.totalHref))).toEqual({ ...open, showAll: true });
+    // The split's numbers: the reach group's two parts.
+    expect(t.parts.map((x) => parse(qsOf(x.href)))).toEqual([
+      { ...open, grp: "reach", sub: "gtp", showReviews: false, sort: "reach" },
+      { ...open, grp: "reach", sub: "clinical", showReviews: false, sort: "reach" },
+    ]);
   });
 
   it("one scholar in scope is that scholar's first- or senior-author papers, as on the page", async () => {
@@ -2667,7 +2762,14 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(await listLength(qsOf(t.citedHref))).toBe(t.cited);
     expect(await listLength(qsOf(t.totalHref))).toBe(t.total);
     // N2's papers are Ben Sample's, and he is at INST2: the affiliation narrows nothing here.
-    expect(t).toEqual({ ...(await tile("unit=dept:N2&from=2020&to=2024"))!, citedHref: t.citedHref, totalHref: t.totalHref, openHref: t.openHref });
+    const n2 = (await tile("unit=dept:N2&from=2020&to=2024"))!;
+    expect(t).toEqual({
+      ...n2,
+      citedHref: t.citedHref,
+      totalHref: t.totalHref,
+      openHref: t.openHref,
+      parts: n2.parts.map((x, i) => ({ ...x, href: t.parts[i].href })),
+    });
     // Another institution: nobody in N2 is there.
     expect(await tile("unit=dept:N2&inst=INST1&from=2020&to=2024")).toMatchObject({ cited: 0, total: 0 });
   });
@@ -2714,7 +2816,7 @@ describe("the full-time faculty default and the links that mean any person type"
     expect(await listLength(withoutType(qsOf(clinical.href)))).toBe(0);
   });
 
-  it("the portfolio tile says type=any when report 26 has no person type, and keeps one it has", async () => {
+  it("the portfolio tile: full-time faculty when report 26 has no person type, any type for one scholar, and the page's types when picked", async () => {
     const portfolio = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
     const qs = `cwid=${POSTDOC}&from=2020&to=2025`;
     cur = await resolveReachParams(portfolioReachParams(portfolio(qs))!, SUPER);
@@ -2725,8 +2827,25 @@ describe("the full-time faculty default and the links that mean any person type"
     }
     expect(await listLength(qsOf(t.citedHref))).toBe(1);
     expect(await listLength(withoutType(qsOf(t.citedHref)))).toBe(0);
+    expect(t.fullTimeFaculty).toBe(false);
     const typed = portfolioReachParams(portfolio("type=postdoc&from=2020&to=2025"))!;
     expect(new URLSearchParams(reachQueryString(typed)).getAll("type")).toEqual(["postdoc"]);
+    // No type and no scholar (report 26's own page): report 27's default (Paul,
+    // 2026-11-30), so the postdoc's paper is not counted and the link opens
+    // report 27 with Full-time faculty ticked.
+    const page = "from=2020&to=2025";
+    cur = await resolveReachParams(portfolioReachParams(portfolio(page))!, SUPER);
+    const dflt = (await loadPortfolioReachTile(portfolio(page), SUPER))!;
+    expect(dflt.fullTimeFaculty).toBe(true);
+    for (const href of [dflt.citedHref, dflt.totalHref, dflt.openHref, ...dflt.parts.map((x) => x.href)]) {
+      expect(new URLSearchParams(qsOf(href)).getAll("type")).toEqual(["full_time_faculty"]);
+    }
+    expect(await pmidsOf(qsOf(dflt.totalHref))).not.toContain("115");
+    expect(await listLength(qsOf(dflt.totalHref))).toBe(dflt.total);
+    // Picked types are carried, and the tile names no population.
+    const picked = `type=postdoc&${page}`;
+    cur = await resolveReachParams(portfolioReachParams(portfolio(picked))!, SUPER);
+    expect((await loadPortfolioReachTile(portfolio(picked), SUPER))!.fullTimeFaculty).toBe(false);
   });
 
   it("People-row links keep the page's person type: any on an any-type page, the default on the default page", async () => {

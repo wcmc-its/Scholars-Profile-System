@@ -142,6 +142,23 @@ describe("ReportHeader compact", () => {
     expect(q.queryByTestId("report-header-menu-trigger")).toBeNull();
   });
 
+  it("the body's About (`about`, report 27's one About, 2026-11-30): in the panel after the description, and About shows even without one", async () => {
+    const about = <dl data-testid="body-about">How it is counted</dl>;
+    const { q } = await renderHeader({ n: "27", session: PLAIN, compact: true, about });
+    const panel = q.getByTestId("report-description");
+    expect(panel.textContent).toBe("What the report counts.How it is counted");
+    expect(panel.lastElementChild).toBe(q.getByTestId("body-about"));
+    const toggle = q.getByRole("button", { name: "About" });
+    expect(panel.className.split(" ")).toContain("hidden");
+    fireEvent.click(toggle);
+    expect(panel.className.split(" ")).not.toContain("hidden");
+    cleanup();
+    h.mockReportMetaFor.mockResolvedValue({ ...META, descriptionHtml: null });
+    const bare = await renderHeader({ n: "27", session: PLAIN, compact: true, about });
+    expect(bare.q.getByRole("button", { name: "About" })).toBeTruthy();
+    expect(bare.q.getByTestId("report-description").textContent).toBe("How it is counted");
+  });
+
   it("the ⋯ menu holds the access badge, Edit details and the body's items; it opens and closes on the button", async () => {
     const { q } = await renderHeader({
       n: "27",

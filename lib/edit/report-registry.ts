@@ -185,6 +185,10 @@ export type ReportRender = {
   heading?: React.ReactNode;
   /** Beside the "All reports" link (reports 24 and 25 name each other). */
   related?: React.ReactNode;
+  /** Under a compact header whose def sets `bodyAbout`: the body's own
+   *  definitions, in the title row's About panel after the description
+   *  (report 27's one About, Paul, 2026-11-30). */
+  about?: React.ReactNode;
   main: React.ReactNode;
 };
 
@@ -217,6 +221,9 @@ export type ReportDef =
       /** `ReportHeader`'s one-line title row, with `ReportRender.menu` in its
        *  ⋯ menu (reports 26 and 27, 2026-11-29). */
       compactHeader?: boolean;
+      /** With `compactHeader`: the title row's About also holds
+       *  `ReportRender.about` (report 27, 2026-11-30). */
+      bodyAbout?: boolean;
       /** A URL this report hands off to instead of rendering (report 26's
        *  `?cwid=` → the scholar's own page), or null. Asked before the gate:
        *  the target runs its own, and the URL only echoes the request. */
@@ -329,6 +336,8 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
     headerAside: true,
     compactHeader: true,
+    // One About (Paul, 2026-11-30): the method rides the title row's About.
+    bodyAbout: true,
     render: renderDownstreamReachReport,
   },
 };

@@ -7,9 +7,12 @@
  * The header (spec F2): the scope line (the subtitle: every active filter in
  * plain text), the headline rate (the first reach group's share), the reach
  * bar and its legend, the cited-by filters, and the years behind a
- * disclosure. The Publications tab (spec F3): one row per paper, grouped by
- * reach group, with count chips that list the paper's citing documents in
- * the row. The Citing documents tab (spec G1): rows grouped by type, the
+ * disclosure. Under the headline, the split line (Paul, 2026-11-30): the
+ * reach group's papers cited by guidelines, trials or patents, and those
+ * cited by clinical studies only. The Publications tab (spec F3): one row per
+ * paper, grouped by reach group, with count chips that list the paper's
+ * citing documents in the row, and the highlighted citing document only for
+ * a paper a guideline, trial or patent cites. The Citing documents tab (spec G1): rows grouped by type, the
  * systematic reviews folded, each with a "Cites" line naming the WCM papers
  * it cites. The People tab (spec G2): one row per person, the share of their
  * papers in scope cited beyond reviews, and chips that list their papers of
@@ -17,13 +20,15 @@
  *
  * THE RULE (plan, "The rule this plan is built on"): no number without a link
  * to the paged list of exactly the records it counts.
- *   - The headline, the legend, the cited-by filters, the group headers, the
- *     folded reviews bar and the year strip link to the Publications view
- *     under the query string they were counted with (`reachLinks`).
+ *   - The headline, the split line (`sub`), the legend, the cited-by filters,
+ *     the group headers, the folded reviews bar and the year strip link to
+ *     the Publications view under the query string they were counted with
+ *     (`reachLinks`).
  *   - A row's count chip is a button that lists that paper's citing documents
  *     of the type in the row (the `paper-docs` route, the same list as the
  *     Citing documents view filtered to the paper and type, which the list
- *     links to); "Show all N" lists every type.
+ *     links to); "All N citing documents ›", the chip row's last item, lists
+ *     every type.
  *   - A Citing documents group header and the folded reviews bar link to
  *     that type's documents alone; a row's "Cites" names each paper, a link
  *     to it alone on Publications, and its "all N" opens the Publications
@@ -91,6 +96,7 @@ import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import {
   docsTooWide,
+  hasReachSplit,
   isDownstreamReachReportEnabled,
   isReachDefault,
   loadModalHidden,
@@ -117,6 +123,7 @@ import {
   REACH_SORT_ORDER,
   REACH_SOURCES,
   REACH_STAGE_RULE,
+  REACH_SUB_TYPES,
   REACH_TYPE_CITED,
   REACH_TYPE_DEFINITION,
   REACH_TYPE_LABEL,
@@ -135,6 +142,8 @@ import {
   reachPhrase,
   reachQueryString,
   reachShare,
+  reachSubLabel,
+  reachSubOf,
   reachTotal,
   reachTypeCount,
   reachWindowCutoff,
@@ -152,6 +161,7 @@ import {
   type ReachPersonRow,
   type ReachPubRow,
   type ReachSort,
+  type ReachSub,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
@@ -164,6 +174,7 @@ const BIG = "text-[40px] leading-none font-bold tracking-[-0.02em] tabular-nums"
 const TEST = "downstream-reach";
 
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 const PAPERS: [string, string] = ["paper", "papers"];
 const PUBLICATIONS: [string, string] = ["publication", "publications"];
 
@@ -240,6 +251,7 @@ function PubRowView({
       <div className="text-muted-foreground mt-0.5 text-[12.5px] leading-normal" title={r.journal ?? undefined}>
         <PubMeta
           pub={{ ...r, journal: r.journalAbbrev ?? r.journal }}
+          copy
           extra={
             staged || authors.length > 0 ? (
               <>
@@ -265,7 +277,14 @@ function PubRowView({
         total={reachTotal(r, types)}
         allHref={docsHref(null)}
         endpoint={endpoint}
-        notable={r.notable ? <NotableContent doc={r.notable} /> : null}
+        // The highlighted line only for a paper a guideline, trial or patent
+        // cites (Paul, 2026-11-30): for one cited only by clinical studies or
+        // reviews it adds height and nothing the chips do not open.
+        notable={
+          r.notable && reachSubOf(r, types) === "gtp" && REACH_SUB_TYPES.includes(r.notable.type) ? (
+            <NotableContent doc={r.notable} />
+          ) : null
+        }
       />
     </article>
   );
@@ -556,6 +575,7 @@ export async function renderDownstreamReachReport({
     reachQueryString(params, {
       cby: null,
       grp: null,
+      sub: null,
       sort: "reach",
       showReviews: false,
       ...(params.cby && params.peopleSort === params.cby ? { peopleSort: "beyond" as const } : {}),
@@ -564,9 +584,26 @@ export async function renderDownstreamReachReport({
   const filtered = params.cby !== null || params.grp !== null;
   const showing = params.cby
     ? `papers cited by ${REACH_TYPE_NOUN[params.cby][1]}`
-    : params.grp
-      ? `papers ${groupName(params.grp).toLowerCase()}`
-      : null;
+    : params.sub
+      ? `papers ${reachSubLabel(params.sub, types)}`
+      : params.grp
+        ? `papers ${groupName(params.grp).toLowerCase()}`
+        : null;
+  // The split line under the headline (Paul, 2026-11-30): the reach group's
+  // papers in two parts, counted from the query (`ReachData.subs`), each
+  // opening its list (`reachLinks.subgroup`).
+  const split = phrase && hasReachSplit(types);
+  const subLink = (s: ReachSub, className: string, testId?: string) => (
+    <Link
+      href={href(links.subgroup(s))}
+      aria-label={`${noun(data.subs[s], PAPERS)} ${reachSubLabel(s, types)}`}
+      aria-current={params.sub === s ? "true" : undefined}
+      className={className}
+      data-testid={testId}
+    >
+      {data.subs[s].toLocaleString()}
+    </Link>
+  );
   const groupLink = (g: ReachGroup, n: number, className: string, testId?: string) => (
     <Link
       href={href(links.group(g))}
@@ -606,10 +643,18 @@ export async function renderDownstreamReachReport({
         >
           <h3 className="m-0 flex items-center gap-2 text-[14.5px] font-semibold">
             <Swatch g={g} />
-            {groupName(g)}
+            {g === "reach" && params.sub ? capitalize(reachSubLabel(params.sub, types)) : groupName(g)}
           </h3>
           <span className="text-muted-foreground text-[13px]">
-            {groupLink(g, groups[g], LINK)} {groups[g] === 1 ? "paper" : "papers"}
+            {g === "reach" && params.sub ? (
+              <>
+                {subLink(params.sub, LINK)} {data.subs[params.sub] === 1 ? "paper" : "papers"}
+              </>
+            ) : (
+              <>
+                {groupLink(g, groups[g], LINK)} {groups[g] === 1 ? "paper" : "papers"}
+              </>
+            )}
             {g === "reviews" && params.showReviews && !params.showAll && !filtered && !params.q && (
               <>
                 {" · "}
@@ -746,9 +791,37 @@ export async function renderDownstreamReachReport({
   ) as Record<ReachPeopleSort, string>;
 
   return {
+    // One About (Paul, 2026-11-30): the method, one entry per term (spec
+    // Smaller fixes), rides the title row's About with the description, as
+    // report 26 keeps one About; the bottom "How these numbers are counted"
+    // is gone. The type entries are the cited-by filters' titles.
+    about: (
+      <dl
+        className="text-muted-foreground mt-2 grid max-w-[760px] gap-x-4 gap-y-2 text-[13px] sm:grid-cols-[180px_1fr]"
+        data-testid={`${TEST}-how-counted`}
+      >
+        {[
+          ["This report", REACH_DEFINITION],
+          ["Cited downstream", `${REACH_COUNTING_RULE} Every number opens the list of what it counts.`],
+          ["Reach groups", REACH_GROUP_RULE],
+          ...REACH_TYPES.map((t) => [REACH_TYPE_LABEL[t], REACH_TYPE_DEFINITION[t]]),
+          ["Types", REACH_REVIEW_RULE],
+          ["Authors' own work", REACH_OWN_WORK_RULE],
+          ["People tab", REACH_PEOPLE_RULE],
+          ["Stages", REACH_STAGE_RULE],
+          ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
+        ].map(([term, text]) => (
+          <div key={term} className="contents">
+            <dt className="text-foreground font-medium">{term}</dt>
+            <dd className="m-0">{text}</dd>
+          </div>
+        ))}
+      </dl>
+    ),
     // The scope line (spec F2): the one summary of the filters, which change in the rail.
     subtitle: <ScopeLine items={scope} testId={`${TEST}-scope-line`} />,
-    // The title row (spec F2): Export beside the header's ⋯ menu
+    // The title row (spec F2): Download (Report 26 and Bibliometrics say
+    // Download; Paul, 2026-11-30) beside the header's ⋯ menu
     // (`ReportHeader`'s `compact`), which holds the visibility setting, Edit
     // details and, from here, the list of export sheets.
     aside: (
@@ -758,7 +831,7 @@ export async function renderDownstreamReachReport({
           data-testid={`${TEST}-download`}
         >
           <Download className="size-4" aria-hidden />
-          Export
+          Download
         </a>
       </Button>
     ),
@@ -817,9 +890,18 @@ export async function renderDownstreamReachReport({
                 )}
               </p>
             </div>
-            <p className="text-muted-foreground m-0 text-[13px]" data-testid={`${TEST}-rate-sub`}>
+            {split && (
+              <p className="m-0 text-[13.5px]" data-testid={`${TEST}-split`}>
+                {groupLink("reach", groups.reach, LINK, `${TEST}-reach-count`)} {groups.reach === 1 ? "paper" : "papers"}:{" "}
+                {subLink("gtp", LINK, `${TEST}-split-gtp`)} {reachSubLabel("gtp", types)} ·{" "}
+                {subLink("clinical", LINK, `${TEST}-split-clinical`)}{" "}
+                {reachSubLabel("clinical", types).replace(/^cited /, "")}
+              </p>
+            )}
+            <p className="text-muted-foreground m-0 text-[13px] empty:hidden" data-testid={`${TEST}-rate-sub`}>
               {[
-                phrase ? (
+                // With the split line, its first number is the group's count.
+                phrase && !split ? (
                   <Fragment key="reach">
                     {groupLink("reach", groups.reach, LINK, `${TEST}-reach-count`)} {groups.reach === 1 ? "paper" : "papers"}
                   </Fragment>
@@ -895,7 +977,10 @@ export async function renderDownstreamReachReport({
               {(["reach", "reviews", "none"] as const)
                 .filter((g) => g !== "reviews" || reviewsTicked)
                 .map((g) => {
-                  const on = params.grp === g;
+                  // With a split-line part on, the list is a part of the reach
+                  // group, not all of it: the reach item widens to the whole
+                  // group rather than claiming to show it (and clearing it).
+                  const on = params.grp === g && !(g === "reach" && params.sub !== null);
                   return (
                     <Link
                       key={g}
@@ -1201,28 +1286,6 @@ export async function renderDownstreamReachReport({
               </>
             )}
           </ReportCard>
-          {/* The method, one entry per term (spec Smaller fixes); the type entries are the cited-by filters' titles. */}
-          <details className="text-muted-foreground max-w-[760px] text-[13px]" data-testid={`${TEST}-how-counted`}>
-            <summary className="text-apollo-slate w-fit cursor-pointer hover:underline">How these numbers are counted</summary>
-            <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-[180px_1fr]">
-              {[
-                ["This report", REACH_DEFINITION],
-                ["Cited downstream", `${REACH_COUNTING_RULE} Every number opens the list of what it counts.`],
-                ["Reach groups", REACH_GROUP_RULE],
-                ...REACH_TYPES.map((t) => [REACH_TYPE_LABEL[t], REACH_TYPE_DEFINITION[t]]),
-                ["Types", REACH_REVIEW_RULE],
-                ["Authors' own work", REACH_OWN_WORK_RULE],
-                ["People tab", REACH_PEOPLE_RULE],
-                ["Stages", REACH_STAGE_RULE],
-                ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
-              ].map(([term, text]) => (
-                <div key={term} className="contents">
-                  <dt className="text-foreground font-medium">{term}</dt>
-                  <dd className="m-0">{text}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
         </div>
       </ReportLayout>
     ),
