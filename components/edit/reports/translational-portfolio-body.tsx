@@ -472,7 +472,7 @@ export async function renderTranslationalPortfolioReport({
         >
           <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" data-testid="portfolio-rail-years">
             <legend className="mb-1.5 p-0 text-[13px] font-medium">Published</legend>
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <div className="flex items-center gap-2 [&>select]:w-[5.5rem]">
               <select name="from" defaultValue={p.from} aria-label="From year" className={SELECT}>
                 {years.map((y) => (
                   <option key={y} value={y}>

@@ -8,8 +8,21 @@
  * after the trigger (no portal), so Tab moves from the name into the card's
  * link. Nothing here reaches `@/lib/db`.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { Popover as P } from "radix-ui";
+
+import { usePublicationModal } from "@/components/publication/publication-modal";
+
+/** A paper's square in Publications by year: it opens the publication modal. */
+export function PaperSquareButton({ pmid, label, children }: { pmid: string; label: string; children: ReactNode }) {
+  const { open } = usePublicationModal();
+  return (
+    <button type="button" onClick={() => open(pmid)} aria-haspopup="dialog" aria-label={label} className="block rounded-[3px]" data-testid="year-square">
+      {children}
+    </button>
+  );
+}
 
 export function AreaTerm({
   label,
@@ -17,6 +30,7 @@ export function AreaTerm({
   count,
   countNote,
   href,
+  filterHref,
 }: {
   label: string;
   description: string | null;
@@ -25,6 +39,9 @@ export function AreaTerm({
   countNote: string;
   /** The area's public page. */
   href: string;
+  /** The page narrowed to this area: the name is that link, as the rail's
+   *  checkbox is. Without it the name only opens (and pins) the card. */
+  filterHref?: string;
 }) {
   const [open, setOpen] = useState(false);
   const pinned = useRef(false);
@@ -38,6 +55,25 @@ export function AreaTerm({
     if (!pinned.current) later(() => setOpen(false), 200);
   };
 
+  const hover = {
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") later(() => setOpen(true), 300);
+    },
+    onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") hoverOff();
+    },
+    onFocus: (e: FocusEvent<HTMLElement>) => {
+      // Keyboard focus only: a click focuses too, and then toggles.
+      let keyboard = false;
+      try {
+        keyboard = e.currentTarget.matches(":focus-visible");
+      } catch {
+        keyboard = false;
+      }
+      if (keyboard) setOpen(true);
+    },
+  };
+
   return (
     <P.Root
       open={open}
@@ -47,31 +83,32 @@ export function AreaTerm({
         setOpen(o);
       }}
     >
-      <P.Trigger asChild>
-        <button
-          type="button"
-          className="text-apollo-slate cursor-help text-left text-sm underline decoration-dotted underline-offset-[3px]"
-          onPointerEnter={(e) => {
-            if (e.pointerType === "mouse") later(() => setOpen(true), 300);
-          }}
-          onPointerLeave={(e) => {
-            if (e.pointerType === "mouse") hoverOff();
-          }}
-          onFocus={(e) => {
-            // Keyboard focus only: a click focuses too, and then toggles.
-            let keyboard = false;
-            try {
-              keyboard = e.currentTarget.matches(":focus-visible");
-            } catch {
-              keyboard = false;
-            }
-            if (keyboard) setOpen(true);
-          }}
-          data-testid="area-term"
-        >
-          {label}
-        </button>
-      </P.Trigger>
+      {filterHref ? (
+        // The name narrows the page to the area, as its checkbox in the rail does;
+        // the card still opens on hover and keyboard focus.
+        <P.Anchor asChild>
+          <Link
+            href={filterHref}
+            aria-label={`${label}. Show only this area.`}
+            className="text-apollo-slate text-left text-sm underline decoration-dotted underline-offset-[3px]"
+            {...hover}
+            data-testid="area-term"
+          >
+            {label}
+          </Link>
+        </P.Anchor>
+      ) : (
+        <P.Trigger asChild>
+          <button
+            type="button"
+            className="text-apollo-slate cursor-help text-left text-sm underline decoration-dotted underline-offset-[3px]"
+            {...hover}
+            data-testid="area-term"
+          >
+            {label}
+          </button>
+        </P.Trigger>
+      )}
       <P.Content
         side="right"
         align="start"
