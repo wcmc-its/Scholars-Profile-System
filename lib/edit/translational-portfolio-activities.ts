@@ -166,6 +166,15 @@ export function trialSpan(t: TrialDateFields): { startYear: number; endYear: num
   return { startYear, endYear: endYear === null ? null : Math.max(startYear, endYear) };
 }
 
+/** The trial phases behind each stage (`trialStageFromPhaseKey`), for Stage
+ *  mix's trial bar and its legend (spec J4). No trial is T0. */
+export const PHASE_OF_STAGE: Record<TranslationalStage, string> = {
+  T0: "Before Phase 1",
+  T1: "Phase 1",
+  T2: "Phase 2 and 3",
+  "T3-4": "Phase 4",
+};
+
 /** "Phase 2", "Phase 1/2", "Early phase 1", "Not applicable"; null when unrecorded. */
 export function trialPhaseLabel(phase: string | null): string | null {
   const k = phaseKey(phase);

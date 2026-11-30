@@ -279,3 +279,58 @@ export function RecentPapersToggle({ line, children }: { line: React.ReactNode; 
     </>
   );
 }
+
+/**
+ * A Stage mix activity's "By year" toggle (spec J4) and the year rows it opens
+ * beneath it. Closed by default unless `defaultOpen` (a stage moved 8 points or
+ * more, spec M). The open state is kept per activity in sessionStorage, so it
+ * survives stage focus and narrowing, which reload the page (GET forms).
+ * ponytail: it also survives a plain reload in the same tab; a per-load token
+ * would be needed to drop it there.
+ */
+export function YearRowsToggle({
+  name,
+  summary,
+  defaultOpen,
+  children,
+}: {
+  /** The activity, keying the stored state ("pubs", "trials", "grants"). */
+  name: string;
+  summary: React.ReactNode;
+  defaultOpen: boolean;
+  children: React.ReactNode;
+}) {
+  const key = `r26-years-${name}`;
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
+  useEffect(() => {
+    const saved = sessionStorage.getItem(key);
+    if (saved !== null) setOpen(saved === "1");
+  }, [key]);
+  const toggle = () =>
+    setOpen((o) => {
+      sessionStorage.setItem(key, o ? "0" : "1");
+      return !o;
+    });
+  return (
+    <>
+      <span className="text-muted-foreground flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]">
+        {summary}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={toggle}
+          className="text-apollo-slate inline-flex items-center gap-0.5 hover:underline print:hidden"
+          data-testid={`portfolio-years-toggle-${name}`}
+        >
+          {open ? "Hide years" : "By year"}
+          <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+        </button>
+      </span>
+      <div id={id} hidden={!open} className="flex flex-col gap-1.5 pl-4" data-testid={`portfolio-years-${name}`}>
+        {children}
+      </div>
+    </>
+  );
+}

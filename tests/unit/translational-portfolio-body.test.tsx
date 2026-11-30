@@ -55,6 +55,7 @@ const DATA: PortfolioData = {
       trials: 1,
       trialCounts: { T0: 0, T1: 1, T2: 0, "T3-4": 0, none: 0 },
       grantCounts: { T0: 1, T1: 1, T2: 1, "T3-4": 0, none: 3 },
+      trialStarts: { T0: 0, T1: 1, T2: 0, "T3-4": 0, none: 0 },
     },
     {
       year: 2021,
@@ -63,6 +64,7 @@ const DATA: PortfolioData = {
       trials: 2,
       trialCounts: { T0: 0, T1: 1, T2: 1, "T3-4": 0, none: 0 },
       grantCounts: { T0: 1, T1: 2, T2: 2, "T3-4": 1, none: 2 },
+      trialStarts: { T0: 0, T1: 0, T2: 1, "T3-4": 0, none: 0 },
     },
   ],
   trialStages: { all: { T0: 0, T1: 1, T2: 1, "T3-4": 0, none: 1 }, baseline: { T0: 0, T1: 10, T2: 30, "T3-4": 5, none: 15 } },
@@ -239,13 +241,12 @@ const scholar = (i: number): PortfolioData["scholars"]["rows"][number] => ({
 });
 
 describe("report 26's redesigned page", () => {
-  it("shares each year among staged publications, with Stage assigned beside them", async () => {
+  it("reads each Stage mix row as its staged shares, Stage assigned beside them", async () => {
     const { container } = await page();
-    const rows = within(container).getByTestId("portfolio-stage-rows");
+    const pubs = within(container).getByTestId("portfolio-activity-pubs");
     // 40/30/20/10 of the 100 staged; 25 more have no stage, so 80% are staged.
-    const cells = [...rows.querySelectorAll('[role="cell"][aria-label]')].map((c) => c.getAttribute("aria-label"));
-    expect(cells[0]).toBe("T0 40%, T1 30%, T2 20%, T3–4 10%; stage assigned 80%");
-    expect(rows.textContent).toContain("80%");
+    expect(pubs.querySelector('[role="cell"][aria-label]')!.getAttribute("aria-label")).toBe("T0 40%, T1 30%, T2 20%, T3–4 10%; stage assigned 80%");
+    expect(pubs.textContent).toContain("80%");
   });
 
   it("marks a gap in its stage cell, not in the area's name, and links the scholar count", async () => {
@@ -373,20 +374,19 @@ describe("report 26's redesigned page", () => {
 
 describe("report 26 with nothing to compare", () => {
   const WCM = { T0: 1, T1: 1, T2: 1, "T3-4": 97, none: 0 };
-  const bottomRow = (root: HTMLElement) => {
-    const rows = within(root).getByTestId("portfolio-stage-rows").children;
-    return rows[rows.length - 1].textContent;
-  };
-
-  it("compares a unit with all of WCM, and every year together without a unit", async () => {
+  it("compares a unit's publication segments with all of WCM in their tooltip, and has no All years row", async () => {
     h.portfolio.mockResolvedValue({ ...DATA, baseline: WCM });
     const unit = (await page()).container;
-    expect(bottomRow(unit)).toContain("All of WCM");
-    expect(bottomRow(unit)).toContain("97%");
+    fireEvent.focus(within(unit).getByTestId("portfolio-mix-pubs-all-T0"));
+    // 40% here; all of WCM 1%.
+    expect(within(document.body).getByRole("tooltip").textContent).toContain("All of WCM 1% (+39 points)");
+    const card = within(unit).getByTestId("portfolio-by-activity");
+    expect(card.textContent).not.toContain("All years");
+    expect(card.textContent).not.toContain("All of WCM");
     cleanup();
     const all = (await page({ from: "2020", to: "2021" })).container;
-    expect(bottomRow(all)).toContain("All years");
-    expect(within(all).getByTestId("portfolio-stage-rows").textContent).not.toContain("All of WCM");
+    fireEvent.focus(within(all).getByTestId("portfolio-mix-pubs-all-T0"));
+    expect(within(document.body).getByRole("tooltip").textContent).not.toContain("All of WCM");
   });
 
   it("never scopes the report to one scholar: that is the scholar's own page now", async () => {
@@ -502,10 +502,28 @@ describe("report 26's grants and clinical trials", () => {
     expect(item.textContent).toContain("Principal investigator: Example Person 1");
   });
 
-  it("opens every grant from the activity row, whatever stage is picked (the tile: see the side-panel test)", async () => {
-    const { container } = await page({ ...SP, stage: "T2" });
-    const row = within(container).getByTestId("portfolio-activity-grants");
-    expect(within(row).getByRole("link", { name: "12 grants. Show them." }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
+  it("opens a segment's items in the side panel: its stage and year, trials by start year", async () => {
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 1, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = await page();
+      fireEvent.click(within(container).getByTestId("portfolio-mix-pubs-all-T0"));
+      let panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("Publications, 2020 to 2021: T0 Basic research");
+      expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("40 publications");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&stage=T0&kind=papers&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&stage=T0&view=activities#items`);
+      // A trial year: the trials starting in it, and no Trials tab link (that lists trials active in the year).
+      fireEvent.click(within(container).getByTestId("portfolio-mix-trials-2021-T2"));
+      panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials, 2021: Phase 2 and 3 (T2)");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2021&to=2021&stage=T2&kind=trials&start=1&page=1");
+      expect(within(panel).queryByTestId("bibliometrics-panel-link")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("links each table count to its list", async () => {
@@ -546,20 +564,56 @@ describe("report 26's grants and clinical trials", () => {
 });
 
 describe("report 26's trial stages", () => {
-  it("sets each activity's stages side by side, each count a link to its list", async () => {
+  it("sets each activity's stages side by side, trials by trial phase with a legend", async () => {
     const { container } = await page();
     const panel = within(container).getByTestId("portfolio-by-activity");
-    const pubs = within(panel).getByTestId("portfolio-activity-pubs");
+    expect(within(panel).getByRole("heading").textContent).toBe("Stage mix, 2020 to 2021");
     const trials = within(panel).getByTestId("portfolio-activity-trials");
     const grants = within(panel).getByTestId("portfolio-activity-grants");
-    expect(within(pubs).getByRole("link", { name: "125 publications. Show them." }).getAttribute("href")).toContain("view=activities");
-    expect(within(trials).getByRole("link", { name: "3 clinical trials. Show them." }).getAttribute("href")).toContain("view=trials");
-    expect(within(trials).getByRole("link", { name: "Clinical trials" }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&act=trials#stages`);
     expect(trials.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 0%, T1 50%, T2 50%, T3–4 0%; stage assigned 67%");
+    expect(within(trials).getByTestId("portfolio-trial-legend").textContent).toBe("Phase 1 50%Phase 2 and 3 50%");
     // Grants: 6 of the 12 staged (1/2/2/1).
-    expect(within(grants).getByRole("link", { name: "Grants" }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&act=grants#stages`);
     expect(grants.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 17%, T1 33%, T2 33%, T3–4 17%; stage assigned 50%");
-    expect(grants.textContent).toContain("50%");
+    // No activity switch in the card: "Stage shares for" on the table is the only one.
+    expect(within(container).queryByRole("navigation", { name: "Show stages of" })).toBeNull();
+  });
+
+  it("shows a dashed pending row for grants until one has a stage, with no year rows", async () => {
+    h.portfolio.mockResolvedValue({
+      ...DATA,
+      grantStages: { all: { T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 12 }, baseline: DATA.grantStages.baseline },
+    });
+    const { container } = await page();
+    const grants = within(container).getByTestId("portfolio-activity-grants");
+    expect(within(grants).getByTestId("portfolio-mix-pending-grants").textContent).toBe("Grant stages are on the way");
+    expect(grants.textContent).toContain("By year opens here too once stages arrive.");
+    expect(within(grants).queryByTestId("portfolio-years-toggle-grants")).toBeNull();
+  });
+
+  it("folds each activity's year rows under By year, oldest first, each year label narrowing the page", async () => {
+    const { container } = await page();
+    // Both years are full and the mix held, so the rows start closed.
+    expect(within(container).getByTestId("portfolio-trend-pubs").textContent).toBe("Steady each year: T0 40%, T1 30%, T2 20%, T3–4 10%, stage assigned 80%");
+    const toggle = within(container).getByTestId("portfolio-years-toggle-pubs");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toBe("By year");
+    const years = within(container).getByTestId("portfolio-years-pubs");
+    expect(years.hidden).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.textContent).toBe("Hide years");
+    expect(years.hidden).toBe(false);
+    const labels = within(years).getAllByRole("rowheader").map((r) => r.querySelector("a")!);
+    expect(labels.map((a) => a.textContent)).toEqual(["2020", "2021"]);
+    expect(labels[0].getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2020`);
+    sessionStorage.clear();
+    cleanup();
+    // Narrowed to a year, its label clears back to the default years.
+    const one = (await page({ ...SP, from: "2021", to: "2021" })).container;
+    h.portfolio.mockResolvedValue(DATA);
+    const label = [...within(one).getByTestId("portfolio-years-pubs").querySelectorAll("a")].find((a) => a.textContent === "2021")!;
+    expect(label.getAttribute("aria-current")).toBe("true");
+    expect(label.getAttribute("href")).not.toContain("from=2021&to=2021");
   });
 
   it("never says grants have no stage yet, and states the grant stage rule in About", async () => {
@@ -571,23 +625,17 @@ describe("report 26's trial stages", () => {
     expect(container.textContent).not.toContain("—");
   });
 
-  it("under act=trials, draws the trials' stages over time and in the table, and the stage cells open the trials", async () => {
+  it("under act=trials, draws the trials' stages in the table, and the stage cells open the trials", async () => {
     h.portfolio.mockResolvedValue({
       ...DATA,
       table: [row("N9", { gaps: ["T3-4"], trials: 2, trialCounts: { T0: 0, T1: 0, T2: 2, "T3-4": 0, none: 0 } })],
     });
     const { container } = await page({ ...SP, act: "trials", by: "area" });
-    const rows = within(container).getByTestId("portfolio-stage-rows");
-    const cells = [...rows.querySelectorAll('[role="cell"][aria-label]')].map((x) => x.getAttribute("aria-label"));
-    expect(cells[0]).toBe("T0 0%, T1 100%, T2 0%, T3–4 0%; stage assigned 100%");
-    // The All of WCM row is the trials' baseline.
-    expect(cells.at(-1)).toBe("T0 0%, T1 22%, T2 67%, T3–4 11%; stage assigned 75%");
     const table = within(container).getByTestId("portfolio-table");
     const t2 = within(table).getByRole("link", { name: "100% in T2, Area N9. Show trials." });
     expect(t2.getAttribute("href")).toBe(`${BASE}?area=N9&stage=T2&view=trials#items`);
     // Gaps are a publication rule: none in trial mode.
     expect(table.textContent).not.toContain("Gap");
-    expect(within(container).getAllByRole("link", { name: "Clinical trials" }).some((a) => a.getAttribute("aria-current") === "true")).toBe(true);
   });
 
   it("keeps act=trials through a rail change", async () => {
@@ -611,39 +659,29 @@ describe("report 26's trial stages", () => {
 });
 
 describe("report 26's grant stages", () => {
-  it("under act=grants, draws the grants' stages over time, the tiles and the table, and the stage cells open the grants", async () => {
+  it("draws the grants' stages by year, and under act=grants in the table, the stage cells opening the grants", async () => {
     h.portfolio.mockResolvedValue({
       ...DATA,
       table: [row("N9", { gaps: ["T3-4"], grants: 4, grantCounts: { T0: 1, T1: 0, T2: 3, "T3-4": 0, none: 0 } })],
     });
     const { container } = await page({ ...SP, act: "grants", by: "area" });
-    const rows = within(container).getByTestId("portfolio-stage-rows");
-    const cells = [...rows.querySelectorAll('[role="cell"][aria-label]')].map((x) => x.getAttribute("aria-label"));
+    const years = within(container).getByTestId("portfolio-years-grants");
     // 2020: 1/1/1/0 of 3 staged, 3 of 6 with a stage.
-    expect(cells[0]).toBe("T0 34%, T1 33%, T2 33%, T3–4 0%; stage assigned 50%");
-    // The All of WCM row is the grants' baseline.
-    expect(cells.at(-1)).toBe("T0 20%, T1 20%, T2 40%, T3–4 20%; stage assigned 50%");
-    expect(container.textContent).toContain("Grants with a stage");
-    // 2020: T2 and T3–4 are 1 of 3 staged; 2021: 3 of 6.
-    expect(container.textContent).toContain("33% in 2020 → 50% in 2021");
-    expect(container.textContent).toContain("Shares leave out grants with no stage.");
+    expect(years.querySelector('[role="cell"][aria-label]')!.getAttribute("aria-label")).toBe("T0 34%, T1 33%, T2 33%, T3–4 0%; stage assigned 50%");
     const table = within(container).getByTestId("portfolio-table");
     const t2 = within(table).getByRole("link", { name: "75% in T2, Area N9. Show grants." });
     expect(t2.getAttribute("href")).toBe(`${BASE}?area=N9&stage=T2&view=grants#items`);
     // Gaps are a publication rule: none in grant mode.
     expect(table.textContent).not.toContain("Gap");
-    for (const label of ["Show stages of", "Stage shares for"]) {
-      const nav = within(container).getByRole("navigation", { name: label });
-      const on = within(nav).getByRole("link", { name: "Grants" });
-      expect(on.getAttribute("aria-current")).toBe("page");
-    }
+    const nav = within(container).getByRole("navigation", { name: "Stage shares for" });
+    expect(within(nav).getByRole("link", { name: "Grants" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("offers Grants in both stage switches and keeps act=grants through a rail change", async () => {
+  it("offers Grants in the table's stage switch and keeps act=grants through a rail change", async () => {
     const { container } = await page({ ...SP, act: "grants" });
     const form = within(container).getAllByTestId("portfolio-filters")[0];
     expect(form.querySelector('input[type="hidden"][name="act"]')?.getAttribute("value")).toBe("grants");
-    const nav = within(container).getByRole("navigation", { name: "Show stages of" });
+    const nav = within(container).getByRole("navigation", { name: "Stage shares for" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Publications", "Clinical trials", "Grants"]);
   });
 
@@ -706,24 +744,24 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
   });
 
   it("moves an unbroken pick to the left end of each bar with one combined label, and gives a broken one none", async () => {
+    const order = (bar: HTMLElement) => [...bar.querySelectorAll("[data-testid^='portfolio-mix-pubs-all-']")].map((x) => x.getAttribute("data-testid")!.replace("portfolio-mix-pubs-all-", ""));
     const run = (await page({ ...SP, stage: ["T0", "T1"] })).container;
-    const bar = within(run).getByTestId("portfolio-stage-rows").querySelector<HTMLElement>('[data-testid="mix-bar"]')!;
-    expect([...bar.querySelectorAll("[data-stage]")].map((x) => x.getAttribute("data-stage"))).toEqual(["T0", "T1", "T2", "T3-4"]);
+    const bar = within(within(run).getByTestId("portfolio-activity-pubs")).getAllByTestId("mix-bar")[0];
+    expect(order(bar)).toEqual(["T0", "T1", "T2", "T3-4"]);
     // 40% + 30% of the staged.
     expect(within(bar).getByTestId("mix-bar-pick").textContent).toBe("T0 + T1 70%");
     expect(within(run).getByTestId("portfolio-stage-key-note").textContent).toBe("T0 + T1 selected");
     cleanup();
 
     const gap = (await page({ ...SP, stage: ["T1", "T3-4"] })).container;
-    const bar2 = within(gap).getByTestId("portfolio-stage-rows").querySelector<HTMLElement>('[data-testid="mix-bar"]')!;
-    expect([...bar2.querySelectorAll("[data-stage]")].map((x) => x.getAttribute("data-stage"))).toEqual(["T1", "T3-4", "T0", "T2"]);
+    const bar2 = within(within(gap).getByTestId("portfolio-activity-pubs")).getAllByTestId("mix-bar")[0];
+    expect(order(bar2)).toEqual(["T1", "T3-4", "T0", "T2"]);
     expect(within(bar2).queryByTestId("mix-bar-pick")).toBeNull();
   });
 
-  it("gives a pick that skips a stage no combined figure over time either, and keeps the scroll on a key press", async () => {
+  it("gives a pick that skips a stage no combined label in Stage mix either, and keeps the scroll on a key press", async () => {
     const { container } = await page({ ...SP, stage: ["T0", "T3-4"] });
-    expect(container.textContent).toContain("T0 + T3–4, of staged publications");
-    expect(container.textContent).toContain("No combined share");
+    expect(within(within(container).getByTestId("portfolio-by-activity")).queryByTestId("mix-bar-pick")).toBeNull();
     expect(within(container).getByTestId("portfolio-stage-key").hasAttribute("data-keep-scroll")).toBe(true);
     expect(within(container).getByTestId("portfolio-stage-key-T1").getAttribute("aria-label")).toBe(
       "T1 Early translation. Add it to the selection.",

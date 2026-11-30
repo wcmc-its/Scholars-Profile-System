@@ -768,6 +768,8 @@ export type PortfolioData = {
     trials: number;
     trialCounts: StageCounts;
     grantCounts: StageCounts;
+    /** Trials by stage counted by START year, each trial once (spec J4's year rows). */
+    trialStarts: StageCounts;
   }[];
   /** Trials by stage in scope, and for all of WCM (the baseline; filled on a unit view under
    *  `act=trials` and for the download, else the scope's own). */
@@ -970,6 +972,7 @@ export async function loadPortfolio(
   const allCounts = all.get("all") ?? emptyCounts();
   const grantsByYear = stageTally(grants, (g) => g.years);
   const trialsByYear = stageTally(trials, (t) => t.years);
+  const trialsByStart = stageTally(trials, (t) => [t.startYear]);
   const years = [];
   for (let y = p.from; y <= p.to; y++)
     years.push({
@@ -979,6 +982,7 @@ export async function loadPortfolio(
       trials: countsTotal(trialsByYear.get(String(y)) ?? emptyCounts()),
       trialCounts: trialsByYear.get(String(y)) ?? emptyCounts(),
       grantCounts: grantsByYear.get(String(y)) ?? emptyCounts(),
+      trialStarts: trialsByStart.get(String(y)) ?? emptyCounts(),
     });
   const memberships =
     p.by === "div" || p.by === "center"
@@ -1226,17 +1230,62 @@ function investigatorLine(people: { cwid: string; role: string }[], names: Reado
   }).join(", ");
 }
 
+/** A stage's share moving this many points between the first and last full
+ *  year opens its year rows and says so (spec M). */
+export const MIX_MOVE_POINTS = 8;
+
+/**
+ * Stage mix's one-line trend (spec J4) over the FULL years (before
+ * `thisYear`) with something staged: the stages that moved `MIX_MOVE_POINTS`
+ * or more between the first and last of them ("Moving: …"), else the range
+ * each stage and the stage-assigned share kept ("Steady each year: …").
+ * Neutral wording: a later stage is not a better one. null under two full years.
+ */
+export function mixTrend(
+  rows: readonly { year: number; counts: StageCounts }[],
+  thisYear: number,
+  label: (k: TranslationalStage) => string,
+  opts: { steady: string; assigned: string },
+): { text: string; moving: boolean } | null {
+  const full = rows.filter((r) => r.year < thisYear && stagedTotal(r.counts) > 0);
+  if (full.length < 2) return null;
+  const keys = TRANSLATIONAL_STAGES.filter((k) => full.some((r) => r.counts[k] > 0));
+  const share = (r: (typeof full)[number], k: TranslationalStage) => Math.round(exactStagedShares(r.counts)[k]);
+  const [a, b] = [full[0]!, full[full.length - 1]!];
+  const moved = keys.filter((k) => Math.abs(share(b, k) - share(a, k)) >= MIX_MOVE_POINTS);
+  if (moved.length > 0)
+    return {
+      moving: true,
+      text: `Moving: ${moved
+        .map((k, i) => (i === 0 ? `${label(k)} ${share(a, k)}% in ${a.year} to ${share(b, k)}% in ${b.year}` : `${label(k)} ${share(a, k)}% to ${share(b, k)}%`))
+        .join(", ")} (full years)`,
+    };
+  const range = (xs: number[]) => {
+    const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
+    return lo === hi ? `${lo}%` : `${lo}–${hi}%`;
+  };
+  return {
+    moving: false,
+    text: `${opts.steady}: ${[
+      ...keys.map((k) => `${label(k)} ${range(full.map((r) => share(r, k)))}`),
+      `${opts.assigned} ${range(full.map((r) => Math.round(stageAssignedShare(r.counts))))}`,
+    ].join(", ")}`,
+  };
+}
+
 /**
  * One page of the list a count opens: the papers, grants or trials of `p`'s
  * scope, in the picked stages (with `staged` and no pick, the four T stages:
  * a "staged papers" count). With `p.cwid`, that scholar's first- or
  * senior-author papers, and the grants and trials they are on. `total` is
- * the count the clicked number shows, from the same scope.
+ * the count the clicked number shows, from the same scope. `byStart`: trials
+ * that START in the years, as Stage mix's trial year rows count them.
  */
 export async function loadPortfolioItems(
   p: PortfolioParams,
   kind: PortfolioItemKind,
   staged = false,
+  byStart = false,
 ): Promise<{ total: number; pageSize: number; rows: PortfolioItemRow[] }> {
   const pageSize = PORTFOLIO_PAGE_SIZE;
   if (kind === "papers") {
@@ -1271,7 +1320,8 @@ export async function loadPortfolioItems(
   const kept = all.filter(
     (x) =>
       (!who || peopleOf(x).some((c) => c.toLowerCase() === who)) &&
-      (p.stages.length === 0 || (x.stage !== null && p.stages.includes(x.stage))),
+      (p.stages.length === 0 || (x.stage !== null && p.stages.includes(x.stage))) &&
+      (!byStart || kind !== "trials" || ((x as PortfolioTrial).startYear >= p.from && (x as PortfolioTrial).startYear <= p.to)),
   );
   const page = kept.slice((p.page - 1) * pageSize, p.page * pageSize);
   const names = await loadListNames([...new Set(page.flatMap(peopleOf))]);
