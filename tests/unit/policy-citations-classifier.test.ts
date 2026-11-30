@@ -524,6 +524,50 @@ const SAMPLES: Sample[] = [
     "consensus",
     null,
   ],
+  // Kept (decided 2026-11-30).
+  [
+    pubmed("Summary of the international consensus symposium on management of HIV, CMV and hepatitis virus infections.", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("Summary of the III International Consensus Symposium on Combined Antiviral Therapy.", { consensus: true }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Consensus recommendations for the uniform reporting of clinical trials: report of the International Myeloma Workshop Consensus Panel 1.",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Inflammatory bowel disease biopsies: updated British Society of Gastroenterology reporting guidelines.", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed(
+      "A clinically based classification system for acute pancreatitis. Summary of the International Symposium on Acute Pancreatitis, Atlanta, Ga, September 11 through 13, 1992.",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Periviable birth: executive summary of a joint workshop by the Eunice Kennedy Shriver National Institute of Child Health and Human Development, Society for Maternal-Fetal Medicine, American Academy of Pediatrics, and American College of Obstetricians and Gynecologists.",
+      { consensus: true },
+    ),
+    "consensus",
+    null,
+  ],
   [
     pubmed(
       "Guidelines for the management of asymptomatic primary hyperparathyroidism: summary statement from the Fourth International Workshop.",

@@ -171,7 +171,8 @@ function typedLevel(t: PubmedTypes): Exclude<Level, "authority"> | null {
  *   - "workshop": workshop or symposium proceedings from any other issuer, or
  *     on PubMed, are not guidelines or policy. Not a citing document of any
  *     counted type. Except a workshop's clinical guideline (`CLINICAL_AIM`,
- *     `KEPT_WORKSHOPS`: the GOLD strategy, the hyperparathyroidism workshops).
+ *     `KEPT_WORKSHOPS`: the GOLD strategy, the hyperparathyroidism workshops,
+ *     the Atlanta acute pancreatitis classification, periviable birth).
  *   - "reporting": a reporting guideline or checklist (CONSORT, PRISMA, STROBE
  *     and the like) is not a clinical-practice guideline. Not a citing
  *     document of any counted type. Read only where the document would rank as
@@ -209,7 +210,11 @@ const WORKSHOP = [
   new RegExp(`\\b(?:proceedings (?:of|from)|summary of) (?:an? |the )?(?:[\\w-]+ ){0,6}${GATHERING}\\b`, "i"),
   new RegExp(`\\b${GATHERING}[\\s\u2014\u2013-]+(?:series )?(?:summary|in brief|proceedings)\\b`, "i"),
 ];
-const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?)\b/i;
+// "International consensus symposium" (decided 2026-11-30): a symposium
+// convened to agree recommendations is a consensus statement ("Summary of the
+// international consensus symposium on management of HIV, CMV and hepatitis
+// virus infections").
+const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?|consensus symposi(?:um|a))\b/i;
 // Kept (decided 2026-11-29): a workshop that wrote a clinical guideline. The
 // title opens with how to diagnose, manage, treat or prevent a condition, and
 // the workshop is only where it was written: "Global strategy for the
@@ -220,14 +225,22 @@ const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?)\b
 // ..." are proceedings. Over every PubMed guideline and consensus statement
 // with a workshop or symposium in its title (968, 2026-11-29), this and
 // KEPT_WORKSHOPS below keep the GOLD guideline and the four hyperparathyroidism
-// workshop papers the rule hit, and nothing else.
+// workshop papers the rule hit, and nothing else (two more are kept by name since 2026-11-30, below).
 const CLINICAL_AIM =
   /^(?:global strateg(?:y|ies) for (?:the )?|(?:the )?(?:medical |surgical )?)(?:diagnosis|management|treatment|prevention)\b/i;
 // Kept by name: the International Workshops on asymptomatic primary
 // hyperparathyroidism write that condition's guideline as a series of papers,
 // "proceedings of the Fourth International Workshop" each, and not every one
 // opens with its aim ("Current issues in the presentation of ...").
-const KEPT_WORKSHOPS = [/\bprimary hyperparathyroidism\b.*\binternational workshop\b/i];
+// Also kept (decided 2026-11-30, after the staging dry run): the Atlanta
+// symposium summary that set the clinical classification of acute
+// pancreatitis, and the periviable birth workshop summary that NICHD, SMFM,
+// AAP and ACOG issued as practice guidance.
+const KEPT_WORKSHOPS = [
+  /\bprimary hyperparathyroidism\b.*\binternational workshop\b/i,
+  /^a clinically based classification system for acute pancreatitis\b/i,
+  /^periviable birth: executive summary of a joint workshop\b/i,
+];
 
 /** Workshop or symposium proceedings (rule "workshop"), for any issuer but the National Academies. */
 export function isWorkshop(title: string): boolean {
@@ -291,13 +304,25 @@ const RESULTS_TO = /\breporting (?:of )?(?:[\w-]+ ){0,4}results to\b/i;
 // of a rising prostate-specific antigen". Over every PubMed guideline and
 // consensus statement this rule removes (187 of 923 with a reporting word or a
 // guideline's name in the title, 2026-11-29), it keeps those two and nothing else.
+// Two more since 2026-11-30, below.
 const TRIAL_CRITERIA = /\b(?:response criteria|eligibility)\b/i;
 const TRIALS = /\btrials?\b/i;
+// Also kept (decided 2026-11-30): the International Myeloma Workshop
+// Consensus Panel's "uniform reporting of clinical trials", which set
+// myeloma's response criteria (as the AML working group's did for AML).
+const KEPT_REPORTING = [/\binternational myeloma workshop consensus panel\b/i];
+// A guideline for reporting a clinical specimen is clinical practice, even
+// when it calls itself "reporting guidelines" (decided 2026-11-30: "Inflammatory
+// bowel disease biopsies: updated British Society of Gastroenterology
+// reporting guidelines").
+const SPECIMEN = /\b(?:biops(?:y|ies)|specimens?|cytology)\b/i;
 
 /** A reporting guideline or checklist for research (rule "reporting"). */
 export function isReporting(title: string): boolean {
   if (RESULTS_TO.test(title)) return false;
   if (TRIAL_CRITERIA.test(title) && TRIALS.test(title)) return false;
+  if (KEPT_REPORTING.some((re) => re.test(title))) return false;
+  if (SPECIMEN.test(title)) return false;
   if (REPORTING.some((re) => re.test(title))) return true;
   if (title === title.toUpperCase()) return false;
   for (const m of title.matchAll(REPORTING_NAMES)) {
