@@ -56,7 +56,7 @@ import { pubSource } from "@/lib/publication-source";
  * journal line instead.
  *
  * `reviewCount` — systematic reviews citing the paper, as plain text after the
- * citation count ("in 6 systematic reviews"). Only the profile row passes it.
+ * citation count ("12 citations including 6 systematic reviews"). Only the profile row passes it.
  */
 export function PublicationMeta({
   citationCount,
@@ -199,20 +199,28 @@ export function PublicationMeta({
     blocks.push(<span key="role">{role}</span>);
   }
 
-  if (citationCount && citationCount > 0) {
+  // Reviews ride inside the citation count ("4 citations including 2
+  // systematic reviews"). The counts come from different sources (Scopus vs
+  // iCite), so when reviews outnumber citations, or there is no citation
+  // count, they stand alone rather than claim to be part of it.
+  const reviews = reviewCount && reviewCount > 0 ? reviewCount : 0;
+  const reviewsLabel = `${reviews.toLocaleString()} systematic review${reviews === 1 ? "" : "s"}`;
+  const hasCitations = !!citationCount && citationCount > 0;
+  const reviewsInside = hasCitations && reviews > 0 && reviews <= citationCount;
+
+  if (hasCitations) {
     blocks.push(
       <span key="cite" className="font-medium text-zinc-700 dark:text-zinc-300">
-        {citationCount.toLocaleString()} citations
+        {citationCount.toLocaleString()} citation{citationCount === 1 ? "" : "s"}
+        {reviewsInside ? (
+          <span className="font-normal"> including {reviewsLabel}</span>
+        ) : null}
       </span>,
     );
   }
 
-  if (reviewCount && reviewCount > 0) {
-    blocks.push(
-      <span key="reviews">
-        in {reviewCount.toLocaleString()} systematic review{reviewCount === 1 ? "" : "s"}
-      </span>,
-    );
+  if (reviews > 0 && !reviewsInside) {
+    blocks.push(<span key="reviews">cited by {reviewsLabel}</span>);
   }
 
   const hasImpact = impactScore !== null && impactScore !== undefined;
