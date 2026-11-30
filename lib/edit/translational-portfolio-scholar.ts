@@ -86,8 +86,8 @@ import {
 
 /** A research area is listed (rail and section) from this many papers in scope. */
 export const MIN_SCHOLAR_AREA_PAPERS = 3;
-/** Above this many papers in the busiest year, the year chart draws stacked
- *  bars instead of one square per paper (the canvas comment thread's rule). */
+/** Above this many papers, a research area's row draws a stacked bar instead
+ *  of one square per paper (Publications by year always draws squares). */
 export const WAFFLE_MAX_PER_YEAR = 60;
 
 export const AUTHORSHIP_RULE_DEFAULT = "First- or senior-author publications only.";
@@ -456,26 +456,11 @@ export function papersByYear(
   return out;
 }
 
-/** Squares while the busiest year fits; stacked bars past `WAFFLE_MAX_PER_YEAR`. */
-export function yearChartKind(byYear: readonly { counts: StageCounts }[]): "squares" | "bars" {
-  const max = Math.max(0, ...byYear.map((r) => Object.values(r.counts).reduce((s, n) => s + n, 0)));
-  return max > WAFFLE_MAX_PER_YEAR ? "bars" : "squares";
-}
-
 export function filterByStage(
   papers: readonly ScholarPaper[],
   stages: readonly ListStage[],
 ): ScholarPaper[] {
   return stages.length === 0 ? [...papers] : papers.filter((x) => stages.includes(x.stage ?? "none"));
-}
-
-/** "Runs T0 to T3–4", "T2 only", "No papers with a stage". */
-export function stageSpan(c: StageCounts): string {
-  const present = TRANSLATIONAL_STAGES.filter((k) => c[k] > 0).map((k) => k.replace("-", "–"));
-  if (present.length === 0) return "No papers with a stage";
-  return present.length === 1
-    ? `${present[0]} only`
-    : `Runs ${present[0]} to ${present[present.length - 1]}`;
 }
 
 export const SCHOLAR_PAGE_SIZE = PORTFOLIO_PAGE_SIZE;

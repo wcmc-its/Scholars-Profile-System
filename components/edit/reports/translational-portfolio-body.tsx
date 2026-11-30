@@ -37,20 +37,18 @@
  * Loaders and params: `lib/edit/translational-portfolio-report.ts`.
  */
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { ArticleCitationList } from "@/components/edit/reports/article-citation-list";
 import { toCitationRow } from "@/components/edit/reports/article-count-body";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
-import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { ScopeLine } from "@/components/edit/reports/downstream-reach-client";
 import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import { RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
-import { KeepScroll, PortfolioDownloadMenu, ScholarLookup, ScrollToHash } from "@/components/edit/reports/translational-portfolio-client";
+import { KeepScroll, PortfolioDownloadMenu, RecentPapersToggle, ScholarLookup, ScrollToHash } from "@/components/edit/reports/translational-portfolio-client";
 import {
   AboutDisclosure,
   STAGE_FILL,
@@ -110,7 +108,6 @@ import {
 } from "@/lib/edit/translational-portfolio-activities";
 import { institutionDisplayName } from "@/lib/institutions";
 import { methodologyHref } from "@/lib/methodology-anchors";
-import { profilePath } from "@/lib/profile-url";
 import {
   GRANT_STAGE_RULE,
   isAdjacentRun,
@@ -298,59 +295,6 @@ export function StageTag({ stage }: { stage: TranslationalStage }) {
   );
 }
 
-/** One recent paper: the "Paper" label, its title, then stage, year and PMID. */
-function WorkItem({ w }: { w: RecentWork }) {
-  const pubmed = `https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`;
-  return (
-    <li className="grid grid-cols-[56px_minmax(0,1fr)] items-start gap-3">
-      <span className="text-muted-foreground pt-px text-xs font-medium">Paper</span>
-      <span className="flex min-w-0 flex-col gap-1.5">
-        <a href={pubmed} target="_blank" rel="noopener noreferrer" className="text-foreground text-[13px] leading-[1.45] hover:underline">
-          <PubTitle value={w.title.trim().replace(/\.+$/, "")} />
-        </a>
-        <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-          <StageTag stage={w.stage} />
-          <span className="tabular-nums">{w.year}</span>
-          <span aria-hidden className="text-[#b8afa6]">
-            ·
-          </span>
-          <span className="inline-flex items-center gap-0.5 tabular-nums">
-            PMID{" "}
-            <a href={pubmed} target="_blank" rel="noopener noreferrer" className={cn(LINK, "ml-0.5")}>
-              {w.pmid}
-            </a>
-            <span className="print:hidden">
-              <CopyPmid pmid={w.pmid} />
-            </span>
-          </span>
-        </span>
-      </span>
-    </li>
-  );
-}
-
-/** "Papers by stage": four columns, a swatch and the count ("–" for none). */
-function StageCountColumns({ counts }: { counts: StageCounts }) {
-  return (
-    <span className="grid grid-cols-4 gap-2" aria-hidden>
-      {TRANSLATIONAL_STAGES.map((k) => {
-        const n = counts[k];
-        return (
-          <span key={k} className="flex flex-col gap-px">
-            <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-              <span className={cn("size-2 rounded-[2px]", n === 0 && "opacity-40")} style={{ background: STAGE_FILL[k].bg }} />
-              {code(k)}
-            </span>
-            <span className={cn("text-[15px] leading-[1.3] tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>
-              {n > 0 ? n.toLocaleString() : "–"}
-            </span>
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
 export async function renderTranslationalPortfolioReport({
   session,
   searchParams,
@@ -450,6 +394,7 @@ export async function renderTranslationalPortfolioReport({
         {p.view !== "scholars" && <input type="hidden" name="view" value={p.view} />}
         {p.act !== "pubs" && <input type="hidden" name="act" value={p.act} />}
         {p.allRows && <input type="hidden" name="rows" value="all" />}
+        {p.sort !== "staged" && <input type="hidden" name="sort" value={p.sort} />}
         <div className="border-apollo-rail-border flex flex-col gap-2 border-t px-[18px] py-3" data-testid="portfolio-rail-scholar">
           <span className="text-muted-foreground text-xs font-semibold tracking-[0.08em] uppercase">Scholar</span>
           <span className="text-sm">Open one scholar&rsquo;s portfolio</span>
@@ -675,6 +620,13 @@ export async function renderTranslationalPortfolioReport({
     for (const s of p.stages) q.append("translationalStage", s);
     return `/search?${q}`;
   })();
+  const scholarOrder = {
+    staged: "most staged papers first",
+    selected: hasSel ? `most ${stagesLabel(p.stages)} papers first` : "most staged papers first",
+    trials: `most clinical trials first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
+    grants: `most grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
+    name: "by surname",
+  }[p.sort];
   // Policy: a scholar list over the export cap is never printed (the spreadsheet omits it too).
   const printScholars = data.scholars.total <= SCHOLAR_EXPORT_CAP;
 
@@ -1265,7 +1217,7 @@ export async function renderTranslationalPortfolioReport({
                   </h2>
                   <span className="text-muted-foreground text-[13px]">
                     {p.view === "scholars"
-                      ? `First or senior author, at least ${MIN_SCHOLAR_ACTIVITIES} staged publications, ordered by count. ${rangeLabel}.`
+                      ? `First or senior author, at least ${MIN_SCHOLAR_ACTIVITIES} staged publications, ${scholarOrder}. ${rangeLabel}.`
                       : p.view === "activities"
                         ? `Newest first. ${rangeLabel}.`
                         : p.view === "grants"
@@ -1283,6 +1235,37 @@ export async function renderTranslationalPortfolioReport({
                       { key: "trials", label: "Trials", href: href({ view: "trials" }, "#items"), on: p.view === "trials" },
                     ]}
                   />
+                  {p.view === "scholars" && (
+                    <AutoSubmitForm action={`${basePath}#items`} className="group flex items-center gap-2 print:hidden" data-testid="portfolio-scholar-sort">
+                      {[...new URLSearchParams(portfolioQueryString({ ...p, sort: "staged", page: 1 }))].map(([k, v], i) => (
+                        <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
+                      ))}
+                      <label htmlFor="portfolio-sort" className="text-muted-foreground text-[13px] whitespace-nowrap">
+                        Sort by
+                      </label>
+                      <select id="portfolio-sort" name="sort" defaultValue={p.sort === "selected" && !hasSel ? "staged" : p.sort} className={SELECT}>
+                        <optgroup label="Papers">
+                          <option value="staged">Most staged papers</option>
+                          <option value="selected" disabled={!hasSel}>
+                            Most papers in the selected stages
+                          </option>
+                        </optgroup>
+                        <optgroup label="Other activity, counted separately">
+                          <option value="trials">Most clinical trials</option>
+                          <option value="grants">Most grants</option>
+                          <option value="" disabled>
+                            Most staged grants (when grants have stages)
+                          </option>
+                        </optgroup>
+                        <optgroup label="Name">
+                          <option value="name">Name</option>
+                        </optgroup>
+                      </select>
+                      <button type="submit" className="border-foreground/40 rounded border px-2 py-1 text-[13px] group-data-[hydrated=true]:hidden">
+                        Sort
+                      </button>
+                    </AutoSubmitForm>
+                  )}
                   {(p.view === "scholars" || p.view === "activities") && (
                     <a href={searchHref} className={cn(LINK, "text-[13px] print:hidden")}>
                       Open in Scholars search
@@ -1448,6 +1431,19 @@ function ReferenceRow({
   );
 }
 
+/** One recent paper in a scholar row: title, year, stage (spec J7; no PMID, no copy icon). */
+function WorkItem({ w }: { w: RecentWork }) {
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] leading-[1.45]">
+      <a href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`} target="_blank" rel="noopener noreferrer" className="text-foreground min-w-0 hover:underline">
+        <PubTitle value={w.title.trim().replace(/\.+$/, "")} />
+      </a>
+      <span className="text-muted-foreground text-xs tabular-nums">{w.year}</span>
+      <StageTag stage={w.stage} />
+    </li>
+  );
+}
+
 /** The dashed "Gap" marker in a stage cell and the table's key. */
 function GapTag() {
   return (
@@ -1457,6 +1453,13 @@ function GapTag() {
   );
 }
 
+/**
+ * A compact scholar row (revision spec J7): headshot, name (opens the
+ * portfolio), title and department, the counts line with the "Recent papers"
+ * toggle; on the right the stage bar and the four stage counts. A stage's
+ * segment or count opens the scholar's papers at that stage, where this
+ * viewer may open the portfolio.
+ */
 function ScholarRow({
   s,
   hasSel,
@@ -1470,86 +1473,101 @@ function ScholarRow({
   portfolioHref: string | null;
 }) {
   const ex = exactStagedShares(s.counts);
-  return (
-    <li className="border-apollo-border flex flex-wrap gap-x-10 gap-y-4 border-t py-[18px] print:break-inside-avoid" data-testid="portfolio-scholar">
-      <div className="flex min-w-0 flex-[1_1_300px] gap-3">
-        <HeadshotAvatar cwid={s.cwid} preferredName={s.name} size="md" />
-        <div className="flex min-w-0 grow flex-col gap-0.5">
-          {portfolioHref ? (
-            <Link href={portfolioHref} className={cn(LINK, "text-sm font-medium")}>
-              {s.name}
-            </Link>
-          ) : (
-            <span className="text-sm font-medium">{s.name}</span>
-          )}
-          <span className="text-muted-foreground text-xs">{[s.title, s.department].filter(Boolean).join(" · ")}</span>
-          <div className="mt-2.5 flex max-w-[280px] flex-col gap-1.5">
-            <span className="text-[13px]">
-              <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span>{" "}
-              {hasSel ? `${stagesLabel(stages)} papers` : "staged papers"}
-              {/* Only where the count can open its list: the scholar's own page. */}
-              {portfolioHref &&
-                (
-                  [
-                    ["grants", s.grants, "grant", "#funding"],
-                    ["trials", s.trials, "trial", "#trials"],
-                  ] as const
-                ).map(([k, n, one, hash]) =>
-                  n > 0 ? (
-                    <span key={k}>
-                      {" · "}
-                      <Link href={`${portfolioHref}${hash}`} className={LINK} data-testid={`portfolio-scholar-${k}`}>
-                        {n.toLocaleString()} {one}
-                        {n === 1 ? "" : "s"}
-                      </Link>
-                    </span>
-                  ) : null,
-                )}
-            </span>
-            <span
-              role="img"
-              aria-label={TRANSLATIONAL_STAGES.map((k) => `${code(k)} ${s.counts[k]}`).join(", ")}
-              className="bg-apollo-surface-2 flex h-2 gap-0.5 overflow-hidden rounded"
-            >
-              {TRANSLATIONAL_STAGES.filter((k) => s.counts[k] > 0).map((k) => (
-                <span
-                  key={k}
-                  className={cn(hasSel && !stages.includes(k) && "opacity-35")}
-                  style={{ width: `${ex[k]}%`, background: STAGE_FILL[k].bg }}
-                />
-              ))}
-            </span>
-            <span className={cn(EYEBROW, "mt-1.5 text-[11px]")}>Papers by stage</span>
-            <StageCountColumns counts={s.counts} />
-            {portfolioHref && (
-              <Link
-                href={portfolioHref}
-                aria-label={`Translational portfolio for ${s.name}`}
-                className="border-apollo-border-strong text-apollo-slate mt-1.5 inline-flex items-center gap-1.5 self-start rounded-lg border bg-white px-3 py-1.5 text-[13px] font-medium hover:underline print:hidden"
-              >
-                Translational portfolio
-                <ArrowRight className="size-3.5" aria-hidden />
+  const atStage = (k: TranslationalStage) => portfolioHref && `${portfolioHref}${portfolioHref.includes("?") ? "&" : "?"}stage=${k}#p-pubs`;
+  const line = (
+    <>
+      {portfolioHref ? (
+        <Link href={`${portfolioHref}${stages.map((k) => `&stage=${k}`).join("")}#p-pubs`} className={LINK} data-testid="portfolio-scholar-papers">
+          <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {hasSel ? `${stagesLabel(stages)} papers` : "staged papers"}
+        </Link>
+      ) : (
+        <>
+          <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {hasSel ? `${stagesLabel(stages)} papers` : "staged papers"}
+        </>
+      )}
+      {/* Only where the count can open its list: the scholar's own page. */}
+      {portfolioHref &&
+        (
+          [
+            ["grants", s.grants, "grant", "#funding"],
+            ["trials", s.trials, "trial", "#trials"],
+          ] as const
+        ).map(([k, n, one, hash]) =>
+          n > 0 ? (
+            <span key={k}>
+              {" · "}
+              <Link href={`${portfolioHref}${hash}`} className={LINK} data-testid={`portfolio-scholar-${k}`}>
+                {n.toLocaleString()} {one}
+                {n === 1 ? "" : "s"}
               </Link>
-            )}
-            {s.slug && (
-              <a href={profilePath(s.slug)} className={cn(LINK, "self-start text-xs print:hidden")}>
-                Open profile
-              </a>
-            )}
-          </div>
+            </span>
+          ) : null,
+        )}
+    </>
+  );
+  return (
+    <li
+      className="border-apollo-border grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-2 border-t py-3 md:grid-cols-[40px_minmax(0,1fr)_minmax(200px,280px)] md:gap-x-6 print:break-inside-avoid"
+      data-testid="portfolio-scholar"
+    >
+      <HeadshotAvatar cwid={s.cwid} preferredName={s.name} size="roster" />
+      <div className="flex min-w-0 flex-col">
+        {portfolioHref ? (
+          <Link href={portfolioHref} className={cn(LINK, "self-start text-sm font-medium")}>
+            {s.name}
+          </Link>
+        ) : (
+          <span className="text-sm font-medium">{s.name}</span>
+        )}
+        <span className="text-muted-foreground truncate text-xs">{[s.title, s.department].filter(Boolean).join(" · ")}</span>
+        <div className="mt-1">
+          {s.works.length === 0 ? (
+            <span className="text-[13px]">{line}</span>
+          ) : (
+            <RecentPapersToggle line={line}>
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="portfolio-scholar-recent">
+                {s.works.map((w) => (
+                  <WorkItem key={w.pmid} w={w} />
+                ))}
+              </ul>
+            </RecentPapersToggle>
+          )}
         </div>
       </div>
-      <div className="flex min-w-0 flex-[2_1_420px] flex-col gap-3.5">
-        <span className={EYEBROW}>Recent activity</span>
-        {s.works.length === 0 ? (
-          <span className="text-muted-foreground text-[13px]">No staged papers in this selection.</span>
-        ) : (
-          <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
-            {s.works.map((w) => (
-              <WorkItem key={w.pmid} w={w} />
-            ))}
-          </ul>
-        )}
+      <div className="col-span-2 flex min-w-0 flex-col gap-1.5 md:col-span-1 md:pt-1">
+        <span
+          role="img"
+          aria-label={TRANSLATIONAL_STAGES.map((k) => `${code(k)} ${s.counts[k]}`).join(", ")}
+          className="bg-apollo-surface-2 flex h-2 gap-0.5 overflow-hidden rounded"
+        >
+          {TRANSLATIONAL_STAGES.filter((k) => s.counts[k] > 0).map((k) => {
+            const to = atStage(k);
+            const seg = { className: cn("block h-full", hasSel && !stages.includes(k) && "opacity-35"), style: { width: `${ex[k]}%`, background: STAGE_FILL[k].bg } };
+            return to ? <Link key={k} href={to} tabIndex={-1} aria-hidden {...seg} /> : <span key={k} {...seg} />;
+          })}
+        </span>
+        <span className="grid grid-cols-4 gap-2">
+          {TRANSLATIONAL_STAGES.map((k) => {
+            const n = s.counts[k];
+            const to = n > 0 ? atStage(k) : null;
+            const body = (
+              <>
+                <span className={cn("size-2 rounded-[2px]", n === 0 && "opacity-40")} style={{ background: STAGE_FILL[k].bg }} />
+                <span className="text-muted-foreground">{code(k)}</span>
+                <span className={cn("tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
+              </>
+            );
+            return to ? (
+              <Link key={k} href={to} aria-label={`${s.name}: ${n} ${code(k)} papers`} className="inline-flex items-center gap-1 rounded text-xs hover:underline">
+                {body}
+              </Link>
+            ) : (
+              <span key={k} className="inline-flex items-center gap-1 text-xs">
+                {body}
+              </span>
+            );
+          })}
+        </span>
       </div>
     </li>
   );

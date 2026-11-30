@@ -266,7 +266,7 @@ describe("the body", () => {
   it("takes several stages, No stage among them, and says how many papers the selection keeps", async () => {
     const c = await open({ from: "2021", to: "2022", stage: ["T0", "none"] });
     expect(within(c).getAllByTestId("scholar-portfolio-paper")).toHaveLength(3);
-    expect(within(c).getByTestId("scholar-portfolio-range").textContent).toContain("3 of 5 with the current selection (T0 + No stage).");
+    expect(within(c).getByTestId("scholar-portfolio-range").textContent).toContain("3 of 5 with the current focus (T0 + No stage).");
     expect(within(c).getByTestId("scholar-portfolio-stage-key-note").textContent).toBe("T0 + No stage selected");
   });
 
@@ -285,7 +285,7 @@ describe("the body", () => {
     expect(within(none).queryByTestId("scholar-portfolio-unstaged")).toBeNull();
   });
 
-  it("shows each paper's journal, year, role, PMID with a copy button and stage tag", async () => {
+  it("shows each paper's journal, year, role, PMID (no copy icon) and a stage badge that focuses the stage", async () => {
     const c = await open();
     const [first, second] = within(c).getAllByTestId("scholar-portfolio-paper");
     expect(first.textContent).toContain("Journal of Examples");
@@ -294,8 +294,11 @@ describe("the body", () => {
     expect(within(first).getByRole("link", { name: "90005" }).getAttribute("href")).toBe(
       "https://pubmed.ncbi.nlm.nih.gov/90005/",
     );
-    expect(within(first).getByRole("button", { name: "Copy PMID" })).toBeTruthy();
+    expect(within(first).queryByRole("button", { name: "Copy PMID" })).toBeNull();
     expect(first.textContent).toContain("Clinical trials and efficacy");
+    const badge = within(first).getByTestId("paper-stage");
+    expect(badge.getAttribute("aria-label")).toMatch(/^Focus the page on /);
+    expect(noR(badge.getAttribute("href"))).toMatch(/[?&]stage=[^&#]+#p-pubs$/);
     expect(within(c).queryByTestId("scholar-portfolio-unstaged")).toBeNull();
   });
 
@@ -317,12 +320,18 @@ describe("the body", () => {
     expect(within(p2).getAllByTestId("scholar-portfolio-paper")).toHaveLength(5);
   });
 
-  it("draws one square per paper, with the per-year counts in a table, and each year a link to it", async () => {
+  it("draws a row per year, oldest first, one square per paper in stage order, with the counts in a table and each year a link to it", async () => {
     const c = await open();
     const chart = within(c).getByTestId("scholar-portfolio-years");
-    expect(chart.dataset.chart).toBe("squares");
-    const cols = within(chart).getAllByTestId("year-squares");
-    expect(cols.map((col) => col.children.length)).toEqual([3, 2]);
+    const rows = within(chart).getAllByTestId("year-squares");
+    expect(rows.map((r) => r.children.length)).toEqual([3, 2]);
+    // T0 first, No stage last.
+    expect(within(rows[0]).getAllByTestId("year-square").map((a) => a.getAttribute("aria-label")?.match(/\(2021, (.+)\)/)?.[1])).toEqual([
+      "T0 Basic research",
+      "T0 Basic research",
+      "No stage",
+    ]);
+    expect(within(rows[0]).getAllByTestId("year-square")[0].getAttribute("href")).toMatch(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/);
     const table = within(c).getByTestId("scholar-portfolio-years-table");
     expect(
       [...table.querySelectorAll("tbody tr")].map((tr) =>
@@ -332,31 +341,17 @@ describe("the body", () => {
       ["2021", "2", "0", "0", "0", "1", "3"],
       ["2022", "0", "0", "1", "1", "0", "2"],
     ]);
-    const year = within(chart).getAllByTestId("year-column")[0];
+    const year = within(chart).getAllByTestId("year-label")[0];
     expect(noR(year.getAttribute("href"))).toBe(`${BASE}?from=2021&to=2021`);
-    expect(year.getAttribute("aria-label")).toBe(
-      "2021: 3 publications (T0 2, T1 0, T2 0, T3–4 0, No stage 1). Show only 2021.",
-    );
+    expect(year.getAttribute("aria-label")).toBe("2021: 3 publications. Narrow the page to 2021.");
   });
 
-  it("switches to stacked bars when the busiest year has more than 60 papers", async () => {
-    h.data.mockResolvedValue({
-      ...DATA,
-      papers: Array.from({ length: 61 }, (_, i) => paper(i, 2022, i % 2 ? "T0" : null)),
-    });
-    const c = await open();
-    const chart = within(c).getByTestId("scholar-portfolio-years");
-    expect(chart.dataset.chart).toBe("bars");
-    expect(within(chart).queryAllByTestId("year-squares")).toHaveLength(0);
-    expect(within(chart).getAllByTestId("year-bar")).toHaveLength(2);
-    cleanup();
-    h.data.mockResolvedValue({
-      ...DATA,
-      papers: Array.from({ length: 60 }, (_, i) => paper(i, 2022, "T0")),
-    });
-    expect(within(await open()).getByTestId("scholar-portfolio-years").dataset.chart).toBe(
-      "squares",
-    );
+  it("clears a narrowed year from its own label", async () => {
+    const c = await open({ from: "2021", to: "2021" });
+    const year = within(within(c).getByTestId("scholar-portfolio-years")).getByTestId("year-label");
+    expect(year.getAttribute("aria-current")).toBe("true");
+    expect(year.getAttribute("aria-label")).toBe("2021: 3 publications. Show every year again.");
+    expect(noR(year.getAttribute("href"))).not.toContain("from=2021&to=2021");
   });
 
   it("lists the areas with a definition card trigger, a count that narrows the page, and a stage strip", async () => {
@@ -368,16 +363,30 @@ describe("the body", () => {
         .getByRole("link", { name: "3 papers in Example area. Show only this area." })
         .getAttribute("href")?.replace(R_PARAM, ""),
     ).toBe(`${BASE}?from=2021&to=2022&area=area_a#p-pubs`);
-    expect(within(row).getByRole("img").getAttribute("aria-label")).toBe(
-      "T0 2, T1 0, T2 1, T3–4 0, No stage 0",
-    );
-    expect(row.textContent).toContain("Runs T0 to T2");
+    // A square per paper, one link per stage's run that focuses the stage.
+    const runs = within(row).getAllByTestId("area-stage-run");
+    expect(runs.map((a) => [a.getAttribute("aria-label"), a.children.length])).toEqual([
+      ["Example area: 2 T0 papers. Focus T0.", 2],
+      ["Example area: 1 T2 papers. Focus T2.", 1],
+    ]);
+    expect(noR(runs[1].getAttribute("href"))).toBe(`${BASE}?from=2021&to=2022&stage=T2#p-areas`);
+    expect(row.textContent).not.toContain("Runs T0");
+  });
+
+  it("shows the top 5 areas and folds the rest", async () => {
+    const areas = Array.from({ length: 7 }, (_, i) => ({ ...DATA.areas[0], id: `area_${i}`, label: `Area ${i}` }));
+    h.data.mockResolvedValue({ ...DATA, areas });
+    const c = await open();
+    const more = within(c).getByTestId("scholar-portfolio-more-areas");
+    expect(more.querySelector("summary")!.textContent).toContain("Show 2 more areas");
+    expect(within(more).getAllByTestId("scholar-portfolio-area")).toHaveLength(2);
+    expect(within(c).getAllByTestId("scholar-portfolio-area")).toHaveLength(7);
   });
 
   it("narrows to a year or an area and keeps the stage selection", async () => {
     const c = await open({ from: "2021", to: "2022", stage: "T0", authorship: "all" });
     const year = within(within(c).getByTestId("scholar-portfolio-years")).getAllByTestId(
-      "year-column",
+      "year-label",
     )[0];
     expect(noR(year.getAttribute("href"))).toBe(`${BASE}?from=2021&to=2021&authorship=all&stage=T0`);
     const row = within(c).getByTestId("scholar-portfolio-area");
@@ -439,13 +448,16 @@ describe("the research area card", () => {
 describe("funding and clinical trials", () => {
   it("lists this scholar's awards and trials with role, years, identifiers and stage", async () => {
     const c = await open();
+    const section = within(c).getByTestId("scholar-portfolio-funding");
+    expect(section.querySelector("h2")!.textContent).toBe("Funding and clinical trials");
     const grants = within(c).getByTestId("scholar-portfolio-grants");
-    expect(grants.querySelector("h2")!.textContent).toBe("Funding");
-    expect(grants.textContent).toContain("1 award");
+    // Folded: a summary line, the list under it; no grant stage until spec L.
+    expect(grants.tagName).toBe("DETAILS");
+    expect(grants.querySelector("summary")!.textContent).toContain("1 award · stages appear here when grant staging ships");
     const g = within(grants).getByTestId("scholar-portfolio-grant");
     expect(g.textContent).toContain("PI·2021–2026");
     expect(g.textContent).toContain("Award 5 R01 CA000001-03");
-    expect(g.textContent).toContain("T1Early translation");
+    expect(g.textContent).not.toContain("T1Early translation");
     expect(c.textContent).not.toMatch(/not yet assigned|no translational stage yet|no stage yet/i);
     expect(c.textContent).toContain("A grant's stage comes from ReciterAI's reading of its abstract; grants with only a title have no stage.");
 
@@ -454,8 +466,9 @@ describe("funding and clinical trials", () => {
     expect(t.textContent).toContain("Phase 2·Principal investigator·2022–·Open to accrual");
     expect(within(t).getByRole("link", { name: "NCT00000001" }).getAttribute("href")).toBe("https://clinicaltrials.gov/study/NCT00000001");
     // The scholar rows' counts on the report land here.
-    expect(grants.id).toBe("funding");
+    expect(section.id).toBe("funding");
     expect(trials.id).toBe("trials");
+    expect(trials.querySelector("summary")!.textContent).toMatch(/^1 clinical trial · .+ · 2022– · Phase 2/);
   });
 
   it("says when there are none", async () => {
@@ -478,13 +491,12 @@ describe("trial stages on the scholar page", () => {
 });
 
 describe("grant stages on the scholar page", () => {
-  it("tags a grant with its ReciterAI stage, and one without a stage with No stage", async () => {
+  it("shows no grant stage, staged or not, until grant stages switch on (spec L)", async () => {
     const g = within(await open()).getByTestId("scholar-portfolio-grant");
-    expect(g.textContent).toContain("T1");
+    expect(g.textContent).not.toContain("T1");
     cleanup();
     h.data.mockResolvedValue({ ...DATA, grants: [{ ...DATA.grants[0], stage: null }] });
     const bare = within(await open()).getByTestId("scholar-portfolio-grant");
-    expect(bare.textContent).toContain("No stage");
-    expect(bare.textContent).not.toContain("T1");
+    expect(bare.textContent).not.toContain("No stage");
   });
 });

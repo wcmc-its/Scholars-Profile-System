@@ -127,6 +127,28 @@ describe("rankScholars", () => {
     expect(rankScholars(by, ["T2"]).map((x) => [x.cwid, x.n])).toEqual([["c", 4]]);
     expect(rankScholars(by, ["T1"])).toEqual([]);
   });
+  it("sorts by staged papers by default, or by the picked stages, trials, grants or surname; the minimum never changes", () => {
+    const wide = new Map<string, StageCounts>([
+      ["a", c(10, 0, 0, 0, 0)],
+      ["c", c(3, 3, 1, 0, 0)],
+      ["d", c(0, 0, 5, 0, 0)],
+    ]);
+    // Default: every staged paper, even with stages picked.
+    expect(rankScholars(wide, ["T2", "T0"]).map((x) => x.cwid)).toEqual(["a", "c", "d"]);
+    expect(rankScholars(wide, ["T2", "T0"], "selected").map((x) => [x.cwid, x.n])).toEqual([
+      ["a", 10],
+      ["d", 5],
+      ["c", 4],
+    ]);
+    const trials = new Map([["d", 2], ["c", 2]]);
+    // Ties on trials fall back to staged papers.
+    expect(rankScholars(wide, [], "trials", { trials }).map((x) => x.cwid)).toEqual(["c", "d", "a"]);
+    expect(rankScholars(wide, [], "grants", { grants: new Map([["a", 1]]) }).map((x) => x.cwid)).toEqual(["a", "c", "d"]);
+    const names = new Map([["a", "Zoe Young"], ["c", "Ann Zhu"], ["d", "Bo Adams"]]);
+    expect(rankScholars(wide, [], "name", { names }).map((x) => x.cwid)).toEqual(["d", "a", "c"]);
+    // The trials sort still lists only scholars at the minimum.
+    expect(rankScholars(new Map([["x", c(0, 0, 1, 0, 0)]]), [], "trials", { trials: new Map([["x", 9]]) })).toEqual([]);
+  });
 });
 
 describe("sortTableRows", () => {
@@ -150,7 +172,7 @@ describe("sortTableRows", () => {
 describe("params", () => {
   it("round-trips every selection through the URL", () => {
     const sp = new URLSearchParams(
-      "unit=dept:N1280&from=2016&to=2025&area=cancer_genomics&area=sys_bio&gaps=1&rows=all&stage=T2&stage=T1&cwid=abc1234&by=area&view=activities&page=3",
+      "unit=dept:N1280&from=2016&to=2025&area=cancer_genomics&area=sys_bio&gaps=1&rows=all&stage=T2&stage=T1&cwid=abc1234&by=area&view=activities&sort=trials&page=3",
     );
     const p = parsePortfolioParams(sp);
     expect(p).toMatchObject({
@@ -164,6 +186,7 @@ describe("params", () => {
       cwid: "abc1234",
       by: "area",
       view: "activities",
+      sort: "trials",
       page: 3,
     });
     expect(parsePortfolioParams(new URLSearchParams(portfolioQueryString(p)))).toEqual(p);
