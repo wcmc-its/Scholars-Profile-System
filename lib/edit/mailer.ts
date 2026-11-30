@@ -13,6 +13,8 @@
  * recipient before the command is built. The body is the only multi-line field
  * and is SESv2 `Simple` text content, which cannot inject headers.
  */
+import { randomUUID } from "node:crypto";
+
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 
 /** Strip CR/LF so a value can't break out of its header (RFC 5322 guard). */
@@ -41,16 +43,84 @@ function client(): SESv2Client {
   return _client;
 }
 
+/** An image the HTML part shows by `cid:` reference (a logo). */
+export type InlineImage = { cid: string; filename: string; content: Buffer };
+
 export type OutboundMail = {
   to: string;
   cc?: string;
   subject: string;
-  /** Plain-text body — the message content, not a header. */
+  /** Plain-text body — the message content, not a header. Always sent. */
   text: string;
+  /** HTML alternative. When set, the message goes out as raw MIME (below). */
+  html?: string;
+  /** PNGs the HTML references as `cid:<cid>`. Used only with `html`. */
+  inlineImages?: InlineImage[];
+  /** Display name beside the From address (`Scholars <no-reply@…>`). Used only with `html`. */
+  fromName?: string;
 };
 
+const CRLF = "\r\n";
+
+/** Base64, wrapped at 76 columns (RFC 2045). */
+function b64(data: Buffer | string): string {
+  return (Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8")).toString("base64").replace(/(.{76})/g, `$1${CRLF}`);
+}
+
+/** An RFC 2047 encoded-word when the value is not plain ASCII.
+ *  ponytail: one encoded-word, so a non-ASCII value must stay under ~45 bytes;
+ *  split into several words if a long non-ASCII subject is ever needed. */
+function headerText(value: string): string {
+  const v = sanitizeHeader(value);
+  return /^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${Buffer.from(v, "utf8").toString("base64")}?=`;
+}
+
 /**
- * Send one plain-text email via SESv2. Throws on a send failure; the caller maps
+ * The raw MIME message for a mail with an HTML part: multipart/alternative of
+ * the plain text and a multipart/related holding the HTML plus its inline
+ * images. SES `Simple` content cannot carry `cid:` images, hence raw.
+ * Every header value is CR/LF-stripped.
+ */
+export function buildRawMessage(mail: OutboundMail, from: string, boundary: string = randomUUID()): Buffer {
+  const alt = `alt-${boundary}`;
+  const rel = `rel-${boundary}`;
+  const fromAddr = sanitizeHeader(from);
+  const fromName = mail.fromName ? sanitizeHeader(mail.fromName).replace(/["\\]/g, "") : "";
+  const part = (type: string, body: string, extra: string[] = []) =>
+    [`Content-Type: ${type}`, "Content-Transfer-Encoding: base64", ...extra, "", body].join(CRLF);
+  const images = (mail.inlineImages ?? []).map((i) => {
+    const name = sanitizeHeader(i.filename).replace(/["\\]/g, "");
+    return part(`image/png; name="${name}"`, b64(i.content), [
+      `Content-ID: <${sanitizeHeader(i.cid)}>`,
+      `Content-Disposition: inline; filename="${name}"`,
+    ]);
+  });
+  const lines = [
+    `From: ${fromName ? `"${headerText(fromName)}" <${fromAddr}>` : fromAddr}`,
+    `To: ${sanitizeHeader(mail.to)}`,
+    ...(mail.cc ? [`Cc: ${sanitizeHeader(mail.cc)}`] : []),
+    `Subject: ${headerText(mail.subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${alt}"`,
+    "",
+    `--${alt}`,
+    part("text/plain; charset=utf-8", b64(mail.text)),
+    `--${alt}`,
+    `Content-Type: multipart/related; boundary="${rel}"`,
+    "",
+    `--${rel}`,
+    part("text/html; charset=utf-8", b64(mail.html ?? "")),
+    ...images.flatMap((i) => [`--${rel}`, i]),
+    `--${rel}--`,
+    `--${alt}--`,
+    "",
+  ];
+  return Buffer.from(lines.join(CRLF), "utf8");
+}
+
+/**
+ * Send one email via SESv2: plain text, or with `html` set a raw MIME message
+ * carrying both parts. Throws on a send failure; the caller maps
  * that to the HTTP status (the endpoint returns `500 send_failed`). The subject
  * and recipients are CR/LF-stripped before the command is built.
  */
@@ -66,12 +136,14 @@ export async function sendMail(mail: OutboundMail): Promise<{ messageId: string 
         ToAddresses: [sanitizeHeader(mail.to)],
         ...(ccAddresses ? { CcAddresses: ccAddresses } : {}),
       },
-      Content: {
-        Simple: {
-          Subject: { Data: sanitizeHeader(mail.subject), Charset: "UTF-8" },
-          Body: { Text: { Data: mail.text, Charset: "UTF-8" } },
-        },
-      },
+      Content: mail.html
+        ? { Raw: { Data: buildRawMessage(mail, from) } }
+        : {
+            Simple: {
+              Subject: { Data: sanitizeHeader(mail.subject), Charset: "UTF-8" },
+              Body: { Text: { Data: mail.text, Charset: "UTF-8" } },
+            },
+          },
     }),
   );
   return { messageId: out.MessageId ?? "" };

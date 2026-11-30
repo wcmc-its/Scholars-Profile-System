@@ -160,6 +160,8 @@ Thumbs.db
 # ...but keep the Next.js App Router brand icons (WCM favicon set)
 !app/icon.png
 !app/apple-icon.png
+# ...and the logos attached to emails (lib/mail/template.ts)
+!lib/mail/assets/*.png
 
 # Git worktrees (embedded repos)
 .claude/worktrees/
