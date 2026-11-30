@@ -58,6 +58,7 @@ import {
   StageDefinitions,
   StageKey,
   StageSwatch,
+  PaperAreas,
   StageTag,
   selectionLabel,
   stageName,
@@ -80,6 +81,7 @@ import {
   defaultYears,
   exactStagedShares,
   GAP_SHARE,
+  loadPaperAreas,
   loadPortfolio,
   loadPortfolioChoices,
   MIN_AREA_SIZE,
@@ -365,6 +367,7 @@ export async function renderTranslationalPortfolioReport({
           return rows.sort((a, b) => (order.get(a.pmid) ?? 0) - (order.get(b.pmid) ?? 0));
         })()
       : [];
+  const articleAreas = await loadPaperAreas(articles.map((a) => a.pmid));
 
   const href = (q: Partial<PortfolioParams>, hash = "") => `${basePath}?${portfolioQueryString({ ...p, page: 1, ...q })}${hash}`;
   // A scholar's own page, under this page's filters; offered only for the
@@ -1576,7 +1579,12 @@ export async function renderTranslationalPortfolioReport({
                 </ActivityList>
               ) : p.view === "activities" ? (
                 <ArticleCitationList
-                  rows={articles.map((a) => ({ ...toCitationRow(a), stage: a.stage, stageConfidence: a.stageConfidence }))}
+                  rows={articles.map((a) => ({
+                    ...toCitationRow(a),
+                    stage: a.stage,
+                    stageConfidence: a.stageConfidence,
+                    areas: (articleAreas.get(a.pmid) ?? []).map((x) => ({ ...x, href: href({ areas: [x.id] }, "#items"), picked: p.areas.includes(x.id) })),
+                  }))}
                   rangeLabel={rangeLabel}
                   modal
                 />
@@ -1752,6 +1760,7 @@ function WorkItem({ w }: { w: RecentWork }) {
         <CopyPmid pmid={w.pmid} />
       </span>
       <StageTag stage={w.stage} />
+      <PaperAreas areas={w.areas ?? []} className="basis-full" />
     </li>
   );
 }

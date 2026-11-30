@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import { Download } from "lucide-react";
 
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
-import { NoStageTag, StageTag } from "@/components/edit/reports/translational-portfolio-parts";
+import { NoStageTag, PaperAreas, StageTag } from "@/components/edit/reports/translational-portfolio-parts";
 import { PubJournal, pubTitleProps } from "@/components/publication/pub-html";
 import { PublicationModalProvider, usePublicationModal } from "@/components/publication/publication-modal";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
@@ -866,7 +866,10 @@ function ItemLine({ row }: { row: PortfolioItemRow }) {
             <CopyPmid pmid={row.id} />
           </span>
           {/* Always its own line, so rows match whatever the journal name's length. */}
-          <span className="basis-full">{row.stage ? <StageTag stage={row.stage} /> : <NoStageTag />}</span>
+          <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1">
+            {row.stage ? <StageTag stage={row.stage} /> : <NoStageTag />}
+            <PaperAreas areas={row.areas ?? []} />
+          </span>
         </div>
       </>
     );
