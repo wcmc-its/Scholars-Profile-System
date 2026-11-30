@@ -42,7 +42,12 @@ describe("the side panel's lists", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(h.items.mock.calls[0][0]).toMatchObject({ units: ["dept:N1"], from: 2021, to: 2024, stages: ["T1"], page: 2, cwid: null });
-    expect(h.items.mock.calls[0].slice(1)).toEqual(["papers", false]);
+    expect(h.items.mock.calls[0].slice(1)).toEqual(["papers", false, false]);
+  });
+
+  it("passes start=1 through: a Stage mix trial year counts the trials starting in it", async () => {
+    await get("from=2022&to=2022&kind=trials&start=1");
+    expect(h.items.mock.calls[0].slice(1)).toEqual(["trials", false, true]);
   });
 
   it("opens one scholar's list only for a viewer who may open their portfolio", async () => {
@@ -51,7 +56,7 @@ describe("the side panel's lists", () => {
     expect(h.items).not.toHaveBeenCalled();
     h.access.mockResolvedValue(new Set(["abc1234"]));
     expect((await get("cwid=abc1234&kind=papers&staged=1")).status).toBe(200);
-    expect(h.items.mock.calls[0].slice(1)).toEqual(["papers", true]);
+    expect(h.items.mock.calls[0].slice(1)).toEqual(["papers", true, false]);
   });
 
   it("is closed without report 26 and refuses an unknown list", async () => {

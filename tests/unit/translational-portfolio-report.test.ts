@@ -27,6 +27,7 @@ import {
   isTranslationalPortfolioReportEnabled,
   MIN_AREA_SIZE,
   MIN_SCHOLAR_ACTIVITIES,
+  mixTrend,
   parsePortfolioParams,
   portfolioQueryString,
   loadPortfolioItems,
@@ -39,7 +40,7 @@ import {
   type PortfolioData,
   type StageCounts,
 } from "@/lib/edit/translational-portfolio-report";
-import { roundedShares } from "@/lib/translational-stage";
+import { roundedShares, type TranslationalStage } from "@/lib/translational-stage";
 
 const c = (T0: number, T1: number, T2: number, T34: number, none: number): StageCounts => ({
   T0,
@@ -233,7 +234,7 @@ describe("buildPortfolioWorkbook", () => {
     all: c(4, 3, 2, 1, 0),
     grants: 7,
     trials: 2,
-    byYear: [{ year: 2025, counts: c(4, 3, 2, 1, 0), grants: 7, trials: 2, trialCounts: c(0, 1, 1, 0, 0), grantCounts: c(1, 2, 0, 1, 3) }],
+    byYear: [{ year: 2025, counts: c(4, 3, 2, 1, 0), grants: 7, trials: 2, trialCounts: c(0, 1, 1, 0, 0), grantCounts: c(1, 2, 0, 1, 3), trialStarts: c(0, 1, 1, 0, 0) }],
     trialStages: { all: c(0, 1, 1, 0, 0), baseline: c(0, 5, 10, 2, 3) },
     grantStages: { all: c(1, 2, 0, 1, 3), baseline: c(10, 20, 15, 5, 20) },
     baseline: c(4, 3, 2, 1, 0),
@@ -387,8 +388,8 @@ describe("loadPortfolio", () => {
     expect(texts.filter((t) => t.includes("UNION ALL"))).toHaveLength(1);
     expect(d.all).toEqual(c(3, 0, 0, 0, 2));
     expect(d.byYear).toEqual([
-      { year: 2024, counts: c(3, 0, 0, 0, 0), grants: 0, trials: 0, trialCounts: c(0, 0, 0, 0, 0), grantCounts: c(0, 0, 0, 0, 0) },
-      { year: 2025, counts: c(0, 0, 0, 0, 2), grants: 0, trials: 0, trialCounts: c(0, 0, 0, 0, 0), grantCounts: c(0, 0, 0, 0, 0) },
+      { year: 2024, counts: c(3, 0, 0, 0, 0), grants: 0, trials: 0, trialCounts: c(0, 0, 0, 0, 0), grantCounts: c(0, 0, 0, 0, 0), trialStarts: c(0, 0, 0, 0, 0) },
+      { year: 2025, counts: c(0, 0, 0, 0, 2), grants: 0, trials: 0, trialCounts: c(0, 0, 0, 0, 0), grantCounts: c(0, 0, 0, 0, 0), trialStarts: c(0, 0, 0, 0, 0) },
     ]);
     expect(d.table.map((r) => [r.key, r.counts])).toEqual([["dept:x", c(0, 1, 0, 0, 0)]]);
     expect(d.activities.pmids).toEqual(["9"]);
@@ -519,6 +520,20 @@ describe("loadPortfolio's trial stages", () => {
     });
     return calls;
   };
+
+  it("counts Stage mix's trial years by start year, and lists a start year's trials with byStart", async () => {
+    mock([]);
+    const d = await loadPortfolio(parsePortfolioParams(new URLSearchParams("from=2021&to=2025&view=trials")), choices);
+    const y = (n: number) => d.byYear.find((r) => r.year === n)!;
+    // Every trial starts in 2023 and is still running: active each year from it, started once.
+    expect(countsTotal(y(2023).trialStarts)).toBe(4);
+    expect(countsTotal(y(2024).trialStarts)).toBe(0);
+    expect(countsTotal(y(2024).trialCounts)).toBe(4);
+    const p = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
+    expect((await loadPortfolioItems(p("from=2023&to=2023"), "trials", false, true)).total).toBe(4);
+    expect((await loadPortfolioItems(p("from=2024&to=2024"), "trials", false, true)).total).toBe(0);
+    expect((await loadPortfolioItems(p("from=2024&to=2024"), "trials")).total).toBe(4);
+  });
 
   it("counts each row's trials by stage, sorts by them under act=trials, and keeps the publications as they were", async () => {
     mock([
@@ -797,5 +812,27 @@ describe("report 26's page states in the loader (spec M)", () => {
     expect(new URLSearchParams(row.href).has("rows")).toBe(false);
     expect(error).toHaveBeenCalled();
     error.mockRestore();
+  });
+});
+
+describe("mixTrend (Stage mix's trend line, spec J4 and M)", () => {
+  const rows = (...xs: [number, StageCounts][]) => xs.map(([year, counts]) => ({ year, counts }));
+  const opts = { steady: "Steady each year", assigned: "stage assigned" };
+  const label = (k: TranslationalStage) => (k === "T3-4" ? "T3–4" : k);
+
+  it("gives each stage's range over the full years when none moved 8 points", () => {
+    const t = mixTrend(rows([2022, c(25, 10, 10, 55, 25)], [2023, c(27, 10, 10, 53, 20)], [2024, c(24, 10, 11, 55, 22)], [2025, c(90, 0, 0, 10, 0)]), 2025, label, opts);
+    // 2025 is not a full year: left out.
+    expect(t).toEqual({ moving: false, text: "Steady each year: T0 24–27%, T1 10%, T2 10–11%, T3–4 53–55%, stage assigned 80–83%" });
+  });
+
+  it("names the stages that moved 8 points or more between the first and last full year", () => {
+    const t = mixTrend(rows([2020, c(33, 12, 12, 43, 0)], [2021, c(30, 12, 12, 46, 0)], [2022, c(24, 12, 13, 51, 0)]), 2023, label, opts);
+    expect(t).toEqual({ moving: true, text: "Moving: T0 33% in 2020 to 24% in 2022, T3–4 43% to 51% (full years)" });
+  });
+
+  it("says nothing under two full years with a stage", () => {
+    expect(mixTrend(rows([2024, c(1, 1, 1, 1, 0)], [2025, c(1, 1, 1, 1, 0)]), 2025, label, opts)).toBeNull();
+    expect(mixTrend(rows([2023, c(0, 0, 0, 0, 5)], [2024, c(1, 1, 1, 1, 0)]), 2025, label, opts)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 /**
- * GET /api/edit/reports/translational-portfolio/items?<report query>&kind=&staged=1&page=
+ * GET /api/edit/reports/translational-portfolio/items?<report query>&kind=&staged=1&start=1&page=
  * — the list a report 26 count opens in the side panel: one page of papers,
  * grants or trials in the report's scope (`loadPortfolioItems`), with the
  * total the count shows. Same gate as the report. A scholar-scoped list
@@ -34,6 +34,6 @@ export async function GET(request: Request) {
   const p = parsePortfolioParams(sp);
   if (p.cwid && !(await loadBibliometricsAccess([p.cwid])).has(p.cwid)) return new NextResponse("Forbidden", { status: 403 });
 
-  const data = await loadPortfolioItems(p, kind as PortfolioItemKind, sp.get("staged") === "1");
+  const data = await loadPortfolioItems(p, kind as PortfolioItemKind, sp.get("staged") === "1", sp.get("start") === "1");
   return NextResponse.json(data, { headers: { "cache-control": "no-store" } });
 }

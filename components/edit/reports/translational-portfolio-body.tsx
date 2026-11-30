@@ -5,9 +5,9 @@
  * table, the scholar rows, their own lists; rules in
  * `lib/edit/translational-portfolio-activities.ts`). Trials carry a stage from
  * their trial phase and grants one from ReciterAI's reading of their abstract:
- * "Stage mix by activity" puts the three series side by side, and "Show stages
- * of" / "Stage shares for" (`act`) switch the chart and the table between them.
- * A series is never mixed into another's shares.
+ * Stage mix (spec J4) puts the three series in one card, each with its year
+ * rows under a "By year" toggle; "Stage shares for" (`act`) switches the table
+ * between them. A series is never mixed into another's shares.
  *
  * Layout (revision spec J1, J2, 2026-11-29): report 27's compact title row
  * (Download beside the ⋯ menu), the scope line and "About this report" (every
@@ -15,8 +15,8 @@
  * `AutoSubmitForm`: the scholar lookup, then report 27's People and Papers
  * sections with report 9's facets, org units several at a time); then the
  * stage key pinned under the console bar (the page's only stage control), the
- * summary tiles, Stage mix by activity, "Stage mix over time" (a stacked bar
- * per year of the STAGED shares, with Stage assigned beside it), the unit
+ * summary tiles, Stage mix (a stacked bar per activity of the STAGED shares,
+ * Stage assigned beside it, each segment opening its list), the unit
  * table, and the Scholars / Publications list (each scholar linking to their
  * own page, `/edit/scholar/[cwid]/translational-portfolio`, for a viewer who
  * may open it).
@@ -37,6 +37,7 @@
  * Loaders and params: `lib/edit/translational-portfolio-report.ts`.
  */
 import Link from "next/link";
+import { Fragment } from "react";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
@@ -49,12 +50,13 @@ import { RailToggleSection } from "@/components/edit/reports/downstream-reach-ra
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import { RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
-import { KeepScroll, PortfolioDownloadMenu, RecentPapersToggle, ScholarLookup, ScrollToHash } from "@/components/edit/reports/translational-portfolio-client";
+import { KeepScroll, PortfolioDownloadMenu, RecentPapersToggle, ScholarLookup, ScrollToHash, YearRowsToggle } from "@/components/edit/reports/translational-portfolio-client";
 import {
   AboutDisclosure,
   STAGE_FILL,
   StageDefinitions,
   StageKey,
+  StageSwatch,
   selectionLabel,
   stageName,
   TipBody,
@@ -95,7 +97,9 @@ import {
   stagesLabel,
   TABLE_PREVIEW_ROWS,
   UNIT_TABS,
+  mixTrend,
   type PortfolioData,
+  type PortfolioItemKind,
   type PortfolioParams,
   type RecentWork,
   type StageCounts,
@@ -105,6 +109,7 @@ import { scholarPortfolioHref } from "@/lib/edit/translational-portfolio-scholar
 import {
   ACTIVITY_AREA_RULE,
   GRANT_RULE,
+  PHASE_OF_STAGE,
   TRIAL_RULE,
   type PortfolioGrant,
   type PortfolioTrial,
@@ -234,12 +239,16 @@ function MixBar({
   height = 28,
   labels = true,
   named = true,
+  segment,
 }: {
   counts: StageCounts;
   picked: readonly TranslationalStage[];
   height?: number;
   labels?: boolean;
   named?: boolean;
+  /** Draws a segment as a control (a tooltip and a side-panel button), given
+   *  its width and its fill; the bar is then no longer hidden from readers. */
+  segment?: (k: TranslationalStage, width: string, fill: React.ReactNode) => React.ReactNode;
 }) {
   const ex = exactStagedShares(counts);
   const shown = stagedShares(counts);
@@ -253,20 +262,27 @@ function MixBar({
   const inside = exSum > (named && pick.length > 1 ? 72 : 84);
   const last = pick[pick.length - 1];
   return (
-    <span className="relative flex gap-0.5 overflow-hidden rounded bg-white" style={{ height }} aria-hidden data-testid="mix-bar">
+    <span className="relative flex gap-0.5 overflow-hidden rounded bg-white" style={{ height }} aria-hidden={segment ? undefined : true} data-testid="mix-bar">
       {order
         .filter((k) => ex[k] > 0)
         .map((k) => {
           const faded = pick.length > 0 && !pick.includes(k);
-          return (
+          const fill = (
+            <>
+              <span className={cn("absolute inset-0", faded && "opacity-35")} style={{ background: STAGE_FILL[k].bg }} />
+              {labels && !run && !faded && ex[k] >= 7 ? <span className="relative">{shown[k]}%</span> : null}
+            </>
+          );
+          return segment ? (
+            <Fragment key={k}>{segment(k, `${ex[k]}%`, fill)}</Fragment>
+          ) : (
             <span
               key={k}
               className="relative flex items-center justify-center text-xs font-medium tabular-nums"
               style={{ width: `${ex[k]}%`, color: STAGE_FILL[k].ink }}
               data-stage={k}
             >
-              <span className={cn("absolute inset-0", faded && "opacity-35")} style={{ background: STAGE_FILL[k].bg }} />
-              {labels && !run && !faded && ex[k] >= 7 ? <span className="relative">{shown[k]}%</span> : null}
+              {fill}
             </span>
           );
         })}
@@ -338,16 +354,7 @@ export async function renderTranslationalPortfolioReport({
   const canOpen = await loadBibliometricsAccess([...data.scholars.rows.map((s) => s.cwid), ...(leader ? [leader.cwid] : [])]);
   const hasSel = p.stages.length > 0;
   const total = countsTotal(data.all);
-  /** A year's stage counts for the series the charts show (`act`). */
-  const yearCounts = (r: PortfolioData["byYear"][number]) =>
-    p.act === "trials" ? r.trialCounts : p.act === "grants" ? r.grantCounts : r.counts;
-  const first = data.byYear[0] && yearCounts(data.byYear[0]);
-  const lastYear = data.byYear[data.byYear.length - 1];
-  const last = lastYear && yearCounts(lastYear);
   const yearsLabel = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
-  const shareIn = (c: StageCounts | undefined, ks: readonly TranslationalStage[]) =>
-    c ? ks.reduce((n, k) => n + exactStagedShares(c)[k], 0) : 0;
-  const thenNow = (a: number, b: number) => (p.from === p.to ? `${pct(b)} in ${p.to}` : `${pct(a)} in ${p.from} → ${pct(b)} in ${p.to}`);
 
   const unitName = p.units.map((u) => choices.labels.get(u) ?? u).join(", ");
   const areaLabel = new Map(choices.areas.map((a) => [a.id, a.label]));
@@ -489,8 +496,7 @@ export async function renderTranslationalPortfolioReport({
         <span className={cn(EYEBROW, "mx-2 mb-2 tracking-[0.08em]")}>On this page</span>
         {[
           ["#portfolio-summary", "Summary"],
-          ["#activity", "By activity"],
-          ["#stages", "Over time"],
+          ["#activity", "Stage mix"],
           ["#units", p.units.length > 0 ? "Inside this unit" : "By unit or research area"],
           ["#items", "Scholars, publications, grants and trials"],
         ].map(([to, label]) => (
@@ -520,20 +526,144 @@ export async function renderTranslationalPortfolioReport({
       href: href({ ...q, act: k }, hash),
       on: p.act === k,
     }));
-  const mixRows: { label: string; counts: StageCounts; base?: boolean }[] = [
-    ...data.byYear.map((r) => ({ label: String(r.year), counts: yearCounts(r) })),
-    wcmBaseline
-      ? { label: "All of WCM", counts: actStages.baseline, base: true }
-      : { label: "All years", counts: actStages.all, base: true },
-  ];
   /** A stage bar's reading: the staged shares and how many have a stage. */
   const mixAriaOf = (c: StageCounts, noun: string) => {
     if (stagedTotal(c) === 0) return `No ${noun} with a stage`;
     const s = stagedShares(c);
     return `${TRANSLATIONAL_STAGES.map((k) => `${code(k)} ${s[k]}%`).join(", ")}; stage assigned ${pct(stageAssignedShare(c))}`;
   };
-  const mixAria = (c: StageCounts) => mixAriaOf(c, actNoun);
 
+
+  // Stage mix (spec J4): each activity's row, then its year rows (trials by start year).
+  const thisYear = new Date().getUTCFullYear();
+  type MixActivity = {
+    k: "pubs" | "trials" | "grants";
+    name: string;
+    kind: PortfolioItemKind;
+    view: PortfolioParams["view"];
+    noun: [string, string];
+    counts: StageCounts;
+    /** The year rows' counts. */
+    yearOf: (y: PortfolioData["byYear"][number]) => StageCounts;
+    /** A segment's name: the stage, or for trials its trial phases. */
+    segName: (k: TranslationalStage) => string;
+    /** No item has a stage yet (grants until spec L): a dashed row, no years. */
+    pending: boolean;
+    /** All of WCM, on a unit's page (publications: the benchmark the page loads). */
+    base: StageCounts | null;
+    trend: ReturnType<typeof mixTrend>;
+  };
+  const mixActivity = (a: Omit<MixActivity, "trend" | "pending">): MixActivity => ({
+    ...a,
+    pending: stagedTotal(a.counts) === 0,
+    trend: mixTrend(
+      data.byYear.map((y) => ({ year: y.year, counts: a.yearOf(y) })),
+      thisYear,
+      a.k === "trials" ? (k) => PHASE_OF_STAGE[k] : code,
+      a.k === "trials" ? { steady: "Steady by start year", assigned: "with a trial phase" } : { steady: "Steady each year", assigned: "stage assigned" },
+    ),
+  });
+  const mixActivities: MixActivity[] = [
+    mixActivity({ k: "pubs", name: "Publications", kind: "papers", view: "activities", noun: ["publication", "publications"], counts: data.all, yearOf: (y) => y.counts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: wcmBaseline ? data.baseline : null }),
+    mixActivity({ k: "trials", name: "Clinical trials", kind: "trials", view: "trials", noun: ["clinical trial", "clinical trials"], counts: data.trialStages.all, yearOf: (y) => y.trialStarts, segName: (k) => `${PHASE_OF_STAGE[k]} (${code(k)})`, base: null }),
+    mixActivity({ k: "grants", name: "Grants", kind: "grants", view: "grants", noun: ["grant", "grants"], counts: data.grantStages.all, yearOf: (y) => y.grantCounts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: null }),
+  ];
+  /** One row of Stage mix: the activity (`y` null) or one of its years. */
+  const mixRow = (a: MixActivity, y: PortfolioData["byYear"][number] | null) => {
+    const c = y ? a.yearOf(y) : a.counts;
+    const n = countsTotal(c);
+    const staged = stagedTotal(c);
+    const cov = stageAssignedShare(c);
+    const ex = exactStagedShares(c);
+    const when = y ? String(y.year) : yearsLabel;
+    const narrowed = y !== null && p.from === y.year && p.to === y.year;
+    const scope = y ? { from: y.year, to: y.year } : {};
+    const segment = (k: TranslationalStage, width: string, fill: React.ReactNode) => {
+      const lines = [
+        `${a.name}${y ? `${a.k === "trials" ? " starting in" : ","} ${y.year}` : `, ${yearsLabel}`}: ${pct(ex[k])} of ${staged.toLocaleString()} with a stage (${c[k].toLocaleString()})`,
+        ...(a.base && stagedTotal(a.base) > 0
+          ? (() => {
+              const b = exactStagedShares(a.base)[k];
+              const d = Math.round(ex[k] - b);
+              return [`All of WCM ${pct(b)} (${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)} points)`];
+            })()
+          : []),
+      ];
+      return (
+        <HoverTooltip wide text={`${a.segName(k)}: ${lines[0]}`} body={<TipBody title={a.segName(k)} lines={lines} action="Click for the list" />} triggerStyle={{ width }}>
+          <PanelCount
+            n={c[k]}
+            className="relative flex size-full items-center justify-center text-xs font-medium no-underline hover:no-underline"
+            style={{ color: STAGE_FILL[k].ink }}
+            label={`${a.segName(k)}, ${when}: ${c[k].toLocaleString()} ${c[k] === 1 ? a.noun[0] : a.noun[1]}, ${pct(ex[k])}`}
+            testId={`portfolio-mix-${a.k}-${y ? y.year : "all"}-${k}`}
+            spec={{
+              key: `mix-${a.k}-${y ? y.year : "all"}-${k}`,
+              title: `${a.name}, ${when}: ${a.segName(k)}`,
+              note: y && a.k === "trials" ? `Starting in ${y.year}` : when,
+              kind: "items",
+              n: c[k],
+              noun: a.noun,
+              url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [k], ...scope })}&kind=${a.kind}${y && a.k === "trials" ? "&start=1" : ""}`,
+              // A trial year counts starts; the Trials tab lists trials active in the years.
+              link: y && a.k === "trials" ? null : { href: href({ view: a.view, stages: [k], ...scope }, "#items"), label: `Open the ${a.noun[1]} list` },
+            }}
+          >
+            {fill}
+          </PanelCount>
+        </HoverTooltip>
+      );
+    };
+    return (
+      <div
+        key={y ? y.year : "all"}
+        role="row"
+        className="grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-1 sm:grid-cols-[150px_minmax(0,1fr)_150px]"
+        data-testid={y ? `portfolio-mix-year-${a.k}-${y.year}` : undefined}
+      >
+        <span role="rowheader" className="text-[13px]">
+          {y ? (
+            <HoverTooltip text={narrowed ? "Show every year again" : `Narrow the page to ${y.year}`}>
+              <Link
+                href={narrowed ? href({ from: defaults.from, to: defaults.to }) : href(scope)}
+                aria-current={narrowed ? "true" : undefined}
+                className={cn(LINK, "tabular-nums", narrowed && "font-semibold underline")}
+              >
+                {y.year}
+                {y.year === thisYear && <span className="text-muted-foreground ml-1 text-xs">to date</span>}
+              </Link>
+            </HoverTooltip>
+          ) : (
+            <span className="flex items-baseline gap-2">
+              <span className="font-medium">{a.name}</span>
+              <span className="text-muted-foreground text-xs tabular-nums">{n.toLocaleString()}</span>
+            </span>
+          )}
+        </span>
+        <span role="cell" aria-label={a.pending ? undefined : mixAriaOf(c, a.noun[1])}>
+          {a.pending && !y ? (
+            <span className="text-muted-foreground flex h-7 items-center rounded border border-dashed px-3 text-[13px]" data-testid={`portfolio-mix-pending-${a.k}`}>
+              {a.k === "grants" ? "Grant stages are on the way" : `No ${a.noun[1]} with a stage`}
+            </span>
+          ) : staged > 0 ? (
+            <MixBar counts={c} picked={p.stages} height={y ? 18 : 28} segment={segment} />
+          ) : (
+            <span className="text-muted-foreground text-[13px]">No {a.noun[1]} with a stage</span>
+          )}
+        </span>
+        <span role="cell" className="max-sm:hidden">
+          <HoverTooltip text={`${a.name}, ${when}: ${n > 0 ? pct(cov) : "none"} have a ${a.k === "trials" ? "trial phase" : "stage"}`}>
+            <span tabIndex={0} className="flex items-center gap-2.5 rounded-sm">
+              <span className="bg-apollo-surface-2 h-1.5 grow rounded-[3px]" aria-hidden>
+                <span className="block h-1.5 rounded-[3px]" style={{ width: `${cov}%`, background: COVERAGE }} />
+              </span>
+              <span className="w-10 text-right text-[13px] tabular-nums">{n > 0 ? pct(cov) : "–"}</span>
+            </span>
+          </HoverTooltip>
+        </span>
+      </div>
+    );
+  };
 
   // The unit table.
   const tab = UNIT_TABS[p.by];
@@ -959,133 +1089,45 @@ export async function renderTranslationalPortfolioReport({
               )}
             </section>
 
-            {/* Stage mix by activity: each series on its own 100%. */}
+            {/* Stage mix (spec J4): one card, an activity per row, its years under it. */}
             <section id="activity" aria-labelledby="activity-h" className="bg-apollo-surface border-apollo-border flex scroll-mt-24 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid" data-testid="portfolio-by-activity">
               <div className="flex flex-col gap-1">
                 <h2 id="activity-h" className={H2}>
-                  Stage mix by activity, {yearsLabel}
+                  Stage mix, {yearsLabel}
                 </h2>
                 <span className="text-muted-foreground text-[13px]">
-                  Each row adds up to 100% of its own staged items. The rows count different things, so compare their shape, not their size.
+                  Each row is 100% of its own items with a stage. Hover a segment for its count; click it for the list. Open &ldquo;By year&rdquo; to see whether a row is shifting.
                 </span>
               </div>
-              <div className="overflow-x-auto">
-                <div role="table" aria-label="Stage mix by activity" className="flex min-w-[400px] flex-col gap-1.5 sm:min-w-[560px]">
-                  <div role="row" className={cn(EYEBROW, "grid grid-cols-[112px_minmax(0,1fr)_112px] gap-4 sm:grid-cols-[180px_minmax(0,1fr)_180px]")}>
-                    <span role="columnheader">Activity</span>
-                    <span role="columnheader">Share of staged items</span>
-                    <span role="columnheader">Stage assigned</span>
-                  </div>
-                  {(
-                    [
-                      { k: "pubs", name: "Publications", n: countsTotal(data.all), counts: data.all, list: href({ view: "activities" }, "#items") },
-                      { k: "trials", name: "Clinical trials", n: data.trials, counts: data.trialStages.all, list: href({ view: "trials", stages: [] }, "#items") },
-                      { k: "grants", name: "Grants", n: data.grants, counts: data.grantStages.all, list: href({ view: "grants", stages: [] }, "#items") },
-                    ] as const
-                  ).map((r) => {
-                    const cov = stageAssignedShare(r.counts);
-                    return (
-                      <div key={r.k} role="row" className="grid grid-cols-[112px_minmax(0,1fr)_112px] items-center gap-4 sm:grid-cols-[180px_minmax(0,1fr)_180px]" data-testid={`portfolio-activity-${r.k}`}>
-                        <span role="rowheader" className="flex flex-col text-[13px]">
-                          <Link href={href({ act: r.k }, "#stages")} aria-current={p.act === r.k ? "true" : undefined} className={cn(LINK, "font-medium", p.act === r.k && "underline")}>
-                            {r.name}
-                          </Link>
-                          <Link href={r.list} className="text-muted-foreground text-xs tabular-nums hover:underline" aria-label={`${r.n.toLocaleString()} ${r.name.toLowerCase()}. Show them.`}>
-                            {r.n.toLocaleString()}
-                          </Link>
-                        </span>
-                        <span role="cell" aria-label={mixAriaOf(r.counts, r.name.toLowerCase())}>
-                          {stagedTotal(r.counts) > 0 ? (
-                            <MixBar counts={r.counts} picked={p.stages} />
-                          ) : (
-                            <span className="text-muted-foreground text-[13px]">No {r.name.toLowerCase()} with a stage</span>
-                          )}
-                        </span>
-                        <span role="cell" className="flex items-center gap-2.5">
-                          <span className="bg-apollo-surface-2 h-1.5 grow rounded-[3px]" aria-hidden>
-                            <span className="block h-1.5 rounded-[3px]" style={{ width: `${cov}%`, background: COVERAGE }} />
+              <div role="table" aria-label="Stage mix" className="flex flex-col gap-1.5">
+                <div role="row" className={cn(EYEBROW, "grid grid-cols-[minmax(0,1fr)] gap-4 max-sm:hidden sm:grid-cols-[150px_minmax(0,1fr)_150px]")}>
+                  <span role="columnheader">Activity</span>
+                  <span role="columnheader">Share of items with a stage</span>
+                  <span role="columnheader">Stage assigned</span>
+                </div>
+                {mixActivities.map((a) => (
+                  <div key={a.k} className="flex flex-col gap-1.5 border-t pt-3 first-of-type:border-t-0" data-testid={`portfolio-activity-${a.k}`}>
+                    {mixRow(a, null)}
+                    {a.pending ? (
+                      <span className="text-muted-foreground text-[13px]">By year opens here too once stages arrive.</span>
+                    ) : (
+                      <YearRowsToggle name={a.k} summary={a.trend ? <span data-testid={`portfolio-trend-${a.k}`}>{a.trend.text}</span> : null} defaultOpen={a.trend?.moving ?? false}>
+                        {data.byYear.map((y) => mixRow(a, y))}
+                      </YearRowsToggle>
+                    )}
+                    {a.k === "trials" && !a.pending && (
+                      <span className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid="portfolio-trial-legend">
+                        {TRANSLATIONAL_STAGES.filter((k) => a.counts[k] > 0).map((k) => (
+                          <span key={k} className="inline-flex items-center gap-1.5">
+                            <StageSwatch k={k} />
+                            {PHASE_OF_STAGE[k]} {stagedShares(a.counts)[k]}%
                           </span>
-                          <span className="w-10 text-right text-[13px] tabular-nums">{countsTotal(r.counts) > 0 ? pct(cov) : "–"}</span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <p className="text-muted-foreground text-xs">
-                Select Publications, Clinical trials or Grants to show its stages in Stage mix over time and the table below.
-              </p>
-            </section>
-
-            {/* Stage mix over time. */}
-            <section id="stages" aria-labelledby="stages-h" className="bg-apollo-surface border-apollo-border flex scroll-mt-24 flex-col gap-[18px] rounded-xl border px-6 py-5 print:break-inside-avoid">
-              <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 id="stages-h" className={H2}>
-                    Stage mix over time
-                  </h2>
-                  <Segmented label="Show stages of" items={actItems({}, "#stages")} />
-                </div>
-                <span className="text-muted-foreground text-[13px]">
-                  Among {actNoun} with a stage, so each year adds up to 100%. How many have a stage is on the right.
-                </span>
-              </div>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
-                <div className="bg-apollo-surface-2 flex flex-col gap-0.5 rounded-lg px-3.5 py-3">
-                  <span className={EYEBROW}>{hasSel ? stagesLabel(p.stages) : "T2 and T3–4"}, of staged {actNoun}</span>
-                  <span className="text-[22px] font-semibold tracking-[-0.025em] tabular-nums">
-                    {/* A pick that skips a stage describes no part of the spectrum: no combined figure (spec J2). */}
-                    {hasSel && !isAdjacentRun(p.stages, TRANSLATIONAL_STAGES)
-                      ? "No combined share"
-                      : thenNow(shareIn(first, hasSel ? p.stages : ["T2", "T3-4"]), shareIn(last, hasSel ? p.stages : ["T2", "T3-4"]))}
-                  </span>
-                  <span className="text-muted-foreground text-[13px]">Shares leave out {actNoun} with no stage.</span>
-                </div>
-                <div className="bg-apollo-surface-2 flex flex-col gap-0.5 rounded-lg px-3.5 py-3">
-                  <span className={EYEBROW}>{actLabel} with a stage</span>
-                  <span className="text-[22px] font-semibold tracking-[-0.025em] tabular-nums">
-                    {thenNow(first ? stageAssignedShare(first) : 0, last ? stageAssignedShare(last) : 0)}
-                  </span>
-                  <span className="text-muted-foreground text-[13px]">Read year-on-year changes in the mix against this.</span>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <div role="table" aria-label="Stage mix by year" className="flex min-w-[400px] flex-col gap-1.5 sm:min-w-[560px]" data-testid="portfolio-stage-rows">
-                  <div role="row" className={cn(EYEBROW, "grid grid-cols-[48px_minmax(0,1fr)_112px] sm:grid-cols-[96px_minmax(0,1fr)_180px] gap-4")}>
-                    <span role="columnheader">Year</span>
-                    <span role="columnheader">Share of staged {actNoun}</span>
-                    <span role="columnheader">Stage assigned</span>
+                        ))}
+                      </span>
+                    )}
                   </div>
-                  {mixRows.map((r) => {
-                    const cov = stageAssignedShare(r.counts);
-                    return (
-                      <div key={r.label} role="row" className={cn("grid grid-cols-[48px_minmax(0,1fr)_112px] sm:grid-cols-[96px_minmax(0,1fr)_180px] items-center gap-4", r.base && "mt-2.5")}>
-                        <span role="rowheader" className={cn("text-[13px] tabular-nums", r.base && "font-medium")}>
-                          {r.label}
-                        </span>
-                        <span role="cell" aria-label={mixAria(r.counts)}>
-                          {stagedTotal(r.counts) > 0 ? (
-                            <MixBar counts={r.counts} picked={p.stages} />
-                          ) : (
-                            <span className="text-muted-foreground text-[13px]">No {actNoun} with a stage</span>
-                          )}
-                        </span>
-                        <span role="cell" className="flex items-center gap-2.5">
-                          <span className="bg-apollo-surface-2 h-1.5 grow rounded-[3px]" aria-hidden>
-                            <span className="block h-1.5 rounded-[3px]" style={{ width: `${cov}%`, background: COVERAGE }} />
-                          </span>
-                          <span className="w-10 text-right text-[13px] tabular-nums">{countsTotal(r.counts) > 0 ? pct(cov) : "–"}</span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                ))}
               </div>
-              <p className="text-muted-foreground text-xs">
-                {wcmBaseline
-                  ? "The bottom row is all of Weill Cornell Medicine for the same years, for comparison."
-                  : "The bottom row is every year together."}
-              </p>
             </section>
 
             {/* The unit / research area table. */}
