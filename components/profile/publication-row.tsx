@@ -130,7 +130,7 @@ export function PublicationRow({
               aria-haspopup="dialog"
               className={`${badge} border-[#d5e0ec] bg-[#ecf1f6] text-[#274158] hover:border-[var(--color-accent-slate)]`}
             >
-              {plural(policy.guidelines, "clinical guideline", "clinical guidelines")}
+              Cited in {plural(policy.guidelines, "clinical guideline", "clinical guidelines")}
             </button>
           ) : null}
         </div>
