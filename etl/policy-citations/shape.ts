@@ -210,7 +210,11 @@ const WORKSHOP = [
   new RegExp(`\\b(?:proceedings (?:of|from)|summary of) (?:an? |the )?(?:[\\w-]+ ){0,6}${GATHERING}\\b`, "i"),
   new RegExp(`\\b${GATHERING}[\\s\u2014\u2013-]+(?:series )?(?:summary|in brief|proceedings)\\b`, "i"),
 ];
-const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?)\b/i;
+// "International consensus symposium" (decided 2026-11-30): a symposium
+// convened to agree recommendations is a consensus statement ("Summary of the
+// international consensus symposium on management of HIV, CMV and hepatitis
+// virus infections").
+const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?|consensus symposi(?:um|a))\b/i;
 // Kept (decided 2026-11-29): a workshop that wrote a clinical guideline. The
 // title opens with how to diagnose, manage, treat or prevent a condition, and
 // the workshop is only where it was written: "Global strategy for the
@@ -300,13 +304,25 @@ const RESULTS_TO = /\breporting (?:of )?(?:[\w-]+ ){0,4}results to\b/i;
 // of a rising prostate-specific antigen". Over every PubMed guideline and
 // consensus statement this rule removes (187 of 923 with a reporting word or a
 // guideline's name in the title, 2026-11-29), it keeps those two and nothing else.
+// Two more since 2026-11-30, below.
 const TRIAL_CRITERIA = /\b(?:response criteria|eligibility)\b/i;
 const TRIALS = /\btrials?\b/i;
+// Also kept (decided 2026-11-30): the International Myeloma Workshop
+// Consensus Panel's "uniform reporting of clinical trials", which set
+// myeloma's response criteria (as the AML working group's did for AML).
+const KEPT_REPORTING = [/\binternational myeloma workshop consensus panel\b/i];
+// A guideline for reporting a clinical specimen is clinical practice, even
+// when it calls itself "reporting guidelines" (decided 2026-11-30: "Inflammatory
+// bowel disease biopsies: updated British Society of Gastroenterology
+// reporting guidelines").
+const SPECIMEN = /\b(?:biops(?:y|ies)|specimens?|cytology)\b/i;
 
 /** A reporting guideline or checklist for research (rule "reporting"). */
 export function isReporting(title: string): boolean {
   if (RESULTS_TO.test(title)) return false;
   if (TRIAL_CRITERIA.test(title) && TRIALS.test(title)) return false;
+  if (KEPT_REPORTING.some((re) => re.test(title))) return false;
+  if (SPECIMEN.test(title)) return false;
   if (REPORTING.some((re) => re.test(title))) return true;
   if (title === title.toUpperCase()) return false;
   for (const m of title.matchAll(REPORTING_NAMES)) {

@@ -526,6 +526,33 @@ const SAMPLES: Sample[] = [
   ],
   // Kept (decided 2026-11-30).
   [
+    pubmed("Summary of the international consensus symposium on management of HIV, CMV and hepatitis virus infections.", {
+      consensus: true,
+    }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed("Summary of the III International Consensus Symposium on Combined Antiviral Therapy.", { consensus: true }),
+    "consensus",
+    null,
+  ],
+  [
+    pubmed(
+      "Consensus recommendations for the uniform reporting of clinical trials: report of the International Myeloma Workshop Consensus Panel 1.",
+      { guideline: true },
+    ),
+    "guideline",
+    null,
+  ],
+  [
+    pubmed("Inflammatory bowel disease biopsies: updated British Society of Gastroenterology reporting guidelines.", {
+      guideline: true,
+    }),
+    "guideline",
+    null,
+  ],
+  [
     pubmed(
       "A clinically based classification system for acute pancreatitis. Summary of the International Symposium on Acute Pancreatitis, Atlanta, Ga, September 11 through 13, 1992.",
       { consensus: true },
