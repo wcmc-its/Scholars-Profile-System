@@ -1501,11 +1501,12 @@ export class AppStack extends Stack {
         // rather than redeploy code to change a number.
         SELF_EDIT_REQUEST_CHANGE_RATE_LIMIT: "20",
         // REQUEST_CHANGE_SERVICENOW (#520) -- file ITS Support "Request a change"
-        // submissions as ServiceNow tickets (lib/edit/servicenow.ts). OFF both
-        // envs until the dev credentials are tested; prod also needs its own
-        // secret (see serviceNowSecret). ON also emails the filer a copy through
-        // SES, independent of SELF_EDIT_REQUEST_CHANGE_SEND (office emails only).
-        REQUEST_CHANGE_SERVICENOW: "off",
+        // submissions as ServiceNow tickets (lib/edit/servicenow.ts). ON in
+        // staging, against the ServiceNow dev instance; prod stays off until it
+        // has its own client and secret (see serviceNowSecret). ON also emails
+        // the filer a copy through SES, independent of
+        // SELF_EDIT_REQUEST_CHANGE_SEND (office emails only).
+        REQUEST_CHANGE_SERVICENOW: envConfig.envName === "staging" ? "on" : "off",
         // #728 -- ED admin-role org-unit managers (the /edit/administrators
         // tab). All three read `=== "on"` exactly.
         //   SELF_EDIT_ADMINISTRATORS_TAB -> the tab (superuser + unit Owners).
