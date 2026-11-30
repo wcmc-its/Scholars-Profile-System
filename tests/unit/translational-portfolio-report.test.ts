@@ -214,6 +214,7 @@ describe("buildPortfolioWorkbook", () => {
     grantStages: { all: c(1, 2, 0, 1, 3), baseline: c(10, 20, 15, 5, 20) },
     baseline: c(4, 3, 2, 1, 0),
     baselineActivities: { grants: 70, trials: 20 },
+    page: { state: { kind: "wcm" }, reference: null, leader: null, scholarCount: 0, overlap: [] },
     table: [
       { key: "a1", label: "Area one", href: "", note: "12 scholars", noteHref: null, gaps: ["T1", "T3-4"], counts: c(60, 1, 20, 1, 9), grants: 5, trials: 1, trialCounts: c(0, 0, 1, 0, 0), grantCounts: c(0, 3, 0, 0, 2) },
     ],
@@ -382,10 +383,11 @@ describe("loadPortfolio's institution filter", () => {
     });
     const choices: PortfolioChoices = { facets: { roleCategories: [], departments: [], centers: [], institutions: [] }, labels: new Map(), areas: [] };
     await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=dept:N1&inst=HSS&from=2024&to=2025")), choices);
-    // Every unit-scoped query carries the institution; the one without the unit (the baseline) does not.
+    // Every unit-scoped query carries the institution; those without the unit
+    // (the stage-mix baseline and the table's All of WCM row) do not.
     expect(seen.length).toBeGreaterThan(1);
     for (const q of seen) expect(q.inst).toBe(q.unit);
-    expect(seen.filter((q) => !q.unit)).toHaveLength(1);
+    expect(seen.filter((q) => !q.unit).length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -481,13 +483,14 @@ describe("loadPortfolio's trial stages", () => {
     expect(d.byYear.find((y) => y.year === 2024)?.trialCounts).toEqual(c(0, 1, 2, 0, 1));
   });
 
-  it("loads all of WCM's trials for the baseline row on a unit view under act=trials only", async () => {
+  it("loads all of WCM's trials on a unit view for the All of WCM row, and for the baseline under act=trials", async () => {
     const calls = mock([]);
-    await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=dept:a&from=2021&to=2026")), choices);
-    expect(calls.filter((q) => q.sql.includes("person_clinical_trial"))).toHaveLength(1);
+    const plain = await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=dept:a&from=2021&to=2026")), choices);
+    expect(calls.filter((q) => q.sql.includes("person_clinical_trial"))).toHaveLength(2);
+    expect(plain.page.reference?.trials).toEqual(c(0, 1, 2, 0, 1));
     calls.length = 0;
     const d = await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=dept:a&from=2021&to=2026&act=trials")), choices);
-    expect(calls.filter((q) => q.sql.includes("person_clinical_trial"))).toHaveLength(2);
+    expect(calls.filter((q) => q.sql.includes("person_clinical_trial"))).toHaveLength(3);
     expect(d.trialStages.baseline).toEqual(c(0, 1, 2, 0, 1));
   });
 
@@ -586,13 +589,13 @@ describe("loadPortfolio's grant stages", () => {
     expect(f.grantList.rows[0].names.get("aaa1001")).toBe("aaa1001");
   });
 
-  it("loads all of WCM's grants for the baseline row on a unit view under act=grants only", async () => {
+  it("loads all of WCM's grants on a unit view for the All of WCM row, and for the baseline under act=grants", async () => {
     const calls = mock([]);
     await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=dept:a&from=2018&to=2026")), choices);
-    expect(calls.filter((q) => q.sql.includes("FROM `grant` g"))).toHaveLength(1);
+    expect(calls.filter((q) => q.sql.includes("FROM `grant` g"))).toHaveLength(2);
     calls.length = 0;
     const d = await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=dept:a&from=2018&to=2026&act=grants")), choices);
-    expect(calls.filter((q) => q.sql.includes("FROM `grant` g"))).toHaveLength(2);
+    expect(calls.filter((q) => q.sql.includes("FROM `grant` g"))).toHaveLength(3);
     expect(d.grantStages.baseline).toEqual(c(1, 0, 2, 0, 3));
   });
 
@@ -687,11 +690,14 @@ describe("the nightly tables (etl:translational-portfolio)", () => {
       expect(q.sql).toContain("JOIN translational_portfolio_pub_area a ON a.pmid = u.pmid");
       expect(q.sql).not.toContain("publication_author");
       expect(q.sql).toContain("AND pa.year BETWEEN ? AND ?");
-      expect(q.values).toEqual(expect.arrayContaining([2008, 2009, "postdoc", "area_a"]));
+      expect(q.values).toEqual(expect.arrayContaining([2008, 2009, "postdoc"]));
       // The institution narrows the unit; the all-of-WCM baseline has neither.
       expect(q.values.includes("HSS")).toBe(q.values.includes("N1"));
     }
-    expect(counts.filter((q) => !q.values.includes("N1"))).toHaveLength(1);
+    // The table's All of WCM row drops the area too; every other query keeps it.
+    expect(counts.filter((q) => !q.values.includes("area_a"))).toHaveLength(1);
+    expect(counts.filter((q) => !q.values.includes("area_a") && q.values.includes("N1"))).toHaveLength(0);
+    expect(counts.filter((q) => q.values.includes("area_a") && !q.values.includes("N1"))).toHaveLength(1);
     // The first / senior scope (the Scholars list) keeps its position clause.
     expect(counts.some((q) => q.sql.includes("(pa.is_first = 1 OR pa.is_last = 1)"))).toBe(true);
   });
@@ -708,5 +714,32 @@ describe("the nightly tables (etl:translational-portfolio)", () => {
         expect(q.sql).not.toContain("translational_portfolio_author_pub");
       }
     }
+  });
+});
+
+describe("report 26's page states in the loader (spec M)", () => {
+  it("opens each row's own page on its default tab, and keeps the page alive when the leader or reference loads fail", async () => {
+    const reads = db.read as unknown as Record<string, unknown>;
+    reads.suppression = { findMany: vi.fn(async () => []) };
+    reads.areaSignalTopic = { findMany: vi.fn(async () => []) };
+    reads.scholar = { findMany: vi.fn(async () => []) };
+    // No fieldOverride / department / orgUnitRoleAssignment: the leader load throws.
+    reads.$queryRaw = vi.fn(async (q: { sql?: string; values?: unknown[] }) => {
+      const text = String(q.sql);
+      if (text.includes("FROM `grant` g") || text.includes("person_clinical_trial")) return [];
+      if (!text.includes("UNION ALL")) return [];
+      return [{ k: "center", g: "C9", st: "T0", n: 3n }];
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const choices: PortfolioChoices = { facets: { roleCategories: [], departments: [], centers: [], institutions: [] }, labels: new Map(), areas: [] };
+    const d = await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=center:C1&by=center&rows=all&from=2031&to=2032")), choices);
+    expect(d.page.state).toEqual({ kind: "unit", unit: "center:C1", type: "center" });
+    expect(d.page.leader).toBeNull();
+    const row = d.table.find((r) => r.key === "C9")!;
+    expect(new URLSearchParams(row.href).getAll("unit")).toEqual(["center:C9"]);
+    expect(new URLSearchParams(row.href).has("by")).toBe(false);
+    expect(new URLSearchParams(row.href).has("rows")).toBe(false);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

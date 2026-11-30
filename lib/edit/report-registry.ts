@@ -179,6 +179,10 @@ export type ReportRender = {
   /** The ⋯ menu's own items under a compact header (report 27's export
    *  sheets). Rendered only for a report whose def sets `compactHeader`. */
   menu?: React.ReactNode;
+  /** Under a compact header: the title block in place of the report's name
+   *  and "Report N" (report 26's unit and research-area pages, spec M).
+   *  Omitted → the report's own title. */
+  heading?: React.ReactNode;
   /** Beside the "All reports" link (reports 24 and 25 name each other). */
   related?: React.ReactNode;
   main: React.ReactNode;
