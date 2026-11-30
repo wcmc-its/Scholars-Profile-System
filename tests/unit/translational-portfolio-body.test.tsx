@@ -131,7 +131,7 @@ afterEach(cleanup);
 
 const THREE = [
   ["Publications", "125", "80% have a stage"],
-  ["Clinical trials", "3", "67% have a trial phase"],
+  ["Clinical trials", "3", "67% have a stage"],
   ["Grants", "12", "50% have a stage"],
 ];
 
@@ -198,18 +198,24 @@ describe("report 26's Downstream reach tile", () => {
     );
   });
 
-  it("opens each tile's list in the side panel, every stage for grants and trials", async () => {
+  it("follows the stage pick on every tile: the count, a sub-line that describes it, and the list it opens", async () => {
     const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 3, pageSize: 25 }) }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const { container } = await page({ ...SP, stage: "T2" });
+      // Each sub-line is the picked stage's share of the items with a stage, not how many have one.
+      expect(tiles(container)).toEqual([
+        ["Publications in T2", "20", "20% of publications with a stage"],
+        ["Clinical trials in T2", "1", "50% of clinical trials with a stage"],
+        ["Grants in T2", "2", "33% of grants with a stage"],
+      ]);
       fireEvent.click(within(container).getByTestId("portfolio-tile-trials"));
       const panel = within(document.body).getByTestId("bibliometrics-panel");
-      expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials");
-      expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("3 clinical trials");
+      expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials in T2");
+      expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("1 clinical trial");
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&kind=trials&page=1");
-      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=trials#items`);
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&stage=T2&kind=trials&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&stage=T2&view=trials#items`);
       // Publications keeps the stage pick, as its figure does.
       fireEvent.click(within(container).getByTestId("portfolio-tile-papers"));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -226,6 +232,9 @@ describe("report 26's Downstream reach tile", () => {
     });
     const { container } = await page();
     expect(tiles(container)[2]).toEqual(["Grants", "12", "Stages coming"]);
+    cleanup();
+    // Until then the Grants tile does not follow a stage pick: it would count none.
+    expect(tiles((await page({ ...SP, stage: "T2" })).container)[2]).toEqual(["Grants", "12", "Stages coming"]);
   });
 
   it("leaves the rest of the page as it was", async () => {
@@ -313,7 +322,7 @@ describe("report 26's redesigned page", () => {
     h.access.mockResolvedValue(new Set(["abc1001"]));
     const { container } = await page({ ...SP, area: "area_a", inst: "INST1", by: "dept" });
     const li = within(container).getByTestId("portfolio-scholar");
-    expect(li.textContent).toContain("6 staged papers");
+    expect(li.textContent).toContain("6 staged publications");
     expect(li.textContent).toMatch(/T0–T1–T21T3–45/);
     const link = within(li).getByRole("link", { name: "Example Person 1" });
     // Seeded from the report's years and area; the report's whole state rides in `r` for the way back.
@@ -325,27 +334,36 @@ describe("report 26's redesigned page", () => {
     vi.stubGlobal("fetch", fetchMock);
     fireEvent.click(within(li).getByTestId("portfolio-scholar-papers"));
     const panel = within(document.body).getByTestId("bibliometrics-panel");
-    expect(panel.querySelector("h2")!.textContent).toBe("Example Person 1: staged papers");
-    expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("6 papers");
+    expect(panel.querySelector("h2")!.textContent).toBe("Example Person 1: staged publications");
+    // The drawer is about one scholar: their headshot leads its header.
+    expect(panel.querySelector("h2")!.parentElement!.previousElementSibling).not.toBeNull();
+    expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("6 publications");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const url = new URL(fetchMock.mock.calls[0][0], "http://x");
     expect(url.pathname).toBe("/api/edit/reports/translational-portfolio/items");
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ cwid: "abc1001", area: "area_a", inst: "INST1", kind: "papers", staged: "1", page: "1" });
-    fireEvent.click(within(li).getByRole("button", { name: "Example Person 1: 1 T2 papers" }));
+    fireEvent.click(within(li).getByRole("button", { name: "Example Person 1: 1 T2 publications" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(new URL(fetchMock.mock.calls[1][0], "http://x").searchParams.getAll("stage")).toEqual(["T2"]);
-    expect(within(document.body).getByTestId("bibliometrics-panel").querySelector("h2")!.textContent).toBe("Example Person 1: T2 papers");
+    expect(within(document.body).getByTestId("bibliometrics-panel").querySelector("h2")!.textContent).toBe("Example Person 1: T2 publications");
     vi.unstubAllGlobals();
-    // No count button for a stage with none, no copy icon, no "Translational portfolio" or "Open profile" button.
-    expect(within(li).queryByRole("button", { name: /: 0 T0 papers/ })).toBeNull();
-    expect(within(li).queryByRole("button", { name: "Copy PMID" })).toBeNull();
+    // No count button for a stage with none, no "Translational portfolio" or "Open profile" button.
+    expect(within(li).queryByRole("button", { name: /: 0 T0 publications/ })).toBeNull();
+    // A stage's label never wraps away from its count.
+    expect(within(li).getByRole("button", { name: "Example Person 1: 5 T3–4 publications" }).firstElementChild!.className).toContain("whitespace-nowrap");
     expect(li.textContent).not.toMatch(/Translational portfolio|Open profile/);
-    // Recent papers: closed until the toggle opens them.
+    // Recent publications: closed until the toggle opens them.
     const toggle = within(li).getByTestId("portfolio-scholar-recent-toggle");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const recent = within(li).getByTestId("portfolio-scholar-recent");
     expect(recent.parentElement!.hidden).toBe(true);
+    expect(toggle.textContent).toBe("Recent publications");
+    // A title opens the publication modal; the PMID links to PubMed and copies.
+    const title = within(recent).getByRole("button", { name: "An example paper", hidden: true });
+    expect(title.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(recent.textContent).toContain("PMID 91");
     expect(recent.querySelector("a")!.getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/91/");
+    expect(within(recent).getByRole("button", { name: "Copy PMID", hidden: true })).toBeTruthy();
   });
 
   it("offers a grouped Sort by that keeps the page's state, with the selected-stages and staged-grants options disabled when they can't apply", async () => {
@@ -359,10 +377,10 @@ describe("report 26's redesigned page", () => {
     expect(hidden).toEqual(["unit=dept:N1", "from=2020", "to=2021"]);
     const select = form.querySelector("select")!;
     expect(select.value).toBe("trials");
-    expect([...select.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Papers", "Other activity, counted separately", "Name"]);
+    expect([...select.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Publications", "Other activity, counted separately", "Name"]);
     expect((select.querySelector('option[value="selected"]') as HTMLOptionElement).disabled).toBe(true);
     expect([...select.options].find((o) => o.textContent?.startsWith("Most staged grants"))!.disabled).toBe(true);
-    expect(container.textContent).toContain("the list still includes only scholars with 3 or more staged papers");
+    expect(container.textContent).toContain("the list still includes only scholars with 3 or more staged publications");
     cleanup();
     // A grant in scope has a stage: the option is live (spec L).
     h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
@@ -560,7 +578,7 @@ describe("report 26's grants and clinical trials", () => {
       // A trial year: the trials starting in it, and no Trials tab link (that lists trials active in the year).
       fireEvent.click(within(container).getByTestId("portfolio-mix-trials-2021-T2"));
       panel = within(document.body).getByTestId("bibliometrics-panel");
-      expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials, 2021: Phase 2 and 3 (T2)");
+      expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials, 2021: T2 (Phase 2 and 3)");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
       expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2021&to=2021&stage=T2&kind=trials&start=1&page=1");
       expect(within(panel).queryByTestId("bibliometrics-panel-link")).toBeNull();
@@ -614,7 +632,7 @@ describe("report 26's trial stages", () => {
     const trials = within(panel).getByTestId("portfolio-activity-trials");
     const grants = within(panel).getByTestId("portfolio-activity-grants");
     expect(trials.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 0%, T1 50%, T2 50%, T3–4 0%; stage assigned 67%");
-    expect(within(trials).getByTestId("portfolio-trial-legend").textContent).toBe("Phase 1 50%Phase 2 and 3 50%");
+    expect(within(trials).getByTestId("portfolio-trial-legend").textContent).toBe("T1 (Phase 1) 50%T2 (Phase 2 and 3) 50%");
     // Grants: 6 of the 12 staged (1/2/2/1).
     expect(grants.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 17%, T1 33%, T2 33%, T3–4 17%; stage assigned 50%");
     // No activity switch in the card: the table's "Show" is the only one.
@@ -731,7 +749,7 @@ describe("report 26's grant stages", () => {
   it("says only grants with a research area count under an area filter, beside their stage share", async () => {
     const { container } = await page({ ...SP, area: "area_a" });
     expect(tiles(container).slice(1)).toEqual([
-      ["Clinical trials", "3", "67% have a trial phase. Only trials with a research area"],
+      ["Clinical trials", "3", "67% have a stage. Only trials with a research area"],
       ["Grants", "12", "50% have a stage. Only grants with a research area"],
     ]);
   });
@@ -762,7 +780,7 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
 
   it("has exactly one stage control, which toggles each stage on its own and clears when every stage is picked", async () => {
     const { container } = await page();
-    expect(container.querySelectorAll('[role="group"][aria-label="Stage focus"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[role="group"][aria-label="Filter by stage"]')).toHaveLength(1);
     expect(within(container).queryByTestId("portfolio-stage-focus")).toBeNull();
     expect(within(container).queryByTestId("portfolio-list-stages")).toBeNull();
     const t0 = within(container).getByTestId("portfolio-stage-key-T0");
@@ -845,7 +863,7 @@ describe("report 26's page states (spec M)", () => {
     const head = within(c).getByTestId("portfolio-unit-heading");
     expect(head.querySelector("h1")!.textContent).toBe("Department of Examples");
     expect(head.textContent).toContain("Translational portfolio · Report 26");
-    expect(within(head).getByTestId("portfolio-unit-meta").textContent).toBe("Department · 38 scholars with 3 or more staged papers");
+    expect(within(head).getByTestId("portfolio-unit-meta").textContent).toBe("Department · 38 scholars with 3 or more staged publications");
     const lead = within(head).getByTestId("portfolio-unit-leader");
     expect(lead.textContent).toContain("Chair");
     expect(within(lead).getByRole("link", { name: "Example Chair" }).getAttribute("href")).toMatch(/^\/edit\/scholar\/lead001\/translational-portfolio\?/);
@@ -875,15 +893,15 @@ describe("report 26's page states (spec M)", () => {
     const head = within(c).getByTestId("portfolio-area-heading");
     expect(head.querySelector("h1")!.textContent).toBe("Example area");
     expect(within(head).getByTestId("portfolio-area-meta").textContent).toBe(
-      "Research area · 25 papers · 4 scholars with 3 or more staged papers · assigned by ReCiterAI",
+      "Research area · 25 publications · 4 scholars with 3 or more staged publications · assigned by ReCiterAI",
     );
     const chip = within(head).getByRole("link", { name: /Other area/ });
     expect(chip.textContent).toBe("Other area 61%");
     expect(chip.getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&area=area_b`);
     expect(within(c).getByTestId("portfolio-breadcrumb").textContent).toContain("All of WCM›Research areas›Example area");
-    expect(within(c).getByTestId("portfolio-small-unit").textContent).toBe("Fewer than 50 staged papers; shares are unstable.");
+    expect(within(c).getByTestId("portfolio-small-unit").textContent).toBe("Fewer than 50 staged publications; shares are unstable.");
     expect(c.textContent).toContain("Most active in Example area");
-    expect(c.textContent).toContain("A paper counts in every department of its WCM authors");
+    expect(c.textContent).toContain("A publication counts in every department of its WCM authors");
     const tabs = within(c).getByRole("navigation", { name: "Break down by" });
     expect(within(tabs).getByText("Research areas").getAttribute("aria-disabled")).toBe("true");
   });
@@ -954,7 +972,7 @@ describe("report 26's unit table (spec J6)", () => {
     const { container } = await page();
     const [small, big] = within(container).getAllByTestId("portfolio-table-row");
     expect(small.className).toContain("opacity-60");
-    expect(within(small).getByTestId("portfolio-table-small").textContent).toBe("Fewer than 50 staged papers; shares are unstable");
+    expect(within(small).getByTestId("portfolio-table-small").textContent).toBe("Fewer than 50 staged publications; shares are unstable");
     expect(big.className).not.toContain("opacity-60");
   });
 
@@ -988,5 +1006,88 @@ describe("report 26's unit table (spec J6)", () => {
     expect(navs.indexOf("Break down by")).toBeLessThan(navs.indexOf("Show"));
     const show = within(container).getByRole("navigation", { name: "Show" });
     expect(within(show).getByText("Grants").getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("report 26's UI review fixes", () => {
+  it("states the list's own rule and order under a stage pick, and orders by the pick unless a sort is asked for", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
+    const { container } = await page({ ...SP, stage: "T1" });
+    // The minimum is counted in the picked stage: that is why the list is shorter.
+    expect(container.textContent).toContain("First or senior author, at least 3 T1 publications, most T1 publications first. 1 to 1 of 1.");
+    expect(h.portfolio.mock.calls[0][0].sort).toBe("selected");
+    const select = within(container).getByTestId("portfolio-scholar-sort").querySelector("select")!;
+    expect(select.value).toBe("selected");
+    expect([...select.options].slice(0, 2).map((o) => o.textContent)).toEqual(["Most staged publications", "Most publications in the selected stages"]);
+    cleanup();
+    // Every staged publication stays a choice under a pick.
+    const asked = (await page({ ...SP, stage: "T1", sort: "staged" })).container;
+    expect(asked.textContent).toContain("at least 3 T1 publications, most staged publications first.");
+    cleanup();
+    expect((await page()).container.textContent).toContain("at least 3 staged publications, most staged publications first.");
+  });
+
+  it("keeps the list's tab strip on its own row in every view, and says a publication list's range and order once", async () => {
+    const strip = (c: HTMLElement) => within(c).getByRole("navigation", { name: "List" });
+    const scholars = (await page()).container;
+    const row = strip(scholars).parentElement!;
+    expect(row.parentElement!.id).toBe("items");
+    expect(row.previousElementSibling!.querySelector("h2")).not.toBeNull();
+    cleanup();
+    const pubs = (await page({ ...SP, view: "activities" })).container;
+    expect(strip(pubs).parentElement!.className).toBe(row.className);
+    const items = pubs.querySelector("#items")!;
+    expect(items.textContent).not.toContain("Newest first");
+    // The range (here "No publications match") is the list's own line, not the heading's as well.
+    expect(items.textContent).not.toContain("No publications match");
+    expect(pubs.textContent).toContain("No publications match");
+    expect(within(pubs).getAllByTestId("article-range")).toHaveLength(1);
+  });
+
+  it("labels the stage key as a filter and names a trial's stage with its trial phase", async () => {
+    const { container } = await page();
+    expect(within(container).getByTestId("portfolio-stage-key").firstElementChild!.textContent).toBe("Filter by stage");
+    // The bar sticks under the console bar inside an opaque band of the page's colour.
+    expect(within(container).getByTestId("portfolio-stage-key").parentElement!.className).toMatch(/bg-apollo-page.*sticky.*top-14/);
+    expect(within(container).getByTestId("portfolio-tile-trials").closest("[data-testid='portfolio-tiles'] > *")!.textContent).toContain("67% have a stage");
+  });
+
+  it("draws a picked share inside its segment where it fits, else as a flag on the segment's end", async () => {
+    const pick = async (stage: string) =>
+      within(within((await page({ ...SP, stage })).container.querySelector("[data-testid='portfolio-activity-pubs']") as HTMLElement).getAllByTestId("mix-bar")[0]).getByTestId("mix-bar-pick");
+    // T0 is 40% of the staged: the label sits inside it, ending at its right edge.
+    const inside = await pick("T0");
+    expect([inside.textContent, inside.getAttribute("data-inside"), inside.style.right]).toEqual(["40%", "true", "calc(60% + 6px)"]);
+    cleanup();
+    // T3–4 is 10%: too narrow, so a white flag starts at its end, edged in its colour.
+    const flag = await pick("T3-4");
+    expect([flag.textContent, flag.getAttribute("data-inside"), flag.style.left]).toEqual(["10%", "false", "10%"]);
+    expect(flag.className).toContain("bg-white");
+    expect(flag.style.borderLeft).toContain("3px solid");
+  });
+
+  it("does not repeat an About entry's term or the trial stage rule", async () => {
+    const { container } = await pageWithHeader();
+    const about = within(container).getByTestId("portfolio-about");
+    const def = (term: string) => [...about.querySelectorAll("dt")].find((d) => d.textContent === term)!.nextElementSibling!.textContent!;
+    expect(def("Clinical trials")).toMatch(/^Studies where the scholar is the principal investigator/);
+    expect(def("Clinical trials").match(/stage comes from its/g)).toHaveLength(1);
+    expect(def("Grants")).toMatch(/^Awards where the scholar is PI/);
+  });
+
+  it("does not offer Centers on a center's page, and lists its departments", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, page: { ...DATA.page, state: { kind: "unit", unit: "center:C1", type: "center" } } });
+    const { container } = await page({ unit: "center:C1", from: "2020", to: "2021", by: "center" });
+    const nav = within(container).getByRole("navigation", { name: "Break down by" });
+    const centers = [...nav.children].find((x) => x.textContent!.startsWith("Centers"))!;
+    expect(centers.getAttribute("aria-disabled")).toBe("true");
+    expect(within(nav).getByRole("link", { current: "page" }).textContent).toBe("Departments");
+    expect(h.portfolio.mock.calls[0][0].by).toBe("dept");
+  });
+
+  it("keeps the reach tile's total and share on one line", async () => {
+    h.tile.mockResolvedValue(TILE);
+    const { container } = await page();
+    expect(within(container).getByTestId("portfolio-reach-total").parentElement!.className).toContain("whitespace-nowrap");
   });
 });

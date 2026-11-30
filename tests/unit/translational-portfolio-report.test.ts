@@ -200,6 +200,17 @@ describe("params", () => {
     });
     expect(parsePortfolioParams(new URLSearchParams(portfolioQueryString(p)))).toEqual(p);
   });
+  it("orders the Scholars list by the picked stages unless a sort is asked for", () => {
+    const sort = (q: string) => parsePortfolioParams(new URLSearchParams(q)).sort;
+    const qs = (q: string) => new URLSearchParams(portfolioQueryString(parsePortfolioParams(new URLSearchParams(q)))).get("sort");
+    // The default follows the pick; with no pick it is every staged publication, which is "staged".
+    expect([sort(""), sort("stage=T1"), sort("sort=staged"), sort("sort=nope")]).toEqual(["selected", "selected", "selected", "selected"]);
+    expect([qs(""), qs("stage=T1"), qs("sort=staged")]).toEqual([null, null, null]);
+    // Every staged publication under a pick is its own choice, and stays in the URL.
+    expect(sort("stage=T1&sort=staged")).toBe("staged");
+    expect(qs("stage=T1&sort=staged")).toBe("staged");
+    expect(qs("stage=T1&sort=trials")).toBe("trials");
+  });
   it("keeps primary institutions apart from the unit, and folds report 8's unit=inst: into them", () => {
     const p = parsePortfolioParams(new URLSearchParams("unit=dept:N1&inst=HSS&inst=WCMC-Q&unit=inst:CU GHS&inst=<x>"));
     expect(p.units).toEqual(["dept:N1"]);
@@ -806,15 +817,16 @@ describe("report 26's page states in the loader (spec M)", () => {
       const text = String(q.sql);
       if (text.includes("FROM `grant` g") || text.includes("person_clinical_trial")) return [];
       if (!text.includes("UNION ALL")) return [];
-      return [{ k: "center", g: "C9", st: "T0", n: 3n }];
+      return [{ k: "dept", g: "N9", st: "T0", n: 3n }];
     });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const choices: PortfolioChoices = { facets: { roleCategories: [], departments: [], centers: [], institutions: [] }, labels: new Map(), areas: [] };
+    // A center's page lists its members' departments; `by=center` is not offered there and falls back.
     const d = await loadPortfolio(parsePortfolioParams(new URLSearchParams("unit=center:C1&by=center&rows=all&from=2031&to=2032")), choices);
     expect(d.page.state).toEqual({ kind: "unit", unit: "center:C1", type: "center" });
     expect(d.page.leader).toBeNull();
-    const row = d.table.find((r) => r.key === "C9")!;
-    expect(new URLSearchParams(row.href).getAll("unit")).toEqual(["center:C9"]);
+    const row = d.table.find((r) => r.key === "N9")!;
+    expect(new URLSearchParams(row.href).getAll("unit")).toEqual(["dept:N9"]);
     expect(new URLSearchParams(row.href).has("by")).toBe(false);
     expect(new URLSearchParams(row.href).has("rows")).toBe(false);
     expect(error).toHaveBeenCalled();

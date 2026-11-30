@@ -80,7 +80,8 @@ describe("ScholarCardGrid", () => {
     render(<ScholarCardGrid popover={POPOVER} heading="Scholars in this area" scholars={[scholar(2)]} />);
     const fallback = cardLinks()[0].querySelector("[data-fallback-tone]") as HTMLElement;
     expect(fallback.getAttribute("data-fallback-tone")).toBe("rail");
-    expect(fallback.textContent).toBe("TP");
+    // First and last word of the fixture name "Test Person 2".
+    expect(fallback.textContent).toBe("T2");
     expect(fallback.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["bg-apollo-rail", "text-apollo-bar", "font-serif", "text-[17px]"]),
     );

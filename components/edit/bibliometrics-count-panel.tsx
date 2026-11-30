@@ -26,9 +26,12 @@ import { createPortal } from "react-dom";
 import { Download } from "lucide-react";
 
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
+import { NoStageTag, StageTag } from "@/components/edit/reports/translational-portfolio-parts";
 import { PubJournal, pubTitleProps } from "@/components/publication/pub-html";
-import { usePublicationModal } from "@/components/publication/publication-modal";
+import { PublicationModalProvider, usePublicationModal } from "@/components/publication/publication-modal";
+import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
+import { NO_FOCUS_TOOLTIP } from "@/components/ui/hover-tooltip";
 import { plural } from "@/lib/citations/policy-rollup";
 import type { ScholarInvention } from "@/lib/citations/trials-patents";
 import {
@@ -64,7 +67,13 @@ export type PanelLink = { href: string; label: string };
 type PanelArticle = BibliometricsStagePaper & { nihCitations?: number | null };
 
 /** What one count opens. `key` names the count, so the open one is marked. */
-export type PanelSpec = { key: string; title: string; note: string } & (
+export type PanelSpec = {
+  key: string;
+  title: string;
+  note: string;
+  /** The one scholar the list is about: their headshot leads the header. */
+  who?: { cwid: string; name: string };
+} & (
   | {
       kind: "articles";
       papers: PanelArticle[];
@@ -197,8 +206,13 @@ export function CountPanelProvider({
   const close = React.useCallback(() => {
     setSpec(null);
     // A bar segment is a pointer-only twin of a count (`aria-hidden`): focus stays put.
-    if (trigger.current?.getAttribute("aria-hidden") !== "true") trigger.current?.focus();
+    const el = trigger.current;
     trigger.current = null;
+    if (!el || el.getAttribute("aria-hidden") === "true") return;
+    // Focus goes back to the count without reopening its tooltip.
+    el.setAttribute(NO_FOCUS_TOOLTIP, "");
+    el.focus();
+    el.removeAttribute(NO_FOCUS_TOOLTIP);
   }, []);
   const open = React.useCallback((next: PanelSpec, el: HTMLElement) => {
     trigger.current = el;
@@ -263,11 +277,17 @@ export function CountPanelProvider({
                 className="bg-apollo-surface border-apollo-border fixed inset-0 z-50 flex flex-col shadow-[-10px_0_30px_rgba(0,0,0,0.14)] sm:left-auto sm:w-[540px] sm:max-w-full sm:border-l print:hidden"
               >
                 <div className="border-apollo-border flex items-start justify-between gap-3 border-b px-5 pt-4 pb-2.5">
-                  <div className="min-w-0">
-                    <h2 id={TITLE_ID} className="text-[17px] leading-snug font-semibold">
-                      {spec.title}
-                    </h2>
-                    <p className="text-apollo-ink-2 mt-0.5 text-[13px]">{spec.note}</p>
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    {spec.who ? <HeadshotAvatar cwid={spec.who.cwid} preferredName={spec.who.name} size="roster" /> : null}
+                    <div className="min-w-0">
+                      <h2 id={TITLE_ID} className="text-[17px] leading-snug font-semibold">
+                        {spec.title}
+                      </h2>
+                      {/* A note the title already carries (a year range) is not said twice. */}
+                      {spec.note && !spec.title.includes(spec.note) ? (
+                        <p className="text-apollo-ink-2 mt-0.5 text-[13px]">{spec.note}</p>
+                      ) : null}
+                    </div>
                   </div>
                   <button
                     ref={closeButton}
@@ -809,7 +829,8 @@ function ItemsList({ spec }: { spec: Extract<PanelSpec, { kind: "items" }> }) {
   const more = local ? shown < local.length : !state.loading && !state.failed && !state.done && rows.length < total;
   const onMore = () => (local ? setShown((n) => n + PAGE) : load(state.page + 1));
   return (
-    <>
+    // Report 26's pages have no publication modal of their own: a paper's title opens this one.
+    <PublicationModalProvider>
       {state.failed ? (
         <p className="text-apollo-ink-2 px-5 py-3 text-[13px]" data-testid="portfolio-panel-failed">
           We couldn&rsquo;t load this list just now. Please try again.
@@ -823,27 +844,28 @@ function ItemsList({ spec }: { spec: Extract<PanelSpec, { kind: "items" }> }) {
         ))}
       </Scroller>
       <Footer count={plural(spec.n, spec.noun[0], spec.noun[1])}>{spec.link ? <FooterLink link={spec.link} /> : null}</Footer>
-    </>
+    </PublicationModalProvider>
   );
 }
-
-const STAGE_TAG = "bg-apollo-surface-2 text-apollo-ink rounded px-1.5 py-px text-[11px] font-semibold";
 
 function ItemLine({ row }: { row: PortfolioItemRow }) {
   if (row.kind === "paper")
     return (
       <>
-        {row.href ? (
-          <a href={row.href} target="_blank" rel="noopener noreferrer" {...pubTitleProps(sanitizePubTitle(row.title), `${LINK} text-left`)} />
-        ) : (
-          <span {...pubTitleProps(sanitizePubTitle(row.title), "text-left")} />
-        )}
-        <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+        <PaperTitle pmid={row.id} title={row.title} />
+        <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
           {row.journal ? <PubJournal value={row.journal} /> : null}
           {row.journal ? <span aria-hidden>·</span> : null}
           <span className="tabular-nums">{row.year}</span>
           <span aria-hidden>·</span>
-          <span className={STAGE_TAG}>{row.stage ? row.stage.replace("-", "–") : "No stage"}</span>
+          <span className="tabular-nums">
+            PMID{" "}
+            <a href={`https://pubmed.ncbi.nlm.nih.gov/${row.id}/`} target="_blank" rel="noopener noreferrer" className={LINK}>
+              {row.id}
+            </a>
+            <CopyPmid pmid={row.id} />
+          </span>
+          {row.stage ? <StageTag stage={row.stage} /> : <NoStageTag />}
         </div>
       </>
     );
@@ -856,10 +878,18 @@ function ItemLine({ row }: { row: PortfolioItemRow }) {
       ) : (
         <span className="font-medium">{row.title}</span>
       )}
-      <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+      <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
+        {row.kind === "trial" && row.nct ? (
+          <>
+            <a href={`https://clinicaltrials.gov/study/${row.nct}`} target="_blank" rel="noopener noreferrer" className={`${LINK} tabular-nums`}>
+              {row.nct}
+            </a>
+            {row.meta ? <span aria-hidden>·</span> : null}
+          </>
+        ) : null}
         <span>{row.meta}</span>
         {/* A grant's stage once it has one (spec L): never a "No stage" on every award while staging is pending. */}
-        {row.kind === "grant" && row.stage ? <span className={STAGE_TAG}>{row.stage.replace("-", "–")}</span> : null}
+        {row.kind === "grant" && row.stage ? <StageTag stage={row.stage} /> : null}
       </div>
       {row.people ? <div className="text-[13px]">{row.people}</div> : null}
     </>

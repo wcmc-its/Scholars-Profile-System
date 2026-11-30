@@ -238,9 +238,9 @@ describe("the body", () => {
   it("counts each stage in the one stage key, No stage included, and each button filters the list", async () => {
     const c = await open();
     const key = within(c).getByTestId("scholar-portfolio-stage-key");
-    expect(c.querySelectorAll('[role="group"][aria-label="Stage focus"]')).toHaveLength(1);
+    expect(c.querySelectorAll('[role="group"][aria-label="Filter by stage"]')).toHaveLength(1);
     const btn = (k: string) => within(key).getByTestId(`scholar-portfolio-stage-key-${k}`);
-    expect(["T0", "T1", "T2", "T3-4", "none"].map((k) => btn(k).textContent)).toEqual(["T02", "T10", "T21", "T3–41", "No stage1"]);
+    expect(["T0", "T1", "T2", "T3-4", "none"].map((k) => btn(k).textContent)).toEqual(["T02", "T1–", "T21", "T3–41", "No stage1"]);
     const submits = (b: HTMLElement) =>
       new URLSearchParams([...b.closest("form")!.querySelectorAll<HTMLInputElement>('input[type="hidden"]')].map((i) => [i.name, i.value]));
     expect(btn("T0").closest("form")!.getAttribute("action")).toBe(BASE);
@@ -290,7 +290,7 @@ describe("the body", () => {
     expect(within(none).queryByTestId("scholar-portfolio-unstaged")).toBeNull();
   });
 
-  it("shows each paper's journal, year, role, PMID (no copy icon) and a stage badge that focuses the stage", async () => {
+  it("shows each paper's title (opens the publication modal), journal, year, role, PMID with its copy icon and a stage badge that focuses the stage", async () => {
     const c = await open();
     const [first, second] = within(c).getAllByTestId("scholar-portfolio-paper");
     expect(first.textContent).toContain("Journal of Examples");
@@ -299,7 +299,8 @@ describe("the body", () => {
     expect(within(first).getByRole("link", { name: "90005" }).getAttribute("href")).toBe(
       "https://pubmed.ncbi.nlm.nih.gov/90005/",
     );
-    expect(within(first).queryByRole("button", { name: "Copy PMID" })).toBeNull();
+    expect(within(first).getByRole("button", { name: "Copy PMID" })).toBeTruthy();
+    expect(within(first).getByTestId("bibliometrics-title-90005").getAttribute("aria-haspopup")).toBe("dialog");
     expect(first.textContent).toContain("Clinical trials and efficacy");
     const badge = within(first).getByTestId("paper-stage");
     expect(badge.getAttribute("aria-label")).toMatch(/^Focus the page on /);
@@ -511,6 +512,8 @@ describe("funding and clinical trials", () => {
     fireEvent.click(within(grants).getByTestId("scholar-portfolio-grants-open"));
     const panel = within(document.body).getByTestId("bibliometrics-panel");
     expect(panel.querySelector("h2")!.textContent).toMatch(/: awards$/);
+    // The list is one scholar's: their headshot (or its initials fallback) leads the header.
+    expect(panel.querySelector("[data-headshot-state]")).toBeTruthy();
     const item = within(panel).getByTestId("portfolio-panel-item");
     expect(item.textContent).toContain("Award 5 R01 CA000001-03".replace("Award ", ""));
     expect(item.textContent).toContain("PI");

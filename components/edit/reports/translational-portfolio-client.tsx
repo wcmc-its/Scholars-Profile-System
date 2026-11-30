@@ -248,8 +248,8 @@ export function ScholarLookup({ report }: { report: string }) {
   );
 }
 
-/** A scholar row's "Recent papers" toggle (revision spec J7): the counts line
- *  keeps its place and the papers open under it, inside the row. Closed by
+/** A scholar row's "Recent publications" toggle (revision spec J7): the counts line
+ *  keeps its place and the publications open under it, inside the row. Closed by
  *  default and in print. */
 export function RecentPapersToggle({ line, children }: { line: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -268,7 +268,7 @@ export function RecentPapersToggle({ line, children }: { line: React.ReactNode; 
             className="text-apollo-slate inline-flex items-center gap-0.5 hover:underline"
             data-testid="portfolio-scholar-recent-toggle"
           >
-            Recent papers
+            Recent publications
             <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-180")} />
           </button>
         </span>

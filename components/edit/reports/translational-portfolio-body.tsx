@@ -40,12 +40,13 @@ import Link from "next/link";
 import { Fragment } from "react";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
-import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
+import { CountPanelProvider, PanelCount, PaperTitle } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { ArticleCitationList } from "@/components/edit/reports/article-citation-list";
 import { toCitationRow } from "@/components/edit/reports/article-count-body";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
 import { ScopeLine } from "@/components/edit/reports/downstream-reach-client";
+import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
@@ -57,11 +58,12 @@ import {
   StageDefinitions,
   StageKey,
   StageSwatch,
+  StageTag,
   selectionLabel,
   stageName,
   TipBody,
 } from "@/components/edit/reports/translational-portfolio-parts";
-import { PubTitle } from "@/components/publication/pub-html";
+import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
@@ -139,11 +141,13 @@ const LINK = "text-apollo-slate hover:underline";
 /** The coverage (Stage assigned) bar: greige, never a stage colour. */
 const COVERAGE = "#8a8178";
 
-// The palette lives with the stage key; re-exported for the scholar page and report 27.
-export { STAGE_FILL };
+// The palette and the stage tag live with the stage key; re-exported for the scholar page and report 27.
+export { STAGE_FILL, StageTag };
 
 const code = (s: TranslationalStage) => s.replace("-", "–");
 const pct = (n: number) => `${Math.round(n)}%`;
+/** A rule without its leading "Grants: " label, for a list that already names it. */
+const unlabelled = (rule: string) => ((t) => t.charAt(0).toUpperCase() + t.slice(1))(rule.slice(rule.indexOf(": ") + 2));
 
 function toSearchParams(sp: AdminReportProps["searchParams"]): URLSearchParams {
   const out = new URLSearchParams();
@@ -231,9 +235,12 @@ function ThinBar({ share, color, tick, faded }: { share: number; color: string; 
  * picked: stage order, labels on segments of 7% or more. With a pick: the
  * picked stages move to the left end in stage order, so every bar's pick shares
  * a baseline, and the others fade. A pick that is one unbroken run (T0 + T1)
- * gets one combined label just past the group ("T0 + T1 38%"; the number alone
- * when `named` is off), inside the group near the bar's end; a pick that skips
- * a stage gets none, since its sum describes no part of the spectrum.
+ * gets one combined label ("T0 + T1 38%"; the number alone when `named` is
+ * off); a pick that skips
+ * a stage gets none, since its sum describes no part of the spectrum. The
+ * label is inside the pick where it fits; where it does not, it is a white
+ * flag on the pick's end, edged in the pick's colour, so it never reads as the
+ * faded segment under it.
  */
 function MixBar({
   counts,
@@ -267,8 +274,12 @@ function MixBar({
   // The exact sum, rounded once, as the page's other combined figures are.
   const sum = Math.round(exSum);
   const text = `${named && pick.length > 1 ? `${selectionLabel(pick)} ` : ""}${sum}%`;
-  const inside = exSum > (named && pick.length > 1 ? 72 : 84);
   const last = pick[pick.length - 1];
+  // The label sits inside the pick when the end of it in one ink is wide
+  // enough for the text; else it is a flag on the pick's end.
+  let room = 0;
+  for (let i = pick.length - 1; i >= 0 && STAGE_FILL[pick[i]].ink === STAGE_FILL[last].ink; i--) room += ex[pick[i]];
+  const inside = room >= (named && pick.length > 1 ? 30 : 14);
   return (
     <span className="relative flex gap-0.5 overflow-hidden rounded bg-white" style={{ height }} aria-hidden={segment ? undefined : true} data-testid="mix-bar">
       {order
@@ -302,30 +313,24 @@ function MixBar({
       )}
       {labels && run && (
         <span
-          className="absolute top-1/2 -translate-y-1/2 text-[11.5px] font-bold whitespace-nowrap tabular-nums"
+          className={cn(
+            "pointer-events-none absolute top-1/2 -translate-y-1/2 text-[11.5px] leading-4 font-bold whitespace-nowrap tabular-nums",
+            !inside && "rounded-r-sm bg-white px-1 shadow-sm",
+          )}
           style={
             inside
               ? { right: `calc(${100 - exSum}% + 6px)`, color: STAGE_FILL[last].ink }
-              : { left: `calc(${exSum}% + 6px)`, color: "#1f1f1d" }
+              : exSum > 70
+                ? // No room after the pick: the flag sits on the pick's own end, not cut off by the bar.
+                  { right: `${100 - exSum}%`, color: "#1f1f1d", borderLeft: `3px solid ${STAGE_FILL[last].bg}` }
+                : { left: `${exSum}%`, color: "#1f1f1d", borderLeft: `3px solid ${STAGE_FILL[last].bg}` }
           }
           data-testid="mix-bar-pick"
+          data-inside={inside}
         >
           {text}
         </span>
       )}
-    </span>
-  );
-}
-
-/** A paper's stage as a two-part tag in the stage's colour: code, then name. */
-export function StageTag({ stage }: { stage: TranslationalStage }) {
-  const f = STAGE_FILL[stage];
-  return (
-    <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal" style={{ borderColor: f.bg }}>
-      <span className="px-2 py-px font-semibold" style={{ background: f.bg, color: f.ink }}>
-        {code(stage)}
-      </span>
-      <span className="text-apollo-ink-2 bg-white px-2 py-px">{TRANSLATIONAL_STAGE_LABELS[stage]}</span>
     </span>
   );
 }
@@ -421,7 +426,7 @@ export async function renderTranslationalPortfolioReport({
         {p.view !== "scholars" && <input type="hidden" name="view" value={p.view} />}
         {p.act !== "pubs" && <input type="hidden" name="act" value={p.act} />}
         {p.allRows && <input type="hidden" name="rows" value="all" />}
-        {p.sort !== "staged" && <input type="hidden" name="sort" value={p.sort} />}
+        {p.sort !== "selected" && <input type="hidden" name="sort" value={p.sort} />}
         <div className="border-apollo-rail-border flex flex-col gap-2 border-t px-[18px] py-3" data-testid="portfolio-rail-scholar">
           <span className="text-muted-foreground text-xs font-semibold tracking-[0.08em] uppercase">Scholar</span>
           <span className="text-sm">Open one scholar&rsquo;s portfolio</span>
@@ -456,7 +461,7 @@ export async function renderTranslationalPortfolioReport({
           </div>
         </RailToggleSection>
         <RailToggleSection
-          title="Papers"
+          title="Publications"
           summary={papersSummary}
           changed={p.areas.length > 0 || p.from !== defaults.from || p.to !== defaults.to}
           testId="portfolio-section-papers"
@@ -489,7 +494,7 @@ export async function renderTranslationalPortfolioReport({
             >
               <RailChecklist name="area" roomy options={areaOptions} selected={p.areas} searchPlaceholder="Search research areas…" collapseAfter={8} />
               <p className="text-muted-foreground text-xs">
-                A paper matches if it is in any of the chosen areas. None checked = all. Grants and trials count only once
+                A publication matches if it is in any of the chosen areas. None checked = all. Grants and trials count only once
                 ReciterAI has placed them in an area.
               </p>
               {p.by === "area" && (
@@ -561,7 +566,7 @@ export async function renderTranslationalPortfolioReport({
     counts: StageCounts;
     /** The year rows' counts. */
     yearOf: (y: PortfolioData["byYear"][number]) => StageCounts;
-    /** A segment's name: the stage, or for trials its trial phases. */
+    /** A segment's name: the stage, for trials with its trial phases. */
     segName: (k: TranslationalStage) => string;
     /** No item has a stage yet (grants until spec L): a dashed row, no years. */
     pending: boolean;
@@ -575,13 +580,13 @@ export async function renderTranslationalPortfolioReport({
     trend: mixTrend(
       data.byYear.map((y) => ({ year: y.year, counts: a.yearOf(y) })),
       thisYear,
-      a.k === "trials" ? (k) => PHASE_OF_STAGE[k] : code,
-      a.k === "trials" ? { steady: "Steady by start year", assigned: "with a trial phase" } : { steady: "Steady each year", assigned: "stage assigned" },
+      a.k === "trials" ? (k) => `${code(k)} (${PHASE_OF_STAGE[k]})` : code,
+      { steady: a.k === "trials" ? "Steady by start year" : "Steady each year", assigned: "stage assigned" },
     ),
   });
   const mixActivities: MixActivity[] = [
     mixActivity({ k: "pubs", name: "Publications", kind: "papers", view: "activities", noun: ["publication", "publications"], counts: data.all, yearOf: (y) => y.counts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: wcmBaseline ? data.baseline : null }),
-    mixActivity({ k: "trials", name: "Clinical trials", kind: "trials", view: "trials", noun: ["clinical trial", "clinical trials"], counts: data.trialStages.all, yearOf: (y) => y.trialStarts, segName: (k) => `${PHASE_OF_STAGE[k]} (${code(k)})`, base: null }),
+    mixActivity({ k: "trials", name: "Clinical trials", kind: "trials", view: "trials", noun: ["clinical trial", "clinical trials"], counts: data.trialStages.all, yearOf: (y) => y.trialStarts, segName: (k) => `${code(k)} (${PHASE_OF_STAGE[k]})`, base: null }),
     mixActivity({ k: "grants", name: "Grants", kind: "grants", view: "grants", noun: ["grant", "grants"], counts: data.grantStages.all, yearOf: (y) => y.grantCounts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: null }),
   ];
   /** One row of Stage mix: the activity (`y` null) or one of its years. */
@@ -668,7 +673,7 @@ export async function renderTranslationalPortfolioReport({
           )}
         </span>
         <span role="cell" className="max-sm:hidden">
-          <HoverTooltip text={`${a.name}, ${when}: ${n > 0 ? pct(cov) : "none"} have a ${a.k === "trials" ? "trial phase" : "stage"}`}>
+          <HoverTooltip text={`${a.name}, ${when}: ${n > 0 ? pct(cov) : "none"} have a stage`}>
             <span tabIndex={0} className="flex items-center gap-2.5 rounded-sm">
               <span className="bg-apollo-surface-2 h-1.5 grow rounded-[3px]" aria-hidden>
                 <span className="block h-1.5 rounded-[3px]" style={{ width: `${cov}%`, background: COVERAGE }} />
@@ -798,12 +803,15 @@ export async function renderTranslationalPortfolioReport({
     for (const s of p.stages) q.append("translationalStage", s);
     return `/search?${q}`;
   })();
+  // The list's rule as the code applies it (`rankScholars`): the minimum is
+  // counted in the picked stages, so a pick shortens the list.
+  const counted = `${hasSel ? stagesLabel(p.stages) : "staged"} publications`;
   const scholarOrder = {
-    staged: "most staged papers first",
-    selected: hasSel ? `most ${stagesLabel(p.stages)} papers first` : "most staged papers first",
-    trials: `most clinical trials first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
-    grants: `most grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
-    sgrants: `most staged grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
+    staged: "most staged publications first",
+    selected: `most ${counted} first`,
+    trials: `most clinical trials first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${counted}`,
+    grants: `most grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${counted}`,
+    sgrants: `most staged grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${counted}`,
     name: "by surname",
   }[p.sort];
   // Policy: a scholar list over the export cap is never printed (the spreadsheet omits it too).
@@ -864,10 +872,10 @@ export async function renderTranslationalPortfolioReport({
       </nav>
     ) : undefined;
   const nScholars = data.page.scholarCount;
-  const scholarsLine = `${nScholars.toLocaleString()} scholar${nScholars === 1 ? "" : "s"} with ${MIN_SCHOLAR_ACTIVITIES} or more staged papers`;
+  const scholarsLine = `${nScholars.toLocaleString()} scholar${nScholars === 1 ? "" : "s"} with ${MIN_SCHOLAR_ACTIVITIES} or more staged publications`;
   const caution = small && (
     <p className="m-0 text-[13px] text-[#8a5a00] dark:text-[#e3b866]" data-testid="portfolio-small-unit">
-      Fewer than {MIN_STABLE_STAGED} staged papers; shares are unstable.
+      Fewer than {MIN_STABLE_STAGED} staged publications; shares are unstable.
     </p>
   );
   const heading =
@@ -911,16 +919,16 @@ export async function renderTranslationalPortfolioReport({
         <span className={EYEBROW}>Translational portfolio · Report 26</span>
         <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{areaLabel.get(st.area) ?? st.area}</h1>
         <span className="text-muted-foreground text-[13.5px]" data-testid="portfolio-area-meta">
-          Research area · {countsTotal(data.all).toLocaleString()} papers · {scholarsLine} · assigned by ReCiterAI
+          Research area · {countsTotal(data.all).toLocaleString()} publications · {scholarsLine} · assigned by ReCiterAI
         </span>
         {data.page.overlap.length > 0 && (
           <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px]" data-testid="portfolio-area-overlap">
-            <span className="text-muted-foreground mr-1">Papers here are often also in</span>
+            <span className="text-muted-foreground mr-1">Publications here are often also in</span>
             {data.page.overlap.map((o) => (
               <Link
                 key={o.id}
                 href={pageHref({ areas: [o.id] })}
-                title={`${o.share}% of this area's papers are also in ${o.label}. Open its page.`}
+                title={`${o.share}% of this area's publications are also in ${o.label}. Open its page.`}
                 className="bg-apollo-surface-2 hover:border-apollo-slate hover:text-apollo-slate inline-flex min-h-7 items-center gap-1 rounded-full border border-transparent px-2.5"
               >
                 {o.label} <b className="text-apollo-slate font-semibold tabular-nums">{o.share}%</b>
@@ -951,21 +959,22 @@ export async function renderTranslationalPortfolioReport({
               "Stages",
               <>
                 Assigned by ReCiterAI from each abstract or summary; nobody reviews them by hand. A stage counts only when the model
-                was not unsure, so low-confidence and out-of-spectrum papers have no stage. Corrections are made in ReCiter.{" "}
+                was not unsure, so low-confidence and out-of-spectrum publications have no stage. Corrections are made in ReCiter.{" "}
                 <a href={methodologyHref("translationalStage")} className={cn(LINK, "print:hidden")}>
                   How stages are defined
                 </a>
               </>,
             ],
-            ["Clinical trials", `${TRIAL_RULE} ${TRIAL_STAGE_RULE}`],
-            ["Grants", `${GRANT_RULE} ${GRANT_STAGE_RULE}`],
+            // The entry's own term is the label, and the stage rule says where a trial's stage comes from.
+            ["Clinical trials", `${unlabelled(TRIAL_RULE).replace(/ Its stage [^.]*\.$/, "")} ${TRIAL_STAGE_RULE}`],
+            ["Grants", `${unlabelled(GRANT_RULE)} ${GRANT_STAGE_RULE}`],
             [
               "Counting",
               `${COUNTING_RULE} Shares are among items with a stage, so each row adds up to 100%; Stage assigned shows how many have one. ${ACTIVITY_AREA_RULE}`,
             ],
             [
               "Research areas",
-              "Assigned to papers by ReCiterAI. A paper can be in several areas, so areas overlap and their counts don't add up to the total. An area's page counts the departments of the area's WCM authors the same way.",
+              "Assigned to publications by ReCiterAI. A publication can be in several areas, so areas overlap and their counts don't add up to the total. An area's page counts the departments of the area's WCM authors the same way.",
             ],
             [
               "Units",
@@ -983,6 +992,8 @@ export async function renderTranslationalPortfolioReport({
     main: (
       <div className="[print-color-adjust:exact]" data-testid="portfolio-report">
         <ScrollToHash />
+        {/* A publication's title opens the publication modal, as elsewhere in the console. */}
+        <PublicationModalProvider>
         <CountPanelProvider query={portfolioQueryString({ ...p, page: 1 })} articles={{}}>
         <ReportLayout rail={rail}>
           <div className="flex min-w-0 flex-col gap-6">
@@ -1007,39 +1018,62 @@ export async function renderTranslationalPortfolioReport({
             </div>
 
             {/* Summary tiles (spec J3): each figure opens its list in the side panel. */}
-            <section id="portfolio-summary" aria-label="Summary" className="scroll-mt-32 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="portfolio-tiles">
+            <section id="portfolio-summary" aria-label="Summary" className="grid scroll-mt-36 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="portfolio-tiles">
               {(
                 [
                   {
                     kind: "papers",
-                    label: hasSel ? `Publications in ${stagesLabel(p.stages)}` : "Publications",
-                    n: hasSel ? countsIn(data.all, p.stages) : total,
+                    name: "Publications",
+                    n: total,
                     noun: ["publication", "publications"],
-                    sub: `${pct(stageAssignedShare(data.all))} have a stage`,
+                    counts: data.all,
+                    // Every tile follows the stage pick; grants only once a grant in scope has a stage (spec L).
+                    follows: true,
+                    none: "No publications have a stage",
+                    tail: "",
                     about: "Research articles with a WCM author in scope.",
                     view: "activities",
                   },
                   {
                     kind: "trials",
-                    label: "Clinical trials",
+                    name: "Clinical trials",
                     n: data.trials,
                     noun: ["clinical trial", "clinical trials"],
-                    sub: `${pct(stageAssignedShare(data.trialStages.all))} have a trial phase${p.areas.length > 0 ? ". Only trials with a research area" : ""}`,
+                    counts: data.trialStages.all,
+                    follows: true,
+                    none: "No clinical trials have a stage",
+                    tail: p.areas.length > 0 ? ". Only trials with a research area" : "",
                     about: "Trials active in these years; a trial's stage comes from its trial phase.",
                     view: "trials",
                   },
                   {
                     kind: "grants",
-                    label: "Grants",
+                    name: "Grants",
                     n: data.grants,
                     noun: ["grant", "grants"],
-                    // Spec L: "Stages coming" until a grant in scope has a stage.
-                    sub: `${stageAssignedShare(data.grantStages.all) > 0 ? `${pct(stageAssignedShare(data.grantStages.all))} have a stage` : "Stages coming"}${p.areas.length > 0 ? ". Only grants with a research area" : ""}`,
+                    counts: data.grantStages.all,
+                    follows: grantStaged,
+                    none: "Stages coming",
+                    tail: p.areas.length > 0 ? ". Only grants with a research area" : "",
                     about: "Active in these years, as PI, Co-PI or subaward PI.",
                     view: "grants",
                   },
                 ] as const
-              ).map((t) => (
+              )
+                .map((t) => {
+                  const sel = hasSel && t.follows;
+                  const staged = stagedTotal(t.counts);
+                  const n = sel ? countsIn(t.counts, p.stages) : t.n;
+                  // The sub-line describes the number above it: the picked stages' share of the staged, else how many have a stage.
+                  const sub =
+                    staged === 0
+                      ? t.none
+                      : sel
+                        ? `${pct((n / staged) * 100)} of ${t.noun[1]} with a stage`
+                        : `${pct(stageAssignedShare(t.counts))} have a stage`;
+                  return { ...t, n, sub: `${sub}${t.tail}`, label: sel ? `${t.name} in ${stagesLabel(p.stages)}` : t.name, stages: sel ? {} : { stages: [] } };
+                })
+                .map((t) => (
                 <Tile
                   key={t.kind}
                   label={t.label}
@@ -1051,7 +1085,7 @@ export async function renderTranslationalPortfolioReport({
                     >
                       <PanelCount
                         n={t.n}
-                        className="text-foreground"
+                        className=""
                         label={`${t.n.toLocaleString()} ${t.n === 1 ? t.noun[0] : t.noun[1]}, ${yearsLabel}`}
                         testId={`portfolio-tile-${t.kind}`}
                         spec={{
@@ -1061,8 +1095,8 @@ export async function renderTranslationalPortfolioReport({
                           kind: "items",
                           n: t.n,
                           noun: [t.noun[0], t.noun[1]],
-                          url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, ...(t.kind === "papers" ? {} : { stages: [] }) })}&kind=${t.kind}`,
-                          link: { href: href({ view: t.view, ...(t.kind === "papers" ? {} : { stages: [] }) }, "#items"), label: `Open the ${t.noun[1]} list` },
+                          url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, ...t.stages })}&kind=${t.kind}`,
+                          link: { href: href({ view: t.view, ...t.stages }, "#items"), label: `Open the ${t.noun[1]} list` },
                         }}
                       />
                     </HoverTooltip>
@@ -1087,7 +1121,7 @@ export async function renderTranslationalPortfolioReport({
                               : []),
                             // Report 27's default person type (Paul, 2026-11-30); the page's own counts take everyone.
                             ...(reach.fullTimeFaculty ? ["Full-time faculty only, as in the Downstream reach report; pick a person type to count others."] : []),
-                            "Counted as in the Downstream reach report; citing work by a paper's own authors is not counted.",
+                            "Counted as in the Downstream reach report; citing work by a publication's own authors is not counted.",
                           ]}
                           action="Click for the list in the Downstream reach report"
                         />
@@ -1102,7 +1136,7 @@ export async function renderTranslationalPortfolioReport({
                         >
                           {reach.cited.toLocaleString()}
                         </Link>{" "}
-                        <span className="text-muted-foreground text-lg font-normal">
+                        <span className="text-muted-foreground text-lg font-normal whitespace-nowrap">
                           of{" "}
                           <Link
                             href={reach.totalHref}
@@ -1151,7 +1185,7 @@ export async function renderTranslationalPortfolioReport({
             </section>
 
             {/* Stage mix (spec J4): one card, an activity per row, its years under it. */}
-            <section id="activity" aria-labelledby="activity-h" className="bg-apollo-surface border-apollo-border flex scroll-mt-24 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid" data-testid="portfolio-by-activity">
+            <section id="activity" aria-labelledby="activity-h" className="bg-apollo-surface border-apollo-border flex scroll-mt-36 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid" data-testid="portfolio-by-activity">
               <div className="flex flex-col gap-1">
                 <h2 id="activity-h" className={H2}>
                   Stage mix, {yearsLabel}
@@ -1181,7 +1215,7 @@ export async function renderTranslationalPortfolioReport({
                         {TRANSLATIONAL_STAGES.filter((k) => a.counts[k] > 0).map((k) => (
                           <span key={k} className="inline-flex items-center gap-1.5">
                             <StageSwatch k={k} />
-                            {PHASE_OF_STAGE[k]} {stagedShares(a.counts)[k]}%
+                            {code(k)} ({PHASE_OF_STAGE[k]}) {stagedShares(a.counts)[k]}%
                           </span>
                         ))}
                       </span>
@@ -1192,9 +1226,9 @@ export async function renderTranslationalPortfolioReport({
             </section>
 
             {/* The unit / research area table (spec J6): one stacked bar per row, the page's scope pinned. */}
-            <ReportCard className="flex scroll-mt-24 flex-col gap-3 px-6 py-5 sm:px-6 sm:py-5">
+            <ReportCard className="flex scroll-mt-36 flex-col gap-3 px-6 py-5 sm:px-6 sm:py-5">
               <div className="flex flex-col gap-2">
-                <h2 className={cn(H2, "scroll-mt-24")} id="units">
+                <h2 className={cn(H2, "scroll-mt-36")} id="units">
                   By {tab.head === "Center or institute" ? "center" : tab.head.toLowerCase()}
                 </h2>
                 {/* The unit switch first: it decides what the rows are. */}
@@ -1226,7 +1260,7 @@ export async function renderTranslationalPortfolioReport({
                   {p.by === "center" && " Center activities also count toward their members' departments, so rows here overlap."}
                   {state.kind === "area" &&
                     p.by !== "area" &&
-                    " A paper counts in every department of its WCM authors, so rows can add up to more than the area's total."}
+                    " A publication counts in every department of its WCM authors, so rows can add up to more than the area's total."}
                 </span>
               </div>
               {(run || (p.by === "area" && pubsAct)) && (
@@ -1258,7 +1292,7 @@ export async function renderTranslationalPortfolioReport({
                       {sortHead("pubs", "w-[100px] text-right")}
                       {sortHead("grants", "w-[72px] text-right")}
                       {sortHead("trials", "w-[76px] text-right")}
-                      <th scope="col" aria-sort={sortedBy === "stage" ? "descending" : undefined} className="w-[36%] px-2.5 py-2.5 font-medium tracking-[0.03em] whitespace-nowrap uppercase">
+                      <th scope="col" aria-sort={sortedBy === "stage" ? "descending" : undefined} className="w-[34%] px-2.5 py-2.5 font-medium tracking-[0.03em] whitespace-nowrap uppercase">
                         Stage mix
                         {sortedBy === "stage" ? (
                           <span className="text-foreground font-semibold normal-case"> · sorted by {stagesLabel(p.stages)}</span>
@@ -1271,7 +1305,7 @@ export async function renderTranslationalPortfolioReport({
                           </>
                         ) : null}
                       </th>
-                      {sortHead("assigned", "w-[108px]")}
+                      {sortHead("assigned", "w-[140px]")}
                     </tr>
                   </thead>
                   <tbody className="max-[860px]:block">
@@ -1342,7 +1376,7 @@ export async function renderTranslationalPortfolioReport({
                               ))}
                             {small && (
                               <span className="text-muted-foreground block text-xs" data-testid="portfolio-table-small">
-                                Fewer than {SMALL_UNIT_STAGED} staged papers; shares are unstable
+                                Fewer than {SMALL_UNIT_STAGED} staged publications; shares are unstable
                               </span>
                             )}
                             {pubsAct && r.gaps.length > 0 && (
@@ -1441,8 +1475,9 @@ export async function renderTranslationalPortfolioReport({
             </ReportCard>
 
             {/* The list. */}
-            <ReportCard className="flex scroll-mt-24 flex-col gap-1 px-6 py-5 sm:px-6 sm:py-5">
-              <div id="items" className="mb-2 flex scroll-mt-24 flex-wrap items-center justify-between gap-3">
+            <ReportCard className="flex scroll-mt-36 flex-col gap-1 px-6 py-5 sm:px-6 sm:py-5">
+              {/* The heading, then the tab strip on its own row: it keeps its place from one tab to the next. */}
+              <div id="items" className="mb-2 flex scroll-mt-36 flex-col gap-3">
                 <div className="flex flex-col gap-1">
                   <h2 className={H2}>
                     {p.view === "scholars"
@@ -1455,15 +1490,16 @@ export async function renderTranslationalPortfolioReport({
                   </h2>
                   <span className="text-muted-foreground text-[13px]">
                     {p.view === "scholars"
-                      ? `First or senior author, at least ${MIN_SCHOLAR_ACTIVITIES} staged publications, ${scholarOrder}. ${rangeLabel}.`
+                      ? `First or senior author, at least ${MIN_SCHOLAR_ACTIVITIES} ${counted}, ${scholarOrder}. ${rangeLabel}.`
                       : p.view === "activities"
-                        ? `Newest first. ${rangeLabel}.`
+                        ? // The list below states its own range and order.
+                          `Research articles with a WCM author in scope, ${yearsLabel}.`
                         : p.view === "grants"
                           ? `Newest first, active ${yearsLabel}, staged from the abstract. ${rangeLabel}.`
                           : `Newest first, active ${yearsLabel}, staged by trial phase. ${rangeLabel}.`}
                   </span>
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   <Segmented
                     label="List"
                     items={[
@@ -1473,19 +1509,20 @@ export async function renderTranslationalPortfolioReport({
                       { key: "trials", label: "Trials", href: href({ view: "trials" }, "#items"), on: p.view === "trials" },
                     ]}
                   />
+                  <div className="flex flex-wrap items-center gap-4">
                   {p.view === "scholars" && (
                     <AutoSubmitForm action={`${basePath}#items`} className="group flex items-center gap-2 print:hidden" data-testid="portfolio-scholar-sort">
-                      {[...new URLSearchParams(portfolioQueryString({ ...p, sort: "staged", page: 1 }))].map(([k, v], i) => (
+                      {[...new URLSearchParams(portfolioQueryString({ ...p, sort: "selected", page: 1 }))].map(([k, v], i) => (
                         <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
                       ))}
                       <label htmlFor="portfolio-sort" className="text-muted-foreground text-[13px] whitespace-nowrap">
                         Sort by
                       </label>
                       <select id="portfolio-sort" name="sort" defaultValue={p.sort === "selected" && !hasSel ? "staged" : p.sort} className={SELECT}>
-                        <optgroup label="Papers">
-                          <option value="staged">Most staged papers</option>
+                        <optgroup label="Publications">
+                          <option value="staged">Most staged publications</option>
                           <option value="selected" disabled={!hasSel}>
-                            Most papers in the selected stages
+                            Most publications in the selected stages
                           </option>
                         </optgroup>
                         <optgroup label="Other activity, counted separately">
@@ -1513,6 +1550,7 @@ export async function renderTranslationalPortfolioReport({
                       Open in Scholars search
                     </a>
                   )}
+                  </div>
                 </div>
               </div>
 
@@ -1533,6 +1571,7 @@ export async function renderTranslationalPortfolioReport({
                 <ArticleCitationList
                   rows={articles.map((a) => ({ ...toCitationRow(a), stage: a.stage, stageConfidence: a.stageConfidence }))}
                   rangeLabel={rangeLabel}
+                  modal
                 />
               ) : (
                 <div data-testid="portfolio-scholars">
@@ -1543,7 +1582,7 @@ export async function renderTranslationalPortfolioReport({
                   )}
                   {data.scholars.rows.length === 0 ? (
                     <p className="text-muted-foreground border-apollo-border border-t py-4">
-                      No scholars have {MIN_SCHOLAR_ACTIVITIES} or more first- or senior-author publications for this combination.
+                      No scholars have {MIN_SCHOLAR_ACTIVITIES} or more first- or senior-author {counted} for this combination.
                     </p>
                   ) : (
                     <ul className={cn("m-0 list-none p-0", !printScholars && "print:hidden")}>
@@ -1598,6 +1637,7 @@ export async function renderTranslationalPortfolioReport({
           </div>
         </ReportLayout>
         </CountPanelProvider>
+        </PublicationModalProvider>
       </div>
     ),
   };
@@ -1689,14 +1729,21 @@ function ReferenceRow({
   );
 }
 
-/** One recent paper in a scholar row: title, year, stage (spec J7; no PMID, no copy icon). */
+/** One recent publication in a scholar row: the title (opens the publication modal), year, PMID with its copy icon, stage. */
 function WorkItem({ w }: { w: RecentWork }) {
   return (
     <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] leading-[1.45]">
-      <a href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`} target="_blank" rel="noopener noreferrer" className="text-foreground min-w-0 hover:underline">
-        <PubTitle value={w.title.trim().replace(/\.+$/, "")} />
-      </a>
+      <span className="min-w-0">
+        <PaperTitle pmid={w.pmid} title={w.title.trim().replace(/\.+$/, "")} />
+      </span>
       <span className="text-muted-foreground text-xs tabular-nums">{w.year}</span>
+      <span className="text-muted-foreground text-xs tabular-nums">
+        PMID{" "}
+        <a href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`} target="_blank" rel="noopener noreferrer" className={LINK}>
+          {w.pmid}
+        </a>
+        <CopyPmid pmid={w.pmid} />
+      </span>
       <StageTag stage={w.stage} />
     </li>
   );
@@ -1713,9 +1760,9 @@ function GapTag() {
 
 /**
  * A compact scholar row (revision spec J7): headshot, name (opens the
- * portfolio), title and department, the counts line with the "Recent papers"
- * toggle; on the right the stage bar and the four stage counts. A stage's
- * segment or count opens the scholar's papers at that stage, where this
+ * portfolio), title and department, the counts line with the "Recent
+ * publications" toggle; on the right the stage bar and the four stage counts. A stage's
+ * segment or count opens the scholar's publications at that stage, where this
  * viewer may open the portfolio.
  */
 function ScholarRow({
@@ -1737,12 +1784,13 @@ function ScholarRow({
   note: string;
 }) {
   const ex = exactStagedShares(s.counts);
-  const papersLabel = hasSel ? `${stagesLabel(stages)} papers` : "staged papers";
+  const papersLabel = hasSel ? `${stagesLabel(stages)} publications` : "staged publications";
+  const PUBS: [string, string] = ["publication", "publications"];
   /** The panel list behind one of this row's counts. */
   const spec = (key: string, title: string, n: number, noun: [string, string], url: string) =>
-    ({ key: `scholar-${s.cwid}-${key}`, title: `${s.name}: ${title}`, note, kind: "items", n, noun, url, link: portfolioHref ? { href: portfolioHref, label: "Open their translational portfolio" } : null }) as const;
+    ({ key: `scholar-${s.cwid}-${key}`, title: `${s.name}: ${title}`, who: { cwid: s.cwid, name: s.name }, note, kind: "items", n, noun, url, link: portfolioHref ? { href: portfolioHref, label: "Open their translational portfolio" } : null }) as const;
   const stageSpec = (k: TranslationalStage) =>
-    spec(`stage-${k}`, `${code(k)} papers`, s.counts[k], ["paper", "papers"], `${ITEMS_PATH}?${itemsQs({ stages: [k] })}&kind=papers`);
+    spec(`stage-${k}`, `${code(k)} publications`, s.counts[k], PUBS, `${ITEMS_PATH}?${itemsQs({ stages: [k] })}&kind=papers`);
   const tip = (title: string, line: string) => <TipBody title={s.name} lines={[line]} action={title} />;
   const line = (
     <>
@@ -1752,7 +1800,7 @@ function ScholarRow({
             n={s.n}
             unit={papersLabel}
             testId="portfolio-scholar-papers"
-            spec={spec("papers", papersLabel, s.n, ["paper", "papers"], `${ITEMS_PATH}?${itemsQs({})}&kind=papers&staged=1`)}
+            spec={spec("papers", papersLabel, s.n, PUBS, `${ITEMS_PATH}?${itemsQs({})}&kind=papers&staged=1`)}
           />
         </HoverTooltip>
       ) : (
@@ -1771,7 +1819,7 @@ function ScholarRow({
           n > 0 ? (
             <span key={k}>
               {" · "}
-              <HoverTooltip text={`${s.name}: ${n} ${n === 1 ? one : many}`} body={tip("Click for the list", `${n.toLocaleString()} ${n === 1 ? one : many}, counted apart from papers`)}>
+              <HoverTooltip text={`${s.name}: ${n} ${n === 1 ? one : many}`} body={tip("Click for the list", `${n.toLocaleString()} ${n === 1 ? one : many}, counted apart from publications`)}>
                 <PanelCount
                   n={n}
                   unit={n === 1 ? one : many}
@@ -1786,7 +1834,7 @@ function ScholarRow({
   );
   return (
     <li
-      className="border-apollo-border grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-2 border-t py-3 md:grid-cols-[40px_minmax(0,1fr)_minmax(200px,280px)] md:gap-x-6 print:break-inside-avoid"
+      className="border-apollo-border grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-2 border-t py-3 md:grid-cols-[40px_minmax(0,1fr)_320px] md:gap-x-6 print:break-inside-avoid"
       data-testid="portfolio-scholar"
     >
       <HeadshotAvatar cwid={s.cwid} preferredName={s.name} size="roster" />
@@ -1825,7 +1873,7 @@ function ScholarRow({
         >
           {TRANSLATIONAL_STAGES.filter((k) => s.counts[k] > 0).map((k) => {
             const faded = hasSel && !stages.includes(k) && "opacity-35";
-            const tipLine = `${stageName(k)}: ${s.counts[k].toLocaleString()} of ${countsIn(s.counts, TRANSLATIONAL_STAGES).toLocaleString()} staged papers`;
+            const tipLine = `${stageName(k)}: ${s.counts[k].toLocaleString()} of ${countsIn(s.counts, TRANSLATIONAL_STAGES).toLocaleString()} staged publications`;
             return portfolioHref ? (
               // The segment repeats the count below it: out of the tab order, hidden from readers.
               <HoverTooltip key={k} text={`${s.name}, ${tipLine}`} body={tip("Click for the list", tipLine)} triggerClassName="block h-full" triggerStyle={{ width: `${ex[k]}%` }}>
@@ -1836,19 +1884,20 @@ function ScholarRow({
             );
           })}
         </span>
-        <span className="grid grid-cols-4 gap-2">
+        {/* Four equal cells, so each stage's count lines up down the list; a cell never wraps. */}
+        <span className="grid grid-cols-4 gap-x-2">
           {TRANSLATIONAL_STAGES.map((k) => {
             const n = s.counts[k];
             const body = (
-              <span className="inline-flex items-center gap-1 text-xs">
-                <span className={cn("size-2 rounded-[2px]", n === 0 && "opacity-40")} style={{ background: STAGE_FILL[k].bg }} />
+              <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap">
+                <span className={cn("size-2 shrink-0 rounded-[2px]", n === 0 && "opacity-40")} style={{ background: STAGE_FILL[k].bg }} />
                 <span className="text-muted-foreground">{code(k)}</span>
-                <span className={cn("tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
+                <span className={cn("ml-1 tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
               </span>
             );
             return portfolioHref && n > 0 ? (
-              <HoverTooltip key={k} text={`${s.name}: ${n} ${code(k)} papers`} body={tip("Click for the list", `${stageName(k)}: ${n.toLocaleString()} papers`)}>
-                <PanelCount n={n} label={`${s.name}: ${n} ${code(k)} papers`} spec={stageSpec(k)} className="no-underline hover:underline">
+              <HoverTooltip key={k} text={`${s.name}: ${n} ${code(k)} publications`} body={tip("Click for the list", `${stageName(k)}: ${n.toLocaleString()} publications`)}>
+                <PanelCount n={n} label={`${s.name}: ${n} ${code(k)} publications`} spec={stageSpec(k)} className="no-underline hover:underline">
                   {body}
                 </PanelCount>
               </HoverTooltip>

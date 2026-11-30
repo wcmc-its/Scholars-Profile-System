@@ -105,6 +105,28 @@ export function StageSwatch({ k, className }: { k: StageBucket; className?: stri
   );
 }
 
+/** A stage as a two-part pill in the stage's colour: code, then name. */
+export function StageTag({ stage }: { stage: Exclude<StageBucket, "none"> }) {
+  const f = STAGE_FILL[stage];
+  return (
+    <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal" style={{ borderColor: f.bg }}>
+      <span className="px-2 py-px font-semibold" style={{ background: f.bg, color: f.ink }}>
+        {stageCode(stage)}
+      </span>
+      <span className="text-apollo-ink-2 bg-white px-2 py-px">{TRANSLATIONAL_STAGE_LABELS[stage]}</span>
+    </span>
+  );
+}
+
+/** The No stage pill: outlined, no fill. */
+export function NoStageTag() {
+  return (
+    <span className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal" style={{ borderColor: "#b8afa6" }}>
+      {NO_STAGE_LABEL}
+    </span>
+  );
+}
+
 export function StageKey({
   selected,
   withNone = false,
@@ -131,14 +153,17 @@ export function StageKey({
   const tStages = TRANSLATIONAL_STAGES.filter((k) => sel.includes(k));
   const gap = tStages.length > 1 && !isAdjacentRun(tStages, TRANSLATIONAL_STAGES);
   return (
+    // The band behind the bar is the page's own colour and starts at the
+    // console bar's lower edge (h-14), so nothing scrolls into view above it.
+    <div className="bg-apollo-page sticky top-14 z-20 -my-2 py-2 print:static">
     <div
       role="group"
-      aria-label="Stage focus"
-      className="bg-apollo-surface border-apollo-border sticky top-16 z-20 flex flex-wrap items-center gap-1.5 rounded-[10px] border px-2.5 py-2 print:static"
+      aria-label="Filter by stage"
+      className="bg-apollo-surface border-apollo-border flex flex-wrap items-center gap-1.5 rounded-[10px] border px-2.5 py-2"
       data-keep-scroll
       data-testid={testId}
     >
-      <span className="text-muted-foreground mr-1 text-[13px]">Stage</span>
+      <span className="text-muted-foreground mr-1 text-[13px]">Filter by stage</span>
       {keys.map((k) => {
         const on = sel.includes(k);
         const n = counts?.[k];
@@ -169,7 +194,7 @@ export function StageKey({
             >
               <StageSwatch k={k} />
               {stageCode(k)}
-              {n !== undefined && <span className="text-apollo-slate font-semibold tabular-nums">{n.toLocaleString()}</span>}
+              {n !== undefined && <span className="text-apollo-slate font-semibold tabular-nums">{n > 0 ? n.toLocaleString() : "–"}</span>}
             </QueryButton>
           </HoverTooltip>
         );
@@ -186,6 +211,7 @@ export function StageKey({
           </QueryButton>
         </span>
       )}
+    </div>
     </div>
   );
 }
@@ -231,7 +257,7 @@ export function AboutDisclosure({
   );
   return (
     <>
-      <details id="about" className="mt-1.5 scroll-mt-24 text-[13px] print:hidden" data-testid={testId}>
+      <details id="about" className="mt-1.5 scroll-mt-36 text-[13px] print:hidden" data-testid={testId}>
         <summary className="text-apollo-slate w-fit cursor-pointer list-none hover:underline [&::-webkit-details-marker]:hidden">
           {summary}
         </summary>
