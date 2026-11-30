@@ -71,6 +71,7 @@ import {
 } from "@/lib/edit/person-filter";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
 import { institutionDisplayName } from "@/lib/institutions";
+import { extractLastNameSort } from "@/lib/name-sort";
 import {
   ACTIVITY_AREA_RULE,
   GRANT_RULE,
@@ -185,6 +186,11 @@ export function disabledUnitTabs(p: Pick<PortfolioParams, "units" | "areas">): U
 /** The list under the table: scholars (the default), publications
  *  (`activities`), grants or clinical trials. */
 export const PORTFOLIO_VIEWS = ["scholars", "activities", "grants", "trials"] as const;
+
+/** The Scholars list's Sort by (spec J7). Trials and grants are their own
+ *  options, never added to papers; "Most staged grants" waits for spec L. */
+export const SCHOLAR_SORTS = ["staged", "selected", "trials", "grants", "name"] as const;
+export type ScholarSort = (typeof SCHOLAR_SORTS)[number];
 export type PortfolioView = (typeof PORTFOLIO_VIEWS)[number];
 
 /** Whose stages the charts and table show (`act`): publications, clinical trials or grants. */
@@ -221,6 +227,8 @@ export type PortfolioParams = {
   view: PortfolioView;
   /** `act=trials` / `act=grants`: the stage charts and table columns show that series' stages. */
   act: StageActivity;
+  /** The Scholars list's order (`sort`); "staged" when absent. */
+  sort: ScholarSort;
   page: number;
 };
 
@@ -280,6 +288,7 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
     // The Scholars list is the default; `view=activities` is the publication list.
     view: (PORTFOLIO_VIEWS as readonly string[]).includes(sp.get("view") ?? "") ? (sp.get("view") as PortfolioView) : "scholars",
     act: (STAGE_ACTIVITIES as readonly string[]).includes(sp.get("act") ?? "") ? (sp.get("act") as StageActivity) : "pubs",
+    sort: (SCHOLAR_SORTS as readonly string[]).includes(sp.get("sort") ?? "") ? (sp.get("sort") as ScholarSort) : "staged",
     page: int("page", 1, 1, 10_000),
   };
 }
@@ -309,6 +318,7 @@ export function portfolioQueryString(p: PortfolioParams): string {
   if (p.by !== defaultUnitTab(p)) q.set("by", p.by);
   if (p.view !== "scholars") q.set("view", p.view);
   if (p.act !== "pubs") q.set("act", p.act);
+  if (p.sort !== "staged") q.set("sort", p.sort);
   if (p.page > 1) q.set("page", String(p.page));
   return q.toString();
 }
@@ -421,16 +431,27 @@ export function sortTableRows<T extends TableRow>(
 }
 
 /** The Scholars list: each scholar's count in the picked stages (all four T
- *  stages when none is picked), at least `MIN_SCHOLAR_ACTIVITIES`, by count. */
+ *  stages when none is picked), at least `MIN_SCHOLAR_ACTIVITIES`, in `sort`
+ *  order: staged papers (the default), papers in the picked stages, trials,
+ *  grants (each with staged papers as the tiebreak), or surname. */
 export function rankScholars(
   byCwid: ReadonlyMap<string, StageCounts>,
   stages: readonly TranslationalStage[],
+  sort: ScholarSort = "staged",
+  by: { grants?: ReadonlyMap<string, number>; trials?: ReadonlyMap<string, number>; names?: ReadonlyMap<string, string> } = {},
 ): { cwid: string; n: number; counts: StageCounts }[] {
   const pick = stages.length > 0 ? stages : TRANSLATIONAL_STAGES;
-  return [...byCwid]
+  const staged = (c: StageCounts) => countsIn(c, TRANSLATIONAL_STAGES);
+  const rows = [...byCwid]
     .map(([cwid, counts]) => ({ cwid, n: countsIn(counts, pick), counts }))
-    .filter((r) => r.n >= MIN_SCHOLAR_ACTIVITIES)
-    .sort((a, b) => b.n - a.n || a.cwid.localeCompare(b.cwid));
+    .filter((r) => r.n >= MIN_SCHOLAR_ACTIVITIES);
+  if (sort === "name") {
+    const key = (cwid: string) => extractLastNameSort(by.names?.get(cwid) ?? cwid);
+    return rows.sort((a, b) => key(a.cwid).localeCompare(key(b.cwid)) || a.cwid.localeCompare(b.cwid));
+  }
+  const first = (r: (typeof rows)[number]) =>
+    sort === "selected" ? r.n : sort === "trials" ? (by.trials?.get(r.cwid) ?? 0) : sort === "grants" ? (by.grants?.get(r.cwid) ?? 0) : staged(r.counts);
+  return rows.sort((a, b) => first(b) - first(a) || staged(b.counts) - staged(a.counts) || a.cwid.localeCompare(b.cwid));
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,7 +1056,12 @@ export async function loadPortfolio(
     .map(([id]) => id);
 
   // The Scholars list (unless one scholar is in scope).
-  const ranked = rankScholars(byCwid, p.stages);
+  // A surname sort needs every listed scholar's name, not just the page's.
+  const sortNames =
+    p.sort === "name" && (p.view === "scholars" || opts.forExport)
+      ? new Map([...(await loadScholars(rankScholars(byCwid, p.stages).map((r) => r.cwid))).values()].map((s) => [s.cwid, s.name]))
+      : undefined;
+  const ranked = rankScholars(byCwid, p.stages, p.sort, { grants: grantsByCwid, trials: trialsByCwid, names: sortNames });
   const pageCwids = opts.forExport
     ? ranked.length <= SCHOLAR_EXPORT_CAP
       ? ranked.map((r) => r.cwid)

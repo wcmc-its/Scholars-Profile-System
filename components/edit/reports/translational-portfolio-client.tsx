@@ -75,7 +75,24 @@ export function PortfolioDownloadMenu({
 export function ScrollToHash() {
   useEffect(() => {
     const id = decodeURIComponent(window.location.hash.slice(1));
-    if (id) document.getElementById(id)?.scrollIntoView();
+    const el = id ? document.getElementById(id) : null;
+    // A count that links to a folded list (`<details id>`) opens it.
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    el?.scrollIntoView();
+    // Folded lists print open (the PDF keeps every row); `data-print-closed` stays shut.
+    const opened: HTMLDetailsElement[] = [];
+    const before = () =>
+      document.querySelectorAll<HTMLDetailsElement>("details:not([open]):not([data-print-closed])").forEach((d) => {
+        d.open = true;
+        opened.push(d);
+      });
+    const after = () => opened.splice(0).forEach((d) => (d.open = false));
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
   }, []);
   return null;
 }
@@ -231,5 +248,37 @@ export function ScholarLookup({ report }: { report: string }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/** A scholar row's "Recent papers" toggle (revision spec J7): the counts line
+ *  keeps its place and the papers open under it, inside the row. Closed by
+ *  default and in print. */
+export function RecentPapersToggle({ line, children }: { line: React.ReactNode; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <span className="text-[13px]">
+        {line}
+        <span className="print:hidden">
+          {" · "}
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen((o) => !o)}
+            className="text-apollo-slate inline-flex items-center gap-0.5 hover:underline"
+            data-testid="portfolio-scholar-recent-toggle"
+          >
+            Recent papers
+            <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+          </button>
+        </span>
+      </span>
+      <div id={id} hidden={!open} className="pt-2 print:hidden">
+        {children}
+      </div>
+    </>
   );
 }

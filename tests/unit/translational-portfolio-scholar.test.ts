@@ -53,13 +53,9 @@ import {
   scholarPapersSql,
   scholarPortfolioHref,
   scholarPortfolioQueryString,
-  stageSpan,
-  WAFFLE_MAX_PER_YEAR,
-  yearChartKind,
   type ScholarPaper,
 } from "@/lib/edit/translational-portfolio-scholar";
 import { parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
-import { emptyCounts } from "@/lib/translational-stage";
 
 const VIEWER = { cwid: "view001", isSuperuser: false, isCommsSteward: false };
 const SCHOLAR_ROW = {
@@ -343,12 +339,6 @@ describe("research areas", () => {
       ["area_b", 4],
     ]);
   });
-
-  it("describes an area's stage range", () => {
-    expect(stageSpan({ ...emptyCounts(), T0: 2, "T3-4": 1 })).toBe("Runs T0 to T3–4");
-    expect(stageSpan({ ...emptyCounts(), T2: 4 })).toBe("T2 only");
-    expect(stageSpan({ ...emptyCounts(), none: 4 })).toBe("No papers with a stage");
-  });
 });
 
 describe("the year chart", () => {
@@ -362,12 +352,6 @@ describe("the year chart", () => {
       stage: null,
       areas: [],
     }));
-
-  it(`draws squares up to ${WAFFLE_MAX_PER_YEAR} papers in the busiest year, stacked bars past it`, () => {
-    expect(yearChartKind(papersByYear(papers(WAFFLE_MAX_PER_YEAR), 2023, 2025))).toBe("squares");
-    expect(yearChartKind(papersByYear(papers(WAFFLE_MAX_PER_YEAR + 1), 2023, 2025))).toBe("bars");
-    expect(yearChartKind(papersByYear([], 2023, 2025))).toBe("squares");
-  });
 
   it("has every year of the window, zeros included", () => {
     expect(papersByYear(papers(2, 2024), 2023, 2025).map((r) => [r.year, r.counts.none])).toEqual([

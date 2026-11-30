@@ -246,20 +246,45 @@ describe("report 26's redesigned page", () => {
     expect(within(full.container).getByTestId("portfolio-table").querySelectorAll(unitRows)).toHaveLength(10);
   });
 
-  it("draws a scholar's stages as columns, a dash for none, and a link to their portfolio page under the filters", async () => {
+  it("draws a compact scholar row: stage counts (a dash for none) that open the scholar's papers at that stage, the name linking to their portfolio under the filters, recent papers folded", async () => {
     h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
     h.access.mockResolvedValue(new Set(["abc1001"]));
     const { container } = await page({ ...SP, area: "area_a", inst: "INST1", by: "dept" });
     const li = within(container).getByTestId("portfolio-scholar");
     expect(li.textContent).toContain("6 staged papers");
     expect(li.textContent).toMatch(/T0–T1–T21T3–45/);
-    const link = within(li).getByRole("link", { name: "Translational portfolio for Example Person 1" });
+    const link = within(li).getByRole("link", { name: "Example Person 1" });
     // Seeded from the report's years and area; the report's whole state rides in `r` for the way back.
     expect(link.getAttribute("href")).toBe(
       `/edit/scholar/abc1001/translational-portfolio?from=2020&to=2021&area=area_a&r=${encodeURIComponent("unit=dept%3AN1&from=2020&to=2021&area=area_a&inst=INST1")}`,
     );
-    expect(within(li).getByRole("link", { name: "Example Person 1" }).getAttribute("href")).toBe(link.getAttribute("href"));
-    expect(within(li).getByRole("link", { name: "91" }).getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/91/");
+    expect(within(li).getByTestId("portfolio-scholar-papers").getAttribute("href")).toBe(`${link.getAttribute("href")}#p-pubs`);
+    expect(within(li).getByRole("link", { name: "Example Person 1: 1 T2 papers" }).getAttribute("href")).toBe(`${link.getAttribute("href")}&stage=T2#p-pubs`);
+    // No count link for a stage with none, no copy icon, no "Translational portfolio" or "Open profile" button.
+    expect(within(li).queryByRole("link", { name: /: 0 T0 papers/ })).toBeNull();
+    expect(within(li).queryByRole("button", { name: "Copy PMID" })).toBeNull();
+    expect(li.textContent).not.toMatch(/Translational portfolio|Open profile/);
+    // Recent papers: closed until the toggle opens them.
+    const toggle = within(li).getByTestId("portfolio-scholar-recent-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const recent = within(li).getByTestId("portfolio-scholar-recent");
+    expect(recent.parentElement!.hidden).toBe(true);
+    expect(recent.querySelector("a")!.getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/91/");
+  });
+
+  it("offers a grouped Sort by that keeps the page's state, with the selected-stages and staged-grants options disabled when they can't apply", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
+    const { container } = await page({ ...SP, sort: "trials" });
+    const form = within(container).getByTestId("portfolio-scholar-sort");
+    expect(form.getAttribute("action")).toMatch(/#items$/);
+    const hidden = [...form.querySelectorAll('input[type="hidden"]')].map((i) => `${i.getAttribute("name")}=${i.getAttribute("value")}`);
+    expect(hidden).toEqual(["unit=dept:N1", "from=2020", "to=2021"]);
+    const select = form.querySelector("select")!;
+    expect(select.value).toBe("trials");
+    expect([...select.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Papers", "Other activity, counted separately", "Name"]);
+    expect((select.querySelector('option[value="selected"]') as HTMLOptionElement).disabled).toBe(true);
+    expect([...select.options].find((o) => o.textContent?.startsWith("Most staged grants"))!.disabled).toBe(true);
+    expect(container.textContent).toContain("the list still includes only scholars with 3 or more staged papers");
   });
 
   it("asks once for the whole page who may be opened, and offers no portfolio for a scholar outside it", async () => {
@@ -269,11 +294,11 @@ describe("report 26's redesigned page", () => {
     expect(h.access).toHaveBeenCalledTimes(1);
     expect(h.access).toHaveBeenCalledWith(["abc1001", "abc1002"]);
     const [one, two] = within(container).getAllByTestId("portfolio-scholar");
-    expect(within(one).queryByRole("link", { name: /Translational portfolio/ })).toBeNull();
+    expect(within(one).queryByRole("link", { name: /: \d+ T/ })).toBeNull();
     expect(within(one).queryByRole("link", { name: "Example Person 1" })).toBeNull();
     expect(one.textContent).toContain("Example Person 1");
     expect(one.innerHTML).not.toContain("translational-portfolio");
-    expect(within(two).getByRole("link", { name: "Translational portfolio for Example Person 2" })).toBeTruthy();
+    expect(within(two).getByRole("link", { name: "Example Person 2" })).toBeTruthy();
   });
 
   it("looks scholars up in the rail as you type, not in a card on the page", async () => {

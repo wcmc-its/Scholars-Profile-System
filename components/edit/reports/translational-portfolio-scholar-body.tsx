@@ -2,12 +2,13 @@
  * Report 26 for one scholar: the page body of
  * `/edit/scholar/[cwid]/translational-portfolio`. Mockup: the Design canvas
  * "Translational portfolio" (Person artboard; sample data only), revised by
- * the report 26 revision spec (K1, K2, 2026-11-29). Built: the header, the
- * scope line and "About this page" (the definitions, once), the stage key with
- * counts and a strip of every paper (the page's one stage control: it fades
- * the other stages in the year squares and areas and filters the paper list),
- * Publications by year, By research area, Publications and stages, Funding and
- * Clinical trials, the rail and the Download. Not yet: From discovery to
+ * the report 26 revision spec (K1, K2, K4 to K7, 2026-11-29). Built: the
+ * header, the scope line and "About this page" (the definitions, once), the
+ * stage key with counts and a strip of every paper (the page's one stage
+ * control: it fades the other stages in the year squares and areas and filters
+ * the paper list), Publications by year (a row per year, a square per paper),
+ * Publications, By research area (the top 5, the rest folded), Funding and
+ * clinical trials (two folded summaries), the rail and the Download. Not yet: From discovery to
  * trial and Flag stage (plan PR 7), and Clinical uptake (report 27's
  * per-scholar block counts every stage and year, not this page's T0 and T1 in
  * scope).
@@ -27,7 +28,6 @@ import Link from "next/link";
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
-import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
   RailSection,
@@ -42,6 +42,8 @@ import {
   StageDefinitions,
   StageKey,
   selectionLabel,
+  stageName,
+  TipBody,
 } from "@/components/edit/reports/translational-portfolio-parts";
 import {
   KeepScroll,
@@ -49,9 +51,11 @@ import {
   ScrollToHash,
 } from "@/components/edit/reports/translational-portfolio-client";
 import { AreaTerm } from "@/components/edit/reports/translational-portfolio-scholar-client";
-import { PubTitle } from "@/components/publication/pub-html";
+import { PubTitle, pubTitleAccessibleName } from "@/components/publication/pub-html";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
+import { SUMMARY_NO_MARKER } from "@/components/ui/caret";
+import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
 import { COUNTING_RULE, defaultYears } from "@/lib/edit/translational-portfolio-report";
@@ -75,8 +79,6 @@ import {
   scholarPortfolioPath,
   scholarPortfolioQueryString,
   stageCountsOf,
-  stageSpan,
-  yearChartKind,
   type AuthorRole,
   type PortfolioScholarHead,
   type ScholarPaper,
@@ -102,10 +104,8 @@ const LINK = "text-apollo-slate hover:underline";
 /** A paper with no stage: an outlined, neutral square or tag. */
 const NO_STAGE_EDGE = "#b8afa6";
 const SQUARE = 14;
-const GAP = 3;
-/** Rows of squares per year column before it adds a column. */
-const SQUARE_ROWS = 12;
-const BAR_HEIGHT = 160;
+/** Research areas shown before "Show N more areas" (spec K6). */
+const AREAS_SHOWN = 5;
 
 const code = (k: StageBucket) => (k === "none" ? NO_STAGE_LABEL : k.replace("-", "–"));
 const ROLE_LABEL: Record<AuthorRole, string> = {
@@ -207,10 +207,6 @@ function Square({ k, faded = false }: { k: StageBucket; faded?: boolean }) {
   );
 }
 
-/** A stage's squares in stage order, T0 first. */
-const cellsOf = (c: StageCounts) =>
-  STAGE_BUCKETS.flatMap((k) => Array.from({ length: c[k] }, () => k));
-
 const ariaCounts = (c: StageCounts) => STAGE_BUCKETS.map((k) => `${code(k)} ${c[k]}`).join(", ");
 
 export async function ScholarPortfolioBody({
@@ -231,13 +227,76 @@ export async function ScholarPortfolioBody({
   const yearsLabel = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
   const authorship = p.middle ? "Any author position" : "First or senior author";
   const byYear = papersByYear(data.papers, p.from, p.to);
-  const chart = yearChartKind(byYear);
-  const maxYear = Math.max(1, ...byYear.map((r) => countsTotal(r.counts)));
-  const cols = Math.max(1, Math.ceil(maxYear / SQUARE_ROWS));
+  const thisYear = new Date().getUTCFullYear();
+  /** A year's papers in stage order, T0 first and no stage last. */
+  const papersIn = (y: number) =>
+    data.papers.filter((x) => x.year === y).sort((a, b) => STAGE_BUCKETS.indexOf(a.stage ?? "none") - STAGE_BUCKETS.indexOf(b.stage ?? "none"));
 
   const listed = filterByStage(data.papers, p.stages);
   /** A stage the key's selection leaves out: its squares and segments fade. */
   const dim = (k: StageBucket) => p.stages.length > 0 && !p.stages.includes(k);
+  const areaRow = (a: (typeof data.areas)[number]) => (
+    <div
+      key={a.id}
+      className="border-apollo-border grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t py-3 md:grid-cols-[minmax(180px,260px)_48px_minmax(0,1fr)]"
+      data-testid="scholar-portfolio-area"
+    >
+      <span className="min-w-0">
+        <AreaTerm
+          label={a.label}
+          description={a.description}
+          count={a.n}
+          countNote={`of these papers score ${TOPIC_ACTIVITY_SCORE_FLOOR} or higher in this area.`}
+          href={`/topics/${encodeURIComponent(a.id)}`}
+        />
+      </span>
+      <Link
+        href={href({ areas: [a.id] }, "#p-pubs")}
+        aria-label={`${a.n} papers in ${a.label}. Show only this area.`}
+        className={cn(LINK, "text-right text-sm font-medium tabular-nums")}
+      >
+        {a.n}
+      </Link>
+      <span className="col-span-2 flex min-w-0 flex-wrap gap-[3px] md:col-span-1">
+        {a.n <= WAFFLE_MAX_PER_YEAR ? (
+          // One link and tooltip per stage's run of squares (they stand for a count).
+          STAGE_BUCKETS.filter((k) => a.counts[k] > 0).map((k) => (
+            <HoverTooltip
+              key={k}
+              text={`${a.label}: ${a.counts[k]} of ${a.n} papers at ${stageName(k)}`}
+              body={<TipBody title={a.label} lines={[`${stageName(k)}: ${a.counts[k]} of ${a.n} papers`]} action="Click to focus the stage" />}
+              triggerClassName="max-w-full"
+            >
+              <Link
+                href={href({ stages: [k] }, "#p-areas")}
+                aria-label={`${a.label}: ${a.counts[k]} ${code(k)} papers. Focus ${code(k)}.`}
+                className="flex max-w-full flex-wrap gap-[3px] rounded-[3px]"
+                data-testid="area-stage-run"
+              >
+                {Array.from({ length: a.counts[k] }, (_, i) => (
+                  <Square key={i} k={k} faded={dim(k)} />
+                ))}
+              </Link>
+            </HoverTooltip>
+          ))
+        ) : (
+          <span role="img" aria-label={ariaCounts(a.counts)} className="flex h-3.5 w-full gap-0.5 overflow-hidden rounded-[3px]">
+            {STAGE_BUCKETS.filter((k) => a.counts[k] > 0).map((k) => (
+              <span
+                key={k}
+                className={cn(dim(k) && "opacity-20")}
+                style={{
+                  flexGrow: a.counts[k],
+                  background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
+                  boxShadow: k === "none" ? `inset 0 0 0 1px ${NO_STAGE_EDGE}` : undefined,
+                }}
+              />
+            ))}
+          </span>
+        )}
+      </span>
+    </div>
+  );
   const pages = Math.max(1, Math.ceil(listed.length / SCHOLAR_PAGE_SIZE));
   const page = Math.min(p.page, pages);
   const shown = listed.slice((page - 1) * SCHOLAR_PAGE_SIZE, page * SCHOLAR_PAGE_SIZE);
@@ -363,10 +422,9 @@ export async function ScholarPortfolioBody({
         {[
           ["#p-summary", "Stages"],
           ["#p-time", "Publications by year"],
+          ["#p-pubs", "Publications"],
           ["#p-areas", "By research area"],
-          ["#funding", "Funding"],
-          ["#trials", "Clinical trials"],
-          ["#p-pubs", "Publications and stages"],
+          ["#funding", "Funding and clinical trials"],
         ].map(([to, label]) => (
           <a
             key={to}
@@ -465,11 +523,11 @@ export async function ScholarPortfolioBody({
             )}
           </section>
 
-          {/* Publications by year. */}
+          {/* Publications by year (spec K4): one row per year, oldest first, one square per paper. */}
           <section
             id="p-time"
             aria-labelledby="p-time-h"
-            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-4 rounded-xl border px-6 py-5 print:break-inside-avoid"
+            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1">
@@ -477,10 +535,7 @@ export async function ScholarPortfolioBody({
                   Publications by year
                 </h2>
                 <span className="text-muted-foreground text-[13px]">
-                  {chart === "squares"
-                    ? "One square per publication, so small numbers stay honest."
-                    : `Stacked bars: a year has more than ${WAFFLE_MAX_PER_YEAR} publications, too many to draw one square each.`}{" "}
-                  Select a year to narrow the page to it.
+                  One square per publication, so small numbers stay honest. Select a year to narrow the page to it.
                 </span>
               </div>
               <span aria-hidden className="flex flex-wrap gap-x-3.5 gap-y-1.5 text-[13px]">
@@ -492,64 +547,40 @@ export async function ScholarPortfolioBody({
                 ))}
               </span>
             </div>
-            <div
-              className="overflow-x-auto"
-              data-testid="scholar-portfolio-years"
-              data-chart={chart}
-            >
-              <div className="flex w-max items-end gap-3.5 pb-1">
-                {byYear.map((r) => {
-                  const n = countsTotal(r.counts);
-                  return (
+            <div className="flex flex-col" data-testid="scholar-portfolio-years">
+              {byYear.map((r) => {
+                const n = countsTotal(r.counts);
+                const on = p.from === r.year && p.to === r.year;
+                return (
+                  <div
+                    key={r.year}
+                    className="border-apollo-border grid grid-cols-[112px_minmax(0,1fr)] items-start gap-3 border-t py-1.5 first:border-t-0"
+                    data-testid="year-row"
+                  >
+                    {/* ponytail: clearing returns to the default years, not the window the page opened with. */}
                     <Link
-                      key={r.year}
-                      href={href({ from: r.year, to: r.year })}
-                      aria-label={`${r.year}: ${n} publications (${ariaCounts(r.counts)}). Show only ${r.year}.`}
-                      className="hover:bg-apollo-surface-2 flex flex-col items-center gap-2 rounded-md p-1"
-                      data-testid="year-column"
+                      href={on ? href({ from: defaults.from, to: defaults.to }) : href({ from: r.year, to: r.year })}
+                      aria-label={on ? `${r.year}: ${n} publications. Show every year again.` : `${r.year}: ${n} publications. Narrow the page to ${r.year}.`}
+                      aria-current={on || undefined}
+                      className="hover:bg-apollo-surface-2 flex items-baseline justify-between gap-2 rounded px-1 text-xs tabular-nums"
+                      data-testid="year-label"
                     >
-                      {chart === "squares" ? (
-                        <span
-                          aria-hidden
-                          className="flex flex-wrap-reverse content-start"
-                          style={{ width: cols * (SQUARE + GAP) - GAP, gap: GAP }}
-                          data-testid="year-squares"
-                        >
-                          {cellsOf(r.counts).map((k, i) => (
-                            <Square key={i} k={k} faded={dim(k)} />
-                          ))}
-                        </span>
-                      ) : (
-                        <span
-                          aria-hidden
-                          className="flex w-7 flex-col-reverse overflow-hidden rounded-[3px]"
-                          style={{ height: Math.round((n / maxYear) * BAR_HEIGHT) }}
-                          data-testid="year-bar"
-                        >
-                          {STAGE_BUCKETS.filter((k) => r.counts[k] > 0).map((k) => (
-                            <span
-                              key={k}
-                              className={cn(dim(k) && "opacity-20")}
-                              style={{
-                                flexGrow: r.counts[k],
-                                background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
-                                boxShadow:
-                                  k === "none" ? `inset 0 0 0 1px ${NO_STAGE_EDGE}` : undefined,
-                              }}
-                            />
-                          ))}
-                        </span>
-                      )}
-                      <span className="flex flex-col items-center text-xs tabular-nums">
-                        <span className="text-muted-foreground">{r.year}</span>
-                        <span className="font-medium">{n}</span>
+                      <span className={on ? "text-foreground font-semibold" : "text-muted-foreground"}>
+                        {r.year}
+                        {r.year === thisYear && " to date"}
                       </span>
+                      <span className="font-medium">{n}</span>
                     </Link>
-                  );
-                })}
-              </div>
+                    <span className="flex min-w-0 flex-wrap gap-[3px] pt-px" data-testid="year-squares">
+                      {papersIn(r.year).map((w) => (
+                        <PaperSquare key={w.pmid} w={w} faded={dim(w.stage ?? "none")} />
+                      ))}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-            {/* The chart's numbers, for screen readers and as links. */}
+            {/* The chart's numbers, for screen readers. */}
             <table className="sr-only" data-testid="scholar-portfolio-years-table">
               <caption>Publications by year and stage, {authorship.toLowerCase()}</caption>
               <thead>
@@ -577,125 +608,14 @@ export async function ScholarPortfolioBody({
             </table>
           </section>
 
-          {/* By research area. */}
-          <section
-            id="p-areas"
-            aria-labelledby="p-areas-h"
-            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-1 rounded-xl border px-6 py-5"
-            data-testid="scholar-portfolio-areas"
-          >
-            <div className="mb-2 flex flex-col gap-1">
-              <h2 id="p-areas-h" className={H2}>
-                By research area
-              </h2>
-              <span className="text-muted-foreground text-[13px]">
-                Which lines of work sit where, for areas with {MIN_SCHOLAR_AREA_PAPERS} or more of
-                these papers. Each square is a paper, coloured by stage as above; a paper can count
-                in more than one area.
-              </span>
-            </div>
-            {data.areas.length === 0 ? (
-              <p className="text-muted-foreground border-apollo-border border-t py-3 text-sm">
-                No research area has {MIN_SCHOLAR_AREA_PAPERS} or more of these papers.
-              </p>
-            ) : (
-              data.areas.map((a) => (
-                <div
-                  key={a.id}
-                  className="border-apollo-border grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t py-3 md:grid-cols-[minmax(180px,260px)_48px_minmax(0,1fr)_minmax(120px,180px)]"
-                  data-testid="scholar-portfolio-area"
-                >
-                  <span className="min-w-0">
-                    <AreaTerm
-                      label={a.label}
-                      description={a.description}
-                      count={a.n}
-                      countNote={`of these papers score ${TOPIC_ACTIVITY_SCORE_FLOOR} or higher in this area.`}
-                      href={`/topics/${encodeURIComponent(a.id)}`}
-                    />
-                  </span>
-                  <Link
-                    href={href({ areas: [a.id] }, "#p-pubs")}
-                    aria-label={`${a.n} papers in ${a.label}. Show only this area.`}
-                    className={cn(LINK, "text-right text-sm font-medium tabular-nums")}
-                  >
-                    {a.n}
-                  </Link>
-                  <span
-                    role="img"
-                    aria-label={ariaCounts(a.counts)}
-                    className="col-span-2 flex min-w-0 flex-wrap gap-[3px] md:col-span-1"
-                  >
-                    {a.n <= WAFFLE_MAX_PER_YEAR ? (
-                      cellsOf(a.counts).map((k, i) => <Square key={i} k={k} faded={dim(k)} />)
-                    ) : (
-                      <span className="flex h-3.5 w-full gap-0.5 overflow-hidden rounded-[3px]">
-                        {STAGE_BUCKETS.filter((k) => a.counts[k] > 0).map((k) => (
-                          <span
-                            key={k}
-                            className={cn(dim(k) && "opacity-20")}
-                            style={{
-                              flexGrow: a.counts[k],
-                              background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
-                              boxShadow:
-                                k === "none" ? `inset 0 0 0 1px ${NO_STAGE_EDGE}` : undefined,
-                            }}
-                          />
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-apollo-ink-2 col-span-2 text-[13px] md:col-span-1">
-                    {stageSpan(a.counts)}
-                  </span>
-                </div>
-              ))
-            )}
-          </section>
-
-          <ActivitySection
-            id="funding"
-            title="Funding"
-            note={`Awards active ${yearsLabel} where they are PI, Co-PI or subaward PI, from WCM sponsored research and NIH RePORTER records. Each award counts once, renewal years included, staged from the abstract.${p.areas.length > 0 ? " Under an area filter, only grants with a research area are listed." : ""}`}
-            count={data.grants.length}
-            noun={["award", "awards"]}
-            empty="No awards in these years."
-            testId="scholar-portfolio-grants"
-          >
-            {data.grants.map((g) => (
-              <GrantRow key={g.key} g={g} roles={rolesOf(g, scholar.cwid)} />
-            ))}
-          </ActivitySection>
-
-          <ActivitySection
-            id="trials"
-            title="Clinical trials"
-            note={`Trials active ${yearsLabel} with them as principal investigator, staged by trial phase.${p.areas.length > 0 ? " Under an area filter, only trials with a research area are listed." : ""}`}
-            count={data.trials.length}
-            noun={["trial", "trials"]}
-            empty="No clinical trials in these years."
-            testId="scholar-portfolio-trials"
-          >
-            {data.trials.map((x) => (
-              <TrialRow key={x.key} t={x} />
-            ))}
-            {/* ponytail: the stage counts stay in the rows; a per-stage summary if a scholar's trial list grows long. */}
-          </ActivitySection>
-
-          {/* Publications and stages. */}
+          {/* Publications (spec K5): above research areas and funding. */}
           <ReportCard className="flex scroll-mt-24 flex-col gap-1 px-6 py-5 sm:px-6 sm:py-5">
-            <div
-              id="p-pubs"
-              className="mb-2 flex scroll-mt-24 flex-wrap items-baseline justify-between gap-2"
-            >
+            <div id="p-pubs" className="mb-2 flex scroll-mt-24 flex-wrap items-baseline justify-between gap-2">
               <div className="flex flex-col gap-1">
-                <h2 className={H2}>Publications and stages</h2>
-                <span
-                  className="text-muted-foreground text-[13px]"
-                  data-testid="scholar-portfolio-range"
-                >
+                <h2 className={H2}>Publications</h2>
+                <span className="text-muted-foreground text-[13px]" data-testid="scholar-portfolio-range">
                   Newest first.{" "}
-                  {p.stages.length > 0 && `${listed.length.toLocaleString()} of ${total.toLocaleString()} with the current selection (${selectionLabel(p.stages)}). `}
+                  {p.stages.length > 0 && `${listed.length.toLocaleString()} of ${total.toLocaleString()} with the current focus (${selectionLabel(p.stages)}). `}
                   {listed.length === 0
                     ? "No publications match."
                     : `${fromN.toLocaleString()} to ${toN.toLocaleString()} of ${listed.length.toLocaleString()}.`}
@@ -703,26 +623,20 @@ export async function ScholarPortfolioBody({
               </div>
             </div>
             {shown.length === 0 ? (
-              <p className="text-muted-foreground border-apollo-border border-t py-4 text-sm">
-                No publications for this combination.
-              </p>
+              <p className="text-muted-foreground border-apollo-border border-t py-4 text-sm">No publications for this combination.</p>
             ) : (
               <ul className="m-0 list-none p-0" data-testid="scholar-portfolio-papers">
                 {shown.map((w) => (
-                  <PaperRow key={w.pmid} w={w} />
+                  <PaperRow key={w.pmid} w={w} focusHref={(k) => href({ stages: [k] }, "#p-pubs")} />
                 ))}
               </ul>
             )}
             {pages > 1 && (
               <>
                 <p className="text-muted-foreground hidden pt-2 text-xs print:block">
-                  This printout holds page {page.toLocaleString()} of {pages.toLocaleString()} of
-                  the list.
+                  This printout holds page {page.toLocaleString()} of {pages.toLocaleString()} of the list.
                 </p>
-                <nav
-                  aria-label="Pages"
-                  className="border-apollo-border flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3.5 print:hidden"
-                >
+                <nav aria-label="Pages" className="border-apollo-border flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3.5 print:hidden">
                   <span className="text-muted-foreground grow text-[13px]">
                     Page {page.toLocaleString()} of {pages.toLocaleString()}
                   </span>
@@ -749,25 +663,126 @@ export async function ScholarPortfolioBody({
             )}
           </ReportCard>
 
+          {/* By research area (spec K6): the top AREAS_SHOWN, the rest folded. */}
+          <section
+            id="p-areas"
+            aria-labelledby="p-areas-h"
+            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-1 rounded-xl border px-6 py-5"
+            data-testid="scholar-portfolio-areas"
+          >
+            <div className="mb-2 flex flex-col gap-1">
+              <h2 id="p-areas-h" className={H2}>
+                By research area
+              </h2>
+              <span className="text-muted-foreground text-[13px]">
+                Which lines of work sit where, for areas with {MIN_SCHOLAR_AREA_PAPERS} or more of these papers. Each square is a
+                paper, coloured by stage as above; a paper can count in more than one area.
+              </span>
+            </div>
+            {data.areas.length === 0 ? (
+              <p className="text-muted-foreground border-apollo-border border-t py-3 text-sm">
+                No research area has {MIN_SCHOLAR_AREA_PAPERS} or more of these papers.
+              </p>
+            ) : (
+              <>
+                {data.areas.slice(0, AREAS_SHOWN).map(areaRow)}
+                {data.areas.length > AREAS_SHOWN && (
+                  <details className="group" data-testid="scholar-portfolio-more-areas">
+                    <summary className={cn(LINK, SUMMARY_NO_MARKER, "border-apollo-border cursor-pointer border-t py-3 text-sm print:hidden")}>
+                      <span className="group-open:hidden">
+                        Show {data.areas.length - AREAS_SHOWN} more area{data.areas.length - AREAS_SHOWN === 1 ? "" : "s"}
+                      </span>
+                      <span className="hidden group-open:inline">Show fewer areas</span>
+                    </summary>
+                    {data.areas.slice(AREAS_SHOWN).map(areaRow)}
+                  </details>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* Funding and clinical trials (spec K7): two folded summaries. */}
+          <section
+            id="funding"
+            aria-labelledby="funding-h"
+            className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col rounded-xl border px-6 py-5"
+            data-testid="scholar-portfolio-funding"
+          >
+            <h2 id="funding-h" className={cn(H2, "mb-2")}>
+              Funding and clinical trials
+            </h2>
+            <ActivityFold
+              testId="scholar-portfolio-grants"
+              summary={
+                data.grants.length === 0
+                  ? "No awards in these years."
+                  : `${data.grants.length.toLocaleString()} award${data.grants.length === 1 ? "" : "s"} · stages appear here when grant staging ships`
+              }
+              note={`Awards active ${yearsLabel} where they are PI, Co-PI or subaward PI, from WCM sponsored research and NIH RePORTER records. Each award counts once, renewal years included.${p.areas.length > 0 ? " Under an area filter, only grants with a research area are listed." : ""}`}
+            >
+              {data.grants.map((g) => (
+                <GrantRow key={g.key} g={g} roles={rolesOf(g, scholar.cwid)} />
+              ))}
+            </ActivityFold>
+            <ActivityFold
+              id="trials"
+              testId="scholar-portfolio-trials"
+              summary={
+                data.trials.length === 0
+                  ? "No clinical trials in these years."
+                  : data.trials.length === 1
+                    ? [
+                        "1 clinical trial",
+                        data.trials[0].title,
+                        `${data.trials[0].startYear}–${data.trials[0].endYear ?? ""}`,
+                        data.trials[0].trialPhase ?? "no trial phase",
+                      ].join(" · ")
+                    : `${data.trials.length.toLocaleString()} clinical trials`
+              }
+              note={`Trials active ${yearsLabel} with them as principal investigator, staged by trial phase.${p.areas.length > 0 ? " Under an area filter, only trials with a research area are listed." : ""}`}
+            >
+              {data.trials.map((x) => (
+                <TrialRow key={x.key} t={x} />
+              ))}
+            </ActivityFold>
+          </section>
+
         </div>
       </ReportLayout>
     </div>
   );
 }
 
-function PaperRow({ w }: { w: ScholarPaper }) {
-  const pubmed = `https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`;
+/** One paper in Publications by year: a square that opens the paper (spec K4). */
+// ponytail: one Radix tooltip per paper (the spec's per-square hover); a few hundred
+// hydrate fine, share one delegated tooltip if a scholar's page gets slow.
+function PaperSquare({ w, faded }: { w: ScholarPaper; faded: boolean }) {
+  const k = w.stage ?? "none";
+  const title = pubTitleAccessibleName(w.title).replace(/\.+$/, "");
+  const meta = [w.journal, String(w.year)].filter(Boolean).join(" · ");
   return (
-    <li
-      className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid"
-      data-testid="scholar-portfolio-paper"
-    >
+    <HoverTooltip text={`${title}. ${meta}. ${stageName(k)}`} body={<TipBody title={title} lines={[meta, stageName(k)]} action="Click to open the paper" />} wide>
       <a
-        href={pubmed}
+        href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-foreground text-sm leading-[1.45] hover:underline"
+        aria-label={`${title} (${w.year}, ${stageName(k)}). Opens in PubMed.`}
+        className="block rounded-[3px]"
+        data-testid="year-square"
       >
+        <Square k={k} faded={faded} />
+      </a>
+    </HoverTooltip>
+  );
+}
+
+/** A Publications row (spec K5): no copy icon; the stage badge focuses the stage. */
+function PaperRow({ w, focusHref }: { w: ScholarPaper; focusHref: (k: StageBucket) => string }) {
+  const pubmed = `https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`;
+  const k = w.stage ?? "none";
+  return (
+    <li className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid" data-testid="scholar-portfolio-paper">
+      <a href={pubmed} target="_blank" rel="noopener noreferrer" className="text-foreground text-sm leading-[1.45] hover:underline">
         <PubTitle value={w.title.trim().replace(/\.+$/, "")} />
       </a>
       <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
@@ -781,76 +796,60 @@ function PaperRow({ w }: { w: ScholarPaper }) {
         <span aria-hidden>·</span>
         <span>{ROLE_LABEL[w.role]}</span>
         <span aria-hidden>·</span>
-        <span className="inline-flex items-center gap-0.5 tabular-nums">
+        <span className="tabular-nums">
           PMID{" "}
-          <a href={pubmed} target="_blank" rel="noopener noreferrer" className={cn(LINK, "ml-0.5")}>
+          <a href={pubmed} target="_blank" rel="noopener noreferrer" className={LINK}>
             {w.pmid}
           </a>
-          <span className="print:hidden">
-            <CopyPmid pmid={w.pmid} />
-          </span>
         </span>
       </span>
       <span>
-        {w.stage ? (
-          <StageTag stage={w.stage} />
-        ) : (
-          <span
-            className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal"
-            style={{ borderColor: NO_STAGE_EDGE }}
-          >
-            {NO_STAGE_LABEL}
-          </span>
-        )}
+        <Link href={focusHref(k)} aria-label={`Focus the page on ${code(k)}`} className="inline-flex rounded-full hover:opacity-85" data-testid="paper-stage">
+          {w.stage ? (
+            <StageTag stage={w.stage} />
+          ) : (
+            <span className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal" style={{ borderColor: NO_STAGE_EDGE }}>
+              {NO_STAGE_LABEL}
+            </span>
+          )}
+        </Link>
       </span>
     </li>
   );
 }
 
-/** Funding or Clinical trials: a heading with the list's own count, then the list. */
-function ActivitySection({
+/** Funding or Clinical trials, folded (spec K7): the summary line opens the list in place. */
+function ActivityFold({
   id,
-  title,
+  summary,
   note,
-  count,
-  noun,
-  empty,
   testId,
   children,
 }: {
-  id: string;
-  title: string;
+  id?: string;
+  summary: string;
   note: string;
-  count: number;
-  noun: [string, string];
-  empty: string;
   testId: string;
-  children: React.ReactNode;
+  children: React.ReactNode[];
 }) {
+  if (children.length === 0)
+    return (
+      <p id={id} className="text-muted-foreground border-apollo-border scroll-mt-24 border-t py-3 text-sm" data-testid={testId}>
+        {summary}
+      </p>
+    );
   return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-h`}
-      className="bg-apollo-surface border-apollo-border flex min-w-0 scroll-mt-24 flex-col gap-1 rounded-xl border px-6 py-5"
-      data-testid={testId}
-    >
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h2 id={`${id}-h`} className={H2}>
-            {title}
-          </h2>
-          <span className="text-muted-foreground text-[13px]">{note}</span>
-        </div>
-        <span className="text-muted-foreground text-[13px] tabular-nums">
-          {count.toLocaleString()} {count === 1 ? noun[0] : noun[1]}
+    <details id={id} className="group border-apollo-border scroll-mt-24 border-t" data-testid={testId}>
+      <summary className={cn(SUMMARY_NO_MARKER, "flex cursor-pointer items-baseline justify-between gap-3 py-3 text-sm")}>
+        <span className="min-w-0">{summary}</span>
+        <span className={cn(LINK, "shrink-0 text-[13px] print:hidden")}>
+          <span className="group-open:hidden">Show list</span>
+          <span className="hidden group-open:inline">Hide list</span>
         </span>
-      </div>
-      {count === 0 ? (
-        <p className="text-muted-foreground border-apollo-border border-t py-3 text-sm">{empty}</p>
-      ) : (
-        <ul className="m-0 list-none p-0">{children}</ul>
-      )}
-    </section>
+      </summary>
+      <p className="text-muted-foreground m-0 pb-2 text-[13px]">{note}</p>
+      <ul className="m-0 list-none p-0">{children}</ul>
+    </details>
   );
 }
 
@@ -889,7 +888,7 @@ function GrantRow({ g, roles }: { g: PortfolioGrant; roles: string[] }) {
           </>
         )}
       </span>
-      <ActivityStage stage={g.stage} />
+      {/* ponytail: no grant stage until spec L switches grant stages on. */}
     </li>
   );
 }
