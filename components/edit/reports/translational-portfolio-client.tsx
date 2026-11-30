@@ -6,7 +6,7 @@
  * stylesheet (`print:` classes in the body and the console shell) is the PDF.
  * Nothing here reaches `@/lib/db`.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Download } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -248,35 +248,46 @@ export function ScholarLookup({ report }: { report: string }) {
   );
 }
 
-/** A scholar row's "Recent publications" toggle (revision spec J7): the counts line
- *  keeps its place and the publications open under it, inside the row. Closed by
- *  default and in print. */
-export function RecentPapersToggle({ line, children }: { line: React.ReactNode; children: React.ReactNode }) {
+/**
+ * A scholar row's recent publications (the expanded row design): the row's
+ * publication count is the toggle, and the list opens under the whole row,
+ * across the name and stage columns. The toggle and the list are siblings in
+ * the row's grid, so they share their state through this provider. Closed by
+ * default and in print.
+ */
+const RowWorksContext = createContext<{ open: boolean; id: string; toggle: () => void } | null>(null);
+
+export function RowWorks({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  return <RowWorksContext.Provider value={{ open, id, toggle: () => setOpen((o) => !o) }}>{children}</RowWorksContext.Provider>;
+}
+
+/** The count that opens the row's recent publications: "30 T0 + T1 publications". */
+export function RowWorksToggle({ children }: { children: React.ReactNode }) {
+  const ctx = useContext(RowWorksContext);
+  if (!ctx) return <>{children}</>;
   return (
-    <>
-      <span className="text-[13px]">
-        {line}
-        <span className="print:hidden">
-          {" · "}
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={id}
-            onClick={() => setOpen((o) => !o)}
-            className="text-apollo-slate inline-flex items-center gap-0.5 hover:underline"
-            data-testid="portfolio-scholar-recent-toggle"
-          >
-            Recent publications
-            <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-180")} />
-          </button>
-        </span>
-      </span>
-      <div id={id} hidden={!open} className="pt-2 print:hidden">
-        {children}
-      </div>
-    </>
+    <button
+      type="button"
+      aria-expanded={ctx.open}
+      aria-controls={ctx.id}
+      onClick={ctx.toggle}
+      className="text-apollo-slate inline-flex items-center gap-1 py-1 text-left font-medium hover:underline print:no-underline"
+      data-testid="portfolio-scholar-recent-toggle"
+    >
+      {children}
+      <ChevronDown aria-hidden className={cn("size-3.5 shrink-0 transition-transform print:hidden", ctx.open && "rotate-180")} />
+    </button>
+  );
+}
+
+export function RowWorksPanel({ className, children }: { className?: string; children: React.ReactNode }) {
+  const ctx = useContext(RowWorksContext);
+  return (
+    <div id={ctx?.id} hidden={!ctx?.open} className={cn("print:hidden", className)}>
+      {children}
+    </div>
   );
 }
 

@@ -51,7 +51,7 @@ import { RailToggleSection } from "@/components/edit/reports/downstream-reach-ra
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import { RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
-import { KeepScroll, PortfolioDownloadMenu, RecentPapersToggle, ScholarLookup, ScrollToHash, YearRowsToggle } from "@/components/edit/reports/translational-portfolio-client";
+import { KeepScroll, PortfolioDownloadMenu, RowWorks, RowWorksPanel, RowWorksToggle, ScholarLookup, ScrollToHash, YearRowsToggle } from "@/components/edit/reports/translational-portfolio-client";
 import {
   AboutDisclosure,
   STAGE_FILL,
@@ -1747,20 +1747,25 @@ function ReferenceRow({
 /** One recent publication in a scholar row: the title (opens the publication modal), year, PMID with its copy icon, stage. */
 function WorkItem({ w }: { w: RecentWork }) {
   return (
-    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] leading-[1.45]">
-      <span className="min-w-0">
-        <PaperTitle pmid={w.pmid} title={w.title.trim().replace(/\.+$/, "")} />
-      </span>
-      <span className="text-muted-foreground text-xs tabular-nums">{w.year}</span>
-      <span className="text-muted-foreground text-xs tabular-nums">
-        PMID{" "}
-        <a href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`} target="_blank" rel="noopener noreferrer" className={LINK}>
-          {w.pmid}
-        </a>
-        <CopyPmid pmid={w.pmid} />
-      </span>
-      <StageTag stage={w.stage} />
-      <PaperAreas areas={w.areas ?? []} className="basis-full" />
+    // The right column is the row's stage column, so a paper's stage sits under the scholar's stages.
+    <li className="border-apollo-border grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1.5 border-t py-3 md:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0">
+        <PaperTitle pmid={w.pmid} title={w.title.trim().replace(/\.+$/, "")} className="text-sm leading-[1.4] font-medium" />
+        <PaperAreas areas={w.areas ?? []} className="mt-1 block truncate" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <StageTag stage={w.stage} />
+          <span className="text-muted-foreground text-xs tabular-nums">{w.year}</span>
+        </div>
+        <span className="text-muted-foreground text-xs tabular-nums">
+          PMID{" "}
+          <a href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`} target="_blank" rel="noopener noreferrer" className={LINK}>
+            {w.pmid}
+          </a>
+          <CopyPmid pmid={w.pmid} />
+        </span>
+      </div>
     </li>
   );
 }
@@ -1808,22 +1813,25 @@ function ScholarRow({
   const stageSpec = (k: TranslationalStage) =>
     spec(`stage-${k}`, `${code(k)} publications`, s.counts[k], PUBS, `${ITEMS_PATH}?${itemsQs({ stages: [k] })}&kind=papers`);
   const tip = (title: string, line: string) => <TipBody title={s.name} lines={[line]} action={title} />;
+  const papersSpec = spec("papers", papersLabel, s.n, PUBS, `${ITEMS_PATH}?${itemsQs({})}&kind=papers&staged=1`);
+  const hasWorks = s.works.length > 0;
+  const papersText = `${s.n.toLocaleString()} ${papersLabel}`;
+  // The publication count: with recent publications it opens them under the row
+  // (their "View all" opens the full list); without, it opens the list itself.
+  const papers = hasWorks ? (
+    <RowWorksToggle>{papersText}</RowWorksToggle>
+  ) : portfolioHref ? (
+    <HoverTooltip text={`${s.name}: ${s.n} ${papersLabel}`} body={tip("Click for the list", `${papersText}, first or senior author`)}>
+      <PanelCount n={s.n} unit={papersLabel} testId="portfolio-scholar-papers" spec={papersSpec} />
+    </HoverTooltip>
+  ) : (
+    <span>
+      <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {papersLabel}
+    </span>
+  );
   const line = (
     <>
-      {portfolioHref ? (
-        <HoverTooltip text={`${s.name}: ${s.n} ${papersLabel}`} body={tip("Click for the list", `${s.n.toLocaleString()} ${papersLabel}, first or senior author`)}>
-          <PanelCount
-            n={s.n}
-            unit={papersLabel}
-            testId="portfolio-scholar-papers"
-            spec={spec("papers", papersLabel, s.n, PUBS, `${ITEMS_PATH}?${itemsQs({})}&kind=papers&staged=1`)}
-          />
-        </HoverTooltip>
-      ) : (
-        <>
-          <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {papersLabel}
-        </>
-      )}
+      {papers}
       {/* Only where the count can open its list. */}
       {portfolioHref &&
         (
@@ -1833,82 +1841,68 @@ function ScholarRow({
           ] as const
         ).map(([k, n, one, many]) =>
           n > 0 ? (
-            <span key={k}>
-              {" · "}
-              <HoverTooltip text={`${s.name}: ${n} ${n === 1 ? one : many}`} body={tip("Click for the list", `${n.toLocaleString()} ${n === 1 ? one : many}, counted apart from publications`)}>
-                <PanelCount
-                  n={n}
-                  unit={n === 1 ? one : many}
-                  testId={`portfolio-scholar-${k}`}
-                  spec={spec(k, k === "grants" ? "grants" : "clinical trials", n, [one, many], `${ITEMS_PATH}?${itemsQs({ stages: [] })}&kind=${k}`)}
-                />
-              </HoverTooltip>
-            </span>
+            <HoverTooltip key={k} text={`${s.name}: ${n} ${n === 1 ? one : many}`} body={tip("Click for the list", `${n.toLocaleString()} ${n === 1 ? one : many}, counted apart from publications`)}>
+              <PanelCount
+                n={n}
+                unit={n === 1 ? one : many}
+                testId={`portfolio-scholar-${k}`}
+                className="text-muted-foreground font-normal"
+                spec={spec(k, k === "grants" ? "grants" : "clinical trials", n, [one, many], `${ITEMS_PATH}?${itemsQs({ stages: [] })}&kind=${k}`)}
+              />
+            </HoverTooltip>
           ) : null,
         )}
     </>
   );
   return (
     <li
-      className="border-apollo-border grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-2 border-t py-3 md:grid-cols-[40px_minmax(0,1fr)_320px] md:gap-x-6 print:break-inside-avoid"
+      className="border-apollo-border grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-2 border-t py-4 md:grid-cols-[40px_minmax(0,1fr)_300px] md:gap-x-6 print:break-inside-avoid"
       data-testid="portfolio-scholar"
     >
+      <RowWorks>
       <HeadshotAvatar cwid={s.cwid} preferredName={s.name} size="roster" />
       <div className="flex min-w-0 flex-col">
         {portfolioHref ? (
           <HoverTooltip text="Open translational portfolio" body={<TipBody title={s.name} action="Click to open their translational portfolio" />} triggerClassName="self-start">
-            <Link href={portfolioHref} className={cn(LINK, "text-sm font-medium")}>
+            <Link href={portfolioHref} className={cn(LINK, "text-base font-medium")}>
               {s.name}
             </Link>
           </HoverTooltip>
         ) : (
-          <span className="text-sm font-medium">{s.name}</span>
+          <span className="text-base font-medium">{s.name}</span>
         )}
-        <span className="text-muted-foreground truncate text-xs" title={[s.title, s.department].filter(Boolean).join(" · ")}>
+        <span className="text-muted-foreground truncate text-[13px]" title={[s.title, s.department].filter(Boolean).join(" · ")}>
           {[s.title, s.department].filter(Boolean).join(" · ")}
         </span>
-        <div className="mt-1">
-          {s.works.length === 0 ? (
-            <span className="text-[13px]">{line}</span>
-          ) : (
-            <RecentPapersToggle line={line}>
-              <ul className="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="portfolio-scholar-recent">
-                {s.works.map((w) => (
-                  <WorkItem key={w.pmid} w={w} />
-                ))}
-              </ul>
-            </RecentPapersToggle>
-          )}
-        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-sm">{line}</div>
       </div>
       <div className="col-span-2 flex min-w-0 flex-col gap-1.5 md:col-span-1 md:pt-1">
         <span
           role="img"
           aria-label={TRANSLATIONAL_STAGES.map((k) => `${code(k)} ${s.counts[k]}`).join(", ")}
-          className="bg-apollo-surface-2 flex h-2 gap-0.5 overflow-hidden rounded"
+          className="flex h-2 gap-[3px]"
         >
           {TRANSLATIONAL_STAGES.filter((k) => s.counts[k] > 0).map((k) => {
             const faded = hasSel && !stages.includes(k) && "opacity-35";
             const tipLine = `${stageName(k)}: ${s.counts[k].toLocaleString()} of ${countsIn(s.counts, TRANSLATIONAL_STAGES).toLocaleString()} staged publications`;
             return portfolioHref ? (
               // The segment repeats the count below it: out of the tab order, hidden from readers.
-              <HoverTooltip key={k} text={`${s.name}, ${tipLine}`} body={tip("Click for the list", tipLine)} triggerClassName="block h-full" triggerStyle={{ width: `${ex[k]}%` }}>
-                <PanelCount n={s.counts[k]} display="" spec={{ ...stageSpec(k), key: `${stageSpec(k).key}-bar` }} tabIndex={-1} aria-hidden className={cn("block h-full w-full rounded-none", faded)} style={{ background: STAGE_FILL[k].bg }} />
+              <HoverTooltip key={k} text={`${s.name}, ${tipLine}`} body={tip("Click for the list", tipLine)} triggerClassName="block h-full min-w-1" triggerStyle={{ flex: ex[k] }}>
+                <PanelCount n={s.counts[k]} display="" spec={{ ...stageSpec(k), key: `${stageSpec(k).key}-bar` }} tabIndex={-1} aria-hidden className={cn("block h-full w-full rounded", faded)} style={{ background: STAGE_FILL[k].bg }} />
               </HoverTooltip>
             ) : (
-              <span key={k} className={cn("block h-full", faded)} style={{ width: `${ex[k]}%`, background: STAGE_FILL[k].bg }} />
+              <span key={k} className={cn("block h-full min-w-1 rounded", faded)} style={{ flex: ex[k], background: STAGE_FILL[k].bg }} />
             );
           })}
         </span>
-        {/* Four equal cells, so each stage's count lines up down the list; a cell never wraps. */}
-        <span className="grid grid-cols-4 gap-x-2">
+        {/* The four stages spread under the bar; a label never wraps away from its count. */}
+        <span className="mt-1 flex justify-between gap-x-2">
           {TRANSLATIONAL_STAGES.map((k) => {
             const n = s.counts[k];
             const body = (
               <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap">
-                <span className={cn("size-2 shrink-0 rounded-[2px]", n === 0 && "opacity-40")} style={{ background: STAGE_FILL[k].bg }} />
                 <span className="text-muted-foreground">{code(k)}</span>
-                <span className={cn("ml-1 tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
+                <span className={cn("tabular-nums", n > 0 ? "text-foreground font-medium" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
               </span>
             );
             return portfolioHref && n > 0 ? (
@@ -1923,6 +1917,28 @@ function ScholarRow({
           })}
         </span>
       </div>
+      {hasWorks && (
+        <RowWorksPanel className="col-start-2 md:col-span-2">
+          {s.n > s.works.length && (
+            <p className="text-muted-foreground m-0 pb-2 text-xs">
+              Most recent {s.works.length} of {s.n.toLocaleString()}
+            </p>
+          )}
+          <ul className="m-0 list-none p-0" data-testid="portfolio-scholar-recent">
+            {s.works.map((w) => (
+              <WorkItem key={w.pmid} w={w} />
+            ))}
+          </ul>
+          {portfolioHref && (
+            <div className="border-apollo-border border-t pt-3 pb-1 text-[13px]">
+              <PanelCount n={s.n} testId="portfolio-scholar-papers" spec={papersSpec}>
+                View all {papersText}
+              </PanelCount>
+            </div>
+          )}
+        </RowWorksPanel>
+      )}
+      </RowWorks>
     </li>
   );
 }
