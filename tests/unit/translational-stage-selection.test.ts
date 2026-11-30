@@ -1,0 +1,55 @@
+/**
+ * Report 26's stage key (revision spec J2): one press toggles a stage on its
+ * own, the selection stays in stage order, and every stage is no selection;
+ * only an unbroken run gets a combined share.
+ */
+import { describe, expect, it } from "vitest";
+
+import { portfolioScopeItems, parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
+import { isAdjacentRun, STAGE_BUCKETS, toggleInSelection, TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
+
+describe("toggleInSelection", () => {
+  it("adds and removes one stage, keeping stage order", () => {
+    expect(toggleInSelection([], "T1", TRANSLATIONAL_STAGES)).toEqual(["T1"]);
+    expect(toggleInSelection(["T1"], "T0", TRANSLATIONAL_STAGES)).toEqual(["T0", "T1"]);
+    expect(toggleInSelection(["T0", "T1"], "T0", TRANSLATIONAL_STAGES)).toEqual(["T1"]);
+  });
+  it("clears when the press would select every stage", () => {
+    expect(toggleInSelection(["T0", "T1", "T2"], "T3-4", TRANSLATIONAL_STAGES)).toEqual([]);
+    expect(toggleInSelection(["T0", "T1", "T2", "T3-4"], "none", STAGE_BUCKETS)).toEqual([]);
+    expect(toggleInSelection(["T0", "T1", "T2"], "T3-4", STAGE_BUCKETS)).toEqual(["T0", "T1", "T2", "T3-4"]);
+  });
+});
+
+describe("isAdjacentRun", () => {
+  it("is true for one stage or an unbroken run, false for a gap or nothing", () => {
+    expect(isAdjacentRun(["T2"], TRANSLATIONAL_STAGES)).toBe(true);
+    expect(isAdjacentRun(["T0", "T1"], TRANSLATIONAL_STAGES)).toBe(true);
+    expect(isAdjacentRun(["T2", "T3-4"], TRANSLATIONAL_STAGES)).toBe(true);
+    expect(isAdjacentRun(["T0", "T3-4"], TRANSLATIONAL_STAGES)).toBe(false);
+    expect(isAdjacentRun(["T0", "T1", "T3-4"], TRANSLATIONAL_STAGES)).toBe(false);
+    expect(isAdjacentRun([], TRANSLATIONAL_STAGES)).toBe(false);
+  });
+});
+
+describe("portfolioScopeItems", () => {
+  const labels = {
+    units: new Map([
+      ["dept:N1", "Medicine"],
+      ["dept:N2", "Pediatrics"],
+    ]),
+    areas: new Map([["area_a", "Example area"]]),
+    type: (t: string) => (t === "full_time_faculty" ? "Full-time faculty" : t),
+    inst: (c: string) => c,
+  };
+  const now = new Date("2026-11-29T12:00:00Z");
+  const text = (qs: string) => portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now).map((i) => i.text).join(" · ");
+
+  it("reads as the spec's line", () => {
+    expect(text("type=full_time_faculty&from=2020&to=2026")).toBe("All of WCM · full-time faculty · published 2020 or later · all research areas");
+  });
+  it("names one unit, summarizes several, and states a closed year range", () => {
+    expect(text("unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · published 2021 to 2023 · Example area");
+    expect(text("unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · published 2023 · all research areas");
+  });
+});

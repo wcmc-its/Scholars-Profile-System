@@ -80,6 +80,32 @@ export function ScrollToHash() {
   return null;
 }
 
+const SCROLL_KEY = "portfolio-keep-scroll";
+
+/**
+ * Keeps the scroll position across a press on the pinned stage key (a GET
+ * form inside `[data-keep-scroll]`): the press is a full navigation, which
+ * would land at the top, so the position rides in sessionStorage and is put
+ * back once the new body mounts. Every other form and link behaves as before.
+ */
+export function KeepScroll() {
+  useEffect(() => {
+    const saved = sessionStorage.getItem(SCROLL_KEY);
+    if (saved !== null) {
+      sessionStorage.removeItem(SCROLL_KEY);
+      window.scrollTo(0, Number(saved));
+    }
+    const onSubmit = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest("[data-keep-scroll]")) {
+        sessionStorage.setItem(SCROLL_KEY, String(window.scrollY));
+      }
+    };
+    document.addEventListener("submit", onSubmit);
+    return () => document.removeEventListener("submit", onSubmit);
+  }, []);
+  return null;
+}
+
 /** One type-ahead match: `href` is the scholar's portfolio page under the
  *  report's filters, or null when this viewer cannot open it. */
 export type LookupMatch = { cwid: string; name: string; title: string | null; department: string | null; href: string | null };

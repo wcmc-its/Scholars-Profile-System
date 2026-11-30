@@ -9,18 +9,23 @@
  * of" / "Stage shares for" (`act`) switch the chart and the table between them.
  * A series is never mixed into another's shares.
  *
- * Layout: the filter rail (`ReportLayout`; one GET `AutoSubmitForm`: scholar
- * lookup, years, org unit, research areas, and "On this page"), then the
- * active-filter chips, the summary tiles, "Stage mix over time" (a stacked
- * bar per year of the STAGED shares, with Stage assigned beside it), the unit
- * table, the Scholars / Publications list (each scholar linking to their own
- * page, `/edit/scholar/[cwid]/translational-portfolio`, for a viewer who may
- * open it), and "How to read this".
+ * Layout (revision spec J1, J2, 2026-11-29): report 27's compact title row
+ * (Download beside the ⋯ menu), the scope line and "About this report" (every
+ * definition, once) as the subtitle; the filter rail (`ReportLayout`; one GET
+ * `AutoSubmitForm`: the scholar lookup, then report 27's People and Papers
+ * sections with report 9's facets, org units several at a time); then the
+ * stage key pinned under the console bar (the page's only stage control), the
+ * summary tiles, Stage mix by activity, "Stage mix over time" (a stacked bar
+ * per year of the STAGED shares, with Stage assigned beside it), the unit
+ * table, and the Scholars / Publications list (each scholar linking to their
+ * own page, `/edit/scholar/[cwid]/translational-portfolio`, for a viewer who
+ * may open it).
  *
  * Shares are among publications with a stage (`stagedShares`), so falling
  * coverage does not read as a shift between stages; Stage assigned shows the
- * coverage itself. A picked stage filters the lists and fades the other stages
- * in the charts; it never changes a count.
+ * coverage itself. A picked stage filters the lists, moves to the left end of
+ * every stacked bar (one combined label for an unbroken run), and fades the
+ * other stages; it never changes a count.
  *
  * Stage colours: one hue, light (T0) to dark (T3–4), because the stages are
  * ordered — this report's own palette. The shared `StageBadge` stays neutral.
@@ -40,9 +45,19 @@ import { ArticleCitationList } from "@/components/edit/reports/article-citation-
 import { toCitationRow } from "@/components/edit/reports/article-count-body";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
-import { RailChecklist, type RailChecklistOption } from "@/components/edit/reports/rail-checklist";
-import { FilterChips, RailSection, ReportCard, ReportLayout, ReportRail, type FilterChip } from "@/components/edit/reports/report-ui";
-import { PortfolioDownloadMenu, ScholarLookup, ScrollToHash } from "@/components/edit/reports/translational-portfolio-client";
+import { ScopeLine } from "@/components/edit/reports/downstream-reach-client";
+import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
+import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
+import { RailChecklist } from "@/components/edit/reports/rail-checklist";
+import { RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
+import { KeepScroll, PortfolioDownloadMenu, ScholarLookup, ScrollToHash } from "@/components/edit/reports/translational-portfolio-client";
+import {
+  AboutDisclosure,
+  STAGE_FILL,
+  StageDefinitions,
+  StageKey,
+  selectionLabel,
+} from "@/components/edit/reports/translational-portfolio-parts";
 import { PubTitle } from "@/components/publication/pub-html";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
@@ -67,6 +82,7 @@ import {
   parsePortfolioReportParams,
   PORTFOLIO_PAGE_SIZE,
   portfolioQueryString,
+  portfolioScopeItems,
   stageAssignedShare,
   stagedShares,
   stagedTotal,
@@ -94,6 +110,7 @@ import { methodologyHref } from "@/lib/methodology-anchors";
 import { profilePath } from "@/lib/profile-url";
 import {
   GRANT_STAGE_RULE,
+  isAdjacentRun,
   NO_STAGE_DEFINITION,
   NO_STAGE_LABEL,
   stageDefinition,
@@ -110,13 +127,8 @@ const LINK = "text-apollo-slate hover:underline";
 /** The coverage (Stage assigned) bar: greige, never a stage colour. */
 const COVERAGE = "#8a8178";
 
-/** The stage palette: one hue, light to dark, with the ink that reads on it. */
-export const STAGE_FILL: Record<TranslationalStage, { bg: string; ink: string }> = {
-  T0: { bg: "#c9d6e3", ink: "#1a1a1a" },
-  T1: { bg: "#8fa8c2", ink: "#1a1a1a" },
-  T2: { bg: "#4f6e8f", ink: "#ffffff" },
-  "T3-4": { bg: "#34506e", ink: "#ffffff" },
-};
+// The palette lives with the stage key; re-exported for the scholar page and report 27.
+export { STAGE_FILL };
 
 const code = (s: TranslationalStage) => s.replace("-", "–");
 const pct = (n: number) => `${Math.round(n)}%`;
@@ -138,35 +150,6 @@ export function StageTerm({ k, children }: { k: TranslationalStage | "none"; chi
         {children}
       </span>
     </HoverTooltip>
-  );
-}
-
-/** A GET form that submits one URL: a toggle (`aria-pressed`) is a real
- *  button, so a stage pick is a button, not a link. */
-function QueryButton({
-  action,
-  qs,
-  pressed,
-  label,
-  className,
-  children,
-}: {
-  action: string;
-  qs: string;
-  pressed: boolean;
-  label: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <form action={action} method="get">
-      {[...new URLSearchParams(qs)].map(([k, v], i) => (
-        <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
-      ))}
-      <button type="submit" aria-pressed={pressed} aria-label={label} className={className}>
-        {children}
-      </button>
-    </form>
   );
 }
 
@@ -212,26 +195,70 @@ function ThinBar({ share, color, tick, faded }: { share: number; color: string; 
   );
 }
 
-/** The staged shares of one row as a stacked bar, labels on segments ≥ 7%. */
-function MixBar({ counts, picked, height = 28, labels = true }: { counts: StageCounts; picked: readonly TranslationalStage[]; height?: number; labels?: boolean }) {
+/**
+ * The staged shares of one row as a stacked bar (spec J2). With no stage
+ * picked: stage order, labels on segments of 7% or more. With a pick: the
+ * picked stages move to the left end in stage order, so every bar's pick shares
+ * a baseline, and the others fade. A pick that is one unbroken run (T0 + T1)
+ * gets one combined label just past the group ("T0 + T1 38%"; the number alone
+ * when `named` is off), inside the group near the bar's end; a pick that skips
+ * a stage gets none, since its sum describes no part of the spectrum.
+ */
+function MixBar({
+  counts,
+  picked,
+  height = 28,
+  labels = true,
+  named = true,
+}: {
+  counts: StageCounts;
+  picked: readonly TranslationalStage[];
+  height?: number;
+  labels?: boolean;
+  named?: boolean;
+}) {
   const ex = exactStagedShares(counts);
   const shown = stagedShares(counts);
+  const pick = TRANSLATIONAL_STAGES.filter((k) => picked.includes(k));
+  const order = [...pick, ...TRANSLATIONAL_STAGES.filter((k) => !pick.includes(k))];
+  const run = pick.length > 0 && isAdjacentRun(pick, TRANSLATIONAL_STAGES);
+  const exSum = pick.reduce((n, k) => n + ex[k], 0);
+  // The exact sum, rounded once, as the page's other combined figures are.
+  const sum = Math.round(exSum);
+  const text = `${named && pick.length > 1 ? `${selectionLabel(pick)} ` : ""}${sum}%`;
+  const inside = exSum > (named && pick.length > 1 ? 72 : 84);
+  const last = pick[pick.length - 1];
   return (
-    <span className="flex gap-0.5 overflow-hidden rounded bg-white" style={{ height }} aria-hidden>
-      {TRANSLATIONAL_STAGES.filter((k) => ex[k] > 0).map((k) => (
+    <span className="relative flex gap-0.5 overflow-hidden rounded bg-white" style={{ height }} aria-hidden data-testid="mix-bar">
+      {order
+        .filter((k) => ex[k] > 0)
+        .map((k) => {
+          const faded = pick.length > 0 && !pick.includes(k);
+          return (
+            <span
+              key={k}
+              className="relative flex items-center justify-center text-xs font-medium tabular-nums"
+              style={{ width: `${ex[k]}%`, color: STAGE_FILL[k].ink }}
+              data-stage={k}
+            >
+              <span className={cn("absolute inset-0", faded && "opacity-35")} style={{ background: STAGE_FILL[k].bg }} />
+              {labels && !run && !faded && ex[k] >= 7 ? <span className="relative">{shown[k]}%</span> : null}
+            </span>
+          );
+        })}
+      {labels && run && (
         <span
-          key={k}
-          className="relative flex items-center justify-center text-xs font-medium tabular-nums"
-          style={{ width: `${ex[k]}%`, color: picked.length > 0 && !picked.includes(k) ? "#1a1a1a" : STAGE_FILL[k].ink }}
+          className="absolute top-1/2 -translate-y-1/2 text-[11.5px] font-bold whitespace-nowrap tabular-nums"
+          style={
+            inside
+              ? { right: `calc(${100 - exSum}% + 6px)`, color: STAGE_FILL[last].ink }
+              : { left: `calc(${exSum}% + 6px)`, color: "#1f1f1d" }
+          }
+          data-testid="mix-bar-pick"
         >
-          {/* The fill fades for an unpicked stage; the label does not. */}
-          <span
-            className={cn("absolute inset-0", picked.length > 0 && !picked.includes(k) && "opacity-35")}
-            style={{ background: STAGE_FILL[k].bg }}
-          />
-          {labels && ex[k] >= 7 ? <span className="relative">{shown[k]}%</span> : null}
+          {text}
         </span>
-      ))}
+      )}
     </span>
   );
 }
@@ -358,43 +385,37 @@ export async function renderTranslationalPortfolioReport({
   const instSummary = p.insts.length === 0 ? "All institutions" : p.insts.length <= 2 ? p.insts.map(instLabel).join(", ") : `${p.insts.length} selected`;
   const defaults = defaultYears();
 
-  // The active filters, each removable where it has a default to fall back to.
-  const chips: FilterChip[] = [
-    { group: "Unit", value: unitName || "All of Weill Cornell Medicine", removeHref: p.units.length > 0 ? href({ units: [] }) : null },
-    ...p.types.map((t) => ({ group: "Person type", value: typeLabel(t), removeHref: href({ types: p.types.filter((x) => x !== t) }) })),
-    ...p.insts.map((i) => ({ group: "Institution", value: instLabel(i), removeHref: href({ insts: p.insts.filter((x) => x !== i) }) })),
-    {
-      group: "Years",
-      value: yearsLabel,
-      removeHref: p.from !== defaults.from || p.to !== defaults.to ? href({ from: defaults.from, to: defaults.to }) : null,
-    },
-    ...(p.areas.length === 0
-      ? [{ group: "Area", value: "All", removeHref: null }]
-      : p.areas.map((a) => ({ group: "Area", value: areaLabel.get(a) ?? a, removeHref: href({ areas: p.areas.filter((x) => x !== a) }) }))),
-    ...p.stages.map((s) => ({ group: "Stage", value: code(s), removeHref: href({ stages: p.stages.filter((x) => x !== s) }) })),
-  ];
+  // The scope line: the filters in plain words (they change in the rail).
+  const scope = portfolioScopeItems(p, { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel });
+  const isDefault =
+    p.units.length === 0 && p.types.length === 0 && p.insts.length === 0 && p.areas.length === 0 && p.from === defaults.from && p.to === defaults.to;
   const resetHref = basePath;
+  const rangeSummary = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
 
-  // The rail.
-  const unitOptions: RailChecklistOption[] = [
-    { value: "", label: "All of Weill Cornell Medicine" },
-    ...choices.facets.departments.map((d) => ({ value: d.value, label: d.label })),
-    ...choices.facets.departments.flatMap((d) => d.divisions.map((v) => ({ value: v.value, label: v.label }))),
-    ...choices.facets.centers.filter((c) => c.count > 0 || p.units.includes(c.value)).map((c) => ({ value: c.value, label: c.label })),
-  ];
+  // The rail: report 27's panel (spec E4). The scholar lookup on top, then
+  // People (report 9's facets) and Papers, each a toggled section.
   // Research areas: the ones in scope first, by volume, then the rest by name.
   const inScope = new Set(data.areaOrder);
-  const areaOptions: RailChecklistOption[] = [
+  const areaOptions = [
     ...data.areaOrder.map((id) => ({ value: id, label: areaLabel.get(id) ?? id })),
     ...choices.areas.filter((a) => !inScope.has(a.id)).map((a) => ({ value: a.id, label: a.label })),
   ];
+  const facetOpts = personFacetOptions(choices.facets, { types: p.types, units: p.units }, choices.labels, { typeLabel });
+  const instOptions = facetOpts.institutions.map((o) => ({ ...o, value: o.value.replace(/^inst:/, "") }));
+  for (const i of p.insts) if (!instOptions.some((o) => o.value === i)) instOptions.push({ value: i, label: instLabel(i), count: 0 });
+  const unitNames = (prefixes: string[]) =>
+    p.units.filter((u) => prefixes.some((x) => u.startsWith(x))).map((u) => choices.labels.get(u) ?? u);
   const years = Array.from({ length: 40 }, (_, i) => new Date().getUTCFullYear() - i);
   const gapCount = data.areaCoverage.sized - data.areaCoverage.spanning;
+  const peopleSummary = [unitName || "All of WCM", p.types.length > 0 ? summarize(p.types.map(typeLabel)) : null, p.insts.length > 0 ? instSummary : null]
+    .filter(Boolean)
+    .join(" · ");
+  const papersSummary = `${rangeSummary} · ${p.areas.length === 0 ? "all research areas" : summarize(p.areas.map((a) => areaLabel.get(a) ?? a))}`;
   const rail = (
     <ReportRail
-      resetHref={chips.some((c) => c.removeHref !== null) ? resetHref : null}
+      resetHref={isDefault ? null : resetHref}
       resetLabel="Clear all"
-      help="Filters apply automatically."
+      help="Filters apply automatically. Numbers next to options count active people."
       className="print:hidden"
       testId="portfolio-rail"
     >
@@ -406,103 +427,85 @@ export async function renderTranslationalPortfolioReport({
         {p.view !== "scholars" && <input type="hidden" name="view" value={p.view} />}
         {p.act !== "pubs" && <input type="hidden" name="act" value={p.act} />}
         {p.allRows && <input type="hidden" name="rows" value="all" />}
-        {/* A link with several units keeps them all through a rail change; the
-            radio list shows the first (see the note under it). */}
-        {p.units.slice(1).map((u) => (
-          <input key={u} type="hidden" name="unit" value={u} />
-        ))}
-        <RailSection label="Scholar" summary="Open one scholar's portfolio" defaultOpen testId="portfolio-rail-scholar">
+        <div className="border-apollo-rail-border flex flex-col gap-2 border-t px-[18px] py-3" data-testid="portfolio-rail-scholar">
+          <span className="text-muted-foreground text-xs font-semibold tracking-[0.08em] uppercase">Scholar</span>
+          <span className="text-sm">Open one scholar&rsquo;s portfolio</span>
           <ScholarLookup report={portfolioQueryString({ ...p, cwid: null, q: "", page: 1 })} />
-        </RailSection>
-        <RailSection label="Publication year" summary={`${yearsLabel} · Calendar`} defaultOpen testId="portfolio-rail-years">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-            <select name="from" defaultValue={p.from} aria-label="From year" className={SELECT}>
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-            <span className="text-muted-foreground text-[13px]">to</span>
-            <select name="to" defaultValue={p.to} aria-label="To year" className={SELECT}>
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+        </div>
+        <RailToggleSection
+          title="People"
+          summary={peopleSummary}
+          changed={p.units.length > 0 || p.types.length > 0 || p.insts.length > 0}
+          testId="portfolio-section-people"
+        >
+          <div className="-mx-[18px] -mb-4">
+            <RailSection label="Person type" summary={p.types.length === 0 ? "Everyone" : summarize(p.types.map(typeLabel))} testId="portfolio-rail-type">
+              <RailChecklist name="type" roomy options={facetOpts.types} selected={p.types} searchPlaceholder="Search person types…" collapseAfter={6} countLabel="People" />
+              <p className="text-muted-foreground text-xs">
+                None checked = everyone.{p.units.length > 0 && " The All of WCM row counts the same types."}
+              </p>
+            </RailSection>
+            <RailSection label="Department / division" summary={summarize(unitNames(["dept:", "div:"]))} testId="portfolio-rail-unit">
+              <RailChecklist name="unit" roomy options={facetOpts.units} selected={p.units} searchPlaceholder="Search departments and divisions…" collapseAfter={8} countLabel="People" />
+              <p className="text-muted-foreground text-xs">A department includes its divisions. Several count together.</p>
+            </RailSection>
+            {facetOpts.centers.length > 0 && (
+              <RailSection label="Centers" summary={summarize(unitNames(["center:"]))} testId="portfolio-rail-centers">
+                <RailChecklist name="unit" roomy options={facetOpts.centers} selected={p.units} searchPlaceholder="Search centers…" collapseAfter={6} countLabel="People" />
+              </RailSection>
+            )}
+            <RailSection label="Primary institution" summary={instSummary} testId="portfolio-rail-inst">
+              <RailChecklist name="inst" roomy options={instOptions} selected={p.insts} searchPlaceholder="Search institutions…" collapseAfter={5} countLabel="People" />
+              <p className="text-muted-foreground text-xs">None checked = all. Narrows the org unit to its scholars at a checked institution.</p>
+            </RailSection>
           </div>
-        </RailSection>
-        <RailSection label="Org unit" summary={unitName || "All of Weill Cornell Medicine"} defaultOpen testId="portfolio-rail-unit">
-          <RailChecklist
-            name="unit"
-            single
-            roomy
-            options={unitOptions}
-            selected={[p.units[0] ?? ""]}
-            searchPlaceholder="Search org units…"
-            collapseAfter={6}
-          />
-          {p.units.length > 1 && (
-            <p className="text-muted-foreground text-xs" data-testid="portfolio-rail-units-note">
-              This link selects {p.units.length} units: {unitName}.{" "}
-              <Link href={href({ units: [p.units[0]] })} className={LINK}>
-                Use one
-              </Link>
-            </p>
-          )}
-        </RailSection>
-        <RailSection
-          label="Person type"
-          summary={p.types.length === 0 ? "Everyone" : p.types.length <= 2 ? p.types.map(typeLabel).join(", ") : `${p.types.length} selected`}
-          defaultOpen={p.types.length > 0}
-          testId="portfolio-rail-type"
+        </RailToggleSection>
+        <RailToggleSection
+          title="Papers"
+          summary={papersSummary}
+          changed={p.areas.length > 0 || p.from !== defaults.from || p.to !== defaults.to}
+          testId="portfolio-section-papers"
         >
-          <RailChecklist
-            name="type"
-            roomy
-            options={[
-              ...choices.facets.roleCategories.map((o) => ({ value: o.value, label: o.label })),
-              // A link's type with no facet row still shows, so it can be unticked.
-              ...p.types.filter((t) => !roleLabel.has(t)).map((t) => ({ value: t, label: t })),
-            ]}
-            selected={p.types}
-            searchPlaceholder="Search person types…"
-            collapseAfter={6}
-          />
-          <p className="text-muted-foreground text-xs">
-            None checked = everyone.{p.units.length > 0 && " The All of WCM row counts the same types."}
-          </p>
-        </RailSection>
-        <RailSection label="Primary institution" summary={instSummary} defaultOpen={p.insts.length > 0} testId="portfolio-rail-inst">
-          <RailChecklist
-            name="inst"
-            roomy
-            options={choices.facets.institutions.map((o) => ({ value: o.value.replace(/^inst:/, ""), label: o.label }))}
-            selected={p.insts}
-            searchPlaceholder="Search institutions…"
-            collapseAfter={5}
-          />
-          <p className="text-muted-foreground text-xs">None checked = all. Narrows the org unit to its scholars at a checked institution.</p>
-        </RailSection>
-        <RailSection
-          label="Research area"
-          summary={p.areas.length === 0 ? "All research areas" : p.areas.length <= 2 ? p.areas.map((a) => areaLabel.get(a) ?? a).join(", ") : `${p.areas.length} selected`}
-          defaultOpen
-          testId="portfolio-rail-area"
-        >
-          <RailChecklist name="area" roomy options={areaOptions} selected={p.areas} searchPlaceholder="Search research areas…" collapseAfter={5} />
-          <p className="text-muted-foreground text-xs">
-            None checked = all. A publication in any checked area counts; grants and trials count only once ReciterAI has
-            placed them in an area.
-          </p>
-          {p.by === "area" && (
-            <label className="border-apollo-rail-border flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 text-sm">
-              Only areas with a gap
-              <input type="checkbox" name="gaps" value="1" defaultChecked={p.gaps} className="accent-apollo-maroon size-4" data-testid="portfolio-rail-gaps" />
-            </label>
-          )}
-        </RailSection>
+          <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" data-testid="portfolio-rail-years">
+            <legend className="mb-1.5 p-0 text-[13px] font-medium">Published</legend>
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <select name="from" defaultValue={p.from} aria-label="From year" className={SELECT}>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+              <span className="text-muted-foreground text-[13px]">to</span>
+              <select name="to" defaultValue={p.to} aria-label="To year" className={SELECT}>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </fieldset>
+          <div className="-mx-[18px] -mb-4">
+            <RailSection
+              label="Research area"
+              summary={p.areas.length === 0 ? "All research areas" : summarize(p.areas.map((a) => areaLabel.get(a) ?? a))}
+              testId="portfolio-rail-area"
+            >
+              <RailChecklist name="area" roomy options={areaOptions} selected={p.areas} searchPlaceholder="Search research areas…" collapseAfter={8} />
+              <p className="text-muted-foreground text-xs">
+                A paper matches if it is in any of the chosen areas. None checked = all. Grants and trials count only once
+                ReciterAI has placed them in an area.
+              </p>
+              {p.by === "area" && (
+                <label className="border-apollo-rail-border flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 text-sm">
+                  Only areas with a gap
+                  <input type="checkbox" name="gaps" value="1" defaultChecked={p.gaps} className="accent-apollo-maroon size-4" data-testid="portfolio-rail-gaps" />
+                </label>
+              )}
+            </RailSection>
+          </div>
+        </RailToggleSection>
         {/* No-JS fallback (and Enter in the lookup box); hidden once hydrated. */}
         <div className="px-[18px] pb-4 group-data-[hydrated=true]:hidden">
           <button type="submit" className="border-foreground/40 hover:bg-apollo-surface-2 rounded border px-3 py-1.5 text-sm">
@@ -518,7 +521,6 @@ export async function renderTranslationalPortfolioReport({
           ["#stages", "Over time"],
           ["#units", p.units.length > 0 ? "Inside this unit" : "By unit or research area"],
           ["#items", "Scholars, publications, grants and trials"],
-          ["#howto", "How to read this"],
         ].map(([to, label]) => (
           <a key={to} href={to} className="hover:bg-apollo-rail-hover text-apollo-ink-2 block rounded-md px-3 py-2 text-sm">
             {label}
@@ -610,9 +612,40 @@ export async function renderTranslationalPortfolioReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground max-w-[720px] text-sm">
-        Where WCM research articles sit between basic research and population health, and who does the work.
-      </p>
+      <>
+        <ScopeLine items={scope} testId="portfolio-scope-line" />
+        <AboutDisclosure
+          summary="About this report"
+          testId="portfolio-about"
+          entries={[
+            [
+              "What it shows",
+              "Where WCM research articles sit between basic research and population health, and who does the work. The scholar list describes where someone's work sits, not its quality.",
+            ],
+            ["Stage definitions", <StageDefinitions key="defs" />],
+            [
+              "Stages",
+              <>
+                Assigned by ReCiterAI from each abstract or summary; nobody reviews them by hand. A stage counts only when the model
+                was not unsure, so low-confidence and out-of-spectrum papers have no stage. Corrections are made in ReCiter.{" "}
+                <a href={methodologyHref("translationalStage")} className={cn(LINK, "print:hidden")}>
+                  How stages are defined
+                </a>
+              </>,
+            ],
+            ["Clinical trials", `${TRIAL_RULE} ${TRIAL_STAGE_RULE}`],
+            ["Grants", `${GRANT_RULE} ${GRANT_STAGE_RULE}`],
+            [
+              "Counting",
+              `${COUNTING_RULE} Shares are among items with a stage, so each row adds up to 100%; Stage assigned shows how many have one. ${ACTIVITY_AREA_RULE}`,
+            ],
+            [
+              "Research areas",
+              "Assigned to papers by ReCiterAI. A paper can be in several areas, so areas overlap and their counts don't add up to the total.",
+            ],
+          ]}
+        />
+      </>
     ),
     aside: (
       <div className="print:hidden">
@@ -625,18 +658,27 @@ export async function renderTranslationalPortfolioReport({
         <ReportLayout rail={rail}>
           <div className="flex min-w-0 flex-col gap-6">
             <div className="lg:hidden print:hidden">
-              <FiltersSheet activeCount={chips.filter((c) => c.removeHref !== null).length} testId="portfolio-filters-sheet">
+              <FiltersSheet
+                activeCount={p.units.length + p.types.length + p.insts.length + p.areas.length + (p.from !== defaults.from || p.to !== defaults.to ? 1 : 0)}
+                testId="portfolio-filters-sheet"
+              >
                 {rail}
               </FiltersSheet>
             </div>
 
-            <div id="portfolio-summary" className="bg-apollo-surface border-apollo-border flex scroll-mt-24 flex-wrap items-center gap-2 rounded-[10px] border px-3 py-2.5" data-testid="portfolio-scope">
-              <span className="text-muted-foreground mr-1 text-[13px]">Showing</span>
-              <FilterChips chips={chips} testId="portfolio-chips" />
+            {/* The page's one stage control (spec J2): pinned while scrolling. */}
+            <KeepScroll />
+            <div className="contents">
+              <StageKey
+                selected={p.stages}
+                action={basePath}
+                qsFor={(next) => portfolioQueryString({ ...p, stages: next.filter((k): k is TranslationalStage => k !== "none"), page: 1 })}
+                testId="portfolio-stage-key"
+              />
             </div>
 
             {/* Summary tiles: every number opens the list it counts. */}
-            <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3" data-testid="portfolio-tiles">
+            <section id="portfolio-summary" aria-label="Summary" className="scroll-mt-32 grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3" data-testid="portfolio-tiles">
               <Tile
                 label={hasSel ? `Publications in ${stagesLabel(p.stages)}, ${yearsLabel}` : `Publications, ${yearsLabel}`}
                 value={
@@ -766,7 +808,7 @@ export async function renderTranslationalPortfolioReport({
                 </div>
               </div>
               <p className="text-muted-foreground text-xs">
-                Select Publications, Clinical trials or Grants to show its stages in Stage mix over time and the table below. {TRIAL_STAGE_RULE} {GRANT_STAGE_RULE}
+                Select Publications, Clinical trials or Grants to show its stages in Stage mix over time and the table below.
               </p>
             </section>
 
@@ -783,35 +825,14 @@ export async function renderTranslationalPortfolioReport({
                   Among {actNoun} with a stage, so each year adds up to 100%. How many have a stage is on the right.
                 </span>
               </div>
-              <div role="group" aria-label="Focus on a stage" className="-mt-1.5 flex flex-wrap gap-x-1 gap-y-0.5" data-testid="portfolio-stage-focus">
-                {TRANSLATIONAL_STAGES.map((k) => {
-                  const on = p.stages.includes(k);
-                  const next = on ? p.stages.filter((s) => s !== k) : TRANSLATIONAL_STAGES.filter((s) => s === k || p.stages.includes(s));
-                  return (
-                    <QueryButton
-                      key={k}
-                      action={`${basePath}#stages`}
-                      qs={portfolioQueryString({ ...p, stages: next, page: 1 })}
-                      pressed={on}
-                      label={`${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}. ${on ? "Stop focusing on this stage." : "Focus on this stage."}`}
-                      className={cn(
-                        "inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 py-1 text-[13px]",
-                        on ? "bg-apollo-slate-tint ring-apollo-slate ring-1" : "hover:bg-apollo-surface-2",
-                        hasSel && !on && "opacity-60",
-                      )}
-                    >
-                      <span className="size-3 rounded-[3px]" style={{ background: STAGE_FILL[k].bg }} aria-hidden />
-                      <span className="font-medium">{code(k)}</span>
-                      <span className="text-muted-foreground">{TRANSLATIONAL_STAGE_LABELS[k]}</span>
-                    </QueryButton>
-                  );
-                })}
-              </div>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
                 <div className="bg-apollo-surface-2 flex flex-col gap-0.5 rounded-lg px-3.5 py-3">
                   <span className={EYEBROW}>{hasSel ? stagesLabel(p.stages) : "T2 and T3–4"}, of staged {actNoun}</span>
                   <span className="text-[22px] font-semibold tracking-[-0.025em] tabular-nums">
-                    {thenNow(shareIn(first, hasSel ? p.stages : ["T2", "T3-4"]), shareIn(last, hasSel ? p.stages : ["T2", "T3-4"]))}
+                    {/* A pick that skips a stage describes no part of the spectrum: no combined figure (spec J2). */}
+                    {hasSel && !isAdjacentRun(p.stages, TRANSLATIONAL_STAGES)
+                      ? "No combined share"
+                      : thenNow(shareIn(first, hasSel ? p.stages : ["T2", "T3-4"]), shareIn(last, hasSel ? p.stages : ["T2", "T3-4"]))}
                   </span>
                   <span className="text-muted-foreground text-[13px]">Shares leave out {actNoun} with no stage.</span>
                 </div>
@@ -856,8 +877,6 @@ export async function renderTranslationalPortfolioReport({
                 </div>
               </div>
               <p className="text-muted-foreground text-xs">
-                Select a stage in the key to focus on it: the chart and table fade the other stages, and the lists below
-                filter to it.{" "}
                 {wcmBaseline
                   ? "The bottom row is all of Weill Cornell Medicine for the same years, for comparison."
                   : "The bottom row is every year together."}
@@ -1063,34 +1082,6 @@ export async function renderTranslationalPortfolioReport({
                 </div>
               </div>
 
-              <div className="bg-apollo-surface-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3.5 py-3 print:hidden" data-testid="portfolio-list-stages">
-                <span id="list-stage-label" className="text-[13px] font-medium">
-                  Stage
-                </span>
-                <div role="group" aria-labelledby="list-stage-label" className="flex flex-wrap gap-1.5">
-                  {TRANSLATIONAL_STAGES.map((k) => {
-                    const on = p.stages.includes(k);
-                    const next = on ? p.stages.filter((s) => s !== k) : TRANSLATIONAL_STAGES.filter((s) => s === k || p.stages.includes(s));
-                    return (
-                      <QueryButton
-                        key={k}
-                        action={`${basePath}#items`}
-                        qs={portfolioQueryString({ ...p, stages: next, page: 1 })}
-                        pressed={on}
-                        label={`${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`}
-                        className={cn(
-                          "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px]",
-                          on ? "bg-apollo-slate-tint border-apollo-slate" : "bg-apollo-surface border-apollo-border-strong hover:bg-apollo-page",
-                        )}
-                      >
-                        <span aria-hidden className="size-2 rounded-[2px]" style={{ background: STAGE_FILL[k].bg }} />
-                        {code(k)}
-                      </QueryButton>
-                    );
-                  })}
-                </div>
-                <span className="text-muted-foreground text-xs">Filters the lists; the charts above highlight it. None selected means every stage.</span>
-              </div>
 
               {p.view === "grants" ? (
                 <ActivityList empty={`No grants${hasSel ? ` in ${stagesLabel(p.stages)}` : ""} were active in this scope, ${yearsLabel}.`} testId="portfolio-grants">
@@ -1162,29 +1153,6 @@ export async function renderTranslationalPortfolioReport({
               )}
             </ReportCard>
 
-            <section
-              id="howto"
-              aria-labelledby="howto-h"
-              className="bg-apollo-slate-tint border-apollo-slate-tint-border flex scroll-mt-24 flex-col gap-2 rounded-xl border px-6 py-[18px]"
-            >
-              <h2 id="howto-h" className="text-base font-semibold">
-                How to read this
-              </h2>
-              <p className="text-sm leading-[1.625]">
-                ReCiterAI assigns a translational stage to each publication from its abstract or summary. Nobody reviews
-                the stages by hand. A stage is shown only when the model was not unsure, so low-confidence records and
-                those outside the spectrum have no stage. Shares are among publications with a stage; Stage assigned
-                shows how many have one. The scholar list describes where someone&rsquo;s work sits, not its quality, and
-                a later stage is not a better one.
-              </p>
-              <p className="text-muted-foreground text-xs">{COUNTING_RULE}</p>
-              <p className="text-muted-foreground text-xs">
-                {GRANT_RULE} {GRANT_STAGE_RULE} {TRIAL_RULE} {TRIAL_STAGE_RULE} {ACTIVITY_AREA_RULE}
-              </p>
-              <a href={methodologyHref("translationalStage")} className={cn(LINK, "self-start text-[13px] font-medium print:hidden")}>
-                How stages are defined
-              </a>
-            </section>
           </div>
         </ReportLayout>
       </div>

@@ -90,6 +90,16 @@ async function page(searchParams: AdminReportProps["searchParams"] = SP) {
   const out = await renderTranslationalPortfolioReport({ n: "26", session: SESSION, searchParams, basePath: BASE });
   return render(<>{out.main}</>);
 }
+/** The header's subtitle (the scope line and About) above the body. */
+async function pageWithHeader(searchParams: AdminReportProps["searchParams"] = SP) {
+  const out = await renderTranslationalPortfolioReport({ n: "26", session: SESSION, searchParams, basePath: BASE });
+  return render(
+    <>
+      {out.subtitle}
+      {out.main}
+    </>,
+  );
+}
 /** Each tile as [label, value, sub]. */
 const tiles = (root: HTMLElement) =>
   [...within(root).getByTestId("portfolio-tiles").children].map((t) => [...t.children].map((x) => x.textContent));
@@ -272,11 +282,12 @@ describe("report 26's redesigned page", () => {
     expect(within(container).queryByTestId("portfolio-lookup")).toBeNull();
   });
 
-  it("keeps every unit of an old several-unit link through a rail change, and says so", async () => {
+  it("takes several org units, each a ticked box, so a rail change keeps them all", async () => {
     const { container } = await page({ ...SP, unit: ["dept:N1", "dept:N2"] });
-    const form = within(container).getAllByTestId("portfolio-filters")[0];
-    expect([...form.querySelectorAll('input[type="hidden"][name="unit"]')].map((i) => i.getAttribute("value"))).toEqual(["dept:N2"]);
-    expect(within(container).getAllByTestId("portfolio-rail-units-note")[0].textContent).toContain("This link selects 2 units");
+    const rail = within(container).getAllByTestId("portfolio-rail-unit")[0];
+    const ticked = [...rail.querySelectorAll<HTMLInputElement>('input[name="unit"]')].filter((i) => i.checked).map((i) => i.value);
+    expect(ticked).toEqual(["dept:N1", "dept:N2"]);
+    expect(rail.querySelector('input[name="unit"][type="radio"]')).toBeNull();
   });
 
   it("leaves the scholar list out of a printout over the export cap, and only then", async () => {
@@ -307,7 +318,7 @@ describe("report 26 with nothing to compare", () => {
     cleanup();
     const all = (await page({ from: "2020", to: "2021" })).container;
     expect(bottomRow(all)).toContain("All years");
-    expect(all.textContent).not.toContain("All of WCM");
+    expect(within(all).getByTestId("portfolio-stage-rows").textContent).not.toContain("All of WCM");
   });
 
   it("never scopes the report to one scholar: that is the scholar's own page now", async () => {
@@ -332,35 +343,36 @@ describe("report 26 with nothing to compare", () => {
 });
 
 describe("report 26's primary institution filter", () => {
-  it("shows each institution as a chip and passes it to the reach tile loader", async () => {
+  it("names the institutions in the scope line and passes them to the reach tile loader", async () => {
     h.tile.mockResolvedValue(TILE);
-    const { container } = await page({ ...SP, inst: ["HSS", "WCMC"] });
-    const chips = within(container).getByTestId("portfolio-chips");
-    expect(chips.textContent).toContain("Hospital for Special Surgery");
-    expect(chips.textContent).toContain("Weill Cornell Medicine");
+    const { container } = await pageWithHeader({ ...SP, inst: ["HSS", "WCMC"] });
+    const line = within(container).getByTestId("portfolio-scope-line");
+    expect(line.textContent).toContain("primary institution Hospital for Special Surgery and 1 more institution");
+    expect(line.querySelector('[title="Primary institution: Hospital for Special Surgery; Weill Cornell Medicine"]')).not.toBeNull();
     expect(h.tile.mock.calls[0][0].insts).toEqual(["HSS", "WCMC"]);
   });
 });
 
 describe("report 26's person type filter", () => {
-  it("offers the types in the rail, shows each picked one as a removable chip, and passes it to the reach tile loader", async () => {
+  it("offers the types in the rail, names the picked one in the scope line, and passes it to the reach tile loader", async () => {
     h.tile.mockResolvedValue(TILE);
-    const { container } = await page({ ...SP, type: "full_time_faculty" });
+    const { container } = await pageWithHeader({ ...SP, type: "full_time_faculty" });
     const rail = within(container).getByTestId("portfolio-rail-type");
     const box = rail.querySelector<HTMLInputElement>('input[name="type"][value="full_time_faculty"]');
     expect(box?.checked).toBe(true);
-    const chips = within(container).getByTestId("portfolio-chips");
-    expect(chips.textContent).toContain("Full-time faculty");
-    const remove = [...chips.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").filter((x) => x.includes("unit=dept"));
-    expect(remove.some((x) => !x.includes("type="))).toBe(true);
+    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
+      "Department of Examples · full-time faculty · published 2020 to 2021 · all research areas",
+    );
     expect(h.tile.mock.calls[0][0].types).toEqual(["full_time_faculty"]);
   });
   it("is everyone, and unticked, without a type", async () => {
-    const { container } = await page();
+    const { container } = await pageWithHeader();
     const rail = within(container).getByTestId("portfolio-rail-type");
     expect(rail.textContent).toContain("Everyone");
     expect(rail.querySelector<HTMLInputElement>('input[name="type"]')?.checked).toBe(false);
-    expect(within(container).getByTestId("portfolio-chips").textContent).not.toContain("Person type");
+    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
+      "Department of Examples · published 2020 to 2021 · all research areas",
+    );
   });
 });
 
@@ -397,7 +409,7 @@ describe("report 26's grants and clinical trials", () => {
     names,
   };
 
-  it("lists the grants, each award once with its investigators and its stage, under the stage chips", async () => {
+  it("lists the grants, each award once with its investigators and its stage, under the stage key", async () => {
     const bare = { ...GRANT, key: "INFOED-2", title: "A title-only award", stage: null };
     h.portfolio.mockResolvedValue({ ...DATA, grantList: { total: 2, rows: [GRANT, bare] } });
     const { container } = await page({ ...SP, view: "grants" });
@@ -407,7 +419,7 @@ describe("report 26's grants and clinical trials", () => {
     expect(item.textContent).toContain("Example Person 1 (PI), Example Person 2 (Co-PI)");
     expect(item.textContent).toContain("T1Early translation");
     expect(other.textContent).toContain("No stage");
-    expect(within(container).getByTestId("portfolio-list-stages")).toBeTruthy();
+    expect(within(container).getByTestId("portfolio-stage-key")).toBeTruthy();
     expect(container.textContent).toContain("1 to 2 of 2");
   });
 
@@ -476,8 +488,8 @@ describe("report 26's trial stages", () => {
     expect(grants.textContent).toContain("50%");
   });
 
-  it("never says grants have no stage yet, and states the grant stage rule", async () => {
-    const { container } = await page();
+  it("never says grants have no stage yet, and states the grant stage rule in About", async () => {
+    const { container } = await pageWithHeader();
     expect(container.textContent).not.toMatch(/no stage yet|stage not yet|not yet assigned/i);
     expect(container.textContent).toContain(
       "A grant's stage comes from ReciterAI's reading of its abstract; grants with only a title have no stage.",
@@ -510,7 +522,7 @@ describe("report 26's trial stages", () => {
     expect(form.querySelector('input[type="hidden"][name="act"]')?.getAttribute("value")).toBe("trials");
   });
 
-  it("tags each listed trial with its stage, or No stage, and lets the stage chips filter the list", async () => {
+  it("tags each listed trial with its stage, or No stage, under the stage key", async () => {
     const mk = (key: string, stage: "T2" | null) => ({
       key, protocolNumber: key, nct: null, title: `Trial ${key}`, trialPhase: stage ? "Phase 2" : "Not applicable", stage, status: null,
       startYear: 2021, endYear: 2022, years: [2021], people: [], deptCodes: [], areas: [], names: new Map<string, string>(),
@@ -520,7 +532,7 @@ describe("report 26's trial stages", () => {
     const [a, b] = within(container).getAllByTestId("portfolio-trial");
     expect(a.textContent).toContain("T2Clinical trials and efficacy");
     expect(b.textContent).toContain("No stage");
-    expect(within(container).getByTestId("portfolio-list-stages")).toBeTruthy();
+    expect(within(container).getByTestId("portfolio-stage-key")).toBeTruthy();
   });
 });
 
@@ -564,5 +576,89 @@ describe("report 26's grant stages", () => {
   it("says only grants with a research area count under an area filter, beside their stage share", async () => {
     const { container } = await page({ ...SP, area: "area_a" });
     expect(tiles(container)[1]).toEqual(["Grants, 2020 to 2021", "12", "Only grants with a research area. 50% have a stage."]);
+  });
+});
+
+describe("report 26's revision PR 1: header, About and the one stage key (spec J1, J2)", () => {
+  /** The query string a key button's form submits. */
+  const submits = (btn: HTMLElement) =>
+    new URLSearchParams([...btn.closest("form")!.querySelectorAll<HTMLInputElement>('input[type="hidden"]')].map((i) => [i.name, i.value]));
+
+  it("reads the default scope in plain words, with every definition in About and no How to read this", async () => {
+    const { container } = await pageWithHeader({});
+    const year = new Date().getUTCFullYear();
+    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
+      year === 2020 ? "All of WCM · published 2020 · all research areas" : "All of WCM · published 2020 or later · all research areas",
+    );
+    const about = within(container).getByTestId("portfolio-about");
+    expect(about.tagName).toBe("DETAILS");
+    expect(about.hasAttribute("open")).toBe(false);
+    for (const term of ["What it shows", "Stage definitions", "Stages", "Clinical trials", "Grants", "Counting", "Research areas"]) {
+      expect([...about.querySelectorAll("dt")].map((d) => d.textContent)).toContain(term);
+    }
+    expect(about.textContent).toContain("T0 Basic research: Lab work using cells, molecules or animal models.");
+    expect(about.textContent).toContain("A later stage is not a better one.");
+    expect(container.textContent).not.toContain("How to read this");
+    expect(within(container).queryByTestId("portfolio-chips")).toBeNull();
+  });
+
+  it("has exactly one stage control, which toggles each stage on its own and clears when every stage is picked", async () => {
+    const { container } = await page();
+    expect(container.querySelectorAll('[role="group"][aria-label="Stage focus"]')).toHaveLength(1);
+    expect(within(container).queryByTestId("portfolio-stage-focus")).toBeNull();
+    expect(within(container).queryByTestId("portfolio-list-stages")).toBeNull();
+    const t0 = within(container).getByTestId("portfolio-stage-key-T0");
+    expect(t0.getAttribute("aria-pressed")).toBe("false");
+    expect(submits(t0).getAll("stage")).toEqual(["T0"]);
+    cleanup();
+
+    const picked = (await page({ ...SP, stage: ["T0", "T2", "T3-4"] })).container;
+    const t1 = within(picked).getByTestId("portfolio-stage-key-T1");
+    // Adding the last one is every stage: no pick.
+    expect(submits(t1).getAll("stage")).toEqual([]);
+    expect(submits(t1).get("unit")).toBe("dept:N1");
+    expect(submits(within(picked).getByTestId("portfolio-stage-key-T2")).getAll("stage")).toEqual(["T0", "T3-4"]);
+    expect(within(picked).getByTestId("portfolio-stage-key-note").textContent).toBe(
+      "T0 + T2 + T3–4 selected · not adjacent, so no combined share",
+    );
+    expect(submits(within(picked).getByTestId("portfolio-stage-key-clear")).getAll("stage")).toEqual([]);
+  });
+
+  it("reads every stage in the URL as no pick", async () => {
+    expect(parsePortfolioParams(new URLSearchParams("stage=T0&stage=T1&stage=T2&stage=T3-4")).stages).toEqual([]);
+  });
+
+  it("moves an unbroken pick to the left end of each bar with one combined label, and gives a broken one none", async () => {
+    const run = (await page({ ...SP, stage: ["T0", "T1"] })).container;
+    const bar = within(run).getByTestId("portfolio-stage-rows").querySelector<HTMLElement>('[data-testid="mix-bar"]')!;
+    expect([...bar.querySelectorAll("[data-stage]")].map((x) => x.getAttribute("data-stage"))).toEqual(["T0", "T1", "T2", "T3-4"]);
+    // 40% + 30% of the staged.
+    expect(within(bar).getByTestId("mix-bar-pick").textContent).toBe("T0 + T1 70%");
+    expect(within(run).getByTestId("portfolio-stage-key-note").textContent).toBe("T0 + T1 selected");
+    cleanup();
+
+    const gap = (await page({ ...SP, stage: ["T1", "T3-4"] })).container;
+    const bar2 = within(gap).getByTestId("portfolio-stage-rows").querySelector<HTMLElement>('[data-testid="mix-bar"]')!;
+    expect([...bar2.querySelectorAll("[data-stage]")].map((x) => x.getAttribute("data-stage"))).toEqual(["T1", "T3-4", "T0", "T2"]);
+    expect(within(bar2).queryByTestId("mix-bar-pick")).toBeNull();
+  });
+
+  it("gives a pick that skips a stage no combined figure over time either, and keeps the scroll on a key press", async () => {
+    const { container } = await page({ ...SP, stage: ["T0", "T3-4"] });
+    expect(container.textContent).toContain("T0 + T3–4, of staged publications");
+    expect(container.textContent).toContain("No combined share");
+    expect(within(container).getByTestId("portfolio-stage-key").hasAttribute("data-keep-scroll")).toBe(true);
+    expect(within(container).getByTestId("portfolio-stage-key-T1").getAttribute("aria-label")).toBe(
+      "T1 Early translation. Add it to the selection.",
+    );
+  });
+
+  it("puts the filters in People and Papers sections, the scholar lookup on top", async () => {
+    const { container } = await page();
+    const form = within(container).getAllByTestId("portfolio-filters")[0];
+    const order = [...form.querySelectorAll("[data-testid]")]
+      .map((x) => x.getAttribute("data-testid"))
+      .filter((t) => ["portfolio-rail-scholar", "portfolio-section-people", "portfolio-section-papers"].includes(t ?? ""));
+    expect(order).toEqual(["portfolio-rail-scholar", "portfolio-section-people", "portfolio-section-papers"]);
   });
 });

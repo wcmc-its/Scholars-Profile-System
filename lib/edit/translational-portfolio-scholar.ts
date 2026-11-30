@@ -29,8 +29,8 @@
  * Counts only: one person's few dozen papers make a percentage swing on one
  * misassigned stage, and the page compares this scholar with nobody.
  *
- * URL: `from` / `to`, `area` (repeated), `authorship=all`, `stage` (one of the
- * T stages or `none`, the list's filter), `page`. `unit` and `inst` ride along
+ * URL: `from` / `to`, `area` (repeated), `authorship=all`, `stage` (repeated:
+ * T stages and `none`, the stage key's selection; every one = none), `page`. `unit` and `inst` ride along
  * untouched for the link back to the report. Server-only (`@/lib/db`).
  */
 import ExcelJS from "exceljs";
@@ -75,6 +75,7 @@ import {
   emptyCounts,
   GRANT_STAGE_RULE,
   isTranslationalStage,
+  STAGE_BUCKETS,
   STAGE_RULE,
   TRIAL_STAGE_RULE,
   TRANSLATIONAL_STAGES,
@@ -102,8 +103,8 @@ export type ScholarScope = { from: number; to: number; areas: string[] };
 export type ScholarPortfolioParams = ScholarScope & {
   /** `authorship=all`: middle-author papers too. */
   middle: boolean;
-  /** The paper list's stage filter; null = every paper. */
-  stage: ListStage | null;
+  /** The stage key's selection, in `STAGE_BUCKETS` order; empty = every paper. */
+  stages: ListStage[];
   page: number;
   /** The report's own query string (`r`), canonical, for the link back. Kept
    *  apart from the page's scope so a filter picked here never leaks into the
@@ -123,7 +124,7 @@ function reportBack(rp: PortfolioParams): string {
 }
 
 export function parseScholarPortfolioParams(sp: URLSearchParams): ScholarPortfolioParams {
-  const st = sp.get("stage");
+  const picked = STAGE_BUCKETS.filter((k) => sp.getAll("stage").includes(k));
   const page = Number.parseInt(sp.get("page") ?? "", 10);
   // The page's scope reads `from` / `to` / `area` with the report's parser.
   const own = parsePortfolioParams(sp);
@@ -133,7 +134,7 @@ export function parseScholarPortfolioParams(sp: URLSearchParams): ScholarPortfol
     to: own.to,
     areas: own.areas,
     middle: sp.get("authorship") === "all",
-    stage: st === "none" ? "none" : isTranslationalStage(st) ? st : null,
+    stages: picked.length === STAGE_BUCKETS.length ? [] : picked,
     page: Number.isFinite(page) ? Math.min(10_000, Math.max(1, page)) : 1,
     // No `r` (a link from before it): the report under the report filters this
     // URL carries, never the page's own list filters (`stage`, `page`).
@@ -152,7 +153,7 @@ export function scholarPortfolioQueryString(p: ScholarPortfolioParams): string {
   q.set("to", String(p.to));
   for (const a of p.areas) q.append("area", a);
   if (p.middle) q.set("authorship", "all");
-  if (p.stage) q.set("stage", p.stage);
+  for (const k of p.stages) q.append("stage", k);
   if (p.page > 1) q.set("page", String(p.page));
   q.set("r", p.back);
   return q.toString();
@@ -169,7 +170,7 @@ export function scholarPortfolioHref(cwid: string, report: PortfolioParams): str
     to: report.to,
     areas: report.areas,
     middle: false,
-    stage: null,
+    stages: [],
     page: 1,
     back: reportBack(report),
   })}`;
@@ -463,9 +464,9 @@ export function yearChartKind(byYear: readonly { counts: StageCounts }[]): "squa
 
 export function filterByStage(
   papers: readonly ScholarPaper[],
-  stage: ListStage | null,
+  stages: readonly ListStage[],
 ): ScholarPaper[] {
-  return stage === null ? [...papers] : papers.filter((x) => (x.stage ?? "none") === stage);
+  return stages.length === 0 ? [...papers] : papers.filter((x) => stages.includes(x.stage ?? "none"));
 }
 
 /** "Runs T0 to T3–4", "T2 only", "No papers with a stage". */
@@ -501,11 +502,9 @@ export function describeScholarPortfolioCriteria(
     ["Authorship", p.middle ? AUTHORSHIP_RULE_ALL : AUTHORSHIP_RULE_DEFAULT],
     [
       "Translational stage",
-      p.stage === null
+      p.stages.length === 0
         ? "All"
-        : p.stage === "none"
-          ? `${NO_STAGE_LABEL} only`
-          : translationalStageDisplay(p.stage),
+        : p.stages.map((k) => (k === "none" ? NO_STAGE_LABEL : translationalStageDisplay(k))).join("; "),
     ],
     ["Counting rule", COUNTING_RULE],
     ["Stage rule", STAGE_RULE],
@@ -527,7 +526,7 @@ export async function buildScholarPortfolioWorkbook(
   const ws = wb.addWorksheet("Publications");
   ws.addRow(["PMID", "Title", "Journal", "Year", "Author role", "Translational stage"]);
   boldRow(ws, 1);
-  for (const x of filterByStage(data.papers, p.stage))
+  for (const x of filterByStage(data.papers, p.stages))
     ws.addRow([
       x.pmid,
       x.title,

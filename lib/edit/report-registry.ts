@@ -211,7 +211,7 @@ export type ReportDef =
       /** The body renders `ReportRender.aside` into the header. */
       headerAside?: boolean;
       /** `ReportHeader`'s one-line title row, with `ReportRender.menu` in its
-       *  ⋯ menu (report 27 only, 2026-11-29). */
+       *  ⋯ menu (reports 26 and 27, 2026-11-29). */
       compactHeader?: boolean;
       /** A URL this report hands off to instead of rendering (report 26's
        *  `?cwid=` → the scholar's own page), or null. Asked before the gate:
@@ -309,6 +309,9 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     gate: "admin",
     canView: canViewTranslationalPortfolioReport,
     headerAside: true,
+    // Report 27's one-line title row (revision spec J1): Download beside the
+    // ⋯ menu, which holds Visibility and Edit details.
+    compactHeader: true,
     redirectTo: portfolioCwidRedirect,
     render: renderTranslationalPortfolioReport,
   },
