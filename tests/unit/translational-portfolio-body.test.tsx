@@ -12,7 +12,7 @@
  * `downstream-reach-report.test.ts`. Fixture units, areas, people and counts
  * are invented.
  */
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ portfolio: vi.fn(), tile: vi.fn(), access: vi.fn() }));
@@ -258,10 +258,24 @@ describe("report 26's redesigned page", () => {
     expect(link.getAttribute("href")).toBe(
       `/edit/scholar/abc1001/translational-portfolio?from=2020&to=2021&area=area_a&r=${encodeURIComponent("unit=dept%3AN1&from=2020&to=2021&area=area_a&inst=INST1")}`,
     );
-    expect(within(li).getByTestId("portfolio-scholar-papers").getAttribute("href")).toBe(`${link.getAttribute("href")}#p-pubs`);
-    expect(within(li).getByRole("link", { name: "Example Person 1: 1 T2 papers" }).getAttribute("href")).toBe(`${link.getAttribute("href")}&stage=T2#p-pubs`);
-    // No count link for a stage with none, no copy icon, no "Translational portfolio" or "Open profile" button.
-    expect(within(li).queryByRole("link", { name: /: 0 T0 papers/ })).toBeNull();
+    // The counts open the scholar's lists in the side panel, under the page's filters.
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 6, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    fireEvent.click(within(li).getByTestId("portfolio-scholar-papers"));
+    const panel = within(document.body).getByTestId("bibliometrics-panel");
+    expect(panel.querySelector("h2")!.textContent).toBe("Example Person 1: staged papers");
+    expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("6 papers");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const url = new URL(fetchMock.mock.calls[0][0], "http://x");
+    expect(url.pathname).toBe("/api/edit/reports/translational-portfolio/items");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ cwid: "abc1001", area: "area_a", inst: "INST1", kind: "papers", staged: "1", page: "1" });
+    fireEvent.click(within(li).getByRole("button", { name: "Example Person 1: 1 T2 papers" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(new URL(fetchMock.mock.calls[1][0], "http://x").searchParams.getAll("stage")).toEqual(["T2"]);
+    expect(within(document.body).getByTestId("bibliometrics-panel").querySelector("h2")!.textContent).toBe("Example Person 1: T2 papers");
+    vi.unstubAllGlobals();
+    // No count button for a stage with none, no copy icon, no "Translational portfolio" or "Open profile" button.
+    expect(within(li).queryByRole("button", { name: /: 0 T0 papers/ })).toBeNull();
     expect(within(li).queryByRole("button", { name: "Copy PMID" })).toBeNull();
     expect(li.textContent).not.toMatch(/Translational portfolio|Open profile/);
     // Recent papers: closed until the toggle opens them.
@@ -479,9 +493,23 @@ describe("report 26's grants and clinical trials", () => {
     const { container } = await page();
     expect(within(container).getByTestId("portfolio-grants-total").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
     expect(within(container).getByTestId("portfolio-trials-total").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=trials#items`);
-    const table = within(container).getByTestId("portfolio-table");
-    expect(within(table).getByRole("link", { name: "4 grants, Area N9" }).getAttribute("href")).toBe(`${BASE}?area=N9&view=grants#items`);
-    expect(within(table).queryByRole("link", { name: /clinical trials, Area N9/ })).toBeNull();
+    // Under a page unit a row's query string drops it, so its counts keep the list-tab link.
+    const unitTable = within(container).getByTestId("portfolio-table");
+    expect(within(unitTable).getByRole("link", { name: "4 grants, Area N9" }).getAttribute("href")).toBe(`${BASE}?area=N9&view=grants#items`);
+    cleanup();
+    const wcm = (await page({ from: "2020", to: "2021" })).container;
+    const table = within(wcm).getByTestId("portfolio-table");
+    // All of WCM: a table count opens its list in the side panel; every stage, as the count is.
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [{ kind: "grant", id: "g1", title: "An award", meta: "NCI · 2021–2025", people: "A Person (PI)" }], total: 4, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    fireEvent.click(within(table).getByRole("button", { name: "4 grants, Area N9" }));
+    const panel = within(document.body).getByTestId("bibliometrics-panel");
+    expect(panel.querySelector("h2")!.textContent).toBe("Area N9: grants");
+    expect(await within(panel).findByText("An award")).toBeTruthy();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?area=N9&kind=grants&page=1");
+    expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?area=N9&view=grants#items`);
+    vi.unstubAllGlobals();
+    expect(within(table).queryByRole("button", { name: /clinical trials, Area N9/ })).toBeNull();
   });
 
   it("counts a scholar's grants and trials only where the count opens their page", async () => {
@@ -492,7 +520,7 @@ describe("report 26's grants and clinical trials", () => {
     const { container } = await page();
     const [a, b] = within(container).getAllByTestId("portfolio-scholar");
     expect(within(a).getByTestId("portfolio-scholar-grants").textContent).toBe("2 grants");
-    expect(within(a).getByTestId("portfolio-scholar-grants").getAttribute("href")).toMatch(/^\/edit\/scholar\/abc1001\/translational-portfolio\?.*#funding$/);
+    expect(within(a).getByTestId("portfolio-scholar-grants").tagName).toBe("BUTTON");
     expect(within(a).getByTestId("portfolio-scholar-trials").textContent).toBe("1 trial");
     expect(within(b).queryByTestId("portfolio-scholar-grants")).toBeNull();
     expect(b.textContent).not.toContain("3 grants");

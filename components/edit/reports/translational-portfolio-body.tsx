@@ -39,6 +39,7 @@
 import Link from "next/link";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
+import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { ArticleCitationList } from "@/components/edit/reports/article-citation-list";
 import { toCitationRow } from "@/components/edit/reports/article-count-body";
@@ -55,6 +56,8 @@ import {
   StageDefinitions,
   StageKey,
   selectionLabel,
+  stageName,
+  TipBody,
 } from "@/components/edit/reports/translational-portfolio-parts";
 import { PubTitle } from "@/components/publication/pub-html";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
@@ -122,6 +125,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const H2 = "text-xl font-semibold";
+/** The side panel's lists (`app/api/edit/reports/translational-portfolio/items`). */
+const ITEMS_PATH = "/api/edit/reports/translational-portfolio/items";
 const EYEBROW = "text-muted-foreground text-xs font-medium tracking-[0.05em] uppercase";
 const LINK = "text-apollo-slate hover:underline";
 /** The coverage (Stage assigned) bar: greige, never a stage colour. */
@@ -594,12 +599,25 @@ export async function renderTranslationalPortfolioReport({
     return `${basePath}?${q}#items`;
   };
   /** A row's whole Grants or Trials list (every stage, as the count is). */
-  const listLink = (v: "grants" | "trials", rowHref: string) => {
+  const listLink = (v: "activities" | "grants" | "trials", rowHref: string) => {
     const q = new URLSearchParams(rowHref);
     q.set("view", v);
     q.delete("stage");
     q.delete("page");
     return `${basePath}?${q}#items`;
+  };
+  /** A row's count opens its list in the side panel only where the row's own
+   *  query string is the row's scope: not under a page unit (the row's unit
+   *  replaces it, while the count sits inside it) nor an area filter on the
+   *  Research areas tab.
+   *  ponytail: those keep the list-tab link; an AND unit parameter (like `inst`) would let them open the panel too. */
+  const rowPanel = p.units.length === 0 && !(p.by === "area" && p.areas.length > 0);
+  /** The side-panel list behind a row's count: every stage, as the count is. */
+  const rowItemsUrl = (kind: "papers" | "grants" | "trials", rowHref: string) => {
+    const q = new URLSearchParams(rowHref);
+    for (const k of ["stage", "page", "view"]) q.delete(k);
+    q.set("kind", kind);
+    return `${ITEMS_PATH}?${q}`;
   };
 
   // The list.
@@ -804,6 +822,7 @@ export async function renderTranslationalPortfolioReport({
     main: (
       <div className="[print-color-adjust:exact]" data-testid="portfolio-report">
         <ScrollToHash />
+        <CountPanelProvider query={portfolioQueryString({ ...p, page: 1 })} articles={{}}>
         <ReportLayout rail={rail}>
           <div className="flex min-w-0 flex-col gap-6">
             <div className="lg:hidden print:hidden">
@@ -1121,9 +1140,11 @@ export async function renderTranslationalPortfolioReport({
                       return (
                         <tr key={r.key} className="border-apollo-border border-t">
                           <th scope="row" className="px-3 py-2.5 text-left font-normal break-words">
-                            <Link href={`${basePath}?${r.href}`} className={cn(LINK, "block")}>
-                              {r.label}
-                            </Link>
+                            <HoverTooltip text={`Open ${r.label}'s page`} body={<TipBody title={r.label} action={`Click to open ${r.label}'s page`} />} triggerClassName="block">
+                              <Link href={`${basePath}?${r.href}`} className={cn(LINK, "block")}>
+                                {r.label}
+                              </Link>
+                            </HoverTooltip>
                             {r.note &&
                               (r.noteHref ? (
                                 <Link href={`${basePath}?${r.noteHref}#items`} aria-label={`View ${r.note} in ${r.label}`} className={cn(LINK, "text-xs")}>
@@ -1133,17 +1154,41 @@ export async function renderTranslationalPortfolioReport({
                                 <span className="text-muted-foreground text-xs">{r.note}</span>
                               ))}
                           </th>
-                          <td className="px-3 py-2.5 text-right tabular-nums">{countsTotal(r.counts).toLocaleString()}</td>
-                          {(["grants", "trials"] as const).map((v) => (
+                          {(
+                            [
+                              ["papers", countsTotal(r.counts), "publication", "publications"],
+                              ["grants", r.grants, "grant", "grants"],
+                              ["trials", r.trials, "clinical trial", "clinical trials"],
+                            ] as const
+                          ).map(([v, n, one, many]) => (
                             <td key={v} className="px-2.5 py-2.5 text-right tabular-nums">
-                              {r[v] > 0 ? (
-                                <Link
-                                  href={listLink(v, r.href)}
-                                  aria-label={`${r[v].toLocaleString()} ${v === "grants" ? "grants" : "clinical trials"}, ${r.label}`}
-                                  className="hover:underline"
-                                >
-                                  {r[v].toLocaleString()}
-                                </Link>
+                              {n > 0 && !rowPanel ? (
+                                v === "papers" ? (
+                                  n.toLocaleString()
+                                ) : (
+                                  <Link href={listLink(v, r.href)} aria-label={`${n.toLocaleString()} ${many}, ${r.label}`} className="hover:underline">
+                                    {n.toLocaleString()}
+                                  </Link>
+                                )
+                              ) : n > 0 ? (
+                                <HoverTooltip text={`${r.label}: ${n.toLocaleString()} ${n === 1 ? one : many}`} body={<TipBody title={r.label} lines={[`${n.toLocaleString()} ${n === 1 ? one : many}, ${yearsLabel}`]} action="Click for the list" />}>
+                                  <PanelCount
+                                    n={n}
+                                    className=""
+                                    label={`${n.toLocaleString()} ${n === 1 ? one : many}, ${r.label}`}
+                                    testId={`portfolio-table-${v}`}
+                                    spec={{
+                                      key: `unit-${r.key}-${v}`,
+                                      title: `${r.label}: ${many}`,
+                                      note: yearsLabel,
+                                      kind: "items",
+                                      n,
+                                      noun: [one, many],
+                                      url: rowItemsUrl(v, r.href),
+                                      link: { href: listLink(v === "papers" ? "activities" : v, r.href), label: `Open the ${many} list` },
+                                    }}
+                                  />
+                                </HoverTooltip>
                               ) : (
                                 <span className="text-muted-foreground">–</span>
                               )}
@@ -1306,7 +1351,15 @@ export async function renderTranslationalPortfolioReport({
                   ) : (
                     <ul className={cn("m-0 list-none p-0", !printScholars && "print:hidden")}>
                       {data.scholars.rows.map((s) => (
-                        <ScholarRow key={s.cwid} s={s} hasSel={hasSel} stages={p.stages} portfolioHref={canOpen.has(s.cwid) ? personHref(s.cwid) : null} />
+                        <ScholarRow
+                          key={s.cwid}
+                          s={s}
+                          hasSel={hasSel}
+                          stages={p.stages}
+                          portfolioHref={canOpen.has(s.cwid) ? personHref(s.cwid) : null}
+                          itemsQs={(q) => portfolioQueryString({ ...p, cwid: s.cwid, page: 1, ...q })}
+                          note={`First or senior author, ${yearsLabel}`}
+                        />
                       ))}
                     </ul>
                   )}
@@ -1347,6 +1400,7 @@ export async function renderTranslationalPortfolioReport({
 
           </div>
         </ReportLayout>
+        </CountPanelProvider>
       </div>
     ),
   };
@@ -1465,41 +1519,62 @@ function ScholarRow({
   hasSel,
   stages,
   portfolioHref,
+  itemsQs,
+  note,
 }: {
   s: PortfolioData["scholars"]["rows"][number];
   hasSel: boolean;
   stages: readonly TranslationalStage[];
-  /** The scholar's portfolio page; null when this viewer may not open it. */
+  /** The scholar's portfolio page; null when this viewer may not open it (nor their lists). */
   portfolioHref: string | null;
+  /** The report's query string narrowed to this scholar, for their panel lists. */
+  itemsQs: (q: Partial<PortfolioParams>) => string;
+  /** The panel's subtitle: the scope the counts are in. */
+  note: string;
 }) {
   const ex = exactStagedShares(s.counts);
-  const atStage = (k: TranslationalStage) => portfolioHref && `${portfolioHref}${portfolioHref.includes("?") ? "&" : "?"}stage=${k}#p-pubs`;
+  const papersLabel = hasSel ? `${stagesLabel(stages)} papers` : "staged papers";
+  /** The panel list behind one of this row's counts. */
+  const spec = (key: string, title: string, n: number, noun: [string, string], url: string) =>
+    ({ key: `scholar-${s.cwid}-${key}`, title: `${s.name}: ${title}`, note, kind: "items", n, noun, url, link: portfolioHref ? { href: portfolioHref, label: "Open their translational portfolio" } : null }) as const;
+  const stageSpec = (k: TranslationalStage) =>
+    spec(`stage-${k}`, `${code(k)} papers`, s.counts[k], ["paper", "papers"], `${ITEMS_PATH}?${itemsQs({ stages: [k] })}&kind=papers`);
+  const tip = (title: string, line: string) => <TipBody title={s.name} lines={[line]} action={title} />;
   const line = (
     <>
       {portfolioHref ? (
-        <Link href={`${portfolioHref}${stages.map((k) => `&stage=${k}`).join("")}#p-pubs`} className={LINK} data-testid="portfolio-scholar-papers">
-          <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {hasSel ? `${stagesLabel(stages)} papers` : "staged papers"}
-        </Link>
+        <HoverTooltip text={`${s.name}: ${s.n} ${papersLabel}`} body={tip("Click for the list", `${s.n.toLocaleString()} ${papersLabel}, first or senior author`)}>
+          <PanelCount
+            n={s.n}
+            unit={papersLabel}
+            testId="portfolio-scholar-papers"
+            spec={spec("papers", papersLabel, s.n, ["paper", "papers"], `${ITEMS_PATH}?${itemsQs({})}&kind=papers&staged=1`)}
+          />
+        </HoverTooltip>
       ) : (
         <>
-          <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {hasSel ? `${stagesLabel(stages)} papers` : "staged papers"}
+          <span className="font-semibold tabular-nums">{s.n.toLocaleString()}</span> {papersLabel}
         </>
       )}
-      {/* Only where the count can open its list: the scholar's own page. */}
+      {/* Only where the count can open its list. */}
       {portfolioHref &&
         (
           [
-            ["grants", s.grants, "grant", "#funding"],
-            ["trials", s.trials, "trial", "#trials"],
+            ["grants", s.grants, "grant", "grants"],
+            ["trials", s.trials, "trial", "trials"],
           ] as const
-        ).map(([k, n, one, hash]) =>
+        ).map(([k, n, one, many]) =>
           n > 0 ? (
             <span key={k}>
               {" · "}
-              <Link href={`${portfolioHref}${hash}`} className={LINK} data-testid={`portfolio-scholar-${k}`}>
-                {n.toLocaleString()} {one}
-                {n === 1 ? "" : "s"}
-              </Link>
+              <HoverTooltip text={`${s.name}: ${n} ${n === 1 ? one : many}`} body={tip("Click for the list", `${n.toLocaleString()} ${n === 1 ? one : many}, counted apart from papers`)}>
+                <PanelCount
+                  n={n}
+                  unit={n === 1 ? one : many}
+                  testId={`portfolio-scholar-${k}`}
+                  spec={spec(k, k === "grants" ? "grants" : "clinical trials", n, [one, many], `${ITEMS_PATH}?${itemsQs({ stages: [] })}&kind=${k}`)}
+                />
+              </HoverTooltip>
             </span>
           ) : null,
         )}
@@ -1513,13 +1588,17 @@ function ScholarRow({
       <HeadshotAvatar cwid={s.cwid} preferredName={s.name} size="roster" />
       <div className="flex min-w-0 flex-col">
         {portfolioHref ? (
-          <Link href={portfolioHref} className={cn(LINK, "self-start text-sm font-medium")}>
-            {s.name}
-          </Link>
+          <HoverTooltip text="Open translational portfolio" body={<TipBody title={s.name} action="Click to open their translational portfolio" />} triggerClassName="self-start">
+            <Link href={portfolioHref} className={cn(LINK, "text-sm font-medium")}>
+              {s.name}
+            </Link>
+          </HoverTooltip>
         ) : (
           <span className="text-sm font-medium">{s.name}</span>
         )}
-        <span className="text-muted-foreground truncate text-xs">{[s.title, s.department].filter(Boolean).join(" · ")}</span>
+        <span className="text-muted-foreground truncate text-xs" title={[s.title, s.department].filter(Boolean).join(" · ")}>
+          {[s.title, s.department].filter(Boolean).join(" · ")}
+        </span>
         <div className="mt-1">
           {s.works.length === 0 ? (
             <span className="text-[13px]">{line}</span>
@@ -1541,30 +1620,36 @@ function ScholarRow({
           className="bg-apollo-surface-2 flex h-2 gap-0.5 overflow-hidden rounded"
         >
           {TRANSLATIONAL_STAGES.filter((k) => s.counts[k] > 0).map((k) => {
-            const to = atStage(k);
-            const seg = { className: cn("block h-full", hasSel && !stages.includes(k) && "opacity-35"), style: { width: `${ex[k]}%`, background: STAGE_FILL[k].bg } };
-            return to ? <Link key={k} href={to} tabIndex={-1} aria-hidden {...seg} /> : <span key={k} {...seg} />;
+            const faded = hasSel && !stages.includes(k) && "opacity-35";
+            const tipLine = `${stageName(k)}: ${s.counts[k].toLocaleString()} of ${countsIn(s.counts, TRANSLATIONAL_STAGES).toLocaleString()} staged papers`;
+            return portfolioHref ? (
+              // The segment repeats the count below it: out of the tab order, hidden from readers.
+              <HoverTooltip key={k} text={`${s.name}, ${tipLine}`} body={tip("Click for the list", tipLine)} triggerClassName="block h-full" triggerStyle={{ width: `${ex[k]}%` }}>
+                <PanelCount n={s.counts[k]} display="" spec={{ ...stageSpec(k), key: `${stageSpec(k).key}-bar` }} tabIndex={-1} aria-hidden className={cn("block h-full w-full rounded-none", faded)} style={{ background: STAGE_FILL[k].bg }} />
+              </HoverTooltip>
+            ) : (
+              <span key={k} className={cn("block h-full", faded)} style={{ width: `${ex[k]}%`, background: STAGE_FILL[k].bg }} />
+            );
           })}
         </span>
         <span className="grid grid-cols-4 gap-2">
           {TRANSLATIONAL_STAGES.map((k) => {
             const n = s.counts[k];
-            const to = n > 0 ? atStage(k) : null;
             const body = (
-              <>
+              <span className="inline-flex items-center gap-1 text-xs">
                 <span className={cn("size-2 rounded-[2px]", n === 0 && "opacity-40")} style={{ background: STAGE_FILL[k].bg }} />
                 <span className="text-muted-foreground">{code(k)}</span>
                 <span className={cn("tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
-              </>
-            );
-            return to ? (
-              <Link key={k} href={to} aria-label={`${s.name}: ${n} ${code(k)} papers`} className="inline-flex items-center gap-1 rounded text-xs hover:underline">
-                {body}
-              </Link>
-            ) : (
-              <span key={k} className="inline-flex items-center gap-1 text-xs">
-                {body}
               </span>
+            );
+            return portfolioHref && n > 0 ? (
+              <HoverTooltip key={k} text={`${s.name}: ${n} ${code(k)} papers`} body={tip("Click for the list", `${stageName(k)}: ${n.toLocaleString()} papers`)}>
+                <PanelCount n={n} label={`${s.name}: ${n} ${code(k)} papers`} spec={stageSpec(k)} className="no-underline hover:underline">
+                  {body}
+                </PanelCount>
+              </HoverTooltip>
+            ) : (
+              <span key={k}>{body}</span>
             );
           })}
         </span>

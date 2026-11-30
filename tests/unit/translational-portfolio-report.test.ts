@@ -29,6 +29,7 @@ import {
   MIN_SCHOLAR_ACTIVITIES,
   parsePortfolioParams,
   portfolioQueryString,
+  loadPortfolioItems,
   rankScholars,
   sortTableRows,
   STAGE_BUCKETS,
@@ -460,6 +461,39 @@ describe("loadPortfolio's grants and trials", () => {
     expect(d.byYear.map((y) => y.grants)).toEqual([1, 1, 1]);
     expect(d.table.map((r) => [r.key, r.grants, r.trials])).toEqual([["x", 1, 0]]);
     expect(d.scholars.rows.map((s) => [s.cwid, s.grants])).toEqual([["aaa1001", 1]]);
+  });
+});
+
+describe("loadPortfolioItems (the side panel's lists)", () => {
+  const grant = (id: string, cwid: string) => ({
+    id, cwid, title: `Award ${id}`, role: "PI", funder: "NCI", award_number: `1 R01 CA00000${id}-01`, external_id: `INFOED-${id}-${cwid}`,
+    intake_type: "Grant", start_date: new Date("2023-01-01T00:00:00Z"), end_date: new Date("2025-12-31T00:00:00Z"), area_text_key: null, dc: "x",
+  });
+  const mock = () => {
+    const reads = db.read as unknown as Record<string, unknown>;
+    reads.suppression = { findMany: vi.fn(async () => []) };
+    reads.areaSignalTopic = { findMany: vi.fn(async () => []) };
+    reads.scholar = { findMany: vi.fn(async () => [{ cwid: "aaa1001", preferredName: "Example Person", primaryTitle: null, primaryDepartment: null, slug: null }]) };
+    reads.$queryRaw = vi.fn(async (q: { sql?: string }) => (String(q.sql).includes("FROM `grant` g") ? [grant("1", "aaa1001"), grant("2", "bbb2002")] : []));
+  };
+
+  it("lists one scholar's grants with their investigators, and every scholar's without a cwid", async () => {
+    mock();
+    const one = await loadPortfolioItems(parsePortfolioParams(new URLSearchParams("from=2023&to=2025&cwid=aaa1001")), "grants");
+    expect(one.total).toBe(1);
+    expect(one.rows).toEqual([
+      { kind: "grant", id: expect.any(String), title: "Award 1", meta: "NCI · 1 R01 CA000001-01 · 2023–2025", people: "Example Person (PI)" },
+    ]);
+    const all = await loadPortfolioItems(parsePortfolioParams(new URLSearchParams("from=2023&to=2025")), "grants");
+    expect(all.total).toBe(2);
+    // A CWID with no scholar row and no directory entry shows as itself, as the Grants list does.
+    expect(all.rows.map((r) => (r.kind === "grant" ? r.people : ""))).toEqual(["Example Person (PI)", "bbb2002 (PI)"]);
+  });
+
+  it("keeps only the picked stages, so a stage count's list never includes unstaged items", async () => {
+    mock();
+    const r = await loadPortfolioItems(parsePortfolioParams(new URLSearchParams("from=2023&to=2025&stage=T1")), "grants");
+    expect(r).toMatchObject({ total: 0, rows: [] });
   });
 });
 

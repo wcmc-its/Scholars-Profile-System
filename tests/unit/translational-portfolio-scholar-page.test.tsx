@@ -10,7 +10,7 @@
  * percentage anywhere. The gate and loader are mocked (their rules are
  * `translational-portfolio-scholar.test.ts`); fixtures are invented.
  */
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -451,10 +451,16 @@ describe("funding and clinical trials", () => {
     const section = within(c).getByTestId("scholar-portfolio-funding");
     expect(section.querySelector("h2")!.textContent).toBe("Funding and clinical trials");
     const grants = within(c).getByTestId("scholar-portfolio-grants");
-    // Folded: a summary line, the list under it; no grant stage until spec L.
-    expect(grants.tagName).toBe("DETAILS");
-    expect(grants.querySelector("summary")!.textContent).toContain("1 award · stages appear here when grant staging ships");
+    // Folded: a summary line whose button opens the list in the side panel; the list itself prints only.
+    expect(grants.textContent).toContain("1 award · stages appear here when grant staging ships");
+    fireEvent.click(within(grants).getByTestId("scholar-portfolio-grants-open"));
+    const panel = within(document.body).getByTestId("bibliometrics-panel");
+    expect(panel.querySelector("h2")!.textContent).toMatch(/: awards$/);
+    const item = within(panel).getByTestId("portfolio-panel-item");
+    expect(item.textContent).toContain("Award 5 R01 CA000001-03".replace("Award ", ""));
+    expect(item.textContent).toContain("PI");
     const g = within(grants).getByTestId("scholar-portfolio-grant");
+    expect(g.parentElement!.parentElement!.className).toContain("print:block");
     expect(g.textContent).toContain("PI·2021–2026");
     expect(g.textContent).toContain("Award 5 R01 CA000001-03");
     expect(g.textContent).not.toContain("T1Early translation");
@@ -468,7 +474,7 @@ describe("funding and clinical trials", () => {
     // The scholar rows' counts on the report land here.
     expect(section.id).toBe("funding");
     expect(trials.id).toBe("trials");
-    expect(trials.querySelector("summary")!.textContent).toMatch(/^1 clinical trial · .+ · 2022– · Phase 2/);
+    expect(trials.querySelector("p")!.textContent).toMatch(/^1 clinical trial · .+ · 2022– · Phase 2/);
   });
 
   it("says when there are none", async () => {

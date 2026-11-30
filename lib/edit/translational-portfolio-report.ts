@@ -55,6 +55,7 @@ import type { EditSession } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
 import {
   canViewArticleCountReport,
+  loadArticleList,
   NO_STAGE_LABEL,
   scopeSql,
   type ArticleCountParams,
@@ -1177,6 +1178,115 @@ export function activityListScope(
   return {
     params: articleScope(p, { stages: p.stages }),
     extra: Prisma.sql`${extraSql(p)} AND p.pmid IN (${Prisma.join(pmids.length > 0 ? pmids : [""])})`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Side panel lists (revision spec, Hover and click).
+// ---------------------------------------------------------------------------
+
+export const PORTFOLIO_ITEM_KINDS = ["papers", "grants", "trials"] as const;
+export type PortfolioItemKind = (typeof PORTFOLIO_ITEM_KINDS)[number];
+
+/** One row of a side-panel list: what the panel draws, nothing more. */
+export type PortfolioItemRow =
+  | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null }
+  | { kind: "grant"; id: string; title: string; meta: string; people: string }
+  | { kind: "trial"; id: string; title: string; meta: string; people: string; href: string | null };
+
+const span = (a: number | string, b: number | string | null) => `${a}–${b ?? ""}`;
+
+/** A grant as a panel row; `people` is the investigators line. */
+export function grantItemRow(g: PortfolioGrant, people: string): PortfolioItemRow {
+  return {
+    kind: "grant",
+    id: g.key,
+    title: g.title,
+    meta: [g.funder, g.awardNumber, span(g.start.slice(0, 4), g.end.slice(0, 4))].filter(Boolean).join(" · "),
+    people,
+  };
+}
+
+/** A trial as a panel row; `people` is the principal investigators line. */
+export function trialItemRow(t: PortfolioTrial, people: string): PortfolioItemRow {
+  const status = t.status ? t.status.charAt(0) + t.status.slice(1).toLowerCase() : null;
+  return {
+    kind: "trial",
+    id: t.key,
+    title: t.title,
+    meta: [t.nct ?? `Protocol ${t.protocolNumber}`, t.trialPhase, status, span(t.startYear, t.endYear)].filter(Boolean).join(" · "),
+    people,
+    href: t.nct ? `https://clinicaltrials.gov/study/${t.nct}` : null,
+  };
+}
+
+/** "Name (PI), Name (Co-PI)": each investigator once, their first role. */
+function investigatorLine(people: { cwid: string; role: string }[], names: ReadonlyMap<string, string>, roles: boolean): string {
+  const seen = new Map<string, string>();
+  for (const x of people) if (!seen.has(x.cwid)) seen.set(x.cwid, x.role);
+  return [...seen].map(([cwid, role]) => {
+    const name = names.get(cwid.toLowerCase()) ?? cwid;
+    return roles ? `${name} (${role})` : name;
+  }).join(", ");
+}
+
+/**
+ * One page of the list a count opens: the papers, grants or trials of `p`'s
+ * scope, in the picked stages (with `staged` and no pick, the four T stages:
+ * a "staged papers" count). With `p.cwid`, that scholar's first- or
+ * senior-author papers, and the grants and trials they are on. `total` is
+ * the count the clicked number shows, from the same scope.
+ */
+export async function loadPortfolioItems(
+  p: PortfolioParams,
+  kind: PortfolioItemKind,
+  staged = false,
+): Promise<{ total: number; pageSize: number; rows: PortfolioItemRow[] }> {
+  const pageSize = PORTFOLIO_PAGE_SIZE;
+  if (kind === "papers") {
+    const stages = p.stages.length > 0 ? p.stages : staged ? [...TRANSLATIONAL_STAGES] : [];
+    const q = { ...p, stages };
+    const extra = extraSql(q);
+    const [counts, pmids] = await Promise.all([
+      stageCounts(articleScope(q), extra, ["all"], !q.cwid && q.areas.length === 0),
+      activityPage(q, articleScope(q, { stages }), extra),
+    ]);
+    const all = counts.get("all")!.get("all") ?? emptyCounts();
+    const { params, extra: listExtra } = activityListScope(q, pmids);
+    const order = new Map(pmids.map((id, i) => [id, i]));
+    const rows = pmids.length === 0 ? [] : (await loadArticleList(params, { extra: listExtra })).sort((a, b) => (order.get(a.pmid) ?? 0) - (order.get(b.pmid) ?? 0));
+    return {
+      total: stages.length > 0 ? countsIn(all, stages) : countsTotal(all),
+      pageSize,
+      rows: rows.map((a) => ({
+        kind: "paper" as const,
+        id: a.pmid,
+        title: (a.title ?? "").trim().replace(/\.+$/, ""),
+        journal: a.journal,
+        year: a.year,
+        stage: a.stage,
+        href: a.id.href,
+      })),
+    };
+  }
+  const scope: ActivityScope = { from: p.from, to: p.to, types: p.types, units: p.units, insts: p.insts, areas: p.areas };
+  const all: (PortfolioGrant | PortfolioTrial)[] = kind === "grants" ? await loadPortfolioGrants(scope) : await loadPortfolioTrials(scope);
+  const who = p.cwid?.toLowerCase();
+  const kept = all.filter(
+    (x) =>
+      (!who || peopleOf(x).some((c) => c.toLowerCase() === who)) &&
+      (p.stages.length === 0 || (x.stage !== null && p.stages.includes(x.stage))),
+  );
+  const page = kept.slice((p.page - 1) * pageSize, p.page * pageSize);
+  const names = await loadListNames([...new Set(page.flatMap(peopleOf))]);
+  return {
+    total: kept.length,
+    pageSize,
+    rows: page.map((x) =>
+      kind === "grants"
+        ? grantItemRow(x as PortfolioGrant, investigatorLine(x.people, names, true))
+        : trialItemRow(x as PortfolioTrial, investigatorLine(x.people, names, false)),
+    ),
   };
 }
 

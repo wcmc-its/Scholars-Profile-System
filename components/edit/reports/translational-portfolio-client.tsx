@@ -75,10 +75,7 @@ export function PortfolioDownloadMenu({
 export function ScrollToHash() {
   useEffect(() => {
     const id = decodeURIComponent(window.location.hash.slice(1));
-    const el = id ? document.getElementById(id) : null;
-    // A count that links to a folded list (`<details id>`) opens it.
-    if (el instanceof HTMLDetailsElement) el.open = true;
-    el?.scrollIntoView();
+    if (id) document.getElementById(id)?.scrollIntoView();
     // Folded lists print open (the PDF keeps every row); `data-print-closed` stays shut.
     const opened: HTMLDetailsElement[] = [];
     const before = () =>
