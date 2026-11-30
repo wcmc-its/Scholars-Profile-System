@@ -56,7 +56,7 @@ import {
   PortfolioDownloadMenu,
   ScrollToHash,
 } from "@/components/edit/reports/translational-portfolio-client";
-import { AreaTerm } from "@/components/edit/reports/translational-portfolio-scholar-client";
+import { AreaTerm, PaperSquareButton } from "@/components/edit/reports/translational-portfolio-scholar-client";
 import { pubTitleAccessibleName } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
@@ -275,6 +275,7 @@ export async function ScholarPortfolioBody({
           count={a.n}
           countNote={`of these papers score ${TOPIC_ACTIVITY_SCORE_FLOOR} or higher in this area.`}
           href={`/topics/${encodeURIComponent(a.id)}`}
+          filterHref={href({ areas: [a.id] }, "#p-pubs")}
         />
       </span>
       <Link
@@ -364,7 +365,7 @@ export async function ScholarPortfolioBody({
           defaultOpen
           testId="scholar-portfolio-rail-years"
         >
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="flex items-center gap-2 [&>select]:w-[5.5rem]">
             <select name="from" defaultValue={p.from} aria-label="From year" className={SELECT}>
               {years.map((y) => (
                 <option key={y} value={y}>
@@ -881,17 +882,10 @@ function PaperSquare({ w, faded }: { w: ScholarPaper; faded: boolean }) {
   const title = pubTitleAccessibleName(w.title).replace(/\.+$/, "");
   const meta = [w.journal, String(w.year)].filter(Boolean).join(" · ");
   return (
-    <HoverTooltip text={`${title}. ${meta}. ${stageName(k)}`} body={<TipBody title={title} lines={[meta, stageName(k)]} action="Click to open the paper" />} wide>
-      <a
-        href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={`${title} (${w.year}, ${stageName(k)}). Opens in PubMed.`}
-        className="block rounded-[3px]"
-        data-testid="year-square"
-      >
+    <HoverTooltip text={`${title}. ${meta}. ${stageName(k)}`} body={<TipBody title={title} lines={[meta, stageName(k)]} action="Click to open the publication" />} wide>
+      <PaperSquareButton pmid={w.pmid} label={`${title} (${w.year}, ${stageName(k)}). Opens the publication.`}>
         <Square k={k} faded={faded} />
-      </a>
+      </PaperSquareButton>
     </HoverTooltip>
   );
 }
@@ -959,7 +953,14 @@ function PaperRow({
       </span>
       {chips.length > 0 && (
         <div className="-mt-1 print:hidden" data-testid="scholar-portfolio-paper-reach">
-          <RowCitations chips={chips} hot={null} total={0} endpoint={endpoint} notable={null} />
+          <RowCitations
+            chips={chips}
+            hot={null}
+            total={0}
+            endpoint={endpoint}
+            notable={null}
+            leading={<span className="text-muted-foreground text-xs">Cited in</span>}
+          />
         </div>
       )}
     </li>

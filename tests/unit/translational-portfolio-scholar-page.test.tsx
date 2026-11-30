@@ -335,6 +335,8 @@ describe("the body", () => {
     try {
       const c = await open();
       const [first, second] = within(c).getAllByTestId("scholar-portfolio-paper");
+      // The chips are labelled: they are what cites the paper.
+      expect(within(first).getByTestId("scholar-portfolio-paper-reach").textContent).toMatch(/^Cited in/);
       expect(within(second).queryByTestId("scholar-portfolio-paper-reach")).toBeNull();
       // Report 27's type order: guidelines or policy before clinical studies.
       expect(within(first).getAllByRole("button", { expanded: false }).map((b) => b.textContent)).toEqual([
@@ -400,7 +402,8 @@ describe("the body", () => {
       "T0 Basic research",
       "No stage",
     ]);
-    expect(within(rows[0]).getAllByTestId("year-square")[0].getAttribute("href")).toMatch(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/);
+    // A square opens the publication modal, as a title does.
+    expect(within(rows[0]).getAllByTestId("year-square")[0].getAttribute("aria-haspopup")).toBe("dialog");
     const table = within(c).getByTestId("scholar-portfolio-years-table");
     expect(
       [...table.querySelectorAll("tbody tr")].map((tr) =>
@@ -511,6 +514,15 @@ describe("the research area card", () => {
     expect(
       within(card).getByRole("link", { name: "Open the Example area page" }).getAttribute("href"),
     ).toBe("/topics/area_a");
+  });
+
+  it("makes the name a link that narrows the page to the area when given one, like its checkbox", async () => {
+    const { AreaTerm } = await import("@/components/edit/reports/translational-portfolio-scholar-client");
+    const c = render(
+      <AreaTerm label="Example area" description={null} count={3} countNote="of these papers." href="/topics/area_a" filterHref="/p?area=area_a#p-pubs" />,
+    ).baseElement;
+    const name = within(c).getByTestId("area-term");
+    expect([name.tagName, name.getAttribute("href"), name.getAttribute("aria-label")]).toEqual(["A", "/p?area=area_a#p-pubs", "Example area. Show only this area."]);
   });
 });
 

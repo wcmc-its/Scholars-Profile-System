@@ -235,6 +235,7 @@ export function RowCitations({
   allHref,
   endpoint,
   notable,
+  leading,
   trailing,
 }: {
   /** One per ticked type with a count, in the type order. */
@@ -249,6 +250,8 @@ export function RowCitations({
   endpoint: string;
   /** The citing-document line (the row's most notable document), server-drawn. */
   notable: ReactNode;
+  /** Optional: drawn at the start of the chips' line (a label for the chips). */
+  leading?: ReactNode;
   /** Optional: drawn at the end of the chips' line. */
   trailing?: ReactNode;
 }) {
@@ -273,7 +276,8 @@ export function RowCitations({
   return (
     <>
       {(chips.length > 0 || trailing) && (
-        <div className="mt-2 flex flex-wrap gap-1.5" data-testid="downstream-reach-chips-row">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="downstream-reach-chips-row">
+          {chips.length > 0 && leading}
           {chips.map((c) => (
             <button
               key={c.type}
