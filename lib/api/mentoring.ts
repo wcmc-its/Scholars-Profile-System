@@ -525,7 +525,7 @@ export async function getMenteesForMentor(
     // must not take down a Mentoring section the ETL sources can still fill.
     getManualMentees(mentorCwid, prisma).catch((err) => {
       if (strict) throw err;
-      console.error(`[mentoring] manual mentee read failed for mentor ${mentorCwid}`, err);
+      console.error("[mentoring] manual mentee read failed for mentor %s", mentorCwid, err);
       return [];
     }),
     // The mentor's "Current position" text for sourced mentees, keyed by mentee
@@ -1291,7 +1291,7 @@ export async function getMentorMenteePair(
     // #2011 — best-effort, matching `getMenteesForMentor`: a field-override read
     // failure must not 404 a page the three ETL sources can still back.
     getManualMentees(mentorCwid, prisma).catch((err) => {
-      console.error(`[mentoring] manual mentee read failed for mentor ${mentorCwid}`, err);
+      console.error("[mentoring] manual mentee read failed for mentor %s", mentorCwid, err);
       return [];
     }),
     loadHiddenMenteeSet(mentorCwid),
