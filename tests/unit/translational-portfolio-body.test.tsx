@@ -249,13 +249,12 @@ describe("report 26's redesigned page", () => {
     expect(pubs.textContent).toContain("80%");
   });
 
-  it("marks a gap in its stage cell, not in the area's name, and links the scholar count", async () => {
+  it("marks a gap under the area's name, naming the stage, and links the scholar count", async () => {
     h.portfolio.mockResolvedValue({ ...DATA, table: [row("a", { gaps: ["T3-4"], counts: { T0: 80, T1: 15, T2: 4, "T3-4": 1, none: 0 } })] });
     const { container } = await page({ ...SP, by: "area" });
     const table = within(container).getByTestId("portfolio-table");
-    const [, , , , , , , , last] = [...table.querySelectorAll("tbody tr:not([data-testid^='portfolio-ref'])")[0].children];
-    expect(last.textContent).toContain("Gap");
-    expect(table.querySelector("tbody th")!.textContent).not.toContain("Gap");
+    const th = within(table).getByTestId("portfolio-table-row").querySelector("th")!;
+    expect(th.textContent).toContain("Gap T3–4");
     const people = within(table).getByRole("link", { name: "View 12 scholars in Area a" });
     expect(people.getAttribute("href")).toBe(`${BASE}?area=a#items`);
   });
@@ -574,7 +573,7 @@ describe("report 26's trial stages", () => {
     expect(within(trials).getByTestId("portfolio-trial-legend").textContent).toBe("Phase 1 50%Phase 2 and 3 50%");
     // Grants: 6 of the 12 staged (1/2/2/1).
     expect(grants.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 17%, T1 33%, T2 33%, T3–4 17%; stage assigned 50%");
-    // No activity switch in the card: "Stage shares for" on the table is the only one.
+    // No activity switch in the card: the table's "Show" is the only one.
     expect(within(container).queryByRole("navigation", { name: "Show stages of" })).toBeNull();
   });
 
@@ -625,14 +624,14 @@ describe("report 26's trial stages", () => {
     expect(container.textContent).not.toContain("—");
   });
 
-  it("under act=trials, draws the trials' stages in the table, and the stage cells open the trials", async () => {
+  it("under act=trials, draws the trials' stages in the table, and a segment opens the row's trials at that stage", async () => {
     h.portfolio.mockResolvedValue({
       ...DATA,
       table: [row("N9", { gaps: ["T3-4"], trials: 2, trialCounts: { T0: 0, T1: 0, T2: 2, "T3-4": 0, none: 0 } })],
     });
     const { container } = await page({ ...SP, act: "trials", by: "area" });
     const table = within(container).getByTestId("portfolio-table");
-    const t2 = within(table).getByRole("link", { name: "100% in T2, Area N9. Show trials." });
+    const t2 = within(table).getByRole("link", { name: "Area N9: 2 T2 clinical trials, 100%" });
     expect(t2.getAttribute("href")).toBe(`${BASE}?area=N9&stage=T2&view=trials#items`);
     // Gaps are a publication rule: none in trial mode.
     expect(table.textContent).not.toContain("Gap");
@@ -659,7 +658,7 @@ describe("report 26's trial stages", () => {
 });
 
 describe("report 26's grant stages", () => {
-  it("draws the grants' stages by year, and under act=grants in the table, the stage cells opening the grants", async () => {
+  it("draws the grants' stages by year, and under act=grants in the table, a segment opening the row's grants", async () => {
     h.portfolio.mockResolvedValue({
       ...DATA,
       table: [row("N9", { gaps: ["T3-4"], grants: 4, grantCounts: { T0: 1, T1: 0, T2: 3, "T3-4": 0, none: 0 } })],
@@ -669,19 +668,19 @@ describe("report 26's grant stages", () => {
     // 2020: 1/1/1/0 of 3 staged, 3 of 6 with a stage.
     expect(years.querySelector('[role="cell"][aria-label]')!.getAttribute("aria-label")).toBe("T0 34%, T1 33%, T2 33%, T3–4 0%; stage assigned 50%");
     const table = within(container).getByTestId("portfolio-table");
-    const t2 = within(table).getByRole("link", { name: "75% in T2, Area N9. Show grants." });
+    const t2 = within(table).getByRole("link", { name: "Area N9: 3 T2 grants, 75%" });
     expect(t2.getAttribute("href")).toBe(`${BASE}?area=N9&stage=T2&view=grants#items`);
     // Gaps are a publication rule: none in grant mode.
     expect(table.textContent).not.toContain("Gap");
-    const nav = within(container).getByRole("navigation", { name: "Stage shares for" });
+    const nav = within(container).getByRole("navigation", { name: "Show" });
     expect(within(nav).getByRole("link", { name: "Grants" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("offers Grants in the table's stage switch and keeps act=grants through a rail change", async () => {
+  it("offers Grants in the table's Show switch and keeps act=grants through a rail change", async () => {
     const { container } = await page({ ...SP, act: "grants" });
     const form = within(container).getAllByTestId("portfolio-filters")[0];
     expect(form.querySelector('input[type="hidden"][name="act"]')?.getAttribute("value")).toBe("grants");
-    const nav = within(container).getByRole("navigation", { name: "Stage shares for" });
+    const nav = within(container).getByRole("navigation", { name: "Show" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Publications", "Clinical trials", "Grants"]);
   });
 
@@ -862,5 +861,88 @@ describe("report 26's page states (spec M)", () => {
     expect(within(c).queryByTestId("portfolio-breadcrumb")).toBeNull();
     expect(within(c).getByTestId("portfolio-ref-scope").textContent).toContain("All of WCM");
     expect(within(c).queryByTestId("portfolio-ref-wcm")).toBeNull();
+  });
+});
+
+describe("report 26's unit table (spec J6)", () => {
+  const rows = [row("A", { grants: 1, trials: 9 }), row("B", { grants: 5, trials: 0, counts: { T0: 10, T1: 10, T2: 10, "T3-4": 10, none: 0 } })];
+
+  it("has one stage-mix bar per row and sortable count headers, Publications by default", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, table: rows });
+    const { container } = await page();
+    const table = within(container).getByTestId("portfolio-table");
+    expect([...table.querySelectorAll("thead th")].map((t) => t.textContent)).toEqual(["Division", "Publications", "Grants", "Trials", "Stage mix", "Stage assigned"]);
+    expect(within(table).getByTestId("portfolio-table-sort-pubs").closest("th")!.getAttribute("aria-sort")).toBe("descending");
+    expect(within(table).getByTestId("portfolio-table-sort-trials").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&tsort=trials#units`);
+    expect(within(table).getAllByTestId("portfolio-table-row").map((r) => within(r).getAllByTestId("mix-bar").length)).toEqual([1, 1]);
+  });
+
+  it("sorts by the focused stages' share until a column is picked, which keeps the focus", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, table: rows });
+    const focused = (await page({ ...SP, stage: "T0" })).container;
+    const head = within(focused).getByTestId("portfolio-table").querySelectorAll("thead th")[4]!;
+    expect(head.textContent).toBe("Stage mix · sorted by T0");
+    expect(head.getAttribute("aria-sort")).toBe("descending");
+    cleanup();
+    const col = (await page({ ...SP, stage: "T0", tsort: "grants" })).container;
+    const t = within(col).getByTestId("portfolio-table");
+    expect(within(t).getByTestId("portfolio-table-sort-grants").closest("th")!.getAttribute("aria-sort")).toBe("descending");
+    // Back to the stage sort, focus kept.
+    expect(within(t).getByRole("link", { name: "sort by T0" }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&stage=T0#units`);
+    expect(parsePortfolioParams(new URLSearchParams("tsort=grants")).tsort).toBe("grants");
+    expect(parsePortfolioParams(new URLSearchParams("tsort=nope")).tsort).toBeNull();
+  });
+
+  it("marks the page scope's combined share on every bar for an unbroken focus, and none for a broken one", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, table: rows });
+    const run = (await page({ ...SP, stage: ["T0", "T1"] })).container;
+    const table = within(run).getByTestId("portfolio-table");
+    expect(within(table).getAllByTestId("mix-bar-notch").length).toBeGreaterThanOrEqual(2);
+    // 40% + 30% of the page's staged publications.
+    expect(within(table).getAllByTestId("mix-bar-notch")[0].getAttribute("style")).toContain("calc(70% - 1px)");
+    cleanup();
+    const gap = (await page({ ...SP, stage: ["T0", "T2"] })).container;
+    expect(within(within(gap).getByTestId("portfolio-table")).queryAllByTestId("mix-bar-notch")).toHaveLength(0);
+  });
+
+  it("fades a row with fewer than 50 staged papers and says why", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, table: [row("S", { counts: { T0: 10, T1: 10, T2: 10, "T3-4": 9, none: 40 } }), rows[0]] });
+    const { container } = await page();
+    const [small, big] = within(container).getAllByTestId("portfolio-table-row");
+    expect(small.className).toContain("opacity-60");
+    expect(within(small).getByTestId("portfolio-table-small").textContent).toBe("Fewer than 50 staged papers; shares are unstable");
+    expect(big.className).not.toContain("opacity-60");
+  });
+
+  it("opens a segment's papers in the side panel on All of WCM, compared with All of WCM in its tooltip", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, table: [rows[0]] });
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 50, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = await page({ from: "2020", to: "2021" });
+      const seg = within(container).getByTestId("portfolio-table-seg-A-T0");
+      fireEvent.focus(seg);
+      // 50 of 100 staged; the page's own all is 40%.
+      expect(within(document.body).getByRole("tooltip").textContent).toContain("50% of 100 staged publications are T0All of WCM 40% (+10 points)");
+      fireEvent.click(seg);
+      const panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("Area A: T0 publications");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?area=A&kind=papers&stage=T0&page=1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("puts the unit switch before Show, and disables Grants in Show until a grant has a stage", async () => {
+    h.portfolio.mockResolvedValue({
+      ...DATA,
+      grantStages: { all: { T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 12 }, baseline: DATA.grantStages.baseline },
+    });
+    const { container } = await page();
+    const navs = within(container).getAllByRole("navigation").map((n) => n.getAttribute("aria-label"));
+    expect(navs.indexOf("Break down by")).toBeLessThan(navs.indexOf("Show"));
+    const show = within(container).getByRole("navigation", { name: "Show" });
+    expect(within(show).getByText("Grants").getAttribute("aria-disabled")).toBe("true");
   });
 });

@@ -153,21 +153,24 @@ describe("rankScholars", () => {
   });
 });
 
-describe("sortTableRows", () => {
+describe("sortTableRows (spec J6)", () => {
   const rows = [
-    { key: "big", counts: c(500, 300, 100, 100, 0) },
-    { key: "thin", counts: c(98, 1, 1, 0, 0) },
-    { key: "tiny", counts: c(0, 0, 0, 0, 5) },
-    { key: "even", counts: c(50, 50, 50, 50, 0) },
+    { key: "big", counts: c(500, 300, 100, 100, 0), grants: 2, trials: 9 },
+    { key: "thin", counts: c(98, 1, 1, 0, 0), grants: 7, trials: 0 },
+    { key: "tiny", counts: c(0, 0, 0, 0, 5), grants: 0, trials: 1 },
+    { key: "even", counts: c(50, 50, 50, 50, 0), grants: 7, trials: 3 },
   ];
-  it("defaults to volume", () => {
-    expect(sortTableRows(rows, "dept", []).map((r) => r.key)).toEqual(["big", "even", "thin", "tiny"]);
+  const keys = (r: { key: string }[]) => r.map((x) => x.key);
+  it("defaults to publications, largest first", () => {
+    expect(keys(sortTableRows(rows, []))).toEqual(["big", "even", "thin", "tiny"]);
   });
-  it("sorts by share in the picked stages", () => {
-    expect(sortTableRows(rows, "dept", ["T3-4"]).map((r) => r.key)).toEqual(["even", "big", "thin", "tiny"]);
+  it("sorts by share in the focused stages, ties by publications", () => {
+    expect(keys(sortTableRows(rows, ["T3-4"]))).toEqual(["even", "big", "thin", "tiny"]);
   });
-  it("on research areas puts sized areas first, thinnest stage first", () => {
-    expect(sortTableRows(rows, "area", []).map((r) => r.key)).toEqual(["thin", "big", "even", "tiny"]);
+  it("sorts by a column, which wins over the stage focus; ties by publications", () => {
+    expect(keys(sortTableRows(rows, [], undefined, "grants"))).toEqual(["even", "thin", "big", "tiny"]);
+    expect(keys(sortTableRows(rows, ["T3-4"], undefined, "trials"))).toEqual(["big", "even", "tiny", "thin"]);
+    expect(keys(sortTableRows(rows, [], undefined, "assigned"))).toEqual(["big", "even", "thin", "tiny"]);
   });
 });
 

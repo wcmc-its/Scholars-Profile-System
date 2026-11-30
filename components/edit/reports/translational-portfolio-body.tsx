@@ -81,6 +81,8 @@ import {
   loadPortfolio,
   loadPortfolioChoices,
   MIN_AREA_SIZE,
+  SMALL_UNIT_STAGED,
+  type TableSort,
   MIN_SCHOLAR_ACTIVITIES,
   parsePortfolioReportParams,
   PORTFOLIO_PAGE_SIZE,
@@ -239,6 +241,8 @@ function MixBar({
   height = 28,
   labels = true,
   named = true,
+  minLabel = 7,
+  notch,
   segment,
 }: {
   counts: StageCounts;
@@ -246,6 +250,10 @@ function MixBar({
   height?: number;
   labels?: boolean;
   named?: boolean;
+  /** The smallest segment (in %) that carries its share as a label. */
+  minLabel?: number;
+  /** A reference's combined share of the picked run: marks at the bar's top and bottom edges (spec J6). */
+  notch?: number;
   /** Draws a segment as a control (a tooltip and a side-panel button), given
    *  its width and its fill; the bar is then no longer hidden from readers. */
   segment?: (k: TranslationalStage, width: string, fill: React.ReactNode) => React.ReactNode;
@@ -270,7 +278,7 @@ function MixBar({
           const fill = (
             <>
               <span className={cn("absolute inset-0", faded && "opacity-35")} style={{ background: STAGE_FILL[k].bg }} />
-              {labels && !run && !faded && ex[k] >= 7 ? <span className="relative">{shown[k]}%</span> : null}
+              {labels && !run && !faded && ex[k] >= minLabel ? <span className="relative">{shown[k]}%</span> : null}
             </>
           );
           return segment ? (
@@ -286,6 +294,12 @@ function MixBar({
             </span>
           );
         })}
+      {notch !== undefined && run && (
+        <span aria-hidden className="pointer-events-none absolute inset-y-0" style={{ left: `calc(${Math.min(100, notch)}% - 1px)` }} data-testid="mix-bar-notch">
+          <span className="absolute top-0 block h-1.5 w-0.5 bg-[#2a2421]" />
+          <span className="absolute bottom-0 block h-1.5 w-0.5 bg-[#2a2421]" />
+        </span>
+      )}
       {labels && run && (
         <span
           className="absolute top-1/2 -translate-y-1/2 text-[11.5px] font-bold whitespace-nowrap tabular-nums"
@@ -713,18 +727,33 @@ export async function renderTranslationalPortfolioReport({
       : []),
   ];
   const overall = exactStagedShares(actStages.all);
-  const scopeName = unitName || "Weill Cornell Medicine";
   const tableRows = p.allRows ? data.table : data.table.slice(0, TABLE_PREVIEW_ROWS);
   const rowNoun = tab.label.toLowerCase();
-  const sortNote = hasSel ? `sorted by share in ${stagesLabel(p.stages)}` : p.by === "area" ? "sorted by thinnest stage" : "sorted by volume";
-  /** A stage cell opens the row's scholars in that stage, or under `act=trials` / `act=grants` its trials or grants. */
-  const cellLink = (k: TranslationalStage, rowHref: string) => {
+  // Sorting (spec J6): a column header, else the stage focus, else Publications.
+  const sortedBy: TableSort | "stage" = p.tsort ?? (hasSel ? "stage" : "pubs");
+  const SORT_NAMES: Record<TableSort, string> = { pubs: "Publications", grants: "Grants", trials: "Trials", assigned: "Stage assigned" };
+  const sortNote = `sorted by ${sortedBy === "stage" ? `share in ${stagesLabel(p.stages)}` : SORT_NAMES[sortedBy].toLowerCase()}`;
+  /** A sortable header: a link that sorts by it, largest first. */
+  const sortHead = (col: TableSort, className: string) => (
+    <th scope="col" aria-sort={sortedBy === col ? "descending" : undefined} className={cn("px-2.5 py-2.5 font-medium tracking-[0.03em] whitespace-nowrap uppercase", className)}>
+      <HoverTooltip text={`Sort by ${SORT_NAMES[col]}, largest first`}>
+        <Link href={href({ tsort: col }, "#units")} className={cn("hover:underline", sortedBy === col && "text-foreground font-semibold")} data-testid={`portfolio-table-sort-${col}`}>
+          {SORT_NAMES[col]}
+        </Link>
+      </HoverTooltip>
+    </th>
+  );
+  // A focused unbroken run: the reference's combined share marks every bar (spec J6).
+  const run = hasSel && isAdjacentRun(p.stages, TRANSLATIONAL_STAGES);
+  const notch = run ? p.stages.reduce((n, k) => n + overall[k], 0) : undefined;
+  const actNouns: [string, string] = pubsAct ? ["publication", "publications"] : p.act === "trials" ? ["clinical trial", "clinical trials"] : ["grant", "grants"];
+  const actKind: PortfolioItemKind = p.act === "pubs" ? "papers" : p.act;
+  /** A row's list at one stage: its publications (or under `act` its trials or grants). */
+  const stageListLink = (k: TranslationalStage, rowHref: string) => {
     const q = new URLSearchParams(rowHref);
-    q.delete("stage");
+    for (const x of ["stage", "page"]) q.delete(x);
     q.append("stage", k);
-    q.delete("view");
-    if (!pubsAct) q.set("view", p.act);
-    q.delete("page");
+    q.set("view", pubsAct ? "activities" : p.act);
     return `${basePath}?${q}#items`;
   };
   /** A row's whole Grants or Trials list (every stage, as the count is). */
@@ -1130,95 +1159,142 @@ export async function renderTranslationalPortfolioReport({
               </div>
             </section>
 
-            {/* The unit / research area table. */}
+            {/* The unit / research area table (spec J6): one stacked bar per row, the page's scope pinned. */}
             <ReportCard className="flex scroll-mt-24 flex-col gap-3 px-6 py-5 sm:px-6 sm:py-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-col gap-1">
-                  <h2 className={cn(H2, "scroll-mt-24")} id="units">
-                    By {tab.head === "Center or institute" ? "center" : tab.head.toLowerCase()}
-                  </h2>
-                  <span className="text-muted-foreground text-[13px]">
-                    {actLabel}, {yearsLabel}, {sortNote}. Shares are of {actNoun} with a stage, as in Stage mix above.
-                    Grants and trials count each award or trial once per row.
-                    {p.by === "div" && " A division's row counts its members, including hand-added ones."}
-                    {p.by === "center" && " Center activities also count toward their members' departments, so rows here overlap."}
-                    {state.kind === "area" &&
-                      p.by !== "area" &&
-                      " A paper counts in every department of its WCM authors, so rows can add up to more than the area's total."}
-                  </span>
-                </div>
+              <div className="flex flex-col gap-2">
+                <h2 className={cn(H2, "scroll-mt-24")} id="units">
+                  By {tab.head === "Center or institute" ? "center" : tab.head.toLowerCase()}
+                </h2>
+                {/* The unit switch first: it decides what the rows are. */}
                 <div className="flex flex-wrap items-center gap-3">
-                <Segmented label="Stage shares for" items={actItems({}, "#units")} />
-                <Segmented
-                  label="Break down by"
-                  items={(Object.keys(UNIT_TABS) as UnitTab[]).map((k) => ({
-                    key: k,
-                    label: UNIT_TABS[k].label,
-                    href: href({ by: k, gaps: false, allRows: false }, "#units"),
-                    on: p.by === k,
-                    disabled: disabledTabs.includes(k) ? `This page has no ${UNIT_TABS[k].label.toLowerCase()} below it` : undefined,
-                  }))}
-                />
+                  <Segmented
+                    label="Break down by"
+                    items={(Object.keys(UNIT_TABS) as UnitTab[]).map((k) => ({
+                      key: k,
+                      label: UNIT_TABS[k].label,
+                      href: href({ by: k, gaps: false, allRows: false }, "#units"),
+                      on: p.by === k,
+                      disabled: disabledTabs.includes(k) ? `This page has no ${UNIT_TABS[k].label.toLowerCase()} below it` : undefined,
+                    }))}
+                  />
+                  <span className="text-muted-foreground text-[13px]">Show</span>
+                  <Segmented
+                    label="Show"
+                    items={actItems({}, "#units").map((t) =>
+                      t.key === "grants" && stagedTotal(data.grantStages.all) === 0 && !t.on
+                        ? { ...t, disabled: "Grant stages are on the way" }
+                        : t,
+                    )}
+                  />
                 </div>
-              </div>
-              <div className="text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
-                <span className="inline-flex items-center gap-2">
-                  <span aria-hidden className="bg-apollo-surface-2 relative inline-block h-1 w-7 rounded-sm">
-                    <span className="absolute -top-1 left-3 h-3 w-0.5 rounded-[1px] bg-[#2a2421]" />
-                  </span>
-                  {scopeName} overall
+                <span className="text-muted-foreground text-[13px]">
+                  {actLabel}, {yearsLabel}, {sortNote}. Each bar is 100% of the row&rsquo;s {actNoun} with a stage, as in Stage mix above.
+                  Grants and trials count each award or trial once per row.
+                  {p.by === "div" && " A division's row counts its members, including hand-added ones."}
+                  {p.by === "center" && " Center activities also count toward their members' departments, so rows here overlap."}
+                  {state.kind === "area" &&
+                    p.by !== "area" &&
+                    " A paper counts in every department of its WCM authors, so rows can add up to more than the area's total."}
                 </span>
-                {p.by === "area" && pubsAct && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <GapTag />
-                    under {GAP_SHARE}% of an area&rsquo;s staged publications, for areas with {MIN_AREA_SIZE} or more
-                  </span>
-                )}
               </div>
-              <div className="border-apollo-border overflow-x-auto rounded-lg border">
-                {/* Fixed layout: the label column is capped (long names wrap) and the stage columns share
-                    what is left, so the table fills the card instead of overflowing it (#3635 clipped T3–4 by 54 px at a 906 px card). */}
-                <table className="w-full min-w-[860px] table-fixed border-collapse text-[13px]" data-testid="portfolio-table">
+              {(run || (p.by === "area" && pubsAct)) && (
+                <div className="text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+                  {run && (
+                    <span className="inline-flex items-center gap-2">
+                      <span aria-hidden className="inline-block h-3 w-0.5 rounded-[1px] bg-[#2a2421]" />
+                      {scopeLabel}&rsquo;s {stagesLabel(p.stages)} share
+                    </span>
+                  )}
+                  {p.by === "area" && pubsAct && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <GapTag />
+                      under {GAP_SHARE}% of an area&rsquo;s staged publications, for areas with {MIN_AREA_SIZE} or more
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="border-apollo-border rounded-lg border min-[861px]:overflow-x-auto">
+                <table className="w-full table-fixed border-collapse text-[13px] max-[860px]:block" data-testid="portfolio-table">
                   <caption className="sr-only">
                     Share of {actNoun} with a stage, by translational stage, by {tab.head.toLowerCase()}. {COUNTING_RULE}
                   </caption>
-                  <thead>
+                  <thead className="max-[860px]:hidden">
                     <tr className="bg-apollo-surface-2 text-muted-foreground text-left text-xs">
-                      <th scope="col" className="w-[200px] px-3 py-2.5 font-medium tracking-[0.05em] uppercase">
+                      <th scope="col" className="px-3 py-2.5 font-medium tracking-[0.05em] uppercase">
                         {tab.head}
                       </th>
-                      <th scope="col" className="w-[124px] px-2.5 py-2.5 text-right font-medium tracking-[0.03em] whitespace-nowrap uppercase">
-                        Publications
+                      {sortHead("pubs", "w-[100px] text-right")}
+                      {sortHead("grants", "w-[72px] text-right")}
+                      {sortHead("trials", "w-[76px] text-right")}
+                      <th scope="col" aria-sort={sortedBy === "stage" ? "descending" : undefined} className="w-[36%] px-2.5 py-2.5 font-medium tracking-[0.03em] whitespace-nowrap uppercase">
+                        Stage mix
+                        {sortedBy === "stage" ? (
+                          <span className="text-foreground font-semibold normal-case"> · sorted by {stagesLabel(p.stages)}</span>
+                        ) : hasSel ? (
+                          <>
+                            {" · "}
+                            <Link href={href({ tsort: null }, "#units")} className="normal-case hover:underline">
+                              sort by {stagesLabel(p.stages)}
+                            </Link>
+                          </>
+                        ) : null}
                       </th>
-                      <th scope="col" className="w-[84px] px-2.5 py-2.5 text-right font-medium tracking-[0.03em] whitespace-nowrap uppercase">
-                        Grants
-                      </th>
-                      <th scope="col" className="w-[76px] px-2.5 py-2.5 text-right font-medium tracking-[0.03em] whitespace-nowrap uppercase">
-                        Trials
-                      </th>
-                      <th scope="col" className="w-[104px] px-2.5 py-2.5 font-medium tracking-[0.05em] uppercase">
-                        <StageTerm k="none">Stage assigned</StageTerm>
-                      </th>
-                      {TRANSLATIONAL_STAGES.map((k) => (
-                        <th key={k} scope="col" className={cn("px-2.5 py-2.5", p.stages.includes(k) ? "text-foreground font-semibold" : "font-medium")}>
-                          <StageTerm k={k}>{code(k)}</StageTerm>
-                        </th>
-                      ))}
+                      {sortHead("assigned", "w-[108px]")}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="max-[860px]:block">
                     {refRows.map(({ key, ...r }) => (
-                      <ReferenceRow key={key} {...r} act={p.act} hasSel={hasSel} stages={p.stages} overall={overall} />
+                      <ReferenceRow key={key} {...r} stages={p.stages} notch={notch} />
                     ))}
                     {tableRows.map((r) => {
                       const rc = rowCounts(r);
-                      const shares = stagedShares(rc);
                       const ex = exactStagedShares(rc);
-                      const staged = stagedTotal(rc) > 0;
+                      const staged = stagedTotal(rc);
                       const cov = stageAssignedShare(rc);
+                      const small = stagedTotal(r.counts) < SMALL_UNIT_STAGED;
+                      const segment = (k: TranslationalStage, width: string, fill: React.ReactNode) => {
+                        const d = Math.round(ex[k] - overall[k]);
+                        const line = `${pct(ex[k])} of ${staged.toLocaleString()} staged ${actNoun} are ${code(k)}`;
+                        const cmp = `${scopeLabel} ${pct(overall[k])} (${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)} points)`;
+                        const cls = "relative flex size-full items-center justify-center text-xs font-medium tabular-nums";
+                        const label = `${r.label}: ${rc[k].toLocaleString()} ${code(k)} ${rc[k] === 1 ? actNouns[0] : actNouns[1]}, ${pct(ex[k])}`;
+                        return (
+                          <HoverTooltip wide text={`${r.label}: ${line}; ${cmp}`} body={<TipBody title={r.label} lines={[line, cmp]} action="Click for the list" />} triggerStyle={{ width }}>
+                            {rowPanel ? (
+                              <PanelCount
+                                n={rc[k]}
+                                className={cn(cls, "no-underline hover:no-underline")}
+                                style={{ color: STAGE_FILL[k].ink }}
+                                label={label}
+                                testId={`portfolio-table-seg-${r.key}-${k}`}
+                                spec={{
+                                  key: `unit-${r.key}-seg-${k}`,
+                                  title: `${r.label}: ${code(k)} ${actNouns[1]}`,
+                                  note: yearsLabel,
+                                  kind: "items",
+                                  n: rc[k],
+                                  noun: actNouns,
+                                  url: `${rowItemsUrl(actKind, r.href)}&stage=${k}`,
+                                  link: { href: stageListLink(k, r.href), label: `Open the ${actNouns[1]} list` },
+                                }}
+                              >
+                                {fill}
+                              </PanelCount>
+                            ) : (
+                              <Link href={stageListLink(k, r.href)} aria-label={label} className={cls} style={{ color: STAGE_FILL[k].ink }} data-testid={`portfolio-table-seg-${r.key}-${k}`}>
+                                {fill}
+                              </Link>
+                            )}
+                          </HoverTooltip>
+                        );
+                      };
                       return (
-                        <tr key={r.key} className="border-apollo-border border-t">
-                          <th scope="row" className="px-3 py-2.5 text-left font-normal break-words">
+                        <tr
+                          key={r.key}
+                          className={cn("border-apollo-border border-t align-top max-[860px]:block max-[860px]:px-3 max-[860px]:py-2.5", small && "opacity-60")}
+                          data-testid="portfolio-table-row"
+                        >
+                          <th scope="row" className="px-3 py-2.5 text-left font-normal break-words max-[860px]:block max-[860px]:p-0">
                             <HoverTooltip text={`Open ${r.label}'s page`} body={<TipBody title={r.label} action={`Click to open ${r.label}'s page`} />} triggerClassName="block">
                               <Link href={`${basePath}?${r.href}`} className={cn(LINK, "block")}>
                                 {r.label}
@@ -1232,6 +1308,16 @@ export async function renderTranslationalPortfolioReport({
                               ) : (
                                 <span className="text-muted-foreground text-xs">{r.note}</span>
                               ))}
+                            {small && (
+                              <span className="text-muted-foreground block text-xs" data-testid="portfolio-table-small">
+                                Fewer than {SMALL_UNIT_STAGED} staged papers; shares are unstable
+                              </span>
+                            )}
+                            {pubsAct && r.gaps.length > 0 && (
+                              <span className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
+                                <GapTag /> {r.gaps.map(code).join(", ")}
+                              </span>
+                            )}
                           </th>
                           {(
                             [
@@ -1240,7 +1326,7 @@ export async function renderTranslationalPortfolioReport({
                               ["trials", r.trials, "clinical trial", "clinical trials"],
                             ] as const
                           ).map(([v, n, one, many]) => (
-                            <td key={v} className="px-2.5 py-2.5 text-right tabular-nums">
+                            <td key={v} className="px-2.5 py-2.5 text-right tabular-nums max-[860px]:inline max-[860px]:p-0 max-[860px]:text-[13px]">
                               {n > 0 && !rowPanel ? (
                                 v === "papers" ? (
                                   n.toLocaleString()
@@ -1271,36 +1357,32 @@ export async function renderTranslationalPortfolioReport({
                               ) : (
                                 <span className="text-muted-foreground">–</span>
                               )}
+                              {/* Stacked rows (under 860 px) read "6,689 publications · 974 grants · 1,238 trials". */}
+                              <span className="min-[861px]:hidden">
+                                {` ${v === "papers" ? "publications · " : v === "grants" ? "grants · " : "trials"}`}
+                              </span>
                             </td>
                           ))}
-                          <td className="min-w-[92px] px-2.5 py-2.5">
-                            <span className="block tabular-nums">{countsTotal(rc) > 0 ? pct(cov) : "–"}</span>
-                            <ThinBar share={cov} color={COVERAGE} />
+                          <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:px-0 max-[860px]:pt-2 max-[860px]:pb-1">
+                            {staged > 0 ? (
+                              <MixBar counts={rc} picked={p.stages} height={22} named={false} minLabel={10} notch={notch} segment={segment} />
+                            ) : (
+                              <span className="text-muted-foreground">No {actNoun} with a stage</span>
+                            )}
                           </td>
-                          {TRANSLATIONAL_STAGES.map((k) => {
-                            // Gaps are a publication rule.
-                            const gap = pubsAct && r.gaps.includes(k);
-                            const fig = staged ? `${shares[k]}%` : "–";
-                            return (
-                              <td key={k} className={cn("min-w-[92px] px-2.5 py-2.5", gap && "bg-apollo-page")}>
-                                <span className="flex items-center gap-1.5 tabular-nums">
-                                  {staged ? (
-                                    <Link
-                                      href={cellLink(k, r.href)}
-                                      aria-label={`${fig} in ${code(k)}${gap ? ", a gap" : ""}, ${r.label}. Show ${p.act === "pubs" ? "scholars" : p.act}.`}
-                                      className={cn("hover:underline", p.stages.includes(k) && "font-semibold")}
-                                    >
-                                      {fig}
-                                    </Link>
-                                  ) : (
-                                    <span className="text-muted-foreground">{fig}</span>
-                                  )}
-                                  {gap && <GapTag />}
+                          <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:p-0">
+                            <HoverTooltip text={`${r.label}: ${countsTotal(rc) > 0 ? pct(cov) : "none"} of ${actNoun} have a stage`}>
+                              <span tabIndex={0} className="block rounded-sm">
+                                <span className="block tabular-nums">
+                                  {countsTotal(rc) > 0 ? pct(cov) : "–"}
+                                  <span className="min-[861px]:hidden"> have a stage</span>
                                 </span>
-                                <ThinBar share={ex[k]} color="#34506e" tick={overall[k]} faded={hasSel && !p.stages.includes(k)} />
-                              </td>
-                            );
-                          })}
+                                <span className="max-[860px]:hidden">
+                                  <ThinBar share={cov} color={COVERAGE} />
+                                </span>
+                              </span>
+                            </HoverTooltip>
+                          </td>
                         </tr>
                       );
                     })}
@@ -1514,52 +1596,59 @@ function ReferenceRow({
   counts,
   muted,
   listHref,
-  act,
-  hasSel,
   stages,
-  overall,
+  notch,
 }: Omit<RefRowProps, "key"> & {
-  act: PortfolioParams["act"];
-  hasSel: boolean;
   stages: readonly TranslationalStage[];
-  overall: Record<TranslationalStage, number>;
+  /** The page scope's combined share of a focused run (the rows' notches). */
+  notch: number | undefined;
 }) {
-  const shares = stagedShares(counts);
-  const ex = exactStagedShares(counts);
-  const staged = stagedTotal(counts) > 0;
   const cov = stageAssignedShare(counts);
-  const num = (n: number, v: "activities" | "grants" | "trials", noun: string) =>
-    n > 0 ? (
-      <Link href={listHref(v)} aria-label={`${n.toLocaleString()} ${noun}, ${label}`} className="hover:underline">
-        {n.toLocaleString()}
-      </Link>
-    ) : (
-      <span className="text-muted-foreground">–</span>
-    );
+  const num = (n: number, v: "activities" | "grants" | "trials", noun: string, tail: string) => (
+    <td className="px-2.5 py-2.5 text-right tabular-nums max-[860px]:inline max-[860px]:p-0">
+      {n > 0 ? (
+        <Link href={listHref(v)} aria-label={`${n.toLocaleString()} ${noun}, ${label}`} className="hover:underline">
+          {n.toLocaleString()}
+        </Link>
+      ) : (
+        <span className="text-muted-foreground">–</span>
+      )}
+      <span className="min-[861px]:hidden">{tail}</span>
+    </td>
+  );
   return (
     <tr
-      className={cn("bg-apollo-page border-apollo-border border-t", muted ? "text-muted-foreground" : "font-semibold", !muted && "border-b-2")}
+      className={cn(
+        "bg-apollo-page border-apollo-border border-t align-top max-[860px]:block max-[860px]:px-3 max-[860px]:py-2.5",
+        muted ? "text-muted-foreground" : "font-semibold",
+        !muted && "border-b-2",
+      )}
       data-testid={`portfolio-ref-${muted ? "wcm" : "scope"}`}
     >
-      <th scope="row" className="px-3 py-2.5 text-left break-words">
+      <th scope="row" className="px-3 py-2.5 text-left break-words max-[860px]:block max-[860px]:p-0">
         <span className={cn("block", muted ? "font-medium" : "text-foreground")}>{label}</span>
         {note && <span className="text-muted-foreground block text-xs font-normal">{note}</span>}
       </th>
-      <td className="px-3 py-2.5 text-right tabular-nums">{num(pubs, "activities", "publications")}</td>
-      <td className="px-2.5 py-2.5 text-right tabular-nums">{num(grants, "grants", "grants")}</td>
-      <td className="px-2.5 py-2.5 text-right tabular-nums">{num(trials, "trials", "clinical trials")}</td>
-      <td className="min-w-[92px] px-2.5 py-2.5">
-        <span className="block tabular-nums">{countsTotal(counts) > 0 ? pct(cov) : "–"}</span>
-        <ThinBar share={cov} color={COVERAGE} />
+      {num(pubs, "activities", "publications", " publications · ")}
+      {num(grants, "grants", "grants", " grants · ")}
+      {num(trials, "trials", "clinical trials", " trials")}
+      <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:px-0 max-[860px]:pt-2 max-[860px]:pb-1">
+        {stagedTotal(counts) > 0 ? (
+          // The scope's own row carries its notch's share as its label; all of WCM is marked against it.
+          <MixBar counts={counts} picked={stages} height={22} minLabel={10} notch={muted ? notch : undefined} />
+        ) : (
+          <span className="text-muted-foreground font-normal">None with a stage</span>
+        )}
       </td>
-      {TRANSLATIONAL_STAGES.map((k) => (
-        <td key={k} className="min-w-[92px] px-2.5 py-2.5">
-          <span className="block tabular-nums" aria-label={staged ? `${shares[k]}% in ${code(k)}, ${label}${act === "pubs" ? "" : `, ${act}`}` : undefined}>
-            {staged ? `${shares[k]}%` : "–"}
-          </span>
-          <ThinBar share={ex[k]} color="#34506e" tick={muted ? overall[k] : undefined} faded={hasSel && !stages.includes(k)} />
-        </td>
-      ))}
+      <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:p-0">
+        <span className="block tabular-nums">
+          {countsTotal(counts) > 0 ? pct(cov) : "–"}
+          <span className="min-[861px]:hidden"> have a stage</span>
+        </span>
+        <span className="max-[860px]:hidden">
+          <ThinBar share={cov} color={COVERAGE} />
+        </span>
+      </td>
     </tr>
   );
 }
