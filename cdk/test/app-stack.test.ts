@@ -809,8 +809,8 @@ describe("AppStack", () => {
           | Array<Record<string, unknown>>
           | undefined)?.[0];
         expect(container?.EntryPoint).toEqual([
-          "npx",
-          "prisma",
+          "node",
+          "node_modules/prisma/build/index.js",
           "migrate",
           "deploy",
         ]);

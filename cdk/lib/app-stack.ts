@@ -3585,7 +3585,8 @@ export class AppStack extends Stack {
     // Migration task definition.
     //
     // Same image, smaller resource envelope, entrypoint override to run
-    // `npx prisma migrate deploy` and exit. Only the writer secret is
+    // `prisma migrate deploy` and exit. Calls the CLI through node, not npx:
+    // the runtime image ships without npm (#3340). Only the writer secret is
     // injected — the migration never reads through the reader endpoint.
     // The container name is "migrate" so CloudWatch log streams are
     // visibly distinct from app/. Invocation lives in the (later)
@@ -3602,7 +3603,7 @@ export class AppStack extends Stack {
       image: containerImage,
       containerName: "migrate",
       essential: true,
-      entryPoint: ["npx", "prisma", "migrate", "deploy"],
+      entryPoint: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"],
       // prisma.config.ts adds the schema engine's TLS params (sslcert = the RDS
       // CA bundle, sslaccept=strict) when this is "on" (see `dbTls` above).
       environment: {

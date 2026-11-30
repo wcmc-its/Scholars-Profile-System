@@ -3526,8 +3526,8 @@ service:
         "ContainerDefinitions": [
           {
             "EntryPoint": [
-              "npx",
-              "prisma",
+              "node",
+              "node_modules/prisma/build/index.js",
               "migrate",
               "deploy",
             ],
@@ -9030,8 +9030,8 @@ service:
         "ContainerDefinitions": [
           {
             "EntryPoint": [
-              "npx",
-              "prisma",
+              "node",
+              "node_modules/prisma/build/index.js",
               "migrate",
               "deploy",
             ],
