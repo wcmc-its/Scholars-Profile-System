@@ -328,7 +328,7 @@ export async function loadCitedNotable(
  * answer of report 27's `paper-docs` route (`{ groups }`), built the same way
  * (`loadReachDocs` filtered to the paper and one type, `withReachDocDetails`),
  * so each group's `total` is the chip's count. Report 27's params with the
- * paper pinned, any person type, every stage and year, own work left out, and no unit scope:
+ * paper pinned, any person type, every stage and year, own work left out, and no unit filter:
  * this tab's own gate (`authorizeCvExport`) has already run, and only the
  * scholar's visible research articles inside the filters are answered for.
  * Null for a cwid with no scholar, or a paper outside that set.
@@ -350,7 +350,6 @@ export async function loadPaperDocs(
     to: null,
     stages: [],
     pmid,
-    scope: null,
     view: "documents" as const,
     docSort: "recent" as const,
     page: 1,

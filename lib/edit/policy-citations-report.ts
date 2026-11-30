@@ -8,12 +8,13 @@
  * Who counts is report 8's rule: only ReCiter-confirmed authorships of active
  * scholars, the shared who-filter (`parsePersonFilter` / `personFilterSql`).
  *
- * Access: any unit administrator can open it, and for them every query is
- * narrowed to the units they administer (`scope`, AND-ed with whatever the URL
- * selects, so a URL can only narrow further); superusers and comms stewards
- * see everything (`scope: null`). `scope` is never read from the URL: the
- * parser leaves it `[]` (match nothing) and `resolvePolicyCitationParams` sets
- * it from the session, on the page and in the download route alike.
+ * Access: open, landing on your own units. Any unit administrator can open
+ * it (superusers and comms stewards too) and sees every unit: the viewer's
+ * units restrict no query. They only pick where a bare first visit lands
+ * (`policyCitationLanding`: the report URL with no query string redirects to
+ * the same report with `unit` set to the units the viewer administers, an
+ * ordinary removable filter), and whether the download's People sheet may
+ * list more than `SCHOLAR_EXPORT_CAP` people (`withholdPeopleSheet`).
  *
  * What the filters do:
  *   - `type`, `unit`, `person`, `pos`, `basis` + `from` / `to` pick the
@@ -37,6 +38,7 @@ import ExcelJS from "exceljs";
 import type { EditSession } from "@/lib/auth/superuser";
 import { formatVolIssuePages } from "@/lib/citation";
 import { ISSUING_BODIES } from "@/lib/citations/issuing-bodies";
+import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { db } from "@/lib/db";
 import { articleCountDefaultUnits, articleYearExpr, BASIS_LABEL, type YearBasis } from "@/lib/edit/article-count-report";
 import { parsePersonFilter, personFilterCriteria, personFilterSql } from "@/lib/edit/person-filter";
@@ -139,19 +141,13 @@ export type PolicyCitationParams = {
   q: string;
   /** 1-based (`page`). */
   page: number;
-  /** The viewer's units (`resolvePolicyCitationParams`): null = everything,
-   *  [] = nothing. Never from the URL. */
-  scope: string[] | null;
 };
 
 const VIEW_KEYS = new Set(["view", "sort", "dsort", "q", "page"]);
 
-/** The who-filter, the publication years and the viewer's scope: the params
- *  report 25 (`patent-citations-report.ts`) shares, under the same names. */
-export type WhoParams = Pick<
-  PolicyCitationParams,
-  "types" | "units" | "people" | "positions" | "basis" | "from" | "to" | "scope"
->;
+/** The who-filter and the publication years: the params report 25
+ *  (`patent-citations-report.ts`) shares, under the same names. */
+export type WhoParams = Pick<PolicyCitationParams, "types" | "units" | "people" | "positions" | "basis" | "from" | "to">;
 
 /** The reads both reports' parsers share. A stray value is dropped. */
 export function citationParamReader(sp: URLSearchParams) {
@@ -214,7 +210,6 @@ export function parsePolicyCitationParams(sp: URLSearchParams): PolicyCitationPa
     docSort: one("dsort", Object.keys(DOC_SORT_LABEL) as DocSort[], "recent"),
     q,
     page,
-    scope: [],
   };
 }
 
@@ -250,37 +245,69 @@ export function isPolicyCitationDefault(p: PolicyCitationParams): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Access: the viewer's units, forced onto every query.
+// Access: open to every unit administrator; their units pick the landing.
 // ---------------------------------------------------------------------------
 
 type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
 
-/** null = everything (superuser, comms steward); otherwise the units the
- *  viewer administers as `unit` values (report 8's `articleCountDefaultUnits`:
- *  direct `unit_admin` grants on a department, division, center or
- *  institution). [] = administers none of those: no access. */
-export async function loadPolicyCitationScope(session: SessionLike): Promise<string[] | null> {
+/** The units the viewer administers, as `unit` values (report 8's
+ *  `articleCountDefaultUnits`: direct `unit_admin` grants on a department,
+ *  division, center or institution, as `dept:` / `div:` / `center:` /
+ *  `inst:` + CODE). null = a superuser or comms steward, who has no units of
+ *  their own; [] = administers none. Reports 24, 25 and 27 use it for the
+ *  gate, the landing and the download's People sheet: it restricts no query. */
+export async function loadViewerUnits(session: SessionLike): Promise<string[] | null> {
   if (session.isSuperuser || session.isCommsSteward) return null;
   return articleCountDefaultUnits(session);
 }
 
 /** The access badge's rule line (the report header and the index row). */
 export const POLICY_CITATIONS_ACCESS_RULE =
-  "Every administrator of a department, division, center or institution can run it for the units they administer. Superusers and comms stewards see every unit.";
+  "Every administrator of a department, division, center or institution can run it, for any unit; it opens on the units they administer. Superusers and comms stewards can run it too.";
 
-/** The gate, for the page and the index: someone with something to see. */
+/** The gate, for the page and the index: a superuser, a comms steward, or
+ *  someone who administers a unit. */
 export async function canViewPolicyCitationsReport(session: SessionLike): Promise<boolean> {
-  const scope = await loadPolicyCitationScope(session);
-  return scope === null || scope.length > 0;
+  const units = await loadViewerUnits(session);
+  return units === null || units.length > 0;
 }
 
-/** What the page and the download both do after parsing: pin the scope. */
-export async function resolvePolicyCitationParams(
-  p: PolicyCitationParams,
-  session: SessionLike,
-): Promise<PolicyCitationParams> {
-  return { ...p, scope: await loadPolicyCitationScope(session) };
+/** Where a bare first visit lands (the registry's `landing`, asked only for
+ *  the report URL with no query string at all): the report's defaults with
+ *  `unit` set to every unit the viewer administers, as a query string. `unit`
+ *  values are OR-ed (`personFilterSql`) and cover institutions (`inst:`), so
+ *  this is exactly the viewer's units, however many grants and of whatever
+ *  kind. null = no units (a superuser, a comms steward): the bare URL renders
+ *  as it is, every unit. */
+export async function policyCitationLanding(session: SessionLike): Promise<string | null> {
+  const units = await loadViewerUnits(session);
+  if (units === null || units.length === 0) return null;
+  return policyCitationQueryString({ ...parsePolicyCitationParams(new URLSearchParams()), units });
 }
+
+/**
+ * Whether a download's People sheet is left out (reports 24, 25 and 27).
+ *
+ * These reports' People sheets are a named exception to the 50-scholar
+ * export cap, decided while a unit administrator could only reach their own
+ * units. The exception stays exactly that wide: a superuser or comms steward
+ * (`mine: null`), or a selection inside the viewer's own units (`within`),
+ * lists everyone. Any other selection is an ordinary scholar export: above
+ * `SCHOLAR_EXPORT_CAP` people the sheet is withheld, never truncated
+ * (report 26's Scholars sheet, report 9's People sheet).
+ */
+export function withholdPeopleSheet(mine: readonly string[] | null, within: boolean, people: number): boolean {
+  return mine !== null && !within && people > SCHOLAR_EXPORT_CAP;
+}
+
+/** A `unit` selection that stays inside the viewer's own units: at least one
+ *  unit, each of them the viewer's. (No unit at all is every unit.) */
+export const unitsWithin = (mine: readonly string[], units: readonly string[]): boolean =>
+  units.length > 0 && units.every((u) => mine.includes(u));
+
+/** The People sheet's Criteria row when it is withheld. */
+export const peopleSheetWithheldNote = (people: number): string =>
+  `Left out: ${people.toLocaleString()} people is more than the ${SCHOLAR_EXPORT_CAP} a download may list beyond the units you administer. Narrow the filters, or filter to your own units, to include them.`;
 
 // ---------------------------------------------------------------------------
 // SQL
@@ -326,25 +353,14 @@ const POSITION_SQL: Record<Position, Prisma.Sql> = {
   middle: Prisma.sql`(pa.is_first = 0 AND pa.is_last = 0)`,
 };
 
-/** The viewer's units alone, as a condition on `s`. */
-export const viewerScopeSql = (p: Pick<WhoParams, "scope">): Prisma.Sql =>
-  p.scope === null
-    ? Prisma.empty
-    : p.scope.length === 0
-      ? Prisma.sql`AND 1 = 0`
-      : personFilterSql({ types: [], unitValues: p.scope }, { scholar: "s", centerMembership: "scm" });
-
 /** Which authorships count, as conditions on `pa` (`publication_author`) and
- *  `s` (`scholar`). The viewer's scope is its own `personFilterSql` clause,
- *  AND-ed with the URL's selection: a `unit` outside the scope matches nobody.
+ *  `s` (`scholar`): the URL's selection, and nothing about the viewer.
  *  `people: false` leaves the `person` filter out (the Person facet's own
  *  counts, which must not collapse to the people already ticked). */
 export function policyScopeSql(p: WhoParams, opts: { people?: boolean } = {}): Prisma.Sql {
-  const scope = viewerScopeSql(p);
   const listCwids = opts.people !== false && p.people.length > 0 ? p.people : null;
   return Prisma.sql`pa.is_confirmed = 1
        AND s.deleted_at IS NULL AND s.status = 'active'
-       ${scope}
        ${personFilterSql({ types: p.types, unitValues: p.units, listCwids }, { scholar: "s", centerMembership: "cm" })}
        ${p.positions.length > 0 ? Prisma.sql`AND (${Prisma.join(p.positions.map((k) => POSITION_SQL[k]), " OR ")})` : Prisma.empty}`;
 }
@@ -400,10 +416,10 @@ export function citedSql(p: PolicyCitationParams): Prisma.Sql {
          GROUP BY l.pmid) x`;
 }
 
-/** `ok`: these publications, less any the viewer may not see. The PMIDs come
+/** `ok`: these publications, less any outside the filters. The PMIDs come
  *  from a listing that was already narrowed; testing the who clause again
- *  here, once per publication and never per link, keeps every query scoped on
- *  its own. */
+ *  here, once per publication and never per link, keeps every query filtered
+ *  on its own. */
 export const scopedPubsSql = (p: WhoParams, pmids: readonly string[]): Prisma.Sql => Prisma.sql`(SELECT p.pmid
           FROM publication p
          WHERE p.pmid IN (${Prisma.join([...pmids])})
@@ -589,15 +605,14 @@ export async function loadPersonCounts(p: PolicyCitationParams): Promise<PersonR
 // Publication rows and their citing documents
 // ---------------------------------------------------------------------------
 
-/** A publication's own columns and its authors the viewer may see. */
+/** A publication's own columns and its WCM authors. */
 export type PubDetails = {
   title: string;
   journal: string | null;
   /** The NLM abbreviation, where stored ("Nat Med"): report 27's one-line metadata. */
   journalAbbrev?: string | null;
   doi: string | null;
-  /** The confirmed, active WCM authors the viewer may see (everyone for a
-   *  superuser, their units' people for a unit administrator), in byline order. */
+  /** The confirmed, active WCM authors, in byline order. */
   authors: { cwid: string; name: string; position: Position; roleCategory?: string | null }[];
 };
 
@@ -608,10 +623,7 @@ export type PubRow = PubCounts &
   };
 
 /** `PubDetails` per PMID, for one page (or one sheet) of rows. */
-export async function loadPublicationDetails(
-  p: Pick<WhoParams, "scope">,
-  pmids: readonly string[],
-): Promise<Map<string, PubDetails>> {
+export async function loadPublicationDetails(pmids: readonly string[]): Promise<Map<string, PubDetails>> {
   const out = new Map<string, PubDetails>();
   if (pmids.length === 0) return out;
   const pubs = await db.read.$queryRaw<
@@ -635,7 +647,6 @@ export async function loadPublicationDetails(
        WHERE p.pmid IN (${Prisma.join([...pmids])})
          AND pa.is_confirmed = 1
          AND s.deleted_at IS NULL AND s.status = 'active'
-         ${viewerScopeSql(p)}
        ORDER BY p.pmid, pa.position`;
   for (const r of pubs) {
     const row = out.get(r.pmid) ?? { title: r.title, journal: r.journal, journalAbbrev: r.journal_abbrev, doi: r.doi, authors: [] };
@@ -655,7 +666,7 @@ async function withDetails(p: PolicyCitationParams, rows: PubCounts[]): Promise<
   if (rows.length === 0) return [];
   const pmids = rows.map((r) => r.pmid);
   const [pubs, bodies] = await Promise.all([
-    loadPublicationDetails(p, pmids),
+    loadPublicationDetails(pmids),
     db.read.$queryRaw<{ pmid: string; body: string | null; n: Num }[]>`
       SELECT l.pmid, d.issuing_body AS body, COUNT(DISTINCT d.dedup_key) AS n
         FROM publication_citing_document l
@@ -714,7 +725,7 @@ export const REVIEWS_SHOWN = 20;
 /** The counted citing documents of these publications (one page of rows),
  *  per PMID, highest level first, newest first within a level; at most
  *  `REVIEWS_SHOWN` reviews each. One query for the page, and only for
- *  publications the viewer may see (`scopedPubsSql`). */
+ *  publications inside the filters (`scopedPubsSql`). */
 export async function loadCitingDocuments(
   p: PolicyCitationParams,
   pmids: readonly string[],
@@ -1238,21 +1249,22 @@ export type PolicyChip = {
   value: string;
   /** A CWID shown after the value, in monospace (a person with no name to show). */
   mono?: string;
-  removeQuery: string | null;
+  removeQuery: string;
 };
 
-/** A ticked `person` no name resolves for (not a scholar, or outside the viewer's units). */
+/** A ticked `person` no name resolves for (not a scholar). */
 export const UNKNOWN_PERSON = "Unknown person";
 
 /**
  * A name for every ticked person, for the chips and the rail. `known` is the
  * Person facet (everyone with something to count under the other filters);
  * anyone ticked beyond it (no cited paper in these years, say) is read from
- * `scholar`, inside the viewer's units like every other query here. No query
- * when the facet already names everyone.
+ * `scholar`: active scholars only, as every query of these reports, so a
+ * `person` in the URL names no one the report could not list. No query when
+ * the facet already names everyone.
  */
 export async function loadPersonNames(
-  p: Pick<WhoParams, "people" | "scope">,
+  p: Pick<WhoParams, "people">,
   known: readonly { cwid: string; name: string }[],
 ): Promise<Map<string, string>> {
   const names = new Map(known.map((r) => [r.cwid, r.name]));
@@ -1262,8 +1274,7 @@ export async function loadPersonNames(
     SELECT s.cwid, s.preferred_name
       FROM scholar s
      WHERE s.cwid IN (${Prisma.join(missing)})
-       AND s.deleted_at IS NULL
-       ${viewerScopeSql(p)}`;
+       AND s.deleted_at IS NULL AND s.status = 'active'`;
   for (const r of rows) names.set(r.cwid, r.preferred_name);
   return names;
 }
@@ -1281,7 +1292,7 @@ export function facetChips<V extends string>(
   return values.map((v) => ({ group, value: label(v), removeQuery: without((x) => x !== v) }));
 }
 
-/** The viewer's scope (first, and it cannot be removed), then the who-filter. */
+/** The who-filter's chips. */
 export function whoChips(
   p: WhoParams,
   qs: (next: Partial<WhoParams>) => string,
@@ -1289,9 +1300,6 @@ export function whoChips(
   personName: ReadonlyMap<string, string> = new Map(),
 ): PolicyChip[] {
   const chips: PolicyChip[] = [];
-  if (p.scope !== null) {
-    chips.push({ group: "Unit", value: p.scope.map((u) => unitLabel.get(u) ?? u).join("; "), removeQuery: null });
-  }
   chips.push(
     ...facetChips("Person type", p.types, (t) => formatRoleCategory(t) ?? t, (keep) => qs({ types: p.types.filter(keep) })),
   );
@@ -1355,15 +1363,9 @@ const roleLabel = (r: string) => formatRoleCategory(r) ?? r;
 
 const list = (xs: string[]) => (xs.length > 0 ? xs.join("; ") : "All");
 
-/** The Criteria rows for the viewer's access and the who-filter. */
+/** The Criteria rows for the who-filter. */
 export function whoCriteria(p: WhoParams, labels: ReadonlyMap<string, string> = new Map()): [string, string][] {
   return [
-    [
-      "Access",
-      p.scope === null
-        ? "All units"
-        : `Limited to the units you administer: ${list(p.scope.map((u) => labels.get(u) ?? u))}`,
-    ],
     ...personFilterCriteria({ types: p.types, unitValues: p.units }, labels, roleLabel),
     ["Person (CWID)", list(p.people)],
     ["Author position", list(p.positions.map((k) => POSITION_LABEL[k]))],
@@ -1426,6 +1428,9 @@ export function describePolicyCitationCriteria(
  * 2026-11-24: "I'm fine with breaking our per person rule. The report is kind
  * of pointless otherwise." The sheet carries name, CWID, org unit, person
  * type, primary institution and the counts, and no contact details.
+ * `withholdPeople` (`withholdPeopleSheet`): the exception was decided for a
+ * unit administrator's own units, so beyond them the cap applies and the
+ * sheet keeps its header and lists no one.
  */
 export async function buildPolicyCitationWorkbook(
   p: PolicyCitationParams,
@@ -1433,6 +1438,7 @@ export async function buildPolicyCitationWorkbook(
   generatedAt: Date,
   labels?: ReadonlyMap<string, string>,
   citations: { rows: CitationPair[]; more: boolean } = { rows: [], more: false },
+  opts: { withholdPeople?: boolean } = {},
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const levelHeaders = ["Health authority documents", "Clinical guidelines", "Consensus statements", "Systematic reviews"];
@@ -1471,8 +1477,10 @@ export async function buildPolicyCitationWorkbook(
   ]);
   boldRow(people, 1);
   people.views = [{ state: "frozen", ySplit: 1 }];
-  for (const r of data.people) {
-    people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, ...LEVELS.map((l) => r[l])]);
+  if (!opts.withholdPeople) {
+    for (const r of data.people) {
+      people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, ...LEVELS.map((l) => r[l])]);
+    }
   }
   for (const [i, w] of [28, 10, 30, 22, 28, 16, 14, 16, 14].entries()) people.getColumn(i + 1).width = w;
 
@@ -1529,7 +1537,9 @@ export async function buildPolicyCitationWorkbook(
     ],
     [
       "People sheet",
-      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report is exempt from the 50-person limit on scholar exports (decided 2026-11-24).`,
+      opts.withholdPeople
+        ? peopleSheetWithheldNote(data.people.length)
+        : `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report is exempt from the 50-person limit on scholar exports (decided 2026-11-24).`,
     ],
   ]);
 

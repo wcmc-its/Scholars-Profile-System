@@ -38,7 +38,6 @@ import { RailToggleSection } from "@/components/edit/reports/downstream-reach-ra
 import { RailSection } from "@/components/edit/reports/report-ui";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { parseReachParams, reachQueryString, type ReachParams } from "@/lib/edit/downstream-reach-report";
-import { Prisma } from "@/lib/generated/prisma/client";
 
 const FACETS: DataQualityFacets = {
   roleCategories: [
@@ -86,16 +85,13 @@ const LABELS: ReachLabels = {
 // Most papers first, as `loadReachAreas` returns them.
 const AREAS = [...LABELS.areas].map(([id, label], i) => ({ id, label, count: 30 - i * 10 }));
 const BASE = "/edit/reports/downstream-reach";
-const params = (qs = "", scope: string[] | null = null): ReachParams => ({
-  ...parseReachParams(new URLSearchParams(qs)),
-  scope,
-});
+const params = (qs = ""): ReachParams => parseReachParams(new URLSearchParams(qs));
 
-function rail(qs = "", scope: string[] | null = null) {
+function rail(qs = "") {
   return render(
     <DownstreamReachRail
       basePath={BASE}
-      params={params(qs, scope)}
+      params={params(qs)}
       facets={FACETS}
       labels={LABELS}
       areas={AREAS}
@@ -653,7 +649,7 @@ describe("report 9's facets: Person type, units, institution, author position an
     }
   });
 
-  it("Institution: one primary affiliation (`inst`), report 9's list as radios, 'Any' first; a unit administrator gets only theirs", () => {
+  it("Institution: one primary affiliation (`inst`), report 9's list as radios, 'Any' first; every unit is offered, with no pinned block", () => {
     const view = rail("inst=INST2&stage=any&basis=cy");
     const section = view.getByTestId("downstream-reach-affiliation");
     const radios = [...section.querySelectorAll<HTMLInputElement>("input")];
@@ -668,12 +664,11 @@ describe("report 9's facets: Person type, units, institution, author position an
     fireEvent.click(radios[0]);
     expect(sent[0].getAll("inst")).toEqual([""]);
     expect(params(sent[0].toString()).inst).toBeNull();
-    cleanup();
-    // A department administrator: their department and its divisions, no center or institution to pick.
-    const admin = rail("stage=any&basis=cy", ["dept:N1"]);
-    expect(admin.queryByTestId("downstream-reach-affiliation")).toBeNull();
-    expect(admin.queryByTestId("downstream-reach-centers")).toBeNull();
-    expect(facetRows(admin, "downstream-reach-org-unit").map((r) => r[0])).toEqual(["dept:N1", "div:D1"]);
+    // The rail does not know the viewer: no pinned "Unit" block, every unit to pick.
+    expect(view.queryByTestId("downstream-reach-scope")).toBeNull();
+    expect(facetRows(view, "downstream-reach-org-unit").map((r) => r[0])).toEqual(
+      expect.arrayContaining(["dept:N1", "dept:N2"]),
+    );
   });
 
   it("Author position: report 9's radio, any by default; an old first-and-last link is 'First or last author'", () => {
@@ -735,7 +730,7 @@ describe("GET /api/edit/reports/downstream-reach/people", () => {
     total: 0,
   };
 
-  it("the report's gate: flag off 404 before the session, no session 401, no unit 403", async () => {
+  it("the report's gate: flag off 404 before the session, no session 401, cannot open the report 403", async () => {
     vi.stubEnv("DOWNSTREAM_REACH_REPORT", "off");
     expect((await PEOPLE(new Request(url("Ex")))).status).toBe(404);
     expect(h.session).not.toHaveBeenCalled();
@@ -748,36 +743,21 @@ describe("GET /api/edit/reports/downstream-reach/people", () => {
     expect(h.lookup).not.toHaveBeenCalled();
   });
 
-  it("a unit administrator: the same match cut to their units, so no one outside them is read", async () => {
+  it("a unit administrator gets report 26's lookup like anyone: no cut to their units", async () => {
     h.session.mockResolvedValue(ADMIN);
     h.manageable.mockResolvedValue({ ...none, departments: [{ code: "N1" }] });
-    h.queryRaw.mockResolvedValue([
-      {
-        cwid: "abc1001",
-        preferred_name: "Example Person",
-        primary_title: "Professor",
-        primary_department: "Department of Examples",
-      },
+    h.lookup.mockResolvedValue([
+      { cwid: "abc1001", name: "Example Person", title: "Professor", department: "Department of Examples", slug: "x" },
     ]);
     const res = await PEOPLE(new Request(url("Ex%25_ample")));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(h.lookup).not.toHaveBeenCalled();
-    expect(h.queryRaw).toHaveBeenCalledTimes(1);
-    const [strings, ...values] = h.queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
-    const sql = Prisma.sql(strings, ...values);
-    expect(sql.sql.replace(/\s+/g, " ")).toContain(
-      "WHERE s.deleted_at IS NULL AND s.status = 'active' AND (s.cwid = ? OR s.preferred_name LIKE ?) AND (s.dept_code IN (?))",
-    );
-    // The LIKE pattern's own wildcards are escaped.
-    expect(sql.values).toEqual(["ex%_ample", "%Ex\\%\\_ample%", "N1"]);
+    expect(h.lookup).toHaveBeenCalledWith("Ex%_ample");
+    // No query of the route's own: nothing here is narrowed to the viewer's department.
+    expect(h.queryRaw).not.toHaveBeenCalled();
     expect(await res.json()).toEqual({
       matches: [{ cwid: "abc1001", name: "Example Person", title: "Professor", department: "Department of Examples" }],
     });
-    // Too short: no query at all.
-    h.queryRaw.mockClear();
-    expect(await (await PEOPLE(new Request(url("E")))).json()).toEqual({ matches: [] });
-    expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
   it("report 26's lookup, by name or CWID; no-store", async () => {

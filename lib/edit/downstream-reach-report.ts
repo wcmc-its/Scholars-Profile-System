@@ -8,10 +8,10 @@
  * the citation imports maintain; writes nothing. Behind
  * `DOWNSTREAM_REACH_REPORT`.
  *
- * Built on report 24 (`policy-citations-report.ts`): the same who-filter, the
- * same access rule and the same scope handling. `scope` is never read from the
- * URL: the parser leaves it `[]` (match nothing) and `resolveReachParams` sets
- * it from the session, on the page and in the download route alike.
+ * Built on report 24 (`policy-citations-report.ts`): the same who-filter and
+ * the same access rule: open to every unit, landing on the viewer's own
+ * (`reachLanding`), with the download's People sheet under
+ * `withholdPeopleSheet`. No query here knows who the viewer is.
  *
  * THE RULE this report is built on: a count is shown only where the reader can
  * open the list of exactly the records it counts. So every count here is
@@ -91,14 +91,16 @@ import {
   fiscalLabel,
   LEVEL_ONE,
   likeArg,
-  loadPolicyCitationScope,
+  canViewPolicyCitationsReport,
+  loadViewerUnits,
+  peopleSheetWithheldNote,
+  unitsWithin,
   loadPublicationDetails,
   policyScopeSql,
   POSITION_LABEL,
   pubYearCriteria,
   pubYearSql,
   searchPublications,
-  viewerScopeSql,
   whoChips,
   whoCriteria,
   yearSpan,
@@ -781,7 +783,6 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
     peopleSort,
     q,
     page,
-    scope: [],
     docRefs: null,
     window: REACH_WINDOWS.find((w) => String(w) === sp.get("win")) ?? null,
   };
@@ -965,13 +966,43 @@ export function peoplePositions(p: Pick<ReachParams, "positions">): Position[] |
 
 type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
 
-/** The gate, for the page and the index: the flag on, and something to see.
+/** The gate, for the page and the index: the flag on, and report 24's gate.
  *  With the flag off nothing is read. */
 export async function canViewDownstreamReachReport(session: SessionLike): Promise<boolean> {
-  if (!isDownstreamReachReportEnabled()) return false;
-  const scope = await loadPolicyCitationScope(session);
-  return scope === null || scope.length > 0;
+  return isDownstreamReachReportEnabled() && (await canViewPolicyCitationsReport(session));
 }
+
+/**
+ * Where a bare first visit lands (report 24's `policyCitationLanding`): the
+ * report's defaults narrowed to the units the viewer administers, as a query
+ * string, or null to render the bare URL as it is (every unit).
+ *
+ * This report holds an institution apart from the other units: `unit`
+ * (departments, divisions, centers, OR-ed) AND one `inst`. So the viewer's
+ * units are one filter state only when they are all departments, divisions
+ * and centers (`unit`, repeated), or exactly one institution and nothing else
+ * (`inst`). A viewer with several institutions, or an institution beside
+ * another unit, has no filter state that means "any of mine": they land on
+ * every unit, not on a narrower or an empty view.
+ */
+export async function reachLanding(session: SessionLike): Promise<string | null> {
+  const mine = await loadViewerUnits(session);
+  if (mine === null || mine.length === 0) return null;
+  const insts = mine.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
+  const units = mine.filter((u) => !u.startsWith(INST_PREFIX));
+  const defaults = parseReachParams(new URLSearchParams());
+  if (insts.length === 0) return reachQueryString({ ...defaults, units });
+  if (units.length === 0 && insts.length === 1 && INST_RE.test(insts[0])) {
+    return reachQueryString({ ...defaults, inst: insts[0] });
+  }
+  return null;
+}
+
+/** A selection inside the viewer's own units (`withholdPeopleSheet`'s
+ *  `within`): `unit` and `inst` are AND-ed, so either one being the viewer's
+ *  keeps everyone listed inside their units. */
+export const reachWithin = (mine: readonly string[], p: Pick<ReachParams, "units" | "inst">): boolean =>
+  (p.inst !== null && mine.includes(`${INST_PREFIX}${p.inst}`)) || unitsWithin(mine, p.units);
 
 /** The citing documents a `doc` filter names, by id (a public fact about the
  *  document, so there is nothing to scope). An id that is not a citing
@@ -990,11 +1021,10 @@ export async function loadReachDocRefs(ids: readonly number[]): Promise<ReachDoc
   });
 }
 
-/** What the page and the download both do after parsing: pin the scope and
- *  resolve the `doc` filters. */
-export async function resolveReachParams(p: ReachParams, session: SessionLike): Promise<ReachParams> {
-  const [scope, docRefs] = await Promise.all([loadPolicyCitationScope(session), loadReachDocRefs(p.docs)]);
-  return { ...p, scope, docRefs };
+/** What the page and the download both do after parsing: resolve the `doc`
+ *  filters. */
+export async function resolveReachParams(p: ReachParams): Promise<ReachParams> {
+  return { ...p, docRefs: await loadReachDocRefs(p.docs) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1307,8 +1337,7 @@ export function sortReachPublications<T extends ReachPubCounts>(
 // ---------------------------------------------------------------------------
 
 /** The baseline's params: every filter but research area and org unit, so it
- *  answers "is this area or unit above or below the rest?" The viewer's own
- *  scope stays: a unit administrator's baseline is their units, not WCM. */
+ *  answers "is this area or unit above or below the rest?" */
 export const reachBaselineParams = (p: ReachParams): ReachParams => ({ ...p, areas: [], units: [] });
 /** Shown only when it differs from the selection: a research area or unit is set. */
 export const hasReachBaseline = (p: Pick<ReachParams, "areas" | "units">): boolean => p.areas.length > 0 || p.units.length > 0;
@@ -1331,13 +1360,11 @@ export async function loadReachBaseline(p: ReachParams): Promise<ReachBaseline |
 export const reachShare = (cited: number, scope: number): string =>
   `${scope > 0 ? Math.round((cited / scope) * 100) : 0}%`;
 
-/** Whose baseline it is: WCM for a viewer who sees everyone, their units
- *  otherwise. The baseline keeps the primary affiliation and the person type
- *  (`reachBaselineParams`), so the label names them when set: the default
- *  view's reads "WCM overall, full-time faculty". */
-export const reachBaselineLabel = (p: Pick<ReachParams, "scope" | "inst"> & { types?: readonly string[] }): string => {
-  const inst = p.inst ? institutionDisplayName(p.inst) : null;
-  const who = p.scope === null ? (inst ? `${inst} overall` : "WCM overall") : inst ? `All your units at ${inst}` : "All your units";
+/** Whose baseline it is: WCM. The baseline keeps the primary affiliation and
+ *  the person type (`reachBaselineParams`), so the label names them when set:
+ *  the default view's reads "WCM overall, full-time faculty". */
+export const reachBaselineLabel = (p: Pick<ReachParams, "inst"> & { types?: readonly string[] }): string => {
+  const who = p.inst ? `${institutionDisplayName(p.inst)} overall` : "WCM overall";
   const types = p.types ?? [];
   if (types.length === 0) return who;
   if (types.length > 1) return `${who}, ${types.length} person types`;
@@ -1399,44 +1426,22 @@ export async function loadScopeTotal(p: ReachParams): Promise<number> {
 /** The chosen people (`person`) whose person type the Person type filter
  *  leaves out: the type-ahead suggests anyone, and the full-time faculty
  *  default would otherwise list nothing for a postdoc added by name, with
- *  nothing to say why. The rail names them, with a link to every type. Inside
- *  the viewer's units, as `loadPersonNames` reads; no query without both a
- *  person and a type. */
-export async function loadPeopleOutsideTypes(p: Pick<ReachParams, "people" | "types" | "scope">): Promise<string[]> {
+ *  nothing to say why. The rail names them, with a link to every type. No
+ *  query without both a person and a type. */
+export async function loadPeopleOutsideTypes(p: Pick<ReachParams, "people" | "types">): Promise<string[]> {
   if (p.people.length === 0 || p.types.length === 0) return [];
   const rows = await db.read.$queryRaw<{ cwid: string }[]>`
     SELECT s.cwid
       FROM scholar s
      WHERE s.cwid IN (${Prisma.join(p.people)})
-       AND s.deleted_at IS NULL
-       AND (s.role_category IS NULL OR s.role_category NOT IN (${Prisma.join(p.types)}))
-       ${viewerScopeSql(p)}`;
+       AND s.deleted_at IS NULL AND s.status = 'active'
+       AND (s.role_category IS NULL OR s.role_category NOT IN (${Prisma.join(p.types)}))`;
   const outside = new Set(rows.map((r) => r.cwid));
   return p.people.filter((c) => outside.has(c));
 }
 
 /** One Person type-ahead match (spec E4). */
 export type ReachScholarMatch = { cwid: string; name: string; title: string | null; department: string | null };
-
-/** The Person type-ahead for a unit-scoped viewer: report 26's match
- *  (`lookupScholars`: up to 8 active scholars by exact CWID or a name
- *  containing `q`, by name), cut to the viewer's units (`viewerScopeSql`), so
- *  no scholar outside them is read or returned. */
-export async function lookupScopedReachScholars(q: string, p: Pick<ReachParams, "scope">): Promise<ReachScholarMatch[]> {
-  if (q.length < 2) return [];
-  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const rows = await db.read.$queryRaw<
-    { cwid: string; preferred_name: string; primary_title: string | null; primary_department: string | null }[]
-  >`
-    SELECT s.cwid, s.preferred_name, s.primary_title, s.primary_department
-      FROM scholar s
-     WHERE s.deleted_at IS NULL AND s.status = 'active'
-       AND (s.cwid = ${q.toLowerCase()} OR s.preferred_name LIKE ${like})
-       ${viewerScopeSql(p)}
-     ORDER BY s.preferred_name
-     LIMIT 8`;
-  return rows.map((r) => ({ cwid: r.cwid, name: r.preferred_name, title: r.primary_title, department: r.primary_department }));
-}
 
 /** One page of every publication in scope, newest first (`show=all`). Paged in
  *  SQL: this list can be several times the cited one. Counts are attached by
@@ -1666,8 +1671,7 @@ const POSITION_RANK: Record<Position, number> = { first: 0, last: 1, middle: 2 }
 /**
  * A row's authors as text (spec F3), each with their position: "Example A
  * (last)". Under a person, person-type or unit filter, the authors that put
- * the paper in scope (`matched`); otherwise every WCM author the viewer may
- * see. Either way first author, then senior author, then byline order (spec
+ * the paper in scope (`matched`); otherwise every WCM author. Either way first author, then senior author, then byline order (spec
  * B1's pick); the page shows three, then "+N". With one person selected
  * (`onePerson`, their CWID) and that person the one match, just their
  * position: "Last author".
@@ -1688,7 +1692,7 @@ export function reachAuthorList(
 }
 
 /** The rows of one page, or one sheet, with each publication's own columns,
- *  the authors the viewer may see (`loadPublicationDetails`, report 24's),
+ *  its WCM authors (`loadPublicationDetails`, report 24's),
  *  those that put it in scope (`loadMatchedAuthors`, when a filter picks
  *  them), its research areas (`loadPubAreas`), and its most notable citing document (`loadReachNotable`; under a
  *  cited-by filter, of that type). */
@@ -1699,7 +1703,7 @@ export async function withReachPublicationDetails(
   const types = p.cby ? [p.cby] : tickedTypes(p);
   const pmids = rows.map((r) => r.pmid);
   const [pubs, areas, notable, matched] = await Promise.all([
-    loadPublicationDetails(p, pmids),
+    loadPublicationDetails(pmids),
     loadPubAreas(pmids),
     loadReachNotable(
       p,
@@ -2486,7 +2490,7 @@ export async function loadReachAreas(): Promise<ReachArea[]> {
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
-/** The active filters as chips; the viewer's scope first, and not removable. */
+/** The active filters as chips. */
 export function reachChips(
   p: ReachParams,
   unitLabel: ReadonlyMap<string, string> = new Map(),
@@ -2661,7 +2665,9 @@ export const docsWithheldNote = (citedPapers: number): string =>
  * report's People view by the report owner on 2026-11-26 (plan decision 3:
  * "a named exception on this route only; the shared cap is unchanged"). The
  * sheet carries name, CWID, org unit, person type, primary institution and
- * the counts, and no contact details.
+ * the counts, and no contact details. `withholdPeople`
+ * (`withholdPeopleSheet`): beyond the viewer's own units the cap applies, and
+ * the sheet lists no one.
  */
 export async function buildReachWorkbook(
   p: ReachParams,
@@ -2679,6 +2685,7 @@ export async function buildReachWorkbook(
   generatedAt: Date,
   labels?: ReadonlyMap<string, string>,
   areaLabel?: ReadonlyMap<string, string>,
+  opts: { withholdPeople?: boolean } = {},
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   // The type columns in the type order, as the page lists the types.
@@ -2773,7 +2780,7 @@ export async function buildReachWorkbook(
     ],
     [28, 10, 30, 22, 28, 14, 16, 16, 18, ...types.map(() => 16)],
   );
-  for (const r of data.people) {
+  for (const r of opts.withholdPeople ? [] : data.people) {
     const share = reachPersonShare(r);
     people.addRow([
       r.name,
@@ -2810,7 +2817,9 @@ export async function buildReachWorkbook(
     ],
     [
       "People sheet",
-      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports (extended to this report 2026-11-26).`,
+      opts.withholdPeople
+        ? peopleSheetWithheldNote(data.people.length)
+        : `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports (extended to this report 2026-11-26).`,
     ],
   ]);
 

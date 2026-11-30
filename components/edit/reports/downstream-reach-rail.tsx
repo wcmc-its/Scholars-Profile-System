@@ -21,7 +21,9 @@
  * option. Citing type keeps its "All" box and can never be left empty (spec
  * E2, `AtLeastOneChecklist`). The panel is one GET `AutoSubmitForm`: every
  * change is a navigation to the new query string, so the URL stays the
- * state, and "Reset to defaults" is a link to the bare report.
+ * state, and "Reset to defaults" is a link to the report's defaults under an
+ * explicit `view` (never the bare URL, which lands a unit administrator on
+ * their own units).
  *
  * Shares the rail frame (`ReportRail`) and year controls with reports 24 and
  * 25, not their `CitationRail`. Server-safe: the client halves are
@@ -127,10 +129,6 @@ export function reachScopeItems(
   const add = (text: string, title: string, removeQuery?: string) =>
     out.push({ text, title, ...(removeQuery ? { removeHref: href(removeQuery) } : {}) });
   const unit = (u: string) => units.get(u) ?? u;
-  if (p.scope !== null) {
-    const v = p.scope.map(unit);
-    add(`within ${several(v, ["unit", "units"])}`, `Your units: ${v.join("; ")}`);
-  }
   if (p.people.length > 0) {
     const v = p.people.map((c) => personLabel(c, people));
     add(peopleText(v), `People: ${v.join("; ")}`);
@@ -353,15 +351,7 @@ export function DownstreamReachRail({
   resetHref,
   outsideTypes = [],
 }: RailProps) {
-  // A viewer narrowed to their units is offered only those (a department's
-  // divisions ride along), as on reports 24 and 25: anything else could only
-  // return nothing. A chosen value outside them still lists, ticked, so it can
-  // be unticked (`personFacetOptions`).
-  const scope = params.scope === null ? null : new Set(params.scope);
-  const opts = personFacetOptions(facets, params, labels.units, {
-    allowed: (v) => scope === null || scope.has(v),
-    typeLabel,
-  });
+  const opts = personFacetOptions(facets, params, labels.units, { typeLabel });
   // The primary affiliation is one value (`inst`, a code): report 9's
   // checklist as radios, "Any" first. A chosen code no option carries still
   // shows, so it can be cleared.
@@ -379,19 +369,6 @@ export function DownstreamReachRail({
       help="Filters apply automatically. Numbers next to options count active people."
       testId={`${TEST}-rail`}
     >
-      {params.scope !== null && (
-        <div
-          className="border-apollo-rail-border border-t px-[18px] py-3"
-          data-testid={`${TEST}-scope`}
-        >
-          <span className="text-muted-foreground block text-xs font-semibold tracking-[0.08em] uppercase">
-            Unit
-          </span>
-          <span className="mt-0.5 block text-sm">
-            {params.scope.map((u) => labels.units.get(u) ?? u).join("; ")}
-          </span>
-        </div>
-      )}
       <AutoSubmitForm action={basePath} className="group" data-testid={`${TEST}-filters`}>
         <ViewState params={params} />
         <RailOpenMemory storageKey={REACH_RAIL_OPEN_KEY} />

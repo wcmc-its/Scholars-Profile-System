@@ -85,6 +85,9 @@ import {
   reachChips,
   reachLinks,
   reachPubSql,
+  reachInstSql,
+  reachLanding,
+  reachWithin,
   reachPos,
   reachQueryString,
   reachTypeOfLevel,
@@ -145,9 +148,9 @@ import {
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { PATENT_SOURCES } from "@/lib/edit/patent-citations-report";
-import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql } from "@/lib/edit/policy-citations-report";
+import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql, withholdPeopleSheet } from "@/lib/edit/policy-citations-report";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
-import { REPORTS } from "@/lib/edit/report-registry";
+import { REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
 import { parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
 import { Prisma } from "@/lib/generated/prisma/client";
 
@@ -263,7 +266,6 @@ function matchingAuthors(pub: Pub, p: ReachParams, positions = p.positions, peop
   return pub.authors.filter((a) => {
     const s = fx.scholars.find((x) => x.cwid === a.cwid);
     if (!s || !s.active || a.confirmed === false) return false;
-    if (p.scope !== null && !inUnits(s, p.scope)) return false;
     if (p.units.length > 0 && !inUnits(s, p.units)) return false;
     if (p.inst !== null && (s.org ?? "INST1") !== p.inst) return false;
     if (p.types.length > 0 && !p.types.includes(s.role ?? "full_time_faculty")) return false;
@@ -514,17 +516,18 @@ const flat = (sql: Prisma.Sql) => ({ text: sql.sql.replace(/\s+/g, " "), values:
 const readsPeopleOrPapers = (text: string) => /\b(scholar|publication_author|publication) [a-z]+\b/.test(text);
 
 const EVERYTHING = 100_000;
-/** Resolve a query string for a viewer and load one view of it, whole. */
-async function open(qs: string, session = SUPER, views?: readonly ReachView[]): Promise<{ p: ReachParams; data: ReachData }> {
+/** Resolve a query string and load one view of it, whole. The viewer plays no
+ *  part: the report is open to every unit for anyone who can open it. */
+async function open(qs: string, views?: readonly ReachView[]): Promise<{ p: ReachParams; data: ReachData }> {
   // `doc` filters are resolved under the params being resolved.
   cur = parse(qs);
-  const p = await resolveReachParams(parse(qs), session);
+  const p = await resolveReachParams(parse(qs));
   cur = p;
   return { p, data: await loadReach(p, { views: views ?? [p.view], limit: EVERYTHING }) };
 }
 /** How many rows the list at this query string holds: what a count must equal. */
-async function listLength(qs: string, session = SUPER): Promise<number> {
-  const { p, data } = await open(qs, session);
+async function listLength(qs: string): Promise<number> {
+  const { p, data } = await open(qs);
   if (p.view === "documents") {
     expect(data.docs).toHaveLength(data.docTotal!);
     return data.docs.length;
@@ -579,7 +582,6 @@ describe("parseReachParams", () => {
       peopleSort: "beyond",
       q: "",
       page: 1,
-      scope: [],
       docRefs: null,
       window: null,
     });
@@ -662,9 +664,10 @@ describe("parseReachParams", () => {
     expect(parse(Array.from({ length: 9 }, (_, i) => `doc=${i + 1}`).join("&")).docs).toHaveLength(MAX_DOC_FILTERS);
   });
 
-  it("never reads a scope or a resolved document from the URL: unresolved params match nothing", () => {
+  it("never reads a resolved document from the URL (an unresolved one matches nothing), and a stray `scope` is no filter", () => {
     const p = parse("scope=dept:N1&docRefs=1&doc=7");
-    expect(p.scope).toEqual([]);
+    expect(p).not.toHaveProperty("scope");
+    expect(p.units).toEqual([]);
     expect(p.docRefs).toBeNull();
     expect(flat(reachPubSql(p)).text).toContain("AND 1 = 0");
   });
@@ -790,7 +793,7 @@ describe("the flag", () => {
     expect(policyLine).not.toMatch(/review/i);
     expect(about).toMatch(/<li><strong>Systematic reviews<\/strong>: PubMed articles typed Systematic Review or Meta-Analysis \(by publication type\), as the policy import classifies them/);
     expect(REACH_REVIEW_RULE).toContain("Systematic reviews are counted on their own");
-    const criteria = new Map(describeReachCriteria({ ...parse(), scope: null }, new Date(0)));
+    const criteria = new Map(describeReachCriteria({ ...parse() }, new Date(0)));
     expect(criteria.get("Citing types")).toBe(REACH_REVIEW_RULE);
     expect(criteria.get("Sources")).toContain("PubMed (systematic reviews)");
   });
@@ -808,7 +811,7 @@ describe("the patent source", () => {
       expect(REACH_SOURCES).toContain(said);
       expect(about).toContain(said);
     }
-    const criteria = new Map(describeReachCriteria({ ...parse(), scope: null }, new Date(0)));
+    const criteria = new Map(describeReachCriteria({ ...parse() }, new Date(0)));
     expect(criteria.get("Sources")).toBe(REACH_SOURCES.replace(/^Sources: /, ""));
   });
 });
@@ -830,7 +833,7 @@ describe("where the counts come from", () => {
     expect(counts.values).toContain(2021);
     expect(counts.values).toContain(5);
     // The fiscal-year basis measures the cutoff and the window from the same year: the Entrez date's FY.
-    const fy = flat(reachPubSql({ ...parse("stage=any&win=3&basis=fy"), scope: null }));
+    const fy = flat(reachPubSql({ ...parse("stage=any&win=3&basis=fy") }));
     expect(fy.text).toContain("AND YEAR(DATE_ADD(p.date_added_to_entrez, INTERVAL 6 MONTH)) <= ?");
     // A fiscal year turns over on 1 July, as `INTERVAL 6 MONTH` has it.
     const at = (iso: string) => reachWindowCutoff({ basis: "fy", window: 3 }, new Date(iso));
@@ -885,7 +888,7 @@ describe("where the counts come from", () => {
   });
 
   it("the stage filter is the display rule in SQL, and every stage ticked is no filter", () => {
-    const sql = (qs: string) => flat(reachPubSql({ ...parse(qs), scope: null }));
+    const sql = (qs: string) => flat(reachPubSql({ ...parse(qs) }));
     const dflt = sql("");
     expect(dflt.text).toContain(
       "AND ((p.translational_stage IN (?,?) AND (p.translational_stage_confidence IS NULL OR p.translational_stage_confidence <> 'low')))",
@@ -899,13 +902,13 @@ describe("where the counts come from", () => {
   });
 
   it("research area is report 26's rule: the area score floor on publication_topic", () => {
-    const { text, values } = flat(reachPubSql({ ...parse("area=area_a"), scope: null }));
+    const { text, values } = flat(reachPubSql({ ...parse("area=area_a") }));
     expect(text).toContain("pt_a.parent_topic_id IN (?) AND pt_a.score >= ?");
     expect(values).toEqual(expect.arrayContaining(["area_a", 0.3]));
   });
 
   it("several research areas: a paper in any of them", () => {
-    const { text, values } = flat(reachPubSql({ ...parse("area=area_a&area=area_b&area=area_a"), scope: null }));
+    const { text, values } = flat(reachPubSql({ ...parse("area=area_a&area=area_b&area=area_a") }));
     expect(text).toContain("pt_a.parent_topic_id IN (?,?) AND pt_a.score >= ?");
     expect(values).toEqual(expect.arrayContaining(["area_a", "area_b"]));
   });
@@ -918,7 +921,7 @@ describe("where the counts come from", () => {
     expect(parse("unit=inst:AB%20CD").inst).toBe("AB CD");
     expect(parse(reachQueryString(parse("inst=AB%20CD"))).inst).toBe("AB CD");
     expect(parse("inst=AB%3BCD").inst).toBeNull();
-    cur = { ...parse("unit=dept:N1&inst=INST2"), scope: null };
+    cur = { ...parse("unit=dept:N1&inst=INST2") };
     await loadScopeTotal(cur);
     const { text, values } = calls().at(-1)!;
     // Two clauses, not one OR: a scholar of N1 AND at INST2.
@@ -926,32 +929,33 @@ describe("where the counts come from", () => {
     expect(values).toEqual(expect.arrayContaining(["N1", "INST2"]));
   });
 
-  it("the chosen people a person type leaves out: one query, inside the viewer's units, none without a person and a type", async () => {
+  it("the chosen people a person type leaves out: one query, in any unit, none without a person and a type", async () => {
     h.queryRaw.mockClear();
-    expect(await loadPeopleOutsideTypes({ ...parse(), scope: null })).toEqual([]);
-    expect(await loadPeopleOutsideTypes({ ...parse("person=aaa1001&type=any"), scope: null })).toEqual([]);
+    expect(await loadPeopleOutsideTypes({ ...parse() })).toEqual([]);
+    expect(await loadPeopleOutsideTypes({ ...parse("person=aaa1001&type=any") })).toEqual([]);
     expect(calls()).toHaveLength(0);
     h.queryRaw.mockImplementationOnce(async () => [{ cwid: "aaa1002" }]);
-    const p = { ...parse("person=aaa1001&person=aaa1002"), scope: ["dept:N1"] };
+    const p = { ...parse("person=aaa1001&person=aaa1002") };
     expect(await loadPeopleOutsideTypes(p)).toEqual(["aaa1002"]);
     const { text, values } = calls().at(-1)!;
     expect(text).toContain("s.role_category IS NULL OR s.role_category NOT IN (?)");
-    expect(text).toContain("s.deleted_at IS NULL");
-    expect(values).toEqual(expect.arrayContaining(["aaa1001", "aaa1002", "full_time_faculty", "N1"]));
+    expect(text).toContain("s.deleted_at IS NULL AND s.status = 'active'");
+    expect(values).toEqual(["aaa1001", "aaa1002", "full_time_faculty"]);
+    expect(text).not.toMatch(/dept_code|1 = 0/);
   });
 
   it("the baseline keeps the primary affiliation, and its label names it", () => {
-    const p = { ...parse("area=area_a&inst=INST2"), scope: null };
+    const p = { ...parse("area=area_a&inst=INST2") };
     expect(reachBaselineParams(p)).toMatchObject({ areas: [], units: [], inst: "INST2" });
     // The default person type rides along, and the label names it too.
     expect(reachBaselineLabel(p)).toBe("INST2 overall, full-time faculty");
     expect(reachBaselineLabel({ ...p, types: [] })).toBe("INST2 overall");
-    expect(reachBaselineLabel({ scope: null, inst: null, types: ["full_time_faculty", "postdoc"] })).toBe(
+    expect(reachBaselineLabel({ inst: null, types: ["full_time_faculty", "postdoc"] })).toBe(
       "WCM overall, 2 person types",
     );
-    expect(reachBaselineLabel({ scope: null, inst: null })).toBe("WCM overall");
-    expect(reachBaselineLabel({ scope: ["dept:N1"], inst: "INST2" })).toBe("All your units at INST2");
-    expect(reachBaselineLabel({ scope: ["dept:N1"], inst: null })).toBe("All your units");
+    expect(reachBaselineLabel({ inst: null })).toBe("WCM overall");
+    // The baseline is WCM (or the affiliation) for every viewer: no "your units".
+    expect(reachBaselineLabel({ inst: "INST2" })).toBe("INST2 overall");
     // An affiliation alone: the baseline would be the selection itself, so none is shown.
     expect(hasReachBaseline(parse("inst=INST2"))).toBe(false);
   });
@@ -979,7 +983,7 @@ describe("where the counts come from", () => {
     const aggregates = () => calls().filter((c) => c.text.includes("COUNT(DISTINCT CASE WHEN d.level = 'clinical'"));
     for (const views of [["publications"], ["documents"], ["people"], ["publications", "documents", "people"]] as const) {
       h.queryRaw.mockClear();
-      await open(`own=in&stage=any&view=${views[0]}`, SUPER, views);
+      await open(`own=in&stage=any&view=${views[0]}`, views);
       expect(aggregates(), views.join()).toHaveLength(1);
     }
     // The People view takes the rows already fetched, plus the first- and senior-author authorships
@@ -996,7 +1000,7 @@ describe("where the counts come from", () => {
       expect(q.text).not.toContain("citing_document d");
     }
     // Asked for on its own, it loads the counts itself: the same rows either way.
-    const p = { ...parse("own=in&stage=any"), scope: null };
+    const p = { ...parse("own=in&stage=any") };
     cur = p;
     expect(await loadReachPeople(p)).toEqual(await loadReachPeople(p, await loadReachCounts(p)));
     expect((await loadReachPeople(p)).map((r) => r.cwid)).toEqual(["aaa1001", "bbb1002"]);
@@ -1004,7 +1008,7 @@ describe("where the counts come from", () => {
 
   it("a page's Cites lines: clinical studies by id, any other document off the grouping's path, never by dedup_key alone", async () => {
     cur = parse("view=documents&rev=1");
-    const p = await resolveReachParams(parse("view=documents&rev=1"), SUPER);
+    const p = await resolveReachParams(parse("view=documents&rev=1"));
     cur = p;
     h.queryRaw.mockClear();
     const data = await loadReach(p, { views: ["documents"], limit: EVERYTHING, docCites: true });
@@ -1364,7 +1368,7 @@ describe("the fixture, read through the loaders", () => {
     // Middle authors only (no URL says it now): nobody qualifies, and no query is needed to say so.
     expect(peoplePositions({ positions: ["middle"] })).toBeNull();
     h.queryRaw.mockClear();
-    expect(await loadReachPeople({ ...parse(), positions: ["middle"], scope: null })).toEqual([]);
+    expect(await loadReachPeople({ ...parse(), positions: ["middle"] })).toEqual([]);
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
@@ -1386,23 +1390,26 @@ describe("the fixture, read through the loaders", () => {
 // THE RULE: a count equals the number of rows its link lists.
 // ---------------------------------------------------------------------------
 
-describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]>([
-  ["the default view", "", SUPER, {}],
-  ["own work included", "own=in&stage=T0&stage=T1&from=2020", SUPER, {}],
-  ["every stage, any year", "stage=any", SUPER, {}],
-  ["two citing types", "ctype=clinical&ctype=patent&from=2020", SUPER, {}],
-  ["one research area", "area=area_a&stage=any", SUPER, {}],
-  ["two research areas, a paper in either", "area=area_a&area=area_b&stage=any", SUPER, {}],
-  ["a primary affiliation", "inst=INST2&stage=any", SUPER, {}],
-  ["every person type and author position ticked: no filter", "type=any&type=full_time_faculty&pos=first&pos=last&pos=middle&stage=any", SUPER, {}],
-  ["a 3-year citation window", "stage=any&win=3", SUPER, {}],
-  ["a 5-year window, own work included", "stage=any&win=5&own=in", SUPER, {}],
-  ["a unit administrator's view", "stage=any", ADMIN, { departments: [{ code: "N2" }] }],
-  ["a unit administrator, own work included", "own=in&stage=any", ADMIN, { departments: [{ code: "N1" }] }],
-  ["a person filter and last authors", "person=aaa1001&pos=last&stage=any", SUPER, {}],
+describe.each<[string, string, Record<string, { code: string }[]>]>([
+  ["the default view", "", {}],
+  ["own work included", "own=in&stage=T0&stage=T1&from=2020", {}],
+  ["every stage, any year", "stage=any", {}],
+  ["two citing types", "ctype=clinical&ctype=patent&from=2020", {}],
+  ["one research area", "area=area_a&stage=any", {}],
+  ["two research areas, a paper in either", "area=area_a&area=area_b&stage=any", {}],
+  ["a primary affiliation", "inst=INST2&stage=any", {}],
+  ["every person type and author position ticked: no filter", "type=any&type=full_time_faculty&pos=first&pos=last&pos=middle&stage=any", {}],
+  ["a 3-year citation window", "stage=any&win=3", {}],
+  ["a 5-year window, own work included", "stage=any&win=5&own=in", {}],
+  ["one unit", "unit=dept:N2&stage=any", {}],
+  ["one unit, own work included", "unit=dept:N1&own=in&stage=any", {}],
+  // A unit administrator's view is anyone's: their units narrow nothing.
+  ["a unit administrator, every unit", "stage=any", { departments: [{ code: "N2" }] }],
+  ["a unit administrator, another unit", "unit=dept:N1&own=in&stage=any", { departments: [{ code: "N2" }] }],
+  ["a person filter and last authors", "person=aaa1001&pos=last&stage=any", {}],
   // 111 is cited only by a systematic review once patents are unticked: a reviews-only group.
-  ["clinical studies and systematic reviews", "ctype=clinical&ctype=review&stage=any", SUPER, {}],
-])("every count equals the list its link opens: %s", (_name, qs, session, managed) => {
+  ["clinical studies and systematic reviews", "ctype=clinical&ctype=review&stage=any", {}],
+])("every count equals the list its link opens: %s", (_name, qs, managed) => {
   beforeEach(() => {
     h.manageable.mockResolvedValue(units(managed));
     // The window's cutoff reads the clock: 2026, so a 3-year window ends at 2023 papers.
@@ -1412,65 +1419,65 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
   afterEach(() => vi.useRealTimers());
 
   it("the strip: each year's papers in scope, its first group and its reviews-only papers, each its list", async () => {
-    const { p, data } = await open(qs, session);
+    const { p, data } = await open(qs);
     expect(data.byYear).not.toBeNull();
     for (const y of data.byYear!) {
       const links = reachLinks({ ...p, from: y.year, to: y.year });
-      expect(await listLength(links.scope(), session), `${y.year} scope`).toBe(y.scope);
-      expect(await listLength(links.group("reach"), session), `${y.year} reach`).toBe(y.reach);
-      expect(await listLength(links.group("reviews"), session), `${y.year} reviews`).toBe(y.reviews);
+      expect(await listLength(links.scope()), `${y.year} scope`).toBe(y.scope);
+      expect(await listLength(links.group("reach")), `${y.year} reach`).toBe(y.reach);
+      expect(await listLength(links.group("reviews")), `${y.year} reviews`).toBe(y.reviews);
     }
     expect(data.byYear!.reduce((n, y) => n + y.scope, 0)).toBe(data.scopeTotal);
   });
 
   it("the window's left-out papers: their list, and none of them counted", async () => {
-    const { p, data } = await open(qs, session);
+    const { p, data } = await open(qs);
     if (p.window === null) return expect(data.young).toBeNull();
     const young = reachYoungParams(p)!;
     // The model answers under `cur`, so the left-out count is loaded under its own params here.
     cur = young;
     const n = await loadScopeTotal(young);
-    expect(await listLength(reachLinks(young).scope(), session)).toBe(n);
+    expect(await listLength(reachLinks(young).scope())).toBe(n);
     expect(n).toBeGreaterThan(0);
     // Counted and left out together are everything in scope with no window.
-    const { data: all } = await open(reachQueryString({ ...p, window: null }), session);
+    const { data: all } = await open(reachQueryString({ ...p, window: null }));
     expect(data.scopeTotal + n).toBe(all.scopeTotal);
   });
 
   it("the baseline: N and M without research area and unit, each its list", async () => {
-    const { p } = await open(qs, session);
+    const { p } = await open(qs);
     // The model answers under `cur`: the params the baseline's own queries carry.
     cur = reachBaselineParams(p);
     const base = await loadReachBaseline(p);
     if (!hasReachBaseline(p)) return expect(base).toBeNull();
     const links = reachLinks(reachBaselineParams(p));
     // The headline's rule: the first reach group, not "any ticked type".
-    expect(await listLength(links.group("reach"), session)).toBe(base!.reach);
-    expect(await listLength(links.scope(), session)).toBe(base!.scope);
+    expect(await listLength(links.group("reach"))).toBe(base!.reach);
+    expect(await listLength(links.scope())).toBe(base!.scope);
   });
 
   it("the headline: the first group's N of the M in scope; the three groups sum to M, each its list", async () => {
-    const { p, data } = await open(qs, session);
+    const { p, data } = await open(qs);
     const links = reachLinks(p);
-    expect(await listLength(links.scope(), session)).toBe(data.scopeTotal);
-    for (const g of REACH_GROUPS) expect(await listLength(links.group(g), session), g).toBe(data.groups[g]);
+    expect(await listLength(links.scope())).toBe(data.scopeTotal);
+    for (const g of REACH_GROUPS) expect(await listLength(links.group(g)), g).toBe(data.groups[g]);
     expect(data.groups.reach + data.groups.reviews + data.groups.none).toBe(data.scopeTotal);
     // The rate counts the first group only: a paper cited only by reviews is not in it.
     expect(data.groups.reach + data.groups.reviews).toBe(data.pubTotal);
     const beyond = reachBeyondTypes(tickedTypes(p));
-    const reach = await open(links.group("reach"), session);
+    const reach = await open(links.group("reach"));
     expect(reach.data.pubs.every((r) => beyond.some((t) => r[t] > 0))).toBe(true);
-    const reviews = await open(links.group("reviews"), session);
+    const reviews = await open(links.group("reviews"));
     expect(reviews.data.pubs.every((r) => r.review > 0 && beyond.every((t) => r[t] === 0))).toBe(true);
   });
 
   it("the split line: the reach group's two parts sum to it, each its list, under the ticked types (Paul, 2026-11-30)", async () => {
-    const { p, data } = await open(qs, session);
+    const { p, data } = await open(qs);
     const links = reachLinks(p);
     const types = tickedTypes(p);
     expect(data.subs.gtp + data.subs.clinical).toBe(data.groups.reach);
     for (const sub of REACH_SUBS) {
-      const list = await open(links.subgroup(sub), session);
+      const list = await open(links.subgroup(sub));
       if (!hasReachSplit(types)) {
         // No split: the param is dropped and the link is the whole group.
         expect(list.p.sub).toBeNull();
@@ -1483,14 +1490,14 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
   });
 
   it("the Publications tab: every cited paper, both groups", async () => {
-    const { p, data } = await open(qs, session);
-    expect(await listLength(reachLinks(p).cited(), session)).toBe(data.pubTotal);
+    const { p, data } = await open(qs);
+    expect(await listLength(reachLinks(p).cited())).toBe(data.pubTotal);
   });
 
   it("the cited-by filters: each ticked type's count is the rows its filter lists, overlapping by design", async () => {
-    const { p, data } = await open(qs, session);
+    const { p, data } = await open(qs);
     for (const t of tickedTypes(p)) {
-      const { p: q, data: list } = await open(reachLinks(p).citedBy(t), session);
+      const { p: q, data: list } = await open(reachLinks(p).citedBy(t));
       expect(list.pubs, t).toHaveLength(data.typePapers[t]);
       expect(list.pubMatched, t).toBe(data.typePapers[t]);
       expect(list.pubs.every((r) => r[t] > 0), t).toBe(true);
@@ -1501,26 +1508,26 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
   });
 
   it.each(REACH_TYPES)("papers cited by %s with only that type ticked (the Bibliometrics block's link)", async (t) => {
-    const { p, data } = await open(qs, session);
-    expect(await listLength(reachLinks(p).type(t), session)).toBe(data.typePapers[t]);
+    const { p, data } = await open(qs);
+    expect(await listLength(reachLinks(p).type(t))).toBe(data.typePapers[t]);
   });
 
   it("the three tabs", async () => {
-    const { p, data } = await open(qs, session, ["publications", "documents", "people"]);
+    const { p, data } = await open(qs, ["publications", "documents", "people"]);
     const links = reachLinks(p);
-    expect(await listLength(links.view("publications"), session)).toBe(data.pubTotal);
-    expect(await listLength(links.view("documents"), session)).toBe(data.docAll);
-    expect(await listLength(links.view("people"), session)).toBe(data.peopleTotal);
+    expect(await listLength(links.view("publications"))).toBe(data.pubTotal);
+    expect(await listLength(links.view("documents"))).toBe(data.docAll);
+    expect(await listLength(links.view("people"))).toBe(data.peopleTotal);
   });
 
   it("a Publications cell: the paper's citing documents of that type", async () => {
-    const { p, data } = await open(`${qs}${qs ? "&" : ""}rev=1`, session);
+    const { p, data } = await open(`${qs}${qs ? "&" : ""}rev=1`);
     const types = tickedTypes(p);
     let checked = 0;
     for (const r of data.pubs) {
       for (const t of types) {
         if (r[t] === 0) continue;
-        expect(await listLength(reachLinks(p).paperDocs(r.pmid, t), session), `${r.pmid} ${t}`).toBe(r[t]);
+        expect(await listLength(reachLinks(p).paperDocs(r.pmid, t)), `${r.pmid} ${t}`).toBe(r[t]);
         checked += 1;
       }
     }
@@ -1528,34 +1535,34 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
   });
 
   it("a Publications Total: the paper's citing documents of every ticked type", async () => {
-    const { p, data } = await open(`${qs}${qs ? "&" : ""}rev=1`, session);
+    const { p, data } = await open(`${qs}${qs ? "&" : ""}rev=1`);
     const types = tickedTypes(p);
     let checked = 0;
     for (const r of data.pubs) {
       const total = types.reduce((n, t) => n + r[t], 0);
-      expect(await listLength(reachLinks(p).paperDocs(r.pmid, null), session), r.pmid).toBe(total);
+      expect(await listLength(reachLinks(p).paperDocs(r.pmid, null)), r.pmid).toBe(total);
       checked += 1;
     }
     expect(checked).toBeGreaterThan(0);
   });
 
   it("a Citing documents row: the papers it cites", async () => {
-    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=documents`, session);
+    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=documents`);
     expect(data.docs.length).toBeGreaterThan(0);
     for (const d of data.docs) {
       const link = reachLinks(p).docPapers(d.docId);
       expect(link).not.toBeNull();
-      expect(await listLength(link!, session), `document ${d.docId}`).toBe(d.papers);
+      expect(await listLength(link!), `document ${d.docId}`).toBe(d.papers);
     }
   });
 
   it("Citing documents (spec G1): each type's header count is its list; the tab folds the reviews and lists the rest", async () => {
-    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=documents`, session);
+    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=documents`);
     const types = tickedTypes(p);
     for (const t of types) {
-      expect(await listLength(reachLinks(p).docType(t), session), t).toBe(data.docTypes![t]);
+      expect(await listLength(reachLinks(p).docType(t)), t).toBe(data.docTypes![t]);
       // A cited-by filter's list: that type alone.
-      const { data: only } = await open(reachLinks(p).docType(t), session);
+      const { data: only } = await open(reachLinks(p).docType(t));
       expect(only.docs.every((d) => d.type === t), t).toBe(true);
     }
     expect(data.docAll).toBe(types.reduce((n, t) => n + data.docTypes![t], 0));
@@ -1566,38 +1573,38 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
     const ranks = data.docs.map((d) => REACH_TYPE_ORDER.indexOf(d.type));
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     // Unfolded (`rev=1`, the tab's link): every document.
-    const { data: all } = await open(`${qs}${qs ? "&" : ""}view=documents&rev=1`, session);
+    const { data: all } = await open(`${qs}${qs ? "&" : ""}view=documents&rev=1`);
     expect(all.docTotal).toBe(data.docAll);
   });
 
   it("Citing documents (spec G1): a row's Cites line names exactly the papers it counts, each opening that paper alone", async () => {
-    const { p } = await open(`${qs}${qs ? "&" : ""}view=documents&rev=1`, session);
+    const { p } = await open(`${qs}${qs ? "&" : ""}view=documents&rev=1`);
     const data = await loadReach(p, { views: ["documents"], limit: EVERYTHING, docCites: true });
     expect(data.docs.length).toBeGreaterThan(0);
     for (const d of data.docs) {
       expect(d.cites, `document ${d.docId}`).toHaveLength(d.papers);
       for (const c of d.cites!) {
-        const { data: one } = await open(reachLinks(p).paper(c.pmid), session);
+        const { data: one } = await open(reachLinks(p).paper(c.pmid));
         expect(one.pubs.map((r) => r.pmid), `${d.docId} ${c.pmid}`).toEqual([c.pmid]);
       }
     }
   });
 
   it("People (spec G2): papers in scope, papers cited beyond reviews and each chip are the lists their links open", async () => {
-    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=people`, session);
+    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=people`);
     for (const r of data.people!) {
-      expect(await listLength(reachLinks(p).personScope(r.cwid), session), `${r.cwid} in scope`).toBe(r.scope);
-      expect(await listLength(reachLinks(p).personBeyond(r.cwid), session), `${r.cwid} beyond`).toBe(r.beyond);
+      expect(await listLength(reachLinks(p).personScope(r.cwid)), `${r.cwid} in scope`).toBe(r.scope);
+      expect(await listLength(reachLinks(p).personBeyond(r.cwid)), `${r.cwid} beyond`).toBe(r.beyond);
       expect(r.beyond).toBeLessThanOrEqual(r.papers);
       expect(r.papers).toBeLessThanOrEqual(r.scope);
       for (const t of tickedTypes(p)) {
         if (r[t] === 0) continue;
-        expect(await listLength(reachLinks(p).personCitedBy(r.cwid, t), session), `${r.cwid} ${t}`).toBe(r[t]);
+        expect(await listLength(reachLinks(p).personCitedBy(r.cwid, t)), `${r.cwid} ${t}`).toBe(r[t]);
       }
     }
     // A cited-by filter lists only the people with a paper that type cites.
     for (const t of tickedTypes(p)) {
-      const { data: only } = await open(`${qs}${qs ? "&" : ""}view=people&cby=${t}`, session);
+      const { data: only } = await open(`${qs}${qs ? "&" : ""}view=people&cby=${t}`);
       expect(only.people!.map((r) => r.cwid), t).toEqual(data.people!.filter((r) => r[t] > 0).map((r) => r.cwid));
       expect(only.peopleTotal).toBe(data.peopleTotal);
     }
@@ -1605,22 +1612,22 @@ describe.each<[string, string, typeof SUPER, Record<string, { code: string }[]>]
 
   it("the header's cited-by filters on Citing documents and People count the list they open there", async () => {
     for (const view of ["documents", "people"] as const) {
-      const { p, data } = await open(`${qs}${qs ? "&" : ""}view=${view}`, session);
+      const { p, data } = await open(`${qs}${qs ? "&" : ""}view=${view}`);
       for (const t of tickedTypes(p)) {
         const n = view === "documents" ? data.docTypes![t] : data.peopleByType![t];
-        expect(await listLength(reachLinks(p).citedByHere(t), session), `${view} ${t}`).toBe(n);
+        expect(await listLength(reachLinks(p).citedByHere(t)), `${view} ${t}`).toBe(n);
       }
     }
   });
 
   it("a People row: papers cited downstream, and one count per type", async () => {
     // The threshold of three would leave some of these views with nobody.
-    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=people`, session);
+    const { p, data } = await open(`${qs}${qs ? "&" : ""}view=people`);
     for (const r of data.people!) {
       expect(r.papers).toBeGreaterThanOrEqual(MIN_REACH_PAPERS);
       expect(r.papers).toBeLessThanOrEqual(r.scope);
       for (const t of tickedTypes(p)) {
-        expect(await listLength(reachLinks(p).personCitedBy(r.cwid, t), session), `${r.cwid} ${t}`).toBe(r[t]);
+        expect(await listLength(reachLinks(p).personCitedBy(r.cwid, t)), `${r.cwid} ${t}`).toBe(r[t]);
       }
     }
   });
@@ -1690,14 +1697,14 @@ describe("the rule's edges", () => {
       expect(page.pubs.map((r) => r.pmid), `${offset}`).toEqual(all.pubs.slice(offset, offset + limit).map((r) => r.pmid));
     }
     h.queryRaw.mockClear();
-    cur = { ...parse("show=all"), scope: null };
+    cur = { ...parse("show=all") };
     // Newest first, then the higher PMID: 114, 104, then 113 and 111.
     expect((await loadScopePage(cur, 2, 2)).map((r) => r.pmid)).toEqual(["113", "111"]);
     expect(await loadScopeTotal(cur)).toBe(9);
   });
 
   it("the Citing documents listing pages in SQL, total, per-type counts and page from one evaluation of the grouping", async () => {
-    cur = { ...parse("view=documents&stage=any"), scope: null };
+    cur = { ...parse("view=documents&stage=any") };
     const first = await loadReachDocs(cur, 3, 0);
     const rest = await loadReachDocs(cur, EVERYTHING, 3);
     expect(first.rows).toHaveLength(3);
@@ -1732,13 +1739,13 @@ describe("the rule's edges", () => {
     }
     // Newest and Oldest by the document's year.
     for (const [docSort, dir] of [["recent", -1], ["oldest", 1]] as const) {
-      cur = { ...parse(`view=documents&stage=any&dsort=${docSort}`), scope: null };
+      cur = { ...parse(`view=documents&stage=any&dsort=${docSort}`) };
       const years = (await loadReachDocs(cur, EVERYTHING, 0)).rows.map((d) => d.year ?? 0);
       expect(years, docSort).toEqual([...years].sort((a, b) => dir * (a - b)));
     }
     // Nothing matches: one more query for the counts, all zero.
     h.queryRaw.mockClear();
-    cur = { ...parse("view=documents&from=2090"), scope: null };
+    cur = { ...parse("view=documents&from=2090") };
     expect(await loadReachDocs(cur, 3, 0)).toEqual({ total: 0, byType: { clinical: 0, trial: 0, policy: 0, review: 0, patent: 0 }, matched: null, rows: [] });
     expect(calls()).toHaveLength(2);
   });
@@ -1795,13 +1802,13 @@ describe("the rule's edges", () => {
     expect(none.docTypesMatched).toEqual({ clinical: 0, trial: 0, policy: 0, review: 0, patent: 0 });
     expect(none.docTypes).toEqual(all.docTypes);
     // A page past the end still knows how many match.
-    cur = { ...parse("view=documents&stage=any&q=example"), scope: null };
+    cur = { ...parse("view=documents&stage=any&q=example") };
     const past = await loadReachDocs(cur, 3, 9000, { q: "example" });
     expect(past.rows).toEqual([]);
     expect(past.total).toBe((await loadReachDocs(cur, EVERYTHING, 0, { q: "example" })).rows.length);
     expect(past.total).toBeGreaterThan(0);
     // The search is the Citing documents tab's: typed on another tab it does not touch this listing.
-    const other = (await open("stage=any&q=101", SUPER, ["publications", "documents"])).data;
+    const other = (await open("stage=any&q=101", ["publications", "documents"])).data;
     expect(other.docTypesMatched).toBeNull();
     expect(other.docTotal).toBe(all.docTotal);
   });
@@ -1818,7 +1825,7 @@ describe("the rule's edges", () => {
   });
 
   it("the Criteria sheet names the search by the tab it was typed on", () => {
-    const row = (qs: string) => describeReachCriteria({ ...parse(qs), scope: null }, new Date(0)).filter(([k]) => k.startsWith("Search"));
+    const row = (qs: string) => describeReachCriteria({ ...parse(qs) }, new Date(0)).filter(([k]) => k.startsWith("Search"));
     expect(row("q=kinase")).toEqual([["Search (publications)", "kinase"]]);
     expect(row("view=documents&q=NCT00000003")).toEqual([["Search (citing documents)", "NCT00000003"]]);
     expect(row("view=people&q=example")).toEqual([["Search (people)", "example"]]);
@@ -1931,7 +1938,7 @@ describe("the rule's edges", () => {
 
   it("a tab link keeps the cited-by filter and drops the search, and still opens the list its tab counts", async () => {
     for (const view of ["publications", "documents", "people"] as const) {
-      const { p, data } = await open(`view=${view}&stage=any&own=in&cby=clinical&q=101`, SUPER, ["publications", "documents", "people"]);
+      const { p, data } = await open(`view=${view}&stage=any&own=in&cby=clinical&q=101`, ["publications", "documents", "people"]);
       const links = reachLinks(p);
       for (const v of ["publications", "documents", "people"] as const) {
         expect(parse(links.view(v)), `${view} to ${v}`).toMatchObject({ view: v, cby: "clinical", q: "", showReviews: false });
@@ -2086,7 +2093,7 @@ describe("systematic reviews are a citing type of their own (plan decision 10)",
     expect(both.ctypes).toEqual(["policy", "review"]);
     expect(parse(reachQueryString(both))).toEqual(both);
     expect(tickedTypes(parse())).toEqual(REACH_TYPES);
-    expect(reachChips({ ...parse("ctype=review"), scope: null }).find((c) => c.group === "Citing type")).toMatchObject({
+    expect(reachChips({ ...parse("ctype=review") }).find((c) => c.group === "Citing type")).toMatchObject({
       value: "Systematic reviews",
     });
   });
@@ -2137,60 +2144,55 @@ describe("systematic reviews are a citing type of their own (plan decision 10)",
   });
 });
 
-describe("scope narrowing", () => {
-  const scoped = async (qs = "") => {
-    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
-    cur = await resolveReachParams(parse(qs), ADMIN);
+describe("access: open to every unit, landing on your own", () => {
+  /** A unit filter in the URL (the fixture's department N1); the viewer plays no part. */
+  const filtered = async (qs = "") => {
+    cur = await resolveReachParams(parse(`unit=dept:N1${qs ? `&${qs}` : ""}`));
     return cur;
   };
-  /** Every query either carries the viewer's department, or reads citing-document facts alone, or
-   *  (the most notable citing document) reads the links of papers already listed under the scope. */
-  const expectEveryQueryScoped = (listed: readonly string[] = []) => {
-    let scopedQueries = 0;
+  /** Every query either carries the URL's department, or reads citing-document facts alone, or
+   *  reads by PMID the papers (their authors, links, areas) already listed under the filters. */
+  const expectEveryQueryFiltered = (listed: readonly string[] = []) => {
+    let filteredQueries = 0;
     for (const { text, values } of calls()) {
-      if (text.includes("ROW_NUMBER() OVER (PARTITION BY l.pmid") || text.includes("MAX(pt.score) AS score")) {
+      if (
+        text.includes("ROW_NUMBER() OVER (PARTITION BY l.pmid") ||
+        text.includes("MAX(pt.score) AS score") ||
+        text.includes("ORDER BY p.pmid, pa.position")
+      ) {
         const pmids = values.filter((v) => typeof v === "string" && /^\d+$/.test(v));
         expect(pmids.length, text).toBeGreaterThan(0);
         for (const v of pmids) expect(listed, text).toContain(v);
       } else if (readsPeopleOrPapers(text)) {
         expect(text, text).toContain("s.dept_code IN (?)");
         expect(values, text).toContain("N1");
-        scopedQueries += 1;
+        filteredQueries += 1;
       } else {
         expect(text, text).toMatch(/ FROM citing_document d WHERE d\.id IN /);
         expect(text, text).not.toContain("publication_citing_document");
       }
     }
-    return scopedQueries;
+    return filteredQueries;
   };
 
-  it("a superuser and a comms steward see everything: no scope clause", async () => {
-    for (const session of [SUPER, { ...ADMIN, isCommsSteward: true }]) {
-      const p = await resolveReachParams(parse(), session);
-      expect(p.scope).toBeNull();
-    }
+  it("no viewer narrows a query: a unit administrator's bare view reads every unit", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N2" }] }));
     await open("");
-    for (const { text } of calls()) expect(text).not.toContain("dept_code");
+    for (const { text } of calls()) expect(text).not.toMatch(/dept_code|1 = 0/);
+    expect(h.manageable).not.toHaveBeenCalled();
   });
 
-  it("a unit administrator is pinned to their units, whatever the URL says", async () => {
-    const p = await scoped("unit=dept:N2&scope=dept:N2");
-    expect(p.scope).toEqual(["dept:N1"]);
-    // The URL's unit is AND-ed with the scope, so a unit outside it matches nobody.
-    const data = await loadReach(p, { views: ["publications", "documents", "people"], limit: EVERYTHING });
-    expect(data.scopeTotal).toBe(0);
-    expect(data.pubs).toEqual([]);
-    expect(data.docs).toEqual([]);
-    expect(data.people).toEqual([]);
-  });
-
-  it("someone who administers no unit matches nothing", async () => {
-    h.manageable.mockResolvedValue(units());
-    const p = await resolveReachParams(parse(), ADMIN);
-    expect(p.scope).toEqual([]);
-    cur = p;
-    await loadReachCounts(p);
-    expect(calls().at(-1)!.text).toContain("AND 1 = 0");
+  it("a unit in the URL is that unit, whoever asks: another department's papers and people are listed", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    const { data, p } = await open("unit=dept:N2&stage=any&view=people&own=in", ["publications", "people"]);
+    // Ben's papers only: 102 (middle), 106, 113, 114.
+    expect(data.pubs.map((r) => r.pmid).sort()).toEqual(["102", "106", "113", "114"]);
+    expect(data.people!.map((r) => r.cwid)).toEqual(["bbb1002"]);
+    // On a shared paper every WCM author is read; the unit filter picks the matched ones.
+    const rows = await withReachPublicationDetails(p, data.pubs);
+    const shared = rows.find((r) => r.pmid === "102")!;
+    expect(shared.authors.map((a) => a.cwid).sort()).toEqual(["aaa1001", "bbb1002"]);
+    expect(shared.matched).toEqual(["bbb1002"]);
   });
 
   it.each([
@@ -2199,26 +2201,86 @@ describe("scope narrowing", () => {
     ["own work included", "own=in"],
     ["a paper and a citing document", "pmid=101&doc=1&stage=any"],
     ["every publication in scope", "show=all"],
-  ])("every query carries the scope: %s", async (_what, qs) => {
-    const p = await scoped(qs);
+  ])("every query carries the unit filter: %s", async (_what, qs) => {
+    const p = await filtered(qs);
     h.queryRaw.mockClear();
     const data = await loadReach(p, { views: ["publications", "documents", "people"], limit: EVERYTHING });
     await withReachPublicationDetails(p, data.pubs);
-    expect(expectEveryQueryScoped(data.pubs.map((r) => r.pmid))).toBeGreaterThanOrEqual(5);
+    expect(expectEveryQueryFiltered(data.pubs.map((r) => r.pmid))).toBeGreaterThanOrEqual(5);
   });
 
-  it("a unit administrator sees only their units' papers and people", async () => {
-    h.manageable.mockResolvedValue(units({ departments: [{ code: "N2" }] }));
-    const { data, p } = await open("stage=any&view=people&own=in", ADMIN, ["publications", "people"]);
-    // Ben's papers only: 102 (middle), 106, 113, 114.
-    expect(data.pubs.map((r) => r.pmid).sort()).toEqual(["102", "106", "113", "114"]);
-    expect(data.people!.map((r) => r.cwid)).toEqual(["bbb1002"]);
-    // On a shared paper the other department's author is not shown.
-    const rows = await withReachPublicationDetails(p, data.pubs);
-    expect(rows.find((r) => r.pmid === "102")!.authors.map((a) => a.cwid)).toEqual(["bbb1002"]);
+  it("the bare-URL landing: departments, divisions and centers as `unit`, all of them together", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    const one = await reachLanding(ADMIN);
+    // The report's own defaults (never bare again), plus the unit.
+    expect(one).toBe(reachQueryString({ ...parse(), units: ["dept:N1"] }));
+    expect(new URLSearchParams(one!).getAll("unit")).toEqual(["dept:N1"]);
+    expect(parse(one!)).toEqual({ ...parse(), units: ["dept:N1"] });
+
+    h.manageable.mockResolvedValue(
+      units({ departments: [{ code: "N1" }, { code: "N2" }], divisions: [{ code: "D5" }], centers: [{ code: "C7" }] }),
+    );
+    const many = parse((await reachLanding(ADMIN))!);
+    expect(many.units).toEqual(["dept:N1", "dept:N2", "div:D5", "center:C7"]);
+    expect(many.inst).toBeNull();
+    // OR-ed: the fixture's two departments together are everyone in either.
+    const both = await open(reachQueryString({ ...many, units: ["dept:N1", "dept:N2"], stages: [] }));
+    const n1 = await open("unit=dept:N1&stage=any");
+    const n2 = await open("unit=dept:N2&stage=any");
+    expect(both.data.scopeTotal).toBeGreaterThan(Math.max(n1.data.scopeTotal, n2.data.scopeTotal));
   });
 
-  it("the download route pins the same scope, and refuses a viewer with no session or no unit", async () => {
+  it("the bare-URL landing, an institution grant: one institution alone is `inst`", async () => {
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "INST2" }] }));
+    const qs = await reachLanding(ADMIN);
+    expect(new URLSearchParams(qs!).get("inst")).toBe("INST2");
+    expect(new URLSearchParams(qs!).getAll("unit")).toEqual([]);
+    const p = parse(qs!);
+    expect(p).toEqual({ ...parse(), inst: "INST2" });
+    // The people the old pinned scope selected: that institution's.
+    expect(flat(reachInstSql(p)).text).toContain("s.primary_org_code IN (?)");
+    expect(flat(reachInstSql(p)).values).toEqual(["INST2"]);
+  });
+
+  it("the bare-URL landing: a union this report cannot express lands on everything, never a narrower view", async () => {
+    // `unit` AND `inst`: an institution beside a department would be the overlap, not the union.
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }], institutions: [{ code: "INST2" }] }));
+    expect(await reachLanding(ADMIN)).toBeNull();
+    // `inst` is one value: several institutions have no filter state.
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "INST1" }, { code: "INST2" }] }));
+    expect(await reachLanding(ADMIN)).toBeNull();
+  });
+
+  it("no units, no landing; and only a truly bare URL lands", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    expect(await reachLanding(SUPER)).toBeNull();
+    expect(await reachLanding({ ...ADMIN, isCommsSteward: true })).toBeNull();
+    expect(h.manageable).not.toHaveBeenCalled();
+
+    const def = REPORTS["27"];
+    expect(def.gate === "admin" && def.landing).toBe(reachLanding);
+    const at = (qs: string, who = ADMIN) =>
+      reportLandingHref(def, "/edit/reports/downstream-reach", new URLSearchParams(qs), who as never);
+    expect(await at("")).toBe(`/edit/reports/downstream-reach?${reachQueryString({ ...parse(), units: ["dept:N1"] })}`);
+    for (const qs of [
+      // "Reset to defaults": the defaults over every unit, under an explicit view.
+      "view=publications",
+      // The unit removed in the rail (the form always sends these).
+      reachQueryString(parse()),
+      // Report 26's tile, a Bibliometrics line, the landed URL itself.
+      reachQueryString({ ...parse(), units: ["dept:N2"], stages: ["T0", "T1"] }),
+      reachQueryString({ ...parse(), types: [], people: ["aaa1001"], stages: [], from: null }),
+      reachQueryString({ ...parse(), units: ["dept:N1"] }),
+    ]) {
+      expect(await at(qs), qs).toBeNull();
+    }
+    expect(parse("view=publications")).toEqual(parse());
+    expect(await at("", SUPER)).toBeNull();
+    h.manageable.mockResolvedValue(units());
+    expect(await at("")).toBeNull();
+  });
+
+  it("the download route is open to every unit, and refuses a viewer with no session or who cannot open the report", async () => {
     const url = "https://scholars.example/api/edit/reports/downstream-reach?unit=dept:N2&stage=any";
     h.session.mockResolvedValue(null);
     expect((await GET(new Request(url))).status).toBe(401);
@@ -2226,27 +2288,102 @@ describe("scope narrowing", () => {
     h.manageable.mockResolvedValue(units());
     expect((await GET(new Request(url))).status).toBe(403);
 
+    // Administers N1, asks for N2: N2's papers, and N1 in no query.
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
-    cur = await resolveReachParams(parse("unit=dept:N2&stage=any"), ADMIN);
+    cur = await resolveReachParams({ ...parse("unit=dept:N2&stage=any"), showReviews: true });
     h.queryRaw.mockClear();
     const res = await GET(new Request(url));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="Downstream reach \d{4}-\d{2}-\d{2}\.xlsx"$/);
-    expect(expectEveryQueryScoped()).toBeGreaterThanOrEqual(4);
+    for (const c of calls()) expect(c.values, c.text).not.toContain("N1");
+    expect(calls().filter((c) => c.values.includes("N2")).length).toBeGreaterThanOrEqual(4);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await res.arrayBuffer());
-    expect(wb.getWorksheet("Publications")!.rowCount).toBe(1);
+    expect(wb.getWorksheet("Publications")!.rowCount).toBeGreaterThan(1);
+    expect(wb.getWorksheet("People")!.rowCount).toBeGreaterThan(1);
   });
 
-  it("the scope is a chip that cannot be removed, and a Criteria row", async () => {
-    const p = await scoped("stage=T0&ctype=patent&own=in&area=area_a&pmid=101&doc=7&show=all");
+  it("the download's People sheet: everyone inside the viewer's own units, the 50-scholar cap beyond them", async () => {
+    const mine = ["dept:N1", "inst:INST2"];
+    // `unit` and `inst` are AND-ed: either one being the viewer's keeps the list inside their units.
+    expect(reachWithin(mine, parse("unit=dept:N1"))).toBe(true);
+    expect(reachWithin(mine, parse("inst=INST2"))).toBe(true);
+    expect(reachWithin(mine, parse("unit=dept:N2&inst=INST2"))).toBe(true);
+    expect(reachWithin(mine, parse(""))).toBe(false);
+    expect(reachWithin(mine, parse("unit=dept:N2"))).toBe(false);
+    expect(reachWithin(mine, parse("unit=dept:N1&unit=dept:N2"))).toBe(false);
+    expect(reachWithin(mine, parse("inst=INST1"))).toBe(false);
+
+    const person = (i: number): ReachPersonRow => ({
+      cwid: `zzz${1000 + i}`,
+      name: `Example Person ${i}`,
+      orgUnit: null,
+      personType: "Full-time faculty",
+      institution: "Example Institution",
+      title: null,
+      papers: 3,
+      scope: 5,
+      beyond: 2,
+      clinical: 1,
+      trial: 0,
+      policy: 0,
+      review: 0,
+      patent: 0,
+    });
+    const people = Array.from({ length: SCHOLAR_EXPORT_CAP + 1 }, (_, i) => person(i));
+    const sheet = async (withholdPeople: boolean) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(
+        (await buildReachWorkbook(parse(), { pubs: [], pubTotal: 0, docs: [], docTotal: 0, people }, new Date(0), undefined, undefined, {
+          withholdPeople,
+        })) as unknown as ArrayBuffer,
+      );
+      const criteria = Object.fromEntries(
+        wb.getWorksheet("Criteria")!.getSheetValues().slice(2).map((r) => (r as unknown[]).slice(1, 3)),
+      );
+      return { rows: wb.getWorksheet("People")!.rowCount, note: String(criteria["People sheet"]) };
+    };
+    // Beyond the viewer's units, over the cap: the header alone, never a truncated list.
+    const withheld = await sheet(withholdPeopleSheet(mine, reachWithin(mine, parse("")), people.length));
+    expect(withheld.rows).toBe(1);
+    expect(withheld.note).toMatch(/^Left out: 51 people is more than the 50 a download may list beyond the units you administer\./);
+    // Inside them, and for a superuser or comms steward: everyone, as before.
+    for (const all of [
+      withholdPeopleSheet(mine, reachWithin(mine, parse("unit=dept:N1")), people.length),
+      withholdPeopleSheet(null, false, people.length),
+    ]) {
+      const listed = await sheet(all);
+      expect(listed.rows).toBe(people.length + 1);
+      expect(listed.note).toContain("Lists all 51 people");
+    }
+  });
+
+  it("the download route passes the People sheet rule through: a unit administrator's other unit, at most the cap", async () => {
+    // The fixture has two people, far under the cap, so the sheet lists them for anyone.
+    h.session.mockResolvedValue(ADMIN);
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    cur = await resolveReachParams({ ...parse("unit=dept:N2&stage=any&own=in"), showReviews: true });
+    const res = await GET(new Request("https://scholars.example/api/edit/reports/downstream-reach?unit=dept:N2&stage=any&own=in"));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await res.arrayBuffer());
+    expect(wb.getWorksheet("People")!.rowCount).toBe(2);
+    expect(wb.getWorksheet("People")!.getRow(2).getCell(2).value).toBe("bbb1002");
+  });
+
+  it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", async () => {
+    const p = await filtered("stage=T0&ctype=patent&own=in&area=area_a&pmid=101&doc=7&show=all");
     const labels = new Map([["dept:N1", "Department of Examples"]]);
     const chips = reachChips(p, labels, new Map(), new Map([["area_a", "Example area"]]));
-    expect(chips[0]).toEqual({ group: "Unit", value: "Department of Examples", removeQuery: null });
+    const unit = chips.find((c) => c.group === "Org unit")!;
+    expect(unit.value).toBe("Department of Examples");
+    // Removing it leaves a URL that is not bare, so it does not land on the viewer's units again.
+    expect(parse(unit.removeQuery).units).toEqual([]);
+    expect(unit.removeQuery).toContain("basis=cy");
+    expect(chips.some((c) => c.group === "Unit")).toBe(false);
     expect(chips.map((c) => `${c.group}: ${c.value}`)).toEqual([
-      "Unit: Department of Examples",
       "Person type: Full-time faculty",
+      "Org unit: Department of Examples",
       "Stage: T0 · Basic research",
       "Citing type: Patents",
       "Authors' own work: Included",
@@ -2259,7 +2396,8 @@ describe("scope narrowing", () => {
     const own = chips.find((c) => c.group === "Authors' own work")!;
     expect(parse(own.removeQuery!)).toMatchObject({ includeOwn: false, ctypes: ["patent"], pmid: "101", docs: [7] });
     const criteria = new Map(describeReachCriteria(p, new Date("2026-11-26T12:00:00Z"), labels));
-    expect(criteria.get("Access")).toBe("Limited to the units you administer: Department of Examples");
+    expect(criteria.has("Access")).toBe(false);
+    expect(criteria.get("Department / division / center / institution")).toBe("Department of Examples");
     expect(criteria.get("Translational stage of the cited paper")).toBe("T0 · Basic research");
     expect(criteria.get("Citing type")).toBe("Patents");
     expect(criteria.get("Authors' own work")).toBe("Counted");
@@ -2267,7 +2405,7 @@ describe("scope narrowing", () => {
   });
 
   it("several research areas and a primary affiliation: a chip each, and the Criteria sheet names them all", () => {
-    const p = { ...parse("type=any&area=area_a&area=area_b&inst=INST2&stage=any"), scope: null };
+    const p = { ...parse("type=any&area=area_a&area=area_b&inst=INST2&stage=any") };
     const labels = new Map([["inst:INST2", "Example Institution"]]);
     const areas = new Map([["area_a", "Example area"], ["area_b", "Second area"]]);
     const chips = reachChips(p, labels, new Map(), areas);
@@ -2281,7 +2419,7 @@ describe("scope narrowing", () => {
     const criteria = new Map(describeReachCriteria(p, new Date(0), labels, areas));
     expect(criteria.get("Research area")).toBe("Any of: Example area; Second area");
     expect(criteria.get("Primary affiliation")).toBe("Example Institution");
-    expect(new Map(describeReachCriteria({ ...parse(), scope: null }, new Date(0))).get("Primary affiliation")).toBe("All");
+    expect(new Map(describeReachCriteria({ ...parse() }, new Date(0))).get("Primary affiliation")).toBe("All");
   });
 
   it("every person type or author position ticked is no filter: the same URL as none", () => {
@@ -2373,7 +2511,7 @@ describe("the Publications listing (spec F3)", () => {
   it("the download's Publications sheet never folds the reviews-only group, from any tab, and names each row's group", async () => {
     h.session.mockResolvedValue(SUPER);
     for (const qs of [QS, `${QS}&view=documents`, `${QS}&view=people`]) {
-      cur = await resolveReachParams(parse(qs), SUPER);
+      cur = await resolveReachParams(parse(qs));
       const res = await GET(new Request(`https://scholars.example/api/edit/reports/downstream-reach?${qs}`));
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(await res.arrayBuffer());
@@ -2416,7 +2554,7 @@ describe("the paper-docs route (a row's count chips)", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("the download route's checks: no session 401, no unit 403; and no paper 400", async () => {
+  it("the download route's checks: no session 401, cannot open the report 403; and no paper 400", async () => {
     h.session.mockResolvedValue(null);
     expect((await PAPER_DOCS(new Request(url("pmid=101")))).status).toBe(401);
     h.session.mockResolvedValue(ADMIN);
@@ -2435,7 +2573,7 @@ describe("the paper-docs route (a row's count chips)", () => {
       for (const t of REACH_TYPE_ORDER.filter((x) => r[x] > 0)) {
         const qs = reachQueryString(p, { view: "documents", pmid: r.pmid });
         // The model answers under `cur`: the params the route's query carries.
-        cur = { ...(await resolveReachParams(parse(qs), SUPER)), ctypes: [t], docSort: "recent" };
+        cur = { ...(await resolveReachParams(parse(qs))), ctypes: [t], docSort: "recent" };
         const res = await PAPER_DOCS(new Request(url(`${qs}&only=${t}`)));
         expect(res.status).toBe(200);
         expect(res.headers.get("cache-control")).toBe("no-store");
@@ -2453,7 +2591,7 @@ describe("the paper-docs route (a row's count chips)", () => {
   it("without `only`, one group per ticked type it has; an unticked type is not listed", async () => {
     h.session.mockResolvedValue(SUPER);
     const qs = "stage=any&ctype=trial&pmid=101&view=documents";
-    cur = { ...(await resolveReachParams(parse(qs), SUPER)), docSort: "recent" };
+    cur = { ...(await resolveReachParams(parse(qs))), docSort: "recent" };
     const body = await (await PAPER_DOCS(new Request(url(qs)))).json();
     expect(body.groups.map((g: { type: string; total: number }) => [g.type, g.total])).toEqual([["trial", 1]]);
     expect(body.groups[0].docs[0]).toMatchObject({ kind: "Registered trial", source: "x3" });
@@ -2463,7 +2601,7 @@ describe("the paper-docs route (a row's count chips)", () => {
   it("\"Show all N\": the groups come in the chips' order (REACH_TYPE_ORDER), not REACH_TYPES'", async () => {
     h.session.mockResolvedValue(SUPER);
     const qs = "stage=any&pmid=101&view=documents";
-    cur = { ...(await resolveReachParams(parse(qs), SUPER)), docSort: "recent" };
+    cur = { ...(await resolveReachParams(parse(qs))), docSort: "recent" };
     const body = await (await PAPER_DOCS(new Request(url(qs)))).json();
     const got = body.groups.map((g: { type: ReachType }) => g.type);
     // 101 is cited by a clinical study, a trial and a patent: REACH_TYPES would list clinical first.
@@ -2472,14 +2610,22 @@ describe("the paper-docs route (a row's count chips)", () => {
     expect(got.indexOf("trial")).toBeLessThan(got.indexOf("clinical"));
   });
 
-  it("a unit administrator: nothing for a paper outside their units, and every query scoped", async () => {
+  it("a unit administrator gets a paper outside their units like anyone; a unit filter in the URL still applies", async () => {
     h.session.mockResolvedValue(ADMIN);
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N2" }] }));
-    const qs = "stage=any&pmid=101&view=documents";
-    cur = { ...(await resolveReachParams(parse(qs), ADMIN)), docSort: "recent" };
+    // Paper 101 has no author in N2: open, so its citing documents are listed.
+    const open101 = "stage=any&pmid=101&view=documents";
+    cur = { ...(await resolveReachParams(parse(open101))), docSort: "recent" };
     h.queryRaw.mockClear();
-    const body = await (await PAPER_DOCS(new Request(url(qs)))).json();
-    expect(body.groups).toEqual([]);
+    const body = await (await PAPER_DOCS(new Request(url(open101)))).json();
+    expect(body.groups.length).toBeGreaterThan(0);
+    for (const c of calls()) expect(c.text).not.toMatch(/dept_code|1 = 0/);
+
+    // The same paper under `unit=dept:N2`: a filter, so nothing, and it rides in every grouped query.
+    const qs = "unit=dept:N2&stage=any&pmid=101&view=documents";
+    cur = { ...(await resolveReachParams(parse(qs))), docSort: "recent" };
+    h.queryRaw.mockClear();
+    expect((await (await PAPER_DOCS(new Request(url(qs)))).json()).groups).toEqual([]);
     const grouped = calls().filter((c) => c.text.includes("SELECT g.level, g.unit, g.papers, g.rep"));
     expect(grouped.length).toBeGreaterThan(0);
     for (const c of grouped) {
@@ -2500,7 +2646,7 @@ describe("the person-papers route (a People row's chips)", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("the download route's checks: no session 401, no unit 403; not one person or no type 400", async () => {
+  it("the download route's checks: no session 401, cannot open the report 403; not one person or no type 400", async () => {
     h.session.mockResolvedValue(null);
     expect((await PERSON_PAPERS(new Request(url("person=aaa1001&cby=trial")))).status).toBe(401);
     h.session.mockResolvedValue(ADMIN);
@@ -2522,7 +2668,7 @@ describe("the person-papers route (a People row's chips)", () => {
       for (const r of data.people!) {
         for (const t of REACH_TYPE_ORDER.filter((x) => r[x] > 0)) {
           const link = reachLinks(p).personCitedBy(r.cwid, t);
-          cur = await resolveReachParams(parse(link), SUPER);
+          cur = await resolveReachParams(parse(link));
           const res = await PERSON_PAPERS(new Request(url(link)));
           expect(res.status).toBe(200);
           expect(res.headers.get("cache-control")).toBe("no-store");
@@ -2539,13 +2685,15 @@ describe("the person-papers route (a People row's chips)", () => {
     expect(checked).toBeGreaterThan(5);
   });
 
-  it("a unit administrator: nothing for a person outside their units", async () => {
+  it("a unit administrator gets a person outside their units like anyone", async () => {
+    const qs = "stage=any&person=aaa1001&pos=first&pos=last&cby=clinical";
+    cur = await resolveReachParams({ ...parse(qs), view: "publications", page: 1, q: "", showAll: false });
+    h.session.mockResolvedValue(SUPER);
+    const forSuper = await (await PERSON_PAPERS(new Request(url(qs)))).json();
+    expect(forSuper.total).toBeGreaterThan(0);
     h.session.mockResolvedValue(ADMIN);
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N2" }] }));
-    const qs = "stage=any&person=aaa1001&pos=first&pos=last&cby=clinical";
-    cur = await resolveReachParams(parse(qs), ADMIN);
-    const body = await (await PERSON_PAPERS(new Request(url(qs)))).json();
-    expect(body).toEqual({ total: 0, papers: [] });
+    expect(await (await PERSON_PAPERS(new Request(url(qs)))).json()).toEqual(forSuper);
   });
 });
 
@@ -2590,7 +2738,7 @@ describe("the workbook", () => {
   const AT = new Date("2026-11-26T12:00:00Z");
 
   it("four sheets, in order, with plain titles and one column per ticked type", async () => {
-    const p = { ...parse("ctype=clinical&ctype=patent"), scope: null };
+    const p = { ...parse("ctype=clinical&ctype=patent") };
     // Every area of the paper, in the order loaded (highest score first), with no cap.
     const areas = [
       { id: "area_b", label: "Second area" },
@@ -2636,7 +2784,7 @@ describe("the workbook", () => {
   });
 
   it("the Criteria sheet records the baseline and the filters it leaves out", async () => {
-    const p = { ...parse("area=area_a"), scope: null };
+    const p = { ...parse("area=area_a") };
     const wb = await read(
       await buildReachWorkbook(p, { pubs: [], pubTotal: 0, docs: [], docTotal: 0, people: [], baseline: { reach: 31, scope: 100 } }, AT),
     );
@@ -2649,7 +2797,7 @@ describe("the workbook", () => {
   });
 
   it("all five types: a Systematic reviews column after Guidelines and policy on every sheet with per-type counts", async () => {
-    const p = { ...parse(), scope: null };
+    const p = { ...parse() };
     const wb = await read(await buildReachWorkbook(p, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT));
     const pubs = wb.getWorksheet("Publications")!;
     expect((pubs.getRow(1).values as unknown[]).slice(8)).toEqual([
@@ -2696,7 +2844,7 @@ describe("the workbook", () => {
     expect(ten.getWorksheet("People")!.getRow(2).getCell(9).numFmt).toBe("0%");
     // Only the ticked type, when one is ticked.
     const only = await read(
-      await buildReachWorkbook({ ...parse("ctype=review"), scope: null }, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT),
+      await buildReachWorkbook({ ...parse("ctype=review") }, { pubs: [pub()], pubTotal: 1, docs: [], docTotal: 0, people: [person(1)] }, AT),
     );
     // No split with reviews alone: no part column.
     expect((only.getWorksheet("Publications")!.getRow(1).values as unknown[]).slice(8)).toEqual(["Cited downstream", "Reach group", "Total", "Systematic reviews", "Top citing document", "DOI"]);
@@ -2715,7 +2863,7 @@ describe("the workbook", () => {
     expect(SCHOLAR_EXPORT_CAP).toBe(50);
     const everyone = Array.from({ length: SCHOLAR_EXPORT_CAP + 37 }, (_, i) => person(i));
     const wb = await read(
-      await buildReachWorkbook({ ...parse(), scope: null }, { pubs: [], pubTotal: 0, docs: [], docTotal: 0, people: everyone }, AT),
+      await buildReachWorkbook({ ...parse() }, { pubs: [], pubTotal: 0, docs: [], docTotal: 0, people: everyone }, AT),
     );
     const people = wb.getWorksheet("People")!;
     expect(people.rowCount).toBe(everyone.length + 1);
@@ -2746,7 +2894,7 @@ describe("the workbook", () => {
     fx.pubs = [...PUBS, ...extraPubs];
     try {
       h.session.mockResolvedValue(SUPER);
-      cur = await resolveReachParams(parse("view=people"), SUPER);
+      cur = await resolveReachParams(parse("view=people"));
       const res = await GET(new Request("https://scholars.example/api/edit/reports/downstream-reach?view=people"));
       expect(res.status).toBe(200);
       const wb = await read(Buffer.from(await res.arrayBuffer()));
@@ -2782,7 +2930,7 @@ const N2_ADMIN = () => h.manageable.mockResolvedValue(units({ departments: [{ co
 describe("the Bibliometrics tab's Downstream reach block", () => {
   async function block(cwid: string, session = SUPER) {
     const want = scholarReachParams(cwid);
-    if (want) cur = await resolveReachParams(want, session);
+    if (want) cur = await resolveReachParams(want);
     return loadScholarReach(cwid, session);
   }
 
@@ -2855,15 +3003,17 @@ describe("the Bibliometrics tab's Downstream reach block", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("gives a unit administrator nothing for a scholar outside their units, and the report's own numbers inside them", async () => {
+  it("gives a unit administrator the report's own numbers for any scholar, inside their units or not", async () => {
     N2_ADMIN();
-    expect(await block("aaa1001", ADMIN)).toBeNull();
-    const reach = (await block("bbb1002", ADMIN))!;
-    expect(reach.lines.map((l) => l.type)).toEqual([...REACH_TYPES]);
-    for (const l of reach.lines) expect(await listLength(qsOf(l.href), ADMIN), l.type).toBe(l.papers);
-    // The scope rides in the query, never in the link.
-    expect(calls().every((c) => !readsPeopleOrPapers(c.text) || c.values.includes("N2"))).toBe(true);
-    for (const l of reach.lines) expect(l.href).not.toContain("N2");
+    for (const cwid of ["aaa1001", "bbb1002"]) {
+      const reach = (await block(cwid, ADMIN))!;
+      expect(reach, cwid).toEqual(await block(cwid, SUPER));
+      expect(reach.lines.map((l) => l.type)).toEqual([...REACH_TYPES]);
+      for (const l of reach.lines) expect(await listLength(qsOf(l.href)), l.type).toBe(l.papers);
+      // The viewer's unit is in no link (so none is re-landed: each carries a query string) and no query.
+      for (const l of reach.lines) expect(l.href).not.toContain("N2");
+    }
+    expect(calls().every((c) => !c.values.includes("N2"))).toBe(true);
   });
 
   it("shows nothing for an identifier the report's link cannot carry", async () => {
@@ -2877,7 +3027,7 @@ describe("the portfolio report's Downstream reach tile", () => {
   const portfolio = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
   async function tile(qs: string, session = SUPER) {
     const want = portfolioReachParams(portfolio(qs));
-    if (want) cur = await resolveReachParams(want, session);
+    if (want) cur = await resolveReachParams(want);
     return loadPortfolioReachTile(portfolio(qs), session);
   }
 
@@ -2967,23 +3117,20 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("is absent where report 27 would narrow the page for a unit administrator, and counts nothing", async () => {
-    N2_ADMIN();
-    // The page shows all of WCM, or another unit; report 27 would list only N2.
-    for (const qs of ["from=2020&to=2024", "unit=dept:N1&from=2020&to=2024", "unit=dept:N1&unit=dept:N2&from=2020&to=2024", "cwid=bbb1002&from=2020&to=2024"]) {
-      expect(await tile(qs, ADMIN), qs).toBeNull();
+  it("is shown to a unit administrator whatever the page is filtered to: all of WCM, another unit, their own", async () => {
+    // Report 27 no longer narrows to the viewer's units, so the tile counts what the page does.
+    for (const qs of ["from=2020&to=2024", "unit=dept:N1&from=2020&to=2024", "unit=dept:N1&unit=dept:N2&from=2020&to=2024", "unit=dept:N2&from=2020&to=2024"]) {
+      N2_ADMIN();
+      const t = (await tile(qs, ADMIN))!;
+      expect(t, qs).not.toBeNull();
+      expect(await listLength(qsOf(t.citedHref)), qs).toBe(t.cited);
+      expect(await listLength(qsOf(t.totalHref)), qs).toBe(t.total);
+      // The same numbers and links a superuser gets.
+      expect(await tile(qs, SUPER), qs).toEqual(t);
+      // Every link carries a query string, so report 27 takes it as it is and never re-lands it.
+      for (const href of [t.citedHref, t.totalHref, t.openHref]) expect(qsOf(href).length, href).toBeGreaterThan(0);
     }
-    expect(calls().some((c) => readsPeopleOrPapers(c.text))).toBe(false);
-  });
-
-  it("is shown to a unit administrator for their own unit, with the report's numbers for them", async () => {
-    N2_ADMIN();
-    const t = (await tile("unit=dept:N2&from=2020&to=2024", ADMIN))!;
-    expect(await listLength(qsOf(t.citedHref), ADMIN)).toBe(t.cited);
-    expect(await listLength(qsOf(t.totalHref), ADMIN)).toBe(t.total);
-    // The same unit, seen by a superuser: the scope adds nothing to it.
-    h.manageable.mockResolvedValue(units());
-    expect(await tile("unit=dept:N2&from=2020&to=2024")).toEqual(t);
+    expect(calls().every((c) => !c.values.includes("N2") || c.text.includes("s.dept_code IN"))).toBe(true);
   });
 
   it("is absent for a filter the report's link cannot carry", async () => {
@@ -3059,7 +3206,7 @@ describe("the full-time faculty default and the links that mean any person type"
   });
 
   it("the Bibliometrics block's links say type=any, and a postdoc's open their papers", async () => {
-    cur = await resolveReachParams(scholarReachParams(POSTDOC)!, SUPER);
+    cur = await resolveReachParams(scholarReachParams(POSTDOC)!);
     const reach = (await loadScholarReach(POSTDOC, SUPER))!;
     const clinical = reach.lines.find((l) => l.type === "clinical")!;
     expect(clinical.papers).toBe(1);
@@ -3074,7 +3221,7 @@ describe("the full-time faculty default and the links that mean any person type"
   it("the portfolio tile: full-time faculty when report 26 has no person type, any type for one scholar, and the page's types when picked", async () => {
     const portfolio = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
     const qs = `cwid=${POSTDOC}&from=2020&to=2025`;
-    cur = await resolveReachParams(portfolioReachParams(portfolio(qs))!, SUPER);
+    cur = await resolveReachParams(portfolioReachParams(portfolio(qs))!);
     const t = (await loadPortfolioReachTile(portfolio(qs), SUPER))!;
     expect(t).toMatchObject({ cited: 1, total: 1 });
     for (const href of [t.citedHref, t.totalHref]) {
@@ -3089,7 +3236,7 @@ describe("the full-time faculty default and the links that mean any person type"
     // 2026-11-30), so the postdoc's paper is not counted and the link opens
     // report 27 with Full-time faculty ticked.
     const page = "from=2020&to=2025";
-    cur = await resolveReachParams(portfolioReachParams(portfolio(page))!, SUPER);
+    cur = await resolveReachParams(portfolioReachParams(portfolio(page))!);
     const dflt = (await loadPortfolioReachTile(portfolio(page), SUPER))!;
     expect(dflt.fullTimeFaculty).toBe(true);
     for (const href of [dflt.citedHref, dflt.totalHref, dflt.openHref, ...dflt.parts.map((x) => x.href)]) {
@@ -3099,7 +3246,7 @@ describe("the full-time faculty default and the links that mean any person type"
     expect(await listLength(qsOf(dflt.totalHref))).toBe(dflt.total);
     // Picked types are carried, and the tile names no population.
     const picked = `type=postdoc&${page}`;
-    cur = await resolveReachParams(portfolioReachParams(portfolio(picked))!, SUPER);
+    cur = await resolveReachParams(portfolioReachParams(portfolio(picked))!);
     expect((await loadPortfolioReachTile(portfolio(picked), SUPER))!.fullTimeFaculty).toBe(false);
   });
 
@@ -3120,14 +3267,14 @@ describe("the full-time faculty default and the links that mean any person type"
     h.session.mockResolvedValue(SUPER);
     const { p } = await open("type=any&stage=any");
     const person = reachLinks(p).personCitedBy(POSTDOC, "clinical");
-    cur = await resolveReachParams(parse(person), SUPER);
+    cur = await resolveReachParams(parse(person));
     const people = await PERSON_PAPERS(
       new Request(`https://scholars.example/api/edit/reports/downstream-reach/person-papers?${person}`),
     );
     expect(((await people.json()) as { total: number }).total).toBe(1);
     const docs = reachQueryString(p, { view: "documents", pmid: "115", q: "", showAll: false, cby: null, showReviews: false });
     expect(new URLSearchParams(docs).getAll("type")).toEqual(["any"]);
-    cur = { ...(await resolveReachParams(parse(docs), SUPER)), ctypes: ["clinical"], docSort: "recent" };
+    cur = { ...(await resolveReachParams(parse(docs))), ctypes: ["clinical"], docSort: "recent" };
     const res = await PAPER_DOCS(
       new Request(`https://scholars.example/api/edit/reports/downstream-reach/paper-docs?${docs}&only=clinical`),
     );
@@ -3138,7 +3285,7 @@ describe("the full-time faculty default and the links that mean any person type"
   it("the export carries the page's person type: type=any lists the postdoc's paper, the default does not", async () => {
     h.session.mockResolvedValue(SUPER);
     const sheetPmids = async (qs: string) => {
-      cur = await resolveReachParams(parse(qs), SUPER);
+      cur = await resolveReachParams(parse(qs));
       const res = await GET(new Request(`https://scholars.example/api/edit/reports/downstream-reach?${qs}`));
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(await res.arrayBuffer());

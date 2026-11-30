@@ -40,7 +40,7 @@ import { reportMetaFor } from "@/lib/edit/report-meta";
 import { addCriteriaSheet, addListSheet, workbookBuffer } from "@/lib/edit/report-xlsx";
 import { htmlToPlainText } from "@/lib/utils";
 
-/** Report 25 with no filter set; its scope is `[]` (match nothing). */
+/** Report 25 with no filter set. */
 const NO_FILTERS = parsePatentCitationParams(new URLSearchParams());
 
 /** Report 25 filtered to this scholar, or null when the viewer may not open

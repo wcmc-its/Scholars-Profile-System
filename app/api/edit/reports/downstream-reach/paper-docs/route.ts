@@ -7,12 +7,12 @@
  *
  * The same gate as the download route (`../route.ts`), in the same order:
  * `DOWNSTREAM_REACH_REPORT` off → 404, before the session or any query is
- * read · no session → 401 · `resolveReachParams` pins the viewer's units from
- * the session, and no unit to see → 403. No `pmid` → 400. `no-store`.
+ * read · no session → 401 · not someone who can open the report
+ * (`canViewDownstreamReachReport`) → 403. No `pmid` → 400. `no-store`.
  *
  * Each group is the Citing documents view filtered to the paper and the type
  * (`loadReachDocs`, the list `reachLinks.paperDocs` opens), so its `total` is
- * the chip's count, and a paper outside the viewer's scope has none. At most
+ * the chip's count, and a paper outside the filters has none. At most
  * `REACH_PAPER_DOCS_LIMIT` documents per group, newest first; the row links to the
  * drill-down for the rest.
  */
@@ -20,6 +20,7 @@ import { NextResponse } from "next/server";
 
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import {
+  canViewDownstreamReachReport,
   isDownstreamReachReportEnabled,
   loadReachDocs,
   parseReachParams,
@@ -39,14 +40,10 @@ export async function GET(request: Request) {
   if (!isDownstreamReachReportEnabled()) return new NextResponse("Not found", { status: 404 });
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
+  if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });
   const sp = new URL(request.url).searchParams;
   const parsed = parseReachParams(sp);
-  const params = await resolveReachParams(
-    { ...parsed, view: "documents", docSort: "recent", page: 1 },
-    session,
-  );
-  if (params.scope !== null && params.scope.length === 0)
-    return new NextResponse("Forbidden", { status: 403 });
+  const params = await resolveReachParams({ ...parsed, view: "documents", docSort: "recent", page: 1 });
   if (!params.pmid) return new NextResponse("Bad request", { status: 400 });
 
   const only = REACH_TYPES.find((t) => t === sp.get("only")) ?? null;

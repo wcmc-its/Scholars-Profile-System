@@ -1,8 +1,9 @@
 /** Report 24 (Guideline and policy citations): the param parser and its
  *  defaults, the ranked sort, what Type (`level`) lists, the rail's counts
- *  per type and per issuing body and where they come from, the scope
- *  narrowing for a unit administrator (in the lib, in every query, and
- *  through the download route), de-dup by `dedupKey`, excluded-study
+ *  per type and per issuing body and where they come from, access (open to
+ *  every unit: no query or route narrows to the viewer's units, which only
+ *  pick the bare-URL landing and the download's People sheet), de-dup by
+ *  `dedupKey`, excluded-study
  *  citations, edition grouping, the By citing document fold, and the
  *  workbook's sheets (People: no cap, no
  *  contact column; Citations; Criteria). Fixture people, units and documents
@@ -25,7 +26,7 @@ vi.mock("@/lib/api/data-quality", () => ({
 import { GET } from "@/app/api/edit/reports/policy-citations/route";
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { REPORTS } from "@/lib/edit/report-registry";
+import { REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
 import {
   bodyPaperCounts,
   buildPolicyCitationWorkbook,
@@ -60,8 +61,10 @@ import {
   policyCitationChips,
   policyCitationQueryString,
   policyScopeSql,
-  resolvePolicyCitationParams,
+  policyCitationLanding,
   sortPublications,
+  unitsWithin,
+  withholdPeopleSheet,
   type PersonRow,
   type PolicyCitationData,
   type PubCounts,
@@ -177,10 +180,15 @@ describe("parsePolicyCitationParams", () => {
     });
   });
 
-  it("never reads a scope from the URL: unresolved params match nothing", () => {
-    const p = parse("scope=dept:N1&unit=dept:N1");
-    expect(p.scope).toEqual([]);
-    expect(flat(policyScopeSql(p)).text).toContain("AND 1 = 0");
+  it("the who clause is the URL's selection alone: no viewer, and a stray `scope` param is ignored", () => {
+    const p = parse("scope=dept:N9&unit=dept:N1");
+    expect(p).not.toHaveProperty("scope");
+    const { text, values } = flat(policyScopeSql(p));
+    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(1);
+    expect(values).toEqual(["N1"]);
+    // No unit in the URL: every unit, never "match nothing".
+    const all = flat(policyScopeSql(parse()));
+    expect(all.text).not.toMatch(/1 = 0|dept_code|center_membership/);
   });
 
   it("the query string round-trips, always carries basis, and carries page only when asked", () => {
@@ -252,7 +260,7 @@ describe("where the per-publication counts come from", () => {
   // The live aggregate: links and documents only, the document filters inside.
   const LIVE =
     /^\(SELECT l\.pmid, MAX\(d\.year\) AS latest, COUNT\(DISTINCT CASE WHEN d\.level = \? THEN d\.dedup_key END\) AS authority, .*? FROM publication_citing_document l JOIN citing_document d ON d\.id = l\.citing_document_id WHERE d\.level IN \(\?,\?,\?,\?\) .*GROUP BY l\.pmid\) x$/;
-  const source = (qs: string) => flat(citedSql({ ...parse(qs), scope: null }));
+  const source = (qs: string) => flat(citedSql({ ...parse(qs) }));
 
   it("no filter on the documents: the rollup columns on publication, no link table", () => {
     for (const qs of ["", "basis=cy", "basis=fy&from=2020&to=2024&level=review&pos=first&person=abc1234&type=full_time_faculty&unit=dept:N1"]) {
@@ -286,7 +294,7 @@ describe("where the per-publication counts come from", () => {
 });
 
 describe("query shape: counts per publication first, people attached afterwards", () => {
-  const P = { ...parse("basis=fy&from=2020&to=2024&level=guideline&pos=first&person=abc1234"), scope: null };
+  const P = { ...parse("basis=fy&from=2020&to=2024&level=guideline&pos=first&person=abc1234") };
 
   it("publications: one pass, every level, grouped on the publication key, counts read off the rollup", async () => {
     await loadPublicationCounts(P);
@@ -313,7 +321,7 @@ describe("query shape: counts per publication first, people attached afterwards"
       .mockResolvedValueOnce([pub("1", 1, 0, 2), pub("2", 0, 3, 0), pub("3", 0, 0, 9)]) // publications
       .mockResolvedValueOnce([]) // people
       .mockResolvedValue([]); // details
-    const data = await loadPolicyCitations({ ...parse(), scope: null }, 100);
+    const data = await loadPolicyCitations({ ...parse() }, 100);
     expect(data.levelPapers).toEqual({ authority: 1, guideline: 1, consensus: 0, review: 2 });
     // The default levels leave the review-only paper out of the listing.
     expect(data.pubTotal).toBe(2);
@@ -330,7 +338,7 @@ describe("query shape: counts per publication first, people attached afterwards"
       .mockReset()
       .mockResolvedValueOnce([pub("1", 1, 0, 2), pub("2", 0, 3, 0), pub("3", 0, 0, 9)])
       .mockResolvedValue([]);
-    const one = await loadPolicyCitations({ ...parse("basis=cy&level=guideline"), scope: null }, 100);
+    const one = await loadPolicyCitations({ ...parse("basis=cy&level=guideline") }, 100);
     expect(one.levelPapers).toEqual(data.levelPapers);
     expect(one.pubTotal).toBe(1);
     expect(one.withReviews).toBe(3);
@@ -339,40 +347,40 @@ describe("query shape: counts per publication first, people attached afterwards"
       .mockReset()
       .mockResolvedValueOnce([pub("1", 1, 0, 2), pub("2", 0, 3, 0), pub("3", 0, 0, 9)])
       .mockResolvedValue([]);
-    const all = await loadPolicyCitations({ ...parse("basis=cy"), scope: null }, 100);
+    const all = await loadPolicyCitations({ ...parse("basis=cy") }, 100);
     expect(all.withReviews).toBe(all.pubTotal);
   });
 
   it("the rail's Type counts are read off the rollup columns, under the who-filters, with no link table", async () => {
     await loadPolicyCitations(
-      { ...parse("basis=cy&level=guideline&unit=dept:N2&type=full_time_faculty&person=abc1234&pos=last"), scope: ["dept:N1"] },
+      { ...parse("basis=cy&level=guideline&unit=dept:N2&type=full_time_faculty&person=abc1234&pos=last") },
       0,
     );
-    // The pass the counts are folded from: the viewer's scope, then each who-filter.
+    // The pass the counts are folded from: each who-filter, and nothing about the viewer.
     const { text, values } = call(0);
     expect(text).toMatch(/^ ?SELECT STRAIGHT_JOIN p\.pmid AS pmid, .*MAX\(p\.authority_count\) AS authority, MAX\(p\.guideline_count\) AS guideline, MAX\(p\.consensus_count\) AS consensus, MAX\(p\.review_count\) AS review FROM publication p JOIN publication_author pa/);
     expect(text).not.toMatch(/publication_citing_document|citing_document/);
-    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(2);
+    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(1);
     expect(text).toContain("AND (pa.is_last = 1)");
-    expect(values).toEqual(expect.arrayContaining(["N1", "N2", "full_time_faculty", "abc1234"]));
+    expect(values).toEqual(expect.arrayContaining(["N2", "full_time_faculty", "abc1234"]));
     // The facet's own selection is not in the query at all.
     expect(values).not.toContain("guideline");
-    // Someone with no unit: the counts match nothing.
+    // No unit filter: every unit.
     h.queryRaw.mockClear();
-    await loadPolicyCitations({ ...parse(), scope: [] }, 0);
-    expect(call(0).text).toContain("AND 1 = 0");
+    await loadPolicyCitations({ ...parse() }, 0);
+    expect(call(0).text).not.toMatch(/1 = 0|dept_code/);
   });
 
   it("pages: `limit` rows from `offset`, details loaded for those rows only", async () => {
     const pub = (pmid: string, a: number) => ({ pmid, year: 2021, latest: 2024, authority: a, guideline: 0, consensus: 0, review: 0 });
     h.queryRaw.mockResolvedValueOnce([pub("1", 5), pub("2", 4), pub("3", 3), pub("4", 2), pub("5", 1)]).mockResolvedValue([]);
-    const data = await loadPolicyCitations({ ...parse(), scope: null }, 2, 2);
+    const data = await loadPolicyCitations({ ...parse() }, 2, 2);
     expect(data.pubTotal).toBe(5);
     expect(data.pubs.map((r) => r.pmid)).toEqual(["3", "4"]);
     expect(call(2).values).toEqual(["3", "4"]);
   });
 
-  it("the search narrows the listing, not the rail's counts: publications by one more scoped query, people in memory", async () => {
+  it("the search narrows the listing, not the rail's counts: publications by one more filtered query, people in memory", async () => {
     const pub = (pmid: string) => ({ pmid, year: 2021, latest: 2024, authority: 1, guideline: 0, consensus: 0, review: 0 });
     const who = (cwid: string, preferred_name: string) => ({ cwid, preferred_name, primary_department: null, role_category: null, primary_org_code: null, authority: 1n, guideline: 0n, consensus: 0n, review: 0n });
     const people = [who("abc1234", "Example Person"), who("def5678", "Another Sample")];
@@ -381,7 +389,7 @@ describe("query shape: counts per publication first, people attached afterwards"
       .mockResolvedValueOnce(people)
       .mockResolvedValueOnce([{ pmid: "2" }, { pmid: "999" }]) // the search; 999 is not listed
       .mockResolvedValue([]);
-    const p = { ...parse("basis=cy&q=50%25_off"), scope: ["dept:N1"] };
+    const p = { ...parse("basis=cy&unit=dept:N1&q=50%25_off") };
     const data = await loadPolicyCitations(p, 50);
     expect(data.levelPapers.authority).toBe(3);
     expect(data.pubTotal).toBe(3);
@@ -392,17 +400,17 @@ describe("query shape: counts per publication first, people attached afterwards"
     expect(text.trim()).toMatch(
       /^SELECT STRAIGHT_JOIN p\.pmid FROM publication p JOIN publication_author pa ON pa\.pmid = p\.pmid JOIN scholar s ON s\.cwid = pa\.cwid WHERE \(p\.authority_count > 0 OR .*\) AND pa\.is_confirmed = 1 .* AND \(p\.pmid = \? OR p\.title LIKE \? OR s\.preferred_name LIKE \?\) GROUP BY p\.pmid$/,
     );
-    // The viewer's department is in the search too, and LIKE wildcards in the text are literal.
+    // The unit filter is in the search too, and LIKE wildcards in the text are literal.
     expect(values).toEqual(expect.arrayContaining(["N1", "50%_off", "%50\\%\\_off%"]));
 
     // On the By person tab the same box filters people by name or CWID, with no query.
     h.queryRaw.mockReset().mockResolvedValueOnce([pub("1")]).mockResolvedValueOnce(people).mockResolvedValue([]);
-    const byPerson = await loadPolicyCitations({ ...parse("basis=cy&view=people&q=SAMPLE"), scope: null }, 0);
+    const byPerson = await loadPolicyCitations({ ...parse("basis=cy&view=people&q=SAMPLE") }, 0);
     expect(byPerson.people.map((r) => r.cwid)).toEqual(["def5678"]);
     expect(byPerson.pubMatched).toBe(1);
     expect(h.queryRaw).toHaveBeenCalledTimes(2);
-    expect((await searchPublications({ ...parse(), scope: [] }, "x")).size).toBe(0);
-    expect(call(2).text).toContain("AND 1 = 0");
+    expect((await searchPublications({ ...parse() }, "x")).size).toBe(0);
+    expect(call(2).text).not.toContain("1 = 0");
   });
 
   it("people: x joined to authorships, papers counted per level, the person filter left out", async () => {
@@ -423,7 +431,7 @@ describe("query shape: counts per publication first, people attached afterwards"
   });
 
   it("citing documents: driven from the documents, never the reviews, the who clause behind an EXISTS", async () => {
-    await loadDocLinks({ ...P, bodies: ["WHO"], hideExcluded: true, scope: ["dept:N1"] });
+    await loadDocLinks({ ...P, units: ["dept:N1"], bodies: ["WHO"], hideExcluded: true });
     expect(h.queryRaw).toHaveBeenCalledTimes(1);
     const { text, values } = call(0);
     expect(text.trim()).toMatch(
@@ -436,62 +444,95 @@ describe("query shape: counts per publication first, people attached afterwards"
   });
 });
 
-describe("scope narrowing", () => {
-  it("a superuser and a comms steward see everything: no scope clause", async () => {
-    const p = await resolvePolicyCitationParams(parse("unit=dept:N2"), SUPER);
-    expect(p.scope).toBeNull();
-    expect(h.manageable).not.toHaveBeenCalled();
-    const { text, values } = flat(policyScopeSql(p));
-    expect(text.match(/s\.dept_code IN/g)).toHaveLength(1);
-    expect(values).toEqual(["N2"]);
-    const steward = await resolvePolicyCitationParams(parse(), { ...ADMIN, isCommsSteward: true });
-    expect(steward.scope).toBeNull();
-  });
-
-  it("a unit administrator is pinned to their units, whatever the URL says", async () => {
+describe("access: open to every unit, landing on your own", () => {
+  it("no viewer narrows the who clause: a unit administrator's own units are not in it", async () => {
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }], centers: [{ code: "C7" }] }));
-    // No unit in the URL: still narrowed.
-    const bare = await resolvePolicyCitationParams(parse(), ADMIN);
-    expect(bare.scope).toEqual(["dept:N1", "center:C7"]);
-    const own = flat(policyScopeSql(bare));
-    expect(own.text).toContain("s.dept_code IN (?)");
-    expect(own.text).toContain("FROM center_membership scm");
-    expect(own.values).toEqual(expect.arrayContaining(["N1", "C7"]));
-
-    // Someone else's department in the URL: AND-ed with the scope, so it can
-    // only narrow. Both clauses are present; neither replaces the other.
-    const other = await resolvePolicyCitationParams(parse("unit=dept:N2&scope=dept:N2"), ADMIN);
-    expect(other.scope).toEqual(["dept:N1", "center:C7"]);
-    const { text, values } = flat(policyScopeSql(other));
-    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(2);
-    expect(text).toMatch(/AND \(s\.dept_code IN \(\?\) OR s\.cwid IN \(SELECT scm\.cwid.*?\)\) AND \(s\.dept_code IN \(\?\)\)/);
-    expect(values.indexOf("N1")).toBeLessThan(values.indexOf("N2"));
-
-    // The Person facet's query (no `person` filter) keeps the scope too.
-    const facet = flat(policyScopeSql({ ...other, people: ["zzz9999"] }, { people: false }));
-    expect(facet.values).toContain("N1");
-    expect(facet.values).not.toContain("zzz9999");
+    // Someone else's department in the URL is simply that department.
+    const { text, values } = flat(policyScopeSql(parse("unit=dept:N2")));
+    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(1);
+    expect(values).toEqual(["N2"]);
+    expect(text).not.toContain("center_membership");
+    // The Person facet's query (no `person` filter) keeps the unit filter.
+    const facet = flat(policyScopeSql({ ...parse("unit=dept:N2"), people: ["zzz9999"] }, { people: false }));
+    expect(facet.values).toEqual(["N2"]);
+    expect(h.manageable).not.toHaveBeenCalled();
   });
 
-  it("someone who administers no unit matches nothing", async () => {
-    const p = await resolvePolicyCitationParams(parse(), ADMIN);
-    expect(p.scope).toEqual([]);
-    expect(flat(policyScopeSql(p)).text).toContain("AND 1 = 0");
-  });
-
-  it("the page gate opens for a viewer with something to see, and report 24 uses it", async () => {
+  it("the page gate is unchanged: a superuser, a comms steward, or someone who administers a unit", async () => {
     expect(await canViewPolicyCitationsReport(SUPER)).toBe(true);
+    expect(await canViewPolicyCitationsReport({ ...ADMIN, isCommsSteward: true })).toBe(true);
+    expect(h.manageable).not.toHaveBeenCalled();
     expect(await canViewPolicyCitationsReport(ADMIN)).toBe(false);
-    // A core is not a unit this report can narrow to.
+    // A core is not a unit this report filters by.
     h.manageable.mockResolvedValue(units({ cores: [{ code: "K1" }] }));
     expect(await canViewPolicyCitationsReport(ADMIN)).toBe(false);
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }] }));
     expect(await canViewPolicyCitationsReport(ADMIN)).toBe(true);
     const def = REPORTS["24"];
     expect(def.gate === "admin" && def.canView).toBe(canViewPolicyCitationsReport);
+    expect(def.gate === "admin" && def.landing).toBe(policyCitationLanding);
   });
 
-  it("the download route pins the same scope and refuses a viewer with no unit", async () => {
+  it("the bare-URL landing: the report's defaults with `unit` set to every unit the viewer administers", async () => {
+    // One unit.
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    const one = await policyCitationLanding(ADMIN);
+    expect(one).toBe("unit=dept%3AN1&level=authority&level=guideline&level=consensus&basis=cy&from=2020");
+    // It is the bare URL's own defaults, plus the unit filter, and nothing else.
+    expect(parse(one!)).toEqual({ ...parse(), units: ["dept:N1"] });
+
+    // Several grants, of every kind: all of them together, an institution included (`inst:`).
+    h.manageable.mockResolvedValue(
+      units({
+        departments: [{ code: "N1" }],
+        divisions: [{ code: "N5" }],
+        centers: [{ code: "C7" }],
+        institutions: [{ code: "Q1" }, { code: "Q2" }],
+      }),
+    );
+    const many = parse((await policyCitationLanding(ADMIN))!);
+    expect(many.units).toEqual(["dept:N1", "div:N5", "center:C7", "inst:Q1", "inst:Q2"]);
+    // One OR group: the people the old pinned scope selected.
+    const { text, values } = flat(policyScopeSql(many));
+    expect(text).toMatch(/AND \(s\.dept_code IN \(\?\) OR .*s\.primary_org_code IN \(\?,\?\).*\)/);
+    expect(values).toEqual(expect.arrayContaining(["N1", "N5", "C7", "Q1", "Q2"]));
+
+    // An institution grant alone.
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }] }));
+    expect(parse((await policyCitationLanding(ADMIN))!).units).toEqual(["inst:Q1"]);
+  });
+
+  it("no units, no landing: a superuser, a comms steward, and someone who administers nothing", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    expect(await policyCitationLanding(SUPER)).toBeNull();
+    expect(await policyCitationLanding({ ...ADMIN, isCommsSteward: true })).toBeNull();
+    expect(h.manageable).not.toHaveBeenCalled();
+    h.manageable.mockResolvedValue(units({ cores: [{ code: "K1" }] }));
+    expect(await policyCitationLanding(ADMIN)).toBeNull();
+  });
+
+  it("only a truly bare URL lands: a query string, an explicit view or a link from elsewhere is taken as it is", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    const def = REPORTS["24"];
+    const at = (qs: string) => reportLandingHref(def, "/edit/reports/policy-citations", new URLSearchParams(qs), ADMIN as never);
+    expect(await at("")).toBe(
+      "/edit/reports/policy-citations?unit=dept%3AN1&level=authority&level=guideline&level=consensus&basis=cy&from=2020",
+    );
+    // "Reset to defaults" (the body's link): the defaults over every unit, and it stays there.
+    expect(await at("view=publications")).toBeNull();
+    expect(parse("view=publications")).toEqual(parse());
+    expect(parse("view=publications").units).toEqual([]);
+    // Removing the unit chip, another unit, a person link from Bibliometrics, the landed URL itself.
+    for (const qs of ["basis=cy", "unit=dept%3AN2&basis=cy", "person=abc1234&basis=cy", "page=2", "unit=dept%3AN1&basis=cy&from=2020"]) {
+      expect(await at(qs), qs).toBeNull();
+    }
+    // Never asked for a viewer the URL already answers.
+    expect(h.manageable).toHaveBeenCalledTimes(1);
+    // A superuser's bare URL renders as it is.
+    expect(await reportLandingHref(def, "/edit/reports/policy-citations", new URLSearchParams(), SUPER as never)).toBeNull();
+  });
+
+  it("the download route is open to every unit and still refuses someone who cannot open the report", async () => {
     h.session.mockResolvedValue(null);
     const url = "http://localhost/api/edit/reports/policy-citations?unit=dept:N2&level=review";
     expect((await GET(new Request(url))).status).toBe(401);
@@ -504,15 +545,17 @@ describe("scope narrowing", () => {
     const res = await GET(new Request(url));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    // Both aggregate queries (publications, people) carry the viewer's division.
+    // Both aggregate queries (publications, people) carry the URL's unit and not the viewer's division.
     expect(h.queryRaw).toHaveBeenCalledTimes(2);
     for (const n of [0, 1]) {
       const { text, values } = call(n);
-      expect(text).toContain("s.div_code IN (?)");
-      expect(values).toEqual(expect.arrayContaining(["N5", "N2"]));
+      expect(text).toContain("s.dept_code IN (?)");
+      expect(text).not.toContain("s.div_code IN");
+      expect(values).toContain("N2");
+      expect(values).not.toContain("N5");
     }
 
-    // With publications to list: the author chips and the Citations sheet are narrowed too.
+    // With publications to list: the author chips and the Citations sheet are not narrowed either.
     h.queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ pmid: "111", year: 2021, latest: 2024, authority: 0, guideline: 0, consensus: 0, review: 2 }])
@@ -520,14 +563,76 @@ describe("scope narrowing", () => {
     expect((await GET(new Request(url))).status).toBe(200);
     // Publications, people, authors, bodies, citation pairs.
     expect(h.queryRaw).toHaveBeenCalledTimes(5);
-    for (const n of [2, 4]) {
-      const { text, values } = call(n);
-      expect(text, String(n)).toContain("s.div_code IN (?)");
-      expect(values).toEqual(expect.arrayContaining(["N5", "111"]));
-    }
+    for (const n of [0, 1, 2, 3, 4]) expect(call(n).values, String(n)).not.toContain("N5");
+    expect(call(2).text).not.toMatch(/dept_code|div_code/);
+    expect(call(4).values).toEqual(expect.arrayContaining(["N2", "111"]));
+
+    // No unit in the URL: every unit, for a unit administrator too.
+    h.queryRaw.mockReset().mockResolvedValue([]);
+    expect((await GET(new Request("http://localhost/api/edit/reports/policy-citations?basis=cy"))).status).toBe(200);
+    for (const n of [0, 1]) expect(call(n).text).not.toMatch(/1 = 0|dept_code|div_code/);
   });
 
-  it("the Citations sheet's query: the listed publications re-tested against the scope, the ticked levels, capped", async () => {
+  it("the download's People sheet: everyone inside the viewer's own units, the 50-scholar cap beyond them", async () => {
+    const mine = ["dept:N1", "inst:Q1"];
+    const over = SCHOLAR_EXPORT_CAP + 1;
+    // A superuser or comms steward (no units of their own): the decided exception, as before.
+    expect(withholdPeopleSheet(null, false, 5000)).toBe(false);
+    // Inside the viewer's units: what a unit administrator could always export.
+    expect(unitsWithin(mine, ["dept:N1"])).toBe(true);
+    expect(unitsWithin(mine, ["dept:N1", "inst:Q1"])).toBe(true);
+    expect(withholdPeopleSheet(mine, true, 5000)).toBe(false);
+    // Beyond them (no unit filter is every unit): at most the cap, never truncated.
+    expect(unitsWithin(mine, [])).toBe(false);
+    expect(unitsWithin(mine, ["dept:N1", "dept:N2"])).toBe(false);
+    expect(withholdPeopleSheet(mine, false, SCHOLAR_EXPORT_CAP)).toBe(false);
+    expect(withholdPeopleSheet(mine, false, over)).toBe(true);
+
+    const person = (i: number) => ({
+      cwid: `abc${1000 + i}`,
+      preferred_name: `Example Person ${i}`,
+      primary_department: null,
+      role_category: null,
+      primary_org_code: null,
+      authority: 1n,
+      guideline: 0n,
+      consensus: 0n,
+      review: 0n,
+    });
+    const download = async (qs: string) => {
+      h.queryRaw
+        .mockReset()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(Array.from({ length: over }, (_, i) => person(i)))
+        .mockResolvedValue([]);
+      const res = await GET(new Request(`http://localhost/api/edit/reports/policy-citations?${qs}`));
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await res.arrayBuffer());
+      const criteria = Object.fromEntries(
+        wb.getWorksheet("Criteria")!.getSheetValues().slice(2).map((r) => (r as unknown[]).slice(1, 3)),
+      );
+      return { rows: wb.getWorksheet("People")!.rowCount, note: String(criteria["People sheet"]) };
+    };
+    h.session.mockResolvedValue(ADMIN);
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    // Every unit, more than the cap: the header alone, and the Criteria sheet says why.
+    const wide = await download("basis=cy");
+    expect(wide.rows).toBe(1);
+    expect(wide.note).toBe(
+      `Left out: ${over} people is more than the ${SCHOLAR_EXPORT_CAP} a download may list beyond the units you administer. Narrow the filters, or filter to your own units, to include them.`,
+    );
+    // Another unit, the same.
+    expect((await download("basis=cy&unit=dept:N2")).rows).toBe(1);
+    // Their own unit: everyone, as before this report opened.
+    const own = await download("basis=cy&unit=dept:N1");
+    expect(own.rows).toBe(over + 1);
+    expect(own.note).toContain(`Lists all ${over} people`);
+    // A superuser: everyone, whatever the selection.
+    h.session.mockResolvedValue(SUPER);
+    expect((await download("basis=cy")).rows).toBe(over + 1);
+  });
+
+  it("the Citations sheet's query: the listed publications re-tested against the filters, the ticked levels, capped", async () => {
     const pubs = [
       { pmid: "222", title: "Second <i>paper</i>" },
       { pmid: "111", title: "First paper" },
@@ -558,7 +663,7 @@ describe("scope narrowing", () => {
       pair("111", "guideline", "g", { authors: "Doe J, Roe R", journal: "Example J", volume: "12", issue: "3", pages: "45-67", doi: "10.1000/example" }),
       pair("222", "review", "r"),
     ]);
-    const p = { ...parse("basis=cy&level=authority&level=guideline&excl=1"), scope: ["dept:N1"] };
+    const p = { ...parse("basis=cy&unit=dept:N1&level=authority&level=guideline&excl=1") };
     const { rows, more } = await loadCitationPairs(p, pubs);
     expect(more).toBe(false);
     // The Publications sheet's order, then level; one row per paper and document.
@@ -597,22 +702,27 @@ describe("scope narrowing", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("the scope is a chip that cannot be removed, and a Criteria row", () => {
-    const p = { ...parse("basis=cy"), scope: ["dept:N1"] };
-    const labels = new Map([["dept:N1", "Department of Examples"]]);
-    expect(policyCitationChips(p, labels)[0]).toEqual({
-      group: "Unit",
-      value: "Department of Examples",
-      removeQuery: null,
-    });
-    expect(describePolicyCitationCriteria(p, new Date(0), labels)).toContainEqual([
-      "Access",
-      "Limited to the units you administer: Department of Examples",
+  it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", () => {
+    const p = { ...parse("basis=cy&unit=dept:N1&unit=inst:Q1") };
+    const labels = new Map([
+      ["dept:N1", "Department of Examples"],
+      ["inst:Q1", "Example Institution"],
     ]);
+    const chips = policyCitationChips(p, labels);
+    expect(chips).toEqual([
+      { group: "Org unit", value: "Department of Examples", removeQuery: "unit=inst%3AQ1&basis=cy" },
+      { group: "Primary institution", value: "Example Institution", removeQuery: "unit=dept%3AN1&basis=cy" },
+    ]);
+    // Removing the last unit leaves a URL that is not bare, so it does not land again.
+    expect(policyCitationChips(parse("basis=cy&unit=dept:N1"), labels)[0].removeQuery).toBe("basis=cy");
+    expect(policyCitationChips(parse("basis=cy"), labels)).toEqual([]);
+    const criteria = describePolicyCitationCriteria(p, new Date(0), labels);
+    expect(criteria.map(([k]) => k)).not.toContain("Access");
+    expect(criteria.flat().join(" ")).not.toMatch(/Limited to the units you administer/);
   });
 
   it("wording: the chips and the sort say type and health authorities, never level", () => {
-    const p = { ...parse("basis=cy&level=guideline&body=WHO"), scope: null };
+    const p = { ...parse("basis=cy&level=guideline&body=WHO") };
     const chips = policyCitationChips(p);
     expect(chips).toContainEqual({ group: "Citing document type", value: "Clinical guidelines", removeQuery: "body=WHO&basis=cy" });
     expect(describePolicyCitationCriteria(p, new Date(0))).toContainEqual(["Order", "Health authorities first, then most documents"]);
@@ -674,7 +784,7 @@ describe("de-dup by dedupKey", () => {
       }),
       doc(5, "unknown-level", "x"),
     ]);
-    const byPmid = await loadCitingDocuments({ ...parse(), scope: null }, ["12345"]);
+    const byPmid = await loadCitingDocuments({ ...parse() }, ["12345"]);
     expect([...byPmid.keys()].sort()).toEqual(["12345", "67890"]);
     const docs = byPmid.get("12345")!;
     expect(docs.map((d) => d.id)).toEqual([4, 2, 1]);
@@ -688,19 +798,19 @@ describe("de-dup by dedupKey", () => {
     expect(byPmid.get("67890")!.map((d) => d.id)).toEqual([9]);
   });
 
-  it("one query for the page's rows, the viewer's units tested again, reviews capped per paper", async () => {
-    expect((await loadCitingDocuments({ ...parse(), scope: null }, [])).size).toBe(0);
+  it("one query for the page's rows, the filters tested again, reviews capped per paper", async () => {
+    expect((await loadCitingDocuments({ ...parse() }, [])).size).toBe(0);
     expect(h.queryRaw).not.toHaveBeenCalled();
-    await loadCitingDocuments({ ...parse("basis=cy&excl=1&person=abc1234"), scope: ["dept:N1"] }, ["111", "222"]);
+    await loadCitingDocuments({ ...parse("basis=cy&unit=dept:N1&excl=1&person=abc1234") }, ["111", "222"]);
     expect(h.queryRaw).toHaveBeenCalledTimes(1);
     const { text, values } = call(0);
     expect(text).toMatch(
       /ROW_NUMBER\(\) OVER \(PARTITION BY ok\.pmid, d\.level ORDER BY d\.year DESC, d\.id\) AS rn FROM \(SELECT p\.pmid FROM publication p WHERE p\.pmid IN \(\?,\?\) AND EXISTS \(SELECT 1 FROM publication_author pa JOIN scholar s ON s\.cwid = pa\.cwid WHERE pa\.pmid = p\.pmid AND .*s\.dept_code IN \(\?\).*\)\) ok JOIN publication_citing_document l ON l\.pmid = ok\.pmid JOIN citing_document d ON d\.id = l\.citing_document_id WHERE d\.level IN \(\?,\?,\?,\?\) .*JSON_SEARCH.*\) t WHERE t\.level <> 'review' OR t\.rn <= \? ORDER BY t\.year DESC, t\.id$/,
     );
     expect(values).toEqual(expect.arrayContaining(["111", "222", "N1", "abc1234", REVIEWS_SHOWN]));
-    // No unit: nothing, whatever PMIDs are asked for.
-    await loadCitingDocuments({ ...parse(), scope: [] }, ["111"]);
-    expect(call(1).text).toContain("AND 1 = 0");
+    // No unit filter: every unit.
+    await loadCitingDocuments({ ...parse() }, ["111"]);
+    expect(call(1).text).not.toMatch(/1 = 0|dept_code/);
   });
 });
 
@@ -718,10 +828,10 @@ describe("excluded-study citations", () => {
   });
 
   it("ticked, it is a chip that can be removed and a Criteria row; unticked, neither filter nor chip", () => {
-    const on = { ...parse("basis=cy&excl=1"), scope: null };
+    const on = { ...parse("basis=cy&excl=1") };
     expect(policyCitationChips(on)).toContainEqual({ group: "Excluded-study citations", value: "Hidden", removeQuery: "basis=cy" });
     expect(Object.fromEntries(describePolicyCitationCriteria(on, new Date(0)))["Excluded-study citations"]).toMatch(/^Hidden/);
-    const off = { ...parse("basis=cy"), scope: null };
+    const off = { ...parse("basis=cy") };
     expect(policyCitationChips(off).map((c) => c.group)).not.toContain("Excluded-study citations");
     expect(Object.fromEntries(describePolicyCitationCriteria(off, new Date(0)))["Excluded-study citations"]).toBe("Counted");
   });
@@ -830,23 +940,22 @@ describe("by citing document", () => {
     expect(bodyPaperCounts([link(4, "100"), authority(9, "100", "No body named", 2020, "")])).toEqual([]);
   });
 
-  it("the Issuing body counts come from the tab's one scoped pass, with the body filter left out of it", async () => {
+  it("the Issuing body counts come from the tab's one filtered pass, with the body filter left out of it", async () => {
     const raw = LINKS.map((l) => ({ id: l.id, dedup_key: l.dedupKey, level: l.level, year: l.year, issuing_body: l.issuingBody, title: l.title, pmid: l.pmid }));
     h.queryRaw.mockResolvedValueOnce(raw);
     const p = {
       ...parse("basis=cy&body=WHO&excl=1&cfrom=2019&unit=dept:N2&type=full_time_faculty&person=abc1234&pos=first"),
-      scope: ["dept:N1"],
     };
     const out = await loadPolicyDocuments(p);
     // No query of its own: one pass for the tab's count and the rail's counts.
     expect(h.queryRaw).toHaveBeenCalledTimes(1);
     const { text, values } = call(0);
-    // The viewer's scope and every who-filter, behind the EXISTS, never a join to authorships.
+    // Every who-filter, behind the EXISTS, never a join to authorships.
     expect(text).toMatch(/AND EXISTS \(SELECT 1 FROM publication_author pa JOIN scholar s ON s\.cwid = pa\.cwid WHERE pa\.pmid = l\.pmid AND pa\.is_confirmed = 1/);
     expect(text).not.toMatch(/JOIN publication_author pa ON/);
-    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(2);
+    expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(1);
     expect(text).toContain("AND (pa.is_first = 1)");
-    expect(values).toEqual(expect.arrayContaining(["N1", "N2", "full_time_faculty", "abc1234"]));
+    expect(values).toEqual(expect.arrayContaining(["N2", "full_time_faculty", "abc1234"]));
     // The other document filters count; the facet's own selection does not.
     expect(text).toContain("AND d.year >= ?");
     expect(text).toContain("JSON_SEARCH");
@@ -861,17 +970,17 @@ describe("by citing document", () => {
     // ...and the tab still lists the ticked body's documents only.
     expect(out.docTotal).toBe(1);
 
-    // Someone with no unit: the pass, and so the counts, match nothing.
+    // No unit filter: the pass covers every unit.
     h.queryRaw.mockClear();
-    await loadPolicyDocuments({ ...parse("basis=cy&body=WHO"), scope: [] });
-    expect(call(0).text).toContain("AND 1 = 0");
+    await loadPolicyDocuments({ ...parse("basis=cy&body=WHO") });
+    expect(call(0).text).not.toMatch(/1 = 0|dept_code/);
   });
 
-  it("the tab lists the ticked levels, a page at a time, and loads titles and papers for that page only, scoped", async () => {
+  it("the tab lists the ticked levels, a page at a time, and loads titles and papers for that page only, filtered", async () => {
     const raw = LINKS.map((l) => ({ id: l.id, dedup_key: l.dedupKey, level: l.level, year: l.year, issuing_body: l.issuingBody, title: l.title, pmid: l.pmid }));
     h.queryRaw.mockResolvedValueOnce(raw);
     // Off the tab: the count and the rail's counts, no detail queries.
-    const off = await loadPolicyDocuments({ ...parse("basis=cy&level=authority&level=review"), scope: ["dept:N1"] });
+    const off = await loadPolicyDocuments({ ...parse("basis=cy&level=authority&level=review") });
     expect(off.docTotal).toBe(2);
     expect(off.docs).toEqual([]);
     expect(off.bodyPapers.map((b) => b.body)).toEqual(["AHRQ", "WHO"]);
@@ -885,12 +994,12 @@ describe("by citing document", () => {
         { pmid: "200", title: "Paper two", journal: "J Ex", year: 2021 },
         { pmid: "100", title: "Paper one", journal: "J Ex", year: 2022 },
       ]);
-    const on = await loadPolicyDocuments({ ...parse("basis=cy&level=authority&view=documents&dsort=papers"), scope: ["dept:N1"] });
+    const on = await loadPolicyDocuments({ ...parse("basis=cy&unit=dept:N1&level=authority&view=documents&dsort=papers") });
     expect(on.docTotal).toBe(2);
     expect(on.docs[0]).toMatchObject({ title: "Example Review: 2023 Update", bookshelf: true, body: "AHRQ", yearMin: 2021, yearMax: 2023 });
     expect(on.docs[0].papers.map((r) => r.pmid)).toEqual(["100", "200"]);
     expect(on.docs[1].papers).toEqual([]);
-    // Every query that reads publications carries the viewer's department.
+    // Every query that reads publications carries the unit filter.
     for (const n of [0, 2]) {
       expect(call(n).text).toMatch(/EXISTS \(SELECT 1 FROM publication_author pa JOIN scholar s/);
       expect(call(n).values).toContain("N1");
@@ -946,12 +1055,12 @@ describe("the workbook", () => {
   };
 
   it("Criteria states every filter, 'All' when unset, the who-filter rows from personFilterCriteria", async () => {
-    const p = { ...parse("basis=cy"), scope: null };
+    const p = { ...parse("basis=cy") };
     const rows = describePolicyCitationCriteria(p, new Date("2026-11-25T00:00:00Z"));
     expect(rows.slice(0, 3)).toEqual([
       ["Report", "24. Guideline and policy citations"],
       ["Generated", "2026-11-25T00:00:00.000Z"],
-      ["Access", "All units"],
+      ["Person type", "All"],
     ]);
     for (const k of [
       "Person type",
@@ -966,7 +1075,7 @@ describe("the workbook", () => {
       expect(rows.find(([label]) => label === k)?.[1], k).toBe("All");
     }
     const set = describePolicyCitationCriteria(
-      { ...parse("type=full_time_faculty&unit=dept:N1&unit=center:C7&level=authority&body=WHO&pos=first&basis=fy&from=2020&cto=2025&person=abc1234"), scope: null },
+      { ...parse("type=full_time_faculty&unit=dept:N1&unit=center:C7&level=authority&body=WHO&pos=first&basis=fy&from=2020&cto=2025&person=abc1234") },
       new Date(0),
       new Map([["dept:N1", "Department of Examples"]]),
     );
@@ -995,7 +1104,7 @@ describe("the workbook", () => {
 
   it("the People sheet lists everyone past the 50-scholar cap, with no contact column anywhere", async () => {
     const n = SCHOLAR_EXPORT_CAP + 25;
-    const wb = await read(await buildPolicyCitationWorkbook({ ...parse(), scope: null }, data(n), new Date(0)));
+    const wb = await read(await buildPolicyCitationWorkbook({ ...parse() }, data(n), new Date(0)));
     const people = wb.getWorksheet("People")!;
     expect(people.getRow(1).values).toEqual([
       undefined,
@@ -1033,7 +1142,7 @@ describe("the workbook", () => {
   });
 
   it("the Publications sheet prints plain titles, bodies with counts, and says when it is cut", async () => {
-    const wb = await read(await buildPolicyCitationWorkbook({ ...parse(), scope: null }, data(1, 7000), new Date(0)));
+    const wb = await read(await buildPolicyCitationWorkbook({ ...parse() }, data(1, 7000), new Date(0)));
     const pubs = wb.getWorksheet("Publications")!;
     expect(pubs.getRow(1).values).toEqual([
       undefined,
@@ -1072,7 +1181,7 @@ describe("the workbook", () => {
   });
 
   it("the Citations sheet: one row per paper and citing document, plain titles, and the Criteria sheet states the cap", async () => {
-    const p = { ...parse("basis=cy&level=authority"), scope: null };
+    const p = { ...parse("basis=cy&level=authority") };
     const citations = {
       rows: [
         {
@@ -1143,29 +1252,29 @@ describe("the workbook", () => {
 });
 
 describe("several people at once (the hover card's \"Show only this person's papers\")", () => {
-  it("papers by EITHER person, inside the viewer's units: both clauses are in the listing's query", async () => {
-    await loadPolicyCitations({ ...parse("basis=cy&person=abc1001&person=abc1002"), scope: ["dept:N1"] }, 0);
+  it("papers by EITHER person, inside a unit filter: both clauses are in the listing's query", async () => {
+    await loadPolicyCitations({ ...parse("basis=cy&unit=dept:N1&person=abc1001&person=abc1002") }, 0);
     const { text, values } = call(0);
     // One IN list, so an authorship by either person keeps the paper.
     expect(text).toContain("AND s.cwid IN (?,?)");
     expect(values).toEqual(expect.arrayContaining(["abc1001", "abc1002"]));
-    // The viewer's units are still there, ahead of the URL's selection.
+    // The unit filter is there too.
     expect(text).toContain("s.dept_code IN (?)");
-    expect(values.indexOf("N1")).toBeLessThan(values.indexOf("abc1001"));
-    // The Person facet's counts drop the people, never the scope.
+    expect(values).toContain("N1");
+    // The Person facet's counts drop the people, never the unit.
     const facet = call(1);
     expect(facet.values).toContain("N1");
     expect(facet.values).not.toContain("abc1001");
   });
 
-  it("no unit at all: two people ticked still match nothing", async () => {
-    await loadPolicyCitations({ ...parse("basis=cy&person=abc1001&person=abc1002"), scope: [] }, 0);
-    expect(call(0).text).toContain("AND 1 = 0");
-    expect(call(1).text).toContain("AND 1 = 0");
+  it("no unit at all: two people ticked are found in every unit", async () => {
+    await loadPolicyCitations({ ...parse("basis=cy&person=abc1001&person=abc1002") }, 0);
+    expect(call(0).text).not.toMatch(/1 = 0|dept_code/);
+    expect(call(1).text).not.toMatch(/1 = 0|dept_code/);
   });
 
   it("chips: one per person however many, by name, each removing that person alone", () => {
-    const p = { ...parse("basis=cy&person=abc1001&person=abc1002&person=abc1003&person=abc1004"), scope: null };
+    const p = { ...parse("basis=cy&person=abc1001&person=abc1002&person=abc1003&person=abc1004") };
     const names = new Map([
       ["abc1001", "Example Person"],
       ["abc1002", "Sample Author"],
@@ -1179,7 +1288,7 @@ describe("several people at once (the hover card's \"Show only this person's pap
   });
 
   it("chips: a CWID is never the name; one with no name says so, the CWID apart for monospace", () => {
-    const p = { ...parse("basis=cy&person=abc1001&person=zzz9999"), scope: null };
+    const p = { ...parse("basis=cy&person=abc1001&person=zzz9999") };
     const chips = policyCitationChips(p, new Map(), new Map([["abc1001", "Example Person"]]));
     expect(chips.filter((c) => c.group === "Person")).toEqual([
       { group: "Person", value: "Example Person", removeQuery: "person=zzz9999&basis=cy" },
@@ -1189,28 +1298,22 @@ describe("several people at once (the hover card's \"Show only this person's pap
   });
 
   it("names: the facet names everyone ticked, so nothing is read", async () => {
-    const p = { ...parse("basis=cy&person=abc1001"), scope: ["dept:N1"] };
+    const p = { ...parse("basis=cy&person=abc1001") };
     const names = await loadPersonNames(p, [{ cwid: "abc1001", name: "Example Person" }]);
     expect([...names]).toEqual([["abc1001", "Example Person"]]);
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("names: someone ticked beyond the facet is read from scholar, inside the viewer's units only", async () => {
+  it("names: someone ticked beyond the facet is read from scholar, in any unit, active scholars only", async () => {
     h.queryRaw.mockResolvedValueOnce([{ cwid: "abc1002", preferred_name: "Sample Author" }]);
-    const p = { ...parse("basis=cy&person=abc1001&person=abc1002&person=zzz9999"), scope: ["dept:N1"] };
+    const p = { ...parse("basis=cy&person=abc1001&person=abc1002&person=zzz9999") };
     const names = await loadPersonNames(p, [{ cwid: "abc1001", name: "Example Person" }]);
     expect(h.queryRaw).toHaveBeenCalledTimes(1);
     const { text, values } = call(0);
-    expect(text).toContain("FROM scholar s WHERE s.cwid IN (?,?) AND s.deleted_at IS NULL");
-    expect(text).toContain("s.dept_code IN (?)");
-    expect(values).toEqual(["abc1002", "zzz9999", "N1"]);
+    // Active only, as every query of the report: a `person` in the URL names no one it could not list.
+    expect(text).toContain("FROM scholar s WHERE s.cwid IN (?,?) AND s.deleted_at IS NULL AND s.status = 'active'");
+    expect(text).not.toMatch(/dept_code|1 = 0/);
+    expect(values).toEqual(["abc1002", "zzz9999"]);
     expect([...names.keys()].sort()).toEqual(["abc1001", "abc1002"]);
-
-    // No unit: no name comes back. A superuser: no scope clause.
-    h.queryRaw.mockClear();
-    await loadPersonNames({ ...p, scope: [] }, []);
-    expect(call(0).text).toContain("AND 1 = 0");
-    await loadPersonNames({ ...p, scope: null }, []);
-    expect(call(1).text).not.toMatch(/dept_code|1 = 0/);
   });
 });

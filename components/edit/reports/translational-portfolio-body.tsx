@@ -351,7 +351,7 @@ export async function renderTranslationalPortfolioReport({
   const [data, reach] = await Promise.all([
     loadPortfolio(p, choices),
     // A door into report 27, counted by that report: null unless it is on, the
-    // viewer can open it, and it would list exactly this page's scope. Its
+    // viewer can open it, and it has a form for this page's filters. Its
     // failure leaves the page as it was.
     loadPortfolioReachTile(p, session).catch((err: unknown) => {
       console.error("[translational-portfolio] downstream reach tile failed", err);
@@ -393,7 +393,10 @@ export async function renderTranslationalPortfolioReport({
   const scope = portfolioScopeItems(p, { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel });
   const isDefault =
     p.units.length === 0 && p.types.length === 0 && p.insts.length === 0 && p.areas.length === 0 && p.from === defaults.from && p.to === defaults.to;
-  const resetHref = basePath;
+  // Never the bare URL: that is a first visit, which lands a unit
+  // administrator on their own units (`portfolioLanding`). The defaults,
+  // spelled out, are all of WCM, so "Clear all" does not bounce back.
+  const resetHref = `${basePath}?${portfolioQueryString(parsePortfolioReportParams(new URLSearchParams()))}`;
   const rangeSummary = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
 
   // The rail: report 27's panel (spec E4). The scholar lookup on top, then

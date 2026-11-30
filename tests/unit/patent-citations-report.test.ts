@@ -1,7 +1,8 @@
 /** Report 25 (Patent citations): the param parser and its defaults, the flag
- *  gate (index, page, download), where the counts come from, the scope
- *  narrowing for a unit administrator in every query and through the download
- *  route, grouping patent documents into inventions with the "related patents"
+ *  gate (index, page, download), where the counts come from, access (open
+ *  to every unit: the who-filter in every query, never the viewer's units,
+ *  which only pick the bare-URL landing and the download's People sheet),
+ *  grouping patent documents into inventions with the "related patents"
  *  label and the no-assignee fallback, and the workbook's sheets and caps
  *  (People: no cap, no contact column). Fixture people, units, papers, patents
  *  and assignees are invented. */
@@ -45,7 +46,7 @@ import {
   patentHolder,
   patentYearLabel,
   relatedPatentsLabel,
-  resolvePatentCitationParams,
+  patentCitationLanding,
   searchInventions,
   sortInventions,
   sortPatentPublications,
@@ -58,7 +59,7 @@ import {
 } from "@/lib/edit/patent-citations-report";
 import { POLICY_CITATIONS_ACCESS_RULE } from "@/lib/edit/policy-citations-report";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
-import { REPORTS } from "@/lib/edit/report-registry";
+import { REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 const parse = (qs = "") => parsePatentCitationParams(new URLSearchParams(qs));
@@ -114,7 +115,6 @@ describe("parsePatentCitationParams", () => {
       inventionSort: "papers",
       q: "",
       page: 1,
-      scope: [],
     });
     expect(isPatentCitationDefault(parse())).toBe(true);
     // View state is not a filter.
@@ -157,8 +157,9 @@ describe("parsePatentCitationParams", () => {
     });
   });
 
-  it("never reads a scope from the URL: unresolved params match nothing", () => {
-    expect(parse("scope=dept:N1").scope).toEqual([]);
+  it("a stray `scope` param is not a filter", () => {
+    expect(parse("scope=dept:N1")).toEqual(parse());
+    expect(parse("scope=dept:N1")).not.toHaveProperty("scope");
   });
 
   it("the query string round-trips, always carries basis, and carries page only when asked", () => {
@@ -217,7 +218,7 @@ describe("the flag", () => {
 
 describe("where the per-publication counts come from", () => {
   it("no filter on the patents: the rollup column on publication, the link table not read", async () => {
-    await loadPatentPublicationCounts({ ...parse("from=2010&unit=dept:N1"), scope: null });
+    await loadPatentPublicationCounts({ ...parse("from=2010&unit=dept:N1") });
     const { text } = call(0);
     expect(text).toContain("MAX(p.patent_family_count) AS inventions");
     expect(text).toContain("WHERE p.patent_family_count > 0");
@@ -230,7 +231,7 @@ describe("where the per-publication counts come from", () => {
     ["an assignee", "assignee=Example+Biotech", /JSON_CONTAINS\(d\.details, JSON_QUOTE\(\?\), '\$\.assignees'\)/, ["Example Biotech"]],
     ["where cited", "where=front", /JSON_EXTRACT\(l\.evidence, '\$\.where'\)\) IN \(\?, 'both'\)/, ["front"]],
   ])("%s: the live aggregate over patent links, filtered inside", async (_what, qs, clause, bound) => {
-    await loadPatentPublicationCounts({ ...parse(qs), scope: null });
+    await loadPatentPublicationCounts({ ...parse(qs) });
     const { text, values } = call(0);
     expect(text).toContain("COUNT(DISTINCT d.dedup_key) AS inventions, MAX(d.year) AS latest");
     expect(text).toContain("WHERE d.level = 'patent'");
@@ -241,19 +242,19 @@ describe("where the per-publication counts come from", () => {
   });
 
   it("the latest patent year needs the links: the Most recently cited sort and the download ask for it", async () => {
-    await loadPatentPublicationCounts({ ...parse(), scope: null }, { latest: true });
+    await loadPatentPublicationCounts({ ...parse() }, { latest: true });
     expect(call(0).text).toContain("MAX(d.year) AS latest");
     h.queryRaw.mockClear();
-    await loadPatentCitations({ ...parse("sort=recent"), scope: null });
+    await loadPatentCitations({ ...parse("sort=recent") });
     expect(calls().filter((c) => c.text.includes("MAX(x.latest) AS latest"))).toHaveLength(1);
     h.queryRaw.mockClear();
     // The default page: nothing counts per publication over the links.
-    await loadPatentCitations({ ...parse(), scope: null });
+    await loadPatentCitations({ ...parse() });
     expect(calls().filter((c) => c.text.includes("GROUP BY l.pmid"))).toHaveLength(0);
   });
 
   it("every count is of patent documents only, grouped into inventions by dedup_key", async () => {
-    const p = { ...parse("cfrom=2001"), scope: null };
+    const p = { ...parse("cfrom=2001") };
     await Promise.all([
       loadPatentPublicationCounts(p),
       loadPatentPersonCounts(p),
@@ -280,19 +281,17 @@ describe("where the per-publication counts come from", () => {
   });
 });
 
-describe("scope narrowing", () => {
-  const scoped = async (qs = "") => {
-    h.manageable.mockResolvedValue(units({ divisions: [{ code: "N5" }] }));
-    return resolvePatentCitationParams(parse(qs), ADMIN);
-  };
-  /** Every query either carries the viewer's division, or reads patent facts alone. */
-  const expectEveryQueryScoped = (expected: { scoped: number; patentFactsOnly: number }) => {
-    const seen = { scoped: 0, patentFactsOnly: 0 };
+describe("access: open to every unit, landing on your own", () => {
+  /** The URL's own unit filter (a division); the viewer plays no part in any query. */
+  const filtered = (qs = "") => parse(`unit=div:N5${qs ? `&${qs}` : ""}`);
+  /** Every query either carries the URL's division, or reads patent facts alone. */
+  const expectEveryQueryFiltered = (expected: { filtered: number; patentFactsOnly: number }) => {
+    const seen = { filtered: 0, patentFactsOnly: 0 };
     for (const { text, values } of calls()) {
       if (readsPeopleOrPapers(text)) {
         expect(text, text).toContain("s.div_code IN (?)");
         expect(values, text).toContain("N5");
-        seen.scoped += 1;
+        seen.filtered += 1;
       } else {
         // Nothing but the patent table: no link, no paper, no person.
         expect(text, text).toMatch(/ FROM citing_document d WHERE /);
@@ -303,55 +302,82 @@ describe("scope narrowing", () => {
     expect(seen).toEqual(expected);
   };
 
-  it("a superuser and a comms steward see everything: no scope clause", async () => {
-    const p = await resolvePatentCitationParams(parse("unit=dept:N2"), SUPER);
-    expect(p.scope).toBeNull();
-    expect(h.manageable).not.toHaveBeenCalled();
-    await loadPatentPublicationCounts(p);
+  it("no viewer narrows a query: the unit in the URL is the only unit clause", async () => {
+    await loadPatentPublicationCounts(parse("unit=dept:N2"));
     expect(call(0).text.match(/s\.dept_code IN/g)).toHaveLength(1);
-    expect((await resolvePatentCitationParams(parse(), { ...ADMIN, isCommsSteward: true })).scope).toBeNull();
+    expect(call(0).text).not.toMatch(/div_code|1 = 0/);
+    expect(h.manageable).not.toHaveBeenCalled();
   });
 
-  it("a unit administrator is pinned to their units, whatever the URL says", async () => {
-    const p = await scoped("unit=dept:N2&scope=dept:N2");
-    expect(p.scope).toEqual(["div:N5"]);
-    await loadPatentPublicationCounts(p);
-    const { text, values } = call(0);
-    // Both clauses are present; neither replaces the other.
-    expect(text).toContain("s.div_code IN (?)");
-    expect(text).toContain("s.dept_code IN (?)");
-    expect(values.indexOf("N5")).toBeLessThan(values.indexOf("N2"));
+  it("no unit in the URL is every unit, never nothing", async () => {
+    await loadPatentPublicationCounts(parse());
+    expect(call(0).text).not.toMatch(/1 = 0|dept_code|div_code/);
   });
 
-  it("someone who administers no unit matches nothing", async () => {
-    const p = await resolvePatentCitationParams(parse(), ADMIN);
-    expect(p.scope).toEqual([]);
-    await loadPatentPublicationCounts(p);
-    expect(call(0).text).toContain("AND 1 = 0");
+  it("the bare-URL landing: `unit` set to every unit the viewer administers, institutions included", async () => {
+    h.manageable.mockResolvedValue(units({ divisions: [{ code: "N5" }] }));
+    const one = await patentCitationLanding(ADMIN);
+    expect(one).toBe("unit=div%3AN5&basis=cy");
+    expect(parse(one!)).toEqual({ ...parse(), units: ["div:N5"] });
+
+    h.manageable.mockResolvedValue(
+      units({ departments: [{ code: "N1" }], centers: [{ code: "C7" }], institutions: [{ code: "Q1" }, { code: "Q2" }] }),
+    );
+    const many = parse((await patentCitationLanding(ADMIN))!);
+    expect(many.units).toEqual(["dept:N1", "center:C7", "inst:Q1", "inst:Q2"]);
+    // One OR group over all of them.
+    await loadPatentPublicationCounts(many);
+    expect(call(0).text).toMatch(/AND \(s\.dept_code IN \(\?\) OR .*s\.primary_org_code IN \(\?,\?\).*\)/);
+    expect(call(0).values).toEqual(expect.arrayContaining(["N1", "C7", "Q1", "Q2"]));
+
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }] }));
+    expect(parse((await patentCitationLanding(ADMIN))!).units).toEqual(["inst:Q1"]);
   });
 
-  it("the counts: every query of the default page carries the scope", async () => {
-    await loadPatentCitations(await scoped());
+  it("no units, no landing; and only a truly bare URL lands", async () => {
+    h.manageable.mockResolvedValue(units({ divisions: [{ code: "N5" }] }));
+    expect(await patentCitationLanding(SUPER)).toBeNull();
+    expect(await patentCitationLanding({ ...ADMIN, isCommsSteward: true })).toBeNull();
+    expect(h.manageable).not.toHaveBeenCalled();
+
+    const def = REPORTS["25"];
+    expect(def.gate === "admin" && def.landing).toBe(patentCitationLanding);
+    const at = (qs: string, who = ADMIN) =>
+      reportLandingHref(def, "/edit/reports/patent-citations", new URLSearchParams(qs), who as never);
+    expect(await at("")).toBe("/edit/reports/patent-citations?unit=div%3AN5&basis=cy");
+    // "Reset to defaults" (an explicit view), a removed unit chip, a link from Bibliometrics.
+    for (const qs of ["view=publications", "basis=cy", "person=abc1001&basis=cy", "unit=dept%3AN2&basis=cy"]) {
+      expect(await at(qs), qs).toBeNull();
+    }
+    expect(parse("view=publications")).toEqual(parse());
+    expect(await at("", SUPER)).toBeNull();
+    // Someone who administers no unit this report filters by.
+    h.manageable.mockResolvedValue(units({ cores: [{ code: "K1" }] }));
+    expect(await at("")).toBeNull();
+  });
+
+  it("the counts: every query of the default page carries the unit filter", async () => {
+    await loadPatentCitations(filtered());
     // Publications, people, inventions, and the rail's assignee counts.
-    expectEveryQueryScoped({ scoped: 4, patentFactsOnly: 0 });
+    expectEveryQueryFiltered({ filtered: 4, patentFactsOnly: 0 });
   });
 
   it("with patent filters, a search and the recent sort: still every query", async () => {
     const qs = "cfrom=2015&where=body&assignee=Example+Biotech&sort=recent";
-    await loadPatentCitations(await scoped(`${qs}&q=kinase`));
+    await loadPatentCitations(filtered(`${qs}&q=kinase`));
     // The four above (the assignee counts are one query, filter or no filter) and the publication search.
-    expectEveryQueryScoped({ scoped: 5, patentFactsOnly: 0 });
+    expectEveryQueryFiltered({ filtered: 5, patentFactsOnly: 0 });
     h.queryRaw.mockClear();
-    await loadPatentCitations(await scoped(`${qs}&q=kinase&view=inventions`));
+    await loadPatentCitations(filtered(`${qs}&q=kinase&view=inventions`));
     // The invention search reads patent titles, numbers and assignees, and nothing else.
-    expectEveryQueryScoped({ scoped: 4, patentFactsOnly: 1 });
+    expectEveryQueryFiltered({ filtered: 4, patentFactsOnly: 1 });
     expect(calls().filter((c) => !readsPeopleOrPapers(c.text))[0].text).toContain("SELECT DISTINCT d.dedup_key");
   });
 
-  it("several people at once: papers by either, and every query still carries the scope", async () => {
-    const p = await scoped("person=abc1001&person=abc1002");
+  it("several people at once: papers by either, and every query still carries the unit filter", async () => {
+    const p = filtered("person=abc1001&person=abc1002");
     await loadPatentCitations(p);
-    expectEveryQueryScoped({ scoped: 4, patentFactsOnly: 0 });
+    expectEveryQueryFiltered({ filtered: 4, patentFactsOnly: 0 });
     // The listing keeps a paper by either person; the Person facet's own counts leave them out.
     const withPeople = calls().filter((c) => c.text.includes("AND s.cwid IN (?,?)"));
     expect(withPeople).toHaveLength(3);
@@ -361,33 +387,36 @@ describe("scope narrowing", () => {
       (c) => c.group === "Person",
     );
     expect(chips).toEqual([
-      { group: "Person", value: "Example Person", removeQuery: "person=abc1002&basis=cy" },
-      { group: "Person", value: "Unknown person", mono: "abc1002", removeQuery: "person=abc1001&basis=cy" },
+      { group: "Person", value: "Example Person", removeQuery: "unit=div%3AN5&person=abc1002&basis=cy" },
+      { group: "Person", value: "Unknown person", mono: "abc1002", removeQuery: "unit=div%3AN5&person=abc1001&basis=cy" },
     ]);
   });
 
-  it("the Person facet's counts keep the scope and leave the person filter out", async () => {
-    await loadPatentPersonCounts(await scoped("person=zzz9999"));
+  it("the Person facet's counts keep the unit filter and leave the person filter out", async () => {
+    await loadPatentPersonCounts(filtered("person=zzz9999"));
     expect(call(0).values).toContain("N5");
     expect(call(0).values).not.toContain("zzz9999");
   });
 
-  it("one page's details: the rows are tested against the scope again", async () => {
-    const p = await scoped("unit=dept:N2");
+  it("one page's details: the rows are tested against the filters again", async () => {
+    const p = filtered("unit=dept:N2");
     h.queryRaw.mockImplementation(async (strings: TemplateStringsArray) =>
       strings.join("?").includes("GROUP BY ok.pmid, d.dedup_key")
         ? [{ pmid: "111", dedup_key: "15000001", docs: 1, rep: rep(false, 2020, 7), latest: 2020, front: 1, body: 0 }]
         : [],
     );
     await withPublicationDetails(p, [{ pmid: "111", year: 2001, inventions: 1, latest: null }], { inventions: true });
-    // Authors and citing inventions carry the scope; the patent's own facts are read by id.
-    expectEveryQueryScoped({ scoped: 2, patentFactsOnly: 1 });
-    expect(calls().every((c) => !readsPeopleOrPapers(c.text) || c.values.includes("111"))).toBe(true);
+    // The citing inventions carry the filters; the authors and the patent's own facts are read by id.
+    const inventionsQuery = calls().filter((c) => c.text.includes("GROUP BY ok.pmid, d.dedup_key"));
+    expect(inventionsQuery).toHaveLength(1);
+    expect(inventionsQuery[0].values).toEqual(expect.arrayContaining(["N5", "N2", "111"]));
+    expect(calls()).toHaveLength(3);
+    expect(calls().filter((c) => readsPeopleOrPapers(c.text)).every((c) => c.values.includes("111"))).toBe(true);
 
     h.queryRaw.mockReset().mockResolvedValue([]);
     const invention: InventionCounts = { key: "15000001", docId: 7, year: 2020, application: false, docs: 1, papers: 3 };
     await withInventionDetails(p, [invention], { papers: true });
-    expectEveryQueryScoped({ scoped: 1, patentFactsOnly: 1 });
+    expectEveryQueryFiltered({ filtered: 1, patentFactsOnly: 1 });
     const papers = calls().find((c) => readsPeopleOrPapers(c.text))!;
     expect(papers.text).toContain("d.dedup_key IN (?)");
     expect(papers.values).toEqual(expect.arrayContaining(["15000001", "N5", "N2"]));
@@ -395,7 +424,7 @@ describe("scope narrowing", () => {
     h.queryRaw.mockReset().mockResolvedValue([]);
     await loadPersonInventions(p, ["abc1001"]);
     await loadPersonInventions(p, null);
-    expectEveryQueryScoped({ scoped: 2, patentFactsOnly: 0 });
+    expectEveryQueryFiltered({ filtered: 2, patentFactsOnly: 0 });
     expect(call(0).values).toContain("abc1001");
     // Nobody on the page: no query at all.
     h.queryRaw.mockClear();
@@ -403,26 +432,26 @@ describe("scope narrowing", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
   });
 
-  it("the rail's assignee counts: scoped, under the who-filters and the other patent filters, never the assignee filter", async () => {
-    const p = await scoped("unit=dept:N2&type=full_time_faculty&person=abc1001&pos=last&cfrom=2015&where=front&assignee=Example+Biotech");
+  it("the rail's assignee counts: under the who-filters and the other patent filters, never the assignee filter", async () => {
+    const p = filtered("unit=dept:N2&type=full_time_faculty&person=abc1001&pos=last&cfrom=2015&where=front&assignee=Example+Biotech");
     await loadAssigneeCounts(p);
     expect(h.queryRaw).toHaveBeenCalledTimes(1);
-    expectEveryQueryScoped({ scoped: 1, patentFactsOnly: 0 });
+    expectEveryQueryFiltered({ filtered: 1, patentFactsOnly: 0 });
     const { text, values } = call(0);
-    // Driven from the cited papers in scope (the rollup), then their links: the scope sits in that subquery.
+    // Driven from the cited papers in scope (the rollup), then their links: the who-filter sits in that subquery.
     expect(text).toMatch(/FROM \(SELECT STRAIGHT_JOIN p\.pmid FROM publication p JOIN publication_author pa ON pa\.pmid = p\.pmid JOIN scholar s ON s\.cwid = pa\.cwid WHERE p\.patent_family_count > 0 AND pa\.is_confirmed = 1 .*s\.div_code IN \(\?\).* GROUP BY p\.pmid\) ok JOIN publication_citing_document l ON l\.pmid = ok\.pmid/);
     expect(text).toContain("AND (pa.is_last = 1)");
     expect(values).toEqual(expect.arrayContaining(["N5", "N2", "full_time_faculty", "abc1001", 2015, "front"]));
     // The facet's own selection is not in the query.
     expect(text).not.toContain("JSON_CONTAINS");
     expect(values).not.toContain("Example Biotech");
-    // Someone with no unit: nothing to count.
+    // No unit filter: every unit.
     h.queryRaw.mockClear();
-    await loadAssigneeCounts({ ...parse(), scope: [] });
-    expect(call(0).text).toContain("AND 1 = 0");
+    await loadAssigneeCounts({ ...parse() });
+    expect(call(0).text).not.toMatch(/1 = 0|div_code/);
   });
 
-  it("the download route pins the same scope and refuses a viewer with no unit", async () => {
+  it("the download route is open to every unit and still refuses someone who cannot open the report", async () => {
     const url = "http://localhost/api/edit/reports/patent-citations?unit=dept:N2&cfrom=2015";
     h.session.mockResolvedValue(null);
     expect((await GET(new Request(url))).status).toBe(401);
@@ -432,6 +461,7 @@ describe("scope narrowing", () => {
     expect(h.queryRaw).not.toHaveBeenCalled();
 
     h.manageable.mockResolvedValue(units({ divisions: [{ code: "N5" }] }));
+    const people = { n: 1 };
     h.queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
       const text = strings.join("?");
       if (text.includes("MAX(x.inventions) AS inventions")) return [{ pmid: "111", year: 2001, inventions: 2, latest: 2020 }];
@@ -439,7 +469,7 @@ describe("scope narrowing", () => {
         return [{ dedup_key: "15000001", papers: 1, docs: 2, rep: rep(false, 2020, 7) }];
       }
       if (text.includes("COUNT(*) AS papers")) {
-        return [{ cwid: "abc1001", preferred_name: "Example Person", primary_department: null, role_category: null, primary_org_code: null, papers: 1 }];
+        return Array.from({ length: people.n }, (_, i) => ({ cwid: `abc${1001 + i}`, preferred_name: `Example Person ${i}`, primary_department: null, role_category: null, primary_org_code: null, papers: 1 }));
       }
       return [];
     });
@@ -448,15 +478,46 @@ describe("scope narrowing", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="Patent citations \d{4}-\d{2}-\d{2}\.xlsx"$/);
     // Counts (4), then authors and everyone's inventions; the patent facts by id.
-    expectEveryQueryScoped({ scoped: 6, patentFactsOnly: 1 });
+    expect(calls()).toHaveLength(7);
+    // The URL's department is the only unit: the viewer's division is in no query.
+    for (const c of calls()) {
+      expect(c.text, c.text).not.toContain("s.div_code IN");
+      expect(c.values, c.text).not.toContain("N5");
+    }
+    expect(calls().filter((c) => c.values.includes("N2"))).toHaveLength(5);
     // The Publications sheet's latest year comes from the links.
     expect(calls().some((c) => c.text.includes("MAX(x.latest) AS latest"))).toBe(true);
+
+    // The People sheet: everyone inside the viewer's own unit, the 50-scholar cap beyond it.
+    people.n = SCHOLAR_EXPORT_CAP + 1;
+    const sheet = async (qs: string) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await (await GET(new Request(`http://localhost/api/edit/reports/patent-citations?${qs}`))).arrayBuffer());
+      const criteria = Object.fromEntries(
+        wb.getWorksheet("Criteria")!.getSheetValues().slice(2).map((r) => (r as unknown[]).slice(1, 3)),
+      );
+      return { rows: wb.getWorksheet("People")!.rowCount, note: String(criteria["People sheet"]) };
+    };
+    const wide = await sheet("unit=dept:N2");
+    expect(wide.rows).toBe(1);
+    expect(wide.note).toMatch(/^Left out: 51 people is more than the 50 a download may list beyond the units you administer\./);
+    expect((await sheet("basis=cy")).rows).toBe(1);
+    const own = await sheet("unit=div:N5");
+    expect(own.rows).toBe(people.n + 1);
+    expect(own.note).toContain("Lists all 51 people");
+    h.session.mockResolvedValue(SUPER);
+    expect((await sheet("basis=cy")).rows).toBe(people.n + 1);
   });
 
-  it("the scope is a chip that cannot be removed, and a Criteria row", async () => {
-    const p = await scoped("cfrom=2015&cto=2020&assignee=Example+Biotech&where=front&from=2001");
+  it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", async () => {
+    const p = filtered("cfrom=2015&cto=2020&assignee=Example+Biotech&where=front&from=2001");
     const chips = patentCitationChips(p, new Map([["div:N5", "Division of Examples"]]));
-    expect(chips[0]).toEqual({ group: "Unit", value: "Division of Examples", removeQuery: null });
+    expect(chips[0]).toEqual({
+      group: "Org unit",
+      value: "Division of Examples",
+      // Not bare: removing the unit does not land the viewer on their units again.
+      removeQuery: "assignee=Example+Biotech&where=front&basis=cy&from=2001&cfrom=2015&cto=2020",
+    });
     expect(chips.slice(1).map((c) => `${c.group}: ${c.value}`)).toEqual([
       "Published: 2001 or later",
       "Patent year: 2015 to 2020",
@@ -467,14 +528,15 @@ describe("scope narrowing", () => {
     expect(chips[4].removeQuery).not.toContain("where=");
     const criteria = new Map(describePatentCitationCriteria(p, new Date("2026-11-26T12:00:00Z"), new Map([["div:N5", "Division of Examples"]])));
     expect(criteria.get("Report")).toBe("25. Patent citations");
-    expect(criteria.get("Access")).toBe("Limited to the units you administer: Division of Examples");
+    expect(criteria.has("Access")).toBe(false);
+    expect(criteria.get("Department / division / center / institution")).toBe("Division of Examples");
     expect(criteria.get("Patent year granted or published")).toBe("2015 to 2020");
     expect(criteria.get("Assignee")).toBe("Example Biotech");
     expect(criteria.get("Where cited")).toBe("Front page");
     expect(criteria.get("Publication years")).toBe("2001 or later");
-    expect(describePatentCitationCriteria({ ...parse(), scope: null }, new Date(0))).toEqual(
+    expect(describePatentCitationCriteria({ ...parse() }, new Date(0))).toEqual(
       expect.arrayContaining([
-        ["Access", "All units"],
+        ["Department / division / center / institution", "All"],
         ["Publication years", "All"],
         ["Patent year granted or published", "All"],
         ["Assignee", "All"],
@@ -485,7 +547,7 @@ describe("scope narrowing", () => {
 });
 
 describe("inventions: patent documents grouped by family", () => {
-  const P = { ...parse(), scope: null };
+  const P = { ...parse() };
   const docRow = (id: number, over: Record<string, unknown> = {}) => ({
     id,
     title: `Example composition ${id}`,
@@ -640,7 +702,7 @@ describe("inventions: patent documents grouped by family", () => {
       { name: "Example Biotech, Inc.", inventions: 12n },
       { name: null, inventions: 1n },
     ]);
-    const p = { ...parse("assignee=Example+Biotech%2C+Inc."), scope: null };
+    const p = { ...parse("assignee=Example+Biotech%2C+Inc.") };
     expect(await loadAssigneeCounts(p)).toEqual([{ name: "Example Biotech, Inc.", inventions: 12 }]);
     expect(call(0).text).toContain("JSON_TABLE(d.details, '$.assignees[*]'");
     expect(call(0).text).toContain("COUNT(DISTINCT d.dedup_key) AS inventions");
@@ -653,7 +715,7 @@ describe("inventions: patent documents grouped by family", () => {
 });
 
 describe("the workbook", () => {
-  const P = { ...parse("cfrom=2015"), scope: null };
+  const P = { ...parse("cfrom=2015") };
   const person = (i: number): PatentPersonRow => ({
     cwid: `abc${String(1000 + i)}`,
     name: `Example Person ${i}`,

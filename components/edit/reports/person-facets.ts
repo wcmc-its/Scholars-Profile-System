@@ -6,8 +6,8 @@
  *   - departments in the facet's order, then every division by count;
  *   - a memberless center can only return zero, so it is hidden unless
  *     already selected;
- *   - a selected value no option carries (renamed, retired, hand-typed, or
- *     outside the viewer's units) still lists in its group, ticked, with a
+ *   - a selected value no option carries (renamed, retired, hand-typed)
+ *     still lists in its group, ticked, with a
  *     count of 0, so the next submit keeps it and it can be unticked. Centers
  *     and institutions by prefix; any other unit under departments.
  *
@@ -36,24 +36,17 @@ export function personFacetOptions(
   selected: { types: readonly string[]; units: readonly string[] },
   labels: ReadonlyMap<string, string>,
   {
-    allowed = () => true,
     typeLabel = (t) => t,
   }: {
-    /** A unit the viewer may filter by (report 27's unit administrators get
-     *  only theirs; a department's divisions ride along). Default: every one. */
-    allowed?: (unit: string) => boolean;
     /** The label of a selected person type no active scholar holds. */
     typeLabel?: (type: string) => string;
   } = {},
 ): PersonFacetOptions {
-  const departments = facets.departments.filter((d) => allowed(d.value));
-  const divisions = facets.departments
-    .flatMap((d) => d.divisions.filter((v) => allowed(d.value) || allowed(v.value)))
+  const { departments, institutions } = facets;
+  const divisions = departments
+    .flatMap((d) => d.divisions)
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  const centers = facets.centers.filter(
-    (c) => allowed(c.value) && (c.count > 0 || selected.units.includes(c.value)),
-  );
-  const institutions = facets.institutions.filter((i) => allowed(i.value));
+  const centers = facets.centers.filter((c) => c.count > 0 || selected.units.includes(c.value));
   const known = new Set(
     [...departments, ...divisions, ...centers, ...institutions].map((o) => o.value),
   );

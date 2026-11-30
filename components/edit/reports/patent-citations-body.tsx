@@ -74,7 +74,6 @@ import {
   patentHolder,
   patentYearLabel,
   relatedPatentsLabel,
-  resolvePatentCitationParams,
   WHERE_CITED_LABEL,
   WHERE_LABEL,
   withInventionDetails,
@@ -287,17 +286,13 @@ function PeopleTable({
 }
 
 export async function renderPatentCitationsReport({
-  session,
   searchParams,
   basePath,
 }: AdminReportProps): Promise<ReportRender> {
-  // The page gate (`canViewPatentCitationsReport`) already refused; these are the backstop.
+  // The page gate (`canViewPatentCitationsReport`) is the access check; this
+  // only repeats its flag half.
   if (!isPatentCitationsReportEnabled()) notFound();
-  const params = await resolvePatentCitationParams(
-    parsePatentCitationParams(toSearchParams(searchParams)),
-    session,
-  );
-  if (params.scope !== null && params.scope.length === 0) notFound();
+  const params = parsePatentCitationParams(toSearchParams(searchParams));
   const { view } = params;
   const offset = (params.page - 1) * PATENT_PAGE_SIZE;
   const [facets, data, policy] = await Promise.all([
@@ -307,7 +302,7 @@ export async function renderPatentCitationsReport({
     reportMetaFor("24"),
   ]);
   const onPage = <T,>(rows: readonly T[]) => rows.slice(offset, offset + PATENT_PAGE_SIZE);
-  // Details for this page's rows only; each loader tests the scope again.
+  // Details for this page's rows only; each loader tests the filters again.
   const people = view === "people" ? onPage(data.people) : [];
   const [pubs, inventions, personInventions] = await Promise.all([
     view === "publications" ? withPublicationDetails(params, onPage(data.pubs), { inventions: true }) : [],
@@ -340,7 +335,10 @@ export async function renderPatentCitationsReport({
       }),
       bibliometrics(cwid),
     );
-  const resetHref = isPatentCitationDefault(params) ? null : view === "publications" ? basePath : href(`view=${view}`);
+  // Never the bare URL: that is a first visit, which lands a unit
+  // administrator on their own units (`patentCitationLanding`). An explicit `view` is the
+  // report's defaults over every unit, so Reset does not bounce back.
+  const resetHref = isPatentCitationDefault(params) ? null : href(`view=${view}`);
   const patentYear = yearSpan(params.cfrom, params.cto);
   const assigneeOptions = [
     ...data.assigneeOptions.map((a) => ({ value: a.name, label: a.name, count: a.inventions })),
@@ -480,7 +478,7 @@ export async function renderPatentCitationsReport({
         in a US patent ·{" "}
         {dot([
           published ? `published ${published}` : "any publication year",
-          params.scope === null ? "all units" : params.scope.map((u) => labels.get(u) ?? u).join("; "),
+          params.units.length === 0 ? "all units" : params.units.map((u) => labels.get(u) ?? u).join("; "),
           patentYear && `patents granted or published ${patentYear}`,
           params.assignees.length > 0 && `assignee ${summarize(params.assignees)}`,
           params.where !== "any" && WHERE_CITED_LABEL[params.where],
@@ -516,7 +514,7 @@ export async function renderPatentCitationsReport({
           <div className="flex min-w-0 flex-col gap-4 text-sm">
             <div className="lg:hidden">
               <FiltersSheet
-                activeCount={chips.filter((c) => c.removeQuery !== null).length}
+                activeCount={chips.length}
                 testId="patent-citations-filters-sheet-trigger"
               >
                 {rail}
@@ -527,7 +525,7 @@ export async function renderPatentCitationsReport({
                 group: c.group,
                 value: c.value,
                 mono: c.mono,
-                removeHref: c.removeQuery === null ? null : href(c.removeQuery),
+                removeHref: href(c.removeQuery),
               }))}
               testId="patent-citations-chips"
             />

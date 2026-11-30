@@ -18,7 +18,6 @@ const h = vi.hoisted(() => ({
   pubs: vi.fn(),
   inventions: vi.fn(),
   personInventions: vi.fn(),
-  scope: { value: null as string[] | null },
   access: vi.fn(),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
@@ -38,7 +37,6 @@ vi.mock("@/lib/edit/report-meta", async (actual) => ({
 }));
 vi.mock("@/lib/edit/patent-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/patent-citations-report")>()),
-  resolvePatentCitationParams: async (p: object) => ({ ...p, scope: h.scope.value }),
   loadPatentCitations: h.citations,
   withPublicationDetails: h.pubs,
   withInventionDetails: h.inventions,
@@ -193,7 +191,6 @@ beforeEach(() => {
   h.footers.clear();
   h.access.mockReset().mockResolvedValue(new Set());
   vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
-  h.scope.value = null;
   h.citations.mockReset().mockResolvedValue(data());
   h.pubs.mockReset().mockResolvedValue([PUB]);
   h.inventions.mockReset().mockResolvedValue([INVENTION]);
@@ -203,12 +200,6 @@ beforeEach(() => {
 describe("report 25 page", () => {
   it("flag off: the body is not found, and loads nothing", async () => {
     vi.stubEnv("PATENT_CITATIONS_REPORT", "off");
-    await expect(page()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
-    expect(h.citations).not.toHaveBeenCalled();
-  });
-
-  it("a viewer with no unit is not found", async () => {
-    h.scope.value = [];
     await expect(page()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
     expect(h.citations).not.toHaveBeenCalled();
   });
@@ -227,9 +218,9 @@ describe("report 25 page", () => {
     expect(v.getByRole("link", { name: "Export spreadsheet" })).toBeTruthy();
     cleanup();
 
-    h.scope.value = ["dept:N1"];
     h.citations.mockResolvedValue(data({ pubTotal: 12, inventionTotal: 30 }));
     const narrowed = await page({
+      unit: "dept:N1",
       basis: "cy",
       from: "2001",
       cfrom: "2015",
@@ -245,17 +236,23 @@ describe("report 25 page", () => {
     );
     // The search stays on the page: the download is the filters, not the search box.
     expect(narrowed.getByTestId("patent-citations-download").getAttribute("href")).not.toContain("q=");
-    // The viewer's unit shows in the rail and as a chip with no remove button.
-    expect(narrowed.getAllByTestId("patent-citations-scope")[0].textContent).toBe("UnitDepartment of Examples");
+    // A unit is a filter like any other: no pinned block in the rail, and a chip that can be removed.
+    expect(narrowed.queryByTestId("patent-citations-scope")).toBeNull();
     const chips = within(narrowed.getByTestId("patent-citations-chips")).getAllByRole("listitem");
     expect(chips.map((c) => c.textContent)).toEqual([
-      "Unit:Department of Examples",
+      "Org unit:Department of Examples",
       "Published:2001 or later",
       "Patent year:2015 or later",
       "Assignee:Example Biotech, Inc.",
       "Where cited:Front page",
     ]);
-    expect(within(chips[0]).queryByRole("link")).toBeNull();
+    const removeUnit = within(chips[0]).getByRole("link").getAttribute("href")!;
+    expect(queryOf(removeUnit).getAll("unit")).toEqual([]);
+    // Not the bare URL, which would land a unit administrator on their units again.
+    expect(queryOf(removeUnit).get("basis")).toBe("cy");
+    // Reset to defaults: an explicit view, never the bare report URL.
+    const reset = within(narrowed.getAllByTestId("patent-citations-rail")[0]).getByRole("link", { name: "Reset to defaults" });
+    expect(reset.getAttribute("href")).toMatch(/\?view=publications$/);
     expect(within(chips[3]).getByRole("link").getAttribute("aria-label")).toBe("Remove Assignee: Example Biotech, Inc.");
   });
 

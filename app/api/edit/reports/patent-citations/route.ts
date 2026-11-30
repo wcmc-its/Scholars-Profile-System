@@ -2,17 +2,18 @@
  * GET /api/edit/reports/patent-citations — report 25 (Patent citations) as an
  * `.xlsx`: Publications (the first `PATENT_LIST_CAP` in the chosen order),
  * Inventions (the first `PATENT_INVENTIONS_CAP`), People, Criteria. Same query
- * string as the page (`parsePatentCitationParams`), same narrowing:
- * `resolvePatentCitationParams` pins the viewer's units from the session, so a
- * `unit` in the URL can only narrow within them.
- * `PATENT_CITATIONS_REPORT` off → 404 · no session → 401 · no unit to see →
- * 403. `no-store`.
+ * string as the page (`parsePatentCitationParams`), and like the page open to
+ * every unit: the viewer's units restrict nothing here but the People sheet.
+ * `PATENT_CITATIONS_REPORT` off → 404 · no session → 401 · not someone who can
+ * open the report → 403. `no-store`.
  *
  * The People sheet lists every matching person, under report 24's decided,
  * named exception to the 50-scholar export cap (`SCHOLAR_EXPORT_CAP`,
  * `lib/api/export-scholars.ts`), which stays as it is for every other export:
  * name, CWID, org unit, person type, primary institution and counts, no
- * contact details.
+ * contact details. The exception stays as wide as it was decided
+ * (`withholdPeopleSheet`): for a unit administrator whose `unit` selection is
+ * not inside their own units, the sheet is withheld above the cap.
  */
 import { NextResponse } from "next/server";
 
@@ -27,11 +28,11 @@ import {
   parsePatentCitationParams,
   PATENT_INVENTIONS_CAP,
   PATENT_LIST_CAP,
-  resolvePatentCitationParams,
   withInventionDetails,
   withPublicationDetails,
 } from "@/lib/edit/patent-citations-report";
 import { unitLabels } from "@/lib/edit/person-filter";
+import { loadViewerUnits, unitsWithin, withholdPeopleSheet } from "@/lib/edit/policy-citations-report";
 
 export const dynamic = "force-dynamic";
 
@@ -39,11 +40,9 @@ export async function GET(request: Request) {
   if (!isPatentCitationsReportEnabled()) return new NextResponse("Not found", { status: 404 });
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
-  const params = await resolvePatentCitationParams(
-    parsePatentCitationParams(new URL(request.url).searchParams),
-    session,
-  );
-  if (params.scope !== null && params.scope.length === 0) return new NextResponse("Forbidden", { status: 403 });
+  const mine = await loadViewerUnits(session);
+  if (mine !== null && mine.length === 0) return new NextResponse("Forbidden", { status: 403 });
+  const params = parsePatentCitationParams(new URL(request.url).searchParams);
 
   const generatedAt = new Date();
   const data = await loadPatentCitations(params, { latest: true });
@@ -51,9 +50,7 @@ export async function GET(request: Request) {
     withPublicationDetails(params, data.pubs.slice(0, PATENT_LIST_CAP), { inventions: false }),
     withInventionDetails(params, data.inventions.slice(0, PATENT_INVENTIONS_CAP), { papers: false }),
     data.people.length > 0 ? loadPersonInventions(params, null) : new Map<string, number>(),
-    params.units.length > 0 || params.scope !== null
-      ? loadDataQualityFacets(db.read).then(unitLabels)
-      : undefined,
+    params.units.length > 0 ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
   ]);
   const buffer = await buildPatentCitationWorkbook(
     params,
@@ -66,6 +63,7 @@ export async function GET(request: Request) {
     },
     generatedAt,
     labels,
+    { withholdPeople: withholdPeopleSheet(mine, mine !== null && unitsWithin(mine, params.units), data.people.length) },
   );
   const filename = `Patent citations ${generatedAt.toISOString().slice(0, 10)}.xlsx`;
 

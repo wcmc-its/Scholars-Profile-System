@@ -40,6 +40,8 @@ const h = vi.hoisted(() => ({
   mockLoadPubsReport: vi.fn(),
   mockLoadMentoredReport: vi.fn(),
   mockLoadGradYears: vi.fn(),
+  mockCanView24: vi.fn(),
+  mockLanding24: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -111,7 +113,8 @@ vi.mock("@/lib/edit/mentored-publications-report", async (importOriginal) => {
 // Report 24's body hands back a `related` link (to report 25); its gate opens.
 vi.mock("@/lib/edit/policy-citations-report", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/edit/policy-citations-report")>()),
-  canViewPolicyCitationsReport: async () => true,
+  canViewPolicyCitationsReport: h.mockCanView24,
+  policyCitationLanding: h.mockLanding24,
 }));
 vi.mock("@/components/edit/reports/policy-citations-body", () => ({
   renderPolicyCitationsReport: async () => ({
@@ -216,6 +219,8 @@ beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
   h.mockGetEditSession.mockResolvedValue(OWNER);
+  h.mockCanView24.mockResolvedValue(true);
+  h.mockLanding24.mockResolvedValue(null);
   h.mockPartnerSession.mockResolvedValue(null);
   h.mockReportMetaFindMany.mockResolvedValue([]);
   h.mockResolveNumbered.mockResolvedValue({ code: "meyer", kind: "center" });
@@ -250,6 +255,58 @@ describe("/edit/reports/[report] — session", () => {
     expect(h.mockReportMetaFindMany).not.toHaveBeenCalled();
     expect(h.mockResolveNumbered).not.toHaveBeenCalled();
     expect(h.mockGetReportScopes).not.toHaveBeenCalled();
+  });
+
+  it("no session → the query string rides along, so a link into a report does not come back bare", async () => {
+    h.mockGetEditSession.mockResolvedValue(null);
+    await expect(page("policy-citations", { person: "abc1234", unit: ["dept:N1", "dept:N2"] })).rejects.toThrow(
+      `__REDIRECT__:/api/auth/saml/login?return=/edit/reports/policy-citations${encodeURIComponent("?person=abc1234&unit=dept%3AN1&unit=dept%3AN2")}`,
+    );
+    expect(h.mockReportMetaFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("/edit/reports/[report] — a bare first visit lands on the viewer's units (reports 24 to 27)", () => {
+  const SLUG = REPORT_META_DEFAULTS["24"].slug;
+  const LANDED = "unit=dept%3AN1&unit=inst%3AQ1&basis=cy";
+
+  it("the bare URL redirects to the report's landing, asked with the viewer's session", async () => {
+    h.mockLanding24.mockResolvedValue(LANDED);
+    await expect(page(SLUG)).rejects.toThrow(`__REDIRECT__:/edit/reports/${SLUG}?${LANDED}`);
+    expect(h.mockLanding24).toHaveBeenCalledWith(OWNER);
+    // The number form reaches it through the slug: bare stays bare.
+    await expect(page("24")).rejects.toThrow(`__REDIRECT__:/edit/reports/${SLUG}`);
+  });
+
+  it("any query string is taken as it is: the landing is never asked, and the report renders", async () => {
+    h.mockLanding24.mockResolvedValue(LANDED);
+    const queries: Record<string, string | string[]>[] = [
+      { view: "publications" },
+      { person: "abc1234", basis: "cy" },
+      { unit: ["dept:N1", "inst:Q1"], basis: "cy" },
+    ];
+    for (const q of queries) {
+      render((await page(SLUG, q)) as React.ReactElement);
+      expect(screen.getByTestId("body-24")).toBeTruthy();
+      cleanup();
+    }
+    expect(h.mockLanding24).not.toHaveBeenCalled();
+    expect(h.mockRedirect).not.toHaveBeenCalled();
+  });
+
+  it("a viewer with no units of their own (the landing answers null) gets the bare URL rendered", async () => {
+    render((await page(SLUG)) as React.ReactElement);
+    expect(screen.getByTestId("body-24")).toBeTruthy();
+    expect(h.mockLanding24).toHaveBeenCalledTimes(1);
+    expect(h.mockRedirect).not.toHaveBeenCalled();
+  });
+
+  it("the gate comes first: someone who cannot open the report gets a 404 and no landing", async () => {
+    h.mockCanView24.mockResolvedValue(false);
+    h.mockLanding24.mockResolvedValue(LANDED);
+    await expect(page(SLUG)).rejects.toThrow("__NOT_FOUND__");
+    expect(h.mockLanding24).not.toHaveBeenCalled();
+    expect(h.mockRedirect).not.toHaveBeenCalled();
   });
 });
 

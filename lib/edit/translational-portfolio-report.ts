@@ -54,6 +54,7 @@ import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import type { EditSession } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
 import {
+  articleCountDefaultUnits,
   canViewArticleCountReport,
   loadArticleList,
   NO_STAGE_LABEL,
@@ -320,6 +321,37 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
  *  not scope anything here (the page redirects it, the download ignores it). */
 export function parsePortfolioReportParams(sp: URLSearchParams): PortfolioParams {
   return { ...parsePortfolioParams(sp), cwid: null };
+}
+
+/**
+ * Where a bare first visit lands (the registry's `landing`, asked only for
+ * the report URL with no query string at all): the report's defaults narrowed
+ * to the units the viewer administers, as a query string, or null to render
+ * the bare URL as it is (all of WCM). The report is open either way; this
+ * only picks the first view, as an ordinary filter the rail can clear.
+ *
+ * The viewer's units are report 8's default (`articleCountDefaultUnits`:
+ * direct grants on departments, divisions, centers and institutions; none for
+ * a superuser, a comms steward or someone who holds the report by name).
+ * This report holds institutions apart: `unit` (OR-ed) AND `inst` (OR-ed). So
+ * the viewer's units are one filter state when they are all departments,
+ * divisions and centers (`unit`), or all institutions (`inst`, however
+ * many). A viewer with both has no filter state that means "any of mine" (the
+ * two would be AND-ed): they land on all of WCM, not on a narrower view. So
+ * does a value the parser would drop.
+ */
+export async function portfolioLanding(
+  session: Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">,
+): Promise<string | null> {
+  const mine = await articleCountDefaultUnits(session);
+  const insts = mine.filter((u) => u.startsWith("inst:")).map((u) => u.slice(5));
+  const units = mine.filter((u) => !u.startsWith("inst:"));
+  if (mine.length === 0 || (units.length > 0 && insts.length > 0)) return null;
+  // The unit page's own default tab, not all-of-WCM's (`by` is view state).
+  const by = defaultUnitTab({ units, areas: [] });
+  const qs = portfolioQueryString({ ...parsePortfolioReportParams(new URLSearchParams()), units, insts, by });
+  const got = parsePortfolioReportParams(new URLSearchParams(qs));
+  return got.units.length === units.length && got.insts.length === insts.length ? qs : null;
 }
 
 /** The canonical query string: every selection, so a view round-trips. */

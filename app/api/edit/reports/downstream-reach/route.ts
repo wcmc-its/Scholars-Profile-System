@@ -4,10 +4,11 @@
  * Citing documents (the first `REACH_DOCS_CAP`; a note and no rows when the
  * selection is wider than `REACH_DOCS_PAPER_CEILING` cited papers, in which
  * case the grouped query is not run), People, Criteria. Same query
- * string as the page (`parseReachParams`), same narrowing: `resolveReachParams`
- * pins the viewer's units from the session, so a `unit` in the URL can only
- * narrow within them. `DOWNSTREAM_REACH_REPORT` off → 404, before the session
- * or any query is read · no session → 401 · no unit to see → 403. `no-store`.
+ * string as the page (`parseReachParams`), and like the page open to every
+ * unit: the viewer's units restrict nothing here but the People sheet.
+ * `DOWNSTREAM_REACH_REPORT` off → 404, before the session or any query is
+ * read · no session → 401 · not someone who can open the report → 403.
+ * `no-store`.
  *
  * The People sheet lists every matching person. This is a NAMED EXCEPTION to
  * the 50-scholar export cap (`SCHOLAR_EXPORT_CAP`, `lib/api/export-scholars.ts`),
@@ -17,7 +18,10 @@
  * of pointless otherwise."), extended to this report's People view by the
  * same owner on 2026-11-26 (downstream reach plan, decision 3). The People
  * sheet carries name, CWID, org unit, person type, primary institution and
- * counts, and no contact detail.
+ * counts, and no contact detail. The exception stays as wide as it was
+ * decided (`withholdPeopleSheet`): for a unit administrator whose selection
+ * is not inside their own units (`reachWithin`), the sheet is withheld above
+ * the cap, never truncated.
  */
 import { NextResponse } from "next/server";
 
@@ -33,11 +37,13 @@ import {
   parseReachParams,
   REACH_DOCS_CAP,
   REACH_LIST_CAP,
+  reachWithin,
   resolveReachParams,
   withReachDocDetails,
   withReachPublicationDetails,
 } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
+import { loadViewerUnits, withholdPeopleSheet } from "@/lib/edit/policy-citations-report";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +54,9 @@ export async function GET(request: Request) {
   const parsed = parseReachParams(new URL(request.url).searchParams);
   // `show=all` (the uncited toggle) adds the papers not cited to the Publications sheet.
   // The reviews-only group is never folded in the sheet, from whichever tab.
-  const params = await resolveReachParams({ ...parsed, showReviews: true }, session);
-  if (params.scope !== null && params.scope.length === 0) return new NextResponse("Forbidden", { status: 403 });
+  const mine = await loadViewerUnits(session);
+  if (mine !== null && mine.length === 0) return new NextResponse("Forbidden", { status: 403 });
+  const params = await resolveReachParams({ ...parsed, showReviews: true });
 
   const generatedAt = new Date();
   const data = await loadReach(params, {
@@ -60,7 +67,7 @@ export async function GET(request: Request) {
   const [pubs, docs, labels, areas, baseline] = await Promise.all([
     withReachPublicationDetails(params, data.pubs),
     withReachDocDetails(data.docs),
-    params.units.length > 0 || params.scope !== null ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
+    params.units.length > 0 || params.inst !== null ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
     params.areas.length > 0 ? loadReachAreas() : [],
     loadReachBaseline(params),
   ]);
@@ -78,6 +85,7 @@ export async function GET(request: Request) {
     generatedAt,
     labels,
     new Map(areas.map((a) => [a.id, a.label])),
+    { withholdPeople: withholdPeopleSheet(mine, mine !== null && reachWithin(mine, params), (data.people ?? []).length) },
   );
   const filename = `Downstream reach ${generatedAt.toISOString().slice(0, 10)}.xlsx`;
 

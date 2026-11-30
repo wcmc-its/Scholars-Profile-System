@@ -131,7 +131,7 @@ function RailGroup({ title, help, children }: { title: string; help: string; chi
 }
 
 /**
- * The filter rail: the viewer's units (when narrowed), then one GET
+ * The filter rail: one GET
  * `AutoSubmitForm` holding the report's own group (`citing`) and the "Papers"
  * group both reports share: publication year, org unit, person type, person,
  * author position, institution and centers.
@@ -172,18 +172,13 @@ export function CitationRail({
    *  is the note alone. */
   personSearch?: boolean;
 }) {
-  // A viewer narrowed to their units is offered only those (a department's
-  // divisions ride along): anything else could only return nothing.
-  const scope = params.scope === null ? null : new Set(params.scope);
-  const allowed = (v: string) => scope === null || scope.has(v);
-  const departments = facets.departments.filter((d) => allowed(d.value));
-  const divisions = facets.departments
-    .flatMap((d) => d.divisions.filter((v) => allowed(d.value) || allowed(v.value)))
+  // Every unit is offered, whoever the viewer is.
+  const { departments, centers, institutions } = facets;
+  const divisions = departments
+    .flatMap((d) => d.divisions)
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  const centers = facets.centers.filter((c) => allowed(c.value));
-  const institutions = facets.institutions.filter((i) => allowed(i.value));
-  // A selected unit no option carries (renamed, retired, hand-typed, outside
-  // the viewer's units) still lists in its group, ticked, so it can be unticked.
+  // A selected unit no option carries (renamed, retired, hand-typed) still
+  // lists in its group, ticked, so it can be unticked.
   const known = new Set([...departments, ...divisions, ...centers, ...institutions].map((o) => o.value));
   const groupOf = (u: string) =>
     u.startsWith("center:") ? "center" : u.startsWith("inst:") ? "inst" : "dept";
@@ -228,16 +223,6 @@ export function CitationRail({
       }
       testId={`${testId}-rail`}
     >
-      {scope !== null && (
-        <div className="border-apollo-rail-border border-t px-[18px] py-3" data-testid={`${testId}-scope`}>
-          <span className="text-muted-foreground block text-xs font-semibold tracking-[0.08em] uppercase">
-            Unit
-          </span>
-          <span className="mt-0.5 block text-sm">
-            {params.scope!.map((u) => labels.get(u) ?? u).join("; ")}
-          </span>
-        </div>
-      )}
       <AutoSubmitForm action={basePath} className="group" data-testid={`${testId}-filters`}>
         {hidden}
         <RailGroup title={citing.title} help={citing.help}>
