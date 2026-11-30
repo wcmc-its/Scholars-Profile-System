@@ -1651,10 +1651,9 @@ export class EtlStack extends Stack {
     //
     // Inspector suppression rules do NOT stop these events: each new image
     // digest creates fresh findings that are emitted as ACTIVE before the
-    // suppression applies. So the accepted npm-CLI-in-node-base-image findings
-    // (#3340) are excluded here by path instead. The $or keeps OS-package
-    // findings, which have no filePath; a bare anything-but would drop them.
-    // Remove the $or once the npm CLI is gone from BOTH the app and etl images.
+    // suppression applies. To accept a finding, exclude it in this pattern.
+    // (#3378 excluded the npm CLI path until #3340 removed npm from the app
+    // image; the etl image keeps npm, so its CRITICAL/HIGH findings alert.)
     if (env === "prod") {
       new events.Rule(this, "InspectorImageFindingRule", {
         ruleName: `sps-image-vulnerability-${env}`,
@@ -1673,10 +1672,6 @@ export class EtlStack extends Stack {
                 },
               },
             },
-            $or: [
-              { packageVulnerabilityDetails: { vulnerablePackages: { filePath: [{ "anything-but": { prefix: "/usr/local/lib/node_modules/npm/" } }] } } },
-              { packageVulnerabilityDetails: { vulnerablePackages: { filePath: [{ exists: false }] } } },
-            ],
           },
         },
         targets: [
