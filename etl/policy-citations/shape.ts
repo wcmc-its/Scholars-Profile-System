@@ -171,7 +171,8 @@ function typedLevel(t: PubmedTypes): Exclude<Level, "authority"> | null {
  *   - "workshop": workshop or symposium proceedings from any other issuer, or
  *     on PubMed, are not guidelines or policy. Not a citing document of any
  *     counted type. Except a workshop's clinical guideline (`CLINICAL_AIM`,
- *     `KEPT_WORKSHOPS`: the GOLD strategy, the hyperparathyroidism workshops).
+ *     `KEPT_WORKSHOPS`: the GOLD strategy, the hyperparathyroidism workshops,
+ *     the Atlanta acute pancreatitis classification, periviable birth).
  *   - "reporting": a reporting guideline or checklist (CONSORT, PRISMA, STROBE
  *     and the like) is not a clinical-practice guideline. Not a citing
  *     document of any counted type. Read only where the document would rank as
@@ -220,14 +221,22 @@ const SAYS_GUIDANCE = /\b(?:guidelines?|recommendations|consensus statements?)\b
 // ..." are proceedings. Over every PubMed guideline and consensus statement
 // with a workshop or symposium in its title (968, 2026-11-29), this and
 // KEPT_WORKSHOPS below keep the GOLD guideline and the four hyperparathyroidism
-// workshop papers the rule hit, and nothing else.
+// workshop papers the rule hit, and nothing else (two more are kept by name since 2026-11-30, below).
 const CLINICAL_AIM =
   /^(?:global strateg(?:y|ies) for (?:the )?|(?:the )?(?:medical |surgical )?)(?:diagnosis|management|treatment|prevention)\b/i;
 // Kept by name: the International Workshops on asymptomatic primary
 // hyperparathyroidism write that condition's guideline as a series of papers,
 // "proceedings of the Fourth International Workshop" each, and not every one
 // opens with its aim ("Current issues in the presentation of ...").
-const KEPT_WORKSHOPS = [/\bprimary hyperparathyroidism\b.*\binternational workshop\b/i];
+// Also kept (decided 2026-11-30, after the staging dry run): the Atlanta
+// symposium summary that set the clinical classification of acute
+// pancreatitis, and the periviable birth workshop summary that NICHD, SMFM,
+// AAP and ACOG issued as practice guidance.
+const KEPT_WORKSHOPS = [
+  /\bprimary hyperparathyroidism\b.*\binternational workshop\b/i,
+  /^a clinically based classification system for acute pancreatitis\b/i,
+  /^periviable birth: executive summary of a joint workshop\b/i,
+];
 
 /** Workshop or symposium proceedings (rule "workshop"), for any issuer but the National Academies. */
 export function isWorkshop(title: string): boolean {
