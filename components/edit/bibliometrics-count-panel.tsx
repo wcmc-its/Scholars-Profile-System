@@ -989,7 +989,11 @@ function ItemLine({ row }: { row: PortfolioItemRow }) {
       ) : (
         <span className="font-medium">{row.title}</span>
       )}
-      <div className="text-apollo-ink-2 text-[13px]">{row.meta}</div>
+      <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+        <span>{row.meta}</span>
+        {/* A grant's stage once it has one (spec L): never a "No stage" on every award while staging is pending. */}
+        {row.kind === "grant" && row.stage ? <span className={STAGE_TAG}>{row.stage.replace("-", "–")}</span> : null}
+      </div>
       {row.people ? <div className="text-[13px]">{row.people}</div> : null}
     </>
   );

@@ -313,7 +313,9 @@ describe("report 26's redesigned page", () => {
   });
 
   it("offers a grouped Sort by that keeps the page's state, with the selected-stages and staged-grants options disabled when they can't apply", async () => {
-    h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
+    // No grant in scope has a stage: Most staged grants waits (spec L).
+    const NO_GRANT_STAGES = { all: { T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 12 }, baseline: DATA.grantStages.baseline };
+    h.portfolio.mockResolvedValue({ ...DATA, grantStages: NO_GRANT_STAGES, scholars: { total: 1, rows: [scholar(1)] } });
     const { container } = await page({ ...SP, sort: "trials" });
     const form = within(container).getByTestId("portfolio-scholar-sort");
     expect(form.getAttribute("action")).toMatch(/#items$/);
@@ -325,6 +327,12 @@ describe("report 26's redesigned page", () => {
     expect((select.querySelector('option[value="selected"]') as HTMLOptionElement).disabled).toBe(true);
     expect([...select.options].find((o) => o.textContent?.startsWith("Most staged grants"))!.disabled).toBe(true);
     expect(container.textContent).toContain("the list still includes only scholars with 3 or more staged papers");
+    cleanup();
+    // A grant in scope has a stage: the option is live (spec L).
+    h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
+    const on = within((await page({ ...SP, sort: "sgrants" })).container).getByTestId("portfolio-scholar-sort").querySelector("select")!;
+    expect(on.value).toBe("sgrants");
+    expect([...on.options].find((o) => o.value === "sgrants")!.textContent).toBe("Most staged grants");
   });
 
   it("asks once for the whole page who may be opened, and offers no portfolio for a scholar outside it", async () => {

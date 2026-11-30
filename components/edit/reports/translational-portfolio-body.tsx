@@ -367,6 +367,8 @@ export async function renderTranslationalPortfolioReport({
   const leader = data.page.leader;
   const canOpen = await loadBibliometricsAccess([...data.scholars.rows.map((s) => s.cwid), ...(leader ? [leader.cwid] : [])]);
   const hasSel = p.stages.length > 0;
+  /** Spec L's switch: a grant in scope has a stage. */
+  const grantStaged = stagedTotal(data.grantStages.all) > 0;
   const total = countsTotal(data.all);
   const yearsLabel = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
 
@@ -801,6 +803,7 @@ export async function renderTranslationalPortfolioReport({
     selected: hasSel ? `most ${stagesLabel(p.stages)} papers first` : "most staged papers first",
     trials: `most clinical trials first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
     grants: `most grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
+    sgrants: `most staged grants first; the list still includes only scholars with ${MIN_SCHOLAR_ACTIVITIES} or more ${hasSel ? `${stagesLabel(p.stages)}` : "staged"} papers`,
     name: "by surname",
   }[p.sort];
   // Policy: a scholar list over the export cap is never printed (the spreadsheet omits it too).
@@ -1181,7 +1184,7 @@ export async function renderTranslationalPortfolioReport({
                   <Segmented
                     label="Show"
                     items={actItems({}, "#units").map((t) =>
-                      t.key === "grants" && stagedTotal(data.grantStages.all) === 0 && !t.on
+                      t.key === "grants" && !grantStaged && !t.on
                         ? { ...t, disabled: "Grant stages are on the way" }
                         : t,
                     )}
@@ -1459,9 +1462,13 @@ export async function renderTranslationalPortfolioReport({
                         <optgroup label="Other activity, counted separately">
                           <option value="trials">Most clinical trials</option>
                           <option value="grants">Most grants</option>
-                          <option value="" disabled>
-                            Most staged grants (when grants have stages)
-                          </option>
+                          {grantStaged ? (
+                            <option value="sgrants">Most staged grants</option>
+                          ) : (
+                            <option value="" disabled>
+                              Most staged grants (when grants have stages)
+                            </option>
+                          )}
                         </optgroup>
                         <optgroup label="Name">
                           <option value="name">Name</option>
@@ -1484,7 +1491,7 @@ export async function renderTranslationalPortfolioReport({
               {p.view === "grants" ? (
                 <ActivityList empty={`No grants${hasSel ? ` in ${stagesLabel(p.stages)}` : ""} were active in this scope, ${yearsLabel}.`} testId="portfolio-grants">
                   {data.grantList.rows.map((g) => (
-                    <GrantItem key={g.key} g={g} />
+                    <GrantItem key={g.key} g={g} staged={grantStaged} />
                   ))}
                 </ActivityList>
               ) : p.view === "trials" ? (
@@ -1850,7 +1857,8 @@ function ItemStage({ stage }: { stage: TranslationalStage | null }) {
   return <span>{stage ? <StageTag stage={stage} /> : <span className="text-muted-foreground text-xs">{NO_STAGE_LABEL}</span>}</span>;
 }
 
-function GrantItem({ g }: { g: PortfolioGrant & { names: Map<string, string> } }) {
+/** `staged`: a grant in scope has a stage (spec L); until then no grant shows a stage, not "No stage" on every one. */
+function GrantItem({ g, staged }: { g: PortfolioGrant & { names: Map<string, string> }; staged: boolean }) {
   return (
     <li className="border-apollo-border flex flex-col gap-1 border-t py-3.5 print:break-inside-avoid" data-testid="portfolio-grant">
       <span className="text-[13px] leading-[1.45] font-medium">{g.title}</span>
@@ -1862,7 +1870,7 @@ function GrantItem({ g }: { g: PortfolioGrant & { names: Map<string, string> } }
         </span>
       </span>
       <span className="text-xs">{investigators(g.people, g.names, true)}</span>
-      <ItemStage stage={g.stage} />
+      {staged && <ItemStage stage={g.stage} />}
     </li>
   );
 }

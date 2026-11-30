@@ -189,8 +189,9 @@ export function disabledUnitTabs(p: Pick<PortfolioParams, "units" | "areas">): U
 export const PORTFOLIO_VIEWS = ["scholars", "activities", "grants", "trials"] as const;
 
 /** The Scholars list's Sort by (spec J7). Trials and grants are their own
- *  options, never added to papers; "Most staged grants" waits for spec L. */
-export const SCHOLAR_SORTS = ["staged", "selected", "trials", "grants", "name"] as const;
+ *  options, never added to papers; "Most staged grants" (`sgrants`) is offered
+ *  once a grant in scope has a stage (spec L). */
+export const SCHOLAR_SORTS = ["staged", "selected", "trials", "grants", "sgrants", "name"] as const;
 export type ScholarSort = (typeof SCHOLAR_SORTS)[number];
 
 /** The unit table's column sorts (spec J6), largest first; with none, a stage
@@ -450,7 +451,12 @@ export function rankScholars(
   byCwid: ReadonlyMap<string, StageCounts>,
   stages: readonly TranslationalStage[],
   sort: ScholarSort = "staged",
-  by: { grants?: ReadonlyMap<string, number>; trials?: ReadonlyMap<string, number>; names?: ReadonlyMap<string, string> } = {},
+  by: {
+    grants?: ReadonlyMap<string, number>;
+    stagedGrants?: ReadonlyMap<string, number>;
+    trials?: ReadonlyMap<string, number>;
+    names?: ReadonlyMap<string, string>;
+  } = {},
 ): { cwid: string; n: number; counts: StageCounts }[] {
   const pick = stages.length > 0 ? stages : TRANSLATIONAL_STAGES;
   const staged = (c: StageCounts) => countsIn(c, TRANSLATIONAL_STAGES);
@@ -462,7 +468,7 @@ export function rankScholars(
     return rows.sort((a, b) => key(a.cwid).localeCompare(key(b.cwid)) || a.cwid.localeCompare(b.cwid));
   }
   const first = (r: (typeof rows)[number]) =>
-    sort === "selected" ? r.n : sort === "trials" ? (by.trials?.get(r.cwid) ?? 0) : sort === "grants" ? (by.grants?.get(r.cwid) ?? 0) : staged(r.counts);
+    sort === "selected" ? r.n : sort === "trials" ? (by.trials?.get(r.cwid) ?? 0) : sort === "grants" ? (by.grants?.get(r.cwid) ?? 0) : sort === "sgrants" ? (by.stagedGrants?.get(r.cwid) ?? 0) : staged(r.counts);
   return rows.sort((a, b) => first(b) - first(a) || staged(b.counts) - staged(a.counts) || a.cwid.localeCompare(b.cwid));
 }
 
@@ -1002,6 +1008,7 @@ export async function loadPortfolio(
   const grantsByUnit = stageTally(grants, (g) => unitKeys(g, p.by, memberships));
   const trialsByUnit = stageTally(trials, (t) => unitKeys(t, p.by, memberships));
   const grantsByCwid = tally(grants, peopleOf);
+  const stagedGrantsByCwid = tally(grants.filter((g) => g.stage !== null), peopleOf);
   const trialsByCwid = tally(trials, peopleOf);
 
   // The unit table.
@@ -1074,7 +1081,7 @@ export async function loadPortfolio(
     p.sort === "name" && (p.view === "scholars" || opts.forExport)
       ? new Map([...(await loadScholars(rankScholars(byCwid, p.stages).map((r) => r.cwid))).values()].map((s) => [s.cwid, s.name]))
       : undefined;
-  const ranked = rankScholars(byCwid, p.stages, p.sort, { grants: grantsByCwid, trials: trialsByCwid, names: sortNames });
+  const ranked = rankScholars(byCwid, p.stages, p.sort, { grants: grantsByCwid, stagedGrants: stagedGrantsByCwid, trials: trialsByCwid, names: sortNames });
   const pageCwids = opts.forExport
     ? ranked.length <= SCHOLAR_EXPORT_CAP
       ? ranked.map((r) => r.cwid)
@@ -1202,7 +1209,7 @@ export type PortfolioItemKind = (typeof PORTFOLIO_ITEM_KINDS)[number];
 /** One row of a side-panel list: what the panel draws, nothing more. */
 export type PortfolioItemRow =
   | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null }
-  | { kind: "grant"; id: string; title: string; meta: string; people: string }
+  | { kind: "grant"; id: string; title: string; meta: string; people: string; stage: TranslationalStage | null }
   | { kind: "trial"; id: string; title: string; meta: string; people: string; href: string | null };
 
 const span = (a: number | string, b: number | string | null) => `${a}–${b ?? ""}`;
@@ -1215,6 +1222,7 @@ export function grantItemRow(g: PortfolioGrant, people: string): PortfolioItemRo
     title: g.title,
     meta: [g.funder, g.awardNumber, span(g.start.slice(0, 4), g.end.slice(0, 4))].filter(Boolean).join(" · "),
     people,
+    stage: g.stage,
   };
 }
 

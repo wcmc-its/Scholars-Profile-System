@@ -43,6 +43,7 @@ import {
   STAGE_FILL,
   StageDefinitions,
   StageKey,
+  StageSwatch,
   selectionLabel,
   stageName,
   TipBody,
@@ -243,6 +244,8 @@ export async function ScholarPortfolioBody({
     `${base}?${scholarPortfolioQueryString({ ...p, page: 1, ...q })}${hash}`;
 
   const counts = stageCountsOf(data.papers);
+  /** Spec L's switch for this page: one of the scholar's awards has a stage. */
+  const grantsStaged = data.grants.some((g) => g.stage !== null);
   const total = countsTotal(counts);
   const yearsLabel = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
   const authorship = p.middle ? "Any author position" : "First or senior author";
@@ -775,7 +778,38 @@ export async function ScholarPortfolioBody({
               summary={
                 data.grants.length === 0
                   ? "No awards in these years."
-                  : `${data.grants.length.toLocaleString()} award${data.grants.length === 1 ? "" : "s"} · stages appear here when grant staging ships`
+                  : `${data.grants.length.toLocaleString()} award${data.grants.length === 1 ? "" : "s"}${grantsStaged ? "" : " · stages appear here when grant staging ships"}`
+              }
+              chips={
+                grantsStaged && (
+                  <span className="ml-2 inline-flex flex-wrap gap-1.5 align-middle" data-testid="scholar-portfolio-grant-stages">
+                    {STAGE_BUCKETS.map((k) => {
+                      const rows = data.grants.filter((g) => (g.stage ?? "none") === k);
+                      if (rows.length === 0) return null;
+                      return (
+                        <PanelCount
+                          key={k}
+                          n={rows.length}
+                          className="border-apollo-border inline-flex items-center gap-1 rounded-full border px-2 py-px text-xs no-underline"
+                          label={`${rows.length} ${code(k)} award${rows.length === 1 ? "" : "s"}`}
+                          testId={`scholar-portfolio-grant-stage-${k}`}
+                          spec={{
+                            key: `grants-${k}`,
+                            title: `${scholar.name}: ${code(k)} awards`,
+                            note: yearsLabel,
+                            kind: "items",
+                            n: rows.length,
+                            noun: ["award", "awards"],
+                            rows: rows.map((g) => grantItemRow(g, rolesOf(g, scholar.cwid).join(", "))),
+                          }}
+                        >
+                          <StageSwatch k={k} />
+                          {code(k)} {rows.length}
+                        </PanelCount>
+                      );
+                    })}
+                  </span>
+                )
               }
               note={`Awards active ${yearsLabel} where they are PI, Co-PI or subaward PI, from WCM sponsored research and NIH RePORTER records. Each award counts once, renewal years included.${p.areas.length > 0 ? " Under an area filter, only grants with a research area are listed." : ""}`}
               spec={{
@@ -787,7 +821,7 @@ export async function ScholarPortfolioBody({
               }}
             >
               {data.grants.map((g) => (
-                <GrantRow key={g.key} g={g} roles={rolesOf(g, scholar.cwid)} />
+                <GrantRow key={g.key} g={g} roles={rolesOf(g, scholar.cwid)} staged={grantsStaged} />
               ))}
             </ActivityFold>
             <ActivityFold
@@ -921,6 +955,7 @@ function PaperRow({
 function ActivityFold({
   id,
   summary,
+  chips,
   note,
   testId,
   spec,
@@ -928,6 +963,8 @@ function ActivityFold({
 }: {
   id?: string;
   summary: string;
+  /** Drawn after the summary: count chips that open their own lists (a grant's stages, spec L). */
+  chips?: React.ReactNode;
   note: string;
   testId: string;
   spec: Omit<Extract<PanelSpec, { kind: "items" }>, "n" | "note">;
@@ -936,7 +973,10 @@ function ActivityFold({
   return (
     <div id={id} className="border-apollo-border scroll-mt-24 border-t" data-testid={testId}>
       <p className={cn("m-0 flex items-baseline justify-between gap-3 py-3 text-sm", children.length === 0 && "text-muted-foreground")}>
-        <span className="min-w-0">{summary}</span>
+        <span className="min-w-0">
+          {summary}
+          {chips}
+        </span>
         {children.length > 0 && (
           <span className="shrink-0 text-[13px] print:hidden">
             <PanelCount n={children.length} display="Show list" label={`Show the list: ${summary}`} spec={{ ...spec, note, n: children.length }} testId={`${testId}-open`} />
@@ -968,7 +1008,8 @@ function ActivityStage({ stage }: { stage: TranslationalStage | null }) {
   );
 }
 
-function GrantRow({ g, roles }: { g: PortfolioGrant; roles: string[] }) {
+/** `staged`: one of the scholar's awards has a stage (spec L); until then none shows one. */
+function GrantRow({ g, roles, staged }: { g: PortfolioGrant; roles: string[]; staged: boolean }) {
   return (
     <li className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid" data-testid="scholar-portfolio-grant">
       <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
@@ -988,7 +1029,7 @@ function GrantRow({ g, roles }: { g: PortfolioGrant; roles: string[] }) {
           </>
         )}
       </span>
-      {/* ponytail: no grant stage until spec L switches grant stages on. */}
+      {staged && <ActivityStage stage={g.stage} />}
     </li>
   );
 }
