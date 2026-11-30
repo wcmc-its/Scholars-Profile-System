@@ -12,6 +12,15 @@
 # readability; Dependabot's docker ecosystem bumps the digest with a PR.
 FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS base
 WORKDIR /app
+# Security patches the pinned base lags on (Inspector). The Debian upgrade
+# pulls bookworm-security fixes (pam, zlib, libzstd, ...); unpinned on purpose
+# so every build gets the current point fixes. npm is pinned to the newest 11.x,
+# whose bundled undici/brace-expansion/ip-address clear the critical/high
+# findings in the npm 11.20.0 that node 26.13.1 ships.
+# ponytail: drop the npm line once the node base image bundles >= 11.21.3.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+  && rm -rf /var/lib/apt/lists/* \
+  && npm install -g npm@11.21.3 && npm cache clean --force
 
 # ---- Dependencies -----------------------------------------------------------
 # Installed against the lockfile in a cache-friendly layer. `npm ci` runs the
