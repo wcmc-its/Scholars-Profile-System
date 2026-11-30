@@ -60,8 +60,9 @@ import { SUMMARY_NO_MARKER } from "@/components/ui/caret";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
+import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
 import { REACH_TYPE_ORDER, reachTypeCount } from "@/lib/edit/downstream-reach-report";
-import { COUNTING_RULE, defaultYears, grantItemRow, trialItemRow } from "@/lib/edit/translational-portfolio-report";
+import { COUNTING_RULE, defaultYears, grantItemRow, parsePortfolioParams, trialItemRow } from "@/lib/edit/translational-portfolio-report";
 import {
   ACTIVITY_AREA_RULE,
   GRANT_RULE,
@@ -215,12 +216,28 @@ const ariaCounts = (c: StageCounts) => STAGE_BUCKETS.map((k) => `${code(k)} ${c[
 export async function ScholarPortfolioBody({
   scholar,
   searchParams,
+  session,
 }: {
   scholar: PortfolioScholarHead;
   searchParams: Record<string, string | string[] | undefined>;
+  /** For the reach line (spec K3): report 27's own gate. */
+  session: Parameters<typeof loadPortfolioReachTile>[1];
 }) {
   const p = parseScholarPortfolioParams(toSearchParams(searchParams));
-  const data = await loadScholarPortfolio(scholar.cwid, p);
+  const [data, reach] = await Promise.all([
+    loadScholarPortfolio(scholar.cwid, p),
+    // ponytail: first or senior author only (report 27's person filter); with
+    // every author position on, the line would count fewer papers than the page.
+    p.middle
+      ? null
+      : loadPortfolioReachTile(
+          { ...parsePortfolioParams(new URLSearchParams()), cwid: scholar.cwid, from: p.from, to: p.to, areas: p.areas },
+          session,
+        ).catch((err: unknown) => {
+          console.error("[translational-portfolio] reach line failed", err);
+          return null;
+        }),
+  ]);
   const base = scholarPortfolioPath(scholar.cwid);
   const href = (q: Partial<ScholarPortfolioParams>, hash = "") =>
     `${base}?${scholarPortfolioQueryString({ ...p, page: 1, ...q })}${hash}`;
@@ -526,6 +543,39 @@ export async function ScholarPortfolioBody({
               </span>
             )}
           </section>
+
+          {/* The reach line (spec K3), counted by report 27: did the early work go anywhere? */}
+          {reach && reach.total > 0 && (
+            <p className="text-muted-foreground -mt-2 text-sm" data-testid="scholar-portfolio-reach">
+              T0 and T1 papers cited by clinical studies, trials, guidelines or patents:{" "}
+              <HoverTooltip
+                wide
+                text={`${reach.cited} of ${reach.total} T0 and T1 papers cited downstream`}
+                body={
+                  <TipBody
+                    title="T0 and T1 cited downstream"
+                    lines={[
+                      `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 papers, first or senior author, ${yearsLabel}.`,
+                      "Counted as in the Downstream reach report; citing work by a paper's own authors is not counted.",
+                    ]}
+                    action="Click for the papers with their citing documents"
+                  />
+                }
+              >
+                <Link href={reach.citedHref} className={cn(LINK, "text-foreground font-semibold tabular-nums")} data-testid="scholar-portfolio-reach-cited">
+                  {reach.cited.toLocaleString()}
+                </Link>
+              </HoverTooltip>{" "}
+              of{" "}
+              <Link href={reach.totalHref} aria-label={`${reach.total.toLocaleString()} T0 and T1 papers, in the Downstream reach report`} className={cn(LINK, "tabular-nums")} data-testid="scholar-portfolio-reach-total">
+                {reach.total.toLocaleString()}
+              </Link>
+              <span aria-hidden> · </span>
+              <Link href={reach.openHref} className={LINK} data-testid="scholar-portfolio-reach-open">
+                Open in the Downstream reach report
+              </Link>
+            </p>
+          )}
 
           {/* Publications by year (spec K4): one row per year, oldest first, one square per paper. */}
           <section

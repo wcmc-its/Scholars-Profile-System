@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   access: vi.fn(),
   data: vi.fn(),
+  reach: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("__NOT_FOUND__");
   }),
@@ -48,6 +49,7 @@ vi.mock("@/lib/edit/translational-portfolio-report", async (actual) => ({
     areas: [],
   }),
 }));
+vi.mock("@/lib/edit/downstream-reach-entry", () => ({ loadPortfolioReachTile: h.reach }));
 vi.mock("@/lib/edit/translational-portfolio-scholar", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/translational-portfolio-scholar")>()),
   resolveScholarPortfolioAccess: h.access,
@@ -159,6 +161,7 @@ beforeEach(() => {
     scholar: SCHOLAR,
   });
   h.data.mockResolvedValue(DATA);
+  h.reach.mockResolvedValue(null);
 });
 afterEach(cleanup);
 
@@ -331,6 +334,26 @@ describe("the body", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("draws the reach line from report 27 for this scholar, years and areas, and not with every author position (K3)", async () => {
+    h.reach.mockResolvedValue({ cited: 9, total: 27, citedHref: "/r27?grp=reach", totalHref: "/r27?show=all", openHref: "/r27" });
+    const c = await open({ from: "2021", to: "2022", area: "area_a" });
+    const [want, session] = h.reach.mock.calls[0];
+    expect(want).toMatchObject({ cwid: "abc1234", from: 2021, to: 2022, areas: ["area_a"], units: [], stages: [] });
+    expect(session).toMatchObject({ cwid: "view001" });
+    const line = within(c).getByTestId("scholar-portfolio-reach");
+    expect(line.textContent).toBe(
+      "T0 and T1 papers cited by clinical studies, trials, guidelines or patents: 9 of 27 · Open in the Downstream reach report",
+    );
+    expect(within(line).getByTestId("scholar-portfolio-reach-cited").getAttribute("href")).toBe("/r27?grp=reach");
+    expect(within(line).getByTestId("scholar-portfolio-reach-total").getAttribute("href")).toBe("/r27?show=all");
+    expect(within(line).getByTestId("scholar-portfolio-reach-open").getAttribute("href")).toBe("/r27");
+    cleanup();
+    h.reach.mockClear();
+    const all = await open({ from: "2021", to: "2022", authorship: "all" });
+    expect(h.reach).not.toHaveBeenCalled();
+    expect(within(all).queryByTestId("scholar-portfolio-reach")).toBeNull();
   });
 
   it("pages the list 25 at a time", async () => {

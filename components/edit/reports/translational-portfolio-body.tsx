@@ -378,7 +378,6 @@ export async function renderTranslationalPortfolioReport({
   const unitNames = (prefixes: string[]) =>
     p.units.filter((u) => prefixes.some((x) => u.startsWith(x))).map((u) => choices.labels.get(u) ?? u);
   const years = Array.from({ length: 40 }, (_, i) => new Date().getUTCFullYear() - i);
-  const gapCount = data.areaCoverage.sized - data.areaCoverage.spanning;
   const peopleSummary = [unitName || "All of WCM", p.types.length > 0 ? summarize(p.types.map(typeLabel)) : null, p.insts.length > 0 ? instSummary : null]
     .filter(Boolean)
     .join(" · ");
@@ -845,79 +844,117 @@ export async function renderTranslationalPortfolioReport({
               />
             </div>
 
-            {/* Summary tiles: every number opens the list it counts. */}
-            <section id="portfolio-summary" aria-label="Summary" className="scroll-mt-32 grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3" data-testid="portfolio-tiles">
-              <Tile
-                label={hasSel ? `Publications in ${stagesLabel(p.stages)}, ${yearsLabel}` : `Publications, ${yearsLabel}`}
-                value={
-                  <Link href={href({ view: "activities" }, "#items")} className="hover:underline">
-                    {(hasSel ? countsIn(data.all, p.stages) : total).toLocaleString()}
-                  </Link>
-                }
-                sub={`${pct(stageAssignedShare(data.all))} have a stage`}
-              />
-              <Tile
-                label={`Grants, ${yearsLabel}`}
-                value={
-                  <Link href={href({ view: "grants", stages: [] }, "#items")} className="hover:underline" data-testid="portfolio-grants-total">
-                    {data.grants.toLocaleString()}
-                  </Link>
-                }
-                sub={`${p.areas.length > 0 ? "Only grants with a research area" : "Active in these years, as PI, Co-PI or subaward PI"}. ${pct(stageAssignedShare(data.grantStages.all))} have a stage.`}
-              />
-              <Tile
-                label={`Clinical trials, ${yearsLabel}`}
-                value={
-                  <Link href={href({ view: "trials", stages: [] }, "#items")} className="hover:underline" data-testid="portfolio-trials-total">
-                    {data.trials.toLocaleString()}
-                  </Link>
-                }
-                sub={`${pct(stageAssignedShare(data.trialStages.all))} have a stage, from their trial phase${p.areas.length > 0 ? ". Only trials with a research area" : ""}`}
-              />
-              {data.areaCoverage.sized > 0 && !disabledTabs.includes("area") && (
-              <Tile
-                label="Areas spanning T0 to T3–4"
-                value={
-                  <Link href={href({ by: "area", gaps: false, allRows: true }, "#units")} className="hover:underline">
-                    {data.areaCoverage.spanning} of {data.areaCoverage.sized}
-                  </Link>
-                }
-                sub={
-                  gapCount > 0 ? (
-                    <Link href={href({ by: "area", gaps: true, allRows: true }, "#units")} className={LINK}>
-                      See the {gapCount} with a gap
-                    </Link>
-                  ) : (
-                    `Research areas with ${MIN_AREA_SIZE} or more publications with a stage`
-                  )
-                }
-              />
-              )}
+            {/* Summary tiles (spec J3): each figure opens its list in the side panel. */}
+            <section id="portfolio-summary" aria-label="Summary" className="scroll-mt-32 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="portfolio-tiles">
+              {(
+                [
+                  {
+                    kind: "papers",
+                    label: hasSel ? `Publications in ${stagesLabel(p.stages)}` : "Publications",
+                    n: hasSel ? countsIn(data.all, p.stages) : total,
+                    noun: ["publication", "publications"],
+                    sub: `${pct(stageAssignedShare(data.all))} have a stage`,
+                    about: "Research articles with a WCM author in scope.",
+                    view: "activities",
+                  },
+                  {
+                    kind: "trials",
+                    label: "Clinical trials",
+                    n: data.trials,
+                    noun: ["clinical trial", "clinical trials"],
+                    sub: `${pct(stageAssignedShare(data.trialStages.all))} have a trial phase${p.areas.length > 0 ? ". Only trials with a research area" : ""}`,
+                    about: "Trials active in these years; a trial's stage comes from its trial phase.",
+                    view: "trials",
+                  },
+                  {
+                    kind: "grants",
+                    label: "Grants",
+                    n: data.grants,
+                    noun: ["grant", "grants"],
+                    // Spec L: "Stages coming" until a grant in scope has a stage.
+                    sub: `${stageAssignedShare(data.grantStages.all) > 0 ? `${pct(stageAssignedShare(data.grantStages.all))} have a stage` : "Stages coming"}${p.areas.length > 0 ? ". Only grants with a research area" : ""}`,
+                    about: "Active in these years, as PI, Co-PI or subaward PI.",
+                    view: "grants",
+                  },
+                ] as const
+              ).map((t) => (
+                <Tile
+                  key={t.kind}
+                  label={t.label}
+                  value={
+                    <HoverTooltip
+                      wide
+                      text={`${t.label}: ${t.n.toLocaleString()}`}
+                      body={<TipBody title={t.label} lines={[`${t.n.toLocaleString()} ${t.n === 1 ? t.noun[0] : t.noun[1]}, ${yearsLabel}`, t.about, t.sub]} action="Click for the list" />}
+                    >
+                      <PanelCount
+                        n={t.n}
+                        className="text-foreground"
+                        label={`${t.n.toLocaleString()} ${t.n === 1 ? t.noun[0] : t.noun[1]}, ${yearsLabel}`}
+                        testId={`portfolio-tile-${t.kind}`}
+                        spec={{
+                          key: `tile-${t.kind}`,
+                          title: t.label,
+                          note: yearsLabel,
+                          kind: "items",
+                          n: t.n,
+                          noun: [t.noun[0], t.noun[1]],
+                          url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, ...(t.kind === "papers" ? {} : { stages: [] }) })}&kind=${t.kind}`,
+                          link: { href: href({ view: t.view, ...(t.kind === "papers" ? {} : { stages: [] }) }, "#items"), label: `Open the ${t.noun[1]} list` },
+                        }}
+                      />
+                    </HoverTooltip>
+                  }
+                  sub={t.sub}
+                />
+              ))}
               {reach && reach.total > 0 && (
                 <Tile
-                  label="T0 and T1 later cited by clinical studies"
+                  label="T0 and T1 cited downstream"
                   value={
-                    <>
-                      <Link
-                        href={reach.citedHref}
-                        aria-label={`${reach.cited.toLocaleString()} T0 and T1 publications cited by clinical studies, in the Downstream reach report`}
-                        className="text-apollo-slate hover:underline"
-                        data-testid="portfolio-reach-cited"
-                      >
-                        {reach.cited.toLocaleString()}
-                      </Link>{" "}
-                      of{" "}
-                      <Link
-                        href={reach.totalHref}
-                        aria-label={`${reach.total.toLocaleString()} T0 and T1 publications in scope, in the Downstream reach report`}
-                        className="text-apollo-slate hover:underline"
-                        data-testid="portfolio-reach-total"
-                      >
-                        {reach.total.toLocaleString()}
-                      </Link>
-                    </>
+                    <HoverTooltip
+                      wide
+                      text={`T0 and T1 cited downstream: ${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()}`}
+                      body={
+                        <TipBody
+                          title="T0 and T1 cited downstream"
+                          lines={[
+                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications (${pct((reach.cited / reach.total) * 100)}) are cited by clinical studies, trials, guidelines or patents.`,
+                            "Counted as in the Downstream reach report; citing work by a paper's own authors is not counted.",
+                          ]}
+                          action="Click for the list in the Downstream reach report"
+                        />
+                      }
+                    >
+                      <span>
+                        <Link
+                          href={reach.citedHref}
+                          aria-label={`${reach.cited.toLocaleString()} T0 and T1 publications cited downstream, in the Downstream reach report`}
+                          className="text-apollo-slate hover:underline"
+                          data-testid="portfolio-reach-cited"
+                        >
+                          {reach.cited.toLocaleString()}
+                        </Link>{" "}
+                        <span className="text-muted-foreground text-lg font-normal">
+                          of{" "}
+                          <Link
+                            href={reach.totalHref}
+                            aria-label={`${reach.total.toLocaleString()} T0 and T1 publications in scope, in the Downstream reach report`}
+                            className="text-apollo-slate hover:underline"
+                            data-testid="portfolio-reach-total"
+                          >
+                            {reach.total.toLocaleString()}
+                          </Link>{" "}
+                          ({pct((reach.cited / reach.total) * 100)})
+                        </span>
+                      </span>
+                    </HoverTooltip>
                   }
-                  sub="Clinical studies by a publication's own authors are not counted."
+                  sub={
+                    <Link href={reach.openHref} className={LINK} data-testid="portfolio-reach-open">
+                      Open in Downstream reach
+                    </Link>
+                  }
                 />
               )}
             </section>

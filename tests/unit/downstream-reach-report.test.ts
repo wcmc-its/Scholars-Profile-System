@@ -2561,15 +2561,16 @@ describe("the portfolio report's Downstream reach tile", () => {
       expect(await listLength(qsOf(t.totalHref)), `M ${qs}`).toBe(t.total);
       expect(t.cited).toBeLessThanOrEqual(t.total);
     }
-    // 101, 102, 109, 113 and 114 of the nine T0 and T1 papers of 2020 to 2024 in scope
-    // (103 is cited only by its authors' own article; 104, 108 and 111 by no clinical study).
-    expect(await tile("from=2020&to=2024")).toMatchObject({ cited: 5, total: 9 });
+    // Seven of the nine T0 and T1 papers of 2020 to 2024 in scope are in report 27's reach
+    // group (cited by a clinical study, trial, guideline or patent; 103 is cited only by its
+    // authors' own article). With clinical studies alone it was five.
+    expect(await tile("from=2020&to=2024")).toMatchObject({ cited: 7, total: 9 });
   });
 
-  it("the links carry the page's unit, years and area, stage T0 and T1, citing type clinical", async () => {
+  it("the links carry the page's unit, years and area, stage T0 and T1, every citing type (report 27's rule)", async () => {
     const t = (await tile("unit=dept:N1&area=area_a&from=2021&to=2023&stage=T2&by=area&view=scholars&page=3"))!;
-    const cited = parse(qsOf(t.citedHref));
-    expect(cited).toMatchObject({
+    const open = parse(qsOf(t.openHref));
+    expect(open).toMatchObject({
       units: ["dept:N1"],
       areas: ["area_a"],
       inst: null,
@@ -2577,7 +2578,7 @@ describe("the portfolio report's Downstream reach tile", () => {
       to: 2023,
       basis: "cy",
       stages: ["T0", "T1"],
-      ctypes: ["clinical"],
+      ctypes: [],
       people: [],
       positions: [],
       types: [],
@@ -2586,8 +2587,9 @@ describe("the portfolio report's Downstream reach tile", () => {
       showAll: false,
       page: 1,
     });
-    // M: the same filters, every publication in scope.
-    expect(parse(qsOf(t.totalHref))).toEqual({ ...cited, showAll: true });
+    // N: the same filters, the reach group. M: every publication in scope.
+    expect(parse(qsOf(t.citedHref))).toMatchObject({ ...open, grp: "reach", showReviews: false, sort: "reach" });
+    expect(parse(qsOf(t.totalHref))).toEqual({ ...open, showAll: true });
   });
 
   it("one scholar in scope is that scholar's first- or senior-author papers, as on the page", async () => {
@@ -2660,7 +2662,7 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(await listLength(qsOf(t.citedHref))).toBe(t.cited);
     expect(await listLength(qsOf(t.totalHref))).toBe(t.total);
     // N2's papers are Ben Sample's, and he is at INST2: the affiliation narrows nothing here.
-    expect(t).toEqual({ ...(await tile("unit=dept:N2&from=2020&to=2024"))!, citedHref: t.citedHref, totalHref: t.totalHref });
+    expect(t).toEqual({ ...(await tile("unit=dept:N2&from=2020&to=2024"))!, citedHref: t.citedHref, totalHref: t.totalHref, openHref: t.openHref });
     // Another institution: nobody in N2 is there.
     expect(await tile("unit=dept:N2&inst=INST1&from=2020&to=2024")).toMatchObject({ cited: 0, total: 0 });
   });
