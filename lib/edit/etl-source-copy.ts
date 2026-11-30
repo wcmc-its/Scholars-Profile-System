@@ -455,6 +455,37 @@ export const SOURCE_COPY: Readonly<Record<string, EtlSourceCopy>> = {
       "The weekly research-AI job that adds methods and tools from new publications. Stands behind Methods & Tools. Skipping a week with nothing new is normal; not running at all is not.",
     origin: "external", // ReCiterAI-run job, read from its own run ledger
   },
+  // The ReCiter-side cluster jobs, read from reciterdb's own run ledger.
+  "ReCiter-batch": {
+    label: "ReCiter: Nightly Publication Matching",
+    description:
+      "The nightly ReCiter job that finds and scores candidate publications for every scholar. When it stops, new publications stop reaching profiles and the review queue.",
+    origin: "external",
+  },
+  "ReCiterDB-nightly": {
+    label: "ReCiterDB: Nightly Rebuild",
+    description:
+      "The nightly job that rebuilds the publication database Scholars copies from. When it stops, Scholars reloads yesterday's publications. Finishing with a failed step still refreshes the core data; the step is named on this page.",
+    origin: "external",
+  },
+  "ReCiterDB-identity": {
+    label: "ReCiterDB: Identity Build",
+    description:
+      "The daily job that builds the list of people ReCiter matches publications to. When it stops, new people get no publication suggestions.",
+    origin: "external",
+  },
+  "ReCiterDB-web-seeds": {
+    label: "ReCiterDB: Cornell Web Page Crawl",
+    description:
+      "The weekly crawl of Cornell Ithaca people pages for publications. When it stops, newly listed publications on those pages are not picked up.",
+    origin: "external",
+  },
+  "ReCiterDB-cornell-sync": {
+    label: "ReCiterDB: Cornell People Sync",
+    description:
+      "The monthly job that adds Cornell Ithaca people to ReCiter. When it stops, newly arrived Cornell people are not matched to publications.",
+    origin: "external",
+  },
   "ReciterAI-spotlight-gate": {
     label: "Research AI: Spotlight Check",
     description:

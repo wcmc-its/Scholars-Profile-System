@@ -231,6 +231,7 @@ function cardPillLabel(row: EtlSourceRow, now: Date): string {
   if (row.state === "known-issue" && row.ack)
     return `Accepted until ${formatUntil(row.ack.until, now)}`;
   if (row.state === "up-to-date" && row.ackExpired) return "Acceptance lapsed";
+  if (row.state === "up-to-date" && row.errorMessage) return "Finished with errors";
   return STATE_LABEL[row.state];
 }
 
@@ -342,7 +343,18 @@ function Explanation({
     );
   }
 
-  return expired;
+  // Up to date, but the last run finished `partial`: say which steps failed.
+  return (
+    <>
+      {row.errorMessage && (
+        <>
+          <p className="m-0">The last run finished, but part of it failed.</p>
+          <p className={cn("m-0 break-words whitespace-pre-wrap", note)}>{row.errorMessage}</p>
+        </>
+      )}
+      {expired}
+    </>
+  );
 }
 
 /**
@@ -371,7 +383,9 @@ function Explanation({
  * nowhere.
  */
 function inAttentionSection(row: EtlSourceRow): boolean {
-  return needsAttention(row) || row.ackActive || row.ackExpired;
+  // A `partial` run is alive, so it is not counted as a failure, but its failed
+  // steps still have to be read.
+  return needsAttention(row) || row.ackActive || row.ackExpired || row.errorMessage !== null;
 }
 
 /** One row that needs reading, with everything a reader needs in one block. */
@@ -564,7 +578,12 @@ function StatusBody({
   // shows accepted rows as their own neutral segment — shown, never counted.
   const failing = attention.filter((r) => needsAttention(r) && r.state !== "late").length;
   const late = attention.filter((r) => needsAttention(r) && r.state === "late").length;
-  const accepted = attention.length - failing - late;
+  // Up to date, but the last run finished `partial`: read, not counted as a
+  // failure, and not "accepted" either, since nobody acknowledged it.
+  const partial = attention.filter(
+    (r) => !needsAttention(r) && !r.ackActive && !r.ackExpired,
+  ).length;
+  const accepted = attention.length - failing - late - partial;
   const segments: Segment[] = [
     {
       key: "failing",
@@ -584,6 +603,13 @@ function StatusBody({
       key: "accepted",
       n: accepted,
       label: accepted === 1 ? "known issue, accepted" : "known issues, accepted",
+      color: "bg-apollo-border-strong",
+      href: "#etl-status-attention",
+    },
+    {
+      key: "partial",
+      n: partial,
+      label: "finished with errors",
       color: "bg-apollo-border-strong",
       href: "#etl-status-attention",
     },
