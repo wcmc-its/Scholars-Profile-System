@@ -1193,7 +1193,23 @@ describe("BibliometricsTool", () => {
   // The Shared reach box was taken out, and no Within WCM line comes back in
   // its place (Paul, 2026-11-30).
   it("draws no Shared reach box and no Within WCM line under Downstream reach", async () => {
-    respondWithReach(REACH);
+    // What a server from before the removal sends (`reach.shared` set), so the
+    // test fails if the client still draws the box from a stale payload.
+    const OLD_ROW = {
+      cwid: "aaa9001",
+      name: "Colleague A",
+      orgUnit: null,
+      profileHref: null,
+      shared: 3,
+      groups: [],
+      reviews: null,
+      example: null,
+    };
+    const stale = {
+      ...REACH,
+      shared: { definition: "d", minShared: 1, rows: [OLD_ROW], tooWide: false, href: "/edit/reports/27?view=shared" },
+    } as unknown as ScholarReach;
+    respondWithReach(stale);
     render(<BibliometricsTool entityId="zzz9001" />);
     await screen.findByTestId("bibliometrics-impact");
     await waitFor(() => expect(reachRequests()).toBe(1));
