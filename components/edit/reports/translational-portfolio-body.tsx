@@ -517,15 +517,15 @@ export async function renderTranslationalPortfolioReport({
           </button>
         </div>
       </AutoSubmitForm>
-      <nav aria-label="On this page" className="border-apollo-rail-border bg-apollo-rail sticky bottom-0 flex flex-col gap-0.5 rounded-b-[var(--apollo-radius-card)] border-t px-3 pt-3 pb-3">
-        <span className={cn(EYEBROW, "mx-2 mb-2 tracking-[0.08em]")}>On this page</span>
+      <nav aria-label="On this page" className="border-apollo-rail-border bg-apollo-rail sticky bottom-0 flex flex-wrap items-center gap-x-0.5 gap-y-0 rounded-b-[var(--apollo-radius-card)] border-t px-3 py-2">
+        <span className={cn(EYEBROW, "mx-2 basis-full tracking-[0.08em]")}>On this page</span>
         {[
           ["#portfolio-summary", "Summary"],
           ["#activity", "Stage mix"],
-          ["#units", p.units.length > 0 ? "Inside this unit" : "By unit or research area"],
-          ["#items", "Scholars, publications, grants and trials"],
+          ["#units", p.units.length > 0 ? "Inside this unit" : "By unit or area"],
+          ["#items", "Lists"],
         ].map(([to, label]) => (
-          <a key={to} href={to} className="hover:bg-apollo-rail-hover text-apollo-ink-2 block rounded-md px-3 py-2 text-sm">
+          <a key={to} href={to} className="hover:bg-apollo-rail-hover text-apollo-ink-2 rounded-md px-2 py-1 text-[13px] whitespace-nowrap">
             {label}
           </a>
         ))}

@@ -443,20 +443,20 @@ export async function ScholarPortfolioBody({
       </AutoSubmitForm>
       <nav
         aria-label="On this page"
-        className="border-apollo-rail-border bg-apollo-rail sticky bottom-0 flex flex-col gap-0.5 rounded-b-[var(--apollo-radius-card)] border-t px-3 pt-3 pb-3"
+        className="border-apollo-rail-border bg-apollo-rail sticky bottom-0 flex flex-wrap items-center gap-x-0.5 gap-y-0 rounded-b-[var(--apollo-radius-card)] border-t px-3 py-2"
       >
-        <span className={cn(EYEBROW, "mx-2 mb-2 tracking-[0.08em]")}>On this page</span>
+        <span className={cn(EYEBROW, "mx-2 basis-full tracking-[0.08em]")}>On this page</span>
         {[
           ["#p-summary", "Stages"],
-          ["#p-time", "Publications by year"],
+          ["#p-time", "By year"],
           ["#p-pubs", "Publications"],
-          ["#p-areas", "By research area"],
-          ["#funding", "Funding and clinical trials"],
+          ["#p-areas", "By area"],
+          ["#funding", "Funding and trials"],
         ].map(([to, label]) => (
           <a
             key={to}
             href={to}
-            className="hover:bg-apollo-rail-hover text-apollo-ink-2 block rounded-md px-3 py-2 text-sm"
+            className="hover:bg-apollo-rail-hover text-apollo-ink-2 rounded-md px-2 py-1 text-[13px] whitespace-nowrap"
           >
             {label}
           </a>
