@@ -6,7 +6,7 @@
  * are in `publication`, never a paper citing itself, each pair once. About
  * 3 million links have both ends in the ReCiter corpus; Scholars holds about
  * half of those papers, so expect 1 to 2 million links. Nothing reads the
- * table yet; the Connections view will.
+ * table yet.
  *
  * Reads go by cited PMID, 500 at a time, and all finish before the first
  * write. Writes only ever add: a link is inserted if new and left alone

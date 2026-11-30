@@ -8,10 +8,7 @@
  *
  * `part=reach` answers `{ reach }` instead: the tab's "Downstream reach"
  * block, or null unless `DOWNSTREAM_REACH_REPORT` is on and the viewer can
- * open report 27 for this scholar (`loadScholarReach`), with its Shared
- * reach box (`shared`) when report 27's Shared reach tab opens for this
- * scholar (`loadScholarSharedReach`, run beside it, so the block does not
- * wait twice). It is its own request
+ * open report 27 for this scholar (`loadScholarReach`). It is its own request
  * because it depends on the scholar alone: the tab does not wait for it, and a
  * filter change does not run it again. It is scoped to the viewer, so it is
  * not part of the report model or the Word document.
@@ -64,7 +61,7 @@ import { buildBibliometricsWorkbook, loadCitingDocRows } from "@/lib/edit/biblio
 import { patentReportHref } from "@/lib/edit/bibliometrics-patents";
 import { isTranslationalPortfolioReportEnabled } from "@/lib/edit/translational-portfolio-report";
 import { scholarPortfolioPath } from "@/lib/edit/translational-portfolio-scholar";
-import { loadScholarReach, loadScholarSharedReach } from "@/lib/edit/downstream-reach-entry";
+import { loadScholarReach } from "@/lib/edit/downstream-reach-entry";
 import { REACH_TYPES } from "@/lib/edit/downstream-reach-report";
 import { authorizeCvExport } from "@/lib/edit/overview-authz";
 import { type ProxyLookup } from "@/lib/edit/proxy-authz";
@@ -99,17 +96,12 @@ export async function GET(request: NextRequest): Promise<Response> {
   }
 
   if (params.get("part") === "reach") {
-    // A door into another report: its failure leaves the tab without the block,
-    // and the Shared reach box's failure leaves the block without that box.
-    const failed = (err: unknown) => {
+    // A door into another report: its failure leaves the tab without the block.
+    const reach = await loadScholarReach(targetCwid, session).catch((err: unknown) => {
       logEditFailure(PATH, err);
       return null;
-    };
-    const [reach, shared] = await Promise.all([
-      loadScholarReach(targetCwid, session).catch(failed),
-      loadScholarSharedReach(targetCwid, session).catch(failed),
-    ]);
-    return editOk({ reach: reach && shared ? { ...reach, shared } : reach });
+    });
+    return editOk({ reach });
   }
 
   if (params.get("part") === "citing") {
