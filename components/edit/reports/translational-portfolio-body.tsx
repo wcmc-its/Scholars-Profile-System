@@ -315,11 +315,12 @@ function MixBar({
         <span
           className={cn(
             "pointer-events-none absolute top-1/2 -translate-y-1/2 text-[11.5px] leading-4 font-bold whitespace-nowrap tabular-nums",
-            !inside && "rounded-r-sm bg-white px-1 shadow-sm",
+            // Inside, the label's own ground hides the notch where the two meet.
+            inside ? "rounded-sm px-0.5" : "rounded-r-sm bg-white px-1 shadow-sm",
           )}
           style={
             inside
-              ? { right: `calc(${100 - exSum}% + 6px)`, color: STAGE_FILL[last].ink }
+              ? { right: `calc(${100 - exSum}% + 6px)`, color: STAGE_FILL[last].ink, background: STAGE_FILL[last].bg }
               : exSum > 70
                 ? // No room after the pick: the flag sits on the pick's own end, not cut off by the bar.
                   { right: `${100 - exSum}%`, color: "#1f1f1d", borderLeft: `3px solid ${STAGE_FILL[last].bg}` }
@@ -513,7 +514,7 @@ export async function renderTranslationalPortfolioReport({
           </button>
         </div>
       </AutoSubmitForm>
-      <nav aria-label="On this page" className="border-apollo-rail-border flex flex-col gap-0.5 border-t px-3 pt-[18px] pb-6">
+      <nav aria-label="On this page" className="border-apollo-rail-border bg-apollo-rail sticky bottom-0 flex flex-col gap-0.5 rounded-b-[var(--apollo-radius-card)] border-t px-3 pt-3 pb-3">
         <span className={cn(EYEBROW, "mx-2 mb-2 tracking-[0.08em]")}>On this page</span>
         {[
           ["#portfolio-summary", "Summary"],
@@ -1018,7 +1019,13 @@ export async function renderTranslationalPortfolioReport({
             </div>
 
             {/* Summary tiles (spec J3): each figure opens its list in the side panel. */}
-            <section id="portfolio-summary" aria-label="Summary" className="grid scroll-mt-36 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="portfolio-tiles">
+            {/* The reach tile carries the most text; a wider column keeps the row short. */}
+            <section
+              id="portfolio-summary"
+              aria-label="Summary"
+              className={cn("grid scroll-mt-36 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3", reach && "lg:grid-cols-[1fr_1fr_1fr_1.6fr]")}
+              data-testid="portfolio-tiles"
+            >
               {(
                 [
                   {
