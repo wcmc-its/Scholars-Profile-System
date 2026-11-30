@@ -51,7 +51,7 @@ import {
   ScrollToHash,
 } from "@/components/edit/reports/translational-portfolio-client";
 import { AreaTerm } from "@/components/edit/reports/translational-portfolio-scholar-client";
-import { PubTitle } from "@/components/publication/pub-html";
+import { PubTitle, pubTitleAccessibleName } from "@/components/publication/pub-html";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
 import { SUMMARY_NO_MARKER } from "@/components/ui/caret";
@@ -758,7 +758,7 @@ export async function ScholarPortfolioBody({
 // hydrate fine, share one delegated tooltip if a scholar's page gets slow.
 function PaperSquare({ w, faded }: { w: ScholarPaper; faded: boolean }) {
   const k = w.stage ?? "none";
-  const title = w.title.replace(/<[^>]+>/g, "").trim().replace(/\.+$/, "");
+  const title = pubTitleAccessibleName(w.title).replace(/\.+$/, "");
   const meta = [w.journal, String(w.year)].filter(Boolean).join(" · ");
   return (
     <HoverTooltip text={`${title}. ${meta}. ${stageName(k)}`} body={<TipBody title={title} lines={[meta, stageName(k)]} action="Click to open the paper" />} wide>
