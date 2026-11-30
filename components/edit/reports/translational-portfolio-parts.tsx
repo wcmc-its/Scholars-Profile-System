@@ -303,11 +303,14 @@ export function PaperAreas({ areas, className }: { areas: { id: string; label: s
         </span>
       ))}
       {rest.length > 0 && (
-        <HoverTooltip text={rest.map((a) => a.label).join(" · ")} wide>
-          <span tabIndex={0} className="whitespace-nowrap" data-testid="paper-areas-more">
-            {" · "}+{rest.length} more
-          </span>
-        </HoverTooltip>
+        <>
+          {" · "}
+          <HoverTooltip text={rest.map((a) => a.label).join(" · ")} wide>
+            <span tabIndex={0} className="whitespace-nowrap" data-testid="paper-areas-more">
+              +{rest.length} more
+            </span>
+          </HoverTooltip>
+        </>
       )}
     </span>
   );
