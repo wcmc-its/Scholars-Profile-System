@@ -763,7 +763,7 @@ describe("EtlStack", () => {
             Statement: [
               Match.objectLike({
                 Effect: "Allow",
-                Action: "ses:SendEmail",
+                Action: ["ses:SendEmail", "ses:SendRawEmail"],
                 Resource: Match.arrayWith([Match.stringLikeRegexp(":configuration-set/scholars-mail-default$")]),
                 Condition: { StringEquals: { "ses:FromAddress": "no-reply@scholars-mail.weill.cornell.edu" } },
               }),

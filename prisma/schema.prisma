@@ -5679,3 +5679,26 @@ model TranslationalPortfolioPubArea {
   @@id([pmid, area])
   @@map("translational_portfolio_pub_area")
 }
+
+/// ORCID invitation emails sent by etl:orcid-campaign. A person gets one
+/// `invite` and at most one `reminder`; the unique key is what stops a second.
+/// No relation to `scholar`: later stages invite people who have no profile.
+model OrcidCampaignSend {
+  id           Int      @id @default(autoincrement())
+  cwid         String   @db.VarChar(32)
+  kind         String   @db.VarChar(16) // 'invite' | 'reminder'
+  variant      String   @db.VarChar(16) // 'confirm' (an iD was on file) | 'connect'
+  sentAt       DateTime @default(now()) @map("sent_at")
+  sesMessageId String   @map("ses_message_id") @db.VarChar(128)
+
+  @@unique([cwid, kind], map: "orcid_campaign_send_cwid_kind_key")
+  @@map("orcid_campaign_send")
+}
+
+/// People who asked not to get ORCID invitation emails (`/edit/orcid-emails`).
+model OrcidCampaignOptout {
+  cwid       String   @id @db.VarChar(32)
+  optedOutAt DateTime @default(now()) @map("opted_out_at")
+
+  @@map("orcid_campaign_optout")
+}
