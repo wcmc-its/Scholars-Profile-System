@@ -1918,7 +1918,7 @@ function ScholarRow({
         </span>
       </div>
       {hasWorks && (
-        <RowWorksPanel className="col-start-2 md:col-span-2">
+        <RowWorksPanel className="col-start-2 -col-end-1">
           {s.n > s.works.length && (
             <p className="text-muted-foreground m-0 pb-2 text-xs">
               Most recent {s.works.length} of {s.n.toLocaleString()}
