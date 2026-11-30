@@ -77,6 +77,7 @@ const DATA: PortfolioData = {
   activities: { total: 0, pmids: [] },
   grantList: { total: 0, rows: [] },
   trialList: { total: 0, rows: [] },
+  page: { state: { kind: "wcm" }, reference: null, leader: null, scholarCount: 0, overlap: [] },
 };
 const TILE: PortfolioReachTile = {
   cited: 1234,
@@ -225,7 +226,7 @@ describe("report 26's redesigned page", () => {
     h.portfolio.mockResolvedValue({ ...DATA, table: [row("a", { gaps: ["T3-4"], counts: { T0: 80, T1: 15, T2: 4, "T3-4": 1, none: 0 } })] });
     const { container } = await page({ ...SP, by: "area" });
     const table = within(container).getByTestId("portfolio-table");
-    const [, , , , , , , , last] = [...table.querySelectorAll("tbody tr")[0].children];
+    const [, , , , , , , , last] = [...table.querySelectorAll("tbody tr:not([data-testid^='portfolio-ref'])")[0].children];
     expect(last.textContent).toContain("Gap");
     expect(table.querySelector("tbody th")!.textContent).not.toContain("Gap");
     const people = within(table).getByRole("link", { name: "View 12 scholars in Area a" });
@@ -236,24 +237,26 @@ describe("report 26's redesigned page", () => {
     const ten = Array.from({ length: 10 }, (_, i) => row(String(i)));
     h.portfolio.mockResolvedValue({ ...DATA, table: ten });
     const short = await page();
-    expect(within(short.container).getByTestId("portfolio-table").querySelectorAll("tbody tr")).toHaveLength(9);
-    expect(within(short.container).getByTestId("portfolio-table-all").textContent).toBe("View all 10 departments");
+    const unitRows = "tbody tr:not([data-testid^='portfolio-ref'])";
+    expect(within(short.container).getByTestId("portfolio-table").querySelectorAll(unitRows)).toHaveLength(9);
+    // A department's page lists its divisions (spec M).
+    expect(within(short.container).getByTestId("portfolio-table-all").textContent).toBe("View all 10 divisions");
     cleanup();
     const full = await page({ ...SP, rows: "all" });
-    expect(within(full.container).getByTestId("portfolio-table").querySelectorAll("tbody tr")).toHaveLength(10);
+    expect(within(full.container).getByTestId("portfolio-table").querySelectorAll(unitRows)).toHaveLength(10);
   });
 
   it("draws a scholar's stages as columns, a dash for none, and a link to their portfolio page under the filters", async () => {
     h.portfolio.mockResolvedValue({ ...DATA, scholars: { total: 1, rows: [scholar(1)] } });
     h.access.mockResolvedValue(new Set(["abc1001"]));
-    const { container } = await page({ ...SP, area: "area_a", inst: "INST1", by: "area" });
+    const { container } = await page({ ...SP, area: "area_a", inst: "INST1", by: "dept" });
     const li = within(container).getByTestId("portfolio-scholar");
     expect(li.textContent).toContain("6 staged papers");
     expect(li.textContent).toMatch(/T0–T1–T21T3–45/);
     const link = within(li).getByRole("link", { name: "Translational portfolio for Example Person 1" });
     // Seeded from the report's years and area; the report's whole state rides in `r` for the way back.
     expect(link.getAttribute("href")).toBe(
-      `/edit/scholar/abc1001/translational-portfolio?from=2020&to=2021&area=area_a&r=${encodeURIComponent("unit=dept%3AN1&from=2020&to=2021&area=area_a&inst=INST1&by=area")}`,
+      `/edit/scholar/abc1001/translational-portfolio?from=2020&to=2021&area=area_a&r=${encodeURIComponent("unit=dept%3AN1&from=2020&to=2021&area=area_a&inst=INST1")}`,
     );
     expect(within(li).getByRole("link", { name: "Example Person 1" }).getAttribute("href")).toBe(link.getAttribute("href"));
     expect(within(li).getByRole("link", { name: "91" }).getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/91/");
@@ -660,5 +663,92 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
       .map((x) => x.getAttribute("data-testid"))
       .filter((t) => ["portfolio-rail-scholar", "portfolio-section-people", "portfolio-section-papers"].includes(t ?? ""));
     expect(order).toEqual(["portfolio-rail-scholar", "portfolio-section-people", "portfolio-section-papers"]);
+  });
+});
+
+describe("report 26's page states (spec M)", () => {
+  const REF = { pubs: { T0: 100, T1: 50, T2: 25, "T3-4": 25, none: 50 }, grants: { T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 900 }, trials: { T0: 0, T1: 3, T2: 6, "T3-4": 1, none: 10 } };
+  async function heading(searchParams: AdminReportProps["searchParams"]) {
+    const out = await renderTranslationalPortfolioReport({ n: "26", session: SESSION, searchParams, basePath: BASE });
+    return render(
+      <>
+        <div data-testid="h">{out.heading}</div>
+        <div data-testid="r">{out.related}</div>
+        {out.main}
+      </>,
+    ).container;
+  }
+
+  it("gives one department its own header, breadcrumb, leader, and the unit then all of WCM pinned over its divisions", async () => {
+    h.portfolio.mockResolvedValue({
+      ...DATA,
+      scholars: { total: 38, rows: [] },
+      page: { state: { kind: "unit", unit: "dept:N1", type: "dept" }, reference: REF, leader: { cwid: "lead001", name: "Example Chair", label: "Chair" }, scholarCount: 38, overlap: [] },
+    });
+    h.access.mockResolvedValue(new Set(["lead001"]));
+    const c = await heading(SP);
+    const head = within(c).getByTestId("portfolio-unit-heading");
+    expect(head.querySelector("h1")!.textContent).toBe("Department of Examples");
+    expect(head.textContent).toContain("Translational portfolio · Report 26");
+    expect(within(head).getByTestId("portfolio-unit-meta").textContent).toBe("Department · 38 scholars with 3 or more staged papers");
+    const lead = within(head).getByTestId("portfolio-unit-leader");
+    expect(lead.textContent).toContain("Chair");
+    expect(within(lead).getByRole("link", { name: "Example Chair" }).getAttribute("href")).toMatch(/^\/edit\/scholar\/lead001\/translational-portfolio\?/);
+    const crumb = within(c).getByTestId("portfolio-breadcrumb");
+    expect(within(crumb).getByRole("link", { name: "All of WCM" }).getAttribute("href")).toBe(`${BASE}?from=2020&to=2021`);
+    expect(crumb.querySelector('[aria-current="page"]')!.textContent).toBe("Department of Examples");
+    // The table: the unit, then all of WCM, then its divisions; Departments has nothing under it.
+    expect(within(c).getByRole("heading", { name: "By division" })).toBeTruthy();
+    expect(within(c).getByTestId("portfolio-ref-scope").textContent).toContain("Department of Examples");
+    const wcm = within(c).getByTestId("portfolio-ref-wcm");
+    expect(wcm.textContent).toContain("All of WCMFor comparison");
+    expect(within(wcm).getByRole("link", { name: "250 publications, All of WCM" }).getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&view=activities#items`);
+    const tabs = within(c).getByRole("navigation", { name: "Break down by" });
+    expect(within(tabs).getByText("Departments").getAttribute("aria-disabled")).toBe("true");
+    expect(within(tabs).getByRole("link", { name: "Divisions" }).getAttribute("aria-current")).toBe("page");
+    expect(within(c).queryByTestId("portfolio-small-unit")).toBeNull();
+  });
+
+  it("gives one research area its header, overlap chips, breadcrumb and Most active in; Research areas is off", async () => {
+    h.portfolio.mockResolvedValue({
+      ...DATA,
+      all: { T0: 10, T1: 5, T2: 3, "T3-4": 2, none: 5 },
+      scholars: { total: 4, rows: [] },
+      page: { state: { kind: "area", area: "area_a" }, reference: REF, leader: null, scholarCount: 4, overlap: [{ id: "area_b", label: "Other area", share: 61 }] },
+    });
+    const c = await heading({ area: "area_a", from: "2020", to: "2021" });
+    const head = within(c).getByTestId("portfolio-area-heading");
+    expect(head.querySelector("h1")!.textContent).toBe("Example area");
+    expect(within(head).getByTestId("portfolio-area-meta").textContent).toBe(
+      "Research area · 25 papers · 4 scholars with 3 or more staged papers · assigned by ReCiterAI",
+    );
+    const chip = within(head).getByRole("link", { name: /Other area/ });
+    expect(chip.textContent).toBe("Other area 61%");
+    expect(chip.getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&area=area_b`);
+    expect(within(c).getByTestId("portfolio-breadcrumb").textContent).toContain("All of WCM›Research areas›Example area");
+    expect(within(c).getByTestId("portfolio-small-unit").textContent).toBe("Fewer than 50 staged papers; shares are unstable.");
+    expect(c.textContent).toContain("Most active in Example area");
+    expect(c.textContent).toContain("A paper counts in every department of its WCM authors");
+    const tabs = within(c).getByRole("navigation", { name: "Break down by" });
+    expect(within(tabs).getByText("Research areas").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("names an institution filter on the pinned row, never All of WCM, and an area within a unit by both", async () => {
+    h.portfolio.mockResolvedValue({ ...DATA, page: { ...DATA.page, reference: REF } });
+    const inst = await heading({ inst: "HSS", from: "2020", to: "2021" });
+    expect(within(inst).getByTestId("portfolio-ref-scope").textContent).toContain("Hospital for Special Surgery");
+    expect(within(inst).getByTestId("portfolio-ref-wcm").textContent).toContain("All of WCM");
+    cleanup();
+    h.portfolio.mockResolvedValue({ ...DATA, page: { ...DATA.page, state: { kind: "area", area: "area_a" }, reference: REF } });
+    const both = await heading({ area: "area_a", unit: "dept:N1", from: "2020", to: "2021" });
+    expect(within(both).getByTestId("portfolio-ref-scope").querySelector("th span")!.textContent).toBe("Department of Examples · Example area");
+  });
+
+  it("keeps the report's own title and no breadcrumb on all of WCM, with all of WCM pinned alone", async () => {
+    const c = await heading({ from: "2020", to: "2021" });
+    expect(within(c).getByTestId("h").textContent).toBe("");
+    expect(within(c).queryByTestId("portfolio-breadcrumb")).toBeNull();
+    expect(within(c).getByTestId("portfolio-ref-scope").textContent).toContain("All of WCM");
+    expect(within(c).queryByTestId("portfolio-ref-wcm")).toBeNull();
   });
 });

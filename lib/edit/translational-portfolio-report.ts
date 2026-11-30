@@ -88,6 +88,9 @@ import {
   type PortfolioTrial,
 } from "@/lib/edit/translational-portfolio-activities";
 import { Prisma } from "@/lib/generated/prisma/client";
+import { loadUnitFieldOverrides } from "@/lib/api/manual-layer";
+import { resolveUnitLeader } from "@/lib/api/unit-leader";
+import { departmentLeaderRoleKey, DIVISION_CHIEF_ROLE_KEY } from "@/lib/org-unit-roles";
 import { formatRoleCategory } from "@/lib/role-display";
 import { fetchDirectoryPeopleByCwid } from "@/lib/sources/ldap";
 import {
@@ -136,6 +139,48 @@ export const UNIT_TABS = {
   area: { label: "Research areas", head: "Research area" },
 } as const;
 export type UnitTab = keyof typeof UNIT_TABS;
+
+/** Under this many staged publications a unit's shares are unstable: its row
+ *  fades and its page says so (revision spec J6, M). */
+export const MIN_STABLE_STAGED = 50;
+
+/**
+ * Which page the filters make (revision spec M): one template, five states.
+ * One unit (no area) is that unit's page; one research area (with at most
+ * one unit, which then narrows its people) is the area's page; two or more
+ * units or areas are "several"; no unit and no area is all of WCM.
+ */
+export type PortfolioState =
+  | { kind: "wcm" }
+  | { kind: "unit"; unit: string; type: "dept" | "div" | "center" }
+  | { kind: "area"; area: string }
+  | { kind: "several" };
+
+export function portfolioState(p: Pick<PortfolioParams, "units" | "areas">): PortfolioState {
+  if (p.areas.length === 1 && p.units.length <= 1) return { kind: "area", area: p.areas[0] };
+  if (p.units.length === 1 && p.areas.length === 0) {
+    const type = p.units[0].split(":")[0];
+    if (type === "dept" || type === "div" || type === "center") return { kind: "unit", unit: p.units[0], type };
+  }
+  return p.units.length + p.areas.length === 0 ? { kind: "wcm" } : { kind: "several" };
+}
+
+/** The table one level down from the page: a department's divisions, a
+ *  center's members' departments, a division's research areas (it has no
+ *  units below it), an area's departments. */
+export function defaultUnitTab(p: Pick<PortfolioParams, "units" | "areas">): UnitTab {
+  const st = portfolioState(p);
+  return st.kind === "unit" ? ({ dept: "div", div: "area", center: "dept" } as const)[st.type] : "dept";
+}
+
+/** Tabs the page has nothing under: a department's own Departments, a
+ *  division's Departments and Divisions, an area's Research areas. */
+export function disabledUnitTabs(p: Pick<PortfolioParams, "units" | "areas">): UnitTab[] {
+  const st = portfolioState(p);
+  if (st.kind === "area") return ["area"];
+  if (st.kind !== "unit") return [];
+  return st.type === "dept" ? ["dept"] : st.type === "div" ? ["dept", "div"] : [];
+}
 
 /** The list under the table: scholars (the default), publications
  *  (`activities`), grants or clinical trials. */
@@ -204,14 +249,21 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
   const from = int("from", d.from, 1900, 2100);
   const to = Math.max(from, int("to", d.to, 1900, 2100));
   const cwid = sp.get("cwid")?.trim() ?? "";
-  const by = sp.get("by");
   const { types, unitValues } = parsePersonFilter(sp);
+  const units = unitValues.filter((u) => !u.startsWith("inst:"));
+  const areas = [...new Set(sp.getAll("area").map((a) => a.trim()))].filter((a) => /^[A-Za-z0-9_-]{1,128}$/.test(a)).slice(0, 50);
+  // A tab the page has nothing under falls back to the page's own default.
+  const byParam = sp.get("by");
+  const by =
+    byParam && byParam in UNIT_TABS && !disabledUnitTabs({ units, areas }).includes(byParam as UnitTab)
+      ? (byParam as UnitTab)
+      : defaultUnitTab({ units, areas });
   return {
-    units: unitValues.filter((u) => !u.startsWith("inst:")),
+    units,
     types: [...new Set(types)].filter((t) => /^[A-Za-z0-9_-]{1,64}$/.test(t)).slice(0, 20),
     from,
     to,
-    areas: [...new Set(sp.getAll("area").map((a) => a.trim()))].filter((a) => /^[A-Za-z0-9_-]{1,128}$/.test(a)).slice(0, 50),
+    areas,
     // A report 8 link's `unit=inst:X` lands here too, as a filter on the scope.
     insts: [...new Set([...sp.getAll("inst"), ...unitValues.filter((u) => u.startsWith("inst:")).map((u) => u.slice(5))].map((c) => c.trim()))]
       .filter((c) => /^[A-Za-z0-9 _-]{1,32}$/.test(c))
@@ -224,7 +276,7 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
     ),
     cwid: /^[A-Za-z0-9]{2,32}$/.test(cwid) ? cwid : null,
     q: (sp.get("q") ?? "").trim().slice(0, 100),
-    by: by && by in UNIT_TABS ? (by as UnitTab) : "dept",
+    by,
     // The Scholars list is the default; `view=activities` is the publication list.
     view: (PORTFOLIO_VIEWS as readonly string[]).includes(sp.get("view") ?? "") ? (sp.get("view") as PortfolioView) : "scholars",
     act: (STAGE_ACTIVITIES as readonly string[]).includes(sp.get("act") ?? "") ? (sp.get("act") as StageActivity) : "pubs",
@@ -254,7 +306,7 @@ export function portfolioQueryString(p: PortfolioParams): string {
   for (const s of p.stages) q.append("stage", s);
   if (p.cwid) q.set("cwid", p.cwid);
   if (p.q) q.set("q", p.q);
-  if (p.by !== "dept") q.set("by", p.by);
+  if (p.by !== defaultUnitTab(p)) q.set("by", p.by);
   if (p.view !== "scholars") q.set("view", p.view);
   if (p.act !== "pubs") q.set("act", p.act);
   if (p.page > 1) q.set("page", String(p.page));
@@ -719,9 +771,65 @@ export type PortfolioData = {
   person: (PortfolioScholar & { works: RecentWork[] }) | null;
   /** The Activities list's page of pmids, newest first, and its total. */
   activities: { total: number; pmids: string[] };
+  /** The page's state and what its header and pinned rows need (spec M). */
+  page: PortfolioPage;
   grantList: ActivityListPage<PortfolioGrant>;
   trialList: ActivityListPage<PortfolioTrial>;
 };
+
+export type PortfolioLeader = { cwid: string; name: string; label: string };
+
+export type PortfolioPage = {
+  state: PortfolioState;
+  /** All of WCM (no unit, institution or research area; same people types
+   *  and years) for the table's second pinned row; null on the WCM page with
+   *  no institution filter, where the scope is all of WCM already. */
+  reference: { pubs: StageCounts; grants: StageCounts; trials: StageCounts } | null;
+  /** One unit's chair, chief or director, when they have a scholar row. */
+  leader: PortfolioLeader | null;
+  /** Scholars with `MIN_SCHOLAR_ACTIVITIES` or more staged papers in scope,
+   *  whatever stages are picked (the header's count). */
+  scholarCount: number;
+  /** One area's page: the three areas sharing most of its papers in scope,
+   *  with the share of its papers each holds (0–100, whole). */
+  overlap: { id: string; label: string; share: number }[];
+};
+
+/** A unit's leader as its own page shows them (#2542 precedence:
+ *  `field_override` first, then `OrgUnitRoleAssignment`; a center's first
+ *  leadership-group holder). Null with no leader, or none with a scholar row. */
+async function loadUnitLeader(unit: string): Promise<PortfolioLeader | null> {
+  const [type, code] = unit.split(":");
+  let found: { cwid: string; label: string } | null = null;
+  if (type === "dept" || type === "div") {
+    const entityType = type === "dept" ? "department" : "division";
+    // Async thunks: a synchronous throw in one becomes a rejection Promise.all handles, never an orphan.
+    const [overrides, dept] = await Promise.all([
+      (async () => loadUnitFieldOverrides(entityType, code, db.read))(),
+      (async () => (type === "dept" ? db.read.department.findUnique({ where: { code }, select: { category: true } }) : null))(),
+    ]);
+    const leader = await resolveUnitLeader({
+      entityType,
+      entityId: code,
+      roleKey: type === "dept" ? departmentLeaderRoleKey(dept?.category ?? "clinical") : DIVISION_CHIEF_ROLE_KEY,
+      overrides,
+      fallbackLabel: type === "dept" ? "Chair" : "Chief",
+      client: db.read,
+    });
+    if (leader) found = { cwid: leader.cwid, label: leader.interim ? `Interim ${leader.roleLabel.toLowerCase()}` : leader.roleLabel };
+  } else if (type === "center") {
+    const a = await db.read.orgUnitRoleAssignment.findFirst({
+      where: { entityType: "center", entityId: code, role: { roleGroup: "leadership", profileTitle: true } },
+      select: { cwid: true, interim: true, role: { select: { label: true } } },
+      orderBy: [{ role: { sortOrder: "asc" } }, { sortOrder: "asc" }, { cwid: "asc" }],
+    });
+    if (a) found = { cwid: a.cwid, label: a.interim ? `Interim ${a.role.label.toLowerCase()}` : a.role.label };
+  }
+  if (!found) return null;
+  const s = (await loadScholars([found.cwid])).get(found.cwid);
+  // Never a bare CWID as a name: no scholar row, no leader line.
+  return s ? { cwid: s.cwid, name: s.name, label: found.label } : null;
+}
 
 export type PortfolioChoices = {
   facets: DataQualityFacets;
@@ -773,16 +881,33 @@ export async function loadPortfolio(
   // The Scholars list is first / senior authorship, whatever the scope.
   const acScholars = { ...articleScope(p), pos: "either" as const };
   const showScholars = !p.cwid && (opts.forExport || p.view === "scholars");
+  // A unit's or area's header counts its scholars whatever list is open.
+  const pageState = portfolioState(p);
+  const countScholars = showScholars || (!p.cwid && (pageState.kind === "unit" || pageState.kind === "area"));
 
   // One scholar's or one area's papers: their own index beats driving from the year window.
   const byYear = !p.cwid && p.areas.length === 0;
   // The Scholars list's groupings share one query over its first / senior scope.
-  const scholarGroups = [...(showScholars ? (["cwid"] as const) : []), ...(p.by === "area" ? (["areaPeople"] as const) : [])];
+  const scholarGroups = [...(countScholars ? (["cwid"] as const) : []), ...(p.by === "area" ? (["areaPeople"] as const) : [])];
   const activityScope: ActivityScope = { from: p.from, to: p.to, types: p.types, units: p.units, insts: p.insts, areas: p.areas };
   const wcmScope: ActivityScope = { ...activityScope, units: [], insts: [] };
   const wcmTrialsWanted = p.units.length > 0 && (opts.forExport || p.act === "trials");
   const wcmGrantsWanted = p.units.length > 0 && (opts.forExport || p.act === "grants");
-  const [counts, baselineMap, centers, scholarCounts, person, grants, trials, wcmGrants, wcmTrials] = await Promise.all([
+  const state = pageState;
+  // The table's All of WCM row (spec M): every unit, institution and area.
+  // An institution narrows "all of WCM" too, so it gets the reference row.
+  const needRef = (state.kind !== "wcm" || p.insts.length > 0) && !opts.forExport;
+  /** The reference row is a comparison: its failure leaves the page without it. */
+  const soft = <T>(x: Promise<T>) =>
+    x.catch((err: unknown) => {
+      console.error("[translational-portfolio] all-of-WCM reference row failed", err);
+      return null;
+    });
+  const refP = { ...p, units: [], insts: [], areas: [] };
+  const refScope: ActivityScope = { ...wcmScope, areas: [] };
+  const refGrants = needRef ? soft(loadPortfolioGrants(refScope)) : Promise.resolve(null);
+  const refTrials = needRef ? soft(loadPortfolioTrials(refScope)) : Promise.resolve(null);
+  const [counts, baselineMap, centers, scholarCounts, person, grants, trials, wcmGrants, wcmTrials, refPubs, refG, refT, leader] = await Promise.all([
     stageCounts(ac, extra, ["all", "year", "area", ...(p.by === "area" ? [] : [p.by])], byYear),
     p.units.length > 0
       ? stageCounts(articleScope(p, { units: [] }), extraSql(p, { insts: false }), ["all"], byYear).then((m) => m.get("all")!)
@@ -794,9 +919,25 @@ export async function loadPortfolio(
     p.cwid && !opts.forExport ? loadScholars([p.cwid]) : Promise.resolve(new Map<string, PortfolioScholar>()),
     loadPortfolioGrants(activityScope),
     loadPortfolioTrials(activityScope),
-    // All of WCM: the download's baseline row, and the stage-mix baseline on a unit view.
+    // All of WCM: the download's baseline row, and the stage-mix baseline on a unit view
+    // (the reference row's own load when no area is set: the same scope).
+    // (The reference loads drop institutions as well; the baseline keeps none either.)
     wcmGrantsWanted ? loadPortfolioGrants(wcmScope) : Promise.resolve(null),
     wcmTrialsWanted ? loadPortfolioTrials(wcmScope) : Promise.resolve(null),
+    needRef
+      ? soft(stageCounts(articleScope(refP), extraSql(refP), ["all"], true).then((m) => m.get("all")!.get("all") ?? emptyCounts()))
+      : Promise.resolve(null),
+    refGrants,
+    refTrials,
+    // A header nicety: its failure leaves the page without a leader line.
+    state.kind === "unit" && !opts.forExport
+      ? Promise.resolve()
+          .then(() => loadUnitLeader(state.unit))
+          .catch((err: unknown) => {
+          console.error("[translational-portfolio] unit leader failed", err);
+          return null;
+        })
+      : Promise.resolve(null),
   ]);
   const all = counts.get("all")!;
   const byYearMap = counts.get("year")!;
@@ -835,7 +976,9 @@ export async function loadPortfolio(
   const areaLabel = new Map(choices.areas.map((a) => [a.id, a.label]));
   // ponytail: rows are the units with publications in scope; a unit with only grants or trials is left out (rare).
   const source = p.by === "area" ? areaMap : (tableMap ?? new Map());
+  // A row opens that unit's or area's own page: its default tab, its first rows.
   const base = new URLSearchParams(portfolioQueryString({ ...p, page: 1 }));
+  for (const k of ["by", "rows", "gaps"]) base.delete(k);
   const table: UnitTableRow[] = [...source].map(([code, counts]) => {
     const href = new URLSearchParams(base);
     let label: string;
@@ -897,7 +1040,9 @@ export async function loadPortfolio(
     ? ranked.length <= SCHOLAR_EXPORT_CAP
       ? ranked.map((r) => r.cwid)
       : []
-    : ranked.slice((p.page - 1) * PORTFOLIO_PAGE_SIZE, p.page * PORTFOLIO_PAGE_SIZE).map((r) => r.cwid);
+    : showScholars
+      ? ranked.slice((p.page - 1) * PORTFOLIO_PAGE_SIZE, p.page * PORTFOLIO_PAGE_SIZE).map((r) => r.cwid)
+      : [];
   const listPage = <T>(items: T[]) =>
     opts.forExport ? [] : items.slice((p.page - 1) * PORTFOLIO_PAGE_SIZE, p.page * PORTFOLIO_PAGE_SIZE);
   // The Grants and Trials lists follow the stage pick, as the Publications list does.
@@ -918,6 +1063,17 @@ export async function loadPortfolio(
     rows.map((r) => ({ ...r, names: new Map(r.people.map((x) => [x.cwid, listPeople.get(x.cwid.toLowerCase()) ?? x.cwid])) }));
   const rankedPage = ranked.filter((r) => pageCwids.includes(r.cwid));
   const personRow = p.cwid ? person.get(p.cwid) : undefined;
+  // One area's neighbours: the area counts are already within its papers.
+  const areaTotal = countsTotal(allCounts);
+  const overlap =
+    state.kind === "area" && areaTotal > 0
+      ? [...areaMap]
+          .filter(([id]) => id !== state.area)
+          .map(([id, c]) => ({ id, label: areaLabel.get(id) ?? id, n: countsTotal(c) }))
+          .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label))
+          .slice(0, 3)
+          .map(({ id, label, n }) => ({ id, label, share: Math.round((n / areaTotal) * 100) }))
+      : [];
 
   return {
     all: allCounts,
@@ -955,6 +1111,13 @@ export async function loadPortfolio(
       }),
     },
     person: personRow ? { ...personRow, works: personWorks.get(personRow.cwid) ?? [] } : null,
+    page: {
+      state,
+      reference: refPubs && refG && refT ? { pubs: refPubs, grants: stageCountsOfItems(refG), trials: stageCountsOfItems(refT) } : null,
+      leader,
+      scholarCount: rankScholars(byCwid, []).length,
+      overlap,
+    },
     activities: {
       total: p.stages.length > 0 ? countsIn(allCounts, p.stages) : countsTotal(allCounts),
       pmids: activities,

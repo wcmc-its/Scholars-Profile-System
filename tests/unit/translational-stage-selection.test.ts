@@ -5,7 +5,14 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { portfolioScopeItems, parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
+import {
+  defaultUnitTab,
+  disabledUnitTabs,
+  portfolioQueryString,
+  portfolioScopeItems,
+  portfolioState,
+  parsePortfolioParams,
+} from "@/lib/edit/translational-portfolio-report";
 import { isAdjacentRun, STAGE_BUCKETS, toggleInSelection, TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
 
 describe("toggleInSelection", () => {
@@ -51,5 +58,33 @@ describe("portfolioScopeItems", () => {
   it("names one unit, summarizes several, and states a closed year range", () => {
     expect(text("unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · published 2021 to 2023 · Example area");
     expect(text("unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · published 2023 · all research areas");
+  });
+});
+
+describe("the page states (spec M)", () => {
+  const p = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
+  it("is one unit, one area (a unit then narrows its people), several, or all of WCM", () => {
+    expect(portfolioState(p(""))).toEqual({ kind: "wcm" });
+    expect(portfolioState(p("unit=dept:N1"))).toEqual({ kind: "unit", unit: "dept:N1", type: "dept" });
+    expect(portfolioState(p("area=a1"))).toEqual({ kind: "area", area: "a1" });
+    expect(portfolioState(p("area=a1&unit=dept:N1"))).toEqual({ kind: "area", area: "a1" });
+    expect(portfolioState(p("unit=dept:N1&unit=dept:N2"))).toEqual({ kind: "several" });
+    expect(portfolioState(p("area=a1&area=a2"))).toEqual({ kind: "several" });
+  });
+  it("lists one level down by default, disables what has nothing under it, and round-trips", () => {
+    expect([defaultUnitTab(p("")), defaultUnitTab(p("unit=dept:N1")), defaultUnitTab(p("unit=div:V1")), defaultUnitTab(p("unit=center:C1")), defaultUnitTab(p("area=a1"))]).toEqual([
+      "dept",
+      "div",
+      "area",
+      "dept",
+      "dept",
+    ]);
+    expect(disabledUnitTabs(p("unit=div:V1"))).toEqual(["dept", "div"]);
+    // A disabled tab in a link falls back to the page's default.
+    expect(p("unit=dept:N1&by=dept").by).toBe("div");
+    expect(p("area=a1&by=area").by).toBe("dept");
+    expect(p("unit=dept:N1&by=center").by).toBe("center");
+    expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021"))).toBe("unit=dept%3AN1&from=2020&to=2021");
+    expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021&by=area"))).toBe("unit=dept%3AN1&from=2020&to=2021&by=area");
   });
 });

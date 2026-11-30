@@ -355,6 +355,9 @@ export default async function EditReportPage({
         access={access}
         underCoreHeader={coreHeader !== null}
         compact={def.gate === "admin" && def.compactHeader === true}
+        // A failed body leaves the report's own title; its boundary shows the error.
+        heading={def.gate === "admin" && def.compactHeader ? rendered.then((r) => r.heading).catch(() => undefined) : undefined}
+        headingKey={bodyKey}
         menu={
           def.gate === "admin" && def.compactHeader ? (
             <Suspense key={bodyKey} fallback={null}>

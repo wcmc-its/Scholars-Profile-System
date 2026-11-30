@@ -83,6 +83,9 @@ import {
   PORTFOLIO_PAGE_SIZE,
   portfolioQueryString,
   portfolioScopeItems,
+  defaultUnitTab,
+  disabledUnitTabs,
+  MIN_STABLE_STAGED,
   stageAssignedShare,
   stagedShares,
   stagedTotal,
@@ -153,10 +156,28 @@ export function StageTerm({ k, children }: { k: TranslationalStage | "none"; chi
   );
 }
 
-function Segmented({ label, items }: { label: string; items: { key: string; label: string; href: string; on: boolean }[] }) {
+function Segmented({
+  label,
+  items,
+}: {
+  label: string;
+  items: { key: string; label: string; href: string; on: boolean; disabled?: string }[];
+}) {
   return (
     <nav aria-label={label} className="bg-apollo-surface-2 border-apollo-border-strong flex flex-wrap gap-0.5 rounded-[10px] border p-[3px] print:hidden">
-      {items.map((t) => (
+      {items.map((t) =>
+        t.disabled ? (
+          <span
+            key={t.key}
+            role="link"
+            aria-disabled="true"
+            title={t.disabled}
+            className="text-muted-foreground flex min-h-9 cursor-not-allowed items-center rounded-[7px] px-3 text-[13px] opacity-60"
+          >
+            {t.label}
+            <span className="sr-only">. {t.disabled}.</span>
+          </span>
+        ) : (
         <Link
           key={t.key}
           href={t.href}
@@ -168,7 +189,8 @@ function Segmented({ label, items }: { label: string; items: { key: string; labe
         >
           {t.label}
         </Link>
-      ))}
+        ),
+      )}
     </nav>
   );
 }
@@ -363,7 +385,8 @@ export async function renderTranslationalPortfolioReport({
   // A scholar's own page, under this page's filters; offered only for the
   // scholars this viewer may open it for (one batched check; the page re-checks).
   const personHref = (cwid: string) => scholarPortfolioHref(cwid, p);
-  const canOpen = await loadBibliometricsAccess(data.scholars.rows.map((s) => s.cwid));
+  const leader = data.page.leader;
+  const canOpen = await loadBibliometricsAccess([...data.scholars.rows.map((s) => s.cwid), ...(leader ? [leader.cwid] : [])]);
   const hasSel = p.stages.length > 0;
   const total = countsTotal(data.all);
   /** A year's stage counts for the series the charts show (`act`). */
@@ -423,7 +446,7 @@ export async function renderTranslationalPortfolioReport({
         {p.stages.map((s) => (
           <input key={s} type="hidden" name="stage" value={s} />
         ))}
-        {p.by !== "dept" && <input type="hidden" name="by" value={p.by} />}
+        {p.by !== defaultUnitTab(p) && <input type="hidden" name="by" value={p.by} />}
         {p.view !== "scholars" && <input type="hidden" name="view" value={p.view} />}
         {p.act !== "pubs" && <input type="hidden" name="act" value={p.act} />}
         {p.allRows && <input type="hidden" name="rows" value="all" />}
@@ -565,6 +588,51 @@ export async function renderTranslationalPortfolioReport({
 
   // The unit table.
   const tab = UNIT_TABS[p.by];
+  const state = data.page.state;
+  const disabledTabs = disabledUnitTabs(p);
+  const actOf = (pubs: StageCounts, grants: StageCounts, trials: StageCounts) =>
+    p.act === "trials" ? trials : p.act === "grants" ? grants : pubs;
+  // The pinned rows (spec M): the page's own scope first, then all of WCM for comparison.
+  const scopeLabel =
+    state.kind === "unit"
+      ? unitName
+      : state.kind === "area"
+        ? [unitName, areaLabel.get(state.area) ?? state.area].filter(Boolean).join(" · ")
+        : state.kind === "wcm"
+          ? p.insts.length > 0
+            ? instSummary
+            : "All of WCM"
+          : "This selection";
+  const refRows: RefRowProps[] = [
+    {
+      key: "scope",
+      label: scopeLabel,
+      note: null,
+      pubs: countsTotal(data.all),
+      grants: data.grants,
+      trials: data.trials,
+      counts: actOf(data.all, data.grantStages.all, data.trialStages.all),
+      muted: false,
+      listHref: (v) => href({ view: v, stages: [] }, "#items"),
+    },
+    ...(data.page.reference
+      ? [
+          {
+            key: "wcm",
+            label: "All of WCM",
+            note: "For comparison",
+            pubs: countsTotal(data.page.reference.pubs),
+            grants: countsTotal(data.page.reference.grants),
+            trials: countsTotal(data.page.reference.trials),
+            counts: actOf(data.page.reference.pubs, data.page.reference.grants, data.page.reference.trials),
+            muted: true,
+            listHref: (v: "activities" | "grants" | "trials") =>
+              // All of WCM lists under its own default breakdown, not this page's.
+              `${basePath}?${portfolioQueryString({ ...p, units: [], insts: [], areas: [], by: defaultUnitTab({ units: [], areas: [] }), view: v, stages: [], page: 1 })}#items`,
+          },
+        ]
+      : []),
+  ];
   const overall = exactStagedShares(actStages.all);
   const scopeName = unitName || "Weill Cornell Medicine";
   const tableRows = p.allRows ? data.table : data.table.slice(0, TABLE_PREVIEW_ROWS);
@@ -610,7 +678,132 @@ export async function renderTranslationalPortfolioReport({
   // Policy: a scholar list over the export cap is never printed (the spreadsheet omits it too).
   const printScholars = data.scholars.total <= SCHOLAR_EXPORT_CAP;
 
+  // The page's own header (spec M): a unit's or a research area's name in place
+  // of the report's, with its breadcrumb beside "All reports".
+  const st = data.page.state;
+  const small = stagedTotal(data.all) < MIN_STABLE_STAGED;
+  const crumbSep = (
+    <span aria-hidden className="text-muted-foreground">
+      ›
+    </span>
+  );
+  const parentDept =
+    st.kind === "unit" && st.type === "div"
+      ? choices.facets.departments.find((d) => d.divisions.some((v) => v.value === st.unit))
+      : undefined;
+  const pageHref = (q: Partial<PortfolioParams>) => {
+    const next = { ...p, page: 1, ...q };
+    return `${basePath}?${portfolioQueryString({ ...next, by: q.by ?? defaultUnitTab(next) })}`;
+  };
+  const related =
+    st.kind === "unit" || st.kind === "area" ? (
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-x-1.5" data-testid="portfolio-breadcrumb">
+        <span aria-hidden className="text-muted-foreground">
+          ·
+        </span>
+        <Link href={pageHref({ units: [], areas: [], insts: [] })} className={LINK}>
+          All of WCM
+        </Link>
+        {crumbSep}
+        {st.kind === "area" ? (
+          <>
+            <Link href={pageHref({ units: [], areas: [], insts: [], by: "area" })} className={LINK}>
+              Research areas
+            </Link>
+            {crumbSep}
+            <span aria-current="page" className="text-muted-foreground">
+              {areaLabel.get(st.area) ?? st.area}
+            </span>
+          </>
+        ) : (
+          <>
+            {parentDept && (
+              <>
+                <Link href={pageHref({ units: [parentDept.value] })} className={LINK}>
+                  {parentDept.label}
+                </Link>
+                {crumbSep}
+              </>
+            )}
+            <span aria-current="page" className="text-muted-foreground">
+              {(choices.labels.get(st.unit) ?? st.unit).replace(parentDept ? ` (${parentDept.label})` : "", "")}
+            </span>
+          </>
+        )}
+      </nav>
+    ) : undefined;
+  const nScholars = data.page.scholarCount;
+  const scholarsLine = `${nScholars.toLocaleString()} scholar${nScholars === 1 ? "" : "s"} with ${MIN_SCHOLAR_ACTIVITIES} or more staged papers`;
+  const caution = small && (
+    <p className="m-0 text-[13px] text-[#8a5a00] dark:text-[#e3b866]" data-testid="portfolio-small-unit">
+      Fewer than {MIN_STABLE_STAGED} staged papers; shares are unstable.
+    </p>
+  );
+  const heading =
+    st.kind === "unit" ? (
+      <div className="flex min-w-0 flex-col gap-1" data-testid="portfolio-unit-heading">
+        <span className={EYEBROW}>Translational portfolio · Report 26</span>
+        <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">
+          {(choices.labels.get(st.unit) ?? st.unit).replace(parentDept ? ` (${parentDept.label})` : "", "")}
+        </h1>
+        <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px]">
+          <span data-testid="portfolio-unit-meta">
+            {[
+              st.type === "dept" ? "Department" : st.type === "div" ? `Division${parentDept ? ` of ${parentDept.label}` : ""}` : "Center",
+              ...(st.type === "dept"
+                ? (() => {
+                    const n = choices.facets.departments.find((d) => d.value === st.unit)?.divisions.length ?? 0;
+                    return n > 0 ? [`${n} division${n === 1 ? "" : "s"}`] : [];
+                  })()
+                : []),
+              scholarsLine,
+            ].join(" · ")}
+          </span>
+          {leader && (
+            <span className="text-foreground inline-flex items-center gap-2" data-testid="portfolio-unit-leader">
+              {leader.label}
+              <HeadshotAvatar cwid={leader.cwid} preferredName={leader.name} size="sm" className="size-7" />
+              {canOpen.has(leader.cwid) ? (
+                <Link href={personHref(leader.cwid)} className={LINK}>
+                  {leader.name}
+                </Link>
+              ) : (
+                <span>{leader.name}</span>
+              )}
+            </span>
+          )}
+        </span>
+        {caution}
+      </div>
+    ) : st.kind === "area" ? (
+      <div className="flex min-w-0 flex-col gap-1" data-testid="portfolio-area-heading">
+        <span className={EYEBROW}>Translational portfolio · Report 26</span>
+        <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{areaLabel.get(st.area) ?? st.area}</h1>
+        <span className="text-muted-foreground text-[13.5px]" data-testid="portfolio-area-meta">
+          Research area · {countsTotal(data.all).toLocaleString()} papers · {scholarsLine} · assigned by ReCiterAI
+        </span>
+        {data.page.overlap.length > 0 && (
+          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px]" data-testid="portfolio-area-overlap">
+            <span className="text-muted-foreground mr-1">Papers here are often also in</span>
+            {data.page.overlap.map((o) => (
+              <Link
+                key={o.id}
+                href={pageHref({ areas: [o.id] })}
+                title={`${o.share}% of this area's papers are also in ${o.label}. Open its page.`}
+                className="bg-apollo-surface-2 hover:border-apollo-slate hover:text-apollo-slate inline-flex min-h-7 items-center gap-1 rounded-full border border-transparent px-2.5"
+              >
+                {o.label} <b className="text-apollo-slate font-semibold tabular-nums">{o.share}%</b>
+              </Link>
+            ))}
+          </span>
+        )}
+        {caution}
+      </div>
+    ) : undefined;
+
   return {
+    heading,
+    related,
     subtitle: (
       <>
         <ScopeLine items={scope} testId="portfolio-scope-line" />
@@ -641,7 +834,11 @@ export async function renderTranslationalPortfolioReport({
             ],
             [
               "Research areas",
-              "Assigned to papers by ReCiterAI. A paper can be in several areas, so areas overlap and their counts don't add up to the total.",
+              "Assigned to papers by ReCiterAI. A paper can be in several areas, so areas overlap and their counts don't add up to the total. An area's page counts the departments of the area's WCM authors the same way.",
+            ],
+            [
+              "Units",
+              "A department, division or center gets the same page as All of WCM, at its own scope. It shows where that unit's work sits; it is not a ranking of units or a review of their leadership.",
             ],
           ]}
         />
@@ -706,7 +903,7 @@ export async function renderTranslationalPortfolioReport({
                 }
                 sub={`${pct(stageAssignedShare(data.trialStages.all))} have a stage, from their trial phase${p.areas.length > 0 ? ". Only trials with a research area" : ""}`}
               />
-              {data.areaCoverage.sized > 0 && (
+              {data.areaCoverage.sized > 0 && !disabledTabs.includes("area") && (
               <Tile
                 label="Areas spanning T0 to T3–4"
                 value={
@@ -888,20 +1085,29 @@ export async function renderTranslationalPortfolioReport({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-col gap-1">
                   <h2 className={cn(H2, "scroll-mt-24")} id="units">
-                    {p.units.length > 0 ? `Inside ${unitName}` : "By unit or research area"}
+                    By {tab.head === "Center or institute" ? "center" : tab.head.toLowerCase()}
                   </h2>
                   <span className="text-muted-foreground text-[13px]">
                     {actLabel}, {yearsLabel}, {sortNote}. Shares are of {actNoun} with a stage, as in Stage mix above.
                     Grants and trials count each award or trial once per row.
                     {p.by === "div" && " A division's row counts its members, including hand-added ones."}
                     {p.by === "center" && " Center activities also count toward their members' departments, so rows here overlap."}
+                    {state.kind === "area" &&
+                      p.by !== "area" &&
+                      " A paper counts in every department of its WCM authors, so rows can add up to more than the area's total."}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                 <Segmented label="Stage shares for" items={actItems({}, "#units")} />
                 <Segmented
                   label="Break down by"
-                  items={(Object.keys(UNIT_TABS) as UnitTab[]).map((k) => ({ key: k, label: UNIT_TABS[k].label, href: href({ by: k, gaps: false, allRows: false }, "#units"), on: p.by === k }))}
+                  items={(Object.keys(UNIT_TABS) as UnitTab[]).map((k) => ({
+                    key: k,
+                    label: UNIT_TABS[k].label,
+                    href: href({ by: k, gaps: false, allRows: false }, "#units"),
+                    on: p.by === k,
+                    disabled: disabledTabs.includes(k) ? `This page has no ${UNIT_TABS[k].label.toLowerCase()} below it` : undefined,
+                  }))}
                 />
                 </div>
               </div>
@@ -951,6 +1157,9 @@ export async function renderTranslationalPortfolioReport({
                     </tr>
                   </thead>
                   <tbody>
+                    {refRows.map(({ key, ...r }) => (
+                      <ReferenceRow key={key} {...r} act={p.act} hasSel={hasSel} stages={p.stages} overall={overall} />
+                    ))}
                     {tableRows.map((r) => {
                       const rc = rowCounts(r);
                       const shares = stagedShares(rc);
@@ -1047,7 +1256,7 @@ export async function renderTranslationalPortfolioReport({
                 <div className="flex flex-col gap-1">
                   <h2 className={H2}>
                     {p.view === "scholars"
-                      ? `Scholars${unitName ? ` in ${unitName}` : ""}${hasSel ? ` with ${stagesLabel(p.stages)} work` : ""}`
+                      ? `${st.kind === "area" ? `Most active in ${areaLabel.get(st.area) ?? st.area}` : `Scholars${unitName ? ` in ${unitName}` : ""}`}${hasSel ? ` with ${stagesLabel(p.stages)} work` : ""}`
                       : p.view === "activities"
                         ? `Publications${hasSel ? ` in ${stagesLabel(p.stages)}` : ""}${unitName ? `, ${unitName}` : ""}`
                         : p.view === "grants"
@@ -1158,6 +1367,85 @@ export async function renderTranslationalPortfolioReport({
       </div>
     ),
   };
+}
+
+type RefRowProps = {
+  key: string;
+  label: string;
+  note: string | null;
+  pubs: number;
+  grants: number;
+  trials: number;
+  /** The stage counts of the series the table shows (`act`). */
+  counts: StageCounts;
+  /** All of WCM on a unit or area page: muted, under the page's own row. */
+  muted: boolean;
+  listHref: (v: "activities" | "grants" | "trials") => string;
+};
+
+/**
+ * A pinned row above the unit table (spec J6, M): the page's own scope, then
+ * all of WCM for comparison on a unit or area page. Tinted from a theme token
+ * so its text stays legible in dark mode; not sorted with the rows below.
+ * Its counts open the lists they count.
+ */
+function ReferenceRow({
+  label,
+  note,
+  pubs,
+  grants,
+  trials,
+  counts,
+  muted,
+  listHref,
+  act,
+  hasSel,
+  stages,
+  overall,
+}: Omit<RefRowProps, "key"> & {
+  act: PortfolioParams["act"];
+  hasSel: boolean;
+  stages: readonly TranslationalStage[];
+  overall: Record<TranslationalStage, number>;
+}) {
+  const shares = stagedShares(counts);
+  const ex = exactStagedShares(counts);
+  const staged = stagedTotal(counts) > 0;
+  const cov = stageAssignedShare(counts);
+  const num = (n: number, v: "activities" | "grants" | "trials", noun: string) =>
+    n > 0 ? (
+      <Link href={listHref(v)} aria-label={`${n.toLocaleString()} ${noun}, ${label}`} className="hover:underline">
+        {n.toLocaleString()}
+      </Link>
+    ) : (
+      <span className="text-muted-foreground">–</span>
+    );
+  return (
+    <tr
+      className={cn("bg-apollo-page border-apollo-border border-t", muted ? "text-muted-foreground" : "font-semibold", !muted && "border-b-2")}
+      data-testid={`portfolio-ref-${muted ? "wcm" : "scope"}`}
+    >
+      <th scope="row" className="px-3 py-2.5 text-left break-words">
+        <span className={cn("block", muted ? "font-medium" : "text-foreground")}>{label}</span>
+        {note && <span className="text-muted-foreground block text-xs font-normal">{note}</span>}
+      </th>
+      <td className="px-3 py-2.5 text-right tabular-nums">{num(pubs, "activities", "publications")}</td>
+      <td className="px-2.5 py-2.5 text-right tabular-nums">{num(grants, "grants", "grants")}</td>
+      <td className="px-2.5 py-2.5 text-right tabular-nums">{num(trials, "trials", "clinical trials")}</td>
+      <td className="min-w-[92px] px-2.5 py-2.5">
+        <span className="block tabular-nums">{countsTotal(counts) > 0 ? pct(cov) : "–"}</span>
+        <ThinBar share={cov} color={COVERAGE} />
+      </td>
+      {TRANSLATIONAL_STAGES.map((k) => (
+        <td key={k} className="min-w-[92px] px-2.5 py-2.5">
+          <span className="block tabular-nums" aria-label={staged ? `${shares[k]}% in ${code(k)}, ${label}${act === "pubs" ? "" : `, ${act}`}` : undefined}>
+            {staged ? `${shares[k]}%` : "–"}
+          </span>
+          <ThinBar share={ex[k]} color="#34506e" tick={muted ? overall[k] : undefined} faded={hasSel && !stages.includes(k)} />
+        </td>
+      ))}
+    </tr>
+  );
 }
 
 /** The dashed "Gap" marker in a stage cell and the table's key. */

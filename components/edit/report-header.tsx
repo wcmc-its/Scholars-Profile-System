@@ -68,7 +68,20 @@ export type ReportHeaderProps = {
   /** With `compact`: the body's items for the ⋯ menu, after the badge and
    *  "Edit details" (report 27's export sheets). */
   menu?: React.ReactNode;
+  /** With `compact`: the body's own title block (`ReportRender.heading`, report
+   *  26's unit page), streamed in; the report's name shows until it arrives
+   *  and whenever it is empty. */
+  heading?: Promise<React.ReactNode | undefined>;
+  /** With `heading`: the page's query, so a filter change shows the title
+   *  fallback at once instead of holding the old page (the body's boundaries
+   *  are keyed the same way). */
+  headingKey?: string;
 };
+
+/** The body's title block, or the report's own title without one. */
+async function BodyHeading({ heading, fallback }: { heading: Promise<React.ReactNode | undefined>; fallback: React.ReactNode }) {
+  return (await heading) ?? fallback;
+}
 
 export async function ReportHeader({
   n,
@@ -79,6 +92,8 @@ export async function ReportHeader({
   aside,
   compact = false,
   menu,
+  heading,
+  headingKey,
 }: ReportHeaderProps) {
   const meta = await reportMetaFor(n);
   const canEditMeta = session.isSuperuser;
@@ -108,16 +123,29 @@ export async function ReportHeader({
     const body = (
       <div data-testid="report-header-compact">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{meta.name}</h1>
-          <span className="text-muted-foreground text-[13px] tabular-nums">
-            Report {n}
-            {meta.descriptionHtml !== null && (
+          {(() => {
+            const title = (
               <>
-                {" · "}
-                <ReportAboutToggle />
+                <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{meta.name}</h1>
+                <span className="text-muted-foreground text-[13px] tabular-nums">
+                  Report {n}
+                  {meta.descriptionHtml !== null && (
+                    <>
+                      {" · "}
+                      <ReportAboutToggle />
+                    </>
+                  )}
+                </span>
               </>
-            )}
-          </span>
+            );
+            return heading ? (
+              <React.Suspense key={headingKey} fallback={title}>
+                <BodyHeading heading={heading} fallback={title} />
+              </React.Suspense>
+            ) : (
+              title
+            );
+          })()}
           {(aside || hasMenu) && (
             <div className="ml-auto flex items-center gap-1.5">
               {aside}
