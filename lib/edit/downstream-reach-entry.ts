@@ -295,19 +295,23 @@ export async function loadScholarSharedReach(cwid: string, session: SessionLike)
 // ---------------------------------------------------------------------------
 
 export type PortfolioReachTile = {
-  /** T0 and T1 publications in the page's filters cited by a clinical study. */
+  /** T0 and T1 publications in the page's filters cited downstream: report
+   *  27's reach group (clinical studies, trials, guidelines or patents; a
+   *  paper cited only by systematic reviews is not in it). */
   cited: number;
   /** Every T0 and T1 publication in the page's filters. */
   total: number;
-  /** Report 27's Publications view listing the `cited` ones. */
+  /** Report 27's Publications view listing the `cited` ones (the reach group). */
   citedHref: string;
   /** Report 27's listing of every publication in scope: the `total` ones. */
   totalHref: string;
+  /** Report 27 under the same filters, as it opens (spec J3's "Open in Downstream reach"). */
+  openHref: string;
 };
 
 /**
  * Report 26's filters as report 27 params: the same units, years and research
- * area, stages T0 and T1, citing type clinical. Each portfolio filter has a
+ * area, stages T0 and T1, every citing type (report 27's rule). Each portfolio filter has a
  * report 27 form:
  *   - `type` (person type): the same values; none picked is every type
  *     (`type=any` on the link), not report 27's full-time faculty default;
@@ -339,7 +343,6 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
     areas: p.areas,
     inst: p.insts[0] ?? null,
     stages: ["T0", "T1"],
-    ctypes: ["clinical"],
   });
 }
 
@@ -364,9 +367,10 @@ export async function loadPortfolioReachTile(p: PortfolioParams, session: Sessio
   const data = await loadReach(params, { views: [], limit: 0 });
   const links = reachLinks(params);
   return {
-    cited: data.pubTotal,
+    cited: data.groups.reach,
     total: data.scopeTotal,
-    citedHref: reachHref(links.cited()),
+    citedHref: reachHref(links.group("reach")),
     totalHref: reachHref(links.scope()),
+    openHref: reachHref(links.cited()),
   };
 }

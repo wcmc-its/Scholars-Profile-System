@@ -70,7 +70,6 @@ const DATA: PortfolioData = {
   baseline: counts,
   baselineActivities: null,
   table: [],
-  areaCoverage: { sized: 4, spanning: 3 },
   areaOrder: [],
   scholars: { total: 0, rows: [] },
   person: null,
@@ -82,8 +81,9 @@ const DATA: PortfolioData = {
 const TILE: PortfolioReachTile = {
   cited: 1234,
   total: 5678,
-  citedHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&ctype=clinical&basis=cy&from=2020&to=2021",
-  totalHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&ctype=clinical&basis=cy&from=2020&to=2021&show=all",
+  citedHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&grp=reach",
+  totalHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&show=all",
+  openHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021",
 };
 const SP = { unit: "dept:N1", from: "2020", to: "2021" };
 
@@ -112,21 +112,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("report 26's Downstream reach tile", () => {
-  const GRANTS = ["Grants, 2020 to 2021", "12", "Active in these years, as PI, Co-PI or subaward PI. 50% have a stage."];
-  const TRIALS = ["Clinical trials, 2020 to 2021", "3", "67% have a stage, from their trial phase"];
-  const FOUR = [
-    ["Publications, 2020 to 2021", "125", "80% have a stage"],
-    GRANTS,
-    TRIALS,
-    ["Areas spanning T0 to T3–4", "3 of 4", "See the 1 with a gap"],
-  ];
+const THREE = [
+  ["Publications", "125", "80% have a stage"],
+  ["Clinical trials", "3", "67% have a trial phase"],
+  ["Grants", "12", "50% have a stage"],
+];
 
-  it("is not drawn when its loader returns none, and the tiles are the four the page has", async () => {
+describe("report 26's Downstream reach tile", () => {
+
+  it("is not drawn when its loader returns none, and the tiles are the three the page has (no areas tile)", async () => {
     const { container } = await page();
-    expect(tiles(container)).toEqual(FOUR);
+    expect(tiles(container)).toEqual(THREE);
     expect(within(container).queryByTestId("portfolio-reach-cited")).toBeNull();
-    expect(container.textContent).not.toContain("cited by clinical studies");
+    expect(container.textContent).not.toContain("cited downstream");
+    expect(container.textContent).not.toContain("Areas spanning");
     expect(container.innerHTML).not.toContain("/edit/reports/27");
   });
 
@@ -143,12 +142,9 @@ describe("report 26's Downstream reach tile", () => {
     h.tile.mockResolvedValue(TILE);
     const { container } = await page();
     const all = tiles(container);
-    expect(all.slice(0, 4)).toEqual(FOUR);
-    expect(all[4]).toEqual([
-      "T0 and T1 later cited by clinical studies",
-      "1,234 of 5,678",
-      "Clinical studies by a publication's own authors are not counted.",
-    ]);
+    expect(all.slice(0, 3)).toEqual(THREE);
+    expect(all[3]).toEqual(["T0 and T1 cited downstream", "1,234 of 5,678 (22%)", "Open in Downstream reach"]);
+    expect(within(container).getByTestId("portfolio-reach-open").getAttribute("href")).toBe(TILE.openHref);
     const cited = within(container).getByTestId("portfolio-reach-cited");
     const total = within(container).getByTestId("portfolio-reach-total");
     expect(cited.getAttribute("href")).toBe(TILE.citedHref);
@@ -156,12 +152,42 @@ describe("report 26's Downstream reach tile", () => {
     expect(total.getAttribute("href")).toBe(TILE.totalHref);
     expect(total.textContent).toBe("5,678");
     expect(cited.getAttribute("aria-label")).toBe(
-      "1,234 T0 and T1 publications cited by clinical studies, in the Downstream reach report",
+      "1,234 T0 and T1 publications cited downstream, in the Downstream reach report",
     );
     // The same markup as the tiles beside it.
     const el = within(container).getByTestId("portfolio-tiles").children;
-    expect(el[4].className).toBe(el[3].className);
-    expect([...el[4].children].map((x) => x.className)).toEqual([...el[3].children].map((x) => x.className));
+    expect(el[3].className).toBe(el[2].className);
+    expect([...el[3].children].map((x) => x.className)).toEqual([...el[2].children].map((x) => x.className));
+  });
+
+  it("opens each tile's list in the side panel, every stage for grants and trials", async () => {
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 3, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = await page({ ...SP, stage: "T2" });
+      fireEvent.click(within(container).getByTestId("portfolio-tile-trials"));
+      const panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials");
+      expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("3 clinical trials");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&kind=trials&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=trials#items`);
+      // Publications keeps the stage pick, as its figure does.
+      fireEvent.click(within(container).getByTestId("portfolio-tile-papers"));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(new URL(fetchMock.mock.calls[1][0], "http://x").searchParams.getAll("stage")).toEqual(["T2"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says grant stages are coming while no grant in scope has one (spec L)", async () => {
+    h.portfolio.mockResolvedValue({
+      ...DATA,
+      grantStages: { all: { T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 12 }, baseline: DATA.grantStages.baseline },
+    });
+    const { container } = await page();
+    expect(tiles(container)[2]).toEqual(["Grants", "12", "Stages coming"]);
   });
 
   it("leaves the rest of the page as it was", async () => {
@@ -170,7 +196,7 @@ describe("report 26's Downstream reach tile", () => {
     cleanup();
     h.tile.mockResolvedValue(TILE);
     const { container } = await page();
-    within(container).getByTestId("portfolio-tiles").children[4].remove();
+    within(container).getByTestId("portfolio-tiles").children[3].remove();
     expect(strip(container.innerHTML)).toBe(before);
   });
 
@@ -178,7 +204,7 @@ describe("report 26's Downstream reach tile", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     h.tile.mockRejectedValue(new Error("boom"));
     const { container } = await page();
-    expect(tiles(container)).toEqual(FOUR);
+    expect(tiles(container)).toEqual(THREE);
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });
@@ -371,15 +397,10 @@ describe("report 26 with nothing to compare", () => {
     expect(within(container).queryByTestId("portfolio-person")).toBeNull();
   });
 
-  it("drops the areas tile when no area is big enough to check, and the reach tile when it counts nothing", async () => {
-    h.portfolio.mockResolvedValue({ ...DATA, areaCoverage: { sized: 0, spanning: 0 } });
+  it("drops the reach tile when it counts nothing", async () => {
     h.tile.mockResolvedValue({ ...TILE, cited: 0, total: 0 });
     const { container } = await page();
-    expect(tiles(container)).toEqual([
-      ["Publications, 2020 to 2021", "125", "80% have a stage"],
-      ["Grants, 2020 to 2021", "12", "Active in these years, as PI, Co-PI or subaward PI. 50% have a stage."],
-      ["Clinical trials, 2020 to 2021", "3", "67% have a stage, from their trial phase"],
-    ]);
+    expect(tiles(container)).toEqual(THREE);
     expect(container.textContent).not.toContain("0 of 0");
   });
 });
@@ -481,18 +502,15 @@ describe("report 26's grants and clinical trials", () => {
     expect(item.textContent).toContain("Principal investigator: Example Person 1");
   });
 
-  it("opens every grant from the tile and the activity row, whatever stage is picked", async () => {
+  it("opens every grant from the activity row, whatever stage is picked (the tile: see the side-panel test)", async () => {
     const { container } = await page({ ...SP, stage: "T2" });
-    expect(within(container).getByTestId("portfolio-grants-total").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
     const row = within(container).getByTestId("portfolio-activity-grants");
     expect(within(row).getByRole("link", { name: "12 grants. Show them." }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
   });
 
-  it("links each tile and table count to its list", async () => {
+  it("links each table count to its list", async () => {
     h.portfolio.mockResolvedValue({ ...DATA, table: [row("N9", { grants: 4, trials: 0 })] });
     const { container } = await page();
-    expect(within(container).getByTestId("portfolio-grants-total").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
-    expect(within(container).getByTestId("portfolio-trials-total").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=trials#items`);
     // Under a page unit a row's query string drops it, so its counts keep the list-tab link.
     const unitTable = within(container).getByTestId("portfolio-table");
     expect(within(unitTable).getByRole("link", { name: "4 grants, Area N9" }).getAttribute("href")).toBe(`${BASE}?area=N9&view=grants#items`);
@@ -631,7 +649,10 @@ describe("report 26's grant stages", () => {
 
   it("says only grants with a research area count under an area filter, beside their stage share", async () => {
     const { container } = await page({ ...SP, area: "area_a" });
-    expect(tiles(container)[1]).toEqual(["Grants, 2020 to 2021", "12", "Only grants with a research area. 50% have a stage."]);
+    expect(tiles(container).slice(1)).toEqual([
+      ["Clinical trials", "3", "67% have a trial phase. Only trials with a research area"],
+      ["Grants", "12", "50% have a stage. Only grants with a research area"],
+    ]);
   });
 });
 

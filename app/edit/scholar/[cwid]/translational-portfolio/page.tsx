@@ -93,7 +93,7 @@ export default async function ScholarTranslationalPortfolioPage({
           key={toSearchParams(sp).toString()}
           fallback={<Skeleton className="mt-7 h-[480px] w-full rounded-xl" />}
         >
-          <ScholarPortfolioBody scholar={scholar} searchParams={sp} />
+          <ScholarPortfolioBody scholar={scholar} searchParams={sp} session={session} />
         </Suspense>
       </div>
     </ConsoleShell>

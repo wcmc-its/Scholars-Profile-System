@@ -242,7 +242,6 @@ describe("buildPortfolioWorkbook", () => {
     table: [
       { key: "a1", label: "Area one", href: "", note: "12 scholars", noteHref: null, gaps: ["T1", "T3-4"], counts: c(60, 1, 20, 1, 9), grants: 5, trials: 1, trialCounts: c(0, 0, 1, 0, 0), grantCounts: c(0, 3, 0, 0, 2) },
     ],
-    areaCoverage: { sized: 0, spanning: 0 },
     areaOrder: [],
     scholars: {
       total: scholars,

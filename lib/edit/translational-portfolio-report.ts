@@ -781,8 +781,6 @@ export type PortfolioData = {
   /** Every row, sorted (the page shows the first `TABLE_PREVIEW_ROWS` until
    *  "View all"; the Download has them all). With `gaps`, only gapped areas. */
   table: UnitTableRow[];
-  /** Areas of at least `MIN_AREA_SIZE` staged publications, and those with no gap. */
-  areaCoverage: { sized: number; spanning: number };
   /** Research area ids in scope, most publications first (the rail's order). */
   areaOrder: string[];
   scholars: {
@@ -1051,7 +1049,6 @@ export async function loadPortfolio(
   });
   const shownTable = p.by === "area" && p.gaps ? table.filter((r) => r.gaps.length > 0) : table;
 
-  const sized = [...areaMap.values()].filter((c) => stagedTotal(c) >= MIN_AREA_SIZE);
   const areaOrder = [...areaMap]
     .sort((a, b) => countsTotal(b[1]) - countsTotal(a[1]) || a[0].localeCompare(b[0]))
     .map(([id]) => id);
@@ -1117,7 +1114,6 @@ export async function loadPortfolio(
       p.stages,
       p.act === "trials" ? (r) => r.trialCounts : p.act === "grants" ? (r) => r.grantCounts : undefined,
     ),
-    areaCoverage: { sized: sized.length, spanning: sized.filter((c) => gapStages(c).length === 0).length },
     areaOrder,
     scholars: {
       total: ranked.length,
