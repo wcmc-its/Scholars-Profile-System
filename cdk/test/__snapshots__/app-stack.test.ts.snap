@@ -5986,7 +5986,7 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "REQUEST_CHANGE_SERVICENOW",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SELF_EDIT_ADMINISTRATORS_TAB",

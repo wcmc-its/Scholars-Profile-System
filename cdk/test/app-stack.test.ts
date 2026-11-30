@@ -2907,6 +2907,10 @@ describe("AppStack public ALB hardening (#1942)", () => {
       expect(json("staging")).toContain(`scholars/staging/servicenow-api:${k}::`);
     }
     expect(json("prod")).not.toContain("servicenow-api");
+    // The flag is on only where the secret exists.
+    const flag = (v: string) => `{"Name":"REQUEST_CHANGE_SERVICENOW","Value":"${v}"}`;
+    expect(json("staging")).toContain(flag("on"));
+    expect(json("prod")).toContain(flag("off"));
   });
 
   describe.each(["staging", "prod"] as const)("%s", (envName) => {
