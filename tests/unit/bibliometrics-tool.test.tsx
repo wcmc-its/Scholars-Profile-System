@@ -299,8 +299,8 @@ describe("BibliometricsTool", () => {
     expect(chips.map((b) => b.textContent)).toEqual([
       "guidelines or policy 8",
       "trials 1",
-      "clinical studies 3",
       "patents 1",
+      "clinical studies 3",
       "systematic reviews 29",
       "1 WCM co-author",
     ]);
@@ -599,8 +599,8 @@ describe("BibliometricsTool", () => {
       "Consensus statements22",
       "Health authorities and national academies00",
       "Registered trials (excluding the article’s own authors)10",
-      "Clinical studies (excluding the article’s own authors)25",
       "Patents00",
+      "Clinical studies (excluding the article’s own authors)25",
       "Also cited by · not counted in the share above",
       "Systematic reviews and meta-analyses10",
     ]);
@@ -781,7 +781,7 @@ describe("BibliometricsTool", () => {
     expect(furthest!.getAttribute("aria-pressed")).toBe("true");
     expect(nih!.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByTestId("bibliometrics-papers-lead").textContent).toBe(
-      "Ranked by the furthest type of document that cites each paper (guidelines or policy, trials, clinical studies, patents, then systematic reviews), then by citing documents and NIH percentile.",
+      "Ranked by the furthest type of document that cites each paper (guidelines or policy, trials, patents, clinical studies, then systematic reviews), then by citing documents and NIH percentile.",
     );
     // Policy, trial, patent, reviews only, then the rest by NIH percentile.
     expect(titles()).toEqual(["90000100", "90000103", "90000107", "90000105", "90000101"]);

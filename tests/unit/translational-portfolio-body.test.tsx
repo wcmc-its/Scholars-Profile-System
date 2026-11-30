@@ -86,6 +86,21 @@ const TILE: PortfolioReachTile = {
   citedHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&grp=reach",
   totalHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&show=all",
   openHref: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021",
+  parts: [
+    {
+      sub: "gtp",
+      label: "cited by guidelines, trials or patents",
+      papers: 234,
+      href: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&grp=reach&sub=gtp",
+    },
+    {
+      sub: "clinical",
+      label: "cited by clinical studies only",
+      papers: 1000,
+      href: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&grp=reach&sub=clinical",
+    },
+  ],
+  fullTimeFaculty: false,
 };
 const SP = { unit: "dept:N1", from: "2020", to: "2021" };
 
@@ -145,7 +160,19 @@ describe("report 26's Downstream reach tile", () => {
     const { container } = await page();
     const all = tiles(container);
     expect(all.slice(0, 3)).toEqual(THREE);
-    expect(all[3]).toEqual(["T0 and T1 cited downstream", "1,234 of 5,678 (22%)", "Open in Downstream reach"]);
+    expect(all[3]).toEqual([
+      "T0 and T1 cited downstream",
+      "1,234 of 5,678 (22%)",
+      "234 cited by guidelines, trials or patents · 1,000 by clinical studies onlyOpen in Downstream reach",
+    ]);
+    // Report 27's split line: each number opens its part there (Paul, 2026-11-30).
+    for (const x of TILE.parts) {
+      const a = within(container).getByTestId(`portfolio-reach-split-${x.sub}`);
+      expect(a.getAttribute("href")).toBe(x.href);
+      expect(a.textContent).toBe(x.papers.toLocaleString());
+    }
+    // A person type picked on the page: the tile names no population.
+    expect(within(container).queryByTestId("portfolio-reach-population")).toBeNull();
     expect(within(container).getByTestId("portfolio-reach-open").getAttribute("href")).toBe(TILE.openHref);
     const cited = within(container).getByTestId("portfolio-reach-cited");
     const total = within(container).getByTestId("portfolio-reach-total");
@@ -160,6 +187,15 @@ describe("report 26's Downstream reach tile", () => {
     const el = within(container).getByTestId("portfolio-tiles").children;
     expect(el[3].className).toBe(el[2].className);
     expect([...el[3].children].map((x) => x.className)).toEqual([...el[2].children].map((x) => x.className));
+  });
+
+  it("with no person type picked, says it counts full-time faculty (report 27's default, Paul, 2026-11-30)", async () => {
+    h.tile.mockResolvedValue({ ...TILE, fullTimeFaculty: true });
+    const { container } = await page();
+    expect(within(container).getByTestId("portfolio-reach-population").textContent).toBe("Full-time faculty · ");
+    expect(within(container).getByTestId("portfolio-reach-cited").getAttribute("aria-label")).toBe(
+      "1,234 T0 and T1 publications by full-time faculty cited downstream, in the Downstream reach report",
+    );
   });
 
   it("opens each tile's list in the side panel, every stage for grants and trials", async () => {

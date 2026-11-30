@@ -254,7 +254,7 @@ function answer(text: string, values: unknown[]): unknown[] {
     }));
   }
   if (text.includes("ROW_NUMBER() OVER (ORDER BY")) {
-    const order = ["policy", "trial", "clinical", "patent", "review"];
+    const order = ["policy", "trial", "patent", "clinical", "review"];
     return DOCS.filter((d) => values.includes(d.id))
       .sort(
         (x, y) =>

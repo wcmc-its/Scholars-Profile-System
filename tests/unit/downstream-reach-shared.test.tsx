@@ -317,7 +317,7 @@ function answer(text: string, values: unknown[]): unknown[] {
   if (text.includes("ROW_NUMBER() OVER (ORDER BY")) {
     // The notable order, for the model: the type order, then the newest.
     const ids = DOCS.filter((d) => values.includes(d.id));
-    const order = ["policy", "trial", "clinical", "patent", "review"];
+    const order = ["policy", "trial", "patent", "clinical", "review"];
     return ids
       .sort(
         (x, y) =>
@@ -393,6 +393,7 @@ const reachData = (over: Partial<ReachData> = {}): ReachData => ({
   scopeTotal: 6,
   typePapers: { clinical: 3, trial: 3, policy: 2, review: 2, patent: 2 },
   groups: { reach: 5, reviews: 0, none: 1 },
+  subs: { gtp: 3, clinical: 2 },
   pubTotal: 5,
   pubMatched: 5,
   pubs: [],
@@ -858,8 +859,9 @@ describe("the tab", () => {
     expect(view.getByTestId("downstream-reach-cited-by").getAttribute("aria-label")).toBe(
       "Filter Shared reach pairs by citing type",
     );
-    // trials 1, clinical studies 3, guidelines 0 (Eve is inactive), patents 0 (Ada and Dot co-authored), reviews 1.
-    expect(chips.map((c) => c.n)).toEqual([0, 1, 3, 0, 1]);
+    // In the type order (patents above clinical studies, 2026-11-30): guidelines 0 (Eve is inactive),
+    // trials 1, patents 0 (Ada and Dot co-authored), clinical studies 3, reviews 1.
+    expect(chips.map((c) => c.n)).toEqual([0, 1, 0, 3, 1]);
     expect(chips[1].label).toBe("Show the 1 pair sharing trials");
     for (const c of chips) {
       cleanup();
@@ -887,8 +889,8 @@ describe("the tab", () => {
       "Most shared documents",
       "Guidelines or policy",
       "Registered trials",
-      "Clinical studies",
       "Patents",
+      "Clinical studies",
     ]);
     // The toolbar form does not send a second xsort of its own.
     const form = view.getByTestId("downstream-reach-shared-toolbar");
@@ -1046,8 +1048,8 @@ describe("the download", () => {
       "Shared documents",
       "Guidelines and policy",
       "Registered trials",
-      "Clinical studies",
       "Patents",
+      "Clinical studies",
       "Also shared systematic reviews (not counted)",
       "Shared document identifiers",
     ]);

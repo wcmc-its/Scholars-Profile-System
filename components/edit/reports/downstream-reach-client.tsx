@@ -13,6 +13,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
+import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { ScholarHoverCard, type ScholarCardFooter } from "@/components/edit/scholar-hover-card";
 import { pubTitleProps } from "@/components/publication/pub-html";
 import { usePublicationModal } from "@/components/publication/publication-modal";
@@ -184,9 +185,13 @@ type Loaded = { status: "loading" } | { status: "error" } | { status: "ok"; grou
  * A Publications row's count chips, its citing-document line and the list
  * they open (spec F3). Each chip is a toggle (`aria-expanded`) that lists the
  * paper's citing documents of its type inside the row; another chip switches
- * the list, the open one closes it. "Show all N" lists every type, grouped in
- * the chips' order. Lists are fetched on demand from `endpoint` (the
- * `paper-docs` route under the page's query string), once each.
+ * the list, the open one closes it. "All N citing documents ›", the chip row's
+ * last item (a link-styled toggle, not a chip), lists every type, grouped in
+ * the chips' order; it shows only with two or more chips, since with one it
+ * is that chip's list (Paul, 2026-11-30). While any list is open the
+ * citing-document line hides: it would repeat the list's first entry. Lists
+ * are fetched on demand from `endpoint` (the `paper-docs` route under the
+ * page's query string), once each.
  */
 export function RowCitations({
   chips,
@@ -229,6 +234,7 @@ export function RowCitations({
   const loaded = open ? cache[open] : undefined;
   const chipOf = (t: ReachType) => chips.find((c) => c.type === t);
   const outHref = open === "all" ? allHref : (chipOf(open as ReachType)?.docsHref ?? allHref);
+  const showAll = chips.length > 1 && total > 1;
   return (
     <>
       {(chips.length > 0 || trailing) && (
@@ -254,28 +260,24 @@ export function RowCitations({
               {c.label}
             </button>
           ))}
-          {trailing}
-        </div>
-      )}
-      {(notable || total > 1) && (
-        <div className="mt-2 flex items-start gap-2 text-[13px]">
-          {notable && (
-            <div className="line-clamp-2 min-w-0" data-testid="downstream-reach-notable">
-              {notable}
-            </div>
-          )}
-          {total > 1 && (
+          {showAll && (
             <button
               type="button"
-              className={cn(LINK, "shrink-0 tabular-nums")}
+              className={cn(LINK, "min-h-[26px] px-1 text-xs whitespace-nowrap tabular-nums")}
               aria-expanded={open === "all"}
               aria-controls={panelId}
               onClick={() => toggle("all")}
               data-testid="downstream-reach-show-all-docs"
             >
-              {open === "all" ? "Hide list" : `Show all ${total.toLocaleString()}`}
+              {open === "all" ? "Hide list" : `All ${total.toLocaleString()} citing documents ›`}
             </button>
           )}
+          {trailing}
+        </div>
+      )}
+      {notable && open === null && (
+        <div className="mt-2 line-clamp-2 min-w-0 text-[13px]" data-testid="downstream-reach-notable">
+          {notable}
         </div>
       )}
       <div id={panelId} aria-live="polite">
@@ -548,6 +550,8 @@ export function PersonChips({ chips, hot, name }: { chips: PersonChip[]; hot: Re
                         >
                           PMID {r.pmid}
                         </a>
+                        {/* The copy button, as on the Publications rows (`PubMeta`'s `copy`). */}
+                        <CopyPmid pmid={r.pmid} />
                       </span>
                     </li>
                   ))}

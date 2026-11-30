@@ -997,7 +997,7 @@ export const OWN_AUTHORS_NOTE = "excluding the article\u2019s own authors";
 
 /** The Downstream reach table in report 27's type order: Guidelines or policy
  *  (distinct articles and documents across its three levels) and its three
- *  levels, trials, clinical studies, patents, then systematic reviews below
+ *  levels, trials, patents, clinical studies, then systematic reviews below
  *  the separator. */
 export function reachTableRows(r: Pick<BibliometricsReport, "policy" | "research" | "patents" | "cited" | "reach">): ReachTableRow[] {
   const level = (k: PolicyCitingDoc["level"]) => r.policy.find((l) => l.level === k)!;
