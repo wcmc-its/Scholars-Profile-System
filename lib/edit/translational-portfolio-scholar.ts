@@ -278,7 +278,7 @@ export type ScholarPaper = {
   year: number;
   role: AuthorRole;
   stage: TranslationalStage | null;
-  /** Research area ids at or over the score floor. */
+  /** Research area ids at or over the score floor, highest score first. */
   areas: string[];
   /** Citing documents per report 27 type, off the rollups (Report 27's count chips). */
   reach: ReachCounts;
@@ -398,8 +398,10 @@ export async function loadScholarPortfolio(
   const [topicRows, suppressions] = await Promise.all([
     pmids.length > 0
       ? db.read.$queryRaw<{ pmid: string; g: string }[]>`
-          SELECT DISTINCT pt.pmid, pt.parent_topic_id AS g FROM publication_topic pt
-           WHERE pt.pmid IN (${Prisma.join(pmids)}) AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}`
+          SELECT pt.pmid, pt.parent_topic_id AS g FROM publication_topic pt
+           WHERE pt.pmid IN (${Prisma.join(pmids)}) AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}
+           GROUP BY pt.pmid, pt.parent_topic_id
+           ORDER BY MAX(pt.score) DESC, pt.parent_topic_id`
       : [],
     loadPublicationSuppressions(pmids, db.read),
   ]);

@@ -49,6 +49,7 @@ import {
   selectionLabel,
   stageName,
   TipBody,
+  PaperAreas,
 } from "@/components/edit/reports/translational-portfolio-parts";
 import {
   KeepScroll,
@@ -693,7 +694,7 @@ export async function ScholarPortfolioBody({
                     w={w}
                     areas={w.areas
                       .map((id) => ({ id, label: data.areaLabels[id] ?? id, href: href({ areas: [id] }, "#p-pubs"), picked: p.areas.includes(id) }))
-                      .sort((a, b) => Number(b.picked) - Number(a.picked) || a.label.localeCompare(b.label))}
+}
                     focusHref={(k) => href({ stages: [k] }, "#p-pubs")}
                     endpoint={`${BIBLIOMETRICS_PATH}?${new URLSearchParams({ cwid: scholar.cwid, part: "paper-docs", pmid: w.pmid })}`}
                   />
@@ -908,7 +909,7 @@ function PaperRow({
   endpoint,
 }: {
   w: ScholarPaper;
-  /** The paper's research areas, checked ones first: each narrows the page to it. */
+  /** The paper's research areas, strongest first: each narrows the page to it. */
   areas: { id: string; label: string; href: string; picked: boolean }[];
   focusHref: (k: StageBucket) => string;
   /** The paper's `paper-docs` request, for Report 27's count chips (spec K5). */
@@ -954,18 +955,7 @@ function PaperRow({
             <NoStageTag />
           )}
         </Link>
-        {areas.length > 0 && (
-          <span className="text-muted-foreground text-xs" data-testid="paper-areas">
-            {areas.map((a, i) => (
-              <span key={a.id}>
-                {i > 0 && " · "}
-                <Link href={a.href} aria-label={`${a.label}. Show only this area.`} className={cn("hover:underline", a.picked && "text-foreground font-medium")}>
-                  {a.label}
-                </Link>
-              </span>
-            ))}
-          </span>
-        )}
+        <PaperAreas areas={areas} />
       </span>
       {chips.length > 0 && (
         <div className="-mt-1 print:hidden" data-testid="scholar-portfolio-paper-reach">

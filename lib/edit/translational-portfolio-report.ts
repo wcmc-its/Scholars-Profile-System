@@ -699,7 +699,31 @@ export type PortfolioScholar = {
   slug: string | null;
 };
 
-export type RecentWork = { pmid: string; title: string; year: number; stage: TranslationalStage };
+export type RecentWork = { pmid: string; title: string; year: number; stage: TranslationalStage; areas?: PaperArea[] };
+
+/** A research area a paper sits in, for the line on its row. */
+export type PaperArea = { id: string; label: string };
+
+/** Each paper's research areas under the report's rule (an area score at or over
+ *  `TOPIC_ACTIVITY_SCORE_FLOOR`), highest score first. A row's line is extra: a
+ *  failed read leaves the rows without it. */
+export async function loadPaperAreas(pmids: string[]): Promise<Map<string, PaperArea[]>> {
+  const out = new Map<string, PaperArea[]>();
+  if (pmids.length === 0) return out;
+  try {
+    const rows = await db.read.$queryRaw<{ pmid: string; g: string }[]>`
+      SELECT pt.pmid, pt.parent_topic_id AS g FROM publication_topic pt
+       WHERE pt.pmid IN (${Prisma.join(pmids)}) AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}
+       GROUP BY pt.pmid, pt.parent_topic_id
+       ORDER BY MAX(pt.score) DESC, pt.parent_topic_id`;
+    const topics = await db.read.topic.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.g))] } }, select: { id: true, label: true } });
+    const label = new Map(topics.map((t) => [t.id, t.label]));
+    for (const r of rows) out.set(r.pmid, [...(out.get(r.pmid) ?? []), { id: r.g, label: label.get(r.g) ?? r.g }]);
+  } catch (err) {
+    console.error("[translational-portfolio] paper areas failed", err);
+  }
+  return out;
+}
 
 async function loadScholars(cwids: string[]): Promise<Map<string, PortfolioScholar>> {
   if (cwids.length === 0) return new Map();
@@ -756,6 +780,8 @@ async function recentWorks(
       out.set(r.cwid, list);
     }
   }
+  const areas = await loadPaperAreas([...new Set([...out.values()].flatMap((l) => l.map((w) => w.pmid)))]);
+  for (const list of out.values()) for (const w of list) w.areas = areas.get(w.pmid) ?? [];
   return out;
 }
 
@@ -1215,7 +1241,7 @@ export type PortfolioItemKind = (typeof PORTFOLIO_ITEM_KINDS)[number];
 
 /** One row of a side-panel list: what the panel draws, nothing more. */
 export type PortfolioItemRow =
-  | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null }
+  | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null; areas?: PaperArea[] }
   | { kind: "grant"; id: string; title: string; meta: string; people: string; stage: TranslationalStage | null }
   | { kind: "trial"; id: string; title: string; nct: string | null; meta: string; people: string; href: string | null };
 
@@ -1328,6 +1354,7 @@ export async function loadPortfolioItems(
     const { params, extra: listExtra } = activityListScope(q, pmids);
     const order = new Map(pmids.map((id, i) => [id, i]));
     const rows = pmids.length === 0 ? [] : (await loadArticleList(params, { extra: listExtra })).sort((a, b) => (order.get(a.pmid) ?? 0) - (order.get(b.pmid) ?? 0));
+    const areas = await loadPaperAreas(rows.map((a) => a.pmid));
     return {
       total: stages.length > 0 ? countsIn(all, stages) : countsTotal(all),
       pageSize,
@@ -1339,6 +1366,7 @@ export async function loadPortfolioItems(
         year: a.year,
         stage: a.stage,
         href: a.id.href,
+        areas: areas.get(a.pmid) ?? [],
       })),
     };
   }

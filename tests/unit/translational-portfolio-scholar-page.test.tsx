@@ -265,8 +265,8 @@ describe("the body", () => {
     });
     const rows = within(await open()).getAllByTestId("scholar-portfolio-paper");
     const line = within(rows[0]).getByTestId("paper-areas");
-    expect(line.textContent).toBe("Another area · Example area");
-    expect([...line.querySelectorAll("a")].map((a) => new URLSearchParams(a.getAttribute("href")!.split("?")[1].split("#")[0]).getAll("area"))).toEqual([["area_b"], ["area_a"]]);
+    expect(line.textContent).toBe("Example area · Another area");
+    expect([...line.querySelectorAll("a")].map((a) => new URLSearchParams(a.getAttribute("href")!.split("?")[1].split("#")[0]).getAll("area"))).toEqual([["area_a"], ["area_b"]]);
     expect(within(rows[1]).queryByTestId("paper-areas")).toBeNull();
   });
 
