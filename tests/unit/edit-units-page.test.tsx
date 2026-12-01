@@ -14,8 +14,9 @@
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const { mockGetEditSession, mockLoadManageableUnits, mockLoadAllUnitsDirectory, mockRedirect } =
+const { mockGetEditSession, mockLoadManageableUnits, mockLoadAllUnitsDirectory, mockLoadFacets, mockRedirect } =
   vi.hoisted(() => ({
+    mockLoadFacets: vi.fn(),
     mockGetEditSession: vi.fn(),
     mockLoadManageableUnits: vi.fn(),
     mockLoadAllUnitsDirectory: vi.fn().mockResolvedValue([]),
@@ -41,8 +42,10 @@ vi.mock("@/lib/edit/honor-queue", () => ({
   countPendingHonors: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
+vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: mockLoadFacets }));
 
 import EditUnitsPage from "@/app/edit/units/page";
+import { InstitutionsDirectory } from "@/components/edit/institutions-directory";
 
 type El = { type: unknown; props: Record<string, unknown> };
 const asEl = (v: unknown) => v as El;
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockLoadManageableUnits.mockResolvedValue(EMPTY_UNITS);
   mockLoadAllUnitsDirectory.mockResolvedValue([]);
+  mockLoadFacets.mockResolvedValue({ institutions: [] });
 });
 
 describe("/edit/units — ConsoleShell wiring", () => {
@@ -227,5 +231,35 @@ describe("/edit/units — ?kind= filter (unit editor kind crumb)", () => {
     const result = asEl(await EditUnitsPage(props("core")));
     expect(byTestId(result, "units-kind-filter-empty")).toHaveLength(1);
     expect(indexUnits(result)).toBeUndefined();
+  });
+});
+
+describe("/edit/units — Institutions section", () => {
+  const FACETS = {
+    institutions: [
+      { value: "inst:WCMC", label: "Weill Cornell Medicine", count: 9000 },
+      { value: "inst:HMC", label: "Hamad Medical Corporation", count: 456 },
+    ],
+  };
+  const institutionsOf = async (session: object, params: Record<string, string> = {}) => {
+    mockGetEditSession.mockResolvedValue(session);
+    const page = asEl(await EditUnitsPage({ searchParams: Promise.resolve(params) }));
+    const kids = (page.props.children as unknown[]).flat().filter(Boolean).map(asEl);
+    return kids.find((k) => k.type === InstitutionsDirectory)!.props.institutions;
+  };
+
+  beforeEach(() => mockLoadFacets.mockResolvedValue(FACETS));
+
+  it("a superuser gets every institution with scholars, minus the home institution", async () => {
+    expect(await institutionsOf({ ...OWNER, isSuperuser: true })).toEqual([FACETS.institutions[1]]);
+  });
+
+  it("a unit administrator gets none, and the facets are not read", async () => {
+    expect(await institutionsOf(OWNER)).toEqual([]);
+    expect(mockLoadFacets).not.toHaveBeenCalled();
+  });
+
+  it("a ?kind= narrowing hides it", async () => {
+    expect(await institutionsOf({ ...OWNER, isSuperuser: true }, { kind: "center" })).toEqual([]);
   });
 });
