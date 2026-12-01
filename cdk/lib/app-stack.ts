@@ -1822,6 +1822,12 @@ export class AppStack extends Stack {
         // envs (prod since 2026-11-03, after the staging eyeball; also gates the printable report
         // at /edit/matcha/report). Flag-off hides the surface; stored briefs remain.
         MATCHA_BRIEF: "on",
+        // MATCHA_PURPOSES — purpose picker on /edit/matcha (`lib/edit/matcha-purposes.ts`):
+        // Industry research partnership and General expertise. A purpose changes who is shown
+        // by default and how a person is written up, never the ranking. Read via
+        // isMatchaPurposesEnabled() (=== "on") by the page and re-checked by the data route.
+        // Off = Industry only, which is Matcha as it was. Staging first; prod after a look.
+        MATCHA_PURPOSES: env === "staging" ? "on" : "off",
         // FUNDABLE_WORK — /edit/fundable-work: WCM conference abstracts + preprints scored for
         // private-funding potential (etl/fundable-work, weekly). Read via isFundableWorkEnabled();
         // the page notFound()s while off. ON in BOTH envs since 2026-10-28 — CTL (Bellush) reviews

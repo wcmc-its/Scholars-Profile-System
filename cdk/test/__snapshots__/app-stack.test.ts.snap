@@ -851,6 +851,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "MATCHA_PURPOSES",
+                "Value": "off",
+              },
+              {
                 "Name": "FUNDABLE_WORK",
                 "Value": "on",
               },
@@ -6150,6 +6154,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "MATCHA_BRIEF",
+                "Value": "on",
+              },
+              {
+                "Name": "MATCHA_PURPOSES",
                 "Value": "on",
               },
               {

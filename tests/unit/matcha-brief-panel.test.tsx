@@ -738,3 +738,45 @@ describe("Matcha requester (who is asking)", () => {
     expect(screen.queryByRole("button", { name: "Add requester" })).toBeNull();
   });
 });
+
+describe("purpose picker", () => {
+  const BOTH = { available: ["general", "industry"] as ("general" | "industry")[], opensOn: "industry" as const };
+  const tiers = () => screen.queryAllByText(/^(strong|good|weak)$/i);
+
+  async function searchWith(purposes?: typeof BOTH) {
+    render(<MatchaPanel matchaBrief purposes={purposes} />);
+    fireEvent.change(screen.getByLabelText(/the ask/i), { target: { value: "CAR T collaborators" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rank researchers" }));
+    await screen.findByText("Person 01");
+  }
+  const searchPost = (calls: Call[]) =>
+    calls.find((c) => c.url === "/api/edit/matcha" && c.method === "POST")!;
+
+  it("is absent without purposes, and the search request is unchanged", async () => {
+    const { calls } = stub({ candidates: pool(3), saved: [brief("p1")] });
+    await searchWith();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(searchPost(calls).body).not.toHaveProperty("purpose");
+    expect(tiers().length).toBeGreaterThan(0);
+  });
+
+  it("sends the purpose, and General drops the fit label and saves the switch", async () => {
+    const { calls } = stub({ candidates: pool(3), saved: [brief("p1")] });
+    await searchWith(BOTH);
+    expect(searchPost(calls).body).toMatchObject({ purpose: "industry" });
+    expect(
+      (screen.getByRole("radio", { name: "Industry research partnership" }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(tiers().length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("radio", { name: "General expertise" }));
+    expect(tiers()).toHaveLength(0);
+    screen.getByText("Person 03"); // still listed: a purpose never removes anyone by rank
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+        submissionId: "sub-1",
+        purpose: "general",
+      }),
+    );
+  });
+});
