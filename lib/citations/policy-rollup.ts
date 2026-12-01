@@ -8,6 +8,8 @@ export type PolicyRollup = {
   authority: Array<{ body: string; count: number }>;
   guidelines: number;
   reviews: number;
+  /** Registered trials citing the paper, less the authors' own (`trial_count`). */
+  trials: number;
 };
 
 /**
@@ -33,6 +35,7 @@ export function toPolicyRollup(row: {
   authorityBodies: unknown;
   guidelineCount: number;
   reviewCount: number;
+  trialCount?: number;
 }): PolicyRollup | null {
   const authority = Array.isArray(row.authorityBodies)
     ? row.authorityBodies.flatMap((b) =>
@@ -41,8 +44,9 @@ export function toPolicyRollup(row: {
           : [],
       )
     : [];
-  if (authority.length === 0 && row.guidelineCount === 0 && row.reviewCount === 0) return null;
-  return { authority, guidelines: row.guidelineCount, reviews: row.reviewCount };
+  const trials = row.trialCount ?? 0;
+  if (authority.length === 0 && row.guidelineCount === 0 && row.reviewCount === 0 && trials === 0) return null;
+  return { authority, guidelines: row.guidelineCount, reviews: row.reviewCount, trials };
 }
 
 /** What each authority's documents are called on a badge. */
