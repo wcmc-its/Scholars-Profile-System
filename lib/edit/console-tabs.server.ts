@@ -191,6 +191,8 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
     s.isCommsSteward ||
     g.reportableUnitCount > 0 ||
     g.manageableUnitCount > 0 ||
+    // The Development role runs reports 24-27 (`canViewPolicyCitationsReport`).
+    s.isDeveloper === true ||
     g.reportAccessCount > 0 ||
     g.viewerCanViewUsage,
 

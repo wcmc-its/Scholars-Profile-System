@@ -246,7 +246,7 @@ export function isPolicyCitationDefault(p: PolicyCitationParams): boolean {
 // Access: open to every unit administrator; their units pick the landing.
 // ---------------------------------------------------------------------------
 
-type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
+type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward" | "isDeveloper">;
 
 /** The units the viewer administers, as `unit` values (report 8's
  *  `articleCountDefaultUnits`: direct `unit_admin` grants on a department,
@@ -261,11 +261,13 @@ export async function loadViewerUnits(session: SessionLike): Promise<string[] | 
 
 /** The access badge's rule line (the report header and the index row). */
 export const POLICY_CITATIONS_ACCESS_RULE =
-  "Every administrator of a department, division, center or institution can run it, for any unit; it opens on the units they administer. Superusers and comms stewards can run it too.";
+  "Every administrator of a department, division, center or institution can run it, for any unit; it opens on the units they administer. Superusers, comms stewards and Development staff can run it too.";
 
-/** The gate, for the page and the index: a superuser, a comms steward, or
- *  someone who administers a unit. */
+/** The gate, for the page and the index: a superuser, a comms steward,
+ *  someone who administers a unit, or the Development role (owner decision
+ *  2026-12-01; reports 25 and 27 chain to this, report 26 names it itself). */
 export async function canViewPolicyCitationsReport(session: SessionLike): Promise<boolean> {
+  if (session.isDeveloper === true) return true;
   const units = await loadViewerUnits(session);
   return units === null || units.length > 0;
 }

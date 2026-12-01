@@ -929,7 +929,7 @@ export function peoplePositions(p: Pick<ReachParams, "positions">): Position[] |
 // Access: report 24's rule, behind the flag.
 // ---------------------------------------------------------------------------
 
-type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
+type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward" | "isDeveloper">;
 
 /** The gate, for the page and the index: the flag on, and report 24's gate.
  *  With the flag off nothing is read. */
