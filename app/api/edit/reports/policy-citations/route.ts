@@ -33,7 +33,7 @@ import {
   loadCitationPairs,
   loadPolicyCitations,
   loadPolicyList,
-  loadViewerUnits,
+  canViewPolicyCitationsReport,
   parsePolicyCitationParams,
   parsePolicyList,
   POLICY_LIST_CAP,
@@ -44,8 +44,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
-  const mine = await loadViewerUnits(session);
-  if (mine !== null && mine.length === 0) return new NextResponse("Forbidden", { status: 403 });
+  if (!(await canViewPolicyCitationsReport(session))) return new NextResponse("Forbidden", { status: 403 });
   const sp = new URL(request.url).searchParams;
   const params = parsePolicyCitationParams(sp);
   if (sp.has("list")) {

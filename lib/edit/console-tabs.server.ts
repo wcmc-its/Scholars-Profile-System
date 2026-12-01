@@ -182,12 +182,17 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
 
   // Gap 4 (reports half): a reportable unit surfaces the tab everywhere,
   // including `/edit/units` and `/edit/administrators`.
-  // `viewerCanViewUsage` (any org-unit UnitAdmin grant) is report 8's gate — an
-  // institution-axis admin with no reportable unit still gets the tab.
+  // `viewerCanViewUsage` (any org-unit UnitAdmin grant) is report 8's gate.
+  // `manageableUnitCount` adds the institution administrator, who has no
+  // reportable unit but can run reports 8 and 24-27 (`canViewArticleCountReport`,
+  // `canViewPolicyCitationsReport`).
   reports: (s, g) =>
     s.isSuperuser ||
     s.isCommsSteward ||
     g.reportableUnitCount > 0 ||
+    g.manageableUnitCount > 0 ||
+    // The Development role runs reports 24-27 (`canViewPolicyCitationsReport`).
+    s.isDeveloper === true ||
     g.reportAccessCount > 0 ||
     g.viewerCanViewUsage,
 

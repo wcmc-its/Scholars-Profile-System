@@ -414,6 +414,7 @@ describe("canViewArticleCountReport", () => {
   const base = { cwid: "abc1234", isSuperuser: false, isCommsSteward: false };
   it("superuser and comms steward pass without a grant read; any UnitAdmin row passes; else an article-count grant; none → false", async () => {
     h.grants.mockResolvedValue([]);
+    h.unitAdmins.mockResolvedValue([]);
     expect(await canViewArticleCountReport({ ...base, isSuperuser: true })).toBe(true);
     expect(await canViewArticleCountReport({ ...base, isCommsSteward: true })).toBe(true);
     expect(h.findFirst).not.toHaveBeenCalled();
@@ -428,6 +429,15 @@ describe("canViewArticleCountReport", () => {
     h.findFirst.mockResolvedValueOnce(null);
     h.grants.mockResolvedValueOnce([{ scopeKey: "*" }]);
     expect(await canViewArticleCountReport(base)).toBe(true);
+  });
+
+  it("an institution administrator passes, with no org-unit grant", async () => {
+    h.findFirst.mockResolvedValue(null);
+    h.grants.mockResolvedValue([]);
+    h.unitAdmins.mockResolvedValue([{ entityType: "institution", entityId: "HMC", role: "owner" }]);
+    expect(await canViewArticleCountReport(base)).toBe(true);
+    h.unitAdmins.mockResolvedValue([]);
+    expect(await canViewArticleCountReport(base)).toBe(false);
   });
 });
 

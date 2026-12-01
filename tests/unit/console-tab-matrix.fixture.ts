@@ -213,10 +213,10 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     // department/division too, so `reportableUnitCount` now counts all three
     // kinds — `core` (a `manageableUnitCount` kind with no report loader) is
     // the one remaining divergence case, not department/division anymore.
-    name: "unit Owner of a core only (0 reportable — cores don't carry reports)",
+    name: "unit Owner of an institution or core only (0 reportable units)",
     session: sess(),
     grants: grants({ ownerUnitCount: 1, manageableUnitCount: 1 }),
-    expect: ["profiles", "units", "administrators"],
+    expect: ["profiles", "units", "administrators", "reports"],
     pins:
       "reportableUnitCount vs manageableUnitCount divergence, Part B §4; " +
       "2026-11-17 — a core-only admin gets no Activity tab (a core has no people to scope to)",
@@ -238,8 +238,10 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     name: "pure developer",
     session: sess({ isDeveloper: true }),
     grants: grants(),
-    expect: ["matcha", "grantMatcha", "fundableWork"],
-    pins: "Gap 1b — reachable from the /edit landing page, not only once already there",
+    expect: ["matcha", "grantMatcha", "fundableWork", "reports"],
+    pins:
+      "Gap 1b — reachable from the /edit landing page, not only once already there; " +
+      "2026-12-01 — the Development role runs reports 24-27, so it gets the Reports tab",
   },
   {
     name: "pure data_sharing_viewer",

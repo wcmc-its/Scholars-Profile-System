@@ -458,6 +458,7 @@ describe("access: open to every unit, landing on your own", () => {
 
   it("the page gate is unchanged: a superuser, a comms steward, or someone who administers a unit", async () => {
     expect(await canViewPolicyCitationsReport(SUPER)).toBe(true);
+    expect(await canViewPolicyCitationsReport({ ...ADMIN, isDeveloper: true })).toBe(true);
     expect(await canViewPolicyCitationsReport({ ...ADMIN, isCommsSteward: true })).toBe(true);
     expect(h.manageable).not.toHaveBeenCalled();
     expect(await canViewPolicyCitationsReport(ADMIN)).toBe(false);
