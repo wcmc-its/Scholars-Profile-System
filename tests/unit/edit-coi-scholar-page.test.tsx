@@ -245,6 +245,16 @@ describe("CoiScholarView", () => {
               status: "dismissed",
               feedbackReasons: ["historical"],
               daysOpen: null,
+              evidence: [
+                {
+                  ...group().evidence[0],
+                  id: "o1",
+                  entity: "Otherco",
+                  tier: "Medium",
+                  status: "dismissed",
+                  feedbackReason: "historical",
+                },
+              ],
             }),
           ],
         }}
@@ -270,6 +280,71 @@ describe("CoiScholarView", () => {
     expect(reviewed.hasAttribute("open")).toBe(false);
     expect(within(reviewed).getByText("Dismissed (Historical)")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+    expect(within(open).getByText("Scholar")).toBeTruthy();
+    expect(within(reviewed).getByText("Scholar")).toBeTruthy();
+  });
+
+  it("unattributed groups say so", () => {
+    render(
+      <CoiScholarView
+        scholar={HEADER}
+        disclosures={[]}
+        suggestions={{ open: [group({ attribution: "unattributed" })], reviewed: [] }}
+      />,
+    );
+    const open = screen.getByTestId("coi-scholar-open");
+    expect(within(open).getByText("Unattributed")).toBeTruthy();
+    expect(within(open).queryByText("Scholar")).toBeNull();
+  });
+
+  it("a mixed-status group shows each paper's status and keeps reasons off the open status", () => {
+    const base = group().evidence[0];
+    render(
+      <CoiScholarView
+        scholar={HEADER}
+        disclosures={[]}
+        suggestions={{
+          open: [
+            group({
+              tier: "High",
+              status: "new",
+              feedbackReasons: ["historical"],
+              evidence: [
+                { ...base, id: "a", pmid: "200001", tier: "Medium", status: "new" },
+                {
+                  ...base,
+                  id: "b",
+                  pmid: "200002",
+                  tier: "High",
+                  status: "dismissed",
+                  feedbackReason: "historical",
+                },
+                {
+                  ...base,
+                  id: "c",
+                  pmid: "200003",
+                  tier: "Medium",
+                  status: "dismissed",
+                  feedbackReason: "historical",
+                },
+              ],
+            }),
+          ],
+          reviewed: [],
+        }}
+      />,
+    );
+    const open = screen.getByTestId("coi-scholar-open");
+    expect(within(open).getByText("Open; 2 papers dismissed (Historical)")).toBeTruthy();
+    expect(within(open).queryByText("Open (Historical)")).toBeNull();
+    const lines = within(open)
+      .getAllByTestId("coi-scholar-paper-status")
+      .map((el) => el.textContent);
+    expect(lines).toEqual([
+      "As written: Examplecorp Inc. · Medium · Open",
+      "As written: Examplecorp Inc. · High · Dismissed (Historical)",
+      "As written: Examplecorp Inc. · Medium · Dismissed (Historical)",
+    ]);
   });
 });
 

@@ -83,6 +83,48 @@ function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+function reasonText(reasons: string[]): string {
+  return reasons.map((r) => COI_REASON_LABEL[r] ?? r).join(", ");
+}
+
+/**
+ * A group folds every paper naming the company and takes the most actionable
+ * status. When its papers disagree, say how many papers sit in each other
+ * status (with those papers' reasons) so a reason is never read as belonging
+ * to the group's open status. Uniform groups keep "Status (reasons)".
+ */
+export function groupStatusText(g: CoiSuggestionGroup): string {
+  const others = new Map<string, { n: number; reasons: Set<string> }>();
+  for (const e of g.evidence) {
+    if (e.status === g.status) continue;
+    const o = others.get(e.status) ?? { n: 0, reasons: new Set<string>() };
+    o.n += 1;
+    if (e.feedbackReason) o.reasons.add(e.feedbackReason);
+    others.set(e.status, o);
+  }
+  if (others.size === 0) {
+    return g.feedbackReasons.length > 0
+      ? `${statusLabel(g.status)} (${reasonText(g.feedbackReasons)})`
+      : statusLabel(g.status);
+  }
+  const ownReasons = [
+    ...new Set(
+      g.evidence
+        .filter((e) => e.status === g.status && e.feedbackReason)
+        .map((e) => e.feedbackReason as string),
+    ),
+  ];
+  const head =
+    ownReasons.length > 0
+      ? `${statusLabel(g.status)} (${reasonText(ownReasons)})`
+      : statusLabel(g.status);
+  const tail = [...others.entries()].map(([s, o]) => {
+    const r = o.reasons.size > 0 ? ` (${reasonText([...o.reasons])})` : "";
+    return `${o.n} ${o.n === 1 ? "paper" : "papers"} ${statusLabel(s).toLowerCase()}${r}`;
+  });
+  return [head, ...tail].join("; ");
+}
+
 function GroupCard({ g }: { g: CoiSuggestionGroup }) {
   const showCanonical =
     g.canonicalEntity !== null && !g.entities.some((e) => sameName(e, g.canonicalEntity!));
@@ -102,13 +144,10 @@ function GroupCard({ g }: { g: CoiSuggestionGroup }) {
       <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
         <Field label="Tier" value={g.tier} />
         <Field
-          label="Status"
-          value={
-            g.feedbackReasons.length > 0
-              ? `${statusLabel(g.status)} (${g.feedbackReasons.map((r) => COI_REASON_LABEL[r] ?? r).join(", ")})`
-              : statusLabel(g.status)
-          }
+          label="Attribution"
+          value={g.attribution === "scholar" ? "Scholar" : "Unattributed"}
         />
+        <Field label="Status" value={groupStatusText(g)} />
         <Field
           label="Nearest disclosed"
           value={
@@ -147,6 +186,15 @@ function GroupCard({ g }: { g: CoiSuggestionGroup }) {
               <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 break-words italic">
                 {e.sourceSentence}
               </blockquote>
+              <div
+                className="text-muted-foreground mt-0.5 text-xs break-words"
+                data-testid="coi-scholar-paper-status"
+              >
+                As written: {e.entity} · {e.tier} · {statusLabel(e.status)}
+                {e.feedbackReason
+                  ? ` (${COI_REASON_LABEL[e.feedbackReason] ?? e.feedbackReason})`
+                  : ""}
+              </div>
             </li>
           ))}
         </ol>
