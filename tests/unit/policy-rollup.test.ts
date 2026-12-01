@@ -18,7 +18,7 @@ describe("policy rollup", () => {
 
   it("labels badges by body and count", () => {
     expect(authorityBadgeLabel("WHO", 4)).toBe("Cited in 4 WHO guidelines");
-    expect(authorityBadgeLabel("National Academies", 1)).toBe("National Academies report");
+    expect(authorityBadgeLabel("National Academies", 1)).toBe("Cited in 1 National Academies report");
   });
 });
 
