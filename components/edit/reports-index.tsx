@@ -9,8 +9,9 @@
  * Each unit carries its OWN report catalog (`reports`, `perReport`) — a
  * center's six reports and a department/division/core's two (Publications,
  * NIH-funded pubs) are different lists (`REPORT_NUMBERS_BY_KIND`,
- * `lib/edit/cancer-center-reports.ts`). The pseudo-units (`institution`:
- * reports 8/9, `program`: report 7) have no org unit behind them.
+ * `lib/edit/cancer-center-reports.ts`). The pseudo-units (`everyone`:
+ * reports 8 and 24-27, `institution`: reports 9, 14 and the superuser ones,
+ * `program`: report 7) have no org unit behind them.
  *
  * A row is a whole-row link card: '#N', name, summary, a meta line (who can
  * open it, as plain text the page computes with `accessSummary` — the same
@@ -60,11 +61,12 @@ export type ReportsIndexUnitKind =
   | "division"
   | "core"
   | "program"
-  | "institution";
+  | "institution"
+  | "everyone";
 export type ReportN = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27;
 
-const isPseudo = (k: ReportsIndexUnitKind): k is "program" | "institution" =>
-  k === "program" || k === "institution";
+const isPseudo = (k: ReportsIndexUnitKind): k is "program" | "institution" | "everyone" =>
+  k === "program" || k === "institution" || k === "everyone";
 
 export type ReportsIndexReport = {
   n: ReportN;

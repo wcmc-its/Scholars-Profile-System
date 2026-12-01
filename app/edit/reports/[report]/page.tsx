@@ -104,13 +104,12 @@ import {
 } from "@/lib/edit/core-report-common";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 import {
-  ARTICLE_COUNT_ACCESS_NOTE,
   ARTICLE_COUNT_REPORT,
   getReportScopes,
   PARTNER_REPORT_KEYS,
 } from "@/lib/edit/report-access";
 import { loadReportAccessPopoverProps } from "@/lib/edit/report-access-popover-props";
-import { ADMIN_AUDIENCE } from "@/lib/edit/report-access-summary";
+import { EVERYONE_AUDIENCE, EVERYONE_RULE } from "@/lib/edit/report-audience";
 import { unitReportAccess } from "@/lib/edit/unit-leader-access";
 import {
   isReportKey,
@@ -293,10 +292,10 @@ export default async function EditReportPage({
     const { accessRule } = def;
     loadAccess = async () =>
       accessRule
-        ? { mode: "unit", audience: ADMIN_AUDIENCE, rule: accessRule }
+        ? { mode: "unit", audience: EVERYONE_AUDIENCE, rule: accessRule }
         : {
-            ...(await loadReportAccessPopoverProps(ARTICLE_COUNT_REPORT, session, ARTICLE_COUNT_ACCESS_NOTE)),
-            audience: ADMIN_AUDIENCE,
+            ...(await loadReportAccessPopoverProps(ARTICLE_COUNT_REPORT, session, EVERYONE_RULE)),
+            audience: EVERYONE_AUDIENCE,
           };
     render = () => def.render({ n, session, searchParams: sp, basePath });
   } else if (def.gate === "superuser") {

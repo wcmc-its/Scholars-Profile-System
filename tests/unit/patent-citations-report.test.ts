@@ -9,6 +9,21 @@
 import ExcelJS from "exceljs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The "Everyone" gate (lib/edit/report-audience.ts) has its own test; here it is a stand-in:
+// A site-wide role, or any unit the file's own `loadManageableUnits` mock returns.
+type GateSession = { cwid: string; isSuperuser?: boolean; isCommsSteward?: boolean; isDeveloper?: boolean };
+vi.mock("@/lib/edit/report-audience", () => ({
+  canRunEveryoneReports: async (s: GateSession) => {
+    if (s.isSuperuser || s.isCommsSteward || s.isDeveloper) return true;
+    const { loadManageableUnits } = await import("@/lib/edit/manageable-units");
+    const { db } = await import("@/lib/db");
+    const mine = (await loadManageableUnits(s.cwid, db?.read as never)) as unknown as Record<string, unknown> | undefined;
+    return Object.values(mine ?? {}).some((v) => Array.isArray(v) && v.length > 0);
+  },
+  EVERYONE_AUDIENCE: "Everyone with a console role",
+  EVERYONE_RULE: "everyone rule",
+}));
+
 const h = vi.hoisted(() => ({
   queryRaw: vi.fn(),
   manageable: vi.fn(),
@@ -203,9 +218,9 @@ describe("the flag", () => {
     expect(await canViewPatentCitationsReport(SUPER)).toBe(true);
     expect(await canViewPatentCitationsReport({ ...ADMIN, isCommsSteward: true })).toBe(true);
     expect(await canViewPatentCitationsReport(ADMIN)).toBe(false);
-    // A core is not a unit this report can narrow to.
+    // A core administrator holds a console role, so the report is theirs too.
     h.manageable.mockResolvedValue(units({ cores: [{ code: "K1" }] }));
-    expect(await canViewPatentCitationsReport(ADMIN)).toBe(false);
+    expect(await canViewPatentCitationsReport(ADMIN)).toBe(true);
     h.manageable.mockResolvedValue(units({ centers: [{ code: "C7" }] }));
     expect(await canViewPatentCitationsReport(ADMIN)).toBe(true);
     const def = REPORTS["25"];

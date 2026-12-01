@@ -134,6 +134,32 @@ export interface ConsoleGrants {
 
 export type TabPredicate = (session: EditSession, grants: ConsoleGrants) => boolean;
 
+/**
+ * Holds some role in the console: a role flag on the session, or a grant row
+ * (a unit of any kind, institutions included; a report; a dashboard), or a
+ * unit leader's report access (`reportableUnitCount`). A scholar with only
+ * their own profile, or only a proxy grant on someone else's, does not. This
+ * is the audience of the "Everyone" reports and so of the Reports tab.
+ */
+export function isConsoleRoleHolder(s: EditSession, g: ConsoleGrants): boolean {
+  return (
+    s.isSuperuser ||
+    s.isCommsSteward ||
+    s.isObserver === true ||
+    s.isContentEditor === true ||
+    s.isDeveloper === true ||
+    s.isCoreDirector === true ||
+    s.isHonorsCurator === true ||
+    s.isDataSharingViewer === true ||
+    s.isResearchSecurityViewer === true ||
+    s.isProgramRosterEditor === true ||
+    g.manageableUnitCount > 0 ||
+    g.reportableUnitCount > 0 ||
+    g.reportAccessCount > 0 ||
+    g.dashboards.size > 0
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The predicates — the entire IA, in one screenful. Each delegates to the
 // SAME bundled `isXTabVisible` function the corresponding page/queue module
@@ -180,21 +206,9 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
 
   methods: (s) => isMethodsTabVisible(s),
 
-  // Gap 4 (reports half): a reportable unit surfaces the tab everywhere,
-  // including `/edit/units` and `/edit/administrators`.
-  // `viewerCanViewUsage` (any org-unit UnitAdmin grant) is report 8's gate.
-  // `manageableUnitCount` adds the institution administrator, who has no
-  // reportable unit but can run reports 8 and 24-27 (`canViewArticleCountReport`,
-  // `canViewPolicyCitationsReport`).
-  reports: (s, g) =>
-    s.isSuperuser ||
-    s.isCommsSteward ||
-    g.reportableUnitCount > 0 ||
-    g.manageableUnitCount > 0 ||
-    // The Development role runs reports 24-27 (`canViewPolicyCitationsReport`).
-    s.isDeveloper === true ||
-    g.reportAccessCount > 0 ||
-    g.viewerCanViewUsage,
+  // Anyone with a console role: reports 8 and 24-27 are theirs
+  // (`lib/edit/report-audience.ts`), whatever else they can open.
+  reports: (s, g) => isConsoleRoleHolder(s, g),
 
   // COI is public data (decision 2026-10-01): superusers, observers and
   // content editors by birthright, anyone else by an ad hoc grant.

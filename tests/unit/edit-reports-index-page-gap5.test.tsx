@@ -90,7 +90,6 @@ vi.mock("@/lib/edit/report-access", () => {
     MENTORED_PUBS_REPORT: "mentored-publications",
     ARTICLE_COUNT_REPORT: "article-count",
     HIGH_IMPACT_PUBS_REPORT: "high-impact-publications",
-    ARTICLE_COUNT_ACCESS_NOTE: "admins note",
     WHOLE_REPORT_SCOPE_OPTIONS: whole,
     REPORT_ACCESS_SCOPE_OPTIONS: {
       "mentored-publications": [
@@ -193,11 +192,11 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     expect(mockNotFound).not.toHaveBeenCalled();
     const index = findByType(result, mockReportsIndex);
     const units = index!.props.units as Array<{ kind: string; code: string; reports: Array<{ n: number; slug: string; accessText: string }> }>;
-    expect(units.map((u) => u.kind)).toEqual(["institution"]);
+    expect(units.map((u) => u.kind)).toEqual(["everyone"]);
     expect(units[0].reports.map((r) => r.n)).toEqual([8]);
     expect(units[0].reports[0].slug).toBe("article-count");
     // The report header's audience for report 8, not the person-mode default.
-    expect(units[0].reports[0].accessText).toBe("All unit administrators");
+    expect(units[0].reports[0].accessText).toBe("Everyone with a console role");
   });
 
   it("report 25 (Patent citations) lists only while its gate is open: absent above, the institution row when it is", async () => {
@@ -206,9 +205,9 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     const result = await EditReportsIndexPage({ searchParams: sp() });
     const index = findByType(result, mockReportsIndex);
     const units = index!.props.units as Array<{ kind: string; reports: Array<{ n: number; slug: string; name: string; accessText: string }> }>;
-    expect(units.map((u) => u.kind)).toEqual(["institution"]);
+    expect(units.map((u) => u.kind)).toEqual(["everyone"]);
     expect(units[0].reports).toEqual([
-      expect.objectContaining({ n: 25, slug: "patent-citations", name: "Patent citations", accessText: "All unit administrators" }),
+      expect.objectContaining({ n: 25, slug: "patent-citations", name: "Patent citations", accessText: "Everyone with a console role" }),
     ]);
     expect(mockCanViewPatentCitations).toHaveBeenCalledWith(CURATOR);
   });
@@ -243,7 +242,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     expect(mockGetDisplayTitlesScopes).not.toHaveBeenCalled();
   });
 
-  it("a superuser's institution row is 8, 9, 15, 16, 22 and 23 — never report 10", async () => {
+  it("a superuser's Everyone row is 8 and the institution row 9, 15, 16, 22 and 23 — never report 10", async () => {
     mockGetEditSession.mockResolvedValue(SUPERUSER);
     mockCanViewArticleCount.mockResolvedValue(true);
     mockGetHighImpactScopes.mockResolvedValue(new Set(["*"]));
@@ -254,7 +253,8 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
       reports: Array<{ n: number }>;
     }>;
     const institution = units.find((u) => u.kind === "institution");
-    expect(institution?.reports.map((r) => r.n)).toEqual([8, 9, 15, 16, 22, 23]);
+    expect(institution?.reports.map((r) => r.n)).toEqual([9, 15, 16, 22, 23]);
+    expect(units.find((u) => u.kind === "everyone")?.reports.map((r) => r.n)).toEqual([8]);
     expect(units.flatMap((u) => u.reports.map((r) => r.n))).not.toContain(10);
   });
 
@@ -380,14 +380,14 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     expect(units[0].reports.map((r) => [r.n, r.accessText])).toEqual([[15, "Superusers"], [16, "Superusers"], [22, "Superusers"], [23, "Superusers"]]);
   });
 
-  it("group order: Institution-wide, then Mentoring programs, then units", async () => {
+  it("group order: Everyone, Institution-wide, then Mentoring programs, then units", async () => {
     mockGetEditSession.mockResolvedValue(SUPERUSER);
     mockGetReportScopes.mockResolvedValue(new Set(["*"]));
     mockCanViewArticleCount.mockResolvedValue(true);
     mockLoadReportableUnits.mockResolvedValue([{ code: "a", name: "A", kind: "center", centerType: "center" }]);
     const result = await EditReportsIndexPage({ searchParams: sp() });
     const units = findByType(result, mockReportsIndex)!.props.units as Array<{ kind: string }>;
-    expect(units.map((u) => u.kind)).toEqual(["institution", "program", "center"]);
+    expect(units.map((u) => u.kind)).toEqual(["everyone", "institution", "program", "center"]);
   });
 
   it("superuser with no report grant sees no program row when scopes are empty", async () => {

@@ -933,7 +933,7 @@ type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward" |
 
 /** The gate, for the page and the index: the flag on, and report 24's gate.
  *  With the flag off nothing is read. */
-export async function canViewDownstreamReachReport(session: SessionLike): Promise<boolean> {
+export async function canViewDownstreamReachReport(session: EditSession): Promise<boolean> {
   return isDownstreamReachReportEnabled() && (await canViewPolicyCitationsReport(session));
 }
 

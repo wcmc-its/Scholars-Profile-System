@@ -31,6 +31,7 @@
  * A citing document counts once per publication however many journals printed
  * it (`dedup_key`). Server-only (`@/lib/db`).
  */
+import { canRunEveryoneReports, EVERYONE_RULE } from "@/lib/edit/report-audience";
 import { parseLocations, POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import ExcelJS from "exceljs";
 
@@ -260,16 +261,12 @@ export async function loadViewerUnits(session: SessionLike): Promise<string[] | 
 }
 
 /** The access badge's rule line (the report header and the index row). */
-export const POLICY_CITATIONS_ACCESS_RULE =
-  "Every administrator of a department, division, center or institution can run it, for any unit; it opens on the units they administer. Superusers, comms stewards and Development staff can run it too.";
+export const POLICY_CITATIONS_ACCESS_RULE = EVERYONE_RULE;
 
-/** The gate, for the page and the index: a superuser, a comms steward,
- *  someone who administers a unit, or the Development role (owner decision
- *  2026-12-01; reports 25 and 27 chain to this, report 26 names it itself). */
-export async function canViewPolicyCitationsReport(session: SessionLike): Promise<boolean> {
-  if (session.isDeveloper === true) return true;
-  const units = await loadViewerUnits(session);
-  return units === null || units.length > 0;
+/** The gate, for the page, the index and the download: everyone with a
+ *  console role (`canRunEveryoneReports`). Reports 25 and 27 chain to it. */
+export async function canViewPolicyCitationsReport(session: EditSession): Promise<boolean> {
+  return canRunEveryoneReports(session);
 }
 
 /** Where a bare first visit lands (the registry's `landing`, asked only for
