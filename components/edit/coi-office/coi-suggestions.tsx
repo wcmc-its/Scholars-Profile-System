@@ -11,7 +11,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import type { CoiSuggestionGroup, CoiSuggestionsResult } from "@/lib/api/coi-office";
+import type { CoiEvidence, CoiSuggestionGroup, CoiSuggestionsResult } from "@/lib/api/coi-office";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   COI_AGE_BUCKETS,
@@ -23,6 +23,7 @@ import {
   COI_STATUSES,
   COI_TIERS,
   COI_BASE,
+  coiCompanyHref,
   coiScholarHref,
   defaultSuggestionDir,
   pubmedUrl,
@@ -98,6 +99,7 @@ function FilterBar({ params, facets, canIncludeStudents }: Omit<CoiSuggestionsPr
       {params.reason && <input type="hidden" name="reason" value={params.reason} />}
       {params.resolvedBy && <input type="hidden" name="resolved" value={params.resolvedBy} />}
       {params.age && <input type="hidden" name="age" value={params.age} />}
+      {params.companyKey && <input type="hidden" name="ckey" value={params.companyKey} />}
       <label className="flex flex-col gap-1 text-[12.5px]">
         <span className="text-muted-foreground">Tier</span>
         <select name="tier" defaultValue={params.tier} className={inputClass}>
@@ -264,6 +266,9 @@ function ExtraFilters({ params }: { params: CoiSuggestionParams }) {
     const b = COI_AGE_BUCKETS.find((x) => x.key === params.age);
     chips.push({ label: `Open ${b?.label ?? params.age}`, without: { age: null } });
   }
+  if (params.companyKey) {
+    chips.push({ label: `Company: ${params.companyKey}`, without: { companyKey: null } });
+  }
   if (chips.length === 0) return null;
   return (
     <ul className="mb-3 flex flex-wrap gap-2 text-[12.5px]" aria-label="Other filters">
@@ -284,6 +289,42 @@ function ExtraFilters({ params }: { params: CoiSuggestionParams }) {
 
 function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** The papers behind a suggestion: PMID link, title, date, the verbatim
+ *  source sentence and each paper's own name, tier and status. */
+export function CoiEvidenceList({ evidence }: { evidence: readonly CoiEvidence[] }) {
+  return (
+    <ol className="mt-2 flex flex-col gap-3">
+      {evidence.map((e) => (
+        <li key={e.id} className="text-[13px]">
+          <div>
+            <a
+              href={pubmedUrl(e.pmid)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-apollo-slate font-mono hover:underline"
+            >
+              PMID {e.pmid}
+            </a>
+            {" · "}
+            <span className="font-medium">{e.title ?? "Untitled"}</span>
+            {" · "}
+            <span className="text-muted-foreground tabular-nums">
+              {e.pubDate ?? e.year ?? "no date"}
+            </span>
+          </div>
+          <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic">
+            {e.sourceSentence}
+          </blockquote>
+          <div className="text-muted-foreground mt-0.5 text-xs">
+            As written: {e.entity} · {e.tier} · {statusLabel(e.status)}
+            {e.feedbackReason ? ` (${COI_REASON_LABEL[e.feedbackReason] ?? e.feedbackReason})` : ""}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) {
@@ -318,7 +359,15 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
           </div>
         </td>
         <td className={tdClass}>
-          <div>{g.entities[0]}</div>
+          <div>
+            <Link
+              href={coiCompanyHref(g.companyKey)}
+              className="text-apollo-slate hover:underline"
+              data-testid="coi-company-link"
+            >
+              {g.entities[0]}
+            </Link>
+          </div>
           {g.entities.length > 1 && (
             <div className="text-muted-foreground text-xs">
               Also written: {g.entities.slice(1).join("; ")}
@@ -369,37 +418,7 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
               {g.evidence.length === 1 ? "1 paper" : `${g.evidence.length} papers`} naming this
               company
             </summary>
-            <ol className="mt-2 flex flex-col gap-3">
-              {g.evidence.map((e) => (
-                <li key={e.id} className="text-[13px]">
-                  <div>
-                    <a
-                      href={pubmedUrl(e.pmid)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-apollo-slate font-mono hover:underline"
-                    >
-                      PMID {e.pmid}
-                    </a>
-                    {" · "}
-                    <span className="font-medium">{e.title ?? "Untitled"}</span>
-                    {" · "}
-                    <span className="text-muted-foreground tabular-nums">
-                      {e.pubDate ?? e.year ?? "no date"}
-                    </span>
-                  </div>
-                  <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic">
-                    {e.sourceSentence}
-                  </blockquote>
-                  <div className="text-muted-foreground mt-0.5 text-xs">
-                    As written: {e.entity} · {e.tier} · {statusLabel(e.status)}
-                    {e.feedbackReason
-                      ? ` (${COI_REASON_LABEL[e.feedbackReason] ?? e.feedbackReason})`
-                      : ""}
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <CoiEvidenceList evidence={g.evidence} />
           </details>
         </td>
       </tr>

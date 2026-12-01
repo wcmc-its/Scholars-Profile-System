@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   registry: vi.fn(async () => false),
   overview: vi.fn(),
   suggestions: vi.fn(),
+  companies: vi.fn(),
+  followThrough: vi.fn(),
   roster: vi.fn(),
   facets: vi.fn(),
   notFound: vi.fn(() => {
@@ -44,6 +46,8 @@ vi.mock("@/lib/api/coi-office", () => ({
   loadCoiOverview: h.overview,
   loadCoiSuggestions: h.suggestions,
 }));
+vi.mock("@/lib/api/coi-office-companies", () => ({ loadCoiCompanies: h.companies }));
+vi.mock("@/lib/api/coi-office-followthrough", () => ({ loadCoiFollowThrough: h.followThrough }));
 vi.mock("@/lib/api/data-quality", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/api/data-quality")>();
   return { ...actual, loadDataQualityRoster: h.roster, loadDataQualityFacets: h.facets };
@@ -52,6 +56,8 @@ vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 
 import EditCoiPage from "@/app/edit/coi/page";
 import { CoiRoster } from "@/components/edit/coi-roster";
+import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
+import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
 import { CoiTabs } from "@/components/edit/coi-office/coi-tabs";
@@ -99,6 +105,8 @@ beforeEach(() => {
   h.registry.mockResolvedValue(false);
   h.overview.mockResolvedValue(EMPTY_OVERVIEW);
   h.suggestions.mockResolvedValue({ groups: [], total: 0, page: 1, totalPages: 1 });
+  h.companies.mockResolvedValue({ rows: [], total: 0, page: 1, totalPages: 1 });
+  h.followThrough.mockResolvedValue({});
   h.roster.mockResolvedValue({
     entries: [],
     total: 0,
@@ -141,7 +149,13 @@ describe("Suggestions tab — refused unless canViewCoiItemLevel", () => {
       await EditCoiPage({ searchParams: sp({ tab: "suggestions" }) }),
     );
     expect(content.type).toBe(CoiSuggestions);
-    expect(tabs?.props.tabs).toEqual(["overview", "suggestions", "scholars"]);
+    expect(tabs?.props.tabs).toEqual([
+      "overview",
+      "suggestions",
+      "scholars",
+      "companies",
+      "followthrough",
+    ]);
     expect(h.suggestions).toHaveBeenCalledOnce();
   });
 
@@ -221,10 +235,53 @@ describe("Overview and Scholars — every current viewer", () => {
 
   it("a person with no COI access still 404s on every tab", async () => {
     h.session.mockResolvedValue(GRANTEE); // no grant
-    for (const tab of ["overview", "suggestions", "scholars"]) {
+    for (const tab of ["overview", "suggestions", "scholars", "companies", "followthrough"]) {
       await expect(EditCoiPage({ searchParams: sp({ tab }) })).rejects.toThrow("__NOT_FOUND__");
     }
     expect(h.overview).not.toHaveBeenCalled();
     expect(h.roster).not.toHaveBeenCalled();
+    expect(h.companies).not.toHaveBeenCalled();
+    expect(h.followThrough).not.toHaveBeenCalled();
+  });
+});
+
+describe("Companies and Follow-through — refused unless canViewCoiItemLevel", () => {
+  it.each([
+    ["an observer", OBSERVER, false],
+    ["a content editor", CONTENT_EDITOR, false],
+    ["an ad hoc dash:coi grantee", GRANTEE, true],
+    ["coi_office with COI_OFFICE_ITEM_LEVEL off", COI_OFFICE, false],
+  ])("%s → 404 on both, and neither loads", async (_label, session, granted) => {
+    h.session.mockResolvedValue(session);
+    h.registry.mockResolvedValue(granted);
+    for (const tab of ["companies", "followthrough"]) {
+      await expect(EditCoiPage({ searchParams: sp({ tab }) })).rejects.toThrow("__NOT_FOUND__");
+    }
+    expect(h.companies).not.toHaveBeenCalled();
+    expect(h.followThrough).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a superuser", SUPERUSER, false],
+    ["coi_office with COI_OFFICE_ITEM_LEVEL on", COI_OFFICE, true],
+  ])("%s gets both, filters parsed and allowlisted", async (_label, session, flag) => {
+    h.session.mockResolvedValue(session);
+    h.itemLevelFlag.mockReturnValue(flag);
+
+    const companies = parts(
+      await EditCoiPage({
+        searchParams: sp({ tab: "companies", q: "examplecorp", tier: "all", sort: "evil" }),
+      }),
+    );
+    expect(companies.content.type).toBe(CoiCompanies);
+    const [, cp] = h.companies.mock.calls[0];
+    expect(cp).toMatchObject({ q: "examplecorp", tier: "all", sort: "undisclosed" });
+
+    const ft = parts(
+      await EditCoiPage({ searchParams: sp({ tab: "followthrough", days: "45", ip: "2" }) }),
+    );
+    expect(ft.content.type).toBe(CoiFollowThroughView);
+    const [, fp] = h.followThrough.mock.calls[0];
+    expect(fp).toMatchObject({ days: 90, pages: { ignored: 2, disclosed: 1, reopened: 1 } });
   });
 });

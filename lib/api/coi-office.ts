@@ -70,7 +70,7 @@ export function sqlBool(v: unknown): boolean | null {
   return num(v) !== 0;
 }
 
-function dateOrNull(v: unknown): Date | null {
+export function dateOrNull(v: unknown): Date | null {
   if (v === null || v === undefined) return null;
   const d = v instanceof Date ? v : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d;
@@ -82,7 +82,7 @@ export function daysBetween(from: Date, now: Date): number {
 }
 
 /** Escape LIKE wildcards in user text (MySQL's default escape is `\`). */
-function likeContains(text: string): string {
+export function likeContains(text: string): string {
   return `%${text.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 }
 
@@ -146,6 +146,8 @@ export function suggestionWhereSql(
       Prisma.sql`(c.entity LIKE ${like} OR c.normalized_entity LIKE ${like} OR c.canonical_entity LIKE ${like})`,
     );
   }
+  // Exact key, under the column collation: the GROUP BY's own notion of one company.
+  if (p.companyKey) parts.push(Prisma.sql`${COMPANY_KEY_SQL} = ${p.companyKey}`);
   if (p.yearFrom !== null) parts.push(Prisma.sql`p.year >= ${p.yearFrom}`);
   if (p.yearTo !== null) parts.push(Prisma.sql`p.year <= ${p.yearTo}`);
   if (p.leadership) parts.push(Prisma.sql`s.roster_leadership_tier < ${LEADERSHIP_TIER.none}`);
@@ -267,7 +269,7 @@ export type CoiSuggestionGroup = {
 
 const TIER_RANK: Record<string, number> = { High: 2, Medium: 1 };
 
-function isoDay(d: Date | null): string | null {
+export function isoDay(d: Date | null): string | null {
   return d ? d.toISOString().slice(0, 10) : null;
 }
 
