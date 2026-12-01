@@ -20,6 +20,13 @@ describe("CitedInLine", () => {
     expect(line({ citationCount: 90, guidelines: 2 })).toBe("Cited in2 clinical guidelines·90 citations");
   });
 
+  it("puts registered trials after the badges and before reviews", () => {
+    expect(line({ citationCount: 50, guidelines: 1, trials: 2, reviews: 5 })).toBe(
+      "Cited in1 clinical guideline·2 clinical trials·5 systematic reviews·50 citations",
+    );
+    expect(line({ citationCount: 9, trials: 1 })).toBe("Cited in1 clinical trial·9 citations");
+  });
+
   it("never shows fewer citations than reviews", () => {
     expect(line({ citationCount: 3, reviews: 5 })).toBe("Cited in5 systematic reviews·5 citations");
     expect(line({ reviews: 2 })).toBe("Cited in2 systematic reviews·2 citations");

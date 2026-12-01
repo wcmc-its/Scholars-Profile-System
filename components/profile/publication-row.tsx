@@ -128,6 +128,7 @@ export function PublicationRow({
         authority={policy?.authority ?? []}
         guidelines={policy?.guidelines ?? 0}
         reviews={policy?.reviews ?? 0}
+        trials={policy?.trials ?? 0}
         onOpen={openPolicy}
       />
       <PublicationMeta
@@ -147,7 +148,7 @@ const BADGE = "inline-flex min-h-6 items-center gap-[5px] whitespace-nowrap roun
 /**
  * Who cites the paper, by weight: "Cited in [WHO] [guidelines] · 1 systematic
  * review · 202 citations". Badges are health authorities and clinical
- * guidelines; reviews are plain text; the citation count closes the line and
+ * guidelines; registered trials (less the authors' own) then reviews are plain text; the citation count closes the line and
  * is the whole line when nothing ranked cites the paper. Citations (Scopus)
  * and reviews (iCite) come from different sources; a review citing the paper
  * is a citation, so the count never shows fewer than the reviews.
@@ -157,12 +158,14 @@ export function CitedInLine({
   authority,
   guidelines,
   reviews,
+  trials = 0,
   onOpen,
 }: {
   citationCount: number | null | undefined;
   authority: Array<{ body: string; count: number }>;
   guidelines: number;
   reviews: number;
+  trials?: number;
   onOpen: () => void;
 }) {
   const citations = Math.max(citationCount ?? 0, reviews);
@@ -200,6 +203,7 @@ export function CitedInLine({
   ];
   const parts: ReactNode[] = [];
   if (badges.length > 0) parts.push(<span key="badges" className="inline-flex flex-wrap items-center gap-1.5">{badges}</span>);
+  if (trials > 0) parts.push(<span key="trials">{plural(trials, "clinical trial", "clinical trials")}</span>);
   if (reviews > 0) parts.push(<span key="reviews">{plural(reviews, "systematic review", "systematic reviews")}</span>);
   if (citations > 0)
     parts.push(
@@ -208,7 +212,7 @@ export function CitedInLine({
       </span>,
     );
   if (parts.length === 0) return null;
-  const lead = badges.length > 0 || reviews > 0;
+  const lead = badges.length > 0 || trials > 0 || reviews > 0;
   return (
     <div data-testid="cited-in-line" className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       {lead ? <span>Cited in</span> : null}

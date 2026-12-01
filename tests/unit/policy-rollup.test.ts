@@ -13,7 +13,7 @@ describe("policy rollup", () => {
         guidelineCount: 9,
         reviewCount: 6,
       }),
-    ).toEqual({ authority: [{ body: "WHO", count: 4 }], guidelines: 9, reviews: 6 });
+    ).toEqual({ authority: [{ body: "WHO", count: 4 }], guidelines: 9, reviews: 6, trials: 0 });
   });
 
   it("labels badges by body and count", () => {

@@ -267,10 +267,11 @@ describe("a citing trial or patent changes none of the existing counts", () => {
     expect(docs.map((d) => [d.id, d.level])).toEqual([[1, "guideline"]]);
   });
 
-  it("public badges: the rollup the row renders has no trial or patent in it", () => {
-    const row = { authorityBodies: null, guidelineCount: 0, reviewCount: 0, trialCount: 7, patentFamilyCount: 12, clinicalCiteCount: 40 };
+  it("public row: the rollup carries trials but no patents or clinical studies (decided 2026-11-30)", () => {
+    const row = { authorityBodies: null, guidelineCount: 0, reviewCount: 0, trialCount: 0, patentFamilyCount: 12, clinicalCiteCount: 40 };
     expect(toPolicyRollup(row)).toBeNull();
-    expect(toPolicyRollup({ ...row, guidelineCount: 2 })).toEqual({ authority: [], guidelines: 2, reviews: 0 });
+    expect(toPolicyRollup({ ...row, trialCount: 7 })).toEqual({ authority: [], guidelines: 0, reviews: 0, trials: 7 });
+    expect(toPolicyRollup({ ...row, guidelineCount: 2 })).toEqual({ authority: [], guidelines: 2, reviews: 0, trials: 0 });
   });
 
   it("publication modal: asks for documents at the ranked levels only", async () => {

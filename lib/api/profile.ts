@@ -7,6 +7,7 @@
  * external API endpoint would call the same function.
  */
 import { policyCitationBadgesOn, toPolicyRollup, type PolicyRollup } from "@/lib/citations/policy-rollup";
+import { trialCitationsModalOn } from "@/lib/citations/trials-patents";
 import { loadProfileViceChairTitles } from "@/lib/api/unit-leadership-roles";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
 import { alsoIn, type AlsoInLink } from "@/lib/edit/clip-repeats";
@@ -1211,6 +1212,7 @@ export const getScholarFullProfileBySlug = cache(
               authorityBodies: true,
               guidelineCount: true,
               reviewCount: true,
+              trialCount: true,
               dateAddedToEntrez: true,
               doi: true,
               pmcid: true,
@@ -1615,7 +1617,10 @@ export const getScholarFullProfileBySlug = cache(
         a.publication.impactScore !== null && a.publication.impactScore !== undefined
           ? Number(a.publication.impactScore)
           : 0;
-      const policy = policyCitationBadgesOn() ? toPolicyRollup(a.publication) : null;
+      // Trials ride the same line as the modal's trials section, so the same flag gates them.
+      const policy = policyCitationBadgesOn()
+        ? toPolicyRollup({ ...a.publication, trialCount: trialCitationsModalOn() ? a.publication.trialCount : 0 })
+        : null;
       return {
         pmid: a.publication.pmid,
         title: a.publication.title,
