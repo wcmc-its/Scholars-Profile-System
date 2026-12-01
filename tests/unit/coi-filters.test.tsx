@@ -129,9 +129,9 @@ describe("CoiFilters — auto-apply", () => {
     expect(lastUrl()).toContain("q=silver");
   });
 
-  it("Clear navigates back to the unfiltered /edit/coi route", () => {
+  it("Clear navigates back to the unfiltered Scholars tab", () => {
     renderFilters();
     fireEvent.click(screen.getByRole("button", { name: /clear/i }));
-    expect(replace).toHaveBeenLastCalledWith("/edit/coi", { scroll: false });
+    expect(replace).toHaveBeenLastCalledWith("/edit/coi?tab=scholars", { scroll: false });
   });
 });

@@ -82,7 +82,7 @@ beforeEach(() => {
 describe("/edit/coi — authorization", () => {
   it("signed-out → SAML redirect with ?return=/edit/coi", async () => {
     mockGetEditSession.mockResolvedValue(null);
-    await expect(EditCoiPage({ searchParams: sp() })).rejects.toThrow(
+    await expect(EditCoiPage({ searchParams: sp({ tab: "scholars" }) })).rejects.toThrow(
       "__REDIRECT__:/api/auth/saml/login?return=/edit/coi",
     );
     expect(mockLoadDataQualityRoster).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ describe("/edit/coi — authorization", () => {
 
   it("comms_steward → 404 (notFound), even with the flag on", async () => {
     mockGetEditSession.mockResolvedValue(STEWARD);
-    await expect(EditCoiPage({ searchParams: sp() })).rejects.toThrow("__NOT_FOUND__");
+    await expect(EditCoiPage({ searchParams: sp({ tab: "scholars" }) })).rejects.toThrow("__NOT_FOUND__");
     expect(mockLoadDataQualityRoster).not.toHaveBeenCalled();
   });
 
@@ -98,26 +98,26 @@ describe("/edit/coi — authorization", () => {
   // never earns this tab no matter what they administer.
   it("unit Owner/Curator → 404 (notFound), regardless of any unit grants, even with the flag on", async () => {
     mockGetEditSession.mockResolvedValue(CURATOR);
-    await expect(EditCoiPage({ searchParams: sp() })).rejects.toThrow("__NOT_FOUND__");
+    await expect(EditCoiPage({ searchParams: sp({ tab: "scholars" }) })).rejects.toThrow("__NOT_FOUND__");
     expect(mockLoadDataQualityRoster).not.toHaveBeenCalled();
   });
 
   it("a plain scholar (self) → 404 (notFound), even with the flag on", async () => {
     mockGetEditSession.mockResolvedValue(SELF);
-    await expect(EditCoiPage({ searchParams: sp() })).rejects.toThrow("__NOT_FOUND__");
+    await expect(EditCoiPage({ searchParams: sp({ tab: "scholars" }) })).rejects.toThrow("__NOT_FOUND__");
     expect(mockLoadDataQualityRoster).not.toHaveBeenCalled();
   });
 
   it("superuser + flag OFF → 404 (notFound) — a dark deployment never reveals the route exists", async () => {
     mockEnabled.mockReturnValue(false);
     mockGetEditSession.mockResolvedValue(ADMIN);
-    await expect(EditCoiPage({ searchParams: sp() })).rejects.toThrow("__NOT_FOUND__");
+    await expect(EditCoiPage({ searchParams: sp({ tab: "scholars" }) })).rejects.toThrow("__NOT_FOUND__");
     expect(mockLoadDataQualityRoster).not.toHaveBeenCalled();
   });
 
   it("superuser + flag ON → renders, scope is always { all: true }, loadDataQualityScope is never called", async () => {
     mockGetEditSession.mockResolvedValue(ADMIN);
-    const result = asEl(await EditCoiPage({ searchParams: sp() }));
+    const result = asEl(await EditCoiPage({ searchParams: sp({ tab: "scholars" }) }));
     expect(result.props.active).toBe("coi");
     expect(mockLoadDataQualityRoster).toHaveBeenCalledOnce();
     const [opts] = mockLoadDataQualityRoster.mock.calls[0];
@@ -127,7 +127,7 @@ describe("/edit/coi — authorization", () => {
 
   it('renders with active="coi" passed to ConsoleShell', async () => {
     mockGetEditSession.mockResolvedValue(ADMIN);
-    const result = asEl(await EditCoiPage({ searchParams: sp() }));
+    const result = asEl(await EditCoiPage({ searchParams: sp({ tab: "scholars" }) }));
     expect(result.props.active).toBe("coi");
     const roster = asEl(result.props.children);
     expect(roster.type).toBe(mockRoster);
@@ -158,7 +158,7 @@ describe("/edit/coi — gap sanitization", () => {
 
   it("defaults to 'all' with no gap param", async () => {
     mockGetEditSession.mockResolvedValue(ADMIN);
-    await EditCoiPage({ searchParams: sp() });
+    await EditCoiPage({ searchParams: sp({ tab: "scholars" }) });
     const [opts] = mockLoadDataQualityRoster.mock.calls[0];
     expect(opts.gap).toBe("all");
   });
@@ -169,7 +169,7 @@ describe("/edit/coi — widened view (COI is public data, 2026-10-01)", () => {
 
   it("an observer sees the public set only: no students & alumni, no CSV export", async () => {
     mockGetEditSession.mockResolvedValue(OBSERVER);
-    const result = asEl(await EditCoiPage({ searchParams: sp() }));
+    const result = asEl(await EditCoiPage({ searchParams: sp({ tab: "scholars" }) }));
     const [opts] = mockLoadDataQualityRoster.mock.calls[0];
     expect(opts.includeHidden).toBe(false);
     const roster = asEl(result.props.children);
@@ -179,7 +179,7 @@ describe("/edit/coi — widened view (COI is public data, 2026-10-01)", () => {
 
   it("a superuser keeps the full view (hidden roles by default, export)", async () => {
     mockGetEditSession.mockResolvedValue(ADMIN);
-    const result = asEl(await EditCoiPage({ searchParams: sp() }));
+    const result = asEl(await EditCoiPage({ searchParams: sp({ tab: "scholars" }) }));
     const [opts] = mockLoadDataQualityRoster.mock.calls[0];
     expect(opts.includeHidden).toBe(true);
     expect(asEl(result.props.children).props.fullAccess).toBe(true);

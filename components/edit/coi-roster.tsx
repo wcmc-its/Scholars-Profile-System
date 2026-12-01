@@ -9,6 +9,7 @@
  * Authorization is the page's job; this component only renders what it's handed.
  */
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { CoiFilters } from "@/components/edit/coi-filters";
 import { formatRoleCategory } from "@/lib/role-display";
@@ -34,6 +35,8 @@ export type CoiRosterProps = {
   /** Superuser view: the students & alumni toggle and the CSV export (a
    *  bulk scholar export stays superuser-only). Default true. */
   fullAccess?: boolean;
+  /** The `/edit/coi` tab bar, rendered under the heading. */
+  nav?: ReactNode;
 };
 
 const BASE = "/edit/coi";
@@ -46,8 +49,10 @@ type FilterState = {
   includeHidden: boolean;
 };
 
+/** The roster is the Scholars tab; `tab` keeps paging on it (the export
+ *  route ignores the extra param). */
 function filterParams(f: FilterState): URLSearchParams {
-  const p = new URLSearchParams();
+  const p = new URLSearchParams({ tab: "scholars" });
   if (f.q) p.set("q", f.q);
   for (const r of f.roleCategories) p.append("type", r);
   for (const u of f.units) p.append("unit", u);
@@ -82,6 +87,7 @@ export function CoiRoster({
   page,
   pageSize,
   fullAccess = true,
+  nav,
 }: CoiRosterProps) {
   const filters: FilterState = { roleCategories, units, q, gap, includeHidden };
   const start = total === 0 ? 0 : page * pageSize + 1;
@@ -96,6 +102,7 @@ export function CoiRoster({
         Every scholar, most prominent first, with unreviewed conflict-of-interest suggestions.
         Select a row to open that profile&rsquo;s editor.
       </p>
+      {nav}
 
       <div className="flex flex-col gap-6 lg:flex-row">
         <aside className="lg:w-64 lg:shrink-0">
