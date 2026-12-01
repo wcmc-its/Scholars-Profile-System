@@ -285,7 +285,12 @@ describe("authorship_byline: iDs printed on publications waiting for review", ()
     it("source not ready: the delete pass leaves this source's rows and still covers the others", () => {
       const kept = sourcesToPrune(true);
       expect(kept).not.toContain("authorship_byline");
-      expect(kept).toEqual(["rpm_inferred", "rpm_admin", "cornell_affiliation_manager", "web_page_seed"]);
+      expect(kept).toEqual([
+        "rpm_inferred",
+        "rpm_admin",
+        "cornell_affiliation_manager",
+        "web_page_seed",
+      ]);
     });
   });
 });
