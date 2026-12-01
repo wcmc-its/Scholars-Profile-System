@@ -34,6 +34,8 @@ export type ProbeScholar = { slug: string; preferredName: string };
 export type ProbeImpersonating = {
   targetCwid: string;
   targetName: string;
+  /** The target's public profile slug; absent when they have no Scholar row. */
+  targetSlug?: string;
   role:
     | "owner"
     | "curator"

@@ -236,6 +236,22 @@ describe("AccountMenu — identity and View as", () => {
   const targetLinks = () =>
     screen.getAllByTestId("account-menu-target-link").map((el) => [el.textContent, el.getAttribute("href")]);
 
+  it("View as someone with no profile: no View / Edit profile rows, though the real viewer has one", () => {
+    viewing(target({ role: "development", unitKind: null, unit: null }));
+    render(<AccountMenu />);
+    fireEvent.click(screen.getByLabelText("Account menu"));
+    expect(screen.queryByTestId("account-menu-view")).toBeNull();
+    expect(screen.queryByTestId("account-menu-edit")).toBeNull();
+  });
+
+  it("View as a scholar: the profile rows are the target's, not the real viewer's", () => {
+    viewing(target({ role: "scholar", unitKind: null, targetSlug: "jane-owner" }));
+    render(<AccountMenu />);
+    fireEvent.click(screen.getByLabelText("Account menu"));
+    expect(screen.getByTestId("account-menu-view").getAttribute("href")).toContain("jane-owner");
+    expect(screen.getByTestId("account-menu-edit")).toBeTruthy();
+  });
+
   it("names a superuser's role in the header row", () => {
     mockProbe({ scholar: paul, canImpersonate: true, isSuperuser: true });
     render(<AccountMenu scholar={paul} />);
