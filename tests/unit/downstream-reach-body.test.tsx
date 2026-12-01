@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   access: vi.fn(),
   baseline: vi.fn(),
   outside: vi.fn(async (): Promise<string[]> => []),
+  portfolio: vi.fn(async () => true),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -52,6 +53,15 @@ vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
   loadPersonNames: async (p: { people: string[] }, known: { cwid: string; name: string }[]) =>
     new Map([...known.map((r) => [r.cwid, r.name] as const), ...p.people.filter((c) => c === "abc1001").map((c) => [c, "Example Person"] as const)]),
 }));
+// The sister reports' names and addresses: the defaults, no table read.
+vi.mock("@/lib/edit/report-meta", async (actual) => {
+  const real = await actual<typeof import("@/lib/edit/report-meta")>();
+  return { ...real, reportMetaFor: async (key: keyof typeof real.REPORT_META_DEFAULTS) => ({ key, ...real.REPORT_META_DEFAULTS[key] }) };
+});
+vi.mock("@/lib/edit/translational-portfolio-report", async (actual) => ({
+  ...(await actual<typeof import("@/lib/edit/translational-portfolio-report")>()),
+  canViewTranslationalPortfolioReport: h.portfolio,
+}));
 vi.mock("@/lib/edit/bibliometrics-access", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/bibliometrics-access")>()),
   loadBibliometricsAccess: h.access,
@@ -75,6 +85,8 @@ import { renderDownstreamReachReport } from "@/components/edit/reports/downstrea
 import { REACH_SHEET_OPEN_KEY } from "@/components/edit/reports/downstream-reach-rail";
 import type { ScholarCardFooter } from "@/components/edit/scholar-hover-card";
 import {
+  DEFAULT_REACH_TYPES,
+  DEFAULT_STAGES,
   parseReachParams,
   REACH_DEFINITION,
   REACH_TYPE_DEFINITION,
@@ -184,6 +196,7 @@ async function page(query: Record<string, string | string[]> = {}) {
       <div data-testid="aside">{out.aside}</div>
       <div data-testid="menu">{out.menu}</div>
       <div data-testid="about">{out.about}</div>
+      <div data-testid="related">{out.related}</div>
       {out.main}
     </>,
   );
@@ -212,6 +225,26 @@ function expectEveryNumberLinked(root: HTMLElement) {
   return seen;
 }
 
+/** A count that opens its papers in the side panel: a panel trigger, not a
+ *  link. Opens it, checks the list it asks for and its "Open in the report"
+ *  link (both the query string the count was counted under), and closes it. */
+async function expectPanelCount(button: HTMLElement, query: string) {
+  expect(button.tagName).toBe("BUTTON");
+  expect(button.hasAttribute("data-count-panel-trigger")).toBe(true);
+  expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+  const fetched = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, json: async () => ({ rows: [], total: 0, pageSize: 50 }) }));
+  vi.stubGlobal("fetch", fetched);
+  fireEvent.click(button);
+  const panel = within(document.body).getByRole("dialog");
+  expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?${query}`);
+  expect(within(panel).getByTestId("bibliometrics-panel-link").textContent).toBe("Open in the report");
+  await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+  expect(fetched.mock.calls[0][0]).toBe(`/api/edit/reports/downstream-reach/papers?${query}&page=1`);
+  fireEvent.click(button);
+  expect(within(document.body).queryByRole("dialog")).toBeNull();
+  vi.unstubAllGlobals();
+}
+
 beforeEach(() => {
   h.footers.clear();
   h.open.mockReset();
@@ -221,6 +254,7 @@ beforeEach(() => {
   h.docs.mockReset().mockResolvedValue([]);
   h.hidden.mockReset().mockResolvedValue(new Set());
   h.baseline.mockReset().mockResolvedValue(null);
+  h.portfolio.mockReset().mockResolvedValue(true);
   vi.stubEnv("DOWNSTREAM_REACH_REPORT", "on");
   for (const flag of ON) vi.stubEnv(flag, "on");
 });
@@ -299,24 +333,38 @@ describe("report 27 page", () => {
     expect((await page({ type: "any", stage: ["T0", "T1"], from: "2020", basis: "cy" })).getByTestId("downstream-reach-filters-sheet-trigger").textContent).toBe("Filters (1)");
   });
 
-  it("a research area or unit: the baseline without them, its N and M linked to their lists", async () => {
+  it("a research area or unit: the baseline without them, its N and M each opening its list in the side panel", async () => {
     h.baseline.mockResolvedValue({ reach: 3100, scope: 10000 });
     const view = await page({ area: "area_a", unit: "dept:N1", basis: "cy" });
     const base = view.getByTestId("downstream-reach-baseline");
     // The baseline keeps the person type, and its label says so.
     expect(base.textContent).toBe("WCM overall, full-time faculty: 31% (3,100 of 10,000)");
     const links = reachLinks({ ...paramsOf("area=area_a&unit=dept:N1&basis=cy"), areas: [], units: [] });
-    const [n, m] = within(base).getAllByRole("link");
+    // Another selection than the page's: its lists open beside the page, which keeps its filters.
+    expect(within(base).queryAllByRole("link")).toEqual([]);
+    const [n, m] = within(base).getAllByRole("button");
+    expect([n.getAttribute("aria-label"), m.getAttribute("aria-label")]).toEqual([
+      "3,100 papers cited beyond reviews, any research area or unit",
+      "10,000 papers in scope, any research area or unit",
+    ]);
     // The headline's rule: the first reach group.
-    expect([n.getAttribute("href"), m.getAttribute("href")]).toEqual([`${BASE}?${links.group("reach")}`, `${BASE}?${links.scope()}`]);
-    expect(queryOf(n.getAttribute("href")).get("area")).toBeNull();
-    expect(queryOf(n.getAttribute("href")).getAll("unit")).toEqual([]);
+    await expectPanelCount(n, links.group("reach"));
+    await expectPanelCount(m, links.scope());
+    expect(queryOf(`?${links.group("reach")}`).get("area")).toBeNull();
+    expect(queryOf(`?${links.group("reach")}`).getAll("unit")).toEqual([]);
     expectEveryNumberLinked(base);
+    cleanup();
+    // A baseline with nothing cited: a zero has no list to open, and is not a button.
+    h.baseline.mockResolvedValue({ reach: 0, scope: 10000 });
+    const none = (await page({ area: "area_a", unit: "dept:N1", basis: "cy" })).getByTestId("downstream-reach-baseline");
+    expect(none.textContent).toBe("WCM overall, full-time faculty: 0% (0 of 10,000)");
+    expect(within(none).getAllByRole("button")).toHaveLength(1);
+    expectEveryNumberLinked(none);
     // The baseline is WCM for every viewer: there is no "your units" baseline.
     expect(base.textContent).not.toContain("your units");
   });
 
-  it("a citation window: the rail's pick, the scope line, the left-out papers linked, and the years behind a disclosure", async () => {
+  it("a citation window: the rail's pick, the scope line, the left-out papers and each year's counts opening in the side panel", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
     h.reach.mockResolvedValue(
@@ -335,23 +383,76 @@ describe("report 27 page", () => {
     const young = view.getByTestId("downstream-reach-young");
     expect(young.textContent).toBe("12 papers published after 2023 are not counted: too young for the 3-year window.");
     const p = paramsOf("win=3&basis=cy");
-    expect(within(young).getByRole("link").getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...p, window: null, from: 2024 }).scope()}`);
+    await expectPanelCount(within(young).getByRole("button"), reachLinks({ ...p, window: null, from: 2024 }).scope());
     const strip = view.getByTestId("downstream-reach-strip");
     // Collapsed by default; each year its first group's share, and its reviews-only count.
     expect(strip.tagName).toBe("DETAILS");
     expect((strip as HTMLDetailsElement).open).toBe(false);
     expect(strip.textContent).toBe("By publication year202245% (90 of 200) · 10 cited by reviews only202325% (25 of 100)");
     const yl = reachLinks({ ...p, from: 2022, to: 2022 });
-    expect(within(strip).getAllByRole("link").slice(0, 3).map((a) => a.getAttribute("href"))).toEqual([
-      `${BASE}?${yl.group("reach")}`,
-      `${BASE}?${yl.scope()}`,
-      `${BASE}?${yl.group("reviews")}`,
+    expect(within(strip).queryAllByRole("link")).toEqual([]);
+    const counts = within(strip).getAllByRole("button");
+    // 2022: cited beyond reviews, in scope, reviews only; 2023: the first two (no reviews-only papers).
+    expect(counts).toHaveLength(5);
+    expect(counts.map((b) => b.getAttribute("aria-label")).slice(0, 3)).toEqual([
+      "90 papers from 2022 cited beyond reviews",
+      "200 papers from 2022 in scope",
+      "10 papers from 2022 cited by reviews only",
     ]);
+    await expectPanelCount(counts[0], yl.group("reach"));
+    await expectPanelCount(counts[1], yl.scope());
+    await expectPanelCount(counts[2], yl.group("reviews"));
     expectEveryNumberLinked(view.getByTestId("downstream-reach-headline"));
     // Every year of the selection is shown: no note.
     expect(view.queryByTestId("downstream-reach-strip-note")).toBeNull();
     // The window rides every link.
     expect(queryOf(view.getByTestId("downstream-reach-rate").getAttribute("href")).get("win")).toBe("3");
+  });
+
+  it("related: reports 24, 25 and 26 beside All reports, each only when the viewer may open it, carrying who, units and years", async () => {
+    vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
+    const view = await page({ unit: "dept:N1", person: "abc1001", pos: "first", from: "2021", to: "2023", basis: "cy", stage: "T2" });
+    const related = view.getByTestId("downstream-reach-related");
+    expect(related.textContent).toBe("· Related: Guideline and policy citations, Patent citations, Translational portfolio");
+    const [policy, patents, portfolio] = within(related).getAllByRole("link").map((a) => a.getAttribute("href")!);
+    expect(policy.split("?")[0]).toBe("/edit/reports/policy-citations");
+    expect(patents.split("?")[0]).toBe("/edit/reports/patent-citations");
+    expect(portfolio.split("?")[0]).toBe("/edit/reports/translational-portfolio");
+    for (const q of [queryOf(policy), queryOf(patents)]) {
+      expect([q.getAll("type"), q.getAll("unit"), q.getAll("person"), q.getAll("pos"), q.get("from"), q.get("to"), q.get("basis")]).toEqual([
+        ["full_time_faculty"], ["dept:N1"], ["abc1001"], ["first"], "2021", "2023", "cy",
+      ]);
+      // This report's own filters stay here: the sister keeps its defaults for the rest.
+      expect(q.get("stage")).toBeNull();
+    }
+    // Report 26 is never one person's: who is the person type and the unit.
+    const q = queryOf(portfolio);
+    expect([q.getAll("type"), q.getAll("unit"), q.get("from"), q.get("to"), q.get("person"), q.get("cwid")]).toEqual([
+      ["full_time_faculty"], ["dept:N1"], "2021", "2023", null, null,
+    ]);
+    cleanup();
+    // Report 25's flag off, and report 26 not the viewer's to open: report 24 alone.
+    vi.stubEnv("PATENT_CITATIONS_REPORT", "off");
+    h.portfolio.mockResolvedValue(false);
+    const one = await page();
+    expect(one.getByTestId("downstream-reach-related").textContent).toBe("· Related: Guideline and policy citations");
+    expect(one.getByTestId("downstream-reach-defaults-note").textContent).toContain("lower than Guideline and policy citations for the same unit: that report starts from");
+  });
+
+  it("the defaults note: why this report counts fewer than reports 24 and 25 for the same unit, the two named as links", async () => {
+    vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
+    // The note's words are the parser's defaults.
+    expect([[...DEFAULT_STAGES], [...DEFAULT_REACH_TYPES]]).toEqual([["T0", "T1"], ["full_time_faculty"]]);
+    const view = await page({ unit: "dept:N1", basis: "cy" });
+    const note = within(view.getByTestId("subtitle")).getByTestId("downstream-reach-defaults-note");
+    expect(note.textContent).toBe(
+      "This report starts from T0 and T1 papers by full-time faculty, and its People tab counts a person’s papers only where they are first or senior author. So its counts are lower than Guideline and policy citations and Patent citations for the same unit: those start from everyone, every stage and any author position.",
+    );
+    expect(note.textContent).not.toMatch(/—/);
+    const related = within(view.getByTestId("related")).getAllByRole("link");
+    expect(within(note).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
+      related.slice(0, 2).map((a) => [a.textContent, a.getAttribute("href")]),
+    );
   });
 
   it("the headline: the first group's share of the papers in scope, then its count and the reviews-only count, each a link", async () => {
