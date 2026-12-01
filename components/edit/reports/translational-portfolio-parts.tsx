@@ -32,13 +32,33 @@ import {
 } from "@/lib/translational-stage";
 import { cn } from "@/lib/utils";
 
-/** The stage palette: one hue, light to dark, with the ink that reads on it. */
+/**
+ * The stage palette, the one place report 26 defines stage colour: a ramp that
+ * shifts hue as well as lightness (so lightness is free to mean nothing else),
+ * with the ink that reads on each.
+ */
 export const STAGE_FILL = {
-  T0: { bg: "#c9d6e3", ink: "#1a1a1a" },
-  T1: { bg: "#8fa8c2", ink: "#1a1a1a" },
-  T2: { bg: "#4f6e8f", ink: "#ffffff" },
-  "T3-4": { bg: "#34506e", ink: "#ffffff" },
+  T0: { bg: "#a9c6d8", ink: "#1a1a1a" },
+  T1: { bg: "#6f9bc0", ink: "#1a1a1a" },
+  T2: { bg: "#3f6a9e", ink: "#ffffff" },
+  "T3-4": { bg: "#1c3156", ink: "#ffffff" },
 } as const;
+/** No stage has no colour: white, outlined in a warm grey that holds 3:1 on white. */
+export const NO_STAGE_EDGE = "#8a8178";
+/** A stage the filter leaves out: a warm neutral, off the ramp so it cannot read as a stage. */
+export const UNSELECTED_BG = "var(--apollo-rail)";
+
+/**
+ * How a stage's mark is painted (a bar segment, a square, a swatch). Selected,
+ * or with no filter: the stage's colour (No stage: white, outlined). Left out by
+ * the filter: the neutral fill with a bottom edge in the stage's own colour, so
+ * two unselected stages still tell apart. Never opacity.
+ */
+export function stageMark(k: StageBucket, unselected = false): React.CSSProperties {
+  const edge = k === "none" ? NO_STAGE_EDGE : STAGE_FILL[k].bg;
+  if (unselected) return { background: UNSELECTED_BG, boxShadow: `inset 0 -3px 0 ${edge}` };
+  return k === "none" ? { background: "#ffffff", boxShadow: `inset 0 0 0 1px ${edge}` } : { background: edge };
+}
 
 /** "T3–4", or "No stage". */
 export const stageCode = (k: StageBucket) => (k === "none" ? NO_STAGE_LABEL : k.replace("-", "–"));
@@ -97,12 +117,12 @@ export function QueryButton({
 }
 
 /** A coloured swatch for a stage; No stage is outlined. */
-export function StageSwatch({ k, className }: { k: StageBucket; className?: string }) {
+export function StageSwatch({ k, className, unselected }: { k: StageBucket; className?: string; unselected?: boolean }) {
   return (
     <span
       aria-hidden
       className={cn("inline-block size-3 shrink-0 rounded-[3px]", className)}
-      style={k === "none" ? { background: "#ffffff", boxShadow: "inset 0 0 0 1px #8a8178" } : { background: STAGE_FILL[k].bg }}
+      style={stageMark(k, unselected)}
     />
   );
 }
@@ -123,7 +143,7 @@ export function StageTag({ stage }: { stage: Exclude<StageBucket, "none"> }) {
 /** The No stage pill: outlined, no fill. */
 export function NoStageTag() {
   return (
-    <span className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal" style={{ borderColor: "#b8afa6" }}>
+    <span className="text-apollo-ink-2 inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal" style={{ borderColor: NO_STAGE_EDGE }}>
       {NO_STAGE_LABEL}
     </span>
   );

@@ -650,7 +650,10 @@ describe("report 26's trial stages", () => {
     const trials = within(panel).getByTestId("portfolio-activity-trials");
     const grants = within(panel).getByTestId("portfolio-activity-grants");
     expect(trials.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 0%, T1 50%, T2 50%, T3–4 0%; stage assigned 67%");
-    expect(within(trials).getByTestId("portfolio-trial-legend").textContent).toBe("T1 (Phase 1) 50%T2 (Phase 2 and 3) 50%");
+    // One legend for the card, above the rows; none under the trial years.
+    expect(within(panel).getByTestId("portfolio-mix-legend").textContent).toBe("T0 BasicT1 (Phase 1)T2 (Phase 2 and 3)T3–4 (Phase 4)");
+    expect(within(panel).queryByTestId("portfolio-trial-legend")).toBeNull();
+    expect(within(panel).getByTestId("portfolio-mix-selected-pubs-all").textContent).toBe("All stages");
     // Grants: 6 of the 12 staged (1/2/2/1).
     expect(grants.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 17%, T1 33%, T2 33%, T3–4 17%; stage assigned 50%");
     // No activity switch in the card: the table's "Show" is the only one.
@@ -828,7 +831,15 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
     const bar = within(within(run).getByTestId("portfolio-activity-pubs")).getAllByTestId("mix-bar")[0];
     expect(order(bar)).toEqual(["T0", "T1", "T2", "T3-4"]);
     // 40% + 30% of the staged.
-    expect(within(bar).getByTestId("mix-bar-pick").textContent).toBe("T0 + T1 70%");
+    // 40% + 30% of the staged, in the row's own column: nothing sits over the bar.
+    expect(within(bar).queryByTestId("mix-bar-pick")).toBeNull();
+    expect(within(run).getByTestId("portfolio-mix-selected-pubs-all").textContent).toBe("T0 + T1 70%");
+    expect(within(run).getByTestId("portfolio-mix-legend-unselected").textContent).toContain("Not selected");
+    // An unselected segment: the neutral fill, its own stage's colour along the foot, no opacity.
+    const off = within(bar).getByTestId("portfolio-mix-pubs-all-T2").firstElementChild as HTMLElement;
+    expect(off.style.background).toBe("var(--apollo-rail)");
+    expect(off.style.boxShadow).toContain("-3px");
+    expect(run.querySelector("[data-testid='portfolio-by-activity'] [class*='opacity-']")).toBeNull();
     expect(within(run).getByTestId("portfolio-stage-key-note").textContent).toBe("T0 + T1 selected");
     cleanup();
 
@@ -836,6 +847,8 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
     const bar2 = within(within(gap).getByTestId("portfolio-activity-pubs")).getAllByTestId("mix-bar")[0];
     expect(order(bar2)).toEqual(["T1", "T3-4", "T0", "T2"]);
     expect(within(bar2).queryByTestId("mix-bar-pick")).toBeNull();
+    // A pick that skips a stage names its stages and sums nothing.
+    expect(within(gap).getByTestId("portfolio-mix-selected-pubs-all").textContent).toBe("T1 + T3–4");
   });
 
   it("gives a pick that skips a stage no combined label in Stage mix either, and keeps the scroll on a key press", async () => {
@@ -1070,18 +1083,15 @@ describe("report 26's UI review fixes", () => {
     expect(within(container).getByTestId("portfolio-tile-trials").closest("[data-testid='portfolio-tiles'] > *")!.textContent).toContain("67% have a stage");
   });
 
-  it("draws a picked share inside its segment where it fits, else as a flag on the segment's end", async () => {
-    const pick = async (stage: string) =>
-      within(within((await page({ ...SP, stage })).container.querySelector("[data-testid='portfolio-activity-pubs']") as HTMLElement).getAllByTestId("mix-bar")[0]).getByTestId("mix-bar-pick");
-    // T0 is 40% of the staged: the label sits inside it, ending at its right edge.
-    const inside = await pick("T0");
-    expect([inside.textContent, inside.getAttribute("data-inside"), inside.style.right]).toEqual(["40%", "true", "calc(60% + 6px)"]);
+  it("keeps a picked share off the Stage mix bar, in the Selected stages column", async () => {
+    const cell = async (stage: string) => {
+      const c = (await page({ ...SP, stage })).container;
+      expect(within(within(c).getByTestId("portfolio-by-activity")).queryByTestId("mix-bar-pick")).toBeNull();
+      return within(c).getByTestId("portfolio-mix-selected-pubs-all").textContent;
+    };
+    expect(await cell("T0")).toBe("T0 40%");
     cleanup();
-    // T3–4 is 10%: too narrow, so a white flag starts at its end, edged in its colour.
-    const flag = await pick("T3-4");
-    expect([flag.textContent, flag.getAttribute("data-inside"), flag.style.left]).toEqual(["10%", "false", "10%"]);
-    expect(flag.className).toContain("bg-white");
-    expect(flag.style.borderLeft).toContain("3px solid");
+    expect(await cell("T3-4")).toBe("T3–4 10%");
   });
 
   it("does not repeat an About entry's term or the trial stage rule", async () => {
