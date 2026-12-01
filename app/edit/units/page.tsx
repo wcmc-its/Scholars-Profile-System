@@ -24,9 +24,12 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConsoleShell } from "@/components/edit/console-shell";
 import { AllUnitsDirectory } from "@/components/edit/all-units-directory";
+import { InstitutionsDirectory } from "@/components/edit/institutions-directory";
 import { ManageableUnitsIndex } from "@/components/edit/manageable-units-index";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
+import { loadDataQualityFacets } from "@/lib/api/data-quality";
+import { HOME_INSTITUTION_CODE } from "@/lib/institutions";
 import { loadAllUnitsDirectory, loadManageableUnits } from "@/lib/edit/manageable-units";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
@@ -67,6 +70,15 @@ export default async function EditUnitsPage({
   const allDirectoryUnits = canSeeAllUnitsDirectory
     ? await loadAllUnitsDirectory(db.read, { includeRetired: session.isSuperuser })
     : [];
+  // Institutions have no unit row, so the directory above never lists them:
+  // the Profiles roster's Institution facet, minus the home institution. Not
+  // under a `?kind=` narrowing, which names a unit kind.
+  const institutions =
+    canSeeAllUnitsDirectory && !kind
+      ? (await loadDataQualityFacets(db.read)).institutions.filter(
+          (i) => i.value !== `inst:${HOME_INSTITUTION_CODE}`,
+        )
+      : [];
 
   // The shared console tab strip (role-aware-navigation-entry-points-spec.md): the
   // "Units" tab is active here, and every other surface the viewer can open is a
@@ -161,6 +173,7 @@ export default async function EditUnitsPage({
           />
         </section>
       )}
+      <InstitutionsDirectory institutions={institutions} />
     </ConsoleShell>
   );
 }
