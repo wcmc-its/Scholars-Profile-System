@@ -2076,6 +2076,13 @@ export class AppStack extends Stack {
         //   SCHOLARS_COI_OFFICE_GROUP_CN -- the ED group whose membership
         //     confers the role.
         // All take effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        // DEPLOY ORDER: the ED group above must exist (with a valid memberURL)
+        // BEFORE `cdk deploy Sps-App-staging` ships COI_OFFICE_ENABLED=on.
+        // isCoiOffice runs on every /edit request; a missing group logs
+        // coi_office_check_failed reason=group_not_found per request, which
+        // trips RoleCheckFailed (observability-stack.ts) and pages P2 hourly.
+        // The role still fails closed. If the group is not there yet, set
+        // staging to "off" (and re-snapshot) before deploying.
         COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "on" : "off",
         COI_OFFICE_ITEM_LEVEL: envConfig.envName === "staging" ? "off" : "off",
         SCHOLARS_COI_OFFICE_GROUP_CN: "ITS:Library:Scholars/coi-office-role",
