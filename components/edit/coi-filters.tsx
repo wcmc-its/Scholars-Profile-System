@@ -46,16 +46,18 @@ type FilterState = {
   hide: boolean;
 };
 
+/** The roster is the Scholars tab: every navigation stays on it. */
+const SCHOLARS_TAB = `${BASE}?tab=scholars`;
+
 function hrefFor(s: FilterState): string {
-  const p = new URLSearchParams();
+  const p = new URLSearchParams({ tab: "scholars" });
   if (s.query) p.set("q", s.query);
   for (const r of s.roles) p.append("type", r);
   for (const u of s.unitSet) p.append("unit", u);
   if (s.gap !== "all") p.set("gap", s.gap);
   if (s.hide) p.set("hidden", "0");
   // No `page` → any filter change resets to the first page.
-  const qs = p.toString();
-  return qs ? `${BASE}?${qs}` : BASE;
+  return `${BASE}?${p.toString()}`;
 }
 
 export function CoiFilters({
@@ -123,7 +125,7 @@ export function CoiFilters({
     setQDraft("");
     setGapVal("all");
     setHide(false);
-    startTransition(() => router.replace(BASE, { scroll: false }));
+    startTransition(() => router.replace(SCHOLARS_TAB, { scroll: false }));
   };
 
   // Person-type options (counts come from the loader).

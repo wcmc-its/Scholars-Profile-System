@@ -1,0 +1,230 @@
+/**
+ * `app/edit/coi/page.tsx` — the Overview · Suggestions · Scholars tabs.
+ *
+ * Access matrix for the item-level Suggestions tab, through the REAL
+ * `canViewDashboard` / `canViewCoiItemLevel` (`lib/edit/dashboard-access.ts`):
+ * refused (404, data never loaded) for an observer, a content editor, an ad
+ * hoc `dash:coi` grantee, and `coi_office` while `COI_OFFICE_ITEM_LEVEL` is
+ * off; allowed for a superuser and for `coi_office` with it on. Overview and
+ * Scholars stay open to every current viewer.
+ *
+ * Same unevaluated-JSX inspection idiom as `tests/unit/edit-coi-page.test.tsx`.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  session: vi.fn(),
+  itemLevelFlag: vi.fn(() => false),
+  registry: vi.fn(async () => false),
+  overview: vi.fn(),
+  suggestions: vi.fn(),
+  roster: vi.fn(),
+  facets: vi.fn(),
+  notFound: vi.fn(() => {
+    throw new Error("__NOT_FOUND__");
+  }),
+  redirect: vi.fn((url: string) => {
+    throw new Error(`__REDIRECT__:${url}`);
+  }),
+}));
+
+vi.mock("next/navigation", () => ({ redirect: h.redirect, notFound: h.notFound }));
+vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
+vi.mock("@/lib/auth/coi-office", () => ({
+  isCoiOfficeItemLevelEnabled: h.itemLevelFlag,
+  isCoiOfficeEnabled: () => true,
+  isCoiOffice: async () => false,
+}));
+vi.mock("@/lib/auth/functional-role-authz", () => ({ registryAdmitsDashboard: h.registry }));
+vi.mock("@/lib/edit/data-quality", () => ({
+  isDataQualityDashboardEnabled: () => true,
+  loadDataQualityScope: vi.fn(),
+}));
+vi.mock("@/lib/api/coi-office", () => ({
+  loadCoiOverview: h.overview,
+  loadCoiSuggestions: h.suggestions,
+}));
+vi.mock("@/lib/api/data-quality", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/api/data-quality")>();
+  return { ...actual, loadDataQualityRoster: h.roster, loadDataQualityFacets: h.facets };
+});
+vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
+
+import EditCoiPage from "@/app/edit/coi/page";
+import { CoiRoster } from "@/components/edit/coi-roster";
+import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
+import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
+import { CoiTabs } from "@/components/edit/coi-office/coi-tabs";
+
+type El = { type: unknown; props: Record<string, unknown> };
+const asEl = (v: unknown) => v as El;
+const sp = (o: Record<string, string> = {}) => Promise.resolve(o);
+
+const SUPERUSER = { cwid: "su0001", isSuperuser: true, isCommsSteward: false };
+const OBSERVER = { cwid: "ob0001", isSuperuser: false, isCommsSteward: false, isObserver: true };
+const CONTENT_EDITOR = {
+  cwid: "ce0001",
+  isSuperuser: false,
+  isCommsSteward: false,
+  isContentEditor: true,
+};
+const GRANTEE = { cwid: "gr0001", isSuperuser: false, isCommsSteward: false };
+const COI_OFFICE = { cwid: "co0001", isSuperuser: false, isCommsSteward: false, isCoiOffice: true };
+
+const EMPTY_OVERVIEW = {
+  open: {
+    High: { rows: 0, pairs: 0, scholars: 0 },
+    Medium: { rows: 0, pairs: 0, scholars: 0 },
+    any: { rows: 0, pairs: 0, scholars: 0 },
+  },
+  outcomes: {
+    acknowledged: 0,
+    dismissed: { historical: 0, invalid: 0, none: 0, other: 0 },
+    resolved: { disclosure: 0, other: 0, unknown: 0 },
+  },
+  departments: [],
+  ages: [],
+};
+
+/** The page's body element and its children (heading, note, tabs, content). */
+function parts(result: unknown) {
+  const body = asEl(asEl(result).props.children);
+  const kids = (body.props.children as unknown[]).map(asEl);
+  return { body, tabs: kids.find((k) => k.type === CoiTabs), content: kids.at(-1)! };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.itemLevelFlag.mockReturnValue(false);
+  h.registry.mockResolvedValue(false);
+  h.overview.mockResolvedValue(EMPTY_OVERVIEW);
+  h.suggestions.mockResolvedValue({ groups: [], total: 0, page: 1, totalPages: 1 });
+  h.roster.mockResolvedValue({
+    entries: [],
+    total: 0,
+    counts: { inScope: 0, missingHeadshot: 0, missingOverview: 0, withCoi: 0 },
+  });
+  h.facets.mockResolvedValue({
+    roleCategories: [],
+    departments: [],
+    centers: [],
+    institutions: [],
+  });
+});
+
+describe("Suggestions tab — refused unless canViewCoiItemLevel", () => {
+  it.each([
+    ["an observer", OBSERVER, false],
+    ["a content editor", CONTENT_EDITOR, false],
+    ["an ad hoc dash:coi grantee", GRANTEE, true],
+    ["coi_office with COI_OFFICE_ITEM_LEVEL off", COI_OFFICE, false],
+  ])("%s → 404 and the suggestions are never loaded", async (_label, session, granted) => {
+    h.session.mockResolvedValue(session);
+    h.registry.mockResolvedValue(granted);
+    await expect(EditCoiPage({ searchParams: sp({ tab: "suggestions" }) })).rejects.toThrow(
+      "__NOT_FOUND__",
+    );
+    expect(h.suggestions).not.toHaveBeenCalled();
+  });
+
+  it("the grantee does reach the page itself (Overview), so the 404 is the tab gate", async () => {
+    h.session.mockResolvedValue(GRANTEE);
+    h.registry.mockResolvedValue(true);
+    const { tabs, content } = parts(await EditCoiPage({ searchParams: sp() }));
+    expect(content.type).toBe(CoiOverviewView);
+    expect(tabs?.props.tabs).toEqual(["overview", "scholars"]);
+  });
+
+  it("a superuser gets it (bypasses the flag)", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    const { tabs, content } = parts(
+      await EditCoiPage({ searchParams: sp({ tab: "suggestions" }) }),
+    );
+    expect(content.type).toBe(CoiSuggestions);
+    expect(tabs?.props.tabs).toEqual(["overview", "suggestions", "scholars"]);
+    expect(h.suggestions).toHaveBeenCalledOnce();
+  });
+
+  it("coi_office with COI_OFFICE_ITEM_LEVEL on gets it", async () => {
+    h.session.mockResolvedValue(COI_OFFICE);
+    h.itemLevelFlag.mockReturnValue(true);
+    const { content } = parts(await EditCoiPage({ searchParams: sp({ tab: "suggestions" }) }));
+    expect(content.type).toBe(CoiSuggestions);
+  });
+
+  it("students & alumni stay out for a non-superuser even when asked for", async () => {
+    h.session.mockResolvedValue(COI_OFFICE);
+    h.itemLevelFlag.mockReturnValue(true);
+    const { content } = parts(
+      await EditCoiPage({ searchParams: sp({ tab: "suggestions", students: "1" }) }),
+    );
+    const [, params] = h.suggestions.mock.calls[0];
+    expect(params.includeStudents).toBe(false);
+    expect(content.props.canIncludeStudents).toBe(false);
+  });
+
+  it("a superuser may include them; filters thread through", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    await EditCoiPage({
+      searchParams: sp({
+        tab: "suggestions",
+        students: "1",
+        tier: "Medium",
+        unit: "dept:D1",
+        company: "acme",
+      }),
+    });
+    const [, params] = h.suggestions.mock.calls[0];
+    expect(params).toMatchObject({
+      includeStudents: true,
+      tier: "Medium",
+      unitValues: ["dept:D1"],
+      company: "acme",
+    });
+  });
+});
+
+describe("Overview and Scholars — every current viewer", () => {
+  it.each([
+    ["an observer", OBSERVER],
+    ["coi_office (item level off)", COI_OFFICE],
+  ])(
+    "%s gets the Overview by default, without the Suggestions tab, links not item-level",
+    async (_l, session) => {
+      h.session.mockResolvedValue(session);
+      const { tabs, content } = parts(await EditCoiPage({ searchParams: sp() }));
+      expect(content.type).toBe(CoiOverviewView);
+      expect(content.props.itemLevel).toBe(false);
+      expect(tabs?.props.tabs).toEqual(["overview", "scholars"]);
+      expect(h.overview).toHaveBeenCalledOnce();
+      expect(h.roster).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a superuser's Overview links to Suggestions", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    const { content } = parts(await EditCoiPage({ searchParams: sp() }));
+    expect(content.props.itemLevel).toBe(true);
+  });
+
+  it("Scholars is today's roster, with the tab bar handed in", async () => {
+    h.session.mockResolvedValue(OBSERVER);
+    const roster = asEl(
+      asEl(await EditCoiPage({ searchParams: sp({ tab: "scholars" }) })).props.children,
+    );
+    expect(roster.type).toBe(CoiRoster);
+    expect(asEl(roster.props.nav).type).toBe(CoiTabs);
+    expect(asEl(roster.props.nav).props.active).toBe("scholars");
+    expect(h.overview).not.toHaveBeenCalled();
+    expect(h.suggestions).not.toHaveBeenCalled();
+  });
+
+  it("a person with no COI access still 404s on every tab", async () => {
+    h.session.mockResolvedValue(GRANTEE); // no grant
+    for (const tab of ["overview", "suggestions", "scholars"]) {
+      await expect(EditCoiPage({ searchParams: sp({ tab }) })).rejects.toThrow("__NOT_FOUND__");
+    }
+    expect(h.overview).not.toHaveBeenCalled();
+    expect(h.roster).not.toHaveBeenCalled();
+  });
+});

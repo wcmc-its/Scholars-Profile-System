@@ -1,0 +1,246 @@
+/**
+ * `components/edit/coi-office/*` render smoke tests: the Overview's counts
+ * open their lists (Suggestions for an item-level viewer, Scholars where one
+ * exists otherwise, plain text where none does), and the Suggestions table
+ * shows one row per scholar + company with the papers as evidence, a full
+ * name with the CWID in mono, and no action buttons. Synthetic data only.
+ */
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
+import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
+import { CoiTabs } from "@/components/edit/coi-office/coi-tabs";
+import type { CoiOverview, CoiSuggestionGroup } from "@/lib/api/coi-office";
+import { DEFAULT_SUGGESTION_PARAMS } from "@/lib/edit/coi-office-params";
+
+const OVERVIEW: CoiOverview = {
+  open: {
+    High: { rows: 12, pairs: 5, scholars: 3 },
+    Medium: { rows: 40, pairs: 22, scholars: 9 },
+    any: { rows: 52, pairs: 27, scholars: 10 },
+  },
+  outcomes: {
+    acknowledged: 2,
+    dismissed: { historical: 1, invalid: 4, none: 0, other: 0 },
+    resolved: { disclosure: 6, other: 7, unknown: 8 },
+  },
+  departments: [{ code: "D1", name: "Department of Examples", rows: 9, pairs: 4, scholars: 2 }],
+  ages: [
+    { bucket: "0-30", rows: 1, pairs: 1 },
+    { bucket: "31-90", rows: 2, pairs: 1 },
+    { bucket: "91-365", rows: 0, pairs: 0 },
+    { bucket: "gt365", rows: 9, pairs: 3 },
+  ],
+};
+
+const hrefOf = (label: string) =>
+  screen.getByLabelText(label).closest("a")?.getAttribute("href") ?? null;
+
+describe("CoiOverviewView", () => {
+  it("item-level: every non-zero count links to the filtered Suggestions tab", () => {
+    render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
+    expect(hrefOf("12 open High papers")).toBe("/edit/coi?tab=suggestions");
+    expect(hrefOf("40 open Medium papers")).toBe("/edit/coi?tab=suggestions&tier=Medium");
+    expect(hrefOf("4 Dismissed: invalid")).toBe(
+      "/edit/coi?tab=suggestions&tier=all&status=dismissed&reason=invalid",
+    );
+    expect(hrefOf("6 Resolved: later disclosed")).toBe(
+      "/edit/coi?tab=suggestions&tier=all&status=resolved&resolved=disclosure",
+    );
+    expect(hrefOf("9 open High papers in Department of Examples")).toBe(
+      "/edit/coi?tab=suggestions&unit=dept%3AD1",
+    );
+    expect(hrefOf("9 papers open Over 365 days")).toBe("/edit/coi?tab=suggestions&age=gt365");
+    // Every link in the Overview goes to a list; none is a bare action.
+    const links = screen.getAllByRole("link");
+    expect(links.length).toBeGreaterThan(15);
+    for (const a of links) expect(a.getAttribute("href")).toMatch(/^\/edit\/coi\?tab=suggestions/);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("counts-only viewer: High and department counts open the Scholars tab, others are plain text", () => {
+    render(<CoiOverviewView overview={OVERVIEW} itemLevel={false} />);
+    expect(hrefOf("3 scholars with open High suggestions")).toBe(
+      "/edit/coi?tab=scholars&gap=has-coi&hidden=0",
+    );
+    expect(hrefOf("2 scholars in Department of Examples")).toBe(
+      "/edit/coi?tab=scholars&gap=has-coi&unit=dept%3AD1&hidden=0",
+    );
+    // No Scholars list exists for these: plain numbers, not links.
+    expect(screen.queryByLabelText("40 open Medium papers")).toBeNull();
+    expect(screen.queryByLabelText("4 Dismissed: invalid")).toBeNull();
+    for (const a of screen.getAllByRole("link")) {
+      expect(a.getAttribute("href")).not.toContain("tab=suggestions");
+    }
+  });
+
+  it("a zero count is never a link", () => {
+    render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
+    const ages = screen.getByTestId("coi-overview-ages");
+    const row = within(ages).getByText("91–365 days").closest("tr")!;
+    expect(within(row).queryByRole("link")).toBeNull();
+  });
+});
+
+const GROUP: CoiSuggestionGroup = {
+  cwid: "zz0001",
+  scholarName: "Test Scholar One",
+  scholarTitle: "Professor of Testing",
+  deptName: "Department of Examples",
+  companyKey: "Examplecorp",
+  entities: ["Examplecorp Inc."],
+  canonicalEntity: "Examplecorp Holdings",
+  tier: "High",
+  attribution: "scholar",
+  status: "new",
+  feedbackReasons: [],
+  nearestDisclosedEntity: "Examplecorp Labs",
+  nearestDisclosedScore: 0.612,
+  daysOpen: 120,
+  evidence: [
+    {
+      id: "e1",
+      pmid: "100002",
+      title: "Second synthetic paper",
+      year: 2025,
+      pubDate: "2025-02-01",
+      entity: "Examplecorp Inc.",
+      tier: "High",
+      status: "new",
+      feedbackReason: null,
+      sourceSentence: "The author reports consulting fees from Examplecorp Inc.",
+    },
+    {
+      id: "e2",
+      pmid: "100001",
+      title: "First synthetic paper",
+      year: 2023,
+      pubDate: null,
+      entity: "Examplecorp Inc.",
+      tier: "High",
+      status: "new",
+      feedbackReason: null,
+      sourceSentence: "Honoraria from Examplecorp Inc.",
+    },
+  ],
+};
+
+describe("CoiSuggestions", () => {
+  const facets = {
+    departments: [{ value: "dept:D1", label: "Department of Examples", count: 3, divisions: [] }],
+  };
+
+  it("one row per scholar + company with the papers as evidence", () => {
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{ groups: [GROUP], total: 1, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const rows = screen.getAllByTestId("coi-suggestion-row");
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(within(row).getByText("Test Scholar One")).toBeTruthy();
+    expect(within(row).getByText("zz0001").className).toContain("font-mono");
+    expect(within(row).getByText("Professor of Testing · Department of Examples")).toBeTruthy();
+    expect(within(row).getByText("Canonical: Examplecorp Holdings")).toBeTruthy();
+    expect(within(row).getByText("Examplecorp Labs")).toBeTruthy();
+    expect(within(row).getByText("Score 0.61")).toBeTruthy();
+    expect(within(row).getByText("120")).toBeTruthy();
+    // The papers count opens the evidence list.
+    expect(within(row).getByText("2").closest("a")?.getAttribute("href")).toBe("#coi-evidence-0");
+
+    const ev = screen.getByTestId("coi-evidence");
+    expect(within(ev).getByText("2 papers naming this company")).toBeTruthy();
+    const pmid = within(ev).getByText("PMID 100002");
+    expect(pmid.getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/100002/");
+    expect(
+      within(ev).getByText("The author reports consulting fees from Examplecorp Inc."),
+    ).toBeTruthy();
+    expect(within(ev).getByText("2025-02-01")).toBeTruthy();
+  });
+
+  it("is read-only: the only button is the filter form's Apply", () => {
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{ groups: [GROUP], total: 1, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents
+      />,
+    );
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Apply"]);
+    // "Dismissed" exists only as a status-filter option, never as an action.
+    expect(screen.queryByRole("button", { name: /dismiss|restore|feedback/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /dismiss|restore|feedback/i })).toBeNull();
+    expect(document.querySelectorAll("form")).toHaveLength(1);
+    expect(document.querySelector("form")?.getAttribute("method")).toBe("get");
+    expect(screen.getByText(/Include students/)).toBeTruthy();
+  });
+
+  it("every column sorts; the active one reverses on click", () => {
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{ groups: [], total: 0, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    for (const k of [
+      "scholar",
+      "dept",
+      "company",
+      "tier",
+      "attribution",
+      "papers",
+      "newest",
+      "nearest",
+      "status",
+      "days",
+    ]) {
+      expect(screen.getByTestId(`coi-sort-${k}`)).toBeTruthy();
+    }
+    expect(screen.getByTestId("coi-sort-newest").getAttribute("href")).toBe(
+      "/edit/coi?tab=suggestions&dir=asc",
+    );
+    expect(screen.getByTestId("coi-sort-scholar").getAttribute("href")).toBe(
+      "/edit/coi?tab=suggestions&sort=scholar",
+    );
+    expect(screen.queryByText(/Include students/)).toBeNull();
+    expect(screen.getByText("No suggestions match these filters.")).toBeTruthy();
+  });
+
+  it("filters set from the Overview show as removable chips", () => {
+    render(
+      <CoiSuggestions
+        params={{ ...DEFAULT_SUGGESTION_PARAMS, status: "dismissed", reason: "invalid" }}
+        result={{ groups: [], total: 0, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    expect(
+      screen
+        .getByText(/Reason: Invalid/)
+        .closest("a")
+        ?.getAttribute("href"),
+    ).toBe("/edit/coi?tab=suggestions&status=dismissed");
+  });
+});
+
+describe("CoiTabs", () => {
+  it("marks the active tab and lists only the tabs it is given", () => {
+    render(<CoiTabs active="scholars" tabs={["overview", "scholars"]} />);
+    const links = screen.getAllByRole("link");
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Overview", "/edit/coi"],
+      ["Scholars", "/edit/coi?tab=scholars"],
+    ]);
+    expect(links[1].getAttribute("aria-current")).toBe("page");
+  });
+});
