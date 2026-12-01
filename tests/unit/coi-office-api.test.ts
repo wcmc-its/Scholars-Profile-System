@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildSuggestionGroups,
   foldAges,
+  foldOpenCounts,
   foldOutcomes,
   loadCoiOverview,
   loadCoiSuggestions,
@@ -107,6 +108,18 @@ describe("buildSuggestionGroups", () => {
       ["thirdco", 1],
     ]);
     expect(groups[0].canonicalEntity).toBeNull();
+  });
+
+  it("hasDisclosures comes from the scholar display; unknown counts as yes (no badge)", () => {
+    const who = new Map([
+      ["zz0001", { name: "Test Scholar One", title: null, dept: null, hasDisclosures: false }],
+    ]);
+    const groups = buildSuggestionGroups(
+      [row({ id: "a" }), row({ id: "b", cwid: "zz0002" })],
+      who,
+      NOW,
+    );
+    expect(groups.map((g) => g.hasDisclosures)).toEqual([false, true]);
   });
 
   it("separates scholars and companies", () => {
@@ -249,13 +262,62 @@ function fakeClient(dispatch: (sql: string, values: unknown[]) => unknown[]) {
   return { client: { $queryRaw } as never, calls };
 }
 
+describe("foldOpenCounts", () => {
+  it("Medium = open − High; Medium and any-tier pairs are not counted", () => {
+    const r = foldOpenCounts({
+      scholarsAny: BigInt(11),
+      rowsAny: "44",
+      scholarsHigh: BigInt(4),
+      rowsHigh: "14",
+      pairsHigh: "6",
+      scholarsMedium: "9",
+      scholarsHighNoDisc: BigInt(2),
+      rowsHighNoDisc: "5",
+      pairsHighNoDisc: "3",
+    });
+    expect(r.open).toEqual({
+      High: { rows: 14, pairs: 6, scholars: 4 },
+      Medium: { rows: 30, pairs: null, scholars: 9 },
+      any: { rows: 44, pairs: null, scholars: 11 },
+    });
+    expect(r.noDisclosures).toEqual({ rows: 5, pairs: 3, scholars: 2 });
+  });
+
+  it("no open rows: SUMs come back NULL, every count is zero", () => {
+    const r = foldOpenCounts({
+      scholarsAny: BigInt(0),
+      rowsAny: null,
+      scholarsHigh: BigInt(0),
+      rowsHigh: null,
+      pairsHigh: null,
+      scholarsMedium: null,
+      scholarsHighNoDisc: BigInt(0),
+      rowsHighNoDisc: null,
+      pairsHighNoDisc: null,
+    });
+    expect(r.open.High).toEqual({ rows: 0, pairs: 0, scholars: 0 });
+    expect(r.open.Medium).toEqual({ rows: 0, pairs: null, scholars: 0 });
+    expect(r.noDisclosures).toEqual({ rows: 0, pairs: 0, scholars: 0 });
+    expect(foldOpenCounts(undefined).open.any).toEqual({ rows: 0, pairs: null, scholars: 0 });
+  });
+});
+
 describe("loadCoiOverview", () => {
-  it("assembles tier counts, outcomes, departments and ages from the grouped reads", async () => {
-    const { client, calls } = fakeClient((sql) => {
-      if (sql.includes("GROUP BY c.tier")) {
+  function overviewClient() {
+    return fakeClient((sql) => {
+      if (sql.includes("AS scholarsAny")) {
         return [
-          { tier: "High", n: BigInt(14), pairs: BigInt(6), scholars: BigInt(4) },
-          { tier: "Medium", n: BigInt(30), pairs: BigInt(20), scholars: BigInt(9) },
+          {
+            scholarsAny: BigInt(11),
+            rowsAny: "44",
+            scholarsHigh: BigInt(4),
+            rowsHigh: "14",
+            pairsHigh: "6",
+            scholarsMedium: "9",
+            scholarsHighNoDisc: BigInt(2),
+            rowsHighNoDisc: "5",
+            pairsHighNoDisc: "3",
+          },
         ];
       }
       if (sql.includes("GROUP BY c.status")) {
@@ -277,14 +339,19 @@ describe("loadCoiOverview", () => {
       }
       if (sql.includes("GROUP BY t.bucket"))
         return [{ bucket: "31-90", n: BigInt(14), pairs: BigInt(6) }];
-      return [{ n: BigInt(44), pairs: BigInt(26), scholars: BigInt(11) }];
+      throw new Error(`unexpected SQL: ${sql}`);
     });
+  }
+
+  it("assembles tier counts, no-disclosures, outcomes, departments and ages", async () => {
+    const { client, calls } = overviewClient();
     const o = await loadCoiOverview(client, NOW);
     expect(o.open).toEqual({
       High: { rows: 14, pairs: 6, scholars: 4 },
-      Medium: { rows: 30, pairs: 20, scholars: 9 },
-      any: { rows: 44, pairs: 26, scholars: 11 },
+      Medium: { rows: 30, pairs: null, scholars: 9 },
+      any: { rows: 44, pairs: null, scholars: 11 },
     });
+    expect(o.noDisclosures).toEqual({ rows: 5, pairs: 3, scholars: 2 });
     expect(o.outcomes.dismissed.invalid).toBe(2);
     expect(o.outcomes.resolved.disclosure).toBe(5);
     expect(o.departments).toEqual([
@@ -295,16 +362,39 @@ describe("loadCoiOverview", () => {
       rows: 14,
       pairs: 6,
     });
+    expect(calls).toHaveLength(4);
     // Every read is scoped to live WCM scholars without students & alumni.
     for (const c of calls) {
       expect(c.sql).toContain("s.deleted_at IS NULL");
       expect(c.sql).toContain("s.role_category NOT IN");
       expect(c.values).toEqual(expect.arrayContaining(["doctoral_student", "affiliate_alumni"]));
     }
-    // Pairs are distinct (scholar, company key), the key falling back to normalized.
-    expect(calls[0].sql).toContain(
-      "COUNT(DISTINCT c.cwid, COALESCE(c.canonical_entity, c.normalized_entity))",
+  });
+
+  it("never groups every open paper by company: only High rows are read for pairs", async () => {
+    const { client, calls } = overviewClient();
+    await loadCoiOverview(client, NOW);
+    const open = calls.find((c) => c.sql.includes("AS scholarsAny"))!.sql;
+    // No per-tier grouping over all open rows (the 7-8 s shape).
+    expect(open).not.toContain("GROUP BY c.tier");
+    // The per-scholar open total reads cwid + status only (index-only).
+    expect(open).toMatch(
+      /SELECT c\.cwid AS cwid, COUNT\(\*\) AS n\s+FROM coi_gap_candidate c JOIN scholar s/,
     );
+    // Pairs come from the High rows alone, distinct company key per scholar.
+    expect(open).toMatch(
+      /COUNT\(DISTINCT COALESCE\(c\.canonical_entity, c\.normalized_entity\)\) AS pairs\s+FROM coi_gap_candidate c\s+WHERE c\.status = 'new' AND c\.tier = 'High'/,
+    );
+    // No disclosures on file = no coi_activity row for the scholar at all.
+    expect(open).toContain(
+      "LEFT JOIN (SELECT DISTINCT cwid FROM coi_activity) a ON a.cwid = t.cwid",
+    );
+    // The department read starts from the open High rows, not every scholar.
+    const dept = calls.find((c) => c.sql.includes("GROUP BY s.dept_code"))!.sql;
+    expect(dept).toContain("SELECT STRAIGHT_JOIN");
+    // ...and STRAIGHT_JOIN keeps that order: candidates first, then scholar.
+    expect(dept).toMatch(/SELECT STRAIGHT_JOIN[\s\S]*?FROM coi_gap_candidate c\s+JOIN scholar s/);
+    expect(dept).not.toMatch(/FROM scholar s/);
   });
 });
 
@@ -356,6 +446,16 @@ describe("suggestion SQL", () => {
     expect(w.sql).toContain("c.status = 'new'");
   });
 
+  it("disclosures none / some is an anti-join / semi-join on coi_activity(cwid)", () => {
+    const has = "EXISTS (SELECT 1 FROM coi_activity a WHERE a.cwid = c.cwid)";
+    const none = suggestionWhereSql({ ...DEFAULT_SUGGESTION_PARAMS, disclosures: "none" }, NOW);
+    expect(none.sql).toContain(`NOT ${has}`);
+    const some = suggestionWhereSql({ ...DEFAULT_SUGGESTION_PARAMS, disclosures: "some" }, NOW);
+    expect(some.sql).toContain(has);
+    expect(some.sql).not.toContain(`NOT ${has}`);
+    expect(suggestionWhereSql(DEFAULT_SUGGESTION_PARAMS, NOW).sql).not.toContain("coi_activity");
+  });
+
   it("days open inverts the date order; NULLs always sort last", () => {
     expect(suggestionOrderSql("days", "desc").sql).toContain("g.oldestOpenAt ASC");
     expect(suggestionOrderSql("days", "asc").sql).toContain("g.oldestOpenAt DESC");
@@ -369,6 +469,7 @@ describe("loadCoiSuggestions", () => {
   it("groups and pages in the database, then folds the page's papers in the page's order", async () => {
     const { client, calls } = fakeClient((sql) => {
       if (sql.includes("SELECT COUNT(*) AS n FROM (")) return [{ n: BigInt(120) }];
+      if (sql.includes("FROM coi_activity a WHERE a.cwid IN")) return [{ cwid: "zz0001" }];
       if (sql.includes("SELECT g.* FROM (")) {
         return [
           {
@@ -487,6 +588,14 @@ describe("loadCoiSuggestions", () => {
     ]);
     expect(r.groups[1].nearestDisclosedScore).toBe(0.61);
     expect(r.groups[1].daysOpen).toBe(9);
+    // Disclosures on file, read for the page's scholars only.
+    expect(r.groups.map((g) => [g.cwid, g.hasDisclosures])).toEqual([
+      ["zz0002", false],
+      ["zz0001", true],
+    ]);
+    const disc = calls.find((c) => c.sql.includes("FROM coi_activity a WHERE a.cwid IN"))!;
+    expect(disc.sql).toContain("SELECT DISTINCT a.cwid AS cwid");
+    expect([...disc.values].sort()).toEqual(["zz0001", "zz0002"]);
 
     const grouped = calls.find((c) => c.sql.includes("SELECT g.* FROM ("))!;
     expect(grouped.sql).toContain(

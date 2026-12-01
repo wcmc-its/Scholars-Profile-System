@@ -17,9 +17,10 @@ import { DEFAULT_SUGGESTION_PARAMS } from "@/lib/edit/coi-office-params";
 const OVERVIEW: CoiOverview = {
   open: {
     High: { rows: 12, pairs: 5, scholars: 3 },
-    Medium: { rows: 40, pairs: 22, scholars: 9 },
-    any: { rows: 52, pairs: 27, scholars: 10 },
+    Medium: { rows: 40, pairs: null, scholars: 9 },
+    any: { rows: 52, pairs: null, scholars: 10 },
   },
+  noDisclosures: { rows: 7, pairs: 3, scholars: 2 },
   outcomes: {
     acknowledged: 2,
     dismissed: { historical: 1, invalid: 4, none: 0, other: 0 },
@@ -75,6 +76,35 @@ describe("CoiOverviewView", () => {
     }
   });
 
+  it("no disclosures on file: the filtered Suggestions tab for item-level viewers", () => {
+    render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
+    const want = "/edit/coi?tab=suggestions&disclosures=none";
+    expect(hrefOf("2 scholars with open High suggestions and no disclosures on file")).toBe(want);
+    expect(hrefOf("7 open High papers of scholars with no disclosures on file")).toBe(want);
+    expect(hrefOf("3 open High pairs of scholars with no disclosures on file")).toBe(want);
+  });
+
+  it("no disclosures on file: plain text for counts-only viewers (the roster can't list it)", () => {
+    render(<CoiOverviewView overview={OVERVIEW} itemLevel={false} />);
+    const table = screen.getByTestId("coi-overview-no-disclosures");
+    expect(within(table).queryByRole("link")).toBeNull();
+    expect(within(table).getByText("2")).toBeTruthy();
+    expect(within(table).getByText("7")).toBeTruthy();
+  });
+
+  it("Medium and any-tier pairs are not counted: a dash, never a link or a zero", () => {
+    render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
+    for (const label of ["open Medium pairs", "open Any tier pairs"]) {
+      // The dash is hidden from screen readers; visually hidden text names it.
+      const sr = screen.getByText(`${label}: not counted.`, { exact: false });
+      expect(sr.className).toContain("sr-only");
+      const cell = sr.parentElement!;
+      expect(cell.querySelector('[aria-hidden="true"]')!.textContent).toBe("—");
+      expect(cell.closest("a")).toBeNull();
+    }
+    expect(hrefOf("5 open High pairs")).toBe("/edit/coi?tab=suggestions");
+  });
+
   it("a zero count is never a link", () => {
     render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
     const ages = screen.getByTestId("coi-overview-ages");
@@ -97,6 +127,7 @@ const GROUP: CoiSuggestionGroup = {
   feedbackReasons: [],
   nearestDisclosedEntity: "Examplecorp Labs",
   nearestDisclosedScore: 0.612,
+  hasDisclosures: true,
   daysOpen: 120,
   evidence: [
     {
@@ -220,6 +251,65 @@ describe("CoiSuggestions", () => {
     );
     expect(screen.queryByText(/Include students/)).toBeNull();
     expect(screen.getByText("No suggestions match these filters.")).toBeTruthy();
+  });
+
+  it("badges a scholar with no disclosures on file, and only that scholar", () => {
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{
+          groups: [
+            GROUP,
+            { ...GROUP, cwid: "zz0002", scholarName: "Test Scholar Two", hasDisclosures: false },
+          ],
+          total: 2,
+          page: 1,
+          totalPages: 1,
+        }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const [withDisc, without] = screen.getAllByTestId("coi-suggestion-row");
+    expect(within(withDisc).queryByTestId("coi-no-disclosures-badge")).toBeNull();
+    const badge = within(without).getByTestId("coi-no-disclosures-badge");
+    expect(badge.textContent).toBe("No disclosures on file");
+    // Next to the name, in the scholar cell.
+    expect(badge.closest("td")?.textContent).toContain("Test Scholar Two");
+  });
+
+  it("the disclosures filter has a control and a removable chip", () => {
+    render(
+      <CoiSuggestions
+        params={{ ...DEFAULT_SUGGESTION_PARAMS, disclosures: "none" }}
+        result={{ groups: [], total: 0, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const select = screen.getByTestId("coi-disclosures-select") as HTMLSelectElement;
+    expect(select.name).toBe("disclosures");
+    expect(select.value).toBe("none");
+    expect([...select.options].map((o) => o.value)).toEqual(["", "none", "some"]);
+    expect(
+      screen
+        .getByText(/No disclosures on file/)
+        .closest("a")
+        ?.getAttribute("href"),
+    ).toBe("/edit/coi?tab=suggestions");
+  });
+
+  it("the disclosures select reads Any when unset, with no chip", () => {
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{ groups: [], total: 0, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    expect((screen.getByTestId("coi-disclosures-select") as HTMLSelectElement).value).toBe("");
+    expect(screen.queryByLabelText("Other filters")).toBeNull();
   });
 
   it("filters set from the Overview show as removable chips", () => {

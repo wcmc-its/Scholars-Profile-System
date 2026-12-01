@@ -95,6 +95,13 @@ function scholarScopeSql(includeStudents: boolean): Prisma.Sql {
   ])}))`;
 }
 
+/**
+ * The candidate's scholar has at least one WRG disclosure on file (any
+ * `coi_activity` row). A semi-join on `coi_activity(cwid)` (indexed), so the
+ * negation is an anti-join, not a scan.
+ */
+const HAS_DISCLOSURE_SQL = Prisma.sql`EXISTS (SELECT 1 FROM coi_activity a WHERE a.cwid = c.cwid)`;
+
 /** Candidate rows joined to their scholar, department, division and paper. */
 const FROM_SQL = Prisma.sql`FROM coi_gap_candidate c
   JOIN scholar s ON s.cwid = c.cwid
@@ -142,6 +149,8 @@ export function suggestionWhereSql(
   if (p.yearFrom !== null) parts.push(Prisma.sql`p.year >= ${p.yearFrom}`);
   if (p.yearTo !== null) parts.push(Prisma.sql`p.year <= ${p.yearTo}`);
   if (p.leadership) parts.push(Prisma.sql`s.roster_leadership_tier < ${LEADERSHIP_TIER.none}`);
+  if (p.disclosures === "none") parts.push(Prisma.sql`NOT ${HAS_DISCLOSURE_SQL}`);
+  else if (p.disclosures === "some") parts.push(HAS_DISCLOSURE_SQL);
   // `personFilterSql` emits its own leading `AND`s (empty when no unit).
   const unit = personFilterSql({ types: [], unitValues: p.unitValues }, { scholar: "s" });
   return Prisma.sql`WHERE ${Prisma.join(parts, " AND ")} ${unit}`;
@@ -246,6 +255,10 @@ export type CoiSuggestionGroup = {
   feedbackReasons: string[];
   nearestDisclosedEntity: string | null;
   nearestDisclosedScore: number | null;
+  /** The scholar has at least one WRG disclosure (`coi_activity` row) on file.
+   *  True when unknown, so the "No disclosures on file" badge never shows on
+   *  a guess. */
+  hasDisclosures: boolean;
   /** Days the oldest open paper has been open; null when none is open. */
   daysOpen: number | null;
   /** Newest paper first. */
@@ -268,6 +281,15 @@ export function companyKeyOf(r: {
   return r.pageKey ?? r.canonicalEntity ?? r.normalizedEntity;
 }
 
+/** Per-scholar display fields for a Suggestions row. */
+export type CoiScholarDisplay = {
+  name: string;
+  title: string | null;
+  dept: string | null;
+  /** Any WRG disclosure on file; unknown (undefined) counts as yes. */
+  hasDisclosures?: boolean;
+};
+
 /**
  * Group candidate rows into (scholar, company key) rows, in first-seen order.
  * Pure: the database already decided which groups and in what order; this
@@ -276,7 +298,7 @@ export function companyKeyOf(r: {
  */
 export function buildSuggestionGroups(
   rows: readonly CoiEvidenceRow[],
-  scholar: ReadonlyMap<string, { name: string; title: string | null; dept: string | null }>,
+  scholar: ReadonlyMap<string, CoiScholarDisplay>,
   now: Date,
 ): CoiSuggestionGroup[] {
   const byKey = new Map<string, CoiEvidenceRow[]>();
@@ -342,6 +364,7 @@ export function buildSuggestionGroups(
       ],
       nearestDisclosedEntity: nearest?.nearestDisclosedEntity ?? null,
       nearestDisclosedScore: nearest?.nearestDisclosedScore ?? null,
+      hasDisclosures: who?.hasDisclosures ?? true,
       daysOpen: openSince ? daysBetween(openSince, now) : null,
       evidence,
     });
@@ -358,10 +381,11 @@ export type CoiSuggestionsResult = {
 };
 
 /**
- * One page of the Suggestions queue. Three reads: the group count, the page's
- * group keys (grouped, sorted and paged in the database), then the page's
- * papers (same filters, matched to the page's keys in SQL), folded into rows
- * in the page's order.
+ * One page of the Suggestions queue. Four reads: the group count, the page's
+ * group keys (grouped, sorted and paged in the database), then together the
+ * page's scholars that have a disclosure on file (index-only on
+ * `coi_activity(cwid)`) and the page's papers (same filters, matched to the
+ * page's keys in SQL), folded into rows in the page's order.
  *
  * The papers read matches each paper to its page group in SQL, comparing
  * `COALESCE(canonical_entity, normalized_entity)` to the returned key with the
@@ -417,7 +441,10 @@ export async function loadCoiSuggestions(
     matches.map((m, i) => Prisma.sql`WHEN ${m} THEN ${i}`),
     " ",
   )} END`;
-  const raw = await client.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+  const [disclosedRows, raw] = await Promise.all([
+    client.$queryRaw<{ cwid: string }[]>(Prisma.sql`
+      SELECT DISTINCT a.cwid AS cwid FROM coi_activity a WHERE a.cwid IN (${Prisma.join(cwids)})`),
+    client.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
     SELECT c.id, c.cwid, c.pmid, c.entity, c.normalized_entity, c.canonical_entity, c.tier,
       c.attribution, c.source_sentence, c.status, c.feedback_reason,
       c.nearest_disclosed_entity, c.nearest_disclosed_score, c.opened_at, c.first_seen_at,
@@ -426,7 +453,9 @@ export async function loadCoiSuggestions(
       AND (${Prisma.join(
         matches.map((m) => Prisma.sql`(${m})`),
         " OR ",
-      )})`);
+      )})`),
+  ]);
+  const disclosed = new Set(disclosedRows.map((r) => String(r.cwid)));
   const rows = raw.flatMap((r) => {
     const idx = r.page_idx === null || r.page_idx === undefined ? null : num(r.page_idx);
     const key = idx === null ? undefined : keys[idx];
@@ -441,6 +470,7 @@ export async function loadCoiSuggestions(
         name: String(k.scholarName ?? k.cwid),
         title: (k.scholarTitle as string | null) ?? null,
         dept: (k.deptName as string | null) ?? null,
+        hasDisclosures: disclosed.has(k.cwid),
       },
     ]),
   );
@@ -482,8 +512,13 @@ function toEvidenceRow(r: Record<string, unknown>): CoiEvidenceRow {
 // Overview
 // ---------------------------------------------------------------------------
 
-/** Papers (rows), distinct (scholar, company) pairs and distinct scholars. */
-export type CoiCount = { rows: number; pairs: number; scholars: number };
+/**
+ * Papers (rows), distinct (scholar, company) pairs and distinct scholars.
+ * `pairs` is null where the Overview doesn't count it: Medium and any tier,
+ * where it would mean grouping ~290k papers by company (seconds per load).
+ * The Suggestions tab's total gives that number for any filter.
+ */
+export type CoiCount = { rows: number; pairs: number | null; scholars: number };
 
 export type CoiOutcomeCounts = {
   acknowledged: number;
@@ -493,6 +528,9 @@ export type CoiOutcomeCounts = {
 
 export type CoiOverview = {
   open: { High: CoiCount; Medium: CoiCount; any: CoiCount };
+  /** Open High suggestions of scholars with no WRG disclosure on file (no
+   *  `coi_activity` row at all). */
+  noDisclosures: CoiCount;
   outcomes: CoiOutcomeCounts;
   /** Open High by the scholar's primary department, most first. */
   departments: { code: string; name: string; rows: number; pairs: number; scholars: number }[];
@@ -558,21 +596,96 @@ function ageBucketSql(now: Date): Prisma.Sql {
 
 const PAIR_SQL = Prisma.sql`COUNT(DISTINCT c.cwid, ${COMPANY_KEY_SQL})`;
 
+/** The open-counts read's one row (every field a raw SQL number or NULL). */
+export type OpenCountsRow = {
+  scholarsAny: unknown;
+  rowsAny: unknown;
+  scholarsHigh: unknown;
+  rowsHigh: unknown;
+  pairsHigh: unknown;
+  scholarsMedium: unknown;
+  scholarsHighNoDisc: unknown;
+  rowsHighNoDisc: unknown;
+  pairsHighNoDisc: unknown;
+};
+
+/**
+ * Fold the open-counts row into the tier counts. Pure.
+ *
+ * `tier` is only ever High or Medium (`lib/coi-gap/lifecycle.ts`), so the
+ * Medium papers are the open papers less the High ones, and a scholar has an
+ * open Medium paper exactly when they have more open papers than open High
+ * ones. Medium and any-tier pairs aren't counted (`CoiCount`).
+ */
+export function foldOpenCounts(
+  r: OpenCountsRow | undefined,
+): Pick<CoiOverview, "open" | "noDisclosures"> {
+  const rowsAny = num(r?.rowsAny);
+  const rowsHigh = num(r?.rowsHigh);
+  return {
+    open: {
+      High: { rows: rowsHigh, pairs: num(r?.pairsHigh), scholars: num(r?.scholarsHigh) },
+      Medium: {
+        rows: Math.max(0, rowsAny - rowsHigh),
+        pairs: null,
+        scholars: num(r?.scholarsMedium),
+      },
+      any: { rows: rowsAny, pairs: null, scholars: num(r?.scholarsAny) },
+    },
+    noDisclosures: {
+      rows: num(r?.rowsHighNoDisc),
+      pairs: num(r?.pairsHighNoDisc),
+      scholars: num(r?.scholarsHighNoDisc),
+    },
+  };
+}
+
+/**
+ * The Overview, four reads. Staging (2026-12-01: ~15k open High, ~290k open
+ * Medium papers) took 7-8 s before this shape, almost all of it in counting
+ * open papers by tier: every open Medium paper's row was read (the tier and
+ * the company aren't in any index), then grouped by (scholar, company). Now:
+ *
+ *  - Open counts: one row, from per-scholar subtotals. All open papers per
+ *    scholar come from the `(cwid, status)` index alone (no row reads); only
+ *    the ~15k open High rows are read, through `(status, tier)`, for their
+ *    company keys (pairs) and High subtotals. Disclosure-on-file is a
+ *    distinct `coi_activity(cwid)` index scan. Medium = all − High
+ *    (`foldOpenCounts`). Medium and any-tier pairs are not counted.
+ *  - Department: `STRAIGHT_JOIN` so it starts from the open High rows
+ *    (`(status, tier)`), not from every in-scope scholar's open papers
+ *    (MySQL's own choice, which read all ~290k open rows to keep ~15k).
+ *  - Outcomes and age buckets: unchanged (fast already).
+ *
+ * The replica runs these one after another whatever the client does, so
+ * `Promise.all` saves only round trips.
+ */
 export async function loadCoiOverview(
   client: CoiOfficeClient,
   now: Date = new Date(),
 ): Promise<CoiOverview> {
   const scope = scholarScopeSql(false);
-  const [tierRows, anyRows, outcomeRows, deptRows, ageRows] = await Promise.all([
-    client.$queryRaw<{ tier: string; n: unknown; pairs: unknown; scholars: unknown }[]>(Prisma.sql`
-      SELECT c.tier AS tier, COUNT(*) AS n, ${PAIR_SQL} AS pairs, COUNT(DISTINCT c.cwid) AS scholars
-      FROM coi_gap_candidate c JOIN scholar s ON s.cwid = c.cwid
-      WHERE c.status = 'new' AND ${scope}
-      GROUP BY c.tier`),
-    client.$queryRaw<{ n: unknown; pairs: unknown; scholars: unknown }[]>(Prisma.sql`
-      SELECT COUNT(*) AS n, ${PAIR_SQL} AS pairs, COUNT(DISTINCT c.cwid) AS scholars
-      FROM coi_gap_candidate c JOIN scholar s ON s.cwid = c.cwid
-      WHERE c.status = 'new' AND ${scope}`),
+  const [openRows, outcomeRows, deptRows, ageRows] = await Promise.all([
+    client.$queryRaw<OpenCountsRow[]>(Prisma.sql`
+      SELECT COUNT(*) AS scholarsAny, SUM(t.n) AS rowsAny,
+        COUNT(h.cwid) AS scholarsHigh, SUM(h.n) AS rowsHigh, SUM(h.pairs) AS pairsHigh,
+        SUM(t.n > COALESCE(h.n, 0)) AS scholarsMedium,
+        COUNT(CASE WHEN h.cwid IS NOT NULL AND a.cwid IS NULL THEN 1 END) AS scholarsHighNoDisc,
+        SUM(CASE WHEN a.cwid IS NULL THEN h.n END) AS rowsHighNoDisc,
+        SUM(CASE WHEN a.cwid IS NULL THEN h.pairs END) AS pairsHighNoDisc
+      FROM (
+        SELECT c.cwid AS cwid, COUNT(*) AS n
+        FROM coi_gap_candidate c JOIN scholar s ON s.cwid = c.cwid
+        WHERE c.status = 'new' AND ${scope}
+        GROUP BY c.cwid
+      ) t
+      LEFT JOIN (
+        SELECT c.cwid AS cwid, COUNT(*) AS n, COUNT(DISTINCT ${COMPANY_KEY_SQL}) AS pairs
+        FROM coi_gap_candidate c
+        WHERE c.status = 'new' AND c.tier = 'High'
+        GROUP BY c.cwid
+      ) h ON h.cwid = t.cwid
+      LEFT JOIN (SELECT DISTINCT cwid FROM coi_activity) a ON a.cwid = t.cwid`),
     client.$queryRaw<
       { status: string; reason: string | null; byDisclosure: unknown; n: unknown }[]
     >(Prisma.sql`
@@ -584,8 +697,8 @@ export async function loadCoiOverview(
     client.$queryRaw<
       { code: string; name: string | null; n: unknown; pairs: unknown; scholars: unknown }[]
     >(Prisma.sql`
-      SELECT s.dept_code AS code, MAX(d.name) AS name, COUNT(*) AS n, ${PAIR_SQL} AS pairs,
-        COUNT(DISTINCT c.cwid) AS scholars
+      SELECT STRAIGHT_JOIN s.dept_code AS code, MAX(d.name) AS name, COUNT(*) AS n,
+        ${PAIR_SQL} AS pairs, COUNT(DISTINCT c.cwid) AS scholars
       FROM coi_gap_candidate c JOIN scholar s ON s.cwid = c.cwid
       LEFT JOIN department d ON d.code = s.dept_code
       WHERE c.status = 'new' AND c.tier = 'High' AND s.dept_code IS NOT NULL AND ${scope}
@@ -602,12 +715,6 @@ export async function loadCoiOverview(
       GROUP BY t.bucket`),
   ]);
 
-  const count = (r?: { n: unknown; pairs: unknown; scholars: unknown }): CoiCount => ({
-    rows: num(r?.n),
-    pairs: num(r?.pairs),
-    scholars: num(r?.scholars),
-  });
-  const byTier = new Map(tierRows.map((r) => [r.tier, r]));
   const outcomes = foldOutcomes(
     outcomeRows.map((r) => ({
       status: r.status,
@@ -617,11 +724,7 @@ export async function loadCoiOverview(
     })),
   );
   return {
-    open: {
-      High: count(byTier.get("High")),
-      Medium: count(byTier.get("Medium")),
-      any: count(anyRows[0]),
-    },
+    ...foldOpenCounts(openRows[0]),
     outcomes,
     departments: deptRows.map((r) => ({
       code: r.code,

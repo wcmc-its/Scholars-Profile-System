@@ -98,6 +98,18 @@ export const COI_RESOLVED_BY_LABEL: Record<CoiResolvedByFilter, string> = {
   unknown: "Cause not recorded",
 };
 
+/**
+ * Whether the scholar has any WRG disclosure on file (any `coi_activity` row):
+ * `none` = no row at all, `some` = at least one.
+ */
+export const COI_DISCLOSURES = ["none", "some"] as const;
+export type CoiDisclosuresFilter = (typeof COI_DISCLOSURES)[number];
+
+export const COI_DISCLOSURES_LABEL: Record<CoiDisclosuresFilter, string> = {
+  none: "No disclosures on file",
+  some: "Has disclosures on file",
+};
+
 /** Open age buckets, in days since `COALESCE(opened_at, first_seen_at)`. */
 export const COI_AGE_BUCKETS = [
   { key: "0-30", label: "0–30 days", min: 0, max: 30 },
@@ -160,6 +172,8 @@ export type CoiSuggestionParams = {
   yearTo: number | null;
   /** Only scholars with a leadership role (stored roster leadership tier). */
   leadership: boolean;
+  /** Scholars with no / some WRG disclosure on file; null = either. */
+  disclosures: CoiDisclosuresFilter | null;
   /** Include doctoral students and alumni (superuser only; the page enforces). */
   includeStudents: boolean;
   sort: SuggestionSort;
@@ -179,6 +193,7 @@ export const DEFAULT_SUGGESTION_PARAMS: CoiSuggestionParams = {
   yearFrom: null,
   yearTo: null,
   leadership: false,
+  disclosures: null,
   includeStudents: false,
   sort: "newest",
   dir: "desc",
@@ -216,6 +231,7 @@ export function parseCoiSuggestionParams(source: Source): CoiSuggestionParams {
     yearFrom: year(first(source, "from")),
     yearTo: year(first(source, "to")),
     leadership: first(source, "lead") === "1",
+    disclosures: oneOf(first(source, "disclosures"), COI_DISCLOSURES),
     includeStudents: first(source, "students") === "1",
     sort,
     dir: oneOf(first(source, "dir"), ["asc", "desc"] as const) ?? defaultSuggestionDir(sort),
@@ -237,6 +253,7 @@ export function suggestionsHref(over: Partial<CoiSuggestionParams> = {}): string
   if (s.yearFrom !== null) p.set("from", String(s.yearFrom));
   if (s.yearTo !== null) p.set("to", String(s.yearTo));
   if (s.leadership) p.set("lead", "1");
+  if (s.disclosures) p.set("disclosures", s.disclosures);
   if (s.includeStudents) p.set("students", "1");
   if (s.sort !== DEFAULT_SUGGESTION_PARAMS.sort) p.set("sort", s.sort);
   if (s.dir !== defaultSuggestionDir(s.sort)) p.set("dir", s.dir);
