@@ -55,12 +55,12 @@ import { pubSource } from "@/lib/publication-source";
  * and topic rows pass it; unit cards have no meta row and show it on their
  * journal line instead.
  *
- * `reviewCount` — systematic reviews citing the paper, as plain text after the
- * citation count ("12 citations including 6 systematic reviews"). Only the profile row passes it.
+ * `plainIds` — the profile row's identifier line: "PMID 123 · PMC456 · DOI ·
+ * Abstract", identifiers in mono, no colons. The profile row shows citations
+ * and role on lines of their own, so it passes neither.
  */
 export function PublicationMeta({
   citationCount,
-  reviewCount,
   impactScore,
   impactJustification,
   conceptImpactScore,
@@ -74,9 +74,9 @@ export function PublicationMeta({
   defaultAbstractOpen = false,
   translationalStage,
   className,
+  plainIds = false,
 }: {
   citationCount?: number | null;
-  reviewCount?: number | null;
   impactScore?: number | null;
   impactJustification?: string | null;
   conceptImpactScore?: number | null;
@@ -90,6 +90,7 @@ export function PublicationMeta({
   defaultAbstractOpen?: boolean;
   translationalStage?: TranslationalStage | null;
   className?: string;
+  plainIds?: boolean;
 }) {
   const [abstractOpen, setAbstractOpen] = useState(defaultAbstractOpen);
   const [abstractExpanded, setAbstractExpanded] = useState(false);
@@ -126,13 +127,13 @@ export function PublicationMeta({
   if (pmid && isPubmed) {
     blocks.push(
       <span key="pmid" className="inline-flex items-center">
-        PMID:{" "}
+        {plainIds ? "PMID" : "PMID:"}{" "}
         <a
           href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`PubMed record ${pmid}`}
-          className="ml-0.5 underline decoration-dotted underline-offset-2 hover:text-[var(--color-accent-slate)]"
+          className={`ml-0.5 underline decoration-dotted underline-offset-2 hover:text-[var(--color-accent-slate)]${plainIds ? " font-mono" : ""}`}
         >
           {pmid}
         </a>
@@ -150,13 +151,13 @@ export function PublicationMeta({
   if (pmcid) {
     blocks.push(
       <span key="pmcid" className="inline-flex items-center">
-        PMCID:{" "}
+        {plainIds ? null : "PMCID: "}
         <a
           href={`https://www.ncbi.nlm.nih.gov/pmc/articles/${pmcid}/`}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`PubMed Central record ${pmcid}`}
-          className="ml-0.5 underline decoration-dotted underline-offset-2 hover:text-[var(--color-accent-slate)]"
+          className={`ml-0.5 underline decoration-dotted underline-offset-2 hover:text-[var(--color-accent-slate)]${plainIds ? " font-mono" : ""}`}
         >
           {pmcid}
         </a>
@@ -199,28 +200,12 @@ export function PublicationMeta({
     blocks.push(<span key="role">{role}</span>);
   }
 
-  // Reviews ride inside the citation count ("4 citations including 2
-  // systematic reviews"). The counts come from different sources (Scopus vs
-  // iCite), so when reviews outnumber citations, or there is no citation
-  // count, they stand alone rather than claim to be part of it.
-  const reviews = reviewCount && reviewCount > 0 ? reviewCount : 0;
-  const reviewsLabel = `${reviews.toLocaleString()} systematic review${reviews === 1 ? "" : "s"}`;
-  const hasCitations = !!citationCount && citationCount > 0;
-  const reviewsInside = hasCitations && reviews > 0 && reviews <= citationCount;
-
-  if (hasCitations) {
+  if (citationCount && citationCount > 0) {
     blocks.push(
       <span key="cite" className="font-medium text-zinc-700 dark:text-zinc-300">
         {citationCount.toLocaleString()} citation{citationCount === 1 ? "" : "s"}
-        {reviewsInside ? (
-          <span className="font-normal"> including {reviewsLabel}</span>
-        ) : null}
       </span>,
     );
-  }
-
-  if (reviews > 0 && !reviewsInside) {
-    blocks.push(<span key="reviews">cited by {reviewsLabel}</span>);
   }
 
   const hasImpact = impactScore !== null && impactScore !== undefined;

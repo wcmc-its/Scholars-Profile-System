@@ -9,6 +9,7 @@ import {
   deriveAuthorPositionRole,
 } from "@/components/profile/author-position-badge";
 import { Landmark } from "lucide-react";
+import type { ReactNode } from "react";
 import { authorityBadgeLabel, plural } from "@/lib/citations/policy-rollup";
 import type { ProfileRowPublication } from "@/lib/profile/client-publication";
 import { sanitizePubTitle } from "@/lib/utils";
@@ -73,7 +74,19 @@ export function PublicationRow({
   const { open } = usePublicationModal();
   const policy = pub.policy;
   const openPolicy = () => open(pub.pmid, { section: "policy" });
-  const badge = "inline-flex min-h-6 items-center gap-[5px] rounded-full border px-2.5 text-xs font-medium";
+  // Role describes the scholar's part in the paper, not its reach, so it sits
+  // on the journal line rather than among the counts.
+  const roleBadges =
+    role || typeLabel ? (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {typeLabel ? (
+          <span className="author-position-badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+            {typeLabel}
+          </span>
+        ) : null}
+        <AuthorPositionBadge role={role} />
+      </span>
+    ) : null;
   return (
     <div>
       <div
@@ -93,7 +106,7 @@ export function PublicationRow({
           )}
         />
       </div>
-      {pub.journal || pub.year ? (
+      {pub.journal || pub.year || roleBadges ? (
         <div className="mt-1 text-sm leading-snug text-zinc-700 dark:text-zinc-300">
           {pub.journal ? (
             <em
@@ -101,7 +114,8 @@ export function PublicationRow({
               dangerouslySetInnerHTML={{ __html: sanitizePubTitle(pub.journal) }}
             />
           ) : null}
-          {pub.year ? ` · ${pub.year}` : ""}
+          {pub.year ? `${pub.journal ? " · " : ""}${pub.year}` : ""}
+          {roleBadges ? <span className="ml-2 inline-flex align-middle">{roleBadges}</span> : null}
         </div>
       ) : null}
       <AuthorChipRow
@@ -109,53 +123,105 @@ export function PublicationRow({
         pmid={pub.pmid}
         currentProfileCwid={currentProfileCwid}
       />
-      {policy && (policy.authority.length > 0 || policy.guidelines > 0) ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {policy.authority.map((a) => (
-            <button
-              key={a.body}
-              type="button"
-              onClick={openPolicy}
-              aria-haspopup="dialog"
-              className={`${badge} border-[var(--color-accent-slate)] bg-[#ecf1f6] font-semibold text-[#274158] hover:bg-[#d5e0ec]`}
-            >
-              <Landmark className="size-3" strokeWidth={2} aria-hidden="true" />
-              {authorityBadgeLabel(a.body, a.count)}
-            </button>
-          ))}
-          {policy.guidelines > 0 ? (
-            <button
-              type="button"
-              onClick={openPolicy}
-              aria-haspopup="dialog"
-              className={`${badge} border-[#d5e0ec] bg-[#ecf1f6] text-[#274158] hover:border-[var(--color-accent-slate)]`}
-            >
-              Cited in {plural(policy.guidelines, "clinical guideline", "clinical guidelines")}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      <PublicationMeta
+      <CitedInLine
         citationCount={pub.citationCount}
-        reviewCount={policy?.reviews}
-        role={
-          role || typeLabel ? (
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              {typeLabel ? (
-                <span className="author-position-badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                  {typeLabel}
-                </span>
-              ) : null}
-              <AuthorPositionBadge role={role} />
-            </span>
-          ) : null
-        }
+        authority={policy?.authority ?? []}
+        guidelines={policy?.guidelines ?? 0}
+        reviews={policy?.reviews ?? 0}
+        onOpen={openPolicy}
+      />
+      <PublicationMeta
+        plainIds
         pmid={pub.pmid}
         pmcid={pub.pmcid}
         doi={pub.doi}
         ecommonsLink={pub.ecommonsLink}
         lazyAbstract={pub.hasAbstract}
       />
+    </div>
+  );
+}
+
+const BADGE = "inline-flex min-h-6 items-center gap-[5px] whitespace-nowrap rounded-full border px-2.5 text-xs font-medium";
+
+/**
+ * Who cites the paper, by weight: "Cited in [WHO] [guidelines] · 1 systematic
+ * review · 202 citations". Badges are health authorities and clinical
+ * guidelines; reviews are plain text; the citation count closes the line and
+ * is the whole line when nothing ranked cites the paper. Citations (Scopus)
+ * and reviews (iCite) come from different sources; a review citing the paper
+ * is a citation, so the count never shows fewer than the reviews.
+ */
+export function CitedInLine({
+  citationCount,
+  authority,
+  guidelines,
+  reviews,
+  onOpen,
+}: {
+  citationCount: number | null | undefined;
+  authority: Array<{ body: string; count: number }>;
+  guidelines: number;
+  reviews: number;
+  onOpen: () => void;
+}) {
+  const citations = Math.max(citationCount ?? 0, reviews);
+  const badges = [
+    ...authority.map((a) => {
+      const label = authorityBadgeLabel(a.body, a.count);
+      return (
+        <button
+          key={a.body}
+          type="button"
+          onClick={onOpen}
+          aria-haspopup="dialog"
+          aria-label={`Cited in ${label}`}
+          className={`${BADGE} border-[var(--color-accent-slate)] bg-[#ecf1f6] font-semibold text-[#274158] hover:bg-[#d5e0ec]`}
+        >
+          <Landmark className="size-3" strokeWidth={2} aria-hidden="true" />
+          {label}
+        </button>
+      );
+    }),
+    ...(guidelines > 0
+      ? [
+          <button
+            key="guidelines"
+            type="button"
+            onClick={onOpen}
+            aria-haspopup="dialog"
+            aria-label={`Cited in ${plural(guidelines, "clinical guideline", "clinical guidelines")}`}
+            className={`${BADGE} border-[#d5e0ec] bg-[#ecf1f6] text-[#274158] hover:border-[var(--color-accent-slate)]`}
+          >
+            {plural(guidelines, "clinical guideline", "clinical guidelines")}
+          </button>,
+        ]
+      : []),
+  ];
+  const parts: ReactNode[] = [];
+  if (badges.length > 0) parts.push(<span key="badges" className="inline-flex flex-wrap items-center gap-1.5">{badges}</span>);
+  if (reviews > 0) parts.push(<span key="reviews">{plural(reviews, "systematic review", "systematic reviews")}</span>);
+  if (citations > 0)
+    parts.push(
+      <span key="cite" className="font-medium text-zinc-700 dark:text-zinc-300">
+        {plural(citations, "citation", "citations")}
+      </span>,
+    );
+  if (parts.length === 0) return null;
+  const lead = badges.length > 0 || reviews > 0;
+  return (
+    <div data-testid="cited-in-line" className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      {lead ? <span>Cited in</span> : null}
+      {parts.flatMap((p, i) =>
+        i === 0
+          ? [p]
+          : [
+              <span key={`sep-${i}`} aria-hidden="true" className="text-muted-foreground/60">
+                ·
+              </span>,
+              p,
+            ],
+      )}
     </div>
   );
 }

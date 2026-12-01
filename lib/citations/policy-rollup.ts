@@ -48,10 +48,10 @@ export function toPolicyRollup(row: {
 /** What each authority's documents are called on a badge. */
 const NOUN: Readonly<Record<string, string>> = { WHO: "guideline", NICE: "guideline" };
 
-/** "Cited in 4 WHO guidelines", "Cited in 1 National Academies report". */
+/** "4 WHO guidelines", "1 National Academies report" (the row's "Cited in" leads them). */
 export function authorityBadgeLabel(body: string, count: number): string {
   const noun = NOUN[body] ?? "report";
-  return `Cited in ${count} ${body} ${noun}${count === 1 ? "" : "s"}`;
+  return `${count} ${body} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function plural(n: number, one: string, many: string): string {

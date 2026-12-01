@@ -201,23 +201,15 @@ describe("PublicationMeta — eCommons linkout (issue #1567)", () => {
   });
 });
 
-describe("PublicationMeta — systematic reviews", () => {
-  const text = (citationCount: number | null, reviewCount: number | null) =>
-    render(<PublicationMeta citationCount={citationCount} reviewCount={reviewCount} pmid="1" />).container.textContent;
-
-  it("folds reviews into the citation count", () => {
-    expect(text(4, 2)).toContain("4 citations including 2 systematic reviews");
-    expect(text(4, 1)).toContain("4 citations including 1 systematic review");
+describe("PublicationMeta — plainIds (profile row)", () => {
+  it("drops the colons and the PMCID label", () => {
+    const { container } = render(<PublicationMeta plainIds pmid="40913264" pmcid="PMC12554423" doi="10.1/x" lazyAbstract />);
+    expect(container.textContent).toBe("PMID 40913264·PMC12554423·DOI·Abstract");
   });
 
-  it("stands alone when reviews outnumber citations or there are none", () => {
-    expect(text(3, 5)).toContain("3 citations");
-    expect(text(3, 5)).toContain("cited by 5 systematic reviews");
-    expect(text(3, 5)).not.toContain("including");
-    expect(text(null, 2)).toContain("cited by 2 systematic reviews");
-  });
-
-  it("shows citations alone when no review cites the paper", () => {
-    expect(text(4, 0)).not.toContain("review");
+  it("keeps the labels for other callers", () => {
+    const { container } = render(<PublicationMeta citationCount={4} pmid="1" pmcid="PMC2" />);
+    expect(container.textContent).toContain("PMID: 1");
+    expect(container.textContent).toContain("PMCID: PMC2");
   });
 });
