@@ -3,10 +3,12 @@
  * COI-gap candidates incremental, disavow-able, and self-healing.
  */
 import { describe, expect, it } from "vitest";
+import type { GapCandidate } from "@/lib/coi-gap/pipeline";
 import {
   isResolvedByDisclosure,
   openedAtFor,
   reconcileCandidates,
+  toFreshGap,
   type ExistingGap,
   type FreshGap,
 } from "@/lib/coi-gap/lifecycle";
@@ -53,7 +55,7 @@ describe("reconcileCandidates", () => {
     expect(r.upserts[0].isNew).toBe(false);
   });
 
-  it("resolves a gap that disappeared (scholar disclosed it)", () => {
+  it("resolves a gap that disappeared (no disclosure context, so cause = other)", () => {
     const r = reconcileCandidates([existing("1", "pfizer", "new")], []);
     expect(r.upserts).toHaveLength(0);
     expect(r.resolve).toEqual([{ pmid: "1", normalizedEntity: "pfizer", resolvedByDisclosure: false }]);
@@ -155,5 +157,48 @@ describe("resolved_by_disclosure", () => {
 
   it("is false with an empty disclosed set", () => {
     expect(isResolvedByDisclosure("Zentrova Therapeutics", { disclosed: [] })).toBe(false);
+  });
+});
+
+describe("toFreshGap (persistence mapping)", () => {
+  function cand(over: Partial<GapCandidate> = {}): GapCandidate & { tier: "High" | "Medium" } {
+    return {
+      entity: "Zentrova Therapeutics Inc.",
+      normalized: "zentrova therapeutics",
+      tier: "High",
+      attribution: "scholar",
+      entityScore: 0.9,
+      category: "personal",
+      sourceSentence: "Dr Smith consults for Zentrova Therapeutics Inc.",
+      subjectType: "self",
+      subjectMention: "Dr Smith",
+      canonicalEntity: null,
+      nearestDisclosed: "",
+      nearestScore: 0,
+      ...over,
+    } as GapCandidate & { tier: "High" | "Medium" };
+  }
+
+  it("keeps the nearest disclosed entity and its score when something matched", () => {
+    const g = toFreshGap("123", cand({ nearestDisclosed: "Zentrova Robotics", nearestScore: 0.42 }));
+    expect(g).toMatchObject({ pmid: "123", nearestDisclosedEntity: "Zentrova Robotics", nearestDisclosedScore: 0.42 });
+  });
+
+  it("stores both as null when nothing matched (\"\" / 0)", () => {
+    const g = toFreshGap("123", cand());
+    expect(g.nearestDisclosedEntity).toBeNull();
+    expect(g.nearestDisclosedScore).toBeNull();
+  });
+
+  it("passes canonicalEntity and the core fields through", () => {
+    const g = toFreshGap("123", cand({ canonicalEntity: "Zentrova" }));
+    expect(g).toMatchObject({
+      canonicalEntity: "Zentrova",
+      normalizedEntity: "zentrova therapeutics",
+      entity: "Zentrova Therapeutics Inc.",
+      tier: "High",
+      subjectType: "self",
+      subjectMention: "Dr Smith",
+    });
   });
 });

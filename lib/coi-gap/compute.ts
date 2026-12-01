@@ -18,7 +18,7 @@
 import { db } from "@/lib/db";
 import { canonicalizeSponsor } from "@/lib/sponsor-canonicalize";
 import { analyzeStatement, buildAuthorRoster, deriveScholar, type AuthorRoster, type Scholar } from "./pipeline";
-import type { FreshGap } from "./lifecycle";
+import { toFreshGap, type FreshGap } from "./lifecycle";
 
 /** Derive an attribution Scholar from the display name ("First [Middle] Last"). */
 export function scholarFromDisplayName(preferredName: string | null | undefined, fallback?: string | null): Scholar {
@@ -114,27 +114,7 @@ export async function computeScholarState(cwid: string): Promise<{ gaps: FreshGa
     });
     for (const c of candidates) {
       if (c.tier !== "High" && c.tier !== "Medium") continue; // analyzeStatement never returns Low, but narrow the type
-      const fg: FreshGap = {
-        pmid: st.pmid,
-        normalizedEntity: c.normalized,
-        entity: c.entity,
-        tier: c.tier,
-        attribution: c.attribution,
-        entityScore: c.entityScore,
-        category: c.category,
-        sourceSentence: c.sourceSentence,
-        // #1112 — carry the per-mention subject through to persistence. Each row
-        // is per (pmid, normalized entity), so it holds the one mention's subject
-        // (the highest-tier mention wins the dedup below, with its own subject).
-        subjectType: c.subjectType,
-        subjectMention: c.subjectMention,
-        // COI office dashboard: the company rollup key and the nearest disclosed
-        // entity (why this counts as undisclosed). "" / 0 from `nearestDisclosed`
-        // means nothing matched at all → stored as null.
-        canonicalEntity: c.canonicalEntity,
-        nearestDisclosedEntity: c.nearestDisclosed || null,
-        nearestDisclosedScore: c.nearestDisclosed ? c.nearestScore : null,
-      };
+      const fg = toFreshGap(st.pmid, { ...c, tier: c.tier });
       const k = `${fg.pmid}::${fg.normalizedEntity}`;
       const prev = byKey.get(k);
       if (!prev || RANK[fg.tier] > RANK[prev.tier]) byKey.set(k, fg);

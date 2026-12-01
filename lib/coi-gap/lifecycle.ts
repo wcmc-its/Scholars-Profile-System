@@ -22,7 +22,7 @@
  *     outcome) rather than the statement or authorship going away. See
  *     {@link isResolvedByDisclosure}.
  */
-import { DEFAULT_NEAR_DISCLOSED, nearestDisclosed } from "./pipeline";
+import { DEFAULT_NEAR_DISCLOSED, nearestDisclosed, type GapCandidate } from "./pipeline";
 
 export type CandidateStatus = "new" | "acknowledged" | "dismissed" | "resolved";
 
@@ -55,6 +55,30 @@ export interface FreshGap {
   nearestDisclosedEntity: string | null;
   /** Score of `nearestDisclosedEntity` (0..1), or null alongside it. */
   nearestDisclosedScore: number | null;
+}
+
+/** Map one pipeline candidate (already narrowed to High/Medium) to the
+ *  persisted FreshGap shape. Pure, so the persistence rules are unit-testable:
+ *  `nearestDisclosed` "" / `nearestScore` 0 mean nothing matched → both stored as
+ *  null; the score is only kept alongside an entity. */
+export function toFreshGap(pmid: string, c: GapCandidate & { tier: "High" | "Medium" }): FreshGap {
+  return {
+    pmid,
+    normalizedEntity: c.normalized,
+    entity: c.entity,
+    tier: c.tier,
+    attribution: c.attribution,
+    entityScore: c.entityScore,
+    category: c.category,
+    sourceSentence: c.sourceSentence,
+    // #1112: each row is per (pmid, normalized entity), so it holds the one
+    // mention's subject (the highest-tier mention wins the caller's dedup).
+    subjectType: c.subjectType,
+    subjectMention: c.subjectMention,
+    canonicalEntity: c.canonicalEntity,
+    nearestDisclosedEntity: c.nearestDisclosed || null,
+    nearestDisclosedScore: c.nearestDisclosed ? c.nearestScore : null,
+  };
 }
 
 /** The minimal persisted shape needed to decide a transition. */

@@ -13,9 +13,14 @@
 -- (sps-migrate task); no other deploy step.
 --
 -- BACKFILL:
---   * opened_at = first_seen_at for rows that are open ('new') today, below. A
---     row that was resolved and reopened before this migration gets its first
---     open time, not its reopen time (that history wasn't recorded).
+--   * opened_at = first_seen_at for every non-resolved row ('new',
+--     'acknowledged', 'dismissed'), below. Acknowledged/dismissed rows are
+--     included because the /edit restore route moves them back to 'new' without
+--     touching opened_at; a NULL there would drop a restored row out of the
+--     (status, opened_at) age sort and the "Ignored" follow-through query.
+--     Resolved rows stay NULL; the ETL stamps opened_at if one reopens. A row
+--     that was resolved and reopened before this migration gets its first open
+--     time, not its reopen time (that history wasn't recorded).
 --   * canonical_entity / nearest_disclosed_* are filled by the next FULL
 --     recompute, which re-upserts every surviving gap:
 --         npm run etl:coi-gap -- --full
@@ -41,5 +46,5 @@ CREATE INDEX `coi_gap_candidate_canonical_entity_idx` ON `coi_gap_candidate`(`ca
 -- CreateIndex
 CREATE INDEX `coi_gap_candidate_status_opened_at_idx` ON `coi_gap_candidate`(`status`, `opened_at`);
 
--- Backfill opened_at for rows open today.
-UPDATE `coi_gap_candidate` SET `opened_at` = `first_seen_at` WHERE `status` = 'new' AND `opened_at` IS NULL;
+-- Backfill opened_at for every non-resolved row.
+UPDATE `coi_gap_candidate` SET `opened_at` = `first_seen_at` WHERE `status` IN ('new', 'acknowledged', 'dismissed') AND `opened_at` IS NULL;
