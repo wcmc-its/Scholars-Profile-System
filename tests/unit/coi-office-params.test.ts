@@ -28,11 +28,14 @@ describe("parseCoiTab", () => {
     expect(parseCoiTab({ page: "2" })).toBe("scholars");
   });
   it("ignores an unknown tab value", () => {
-    expect(parseCoiTab({ tab: "dataquality" })).toBe("overview");
+    expect(parseCoiTab({ tab: "nosuchtab" })).toBe("overview");
   });
   it("knows Companies and Follow-through", () => {
     expect(parseCoiTab({ tab: "companies" })).toBe("companies");
     expect(parseCoiTab({ tab: "followthrough" })).toBe("followthrough");
+  });
+  it("knows Data quality", () => {
+    expect(parseCoiTab({ tab: "dataquality" })).toBe("dataquality");
   });
 });
 

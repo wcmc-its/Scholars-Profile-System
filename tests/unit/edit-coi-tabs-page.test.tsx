@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   suggestions: vi.fn(),
   companies: vi.fn(),
   followThrough: vi.fn(),
+  dataQuality: vi.fn(),
   roster: vi.fn(),
   facets: vi.fn(),
   notFound: vi.fn(() => {
@@ -48,6 +49,7 @@ vi.mock("@/lib/api/coi-office", () => ({
 }));
 vi.mock("@/lib/api/coi-office-companies", () => ({ loadCoiCompanies: h.companies }));
 vi.mock("@/lib/api/coi-office-followthrough", () => ({ loadCoiFollowThrough: h.followThrough }));
+vi.mock("@/lib/api/coi-office-data-quality", () => ({ loadCoiDataQuality: h.dataQuality }));
 vi.mock("@/lib/api/data-quality", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/api/data-quality")>();
   return { ...actual, loadDataQualityRoster: h.roster, loadDataQualityFacets: h.facets };
@@ -57,6 +59,7 @@ vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 import EditCoiPage from "@/app/edit/coi/page";
 import { CoiRoster } from "@/components/edit/coi-roster";
 import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
+import { CoiDataQualityView } from "@/components/edit/coi-office/coi-data-quality";
 import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
@@ -92,6 +95,14 @@ const EMPTY_OVERVIEW = {
   ages: [],
 };
 
+const EMPTY_LIST = { total: 0, page: 1, totalPages: 1, rows: [] };
+const EMPTY_DATA_QUALITY = {
+  checked: 0,
+  noGroup: { total: 0, types: [] },
+  blanktype: EMPTY_LIST,
+  lawfirm: EMPTY_LIST,
+};
+
 /** The page's body element and its children (heading, note, tabs, content). */
 function parts(result: unknown) {
   const body = asEl(asEl(result).props.children);
@@ -107,6 +118,7 @@ beforeEach(() => {
   h.suggestions.mockResolvedValue({ groups: [], total: 0, page: 1, totalPages: 1 });
   h.companies.mockResolvedValue({ rows: [], total: 0, page: 1, totalPages: 1 });
   h.followThrough.mockResolvedValue({});
+  h.dataQuality.mockResolvedValue(EMPTY_DATA_QUALITY);
   h.roster.mockResolvedValue({
     entries: [],
     total: 0,
@@ -140,7 +152,7 @@ describe("Suggestions tab — refused unless canViewCoiItemLevel", () => {
     h.registry.mockResolvedValue(true);
     const { tabs, content } = parts(await EditCoiPage({ searchParams: sp() }));
     expect(content.type).toBe(CoiOverviewView);
-    expect(tabs?.props.tabs).toEqual(["overview", "scholars"]);
+    expect(tabs?.props.tabs).toEqual(["overview", "scholars", "dataquality"]);
   });
 
   it("a superuser gets it (bypasses the flag)", async () => {
@@ -155,6 +167,7 @@ describe("Suggestions tab — refused unless canViewCoiItemLevel", () => {
       "scholars",
       "companies",
       "followthrough",
+      "dataquality",
     ]);
     expect(h.suggestions).toHaveBeenCalledOnce();
   });
@@ -209,7 +222,7 @@ describe("Overview and Scholars — every current viewer", () => {
       const { tabs, content } = parts(await EditCoiPage({ searchParams: sp() }));
       expect(content.type).toBe(CoiOverviewView);
       expect(content.props.itemLevel).toBe(false);
-      expect(tabs?.props.tabs).toEqual(["overview", "scholars"]);
+      expect(tabs?.props.tabs).toEqual(["overview", "scholars", "dataquality"]);
       expect(h.overview).toHaveBeenCalledOnce();
       expect(h.roster).not.toHaveBeenCalled();
     },
@@ -235,13 +248,45 @@ describe("Overview and Scholars — every current viewer", () => {
 
   it("a person with no COI access still 404s on every tab", async () => {
     h.session.mockResolvedValue(GRANTEE); // no grant
-    for (const tab of ["overview", "suggestions", "scholars", "companies", "followthrough"]) {
+    for (const tab of [
+      "overview",
+      "suggestions",
+      "scholars",
+      "companies",
+      "followthrough",
+      "dataquality",
+    ]) {
       await expect(EditCoiPage({ searchParams: sp({ tab }) })).rejects.toThrow("__NOT_FOUND__");
     }
     expect(h.overview).not.toHaveBeenCalled();
     expect(h.roster).not.toHaveBeenCalled();
     expect(h.companies).not.toHaveBeenCalled();
     expect(h.followThrough).not.toHaveBeenCalled();
+    expect(h.dataQuality).not.toHaveBeenCalled();
+  });
+});
+
+describe("Data quality — every current viewer; scholar links only item-level", () => {
+  it.each([
+    ["an observer", OBSERVER, false, false, false],
+    ["a content editor", CONTENT_EDITOR, false, false, false],
+    ["an ad hoc dash:coi grantee", GRANTEE, true, false, false],
+    ["coi_office with COI_OFFICE_ITEM_LEVEL off", COI_OFFICE, false, false, false],
+    ["coi_office with COI_OFFICE_ITEM_LEVEL on", COI_OFFICE, false, true, true],
+    ["a superuser", SUPERUSER, false, false, true],
+  ])("%s gets the tab", async (_label, session, granted, flag, itemLevel) => {
+    h.session.mockResolvedValue(session);
+    h.registry.mockResolvedValue(granted);
+    h.itemLevelFlag.mockReturnValue(flag);
+    const { tabs, content } = parts(
+      await EditCoiPage({ searchParams: sp({ tab: "dataquality", lp: "3", bp: "x" }) }),
+    );
+    expect(content.type).toBe(CoiDataQualityView);
+    expect(content.props.itemLevel).toBe(itemLevel);
+    expect(tabs?.props.tabs).toContain("dataquality");
+    expect(h.dataQuality).toHaveBeenCalledOnce();
+    const [, params] = h.dataQuality.mock.calls[0];
+    expect(params).toEqual({ pages: { blanktype: 1, lawfirm: 3 } });
   });
 });
 
