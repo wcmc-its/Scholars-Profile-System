@@ -183,14 +183,14 @@ export const INTENDED_MATRIX: MatrixRow[] = [
       dashboards: new Set(["coi", "usage", "orcid-coverage", "etl-status", "activity", "data-sharing"]),
     }),
     // A dashboards-only grant is not report access: no Reports tab.
-    expect: ["coi", "usage", "orcidCoverage", "etlStatus", "activity", "dataSharing"],
+    expect: ["coi", "usage", "orcidCoverage", "etlStatus", "activity", "dataSharing", "reports"],
     pins: "2026-10-01 — dashboards granted ad hoc on the Reporting role, one dash: scope each",
   },
   {
     name: "pure honors_curator",
     session: sess({ isHonorsCurator: true }),
     grants: grants(),
-    expect: ["honors"],
+    expect: ["honors", "reports"],
     pins: "Gap 1 / #1767 — a non-empty tab set means the strip must render on /edit",
   },
   {
@@ -247,14 +247,14 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     name: "pure data_sharing_viewer",
     session: sess({ isDataSharingViewer: true }),
     grants: grants(),
-    expect: ["dataSharing"],
+    expect: ["dataSharing", "reports"],
     pins: "2026-08-15 — the role unlocks ONLY the dashboard, no other /edit tab",
   },
   {
     name: "pure research_security_viewer",
     session: sess({ isResearchSecurityViewer: true }),
     grants: grants(),
-    expect: ["researchSecurity"],
+    expect: ["researchSecurity", "reports"],
     pins:
       "2026-11 — the role unlocks ONLY the research security dashboard; the comms_steward, " +
       "observer and content editor rows above pin that none of them sees it",
@@ -263,7 +263,7 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     name: "pure program_roster_editor",
     session: sess({ isProgramRosterEditor: true }),
     grants: grants(),
-    expect: [],
+    expect: ["reports"],
     pins: "2026-11 — the program roster has no tab: it is linked from its center's editor page",
   },
   {

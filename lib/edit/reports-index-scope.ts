@@ -6,6 +6,7 @@
  */
 export type ReportsIndexScope =
   | "all"
+  | "everyone"
   | "institution"
   | "program"
   | "center"
@@ -15,6 +16,7 @@ export type ReportsIndexScope =
 
 export const REPORTS_INDEX_SCOPES: ReadonlyArray<readonly [ReportsIndexScope, string]> = [
   ["all", "All"],
+  ["everyone", "Everyone"],
   ["institution", "Institution-wide"],
   ["program", "Programs"],
   ["center", "Centers"],

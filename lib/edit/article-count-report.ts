@@ -53,6 +53,7 @@
  * audience) — plus anyone with an `article-count` `report_access` row.
  * Server-only (`@/lib/db`).
  */
+import { canRunEveryoneReports } from "@/lib/edit/report-audience";
 import ExcelJS from "exceljs";
 
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
@@ -61,9 +62,7 @@ import { db } from "@/lib/db";
 import { citationIdentifier, formatVolIssuePages } from "@/lib/citation";
 import { loadCwidList, type CwidListData } from "@/lib/edit/cwid-list";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
-import { ARTICLE_COUNT_REPORT, loadReportScopesForCwid } from "@/lib/edit/report-access";
 import { addCriteriaSheet, boldRow, overListCapNote, workbookBuffer } from "@/lib/edit/report-xlsx";
-import { canViewUsage } from "@/lib/edit/usage-access";
 import { mentoredPubCitation } from "@/lib/edit/mentored-publications-citation";
 import { STAGE_NOT_LOW } from "@/lib/edit/translational-stage-sql";
 import { Prisma } from "@/lib/generated/prisma/client";
@@ -358,14 +357,10 @@ export function formatLongDate(iso: string): string {
   return LONG_DATE.format(new Date(`${iso}T00:00:00Z`));
 }
 
-/** Any unit administrator (+ comms steward), or a person granted the report
- *  by row (`report_access`, for staff who administer no unit). An institution
- *  administrator counts (owner decision 2026-12-01), as on reports 24, 25 and
- *  27: `canViewUsage` leaves them out for Usage and ORCID coverage only. */
+/** Everyone with a console role (`canRunEveryoneReports`). A `report_access`
+ *  row on this report is one such role, for staff who hold no other. */
 export async function canViewArticleCountReport(session: EditSession): Promise<boolean> {
-  if (session.isCommsSteward || (await canViewUsage(session, db.read))) return true;
-  if ((await articleCountDefaultUnits(session)).length > 0) return true;
-  return (await loadReportScopesForCwid(session.cwid, ARTICLE_COUNT_REPORT)).size > 0;
+  return canRunEveryoneReports(session);
 }
 
 /** The rail's facets: person type and the four unit groups are the Profiles

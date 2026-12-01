@@ -132,9 +132,7 @@ export function isTranslationalPortfolioReportEnabled(): boolean {
 }
 
 export async function canViewTranslationalPortfolioReport(session: EditSession): Promise<boolean> {
-  if (!isTranslationalPortfolioReportEnabled()) return false;
-  // Report 8's audience, plus the Development role (as reports 24, 25 and 27).
-  return session.isDeveloper === true || canViewArticleCountReport(session);
+  return isTranslationalPortfolioReportEnabled() && canViewArticleCountReport(session);
 }
 
 export const UNIT_TABS = {

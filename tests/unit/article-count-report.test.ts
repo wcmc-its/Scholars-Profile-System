@@ -8,6 +8,21 @@
 import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The "Everyone" gate (lib/edit/report-audience.ts) has its own test; here it is a stand-in:
+// A site-wide role, or any unit the file's own `loadManageableUnits` mock returns.
+type GateSession = { cwid: string; isSuperuser?: boolean; isCommsSteward?: boolean; isDeveloper?: boolean };
+vi.mock("@/lib/edit/report-audience", () => ({
+  canRunEveryoneReports: async (s: GateSession) => {
+    if (s.isSuperuser || s.isCommsSteward || s.isDeveloper) return true;
+    const { loadManageableUnits } = await import("@/lib/edit/manageable-units");
+    const { db } = await import("@/lib/db");
+    const mine = (await loadManageableUnits(s.cwid, db?.read as never)) as unknown as Record<string, unknown> | undefined;
+    return Object.values(mine ?? {}).some((v) => Array.isArray(v) && v.length > 0);
+  },
+  EVERYONE_AUDIENCE: "Everyone with a console role",
+  EVERYONE_RULE: "everyone rule",
+}));
+
 import { Prisma } from "@/lib/generated/prisma/client";
 
 const h = vi.hoisted(() => ({
@@ -412,23 +427,11 @@ describe("buildArticleCountWorkbook", () => {
 
 describe("canViewArticleCountReport", () => {
   const base = { cwid: "abc1234", isSuperuser: false, isCommsSteward: false };
-  it("superuser and comms steward pass without a grant read; any UnitAdmin row passes; else an article-count grant; none → false", async () => {
-    h.grants.mockResolvedValue([]);
+  it("is the Everyone gate: a site-wide role passes, a person with no role does not", async () => {
     h.unitAdmins.mockResolvedValue([]);
     expect(await canViewArticleCountReport({ ...base, isSuperuser: true })).toBe(true);
     expect(await canViewArticleCountReport({ ...base, isCommsSteward: true })).toBe(true);
-    expect(h.findFirst).not.toHaveBeenCalled();
-    h.findFirst.mockResolvedValueOnce({ cwid: "abc1234" });
-    expect(await canViewArticleCountReport(base)).toBe(true);
-    h.findFirst.mockResolvedValueOnce(null);
     expect(await canViewArticleCountReport(base)).toBe(false);
-    expect(h.grants).toHaveBeenLastCalledWith({
-      where: { reportKey: "article-count", cwid: "abc1234" },
-      select: { scopeKey: true },
-    });
-    h.findFirst.mockResolvedValueOnce(null);
-    h.grants.mockResolvedValueOnce([{ scopeKey: "*" }]);
-    expect(await canViewArticleCountReport(base)).toBe(true);
   });
 
   it("an institution administrator passes, with no org-unit grant", async () => {

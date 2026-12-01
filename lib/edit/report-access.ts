@@ -485,8 +485,3 @@ export async function revokeReportAccess(args: GrantArgs): Promise<ReportAccessW
   return { changed: true, rows };
 }
 
-/** Staff with no unit can always run report 8 via a grant; unit
- *  administrators can without one. The popover says so. */
-export const ARTICLE_COUNT_ACCESS_NOTE =
-  "Every unit administrator (an Owner or Curator of any unit or institution), superuser and comms steward can always run this report.";
-

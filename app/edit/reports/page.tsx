@@ -89,7 +89,7 @@ import { canViewArticleCountReport } from "@/lib/edit/article-count-report";
 import { canViewDownstreamReachReport } from "@/lib/edit/downstream-reach-report";
 import { canViewPatentCitationsReport } from "@/lib/edit/patent-citations-report";
 import { canViewTranslationalPortfolioReport } from "@/lib/edit/translational-portfolio-report";
-import { canViewPolicyCitationsReport, POLICY_CITATIONS_ACCESS_RULE } from "@/lib/edit/policy-citations-report";
+import { canViewPolicyCitationsReport } from "@/lib/edit/policy-citations-report";
 import { db } from "@/lib/db";
 import {
   loadReportLiveness,
@@ -112,7 +112,6 @@ import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-qu
 import { isGrantAttributionQueueEnabled } from "@/lib/edit/grant-attribution-queue";
 import { unitEditHref } from "@/lib/edit/manageable-units";
 import {
-  ARTICLE_COUNT_ACCESS_NOTE,
   ARTICLE_COUNT_REPORT,
   getReportScopes,
   GRANT_ATTRIBUTION_REPORT,
@@ -120,7 +119,8 @@ import {
   MENTORED_PUBS_REPORT,
 } from "@/lib/edit/report-access";
 import { loadReportAccessPopoverProps } from "@/lib/edit/report-access-popover-props";
-import { accessSummary, ADMIN_AUDIENCE } from "@/lib/edit/report-access-summary";
+import { accessSummary } from "@/lib/edit/report-access-summary";
+import { EVERYONE_AUDIENCE, EVERYONE_RULE } from "@/lib/edit/report-audience";
 import { unitReportAccess } from "@/lib/edit/unit-leader-access";
 import { parseReportsIndexScope, REPORTS_INDEX_SCOPES } from "@/lib/edit/reports-index-scope";
 import { loadReportMeta, type ReportKey, type ReportMeta } from "@/lib/edit/report-meta";
@@ -227,40 +227,44 @@ export default async function EditReportsIndexPage({
     getReportScopes(session, HIGH_IMPACT_PUBS_REPORT),
     isGrantAttributionQueueEnabled() ? getReportScopes(session, GRANT_ATTRIBUTION_REPORT) : new Set<string>(),
   ]);
-  const institutionReports = [
+  // Reports 8 and 24-27: one audience, everyone with a console role
+  // (`lib/edit/report-audience.ts`), in their own group.
+  const everyoneReports = [
     ...(canArticleCount
       ? [
           // The report header's own props for report 8 (`[report]/page.tsx`),
           // audience included, so the row and the badge say the same thing.
           catalogEntry(meta, 8, {
-            ...(await loadReportAccessPopoverProps(ARTICLE_COUNT_REPORT, session, ARTICLE_COUNT_ACCESS_NOTE)),
-            audience: ADMIN_AUDIENCE,
+            ...(await loadReportAccessPopoverProps(ARTICLE_COUNT_REPORT, session, EVERYONE_RULE)),
+            audience: EVERYONE_AUDIENCE,
           }),
         ]
       : []),
-    ...(highImpactScopes.size > 0
-      ? [catalogEntry(meta, 9, await loadReportAccessPopoverProps(HIGH_IMPACT_PUBS_REPORT, session))]
-      : []),
-    ...(grantAttributionScopes.size > 0
-      ? [catalogEntry(meta, 14, await loadReportAccessPopoverProps(GRANT_ATTRIBUTION_REPORT, session))]
-      : []),
     ...(canPolicyCitations
-      ? [catalogEntry(meta, 24, { mode: "unit", audience: ADMIN_AUDIENCE, rule: POLICY_CITATIONS_ACCESS_RULE })]
+      ? [catalogEntry(meta, 24, { mode: "unit", audience: EVERYONE_AUDIENCE, rule: EVERYONE_RULE })]
       : []),
     ...(canPatentCitations
-      ? [catalogEntry(meta, 25, { mode: "unit", audience: ADMIN_AUDIENCE, rule: POLICY_CITATIONS_ACCESS_RULE })]
+      ? [catalogEntry(meta, 25, { mode: "unit", audience: EVERYONE_AUDIENCE, rule: EVERYONE_RULE })]
       : []),
     ...(canPortfolio
       ? [
           // Report 8's audience and badge.
           catalogEntry(meta, 26, {
-            ...(await loadReportAccessPopoverProps(ARTICLE_COUNT_REPORT, session, ARTICLE_COUNT_ACCESS_NOTE)),
-            audience: ADMIN_AUDIENCE,
+            ...(await loadReportAccessPopoverProps(ARTICLE_COUNT_REPORT, session, EVERYONE_RULE)),
+            audience: EVERYONE_AUDIENCE,
           }),
         ]
       : []),
     ...(canDownstreamReach
-      ? [catalogEntry(meta, 27, { mode: "unit", audience: ADMIN_AUDIENCE, rule: POLICY_CITATIONS_ACCESS_RULE })]
+      ? [catalogEntry(meta, 27, { mode: "unit", audience: EVERYONE_AUDIENCE, rule: EVERYONE_RULE })]
+      : []),
+  ];
+  const institutionReports = [
+    ...(highImpactScopes.size > 0
+      ? [catalogEntry(meta, 9, await loadReportAccessPopoverProps(HIGH_IMPACT_PUBS_REPORT, session))]
+      : []),
+    ...(grantAttributionScopes.size > 0
+      ? [catalogEntry(meta, 14, await loadReportAccessPopoverProps(GRANT_ATTRIBUTION_REPORT, session))]
       : []),
     ...(session.isSuperuser
       ? [
@@ -288,8 +292,12 @@ export default async function EditReportsIndexPage({
       : []),
   ];
   const institutionUnit = institutionReports.length > 0 ? buildInstitutionUnit(institutionReports) : null;
-  // Group order on the index: Institution-wide, then Mentoring programs, then units.
-  const extraUnits = [institutionUnit, programUnit].filter((u): u is ReportsIndexUnit => u !== null);
+  const everyoneUnit =
+    everyoneReports.length > 0
+      ? { ...buildInstitutionUnit(everyoneReports), code: "everyone", kind: "everyone" as const, name: "Everyone" }
+      : null;
+  // Group order on the index: Everyone, Institution-wide, Mentoring programs, then units.
+  const extraUnits = [everyoneUnit, institutionUnit, programUnit].filter((u): u is ReportsIndexUnit => u !== null);
 
   const params = (await searchParams) ?? {};
   const { center, kind: kindParam } = params;

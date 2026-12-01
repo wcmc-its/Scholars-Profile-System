@@ -192,7 +192,7 @@ export function isPatentCitationDefault(p: PatentCitationParams): boolean {
 type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward" | "isDeveloper">;
 
 /** The gate, for the page and the index: the flag on, and report 24's gate. */
-export async function canViewPatentCitationsReport(session: SessionLike): Promise<boolean> {
+export async function canViewPatentCitationsReport(session: EditSession): Promise<boolean> {
   return isPatentCitationsReportEnabled() && (await canViewPolicyCitationsReport(session));
 }
 
