@@ -170,7 +170,7 @@ const calls = () =>
 const groupedCalls = () => calls().filter((c) => c.text.includes("publication_citing_document") && c.text.includes("GROUP BY d.level, unit"));
 
 async function open(qs: string, views?: readonly ReachView[]) {
-  const p = await resolveReachParams(parse(qs), SUPER);
+  const p = await resolveReachParams(parse(qs));
   cur = p;
   return { p, data: await loadReach(p, { views: views ?? [p.view], limit: 50 }) };
 }
@@ -178,7 +178,7 @@ async function open(qs: string, views?: readonly ReachView[]) {
 async function page(query: Record<string, string | string[]>) {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) for (const x of [v].flat()) sp.append(k, x);
-  cur = { ...parse(sp.toString()), scope: null, docRefs: [] };
+  cur = { ...parse(sp.toString()), docRefs: [] };
   const props = { n: "27", session: SUPER, searchParams: query, basePath: BASE };
   const out = await renderDownstreamReachReport(props as unknown as AdminReportProps);
   return render(
@@ -194,7 +194,7 @@ async function page(query: Record<string, string | string[]>) {
 
 async function download(qs: string) {
   h.session.mockResolvedValue(SUPER);
-  cur = await resolveReachParams({ ...parse(qs), showAll: false }, SUPER);
+  cur = await resolveReachParams({ ...parse(qs), showAll: false });
   const res = await GET(new Request(`https://scholars.example/api/edit/reports/downstream-reach?${qs}`));
   expect(res.status).toBe(200);
   const wb = new ExcelJS.Workbook();
@@ -224,21 +224,21 @@ afterEach(() => {
 describe("the scope total", () => {
   it("is the number of distinct publications in scope: a paper with two matching authors counts once", async () => {
     for (const qs of ["", "stage=any&basis=cy", "person=bbb1002&stage=any&basis=cy", "pmid=102"]) {
-      cur = { ...parse(qs), scope: null };
+      cur = { ...parse(qs) };
       const n = await loadScopeTotal(cur);
       expect(n, qs).toBe(distinctPapers(cur));
       expect(n, qs).toBe(inScope(cur).length);
     }
     // 101, 102 and 103 since 2020; 106 too with no year filter. 102's two authorships are one paper.
-    cur = { ...parse(), scope: null };
+    cur = { ...parse() };
     expect(joinRows(cur)).toHaveLength(4);
     expect(await loadScopeTotal(cur)).toBe(3);
-    cur = { ...parse("stage=any&basis=cy"), scope: null };
+    cur = { ...parse("stage=any&basis=cy") };
     expect(await loadScopeTotal(cur)).toBe(4);
   });
 
   it("is driven from publication: STRAIGHT_JOIN, FROM publication, the authorships joined and never a subquery", async () => {
-    const p = { ...parse(), scope: null };
+    const p = { ...parse() };
     cur = p;
     await loadScopeTotal(p);
     const [{ text }] = calls();
@@ -252,7 +252,7 @@ describe("the scope total", () => {
 
   it("is the first definition's query with the join order pinned, and nothing else changed", async () => {
     for (const qs of ["", "stage=any&basis=cy", "person=bbb1002&pos=first&from=2019&to=2023", "area=area_a&pmid=102&own=in"]) {
-      const p = { ...parse(qs), scope: null };
+      const p = { ...parse(qs) };
       cur = p;
       h.queryRaw.mockClear();
       await loadScopeTotal(p);
@@ -372,7 +372,7 @@ describe("the Citing documents tab above the ceiling", () => {
     // The one count in it opens the list of exactly those papers.
     const link = within(note).getByRole("link", { name: "20,001 papers cited downstream in this selection" });
     expect(link.textContent).toBe("20,001");
-    expect(link.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...parse("view=documents"), scope: null }).cited()}`);
+    expect(link.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...parse("view=documents") }).cited()}`);
     expect(new URLSearchParams(link.getAttribute("href")!.split("?")[1]).get("view")).toBeNull();
     // No number without its list: the tab carries no count.
     expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents");
@@ -441,7 +441,7 @@ describe("the download above the ceiling", () => {
   });
 
   it("the workbook, built directly: a note in place of the rows it was given none of", async () => {
-    const p = { ...parse(), scope: null };
+    const p = { ...parse() };
     const wb = new ExcelJS.Workbook();
     const buffer = await buildReachWorkbook(p, { pubs: [], pubTotal: 30_000, docs: [], docTotal: 0, docsWithheld: 30_000, people: [] }, new Date("2026-01-01T00:00:00Z"));
     await wb.xlsx.load(buffer as unknown as ArrayBuffer);

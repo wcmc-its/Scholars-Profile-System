@@ -445,7 +445,7 @@ describe("Downstream reach — report 27's counting", () => {
         }))
         .filter((x) => x.n_policy + x.n_trial + x.n_clinical + x.n_patent + x.n_review > 0);
     });
-    const rows = await loadReachCounts({ ...parseReachParams(new URLSearchParams()), stages: [], from: null, to: null, scope: null });
+    const rows = await loadReachCounts({ ...parseReachParams(new URLSearchParams()), stages: [], from: null, to: null });
     const scope = r.output.total;
     const reach = listedFor(rows, reachBeyondTypes(REACH_TYPES)).length;
     expect(r.reach.groups).toEqual({

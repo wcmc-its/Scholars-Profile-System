@@ -19,7 +19,6 @@
  */
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 
 import { FiltersSheet } from "@/components/edit/filters-sheet";
@@ -87,7 +86,6 @@ import {
   POLICY_PAGE_SIZE,
   policyCitationChips,
   policyCitationQueryString,
-  resolvePolicyCitationParams,
   REVIEWS_SHOWN,
   SORT_LABEL,
   yearRange,
@@ -578,16 +576,12 @@ function levelPhrase(levels: readonly Level[]): string {
 }
 
 export async function renderPolicyCitationsReport({
-  session,
   searchParams,
   basePath,
 }: AdminReportProps): Promise<ReportRender> {
-  const params = await resolvePolicyCitationParams(
-    parsePolicyCitationParams(toSearchParams(searchParams)),
-    session,
-  );
-  // The page gate already refused a viewer with no unit; this is the backstop.
-  if (params.scope !== null && params.scope.length === 0) notFound();
+  // The page gate (`canViewPolicyCitationsReport`) already refused anyone who
+  // may not open the report; nothing below depends on who the viewer is.
+  const params = parsePolicyCitationParams(toSearchParams(searchParams));
   const { view } = params;
   const offset = (params.page - 1) * POLICY_PAGE_SIZE;
   const [facets, data, documents, patents] = await Promise.all([
@@ -599,7 +593,7 @@ export async function renderPolicyCitationsReport({
   ]);
   const people = data.people.slice(offset, offset + POLICY_PAGE_SIZE);
   const [docs, names, mayOpenBibliometrics] = await Promise.all([
-    // Citing documents for this page's rows only; `loadCitingDocuments` tests the scope again.
+    // Citing documents for this page's rows only; `loadCitingDocuments` tests the filters again.
     loadCitingDocuments(
       params,
       data.pubs.map((r) => r.pmid),
@@ -631,7 +625,10 @@ export async function renderPolicyCitationsReport({
       }),
       bibliometrics(cwid),
     );
-  const resetHref = isPolicyCitationDefault(params) ? null : view === "publications" ? basePath : href(`view=${view}`);
+  // Never the bare URL: that is a first visit, which lands a unit
+  // administrator on their own units (`policyCitationLanding`). An explicit `view` is the
+  // report's defaults over every unit, so Reset does not bounce back.
+  const resetHref = isPolicyCitationDefault(params) ? null : href(`view=${view}`);
   const rail = (
     <Rail
       basePath={basePath}
@@ -686,7 +683,7 @@ export async function renderPolicyCitationsReport({
           {plural(data.pubTotal, "paper", "papers")}
         </strong>{" "}
         cited by {levelPhrase(listed)} · {published ? `published ${published}` : "published in any year"} ·{" "}
-        {params.scope === null ? "all units" : params.scope.map((u) => labels.get(u) ?? u).join("; ")}
+        {params.units.length === 0 ? "all units" : params.units.map((u) => labels.get(u) ?? u).join("; ")}
         {!listed.includes("review") && (
           <span className="text-muted-foreground/80">
             {" "}
@@ -718,7 +715,7 @@ export async function renderPolicyCitationsReport({
         <div className="flex min-w-0 flex-col gap-4 text-sm">
           <div className="lg:hidden">
             <FiltersSheet
-              activeCount={chips.filter((c) => c.removeQuery !== null).length}
+              activeCount={chips.length}
               testId="policy-citations-filters-sheet-trigger"
             >
               {rail}
@@ -729,7 +726,7 @@ export async function renderPolicyCitationsReport({
               group: c.group,
               value: c.value,
               mono: c.mono,
-              removeHref: c.removeQuery === null ? null : href(c.removeQuery),
+              removeHref: href(c.removeQuery),
             }))}
             testId="policy-citations-chips"
           />

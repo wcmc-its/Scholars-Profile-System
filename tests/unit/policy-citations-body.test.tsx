@@ -31,7 +31,6 @@ vi.mock("@/lib/edit/report-meta", async (actual) => ({
 }));
 vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/policy-citations-report")>()),
-  resolvePolicyCitationParams: async (p: object) => ({ ...p, scope: null }),
   loadPolicyCitations: h.citations,
   loadPolicyDocuments: h.documents,
   loadCitingDocuments: h.docs,
@@ -214,6 +213,26 @@ beforeEach(() => {
 });
 
 describe("report 24 page", () => {
+  it("a unit is a filter like any other, and getting back to every unit never goes through the bare URL", async () => {
+    const v = await page({ basis: "cy", unit: "dept:N1" });
+    expect(v.getByTestId("subtitle").textContent).toContain(" · dept:N1");
+    // No pinned "Unit" block in the rail, and the unit's chip can be removed.
+    expect(v.queryByTestId("policy-citations-scope")).toBeNull();
+    const chips = within(v.getByTestId("policy-citations-chips")).getAllByRole("listitem");
+    expect(chips[0].textContent).toBe("Org unit:dept:N1");
+    const remove = within(chips[0]).getByRole("link").getAttribute("href")!;
+    expect(queryOf(remove).getAll("unit")).toEqual([]);
+    // Not bare: a bare URL lands a unit administrator on their own units.
+    expect(queryOf(remove).get("basis")).toBe("cy");
+    const reset = within(v.getAllByTestId("policy-citations-rail")[0]).getByRole("link", { name: "Reset to defaults" });
+    expect(reset.getAttribute("href")).toMatch(/\?view=publications$/);
+    cleanup();
+    const people = await page({ basis: "cy", unit: "dept:N1", view: "people" });
+    expect(
+      within(people.getAllByTestId("policy-citations-rail")[0]).getByRole("link", { name: "Reset to defaults" }).getAttribute("href"),
+    ).toMatch(/\?view=people$/);
+  });
+
   it("header: the sentence reflects the filters; the export sits beside it with the cap note only past the cap", async () => {
     const v = await page();
     expect(v.getByTestId("subtitle").textContent).toBe(

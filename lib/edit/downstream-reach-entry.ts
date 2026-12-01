@@ -9,11 +9,10 @@
  *   - the params are built, written as a query string (`reachQueryString`) and
  *     parsed back (`parseReachParams`); the count runs under what came back.
  *     A filter the URL cannot carry (`expressible`) means no block or tile;
- *   - the viewer's scope is pinned exactly as the report pins it
- *     (`resolveReachParams`), so a count never covers a scholar the report
- *     would not list for this viewer;
+ *   - the report is open to every unit for anyone who can open it, so the
+ *     count under the link's params is the same for every viewer;
  *   - nothing is shown unless the viewer can open the report
- *     (`canViewDownstreamReachReport`: the flag, and something to see).
+ *     (`canViewDownstreamReachReport`: the flag, and report 24's gate).
  *
  * Server-only (`@/lib/db`, through the report's loader).
  */
@@ -23,7 +22,6 @@ import {
   hasReachSplit,
   loadReach,
   loadReachCounts,
-  loadScopeTotal,
   papersByType,
   parseReachParams,
   REACH_TYPE_LABEL,
@@ -92,23 +90,18 @@ export function scholarReachParams(cwid: string): ReachParams | null {
 }
 
 /**
- * The block for one scholar as this viewer may see it: a line per citing type
- * (`REACH_TYPES`, five), so "nothing cites this work" (all zeros, each still a link to its empty list,
+ * The block for one scholar: a line per citing type (`REACH_TYPES`, five), so
+ * "nothing cites this work" (all zeros, each still a link to its empty list,
  * as the report's own tiles are) reads differently from "not shown to you".
- * null only when the flag is off, the viewer cannot open report 27, or the
- * report would list no publication of this scholar for a viewer limited to
- * their units (the scholar is outside them).
+ * null only when the flag is off or the viewer cannot open report 27.
  */
 export async function loadScholarReach(cwid: string, session: SessionLike): Promise<ScholarReach | null> {
   if (!(await canViewDownstreamReachReport(session))) return null;
   const want = scholarReachParams(cwid);
   if (!want) return null;
-  const params = await resolveReachParams(want, session);
+  const params = await resolveReachParams(want);
   const papers = papersByType(await loadReachCounts(params));
   const links = reachLinks(params);
-  if (params.scope !== null && REACH_TYPES.every((t) => papers[t] === 0) && (await loadScopeTotal(params)) === 0) {
-    return null;
-  }
   const lines = REACH_TYPES.map((t) => ({
     type: t,
     label: REACH_TYPE_LABEL[t],
@@ -167,8 +160,8 @@ export type PortfolioReachTile = {
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
  *   - `area` (several): the same clause on `publication_topic`, a paper in
  *     any of them;
- *   - `inst` (one): the primary affiliation, the same clause on the scholar,
- *     ANDed with the units as on report 26;
+ *   - `inst` (several): the primary affiliation, the same clause on the
+ *     scholar, any of them, ANDed with the units as on report 26;
  *   - `cwid`: that scholar's first- or senior-author publications
  *     (`person` plus `pos=either`);
  *   - record type: both reports count publications only.
@@ -177,8 +170,6 @@ export type PortfolioReachTile = {
  * cannot carry a value (`expressible`).
  */
 export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
-  // Report 27 takes one primary affiliation; several have no form there.
-  if (p.insts.length > 1) return null;
   return expressible({
     ...base(),
     types: p.types.length > 0 ? p.types : p.cwid ? [] : [...DEFAULT_REACH_TYPES],
@@ -189,29 +180,22 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
     from: p.from,
     to: p.to,
     areas: p.areas,
-    inst: p.insts[0] ?? null,
+    insts: p.insts,
     stages: ["T0", "T1"],
   });
 }
 
 /**
- * The tile for the page's filters as this viewer may see it, or null: the
- * flag is off, the viewer cannot open report 27, a filter has no report 27
- * form, or report 27 would narrow the page's scope for this viewer.
- *
- * That last case: report 26 shows every unit to anyone who can open it, while
- * report 27 limits a unit administrator to their units. The two agree only
- * when every unit the page is filtered to is one of the viewer's own; with no
- * unit filter, or a unit outside them, the tile would count less than the page
- * around it, so it is not shown.
+ * The tile for the page's filters, or null: the flag is off, the viewer
+ * cannot open report 27, or a filter has no report 27 form. Both reports show
+ * every unit to anyone who can open them, so the tile counts what the page
+ * around it does.
  */
 export async function loadPortfolioReachTile(p: PortfolioParams, session: SessionLike): Promise<PortfolioReachTile | null> {
   if (!(await canViewDownstreamReachReport(session))) return null;
   const want = portfolioReachParams(p);
   if (!want) return null;
-  const params = await resolveReachParams(want, session);
-  const { scope } = params;
-  if (scope !== null && !(p.units.length > 0 && p.units.every((u) => scope.includes(u)))) return null;
+  const params = await resolveReachParams(want);
   const data = await loadReach(params, { views: [], limit: 0 });
   const links = reachLinks(params);
   const types = tickedTypes(params);

@@ -7,20 +7,21 @@
  *
  * The same gate as the download route (`../route.ts`) and `paper-docs`, in
  * the same order: `DOWNSTREAM_REACH_REPORT` off → 404, before the session or
- * any query is read · no session → 401 · `resolveReachParams` pins the
- * viewer's units from the session, and no unit to see → 403. Not exactly one
- * person, or no cited-by type → 400. `no-store`.
+ * any query is read · no session → 401 · not someone who can open the report
+ * (`canViewDownstreamReachReport`) → 403. Not exactly one person, or no
+ * cited-by type → 400. `no-store`.
  *
  * The list is the Publications view under that query string (the cited-by
  * filter's rows, `loadReachCounts` folded as `loadReach` folds them, in the
  * same order), so its `total` is the chip's count and the length of what
- * "Open in Publications" lists; a person outside the viewer's scope has none.
+ * "Open in Publications" lists; a person outside the filters has none.
  * At most `REACH_PERSON_PAPERS_LIMIT` papers, with title, year and PMID.
  */
 import { NextResponse } from "next/server";
 
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import {
+  canViewDownstreamReachReport,
   isDownstreamReachReportEnabled,
   listedFor,
   loadReachCounts,
@@ -40,13 +41,9 @@ export async function GET(request: Request) {
   if (!isDownstreamReachReportEnabled()) return new NextResponse("Not found", { status: 404 });
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
+  if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });
   const parsed = parseReachParams(new URL(request.url).searchParams);
-  const params = await resolveReachParams(
-    { ...parsed, view: "publications", page: 1, q: "", showAll: false },
-    session,
-  );
-  if (params.scope !== null && params.scope.length === 0)
-    return new NextResponse("Forbidden", { status: 403 });
+  const params = await resolveReachParams({ ...parsed, view: "publications", page: 1, q: "", showAll: false });
   const type = params.cby;
   if (params.people.length !== 1 || type === null)
     return new NextResponse("Bad request", { status: 400 });
@@ -57,10 +54,7 @@ export async function GET(request: Request) {
     tickedTypes(params),
   );
   const shown = listed.slice(0, REACH_PERSON_PAPERS_LIMIT);
-  const details = await loadPublicationDetails(
-    params,
-    shown.map((r) => r.pmid),
-  );
+  const details = await loadPublicationDetails(shown.map((r) => r.pmid));
   const body: ReachPersonPapers = {
     total: listed.length,
     papers: shown.map((r) => ({

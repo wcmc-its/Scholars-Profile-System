@@ -18,7 +18,6 @@ const h = vi.hoisted(() => ({
   docs: vi.fn(),
   hidden: vi.fn(),
   open: vi.fn(),
-  scope: { value: null as string[] | null },
   access: vi.fn(),
   baseline: vi.fn(),
   outside: vi.fn(async (): Promise<string[]> => []),
@@ -38,7 +37,6 @@ vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/downstream-reach-report")>()),
   resolveReachParams: async (p: { docs: number[] }) => ({
     ...p,
-    scope: h.scope.value,
     docRefs: p.docs.map((id) => ({ id, level: "guideline", type: "policy", dedupKey: `k${id}`, title: `Example guideline ${id}` })),
   }),
   loadReach: h.reach,
@@ -218,7 +216,6 @@ beforeEach(() => {
   h.footers.clear();
   h.open.mockReset();
   h.access.mockReset().mockResolvedValue(new Set());
-  h.scope.value = null;
   h.reach.mockReset().mockResolvedValue(data());
   h.pubs.mockReset().mockResolvedValue(PUBS);
   h.docs.mockReset().mockResolvedValue([]);
@@ -231,12 +228,6 @@ beforeEach(() => {
 describe("report 27 page", () => {
   it("flag off: the body is not found, and loads nothing", async () => {
     vi.stubEnv("DOWNSTREAM_REACH_REPORT", "off");
-    await expect(page()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
-    expect(h.reach).not.toHaveBeenCalled();
-  });
-
-  it("a viewer with no unit is not found", async () => {
-    h.scope.value = [];
     await expect(page()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
     expect(h.reach).not.toHaveBeenCalled();
   });
@@ -295,7 +286,8 @@ describe("report 27 page", () => {
     for (const filter of [{ cby: "trial" }, { grp: "reviews" }] as Record<string, string>[]) {
       const view = await page(filter);
       expect(view.getByTestId("downstream-reach-filters-sheet-trigger").textContent).toBe("Filters (1)");
-      expect(reset(view).getAttribute("href")).toBe(BASE);
+      // Never the bare URL (a first visit, which lands a unit administrator on their units): an explicit view.
+      expect(reset(view).getAttribute("href")).toBe(`${BASE}?view=publications`);
       cleanup();
     }
     // View state alone (a sort, a search, the unfolded reviews) is not a filter.
@@ -320,9 +312,8 @@ describe("report 27 page", () => {
     expect(queryOf(n.getAttribute("href")).get("area")).toBeNull();
     expect(queryOf(n.getAttribute("href")).getAll("unit")).toEqual([]);
     expectEveryNumberLinked(base);
-    cleanup();
-    h.scope.value = ["dept:N1"];
-    expect((await page({ area: "area_a", basis: "cy" })).getByTestId("downstream-reach-baseline").textContent).toContain("All your units, full-time faculty: 31%");
+    // The baseline is WCM for every viewer: there is no "your units" baseline.
+    expect(base.textContent).not.toContain("your units");
   });
 
   it("a citation window: the rail's pick, the scope line, the left-out papers linked, and the years behind a disclosure", async () => {
@@ -1436,11 +1427,14 @@ describe("report 27 page", () => {
     expect(text).toContain("Example Person · first or last author");
   });
 
-  it("a unit administrator's units are named, and offered alone", async () => {
-    h.scope.value = ["dept:N1"];
-    const view = await page();
-    expect(view.getAllByTestId("downstream-reach-scope")[0].textContent).toContain("Department of Examples");
-    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("within Department of Examples");
+  it("a unit is a filter like any other: named on the scope line, no pinned block, and Reset leaves it", async () => {
+    const view = await page({ unit: "dept:N1", basis: "cy", stage: "any", type: "any" });
+    expect(view.queryByTestId("downstream-reach-scope")).toBeNull();
+    const line = view.getByTestId("downstream-reach-scope-line").textContent!;
+    expect(line).toContain("Department of Examples");
+    expect(line).not.toContain("within ");
+    const reset = within(view.getAllByTestId("downstream-reach-rail")[0]).getByText("Reset to defaults");
+    expect(reset.getAttribute("href")).toBe(`${BASE}?view=publications`);
   });
 
   it("the uncited toggle: the count of papers not cited, opening the list with them after the cited ones", async () => {

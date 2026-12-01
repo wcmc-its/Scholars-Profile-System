@@ -489,15 +489,13 @@ function PersonRowView({
 }
 
 export async function renderDownstreamReachReport({
-  session,
   searchParams,
   basePath,
 }: AdminReportProps): Promise<ReportRender> {
-  // The page gate (`canViewDownstreamReachReport`) already refused; these are
-  // the backstop, and with the flag off nothing below runs.
+  // The page gate (`canViewDownstreamReachReport`) is the access check; this
+  // only repeats its flag half, so with the flag off nothing below runs.
   if (!isDownstreamReachReportEnabled()) notFound();
-  const params = await resolveReachParams(parseReachParams(toSearchParams(searchParams)), session);
-  if (params.scope !== null && params.scope.length === 0) notFound();
+  const params = await resolveReachParams(parseReachParams(toSearchParams(searchParams)));
   const { view } = params;
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
@@ -538,12 +536,11 @@ export async function renderDownstreamReachReport({
       bibliometrics(cwid),
     );
   // A cited-by or group filter is something to reset too.
+  // Never the bare URL: that is a first visit, which lands a unit
+  // administrator on their own units (`reachLanding`). An explicit `view` is the
+  // report's defaults over every unit, so Reset does not bounce back.
   const resetHref =
-    isReachDefault(params) && params.cby === null && params.grp === null
-      ? null
-      : view === "publications"
-        ? basePath
-        : href(`view=${view}`);
+    isReachDefault(params) && params.cby === null && params.grp === null ? null : href(`view=${view}`);
   const rail = (
     <DownstreamReachRail
       basePath={basePath}

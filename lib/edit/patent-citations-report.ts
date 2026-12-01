@@ -5,15 +5,11 @@
  * 'patent', their links, and the rollup `publication.patent_family_count`.
  * Writes nothing. Behind `PATENT_CITATIONS_REPORT`.
  *
- * Built on report 24 (`policy-citations-report.ts`): the same who-filter, the
- * same access rule and the same scope handling. `scope` is never read from the
- * URL: the parser leaves it `[]` (match nothing) and
- * `resolvePatentCitationParams` sets it from the session, on the page and in
- * the download route alike. Every query that reads a person or a publication
- * carries it; the two that do not (`loadPatentDocs`, `searchInventions`) read
- * public patent facts only, for keys a scoped listing produced.
- * The `...OfPmids` loaders carry no scope either: the Bibliometrics tab calls
- * them for one scholar's own PMIDs, after `authorizeCvExport`.
+ * Built on report 24 (`policy-citations-report.ts`): the same who-filter and
+ * the same access rule: open to every unit, landing on the viewer's own
+ * (`patentCitationLanding`). No query here knows who the viewer is.
+ * The `...OfPmids` loaders take PMIDs and no filter: the Bibliometrics tab
+ * calls them for one scholar's own PMIDs, after `authorizeCvExport`.
  *
  * Counts are inventions: the documents of one patent family share a
  * `dedup_key` and count once. An invention is shown by its earliest granted
@@ -38,7 +34,8 @@ import {
   facetChips,
   fiscalLabel,
   likeArg,
-  loadPolicyCitationScope,
+  canViewPolicyCitationsReport,
+  loadViewerUnits,
   loadPublicationDetails,
   policyScopeSql,
   pubYearCriteria,
@@ -133,7 +130,7 @@ export type PatentCitationParams = WhoParams & {
 };
 
 /** Every param is optional; a stray value is dropped. A bare URL is every
- *  paper in the viewer's scope, any year. */
+ *  paper, any year. */
 export function parsePatentCitationParams(sp: URLSearchParams): PatentCitationParams {
   const { one, range, types, units, people, positions, basis, q, page } = citationParamReader(sp);
   const [from, to] = range("from", "to");
@@ -155,7 +152,6 @@ export function parsePatentCitationParams(sp: URLSearchParams): PatentCitationPa
     inventionSort: one("isort", Object.keys(INVENTION_SORT_LABEL) as InventionSort[], "papers"),
     q,
     page,
-    scope: [],
   };
 }
 
@@ -193,19 +189,18 @@ export function isPatentCitationDefault(p: PatentCitationParams): boolean {
 
 type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
 
-/** The gate, for the page and the index: the flag on, and something to see. */
+/** The gate, for the page and the index: the flag on, and report 24's gate. */
 export async function canViewPatentCitationsReport(session: SessionLike): Promise<boolean> {
-  if (!isPatentCitationsReportEnabled()) return false;
-  const scope = await loadPolicyCitationScope(session);
-  return scope === null || scope.length > 0;
+  return isPatentCitationsReportEnabled() && (await canViewPolicyCitationsReport(session));
 }
 
-/** What the page and the download both do after parsing: pin the scope. */
-export async function resolvePatentCitationParams(
-  p: PatentCitationParams,
-  session: SessionLike,
-): Promise<PatentCitationParams> {
-  return { ...p, scope: await loadPolicyCitationScope(session) };
+/** Where a bare first visit lands (report 24's `policyCitationLanding`): the
+ *  report's defaults with `unit` set to every unit the viewer administers
+ *  (OR-ed, institutions included), or null for a viewer with none. */
+export async function patentCitationLanding(session: SessionLike): Promise<string | null> {
+  const units = await loadViewerUnits(session);
+  if (units === null || units.length === 0) return null;
+  return patentCitationQueryString({ ...parsePatentCitationParams(new URLSearchParams()), units });
 }
 
 // ---------------------------------------------------------------------------
@@ -472,7 +467,7 @@ export async function loadInventionCounts(p: PatentCitationParams): Promise<Inve
   return inventionCountsOf(citedInScopeSql(p), patentSql(p));
 }
 
-/** `ok`: exactly these publications, with no viewer scope. For one scholar's
+/** `ok`: exactly these publications, under no who-filter. For one scholar's
  *  own list (the Bibliometrics download), where the caller has authorized the
  *  scholar and the PMIDs are that scholar's visible papers. */
 const ownPubsSql = (pmids: readonly string[]): Prisma.Sql => Prisma.sql`(SELECT p.pmid
@@ -518,8 +513,8 @@ export function sortInventions<T extends InventionCounts>(rows: readonly T[], so
 }
 
 /** The inventions with a patent document matching the By invention search:
- *  title, patent number or assignee. Patent facts only, so there is nothing to
- *  scope; the caller intersects it with the scoped listing. */
+ *  title, patent number or assignee. Patent facts only, under no
+ *  who-filter; the caller intersects it with the filtered listing. */
 export async function searchInventions(q: string): Promise<Set<string>> {
   const like = likeArg(q);
   // "US 9,000,001 B2" as the dataset's id has it: "us-9000001-b2".
@@ -597,7 +592,7 @@ export const WHERE_CITED_LABEL = {
 } as const;
 
 /** Patent facts for these document ids. Nothing here depends on who the
- *  viewer is: the ids come from a scoped listing. */
+ *  viewer is: the ids come from a filtered listing. */
 export async function loadPatentDocs(ids: readonly number[]): Promise<Map<number, PatentDoc>> {
   const out = new Map<number, PatentDoc>();
   // In chunks: the download asks for up to `PATENT_INVENTIONS_CAP` at once.
@@ -649,7 +644,7 @@ export type PubInventions = {
 };
 
 /** The citing inventions of these publications (one page of rows), per PMID,
- *  and only for publications the viewer may see (`scopedPubsSql`). */
+ *  and only for publications inside the filters (`scopedPubsSql`). */
 export async function loadCitingInventions(
   p: PatentCitationParams,
   pmids: readonly string[],
@@ -658,7 +653,7 @@ export async function loadCitingInventions(
   return citingInventionsOf(scopedPubsSql(p, pmids), patentSql(p), INVENTIONS_SHOWN);
 }
 
-/** Every citing invention of exactly these publications, with no viewer scope
+/** Every citing invention of exactly these publications, under no who-filter
  *  and no `INVENTIONS_SHOWN` cut: one scholar's own list (`ownPubsSql`). No
  *  PMIDs, no query. */
 export async function loadCitingInventionsOfPmids(pmids: readonly string[]): Promise<Map<string, PubInventions>> {
@@ -723,7 +718,7 @@ export async function withPublicationDetails(
 ): Promise<PatentPubRow[]> {
   const pmids = rows.map((r) => r.pmid);
   const [pubs, inventions] = await Promise.all([
-    loadPublicationDetails(p, pmids),
+    loadPublicationDetails(pmids),
     opts.inventions ? loadCitingInventions(p, pmids) : new Map<string, PubInventions>(),
   ]);
   return rows.map((r) => {
@@ -854,7 +849,7 @@ export async function loadPatentCitations(
 // Chips, criteria, workbook
 // ---------------------------------------------------------------------------
 
-/** The active filters as chips; the viewer's scope first, and not removable. */
+/** The active filters as chips. */
 export function patentCitationChips(
   p: PatentCitationParams,
   unitLabel: ReadonlyMap<string, string> = new Map(),
@@ -921,7 +916,8 @@ const sheetNote = (shown: number, total: number, what: string, cap: number) =>
  * 50-scholar export cap (`SCHOLAR_EXPORT_CAP`, `lib/api/export-scholars.ts`,
  * which is left as it is) and goes no further: every matching person, with
  * name, CWID, org unit, person type, primary institution and the counts, and
- * no contact details.
+ * no contact details. The exception covers every unit, for any viewer who
+ * can open the report (decided by the owner, 2026-11-30).
  */
 export async function buildPatentCitationWorkbook(
   p: PatentCitationParams,

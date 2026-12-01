@@ -117,11 +117,15 @@ import {
   HIGH_IMPACT_PUBS_REPORT,
   MENTORED_PUBS_REPORT,
 } from "@/lib/edit/report-access";
-import { canViewDownstreamReachReport } from "@/lib/edit/downstream-reach-report";
-import { canViewPatentCitationsReport } from "@/lib/edit/patent-citations-report";
-import { canViewTranslationalPortfolioReport } from "@/lib/edit/translational-portfolio-report";
+import { canViewDownstreamReachReport, reachLanding } from "@/lib/edit/downstream-reach-report";
+import { canViewPatentCitationsReport, patentCitationLanding } from "@/lib/edit/patent-citations-report";
+import { canViewTranslationalPortfolioReport, portfolioLanding } from "@/lib/edit/translational-portfolio-report";
 import { portfolioCwidRedirect } from "@/lib/edit/translational-portfolio-scholar";
-import { canViewPolicyCitationsReport, POLICY_CITATIONS_ACCESS_RULE } from "@/lib/edit/policy-citations-report";
+import {
+  canViewPolicyCitationsReport,
+  POLICY_CITATIONS_ACCESS_RULE,
+  policyCitationLanding,
+} from "@/lib/edit/policy-citations-report";
 import type { ReportKey } from "@/lib/edit/report-meta";
 
 /** The page's `searchParams`, awaited — Next's shape (a repeated key is an array). */
@@ -228,6 +232,12 @@ export type ReportDef =
        *  `?cwid=` → the scholar's own page), or null. Asked before the gate:
        *  the target runs its own, and the URL only echoes the request. */
       redirectTo?: (sp: URLSearchParams) => string | null;
+      /** Where a bare first visit lands (reports 24 to 27: open to every
+       *  unit, landing on the viewer's own): the query string of the report
+       *  filtered to the units the viewer administers, or null to render the
+       *  bare URL as it is. Asked through `reportLandingHref`, after the
+       *  gate, and only for a URL with no query string at all. */
+      landing?: (session: EditSession) => Promise<string | null>;
       render: (props: AdminReportProps) => Promise<ReportRender>;
     }
   | {
@@ -294,13 +304,14 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
   // Vice Chair roles across departments (`unit_leadership_role`). Superusers only.
   "23": { n: "23", gate: "superuser", render: renderViceChairsReport },
   // Guideline and policy citations (etl/policy-citations). Unit administrators,
-  // each narrowed to their own units; superusers and comms stewards see all.
+  // superusers and comms stewards; every unit, landing on the viewer's own.
   "24": {
     n: "24",
     gate: "admin",
     canView: canViewPolicyCitationsReport,
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
     headerAside: true,
+    landing: policyCitationLanding,
     render: renderPolicyCitationsReport,
   },
   // Patent citations (etl/patent-citations). Report 24's access rule; 404s
@@ -311,6 +322,7 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     canView: canViewPatentCitationsReport,
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
     headerAside: true,
+    landing: patentCitationLanding,
     render: renderPatentCitationsReport,
   },
   // Translational stage across publications (step 1). Report 8's audience;
@@ -324,6 +336,7 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     // ⋯ menu, which holds Visibility and Edit details.
     compactHeader: true,
     redirectTo: portfolioCwidRedirect,
+    landing: portfolioLanding,
     render: renderTranslationalPortfolioReport,
   },
   // Downstream reach (clinical studies, trials, guidelines and policy,
@@ -338,9 +351,38 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     compactHeader: true,
     // One About (Paul, 2026-11-30): the method rides the title row's About.
     bodyAbout: true,
+    landing: reachLanding,
     render: renderDownstreamReachReport,
   },
 };
+
+/** The longest landing query string a viewer is redirected to. The edge
+ *  refuses a query string over 2,048 bytes (`SizeRestrictions_QUERYSTRING`,
+ *  cdk/lib/edge-stack.ts), which a viewer with a great many units would
+ *  otherwise be sent into on every bare visit. */
+export const MAX_LANDING_QUERY_LENGTH = 1800;
+
+/**
+ * The URL a first visit is sent to, or null to render the request as it is.
+ * Only a truly bare URL lands: any query string at all (a link from another
+ * page, a filter the viewer chose, "Reset to defaults", which carries an
+ * explicit `view`) is taken as it is, so getting back to every unit sticks.
+ * The page calls this after the gate has passed.
+ *
+ * A viewer with so many units that the landing would pass
+ * `MAX_LANDING_QUERY_LENGTH` gets the bare URL, every unit.
+ */
+
+export async function reportLandingHref(
+  def: ReportDef,
+  basePath: string,
+  sp: URLSearchParams,
+  session: EditSession,
+): Promise<string | null> {
+  if (def.gate !== "admin" || !def.landing || [...sp.keys()].length > 0) return null;
+  const qs = await def.landing(session);
+  return qs && qs.length <= MAX_LANDING_QUERY_LENGTH ? `${basePath}?${qs}` : null;
+}
 
 /** The unit kinds a unit-gated report serves — the `allowedKinds` the page
  *  hands `resolveNumberedReportCenterCode` — derived from

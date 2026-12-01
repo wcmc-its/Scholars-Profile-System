@@ -300,14 +300,14 @@ export const REPORT_META_DEFAULTS: Record<
     slug: "policy-citations",
     name: "Guideline and policy citations",
     summary:
-      "Publications cited by health authorities (WHO, NICE, CDC, AHRQ, National Academies), clinical guidelines, consensus statements and systematic reviews, by publication, by citing document or by person. Open to every unit administrator, for the units they administer.",
+      "Publications cited by health authorities (WHO, NICE, CDC, AHRQ, National Academies), clinical guidelines, consensus statements and systematic reviews, by publication, by citing document or by person. Open to every unit administrator, for every unit; it opens on the units they administer.",
     descriptionHtml: null,
   },
   "25": {
     slug: "patent-citations",
     name: "Patent citations",
     summary:
-      "Publications cited in a US patent, by publication, by invention or by person, with related patents counted once. Open to every unit administrator, for the units they administer.",
+      "Publications cited in a US patent, by publication, by invention or by person, with related patents counted once. Open to every unit administrator, for every unit; it opens on the units they administer.",
     descriptionHtml: null,
   },
   "26": {
@@ -321,7 +321,7 @@ export const REPORT_META_DEFAULTS: Record<
     slug: "downstream-reach",
     name: "Downstream reach",
     summary:
-      "How papers, especially basic and early-translation ones, were later cited by guidelines and policy, registered trials, patents, clinical studies and systematic reviews, by paper, by citing document or by person. Open to every unit administrator, for the units they administer.",
+      "How papers, especially basic and early-translation ones, were later cited by guidelines and policy, registered trials, patents, clinical studies and systematic reviews, by paper, by citing document or by person. Open to every unit administrator, for every unit; it opens on the units they administer.",
     descriptionHtml: DOWNSTREAM_REACH_DESCRIPTION_HTML,
   },
 };

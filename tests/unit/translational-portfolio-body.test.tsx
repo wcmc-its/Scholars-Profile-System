@@ -288,6 +288,18 @@ const scholar = (i: number): PortfolioData["scholars"]["rows"][number] => ({
 });
 
 describe("report 26's redesigned page", () => {
+  it("Clear all goes to all of WCM spelled out, never the bare URL (a first visit lands a unit administrator on their units)", async () => {
+    const view = await page();
+    const hrefs = view.getAllByRole("link", { name: "Clear all" }).map((a) => a.getAttribute("href")!);
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) {
+      expect(href).not.toBe(BASE);
+      const q = new URLSearchParams(href.split("?")[1]);
+      expect([...q.keys()]).toEqual(["from", "to"]);
+      expect(q.get("from")).toBe("2020");
+    }
+  });
+
   it("reads each Stage mix row as its staged shares, Stage assigned beside them", async () => {
     const { container } = await page();
     const pubs = within(container).getByTestId("portfolio-activity-pubs");

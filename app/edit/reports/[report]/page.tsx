@@ -121,6 +121,7 @@ import {
 } from "@/lib/edit/report-meta";
 import {
   REPORTS,
+  reportLandingHref,
   unitKindsFor,
   type ReportRender,
   type ReportSearchParams,
@@ -176,11 +177,16 @@ export default async function EditReportPage({
   const wcmSession = await getEffectiveEditSession();
   const session = wcmSession ?? (await getPartnerEditSession());
   const partner = wcmSession === null && session !== null;
+  const sp = (await searchParams) ?? {};
   if (!session) {
-    redirect(`/api/auth/saml/login?return=/edit/reports/${encodeURIComponent(segment)}`);
+    // The query string rides along (as `proxy.ts` keeps it): a link into a
+    // report must not come back from login bare, which reports 24 to 27 would
+    // then read as a first visit and land on the viewer's own units.
+    redirect(
+      `/api/auth/saml/login?return=/edit/reports/${encodeURIComponent(segment)}${encodeURIComponent(querySuffix(sp))}`,
+    );
   }
 
-  const sp = (await searchParams) ?? {};
   const meta = await resolveSegment(segment);
   if (meta === null) {
     notFound();
@@ -279,6 +285,10 @@ export default async function EditReportPage({
     }
   } else if (def.gate === "admin") {
     if (!(await (def.canView ?? canViewArticleCountReport)(session))) notFound();
+    // A bare first visit to a report that is open to every unit lands on the
+    // viewer's own units, as a filter in the URL (reports 24 to 27).
+    const landing = await reportLandingHref(def, basePath, new URLSearchParams(querySuffix(sp)), session);
+    if (landing) redirect(landing);
     back = "/edit/reports";
     const { accessRule } = def;
     loadAccess = async () =>
