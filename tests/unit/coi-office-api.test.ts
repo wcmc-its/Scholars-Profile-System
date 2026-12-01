@@ -409,6 +409,7 @@ describe("loadCoiSuggestions", () => {
           title: "T1",
           year: 2024,
           date_added_to_entrez: null,
+          page_idx: 1,
         },
         {
           id: "b",
@@ -429,8 +430,9 @@ describe("loadCoiSuggestions", () => {
           title: "T2",
           year: 2023,
           date_added_to_entrez: null,
+          page_idx: 1,
         },
-        // Same scholar, a company not on this page: dropped.
+        // Matched to no page key (the SQL would not return it): dropped.
         {
           id: "c",
           cwid: "zz0001",
@@ -450,6 +452,7 @@ describe("loadCoiSuggestions", () => {
           title: "T3",
           year: 2022,
           date_added_to_entrez: null,
+          page_idx: null,
         },
         {
           id: "d",
@@ -470,6 +473,7 @@ describe("loadCoiSuggestions", () => {
           title: "T4",
           year: 2025,
           date_added_to_entrez: null,
+          page_idx: 0,
         },
       ];
     });
@@ -492,6 +496,87 @@ describe("loadCoiSuggestions", () => {
     expect(grouped.values.slice(-2)).toEqual([50, 50]);
     const detail = calls.at(-1)!;
     expect(detail.values).toEqual(expect.arrayContaining(["zz0002", "zz0001"]));
+  });
+
+  it("keeps every paper SQL grouped together when the keys differ only in case", async () => {
+    // Paper A has canonical "Examplecorp"; paper B has no canonical and the
+    // normalized "examplecorp". Under the column collation they are one GROUP
+    // BY group (COUNT 2) and SQL returns the key "Examplecorp"; the papers read
+    // matches both to that key, so the row keeps both papers.
+    const paper = (id: string, canonical: string | null) => ({
+      id,
+      cwid: "zz0001",
+      pmid: id === "a" ? "11" : "12",
+      entity: id === "a" ? "Examplecorp Inc." : "Examplecorp Pharmaceuticals",
+      normalized_entity: "examplecorp",
+      canonical_entity: canonical,
+      tier: "High",
+      attribution: "scholar",
+      source_sentence: `sentence ${id}`,
+      status: "new",
+      feedback_reason: null,
+      nearest_disclosed_entity: null,
+      nearest_disclosed_score: null,
+      opened_at: daysAgo(id === "a" ? 3 : 40),
+      first_seen_at: daysAgo(40),
+      title: `T-${id}`,
+      year: 2024,
+      date_added_to_entrez: new Date("2024-05-01T00:00:00Z"),
+      page_idx: BigInt(0),
+    });
+    const { client, calls } = fakeClient((sql) => {
+      if (sql.includes("SELECT COUNT(*) AS n FROM (")) return [{ n: BigInt(1) }];
+      if (sql.includes("SELECT g.* FROM (")) {
+        return [
+          {
+            cwid: "zz0001",
+            companyKey: "Examplecorp",
+            scholarName: "Test Scholar One",
+            scholarTitle: null,
+            deptName: null,
+            papers: BigInt(2),
+          },
+        ];
+      }
+      return [paper("a", "Examplecorp"), paper("b", null)];
+    });
+    const r = await loadCoiSuggestions(client, DEFAULT_SUGGESTION_PARAMS, NOW, 50);
+    expect(r.groups).toHaveLength(1);
+    const [g] = r.groups;
+    expect(g.companyKey).toBe("Examplecorp");
+    expect(g.evidence.map((e) => e.id).sort()).toEqual(["a", "b"]);
+    expect(g.entities).toEqual(
+      expect.arrayContaining(["Examplecorp Inc.", "Examplecorp Pharmaceuticals"]),
+    );
+    expect(g.daysOpen).toBe(40);
+
+    // The papers read matches papers to page keys in SQL (column collation)
+    // and says which page group each paper belongs to.
+    const detail = calls.at(-1)!;
+    expect(detail.sql).toContain("AS page_idx");
+    expect(detail.sql).toContain(
+      "c.cwid = ? AND COALESCE(c.canonical_entity, c.normalized_entity) = ?",
+    );
+    expect(detail.values).toEqual(expect.arrayContaining(["zz0001", "Examplecorp"]));
+  });
+
+  it("buildSuggestionGroups groups by the SQL page key over the exact strings", () => {
+    const groups = buildSuggestionGroups(
+      [
+        row({ id: "a", canonicalEntity: "Examplecorp", pageKey: "Examplecorp" }),
+        row({
+          id: "b",
+          pmid: "100002",
+          canonicalEntity: null,
+          normalizedEntity: "examplecorp",
+          pageKey: "Examplecorp",
+        }),
+      ],
+      WHO,
+      NOW,
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].evidence).toHaveLength(2);
   });
 
   it("returns nothing without reading rows when no group matches", async () => {

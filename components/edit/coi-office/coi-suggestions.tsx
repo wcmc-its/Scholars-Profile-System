@@ -29,6 +29,8 @@ import {
 } from "@/lib/edit/coi-office-params";
 import { cn } from "@/lib/utils";
 
+import { EvidenceCountLink } from "./evidence-count-link";
+
 const cardClass = "border-apollo-border-strong bg-apollo-surface rounded-[13px] border";
 const thClass = "px-3 py-2.5 font-medium";
 const tdClass = "px-3 py-2 align-top";
@@ -106,7 +108,17 @@ function FilterBar({ params, facets, canIncludeStudents }: Omit<CoiSuggestionsPr
       </label>
       <label className="flex flex-col gap-1 text-[12.5px]">
         <span className="text-muted-foreground">Status</span>
-        <select name="status" defaultValue={params.status} className={inputClass}>
+        {/* The open-age filter counts open suggestions only, so it fixes the
+            status at Open; the select says so rather than show a choice the
+            query ignores. Removing the age chip frees it again. */}
+        <select
+          name="status"
+          defaultValue={params.age ? "new" : params.status}
+          disabled={params.age !== null}
+          title={params.age ? "The open-age filter shows open suggestions only" : undefined}
+          className={cn(inputClass, params.age && "opacity-60")}
+          data-testid="coi-status-select"
+        >
           {COI_STATUSES.map((s) => (
             <option key={s} value={s}>
               {COI_STATUS_LABEL[s]}
@@ -114,6 +126,11 @@ function FilterBar({ params, facets, canIncludeStudents }: Omit<CoiSuggestionsPr
           ))}
           <option value="all">Any status</option>
         </select>
+        {params.age && (
+          <span className="text-muted-foreground text-[11.5px]" data-testid="coi-status-age-note">
+            Set to Open by the age filter
+          </span>
+        )}
       </label>
       <label className="flex min-w-0 flex-col gap-1 text-[12.5px]">
         <span className="text-muted-foreground">Department / division</span>
@@ -272,12 +289,9 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
         <td className={tdClass}>{g.tier}</td>
         <td className={tdClass}>{g.attribution === "scholar" ? "Scholar" : "Unattributed"}</td>
         <td className={`${tdClass} text-right tabular-nums`}>
-          <a
-            href={`#coi-evidence-${index}`}
-            className="text-apollo-slate font-semibold hover:underline"
-          >
+          <EvidenceCountLink targetId={`coi-evidence-${index}`}>
             {g.evidence.length}
-          </a>
+          </EvidenceCountLink>
         </td>
         <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
           {newest?.pubDate ?? newest?.year ?? "—"}

@@ -5,7 +5,7 @@
  * shows one row per scholar + company with the papers as evidence, a full
  * name with the CWID in mono, and no action buttons. Synthetic data only.
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
@@ -153,7 +153,14 @@ describe("CoiSuggestions", () => {
     // The papers count opens the evidence list.
     expect(within(row).getByText("2").closest("a")?.getAttribute("href")).toBe("#coi-evidence-0");
 
-    const ev = screen.getByTestId("coi-evidence");
+    const ev = screen.getByTestId("coi-evidence") as HTMLDetailsElement;
+    expect(ev.id).toBe("coi-evidence-0");
+    // A fragment link alone scrolls to a closed <details> without opening it;
+    // clicking the count opens the list it counts.
+    expect(ev.open).toBe(false);
+    Element.prototype.scrollIntoView ??= () => {};
+    fireEvent.click(within(row).getByText("2"));
+    expect(ev.open).toBe(true);
     expect(within(ev).getByText("2 papers naming this company")).toBeTruthy();
     const pmid = within(ev).getByText("PMID 100002");
     expect(pmid.getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/100002/");
@@ -230,6 +237,40 @@ describe("CoiSuggestions", () => {
         .closest("a")
         ?.getAttribute("href"),
     ).toBe("/edit/coi?tab=suggestions&status=dismissed");
+  });
+});
+
+describe("CoiSuggestions status select under an age filter", () => {
+  const facets = { departments: [] };
+
+  it("is disabled and reads Open while an age chip is set", () => {
+    render(
+      <CoiSuggestions
+        params={{ ...DEFAULT_SUGGESTION_PARAMS, status: "dismissed", age: "gt365" }}
+        result={{ groups: [], total: 0, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const select = screen.getByTestId("coi-status-select") as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+    expect(select.value).toBe("new");
+    expect(screen.getByTestId("coi-status-age-note").textContent).toMatch(/age filter/);
+  });
+
+  it("is editable without an age chip", () => {
+    render(
+      <CoiSuggestions
+        params={{ ...DEFAULT_SUGGESTION_PARAMS, status: "dismissed" }}
+        result={{ groups: [], total: 0, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const select = screen.getByTestId("coi-status-select") as HTMLSelectElement;
+    expect(select.disabled).toBe(false);
+    expect(select.value).toBe("dismissed");
+    expect(screen.queryByTestId("coi-status-age-note")).toBeNull();
   });
 });
 

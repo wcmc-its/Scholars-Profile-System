@@ -200,6 +200,14 @@ export type CoiEvidenceRow = {
   title: string | null;
   year: number | null;
   pubDate: Date | null;
+  /**
+   * The page group the database put this paper in (its `companyKey`), when
+   * the query matched the paper to one. Grouping uses it over `companyKeyOf`:
+   * MySQL compares keys under the column collation (case- and
+   * accent-insensitive), so a canonical "Examplecorp" and a normalized
+   * "examplecorp" are one group there but two exact strings here.
+   */
+  pageKey?: string | null;
 };
 
 export type CoiEvidence = {
@@ -250,12 +258,14 @@ function isoDay(d: Date | null): string | null {
   return d ? d.toISOString().slice(0, 10) : null;
 }
 
-/** The company key of one candidate row (canonical, else normalized). */
+/** The company key of one candidate row: the database's page group when
+ *  known, else canonical, else normalized. */
 export function companyKeyOf(r: {
   canonicalEntity: string | null;
   normalizedEntity: string;
+  pageKey?: string | null;
 }): string {
-  return r.canonicalEntity ?? r.normalizedEntity;
+  return r.pageKey ?? r.canonicalEntity ?? r.normalizedEntity;
 }
 
 /**
@@ -350,8 +360,14 @@ export type CoiSuggestionsResult = {
 /**
  * One page of the Suggestions queue. Three reads: the group count, the page's
  * group keys (grouped, sorted and paged in the database), then the page's
- * papers (same filters, those scholars only), folded into rows in the page's
- * order.
+ * papers (same filters, matched to the page's keys in SQL), folded into rows
+ * in the page's order.
+ *
+ * The papers read matches each paper to its page group in SQL, comparing
+ * `COALESCE(canonical_entity, normalized_entity)` to the returned key with the
+ * column's own collation, so a paper lands in exactly the group the GROUP BY
+ * counted it in (case- and accent-insensitive), and papers of the page's
+ * scholars for other companies are never read.
  */
 export async function loadCoiSuggestions(
   client: CoiOfficeClient,
@@ -393,16 +409,31 @@ export async function loadCoiSuggestions(
   if (keys.length === 0) return { groups: [], total, page, totalPages };
 
   const cwids = [...new Set(keys.map((k) => k.cwid))];
+  // Bound parameters are coercible, so each `=` uses the column collation.
+  const matches = keys.map(
+    (k) => Prisma.sql`c.cwid = ${k.cwid} AND ${COMPANY_KEY_SQL} = ${k.companyKey}`,
+  );
+  const pageIdx = Prisma.sql`CASE ${Prisma.join(
+    matches.map((m, i) => Prisma.sql`WHEN ${m} THEN ${i}`),
+    " ",
+  )} END`;
   const raw = await client.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
     SELECT c.id, c.cwid, c.pmid, c.entity, c.normalized_entity, c.canonical_entity, c.tier,
       c.attribution, c.source_sentence, c.status, c.feedback_reason,
       c.nearest_disclosed_entity, c.nearest_disclosed_score, c.opened_at, c.first_seen_at,
-      p.title, p.year, p.date_added_to_entrez
-    ${FROM_SQL} ${where} AND c.cwid IN (${Prisma.join(cwids)})`);
-  const rows = raw.map(toEvidenceRow);
+      p.title, p.year, p.date_added_to_entrez, ${pageIdx} AS page_idx
+    ${FROM_SQL} ${where} AND c.cwid IN (${Prisma.join(cwids)})
+      AND (${Prisma.join(
+        matches.map((m) => Prisma.sql`(${m})`),
+        " OR ",
+      )})`);
+  const rows = raw.flatMap((r) => {
+    const idx = r.page_idx === null || r.page_idx === undefined ? null : num(r.page_idx);
+    const key = idx === null ? undefined : keys[idx];
+    return key ? [{ ...toEvidenceRow(r), pageKey: key.companyKey }] : [];
+  });
 
   const order = keys.map((k) => `${k.cwid}\u0000${k.companyKey}`);
-  const want = new Set(order);
   const display = new Map(
     keys.map((k) => [
       k.cwid,
@@ -413,11 +444,7 @@ export async function loadCoiSuggestions(
       },
     ]),
   );
-  const groups = buildSuggestionGroups(
-    rows.filter((r) => want.has(`${r.cwid}\u0000${companyKeyOf(r)}`)),
-    display,
-    now,
-  );
+  const groups = buildSuggestionGroups(rows, display, now);
   const at = new Map(order.map((k, i) => [k, i]));
   groups.sort(
     (a, b) =>
