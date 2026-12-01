@@ -82,6 +82,7 @@ const HEADER: CoiScholarHeader = {
 function group(over: Partial<CoiSuggestionGroup> = {}): CoiSuggestionGroup {
   return {
     cwid: "zz0001",
+    hasDisclosures: true,
     scholarName: "Test Scholar One",
     scholarTitle: "Professor of Testing",
     deptName: "Department of Examples",

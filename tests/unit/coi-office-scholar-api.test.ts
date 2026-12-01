@@ -214,6 +214,7 @@ describe("loadCoiScholarSuggestions", () => {
 describe("splitScholarGroups", () => {
   const g = (over: Partial<CoiSuggestionGroup>): CoiSuggestionGroup => ({
     cwid: "zz0001",
+    hasDisclosures: true,
     scholarName: "Test Scholar One",
     scholarTitle: null,
     deptName: null,
