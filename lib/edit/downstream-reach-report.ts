@@ -2289,6 +2289,11 @@ export type ReachData = {
   /** Every citing document of a ticked type: the tab, whose link lists them
    *  all (`reachLinks.view("documents")`). null when `docTotal` is. */
   docAll: number | null;
+  /** The Citing documents tab's count on any view (`tabCounts`): the documents
+   *  of each type and of the ticked types together. null when not asked for,
+   *  or when the listing is withheld. */
+  tabDocTypes: ReachCounts | null;
+  tabDocAll: number | null;
   docs: ReachDocCounts[];
   /** Set when the Citing documents view was asked for and not computed because
    *  the selection is too wide (`docsTooWide`): the cited papers it covers,
@@ -2354,6 +2359,9 @@ export async function loadReach(
     docLimit?: number;
     /** Load each listed citing document's "Cites" line (the page's rows). */
     docCites?: boolean;
+    /** Count the Citing documents and People tabs whatever view is listed
+     *  (the page's stat tabs): one grouped query each, no rows. */
+    tabCounts?: boolean;
   },
 ): Promise<ReachData> {
   const offset = opts.offset ?? 0;
@@ -2398,9 +2406,13 @@ export async function loadReach(
         const pairs = cited.reduce((n, r) => n + reachTotal(r, sheetTypes), 0);
         return pairs <= REACH_DOCS_CAP ? pairs : loadReachDocsAtMost(cited.map((r) => r.pmid));
       });
+  const loadingTabDocs =
+    want("documents") || !opts.tabCounts
+      ? null
+      : loadingCounts.then(async (rows) => (docsTooWide(listedFor(rows, types).length) ? null : (await docTypeCounts(p, "")).byType));
   const youngParams = reachYoungParams(p);
   const strip = want("publications") && p.basis === "cy";
-  const [counts, scopeTotal, hits, docPage, docsAtMost, people, scopeByYear, young] = await Promise.all([
+  const [counts, scopeTotal, hits, docPage, docsAtMost, people, scopeByYear, young, tabDocs] = await Promise.all([
     loadingCounts,
     loadScopeTotal(p),
     p.q && p.view === "publications" && !p.showAll && p.grp !== "none"
@@ -2408,14 +2420,16 @@ export async function loadReach(
       : null,
     loadingDocs,
     loadingDocsAtMost,
-    !want("people")
+    !want("people") && !opts.tabCounts
       ? null
       : usesRollups(p)
         ? loadReachPeople(p)
         : loadingCounts.then((rows) => loadReachPeople(p, rows)),
     strip ? loadScopeByYear(p) : null,
     p.window === null ? null : youngParams ? loadScopeTotal(youngParams) : 0,
+    loadingTabDocs,
   ]);
+  const tabDocTypes = docPage?.byType ?? tabDocs ?? null;
   const listed = sortReachPublications(listedFor(counts, types), p.sort, types);
   const groupOf = (r: ReachCounts) => reachGroupOf(r, types);
   const inGroup = (g: ReachGroup) => (r: ReachCounts) => groupOf(r) === g;
@@ -2470,10 +2484,12 @@ export async function loadReach(
     docTypes: docPage?.byType ?? null,
     docTypesMatched: docPage?.matched ?? null,
     docAll: docPage ? reachTotal(docPage.byType, types) : null,
+    tabDocTypes,
+    tabDocAll: tabDocTypes ? reachTotal(tabDocTypes, types) : null,
     docs: docPage?.rows ?? [],
     docsWithheld: want("documents") && docPage === null ? listed.length : null,
     docsAtMost,
-    people: people === null ? null : sortReachPeople(people.filter(personMatches), p.peopleSort),
+    people: people === null || !want("people") ? null : sortReachPeople(people.filter(personMatches), p.peopleSort),
     peopleTotal: people?.length ?? null,
     peopleByType:
       people === null
