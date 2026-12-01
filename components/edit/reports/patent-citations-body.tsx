@@ -36,7 +36,6 @@ import {
   RADIO,
   RADIO_INPUT,
   RelatedReport,
-  ReportTab,
   SearchField,
   SortSelect,
   summarize,
@@ -97,6 +96,7 @@ import {
 import { unitLabels } from "@/lib/edit/person-filter";
 import { reportMetaFor } from "@/lib/edit/report-meta";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import { StatTabs, type StatTab } from "@/components/edit/reports/stat-tabs";
 import { cn } from "@/lib/utils";
 
 /** The Person facet offers this many people (by papers cited in a patent). */
@@ -427,11 +427,14 @@ export async function renderPatentCitationsReport({
       personNote={`The ${FACET_PEOPLE} people with the most papers cited in a patent. Anyone else: open them from the By person tab.`}
     />
   );
-  const tab = (v: PatentCitationParams["view"], label: string) => (
-    <ReportTab href={qs({ view: v, q: "" })} current={view === v} testId={`patent-citations-view-${v}`}>
-      {label}
-    </ReportTab>
-  );
+  const tab = (v: PatentCitationParams["view"], label: string, count: number): StatTab => ({
+    key: v,
+    label,
+    count,
+    href: qs({ view: v, q: "" }),
+    current: view === v,
+    testId: `patent-citations-view-${v}`,
+  });
   /** The tab's GET form: everything in the URL except what the form itself sets. */
   const toolbar = (own: Partial<PatentCitationParams>, children: ReactNode) => (
     <Toolbar basePath={basePath} query={patentCitationQueryString(params, own)} testId="patent-citations-toolbar">
@@ -474,8 +477,7 @@ export async function renderPatentCitationsReport({
     ),
     subtitle: (
       <p className="text-muted-foreground text-sm" data-testid="patent-citations-subtitle">
-        <strong className="text-foreground font-semibold">{plural(data.pubTotal, "paper", "papers")}</strong> cited
-        in a US patent ·{" "}
+        Cited in a US patent ·{" "}
         {dot([
           published ? `published ${published}` : "any publication year",
           params.units.length === 0 ? "all units" : params.units.map((u) => labels.get(u) ?? u).join("; "),
@@ -529,12 +531,15 @@ export async function renderPatentCitationsReport({
               }))}
               testId="patent-citations-chips"
             />
-            <ReportCard className="overflow-hidden p-0 sm:p-0">
-              <nav className="border-apollo-border flex flex-wrap gap-x-5 gap-y-1 border-b px-4" aria-label="Report views">
-                {tab("publications", `By publication (${data.pubTotal.toLocaleString()})`)}
-                {tab("inventions", `By invention (${data.inventionTotal.toLocaleString()})`)}
-                {tab("people", `By person (${data.peopleTotal.toLocaleString()})`)}
-              </nav>
+            <StatTabs
+              panelId="patent-citations-panel"
+              tabs={[
+                tab("publications", "Publications", data.pubTotal),
+                tab("inventions", "Inventions", data.inventionTotal),
+                tab("people", "People", data.peopleTotal),
+              ]}
+            />
+            <ReportCard id="patent-citations-panel" role="tabpanel" aria-labelledby={`patent-citations-panel-tab-${view}`} className="overflow-hidden p-0 sm:p-0">
               {view === "publications" ? (
                 <>
                   {toolbar(

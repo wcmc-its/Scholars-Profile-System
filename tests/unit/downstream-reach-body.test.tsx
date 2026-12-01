@@ -542,14 +542,14 @@ describe("report 27 page", () => {
     const view = await page();
     const tab = (v: string) => view.getByTestId(`downstream-reach-view-${v}`);
     // The open tab counts the list on the page, as the pager does, and links to that list.
-    expect(tab("publications").textContent).toBe("Publications (1,200)");
+    expect(tab("publications").textContent).toBe("1,200Publications");
     expect(view.getByTestId("downstream-reach-pager").textContent).toContain("of 1,200");
-    expect(tab("publications").getAttribute("aria-current")).toBe("page");
+    expect(tab("publications").getAttribute("aria-selected")).toBe("true");
     expect(tab("publications").getAttribute("href")).toBe(`${BASE}?${reachQueryString(paramsOf(""))}`);
     expect(queryOf(tab("publications").getAttribute("href")).get("rev")).toBeNull();
     // Not loaded on this view: no number without its list.
-    expect(tab("documents").textContent).toBe("Citing documents");
-    expect(tab("people").textContent).toBe("People");
+    expect(tab("documents").textContent).toBe("\u00a0Citing documents");
+    expect(tab("people").textContent).toBe("\u00a0People");
     expect(queryOf(tab("documents").getAttribute("href")).get("view")).toBe("documents");
   });
 
@@ -565,12 +565,12 @@ describe("report 27 page", () => {
       const view = await page({ ...query, basis: "cy" });
       const tab = view.getByTestId("downstream-reach-view-publications");
       const label = JSON.stringify(query);
-      expect(tab.textContent, label).toBe(`Publications (${matched.toLocaleString()})`);
+      expect(tab.textContent, label).toBe(`${matched.toLocaleString()}Publications`);
       expect(view.getByTestId("downstream-reach-pager").textContent, label).toContain(`of ${matched.toLocaleString()}`);
       // Its link is the list it counts: the page's own, from its first page.
       const p = paramsOf(new URLSearchParams({ ...query, basis: "cy" }).toString());
       expect(tab.getAttribute("href"), label).toBe(`${BASE}?${reachQueryString(p)}`);
-      expect(tab.getAttribute("aria-current"), label).toBe("page");
+      expect(tab.getAttribute("aria-selected"), label).toBe("true");
       cleanup();
     }
   });
@@ -588,17 +588,17 @@ describe("report 27 page", () => {
     h.reach.mockResolvedValue(data({ pubs: [], docTotal: 2, docAll: 74, docTypes: { policy: 7, trial: 2, clinical: 40, patent: 0, review: 25 }, docs: [] }));
     const docs = await page({ view: "documents", cby: "trial", basis: "cy" });
     const pubsTab = docs.getByTestId("downstream-reach-view-publications");
-    expect(pubsTab.textContent).toBe("Publications (210)");
+    expect(pubsTab.textContent).toBe("210Publications");
     expect([queryOf(pubsTab.getAttribute("href")).get("cby"), queryOf(pubsTab.getAttribute("href")).get("view")]).toEqual(["trial", null]);
     const docsTab = docs.getByTestId("downstream-reach-view-documents");
-    expect(docsTab.textContent).toBe("Citing documents (2)");
+    expect(docsTab.textContent).toBe("2Citing documents");
     expect(queryOf(docsTab.getAttribute("href")).get("cby")).toBe("trial");
     expect(queryOf(docs.getByTestId("downstream-reach-view-people").getAttribute("href")).get("cby")).toBe("trial");
     cleanup();
     // No filter: Publications counts every cited paper, and its link unfolds the reviews-only group.
     h.reach.mockResolvedValue(data({ pubs: [], docTotal: 49, docAll: 74, docTypes: { policy: 7, trial: 2, clinical: 40, patent: 0, review: 25 }, docs: [] }));
     const plain = await page({ view: "documents", basis: "cy" });
-    expect(plain.getByTestId("downstream-reach-view-publications").textContent).toBe("Publications (1,875)");
+    expect(plain.getByTestId("downstream-reach-view-publications").textContent).toBe("1,875Publications");
     expect(queryOf(plain.getByTestId("downstream-reach-view-publications").getAttribute("href")).get("rev")).toBe("1");
   });
 
@@ -1001,7 +1001,7 @@ describe("report 27 page", () => {
     const links = reachLinks(p);
     // The tab counts every citing document, and its link lists them all (the reviews unfolded).
     const tab = view.getByTestId("downstream-reach-view-documents");
-    expect(tab.textContent).toBe("Citing documents (74)");
+    expect(tab.textContent).toBe("74Citing documents");
     expect(queryOf(tab.getAttribute("href")).get("rev")).toBe("1");
     // Rows, not a table; a header per type with its count from the query, not the page.
     const list = view.getByTestId("downstream-reach-documents");
@@ -1105,7 +1105,7 @@ describe("report 27 page", () => {
     // Every person type: the row names its person type (spec G2 leaves it out
     // only while the scope line names one type, as the default does).
     const view = await page({ view: "people", type: "any", basis: "cy" });
-    expect(view.getByTestId("downstream-reach-view-people").textContent).toBe("People (1)");
+    expect(view.getByTestId("downstream-reach-view-people").textContent).toBe("1People");
     // The tab says what its rows count, which is narrower than the headline.
     expect(view.getByTestId("downstream-reach-people-rule").textContent).toBe(
       "Each row counts the papers the person is first or senior author of, and lists only people with at least 3 of them cited downstream. The headline counts papers at any author position.",
@@ -1255,7 +1255,7 @@ describe("report 27 page", () => {
     const trial = queryOf(view.getByTestId("downstream-reach-cited-by-trial").getAttribute("href"));
     expect([trial.get("view"), trial.get("cby"), trial.get("psort")]).toEqual(["people", "trial", "trial"]);
     // The tab keeps the filter, so it counts the people the filter lists.
-    expect(view.getByTestId("downstream-reach-view-people").textContent).toBe("People (4)");
+    expect(view.getByTestId("downstream-reach-view-people").textContent).toBe("4People");
     expect(queryOf(view.getByTestId("downstream-reach-view-people").getAttribute("href")).get("cby")).toBe("patent");
     // A chosen order stays when the filter changes.
     cleanup();
@@ -1274,14 +1274,14 @@ describe("report 27 page", () => {
     h.reach.mockResolvedValue(data({ pubs: [], people: [PERSON], peopleTotal: 34 }));
     const view = await page({ view: "people", q: "example" });
     const tab = view.getByTestId("downstream-reach-view-people");
-    expect(tab.textContent).toBe("People (34)");
+    expect(tab.textContent).toBe("34People");
     expect(queryOf(tab.getAttribute("href")).get("q")).toBeNull();
     // The pager runs over the matches.
     expect(view.getAllByTestId("downstream-reach-person-row")).toHaveLength(1);
     cleanup();
     // Not loaded: no count.
     h.reach.mockResolvedValue(data());
-    expect((await page()).getByTestId("downstream-reach-view-people").textContent).toBe("People");
+    expect((await page()).getByTestId("downstream-reach-view-people").textContent).toBe("\u00a0People");
   });
 
   it("the People view pages in fifties and says when nobody qualifies", async () => {
@@ -1555,17 +1555,18 @@ describe("report 27 page", () => {
     );
   });
 
-  it("the tabs take report 8's tab type: larger, the open one semibold under the maroon rule", async () => {
+  it("the tabs are stat tabs above the results card: a tablist, the open one selected under the maroon rule", async () => {
     const view = await page({ basis: "cy" });
+    const list = view.getByRole("tablist", { name: "View results by" });
     const open = view.getByTestId("downstream-reach-view-publications");
     const other = view.getByTestId("downstream-reach-view-documents");
-    for (const tab of [open, other, view.getByTestId("downstream-reach-view-people")]) {
-      for (const c of ["-mb-px", "border-b-2", "py-2.5", "text-base", "whitespace-nowrap"]) expect(tab.className.split(" "), c).toContain(c);
-      expect(tab.className).not.toContain("pt-3.5");
-    }
-    expect(open.className).toContain("border-apollo-maroon text-foreground font-semibold");
-    expect(other.className).not.toContain("font-semibold");
-    expect(other.className).toContain("text-muted-foreground");
+    expect(within(list).getAllByRole("tab").map((x) => x.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(open.className).toContain("border-apollo-maroon");
+    expect(other.className).toContain("border-transparent");
+    // The card is the tabs' panel and no longer holds them.
+    const panel = view.getByRole("tabpanel");
+    expect(list.nextElementSibling).toBe(panel);
+    expect(panel.contains(list)).toBe(false);
   });
 
   it("the rail scrolls with the page: not pinned, no scroll area of its own; the phone sheet remembers it is open", async () => {
@@ -1619,7 +1620,7 @@ describe("report 27 page", () => {
     expect(view.getByTestId("downstream-reach-doc-group-policy").textContent).toBe("Guidelines and policy1 matching document");
     // The open tab counts the list on the page and links to it; the others drop the search.
     const tab = view.getByTestId("downstream-reach-view-documents");
-    expect(tab.textContent).toBe("Citing documents (2)");
+    expect(tab.textContent).toBe("2Citing documents");
     expect(queryOf(tab.getAttribute("href")).get("q")).toBe("example");
     expect(queryOf(view.getByTestId("downstream-reach-view-publications").getAttribute("href")).get("q")).toBeNull();
     expect(queryOf(view.getByTestId("downstream-reach-view-people").getAttribute("href")).get("q")).toBeNull();
@@ -1636,7 +1637,7 @@ describe("report 27 page", () => {
     h.reach.mockResolvedValue(data({ pubs: [], docTotal: 0, docAll: 74, docTypes, docTypesMatched: { policy: 0, trial: 0, clinical: 0, patent: 0, review: 0 }, docs: [] }));
     const none = await page({ view: "documents", q: "zzzz", basis: "cy" });
     expect(none.getByText("No citing documents match the search “zzzz”.")).toBeTruthy();
-    expect(none.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents (0)");
+    expect(none.getByTestId("downstream-reach-view-documents").textContent).toBe("0Citing documents");
     expect(none.queryByTestId("downstream-reach-doc-reviews-fold")).toBeNull();
   });
 

@@ -7,11 +7,11 @@
  * removeHref has no remove control; the stats render value + label pairs;
  * useShowMore pages by `step` and resets when the rows change.
  */
-import { act, cleanup, render, renderHook, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, within, fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { FiltersSheet } from "@/components/edit/filters-sheet";
-import { ReportTab } from "@/components/edit/reports/citation-report-parts";
+import { StatTabs } from "@/components/edit/reports/stat-tabs";
 import { FilterChips, RailSection, ReportLayout, ReportRail, ReportStats } from "@/components/edit/reports/report-ui";
 import { useShowMore } from "@/components/edit/reports/report-show-more";
 
@@ -34,21 +34,27 @@ describe("report-ui", () => {
     for (const c of ["sticky", "max-h", "overflow"]) expect(cls).not.toContain(c);
   });
 
-  it("a tab is as reports 24 and 25 have it unless asked to be prominent (report 27, report 8's tab type)", () => {
+  it("stat tabs are a tablist: count over label, the open one selected and alone in the Tab order, arrow keys move between them", () => {
     const view = render(
-      <>
-        <ReportTab href="/a" current testId="open">A</ReportTab>
-        <ReportTab href="/b" current={false} testId="other">B</ReportTab>
-        <ReportTab href="/c" current prominent testId="big-open">C</ReportTab>
-        <ReportTab href="/d" current={false} prominent testId="big-other">D</ReportTab>
-      </>,
+      <StatTabs
+        panelId="p"
+        tabs={[
+          { key: "a", label: "Publications", count: 24269, href: "/a", current: true, testId: "a" },
+          { key: "b", label: "People", count: null, href: "/b", current: false, testId: "b" },
+        ]}
+      />,
     );
-    const cls = (id: string) => view.getByTestId(id).className;
-    expect(cls("open")).toBe("-mb-px border-b-2 px-0.5 pt-3.5 pb-3 font-medium whitespace-nowrap border-apollo-maroon text-foreground");
-    expect(cls("other")).toBe("-mb-px border-b-2 px-0.5 pt-3.5 pb-3 font-medium whitespace-nowrap text-muted-foreground hover:text-foreground border-transparent");
-    expect(cls("big-open")).toBe("-mb-px border-b-2 py-2.5 text-base whitespace-nowrap border-apollo-maroon text-foreground font-semibold");
-    expect(cls("big-other")).toBe("-mb-px border-b-2 py-2.5 text-base whitespace-nowrap text-muted-foreground hover:text-foreground border-transparent");
-    expect(view.getByTestId("big-open").getAttribute("aria-current")).toBe("page");
+    const [a, b] = view.getAllByRole("tab");
+    expect([a.textContent, a.getAttribute("aria-label"), a.getAttribute("aria-selected"), a.tabIndex]).toEqual(["24,269Publications", "Publications, 24,269", "true", 0]);
+    expect([b.getAttribute("aria-label"), b.getAttribute("aria-selected"), b.tabIndex, b.getAttribute("aria-controls")]).toEqual(["People", "false", -1, "p"]);
+    // The underline is there in both states, so nothing shifts.
+    expect(a.className).toContain("border-b-[3px]");
+    expect(b.className).toContain("border-b-[3px]");
+    a.focus();
+    fireEvent.keyDown(a, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(b);
+    fireEvent.keyDown(b, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(a);
   });
 
   it("the phone filters sheet starts closed and keeps nothing, unless a report gives it a key to stay open across reloads (report 27)", () => {

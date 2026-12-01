@@ -35,7 +35,6 @@ import {
   plural,
   PubMeta,
   RelatedReport,
-  ReportTab,
   SearchField,
   SortSelect,
   TD,
@@ -103,6 +102,7 @@ import {
 } from "@/lib/edit/policy-citations-report";
 import { reportMetaFor } from "@/lib/edit/report-meta";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import { StatTabs, type StatTab } from "@/components/edit/reports/stat-tabs";
 import { cn } from "@/lib/utils";
 
 /** The Person facet offers this many people (by authority-cited papers). */
@@ -642,11 +642,14 @@ export async function renderPolicyCitationsReport({
       resetHref={resetHref}
     />
   );
-  const tab = (v: PolicyCitationParams["view"], label: string) => (
-    <ReportTab href={qs({ view: v, q: "" })} current={view === v} testId={`policy-citations-view-${v}`}>
-      {label}
-    </ReportTab>
-  );
+  const tab = (v: PolicyCitationParams["view"], label: string, count: number): StatTab => ({
+    key: v,
+    label,
+    count,
+    href: qs({ view: v, q: "" }),
+    current: view === v,
+    testId: `policy-citations-view-${v}`,
+  });
   /** The tab's GET form: everything in the URL except what the form itself sets. */
   const toolbar = (own: Partial<PolicyCitationParams>, children: ReactNode) => (
     <Toolbar basePath={basePath} query={policyCitationQueryString(params, own)} testId="policy-citations-toolbar">
@@ -679,10 +682,7 @@ export async function renderPolicyCitationsReport({
     ),
     subtitle: (
       <p className="text-muted-foreground text-sm" data-testid="policy-citations-subtitle">
-        <strong className="text-foreground font-semibold">
-          {plural(data.pubTotal, "paper", "papers")}
-        </strong>{" "}
-        cited by {levelPhrase(listed)} · {published ? `published ${published}` : "published in any year"} ·{" "}
+        Cited by {levelPhrase(listed)} · {published ? `published ${published}` : "published in any year"} ·{" "}
         {params.units.length === 0 ? "all units" : params.units.map((u) => labels.get(u) ?? u).join("; ")}
         {!listed.includes("review") && (
           <span className="text-muted-foreground/80">
@@ -730,15 +730,15 @@ export async function renderPolicyCitationsReport({
             }))}
             testId="policy-citations-chips"
           />
-          <ReportCard className="overflow-hidden p-0 sm:p-0">
-            <nav
-              className="border-apollo-border flex flex-wrap gap-x-5 gap-y-1 border-b px-4"
-              aria-label="Report views"
-            >
-              {tab("publications", `By publication (${data.pubTotal.toLocaleString()})`)}
-              {tab("documents", `By citing document (${documents.docTotal.toLocaleString()})`)}
-              {tab("people", `By person (${data.people.length.toLocaleString()})`)}
-            </nav>
+          <StatTabs
+            panelId="policy-citations-panel"
+            tabs={[
+              tab("publications", "Publications", data.pubTotal),
+              tab("documents", "Citing documents", documents.docTotal),
+              tab("people", "People", data.people.length),
+            ]}
+          />
+          <ReportCard id="policy-citations-panel" role="tabpanel" aria-labelledby={`policy-citations-panel-tab-${view}`} className="overflow-hidden p-0 sm:p-0">
             {view === "publications" ? (
               <>
                 {toolbar(
