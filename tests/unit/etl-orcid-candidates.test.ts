@@ -157,7 +157,8 @@ describe("authorship_byline: iDs printed on publications waiting for review", ()
       g({ orcid: ID_B, status: "dismissed", top_cwid: "yyy8888", top_given_match: "full" }),
     ]);
     expect(rows.map((r) => [r.cwid, r.orcid, r.articlesAccepted, r.sourceDetail])).toEqual([
-      ["qz11", ID_B, 0, "on 3 publications waiting for review, where the full given name matches"],
+      // 3 open rows carry the iD; only 2 of them are the full-name match.
+      ["qz11", ID_B, 0, "on 3 publications waiting for review; the full given name matches on 2"],
     ]);
   });
 
@@ -210,7 +211,13 @@ describe("authorship_byline: iDs printed on publications waiting for review", ()
     expect(authorshipBylineDetail(0, 1)).toBe(
       "on 1 publication waiting for review, where the full given name matches",
     );
+    // Fewer full-name matches than open rows: both numbers are said.
+    expect(authorshipBylineDetail(0, 6, 1)).toBe(
+      "on 6 publications waiting for review; the full given name matches on 1",
+    );
+    expect(authorshipBylineDetail(0, 2, 2)).toBe(authorshipBylineDetail(0, 2));
     expect(authorshipBylineDetail(99_999, 99_999).length).toBeLessThanOrEqual(100);
+    expect(authorshipBylineDetail(0, 99_999, 9_999).length).toBeLessThanOrEqual(100);
   });
 
   it("has a plain label and a plain evidence line, with or without the counts", () => {

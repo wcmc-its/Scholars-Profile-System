@@ -683,7 +683,15 @@ export async function bulkConfirmableMany(
     )
       return notEligible("other_scholar");
     if (cands.some((c) => c.articlesRejected > 0)) return notEligible("reciter_rejected");
-    if (isAuthorshipBylineOnly(cands.map((c) => c.source))) return notEligible("review_only");
+    // No live candidate row (the nightly mirror withdrew it, or the pair was moved
+    // off a merged iD): judge by the sources recorded when the pair was scored.
+    const scored = (mine.evidenceDetail as { sources?: unknown } | null)?.sources;
+    if (
+      isAuthorshipBylineOnly(
+        cands.length > 0 ? cands.map((c) => c.source) : Array.isArray(scored) ? scored : [],
+      )
+    )
+      return notEligible("review_only");
     // A Strong Ithaca pair needs a bulk source; an email-verified one stands alone.
     if (ithaca && !ithacaEmail && !cands.some((c) => isIthacaBulkSource(c.source)))
       return notEligible("ithaca_source");
@@ -999,6 +1007,14 @@ export async function loadOrcidQueue(
       bulkBylinePapers(asByline((r.evidenceDetail as { byline?: unknown } | null)?.byline)),
     ]),
   );
+  // A Strong pair with no live candidate row is judged by the sources recorded
+  // when it was scored, so a withdrawn review-only match is not offered for bulk.
+  const scoredSources = new Map(
+    strong.map((r) => {
+      const s = (r.evidenceDetail as { sources?: unknown } | null)?.sources;
+      return [pairKey(r.cwid, r.orcid), Array.isArray(s) ? s.filter(isOrcidCandidateSource) : []];
+    }),
+  );
   const decided = new Map<
     string,
     { byScholar: boolean; byStaff: boolean; librarian: boolean; at: string | null }
@@ -1065,7 +1081,8 @@ export async function loadOrcidQueue(
           ...(newWorks !== undefined ? { newWorks } : {}),
           nameAgrees,
           competitor,
-          sources: st.sources.get(pairKey(cwid, orcid)) ?? [],
+          sources:
+            st.sources.get(pairKey(cwid, orcid)) ?? scoredSources.get(pairKey(cwid, orcid)) ?? [],
           ...(instMatch !== undefined ? { instMatch } : {}),
           ...(bylinePapers.get(pairKey(cwid, orcid))
             ? { bylinePapers: bylinePapers.get(pairKey(cwid, orcid)) }

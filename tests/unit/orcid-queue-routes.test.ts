@@ -31,6 +31,8 @@ const h = vi.hoisted(() => {
       competitorCwids?: string[];
       /** `evidence_detail.byline` (absent = an earlier run's row). */
       byline?: Record<string, unknown>;
+      /** `evidence_detail.sources`: the pair's sources when it was scored. */
+      scoredSources?: string[];
     }>,
     /** `orcid_candidate` pairs with articles_rejected > 0 (`cwid|orcid`). */
     rpmRejected: new Set<string>(),
@@ -101,6 +103,7 @@ const h = vi.hoisted(() => {
                   counts: { rejected: r.rejected ?? 0 },
                 },
                 ...(r.byline ? { byline: r.byline } : {}),
+                ...(r.scoredSources ? { sources: r.scoredSources } : {}),
               },
             })),
       ),
@@ -877,7 +880,15 @@ describe("bulk-confirm", () => {
     // Found only on publications waiting for review: confirmed by hand.
     h.state.sources = [{ cwid: "jd0001", orcid: ORCID, source: "authorship_byline" }];
     expect(await blockerOf()).toBe("review_only");
+    // The nightly mirror withdrew that row since the pair was scored: the sources
+    // recorded at scoring time still say so. A live row from another source wins.
     h.state.sources = [];
+    h.state.evidence = [{ ...pair, scoredSources: ["authorship_byline"] }];
+    expect(await blockerOf()).toBe("review_only");
+    h.state.sources = [{ cwid: "jd0001", orcid: ORCID, source: "orcid_works" }];
+    expect(await blockerOf(RULE, true)).toBeNull();
+    h.state.sources = [];
+    h.state.evidence = [pair];
     h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: "self" });
     expect(await blockerOf()).toBe("on_file");
     expect(h.scholarUpdateMany).not.toHaveBeenCalled();

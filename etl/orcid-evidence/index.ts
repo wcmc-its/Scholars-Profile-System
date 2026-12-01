@@ -1044,11 +1044,14 @@ export function buildHistory(args: {
 /** Replace each pair whose iD ORCID reports as deprecated with the same scholar
  *  paired to the primary iD, unless that pair is dismissed or already present. A
  *  deprecated iD with no named primary is dropped. The deprecated iD itself never
- *  reaches the evidence table: confirming it would put a dead iD on file. Pure. */
+ *  reaches the evidence table: confirming it would put a dead iD on file. A moved
+ *  pair's `sources` (`cwid|orcid` → sources) are added under the primary iD, so the
+ *  rules that read them still know who named the pair. Otherwise pure. */
 export function substituteDeprecated(
   pairs: ReadonlyArray<{ cwid: string; orcid: string }>,
   deprecated: ReadonlyMap<string, string | null>,
   dismissed: ReadonlySet<string>,
+  sources?: Map<string, string[]>,
 ): { pairs: Array<{ cwid: string; orcid: string }>; replaced: number; dropped: number } {
   const out: Array<{ cwid: string; orcid: string }> = [];
   const have = new Set<string>();
@@ -1070,6 +1073,11 @@ export function substituteDeprecated(
     }
     replaced++;
     push(p.cwid, primary);
+    const moved = sources?.get(`${p.cwid}|${p.orcid}`);
+    if (sources && moved)
+      sources.set(`${p.cwid}|${primary}`, [
+        ...new Set([...(sources.get(`${p.cwid}|${primary}`) ?? []), ...moved]),
+      ]);
   }
   return { pairs: out, replaced, dropped };
 }
@@ -1594,7 +1602,7 @@ async function main(): Promise<number> {
   };
   await fetchAll(ids);
   if (deprecated.size > 0) {
-    const sub = substituteDeprecated(pairs, deprecated, dismissed);
+    const sub = substituteDeprecated(pairs, deprecated, dismissed, sources);
     pairs.splice(0, pairs.length, ...sub.pairs);
     // Primaries this run has not fetched yet (they were not candidates themselves).
     await fetchAll([...new Set(pairs.map((p) => p.orcid))]);

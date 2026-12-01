@@ -35,6 +35,7 @@ import {
   nameAgrees,
   newWorksOf,
   planAutoConfirm,
+  substituteDeprecated,
   recordFacts,
   recordFamilyName,
   surnamesAgree,
@@ -566,6 +567,43 @@ describe("email auto-confirm", () => {
     expect(plan(["authorship_byline"])).toEqual([]);
     // A second source names the pair: the usual rule applies.
     expect(plan(["authorship_byline", "orcid_email"])).toEqual([{ cwid: "a", orcid: ORCID }]);
+  });
+
+  it("still knows the pair is authorship_byline only after a merged iD moves it to the primary", () => {
+    // The byline printed a merged iD (ORCID_2); the pair is scored on its primary.
+    const sources = new Map([[`a|${ORCID_2}`, ["authorship_byline"]]]);
+    const { pairs } = substituteDeprecated(
+      [{ cwid: "a", orcid: ORCID_2 }],
+      new Map([[ORCID_2, ORCID]]),
+      new Set(),
+      sources,
+    );
+    expect(pairs).toEqual([{ cwid: "a", orcid: ORCID }]);
+    expect(sources.get(`a|${ORCID}`)).toEqual(["authorship_byline"]);
+    expect(
+      planAutoConfirm(
+        [row("a", ORCID)],
+        new Map<string, string | null>([["a", null]]),
+        new Set(),
+        new Set(["a"]),
+        sources,
+      ),
+    ).toEqual([]);
+    // The primary already had its own source: the moved one is added to it.
+    const both = new Map([
+      [`a|${ORCID_2}`, ["authorship_byline"]],
+      [`a|${ORCID}`, ["orcid_email"]],
+    ]);
+    substituteDeprecated(
+      [
+        { cwid: "a", orcid: ORCID },
+        { cwid: "a", orcid: ORCID_2 },
+      ],
+      new Map([[ORCID_2, ORCID]]),
+      new Set(),
+      both,
+    );
+    expect(both.get(`a|${ORCID}`)).toEqual(["orcid_email", "authorship_byline"]);
   });
 
   it("never plans an iD another scholar already holds", () => {

@@ -29,8 +29,9 @@
  *     not wait on the Ithaca switches. A lead for a librarian to check, never
  *     evidence on its own: `articles_accepted` stays 0 and the counts go to
  *     `source_detail` as words. Off, the source reads empty and the delete pass
- *     removes its rows. Not ready (table, column or grant absent) or an empty read:
- *     logged, and its existing rows are left as they are.
+ *     removes its rows. Not ready (table, column or grant absent), a failed read or
+ *     an empty one: logged, its existing rows are left as they are, and the other
+ *     sources still mirror.
  *
  * Full mirror each run for its own source values (`rpm_inferred` / `rpm_admin`):
  * rows RPM no longer has are deleted, so the table never accumulates a retracted
@@ -236,11 +237,13 @@ export function sourcesToPrune(keepAuthorshipByline: boolean): string[] {
 
 /** What the card can say about an authorship_byline pair, as words (the counts are
  *  review rows, never accepted papers). At most 100 characters. Pure. */
-export function authorshipBylineDetail(assigned: number, open: number): string {
+export function authorshipBylineDetail(assigned: number, open: number, fullName = open): string {
   const pubs = (n: number) => (n === 1 ? "1 publication" : `${n} publications`);
   return assigned > 0
     ? `on ${pubs(assigned)} a curator assigned to this person; ${open} more waiting for review`
-    : `on ${pubs(open)} waiting for review, where the full given name matches`;
+    : fullName >= open
+      ? `on ${pubs(open)} waiting for review, where the full given name matches`
+      : `on ${pubs(open)} waiting for review; the full given name matches on ${fullName}`;
 }
 
 /**
@@ -265,7 +268,7 @@ export function authorshipBylineCandidates(
   const person = (v: string | null) => String(v ?? "").trim().toLowerCase();
   const byOrcid = new Map<
     string,
-    { open: number; assigned: Map<string, number>; fullName: Set<string> }
+    { open: number; assigned: Map<string, number>; fullName: Map<string, number> }
   >();
   let invalid = 0;
   for (const g of groups) {
@@ -278,12 +281,12 @@ export function authorshipBylineCandidates(
       continue;
     }
     let e = byOrcid.get(orcid);
-    if (!e) byOrcid.set(orcid, (e = { open: 0, assigned: new Map(), fullName: new Set() }));
+    if (!e) byOrcid.set(orcid, (e = { open: 0, assigned: new Map(), fullName: new Map() }));
     const resolved = person(g.resolution_cwid);
     const top = person(g.top_cwid);
     if (g.status === "open") {
       e.open += n;
-      if (top && g.top_given_match === "full") e.fullName.add(top);
+      if (top && g.top_given_match === "full") e.fullName.set(top, (e.fullName.get(top) ?? 0) + n);
     } else if (resolved && (g.status === "assigned" || g.status === "accepted")) {
       e.assigned.set(resolved, (e.assigned.get(resolved) ?? 0) + n);
     }
@@ -295,7 +298,7 @@ export function authorshipBylineCandidates(
       out.alreadyOnFile++;
       continue;
     }
-    const people = e.assigned.size > 0 ? [...e.assigned.keys()] : [...e.fullName];
+    const people = e.assigned.size > 0 ? [...e.assigned.keys()] : [...e.fullName.keys()];
     if (people.length !== 1) {
       if (people.length === 0) out.noPerson++;
       else out.severalPeople++;
@@ -310,7 +313,11 @@ export function authorshipBylineCandidates(
       articlesAccepted: 0,
       articlesRejected: 0,
       sourceUpdatedAt: null,
-      sourceDetail: authorshipBylineDetail(e.assigned.get(people[0]) ?? 0, e.open),
+      sourceDetail: authorshipBylineDetail(
+        e.assigned.get(people[0]) ?? 0,
+        e.open,
+        e.fullName.get(people[0]),
+      ),
     });
   }
   return out;
@@ -400,6 +407,8 @@ async function main(): Promise<number> {
     }
     read = toCandidates(inferred, admin, netid, webSeed, pageKind);
     if (isAuthorshipBylineEnabled()) {
+      // Read last, and any failure (a timeout or a dropped connection, not only
+      // "not ready") is this source's alone: the other sources still mirror.
       const got = await readAuthorshipReview(
         conn,
         ["byline_orcid", "status", "resolution_cwid", "top_cwid", "top_given_match"],
@@ -411,8 +420,10 @@ async function main(): Promise<number> {
               WHERE byline_orcid IS NOT NULL AND byline_orcid <> ''
               GROUP BY byline_orcid, status, resolution_cwid, top_cwid, top_given_match`,
           )) as AuthorshipGroup[],
-      );
-      // Not ready, or an empty read (an outage, or capture switched off): never a
+      ).catch((err: unknown) => ({
+        notReady: `read failed: ${err instanceof Error ? err.message : String(err)}`,
+      }));
+      // Not ready, failed, or an empty read (capture switched off): never a
       // reason to fail the run or to drop the rows the last good run wrote.
       keepAuthorshipByline = !Array.isArray(got) || got.length === 0;
       if (Array.isArray(got)) authorship = got;

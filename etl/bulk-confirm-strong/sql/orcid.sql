@@ -58,6 +58,11 @@ WHERE o.band = 'strong'
   AND po.n_cwid = 1
   AND IFNULL(h.n_held, 0) = 0
   AND IFNULL(r.max_rej, 0) = 0
-  AND IFNULL(r.n_other, 1) > 0
+  -- No live candidate row (withdrawn since the pair was scored, or moved off a merged
+  -- iD): judge by the sources recorded at scoring time.
+  AND IF(r.cwid IS NULL,
+         NOT (IFNULL(JSON_LENGTH(o.evidence_detail, '$.sources'), 0) = 1
+              AND IFNULL(JSON_UNQUOTE(JSON_EXTRACT(o.evidence_detail, '$.sources[0]')), '') = 'authorship_byline'),
+         r.n_other > 0)
   AND ad.cwid IS NULL
 ORDER BY share_of_record DESC, o.shared DESC, o.cwid
