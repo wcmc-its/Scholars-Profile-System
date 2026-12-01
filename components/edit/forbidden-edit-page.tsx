@@ -41,6 +41,7 @@ type OwnHomeSession = {
   isDataSharingViewer?: boolean;
   isResearchSecurityViewer?: boolean;
   isProgramRosterEditor?: boolean;
+  isCoiOffice?: boolean;
   isDeveloper?: boolean;
 };
 
@@ -93,6 +94,7 @@ function ownDestinations(session?: OwnHomeSession): ReadonlyArray<{ href: string
   if (session?.isDataSharingViewer) links.push(GLOBAL_ROLE_HOME.data_sharing_viewer);
   if (session?.isResearchSecurityViewer) links.push(GLOBAL_ROLE_HOME.research_security_viewer);
   if (session?.isProgramRosterEditor) links.push(GLOBAL_ROLE_HOME.program_roster_editor);
+  if (session?.isCoiOffice) links.push(GLOBAL_ROLE_HOME.coi_office);
   if (session?.isDeveloper) links.push(GLOBAL_ROLE_HOME.development);
   return links.length > 0 ? links : [{ href: "/edit", label: "your own console" }];
 }

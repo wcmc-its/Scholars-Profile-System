@@ -188,6 +188,18 @@ describe("resolveScholarEditAccess — five-gate matrix", () => {
     });
   });
 
+  it("coi_office alone → forbidden: the role never opens the scholar editor", async () => {
+    mockGetSession.mockResolvedValue({ cwid: "coi0001" });
+    mockGetEditSession.mockResolvedValue({
+      cwid: "coi0001",
+      isSuperuser: false,
+      isCommsSteward: false,
+      isCoiOffice: true,
+    });
+    expect(await resolveScholarEditAccess(TARGET)).toEqual({ kind: "forbidden" });
+    expect(await resolveScholarEditAccess(TARGET, "/history")).toEqual({ kind: "forbidden" });
+  });
+
   /** Raw superuser `rawA` viewing-as non-superuser `effB` (not the target). */
   function viewingAs() {
     mockGetSession.mockResolvedValue({ cwid: "rawA" });

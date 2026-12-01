@@ -211,6 +211,7 @@ describe("getEditSession", () => {
       isDataSharingViewer: false,
       isResearchSecurityViewer: false,
       isProgramRosterEditor: false,
+      isCoiOffice: false,
       isCoreDirector: false,
     });
   });
@@ -227,6 +228,7 @@ describe("getEditSession", () => {
       isDataSharingViewer: false,
       isResearchSecurityViewer: false,
       isProgramRosterEditor: false,
+      isCoiOffice: false,
       isCoreDirector: false,
     });
   });

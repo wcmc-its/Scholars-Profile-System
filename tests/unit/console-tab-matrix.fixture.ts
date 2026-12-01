@@ -22,6 +22,7 @@ export const sess = (over: Partial<EditSession> = {}): EditSession => ({
   isDataSharingViewer: false,
   isResearchSecurityViewer: false,
   isProgramRosterEditor: false,
+  isCoiOffice: false,
   ...over,
 });
 
@@ -265,6 +266,13 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     grants: grants(),
     expect: ["reports"],
     pins: "2026-11 — the program roster has no tab: it is linked from its center's editor page",
+  },
+  {
+    name: "pure coi_office",
+    session: sess({ isCoiOffice: true }),
+    grants: grants(),
+    expect: ["coi", "reports"],
+    pins: "2026-12 — the role unlocks ONLY the COI dashboard (plus the Everyone reports)",
   },
   {
     name: "comms_steward + unit Owner (the Gap 4b monotonicity case)",

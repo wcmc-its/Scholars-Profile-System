@@ -19,6 +19,7 @@
  * Server-only (reads `@/lib/db`).
  */
 import { loadScopeMemberCwids } from "@/lib/api/data-quality";
+import { isCoiOfficeItemLevelEnabled } from "@/lib/auth/coi-office";
 import type { EditSession } from "@/lib/auth/superuser";
 import { registryAdmitsDashboard } from "@/lib/auth/functional-role-authz";
 import { db } from "@/lib/db";
@@ -39,6 +40,7 @@ export type DashboardViewer = Pick<EditSession, "cwid" | "isSuperuser" | "isComm
       | "isContentEditor"
       | "isDataSharingViewer"
       | "isResearchSecurityViewer"
+      | "isCoiOffice"
       | "sensitiveDashboardsBlocked"
     >
   >;
@@ -88,7 +90,8 @@ export async function adminsScopedUnit(
  * already-resolved {@link adminsScopedUnit} one (each needs a DB read).
  *
  * COI is public data (decision 2026-10-01), so observers and content editors
- * see it like every other dashboard; its page is read-only.
+ * see it like every other dashboard; its page is read-only. The `coi_office`
+ * role holds it too, and no other dashboard.
  */
 export function dashboardBirthright(
   s: DashboardViewer,
@@ -98,7 +101,12 @@ export function dashboardBirthright(
 ): boolean {
   switch (d) {
     case "coi":
-      return s.isSuperuser || s.isObserver === true || s.isContentEditor === true;
+      return (
+        s.isSuperuser ||
+        s.isObserver === true ||
+        s.isContentEditor === true ||
+        s.isCoiOffice === true
+      );
     case "usage":
     case "orcid-coverage":
       return viewerCanViewUsage;
@@ -113,6 +121,21 @@ export function dashboardBirthright(
     case "research-security":
       return s.isSuperuser || s.isResearchSecurityViewer === true;
   }
+}
+
+/**
+ * Whether this session may see individual COI suggestions (company, paper,
+ * sentence), not just per-scholar counts: a superuser, or the `coi_office`
+ * role while `COI_OFFICE_ITEM_LEVEL` is on. A superuser bypasses the flag so
+ * the views can be tried on staging before COI leadership signs off.
+ * Observers, content editors and ad hoc `dash:coi` grantees never qualify.
+ * Callers still check `canViewDashboard(s, "coi")` first.
+ */
+export function canViewCoiItemLevel(
+  s: Pick<EditSession, "isSuperuser"> & Partial<Pick<EditSession, "isCoiOffice">>,
+): boolean {
+  if (s.isSuperuser) return true;
+  return s.isCoiOffice === true && isCoiOfficeItemLevelEnabled();
 }
 
 /** The tab predicate's form: everything already loaded, no I/O. */
