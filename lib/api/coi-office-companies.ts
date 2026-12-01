@@ -509,19 +509,53 @@ export async function loadCoiCompanies(
   params: CoiCompanyParams,
   pageSize: number = COMPANIES_PAGE_SIZE,
 ): Promise<CoiCompaniesResult> {
+  const merged = await mergedCompanies(client, params);
+  const total = merged.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(params.page, totalPages);
+  const slice = merged.slice((page - 1) * pageSize, page * pageSize);
+  return { rows: await withCompanyDetail(client, params, slice), total, page, totalPages };
+}
+
+/**
+ * Every Companies row under the filters, in the tab's order (the export).
+ * Refuses rather than truncates: over `maxRows` companies it returns the
+ * count and no rows, before any detail read.
+ */
+export async function loadAllCoiCompanies(
+  client: CoiOfficeClient,
+  params: CoiCompanyParams,
+  maxRows: number,
+): Promise<{ total: number; rows: CoiCompanyRow[] | null }> {
+  const merged = await mergedCompanies(client, params);
+  if (merged.length > maxRows) return { total: merged.length, rows: null };
+  return { total: merged.length, rows: await withCompanyDetail(client, params, merged) };
+}
+
+/** The aggregate and the disclosures, merged and sorted (no detail yet). */
+async function mergedCompanies(
+  client: CoiOfficeClient,
+  params: CoiCompanyParams,
+): Promise<CoiCompanyRow[]> {
   const mediumKnown = params.tier === "all" || params.sort === "medium";
   const [agg, disclosures] = await Promise.all([
     client.$queryRaw<CompanyAggRow[]>(companyAggregateSql(params)),
     loadCoiCompanyDisclosures(client),
   ]);
-  const merged = mergeCompanies(agg, groupDisclosures(disclosures), params, mediumKnown);
-  const total = merged.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(params.page, totalPages);
-  const slice = merged.slice((page - 1) * pageSize, page * pageSize);
-  // Variants and newest paper: the page rows with open papers in the tier
-  // filter (a disclosure-only company has none). Medium count: the page rows
-  // that don't have it yet (High mode, not sorted by Medium).
+  return mergeCompanies(agg, groupDisclosures(disclosures), params, mediumKnown);
+}
+
+/**
+ * The detail reads for `rows`, in parallel. Variants and newest paper: the
+ * rows with open papers in the tier filter (a disclosure-only company has
+ * none). Medium count: the rows that don't have it yet (High mode, not sorted
+ * by Medium).
+ */
+async function withCompanyDetail(
+  client: CoiOfficeClient,
+  params: CoiCompanyParams,
+  slice: readonly CoiCompanyRow[],
+): Promise<CoiCompanyRow[]> {
   const namedKeys = slice.filter((r) => r.undisclosed > 0).map((r) => r.companyKey);
   const mediumKeys = slice.filter((r) => r.mediumPapers === null).map((r) => r.companyKey);
   const [named, medium] = await Promise.all([
@@ -546,7 +580,7 @@ export async function loadCoiCompanies(
       newestYear: null,
     })),
   ];
-  return { rows: applyCompanyDetail(slice, detail), total, page, totalPages };
+  return applyCompanyDetail(slice, detail);
 }
 
 /**

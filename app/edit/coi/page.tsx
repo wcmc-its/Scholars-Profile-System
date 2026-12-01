@@ -26,6 +26,10 @@
  * (no public profile) and the roster CSV export (a bulk scholar export). See
  * `gap` sanitization below and in the export route.
  *
+ * Suggestions, Companies, Follow-through and Data quality carry an "Export to
+ * Excel" link (the tab under its current filters) for superusers and
+ * `coi_office` only (`canExportCoiTab`); the route checks the same gate.
+ *
  * `force-dynamic` + `noindex`, mirroring the rest of `/edit/*`.
  */
 import { notFound, redirect } from "next/navigation";
@@ -35,6 +39,7 @@ import { ConsoleShell } from "@/components/edit/console-shell";
 import { CoiRoster } from "@/components/edit/coi-roster";
 import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
 import { CoiDataQualityView } from "@/components/edit/coi-office/coi-data-quality";
+import { CoiExportLink } from "@/components/edit/coi-office/coi-export-link";
 import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
@@ -45,11 +50,16 @@ import { loadCoiDataQuality } from "@/lib/api/coi-office-data-quality";
 import { loadCoiFollowThrough } from "@/lib/api/coi-office-followthrough";
 import { loadDataQualityFacets, loadDataQualityRoster, parseDataQualityParams } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
-import { canViewCoiItemLevel, canViewDashboard } from "@/lib/edit/dashboard-access";
+import { canExportCoiTab, canViewCoiItemLevel, canViewDashboard } from "@/lib/edit/dashboard-access";
 import { db } from "@/lib/db";
 import {
   COI_ITEM_LEVEL_TABS,
   COI_TABS,
+  coiExportHref,
+  companiesHref,
+  dataQualityHref,
+  followThroughHref,
+  suggestionsHref,
   parseCoiCompanyParams,
   parseCoiDataQualityParams,
   parseCoiFollowThroughParams,
@@ -118,10 +128,13 @@ export default async function EditCoiPage({
     body = await scholarsTab(raw, session.isSuperuser, nav);
   } else {
     let content;
+    // The tab's own URL (current filters) for the Excel export, when allowed.
+    let tabUrl: string | null = null;
     if (tab === "suggestions") {
       const requested = parseCoiSuggestionParams(raw);
       // Students & alumni: superuser only, as on the roster.
       const params = { ...requested, includeStudents: session.isSuperuser && requested.includeStudents };
+      tabUrl = suggestionsHref(params);
       const [result, facets] = await Promise.all([
         loadCoiSuggestions(db.read, params),
         loadDataQualityFacets(db.read),
@@ -136,13 +149,16 @@ export default async function EditCoiPage({
       );
     } else if (tab === "companies") {
       const params = parseCoiCompanyParams(raw);
+      tabUrl = companiesHref(params);
       const result = await loadCoiCompanies(db.read, params);
       content = <CoiCompanies params={{ ...params, page: result.page }} result={result} />;
     } else if (tab === "followthrough") {
       const params = parseCoiFollowThroughParams(raw);
+      tabUrl = followThroughHref({ days: params.days });
       const data = await loadCoiFollowThrough(db.read, params);
       content = <CoiFollowThroughView params={params} data={data} />;
     } else if (tab === "dataquality") {
+      tabUrl = dataQualityHref();
       const params = parseCoiDataQualityParams(raw);
       const data = await loadCoiDataQuality(db.read, params);
       content = (
@@ -160,6 +176,9 @@ export default async function EditCoiPage({
         <h1 className="mb-1 text-xl font-bold">COI</h1>
         <p className="text-muted-foreground mb-6 max-w-[86ch] text-sm">{TAB_NOTE[tab]}</p>
         {nav}
+        <CoiExportLink
+          href={tabUrl && canExportCoiTab(session, tab) ? coiExportHref(tabUrl) : null}
+        />
         {content}
       </div>
     );

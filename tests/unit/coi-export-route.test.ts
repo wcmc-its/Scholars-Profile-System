@@ -1,9 +1,10 @@
 /**
- * GET /edit/coi/export — CSV download route gating + headers for the COI
- * dashboard (`app/edit/coi/export/route.ts`). Same gate as the page:
- * superuser + `EDIT_DATA_QUALITY_DASHBOARD` on, else the route pretends not
- * to exist (401 with no session, 404 otherwise). Scope is always
- * `{ all: true }` — no `loadDataQualityScope` call.
+ * GET /edit/coi/export (no `tab`, or `tab=scholars`) — the roster CSV's
+ * gating + headers (`app/edit/coi/export/route.ts`). NOT the page's gate: a
+ * bulk scholar export, superuser + `EDIT_DATA_QUALITY_DASHBOARD` on only, else
+ * the route pretends not to exist (401 with no session, 404 otherwise). Scope
+ * is always `{ all: true }` — no `loadDataQualityScope` call. The Excel
+ * exports of the other tabs: `tests/unit/coi-office-export-route.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -86,6 +87,19 @@ describe("/edit/coi/export gating", () => {
   it("404s for a superuser with the flag off", async () => {
     mockEnabled.mockReturnValue(false);
     const res = await GET(req());
+    expect(res.status).toBe(404);
+    expect(mockExport).not.toHaveBeenCalled();
+  });
+
+  it("?tab=scholars is the same CSV as no tab", async () => {
+    const res = await GET(req("?tab=scholars"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+  });
+
+  it("404s ?tab=scholars for a non-superuser too", async () => {
+    mockSession.mockResolvedValue({ cwid: "co1", isSuperuser: false, isCommsSteward: false, isCoiOffice: true });
+    const res = await GET(req("?tab=scholars"));
     expect(res.status).toBe(404);
     expect(mockExport).not.toHaveBeenCalled();
   });

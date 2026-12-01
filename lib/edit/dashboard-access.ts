@@ -138,6 +138,37 @@ export function canViewCoiItemLevel(
   return s.isCoiOffice === true && isCoiOfficeItemLevelEnabled();
 }
 
+/**
+ * Whether this session may download tab `tab` of `/edit/coi`
+ * (`app/edit/coi/export/route.ts`). Callers still check
+ * `canViewDashboard(s, "coi")` first.
+ *
+ *  - Scholars (the roster CSV): superuser only, a bulk scholar export.
+ *  - Suggestions, Companies, Follow-through (`.xlsx`): superuser or
+ *    `coi_office`, and `canViewCoiItemLevel`.
+ *  - Data quality (`.xlsx`): superuser or `coi_office`. Observers, content
+ *    editors and ad hoc grantees see the tab but never download it.
+ *  - Overview: no export.
+ */
+export function canExportCoiTab(
+  s: Pick<EditSession, "isSuperuser"> & Partial<Pick<EditSession, "isCoiOffice">>,
+  tab: string,
+): boolean {
+  const office = s.isSuperuser || s.isCoiOffice === true;
+  switch (tab) {
+    case "scholars":
+      return s.isSuperuser;
+    case "suggestions":
+    case "companies":
+    case "followthrough":
+      return office && canViewCoiItemLevel(s);
+    case "dataquality":
+      return office;
+    default:
+      return false;
+  }
+}
+
 /** The tab predicate's form: everything already loaded, no I/O. */
 export function dashboardVisible(
   s: DashboardViewer,
