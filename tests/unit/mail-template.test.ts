@@ -63,6 +63,8 @@ describe("orcidInviteEmail", () => {
     expect(renderHtml(content)).toContain('<strong><a href="https://orcid.org/0000-0002-1825-0097"');
     expect(renderText(content)).toContain("0000-0002-1825-0097 (https://orcid.org/0000-0002-1825-0097)");
     expect(renderHtml(content)).not.toContain("prefers-color-scheme");
+    expect(renderHtml(content)).toContain("white-space:nowrap;\">Confirm my ORCID iD</a>");
+    expect(renderText(content)).toContain("Edit my profile, then Identifiers & profiles");
     expect(content.greeting).toBe("Hi Jane,");
     expect(content.cta?.url).toBe(invite.connectUrl);
   });

@@ -139,20 +139,15 @@ function itsLogo(): string {
   );
 }
 
-/** A VML rounded rectangle for Outlook desktop, an anchor for everyone else. */
+/** A coloured table cell, which every Outlook draws. The earlier VML shape
+ *  clipped a label that wrapped ("Confirm my"); this one cannot wrap. */
 function buttonHtml(label: string, url: string): string {
-  const href = esc(url);
-  const width = Math.max(160, 48 + 9 * label.length);
-  const vml =
-    `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" ` +
-    `href="${href}" style="height:44px;v-text-anchor:middle;width:${width}px;" arcsize="14%" stroke="f" fillcolor="${WCM_RED}">` +
-    `<w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">${esc(label)}</center>` +
-    `</v:roundrect><![endif]-->`;
-  const anchor =
-    `<!--[if !mso]><!--><a class="btn" href="${href}" style="display:inline-block;background-color:${WCM_RED};color:#ffffff;` +
-    `font-family:${FONT};font-size:15px;font-weight:bold;line-height:18px;text-decoration:none;padding:13px 24px;` +
-    `border-radius:6px;text-align:center;">${esc(label)}</a><!--<![endif]-->`;
-  return row(vml + anchor, "padding:8px 0 4px 0;");
+  const cell =
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+    `<td bgcolor="${WCM_RED}" style="background-color:${WCM_RED};border-radius:6px;padding:13px 24px;">` +
+    `<a href="${esc(url)}" style="color:#ffffff;font-family:${FONT};font-size:15px;font-weight:bold;line-height:18px;` +
+    `text-decoration:none;white-space:nowrap;">${esc(label)}</a></td></tr></table>`;
+  return row(cell, "padding:8px 0 4px 0;");
 }
 
 function footerHtml(c: EmailContent): string {
@@ -172,8 +167,7 @@ const STYLE =
   ".outer{padding:20px 12px 28px 12px !important;}" +
   ".card{padding:16px 22px 22px 22px !important;}" +
   ".its{width:220px !important;}" +
-  ".h{font-size:24px !important;line-height:30px !important;}" +
-  ".btn{display:block !important;width:100% !important;box-sizing:border-box !important;}}";
+  ".h{font-size:24px !important;line-height:30px !important;}}";
 
 function cardHtml(c: EmailContent): string {
   const inner =

@@ -12,7 +12,7 @@ export type OrcidInvite = {
   /** The iD on file for them, if any (`0000-0000-0000-0000`). Decides confirm vs connect. */
   orcid: string | null;
   kind: "invite" | "reminder";
-  /** Where the button goes: the signed-in page with "Connect your ORCID iD". */
+  /** Where the button goes: the signed-in Identifiers & profiles tab. */
   connectUrl: string;
   /** Their public Scholars profile. Absent for people who have none (MD / MS students, staff). */
   profileUrl?: string;
@@ -21,7 +21,13 @@ export type OrcidInvite = {
   optOutUrl?: string;
 };
 
-const EASY = "sign in to Scholars, select Connect your ORCID iD, and sign in to ORCID. That's all.";
+// The button on the Identifiers & profiles tab reads "Sign in to ORCID to verify" or
+// "... to confirm" when an iD is on file, and "Connect your ORCID iD" when none is.
+const easy = (confirm: boolean) =>
+  `sign in to Scholars, select ${confirm ? "Sign in to ORCID" : "Connect your ORCID iD"}, and sign in to ORCID. That's all.`;
+// For readers who will not follow a link in an email: the same place, by hand.
+const BY_HAND =
+  "Prefer not to use a link in an email? Go to scholars.weill.cornell.edu, sign in, and choose Edit my profile, then Identifiers & profiles.";
 const SAFE = "Scholars receives only your iD. It cannot see anything private in your ORCID record and cannot change it.";
 
 export function orcidInviteEmail(i: OrcidInvite): { subject: string; content: EmailContent } {
@@ -43,9 +49,9 @@ export function orcidInviteEmail(i: OrcidInvite): { subject: string; content: Em
   const lead = confirm
     ? [
         { text: "We have this ORCID iD on file for you:", strong: i.orcid!, strongUrl: `https://orcid.org/${i.orcid}` },
-        { text: `Confirming it takes about a minute: ${EASY}` },
+        { text: `Confirming it takes about a minute: ${easy(true)}` },
       ]
-    : [{ text: `Scholars doesn't have an ORCID iD for you yet. Connecting one takes about a minute: ${EASY}` }];
+    : [{ text: `Scholars doesn't have an ORCID iD for you yet. Connecting one takes about a minute: ${easy(false)}` }];
 
   const subject = confirm ? "Is this your ORCID iD?" : "Connect your ORCID iD to Scholars";
   return {
@@ -56,8 +62,9 @@ export function orcidInviteEmail(i: OrcidInvite): { subject: string; content: Em
       paragraphs: [...(opening ? [opening] : []), ...lead, { text: used }, { text: SAFE }],
       cta: { label: confirm ? "Confirm my ORCID iD" : "Connect my ORCID iD", url: i.connectUrl },
       after: [
+        { text: BY_HAND },
         confirm
-          ? { text: "Not your iD? Connect the right one the same way and we will replace it." }
+          ? { text: "Not your iD? Sign in to ORCID with your own account and Scholars will replace the one on file. You don't need to remove it first." }
           : {
               text: "No ORCID iD? Registering is free and takes a few minutes:",
               link: { url: "https://orcid.org/register", label: "orcid.org/register" },
