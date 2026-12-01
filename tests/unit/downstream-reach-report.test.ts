@@ -41,6 +41,7 @@ vi.mock("@/lib/api/data-quality", () => ({
 }));
 
 import { GET as PAPER_DOCS } from "@/app/api/edit/reports/downstream-reach/paper-docs/route";
+import { GET as PAPERS } from "@/app/api/edit/reports/downstream-reach/papers/route";
 import { GET as PERSON_PAPERS } from "@/app/api/edit/reports/downstream-reach/person-papers/route";
 import { GET } from "@/app/api/edit/reports/downstream-reach/route";
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
@@ -62,6 +63,7 @@ import {
   loadReachPeople,
   reachPersonShare,
   REACH_PEOPLE_SORT_ORDER,
+  REACH_PAGE_SIZE,
   sortReachPeople,
   loadScopePage,
   loadScopeTotal,
@@ -2686,6 +2688,56 @@ describe("the person-papers route (a People row's chips)", () => {
     h.session.mockResolvedValue(ADMIN);
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N2" }] }));
     expect(await (await PERSON_PAPERS(new Request(url(qs)))).json()).toEqual(forSuper);
+  });
+});
+
+describe("the papers route (the count panel's lists)", () => {
+  const url = (qs: string) => `https://scholars.example/api/edit/reports/downstream-reach/papers?${qs}`;
+
+  it("off: 404 before it looks at the session or runs a query", async () => {
+    vi.stubEnv("DOWNSTREAM_REACH_REPORT", "off");
+    h.session.mockResolvedValue(SUPER);
+    expect((await PAPERS(new Request(url("stage=any")))).status).toBe(404);
+    expect(h.session).not.toHaveBeenCalled();
+    expect(h.queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("the download route's checks: no session 401, cannot open the report 403", async () => {
+    h.session.mockResolvedValue(null);
+    expect((await PAPERS(new Request(url("stage=any")))).status).toBe(401);
+    h.session.mockResolvedValue(ADMIN);
+    h.manageable.mockResolvedValue(units());
+    expect((await PAPERS(new Request(url("stage=any")))).status).toBe(403);
+    expect(h.queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("a count's link, as a list: its total is the list's length, its rows the Publications view's, a page at a time", async () => {
+    h.session.mockResolvedValue(SUPER);
+    const { p, data } = await open("stage=any&unit=dept:N1");
+    const year = data.byYear!.find((y) => y.reach > 0)!;
+    const yearLinks = reachLinks({ ...p, from: year.year, to: year.year });
+    const baseline = reachLinks({ ...p, areas: [], units: [] });
+    const cases: [string, number | null][] = [
+      [yearLinks.group("reach"), year.reach],
+      [yearLinks.scope(), year.scope],
+      [baseline.group("reach"), null],
+      [baseline.scope(), null],
+    ];
+    for (const [link, n] of cases) {
+      const { data: list } = await open(link);
+      const res = await PAPERS(new Request(url(link)));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const body = (await res.json()) as { total: number; pageSize: number; rows: { kind: string; id: string; title: string; stage: string | null }[] };
+      expect(body.total, link).toBe(list.pubMatched);
+      if (n !== null) expect(body.total, link).toBe(n);
+      expect(body.pageSize).toBe(REACH_PAGE_SIZE);
+      expect(body.rows.map((r) => r.id)).toEqual(list.pubs.slice(0, REACH_PAGE_SIZE).map((r) => r.pmid));
+      expect(body.rows.every((r) => r.kind === "paper" && r.title === `Paper ${r.id}` && r.stage !== "none")).toBe(true);
+      // The panel's next page: the same list, further on (none past its end).
+      const next = (await (await PAPERS(new Request(url(`${link}&page=2`)))).json()) as { rows: { id: string }[] };
+      expect(next.rows.map((r) => r.id)).toEqual(list.pubs.slice(REACH_PAGE_SIZE, 2 * REACH_PAGE_SIZE).map((r) => r.pmid));
+    }
   });
 });
 

@@ -10,7 +10,7 @@
  * are mocked; their SQL and scoping are `policy-citations-report.test.ts`.
  * Fixture people, units and documents are invented.
  */
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   documents: vi.fn(),
   docs: vi.fn(),
   access: vi.fn(),
+  canReach: vi.fn(),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -27,7 +28,14 @@ vi.mock("@/lib/api/data-quality", () => ({
 }));
 vi.mock("@/lib/edit/report-meta", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/report-meta")>()),
-  reportMetaFor: async (key: string) => ({ key, slug: "patents-renamed", name: "Patent citations (renamed)" }),
+  reportMetaFor: async (key: string) =>
+    key === "27"
+      ? { key, slug: "reach-renamed", name: "Downstream reach (renamed)" }
+      : { key, slug: "patents-renamed", name: "Patent citations (renamed)" },
+}));
+vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
+  ...(await actual<typeof import("@/lib/edit/downstream-reach-report")>()),
+  canViewDownstreamReachReport: h.canReach,
 }));
 vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/policy-citations-report")>()),
@@ -67,6 +75,7 @@ import type { AdminReportProps } from "@/lib/edit/report-registry";
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const BASE = "/edit/reports/policy-citations";
@@ -203,10 +212,25 @@ function footerOf(cwid: string) {
   );
 }
 const queryOf = (href: string | null) => new URLSearchParams(href!.split("?")[1] ?? "");
+const API = "/api/edit/reports/policy-citations";
+/** The route the count panel pages its lists from, answering with these rows. */
+function stubLists(rows: object[] = []) {
+  const fetchMock = vi.fn(async (_url: string) => ({ ok: true, json: async () => ({ rows, total: rows.length, pageSize: 50 }) }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+/** A count that opens its list in the panel, not a link and not plain text. */
+function expectTrigger(el: HTMLElement, text: string) {
+  expect(el.tagName).toBe("BUTTON");
+  expect(el.textContent).toBe(text);
+  expect(el.hasAttribute("data-count-panel-trigger")).toBe(true);
+  expect(el.getAttribute("aria-haspopup")).toBe("dialog");
+}
 
 beforeEach(() => {
   h.footers.clear();
   h.access.mockReset().mockResolvedValue(new Set());
+  h.canReach.mockReset().mockResolvedValue(false);
   h.citations.mockReset().mockResolvedValue(data());
   h.documents.mockReset().mockResolvedValue(documents());
   h.docs.mockReset().mockResolvedValue(new Map([[PUB.pmid, DOCS]]));
@@ -388,6 +412,31 @@ describe("report 24 page", () => {
     expect(query).toBe("type=full_time_faculty&unit=dept%3AN1&unit=center%3AC7&person=abc1001&person=abc1002&pos=first&basis=cy");
   });
 
+  it("related: Downstream reach too, under the who-filters and publication years, only for a viewer who can open it", async () => {
+    const query = { basis: "fy", from: "2021", to: "2023", level: "guideline", unit: ["dept:N1", "inst:WCM"], person: "abc1001", pos: "first" };
+    const closed = await page(query);
+    expect(h.canReach).toHaveBeenCalledWith({ cwid: "sup0001", isSuperuser: true });
+    expect(closed.queryByTestId("policy-citations-related-reach")).toBeNull();
+    cleanup();
+
+    h.canReach.mockResolvedValue(true);
+    const alone = await page(query);
+    // Report 25's flag is off: this is the only related report, and says so.
+    expect(alone.getByTestId("related").textContent).toBe("· Related: Downstream reach (renamed)");
+    const [path, qs] = within(alone.getByTestId("policy-citations-related-reach")).getByRole("link").getAttribute("href")!.split("?");
+    expect(path).toBe("/edit/reports/reach-renamed");
+    // No person type picked is every type on report 27 too; its own defaults (stages T0 and T1) for the rest.
+    expect(qs).toBe("type=any&unit=dept%3AN1&unit=inst%3AWCM&person=abc1001&pos=first&stage=T0&stage=T1&basis=fy&from=2021&to=2023");
+    cleanup();
+
+    vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
+    const both = await page({ ...query, type: "full_time_faculty" });
+    expect(both.getByTestId("related").textContent).toBe("· Related: Patent citations (renamed)· Downstream reach (renamed)");
+    expect(queryOf(within(both.getByTestId("policy-citations-related-reach")).getByRole("link").getAttribute("href")).getAll("type")).toEqual([
+      "full_time_faculty",
+    ]);
+  });
+
   it("tabs: By publication, By citing document, By person, with counts; the rail's two groups", async () => {
     const v = await page();
     const tabs = within(v.getByRole("tablist", { name: "View results by" })).getAllByRole("tab");
@@ -560,8 +609,86 @@ describe("report 24 page", () => {
     const cells = within(row).getAllByRole("cell").slice(4);
     expect(cells.map((c) => c.textContent)).toEqual(["1", "–0", "–0", "4"]);
     expect(cells[1].querySelector(".sr-only")?.textContent).toBe("0");
-    expect(within(row).getByRole("link", { name: "4" }).getAttribute("href")).toContain("person=abc1001");
     expect(within(v.getByTestId("policy-citations-toolbar")).getByLabelText("Search name or CWID")).toBeTruthy();
+  });
+
+  it("By person: a count opens that person's papers in the panel, which keeps the link to the Publications tab", async () => {
+    const fetchMock = stubLists([
+      { kind: "pub", id: "10000001", title: "An example trial of sample care", journal: "Journal of Examples", year: 2021 },
+    ]);
+    const v = await page({ basis: "cy", view: "people", q: "example", page: "1" });
+    const row = v.getByTestId("policy-citations-person-row");
+    // No count is a link away from the page any more.
+    expect(within(row).queryAllByRole("link").map((a) => a.textContent)).toEqual([]);
+    const one = within(row).getByRole("button", { name: "Example Person: 1 paper cited by health authorities" });
+    expectTrigger(one, "1");
+    const four = within(row).getByRole("button", { name: "Example Person: 4 papers cited in reviews" });
+    expectTrigger(four, "4");
+    expect(v.queryByTestId("bibliometrics-panel")).toBeNull();
+
+    fireEvent.click(four);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // The page's filters, that person and that type; not the tab or its search.
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?person=abc1001&level=review&basis=cy&list=papers&page=1`);
+    const panel = v.getByTestId("bibliometrics-panel");
+    expect(within(panel).getByRole("heading").textContent).toBe("Example Person: papers cited in reviews");
+    await waitFor(() => expect(within(panel).getAllByTestId("portfolio-panel-item")).toHaveLength(1));
+    expect(panel.textContent).toContain("An example trial of sample care");
+    expect(panel.textContent).toContain("Journal of Examples, 2021 · PMID 10000001");
+    expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("4 papers");
+    const link = within(panel).getByTestId("bibliometrics-panel-link");
+    expect(link.textContent).toBe("Open in the Publications tab");
+    expect(link.getAttribute("href")).toBe(`${BASE}?person=abc1001&level=review&basis=cy`);
+    expect(four.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("By publication: the number in \"The newest N of M systematic reviews\" opens all M in the panel", async () => {
+    const fetchMock = stubLists([
+      { kind: "doc", id: "6", title: "Sample review 6", href: "https://pubmed.ncbi.nlm.nih.gov/6/", meta: "J Examples · 2024 · PMID 6" },
+    ]);
+    const v = await page({ basis: "cy", level: "review", unit: "dept:N1" });
+    const row = v.getByTestId("policy-citations-pub-row");
+    fireEvent.click(within(row).getByRole("button", { name: "3 citing documents" }));
+    const note = within(row).getByText(/The newest 1 of/);
+    expect(note.textContent).toBe("The newest 1 of 3 systematic reviews.");
+    const count = within(note).getByTestId("policy-citations-reviews-count");
+    expectTrigger(count, "3");
+    fireEvent.click(count);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?unit=dept%3AN1&level=review&basis=cy&list=reviews&pmid=10000001&page=1`);
+    const panel = v.getByTestId("bibliometrics-panel");
+    expect(within(panel).getByRole("heading").textContent).toBe("Systematic reviews citing this paper");
+    expect(panel.textContent).toContain("An example trial of sample care");
+    await waitFor(() => expect(within(panel).getByRole("link", { name: "Sample review 6" })).toBeTruthy());
+    expect(within(panel).getByRole("link", { name: "Sample review 6" }).getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/6/");
+    expect(panel.textContent).toContain("J Examples · 2024 · PMID 6");
+  });
+
+  it("By citing document: the WCM papers number, and the one in \"The first N of M\", open every paper in the panel", async () => {
+    const fetchMock = stubLists();
+    h.citations.mockResolvedValue(data({ pubs: [] }));
+    h.documents.mockResolvedValue(
+      documents({ docs: [{ ...DOC_ROW, pmids: Array.from({ length: 30 }, (_, i) => String(10000001 + i)) }] }),
+    );
+    const v = await page({ basis: "cy", view: "documents", dsort: "papers", page: "2" });
+    const row = v.getByTestId("policy-citations-doc-row");
+    // Closed, the column's number is the one trigger; open, the note's number is another.
+    const [column] = within(row).getAllByTestId("policy-citations-doc-papers");
+    expectTrigger(column, "30");
+    expect(within(row).getAllByTestId("policy-citations-doc-papers")).toHaveLength(1);
+    fireEvent.click(within(row).getByRole("button", { name: "Show WCM papers cited (30)" }));
+    expect(row.textContent).toContain("The first 25 of 30.");
+    const triggers = within(row).getAllByTestId("policy-citations-doc-papers");
+    expect(triggers).toHaveLength(2);
+    for (const t of triggers) expectTrigger(t, "30");
+
+    fireEvent.click(triggers[0]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // The tab's order rides along (it decides nothing here); its page does not.
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?basis=cy&dsort=papers&list=doc-papers&doc=k1&page=1`);
+    expect(within(v.getByTestId("bibliometrics-panel")).getByRole("heading").textContent).toBe("WCM papers cited");
+    // Both numbers are the same list: both read as open.
+    for (const t of triggers) expect(t.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("person card: the name only opens the card; its button adds the person to those ticked and lands on By publication", async () => {

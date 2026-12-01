@@ -6,21 +6,23 @@
  * Type and Issuing body checklists carry the paper counts. In the card, the
  * By publication / By citing document / By person tabs, each with its own
  * search or sort form and pages of `POLICY_PAGE_SIZE`. The export button
- * rides the report header (`aside`), the link to report 25 the back-link row
- * (`related`).
+ * rides the report header (`aside`), the links to reports 25 and 27 the
+ * back-link row (`related`).
  *
  * Filters, search, sort, tab and page are the URL. The only client state is
  * which rows are open, to what, and "copied" (`policy-citations-client.tsx`);
  * what an open row shows is rendered here, for the rows on the page only.
+ * A count of papers or reviews opens its whole list in the count panel
+ * (`bibliometrics-count-panel.tsx`), paged from the download route's `list`.
  *
  * Parser, access scope, loaders, chips and the workbook live in
  * `lib/edit/policy-citations-report.ts`; the download route
  * (`/api/edit/reports/policy-citations`) takes the same query string.
  */
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { Download } from "lucide-react";
 
+import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
   AuthorPills,
@@ -58,6 +60,7 @@ import { Button } from "@/components/ui/button";
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
+import { canViewDownstreamReachReport, parseReachParams, reachQueryString } from "@/lib/edit/downstream-reach-report";
 import {
   isPatentCitationsReportEnabled,
   parsePatentCitationParams,
@@ -99,11 +102,41 @@ import {
   type PolicyCitationParams,
   type PolicySort,
   type PubRow as PubRowData,
+  type WhoParams,
 } from "@/lib/edit/policy-citations-report";
 import { reportMetaFor } from "@/lib/edit/report-meta";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import { StatTabs, type StatTab } from "@/components/edit/reports/stat-tabs";
-import { cn } from "@/lib/utils";
+import { cn, htmlToPlainText } from "@/lib/utils";
+
+/** The download route, which also serves the count panel's lists (`list`). */
+const API = "/api/edit/reports/policy-citations";
+/** A count panel list's URL: the list's name and argument. */
+type ListUrl = (list: Record<string, string>, over?: Partial<PolicyCitationParams>) => string;
+const PAPERS: [string, string] = ["paper", "papers"];
+
+/** Report 27 ("Downstream reach") for the back-link row of reports 24 and 25:
+ *  under the same who-filters and publication years, its own defaults for the
+ *  rest. No person type picked is every type there too (`type=any`); an
+ *  institution rides as `unit=inst:CODE`, which report 27 reads as its
+ *  affiliation filter. null when the viewer may not open it. */
+export async function loadReachRelated(
+  session: AdminReportProps["session"],
+  p: WhoParams,
+): Promise<{ name: string; href: string } | null> {
+  if (!(await canViewDownstreamReachReport(session))) return null;
+  const { name, slug } = await reportMetaFor("27");
+  const query = reachQueryString(parseReachParams(new URLSearchParams()), {
+    types: p.types,
+    units: p.units,
+    people: p.people,
+    positions: p.positions,
+    basis: p.basis,
+    from: p.from,
+    to: p.to,
+  });
+  return { name, href: `/edit/reports/${slug}?${query}` };
+}
 
 /** The Person facet offers this many people (by authority-cited papers). */
 const FACET_PEOPLE = 50;
@@ -341,12 +374,14 @@ function PublicationList({
   docs,
   listed,
   footer,
+  listUrl,
 }: {
   pubs: PubRowData[];
   /** The citing documents of the rows on this page, per PMID. */
   docs: ReadonlyMap<string, CitingDoc[]>;
   listed: readonly Level[];
   footer: PersonFooter;
+  listUrl: ListUrl;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -409,7 +444,22 @@ function PublicationList({
                 })),
                 note: level === "review" && r.review > items.length && (
                   <p className="text-muted-foreground border-apollo-border border-t py-3 text-[13px]">
-                    The newest {items.length.toLocaleString()} of {r.review.toLocaleString()} systematic reviews.
+                    The newest {items.length.toLocaleString()} of{" "}
+                    <PanelCount
+                      n={r.review}
+                      label={`All ${r.review.toLocaleString()} systematic reviews citing this paper`}
+                      testId="policy-citations-reviews-count"
+                      spec={{
+                        key: `reviews-${r.pmid}`,
+                        title: "Systematic reviews citing this paper",
+                        note: htmlToPlainText(r.title),
+                        kind: "items",
+                        n: r.review,
+                        noun: ["systematic review", "systematic reviews"],
+                        url: listUrl({ list: "reviews", pmid: r.pmid }),
+                      }}
+                    />{" "}
+                    systematic reviews.
                   </p>
                 ),
               },
@@ -440,7 +490,25 @@ function PublicationList({
   );
 }
 
-function DocumentList({ docs }: { docs: DocRow[] }) {
+function DocumentList({ docs, listUrl }: { docs: DocRow[]; listUrl: ListUrl }) {
+  /** The WCM papers one row counts: the column's number and the note under its first few. */
+  const papers = (d: DocRow) => (
+    <PanelCount
+      n={d.pmids.length}
+      className=""
+      label={`All ${d.pmids.length.toLocaleString()} WCM papers this document cites`}
+      testId="policy-citations-doc-papers"
+      spec={{
+        key: `doc-papers-${d.key}`,
+        title: "WCM papers cited",
+        note: d.title,
+        kind: "items",
+        n: d.pmids.length,
+        noun: PAPERS,
+        url: listUrl({ list: "doc-papers", doc: d.key }),
+      }}
+    />
+  );
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[720px]" data-testid="policy-citations-documents">
@@ -485,7 +553,7 @@ function DocumentList({ docs }: { docs: DocRow[] }) {
                   ))}
                   {d.pmids.length > d.papers.length && (
                     <li className="text-muted-foreground">
-                      The first {DOC_PAPERS_SHOWN} of {d.pmids.length.toLocaleString()}.
+                      The first {DOC_PAPERS_SHOWN} of {papers(d)}.
                     </li>
                   )}
                 </ul>
@@ -498,7 +566,7 @@ function DocumentList({ docs }: { docs: DocRow[] }) {
               )}
             </span>
             <span className="tabular-nums">{yearRange(d.yearMin, d.yearMax)}</span>
-            <span className="text-right tabular-nums">{d.pmids.length.toLocaleString()}</span>
+            <span className="text-right tabular-nums">{papers(d)}</span>
           </div>
         ))}
       </div>
@@ -509,11 +577,14 @@ function DocumentList({ docs }: { docs: DocRow[] }) {
 function PeopleTable({
   people,
   countHref,
+  listUrl,
   footer,
   bibliometrics,
 }: {
   people: PersonRow[];
+  /** The By publication tab filtered to a person and a type: the panel's own link. */
   countHref: (cwid: string, level: Level) => string;
+  listUrl: ListUrl;
   footer: PersonFooter;
   /** A person's Bibliometrics link, null when the viewer may not open it. */
   bibliometrics: (cwid: string) => string | null;
@@ -550,9 +621,23 @@ function PeopleTable({
               {LEVELS.map((l) => (
                 <td key={l} className={cn(TD, "text-right")}>
                   {r[l] > 0 ? (
-                    <Link href={countHref(r.cwid, l)} className={LINK}>
-                      {r[l].toLocaleString()}
-                    </Link>
+                    <PanelCount
+                      n={r[l]}
+                      className=""
+                      label={`${r.name}: ${r[l].toLocaleString()} ${r[l] === 1 ? "paper" : "papers"} ${headers[l].toLowerCase()}`}
+                      testId={`policy-citations-person-${l}`}
+                      spec={{
+                        key: `person-${r.cwid}-${l}`,
+                        title: `${r.name}: papers ${headers[l].toLowerCase()}`,
+                        note: "",
+                        who: { cwid: r.cwid, name: r.name },
+                        kind: "items",
+                        n: r[l],
+                        noun: PAPERS,
+                        url: listUrl({ list: "papers" }, { people: [r.cwid], levels: [l], sort: "ranked" }),
+                        link: { href: countHref(r.cwid, l), label: "Open in the Publications tab" },
+                      }}
+                    />
                   ) : (
                     <span className="text-muted-foreground/70">
                       <span aria-hidden>–</span>
@@ -576,6 +661,7 @@ function levelPhrase(levels: readonly Level[]): string {
 }
 
 export async function renderPolicyCitationsReport({
+  session,
   searchParams,
   basePath,
 }: AdminReportProps): Promise<ReportRender> {
@@ -584,12 +670,13 @@ export async function renderPolicyCitationsReport({
   const params = parsePolicyCitationParams(toSearchParams(searchParams));
   const { view } = params;
   const offset = (params.page - 1) * POLICY_PAGE_SIZE;
-  const [facets, data, documents, patents] = await Promise.all([
+  const [facets, data, documents, patents, reach] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadPolicyCitations(params, view === "publications" ? POLICY_PAGE_SIZE : 0, offset),
     loadPolicyDocuments(params),
     // Report 25, for the link beside "All reports": only while its flag is on.
     isPatentCitationsReportEnabled() ? reportMetaFor("25") : null,
+    loadReachRelated(session, params),
   ]);
   const people = data.people.slice(offset, offset + POLICY_PAGE_SIZE);
   const [docs, names, mayOpenBibliometrics] = await Promise.all([
@@ -613,6 +700,9 @@ export async function renderPolicyCitationsReport({
   const chips = policyCitationChips(params, labels, names);
   const href = (q: string) => `${basePath}?${q}`;
   const qs = (over: Partial<PolicyCitationParams> = {}) => href(policyCitationQueryString(params, over));
+  // A list is the filters, not the tab, its search or its page; the panel adds `&page=N`.
+  const listUrl: ListUrl = (list, over = {}) =>
+    `${API}?${policyCitationQueryString(params, { view: "publications", q: "", ...over })}&${new URLSearchParams(list)}`;
   const bibliometrics = (cwid: string) => (mayOpenBibliometrics.has(cwid) ? bibliometricsHref(cwid) : null);
   // The card's button adds the person to whoever is already ticked (papers by
   // any of them) and lands on By publication; a search typed on another tab is dropped.
@@ -670,15 +760,20 @@ export async function renderPolicyCitationsReport({
 
   return {
     // The who-filters both reports share ride along; report 25 keeps its own defaults for the rest.
-    related: patents && (
-      <RelatedReport
-        name={patents.name}
-        href={`/edit/reports/${patents.slug}?${patentCitationQueryString(
-          parsePatentCitationParams(new URLSearchParams()),
-          { types: params.types, units: params.units, people: params.people, positions: params.positions },
-        )}`}
-        testId="policy-citations-related"
-      />
+    related: (
+      <>
+        {patents && (
+          <RelatedReport
+            name={patents.name}
+            href={`/edit/reports/${patents.slug}?${patentCitationQueryString(
+              parsePatentCitationParams(new URLSearchParams()),
+              { types: params.types, units: params.units, people: params.people, positions: params.positions },
+            )}`}
+            testId="policy-citations-related"
+          />
+        )}
+        {reach && <RelatedReport {...reach} also={patents !== null} testId="policy-citations-related-reach" />}
+      </>
     ),
     subtitle: (
       <p className="text-muted-foreground text-sm" data-testid="policy-citations-subtitle">
@@ -711,6 +806,8 @@ export async function renderPolicyCitationsReport({
       </>
     ),
     main: (
+      // Any change to the URL closes an open list: it counted the old filters.
+      <CountPanelProvider query={policyCitationQueryString(params, { page: params.page })} articles={{}}>
       <ReportLayout rail={rail}>
         <div className="flex min-w-0 flex-col gap-4 text-sm">
           <div className="lg:hidden">
@@ -748,7 +845,7 @@ export async function renderPolicyCitationsReport({
                     <SortSelect<PolicySort> name="sort" value={params.sort} options={SORT_LABEL} />
                   </>,
                 )}
-                <PublicationList pubs={data.pubs} docs={docs} listed={listed} footer={personFooter} />
+                <PublicationList pubs={data.pubs} docs={docs} listed={listed} footer={personFooter} listUrl={listUrl} />
                 {data.pubMatched === 0 && (
                   <p className="text-muted-foreground px-4 pt-3 text-[13px]">
                     {params.q
@@ -770,7 +867,7 @@ export async function renderPolicyCitationsReport({
                     <SortSelect<DocSort> name="dsort" value={params.docSort} options={DOC_SORT_LABEL} />
                   </>,
                 )}
-                <DocumentList docs={documents.docs} />
+                <DocumentList docs={documents.docs} listUrl={listUrl} />
                 {documents.docTotal === 0 && (
                   <p className="text-muted-foreground px-4 pt-3 text-[13px]">
                     No citing documents match. Tick health authority, clinical guideline or consensus
@@ -790,6 +887,7 @@ export async function renderPolicyCitationsReport({
                   countHref={(cwid, level) =>
                     qs({ view: "publications", sort: "ranked", q: "", people: [cwid], levels: [level] })
                   }
+                  listUrl={listUrl}
                   footer={personFooter}
                   bibliometrics={bibliometrics}
                 />
@@ -809,12 +907,13 @@ export async function renderPolicyCitationsReport({
             per paper, however many journals printed it. Type chooses which publications, citing
             documents and people are listed; the counts beside each type and issuing body cover every
             type. By person counts are papers,
-            and each links to the By publication view filtered to that person; the spreadsheet lists
-            everyone. Showing at most {REVIEWS_SHOWN} systematic reviews per paper. Sources: PubMed, NIH
+            and each opens that person&rsquo;s papers, with a link to the By publication view filtered to
+            that person; the spreadsheet lists everyone. Showing at most {REVIEWS_SHOWN} systematic reviews per paper. Sources: PubMed, NIH
             iCite and NCBI Bookshelf.
           </p>
         </div>
       </ReportLayout>
+      </CountPanelProvider>
     ),
   };
 }

@@ -26,6 +26,8 @@ vi.mock("@/lib/db", () => ({
       topic: { findMany: vi.fn(async () => []) },
       suppression: { findMany: vi.fn(async () => []) },
       publicationAuthor: { findMany: vi.fn(async () => []) },
+      // The sister reports' names (the page's related links): no row, so the defaults.
+      reportMeta: { findMany: vi.fn(async () => []) },
     },
     write: {},
   },

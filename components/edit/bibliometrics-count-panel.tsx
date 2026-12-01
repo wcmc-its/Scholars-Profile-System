@@ -18,6 +18,8 @@
  * Report 26 (Translational portfolio) uses the same panel for its counts: the
  * `items` kind lists papers, grants or trials, handed over whole (a scholar's
  * own grants) or loaded a page at a time from `url` (the report's items route).
+ * Reports 24 and 25 (the citation reports) page their lists the same way, in
+ * their own rows (`CitationItemRow`: a paper, or a citing document or invention).
  */
 "use client";
 
@@ -47,6 +49,7 @@ import {
   type ImpactKey,
   type PanelSort,
 } from "@/lib/edit/bibliometrics";
+import type { CitationItemRow } from "@/lib/edit/policy-citations-report";
 import type { PortfolioItemRow } from "@/lib/edit/translational-portfolio-report";
 import { htmlToPlainText, sanitizePubTitle } from "@/lib/utils";
 
@@ -65,6 +68,7 @@ const TAG = "bg-apollo-surface-2 text-apollo-ink rounded px-1.5 py-px text-[11px
 
 export type PanelLink = { href: string; label: string };
 type PanelArticle = BibliometricsStagePaper & { nihCitations?: number | null };
+type ItemRow = PortfolioItemRow | CitationItemRow;
 
 /** What one count opens. `key` names the count, so the open one is marked. */
 export type PanelSpec = {
@@ -98,7 +102,7 @@ export type PanelSpec = {
       n: number;
       noun: [string, string];
       /** Every row, when the page already holds them … */
-      rows?: PortfolioItemRow[];
+      rows?: ItemRow[];
       /** … else the route that serves them a page at a time (`&page=N`). */
       url?: string;
       link?: PanelLink | null;
@@ -782,7 +786,7 @@ function InventionsList({
   );
 }
 
-type ItemsState = { rows: PortfolioItemRow[]; total: number; page: number; done: boolean; failed: boolean; loading: boolean };
+type ItemsState = { rows: ItemRow[]; total: number; page: number; done: boolean; failed: boolean; loading: boolean };
 
 /** Report 26's lists: rows handed over whole are paged here; a `url` list
  *  loads `&page=N` from the server as the reader scrolls. */
@@ -801,7 +805,7 @@ function ItemsList({ spec }: { spec: Extract<PanelSpec, { kind: "items" }> }) {
       fetch(`${spec.url}&page=${page}`, { signal: c.signal })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
         // A short page is the last, whatever `total` says (the nightly counts can run ahead of the rows).
-        .then((d: { rows: PortfolioItemRow[]; total: number; pageSize: number }) =>
+        .then((d: { rows: ItemRow[]; total: number; pageSize: number }) =>
           setState((s) => ({
             rows: page > 1 ? [...s.rows, ...d.rows] : d.rows,
             total: d.total,
@@ -848,7 +852,22 @@ function ItemsList({ spec }: { spec: Extract<PanelSpec, { kind: "items" }> }) {
   );
 }
 
-function ItemLine({ row }: { row: PortfolioItemRow }) {
+function ItemLine({ row }: { row: ItemRow }) {
+  // Reports 24 and 25: a paper with no stage line, or a citing document or invention.
+  if (row.kind === "pub") return <ArticleLine p={{ pmid: row.id, title: row.title, journal: row.journal, year: row.year }} />;
+  if (row.kind === "doc")
+    return (
+      <>
+        {row.href ? (
+          <a href={row.href} target="_blank" rel="noopener noreferrer" className={`${LINK} font-medium`}>
+            {row.title}
+          </a>
+        ) : (
+          <span className="font-medium">{row.title}</span>
+        )}
+        <div className="text-apollo-ink-2 text-[13px]">{row.meta}</div>
+      </>
+    );
   if (row.kind === "paper")
     return (
       <>

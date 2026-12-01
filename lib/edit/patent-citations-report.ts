@@ -37,6 +37,7 @@ import {
   canViewPolicyCitationsReport,
   loadViewerUnits,
   loadPublicationDetails,
+  newestFirst,
   policyScopeSql,
   pubYearCriteria,
   pubYearSql,
@@ -46,6 +47,7 @@ import {
   whoCriteria,
   yearSpan,
   yearWindow,
+  type CitationItemPage,
   type PolicyChip,
   type PubDetails,
   type WhoParams,
@@ -648,9 +650,10 @@ export type PubInventions = {
 export async function loadCitingInventions(
   p: PatentCitationParams,
   pmids: readonly string[],
+  shown = INVENTIONS_SHOWN,
 ): Promise<Map<string, PubInventions>> {
   if (pmids.length === 0) return new Map();
-  return citingInventionsOf(scopedPubsSql(p, pmids), patentSql(p), INVENTIONS_SHOWN);
+  return citingInventionsOf(scopedPubsSql(p, pmids), patentSql(p), shown);
 }
 
 /** Every citing invention of exactly these publications, under no who-filter
@@ -754,11 +757,23 @@ export async function withInventionDetails(
   opts: { papers: boolean },
 ): Promise<InventionRow[]> {
   if (rows.length === 0) return [];
-  type Paper = { pmid: string; title: string; journal: string | null; year: number | null };
-  const [docs, pairs] = await Promise.all([
+  const [docs, byKey] = await Promise.all([
     loadPatentDocs(rows.map((r) => r.docId)),
-    opts.papers
-      ? db.read.$queryRaw<(Paper & { dedup_key: string })[]>`
+    opts.papers ? loadInventionPapers(p, rows.map((r) => r.key)) : new Map<string, InventionPaper[]>(),
+  ]);
+  return rows.map((r) => ({
+    ...NO_DOC,
+    ...docs.get(r.docId),
+    ...r,
+    shown: (byKey.get(r.key) ?? []).slice(0, INVENTION_PAPERS_SHOWN),
+  }));
+}
+
+type InventionPaper = InventionRow["shown"][number];
+
+/** The papers in scope each of these inventions cites, newest first. */
+async function loadInventionPapers(p: PatentCitationParams, keys: readonly string[]): Promise<Map<string, InventionPaper[]>> {
+  const pairs = await db.read.$queryRaw<(InventionPaper & { dedup_key: string })[]>`
       SELECT STRAIGHT_JOIN d.dedup_key, p.pmid, MAX(p.year) AS year, MAX(p.title) AS title, MAX(p.journal) AS journal
         FROM citing_document d
         JOIN publication_citing_document l ON l.citing_document_id = d.id
@@ -766,27 +781,92 @@ export async function withInventionDetails(
         JOIN publication_author pa ON pa.pmid = p.pmid
         JOIN scholar s ON s.cwid = pa.cwid
        WHERE d.level = 'patent'
-         AND d.dedup_key IN (${Prisma.join(rows.map((r) => r.key))})
+         AND d.dedup_key IN (${Prisma.join([...keys])})
          ${patentSql(p)}
          AND ${policyScopeSql(p)}
          ${pubYearSql(p)}
-       GROUP BY d.dedup_key, p.pmid`
-      : [],
-  ]);
-  const byKey = new Map<string, Paper[]>();
+       GROUP BY d.dedup_key, p.pmid`;
+  const byKey = new Map<string, InventionPaper[]>();
   for (const { dedup_key, ...r } of pairs) {
     const list = byKey.get(dedup_key) ?? [];
     byKey.set(dedup_key, list);
     list.push({ ...r, year: num(r.year) });
   }
-  return rows.map((r) => ({
-    ...NO_DOC,
-    ...docs.get(r.docId),
-    ...r,
-    shown: (byKey.get(r.key) ?? [])
-      .sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.pmid.localeCompare(b.pmid))
-      .slice(0, INVENTION_PAPERS_SHOWN),
-  }));
+  for (const list of byKey.values()) list.sort(newestFirst);
+  return byKey;
+}
+
+// ---------------------------------------------------------------------------
+// The count panel's lists
+// ---------------------------------------------------------------------------
+
+/** `list` on the download route: which list a count on the page opens.
+ *  `papers` and `inventions` are the By publication and By invention listings
+ *  under the URL's filters (a By person count names its person there);
+ *  `pub-inventions` every invention citing one paper (`pmid`);
+ *  `invention-papers` the papers in scope one invention cites (`inv`, its key). */
+export type PatentList =
+  | { list: "papers" }
+  | { list: "inventions" }
+  | { list: "pub-inventions"; pmid: string }
+  | { list: "invention-papers"; inv: string };
+
+/** null: no such list, or its argument is missing or malformed. */
+export function parsePatentList(sp: URLSearchParams): PatentList | null {
+  const list = sp.get("list");
+  const pmid = sp.get("pmid") ?? "";
+  const inv = sp.get("inv") ?? "";
+  if (list === "papers" || list === "inventions") return { list };
+  if (list === "pub-inventions" && /^\d{1,16}$/.test(pmid)) return { list, pmid };
+  if (list === "invention-papers" && inv !== "" && inv.length <= 255) return { list, inv };
+  return null;
+}
+
+/** One page (`p.page`) of a list, under the page's own filters and loaders,
+ *  so a list is what its count counted. Papers and patents only: no person
+ *  is named in a row. */
+export async function loadPatentList(p: PatentCitationParams, want: PatentList): Promise<CitationItemPage> {
+  const pageSize = PATENT_PAGE_SIZE;
+  const onPage = <T,>(rows: readonly T[]) => rows.slice((p.page - 1) * pageSize, p.page * pageSize);
+  const inventionMeta = (d: PatentDoc & { year: number | null; application: boolean; docs: number }) =>
+    [patentHolder(d), patentYearLabel(d.year, d.application), d.number, relatedPatentsLabel(d.docs)];
+  const doc = (key: string, d: { title: string; url: string }, meta: (string | false)[]) =>
+    ({ kind: "doc", id: key, title: d.title, href: d.url || null, meta: meta.filter(Boolean).join(" · ") }) as const;
+  if (want.list === "papers") {
+    const listed = sortPatentPublications(await loadPatentPublicationCounts(p, { latest: p.sort === "recent" }), p.sort);
+    const rows = onPage(listed);
+    const pubs = await loadPublicationDetails(rows.map((r) => r.pmid));
+    return {
+      total: listed.length,
+      pageSize,
+      rows: rows.map((r) => ({
+        kind: "pub",
+        id: r.pmid,
+        title: pubs.get(r.pmid)?.title ?? "",
+        journal: pubs.get(r.pmid)?.journal ?? null,
+        year: r.year,
+      })),
+    };
+  }
+  if (want.list === "inventions") {
+    const listed = sortInventions(await loadInventionCounts(p), p.inventionSort);
+    const rows = await withInventionDetails(p, onPage(listed), { papers: false });
+    return { total: listed.length, pageSize, rows: rows.map((d) => doc(d.key, d, inventionMeta({ ...d, id: d.docId }))) };
+  }
+  if (want.list === "pub-inventions") {
+    const all = (await loadCitingInventions(p, [want.pmid], Number.POSITIVE_INFINITY)).get(want.pmid)?.shown ?? [];
+    return {
+      total: all.length,
+      pageSize,
+      rows: onPage(all).map((d) => doc(d.key, d, [...inventionMeta(d), WHERE_CITED_LABEL[d.where]])),
+    };
+  }
+  const papers = (await loadInventionPapers(p, [want.inv])).get(want.inv) ?? [];
+  return {
+    total: papers.length,
+    pageSize,
+    rows: onPage(papers).map((r) => ({ kind: "pub", id: r.pmid, title: r.title, journal: r.journal, year: r.year })),
+  };
 }
 
 // ---------------------------------------------------------------------------

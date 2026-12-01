@@ -508,6 +508,118 @@ describe("access: open to every unit, landing on your own", () => {
     expect((await sheet("basis=cy")).rows).toBe(people.n + 1);
   });
 
+  it("the route's lists: the same gate and filters, one page of rows as JSON, and a 400 for a list it does not have", async () => {
+    const get = (qs: string) => GET(new Request(`http://localhost/api/edit/reports/patent-citations?${qs}`));
+    h.session.mockResolvedValue(null);
+    expect((await get("list=papers")).status).toBe(401);
+    h.session.mockResolvedValue(ADMIN);
+    expect((await get("list=papers")).status).toBe(403);
+    vi.stubEnv("PATENT_CITATIONS_REPORT", "off");
+    h.session.mockResolvedValue(SUPER);
+    expect((await get("list=papers")).status).toBe(404);
+    vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
+    for (const bad of ["list=people", "list=", "list=pub-inventions", "list=pub-inventions&pmid=1%3Bx", "list=invention-papers"]) {
+      expect((await get(bad)).status, bad).toBe(400);
+    }
+    expect(h.queryRaw).not.toHaveBeenCalled();
+
+    const doc = (id: number) => ({
+      id,
+      title: `Example composition ${id}`,
+      url: `https://patents.google.com/patent/US900000${id}B2/en`,
+      external_id: `us-900000${id}-b2`,
+      details: { kind: "grant", assignees: ["Example Biotech, Inc."], inventors: [] },
+    });
+    h.queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
+      const text = strings.join("?");
+      // One person's papers, off the rollup.
+      if (text.includes("MAX(p.patent_family_count) AS inventions")) {
+        return [
+          { pmid: "111", year: 2001, inventions: 2, latest: null },
+          { pmid: "222", year: 2010, inventions: 5, latest: null },
+        ];
+      }
+      if (text.includes("p.journal_abbrev")) {
+        return ["111", "222"].map((pmid) => ({ pmid, title: `Paper ${pmid}`, journal: "Journal of Examples", journal_abbrev: null, doi: null, cwid: "abc1001", preferred_name: "Example Person", role_category: null, is_first: 1, is_last: 0 }));
+      }
+      // Every invention citing one paper: more than a row shows.
+      if (text.includes("GROUP BY ok.pmid, d.dedup_key")) {
+        return Array.from({ length: INVENTIONS_SHOWN + 5 }, (_, i) => ({ pmid: "111", dedup_key: `k${i}`, docs: 1, rep: rep(false, 2000 + i, i + 1), latest: 2000 + i, front: 1, body: 0 }));
+      }
+      // The By invention listing.
+      if (text.includes("GROUP BY d.dedup_key") && text.includes("MIN(")) {
+        return [
+          { dedup_key: "15000001", papers: 1, docs: 2, rep: rep(false, 2015, 7) },
+          { dedup_key: "15000002", papers: 3, docs: 1, rep: rep(true, 2022, 8) },
+        ];
+      }
+      if (text.includes("GROUP BY d.dedup_key, p.pmid")) {
+        return [
+          { dedup_key: "15000001", pmid: "111", year: 2001, title: "Paper 111", journal: "Journal of Examples" },
+          { dedup_key: "15000001", pmid: "222", year: 2010, title: "Paper 222", journal: null },
+        ];
+      }
+      if (text.includes("d.external_id, d.details")) return Array.from({ length: 30 }, (_, i) => doc(i + 1));
+      return [];
+    });
+    const json = async (qs: string) => {
+      h.queryRaw.mockClear();
+      const res = await get(qs);
+      expect(res.status, qs).toBe(200);
+      expect(res.headers.get("content-type"), qs).toContain("application/json");
+      expect(res.headers.get("cache-control"), qs).toBe("no-store");
+      return (await res.json()) as { total: number; pageSize: number; rows: Record<string, unknown>[] };
+    };
+
+    // A By person count: that person's papers under the URL's filters, in the tab's order.
+    const papers = await json("unit=dept:N2&person=abc1001&list=papers");
+    expect(papers).toEqual({
+      total: 2,
+      pageSize: 50,
+      rows: [
+        { kind: "pub", id: "222", title: "Paper 222", journal: "Journal of Examples", year: 2010 },
+        { kind: "pub", id: "111", title: "Paper 111", journal: "Journal of Examples", year: 2001 },
+      ],
+    });
+    expect(call(0).values).toEqual(expect.arrayContaining(["N2", "abc1001"]));
+    // No row names a person, and the viewer is in no query.
+    expect(JSON.stringify(papers)).not.toMatch(/abc1001|Example Person/);
+    expect((await json("person=abc1001&list=papers&page=2")).rows).toEqual([]);
+
+    // A By person count: the inventions citing that person's papers, newest first as asked.
+    const inventions = await json("person=abc1001&cfrom=2015&isort=recent&list=inventions");
+    expect(inventions.total).toBe(2);
+    expect(inventions.rows).toEqual([
+      { kind: "doc", id: "15000002", title: "Example composition 8", href: "https://patents.google.com/patent/US9000008B2/en", meta: expect.stringContaining("application published 2022") },
+      { kind: "doc", id: "15000001", title: "Example composition 7", href: "https://patents.google.com/patent/US9000007B2/en", meta: expect.stringMatching(/^Example Biotech, Inc\. · granted 2015 · .+ · and 1 related patent$/) },
+    ]);
+    expect(call(0).values).toEqual(expect.arrayContaining(["abc1001", 2015]));
+    // The patent facts only: the papers each cites are not read.
+    expect(calls().some((c) => c.text.includes("GROUP BY d.dedup_key, p.pmid"))).toBe(false);
+
+    // "The newest 20 of M": all M, past what the row shows, newest first, a page at a time.
+    const cited = await json("unit=dept:N2&where=front&list=pub-inventions&pmid=111");
+    expect(cited.total).toBe(INVENTIONS_SHOWN + 5);
+    expect(cited.rows).toHaveLength(INVENTIONS_SHOWN + 5);
+    expect(cited.rows[0]).toMatchObject({ kind: "doc", id: `k${INVENTIONS_SHOWN + 4}`, meta: expect.stringContaining("cited on the front page") });
+    expect(call(0).values).toEqual(expect.arrayContaining(["111", "N2", "front"]));
+    expect(call(0).text).toContain("EXISTS (SELECT 1 FROM publication_author pa");
+
+    // The papers one invention cites, under the who-filter, newest first.
+    const ofInvention = await json("unit=dept:N2&list=invention-papers&inv=15000001");
+    expect(ofInvention).toEqual({
+      total: 2,
+      pageSize: 50,
+      rows: [
+        { kind: "pub", id: "222", title: "Paper 222", journal: null, year: 2010 },
+        { kind: "pub", id: "111", title: "Paper 111", journal: "Journal of Examples", year: 2001 },
+      ],
+    });
+    expect(calls()).toHaveLength(1);
+    expect(call(0).values).toEqual(expect.arrayContaining(["15000001", "N2"]));
+    expect((await json("list=invention-papers&inv=nope")).total).toBe(0);
+  });
+
   it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", async () => {
     const p = filtered("cfrom=2015&cto=2020&assignee=Example+Biotech&where=front&from=2001");
     const chips = patentCitationChips(p, new Map([["div:N5", "Division of Examples"]]));

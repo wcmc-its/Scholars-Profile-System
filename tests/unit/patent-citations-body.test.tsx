@@ -10,7 +10,7 @@
  * their SQL and scoping are `patent-citations-report.test.ts`. Fixture
  * people, papers, patents and assignees are invented.
  */
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   inventions: vi.fn(),
   personInventions: vi.fn(),
   access: vi.fn(),
+  canReach: vi.fn(),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -33,7 +34,14 @@ vi.mock("@/lib/api/data-quality", () => ({
 }));
 vi.mock("@/lib/edit/report-meta", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/report-meta")>()),
-  reportMetaFor: async (key: string) => ({ key, slug: "policy-renamed", name: "Guideline and policy citations (renamed)" }),
+  reportMetaFor: async (key: string) =>
+    key === "27"
+      ? { key, slug: "reach-renamed", name: "Downstream reach (renamed)" }
+      : { key, slug: "policy-renamed", name: "Guideline and policy citations (renamed)" },
+}));
+vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
+  ...(await actual<typeof import("@/lib/edit/downstream-reach-report")>()),
+  canViewDownstreamReachReport: h.canReach,
 }));
 vi.mock("@/lib/edit/patent-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/patent-citations-report")>()),
@@ -76,6 +84,7 @@ import type { AdminReportProps } from "@/lib/edit/report-registry";
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const BASE = "/edit/reports/patent-citations";
@@ -186,10 +195,25 @@ function footerOf(cwid: string) {
   );
 }
 const queryOf = (href: string | null) => new URLSearchParams(href!.split("?")[1] ?? "");
+const API = "/api/edit/reports/patent-citations";
+/** The route the count panel pages its lists from, answering with these rows. */
+function stubLists(rows: object[] = []) {
+  const fetchMock = vi.fn(async (_url: string) => ({ ok: true, json: async () => ({ rows, total: rows.length, pageSize: 50 }) }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+/** A count that opens its list in the panel, not a link and not plain text. */
+function expectTrigger(el: HTMLElement, text: string) {
+  expect(el.tagName).toBe("BUTTON");
+  expect(el.textContent).toBe(text);
+  expect(el.hasAttribute("data-count-panel-trigger")).toBe(true);
+  expect(el.getAttribute("aria-haspopup")).toBe("dialog");
+}
 
 beforeEach(() => {
   h.footers.clear();
   h.access.mockReset().mockResolvedValue(new Set());
+  h.canReach.mockReset().mockResolvedValue(false);
   vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
   h.citations.mockReset().mockResolvedValue(data());
   h.pubs.mockReset().mockResolvedValue([PUB]);
@@ -432,7 +456,7 @@ describe("report 25 page", () => {
     expect(v.getByTestId("patent-citations-pager").textContent).toContain("1–50 of 70");
   });
 
-  it("By person: papers cited and citing inventions per person, the CWID in mono, the papers linked to that person", async () => {
+  it("By person: papers cited and citing inventions per person, the CWID in mono", async () => {
     const v = await page({ basis: "cy", view: "people" });
     expect(h.personInventions.mock.calls[0][1]).toEqual(["abc1001"]);
     const row = v.getByTestId("patent-citations-person-row");
@@ -445,8 +469,116 @@ describe("report 25 page", () => {
       "57",
     ]);
     expect(within(row).getByText("abc1001").className).toContain("font-mono");
-    expect(within(row).getByRole("link", { name: "12" }).getAttribute("href")).toBe(`${BASE}?person=abc1001&basis=cy`);
     expect(within(v.getByTestId("patent-citations-toolbar")).getByLabelText("Search name or CWID")).toBeTruthy();
+  });
+
+  it("By person: each count opens that person's list in the panel, which links to the tab filtered to them", async () => {
+    const fetchMock = stubLists([
+      { kind: "doc", id: "15000001", title: "Example composition 1", href: "https://patents.google.com/patent/US90000001B2/en", meta: "Example Biotech, Inc. · granted 2019 · US90000001B2" },
+    ]);
+    const v = await page({ basis: "cy", view: "people", unit: "dept:N1", cfrom: "2015", q: "example" });
+    const row = v.getByTestId("patent-citations-person-row");
+    // Neither count is a link away from the page, and neither is plain text.
+    expect(within(row).queryAllByRole("link")).toEqual([]);
+    const papers = within(row).getByRole("button", { name: "Example Person: 12 papers cited in a patent" });
+    expectTrigger(papers, "12");
+    const inventions = within(row).getByRole("button", { name: "Example Person: 57 citing inventions" });
+    expectTrigger(inventions, "57");
+
+    fireEvent.click(inventions);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // The page's who, year and patent filters and that person; not the tab or its search.
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&isort=recent&list=inventions&page=1`);
+    let panel = v.getByTestId("bibliometrics-panel");
+    expect(within(panel).getByRole("heading").textContent).toBe("Example Person: citing inventions");
+    await waitFor(() => expect(within(panel).getAllByTestId("portfolio-panel-item")).toHaveLength(1));
+    const patent = within(panel).getByRole("link", { name: "Example composition 1" });
+    expect(patent.getAttribute("href")).toBe("https://patents.google.com/patent/US90000001B2/en");
+    expect(panel.textContent).toContain("Example Biotech, Inc. · granted 2019 · US90000001B2");
+    expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("57 citing inventions");
+    const tab = within(panel).getByTestId("bibliometrics-panel-link");
+    expect(tab.textContent).toBe("Open in the Inventions tab");
+    expect(tab.getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&view=inventions&isort=recent`);
+
+    // The other count replaces the list.
+    fireEvent.click(papers);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe(`${API}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&list=papers&page=1`);
+    panel = v.getByTestId("bibliometrics-panel");
+    expect(within(panel).getByRole("heading").textContent).toBe("Example Person: papers cited in a patent");
+    const link = within(panel).getByTestId("bibliometrics-panel-link");
+    expect(link.textContent).toBe("Open in the Publications tab");
+    expect(link.getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015`);
+    expect(inventions.getAttribute("aria-expanded")).toBe("false");
+    expect(papers.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("a publication row: the Inventions number, and the one in \"The newest N of M\", open every citing invention in the panel", async () => {
+    const fetchMock = stubLists();
+    const v = await page({ basis: "cy", where: "front" });
+    const row = v.getByTestId("patent-citations-pub-row");
+    expect(within(row).getAllByTestId("patent-citations-pub-inventions")).toHaveLength(1);
+    expectTrigger(within(row).getByTestId("patent-citations-pub-inventions"), "31");
+    fireEvent.click(within(row).getByRole("button", { name: "31 citing inventions" }));
+    const triggers = within(row).getAllByTestId("patent-citations-pub-inventions");
+    expect(triggers).toHaveLength(2);
+    expectTrigger(triggers[1], "31");
+    expect(triggers[1].parentElement!.textContent).toBe("The newest 3 of 31 citing inventions.");
+
+    fireEvent.click(triggers[1]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?where=front&basis=cy&list=pub-inventions&pmid=10000001&page=1`);
+    const panel = v.getByTestId("bibliometrics-panel");
+    expect(within(panel).getByRole("heading").textContent).toBe("Inventions citing this paper");
+    expect(panel.textContent).toContain("An example study of sample binding");
+  });
+
+  it("By invention: the WCM papers number, and the one in \"The newest N of M\", open every paper in the panel", async () => {
+    const fetchMock = stubLists([
+      { kind: "pub", id: "10000001", title: "An example study of sample binding", journal: "Journal of Examples", year: 2004 },
+    ]);
+    const v = await page({ basis: "cy", view: "inventions", page: "2" });
+    const row = v.getByTestId("patent-citations-invention-row");
+    expect(within(row).getAllByTestId("patent-citations-invention-papers")).toHaveLength(1);
+    expectTrigger(within(row).getByTestId("patent-citations-invention-papers"), "40");
+    fireEvent.click(within(row).getByRole("button", { name: "Show WCM papers cited (40)" }));
+    const triggers = within(row).getAllByTestId("patent-citations-invention-papers");
+    expect(triggers).toHaveLength(2);
+    expectTrigger(triggers[1], "40");
+
+    fireEvent.click(triggers[0]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // Not the tab's page: the panel pages its own list.
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?basis=cy&list=invention-papers&inv=15000001&page=1`);
+    const panel = v.getByTestId("bibliometrics-panel");
+    expect(within(panel).getByRole("heading").textContent).toBe("WCM papers cited");
+    await waitFor(() => expect(panel.textContent).toContain("Journal of Examples, 2004 · PMID 10000001"));
+    expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("40 papers");
+  });
+
+  it("related: Downstream reach after report 24, under the who-filters and publication years, only for a viewer who can open it", async () => {
+    const query = { basis: "cy", from: "2001", cfrom: "2015", unit: "dept:N1", type: "full_time_faculty", person: "abc1001", pos: "last" };
+    const closed = await page(query);
+    expect(h.canReach).toHaveBeenCalledWith({ cwid: "sup0001", isSuperuser: true });
+    expect(closed.queryByTestId("patent-citations-related-reach")).toBeNull();
+    cleanup();
+
+    h.canReach.mockResolvedValue(true);
+    const v = await page(query);
+    expect(v.getByTestId("related").textContent).toBe(
+      "· Related: Guideline and policy citations (renamed)· Downstream reach (renamed)",
+    );
+    const [path, qs] = within(v.getByTestId("patent-citations-related-reach")).getByRole("link").getAttribute("href")!.split("?");
+    expect(path).toBe("/edit/reports/reach-renamed");
+    // Report 27's own defaults (stages T0 and T1) for the rest; the patent filters stay behind.
+    expect(qs).toBe("type=full_time_faculty&unit=dept%3AN1&person=abc1001&pos=last&stage=T0&stage=T1&basis=cy&from=2001");
+    cleanup();
+
+    // Any publication year here is any year there, and no person type is every type.
+    const open = await page({ basis: "cy" });
+    expect(within(open.getByTestId("patent-citations-related-reach")).getByRole("link").getAttribute("href")).toBe(
+      "/edit/reports/reach-renamed?type=any&stage=T0&stage=T1&basis=cy",
+    );
   });
 
   it("nothing matches: says so, by search or by filter", async () => {

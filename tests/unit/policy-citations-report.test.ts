@@ -571,6 +571,93 @@ describe("access: open to every unit, landing on your own", () => {
     for (const n of [0, 1]) expect(call(n).text).not.toMatch(/1 = 0|dept_code|div_code/);
   });
 
+  it("the route's lists: the same gate and filters, one page of rows as JSON, and a 400 for a list it does not have", async () => {
+    const get = (qs: string) => GET(new Request(`http://localhost/api/edit/reports/policy-citations?${qs}`));
+    h.session.mockResolvedValue(null);
+    expect((await get("list=papers")).status).toBe(401);
+    h.session.mockResolvedValue(ADMIN);
+    expect((await get("list=papers")).status).toBe(403);
+    h.session.mockResolvedValue(SUPER);
+    for (const bad of ["list=people", "list=", "list=reviews", "list=reviews&pmid=1%3Bx", "list=doc-papers"]) {
+      expect((await get(bad)).status, bad).toBe(400);
+    }
+    expect(h.queryRaw).not.toHaveBeenCalled();
+
+    const json = async (qs: string, ...results: unknown[][]) => {
+      h.queryRaw.mockReset();
+      for (const r of results) h.queryRaw.mockResolvedValueOnce(r);
+      h.queryRaw.mockResolvedValue([]);
+      const res = await get(qs);
+      expect(res.status, qs).toBe(200);
+      expect(res.headers.get("content-type"), qs).toContain("application/json");
+      expect(res.headers.get("cache-control"), qs).toBe("no-store");
+      return (await res.json()) as { total: number; pageSize: number; rows: Record<string, unknown>[] };
+    };
+    const author = (pmid: string) => ({ pmid, title: `Paper ${pmid}`, journal: "Journal of Examples", journal_abbrev: null, doi: null, cwid: "abc1001", preferred_name: "Example Person", role_category: null, is_first: 1, is_last: 0 });
+
+    // A By person count: that person's papers cited at that type, in the ranked order.
+    const papers = await json(
+      "unit=dept:N2&person=abc1001&level=guideline&list=papers",
+      [
+        { pmid: "111", year: 2021, latest: 2024, authority: 0, guideline: 1, consensus: 0, review: 2 },
+        { pmid: "222", year: 2019, latest: 2023, authority: 0, guideline: 0, consensus: 0, review: 1 },
+        { pmid: "333", year: 2018, latest: 2023, authority: 1, guideline: 3, consensus: 0, review: 0 },
+      ],
+      [author("111"), author("333")],
+    );
+    expect(papers).toEqual({
+      total: 2,
+      pageSize: 50,
+      rows: [
+        { kind: "pub", id: "333", title: "Paper 333", journal: "Journal of Examples", year: 2018 },
+        { kind: "pub", id: "111", title: "Paper 111", journal: "Journal of Examples", year: 2021 },
+      ],
+    });
+    expect(h.queryRaw).toHaveBeenCalledTimes(2);
+    expect(call(0).values).toEqual(expect.arrayContaining(["N2", "abc1001"]));
+    // No row names a person.
+    expect(JSON.stringify(papers)).not.toMatch(/abc1001|Example Person/);
+
+    // "The newest 20 of M systematic reviews": every review, not the row's first few.
+    const cite = (id: number, level: string) => ({ pmid: "111", id, dedup_key: `k${id}`, level, title: `Citing ${id}`, year: 2020 + id, url: `https://pubmed.ncbi.nlm.nih.gov/${600 + id}/`, issuing_body: null, authors: null, journal: "Journal of Examples", journal_abbrev: "J Ex", volume: null, issue: null, pages: null, doi: null, publisher: null, source: "pubmed", external_id: String(600 + id), locations: null });
+    const reviews = await json("unit=dept:N2&list=reviews&pmid=111", [cite(3, "review"), cite(2, "guideline"), cite(1, "review")]);
+    expect(reviews).toEqual({
+      total: 2,
+      pageSize: 50,
+      rows: [
+        { kind: "doc", id: "3", title: "Citing 3", href: "https://pubmed.ncbi.nlm.nih.gov/603/", meta: "J Ex · 2023 · PMID 603" },
+        { kind: "doc", id: "1", title: "Citing 1", href: "https://pubmed.ncbi.nlm.nih.gov/601/", meta: "J Ex · 2021 · PMID 601" },
+      ],
+    });
+    expect(call(0).values).toEqual(expect.arrayContaining(["111", "N2"]));
+    expect(call(0).values).not.toContain(REVIEWS_SHOWN);
+    expect(call(0).text).toContain("EXISTS (SELECT 1 FROM publication_author pa");
+
+    // A By citing document row's papers: the row's own pass over the links, then its papers, newest first.
+    const link = (id: number, pmid: string) => ({ id, dedup_key: `k${id}`, level: "guideline", year: 2024, issuing_body: null, title: null, pmid });
+    const ofDoc = await json(
+      "unit=dept:N2&list=doc-papers&doc=k1",
+      [link(1, "111"), link(1, "222"), link(2, "333")],
+      [
+        { pmid: "111", title: "Paper 111", journal: "Journal of Examples", year: 2019 },
+        { pmid: "222", title: "Paper 222", journal: null, year: 2022 },
+      ],
+    );
+    expect(ofDoc).toEqual({
+      total: 2,
+      pageSize: 50,
+      rows: [
+        { kind: "pub", id: "222", title: "Paper 222", journal: null, year: 2022 },
+        { kind: "pub", id: "111", title: "Paper 111", journal: "Journal of Examples", year: 2019 },
+      ],
+    });
+    expect(call(1).values).toEqual(expect.arrayContaining(["111", "222", "N2"]));
+    expect(call(1).values).not.toContain("333");
+    // A key the listing does not have: nothing, and no second query.
+    expect((await json("list=doc-papers&doc=nope", [link(1, "111")])).total).toBe(0);
+    expect(h.queryRaw).toHaveBeenCalledTimes(1);
+  });
+
   it("the download's People sheet lists everyone past the 50-scholar cap, for a unit administrator outside their own units too", async () => {
     const over = SCHOLAR_EXPORT_CAP + 1;
     const person = (i: number) => ({

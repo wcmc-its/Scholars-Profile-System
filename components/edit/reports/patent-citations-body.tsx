@@ -4,28 +4,29 @@
  * `report-ui.tsx`): the filter rail, the chips, the results card with its
  * three tabs, each with its own search or sort form and pages of
  * `PATENT_PAGE_SIZE`. The rail's Assignee checklist carries the invention
- * counts. The export button rides the report header (`aside`), the link to
- * report 24 the back-link row (`related`).
+ * counts. The export button rides the report header (`aside`), the links to
+ * reports 24 and 27 the back-link row (`related`).
  *
  * Filters, search, sort, tab and page are the URL. The only client state is
  * which rows are open (`Disclosure`); what an open row shows is rendered
- * here, for the rows on the page only.
+ * here, for the rows on the page only. A count of papers or inventions opens
+ * its whole list in the count panel (`bibliometrics-count-panel.tsx`), paged
+ * from the download route's `list`.
  *
  * Parser, access scope, loaders, chips and the workbook live in
  * `lib/edit/patent-citations-report.ts`; the download route
  * (`/api/edit/reports/patent-citations`) takes the same query string.
  */
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 
+import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
   AuthorPills,
   CitationRail,
   ExternalLink,
-  LINK,
   LIST_HEAD,
   Pager,
   PersonCell,
@@ -46,6 +47,7 @@ import {
   YearRange,
   type PersonFooter,
 } from "@/components/edit/reports/citation-report-parts";
+import { loadReachRelated } from "@/components/edit/reports/policy-citations-body";
 import { Disclosure } from "@/components/edit/reports/policy-citations-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import { FilterChips, RailSection, ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
@@ -97,7 +99,14 @@ import { unitLabels } from "@/lib/edit/person-filter";
 import { reportMetaFor } from "@/lib/edit/report-meta";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import { StatTabs, type StatTab } from "@/components/edit/reports/stat-tabs";
-import { cn } from "@/lib/utils";
+import { cn, htmlToPlainText } from "@/lib/utils";
+
+/** The download route, which also serves the count panel's lists (`list`). */
+const API = "/api/edit/reports/patent-citations";
+/** A count panel list's URL: the list's name and argument. */
+type ListUrl = (list: Record<string, string>, over?: Partial<PatentCitationParams>) => string;
+const PAPERS: [string, string] = ["paper", "papers"];
+const INVENTIONS: [string, string] = ["citing invention", "citing inventions"];
 
 /** The Person facet offers this many people (by papers cited in a patent). */
 const FACET_PEOPLE = 50;
@@ -128,7 +137,25 @@ function InventionEntry({ d }: { d: CitingInvention }) {
   );
 }
 
-function PublicationList({ pubs, footer }: { pubs: PatentPubRow[]; footer: PersonFooter }) {
+function PublicationList({ pubs, footer, listUrl }: { pubs: PatentPubRow[]; footer: PersonFooter; listUrl: ListUrl }) {
+  /** Every invention citing one paper: the column's number and the note under its newest few. */
+  const inventions = (r: PatentPubRow) => (
+    <PanelCount
+      n={r.inventions}
+      className=""
+      label={`All ${r.inventions.toLocaleString()} inventions citing this paper`}
+      testId="patent-citations-pub-inventions"
+      spec={{
+        key: `pub-inventions-${r.pmid}`,
+        title: "Inventions citing this paper",
+        note: htmlToPlainText(r.title),
+        kind: "items",
+        n: r.inventions,
+        noun: INVENTIONS,
+        url: listUrl({ list: "pub-inventions", pmid: r.pmid }),
+      }}
+    />
+  );
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[620px]" data-testid="patent-citations-publications">
@@ -152,7 +179,7 @@ function PublicationList({ pubs, footer }: { pubs: PatentPubRow[]; footer: Perso
               </div>
               <AuthorPills authors={r.authors} footer={footer} />
             </div>
-            <span className="text-right tabular-nums">{r.inventions.toLocaleString()}</span>
+            <span className="text-right tabular-nums">{inventions(r)}</span>
             <span className="text-right tabular-nums">{r.latest ?? "–"}</span>
             <Disclosure
               show={plural(r.inventions, "citing invention", "citing inventions")}
@@ -168,8 +195,7 @@ function PublicationList({ pubs, footer }: { pubs: PatentPubRow[]; footer: Perso
                 ))}
                 {r.inventions > r.shown.length && (
                   <p className={MUTED}>
-                    The newest {r.shown.length.toLocaleString()} of {r.inventions.toLocaleString()} citing
-                    inventions.
+                    The newest {r.shown.length.toLocaleString()} of {inventions(r)} citing inventions.
                   </p>
                 )}
               </div>
@@ -181,7 +207,25 @@ function PublicationList({ pubs, footer }: { pubs: PatentPubRow[]; footer: Perso
   );
 }
 
-function InventionList({ inventions }: { inventions: InventionRow[] }) {
+function InventionList({ inventions, listUrl }: { inventions: InventionRow[]; listUrl: ListUrl }) {
+  /** The WCM papers one invention cites: the column's number and the note under its newest few. */
+  const papers = (d: InventionRow) => (
+    <PanelCount
+      n={d.papers}
+      className=""
+      label={`All ${d.papers.toLocaleString()} WCM papers this invention cites`}
+      testId="patent-citations-invention-papers"
+      spec={{
+        key: `invention-papers-${d.key}`,
+        title: "WCM papers cited",
+        note: d.title,
+        kind: "items",
+        n: d.papers,
+        noun: PAPERS,
+        url: listUrl({ list: "invention-papers", inv: d.key }),
+      }}
+    />
+  );
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[720px]" data-testid="patent-citations-invention-list">
@@ -208,7 +252,7 @@ function InventionList({ inventions }: { inventions: InventionRow[] }) {
               {d.year ?? "–"}
               {d.application && <span className="text-muted-foreground block text-xs">application</span>}
             </span>
-            <span className="text-right tabular-nums">{d.papers.toLocaleString()}</span>
+            <span className="text-right tabular-nums">{papers(d)}</span>
             <Disclosure
               show={`Show WCM papers cited (${d.papers.toLocaleString()})`}
               hide="Hide WCM papers cited"
@@ -225,7 +269,7 @@ function InventionList({ inventions }: { inventions: InventionRow[] }) {
                 ))}
                 {d.papers > d.shown.length && (
                   <li className="text-muted-foreground">
-                    The newest {d.shown.length} of {d.papers.toLocaleString()}.
+                    The newest {d.shown.length} of {papers(d)}.
                   </li>
                 )}
               </ul>
@@ -241,12 +285,17 @@ function PeopleTable({
   people,
   inventions,
   papersHref,
+  inventionsHref,
+  listUrl,
   footer,
   bibliometrics,
 }: {
   people: PatentPersonRow[];
   inventions: ReadonlyMap<string, number>;
+  /** The Publications and Inventions tabs filtered to a person: each panel's own link. */
   papersHref: (cwid: string) => string;
+  inventionsHref: (cwid: string) => string;
+  listUrl: ListUrl;
   footer: PersonFooter;
   /** A person's Bibliometrics link, null when the viewer may not open it. */
   bibliometrics: (cwid: string) => string | null;
@@ -272,11 +321,43 @@ function PeopleTable({
               <td className={TD}>{r.personType}</td>
               <td className={TD}>{r.institution}</td>
               <td className={cn(TD, "text-right")}>
-                <Link href={papersHref(r.cwid)} className={LINK}>
-                  {r.papers.toLocaleString()}
-                </Link>
+                <PanelCount
+                  n={r.papers}
+                  className=""
+                  label={`${r.name}: ${plural(r.papers, "paper", "papers")} cited in a patent`}
+                  testId="patent-citations-person-papers"
+                  spec={{
+                    key: `person-papers-${r.cwid}`,
+                    title: `${r.name}: papers cited in a patent`,
+                    note: "",
+                    who: { cwid: r.cwid, name: r.name },
+                    kind: "items",
+                    n: r.papers,
+                    noun: PAPERS,
+                    url: listUrl({ list: "papers" }, { people: [r.cwid], sort: "inventions" }),
+                    link: { href: papersHref(r.cwid), label: "Open in the Publications tab" },
+                  }}
+                />
               </td>
-              <td className={cn(TD, "text-right")}>{(inventions.get(r.cwid) ?? 0).toLocaleString()}</td>
+              <td className={cn(TD, "text-right")}>
+                <PanelCount
+                  n={inventions.get(r.cwid) ?? 0}
+                  className=""
+                  label={`${r.name}: ${plural(inventions.get(r.cwid) ?? 0, "citing invention", "citing inventions")}`}
+                  testId="patent-citations-person-inventions"
+                  spec={{
+                    key: `person-inventions-${r.cwid}`,
+                    title: `${r.name}: citing inventions`,
+                    note: "",
+                    who: { cwid: r.cwid, name: r.name },
+                    kind: "items",
+                    n: inventions.get(r.cwid) ?? 0,
+                    noun: INVENTIONS,
+                    url: listUrl({ list: "inventions" }, { people: [r.cwid], inventionSort: "recent" }),
+                    link: { href: inventionsHref(r.cwid), label: "Open in the Inventions tab" },
+                  }}
+                />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -286,6 +367,7 @@ function PeopleTable({
 }
 
 export async function renderPatentCitationsReport({
+  session,
   searchParams,
   basePath,
 }: AdminReportProps): Promise<ReportRender> {
@@ -295,11 +377,12 @@ export async function renderPatentCitationsReport({
   const params = parsePatentCitationParams(toSearchParams(searchParams));
   const { view } = params;
   const offset = (params.page - 1) * PATENT_PAGE_SIZE;
-  const [facets, data, policy] = await Promise.all([
+  const [facets, data, policy, reach] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadPatentCitations(params),
     // Report 24, for the link beside "All reports".
     reportMetaFor("24"),
+    loadReachRelated(session, params),
   ]);
   const onPage = <T,>(rows: readonly T[]) => rows.slice(offset, offset + PATENT_PAGE_SIZE);
   // Details for this page's rows only; each loader tests the filters again.
@@ -323,6 +406,9 @@ export async function renderPatentCitationsReport({
   const chips = patentCitationChips(params, labels, names);
   const href = (q: string) => `${basePath}?${q}`;
   const qs = (over: Partial<PatentCitationParams> = {}) => href(patentCitationQueryString(params, over));
+  // A list is the filters, not the tab, its search or its page; the panel adds `&page=N`.
+  const listUrl: ListUrl = (list, over = {}) =>
+    `${API}?${patentCitationQueryString(params, { view: "publications", q: "", ...over })}&${new URLSearchParams(list)}`;
   const bibliometrics = (cwid: string) => (mayOpenBibliometrics.has(cwid) ? bibliometricsHref(cwid) : null);
   // The card's button adds the person to whoever is already ticked (papers by
   // any of them) and lands on By publication; a search typed on another tab is dropped.
@@ -466,14 +552,17 @@ export async function renderPatentCitationsReport({
   return {
     // The who-filters both reports share ride along; report 24 keeps its own defaults for the rest.
     related: (
-      <RelatedReport
-        name={policy.name}
-        href={`/edit/reports/${policy.slug}?${policyCitationQueryString(
-          parsePolicyCitationParams(new URLSearchParams()),
-          { types: params.types, units: params.units, people: params.people, positions: params.positions },
-        )}`}
-        testId="patent-citations-related"
-      />
+      <>
+        <RelatedReport
+          name={policy.name}
+          href={`/edit/reports/${policy.slug}?${policyCitationQueryString(
+            parsePolicyCitationParams(new URLSearchParams()),
+            { types: params.types, units: params.units, people: params.people, positions: params.positions },
+          )}`}
+          testId="patent-citations-related"
+        />
+        {reach && <RelatedReport {...reach} also testId="patent-citations-related-reach" />}
+      </>
     ),
     subtitle: (
       <p className="text-muted-foreground text-sm" data-testid="patent-citations-subtitle">
@@ -504,7 +593,8 @@ export async function renderPatentCitationsReport({
       </>
     ),
     main: (
-      <>
+      // Any change to the URL closes an open list: it counted the old filters.
+      <CountPanelProvider query={patentCitationQueryString(params, { page: params.page })} articles={{}}>
         <p
           role="note"
           className="mt-5 rounded-lg border border-[var(--apollo-amber-tint-border)] bg-[var(--apollo-amber-tint)] px-4 py-3 text-[13px] leading-normal text-[var(--apollo-ink-2)]"
@@ -549,7 +639,7 @@ export async function renderPatentCitationsReport({
                       <SortSelect<PatentSort> name="sort" value={params.sort} options={PATENT_SORT_LABEL} />
                     </>,
                   )}
-                  <PublicationList pubs={pubs} footer={personFooter} />
+                  <PublicationList pubs={pubs} footer={personFooter} listUrl={listUrl} />
                   {data.pubs.length === 0 && none("publications")}
                   {pager(data.pubs.length)}
                 </>
@@ -570,7 +660,7 @@ export async function renderPatentCitationsReport({
                       />
                     </>,
                   )}
-                  <InventionList inventions={inventions} />
+                  <InventionList inventions={inventions} listUrl={listUrl} />
                   {data.inventions.length === 0 && none("inventions")}
                   {pager(data.inventions.length)}
                 </>
@@ -584,6 +674,8 @@ export async function renderPatentCitationsReport({
                     people={people}
                     inventions={personInventions}
                     papersHref={(cwid) => qs({ view: "publications", sort: "inventions", q: "", people: [cwid] })}
+                    inventionsHref={(cwid) => qs({ view: "inventions", inventionSort: "recent", q: "", people: [cwid] })}
+                    listUrl={listUrl}
                     footer={personFooter}
                     bibliometrics={bibliometrics}
                   />
@@ -597,7 +689,7 @@ export async function renderPatentCitationsReport({
             </p>
           </div>
         </ReportLayout>
-      </>
+      </CountPanelProvider>
     ),
   };
 }

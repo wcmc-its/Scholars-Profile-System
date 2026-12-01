@@ -27,9 +27,12 @@
  * THE RULE (plan, "The rule this plan is built on"): no number without a link
  * to the paged list of exactly the records it counts.
  *   - The headline, the split line (`sub`), the legend, the cited-by filters,
- *     the group headers, the folded reviews bar and the year strip link to
- *     the Publications view under the query string they were counted with
- *     (`reachLinks`).
+ *     the group headers and the folded reviews bar link to the Publications
+ *     view under the query string they were counted with (`reachLinks`).
+ *   - The baseline, the too-young count and the year strip count other
+ *     selections than the page's, so each opens its papers in the count panel
+ *     (`PanelCount`, the `papers` route under the same query string) and
+ *     keeps the Publications view as the panel's "Open in the report".
  *   - A row's count chip is a button that lists that paper's citing documents
  *     of the type in the row (the `paper-docs` route, the same list as the
  *     Citing documents view filtered to the paper and type, which the list
@@ -75,6 +78,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 
+import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
   ExternalLink,
@@ -113,6 +117,7 @@ import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import {
+  DEFAULT_STAGES,
   docsTooWide,
   hasReachSplit,
   isDownstreamReachReportEnabled,
@@ -184,9 +189,25 @@ import {
   type ReachSub,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
+import {
+  canViewPatentCitationsReport,
+  parsePatentCitationParams,
+  patentCitationQueryString,
+} from "@/lib/edit/patent-citations-report";
 import { unitLabels } from "@/lib/edit/person-filter";
-import { loadPersonNames } from "@/lib/edit/policy-citations-report";
+import {
+  canViewPolicyCitationsReport,
+  loadPersonNames,
+  parsePolicyCitationParams,
+  policyCitationQueryString,
+} from "@/lib/edit/policy-citations-report";
+import { reportMetaFor } from "@/lib/edit/report-meta";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import {
+  canViewTranslationalPortfolioReport,
+  parsePortfolioReportParams,
+  portfolioQueryString,
+} from "@/lib/edit/translational-portfolio-report";
 import { cn, htmlToPlainText } from "@/lib/utils";
 
 /** The headline rate: big, and a link like every count. */
@@ -196,6 +217,8 @@ const TEST = "downstream-reach";
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 const PAPERS: [string, string] = ["paper", "papers"];
+/** The count panel's list of papers: the Publications view under a count's own query string. */
+const PAPERS_API = "/api/edit/reports/downstream-reach/papers";
 
 /** A reach group's colour: the first group navy, reviews-only gray, not cited the empty track. */
 const GROUP_FILL: Record<ReachGroup, string> = {
@@ -489,6 +512,7 @@ function PersonRowView({
 }
 
 export async function renderDownstreamReachReport({
+  session,
   searchParams,
   basePath,
 }: AdminReportProps): Promise<ReportRender> {
@@ -499,12 +523,23 @@ export async function renderDownstreamReachReport({
   const { view } = params;
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
-  const [facets, areas, data, baseline] = await Promise.all([
+  const [facets, areas, data, baseline, sisters] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadReachAreas(),
     loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true }),
     // A research area or unit set: the same figure without them (spec D3).
     loadReachBaseline(params),
+    // Reports 24, 25 and 26, for the links beside "All reports" and in the
+    // defaults note: each only when the viewer may open it.
+    Promise.all(
+      (
+        [
+          ["24", canViewPolicyCitationsReport(session)],
+          ["25", canViewPatentCitationsReport(session)],
+          ["26", canViewTranslationalPortfolioReport(session)],
+        ] as const
+      ).map(async ([key, may]) => ((await may) ? reportMetaFor(key) : null)),
+    ),
   ]);
   const people = (data.people ?? []).slice(offset, offset + REACH_PAGE_SIZE);
   const pagePmids = data.pubs.map((r) => r.pmid);
@@ -529,6 +564,69 @@ export async function renderDownstreamReachReport({
   const links = reachLinks(params);
   const baselineLinks = reachLinks(reachBaselineParams(params));
   const young = reachYoungParams(params);
+  // The filters the sister reports share ride along (who, units, years); each
+  // keeps its own defaults for the rest. Reports 24 and 25 hold institutions
+  // among the units (OR-ed), so an institution rides only with no other unit.
+  const who = {
+    types: params.types,
+    units: params.units.length > 0 ? params.units : params.insts.map((i) => `inst:${i}`),
+    people: params.people,
+    positions: params.positions,
+    basis: params.basis,
+    from: params.from,
+    to: params.to,
+  };
+  const portfolioQuery = new URLSearchParams();
+  for (const u of params.units) portfolioQuery.append("unit", u);
+  for (const i of params.insts) portfolioQuery.append("inst", i);
+  for (const t of params.types) portfolioQuery.append("type", t);
+  // Report 26 counts calendar years only.
+  if (params.basis === "cy") for (const k of ["from", "to"] as const) if (params[k] !== null) portfolioQuery.set(k, String(params[k]));
+  const [policyReport, patentReport, portfolioReport] = sisters;
+  const related = [
+    policyReport && {
+      ...policyReport,
+      href: `/edit/reports/${policyReport.slug}?${policyCitationQueryString(parsePolicyCitationParams(new URLSearchParams()), who)}`,
+    },
+    patentReport && {
+      ...patentReport,
+      href: `/edit/reports/${patentReport.slug}?${patentCitationQueryString(parsePatentCitationParams(new URLSearchParams()), who)}`,
+    },
+    portfolioReport && {
+      ...portfolioReport,
+      href: `/edit/reports/${portfolioReport.slug}?${portfolioQueryString(parsePortfolioReportParams(portfolioQuery))}`,
+    },
+  ].filter((x) => !!x);
+  const relatedLink = (r: (typeof related)[number]) => (
+    <Link href={r.href} className={LINK}>
+      {r.name}
+    </Link>
+  );
+  // Reports 24 and 25 count the same citing documents from wider defaults.
+  const wider = related.filter((r) => r.key === "24" || r.key === "25");
+  /** A count that opens its papers in the side panel (`PanelCount`), the
+   *  report's own list one link away. `q` is that list's query string
+   *  (`reachLinks`). A zero has no list: plain text. */
+  const panelCount = (key: string, n: number, q: string, title: string, label: string) =>
+    n === 0 ? (
+      <span data-not-a-count>0</span>
+    ) : (
+      <PanelCount
+        n={n}
+        label={label}
+        className=""
+        spec={{
+          key,
+          title,
+          note: "",
+          kind: "items",
+          n,
+          noun: PAPERS,
+          url: `${PAPERS_API}?${q}`,
+          link: { href: href(q), label: "Open in the report" },
+        }}
+      />
+    );
   const bibliometrics = (cwid: string) => (mayOpenBibliometrics.has(cwid) ? bibliometricsHref(cwid) : null);
   const personFooter: PersonFooter = (cwid) =>
     personCardFooter(
@@ -873,6 +971,18 @@ export async function renderDownstreamReachReport({
   ].filter((x): x is string => x !== null);
 
   return {
+    // Beside "All reports": the reports that read the same papers another way.
+    related: related.length > 0 && (
+      <span className="text-muted-foreground" data-testid={`${TEST}-related`}>
+        <span aria-hidden>· </span>Related:{" "}
+        {related.map((r, i) => (
+          <Fragment key={r.key}>
+            {i > 0 && ", "}
+            {relatedLink(r)}
+          </Fragment>
+        ))}
+      </span>
+    ),
     // One About (Paul, 2026-11-30): the method, one entry per term (spec
     // Smaller fixes), rides the title row's About with the description, as
     // report 26 keeps one About; the bottom "How these numbers are counted"
@@ -901,7 +1011,27 @@ export async function renderDownstreamReachReport({
       </dl>
     ),
     // The scope line (spec F2): the one summary of the filters, which change in the rail.
-    subtitle: <ScopeLine items={scope} testId={`${TEST}-scope-line`} />,
+    subtitle: (
+      <>
+        <ScopeLine items={scope} testId={`${TEST}-scope-line`} />
+        {wider.length > 0 && (
+          // Why the same unit counts fewer here than on reports 24 and 25
+          // (`DEFAULT_STAGES`, `DEFAULT_REACH_TYPES`, `REACH_PEOPLE_RULE`).
+          <p className="text-muted-foreground m-0 mt-1 text-[13px]" data-not-a-count data-testid={`${TEST}-defaults-note`}>
+            This report starts from {DEFAULT_STAGES.join(" and ")} papers by full-time faculty, and its People tab counts
+            a person&rsquo;s papers only where they are first or senior author. So its counts are lower than{" "}
+            {wider.map((r, i) => (
+              <Fragment key={r.key}>
+                {i > 0 && " and "}
+                {relatedLink(r)}
+              </Fragment>
+            ))}{" "}
+            for the same unit: {wider.length > 1 ? "those start" : "that report starts"} from everyone, every stage and
+            any author position.
+          </p>
+        )}
+      </>
+    ),
     // The title row (spec F2): Download (Report 26 and Bibliometrics say
     // Download; Paul, 2026-11-30) beside the header's ⋯ menu
     // (`ReportHeader`'s `compact`), which holds the visibility setting, Edit
@@ -947,7 +1077,10 @@ export async function renderDownstreamReachReport({
               {rail}
             </FiltersSheet>
           </div>
-          {/* The headline (spec F2): the first reach group's share, every number a link to its list. */}
+          {/* The headline (spec F2): the first reach group's share, every number a link to its list.
+              The baseline, too-young and by-year counts are of other selections than the page's:
+              each opens its papers in the side panel, not by rewriting the page's filters. */}
+          <CountPanelProvider query={reachQueryString(params)} articles={{}}>
           <section className="flex flex-col gap-2" aria-label="Headline" data-testid={`${TEST}-headline`}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               {phrase ? (
@@ -1004,21 +1137,21 @@ export async function renderDownstreamReachReport({
                 phrase && baseline ? (
                   <span key="baseline" data-testid={`${TEST}-baseline`}>
                     {reachBaselineLabel(params)}: <strong className="text-foreground">{reachShare(baseline.reach, baseline.scope)}</strong> (
-                    <Link
-                      href={href(baselineLinks.group("reach"))}
-                      aria-label={`${noun(baseline.reach, PAPERS)} ${groupName("reach").toLowerCase()}, any research area or unit`}
-                      className={LINK}
-                    >
-                      {baseline.reach.toLocaleString()}
-                    </Link>{" "}
+                    {panelCount(
+                      "baseline-reach",
+                      baseline.reach,
+                      baselineLinks.group("reach"),
+                      `${reachBaselineLabel(params)}: papers ${groupName("reach").toLowerCase()}`,
+                      `${noun(baseline.reach, PAPERS)} ${groupName("reach").toLowerCase()}, any research area or unit`,
+                    )}{" "}
                     of{" "}
-                    <Link
-                      href={href(baselineLinks.scope())}
-                      aria-label={`${noun(baseline.scope, PAPERS)} in scope, any research area or unit`}
-                      className={LINK}
-                    >
-                      {baseline.scope.toLocaleString()}
-                    </Link>
+                    {panelCount(
+                      "baseline-scope",
+                      baseline.scope,
+                      baselineLinks.scope(),
+                      `${reachBaselineLabel(params)}: papers in scope`,
+                      `${noun(baseline.scope, PAPERS)} in scope, any research area or unit`,
+                    )}
                     )
                   </span>
                 ) : null,
@@ -1039,13 +1172,13 @@ export async function renderDownstreamReachReport({
             </p>
             {young && data.young !== null && data.young > 0 && (
               <p className="m-0 text-[13px]" data-testid={`${TEST}-young`}>
-                <Link
-                  href={href(reachLinks(young).scope())}
-                  aria-label={`${noun(data.young, PAPERS)} too young for the window, not counted`}
-                  className={LINK}
-                >
-                  {data.young.toLocaleString()}
-                </Link>{" "}
+                {panelCount(
+                  "young",
+                  data.young,
+                  reachLinks(young).scope(),
+                  `Papers published after ${reachWindowCutoff(params)}: too young for the ${params.window}-year window`,
+                  `${noun(data.young, PAPERS)} too young for the window, not counted`,
+                )}{" "}
                 {data.young === 1 ? "paper" : "papers"} published after{" "}
                 <span data-not-a-count>{reachWindowCutoff(params)}</span> {data.young === 1 ? "is" : "are"} not counted: too
                 young for the <span data-not-a-count>{params.window}</span>-year window.
@@ -1166,28 +1299,32 @@ export async function renderDownstreamReachReport({
                         </span>
                         <span className="tabular-nums">
                           {reachShare(y.reach, y.scope)} (
-                          <Link
-                            href={href(yearLinks.group("reach"))}
-                            aria-label={`${noun(y.reach, PAPERS)} from ${y.year} ${groupName("reach").toLowerCase()}`}
-                            className={LINK}
-                          >
-                            {y.reach.toLocaleString()}
-                          </Link>{" "}
+                          {panelCount(
+                            `year-${y.year}-reach`,
+                            y.reach,
+                            yearLinks.group("reach"),
+                            `${y.year}: papers ${groupName("reach").toLowerCase()}`,
+                            `${noun(y.reach, PAPERS)} from ${y.year} ${groupName("reach").toLowerCase()}`,
+                          )}{" "}
                           of{" "}
-                          <Link href={href(yearLinks.scope())} aria-label={`${noun(y.scope, PAPERS)} from ${y.year} in scope`} className={LINK}>
-                            {y.scope.toLocaleString()}
-                          </Link>
+                          {panelCount(
+                            `year-${y.year}-scope`,
+                            y.scope,
+                            yearLinks.scope(),
+                            `${y.year}: papers in scope`,
+                            `${noun(y.scope, PAPERS)} from ${y.year} in scope`,
+                          )}
                           )
                           {reviewsTicked && y.reviews > 0 && (
                             <>
                               {" · "}
-                              <Link
-                                href={href(yearLinks.group("reviews"))}
-                                aria-label={`${noun(y.reviews, PAPERS)} from ${y.year} ${groupName("reviews").toLowerCase()}`}
-                                className={LINK}
-                              >
-                                {y.reviews.toLocaleString()}
-                              </Link>{" "}
+                              {panelCount(
+                                `year-${y.year}-reviews`,
+                                y.reviews,
+                                yearLinks.group("reviews"),
+                                `${y.year}: papers ${groupName("reviews").toLowerCase()}`,
+                                `${noun(y.reviews, PAPERS)} from ${y.year} ${groupName("reviews").toLowerCase()}`,
+                              )}{" "}
                               {groupName("reviews").toLowerCase()}
                             </>
                           )}
@@ -1204,6 +1341,7 @@ export async function renderDownstreamReachReport({
               </details>
             )}
           </section>
+          </CountPanelProvider>
           <StatTabs
             panelId={`${TEST}-panel`}
             tabs={[
