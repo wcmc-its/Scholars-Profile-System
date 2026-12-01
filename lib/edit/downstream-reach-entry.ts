@@ -29,7 +29,7 @@ import {
   REACH_TYPES,
   reachLinks,
   reachQueryString,
-  REACH_LEGACY_WORDING,
+  reachSubLabel,
   resolveReachParams,
   tickedTypes,
   type ReachParams,
@@ -118,7 +118,7 @@ export async function loadScholarReach(cwid: string, session: SessionLike): Prom
 /** One part of the tile's `cited` (report 27's headline split line). */
 export type PortfolioReachPart = {
   sub: ReachSub;
-  /** "cited by guidelines, trials or patents", "cited by clinical studies only". */
+  /** "cited by guidelines and policy, registered trials or patents", "cited by clinical studies only". */
   label: string;
   papers: number;
   /** Report 27's Publications view listing exactly those papers (`sub`). */
@@ -205,8 +205,7 @@ export async function loadPortfolioReachTile(p: PortfolioParams, session: Sessio
     parts: hasReachSplit(types)
       ? REACH_SUBS.map((s) => ({
           sub: s,
-          // Report 26's box keeps its words (`REACH_LEGACY_WORDING`).
-          label: REACH_LEGACY_WORDING.subLabel(s, types),
+          label: reachSubLabel(s, types),
           papers: data.subs[s],
           href: reachHref(links.subgroup(s)),
         }))

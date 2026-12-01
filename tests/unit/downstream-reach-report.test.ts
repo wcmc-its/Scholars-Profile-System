@@ -133,9 +133,10 @@ import {
   REACH_COUNTING_RULE,
   REACH_PEOPLE_RULE,
   REACH_OWN_WORK_RULE,
-  REACH_LEGACY_WORDING,
   docIdForms,
+  docIdPrefixes,
 } from "@/lib/edit/downstream-reach-report";
+import { BIBLIOMETRICS_REACH_RULES } from "@/lib/edit/bibliometrics-reach-rules";
 import {
   loadPortfolioReachTile,
   loadScholarReach,
@@ -1322,12 +1323,10 @@ describe("where the counts come from", () => {
     for (const text of [REACH_DEFINITION, REACH_GROUP_RULE, REACH_COUNTING_RULE, REACH_PEOPLE_RULE, REACH_OWN_WORK_RULE, REPORT_META_DEFAULTS["27"].descriptionHtml!]) {
       expect(text).not.toMatch(/guidelines? or policy|only by systematic reviews|\bpublications?\b(?! type)/i);
     }
-    // Bibliometrics and report 26 keep the words they had.
-    expect(REACH_LEGACY_WORDING.phrase(REACH_TYPES)).toBe("clinical studies, trials, guidelines or patents");
-    expect(REACH_LEGACY_WORDING.groupLabel("reviews", REACH_TYPES)).toBe("Cited only by systematic reviews");
-    expect(REACH_LEGACY_WORDING.groupShort("reach", REACH_TYPES)).toBe("Clinical studies, trials, guidelines or patents");
-    expect(REACH_LEGACY_WORDING.subLabel("gtp", REACH_TYPES)).toBe("cited by guidelines, trials or patents");
-    expect(REACH_LEGACY_WORDING.typeCount("policy", 1)).toBe("1 guideline or policy");
+    // Bibliometrics' Downstream reach box and report 26 say the same words: they read these names, and no others are kept.
+    expect([BIBLIOMETRICS_REACH_RULES.phrase(REACH_TYPES), BIBLIOMETRICS_REACH_RULES.noun]).toEqual([reachPhrase(REACH_TYPES), REACH_TYPE_NOUN]);
+    expect(REACH_GROUPS.map((g) => BIBLIOMETRICS_REACH_RULES.groupLabel(g, REACH_TYPES))).toEqual(REACH_GROUPS.map((g) => reachGroupLabel(g)));
+    expect(REACH_GROUPS.map((g) => BIBLIOMETRICS_REACH_RULES.groupShort(g, REACH_TYPES))).toEqual(REACH_GROUPS.map((g) => reachGroupLabel(g)));
   });
 
   it("the Sort by options and the About text follow REACH_TYPE_ORDER, the one type order", () => {
@@ -1850,14 +1849,50 @@ describe("the rule's edges", () => {
     // A pre-grant publication: eleven digits shown, ten stored.
     expect(docIdForms("US20240123456A1")).toEqual(["US20240123456A1", "us-20240123456-a1", "us-2024123456-a1"]);
     expect(docIdForms("us-90000001-b2")).toEqual(["us-90000001-b2"]);
+    // Digits alone are still an id of their own, exactly: a PMID is found as before.
+    expect(docIdForms("90000001")).toEqual(["90000001"]);
+  });
+
+  it("a patent number typed without its kind code matches the start of the stored id; anything else stays exact", async () => {
+    expect(docIdPrefixes("US90000001")).toEqual(["us-90000001-"]);
+    expect(docIdPrefixes(" us 90,000,001 ")).toEqual(["us-90000001-"]);
+    expect(docIdPrefixes("US-90000001")).toEqual(["us-90000001-"]);
+    expect(docIdPrefixes("USRE90001")).toEqual(["us-re90001-"]);
+    // Without "US": seven digits or more.
+    expect(docIdPrefixes("90000001")).toEqual(["us-90000001-"]);
+    expect(docIdPrefixes("9000001")).toEqual(["us-9000001-"]);
+    expect(docIdPrefixes("900001")).toEqual([]);
+    // A pre-grant publication: eleven digits typed, ten stored.
+    expect(docIdPrefixes("US20240123456")).toEqual(["us-20240123456-", "us-2024123456-"]);
+    // With its kind code it is matched exactly (`docIdForms`), and nothing else is a patent number.
+    for (const q of ["US90000001B2", "us-90000001-b2", "NCT00000003", "PMID: 90000001", "NBK90001", "kinase", "x9", ""]) {
+      expect(docIdPrefixes(q), q).toEqual([]);
+    }
+    // The search binds each start as a LIKE pattern after the exact ids; with none, the test is as it was.
+    const searchOf = async (q: string) => {
+      h.queryRaw.mockClear();
+      await open(`view=documents&stage=any&q=${encodeURIComponent(q)}`);
+      const c = calls().find((x) => x.text.includes("d.title LIKE ?"))!;
+      return { test: /MAX\(\(d\.title.*?\)\)(?= AS hit\b)/.exec(c.text)![0], values: c.values.slice(0, 4) };
+    };
+    expect((await searchOf("US90000001")).test).toBe("MAX((d.title LIKE ? OR d.external_id IN (?) OR d.external_id LIKE ?))");
+    expect((await searchOf("US90000001")).values.slice(0, 3)).toEqual(["%US90000001%", "US90000001", "us-90000001-%"]);
+    expect((await searchOf("90000001")).values.slice(0, 3)).toEqual(["%90000001%", "90000001", "us-90000001-%"]);
+    expect((await searchOf("US20240123456")).values).toEqual(["%US20240123456%", "US20240123456", "us-20240123456-%", "us-2024123456-%"]);
+    for (const q of ["US90000001B2", "NCT00000003", "PMID: 90000001", "x9"]) {
+      expect((await searchOf(q)).test, q).toMatch(/^MAX\(\(d\.title LIKE \? OR d\.external_id IN \((\?,?)+\)\)\)$/);
+    }
   });
 
   it("the Criteria sheet names the search by the tab it was typed on", () => {
     const row = (qs: string) => describeReachCriteria({ ...parse(qs) }, new Date(0)).filter(([k]) => k.startsWith("Search"));
-    expect(row("q=kinase")).toEqual([["Search (publications)", "kinase"]]);
+    expect(row("q=kinase")).toEqual([["Search (papers)", "kinase"]]);
     expect(row("view=documents&q=NCT00000003")).toEqual([["Search (citing documents)", "NCT00000003"]]);
     expect(row("view=people&q=example")).toEqual([["Search (people)", "example"]]);
     expect(row("view=documents")).toEqual([]);
+    // The Order row says "papers" too: the tab is Publications, the rows are papers.
+    const order = describeReachCriteria({ ...parse("") }, new Date(0)).find(([k]) => k === "Order")![1];
+    expect(order).toMatch(/^[^;]+ \(papers\); [^;]+ \(citing documents\); [^;]+ \(people\)$/);
   });
 
   it("a stale own-work flag on a ranked document is not own work: the policy count, its list and the document's papers agree", async () => {
@@ -2868,7 +2903,7 @@ describe("the workbook", () => {
       (wb.getWorksheet("Criteria")!.getSheetValues() as unknown[][]).filter(Boolean).map((r) => [String(r[1]), String(r[2])]),
     );
     expect(criteria.get("People sheet")).toBe(
-      `Lists all ${everyone.length} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports (extended to this report 2026-11-26).`,
+      `Lists all ${everyone.length} people, with no contact details. This report follows report 24's exemption from the 50-person limit on people downloads (extended to this report 2026-11-26).`,
     );
     expect(criteria.get("Report")).toBe("27. Downstream reach");
     expect(criteria.get("Authors' own work")).toBe("Left out");
@@ -3057,7 +3092,7 @@ describe("the portfolio report's Downstream reach tile", () => {
     // clinical studies (three of the five clinical-cited papers also have one).
     const parts = (await tile("from=2020&to=2024"))!.parts;
     expect(parts.map((x) => [x.label, x.papers])).toEqual([
-      ["cited by guidelines, trials or patents", 5],
+      ["cited by guidelines and policy, registered trials or patents", 5],
       ["cited by clinical studies only", 2],
     ]);
   });

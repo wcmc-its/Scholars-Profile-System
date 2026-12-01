@@ -72,7 +72,8 @@ const parse = (qs = "") => parseReachParams(new URLSearchParams(qs));
 // ---------------------------------------------------------------------------
 
 type Author = { cwid: string; confirmed?: boolean; active?: boolean };
-type Pub = { pmid: string; year: number; authors: Author[]; cited: boolean };
+/** `clinical`: how many clinical studies cite it (default 1, study 1). */
+type Pub = { pmid: string; year: number; authors: Author[]; cited: boolean; clinical?: number };
 
 const SMALL: Pub[] = [
   { pmid: "101", year: 2021, authors: [{ cwid: "aaa1001" }], cited: true },
@@ -87,8 +88,10 @@ const SMALL: Pub[] = [
   { pmid: "106", year: 2018, authors: [{ cwid: "aaa1001" }], cited: true },
 ];
 /** `n` cited papers by one author, 2021. */
-const wide = (n: number): Pub[] =>
-  Array.from({ length: n }, (_, i) => ({ pmid: String(1_000_000 + i), year: 2021, authors: [{ cwid: "aaa1001" }], cited: true }));
+const wide = (n: number, clinical = 1): Pub[] =>
+  Array.from({ length: n }, (_, i) => ({ pmid: String(1_000_000 + i), year: 2021, authors: [{ cwid: "aaa1001" }], cited: true, clinical }));
+/** Distinct citing documents among the links of the cited papers, as the bound's query answers (`BOUND`). */
+let distinctLinks = 0;
 
 let pubs: Pub[] = SMALL;
 /** The params of the loader call being answered. */
@@ -121,6 +124,7 @@ const docGroups = (p: ReachParams) => {
 };
 
 const GROUPED = "SELECT x.level, x.unit, x.papers, x.rep";
+const BOUND = "SELECT COUNT(*) AS n FROM (SELECT DISTINCT l.citing_document_id FROM publication_citing_document l WHERE l.pmid IN (";
 
 /** What the database would return for one `$queryRaw`, under `cur`. */
 function answer(text: string, values: unknown[]): unknown[] {
@@ -147,12 +151,14 @@ function answer(text: string, values: unknown[]): unknown[] {
     const counts = { docs_clinical: n("clinical"), docs_trial: 0, docs_policy: 0, docs_review: 0, docs_patent: 0 };
     return groups.slice(offset, offset + limit).map((g) => ({ ...g, ...counts }));
   }
+  // The bound on the citing documents (`loadReachDocsAtMost`): counted no further than its LIMIT.
+  if (text.includes(BOUND)) return [{ n: Math.min(distinctLinks, Number(values.at(-1))) }];
   if (text.includes("COUNT(DISTINCT p.pmid) AS n")) return [{ n: distinctPapers(p) }];
   // The authors that put a page's papers in scope (`loadMatchedAuthors`): read
   // under any person, type or unit filter, and the report's default has one.
   if (text.includes("SELECT pa.pmid AS pmid, pa.cwid AS cwid")) return joinRows(p).filter((r) => values.includes(r.pmid));
   if (text.includes("MAX(p.translational_stage) AS stage")) {
-    return citedInScope(p).map((pub) => ({ pmid: pub.pmid, year: pub.year, stage: "T0", confidence: "high", n_clinical: 1, n_trial: 0, n_policy: 0, n_patent: 0 }));
+    return citedInScope(p).map((pub) => ({ pmid: pub.pmid, year: pub.year, stage: "T0", confidence: "high", n_clinical: pub.clinical ?? 1, n_trial: 0, n_policy: 0, n_review: 0, n_patent: 0 }));
   }
   // A sheet's research areas (`loadPubAreas`): none in this fixture.
   if (text.includes("MAX(pt.score) AS score")) return [];
@@ -206,6 +212,7 @@ const criteriaOf = (wb: ExcelJS.Workbook) =>
 
 beforeEach(() => {
   pubs = SMALL;
+  distinctLinks = 0;
   cur = parse();
   h.queryRaw.mockReset().mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = flat(Prisma.sql(strings, ...values));
@@ -357,6 +364,83 @@ describe("the Citing documents ceiling", () => {
     expect(data.docsWithheld).toBe(20_001);
     // The live counts read the links per paper; the grouping into documents is not run.
     expect(groupedCalls()).toHaveLength(0);
+  });
+});
+
+describe("the download's Citing documents sheet, from a tab that does not list them", () => {
+  const boundCalls = () => calls().filter((c) => c.text.includes(BOUND));
+
+  it("few enough citing documents by the counts already held: no query, and nothing to say", async () => {
+    // 20,000 papers with one clinical study each: at most 20,000 rows, which the sheet holds.
+    pubs = wide(REACH_DOCS_CAP);
+    for (const view of ["publications", "people"] as const) {
+      h.queryRaw.mockClear();
+      const { data } = await open(`view=${view}`);
+      expect(data.docsAtMost, view).toBe(REACH_DOCS_CAP);
+      expect(boundCalls(), view).toHaveLength(0);
+      expect(calls().some((c) => c.text.includes("publication_citing_document")), view).toBe(false);
+    }
+  });
+
+  it("otherwise one bounded count over the links alone, never the grouped listing and never citing_document", async () => {
+    // 15,000 papers with two each: the counts allow 30,000, so the links are counted, up to one past the cap.
+    pubs = wide(15_000, 2);
+    distinctLinks = 30_000;
+    for (const view of ["publications", "people"] as const) {
+      h.queryRaw.mockClear();
+      const { data } = await open(`view=${view}`);
+      expect(data.docsAtMost, view).toBe(REACH_DOCS_CAP + 1);
+      expect([data.docTotal, data.docsWithheld], view).toEqual([null, null]);
+      expect(groupedCalls(), view).toHaveLength(0);
+      const [bound, ...more] = boundCalls();
+      expect(more).toHaveLength(0);
+      // The link table and nothing else: the cited papers' ids, which the counts already hold, then the limit.
+      expect(bound.text).toMatch(/^SELECT COUNT\(\*\) AS n FROM \(SELECT DISTINCT l\.citing_document_id FROM publication_citing_document l WHERE l\.pmid IN \([?,]+\) LIMIT \?\) x$/);
+      expect(bound.values).toHaveLength(15_001);
+      expect(bound.values.slice(0, -1)).toEqual(pubs.map((x) => x.pmid));
+      expect(bound.values.at(-1)).toBe(REACH_DOCS_CAP + 1);
+    }
+    // The same documents cite many papers each: the links prove the sheet is whole.
+    distinctLinks = 12_000;
+    expect((await open("")).data.docsAtMost).toBe(12_000);
+  });
+
+  it("under a cited-by filter the sheet is that type alone, so the bound is too", async () => {
+    pubs = wide(15_000, 2);
+    distinctLinks = 30_000;
+    h.queryRaw.mockClear();
+    // No paper here has a registered trial: the counts settle it at none.
+    expect((await open("cby=trial")).data.docsAtMost).toBe(0);
+    expect(boundCalls()).toHaveLength(0);
+    h.queryRaw.mockClear();
+    expect((await open("cby=clinical")).data.docsAtMost).toBe(REACH_DOCS_CAP + 1);
+    expect(boundCalls()).toHaveLength(1);
+  });
+
+  it("the tab that counts them asks for no bound, and neither does a selection that is too wide", async () => {
+    pubs = wide(15_000, 2);
+    distinctLinks = 30_000;
+    expect((await open("view=documents")).data.docsAtMost).toBeNull();
+    expect(boundCalls()).toHaveLength(0);
+    pubs = wide(REACH_DOCS_PAPER_CEILING + 1, 2);
+    h.queryRaw.mockClear();
+    expect((await open("")).data.docsAtMost).toBeNull();
+    expect(boundCalls()).toHaveLength(0);
+  });
+
+  it("the page says the sheet may be cut beside Download and in the menu, on the Publications and People tabs", async () => {
+    pubs = wide(15_000, 2);
+    distinctLinks = 30_000;
+    const note = "The Citing documents sheet holds at most 20,000 rows, and this selection may have more.";
+    for (const view of ["publications", "people"]) {
+      const out = await page({ view });
+      expect(out.getByTestId("downstream-reach-download-warning").textContent, view).toContain(note);
+      expect(out.getByTestId("menu").textContent, view).toContain(note);
+      cleanup();
+    }
+    // The links prove the sheet is whole: nothing is said about it.
+    distinctLinks = 12_000;
+    expect((await page({ view: "people" })).getByTestId("menu").textContent).not.toContain("Citing documents sheet");
   });
 });
 

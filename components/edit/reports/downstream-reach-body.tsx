@@ -852,7 +852,7 @@ export async function renderDownstreamReachReport({
   // What the download will cut or leave out, said beside the button. Its
   // Publications sheet is this listing with the reviews-only group unfolded.
   const downloadPubs = params.cby || params.grp || params.q || params.showAll ? data.pubMatched : data.pubTotal;
-  // Known only on the Citing documents tab, where they are counted; the sheet never folds the reviews.
+  // Counted only on the Citing documents tab; the other tabs hold an upper bound (`docsAtMost`). The sheet never folds the reviews.
   const downloadDocs =
     view !== "documents" || data.docsWithheld != null
       ? null
@@ -869,7 +869,10 @@ export async function renderDownstreamReachReport({
       ? "The Citing documents sheet is not listed for a selection this wide."
       : downloadDocs !== null && downloadDocs > REACH_DOCS_CAP
         ? `The Citing documents sheet lists the first ${REACH_DOCS_CAP.toLocaleString()} of these ${downloadDocs.toLocaleString()} citing documents.`
-        : null,
+        : // The other tabs hold an upper bound, not the count: said without a number of documents.
+          data.docsAtMost !== null && data.docsAtMost > REACH_DOCS_CAP
+          ? `The Citing documents sheet holds at most ${REACH_DOCS_CAP.toLocaleString()} rows, and this selection may have more.`
+          : null,
   ].filter((x): x is string => x !== null);
 
   return {

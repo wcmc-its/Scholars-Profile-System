@@ -337,45 +337,6 @@ export function reachGroupShort(g: ReachGroup, types?: readonly ReachType[]): st
   return reachGroupLabel(g, types);
 }
 
-/**
- * The wording Bibliometrics' Downstream reach box and report 26 still show.
- * Report 27's design round (2026-11-30) gave each type and each reach group
- * one name on report 27 alone; those two pages keep the words they had until
- * they are revised, so they read these and not the names above. Delete this
- * block, and point its three readers (`bibliometrics-reach-rules.ts`,
- * `downstream-reach-entry.ts`, `translational-portfolio-scholar-body.tsx`) at
- * the names above, to move them over.
- */
-const LEGACY_NOUN: Record<ReachType, readonly [string, string]> = {
-  policy: ["guideline or policy", "guidelines or policy"],
-  trial: ["trial", "trials"],
-  clinical: ["clinical study", "clinical studies"],
-  patent: ["patent", "patents"],
-  review: ["systematic review", "systematic reviews"],
-};
-const LEGACY_SHORT: Partial<Record<ReachType, string>> = { policy: "guidelines", trial: "trials", patent: "patents" };
-const legacyPhrase = (types: readonly ReachType[]): string =>
-  orList(REACH_TYPES.filter((t) => t !== "review" && types.includes(t)).map((t) => LEGACY_SHORT[t] ?? LEGACY_NOUN[t][1]));
-export const REACH_LEGACY_WORDING = {
-  noun: LEGACY_NOUN,
-  typeCount: (t: ReachType, n: number): string => `${n.toLocaleString()} ${LEGACY_NOUN[t][n === 1 ? 0 : 1]}`,
-  phrase: legacyPhrase,
-  groupLabel: (g: ReachGroup, types: readonly ReachType[]): string => {
-    if (g === "reviews") return "Cited only by systematic reviews";
-    if (g === "none") return "Not cited downstream";
-    const phrase = legacyPhrase(types);
-    return phrase ? `Cited by ${phrase}` : "Cited beyond reviews";
-  },
-  groupShort: (g: ReachGroup, types: readonly ReachType[]): string => {
-    if (g === "reviews") return "Systematic reviews only";
-    if (g === "none") return "Not cited downstream";
-    const phrase = legacyPhrase(types);
-    return phrase ? phrase[0].toUpperCase() + phrase.slice(1) : "Beyond reviews";
-  },
-  subLabel: (s: ReachSub, types: readonly ReachType[]): string =>
-    s === "clinical" ? "cited by clinical studies only" : `cited by ${orList(subTypes(types).map((t) => LEGACY_SHORT[t]!))}`,
-} as const;
-
 // ---------------------------------------------------------------------------
 // Params
 // ---------------------------------------------------------------------------
@@ -1945,6 +1906,34 @@ function docGroupsSql(p: ReachParams, q = ""): Prisma.Sql {
      GROUP BY d.level, unit`;
 }
 
+/**
+ * An upper bound on the citing documents of these cited papers, counted no
+ * further than one past the download's cap: what a tab that does not list
+ * them needs to say the Citing documents sheet may be cut. The link table
+ * alone, by the papers' ids, which the caller already holds; neither the scope
+ * nor `citing_document` (wide rows, slow cold) is read. A distinct link id is
+ * at least one listed row: the levels, the own-work rule and the window only
+ * drop links, and a `dedup_key` only folds several records into one row.
+ * `LIMIT` stops the read at the cap.
+ *
+ * Measured on staging (2026-11-30): 20,000 papers, the most the ceiling lets
+ * through, 0.27 to 0.42 s; the same with no `LIMIT` to stop it early, 0.65 to
+ * 0.74 s; the default selection's 2,200 papers, 0.03 s.
+ *
+ * Not guarded here: `loadReach` calls it only at or under the ceiling
+ * (`docsTooWide`), which also caps the ids bound, and only when the counts it
+ * holds do not already settle it.
+ */
+export async function loadReachDocsAtMost(pmids: readonly string[]): Promise<number> {
+  const [row] = await db.read.$queryRaw<{ n: Num }[]>`
+    SELECT COUNT(*) AS n
+      FROM (SELECT DISTINCT l.citing_document_id
+              FROM publication_citing_document l
+             WHERE l.pmid IN (${Prisma.join(pmids)})
+             LIMIT ${REACH_DOCS_CAP + 1}) x`;
+  return Number(row?.n ?? 0);
+}
+
 /** The ids a typed id may stand for (`citing_document.external_id`): the text
  *  itself (a PMID, an NCT number, a Bookshelf id), with a leading "PMID"
  *  dropped; and a patent number as the page shows it ("US90000001B2", with or
@@ -1956,23 +1945,44 @@ export function docIdForms(q: string): string[] {
   const m = /^us[\s-]?(re|d|h|pp)?(\d+)[\s-]?([a-z]\d?)$/i.exec(text.replace(/,/g, ""));
   if (!m) return [text];
   const [, prefix = "", digits, code] = m;
-  const id = (n: string) => `us-${prefix}${n}-${code}`.toLowerCase();
-  return [
-    ...new Set([
-      text,
-      id(digits),
-      ...(prefix === "" && digits.length === 11 && digits[4] === "0" ? [id(digits.slice(0, 4) + digits.slice(5))] : []),
-    ]),
-  ];
+  return [...new Set([text, ...patentStems(prefix, digits).map((s) => `${s}-${code.toLowerCase()}`)])];
+}
+
+/** A patent number as the dataset writes it, up to its kind code:
+ *  "us-90000001", and for a pre-grant publication the ten-digit form too. */
+const patentStems = (prefix: string, digits: string): string[] =>
+  [digits, ...(prefix === "" && digits.length === 11 && digits[4] === "0" ? [digits.slice(0, 4) + digits.slice(5)] : [])].map(
+    (n) => `us-${prefix}${n}`.toLowerCase(),
+  );
+
+/** A patent number typed without its kind code, as the start of the stored id
+ *  ("us-90000001-", whatever kind code follows): "US90000001", with or without
+ *  spaces, hyphens or commas, or the digits alone when there are seven or
+ *  more. Empty for anything else, a number with its kind code included
+ *  (`docIdForms` has that one exactly). Digits alone are still tried as an id
+ *  of their own there, so a PMID is found as before. */
+export function docIdPrefixes(q: string): string[] {
+  const m = /^(us[\s-]?(re|d|h|pp)?)?(\d+)$/i.exec(q.trim().replace(/,/g, ""));
+  if (!m || (!m[1] && m[3].length < 7)) return [];
+  return patentStems(m[2] ?? "", m[3]).map((s) => `${s}-`);
 }
 
 /** The Citing documents search, as a test on one `citing_document` row `d`:
- *  the text anywhere in its title, or its id exactly. A row of the list is
+ *  the text anywhere in its title, or its id exactly, or a patent number
+ *  typed without its kind code (`docIdPrefixes`). A row of the list is
  *  one document however many records carry it (a guideline printed in several
  *  journals, a patent family), and it matches when any of its records does:
  *  so a family member's number finds the invention. */
 const docSearchSql = (q: string): Prisma.Sql =>
-  Prisma.sql`(d.title LIKE ${likeArg(q.trim())} OR d.external_id IN (${Prisma.join(docIdForms(q))}))`;
+  Prisma.sql`(${Prisma.join(
+    [
+      Prisma.sql`d.title LIKE ${likeArg(q.trim())}`,
+      Prisma.sql`d.external_id IN (${Prisma.join(docIdForms(q))})`,
+      // `likeArg` escapes the wildcards; its leading "%" is dropped, so the id starts with the number.
+      ...docIdPrefixes(q).map((s) => Prisma.sql`d.external_id LIKE ${likeArg(s).slice(1)}`),
+    ],
+    " OR ",
+  )})`;
 
 /** A type's levels as SQL literals, for the listing's outer query: the
  *  constants of `REACH_LEVELS`, never input, so the bound values stay those
@@ -2284,6 +2294,12 @@ export type ReachData = {
    *  the selection is too wide (`docsTooWide`): the cited papers it covers,
    *  which is `pubTotal`. null otherwise. */
   docsWithheld: number | null;
+  /** When the Citing documents view was not asked for: a number the download's
+   *  Citing documents sheet cannot hold more rows than, counted no further
+   *  than one past `REACH_DOCS_CAP` (`loadReachDocsAtMost`). An upper bound,
+   *  never shown as a count. null when the view was asked for (`docTotal` is
+   *  then exact), or when the selection is too wide (`docsTooWide`). */
+  docsAtMost: number | null;
   /** Every listed person, the search and a cited-by filter applied, in the
    *  People order (spec G2); null when not asked for. */
   people: ReachPersonRow[] | null;
@@ -2367,15 +2383,31 @@ export async function loadReach(
         const cites = await loadReachDocCites(p, page.rows, new Set(cited.map((r) => r.pmid)));
         return { ...page, rows: page.rows.map((r) => ({ ...r, cites: cites.get(`${r.level}|${r.unit}`) ?? [] })) };
       });
+  // A tab that does not list the citing documents still says when a download
+  // from it may cut their sheet (`docsAtMost`). The sheet is the cited-by
+  // filter's type alone, or every ticked type. Each paper's count of them is
+  // already held, and their sum is at least the documents listed (one citing
+  // several papers is summed once per paper): at or under the cap that settles
+  // it, and no query is run.
+  const loadingDocsAtMost = want("documents") || opts.views.length === 0
+    ? null
+    : loadingCounts.then((rows) => {
+        if (docsTooWide(listedFor(rows, types).length)) return null;
+        const sheetTypes = p.cby ? [p.cby] : types;
+        const cited = listedFor(rows, sheetTypes);
+        const pairs = cited.reduce((n, r) => n + reachTotal(r, sheetTypes), 0);
+        return pairs <= REACH_DOCS_CAP ? pairs : loadReachDocsAtMost(cited.map((r) => r.pmid));
+      });
   const youngParams = reachYoungParams(p);
   const strip = want("publications") && p.basis === "cy";
-  const [counts, scopeTotal, hits, docPage, people, scopeByYear, young] = await Promise.all([
+  const [counts, scopeTotal, hits, docPage, docsAtMost, people, scopeByYear, young] = await Promise.all([
     loadingCounts,
     loadScopeTotal(p),
     p.q && p.view === "publications" && !p.showAll && p.grp !== "none"
       ? searchPublications(p, p.q, !p.includeOwn ? citedSql(ROLLUP_COL, types) : Prisma.sql`1 = 1`)
       : null,
     loadingDocs,
+    loadingDocsAtMost,
     !want("people")
       ? null
       : usesRollups(p)
@@ -2440,6 +2472,7 @@ export async function loadReach(
     docAll: docPage ? reachTotal(docPage.byType, types) : null,
     docs: docPage?.rows ?? [],
     docsWithheld: want("documents") && docPage === null ? listed.length : null,
+    docsAtMost,
     people: people === null ? null : sortReachPeople(people.filter(personMatches), p.peopleSort),
     peopleTotal: people?.length ?? null,
     peopleByType:
@@ -2627,12 +2660,12 @@ export function describeReachCriteria(
     ],
     [
       "Order",
-      `${REACH_SORT_LABEL[p.sort]} (publications); ${REACH_DOC_SORT_LABEL[p.docSort].toLowerCase()} (citing documents); ${REACH_PEOPLE_SORT_LABEL[p.peopleSort].toLowerCase()} (people)`,
+      `${REACH_SORT_LABEL[p.sort]} (papers); ${REACH_DOC_SORT_LABEL[p.docSort].toLowerCase()} (citing documents); ${REACH_PEOPLE_SORT_LABEL[p.peopleSort].toLowerCase()} (people)`,
     ],
     ...(p.q
       ? ([
           [
-            p.view === "people" ? "Search (people)" : p.view === "documents" ? "Search (citing documents)" : "Search (publications)",
+            p.view === "people" ? "Search (people)" : p.view === "documents" ? "Search (citing documents)" : "Search (papers)",
             p.q,
           ],
         ] as [string, string][])
@@ -2820,7 +2853,7 @@ export async function buildReachWorkbook(
     ],
     [
       "People sheet",
-      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports (extended to this report 2026-11-26).`,
+      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on people downloads (extended to this report 2026-11-26).`,
     ],
   ]);
 

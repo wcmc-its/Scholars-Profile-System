@@ -338,9 +338,9 @@ describe("the body", () => {
       // The chips are labelled: they are what cites the paper.
       expect(within(first).getByTestId("scholar-portfolio-paper-reach").textContent).toMatch(/^Cited in/);
       expect(within(second).queryByTestId("scholar-portfolio-paper-reach")).toBeNull();
-      // Report 27's type order: guidelines or policy before clinical studies.
+      // Report 27's type order: guidelines and policy before clinical studies.
       expect(within(first).getAllByRole("button", { expanded: false }).map((b) => b.textContent)).toEqual([
-        "2 guidelines or policy",
+        "2 guidelines and policy",
         "1 clinical study",
       ]);
       fireEvent.click(within(first).getByTestId("downstream-reach-chip-clinical"));
@@ -361,7 +361,7 @@ describe("the body", () => {
     expect(session).toMatchObject({ cwid: "view001" });
     const line = within(c).getByTestId("scholar-portfolio-reach");
     expect(line.textContent).toBe(
-      "T0 and T1 papers cited by clinical studies, trials, guidelines or patents: 9 of 27 · Open in the Downstream reach report",
+      "T0 and T1 papers cited by guidelines and policy, registered trials, patents or clinical studies: 9 of 27 · Open in the Downstream reach report",
     );
     expect(within(line).getByTestId("scholar-portfolio-reach-cited").getAttribute("href")).toBe("/r27?grp=reach");
     expect(within(line).getByTestId("scholar-portfolio-reach-total").getAttribute("href")).toBe("/r27?show=all");
