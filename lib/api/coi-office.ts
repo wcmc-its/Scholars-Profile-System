@@ -641,7 +641,7 @@ export function foldOpenCounts(
 }
 
 /**
- * The Overview, five reads. Staging (2026-12-01: ~15k open High, ~290k open
+ * The Overview, four reads. Staging (2026-12-01: ~15k open High, ~290k open
  * Medium papers) took 7-8 s before this shape, almost all of it in counting
  * open papers by tier: every open Medium paper's row was read (the tier and
  * the company aren't in any index), then grouped by (scholar, company). Now:

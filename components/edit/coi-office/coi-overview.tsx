@@ -45,12 +45,11 @@ function Count({
 }) {
   if (value === null) {
     return (
-      <span
-        className="text-muted-foreground"
-        title={NOT_COUNTED_TITLE}
-        aria-label={`${label}: not counted`}
-      >
-        —
+      <span className="text-muted-foreground" title={NOT_COUNTED_TITLE}>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">
+          {label}: not counted. {NOT_COUNTED_TITLE}
+        </span>
       </span>
     );
   }

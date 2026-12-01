@@ -95,8 +95,11 @@ describe("CoiOverviewView", () => {
   it("Medium and any-tier pairs are not counted: a dash, never a link or a zero", () => {
     render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
     for (const label of ["open Medium pairs", "open Any tier pairs"]) {
-      const cell = screen.getByLabelText(`${label}: not counted`);
-      expect(cell.textContent).toBe("—");
+      // The dash is hidden from screen readers; visually hidden text names it.
+      const sr = screen.getByText(`${label}: not counted.`, { exact: false });
+      expect(sr.className).toContain("sr-only");
+      const cell = sr.parentElement!;
+      expect(cell.querySelector('[aria-hidden="true"]')!.textContent).toBe("—");
       expect(cell.closest("a")).toBeNull();
     }
     expect(hrefOf("5 open High pairs")).toBe("/edit/coi?tab=suggestions");

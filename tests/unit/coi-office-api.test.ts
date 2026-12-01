@@ -392,7 +392,9 @@ describe("loadCoiOverview", () => {
     // The department read starts from the open High rows, not every scholar.
     const dept = calls.find((c) => c.sql.includes("GROUP BY s.dept_code"))!.sql;
     expect(dept).toContain("SELECT STRAIGHT_JOIN");
-    expect(dept.indexOf("FROM coi_gap_candidate c JOIN scholar s")).toBeGreaterThan(-1);
+    // ...and STRAIGHT_JOIN keeps that order: candidates first, then scholar.
+    expect(dept).toMatch(/SELECT STRAIGHT_JOIN[\s\S]*?FROM coi_gap_candidate c\s+JOIN scholar s/);
+    expect(dept).not.toMatch(/FROM scholar s/);
   });
 });
 
