@@ -43,7 +43,7 @@ export type CoiOfficeClient = Pick<PrismaClient, "$queryRaw">;
 
 /** Doctoral students and alumni: no public profile (`HIDDEN_ROLES`,
  *  `lib/api/data-quality.ts`). */
-const HIDDEN_ROLES = ["doctoral_student", "affiliate_alumni"] as const;
+export const HIDDEN_ROLES = ["doctoral_student", "affiliate_alumni"] as const;
 
 /** The (scholar, company) group key's company half. */
 export const COMPANY_KEY_SQL = Prisma.raw("COALESCE(c.canonical_entity, c.normalized_entity)");
@@ -87,7 +87,7 @@ function likeContains(text: string): string {
 }
 
 /** The scholar half of every query's scope (alias `s`). */
-function scholarScopeSql(includeStudents: boolean): Prisma.Sql {
+export function scholarScopeSql(includeStudents: boolean): Prisma.Sql {
   const base = Prisma.sql`s.deleted_at IS NULL AND s.campus = 'wcm'`;
   if (includeStudents) return base;
   return Prisma.sql`${base} AND (s.role_category IS NULL OR s.role_category NOT IN (${Prisma.join([
@@ -103,7 +103,7 @@ function scholarScopeSql(includeStudents: boolean): Prisma.Sql {
 const HAS_DISCLOSURE_SQL = Prisma.sql`EXISTS (SELECT 1 FROM coi_activity a WHERE a.cwid = c.cwid)`;
 
 /** Candidate rows joined to their scholar, department, division and paper. */
-const FROM_SQL = Prisma.sql`FROM coi_gap_candidate c
+export const FROM_SQL = Prisma.sql`FROM coi_gap_candidate c
   JOIN scholar s ON s.cwid = c.cwid
   LEFT JOIN department d ON d.code = s.dept_code
   LEFT JOIN division dv ON dv.code = s.div_code
@@ -484,7 +484,7 @@ export async function loadCoiSuggestions(
   return { groups, total, page, totalPages };
 }
 
-function toEvidenceRow(r: Record<string, unknown>): CoiEvidenceRow {
+export function toEvidenceRow(r: Record<string, unknown>): CoiEvidenceRow {
   const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
   return {
     id: String(r.id),
