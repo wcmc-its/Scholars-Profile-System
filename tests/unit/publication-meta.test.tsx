@@ -210,14 +210,31 @@ describe("PublicationMeta — systematic reviews", () => {
     expect(text(4, 1)).toContain("4 citations including 1 systematic review");
   });
 
-  it("stands alone when reviews outnumber citations or there are none", () => {
-    expect(text(3, 5)).toContain("3 citations");
-    expect(text(3, 5)).toContain("cited by 5 systematic reviews");
-    expect(text(3, 5)).not.toContain("including");
-    expect(text(null, 2)).toContain("cited by 2 systematic reviews");
+  it("never shows fewer citations than reviews", () => {
+    expect(text(3, 5)).toContain("5 citations including 5 systematic reviews");
+    expect(text(null, 2)).toContain("2 citations including 2 systematic reviews");
   });
 
   it("shows citations alone when no review cites the paper", () => {
     expect(text(4, 0)).not.toContain("review");
+  });
+});
+
+describe("PublicationMeta — stacked (profile row)", () => {
+  it("puts counts and Abstract on one line, identifiers on the next", () => {
+    const { container } = render(
+      <PublicationMeta stacked citationCount={4} reviewCount={2} pmid="40913264" pmcid="PMC12554423" doi="10.1/x" lazyAbstract />,
+    );
+    const lines = [...container.children].map((el) => el.textContent?.replace(/\s+/g, " ").trim());
+    expect(lines[0]).toBe("4 citations including 2 systematic reviews·Abstract"); // separators are flex-gapped
+    expect(lines[1]).toBe("PMID 40913264·PMC12554423·DOI");
+    expect(lines[1]).not.toContain("PMCID");
+  });
+
+  it("keeps the flat row and labels for other callers", () => {
+    const { container } = render(<PublicationMeta citationCount={4} pmid="1" pmcid="PMC2" />);
+    expect(container.children).toHaveLength(1);
+    expect(container.textContent).toContain("PMID: 1");
+    expect(container.textContent).toContain("PMCID: PMC2");
   });
 });

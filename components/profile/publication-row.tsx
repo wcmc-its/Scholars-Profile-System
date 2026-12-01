@@ -73,6 +73,19 @@ export function PublicationRow({
   const { open } = usePublicationModal();
   const policy = pub.policy;
   const openPolicy = () => open(pub.pmid, { section: "policy" });
+  // Role describes the scholar's part in the paper, not its reach, so it sits
+  // on the journal line rather than among the counts.
+  const roleBadges =
+    role || typeLabel ? (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {typeLabel ? (
+          <span className="author-position-badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+            {typeLabel}
+          </span>
+        ) : null}
+        <AuthorPositionBadge role={role} />
+      </span>
+    ) : null;
   const badge = "inline-flex min-h-6 items-center gap-[5px] rounded-full border px-2.5 text-xs font-medium";
   return (
     <div>
@@ -93,7 +106,7 @@ export function PublicationRow({
           )}
         />
       </div>
-      {pub.journal || pub.year ? (
+      {pub.journal || pub.year || roleBadges ? (
         <div className="mt-1 text-sm leading-snug text-zinc-700 dark:text-zinc-300">
           {pub.journal ? (
             <em
@@ -101,7 +114,8 @@ export function PublicationRow({
               dangerouslySetInnerHTML={{ __html: sanitizePubTitle(pub.journal) }}
             />
           ) : null}
-          {pub.year ? ` · ${pub.year}` : ""}
+          {pub.year ? `${pub.journal ? " · " : ""}${pub.year}` : ""}
+          {roleBadges ? <span className="ml-2 inline-flex align-middle">{roleBadges}</span> : null}
         </div>
       ) : null}
       <AuthorChipRow
@@ -138,18 +152,7 @@ export function PublicationRow({
       <PublicationMeta
         citationCount={pub.citationCount}
         reviewCount={policy?.reviews}
-        role={
-          role || typeLabel ? (
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              {typeLabel ? (
-                <span className="author-position-badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                  {typeLabel}
-                </span>
-              ) : null}
-              <AuthorPositionBadge role={role} />
-            </span>
-          ) : null
-        }
+        stacked
         pmid={pub.pmid}
         pmcid={pub.pmcid}
         doi={pub.doi}

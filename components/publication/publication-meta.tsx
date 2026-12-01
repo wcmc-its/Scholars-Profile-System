@@ -55,8 +55,13 @@ import { pubSource } from "@/lib/publication-source";
  * and topic rows pass it; unit cards have no meta row and show it on their
  * journal line instead.
  *
- * `reviewCount` — systematic reviews citing the paper, as plain text after the
- * citation count ("12 citations including 6 systematic reviews"). Only the profile row passes it.
+ * `reviewCount` — systematic reviews citing the paper, folded into the
+ * citation count ("12 citations including 6 systematic reviews"). Only the
+ * profile row passes it.
+ *
+ * `stacked` — the profile row's layout: counts and Abstract on one line,
+ * identifiers on a smaller line below ("PMID 123 · PMC456 · DOI"). The
+ * profile row shows `role` on its journal line instead, so it passes none.
  */
 export function PublicationMeta({
   citationCount,
@@ -74,6 +79,7 @@ export function PublicationMeta({
   defaultAbstractOpen = false,
   translationalStage,
   className,
+  stacked = false,
 }: {
   citationCount?: number | null;
   reviewCount?: number | null;
@@ -90,6 +96,7 @@ export function PublicationMeta({
   defaultAbstractOpen?: boolean;
   translationalStage?: TranslationalStage | null;
   className?: string;
+  stacked?: boolean;
 }) {
   const [abstractOpen, setAbstractOpen] = useState(defaultAbstractOpen);
   const [abstractExpanded, setAbstractExpanded] = useState(false);
@@ -118,15 +125,15 @@ export function PublicationMeta({
     }
   };
 
-  const blocks: ReactNode[] = [];
+  const ids: ReactNode[] = [];
   // External-source pubs (#101) are keyed on a source-prefixed id, not a PubMed
   // pmid — show a source label instead of a dead PMID link.
   const { isPubmed, sourceLabel } = pubSource(pmid);
 
   if (pmid && isPubmed) {
-    blocks.push(
+    ids.push(
       <span key="pmid" className="inline-flex items-center">
-        PMID:{" "}
+        {stacked ? "PMID " : "PMID: "}
         <a
           href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
           target="_blank"
@@ -140,7 +147,7 @@ export function PublicationMeta({
       </span>,
     );
   } else if (sourceLabel) {
-    blocks.push(
+    ids.push(
       <span key="source" className="inline-flex items-center">
         Source: {sourceLabel}
       </span>,
@@ -148,9 +155,9 @@ export function PublicationMeta({
   }
 
   if (pmcid) {
-    blocks.push(
+    ids.push(
       <span key="pmcid" className="inline-flex items-center">
-        PMCID:{" "}
+        {stacked ? null : "PMCID: "}
         <a
           href={`https://www.ncbi.nlm.nih.gov/pmc/articles/${pmcid}/`}
           target="_blank"
@@ -166,7 +173,7 @@ export function PublicationMeta({
   }
 
   if (doi) {
-    blocks.push(
+    ids.push(
       <a
         key="doi"
         href={`https://doi.org/${doi}`}
@@ -181,7 +188,7 @@ export function PublicationMeta({
   }
 
   if (ecommonsLink) {
-    blocks.push(
+    ids.push(
       <a
         key="ecommons"
         href={ecommonsLink}
@@ -195,32 +202,29 @@ export function PublicationMeta({
     );
   }
 
+  const blocks: ReactNode[] = stacked ? [] : ids;
   if (role) {
     blocks.push(<span key="role">{role}</span>);
   }
 
   // Reviews ride inside the citation count ("4 citations including 2
-  // systematic reviews"). The counts come from different sources (Scopus vs
-  // iCite), so when reviews outnumber citations, or there is no citation
-  // count, they stand alone rather than claim to be part of it.
+  // systematic reviews"). Citations (Scopus) and reviews (iCite) come from
+  // different sources; a review citing the paper is a citation, so the shown
+  // count never drops below the review count.
   const reviews = reviewCount && reviewCount > 0 ? reviewCount : 0;
-  const reviewsLabel = `${reviews.toLocaleString()} systematic review${reviews === 1 ? "" : "s"}`;
-  const hasCitations = !!citationCount && citationCount > 0;
-  const reviewsInside = hasCitations && reviews > 0 && reviews <= citationCount;
+  const citations = Math.max(citationCount ?? 0, reviews);
 
-  if (hasCitations) {
+  if (citations > 0) {
     blocks.push(
       <span key="cite" className="font-medium text-zinc-700 dark:text-zinc-300">
-        {citationCount.toLocaleString()} citation{citationCount === 1 ? "" : "s"}
-        {reviewsInside ? (
-          <span className="font-normal"> including {reviewsLabel}</span>
+        {citations.toLocaleString()} citation{citations === 1 ? "" : "s"}
+        {reviews > 0 ? (
+          <span className="font-normal">
+            {" "}including {reviews.toLocaleString()} systematic review{reviews === 1 ? "" : "s"}
+          </span>
         ) : null}
       </span>,
     );
-  }
-
-  if (reviews > 0 && !reviewsInside) {
-    blocks.push(<span key="reviews">cited by {reviewsLabel}</span>);
   }
 
   const hasImpact = impactScore !== null && impactScore !== undefined;
@@ -268,32 +272,41 @@ export function PublicationMeta({
     );
   }
 
-  if (blocks.length === 0 && !translationalStage) return null;
+  if (blocks.length === 0 && (!stacked || ids.length === 0) && !translationalStage) return null;
 
-  const interleaved: ReactNode[] = [];
-  blocks.forEach((b, i) => {
-    if (i > 0) {
-      interleaved.push(
-        <span
-          key={`sep-${i}`}
-          aria-hidden="true"
-          className="text-muted-foreground/60"
-        >
-          ·
-        </span>,
-      );
-    }
-    interleaved.push(b);
-  });
+  const interleave = (items: ReactNode[]) =>
+    items.flatMap((b, i) =>
+      i === 0
+        ? [b]
+        : [
+            <span key={`sep-${i}`} aria-hidden="true" className="text-muted-foreground/60">
+              ·
+            </span>,
+            b,
+          ],
+    );
 
-  const row = (
+  const row = stacked ? (
+    <>
+      {blocks.length > 0 ? (
+        <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+          {interleave(blocks)}
+        </div>
+      ) : null}
+      {ids.length > 0 ? (
+        <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs">
+          {interleave(ids)}
+        </div>
+      ) : null}
+    </>
+  ) : (
     <div
       className={
         className ??
         "text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
       }
     >
-      {interleaved}
+      {interleave(blocks)}
       {translationalStage ? <StageBadge stage={translationalStage} /> : null}
     </div>
   );
