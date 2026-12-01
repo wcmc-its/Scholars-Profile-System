@@ -107,4 +107,22 @@ describe("POST /api/edit/matcha/export", () => {
     // An .xlsx is a zip: "PK".
     expect([bytes[0], bytes[1]]).toEqual([0x50, 0x4b]);
   });
+
+  it("writes the compact sheet from `sheet`, and 400s on a bad sheet row", async () => {
+    const SHEET = {
+      name: "Alice Alpha",
+      profileUrl: "https://example.org/alice-alpha",
+      fit: "Strong fit",
+      researcherType: "Basic scientist",
+      title: "Professor",
+      angle: "a",
+      emergingWork: "",
+      needToVerify: "",
+    };
+    const ok = await POST(req(devSession, { sheet: [SHEET], title: "Acme Bio ask" }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-disposition")).toMatch(/matcha-acme-bio-ask-sheet-\d{4}/);
+    const bad = await POST(req(devSession, { sheet: [{ ...SHEET, angle: 1 }] }));
+    expect(bad.status).toBe(400);
+  });
 });

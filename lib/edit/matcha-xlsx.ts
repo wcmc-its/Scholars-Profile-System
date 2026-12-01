@@ -21,9 +21,13 @@ import { TIER_GOOD, TIER_STRONG } from "@/lib/api/matcha-contract";
 import { RESEARCH_TYPE_MIN_PUBS, RESEARCH_TYPE_YEARS } from "@/lib/research-type";
 import {
   buildMatchaRows,
+  buildMatchaSheetRows,
   MATCHA_LONG_TEXT_HEADERS,
+  MATCHA_SHEET_COLUMNS,
   type MatchaExportOpts,
   type MatchaExportRow,
+  type MatchaExportTable,
+  type MatchaSheetRow,
 } from "@/lib/edit/matcha-export";
 import { boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
 
@@ -59,10 +63,45 @@ export async function buildMatchaWorkbook(
   opts: MatchaExportOpts,
   generatedAt: Date,
 ): Promise<Buffer> {
-  const { header, body } = buildMatchaRows(rows, opts);
+  return tableWorkbook(buildMatchaRows(rows, opts), generatedAt, {
+    linkHeader: "Name",
+    urls: rows.map((r) => r.profileUrl),
+    about: MATCHA_ABOUT_ROWS,
+  });
+}
+
+/** The compact sheet: one row per person with a drafted brief, fixed column widths, the
+ *  Researcher column frozen beside the header. Same cell rules as the full export. */
+export async function buildMatchaSheetWorkbook(
+  rows: readonly MatchaSheetRow[],
+  generatedAt: Date,
+): Promise<Buffer> {
+  return tableWorkbook(buildMatchaSheetRows(rows), generatedAt, {
+    linkHeader: "Researcher",
+    urls: rows.map((r) => r.profileUrl),
+    about: MATCHA_SHEET_ABOUT_ROWS,
+    fixedWidths: MATCHA_SHEET_COLUMNS.map(([, w]) => w),
+    freezeFirstColumn: true,
+  });
+}
+
+async function tableWorkbook(
+  { header, body }: MatchaExportTable,
+  generatedAt: Date,
+  o: {
+    /** The column whose cells link to `urls` (one per body row). */
+    linkHeader: string;
+    urls: readonly string[];
+    about: readonly (readonly [string, string])[];
+    fixedWidths?: readonly number[];
+    freezeFirstColumn?: boolean;
+  },
+): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.created = generatedAt;
-  const ws = wb.addWorksheet("Researchers", { views: [{ state: "frozen", ySplit: 1 }] });
+  const ws = wb.addWorksheet("Researchers", {
+    views: [{ state: "frozen", ySplit: 1, ...(o.freezeFirstColumn ? { xSplit: 1 } : {}) }],
+  });
 
   ws.addRow(header);
   boldRow(ws, 1);
@@ -75,8 +114,9 @@ export async function buildMatchaWorkbook(
   const wraps: boolean[] = [];
   header.forEach((h, i) => {
     const longest = Math.max(h.length, ...body.map((r) => longestLine(cellText(r[i]))));
-    const width = Math.min(XLSX_MAX_WIDTH, Math.max(XLSX_MIN_WIDTH, longest + 2));
-    const wrap = longest + 2 > XLSX_MAX_WIDTH || MATCHA_LONG_TEXT_HEADERS.has(h);
+    const width =
+      o.fixedWidths?.[i] ?? Math.min(XLSX_MAX_WIDTH, Math.max(XLSX_MIN_WIDTH, longest + 2));
+    const wrap = longest + 2 > width || MATCHA_LONG_TEXT_HEADERS.has(h);
     widths.push(width);
     wraps.push(wrap);
     ws.getColumn(i + 1).width = width;
@@ -96,30 +136,33 @@ export async function buildMatchaWorkbook(
   });
 
   // The Name cell links to the profile. Only an http(s) URL: the rows come from the browser.
-  const nameCol = header.indexOf("Name") + 1;
-  const urlIdx = header.indexOf("Profile URL");
+  const nameCol = header.indexOf(o.linkHeader) + 1;
   body.forEach((r, i) => {
-    const url = cellText(r[urlIdx]);
+    const url = o.urls[i] ?? "";
     if (!isWebUrl(url)) return;
     const cell = ws.getCell(i + 2, nameCol);
     cell.value = { text: guardFormula(cellText(r[nameCol - 1])), hyperlink: url };
     cell.font = { color: { argb: "FF0563C1" }, underline: true };
   });
 
-  addAboutSheet(wb, rows);
+  addAboutSheet(wb, o.urls, o.about);
   return workbookBuffer(wb);
 }
 
 /** Second sheet: what the judgement columns mean, for a reader who only has the file. The
  *  link is absolute, from the origin of the profile URLs (the panel builds those from the
  *  page origin); with no usable URL the sheet names the page instead. */
-function addAboutSheet(wb: ExcelJS.Workbook, rows: readonly MatchaExportRow[]): void {
+function addAboutSheet(
+  wb: ExcelJS.Workbook,
+  urls: readonly string[],
+  about: readonly (readonly [string, string])[],
+): void {
   const ws = wb.addWorksheet("About these columns");
-  const first = rows.map((r) => r.profileUrl).find(isWebUrl);
+  const first = urls.find(isWebUrl);
   const docs = first ? `${new URL(first).origin}/about#research-type` : "";
   ws.addRow(["Column", "What it means"]);
   boldRow(ws, 1);
-  for (const [col, text] of MATCHA_ABOUT_ROWS) ws.addRow([col, text]);
+  for (const [col, text] of about) ws.addRow([col, text]);
   ws.addRow([]);
   const link = ws.addRow(["Full definitions", docs || "Scholars, About page, Researcher type"]);
   if (docs) {
@@ -140,4 +183,13 @@ export const MATCHA_ABOUT_ROWS: readonly (readonly [string, string])[] = [
   ["Fit", `How close this person is to the best match in this search, not an absolute score. Strong fit is at least ${pct(TIER_STRONG)} of the top score and Good fit at least ${pct(TIER_GOOD)}; below that is Weak fit. Strong fit also needs a research award as PI or a CTL technology; without either it reads Good fit.`],
   ["Laboratory or clinical researcher", `Laboratory researcher and Clinical researcher: at least ${RESEARCH_TYPE_MIN_PUBS} first or last author research articles of that kind in the last ${RESEARCH_TYPE_YEARS} years, as classified by NIH iCite. A person can show both. Blank means the papers do not show it yet, not that the person does no research.`],
   ["Researcher type", "One type per person, from whether they are a laboratory or clinical researcher, whether they hold a medical degree, and whether they lead a research award: Physician-scientist, Basic scientist, Clinical or population researcher, Funded investigator, Clinician, Trainee, Research staff or Unclassified."],
+];
+
+/** The compact sheet's notes: the shared Fit and Researcher type rows, plus its own columns. */
+export const MATCHA_SHEET_ABOUT_ROWS: readonly (readonly [string, string])[] = [
+  ...MATCHA_ABOUT_ROWS.filter(([col]) => col === "Fit" || col === "Researcher type"),
+  ["Angle", "Drafted by AI from the researcher's records on file and fact-checked against them, or your own edit when you changed it. Read it before you send it."],
+  ["Next step", "Blank. Yours to fill in."],
+  ["Emerging work", "Conference abstracts and preprints from the last 2 years that match the ask, at most 3 per researcher."],
+  ["Need to verify", "Statements the fact-check could not support from the researcher's records. They were removed from the draft and are not established. Check each with the researcher before relying on it."],
 ];

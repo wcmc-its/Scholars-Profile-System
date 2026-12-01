@@ -17,8 +17,11 @@
  * number the contract withholds into a spreadsheet cell that looks authoritative. The `Fit`
  * column carries the TIER LABEL instead — the sanctioned abstraction.
  */
+import type { MatchaEmergingItem } from "@/lib/api/matcha-contract";
 import {
+  angleRoleLead,
   briefAngle,
+  briefAngleRole,
   briefSourceLabel,
   briefTopics,
   briefWhy,
@@ -117,6 +120,11 @@ export const MATCHA_LONG_TEXT_HEADERS: ReadonlySet<string> = new Set([
   "Why this PI",
   "Partnership angle",
   "Discussion topics",
+  "Title",
+  "Angle",
+  "Next step",
+  "Emerging work",
+  "Need to verify",
 ]);
 
 export type MatchaExportOpts = { eligibility?: boolean; brief?: boolean };
@@ -166,6 +174,8 @@ export function matchaExportFilename(
   title: string | null | undefined,
   shortlist: boolean,
   date: Date,
+  /** The compact sheet: its own `-sheet` name, since it is a third, different file. */
+  sheet = false,
 ): string {
   const slug =
     (title ?? "")
@@ -173,5 +183,75 @@ export function matchaExportFilename(
       .replace(/[^a-z0-9]+/g, "-")
       .slice(0, 60)
       .replace(/^-+|-+$/g, "") || "researchers";
-  return `matcha-${slug}${shortlist ? "-shortlist" : ""}-${date.toISOString().slice(0, 10)}.xlsx`;
+  return `matcha-${slug}${shortlist ? "-shortlist" : ""}${sheet ? "-sheet" : ""}-${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+// ── The compact sheet: one row per person with a drafted brief ────────────────
+
+/** One compact-sheet row. Built by the panel from a candidate and its brief; no CWID, no email. */
+export type MatchaSheetRow = {
+  name: string;
+  profileUrl: string;
+  fit: string;
+  researcherType: string;
+  /** Title, then the department on its own line. */
+  title: string;
+  angle: string;
+  emergingWork: string;
+  needToVerify: string;
+};
+
+/** Headers and fixed widths (characters). "Next step" is a blank column for the officer. */
+export const MATCHA_SHEET_COLUMNS: readonly (readonly [string, number])[] = [
+  ["Researcher", 24],
+  ["Fit", 11],
+  ["Researcher type", 18],
+  ["Title", 32],
+  ["Angle", 55],
+  ["Next step", 40],
+  ["Emerging work", 42],
+  ["Need to verify", 40],
+];
+
+/** The brief's two sheet cells. The angle carries its bold role as a lead ("Role. Sentence").
+ *  "Need to verify" lists the statements the fact-check removed, one per line; a brief drafted
+ *  before those were kept says how many there were. The note is never read. */
+export function sheetBriefFields(brief: Pick<BriefWire, "generated" | "edited">): {
+  angle: string;
+  needToVerify: string;
+} {
+  const claims = brief.generated.removedClaims ?? [];
+  const n = brief.generated.removedCount;
+  return {
+    angle: [angleRoleLead(briefAngleRole(brief)), briefAngle(brief)].filter(Boolean).join(" "),
+    needToVerify:
+      claims.length > 0
+        ? claims.join("\n")
+        : n > 0
+          ? `${n} unsupported statement${n === 1 ? " was" : "s were"} removed from this draft. Redraft the brief to list ${n === 1 ? "it" : "them"}.`
+          : "",
+  };
+}
+
+/** "2026 preprint: Title" per item, one per line. */
+export function sheetEmergingWork(items: readonly MatchaEmergingItem[] | undefined): string {
+  return (items ?? [])
+    .map((w) => `${w.date.slice(0, 4)} ${w.type.replace(/-/g, " ")}: ${w.title}`)
+    .join("\n");
+}
+
+export function buildMatchaSheetRows(rows: readonly MatchaSheetRow[]): MatchaExportTable {
+  return {
+    header: MATCHA_SHEET_COLUMNS.map(([h]) => h),
+    body: rows.map((r) => [
+      r.name,
+      r.fit,
+      r.researcherType,
+      r.title,
+      r.angle,
+      "",
+      r.emergingWork,
+      r.needToVerify,
+    ]),
+  };
 }

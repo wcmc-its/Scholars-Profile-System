@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import type { MatchaExportRow } from "@/lib/edit/matcha-export";
 import {
+  buildMatchaSheetWorkbook,
   buildMatchaWorkbook,
   wrappedLines,
   XLSX_LINE_HEIGHT_PT,
@@ -152,5 +153,38 @@ describe("About these columns sheet", () => {
     expect(cols).toEqual(["Fit", "Laboratory or clinical researcher", "Researcher type"]);
     const link = ws.getCell(6, 2).value as { hyperlink?: string };
     expect(link.hyperlink).toBe(`${new URL(ROW.profileUrl).origin}/about#research-type`);
+  });
+});
+
+describe("buildMatchaSheetWorkbook", () => {
+  it("writes fixed widths, a frozen first column, a profile link and no formula cells", async () => {
+    const buf = await buildMatchaSheetWorkbook(
+      [
+        {
+          name: "Alice Alpha",
+          profileUrl: "https://example.org/alice-alpha",
+          fit: "Strong fit",
+          researcherType: "Basic scientist",
+          title: "Professor\nMedicine",
+          angle: "=HYPERLINK(\"http://evil\")",
+          emergingWork: "",
+          needToVerify: "claim one\nclaim two",
+        },
+      ],
+      new Date("2026-12-01T12:00:00Z"),
+    );
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("Researchers")!;
+    expect(ws.views[0]).toMatchObject({ state: "frozen", xSplit: 1, ySplit: 1 });
+    expect([1, 5, 6].map((c) => ws.getColumn(c).width)).toEqual([24, 55, 40]);
+    expect(ws.getCell(2, 1).value).toMatchObject({ hyperlink: "https://example.org/alice-alpha" });
+    expect(ws.getCell(2, colOf(ws, "Next step")).value ?? "").toBe("");
+    const angle = ws.getCell(2, colOf(ws, "Angle"));
+    expect(angle.type).not.toBe(ExcelJS.ValueType.Formula);
+    expect(String(angle.value).startsWith("=")).toBe(false);
+    expect(ws.getRow(2).height).toBe(2 * XLSX_LINE_HEIGHT_PT);
+    const about = wb.getWorksheet("About these columns")!;
+    expect(about.getColumn(1).values).toEqual(expect.arrayContaining(["Fit", "Need to verify"]));
   });
 });

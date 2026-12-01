@@ -16,7 +16,7 @@ import { isMatchaEnabled } from "@/lib/api/matcha";
 import { logEditDenial } from "@/lib/edit/authz";
 import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
 import { matchaExportFilename } from "@/lib/edit/matcha-export";
-import { buildMatchaWorkbook } from "@/lib/edit/matcha-xlsx";
+import { buildMatchaSheetWorkbook, buildMatchaWorkbook } from "@/lib/edit/matcha-xlsx";
 import { editError, logEditFailure, readEditRequest } from "@/lib/edit/request";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +63,37 @@ const ExportBodySchema = z.object({
   title: text(500).nullable().optional(),
 });
 
+/** The compact sheet (`sheet` in place of `rows`): people with a drafted brief. No CWID, no
+ *  email address, and never the shared note. */
+const SheetRowSchema = z.object({
+  name: text(500),
+  profileUrl: text(2000),
+  fit: text(64),
+  researcherType: text(100),
+  title: text(2000),
+  angle: text(20_000),
+  emergingWork: text(20_000),
+  needToVerify: text(20_000),
+});
+
+const SheetBodySchema = z.object({
+  sheet: z.array(SheetRowSchema).max(EXPORT_MAX_ROWS),
+  shortlist: z.boolean().optional(),
+  title: text(500).nullable().optional(),
+});
+
+function xlsxResponse(buffer: Buffer, filename: string): NextResponse {
+  return new NextResponse(new Uint8Array(buffer), {
+    status: 200,
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="${filename}"`,
+      "content-length": String(buffer.byteLength),
+      "cache-control": "no-store",
+    },
+  });
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isMatchaEnabled()) return new NextResponse(null, { status: 404 });
   const req = await readEditRequest(request, { maxBytes: EXPORT_MAX_BYTES });
@@ -79,6 +110,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(403, "not_developer_post");
   }
 
+  if (typeof body === "object" && body !== null && "sheet" in body) {
+    const sheet = SheetBodySchema.safeParse(body);
+    if (!sheet.success) return editError(400, "invalid_export", "sheet");
+    try {
+      const generatedAt = new Date();
+      return xlsxResponse(
+        await buildMatchaSheetWorkbook(sheet.data.sheet, generatedAt),
+        matchaExportFilename(sheet.data.title, sheet.data.shortlist === true, generatedAt, true),
+      );
+    } catch (err) {
+      logEditFailure(PATH, err);
+      return editError(500, "export_failed");
+    }
+  }
+
   const parsed = ExportBodySchema.safeParse(body);
   if (!parsed.success) return editError(400, "invalid_export", "rows");
   const { rows, eligibility, brief, shortlist, title } = parsed.data;
@@ -87,15 +133,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const generatedAt = new Date();
     const buffer = await buildMatchaWorkbook(rows, { eligibility, brief }, generatedAt);
     const filename = matchaExportFilename(title, shortlist === true, generatedAt);
-    return new NextResponse(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "content-disposition": `attachment; filename="${filename}"`,
-        "content-length": String(buffer.byteLength),
-        "cache-control": "no-store",
-      },
-    });
+    return xlsxResponse(buffer, filename);
   } catch (err) {
     logEditFailure(PATH, err);
     return editError(500, "export_failed");
