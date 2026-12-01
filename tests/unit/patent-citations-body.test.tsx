@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   personInventions: vi.fn(),
   access: vi.fn(),
   canReach: vi.fn(),
+  outside: vi.fn(),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -42,6 +43,7 @@ vi.mock("@/lib/edit/report-meta", async (actual) => ({
 vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/downstream-reach-report")>()),
   canViewDownstreamReachReport: h.canReach,
+  loadPeopleOutsideTypes: h.outside,
 }));
 vi.mock("@/lib/edit/patent-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/patent-citations-report")>()),
@@ -214,6 +216,7 @@ beforeEach(() => {
   h.footers.clear();
   h.access.mockReset().mockResolvedValue(new Set());
   h.canReach.mockReset().mockResolvedValue(false);
+  h.outside.mockReset().mockResolvedValue([]);
   vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
   h.citations.mockReset().mockResolvedValue(data());
   h.pubs.mockReset().mockResolvedValue([PUB]);
@@ -239,7 +242,7 @@ describe("report 25 page", () => {
     expect(v.getByTestId("patent-citations-download").getAttribute("href")).toBe(
       "/api/edit/reports/patent-citations?type=full_time_faculty&basis=cy",
     );
-    expect(v.getByRole("link", { name: "Export spreadsheet" })).toBeTruthy();
+    expect(v.getByRole("link", { name: "Download spreadsheet" })).toBeTruthy();
     cleanup();
 
     h.citations.mockResolvedValue(data({ pubTotal: 12, inventionTotal: 30 }));
@@ -700,5 +703,33 @@ describe("report 25 page", () => {
     const remove = queryOf(within(chips[0]).getByRole("link", { name: "Remove Person: Example Person" }).getAttribute("href"));
     expect(remove.getAll("person")).toEqual(["abc1002", "abc1003", "abc1004", "zzz9999"]);
     expect(within(chips[4]).getByText("zzz9999").className).toContain("font-mono");
+  });
+
+  it("a picked person the person type filter leaves out is named, with a link to every person type; no note otherwise", async () => {
+    // Everyone picked is of a ticked type: nothing to say.
+    const none = await page({ basis: "cy", person: "abc1001" });
+    expect(h.outside.mock.calls[0][0]).toMatchObject({ people: ["abc1001"], types: ["full_time_faculty"] });
+    expect(none.queryByTestId("patent-citations-person-outside")).toBeNull();
+    cleanup();
+    const others = [2, 3, 4, 5, 6, 7].map((i) => ({ ...PERSON, cwid: `abc100${i}`, name: `Example Postdoc ${i}` }));
+    h.citations.mockResolvedValue(data({ facetPeople: [PERSON, ...others] }));
+    // One left out, and one no name resolves for: never a bare CWID.
+    h.outside.mockResolvedValue(["abc1002", "zzz9999"]);
+    const v = await page({ basis: "cy", person: ["abc1001", "abc1002", "zzz9999"] });
+    const note = v.getByTestId("patent-citations-person-outside");
+    expect(note.textContent).toBe(
+      "Only picked people who are of the ticked person types are counted. Left out: Example Postdoc 2, Unknown person. Include every person type",
+    );
+    const any = queryOf(within(note).getByRole("link", { name: "Include every person type" }).getAttribute("href"));
+    expect(any.getAll("type")).toEqual(["any"]);
+    expect(any.getAll("person")).toEqual(["abc1001", "abc1002", "zzz9999"]);
+    cleanup();
+    // Many left out: the first five by name, the rest counted.
+    h.citations.mockResolvedValue(data({ facetPeople: [PERSON, ...others] }));
+    h.outside.mockResolvedValue(others.map((o) => o.cwid));
+    const many = await page({ basis: "cy", person: others.map((o) => o.cwid) });
+    expect(many.getByTestId("patent-citations-person-outside").textContent).toContain(
+      "Left out: Example Postdoc 2, Example Postdoc 3, Example Postdoc 4, Example Postdoc 5, Example Postdoc 6 and 1 more.",
+    );
   });
 });

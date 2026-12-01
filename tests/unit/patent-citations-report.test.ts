@@ -988,7 +988,7 @@ describe("the workbook", () => {
       ws.eachRow((r) => expect(JSON.stringify(r.values)).not.toMatch(/e-?mail|phone|@/i));
     }
     expect(criteria(wb).get("People sheet")).toBe(
-      `Lists all ${n} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports.`,
+      `Lists all ${n} people, with no contact details. This report follows report 24's exemption from the 50-person limit on downloads of scholar lists.`,
     );
   });
 

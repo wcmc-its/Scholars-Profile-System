@@ -1497,7 +1497,7 @@ export function describePolicyCitationCriteria(
     ...pubYearCriteria(p),
     ["Citing document year", yearSpan(p.cfrom, p.cto) ?? "All"],
     ["Order", SORT_LABEL[p.sort]],
-    ...(p.q ? ([[p.view === "people" ? "Search (people)" : "Search (publications)", p.q]] as [string, string][]) : []),
+    ...(p.q ? ([[p.view === "people" ? "People search" : "Publication search", p.q]] as [string, string][]) : []),
     [
       "Counting rule",
       "A citing document counts once per publication, however many journals printed it. Only ReCiter-confirmed authorships of active scholars count; person type, department, division, institution and center membership are the scholar's current values.",
@@ -1619,7 +1619,7 @@ export async function buildPolicyCitationWorkbook(
     ],
     [
       "People sheet",
-      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report is exempt from the 50-person limit on scholar exports (decided 2026-11-24).`,
+      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report is exempt from the 50-person limit on downloads of scholar lists (decided 2026-11-24).`,
     ],
   ]);
 

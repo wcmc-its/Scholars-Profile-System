@@ -651,22 +651,25 @@ export async function renderDownstreamReachReport({
       outsideTypes={outsideTypes}
     />
   );
-  // A tab's count is the list its link opens. The open Publications tab is
-  // the list on the page, whatever is folded, filtered or searched, and so is
-  // the open Citing documents tab under a search; every other tab link keeps
-  // the cited-by filter and drops the search.
+  // A tab's count is the list its link opens, and the same number whatever
+  // tab is open. Every tab link keeps the cited-by filter and drops the
+  // search (`reachLinks.view`), so Publications counts every cited paper (or
+  // the cited-by filter's papers), never the page's own list: what is folded,
+  // searched or under a group filter is the pager's count. The one exception
+  // is the open Citing documents tab under a search, which is the list on
+  // the page.
   const docSearch = view === "documents" && params.q !== "";
   const tab = (v: ReachParams["view"], label: string, count: number | null): StatTab => ({
     key: v,
     label,
     count,
-    href: href(view === v && (v === "publications" || docSearch) ? reachQueryString(params) : links.view(v)),
+    href: href(view === v && docSearch ? reachQueryString(params) : links.view(v)),
     current: view === v,
     testId: `${TEST}-view-${v}`,
   });
   const { cby } = params;
   const tabCount = {
-    publications: view === "publications" ? data.pubMatched : cby ? data.typePapers[cby] : data.pubTotal,
+    publications: cby ? data.typePapers[cby] : data.pubTotal,
     documents: docSearch ? data.docTotal : cby ? (data.tabDocTypes?.[cby] ?? null) : data.tabDocAll,
     people: cby ? (data.peopleByType?.[cby] ?? null) : data.peopleTotal,
   };

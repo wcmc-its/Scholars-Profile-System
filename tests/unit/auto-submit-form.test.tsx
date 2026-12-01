@@ -50,4 +50,32 @@ describe("AutoSubmitForm", () => {
     expect(form.getAttribute("aria-busy")).toBe("true");
     expect(screen.getByRole("status").textContent).toBe("Updating…");
   });
+
+  it("with keepScrollKey, a submit keeps the scroll position for the next page, once", () => {
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
+    const form = (key?: string) => (
+      <AutoSubmitForm action="/edit/reports/27" keepScrollKey={key} data-testid="filters">
+        <button type="submit">Apply</button>
+      </AutoSubmitForm>
+    );
+    Object.defineProperty(window, "scrollY", { value: 840, configurable: true });
+    // Without a key nothing is kept.
+    const plain = render(form());
+    fireEvent.submit(screen.getByTestId("filters"));
+    expect(sessionStorage.getItem("rail-scroll")).toBeNull();
+    plain.unmount();
+    const first = render(form("rail-scroll"));
+    expect(scrollTo).not.toHaveBeenCalled();
+    fireEvent.submit(screen.getByTestId("filters"));
+    expect(sessionStorage.getItem("rail-scroll")).toBe("840");
+    first.unmount();
+    // The next page puts it back and forgets it: a later visit by a link starts at the top.
+    const next = render(form("rail-scroll"));
+    expect(scrollTo).toHaveBeenCalledWith(0, 840);
+    expect(sessionStorage.getItem("rail-scroll")).toBeNull();
+    next.unmount();
+    render(form("rail-scroll"));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
 });

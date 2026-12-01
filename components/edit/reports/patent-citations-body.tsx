@@ -29,6 +29,7 @@ import {
   ExternalLink,
   LIST_HEAD,
   Pager,
+  PeopleOutsideTypesNote,
   PersonCell,
   personCardFooter,
   personFacetOptions,
@@ -94,8 +95,10 @@ import {
   loadPersonNames,
   parsePolicyCitationParams,
   policyCitationQueryString,
+  UNKNOWN_PERSON,
   yearSpan,
 } from "@/lib/edit/policy-citations-report";
+import { loadPeopleOutsideTypes } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
 import { reportMetaFor } from "@/lib/edit/report-meta";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
@@ -396,8 +399,10 @@ export async function renderPatentCitationsReport({
       people.map((r) => r.cwid),
     ),
   ]);
-  const [names, mayOpenBibliometrics] = await Promise.all([
+  const [names, outsideTypes, mayOpenBibliometrics] = await Promise.all([
     loadPersonNames(params, data.facetPeople),
+    // The picked people the Person type filter leaves out, for the note under the chips.
+    loadPeopleOutsideTypes(params),
     // One decision for everyone named on this page, not one per pill or row.
     loadBibliometricsAccess(
       view === "people" ? people.map((r) => r.cwid) : [...new Set(pubs.flatMap((r) => r.authors.map((a) => a.cwid)))],
@@ -585,7 +590,7 @@ export async function renderPatentCitationsReport({
             data-testid="patent-citations-download"
           >
             <Download className="size-4" aria-hidden />
-            Export spreadsheet
+            Download spreadsheet
           </a>
         </Button>
         <span className="text-muted-foreground text-xs" data-testid="patent-citations-download-note">
@@ -621,6 +626,11 @@ export async function renderPatentCitationsReport({
                 removeHref: href(c.removeQuery),
               }))}
               testId="patent-citations-chips"
+            />
+            <PeopleOutsideTypesNote
+              names={outsideTypes.map((c) => names.get(c) ?? UNKNOWN_PERSON)}
+              everyTypeHref={qs({ types: [] })}
+              testId="patent-citations-person-outside"
             />
             <StatTabs
               panelId="patent-citations-panel"
