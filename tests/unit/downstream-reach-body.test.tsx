@@ -185,6 +185,9 @@ const data = (over: Partial<ReachData> = {}): ReachData => ({
   byYear: null,
   byYearTotal: null,
   young: null,
+  // The tab counts follow the listing's own unless a test sets them apart.
+  tabDocTypes: over.docTypes ?? null,
+  tabDocAll: over.docAll ?? null,
   ...over,
 });
 
@@ -270,7 +273,7 @@ describe("report 27 page", () => {
   it("the page loads its own tab only, one page of it", async () => {
     await page({ view: "people", page: "3" });
     expect(h.reach).toHaveBeenCalledTimes(1);
-    expect(h.reach.mock.calls[0][1]).toEqual({ views: ["people"], limit: 50, offset: 100, docCites: true });
+    expect(h.reach.mock.calls[0][1]).toEqual({ views: ["people"], limit: 50, offset: 100, docCites: true, tabCounts: true });
   });
 
   it("the scope line: every active filter in one line, several values summarized; the definition is in About", async () => {
@@ -638,9 +641,9 @@ describe("report 27 page", () => {
     expect(within(one.getByTestId("downstream-reach-cited-by")).getAllByRole("link").map((b) => b.textContent)).toEqual(["clinical studies1,300"]);
   });
 
-  it("the tabs: a count only on a view that was loaded, and each a link to that view", async () => {
+  it("the tabs: every tab carries its count whatever view is open, and each is a link to that view", async () => {
     // The reviews-only group folded: the list pages through the first group alone.
-    h.reach.mockResolvedValue(data({ pubMatched: 1200 }));
+    h.reach.mockResolvedValue(data({ pubMatched: 1200, tabDocAll: 5119, peopleTotal: 75 }));
     const view = await page();
     const tab = (v: string) => view.getByTestId(`downstream-reach-view-${v}`);
     // The open tab counts the list on the page, as the pager does, and links to that list.
@@ -649,9 +652,9 @@ describe("report 27 page", () => {
     expect(tab("publications").getAttribute("aria-selected")).toBe("true");
     expect(tab("publications").getAttribute("href")).toBe(`${BASE}?${reachQueryString(paramsOf(""))}`);
     expect(queryOf(tab("publications").getAttribute("href")).get("rev")).toBeNull();
-    // Not loaded on this view: no number without its list.
-    expect(tab("documents").textContent).toBe("\u00a0Citing documents");
-    expect(tab("people").textContent).toBe("\u00a0People");
+    // The other tabs are counted too, though their lists are not loaded.
+    expect(tab("documents").textContent).toBe("5,119Citing documents");
+    expect(tab("people").textContent).toBe("75People");
     expect(queryOf(tab("documents").getAttribute("href")).get("view")).toBe("documents");
   });
 

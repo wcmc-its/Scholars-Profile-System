@@ -526,7 +526,7 @@ export async function renderDownstreamReachReport({
   const [facets, areas, data, baseline, sisters] = await Promise.all([
     loadDataQualityFacets(db.read),
     loadReachAreas(),
-    loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true }),
+    loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true, tabCounts: true }),
     // A research area or unit set: the same figure without them (spec D3).
     loadReachBaseline(params),
     // Reports 24, 25 and 26, for the links beside "All reports" and in the
@@ -666,7 +666,7 @@ export async function renderDownstreamReachReport({
   const { cby } = params;
   const tabCount = {
     publications: view === "publications" ? data.pubMatched : cby ? data.typePapers[cby] : data.pubTotal,
-    documents: docSearch ? data.docTotal : cby ? (data.docTypes?.[cby] ?? null) : data.docAll,
+    documents: docSearch ? data.docTotal : cby ? (data.tabDocTypes?.[cby] ?? null) : data.tabDocAll,
     people: cby ? (data.peopleByType?.[cby] ?? null) : data.peopleTotal,
   };
   /** The tab's GET form: everything in the URL except what the form itself sets. */
