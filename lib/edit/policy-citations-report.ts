@@ -40,7 +40,15 @@ import { formatVolIssuePages } from "@/lib/citation";
 import { ISSUING_BODIES } from "@/lib/citations/issuing-bodies";
 import { db } from "@/lib/db";
 import { articleCountDefaultUnits, articleYearExpr, BASIS_LABEL, type YearBasis } from "@/lib/edit/article-count-report";
-import { parsePersonFilter, personFilterCriteria, personFilterSql } from "@/lib/edit/person-filter";
+import {
+  appendPersonTypes,
+  defaultPersonTypes,
+  isDefaultPersonTypes,
+  parsePersonFilter,
+  personFilterCriteria,
+  personFilterSql,
+  reportPersonTypes,
+} from "@/lib/edit/person-filter";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { institutionDisplayName } from "@/lib/institutions";
@@ -148,7 +156,9 @@ const VIEW_KEYS = new Set(["view", "sort", "dsort", "q", "page"]);
  *  (`patent-citations-report.ts`) shares, under the same names. */
 export type WhoParams = Pick<PolicyCitationParams, "types" | "units" | "people" | "positions" | "basis" | "from" | "to">;
 
-/** The reads both reports' parsers share. A stray value is dropped. */
+/** The reads the parsers of reports 24, 25 and 27 share. A stray value is
+ *  dropped. `types` is the reports' reading of `type` (`reportPersonTypes`):
+ *  none in the URL is full-time faculty, `type=any` is every type. */
 export function citationParamReader(sp: URLSearchParams) {
   const person = parsePersonFilter(sp);
   const among = <T extends string>(k: string, allowed: readonly T[]): T[] => {
@@ -171,7 +181,7 @@ export function citationParamReader(sp: URLSearchParams) {
     among,
     one,
     range,
-    types: person.types,
+    types: reportPersonTypes(sp),
     units: person.unitValues,
     people: [...new Set(sp.getAll("person").map((v) => v.trim()))].filter((v) => /^[A-Za-z0-9]{2,16}$/.test(v)),
     positions: among("pos", Object.keys(POSITION_LABEL) as Position[]),
@@ -185,7 +195,9 @@ export function citationParamReader(sp: URLSearchParams) {
  *  view state) gets `DEFAULT_LEVELS` and `DEFAULT_FROM`; any filter in the URL
  *  means the form was submitted and the URL is taken as-is (no level ticked =
  *  every level, no `from` = any year). The rail always submits `basis`, so
- *  clearing everything never brings the defaults back. */
+ *  clearing everything never brings the defaults back. The person type is
+ *  apart: no `type` is full-time faculty whatever else the URL holds, and
+ *  every type is `type=any` (`reportPersonTypes`). */
 export function parsePolicyCitationParams(sp: URLSearchParams): PolicyCitationParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
   const { among, one, range, types, units, people, positions, basis, q, page } = citationParamReader(sp);
@@ -213,12 +225,13 @@ export function parsePolicyCitationParams(sp: URLSearchParams): PolicyCitationPa
 }
 
 /** The canonical query string: the download link, the chips, the tabs and
- *  the row links build on it. Always carries `basis`, so it is never bare.
+ *  the row links build on it. Always carries `basis` and `type` (`type=any`
+ *  for every person type), so it is never bare.
  *  `page` rides only when asked for: any other change starts at page 1. */
 export function policyCitationQueryString(p: PolicyCitationParams, over: Partial<PolicyCitationParams> = {}): string {
   const x = { ...p, page: 1, ...over };
   const q = new URLSearchParams();
-  for (const t of x.types) q.append("type", t);
+  appendPersonTypes(q, x.types);
   for (const u of x.units) q.append("unit", u);
   for (const c of x.people) q.append("person", c);
   for (const v of x.positions) q.append("pos", v);
@@ -279,7 +292,8 @@ export async function canViewPolicyCitationsReport(session: EditSession): Promis
 export async function policyCitationLanding(session: SessionLike): Promise<string | null> {
   const units = await loadViewerUnits(session);
   if (units === null || units.length === 0) return null;
-  return policyCitationQueryString({ ...parsePolicyCitationParams(new URLSearchParams()), units });
+  // The person type those units open on: every type for centers alone.
+  return policyCitationQueryString({ ...parsePolicyCitationParams(new URLSearchParams()), units, types: defaultPersonTypes(units) });
 }
 
 // ---------------------------------------------------------------------------
@@ -1397,6 +1411,14 @@ export function whoChips(
     ...facetChips("Author", p.positions, (k) => POSITION_LABEL[k], (keep) => qs({ positions: p.positions.filter(keep) })),
   );
   return chips;
+}
+
+/** The phone "Filters (N)" count on reports 24 and 25: the chips, but the
+ *  person type default counts nothing (its chip is not a change) and every
+ *  person type, which has no chip, counts one when it is not the default. */
+export function citationActiveFilters(chips: readonly PolicyChip[], p: Pick<WhoParams, "types" | "units">): number {
+  if (isDefaultPersonTypes(p.types, p.units)) return chips.filter((c) => c.group !== "Person type").length;
+  return chips.length + (p.types.length === 0 ? 1 : 0);
 }
 
 /** The active filters as chips. */

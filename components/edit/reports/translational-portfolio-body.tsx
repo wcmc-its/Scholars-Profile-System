@@ -74,6 +74,7 @@ import { loadArticleList } from "@/lib/edit/article-count-report";
 import { loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
 import { REACH_TYPES, reachPhrase } from "@/lib/edit/downstream-reach-report";
+import { isDefaultPersonTypes, PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import {
   activityListScope,
@@ -398,10 +399,10 @@ export async function renderTranslationalPortfolioReport({
   // The scope line: the filters in plain words (they change in the rail).
   const scope = portfolioScopeItems(p, { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel });
   const isDefault =
-    p.units.length === 0 && p.types.length === 0 && p.insts.length === 0 && p.areas.length === 0 && p.from === defaults.from && p.to === defaults.to;
+    p.units.length === 0 && isDefaultPersonTypes(p.types, p.units) && p.insts.length === 0 && p.areas.length === 0 && p.from === defaults.from && p.to === defaults.to;
   // Never the bare URL: that is a first visit, which lands a unit
   // administrator on their own units (`portfolioLanding`). The defaults,
-  // spelled out, are all of WCM, so "Clear all" does not bounce back.
+  // spelled out, are full-time faculty across all of WCM, so "Clear all" does not bounce back.
   const resetHref = `${basePath}?${portfolioQueryString(parsePortfolioReportParams(new URLSearchParams()))}`;
   const rangeSummary = p.from === p.to ? String(p.from) : `${p.from} to ${p.to}`;
 
@@ -448,11 +449,14 @@ export async function renderTranslationalPortfolioReport({
         <RailToggleSection
           title="People"
           summary={peopleSummary}
-          changed={p.units.length > 0 || p.types.length > 0 || p.insts.length > 0}
+          changed={p.units.length > 0 || !isDefaultPersonTypes(p.types, p.units) || p.insts.length > 0}
           testId="portfolio-section-people"
         >
           <div className="-mx-[18px] -mb-4">
             <RailSection label="Person type" summary={p.types.length === 0 ? "Everyone" : summarize(p.types.map(typeLabel))} testId="portfolio-rail-type">
+              {/* Says the group was submitted: no person type ticked then means
+                  every type, not the full-time faculty default. */}
+              <input type="hidden" name="type" value={PERSON_TYPE_SENT} />
               <RailChecklist name="type" roomy options={facetOpts.types} selected={p.types} searchPlaceholder="Search person types…" collapseAfter={6} countLabel="People" />
               <p className="text-muted-foreground text-xs">
                 None checked = everyone.{p.units.length > 0 && " The All of WCM row counts the same types."}
@@ -1053,7 +1057,7 @@ export async function renderTranslationalPortfolioReport({
           <div className="flex min-w-0 flex-col gap-6">
             <div className="lg:hidden print:hidden">
               <FiltersSheet
-                activeCount={p.units.length + p.types.length + p.insts.length + p.areas.length + (p.from !== defaults.from || p.to !== defaults.to ? 1 : 0)}
+                activeCount={p.units.length + (isDefaultPersonTypes(p.types, p.units) ? 0 : Math.max(1, p.types.length)) + p.insts.length + p.areas.length + (p.from !== defaults.from || p.to !== defaults.to ? 1 : 0)}
                 testId="portfolio-filters-sheet"
               >
                 {rail}
@@ -1175,12 +1179,10 @@ export async function renderTranslationalPortfolioReport({
                         <TipBody
                           title="T0 and T1 cited downstream"
                           lines={[
-                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} (${pct((reach.cited / reach.total) * 100)}) are cited by ${reachPhrase(REACH_TYPES)}.`,
+                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications (${pct((reach.cited / reach.total) * 100)}) are cited by ${reachPhrase(REACH_TYPES)}.`,
                             ...(reach.parts.length > 0
                               ? [reach.parts.map((x, i) => `${x.papers.toLocaleString()} ${i === 0 ? x.label : x.label.replace(/^cited /, "")}`).join("; ") + "."]
                               : []),
-                            // Report 27's default person type (Paul, 2026-11-30); the page's own counts take everyone.
-                            ...(reach.fullTimeFaculty ? ["Full-time faculty only, as in the Downstream reach report; pick a person type to count others."] : []),
                             "Counted as in the Downstream reach report; citing work by a publication's own authors is not counted.",
                           ]}
                           action="Click for the list in the Downstream reach report"
@@ -1190,7 +1192,7 @@ export async function renderTranslationalPortfolioReport({
                       <span>
                         <Link
                           href={reach.citedHref}
-                          aria-label={`${reach.cited.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} cited downstream, in the Downstream reach report`}
+                          aria-label={`${reach.cited.toLocaleString()} T0 and T1 publications cited downstream, in the Downstream reach report`}
                           className="text-apollo-slate hover:underline"
                           data-testid="portfolio-reach-cited"
                         >
@@ -1200,7 +1202,7 @@ export async function renderTranslationalPortfolioReport({
                           of{" "}
                           <Link
                             href={reach.totalHref}
-                            aria-label={`${reach.total.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} in scope, in the Downstream reach report`}
+                            aria-label={`${reach.total.toLocaleString()} T0 and T1 publications in scope, in the Downstream reach report`}
                             className="text-apollo-slate hover:underline"
                             data-testid="portfolio-reach-total"
                           >
@@ -1232,12 +1234,9 @@ export async function renderTranslationalPortfolioReport({
                           ))}
                         </span>
                       )}
-                      <span>
-                        {reach.fullTimeFaculty && <span data-testid="portfolio-reach-population">Full-time faculty · </span>}
-                        <Link href={reach.openHref} className={LINK} data-testid="portfolio-reach-open">
-                          Open in Downstream reach
-                        </Link>
-                      </span>
+                      <Link href={reach.openHref} className={LINK} data-testid="portfolio-reach-open">
+                        Open in Downstream reach
+                      </Link>
                     </span>
                   }
                 />

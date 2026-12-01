@@ -215,7 +215,7 @@ describe("the header", () => {
     const back = within(c).getByTestId("portfolio-back");
     expect(back.textContent).toContain("Back to Department of Examples");
     expect(back.getAttribute("href")).toBe(
-      "/edit/reports/translational-portfolio?unit=dept%3AN1&from=2021&to=2022&area=area_a&inst=INST1",
+      "/edit/reports/translational-portfolio?unit=dept%3AN1&type=full_time_faculty&from=2021&to=2022&area=area_a&inst=INST1",
     );
     cleanup();
     expect(within(await open()).getByTestId("portfolio-back").textContent).toContain(
@@ -485,7 +485,7 @@ describe("the body", () => {
       (i) => `${i.getAttribute("name")}=${i.getAttribute("value")}`,
     );
     // The report's filters ride in one `r`, apart from the page's own.
-    expect(hidden).toEqual(["r=unit=dept%3AN1&from=2021&to=2022&inst=INST1"]);
+    expect(hidden).toEqual(["r=unit=dept%3AN1&type=full_time_faculty&from=2021&to=2022&inst=INST1"]);
     expect(form.textContent).toContain("Include middle-author papers");
   });
 });

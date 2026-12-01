@@ -102,8 +102,11 @@ function lastSql(): { text: string; values: unknown[] } {
 
 describe("articleCountActiveFilters", () => {
   it("0 on defaults; one per selection, one per non-default scalar filter", () => {
-    const d = parseArticleCountParams(new URLSearchParams());
+    const d = parseArticleCountParams(new URLSearchParams(), ARTICLE_COUNT_PARSE);
     expect(articleCountActiveFilters(d)).toBe(0);
+    // The full-time faculty default counts nothing; every person type is one filter.
+    expect(articleCountActiveFilters({ ...d, types: [] })).toBe(1);
+    expect(articleCountActiveFilters({ ...d, types: ["full_time_faculty", "postdoc"] })).toBe(2);
     expect(
       articleCountActiveFilters({ ...d, types: ["postdoc"], units: ["dept:A", "center:B"], atypes: ["Review"] }),
     ).toBe(4);
@@ -114,6 +117,18 @@ describe("articleCountActiveFilters", () => {
     expect(articleCountActiveFilters({ ...d, pos: "first" })).toBe(1);
     expect(articleCountActiveFilters({ ...d, added: { from: "2026-01-01", to: "2026-02-01" }, from: 2026, to: 2026 })).toBe(1);
     expect(articleCountActiveFilters({ ...d, list: "AbCdEf123456" })).toBe(1);
+  });
+
+  it("centers alone: every person type is the default there (the center counts, the type does not); full-time faculty is a choice", () => {
+    const parse = (qs: string) => parseArticleCountParams(new URLSearchParams(qs), ARTICLE_COUNT_PARSE);
+    expect(parse("unit=center:B").types).toEqual([]);
+    expect(articleCountActiveFilters(parse("unit=center:B"))).toBe(1);
+    expect(articleCountActiveFilters(parse("unit=center:B&type=full_time_faculty"))).toBe(2);
+    // A department, or a center beside one, keeps full-time faculty; an explicit type wins.
+    expect(parse("unit=dept:A").types).toEqual(["full_time_faculty"]);
+    expect(parse("unit=dept:A&unit=center:B").types).toEqual(["full_time_faculty"]);
+    expect(articleCountActiveFilters(parse("unit=dept:A&unit=center:B"))).toBe(2);
+    expect(parse("unit=center:B&type=postdoc").types).toEqual(["postdoc"]);
   });
 });
 
@@ -132,6 +147,21 @@ describe("parseArticleCountParams", () => {
       list: null,
       listData: null,
     });
+  });
+
+  it("report 8's person type: no `type` is full-time faculty, `type=any` or an empty submitted group every type, a list itself", () => {
+    const parse = (qs: string) => parseArticleCountParams(new URLSearchParams(qs), ARTICLE_COUNT_PARSE);
+    expect(parse("").types).toEqual(["full_time_faculty"]);
+    expect(parse("f=1&from=2020").types).toEqual(["full_time_faculty"]);
+    expect(parse("type=any").types).toEqual([]);
+    expect(parse("f=1&type=").types).toEqual([]);
+    expect(parse("type=&type=postdoc").types).toEqual(["postdoc"]);
+    // The query string always says which, so a tab, a chip or the download keeps the population.
+    expect(new URLSearchParams(articleCountQueryString(parse(""))).getAll("type")).toEqual(["full_time_faculty"]);
+    expect(new URLSearchParams(articleCountQueryString(parse("type=any"))).getAll("type")).toEqual(["any"]);
+    expect(parse(articleCountQueryString(parse("type=any"))).types).toEqual([]);
+    // Report 9 shares the parser without the option: no `type` stays every type.
+    expect(parseArticleCountParams(new URLSearchParams("from=2020")).types).toEqual([]);
   });
 
   it("the JIF keeps one decimal (an old integer link reads the same)", () => {
@@ -162,7 +192,9 @@ describe("parseArticleCountParams", () => {
     });
     // Round-trips through the canonical query string.
     const p = parse("basis=added&added_from=2026-03-01&added_to=2026-04-01&list=AbCdEf123456");
-    expect(articleCountQueryString(p)).toBe("list=AbCdEf123456&jif=0&pos=any&basis=added&added_from=2026-03-01&added_to=2026-04-01");
+    expect(articleCountQueryString(p)).toBe(
+      "type=full_time_faculty&list=AbCdEf123456&jif=0&pos=any&basis=added&added_from=2026-03-01&added_to=2026-04-01",
+    );
     expect(parse(articleCountQueryString(p))).toEqual(p);
   });
 
@@ -454,7 +486,7 @@ describe("date-added window", () => {
     expect(text).toContain("SELECT YEAR(p.date_added_to_entrez) AS y");
     expect(text).toContain("AND p.date_added_to_entrez BETWEEN ? AND ?");
     expect(text).not.toContain("p.year BETWEEN");
-    expect(values).toEqual(["2025-12-15", "2026-01-20"]);
+    expect(values).toEqual(["full_time_faculty", "2025-12-15", "2026-01-20"]);
     expect(rows).toEqual([{ year: 2025, count: 3 }, { year: 2026, count: 4 }]);
     expect(total).toBe(7);
   });
@@ -481,7 +513,7 @@ describe("CWID list", () => {
     h.listRead.mockResolvedValue(null);
     h.listWrite.mockResolvedValue({ cwids: ["aaa1111", "bbb2222", "zzz9999", 42] });
     h.scholars.mockResolvedValue([{ cwid: "aaa1111" }, { cwid: "bbb2222" }]);
-    const sp = new URLSearchParams("list=AbCdEf123456&from=2025&to=2025");
+    const sp = new URLSearchParams("type=any&list=AbCdEf123456&from=2025&to=2025");
     const { params } = await resolveArticleCountParams(withList(sp.toString()), sp, { cwid: "x", isSuperuser: true, isCommsSteward: false });
     expect(h.listWrite).toHaveBeenCalled();
     expect(params.listData).toEqual({ id: "AbCdEf123456", found: true, cwids: ["aaa1111", "bbb2222", "zzz9999"], unmatched: ["zzz9999"] });
@@ -558,6 +590,24 @@ describe("unit default (bare URL)", () => {
     const r3 = await resolveArticleCountParams(parseArticleCountParams(bare, ARTICLE_COUNT_PARSE), bare, unitAdmin);
     expect(r3).toMatchObject({ defaulted: false, params: { units: [] } });
   });
+
+  it("the bare URL's person type follows the viewer's units: every type for centers alone, else full-time faculty", async () => {
+    const bare = new URLSearchParams("");
+    const landed = async () =>
+      (await resolveArticleCountParams(parseArticleCountParams(bare, ARTICLE_COUNT_PARSE), bare, unitAdmin)).params;
+    h.names.mockImplementation(async (args: { where: { code?: { in: string[] } } }) =>
+      (args.where.code?.in ?? []).map((code) => ({ code, name: code })),
+    );
+    h.unitAdmins.mockResolvedValue([{ entityType: "center", entityId: "CC", role: "owner" }]);
+    expect(await landed()).toMatchObject({ units: ["center:CC"], types: [] });
+    h.unitAdmins.mockResolvedValue([{ entityType: "division", entityId: "CARD", role: "owner" }]);
+    expect(await landed()).toMatchObject({ units: ["div:CARD"], types: ["full_time_faculty"] });
+    h.unitAdmins.mockResolvedValue([
+      { entityType: "center", entityId: "CC", role: "owner" },
+      { entityType: "department", entityId: "MED", role: "owner" },
+    ]);
+    expect(await landed()).toMatchObject({ units: ["dept:MED", "center:CC"], types: ["full_time_faculty"] });
+  });
 });
 
 describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
@@ -579,7 +629,7 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
   });
 
   it("SQL: the picked stages are bound, never interpolated, and a NULL confidence still matches", async () => {
-    await loadArticleList(parse("stage=T2&stage=T3-4&from=2025&to=2025"));
+    await loadArticleList(parse("type=any&stage=T2&stage=T3-4&from=2025&to=2025"));
     const { text, values } = lastSql();
     expect(text).toContain(
       "AND p.translational_stage IN (?,?) AND (p.translational_stage_confidence IS NULL OR p.translational_stage_confidence <> 'low')",
@@ -604,7 +654,7 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
       { y: 2026, st: "T2", n: 1 },
       { y: 2026, st: "NA", n: 2 },
     ]);
-    const { rows, total } = await loadArticleCounts(parse("from=2024&to=2026"));
+    const { rows, total } = await loadArticleCounts(parse("type=any&from=2024&to=2026"));
     const { text, values } = lastSql();
     expect(text).toContain(
       "SELECT p.year AS y, CASE WHEN p.translational_stage IN (?,?,?,?) AND (p.translational_stage_confidence IS NULL OR p.translational_stage_confidence <> 'low') THEN p.translational_stage END AS st, COUNT(DISTINCT pa.pmid) AS n",

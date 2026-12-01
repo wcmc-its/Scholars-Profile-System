@@ -76,6 +76,16 @@ describe("parseHighImpactParams", () => {
     expect(new URLSearchParams(highImpactQueryString(old)).has("jif")).toBe(false);
   });
 
+  it("report 9 is unchanged by report 8's person type default: a filtered URL with no `type` is every type, and none is written", () => {
+    const every = parseHighImpactParams(new URLSearchParams("pos=either&from=2025&to=2025"));
+    expect(every.types).toEqual([]);
+    // Report 8's builder writes `type=any` for every type; report 9's own drops it.
+    expect(new URLSearchParams(highImpactQueryString(every)).has("type")).toBe(false);
+    expect(parseHighImpactParams(new URLSearchParams(highImpactQueryString(every))).types).toEqual([]);
+    // The bare URL keeps its own full-time faculty default.
+    expect(parseHighImpactParams(new URLSearchParams()).types).toEqual(["full_time_faculty"]);
+  });
+
   it("isHighImpactDefault: the bare URL is the default; any changed filter is not", () => {
     expect(isHighImpactDefault(parseHighImpactParams(new URLSearchParams("view=publications")))).toBe(true);
     const d = parseHighImpactParams(new URLSearchParams());

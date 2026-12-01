@@ -51,7 +51,9 @@ export async function patentReportHref(
 ): Promise<string | null> {
   if (!(await canViewPatentCitationsReport(session))) return null;
   const { slug } = await reportMetaFor("25");
-  return `/edit/reports/${slug}?${patentCitationQueryString(NO_FILTERS, { people: [cwid] })}`;
+  // Every person type (`type=any`), not the report's full-time faculty
+  // default: a postdoc's link must not open an empty list.
+  return `/edit/reports/${slug}?${patentCitationQueryString(NO_FILTERS, { people: [cwid], types: [] })}`;
 }
 
 /** One of the scholar's papers that a patent cites. */

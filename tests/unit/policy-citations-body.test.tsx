@@ -243,9 +243,18 @@ describe("report 24 page", () => {
     // No pinned "Unit" block in the rail, and the unit's chip can be removed.
     expect(v.queryByTestId("policy-citations-scope")).toBeNull();
     const chips = within(v.getByTestId("policy-citations-chips")).getAllByRole("listitem");
-    expect(chips[0].textContent).toBe("Org unit:dept:N1");
-    const remove = within(chips[0]).getByRole("link").getAttribute("href")!;
+    // No `type` in the URL is full-time faculty: a chip, whose removal is every type, said in the URL.
+    expect(chips[0].textContent).toBe("Person type:Full-time faculty");
+    expect(queryOf(within(chips[0]).getByRole("link").getAttribute("href")!).getAll("type")).toEqual(["any"]);
+    // The rail's form says its Person type group was submitted, so unticking every box is every type.
+    expect(
+      v.getAllByTestId("policy-citations-filters")[0].querySelector('input[type="hidden"][name="type"]')?.getAttribute("value"),
+    ).toBe("");
+    expect(chips[1].textContent).toBe("Org unit:dept:N1");
+    const remove = within(chips[1]).getByRole("link").getAttribute("href")!;
     expect(queryOf(remove).getAll("unit")).toEqual([]);
+    // The person type stays as the page has it.
+    expect(queryOf(remove).getAll("type")).toEqual(["full_time_faculty"]);
     // Not bare: a bare URL lands a unit administrator on their own units.
     expect(queryOf(remove).get("basis")).toBe("cy");
     const reset = within(v.getAllByTestId("policy-citations-rail")[0]).getByRole("link", { name: "Reset to defaults" });
@@ -425,8 +434,12 @@ describe("report 24 page", () => {
     expect(alone.getByTestId("related").textContent).toBe("· Related: Downstream reach (renamed)");
     const [path, qs] = within(alone.getByTestId("policy-citations-related-reach")).getByRole("link").getAttribute("href")!.split("?");
     expect(path).toBe("/edit/reports/reach-renamed");
-    // No person type picked is every type on report 27 too; its own defaults (stages T0 and T1) for the rest.
-    expect(qs).toBe("type=any&unit=dept%3AN1&unit=inst%3AWCM&person=abc1001&pos=first&stage=T0&stage=T1&basis=fy&from=2021&to=2023");
+    // The people this page counts (no `type` here is full-time faculty); report 27's own defaults (stages T0 and T1) for the rest.
+    expect(qs).toBe("type=full_time_faculty&unit=dept%3AN1&unit=inst%3AWCM&person=abc1001&pos=first&stage=T0&stage=T1&basis=fy&from=2021&to=2023");
+    cleanup();
+    // Every person type here is every person type there.
+    const any = await page({ ...query, type: "any" });
+    expect(queryOf(within(any.getByTestId("policy-citations-related-reach")).getByRole("link").getAttribute("href")).getAll("type")).toEqual(["any"]);
     cleanup();
 
     vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
@@ -629,7 +642,7 @@ describe("report 24 page", () => {
     fireEvent.click(four);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // The page's filters, that person and that type; not the tab or its search.
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?person=abc1001&level=review&basis=cy&list=papers&page=1`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?type=full_time_faculty&person=abc1001&level=review&basis=cy&list=papers&page=1`);
     const panel = v.getByTestId("bibliometrics-panel");
     expect(within(panel).getByRole("heading").textContent).toBe("Example Person: papers cited in reviews");
     await waitFor(() => expect(within(panel).getAllByTestId("portfolio-panel-item")).toHaveLength(1));
@@ -638,7 +651,7 @@ describe("report 24 page", () => {
     expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("4 papers");
     const link = within(panel).getByTestId("bibliometrics-panel-link");
     expect(link.textContent).toBe("Open in the Publications tab");
-    expect(link.getAttribute("href")).toBe(`${BASE}?person=abc1001&level=review&basis=cy`);
+    expect(link.getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&person=abc1001&level=review&basis=cy`);
     expect(four.getAttribute("aria-expanded")).toBe("true");
   });
 
@@ -655,7 +668,7 @@ describe("report 24 page", () => {
     expectTrigger(count, "3");
     fireEvent.click(count);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?unit=dept%3AN1&level=review&basis=cy&list=reviews&pmid=10000001&page=1`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?type=full_time_faculty&unit=dept%3AN1&level=review&basis=cy&list=reviews&pmid=10000001&page=1`);
     const panel = v.getByTestId("bibliometrics-panel");
     expect(within(panel).getByRole("heading").textContent).toBe("Systematic reviews citing this paper");
     expect(panel.textContent).toContain("An example trial of sample care");
@@ -685,7 +698,7 @@ describe("report 24 page", () => {
     fireEvent.click(triggers[0]);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // The tab's order rides along (it decides nothing here); its page does not.
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?basis=cy&dsort=papers&list=doc-papers&doc=k1&page=1`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?type=full_time_faculty&basis=cy&dsort=papers&list=doc-papers&doc=k1&page=1`);
     expect(within(v.getByTestId("bibliometrics-panel")).getByRole("heading").textContent).toBe("WCM papers cited");
     // Both numbers are the same list: both read as open.
     for (const t of triggers) expect(t.getAttribute("aria-expanded")).toBe("true");
@@ -702,7 +715,7 @@ describe("report 24 page", () => {
     const [path, query] = button.getAttribute("href")!.split("?");
     expect(path).toBe(BASE);
     // Added to whoever was ticked (papers by either); every other filter, the sort and the search stay.
-    expect(query).toBe("person=abc1002&person=abc1001&level=guideline&basis=cy&sort=recent&q=sample");
+    expect(query).toBe("type=full_time_faculty&person=abc1002&person=abc1001&level=guideline&basis=cy&sort=recent&q=sample");
     // The bibliometrics link is gated off here: only the button is added.
     expect(f.getByTestId("link").textContent).toBe("");
   });
@@ -761,6 +774,26 @@ describe("report 24 page", () => {
     );
     expect(footerOf("abc1002").getByTestId("link").textContent).toBe("");
     expect(within(footerOf("abc1002").getByTestId("action")).getByRole("link")).toBeTruthy();
+  });
+
+  it('phone "Filters (N)": the person type default counts nothing; any other choice counts, every person type included', async () => {
+    const trigger = async (query: Record<string, string | string[]>) => {
+      const v = await page({ basis: "cy", ...query });
+      const text = v.getByTestId("policy-citations-filters-sheet-trigger").textContent;
+      cleanup();
+      return text;
+    };
+    // No `type` is full-time faculty: its chip is on the page, and is not a change.
+    expect(await trigger({})).toBe("Filters");
+    expect(await trigger({ type: "full_time_faculty" })).toBe("Filters");
+    expect(await trigger({ type: "any" })).toBe("Filters (1)");
+    expect(await trigger({ type: "postdoc" })).toBe("Filters (1)");
+    expect(await trigger({ type: ["full_time_faculty", "postdoc"] })).toBe("Filters (2)");
+    expect(await trigger({ unit: "dept:N1" })).toBe("Filters (1)");
+    // Centers alone open on every person type: that is the default there, and full-time faculty a choice.
+    expect(await trigger({ unit: "center:C7" })).toBe("Filters (1)");
+    expect(await trigger({ unit: "center:C7", type: "full_time_faculty" })).toBe("Filters (2)");
+    expect(await trigger({ unit: ["center:C7", "dept:N1"] })).toBe("Filters (2)");
   });
 
   it("chips: one removable chip per ticked person, by name; an unnamed CWID is marked and in mono", async () => {

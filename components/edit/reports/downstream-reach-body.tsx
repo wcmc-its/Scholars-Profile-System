@@ -194,7 +194,7 @@ import {
   parsePatentCitationParams,
   patentCitationQueryString,
 } from "@/lib/edit/patent-citations-report";
-import { unitLabels } from "@/lib/edit/person-filter";
+import { appendPersonTypes, unitLabels } from "@/lib/edit/person-filter";
 import {
   canViewPolicyCitationsReport,
   loadPersonNames,
@@ -579,7 +579,8 @@ export async function renderDownstreamReachReport({
   const portfolioQuery = new URLSearchParams();
   for (const u of params.units) portfolioQuery.append("unit", u);
   for (const i of params.insts) portfolioQuery.append("inst", i);
-  for (const t of params.types) portfolioQuery.append("type", t);
+  // Every person type is `type=any` there too (no `type` is full-time faculty).
+  appendPersonTypes(portfolioQuery, params.types);
   // Report 26 counts calendar years only.
   if (params.basis === "cy") for (const k of ["from", "to"] as const) if (params[k] !== null) portfolioQuery.set(k, String(params[k]));
   const [policyReport, patentReport, portfolioReport] = sisters;
@@ -1019,9 +1020,10 @@ export async function renderDownstreamReachReport({
         <ScopeLine items={scope} testId={`${TEST}-scope-line`} />
         {wider.length > 0 && (
           // Why the same unit counts fewer here than on reports 24 and 25
-          // (`DEFAULT_STAGES`, `DEFAULT_REACH_TYPES`, `REACH_PEOPLE_RULE`).
+          // (`DEFAULT_STAGES`, `REACH_PEOPLE_RULE`); the person type is the
+          // same on all three, and rides on the links.
           <p className="text-muted-foreground m-0 mt-1 text-[13px]" data-not-a-count data-testid={`${TEST}-defaults-note`}>
-            This report starts from {DEFAULT_STAGES.join(" and ")} papers by full-time faculty, and its People tab counts
+            This report starts from {DEFAULT_STAGES.join(" and ")} papers, and its People tab counts
             a person&rsquo;s papers only where they are first or senior author. So its counts are lower than{" "}
             {wider.map((r, i) => (
               <Fragment key={r.key}>
@@ -1029,8 +1031,8 @@ export async function renderDownstreamReachReport({
                 {relatedLink(r)}
               </Fragment>
             ))}{" "}
-            for the same unit: {wider.length > 1 ? "those start" : "that report starts"} from everyone, every stage and
-            any author position.
+            for the same unit: {wider.length > 1 ? "those start" : "that report starts"} from every stage and any
+            author position.
           </p>
         )}
       </>

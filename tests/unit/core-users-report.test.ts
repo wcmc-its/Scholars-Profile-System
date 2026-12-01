@@ -33,6 +33,8 @@ import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import {
   buildCoreUsers,
   coreUsersExportAllowed,
+  coreUsersQuery,
+  isCoreUsersDefault,
   parseCoreUsersParams,
   type CoreAuthorship,
   type CoreUserRow,
@@ -71,6 +73,13 @@ describe("parseCoreUsersParams", () => {
       to: null,
       view: "people",
     });
+  });
+  it("the exception to the reports' full-time faculty default: a bare URL is every person type", () => {
+    const bare = parseCoreUsersParams(new URLSearchParams("center=x&kind=core"));
+    expect(bare.types).toEqual([]);
+    expect(isCoreUsersDefault(bare)).toBe(true);
+    expect(coreUsersQuery(bare).toString()).toBe("");
+    expect(isCoreUsersDefault(parseCoreUsersParams(new URLSearchParams("type=full_time_faculty")))).toBe(false);
   });
   it("reads the who-filter through parsePersonFilter and swaps a reversed window", () => {
     const p = parseCoreUsersParams(

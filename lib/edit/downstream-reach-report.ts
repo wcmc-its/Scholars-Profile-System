@@ -82,7 +82,15 @@ import { trialDisplay } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
 import { NO_STAGE_LABEL, STAGE_NOT_LOW, type AuthorPosition } from "@/lib/edit/article-count-report";
 import { parseRep } from "@/lib/edit/patent-citations-report";
-import { personFilterSql } from "@/lib/edit/person-filter";
+import {
+  appendPersonTypes,
+  DEFAULT_PERSON_TYPES,
+  defaultPersonTypes,
+  PERSON_TYPE_ANY,
+  PERSON_TYPE_SENT,
+  personFilterSql,
+  reportPersonTypes,
+} from "@/lib/edit/person-filter";
 import {
   citationParamReader,
   DEFAULT_FROM,
@@ -581,18 +589,18 @@ export const MAX_REACH_AREAS = 50;
 /** Every person type: what the rail's Person type list means with none
  *  ticked, and what older links (its retired "All" box) say. The canonical
  *  query string carries it whenever no type is picked, since a URL with no
- *  `type` gets `DEFAULT_REACH_TYPES`. */
-export const TYPE_ANY = "any";
+ *  `type` gets `DEFAULT_REACH_TYPES`. The reports' shared convention
+ *  (`reportPersonTypes`, `lib/edit/person-filter.ts`). */
+export const TYPE_ANY = PERSON_TYPE_ANY;
 /** The value of the hidden `type` input the rail always sends beside the
  *  Person type boxes: empty, so the type filter drops it, but the key says the
  *  group was submitted (`parseReachParams`). */
-export const TYPE_SENT = "";
+export const TYPE_SENT = PERSON_TYPE_SENT;
 /** Person type when the URL names none (Paul, 2026-11-29): full-time
- *  faculty, everywhere (Paul, 2026-11-30): report 26's tile counts it too
- *  when report 26 has no person type picked. Every door that means anyone
+ *  faculty, on every report (2026-12-01). Every door that means anyone
  *  (one scholar's block or line) says `type=any` (`downstream-reach-entry.ts`,
  *  `reachQueryString`). */
-export const DEFAULT_REACH_TYPES: readonly string[] = ["full_time_faculty"];
+export const DEFAULT_REACH_TYPES = DEFAULT_PERSON_TYPES;
 /**
  * Author position is report 9's radio (`POSITION_LABEL` in
  * `article-count-report.ts`, 2026-11-29): any, first, last, or first or last
@@ -656,7 +664,7 @@ const VIEW_KEYS = new Set([
  */
 export function parseReachParams(sp: URLSearchParams): ReachParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
-  const { among, one, range, types: typesGiven, units: unitsGiven, people, basis, q, page } = citationParamReader(sp);
+  const { among, one, range, units: unitsGiven, people, basis, q, page } = citationParamReader(sp);
   const [from, to] = range("from", "to");
   // Every option ticked is the same as no filter (spec E2): one URL, no chips.
   const full = <T>(xs: T[], all: readonly T[]): T[] => (xs.length === all.length ? [] : xs);
@@ -668,16 +676,10 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
       ),
     )
   ].slice();
-  // A `type` key with no value is the rail's marker that its Person type
-  // group was submitted (`TYPE_SENT`): a no-JS form with every box unticked
-  // then means every type, as an empty stage group does, not the default.
-  const types = typesGiven.includes(TYPE_ANY)
-    ? []
-    : typesGiven.length > 0
-      ? typesGiven
-      : sp.has("type")
-        ? []
-        : [...DEFAULT_REACH_TYPES];
+  // `types` is the reports' shared reading (`reportPersonTypes`): a `type`
+  // key with no value is the rail's marker that its Person type group was
+  // submitted (`TYPE_SENT`), so a no-JS form with every box unticked means
+  // every type, as an empty stage group does, not the default.
   // The primary affiliation is its own filter (several are ORed, and the
   // filter is ANDed with the rest, as on report 26); an old link's
   // `unit=inst:CODE` is read as it, and no `inst:` stays among the units.
@@ -689,6 +691,8 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
   // (production turned it on 2026-12-01), so no long-lived link carries the
   // old reading.
   const units = unitsGiven.filter((u) => !u.startsWith(INST_PREFIX));
+  // No `type`: full-time faculty, or every type for centers alone.
+  const types = reportPersonTypes(sp, units);
   const legacyInsts = unitsGiven.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
   const insts = [...new Set([...sp.getAll("inst"), ...legacyInsts].map((c) => c.trim()))]
     .filter((c) => INST_RE.test(c))
@@ -761,8 +765,7 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
 export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}): string {
   const x = { ...p, page: 1, ...over };
   const q = new URLSearchParams();
-  if (x.types.length === 0) q.set("type", TYPE_ANY);
-  for (const t of x.types) q.append("type", t);
+  appendPersonTypes(q, x.types);
   for (const u of x.units) q.append("unit", u);
   for (const c of x.people) q.append("person", c);
   if (reachPos(x.positions) !== "any") q.set("pos", reachPos(x.positions));
@@ -956,7 +959,8 @@ export async function reachLanding(session: SessionLike): Promise<string | null>
   const insts = mine.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
   const units = mine.filter((u) => !u.startsWith(INST_PREFIX));
   if (units.length > 0 && insts.length > 0) return null;
-  const qs = reachQueryString({ ...parseReachParams(new URLSearchParams()), units, insts });
+  // The person type the viewer's units open on: every type for centers alone.
+  const qs = reachQueryString({ ...parseReachParams(new URLSearchParams()), units, types: defaultPersonTypes(units), insts });
   const got = parseReachParams(new URLSearchParams(qs));
   return got.units.length === units.length && got.insts.length === insts.length ? qs : null;
 }

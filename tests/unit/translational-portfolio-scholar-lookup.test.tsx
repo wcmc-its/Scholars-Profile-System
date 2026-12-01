@@ -59,7 +59,7 @@ describe("the type-ahead route", () => {
     const sp = new URLSearchParams(matches[0].href!.split("?")[1]);
     expect(matches[0].href!.startsWith("/edit/scholar/abc2001/translational-portfolio?")).toBe(true);
     // Re-parsed by the report's parser: the report's filters, never another scholar.
-    expect(sp.get("r")).toBe("unit=dept%3AN1&from=2021&to=2024&by=area");
+    expect(sp.get("r")).toBe("unit=dept%3AN1&type=full_time_faculty&from=2021&to=2024&by=area");
   });
 
   it("answers no one outside report 26's gate", async () => {

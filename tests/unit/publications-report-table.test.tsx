@@ -149,9 +149,41 @@ describe("PublicationsReportTable — Person type filter", () => {
     ]);
   });
 
-  it("with no filter selected, every row shows", () => {
+  it("opens on full-time faculty; with nothing selected, every row shows", () => {
     render(
       <PublicationsReportTable
+        rows={[
+          row({ pmid: "1", authorRoleCategories: ["full_time_faculty"] }),
+          row({ pmid: "2", authorRoleCategories: ["postdoc"] }),
+        ]}
+      />,
+    );
+    expect(screen.getByTestId("pubs-report-row-1")).toBeTruthy();
+    expect(screen.queryByTestId("pubs-report-row-2")).toBeNull();
+    expect(screen.getByTestId("pubs-report-filtered-count").textContent).toContain("Showing 1 of 2");
+    // Unticking the default is every row, not the default again.
+    fireEvent.click(screen.getByRole("button", { name: /Full-time faculty/ }));
+    expect(screen.getByTestId("pubs-report-row-1")).toBeTruthy();
+    expect(screen.getByTestId("pubs-report-row-2")).toBeTruthy();
+  });
+
+  it("with no full-time faculty among the authors, opens with nothing selected: every row", () => {
+    render(
+      <PublicationsReportTable
+        rows={[
+          row({ pmid: "1", authorRoleCategories: ["postdoc"] }),
+          row({ pmid: "2", authorRoleCategories: [] }),
+        ]}
+      />,
+    );
+    expect(screen.getByTestId("pubs-report-row-1")).toBeTruthy();
+    expect(screen.getByTestId("pubs-report-row-2")).toBeTruthy();
+  });
+
+  it("a center's or a core's report opens on every person type", () => {
+    render(
+      <PublicationsReportTable
+        everyone
         rows={[
           row({ pmid: "1", authorRoleCategories: ["full_time_faculty"] }),
           row({ pmid: "2", authorRoleCategories: ["postdoc"] }),
@@ -171,9 +203,11 @@ describe("PublicationsReportTable — Person type filter", () => {
         ]}
       />,
     );
+    // Full-time faculty off, Postdoc on.
     fireEvent.click(screen.getByRole("button", { name: /Full-time faculty/ }));
-    expect(screen.getByTestId("pubs-report-row-1")).toBeTruthy();
-    expect(screen.queryByTestId("pubs-report-row-2")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Postdoc/ }));
+    expect(screen.queryByTestId("pubs-report-row-1")).toBeNull();
+    expect(screen.getByTestId("pubs-report-row-2")).toBeTruthy();
   });
 
   it("a row with multiple author role categories shows under either facet", () => {
@@ -195,7 +229,7 @@ describe("PublicationsReportTable — Person type filter", () => {
         ]}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Full-time faculty/ }));
+    // Full-time faculty is the opening selection.
     expect(screen.getByTestId("pubs-report-row-1")).toBeTruthy();
     expect(screen.queryByTestId("pubs-report-row-2")).toBeNull();
   });
@@ -243,6 +277,8 @@ describe("PublicationsReportTable — translational stage", () => {
     expect(screen.queryByTestId("pubs-report-row-3")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^No stage/ }));
     expect(screen.queryByTestId("pubs-report-row-3")).toBeTruthy();
+    // Person type: the opening Full-time faculty off, Postdoc on.
+    fireEvent.click(screen.getByRole("button", { name: /Full-time faculty/ }));
     fireEvent.click(screen.getByRole("button", { name: /Postdoc/ }));
     expect(screen.queryByTestId("pubs-report-row-1")).toBeNull();
     expect(screen.queryByTestId("pubs-report-row-3")).toBeNull();

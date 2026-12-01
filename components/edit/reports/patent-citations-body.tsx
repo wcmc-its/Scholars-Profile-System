@@ -89,6 +89,7 @@ import {
   type WhereCited,
 } from "@/lib/edit/patent-citations-report";
 import {
+  citationActiveFilters,
   fiscalLabel,
   loadPersonNames,
   parsePolicyCitationParams,
@@ -606,7 +607,7 @@ export async function renderPatentCitationsReport({
           <div className="flex min-w-0 flex-col gap-4 text-sm">
             <div className="lg:hidden">
               <FiltersSheet
-                activeCount={chips.length}
+                activeCount={citationActiveFilters(chips, params)}
                 testId="patent-citations-filters-sheet-trigger"
               >
                 {rail}

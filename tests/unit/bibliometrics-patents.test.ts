@@ -822,7 +822,7 @@ describe("patentReportHref", () => {
 
   it("is report 25 filtered to the scholar, for a viewer who may open it", async () => {
     vi.stubEnv("PATENT_CITATIONS_REPORT", "on");
-    expect(await patentReportHref(SUPER, CWID)).toBe("/edit/reports/patent-citations?person=zzz9001&basis=cy");
+    expect(await patentReportHref(SUPER, CWID)).toBe("/edit/reports/patent-citations?type=any&person=zzz9001&basis=cy");
   });
 
   it("is null while report 25 is off", async () => {

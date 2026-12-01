@@ -73,6 +73,7 @@ import {
   type ArticleCountRow,
   type ArticleRow,
 } from "@/lib/edit/article-count-report";
+import { PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translational-stage";
 import { cn } from "@/lib/utils";
@@ -271,6 +272,9 @@ function Rail({ basePath, params, choices, labels, applied, resetHref, href, tod
           defaultOpen={params.types.length > 0}
           testId="rail-person-type"
         >
+          {/* Says the group was submitted: no person type ticked then means
+              every type, not the full-time faculty default. */}
+          <input type="hidden" name="type" value={PERSON_TYPE_SENT} />
           <ReportFacetList
             name="type"
             options={withSelected(facets.roleCategories, params.types, (t) => roleLabel.get(t) ?? t)}
@@ -706,6 +710,15 @@ export async function renderArticleCountReport({
             />
             <div className="mt-5">
               <FilterChips chips={allChips} testId="article-count-chips" />
+              {applied && params.types.length > 0 && (
+                // The list is narrowed by the person type, which nothing else says.
+                <p className="text-muted-foreground mt-2 text-[13px]" data-testid="article-count-list-types-note">
+                  Only people on the list who are of the ticked person types are counted.{" "}
+                  <Link href={href({ ...params, types: [] })} className="text-primary underline underline-offset-2">
+                    Include every person type
+                  </Link>
+                </p>
+              )}
               {defaulted && (
                 <p className="text-muted-foreground mt-2 text-[13px]" data-testid="article-count-default-note">
                   Showing the units you manage. Remove them to see all of Weill Cornell Medicine.

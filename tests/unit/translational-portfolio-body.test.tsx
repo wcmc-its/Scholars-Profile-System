@@ -101,7 +101,6 @@ const TILE: PortfolioReachTile = {
       href: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&grp=reach&sub=clinical",
     },
   ],
-  fullTimeFaculty: false,
 };
 const SP = { unit: "dept:N1", from: "2020", to: "2021" };
 
@@ -173,7 +172,6 @@ describe("report 26's Downstream reach tile", () => {
       expect(a.textContent).toBe(x.papers.toLocaleString());
     }
     // A person type picked on the page: the tile names no population.
-    expect(within(container).queryByTestId("portfolio-reach-population")).toBeNull();
     expect(within(container).getByTestId("portfolio-reach-open").getAttribute("href")).toBe(TILE.openHref);
     const cited = within(container).getByTestId("portfolio-reach-cited");
     const total = within(container).getByTestId("portfolio-reach-total");
@@ -190,13 +188,16 @@ describe("report 26's Downstream reach tile", () => {
     expect([...el[3].children].map((x) => x.className)).toEqual([...el[2].children].map((x) => x.className));
   });
 
-  it("with no person type picked, says it counts full-time faculty (report 27's default, Paul, 2026-11-30)", async () => {
-    h.tile.mockResolvedValue({ ...TILE, fullTimeFaculty: true });
+  it("names no population of its own: the tile counts the page's person types, full-time faculty on a bare URL and every type on type=any", async () => {
+    h.tile.mockResolvedValue(TILE);
     const { container } = await page();
-    expect(within(container).getByTestId("portfolio-reach-population").textContent).toBe("Full-time faculty · ");
-    expect(within(container).getByTestId("portfolio-reach-cited").getAttribute("aria-label")).toBe(
-      "1,234 T0 and T1 publications by full-time faculty cited downstream, in the Downstream reach report",
-    );
+    expect(h.tile.mock.calls[0][0].types).toEqual(["full_time_faculty"]);
+    expect(within(container).queryByTestId("portfolio-reach-population")).toBeNull();
+    expect(within(container).getByTestId("portfolio-tiles").textContent).not.toMatch(/full-time faculty/i);
+    cleanup();
+    h.tile.mockClear();
+    await page({ ...SP, type: "any" });
+    expect(h.tile.mock.calls[0][0].types).toEqual([]);
   });
 
   it("follows the stage pick on every tile: the count, a sub-line that describes it, and the list it opens", async () => {
@@ -215,8 +216,8 @@ describe("report 26's Downstream reach tile", () => {
       expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials in T2");
       expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("1 clinical trial");
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&stage=T2&kind=trials&page=1");
-      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&stage=T2&view=trials#items`);
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&stage=T2&kind=trials&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&stage=T2&view=trials#items`);
       // Publications keeps the stage pick, as its figure does.
       fireEvent.click(within(container).getByTestId("portfolio-tile-papers"));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -289,14 +290,15 @@ const scholar = (i: number): PortfolioData["scholars"]["rows"][number] => ({
 });
 
 describe("report 26's redesigned page", () => {
-  it("Clear all goes to all of WCM spelled out, never the bare URL (a first visit lands a unit administrator on their units)", async () => {
+  it("Clear all goes to full-time faculty across all of WCM spelled out, never the bare URL (a first visit lands a unit administrator on their units)", async () => {
     const view = await page();
     const hrefs = view.getAllByRole("link", { name: "Clear all" }).map((a) => a.getAttribute("href")!);
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {
       expect(href).not.toBe(BASE);
       const q = new URLSearchParams(href.split("?")[1]);
-      expect([...q.keys()]).toEqual(["from", "to"]);
+      expect([...q.keys()]).toEqual(["type", "from", "to"]);
+      expect(q.get("type")).toBe("full_time_faculty");
       expect(q.get("from")).toBe("2020");
     }
   });
@@ -342,7 +344,7 @@ describe("report 26's redesigned page", () => {
     const link = within(li).getByRole("link", { name: "Example Person 1" });
     // Seeded from the report's years and area; the report's whole state rides in `r` for the way back.
     expect(link.getAttribute("href")).toBe(
-      `/edit/scholar/abc1001/translational-portfolio?from=2020&to=2021&area=area_a&r=${encodeURIComponent("unit=dept%3AN1&from=2020&to=2021&area=area_a&inst=INST1")}`,
+      `/edit/scholar/abc1001/translational-portfolio?from=2020&to=2021&area=area_a&r=${encodeURIComponent("unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&area=area_a&inst=INST1")}`,
     );
     // The counts open the scholar's lists in the side panel, under the page's filters.
     const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 6, pageSize: 25 }) }));
@@ -393,7 +395,7 @@ describe("report 26's redesigned page", () => {
     const form = within(container).getByTestId("portfolio-scholar-sort");
     expect(form.getAttribute("action")).toMatch(/#items$/);
     const hidden = [...form.querySelectorAll('input[type="hidden"]')].map((i) => `${i.getAttribute("name")}=${i.getAttribute("value")}`);
-    expect(hidden).toEqual(["unit=dept:N1", "from=2020", "to=2021"]);
+    expect(hidden).toEqual(["unit=dept:N1", "type=full_time_faculty", "from=2020", "to=2021"]);
     const select = form.querySelector("select")!;
     expect(select.value).toBe("trials");
     expect([...select.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Publications", "Other activity, counted separately", "Name"]);
@@ -508,14 +510,30 @@ describe("report 26's person type filter", () => {
     );
     expect(h.tile.mock.calls[0][0].types).toEqual(["full_time_faculty"]);
   });
-  it("is everyone, and unticked, without a type", async () => {
+  it("is full-time faculty, ticked, without a type; the form says its group was submitted", async () => {
     const { container } = await pageWithHeader();
     const rail = within(container).getByTestId("portfolio-rail-type");
+    expect(rail.textContent).not.toContain("Everyone");
+    expect(rail.querySelector<HTMLInputElement>('input[type="checkbox"][name="type"][value="full_time_faculty"]')?.checked).toBe(true);
+    // Unticking every box then sends `type=`, which is every type, not the default again.
+    expect(rail.querySelector<HTMLInputElement>('input[type="hidden"][name="type"]')?.value).toBe("");
+    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
+      "Department of Examples · full-time faculty · published 2020 to 2021 · all research areas",
+    );
+  });
+  it("is everyone, and unticked, on type=any, which every link, the sort form and the download keep", async () => {
+    const { container } = await pageWithHeader({ ...SP, type: "any" });
+    const rail = within(container).getByTestId("portfolio-rail-type");
     expect(rail.textContent).toContain("Everyone");
-    expect(rail.querySelector<HTMLInputElement>('input[name="type"]')?.checked).toBe(false);
+    expect(rail.querySelector<HTMLInputElement>('input[type="checkbox"][name="type"]')?.checked).toBe(false);
     expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
       "Department of Examples · published 2020 to 2021 · all research areas",
     );
+    // Not the default: Clear all is offered, and goes back to full-time faculty.
+    const clear = within(container).getAllByRole("link", { name: "Clear all" })[0].getAttribute("href")!;
+    expect(new URLSearchParams(clear.split("?")[1]).getAll("type")).toEqual(["full_time_faculty"]);
+    const sort = within(container).getByTestId("portfolio-scholar-sort");
+    expect(sort.querySelector<HTMLInputElement>('input[type="hidden"][name="type"]')?.value).toBe("any");
   });
 });
 
@@ -592,14 +610,14 @@ describe("report 26's grants and clinical trials", () => {
       expect(panel.querySelector("h2")!.textContent).toBe("Publications, 2020 to 2021: T0 Basic research");
       expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("40 publications");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&stage=T0&kind=papers&page=1");
-      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&stage=T0&view=activities#items`);
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&stage=T0&kind=papers&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&stage=T0&view=activities#items`);
       // A trial year: the trials starting in it, and no Trials tab link (that lists trials active in the year).
       fireEvent.click(within(container).getByTestId("portfolio-mix-trials-2021-T2"));
       panel = within(document.body).getByTestId("bibliometrics-panel");
       expect(panel.querySelector("h2")!.textContent).toBe("Clinical trials, 2021: T2 (Phase 2 and 3)");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2021&to=2021&stage=T2&kind=trials&start=1&page=1");
+      expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&type=full_time_faculty&from=2021&to=2021&stage=T2&kind=trials&start=1&page=1");
       expect(within(panel).queryByTestId("bibliometrics-panel-link")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -619,8 +637,8 @@ describe("report 26's grants and clinical trials", () => {
       expect(panel.querySelector("h2")!.textContent).toBe("Publications");
       expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("125 publications");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&kind=papers&page=1");
-      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=activities#items`);
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&kind=papers&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&view=activities#items`);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -720,7 +738,7 @@ describe("report 26's trial stages", () => {
     expect(years.hidden).toBe(false);
     const labels = within(years).getAllByRole("rowheader").map((r) => r.querySelector("a")!);
     expect(labels.map((a) => a.textContent)).toEqual(["2020", "2021"]);
-    expect(labels[0].getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2020`);
+    expect(labels[0].getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2020`);
     sessionStorage.clear();
     cleanup();
     // Narrowed to a year, its label clears back to the default years.
@@ -818,7 +836,9 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
     const { container } = await pageWithHeader({});
     const year = new Date().getUTCFullYear();
     expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      year === 2020 ? "All of WCM · published 2020 · all research areas" : "All of WCM · published 2020 or later · all research areas",
+      year === 2020
+        ? "All of WCM · full-time faculty · published 2020 · all research areas"
+        : "All of WCM · full-time faculty · published 2020 or later · all research areas",
     );
     const about = within(container).getByTestId("portfolio-about");
     expect(about.tagName).toBe("DETAILS");
@@ -932,7 +952,7 @@ describe("report 26's page states (spec M)", () => {
     expect(lead.textContent).toContain("Chair");
     expect(within(lead).getByRole("link", { name: "Example Chair" }).getAttribute("href")).toMatch(/^\/edit\/scholar\/lead001\/translational-portfolio\?/);
     const crumb = within(c).getByTestId("portfolio-breadcrumb");
-    expect(within(crumb).getByRole("link", { name: "All of WCM" }).getAttribute("href")).toBe(`${BASE}?from=2020&to=2021`);
+    expect(within(crumb).getByRole("link", { name: "All of WCM" }).getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&from=2020&to=2021`);
     expect(crumb.querySelector('[aria-current="page"]')!.textContent).toBe("Department of Examples");
     // The table: the unit, then all of WCM, then its divisions; Departments has nothing under it.
     expect(within(c).getByRole("heading", { name: "By division" })).toBeTruthy();
@@ -947,14 +967,14 @@ describe("report 26's page states (spec M)", () => {
       let panel = within(document.body).getByTestId("bibliometrics-panel");
       expect(panel.querySelector("h2")!.textContent).toBe("All of WCM: publications");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?from=2020&to=2021&kind=papers&page=1");
-      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&view=activities#items`);
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?type=full_time_faculty&from=2020&to=2021&kind=papers&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&from=2020&to=2021&view=activities#items`);
       fireEvent.click(within(within(c).getByTestId("portfolio-ref-scope")).getByRole("button", { name: "12 grants, Department of Examples" }));
       panel = within(document.body).getByTestId("bibliometrics-panel");
       expect(panel.querySelector("h2")!.textContent).toBe("Department of Examples: grants");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&kind=grants&page=1");
-      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
+      expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&kind=grants&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&view=grants#items`);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -979,7 +999,7 @@ describe("report 26's page states (spec M)", () => {
     );
     const chip = within(head).getByRole("link", { name: /Other area/ });
     expect(chip.textContent).toBe("Other area 61%");
-    expect(chip.getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&area=area_b`);
+    expect(chip.getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&from=2020&to=2021&area=area_b`);
     expect(within(c).getByTestId("portfolio-breadcrumb").textContent).toContain("All of WCM›Research areas›Example area");
     expect(within(c).getByTestId("portfolio-small-unit").textContent).toBe("Fewer than 50 staged publications; shares are unstable.");
     expect(c.textContent).toContain("Most active in Example area");
@@ -1017,7 +1037,7 @@ describe("report 26's unit table (spec J6)", () => {
     const table = within(container).getByTestId("portfolio-table");
     expect([...table.querySelectorAll("thead th")].map((t) => t.textContent)).toEqual(["Division", "Publications", "Grants", "Trials", "Stage mix", "Stage assigned"]);
     expect(within(table).getByTestId("portfolio-table-sort-pubs").closest("th")!.getAttribute("aria-sort")).toBe("descending");
-    expect(within(table).getByTestId("portfolio-table-sort-trials").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&tsort=trials#units`);
+    expect(within(table).getByTestId("portfolio-table-sort-trials").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&tsort=trials#units`);
     expect(within(table).getAllByTestId("portfolio-table-row").map((r) => within(r).getAllByTestId("mix-bar").length)).toEqual([1, 1]);
   });
 
@@ -1032,7 +1052,7 @@ describe("report 26's unit table (spec J6)", () => {
     const t = within(col).getByTestId("portfolio-table");
     expect(within(t).getByTestId("portfolio-table-sort-grants").closest("th")!.getAttribute("aria-sort")).toBe("descending");
     // Back to the stage sort, focus kept.
-    expect(within(t).getByRole("link", { name: "sort by T0" }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&stage=T0#units`);
+    expect(within(t).getByRole("link", { name: "sort by T0" }).getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&stage=T0#units`);
     expect(parsePortfolioParams(new URLSearchParams("tsort=grants")).tsort).toBe("grants");
     expect(parsePortfolioParams(new URLSearchParams("tsort=nope")).tsort).toBeNull();
   });

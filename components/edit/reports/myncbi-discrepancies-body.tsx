@@ -33,6 +33,7 @@ import {
   type ReciterState,
 } from "@/lib/edit/myncbi-discrepancy-report";
 import { pmCurateHref, publicationManagerBaseUrl } from "@/lib/edit/orcid-queue";
+import { isDefaultPersonTypes, PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
 import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
 
 const RADIO = "flex cursor-pointer items-center gap-2 text-sm";
@@ -160,7 +161,9 @@ export async function renderMyncbiDiscrepanciesReport({
 }: SuperuserReportProps): Promise<ReportRender> {
   const p = parseMyncbiDiscrepancyParams(searchParams);
   const [r, facets] = await Promise.all([loadMyncbiDiscrepancyReport(db.read, p), loadDataQualityFacets(db.read)]);
-  const filtered = p.q !== "" || p.show !== "missing" || p.types.length > 0 || p.unitValues.length > 0;
+  // The people default is full-time faculty, any unit (a bare URL).
+  const peopleDefault = isDefaultPersonTypes(p.types, p.unitValues) && p.unitValues.length === 0;
+  const filtered = p.q !== "" || p.show !== "missing" || !peopleDefault;
   const curateBase = publicationManagerBaseUrl();
 
   const rail = (
@@ -192,9 +195,12 @@ export async function renderMyncbiDiscrepanciesReport({
         </RailSection>
         <RailSection
           label="People"
-          summary={p.types.length + p.unitValues.length > 0 ? "Filtered" : "Everyone"}
-          defaultOpen={p.types.length + p.unitValues.length > 0}
+          summary={peopleDefault ? "Full-time faculty" : p.types.length + p.unitValues.length > 0 ? "Filtered" : "Everyone"}
+          defaultOpen={!peopleDefault}
         >
+          {/* Says the group was submitted: no person type ticked then means
+              every type, not the full-time faculty default. */}
+          <input type="hidden" name="type" value={PERSON_TYPE_SENT} />
           <PersonFilterFacets
             facets={facets}
             types={p.types}

@@ -26,7 +26,8 @@ import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translati
  * Person type = `Scholar.roleCategory` on a row's CONFIRMED unit-member
  * authors (`PublicationsReportRow.authorRoleCategories`, computed server-side
  * — see that module). A row with no selected role category among its authors
- * is filtered out; with nothing selected, every row shows. Options use the
+ * is filtered out; with nothing selected, every row shows. The table opens
+ * with Full-time faculty selected. Options use the
  * shared label (`formatRoleCategory`) and career-stage order (`byCareerStage`)
  * the Profiles / report 8 facets use.
  *
@@ -35,6 +36,11 @@ import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translati
  * (NA, low confidence, or not yet classified, which is most papers), and a
  * Stage column. Facets AND together; values within one facet OR.
  */
+
+/** The Person type facet's starting pick: full-time faculty, the reports'
+ *  default (`DEFAULT_PERSON_TYPES`, `lib/edit/person-filter.ts`; not imported,
+ *  as that module is server-side). */
+const DEFAULT_ROLE = "full_time_faculty";
 
 /** The "No stage" facet value. */
 const NO_STAGE = "none";
@@ -49,11 +55,18 @@ function fmtScore(n: number | null, digits = 1): string {
 export function PublicationsReportTable({
   rows,
   stageEnabled = false,
+  everyone = false,
 }: {
   rows: ReadonlyArray<PublicationsReportRow>;
   stageEnabled?: boolean;
+  /** A center's or a core's report: its people are of any person type. */
+  everyone?: boolean;
 }) {
-  const [selectedRoles, setSelectedRoles] = React.useState<ReadonlySet<string>>(new Set());
+  // Opens on full-time faculty, when a row has one among its authors (else
+  // the pick would name no option, and could not be unticked).
+  const [selectedRoles, setSelectedRoles] = React.useState<ReadonlySet<string>>(
+    () => new Set(!everyone && rows.some((r) => r.authorRoleCategories.includes(DEFAULT_ROLE)) ? [DEFAULT_ROLE] : []),
+  );
   const [selectedStages, setSelectedStages] = React.useState<ReadonlySet<string>>(new Set());
 
   const roleOptions: FacetOption[] = React.useMemo(() => {

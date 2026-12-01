@@ -166,12 +166,19 @@ describe("report 8 body — results card", () => {
     expect(jif.searchParams.getAll("unit")).toEqual(["div:CARD"]);
   });
 
-  it("with no filters, a fixed 'All people and article types' chip; reset is disabled on a bare URL only", async () => {
+  it("a bare URL is full-time faculty, as a chip; every person type is the fixed 'All people and article types' chip; reset is disabled on a bare URL only", async () => {
     const bare = await renderBody({});
-    expect(bare.body.getByTestId("article-count-chips").textContent).toContain("Scholars:All people and article types");
+    const chips = bare.body.getByTestId("article-count-chips");
+    expect(chips.textContent).toContain("Person type:full_time_faculty");
+    expect(chips.textContent).not.toContain("All people and article types");
+    // Removing the chip is every person type, said in the URL: no `type` would be the default again.
+    expect(hrefOf(within(chips).getByRole("link", { name: /Remove Person type/ })).searchParams.getAll("type")).toEqual(["any"]);
+    // The rail's form says its Person type group was submitted, so unticking every box is every type.
+    expect(bare.body.getByTestId("article-count-filters").querySelector('input[type="hidden"][name="type"]')?.getAttribute("value")).toBe("");
     expect(within(bare.body.getByTestId("article-count-rail-panel")).queryByRole("link", { name: "Reset to defaults" })).toBeNull();
     bare.unmount();
-    const submitted = await renderBody({ f: "1" });
+    const submitted = await renderBody({ f: "1", type: "any" });
+    expect(submitted.body.getByTestId("article-count-chips").textContent).toContain("Scholars:All people and article types");
     expect(
       within(submitted.body.getByTestId("article-count-rail-panel"))
         .getByRole("link", { name: "Reset to defaults" })
@@ -330,6 +337,43 @@ describe("report 8 body — unit default, date added, CWID list", () => {
     expect(new FormData(within(panel).getByTestId("article-count-filters") as HTMLFormElement).get("list")).toBe("AbCdEf123456");
     const chip = hrefOf(within(body.getByTestId("article-count-chips")).getByRole("link", { name: "Remove CWID list: 2 entries" }));
     expect(chip.searchParams.has("list")).toBe(false);
+  });
+
+  it("a CWID list under a person type says the list is narrowed, with a link to every person type; not with every type, not without a list", async () => {
+    h.cwidList.mockResolvedValue({ id: "AbCdEf123456", found: true, cwids: ["aaa1111", "bbb2222"], unmatched: [] });
+    // No `type` is full-time faculty: the list is narrowed to them.
+    const narrowed = await renderBody({ f: "1", list: "AbCdEf123456" });
+    const note = narrowed.body.getByTestId("article-count-list-types-note");
+    expect(note.textContent).toBe("Only people on the list who are of the ticked person types are counted. Include every person type");
+    const any = hrefOf(within(note).getByRole("link", { name: "Include every person type" }));
+    expect(any.pathname).toBe(BASE);
+    expect(any.searchParams.getAll("type")).toEqual(["any"]);
+    expect(any.searchParams.get("list")).toBe("AbCdEf123456");
+    expect(any.searchParams.get("f")).toBe("1");
+    narrowed.unmount();
+    const everyone = await renderBody({ f: "1", list: "AbCdEf123456", type: "any" });
+    expect(everyone.body.queryByTestId("article-count-list-types-note")).toBeNull();
+    everyone.unmount();
+    const noList = await renderBody({ f: "1", type: "postdoc" });
+    expect(noList.body.queryByTestId("article-count-list-types-note")).toBeNull();
+  });
+
+  it("a bare URL for a viewer whose units are centers alone opens on every person type; the trigger counts the center only", async () => {
+    h.units.mockResolvedValue({
+      departments: [],
+      divisions: [],
+      centers: [{ kind: "center", code: "CC", name: "Cancer Center", role: "owner", href: "" }],
+      cores: [],
+      institutions: [],
+      total: 1,
+    });
+    const { body } = await renderBody({}, UNIT_ADMIN);
+    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["center:CC"], types: [] }));
+    expect(body.getByTestId("article-count-chips").textContent).not.toContain("Person type");
+    expect(body.getByTestId("article-count-filters-sheet-trigger").textContent).toBe("Filters (1)");
+    // The page's links say every person type, so they keep the same people.
+    const chip = within(body.getByTestId("article-count-chips")).getByRole("link", { name: "Remove Center: Cancer Center" });
+    expect(hrefOf(chip).searchParams.getAll("type")).toEqual(["any"]);
   });
 });
 

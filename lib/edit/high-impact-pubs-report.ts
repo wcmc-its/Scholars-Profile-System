@@ -130,6 +130,8 @@ export function parseHighImpactParams(
 
 export function highImpactQueryString(p: HighImpactParams, view: HighImpactView = p.view): string {
   const q = new URLSearchParams(articleCountQueryString(p));
+  // Report 8's `type=any`: here no `type` already is every person type.
+  if (p.types.length === 0) q.delete("type");
   q.delete("jif");
   if (p.basis === "cy") q.delete("basis");
   for (const j of p.journals) q.append("journal", j);
