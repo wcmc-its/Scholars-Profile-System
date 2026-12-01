@@ -196,7 +196,7 @@ export type BibliometricsReachYear = { year: number; scope: number; reach: numbe
 /** Downstream reach, counted as report 27 counts it, over the research
  *  articles in scope (every citing type ticked). */
 export type BibliometricsReach = {
-  /** "clinical studies, trials, guidelines or patents" (`reachPhrase`). */
+  /** "guidelines and policy, registered trials, patents or clinical studies" (`reachPhrase`). */
   phrase: string;
   /** "39%": the first reach group's share of `scope` (`reachShare`). */
   share: string;
@@ -693,7 +693,7 @@ function summarySentences(args: {
       c(groups.reach, "reach"),
       ` of them (${share}) ${groups.reach === 1 ? "was" : "were"} cited by ${phrase}, and `,
       c(groups.reviews, "reviewsOnly"),
-      " more only by systematic reviews.",
+      " more by reviews only.",
     ],
     // The count and the baseline: "11%" alone reads as average to anyone who
     // does not know 10% is expected.
@@ -733,7 +733,7 @@ const DEFINITIONS: BibliometricsReport["definitions"] = [
   { term: "Cited by", text: "Scopus, the count shown on the public profile." },
   {
     term: "Downstream reach",
-    text: "Counted the same way as the Downstream reach report. Every research article in scope is in one group: cited by clinical studies, trials, guidelines or patents; cited only by systematic reviews; or not cited downstream. The share is the first group's. Systematic reviews are shown but not counted in it. Documents the sources do not index are not counted. Clinical studies and trials by the article's own authors are left out; patents on which the scholar is an inventor are not separated out.",
+    text: "Counted the same way as the Downstream reach report. Every research article in scope is in one group: cited by guidelines and policy, registered trials, patents or clinical studies; cited by reviews only; or not cited downstream. The share is the first group's. Systematic reviews are shown but not counted in it. Documents the sources do not index are not counted. Clinical studies and trials by the article's own authors are left out; patents on which the scholar is an inventor are not separated out.",
   },
   {
     term: null,
@@ -963,13 +963,13 @@ function reachOf(
   };
 }
 
-/** "39% of 120 articles were cited by clinical studies, trials, guidelines or
- *  patents; 12 more only by systematic reviews; 61 not cited downstream." */
+/** "39% of 120 articles were cited by guidelines and policy, registered
+ *  trials, patents or clinical studies; 12 more by reviews only; 61 not cited downstream." */
 export function reachHeadline(r: Pick<BibliometricsReport, "reach">): string {
   const { share, scope, groups, phrase } = r.reach;
   return (
     `${share} of ${count(scope, "article")} ${scope === 1 ? "was" : "were"} cited by ${phrase}; ` +
-    `${groups.reviews.toLocaleString("en-US")} more only by systematic reviews; ` +
+    `${groups.reviews.toLocaleString("en-US")} more by reviews only; ` +
     `${groups.none.toLocaleString("en-US")} not cited downstream.`
   );
 }

@@ -178,6 +178,7 @@ const data = (over: Partial<ReachData> = {}): ReachData => ({
   docAll: null,
   docs: [],
   docsWithheld: null,
+  docsAtMost: null,
   people: null,
   peopleTotal: null,
   peopleByType: null,
@@ -1654,6 +1655,23 @@ describe("report 27 page", () => {
     expect((await page({ view: "documents", basis: "cy" })).getByTestId("downstream-reach-download-warning").textContent).toBe(
       "The Citing documents sheet lists the first 20,000 of these 31,000 citing documents.",
     );
+    cleanup();
+    // On the other tabs they are not counted, only bounded: the note gives the limit and no count of documents.
+    for (const view of ["publications", "people"]) {
+      h.reach.mockResolvedValue(data({ docsAtMost: 20_001, people: [PERSON], peopleTotal: 1, peopleByType: { policy: 1, trial: 0, clinical: 1, patent: 1, review: 1 } }));
+      const bounded = await page({ view, basis: "cy" });
+      const note = "The Citing documents sheet holds at most 20,000 rows, and this selection may have more.";
+      expect(bounded.getByTestId("downstream-reach-download-warning").textContent, view).toBe(note);
+      expect(bounded.getByTestId("downstream-reach-download-warning").className).toContain("text-apollo-amber");
+      expect(bounded.getByTestId("downstream-reach-download-note").textContent, view).toBe(
+        `Publications, Citing documents, People and Criteria sheets · ${note}`,
+      );
+      cleanup();
+      // At the limit the sheet is whole.
+      h.reach.mockResolvedValue(data({ docsAtMost: 20_000, people: [PERSON], peopleTotal: 1, peopleByType: { policy: 1, trial: 0, clinical: 1, patent: 1, review: 1 } }));
+      expect((await page({ view, basis: "cy" })).queryByTestId("downstream-reach-download-warning"), view).toBeNull();
+      cleanup();
+    }
   });
 
   it("the tabs are stat tabs above the results card: a tablist, the open one selected under the maroon rule", async () => {

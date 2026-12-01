@@ -73,6 +73,7 @@ import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { loadArticleList } from "@/lib/edit/article-count-report";
 import { loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
 import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
+import { REACH_TYPES, reachPhrase } from "@/lib/edit/downstream-reach-report";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
 import {
   activityListScope,
@@ -1174,7 +1175,7 @@ export async function renderTranslationalPortfolioReport({
                         <TipBody
                           title="T0 and T1 cited downstream"
                           lines={[
-                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} (${pct((reach.cited / reach.total) * 100)}) are cited by clinical studies, trials, guidelines or patents.`,
+                            `${reach.cited.toLocaleString()} of ${reach.total.toLocaleString()} T0 and T1 publications${reach.fullTimeFaculty ? " by full-time faculty" : ""} (${pct((reach.cited / reach.total) * 100)}) are cited by ${reachPhrase(REACH_TYPES)}.`,
                             ...(reach.parts.length > 0
                               ? [reach.parts.map((x, i) => `${x.papers.toLocaleString()} ${i === 0 ? x.label : x.label.replace(/^cited /, "")}`).join("; ") + "."]
                               : []),

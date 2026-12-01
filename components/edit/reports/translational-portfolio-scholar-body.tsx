@@ -66,7 +66,7 @@ import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
 import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
-import { REACH_LEGACY_WORDING, REACH_TYPE_ORDER } from "@/lib/edit/downstream-reach-report";
+import { REACH_TYPE_ORDER, reachPhrase, reachTypeCount } from "@/lib/edit/downstream-reach-report";
 import { COUNTING_RULE, defaultYears, grantItemRow, parsePortfolioParams, trialItemRow } from "@/lib/edit/translational-portfolio-report";
 import {
   ACTIVITY_AREA_RULE,
@@ -532,7 +532,7 @@ export async function ScholarPortfolioBody({
           {/* The reach line (spec K3), counted by report 27: did the early work go anywhere? */}
           {reach && reach.total > 0 && (
             <p className="text-muted-foreground -mt-2 text-sm" data-testid="scholar-portfolio-reach">
-              T0 and T1 papers cited by clinical studies, trials, guidelines or patents:{" "}
+              T0 and T1 papers cited by {reachPhrase(REACH_TYPE_ORDER)}:{" "}
               <HoverTooltip
                 wide
                 text={`${reach.cited} of ${reach.total} T0 and T1 papers cited downstream`}
@@ -891,7 +891,7 @@ function PaperRow({
   // paper's citing documents of that type inside the row.
   const chips: RowChip[] = REACH_TYPE_ORDER.filter((t) => w.reach[t] > 0).map((t) => ({
     type: t,
-    label: REACH_LEGACY_WORDING.typeCount(t, w.reach[t]),
+    label: reachTypeCount(t, w.reach[t]),
   }));
   return (
     <li className="border-apollo-border flex flex-col gap-1.5 border-t py-3.5 print:break-inside-avoid" data-testid="scholar-portfolio-paper">

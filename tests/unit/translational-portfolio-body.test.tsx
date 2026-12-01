@@ -90,7 +90,7 @@ const TILE: PortfolioReachTile = {
   parts: [
     {
       sub: "gtp",
-      label: "cited by guidelines, trials or patents",
+      label: "cited by guidelines and policy, registered trials or patents",
       papers: 234,
       href: "/edit/reports/27?unit=dept%3AN1&stage=T0&stage=T1&basis=cy&from=2020&to=2021&grp=reach&sub=gtp",
     },
@@ -164,7 +164,7 @@ describe("report 26's Downstream reach tile", () => {
     expect(all[3]).toEqual([
       "T0 and T1 cited downstream",
       "1,234 of 5,678 (22%)",
-      "234 cited by guidelines, trials or patents · 1,000 by clinical studies onlyOpen in Downstream reach",
+      "234 cited by guidelines and policy, registered trials or patents · 1,000 by clinical studies onlyOpen in Downstream reach",
     ]);
     // Report 27's split line: each number opens its part there (Paul, 2026-11-30).
     for (const x of TILE.parts) {

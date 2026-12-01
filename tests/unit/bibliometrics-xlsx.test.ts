@@ -139,7 +139,7 @@ describe("buildBibliometricsWorkbook", () => {
     const reach = wb.getWorksheet("Downstream reach")!;
     const labels = Array.from({ length: reach.rowCount - 1 }, (_, i) => String(reach.getRow(i + 2).getCell(1).value));
     expect(labels.slice(0, 9)).toEqual([
-      "Guidelines or policy",
+      "Guidelines and policy",
       "    Clinical practice guidelines",
       "    Consensus statements",
       "    Health authorities and national academies",
@@ -149,7 +149,7 @@ describe("buildBibliometricsWorkbook", () => {
       "Also cited by \u00b7 not counted in the share above",
       "Systematic reviews and meta-analyses",
     ]);
-    expect(labels[9]).toMatch(/^\d+% of \d+ articles were cited by clinical studies, trials, guidelines or patents;/);
+    expect(labels[9]).toMatch(/^\d+% of \d+ articles were cited by guidelines and policy, registered trials, patents or clinical studies;/);
   });
 
   it("says so on the Citing documents sheet over the cap", async () => {
