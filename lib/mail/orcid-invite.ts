@@ -51,7 +51,9 @@ export function orcidInviteEmail(i: OrcidInvite): { subject: string; content: Em
         { text: "We have this ORCID iD on file for you:", strong: i.orcid!, strongUrl: `https://orcid.org/${i.orcid}` },
         { text: `Confirming it takes about a minute: ${easy(true)}` },
       ]
-    : [{ text: `Scholars doesn't have an ORCID iD for you yet. Connecting one takes about a minute: ${easy(false)}` }];
+    : [{ text: `Scholars doesn't have an ORCID iD for you yet. Connecting one takes about a minute: ${easy(false)}` },
+        { text: "If you don't have an ORCID iD yet, you can create one for free during the same step." },
+      ];
 
   const subject = confirm ? "Is this your ORCID iD?" : "Connect your ORCID iD to Scholars";
   return {

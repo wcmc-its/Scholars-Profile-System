@@ -72,6 +72,7 @@ describe("orcidInviteEmail", () => {
   it("asks to connect when there is no iD, and points to registration", () => {
     const { subject, content } = orcidInviteEmail({ ...invite, orcid: null });
     expect(subject).toBe("Connect your ORCID iD to Scholars");
+    expect(renderText(content)).toContain("you can create one for free during the same step");
     expect(renderText(content)).toContain("https://orcid.org/register");
     expect(renderText(content)).not.toContain("on file for you");
   });
