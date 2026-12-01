@@ -146,7 +146,10 @@ import {
 import {
   briefExportFields,
   matchaExportFilename,
+  sheetBriefFields,
+  sheetEmergingWork,
   type MatchaExportRow,
+  type MatchaSheetRow,
 } from "@/lib/edit/matcha-export";
 import { methodologyHref } from "@/lib/methodology-anchors";
 import {
@@ -2082,6 +2085,45 @@ export function MatchaPanel({
     }
   }
 
+  /** The compact sheet: the shortlist when there is one, else the filtered view, limited to
+   *  people with a drafted brief. One row each; "Next step" is left blank for the officer. */
+  const sheetRows = useMemo(
+    () =>
+      (shortlistRows.length > 0 ? shortlistRows : filtered).filter(({ c }) => briefMap.has(c.cwid)),
+    [shortlistRows, filtered, briefMap],
+  );
+  async function exportSheet() {
+    const sheet: MatchaSheetRow[] = sheetRows.map(({ c }) => ({
+      name: c.name,
+      profileUrl: new URL(profilePath(c.profileSlug), window.location.origin).toString(),
+      fit: TIER_LABEL[candidateFitTier(c, topScore)],
+      researcherType: c.measures?.researcherType
+        ? RESEARCHER_TYPE_LABEL[c.measures.researcherType]
+        : "",
+      title: [c.title, c.department].filter(Boolean).join("\n"),
+      ...sheetBriefFields(briefMap.get(c.cwid)!),
+      // Blank = emerging work was not computed for this run; computed-and-empty says so.
+      emergingWork: emerging
+        ? sheetEmergingWork(emerging.byCwid[c.cwid]) || "None found in the last 2 years."
+        : "",
+    }));
+    const title = titleOverride ?? ask?.title ?? null;
+    const shortlisted = shortlistRows.length > 0;
+    setExportState("pending");
+    try {
+      const r = await fetch("/api/edit/matcha/export", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sheet, shortlist: shortlisted, title }),
+      });
+      if (!r.ok) throw new Error(`export ${r.status}`);
+      downloadBlob(matchaExportFilename(title, shortlisted, new Date(), true), await r.blob());
+      setExportState("idle");
+    } catch {
+      setExportState("error");
+    }
+  }
+
   /** Exports every row the filters matched — current sliders, current filters — NOT just the
    *  hundred we painted. An officer who filters to the CTL portfolio and gets 180 hits must
    *  download 180, not the first 100 with no warning that the rest exist.
@@ -3666,6 +3708,19 @@ export function MatchaPanel({
                       <span role="alert" className="text-destructive text-xs">
                         Export failed. Try again.
                       </span>
+                    ) : null}
+                    {/* The compact sheet: people with a drafted brief, one row each. */}
+                    {briefsOn && sheetRows.length > 0 ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void exportSheet()}
+                        disabled={exportState === "pending"}
+                      >
+                        <Download className="size-3.5" />
+                        Compact sheet ({sheetRows.length})
+                      </Button>
                     ) : null}
                     {/* Matcha Phase 4 — the printable report. Same flag as the briefs. */}
                     {briefsOn ? (

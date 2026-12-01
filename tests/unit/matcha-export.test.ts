@@ -217,3 +217,57 @@ describe("buildMatchaRows — Matcha Phase 3 brief columns", () => {
     expect(t.body[0].slice(-4)).toEqual(["https://example.org/alice-alpha", "", "", ""]);
   });
 });
+
+describe("compact sheet", () => {
+  it("has the eight columns, a blank Next step, and its own filename", async () => {
+    const { buildMatchaSheetRows, matchaExportFilename: name } = await import(
+      "@/lib/edit/matcha-export"
+    );
+    const t = buildMatchaSheetRows([
+      {
+        name: "Alice Alpha",
+        profileUrl: "https://example.org/alice-alpha",
+        fit: "Strong fit",
+        researcherType: "Basic scientist",
+        title: "Professor\nMedicine",
+        angle: "Model partner. Runs mouse models.",
+        emergingWork: "",
+        needToVerify: "",
+      },
+    ]);
+    expect(t.header).toEqual([
+      "Researcher",
+      "Fit",
+      "Researcher type",
+      "Title",
+      "Angle",
+      "Next step",
+      "Emerging work",
+      "Need to verify",
+    ]);
+    expect(t.body[0][5]).toBe("");
+    expect(name("Acme", true, new Date("2026-11-13T12:00:00Z"), true)).toBe(
+      "matcha-acme-shortlist-sheet-2026-11-13.xlsx",
+    );
+  });
+
+  it("leads the angle with its role, lists removed claims, and never reads the note", async () => {
+    const { sheetBriefFields, sheetEmergingWork } = await import("@/lib/edit/matcha-export");
+    const generated = { why: "w", angle: "Runs mouse models.", angleRole: "Model partner", topics: [], removedCount: 2 };
+    expect(sheetBriefFields({ generated: { ...generated, removedClaims: ["a", "b"] }, edited: null })).toEqual({
+      angle: "Model partner. Runs mouse models.",
+      needToVerify: "a\nb",
+    });
+    // A brief drafted before the claims were kept: the count, and how to get the list.
+    expect(sheetBriefFields({ generated, edited: { angle: "Mine." } })).toEqual({
+      angle: "Model partner. Mine.",
+      needToVerify: "2 unsupported statements were removed from this draft. Redraft the brief to list them.",
+    });
+    expect(
+      sheetEmergingWork([
+        { id: "W1", title: "Phage cocktail", type: "conference-abstract", venue: null, date: "2026-03-01", url: "u", concepts: [] },
+      ]),
+    ).toBe("2026 conference abstract: Phage cocktail");
+    expect(sheetEmergingWork(undefined)).toBe("");
+  });
+});

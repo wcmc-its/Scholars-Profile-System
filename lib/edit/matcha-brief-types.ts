@@ -50,8 +50,11 @@ export type BriefGenerated = {
    *  derived from it (every `from` name of a "data" pill). */
   methodPills?: MethodPill[];
   topics: BriefTopic[];
-  /** How many unsupported statements the fact-check removed. A count only — never the claim. */
+  /** How many unsupported statements the fact-check removed. */
   removedCount: number;
+  /** The removed statements themselves, for the compact sheet's "Need to verify" column only:
+   *  never shown as fact. Absent on briefs drafted before it existed and when none was removed. */
+  removedClaims?: string[];
 };
 
 /** The officer's version. A field present here wins over `generated`; absent = not edited. */

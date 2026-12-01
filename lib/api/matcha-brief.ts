@@ -849,6 +849,11 @@ export async function generateBrief(
     role !== "" && ungrounded.some((u) => u.span.toLowerCase().includes(role.toLowerCase()));
   const angleRole = role && clean.angle && !roleFlagged ? role : "";
 
+  const removedClaims = ungrounded
+    .map((u) => u.span.trim().replace(/^[-*•]\s+/, ""))
+    .filter(Boolean)
+    .slice(0, 20);
+
   return {
     generated: {
       why: clean.why,
@@ -859,6 +864,7 @@ export async function generateBrief(
       ...(first.methodPills.length > 0 ? { methodPills: first.methodPills } : {}),
       topics: keptTopics,
       removedCount: ungrounded.length,
+      ...(removedClaims.length > 0 ? { removedClaims } : {}),
     },
     model: modelId,
   };
