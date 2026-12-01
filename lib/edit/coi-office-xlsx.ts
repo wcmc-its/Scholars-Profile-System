@@ -229,8 +229,13 @@ export function dataQualitySheets(data: CoiDataQuality): CoiSheet[] {
 
 type Pair = readonly [string, string];
 
-/** The Suggestions filters as Criteria rows. */
-export function suggestionCriteria(p: Omit<CoiSuggestionParams, "page">): Pair[] {
+/** The Suggestions filters as Criteria rows. `unitLabels` maps an encoded unit
+ *  value (`dept:CODE`, `div:CODE`, …) to the name the page's filter shows; a
+ *  value with no label falls back to the raw value. */
+export function suggestionCriteria(
+  p: Omit<CoiSuggestionParams, "page">,
+  unitLabels: ReadonlyMap<string, string> = new Map(),
+): Pair[] {
   const age = p.age ? COI_AGE_BUCKETS.find((b) => b.key === p.age)?.label : null;
   return [
     ["Tier", p.tier === "all" ? "Any tier" : p.tier],
@@ -245,7 +250,10 @@ export function suggestionCriteria(p: Omit<CoiSuggestionParams, "page">): Pair[]
     ["Reason", p.reason ? reasonLabel(p.reason) : "Any"],
     ["Resolved by", p.resolvedBy ? COI_RESOLVED_BY_LABEL[p.resolvedBy] : "Any"],
     ["Open for", age ?? "Any"],
-    ["Department / division", p.unitValues.length ? p.unitValues.join("; ") : "All"],
+    [
+      "Department / division",
+      p.unitValues.length ? p.unitValues.map((v) => unitLabels.get(v) ?? v).join("; ") : "All",
+    ],
     ["Company search", p.company || "None"],
     ["Company key", p.companyKey ?? "Any"],
     ["Published from", p.yearFrom !== null ? String(p.yearFrom) : "Any"],

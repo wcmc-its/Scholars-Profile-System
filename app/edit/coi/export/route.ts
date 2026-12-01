@@ -35,6 +35,7 @@ import { loadCoiFollowThrough } from "@/lib/api/coi-office-followthrough";
 import {
   buildDataQualityCsv,
   loadDataQualityExport,
+  loadDataQualityFacets,
   parseDataQualityParams,
 } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
@@ -67,6 +68,18 @@ export const dynamic = "force-dynamic";
 
 const XLSX_TABS = ["suggestions", "companies", "followthrough", "dataquality"] as const;
 type XlsxTab = (typeof XLSX_TABS)[number];
+
+/** Encoded unit value (`dept:CODE`, `div:CODE`, `center:CODE`, `inst:CODE`) →
+ *  the label the page's unit filter shows, for the Criteria sheet. */
+function unitLabelMap(f: Awaited<ReturnType<typeof loadDataQualityFacets>>) {
+  const m = new Map<string, string>();
+  for (const d of f.departments) {
+    m.set(d.value, d.label);
+    for (const v of d.divisions) m.set(v.value, `${v.label} (${d.label})`);
+  }
+  for (const o of [...f.centers, ...f.institutions]) m.set(o.value, o.label);
+  return m;
+}
 
 function notFound() {
   return new NextResponse("Not found", { status: 404 });
@@ -114,7 +127,10 @@ export async function GET(request: NextRequest) {
     );
     if (groups === null) return tooMany(total, "scholar-company rows");
     sheets = [suggestionsSheet(groups)];
-    criteria = suggestionCriteria(params);
+    criteria = suggestionCriteria(
+      params,
+      params.unitValues.length ? unitLabelMap(await loadDataQualityFacets(db.read)) : undefined,
+    );
   } else if (xtab === "companies") {
     const params = parseCoiCompanyParams(sp);
     const { total, rows } = await loadAllCoiCompanies(db.read, params, COI_EXPORT_MAX_ROWS);

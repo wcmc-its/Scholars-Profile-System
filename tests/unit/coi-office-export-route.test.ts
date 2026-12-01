@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   followThrough: vi.fn(),
   dataQuality: vi.fn(),
   roster: vi.fn(),
+  facets: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
@@ -62,6 +63,7 @@ vi.mock("@/lib/api/coi-office-data-quality", async (importActual) => ({
 vi.mock("@/lib/api/data-quality", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/api/data-quality")>()),
   loadDataQualityExport: h.roster,
+  loadDataQualityFacets: h.facets,
 }));
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 
@@ -212,6 +214,7 @@ beforeEach(() => {
   h.realSession.mockResolvedValue(null);
   h.suggestions.mockResolvedValue({ total: 1, groups: [GROUP] });
   h.companies.mockResolvedValue({ total: 1, rows: [COMPANY] });
+  h.facets.mockResolvedValue({ roleCategories: [], departments: [], centers: [], institutions: [] });
   h.followThrough.mockResolvedValue(FOLLOW_THROUGH);
   h.dataQuality.mockResolvedValue(DATA_QUALITY);
 });
@@ -460,6 +463,36 @@ describe("filters carried through", () => {
       sort: "company",
       dir: "asc",
     });
+  });
+
+  it("suggestions: Criteria names the department / division, not its code", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    h.facets.mockResolvedValue({
+      roleCategories: [],
+      departments: [
+        {
+          value: "dept:D1",
+          label: "Department of Examples",
+          count: 3,
+          divisions: [{ value: "div:V1", label: "Sample Division", count: 1 }],
+        },
+      ],
+      centers: [],
+      institutions: [],
+    });
+    const wb = await workbook(
+      await GET(req("tab=suggestions&unit=dept:D1&unit=div:V1&unit=dept:ZZ")),
+    );
+    expect(criteria(wb).get("Department / division")).toBe(
+      "Department of Examples; Sample Division (Department of Examples); dept:ZZ",
+    );
+  });
+
+  it("suggestions: no unit filter skips the facet load", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    const wb = await workbook(await GET(req("tab=suggestions")));
+    expect(h.facets).not.toHaveBeenCalled();
+    expect(criteria(wb).get("Department / division")).toBe("All");
   });
 
   it("suggestions: students & alumni stay out for coi_office even when asked for", async () => {
