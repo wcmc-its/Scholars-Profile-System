@@ -18,7 +18,7 @@
 import { db } from "@/lib/db";
 import { canonicalizeSponsor } from "@/lib/sponsor-canonicalize";
 import { analyzeStatement, buildAuthorRoster, deriveScholar, type AuthorRoster, type Scholar } from "./pipeline";
-import type { FreshGap } from "./lifecycle";
+import { toFreshGap, type FreshGap } from "./lifecycle";
 
 /** Derive an attribution Scholar from the display name ("First [Middle] Last"). */
 export function scholarFromDisplayName(preferredName: string | null | undefined, fallback?: string | null): Scholar {
@@ -93,8 +93,17 @@ export async function loadCoiInputs(cwid: string): Promise<CoiInputs | null> {
 }
 
 export async function computeScholarGaps(cwid: string): Promise<FreshGap[]> {
+  return (await computeScholarState(cwid)).gaps;
+}
+
+/** A scholar's current gaps plus the disclosed set they were matched against —
+ *  the ETL needs the latter to decide why a gap that disappeared was resolved
+ *  (`isResolvedByDisclosure`). `disclosed` is empty when the scholar can't be
+ *  analyzed (unknown / no usable surname). */
+export async function computeScholarState(cwid: string): Promise<{ gaps: FreshGap[]; disclosed: string[] }> {
   const inputs = await loadCoiInputs(cwid);
-  if (!inputs || inputs.statements.length === 0) return [];
+  if (!inputs) return { gaps: [], disclosed: [] };
+  if (inputs.statements.length === 0) return { gaps: [], disclosed: inputs.disclosed };
   const { scholar: s, disclosed, statements, rosters } = inputs;
 
   const byKey = new Map<string, FreshGap>();
@@ -105,25 +114,11 @@ export async function computeScholarGaps(cwid: string): Promise<FreshGap[]> {
     });
     for (const c of candidates) {
       if (c.tier !== "High" && c.tier !== "Medium") continue; // analyzeStatement never returns Low, but narrow the type
-      const fg: FreshGap = {
-        pmid: st.pmid,
-        normalizedEntity: c.normalized,
-        entity: c.entity,
-        tier: c.tier,
-        attribution: c.attribution,
-        entityScore: c.entityScore,
-        category: c.category,
-        sourceSentence: c.sourceSentence,
-        // #1112 — carry the per-mention subject through to persistence. Each row
-        // is per (pmid, normalized entity), so it holds the one mention's subject
-        // (the highest-tier mention wins the dedup below, with its own subject).
-        subjectType: c.subjectType,
-        subjectMention: c.subjectMention,
-      };
+      const fg = toFreshGap(st.pmid, { ...c, tier: c.tier });
       const k = `${fg.pmid}::${fg.normalizedEntity}`;
       const prev = byKey.get(k);
       if (!prev || RANK[fg.tier] > RANK[prev.tier]) byKey.set(k, fg);
     }
   }
-  return [...byKey.values()];
+  return { gaps: [...byKey.values()], disclosed };
 }

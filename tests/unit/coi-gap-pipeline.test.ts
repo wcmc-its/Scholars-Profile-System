@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_NEAR_DISCLOSED,
   analyzeStatement,
   attribute,
   buildAuthorRoster,
@@ -878,5 +879,45 @@ describe("analyzeStatement — #1112 per-mention fields on surfaced candidates",
     expect(c.subjectMention).toMatch(/Smith/);
     expect(c.clause).toContain("Boston Scientific");
     expect(c.relationshipKinds).toContain("consulting");
+  });
+});
+
+describe("analyzeStatement — COI office dashboard fields", () => {
+  // Synthetic scholar and companies only (public repo).
+  const doe = () => deriveScholar("Jane", "Doe");
+  const canonicalize = (s: string) => (/zentrova/i.test(s) ? "Zentrova" : null);
+
+  it("populates canonicalEntity from the injected canonicalizer", () => {
+    const r = analyzeStatement("Dr. Doe is a consultant for Zentrova Therapeutics.", doe(), [], { canonicalize });
+    const c = r.candidates.find((x) => x.entity === "Zentrova Therapeutics")!;
+    expect(c.tier).toBe("High");
+    expect(c.canonicalEntity).toBe("Zentrova");
+  });
+
+  it("leaves canonicalEntity null when the entity isn't canonical or no canonicalizer is given", () => {
+    const r1 = analyzeStatement("Dr. Doe is a consultant for Quillmark Devices.", doe(), [], { canonicalize });
+    expect(r1.candidates.find((x) => x.entity === "Quillmark Devices")!.canonicalEntity).toBeNull();
+    const r2 = analyzeStatement("Dr. Doe is a consultant for Zentrova Therapeutics.", doe(), []);
+    expect(r2.candidates.find((x) => x.entity === "Zentrova Therapeutics")!.canonicalEntity).toBeNull();
+  });
+
+  it("populates the nearest disclosed entity and its score below the threshold", () => {
+    const r = analyzeStatement(
+      "Dr. Doe is a consultant for Zentrova Labs.",
+      doe(),
+      ["Zentrova Robotics", "Quillmark Devices"],
+      { canonicalize: () => null },
+    );
+    const c = r.candidates.find((x) => x.entity === "Zentrova Labs")!;
+    expect(c.nearestDisclosed).toBe("Zentrova Robotics");
+    expect(c.nearestScore).toBeGreaterThan(0);
+    expect(c.nearestScore).toBeLessThan(DEFAULT_NEAR_DISCLOSED);
+  });
+
+  it("reports no nearest disclosed entity when nothing overlaps", () => {
+    const r = analyzeStatement("Dr. Doe is a consultant for Zentrova Labs.", doe(), ["Quillmark Devices"]);
+    const c = r.candidates.find((x) => x.entity === "Zentrova Labs")!;
+    expect(c.nearestDisclosed).toBe("");
+    expect(c.nearestScore).toBe(0);
   });
 });
