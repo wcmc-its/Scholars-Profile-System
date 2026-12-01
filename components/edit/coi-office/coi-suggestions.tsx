@@ -15,6 +15,8 @@ import type { CoiSuggestionGroup, CoiSuggestionsResult } from "@/lib/api/coi-off
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   COI_AGE_BUCKETS,
+  COI_DISCLOSURES,
+  COI_DISCLOSURES_LABEL,
   COI_REASON_LABEL,
   COI_RESOLVED_BY_LABEL,
   COI_STATUS_LABEL,
@@ -186,6 +188,22 @@ function FilterBar({ params, facets, canIncludeStudents }: Omit<CoiSuggestionsPr
           className={`${inputClass} w-24`}
         />
       </label>
+      <label className="flex flex-col gap-1 text-[12.5px]">
+        <span className="text-muted-foreground">Disclosures on file</span>
+        <select
+          name="disclosures"
+          defaultValue={params.disclosures ?? ""}
+          className={inputClass}
+          data-testid="coi-disclosures-select"
+        >
+          <option value="">Any</option>
+          {COI_DISCLOSURES.map((d) => (
+            <option key={d} value={d}>
+              {d === "none" ? "None on file" : "Some on file"}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="flex h-8 items-center gap-2 text-[13px]">
         <input
           type="checkbox"
@@ -223,8 +241,8 @@ function FilterBar({ params, facets, canIncludeStudents }: Omit<CoiSuggestionsPr
   );
 }
 
-/** The filters set from the Overview that the bar has no control for, each
- *  with a link that drops it. */
+/** The filters set from the Overview that the bar has no control for, plus
+ *  the disclosures filter (which has one), each with a link that drops it. */
 function ExtraFilters({ params }: { params: CoiSuggestionParams }) {
   const chips: { label: string; without: Partial<CoiSuggestionParams> }[] = [];
   if (params.reason)
@@ -233,6 +251,12 @@ function ExtraFilters({ params }: { params: CoiSuggestionParams }) {
     chips.push({
       label: `Resolved: ${COI_RESOLVED_BY_LABEL[params.resolvedBy]}`,
       without: { resolvedBy: null },
+    });
+  }
+  if (params.disclosures) {
+    chips.push({
+      label: COI_DISCLOSURES_LABEL[params.disclosures],
+      without: { disclosures: null },
     });
   }
   if (params.age) {
@@ -270,6 +294,15 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
       <tr className="border-apollo-border border-t" data-testid="coi-suggestion-row">
         <td className={tdClass}>
           <div className="font-medium">{g.scholarName}</div>
+          {!g.hasDisclosures && (
+            <span
+              className="bg-apollo-amber-tint text-apollo-amber border-apollo-amber-tint-border mt-0.5 inline-block rounded-full border px-2 py-px text-[11.5px] whitespace-nowrap"
+              title="This scholar has no disclosure at all on file in WRG"
+              data-testid="coi-no-disclosures-badge"
+            >
+              No disclosures on file
+            </span>
+          )}
           <div className="text-muted-foreground font-mono text-xs">{g.cwid}</div>
           <div className="text-muted-foreground text-xs">
             {[g.scholarTitle, g.deptName].filter(Boolean).join(" · ") || "—"}

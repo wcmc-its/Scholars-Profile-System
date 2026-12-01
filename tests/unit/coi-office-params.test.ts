@@ -105,6 +105,7 @@ describe("Suggestions params", () => {
       yearFrom: 2019,
       yearTo: 2024,
       leadership: true,
+      disclosures: "none" as const,
       includeStudents: true,
       sort: "days" as const,
       dir: "asc" as const,
@@ -114,6 +115,17 @@ describe("Suggestions params", () => {
     expect(href.startsWith("/edit/coi?tab=suggestions")).toBe(true);
     const back = parseCoiSuggestionParams(new URLSearchParams(href.split("?")[1]));
     expect(back).toEqual(want);
+  });
+
+  it("disclosures is allowlisted: none | some, anything else is dropped", () => {
+    expect(parseCoiSuggestionParams({ disclosures: "none" }).disclosures).toBe("none");
+    expect(parseCoiSuggestionParams({ disclosures: "some" }).disclosures).toBe("some");
+    expect(parseCoiSuggestionParams({ disclosures: "" }).disclosures).toBeNull();
+    expect(parseCoiSuggestionParams({ disclosures: "all' OR 1=1" }).disclosures).toBeNull();
+    expect(DEFAULT_SUGGESTION_PARAMS.disclosures).toBeNull();
+    expect(suggestionsHref({ disclosures: "some" })).toBe(
+      "/edit/coi?tab=suggestions&disclosures=some",
+    );
   });
 
   it("omits defaults from the href", () => {

@@ -3,7 +3,8 @@
  * so every `/edit/coi` viewer sees it. Every number opens the list it counts:
  * for an item-level viewer (`canViewCoiItemLevel`) the filtered Suggestions
  * tab; for anyone else the filtered Scholars tab where that list exists, and
- * plain text where it doesn't (outcomes, Medium tier, age buckets).
+ * plain text where it doesn't (outcomes, Medium tier, age buckets, no
+ * disclosures on file). Medium and any-tier pairs aren't counted: a dash.
  *
  * Counts here use the Suggestions scope (students & alumni left out), so the
  * Scholars links carry `hidden=0` to match.
@@ -27,8 +28,32 @@ const tdClass = "px-3 py-2";
 const numClass = "text-right tabular-nums";
 const linkClass = "text-apollo-slate font-semibold hover:underline";
 
-/** A count: a link to its list when there is one and it isn't empty. */
-function Count({ value, href, label }: { value: number; href: string | null; label: string }) {
+/** Shown where a count isn't computed (Medium and any-tier pairs). */
+const NOT_COUNTED_TITLE =
+  "Not counted on the Overview (too slow over every open paper). The Suggestions tab shows the number of pairs for its filters.";
+
+/** A count: a link to its list when there is one and it isn't empty; a dash
+ *  when it isn't counted. */
+function Count({
+  value,
+  href,
+  label,
+}: {
+  value: number | null;
+  href: string | null;
+  label: string;
+}) {
+  if (value === null) {
+    return (
+      <span
+        className="text-muted-foreground"
+        title={NOT_COUNTED_TITLE}
+        aria-label={`${label}: not counted`}
+      >
+        —
+      </span>
+    );
+  }
   const text = value.toLocaleString("en-US");
   return href && value > 0 ? (
     <Link href={href} className={linkClass} aria-label={`${text} ${label}`}>
@@ -66,6 +91,11 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
     { label: "Medium", count: overview.open.Medium, href: sugg({ tier: "Medium" }) },
     { label: "Any tier", count: overview.open.any, href: sugg({ tier: "all" }) },
   ];
+
+  // No-disclosures: the filtered Suggestions tab for an item-level viewer. The
+  // Scholars tab has no disclosure filter, so anyone else gets plain text.
+  const nd = overview.noDisclosures;
+  const noDiscHref = sugg({ tier: "High", disclosures: "none" });
 
   const o = overview.outcomes;
   const outcomeRows: { label: string; value: number; href: string | null }[] = [
@@ -108,7 +138,7 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
     <div data-testid="coi-overview">
       <Section
         title="Open suggestions"
-        note="Suggestions are per paper. A scholar-company pair groups that scholar's papers naming the same company; the Suggestions tab lists one row per pair."
+        note="Suggestions are per paper. A scholar-company pair groups that scholar's papers naming the same company; the Suggestions tab lists one row per pair. Pairs are counted for High only."
       >
         <div className={`${cardClass} overflow-x-auto`}>
           <table className="w-full min-w-[420px] text-sm" data-testid="coi-overview-open">
@@ -139,6 +169,50 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section
+        title="No disclosures on file"
+        note="Scholars with open High suggestions who have no disclosure at all on file in WRG, and the suggestions behind them."
+      >
+        <div className={`${cardClass} overflow-x-auto`}>
+          <table className="w-full min-w-[420px] text-sm" data-testid="coi-overview-no-disclosures">
+            <thead className="bg-apollo-surface-2 text-muted-foreground text-left text-xs uppercase">
+              <tr>
+                <th className={thClass}>Open High</th>
+                <th className={`${thClass} text-right`}>Papers</th>
+                <th className={`${thClass} text-right`}>Scholar-company pairs</th>
+                <th className={`${thClass} text-right`}>Scholars</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-t">
+                <td className={tdClass}>No disclosures on file</td>
+                <td className={`${tdClass} ${numClass}`}>
+                  <Count
+                    value={nd.rows}
+                    href={noDiscHref}
+                    label="open High papers of scholars with no disclosures on file"
+                  />
+                </td>
+                <td className={`${tdClass} ${numClass}`}>
+                  <Count
+                    value={nd.pairs}
+                    href={noDiscHref}
+                    label="open High pairs of scholars with no disclosures on file"
+                  />
+                </td>
+                <td className={`${tdClass} ${numClass}`}>
+                  <Count
+                    value={nd.scholars}
+                    href={noDiscHref}
+                    label="scholars with open High suggestions and no disclosures on file"
+                  />
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
