@@ -67,9 +67,13 @@ import { mentoredPubCitation } from "@/lib/edit/mentored-publications-citation";
 import { STAGE_NOT_LOW } from "@/lib/edit/translational-stage-sql";
 import { Prisma } from "@/lib/generated/prisma/client";
 import {
+  appendPersonTypes,
+  defaultPersonTypes,
+  isDefaultPersonTypes,
   parsePersonFilter,
   personFilterCriteria,
   personFilterSql,
+  reportPersonTypes,
   unitLabels,
   utcToday,
 } from "@/lib/edit/person-filter";
@@ -146,12 +150,15 @@ export type ArticleCountParams = {
 export type ArticleCountParseOptions = {
   dateAdded?: boolean;
   cwidList?: boolean;
+  /** No `type` in the URL is full-time faculty and `type=any` every person
+   *  type (`reportPersonTypes`); off, no `type` is every type (report 9). */
+  personTypeDefault?: boolean;
   /** `resolveSearchPubsTranslationalStageFacet()`, read by the page / route. */
   stage?: boolean;
 };
 
 /** Report 8's page and download: every param. */
-export const ARTICLE_COUNT_PARSE: ArticleCountParseOptions = { dateAdded: true, cwidList: true };
+export const ARTICLE_COUNT_PARSE: ArticleCountParseOptions = { dateAdded: true, cwidList: true, personTypeDefault: true };
 
 /** A valid `YYYY-MM-DD`, or null. */
 function isoDate(v: string | null): string | null {
@@ -206,7 +213,7 @@ export function parseArticleCountParams(
     }
   }
   return {
-    types: person.types,
+    types: opts.personTypeDefault ? reportPersonTypes(sp) : person.types,
     units: person.unitValues,
     atypes: sp.getAll("atype").map((v) => v.trim()).filter(Boolean),
     // Fixed order, deduped; an unknown value is dropped.
@@ -267,9 +274,10 @@ export async function articleCountDefaultUnits(session: SessionLike): Promise<st
 }
 
 /** What the page and the download both do after parsing: a bare URL gets the
- *  viewer's units (`articleCountDefaultUnits`), and a `list` is resolved to
- *  its CWIDs (`loadCwidList`). `defaulted` says the units came from the
- *  default, not the URL. */
+ *  viewer's units (`articleCountDefaultUnits`) and the person type those units
+ *  open on (`defaultPersonTypes`: every type when they are centers alone),
+ *  and a `list` is resolved to its CWIDs (`loadCwidList`). `defaulted` says
+ *  the units came from the default, not the URL. */
 export async function resolveArticleCountParams(
   p: ArticleCountParams,
   sp: URLSearchParams,
@@ -280,19 +288,25 @@ export async function resolveArticleCountParams(
     p.list ? loadCwidList(p.list) : Promise.resolve(null),
   ]);
   const defaulted = defaults.length > 0;
-  return { params: { ...p, units: defaulted ? defaults : p.units, listData }, defaulted };
+  return {
+    params: defaulted ? { ...p, units: defaults, types: defaultPersonTypes(defaults), listData } : { ...p, listData },
+    defaulted,
+  };
 }
 
 /** The phone sheet trigger's "Filters (n)": one per who-filter selection and
  *  article type and stage, one for a CWID list, plus one each for a non-default window
- *  (basis / years / a date-added window), minimum JIF and author position. */
+ *  (basis / years / a date-added window), minimum JIF and author position. The
+ *  person type default (`isDefaultPersonTypes`: full-time faculty, or every
+ *  type for centers alone) counts nothing; every person type counts one when
+ *  it is not the default. */
 export function articleCountActiveFilters(p: ArticleCountParams): number {
   const d = parseArticleCountParams(new URLSearchParams());
   const span = p.added
     ? 1
     : (p.basis !== d.basis ? 1 : 0) + (p.from !== d.from || p.to !== d.to ? 1 : 0);
   return (
-    p.types.length +
+    (isDefaultPersonTypes(p.types, p.units) ? 0 : Math.max(1, p.types.length)) +
     p.units.length +
     p.atypes.length +
     (p.stages?.length ?? 0) +
@@ -304,11 +318,13 @@ export function articleCountActiveFilters(p: ArticleCountParams): number {
 }
 
 /** The canonical query string — what the download link, the chips and the
- *  tabs build on. Report 9 builds on it too, so it adds nothing for a param
- *  report 9 never sets (no `f`, no window change unless `added`, no `list`). */
+ *  tabs build on. Always carries `type` (`type=any` for every person type, as
+ *  no `type` is full-time faculty). Report 9 builds on it too, so it adds
+ *  nothing for a param report 9 never sets (no `f`, no window change unless
+ *  `added`, no `list`); report 9 drops the `type=any` (`highImpactQueryString`). */
 export function articleCountQueryString(p: ArticleCountParams): string {
   const q = new URLSearchParams();
-  for (const t of p.types) q.append("type", t);
+  appendPersonTypes(q, p.types);
   for (const u of p.units) q.append("unit", u);
   if (p.list) q.set("list", p.list);
   for (const a of p.atypes) q.append("atype", a);

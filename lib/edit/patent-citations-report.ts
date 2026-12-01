@@ -52,6 +52,7 @@ import {
   type PubDetails,
   type WhoParams,
 } from "@/lib/edit/policy-citations-report";
+import { appendPersonTypes, defaultPersonTypes } from "@/lib/edit/person-filter";
 import { addCriteriaSheet, addListSheet, workbookBuffer } from "@/lib/edit/report-xlsx";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { getPatentDataTo } from "@/lib/etl-state";
@@ -131,8 +132,9 @@ export type PatentCitationParams = WhoParams & {
   page: number;
 };
 
-/** Every param is optional; a stray value is dropped. A bare URL is every
- *  paper, any year. */
+/** Every param is optional; a stray value is dropped. A bare URL is full-time
+ *  faculty's papers, any year; `type=any` is every person type
+ *  (`citationParamReader`). */
 export function parsePatentCitationParams(sp: URLSearchParams): PatentCitationParams {
   const { one, range, types, units, people, positions, basis, q, page } = citationParamReader(sp);
   const [from, to] = range("from", "to");
@@ -157,12 +159,13 @@ export function parsePatentCitationParams(sp: URLSearchParams): PatentCitationPa
   };
 }
 
-/** The canonical query string. `page` rides only when asked for: any other
- *  change starts at page 1. */
+/** The canonical query string. Always carries `type` (`type=any` for every
+ *  person type). `page` rides only when asked for: any other change starts at
+ *  page 1. */
 export function patentCitationQueryString(p: PatentCitationParams, over: Partial<PatentCitationParams> = {}): string {
   const x = { ...p, page: 1, ...over };
   const q = new URLSearchParams();
-  for (const t of x.types) q.append("type", t);
+  appendPersonTypes(q, x.types);
   for (const u of x.units) q.append("unit", u);
   for (const c of x.people) q.append("person", c);
   for (const v of x.positions) q.append("pos", v);
@@ -178,7 +181,7 @@ export function patentCitationQueryString(p: PatentCitationParams, over: Partial
   return q.toString();
 }
 
-/** No filter set (the "Reset to defaults" test). */
+/** Nothing set beyond what a bare URL gets (the "Reset to defaults" test). */
 export function isPatentCitationDefault(p: PatentCitationParams): boolean {
   const filters = (x: PatentCitationParams) =>
     patentCitationQueryString(x, { view: "publications", sort: "inventions", inventionSort: "papers", q: "" });
@@ -202,7 +205,8 @@ export async function canViewPatentCitationsReport(session: EditSession): Promis
 export async function patentCitationLanding(session: SessionLike): Promise<string | null> {
   const units = await loadViewerUnits(session);
   if (units === null || units.length === 0) return null;
-  return patentCitationQueryString({ ...parsePatentCitationParams(new URLSearchParams()), units });
+  // The person type those units open on: every type for centers alone.
+  return patentCitationQueryString({ ...parsePatentCitationParams(new URLSearchParams()), units, types: defaultPersonTypes(units) });
 }
 
 // ---------------------------------------------------------------------------

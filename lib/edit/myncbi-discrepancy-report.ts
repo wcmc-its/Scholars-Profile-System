@@ -30,7 +30,7 @@
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import {
   loadSelectedDivisionRosterCwids,
-  parsePersonFilter,
+  parseReportPersonFilter,
   personFilterWhere,
   type PersonFilter,
 } from "@/lib/edit/person-filter";
@@ -71,7 +71,7 @@ export function parseMyncbiDiscrepancyParams(
   };
   const show = one("show");
   return {
-    ...parsePersonFilter(sp),
+    ...parseReportPersonFilter(sp),
     q: one("q").slice(0, 100),
     show: (MYNCBI_DISCREPANCY_SHOW as readonly string[]).includes(show) ? (show as MyncbiDiscrepancyShow) : "missing",
   };

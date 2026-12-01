@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { citationIdentifier } from "@/lib/citation";
 import { BASIS_LABEL, type YearBasis } from "@/lib/edit/article-count-report";
+import { PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
 import {
   fiscalLabel,
   POSITION_LABEL,
@@ -285,6 +286,9 @@ export function CitationRail({
             )}
             testId={`${testId}-person-type`}
           >
+            {/* Says the group was submitted: no person type ticked then means
+                every type, not the full-time faculty default. */}
+            <input type="hidden" name="type" value={PERSON_TYPE_SENT} />
             <RailChecklist
               name="type"
               roomy

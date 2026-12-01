@@ -56,8 +56,10 @@ describe("portfolioScopeItems", () => {
     expect(text("type=full_time_faculty&from=2020&to=2026")).toBe("All of WCM · full-time faculty · published 2020 or later · all research areas");
   });
   it("names one unit, summarizes several, and states a closed year range", () => {
-    expect(text("unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · published 2021 to 2023 · Example area");
-    expect(text("unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · published 2023 · all research areas");
+    expect(text("type=any&unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · published 2021 to 2023 · Example area");
+    expect(text("type=any&unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · published 2023 · all research areas");
+    // No `type` in the URL is full-time faculty, and the line says so.
+    expect(text("unit=dept:N1&from=2021&to=2023")).toBe("Medicine · full-time faculty · published 2021 to 2023 · all research areas");
   });
 });
 
@@ -88,7 +90,7 @@ describe("the page states (spec M)", () => {
     expect(disabledUnitTabs(p("unit=center:C1"))).toEqual(["center"]);
     expect(p("unit=center:C1&by=center").by).toBe("dept");
     expect(p("unit=center:C1&by=area").by).toBe("area");
-    expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021"))).toBe("unit=dept%3AN1&from=2020&to=2021");
-    expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021&by=area"))).toBe("unit=dept%3AN1&from=2020&to=2021&by=area");
+    expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021"))).toBe("unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021");
+    expect(portfolioQueryString(p("unit=dept:N1&from=2020&to=2021&by=area"))).toBe("unit=dept%3AN1&type=full_time_faculty&from=2020&to=2021&by=area");
   });
 });

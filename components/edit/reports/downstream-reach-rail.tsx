@@ -66,6 +66,7 @@ import {
   TYPE_SENT,
   type ReachParams,
 } from "@/lib/edit/downstream-reach-report";
+import { isDefaultPersonTypes } from "@/lib/edit/person-filter";
 import { fiscalLabel, UNKNOWN_PERSON, yearSpan } from "@/lib/edit/policy-citations-report";
 import { institutionDisplayName } from "@/lib/institutions";
 import { formatRoleCategory } from "@/lib/role-display";
@@ -261,7 +262,7 @@ export function reachRailSummaries(
       summary: who.length > 0 ? who.join(" · ") : "Anyone",
       changed:
         !same(p.people, d.people) ||
-        !same(p.types, d.types) ||
+        !isDefaultPersonTypes(p.types, p.units) ||
         !same(p.units, d.units) ||
         !same(p.insts, d.insts),
     },
@@ -295,7 +296,7 @@ export function reachActiveFilters(p: ReachParams): number {
     a.length === b.length && a.every((x) => b.includes(x));
   return [
     !same(p.people, d.people),
-    !same(p.types, d.types),
+    !isDefaultPersonTypes(p.types, p.units),
     !same(p.units, d.units),
     !same(p.insts, d.insts),
     !same(p.positions, d.positions),

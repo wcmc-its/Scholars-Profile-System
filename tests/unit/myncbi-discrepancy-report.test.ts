@@ -103,4 +103,12 @@ describe("parseMyncbiDiscrepancyParams", () => {
     expect(parseMyncbiDiscrepancyParams({ show: "all" }).show).toBe("all");
     expect(parseMyncbiDiscrepancyParams({ show: "suspect" }).show).toBe("suspect");
   });
+  it("person type: no `type` is full-time faculty, `type=any` or the form's empty marker every type", () => {
+    expect(parseMyncbiDiscrepancyParams({}).types).toEqual(["full_time_faculty"]);
+    expect(parseMyncbiDiscrepancyParams({ q: "ada", unit: "dept:N1" }).types).toEqual(["full_time_faculty"]);
+    expect(parseMyncbiDiscrepancyParams({ type: "any" }).types).toEqual([]);
+    // The rail's hidden input alone (every box unticked), and beside a ticked box.
+    expect(parseMyncbiDiscrepancyParams({ type: "" }).types).toEqual([]);
+    expect(parseMyncbiDiscrepancyParams({ type: ["", "postdoc"] }).types).toEqual(["postdoc"]);
+  });
 });

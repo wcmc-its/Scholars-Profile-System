@@ -43,6 +43,7 @@ vi.mock("@/lib/edit/translational-portfolio-report", async (actual) => ({
 import { GET as PEOPLE } from "@/app/api/edit/reports/downstream-reach/people/route";
 import {
   DownstreamReachRail,
+  reachActiveFilters,
   reachRailSummaries,
   reachScopeItems,
   REACH_PEOPLE_LOOKUP,
@@ -316,6 +317,24 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
     );
     expect(reachRailSummaries(params(qs), LABELS).people).toEqual({ summary: "2 institutions", changed: true });
     expect(reachRailSummaries(params("type=any&inst=INST2&stage=any&basis=cy"), LABELS).people.summary).toBe("Second Institution");
+  });
+
+  it("centers alone: every person type is the default there, so only the center is a change; full-time faculty is one more", () => {
+    // The report's defaults spelled out, without a person type.
+    const q = new URLSearchParams(reachQueryString(params("")));
+    q.delete("type");
+    const count = (extra: string) => reachActiveFilters(params(`${q}&${extra}`));
+    expect(reachActiveFilters(params(""))).toBe(0);
+    expect(count("unit=center:C1")).toBe(1);
+    expect(count("unit=center:C1&type=any")).toBe(1);
+    expect(count("unit=center:C1&type=full_time_faculty")).toBe(2);
+    // A department keeps full-time faculty: every type there is a change.
+    expect(count("unit=dept:N1")).toBe(1);
+    expect(count("unit=dept:N1&type=any")).toBe(2);
+    expect(count("unit=dept:N1&unit=center:C1")).toBe(1);
+    // The center's scope line names no person type.
+    expect(scopeLine("unit=center:C1")).not.toContain("faculty");
+    expect(scopeLine("unit=dept:N1")).toContain("full-time faculty");
   });
 });
 

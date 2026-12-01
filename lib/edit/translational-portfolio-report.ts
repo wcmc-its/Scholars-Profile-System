@@ -32,8 +32,9 @@
  * `MIN_SCHOLAR_ACTIVITIES`, and sorts by count.
  *
  * URL (all optional; a bad value falls back, never a 400): `unit` and `type`
- * (the shared who-filter vocabulary, `parsePersonFilter`; no `type` = everyone,
- * the baseline keeps the type), `from` / `to`, `area` (topic
+ * (the shared who-filter vocabulary, `parsePersonFilter`; no `type` = full-time
+ * faculty and `type=any` = every person type, `reportPersonTypes`; the
+ * baseline keeps the type), `from` / `to`, `area` (topic
  * id, repeated), `gaps=1` (Research areas tab: gapped areas only), `rows=all`
  * (the whole unit table), `stage` (repeated), `cwid` (scope to one scholar),
  * `q` (name / CWID lookup), `by` (table tab), `view` (`scholars`, the default,
@@ -63,11 +64,14 @@ import {
 } from "@/lib/edit/article-count-report";
 import { PORTFOLIO_ARTICLE_TYPES, stageCase } from "@/lib/edit/translational-stage-sql";
 import {
+  appendPersonTypes,
   currentCenterMembershipSql,
+  defaultPersonTypes,
   MANUAL_DIVISION_SOURCE,
   parsePersonFilter,
   personFilterCriteria,
   personFilterSql,
+  reportPersonTypes,
   unitLabels,
   utcToday,
 } from "@/lib/edit/person-filter";
@@ -220,7 +224,8 @@ export type PortfolioParams = {
   /** Encoded unit values (`dept:` / `div:` / `center:` + CODE). The rail sends
    *  one; the parser keeps accepting several, as report 8's links do. */
   units: string[];
-  /** Person types (repeated `type`, `role_category`); none = everyone, as in report 8. */
+  /** Person types (repeated `type`, `role_category`); none = everyone
+   *  (`type=any` in the URL: no `type` is full-time faculty, as in report 8). */
   types: string[];
   from: number;
   to: number;
@@ -274,8 +279,10 @@ export function parsePortfolioParams(sp: URLSearchParams): PortfolioParams {
   const from = int("from", d.from, 1900, 2100);
   const to = Math.max(from, int("to", d.to, 1900, 2100));
   const cwid = sp.get("cwid")?.trim() ?? "";
-  const { types, unitValues } = parsePersonFilter(sp);
+  const { unitValues } = parsePersonFilter(sp);
   const units = unitValues.filter((u) => !u.startsWith("inst:"));
+  // No `type`: full-time faculty, or every type for centers alone.
+  const types = reportPersonTypes(sp, units);
   const areas = [...new Set(sp.getAll("area").map((a) => a.trim()))].filter((a) => /^[A-Za-z0-9_-]{1,128}$/.test(a)).slice(0, 50);
   // A tab the page has nothing under falls back to the page's own default.
   const byParam = sp.get("by");
@@ -349,16 +356,19 @@ export async function portfolioLanding(
   if (mine.length === 0 || (units.length > 0 && insts.length > 0)) return null;
   // The unit page's own default tab, not all-of-WCM's (`by` is view state).
   const by = defaultUnitTab({ units, areas: [] });
-  const qs = portfolioQueryString({ ...parsePortfolioReportParams(new URLSearchParams()), units, insts, by });
+  // The person type the viewer's units open on: every type for centers alone.
+  const types = defaultPersonTypes(units);
+  const qs = portfolioQueryString({ ...parsePortfolioReportParams(new URLSearchParams()), units, types, insts, by });
   const got = parsePortfolioReportParams(new URLSearchParams(qs));
   return got.units.length === units.length && got.insts.length === insts.length ? qs : null;
 }
 
-/** The canonical query string: every selection, so a view round-trips. */
+/** The canonical query string: every selection, so a view round-trips.
+ *  Always carries `type` (`type=any` for every person type). */
 export function portfolioQueryString(p: PortfolioParams): string {
   const q = new URLSearchParams();
   for (const u of p.units) q.append("unit", u);
-  for (const t of p.types) q.append("type", t);
+  appendPersonTypes(q, p.types);
   q.set("from", String(p.from));
   q.set("to", String(p.to));
   for (const a of p.areas) q.append("area", a);

@@ -124,6 +124,77 @@ export function parsePersonFilter(
   };
 }
 
+// ---------------------------------------------------------------------------
+// The reports' person type default. `parsePersonFilter` reads the URL as it
+// is (no `type` = every type): the rosters, report 9 and report 11 keep
+// that. A report that opens on full-time faculty (reports 8, 15, 16, 24, 25,
+// 26, 27) reads `type` through `reportPersonTypes` and writes it with
+// `appendPersonTypes`, so one URL means one population on every one of them.
+// The exception is a selection of centers alone: a center's population is its
+// members, of any person type (`defaultPersonTypes`).
+// ---------------------------------------------------------------------------
+
+/** `type=any`: every person type. A report's canonical query string carries
+ *  it whenever no type is picked, since a URL with no `type` gets
+ *  `defaultPersonTypes`. */
+export const PERSON_TYPE_ANY = "any";
+/** The value of the hidden `type` input a report's filter form sends beside
+ *  its Person type boxes: empty, so `parsePersonFilter` drops it, but the key
+ *  says the group was submitted (every box unticked = every type). */
+export const PERSON_TYPE_SENT = "";
+/** A report's person type when the URL names none: full-time faculty, on
+ *  every report (2026-12-01). */
+export const DEFAULT_PERSON_TYPES: readonly string[] = ["full_time_faculty"];
+
+type PersonFilterSource = URLSearchParams | Record<string, string | string[] | undefined>;
+
+/** A report's person types when the URL names none, for a unit selection
+ *  (raw `unit` values): every type ([]) when the selection is centers alone,
+ *  else `DEFAULT_PERSON_TYPES` (no unit, a department, a division, a mix). */
+export function defaultPersonTypes(unitValues: readonly string[]): string[] {
+  return unitValues.length > 0 && unitValues.every((u) => parseUnitValue(u)?.kind === "center")
+    ? []
+    : [...DEFAULT_PERSON_TYPES];
+}
+
+/** A report's person types: no `type` in the URL = `defaultPersonTypes` of
+ *  its units; `type=any`, or a `type` key with no value (`PERSON_TYPE_SENT`)
+ *  = every type ([]); otherwise the types named. `unitValues`: the report's
+ *  own unit selection, where it differs from the URL's `unit` values (reports
+ *  26 and 27 hold institutions apart). */
+export function reportPersonTypes(
+  source: PersonFilterSource,
+  unitValues: readonly string[] = parsePersonFilter(source).unitValues,
+): string[] {
+  const given = parsePersonFilter(source).types;
+  if (given.includes(PERSON_TYPE_ANY)) return [];
+  if (given.length > 0) return given;
+  const sent =
+    source instanceof URLSearchParams
+      ? source.has(PERSON_FILTER_PARAMS.type)
+      : source[PERSON_FILTER_PARAMS.type] !== undefined;
+  return sent ? [] : defaultPersonTypes(unitValues);
+}
+
+/** `parsePersonFilter` with a report's person type default (`reportPersonTypes`). */
+export function parseReportPersonFilter(source: PersonFilterSource): PersonFilter {
+  return { ...parsePersonFilter(source), types: reportPersonTypes(source) };
+}
+
+/** Write a report's person types: every type ([]) is `type=any`, never no
+ *  `type`, so a link, a pager or a download keeps the population the page shows. */
+export function appendPersonTypes(q: URLSearchParams, types: readonly string[]): void {
+  if (types.length === 0) q.set(PERSON_FILTER_PARAMS.type, PERSON_TYPE_ANY);
+  for (const t of types) q.append(PERSON_FILTER_PARAMS.type, t);
+}
+
+/** The selection is what a URL with these units and no `type` gets
+ *  (`defaultPersonTypes`): the one answer to "is this the default". */
+export function isDefaultPersonTypes(types: readonly string[], unitValues: readonly string[]): boolean {
+  const d = defaultPersonTypes(unitValues);
+  return types.length === d.length && d.every((t) => types.includes(t));
+}
+
 /** The manual-roster members of the selected divisions — what the Prisma
  *  builder (`personFilterWhere`) needs to match `div:` like `personFilterSql`
  *  does. [] when no division is selected (no query). */

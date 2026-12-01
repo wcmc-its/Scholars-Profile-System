@@ -112,7 +112,7 @@ beforeEach(() => {
 describe("parsePolicyCitationParams", () => {
   it("a bare URL lists everything above systematic reviews published 2020 or later, by publication, ranked", () => {
     expect(parse()).toMatchObject({
-      types: [],
+      types: ["full_time_faculty"],
       units: [],
       people: [],
       positions: [],
@@ -193,12 +193,29 @@ describe("parsePolicyCitationParams", () => {
     });
   });
 
+  it("person type: no `type` is full-time faculty whatever else is set, `type=any` or an empty submitted group every type", () => {
+    expect(parse("basis=cy&unit=dept:N1").types).toEqual(["full_time_faculty"]);
+    expect(parse("type=any&basis=cy").types).toEqual([]);
+    expect(parse("type=&basis=cy").types).toEqual([]);
+    expect(parse("type=&type=postdoc").types).toEqual(["postdoc"]);
+    // The SQL follows: the default binds the type, every type has no type clause.
+    expect(flat(policyScopeSql(parse("basis=cy"))).values).toEqual(["full_time_faculty"]);
+    expect(flat(policyScopeSql(parse("type=any&basis=cy"))).text).not.toContain("role_category");
+    // The query string always says which, so a tab, a pager or the download keeps the population.
+    expect(new URLSearchParams(policyCitationQueryString(parse("basis=cy"), { page: 2 })).getAll("type")).toEqual(["full_time_faculty"]);
+    expect(policyCitationQueryString(parse("type=any&basis=cy"))).toBe("type=any&basis=cy");
+    expect(parse(policyCitationQueryString(parse("type=any&basis=cy"))).types).toEqual([]);
+    // Every person type is a filter "Reset to defaults" clears; the default is not.
+    expect(isPolicyCitationDefault(parse("view=people"))).toBe(true);
+    expect(isPolicyCitationDefault({ ...parse(), types: [] })).toBe(false);
+  });
+
   it("the who clause is the URL's selection alone: no viewer, and a stray `scope` param is ignored", () => {
     const p = parse("scope=dept:N9&unit=dept:N1");
     expect(p).not.toHaveProperty("scope");
     const { text, values } = flat(policyScopeSql(p));
     expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(1);
-    expect(values).toEqual(["N1"]);
+    expect(values).toEqual(["full_time_faculty", "N1"]);
     // No unit in the URL: every unit, never "match nothing".
     const all = flat(policyScopeSql(parse()));
     expect(all.text).not.toMatch(/1 = 0|dept_code|center_membership/);
@@ -307,7 +324,7 @@ describe("where the per-publication counts come from", () => {
 });
 
 describe("query shape: counts per publication first, people attached afterwards", () => {
-  const P = { ...parse("basis=fy&from=2020&to=2024&level=guideline&pos=first&person=abc1234") };
+  const P = { ...parse("type=any&basis=fy&from=2020&to=2024&level=guideline&pos=first&person=abc1234") };
 
   it("publications: one pass, every level, grouped on the publication key, counts read off the rollup", async () => {
     await loadPublicationCounts(P);
@@ -463,11 +480,11 @@ describe("access: open to every unit, landing on your own", () => {
     // Someone else's department in the URL is simply that department.
     const { text, values } = flat(policyScopeSql(parse("unit=dept:N2")));
     expect(text.match(/s\.dept_code IN \(\?\)/g)).toHaveLength(1);
-    expect(values).toEqual(["N2"]);
+    expect(values).toEqual(["full_time_faculty", "N2"]);
     expect(text).not.toContain("center_membership");
     // The Person facet's query (no `person` filter) keeps the unit filter.
     const facet = flat(policyScopeSql({ ...parse("unit=dept:N2"), people: ["zzz9999"] }, { people: false }));
-    expect(facet.values).toEqual(["N2"]);
+    expect(facet.values).toEqual(["full_time_faculty", "N2"]);
     expect(h.manageable).not.toHaveBeenCalled();
   });
 
@@ -491,7 +508,7 @@ describe("access: open to every unit, landing on your own", () => {
     // One unit.
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
     const one = await policyCitationLanding(ADMIN);
-    expect(one).toBe("unit=dept%3AN1&level=authority&level=guideline&level=consensus&basis=cy&from=2020");
+    expect(one).toBe("type=full_time_faculty&unit=dept%3AN1&level=authority&level=guideline&level=consensus&basis=cy&from=2020");
     // It is the bare URL's own defaults, plus the unit filter, and nothing else.
     expect(parse(one!)).toEqual({ ...parse(), units: ["dept:N1"] });
 
@@ -530,7 +547,7 @@ describe("access: open to every unit, landing on your own", () => {
     const def = REPORTS["24"];
     const at = (qs: string) => reportLandingHref(def, "/edit/reports/policy-citations", new URLSearchParams(qs), ADMIN as never);
     expect(await at("")).toBe(
-      "/edit/reports/policy-citations?unit=dept%3AN1&level=authority&level=guideline&level=consensus&basis=cy&from=2020",
+      "/edit/reports/policy-citations?type=full_time_faculty&unit=dept%3AN1&level=authority&level=guideline&level=consensus&basis=cy&from=2020",
     );
     // "Reset to defaults" (the body's link): the defaults over every unit, and it stays there.
     expect(await at("view=publications")).toBeNull();
@@ -786,19 +803,23 @@ describe("access: open to every unit, landing on your own", () => {
   });
 
   it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", () => {
-    const p = { ...parse("basis=cy&unit=dept:N1&unit=inst:Q1") };
+    const p = { ...parse("type=any&basis=cy&unit=dept:N1&unit=inst:Q1") };
     const labels = new Map([
       ["dept:N1", "Department of Examples"],
       ["inst:Q1", "Example Institution"],
     ]);
     const chips = policyCitationChips(p, labels);
     expect(chips).toEqual([
-      { group: "Org unit", value: "Department of Examples", removeQuery: "unit=inst%3AQ1&basis=cy" },
-      { group: "Primary institution", value: "Example Institution", removeQuery: "unit=dept%3AN1&basis=cy" },
+      { group: "Org unit", value: "Department of Examples", removeQuery: "type=any&unit=inst%3AQ1&basis=cy" },
+      { group: "Primary institution", value: "Example Institution", removeQuery: "type=any&unit=dept%3AN1&basis=cy" },
     ]);
     // Removing the last unit leaves a URL that is not bare, so it does not land again.
-    expect(policyCitationChips(parse("basis=cy&unit=dept:N1"), labels)[0].removeQuery).toBe("basis=cy");
-    expect(policyCitationChips(parse("basis=cy"), labels)).toEqual([]);
+    expect(policyCitationChips(parse("type=any&basis=cy&unit=dept:N1"), labels)[0].removeQuery).toBe("type=any&basis=cy");
+    expect(policyCitationChips(parse("type=any&basis=cy"), labels)).toEqual([]);
+    // The default person type is a chip; removing it is every type, said in the URL.
+    expect(policyCitationChips(parse("basis=cy"), labels)).toEqual([
+      { group: "Person type", value: "Full-time faculty", removeQuery: "type=any&basis=cy" },
+    ]);
     const criteria = describePolicyCitationCriteria(p, new Date(0), labels);
     expect(criteria.map(([k]) => k)).not.toContain("Access");
     expect(criteria.flat().join(" ")).not.toMatch(/Limited to the units you administer/);
@@ -807,7 +828,7 @@ describe("access: open to every unit, landing on your own", () => {
   it("wording: the chips and the sort say type and health authorities, never level", () => {
     const p = { ...parse("basis=cy&level=guideline&body=WHO") };
     const chips = policyCitationChips(p);
-    expect(chips).toContainEqual({ group: "Citing document type", value: "Clinical guidelines", removeQuery: "body=WHO&basis=cy" });
+    expect(chips).toContainEqual({ group: "Citing document type", value: "Clinical guidelines", removeQuery: "type=full_time_faculty&body=WHO&basis=cy" });
     expect(describePolicyCitationCriteria(p, new Date(0))).toContainEqual(["Order", "Health authorities first, then most documents"]);
     expect(JSON.stringify(chips.map((c) => [c.group, c.value]))).not.toMatch(/level/i);
   });
@@ -912,7 +933,7 @@ describe("excluded-study citations", () => {
 
   it("ticked, it is a chip that can be removed and a Criteria row; unticked, neither filter nor chip", () => {
     const on = { ...parse("basis=cy&excl=1") };
-    expect(policyCitationChips(on)).toContainEqual({ group: "Excluded-study citations", value: "Hidden", removeQuery: "basis=cy" });
+    expect(policyCitationChips(on)).toContainEqual({ group: "Excluded-study citations", value: "Hidden", removeQuery: "type=full_time_faculty&basis=cy" });
     expect(Object.fromEntries(describePolicyCitationCriteria(on, new Date(0)))["Excluded-study citations"]).toMatch(/^Hidden/);
     const off = { ...parse("basis=cy") };
     expect(policyCitationChips(off).map((c) => c.group)).not.toContain("Excluded-study citations");
@@ -1138,7 +1159,9 @@ describe("the workbook", () => {
   };
 
   it("Criteria states every filter, 'All' when unset, the who-filter rows from personFilterCriteria", async () => {
-    const p = { ...parse("basis=cy") };
+    // A bare URL's person type is stated; every type is "All".
+    expect(Object.fromEntries(describePolicyCitationCriteria(parse("basis=cy"), new Date(0)))["Person type"]).toBe("Full-time faculty");
+    const p = { ...parse("type=any&basis=cy") };
     const rows = describePolicyCitationCriteria(p, new Date("2026-11-25T00:00:00Z"));
     expect(rows.slice(0, 3)).toEqual([
       ["Report", "24. Guideline and policy citations"],
@@ -1367,15 +1390,15 @@ describe("several people at once (the hover card's \"Show only this person's pap
     const chips = policyCitationChips(p, new Map(), names).filter((c) => c.group === "Person");
     expect(chips.map((c) => c.value)).toEqual(["Example Person", "Sample Author", "Invented Scholar", "Fixture Fellow"]);
     expect(chips.every((c) => c.mono === undefined)).toBe(true);
-    expect(chips[1].removeQuery).toBe("person=abc1001&person=abc1003&person=abc1004&basis=cy");
+    expect(chips[1].removeQuery).toBe("type=full_time_faculty&person=abc1001&person=abc1003&person=abc1004&basis=cy");
   });
 
   it("chips: a CWID is never the name; one with no name says so, the CWID apart for monospace", () => {
     const p = { ...parse("basis=cy&person=abc1001&person=zzz9999") };
     const chips = policyCitationChips(p, new Map(), new Map([["abc1001", "Example Person"]]));
     expect(chips.filter((c) => c.group === "Person")).toEqual([
-      { group: "Person", value: "Example Person", removeQuery: "person=zzz9999&basis=cy" },
-      { group: "Person", value: "Unknown person", mono: "zzz9999", removeQuery: "person=abc1001&basis=cy" },
+      { group: "Person", value: "Example Person", removeQuery: "type=full_time_faculty&person=zzz9999&basis=cy" },
+      { group: "Person", value: "Unknown person", mono: "zzz9999", removeQuery: "type=full_time_faculty&person=abc1001&basis=cy" },
     ]);
     expect(chips.map((c) => c.value)).not.toContain("zzz9999");
   });

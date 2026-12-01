@@ -11,6 +11,8 @@ vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} }, prisma: {} }));
 vi.mock("@/lib/edit/manageable-units", () => ({ loadManageableUnits: h.manageable }));
 
 import { parseReachParams, reachLanding } from "@/lib/edit/downstream-reach-report";
+import { parsePatentCitationParams, patentCitationLanding } from "@/lib/edit/patent-citations-report";
+import { parsePolicyCitationParams, policyCitationLanding } from "@/lib/edit/policy-citations-report";
 import { MAX_LANDING_QUERY_LENGTH, REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
 import {
   defaultYears,
@@ -40,7 +42,7 @@ beforeEach(() => {
 describe("report 26's landing", () => {
   it("one unit, and several: `unit`, all of them together, under the report's default years", async () => {
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
-    expect(await portfolioLanding(ADMIN)).toBe(`unit=dept%3AN1&${YEARS}`);
+    expect(await portfolioLanding(ADMIN)).toBe(`unit=dept%3AN1&type=full_time_faculty&${YEARS}`);
     h.manageable.mockResolvedValue(
       units({ departments: [{ code: "N1" }], divisions: [{ code: "D5" }], centers: [{ code: "C7" }] }),
     );
@@ -55,7 +57,7 @@ describe("report 26's landing", () => {
 
   it("institution grants: `inst`, however many (they are OR-ed there)", async () => {
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }] }));
-    expect(await portfolioLanding(ADMIN)).toBe(`${YEARS}&inst=Q1`);
+    expect(await portfolioLanding(ADMIN)).toBe(`type=full_time_faculty&${YEARS}&inst=Q1`);
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }, { code: "Q2" }] }));
     const p = parse((await portfolioLanding(ADMIN))!);
     expect(p.insts).toEqual(["Q1", "Q2"]);
@@ -108,13 +110,76 @@ describe("report 27's landing holds institutions apart as report 26's does", () 
   });
 });
 
+describe("a viewer whose units are centers alone lands on every person type (reports 24 to 27)", () => {
+  const landings = {
+    "24": [policyCitationLanding, parsePolicyCitationParams],
+    "25": [patentCitationLanding, parsePatentCitationParams],
+    "26": [portfolioLanding, parsePortfolioReportParams],
+    "27": [reachLanding, parseReachParams],
+  } as const;
+
+  it.each(Object.keys(landings) as (keyof typeof landings)[])("report %s", async (n) => {
+    const [landing, parseLanded] = landings[n];
+    const landed = async () => {
+      const qs = await landing({ ...ADMIN, isDeveloper: false });
+      return { type: new URLSearchParams(qs!).getAll("type"), ...parseLanded(new URLSearchParams(qs!)) };
+    };
+    // Centers alone: the members, of any person type, said in the URL.
+    h.manageable.mockResolvedValue(units({ centers: [{ code: "C7" }, { code: "C8" }] }));
+    const centers = await landed();
+    expect(centers.units).toEqual(["center:C7", "center:C8"]);
+    expect(centers.type).toEqual(["any"]);
+    expect(centers.types).toEqual([]);
+    // A department, or a center beside one: full-time faculty.
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+    expect((await landed()).type).toEqual(["full_time_faculty"]);
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }], centers: [{ code: "C7" }] }));
+    const mixed = await landed();
+    expect(mixed.units).toEqual(["dept:N1", "center:C7"]);
+    expect(mixed.types).toEqual(["full_time_faculty"]);
+  });
+});
+
+describe("no `type` beside centers alone is every person type on reports 24 to 27; anything else is full-time faculty", () => {
+  const parsers = {
+    "24": parsePolicyCitationParams,
+    "25": parsePatentCitationParams,
+    "26": parsePortfolioReportParams,
+    "27": parseReachParams,
+  } as const;
+
+  it.each(Object.keys(parsers) as (keyof typeof parsers)[])("report %s", (n) => {
+    const types = (qs: string) => parsers[n](new URLSearchParams(qs)).types;
+    expect(types("unit=center:C7")).toEqual([]);
+    expect(types("unit=center:C7&unit=center:C8&basis=cy")).toEqual([]);
+    expect(types("")).toEqual(["full_time_faculty"]);
+    expect(types("unit=dept:N1")).toEqual(["full_time_faculty"]);
+    expect(types("unit=div:D5")).toEqual(["full_time_faculty"]);
+    expect(types("unit=center:C7&unit=dept:N1")).toEqual(["full_time_faculty"]);
+    // An explicit `type` wins.
+    expect(types("unit=center:C7&type=full_time_faculty")).toEqual(["full_time_faculty"]);
+    expect(types("unit=center:C7&type=postdoc")).toEqual(["postdoc"]);
+    expect(types("unit=dept:N1&type=any")).toEqual([]);
+  });
+
+  it("reports 26 and 27 hold institutions apart: an institution filter beside a center leaves the units centers alone", () => {
+    for (const parseIt of [parsePortfolioReportParams, parseReachParams]) {
+      for (const qs of ["unit=center:C7&inst=Q1", "unit=center:C7&unit=inst:Q1"]) {
+        const p = parseIt(new URLSearchParams(qs));
+        expect([p.units, p.insts, p.types], qs).toEqual([["center:C7"], ["Q1"], []]);
+      }
+      expect(parseIt(new URLSearchParams("unit=inst:Q1")).types).toEqual(["full_time_faculty"]);
+    }
+  });
+});
+
 describe("only a truly bare URL lands", () => {
   const BASE = "/edit/reports/translational-portfolio";
   const at = (qs: string, who = ADMIN) => reportLandingHref(REPORTS["26"], BASE, new URLSearchParams(qs), who as never);
 
   it("the bare URL redirects to the unit filter; anything with a query string is taken as it is", async () => {
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
-    expect(await at("")).toBe(`${BASE}?unit=dept%3AN1&${YEARS}`);
+    expect(await at("")).toBe(`${BASE}?unit=dept%3AN1&type=full_time_faculty&${YEARS}`);
     for (const qs of [
       // "Clear all" and "All of WCM": the defaults spelled out.
       portfolioQueryString(parse("")),

@@ -49,4 +49,12 @@ describe("parseNihBiosketchParams", () => {
     });
     expect(parseNihBiosketchParams({ show: "flagged" }).show).toBe("flagged");
   });
+  it("person type: no `type` is full-time faculty, `type=any` or the form's empty marker every type", () => {
+    expect(parseNihBiosketchParams({}).types).toEqual(["full_time_faculty"]);
+    expect(parseNihBiosketchParams({ q: "ada", unit: "dept:N1" }).types).toEqual(["full_time_faculty"]);
+    expect(parseNihBiosketchParams({ type: "any" }).types).toEqual([]);
+    // The rail's hidden input alone (every box unticked), and beside a ticked box.
+    expect(parseNihBiosketchParams({ type: "" }).types).toEqual([]);
+    expect(parseNihBiosketchParams({ type: ["", "postdoc"] }).types).toEqual(["postdoc"]);
+  });
 });

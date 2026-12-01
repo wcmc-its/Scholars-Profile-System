@@ -237,7 +237,7 @@ describe("report 25 page", () => {
       "Publications, Inventions, People and Criteria sheets · Publications lists the first 5,000 of 24,366 · Inventions lists the first 20,000 of 68,000",
     );
     expect(v.getByTestId("patent-citations-download").getAttribute("href")).toBe(
-      "/api/edit/reports/patent-citations?basis=cy",
+      "/api/edit/reports/patent-citations?type=full_time_faculty&basis=cy",
     );
     expect(v.getByRole("link", { name: "Export spreadsheet" })).toBeTruthy();
     cleanup();
@@ -264,20 +264,21 @@ describe("report 25 page", () => {
     expect(narrowed.queryByTestId("patent-citations-scope")).toBeNull();
     const chips = within(narrowed.getByTestId("patent-citations-chips")).getAllByRole("listitem");
     expect(chips.map((c) => c.textContent)).toEqual([
+      "Person type:Full-time faculty",
       "Org unit:Department of Examples",
       "Published:2001 or later",
       "Patent year:2015 or later",
       "Assignee:Example Biotech, Inc.",
       "Where cited:Front page",
     ]);
-    const removeUnit = within(chips[0]).getByRole("link").getAttribute("href")!;
+    const removeUnit = within(chips[1]).getByRole("link").getAttribute("href")!;
     expect(queryOf(removeUnit).getAll("unit")).toEqual([]);
     // Not the bare URL, which would land a unit administrator on their units again.
     expect(queryOf(removeUnit).get("basis")).toBe("cy");
     // Reset to defaults: an explicit view, never the bare report URL.
     const reset = within(narrowed.getAllByTestId("patent-citations-rail")[0]).getByRole("link", { name: "Reset to defaults" });
     expect(reset.getAttribute("href")).toMatch(/\?view=publications$/);
-    expect(within(chips[3]).getByRole("link").getAttribute("aria-label")).toBe("Remove Assignee: Example Biotech, Inc.");
+    expect(within(chips[4]).getByRole("link").getAttribute("aria-label")).toBe("Remove Assignee: Example Biotech, Inc.");
   });
 
   it("the lag notice and the sources line are on the page", async () => {
@@ -299,7 +300,8 @@ describe("report 25 page", () => {
       "Where citedFront page or text",
       "Publication yearAny · Calendar",
       "Org unitAll org units",
-      "Person typeAny",
+      // A bare URL is full-time faculty (the facets here carry no label for it).
+      "Person typefull_time_faculty",
       "PersonAny",
       "Author positionAny",
     ]);
@@ -326,10 +328,20 @@ describe("report 25 page", () => {
     for (const gone of ["papers in scope", "By assignee", "Citing inventions by year granted"]) {
       expect(v.container.textContent, gone).not.toContain(gone);
     }
-    // A superuser with no filter has no chips: the card is the first thing under the header.
-    expect(v.queryByTestId("patent-citations-chips")).toBeNull();
+    // A bare URL's one chip is the default person type; removing it is every type (`type=any`).
+    const dflt = within(v.getByTestId("patent-citations-chips")).getAllByRole("listitem");
+    expect(dflt.map((li) => li.textContent)).toEqual(["Person type:Full-time faculty"]);
+    expect(within(dflt[0]).getByRole("link").getAttribute("href")).toBe(`${BASE}?type=any&basis=cy`);
     cleanup();
-    const filtered = await page({ where: "front" });
+    // Every person type and no other filter has no chips: the card is the first thing under the header.
+    const any = await page({ type: "any" });
+    expect(any.queryByTestId("patent-citations-chips")).toBeNull();
+    // The rail's form says its Person type group was submitted, so unticking every box is every type.
+    expect(
+      any.getAllByTestId("patent-citations-filters")[0].querySelector('input[type="hidden"][name="type"]')?.getAttribute("value"),
+    ).toBe("");
+    cleanup();
+    const filtered = await page({ where: "front", type: "any" });
     const chips = filtered.getByTestId("patent-citations-chips");
     // The tabs follow the chips, above the card, which is their panel.
     expect(chips.nextElementSibling).toBe(filtered.getByRole("tablist", { name: "View results by" }));
@@ -389,7 +401,7 @@ describe("report 25 page", () => {
     expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
     expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual(["Publications, 24,366", "Inventions, 68,000", "People, 2,500"]);
     expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
-    expect(tabs[1].getAttribute("href")).toBe(`${BASE}?basis=cy&view=inventions`);
+    expect(tabs[1].getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&basis=cy&view=inventions`);
     // Page 2 of the 120 listed: rows 51 to 100 get their details.
     const asked = h.pubs.mock.calls[0][1] as { pmid: string }[];
     expect(asked).toHaveLength(50);
@@ -398,7 +410,7 @@ describe("report 25 page", () => {
     expect(h.inventions).not.toHaveBeenCalled();
     const pager = v.getByTestId("patent-citations-pager");
     expect(pager.textContent).toContain("51–100 of 120");
-    expect(within(pager).getByRole("link", { name: "Next" }).getAttribute("href")).toBe(`${BASE}?basis=cy&page=3`);
+    expect(within(pager).getByRole("link", { name: "Next" }).getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&basis=cy&page=3`);
     const toolbar = v.getByTestId("patent-citations-toolbar");
     expect(within(toolbar).getByLabelText("Search title, PMID or author")).toBeTruthy();
     expect([...(within(toolbar).getByLabelText("Sort by") as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
@@ -488,7 +500,7 @@ describe("report 25 page", () => {
     fireEvent.click(inventions);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     // The page's who, year and patent filters and that person; not the tab or its search.
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&isort=recent&list=inventions&page=1`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?type=full_time_faculty&unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&isort=recent&list=inventions&page=1`);
     let panel = v.getByTestId("bibliometrics-panel");
     expect(within(panel).getByRole("heading").textContent).toBe("Example Person: citing inventions");
     await waitFor(() => expect(within(panel).getAllByTestId("portfolio-panel-item")).toHaveLength(1));
@@ -498,17 +510,17 @@ describe("report 25 page", () => {
     expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("57 citing inventions");
     const tab = within(panel).getByTestId("bibliometrics-panel-link");
     expect(tab.textContent).toBe("Open in the Inventions tab");
-    expect(tab.getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&view=inventions&isort=recent`);
+    expect(tab.getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&view=inventions&isort=recent`);
 
     // The other count replaces the list.
     fireEvent.click(papers);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(fetchMock.mock.calls[1][0]).toBe(`${API}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&list=papers&page=1`);
+    expect(fetchMock.mock.calls[1][0]).toBe(`${API}?type=full_time_faculty&unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015&list=papers&page=1`);
     panel = v.getByTestId("bibliometrics-panel");
     expect(within(panel).getByRole("heading").textContent).toBe("Example Person: papers cited in a patent");
     const link = within(panel).getByTestId("bibliometrics-panel-link");
     expect(link.textContent).toBe("Open in the Publications tab");
-    expect(link.getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015`);
+    expect(link.getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&unit=dept%3AN1&person=abc1001&basis=cy&cfrom=2015`);
     expect(inventions.getAttribute("aria-expanded")).toBe("false");
     expect(papers.getAttribute("aria-expanded")).toBe("true");
   });
@@ -527,7 +539,7 @@ describe("report 25 page", () => {
 
     fireEvent.click(triggers[1]);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?where=front&basis=cy&list=pub-inventions&pmid=10000001&page=1`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?type=full_time_faculty&where=front&basis=cy&list=pub-inventions&pmid=10000001&page=1`);
     const panel = v.getByTestId("bibliometrics-panel");
     expect(within(panel).getByRole("heading").textContent).toBe("Inventions citing this paper");
     expect(panel.textContent).toContain("An example study of sample binding");
@@ -549,7 +561,7 @@ describe("report 25 page", () => {
     fireEvent.click(triggers[0]);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // Not the tab's page: the panel pages its own list.
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?basis=cy&list=invention-papers&inv=15000001&page=1`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}?type=full_time_faculty&basis=cy&list=invention-papers&inv=15000001&page=1`);
     const panel = v.getByTestId("bibliometrics-panel");
     expect(within(panel).getByRole("heading").textContent).toBe("WCM papers cited");
     await waitFor(() => expect(panel.textContent).toContain("Journal of Examples, 2004 · PMID 10000001"));
@@ -574,9 +586,15 @@ describe("report 25 page", () => {
     expect(qs).toBe("type=full_time_faculty&unit=dept%3AN1&person=abc1001&pos=last&stage=T0&stage=T1&basis=cy&from=2001");
     cleanup();
 
-    // Any publication year here is any year there, and no person type is every type.
+    // Any publication year here is any year there, and the link opens the
+    // people this page counts: full-time faculty on a bare URL, every type on `type=any`.
     const open = await page({ basis: "cy" });
     expect(within(open.getByTestId("patent-citations-related-reach")).getByRole("link").getAttribute("href")).toBe(
+      "/edit/reports/reach-renamed?type=full_time_faculty&stage=T0&stage=T1&basis=cy",
+    );
+    cleanup();
+    const any = await page({ basis: "cy", type: "any" });
+    expect(within(any.getByTestId("patent-citations-related-reach")).getByRole("link").getAttribute("href")).toBe(
       "/edit/reports/reach-renamed?type=any&stage=T0&stage=T1&basis=cy",
     );
   });
@@ -643,6 +661,26 @@ describe("report 25 page", () => {
       "/edit/scholar/abc1001?attr=bibliometrics",
     );
     expect(footerOf("abc1002").getByTestId("link").textContent).toBe("");
+  });
+
+  it('phone "Filters (N)": the person type default counts nothing; any other choice counts, every person type included', async () => {
+    const trigger = async (query: Record<string, string | string[]>) => {
+      const v = await page({ basis: "cy", ...query });
+      const text = v.getByTestId("patent-citations-filters-sheet-trigger").textContent;
+      cleanup();
+      return text;
+    };
+    // No `type` is full-time faculty: its chip is on the page, and is not a change.
+    expect(await trigger({})).toBe("Filters");
+    expect(await trigger({ type: "full_time_faculty" })).toBe("Filters");
+    expect(await trigger({ type: "any" })).toBe("Filters (1)");
+    expect(await trigger({ type: "postdoc" })).toBe("Filters (1)");
+    expect(await trigger({ type: ["full_time_faculty", "postdoc"] })).toBe("Filters (2)");
+    expect(await trigger({ unit: "dept:N1" })).toBe("Filters (1)");
+    // Centers alone open on every person type: that is the default there, and full-time faculty a choice.
+    expect(await trigger({ unit: "center:C7" })).toBe("Filters (1)");
+    expect(await trigger({ unit: "center:C7", type: "full_time_faculty" })).toBe("Filters (2)");
+    expect(await trigger({ unit: ["center:C7", "dept:N1"] })).toBe("Filters (2)");
   });
 
   it("chips: one removable chip per ticked person, by name; an unnamed CWID is marked and in mono", async () => {

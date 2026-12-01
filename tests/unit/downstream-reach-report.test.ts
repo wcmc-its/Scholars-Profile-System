@@ -3179,14 +3179,13 @@ describe("the portfolio report's Downstream reach tile", () => {
       ctypes: [],
       people: [],
       positions: [],
-      // No person type on the page: report 27's default, full-time faculty (Paul, 2026-11-30).
+      // No `type` in report 26's URL: full-time faculty on both reports.
       types: ["full_time_faculty"],
       includeOwn: false,
       view: "publications",
       showAll: false,
       page: 1,
     });
-    expect(t.fullTimeFaculty).toBe(true);
     // N: the same filters, the reach group. M: every publication in scope.
     expect(parse(qsOf(t.citedHref))).toMatchObject({ ...open, grp: "reach", showReviews: false, sort: "reach" });
     expect(parse(qsOf(t.totalHref))).toEqual({ ...open, showAll: true });
@@ -3329,7 +3328,7 @@ describe("the full-time faculty default and the links that mean any person type"
     expect(await listLength(withoutType(qsOf(clinical.href)))).toBe(0);
   });
 
-  it("the portfolio tile: full-time faculty when report 26 has no person type, any type for one scholar, and the page's types when picked", async () => {
+  it("the portfolio tile: the page's person types (full-time faculty on a bare URL, every type on type=any), any type for one scholar", async () => {
     const portfolio = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
     const qs = `cwid=${POSTDOC}&from=2020&to=2025`;
     cur = await resolveReachParams(portfolioReachParams(portfolio(qs))!);
@@ -3340,25 +3339,31 @@ describe("the full-time faculty default and the links that mean any person type"
     }
     expect(await listLength(qsOf(t.citedHref))).toBe(1);
     expect(await listLength(withoutType(qsOf(t.citedHref)))).toBe(0);
-    expect(t.fullTimeFaculty).toBe(false);
+    // The scholar page hands the report's bare defaults with the scholar: still any type.
+    expect(portfolioReachParams({ ...portfolio(""), cwid: POSTDOC })!.types).toEqual([]);
     const typed = portfolioReachParams(portfolio("type=postdoc&from=2020&to=2025"))!;
     expect(new URLSearchParams(reachQueryString(typed)).getAll("type")).toEqual(["postdoc"]);
-    // No type and no scholar (report 26's own page): report 27's default (Paul,
-    // 2026-11-30), so the postdoc's paper is not counted and the link opens
+    // No type and no scholar (report 26's own page): full-time faculty on both
+    // reports, so the postdoc's paper is not counted and the link opens
     // report 27 with Full-time faculty ticked.
     const page = "from=2020&to=2025";
+    expect(portfolio(page).types).toEqual(["full_time_faculty"]);
     cur = await resolveReachParams(portfolioReachParams(portfolio(page))!);
     const dflt = (await loadPortfolioReachTile(portfolio(page), SUPER))!;
-    expect(dflt.fullTimeFaculty).toBe(true);
     for (const href of [dflt.citedHref, dflt.totalHref, dflt.openHref, ...dflt.parts.map((x) => x.href)]) {
       expect(new URLSearchParams(qsOf(href)).getAll("type")).toEqual(["full_time_faculty"]);
     }
     expect(await pmidsOf(qsOf(dflt.totalHref))).not.toContain("115");
     expect(await listLength(qsOf(dflt.totalHref))).toBe(dflt.total);
-    // Picked types are carried, and the tile names no population.
-    const picked = `type=postdoc&${page}`;
-    cur = await resolveReachParams(portfolioReachParams(portfolio(picked))!);
-    expect((await loadPortfolioReachTile(portfolio(picked), SUPER))!.fullTimeFaculty).toBe(false);
+    // Every person type on report 26 (`type=any`) is every person type here:
+    // the tile counts the postdoc's paper, as the page around it does.
+    const any = `type=any&${page}`;
+    cur = await resolveReachParams(portfolioReachParams(portfolio(any))!);
+    const all = (await loadPortfolioReachTile(portfolio(any), SUPER))!;
+    for (const href of [all.citedHref, all.totalHref, all.openHref]) {
+      expect(new URLSearchParams(qsOf(href)).getAll("type")).toEqual(["any"]);
+    }
+    expect(await pmidsOf(qsOf(all.totalHref))).toContain("115");
   });
 
   it("People-row links keep the page's person type: any on an any-type page, the default on the default page", async () => {

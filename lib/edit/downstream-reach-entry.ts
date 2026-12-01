@@ -18,7 +18,6 @@
  */
 import {
   canViewDownstreamReachReport,
-  DEFAULT_REACH_TYPES,
   hasReachSplit,
   loadReach,
   loadReachCounts,
@@ -133,9 +132,6 @@ export type PortfolioReachTile = {
   /** `cited` in report 27's two parts (Paul, 2026-11-30), guidelines, trials
    *  or patents first; they sum to `cited`. */
   parts: PortfolioReachPart[];
-  /** The page has no person type picked, so the tile counts report 27's
-   *  default, full-time faculty (Paul, 2026-11-30): the tile says so. */
-  fullTimeFaculty: boolean;
   /** Every T0 and T1 publication in the page's filters. */
   total: number;
   /** Report 27's Publications view listing the `cited` ones (the reach group). */
@@ -150,12 +146,11 @@ export type PortfolioReachTile = {
  * Report 26's filters as report 27 params: the same units, years and research
  * area, stages T0 and T1, every citing type (report 27's rule). Each portfolio filter has a
  * report 27 form:
- *   - `type` (person type): the same values; none picked is report 27's
- *     default, full-time faculty (`DEFAULT_REACH_TYPES`; Paul, 2026-11-30:
- *     person type defaults to full-time faculty everywhere), so the link
- *     opens report 27 with that box ticked. One scholar (`cwid`, the scholar
- *     page's line) is every type (`type=any`), as on the Bibliometrics block,
- *     so a postdoc's line is not empty;
+ *   - `type` (person type): the same values, and none picked is every type
+ *     on both (`type=any`); both reports open on full-time faculty, so the
+ *     tile counts the people the page does. One scholar (`cwid`, the scholar
+ *     page's line) is every type, as on the Bibliometrics block, so a
+ *     postdoc's line is not empty;
  *   - `unit` (department, division, center): the same who-filter vocabulary;
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
  *   - `area` (several): the same clause on `publication_topic`, a paper in
@@ -172,7 +167,7 @@ export type PortfolioReachTile = {
 export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
   return expressible({
     ...base(),
-    types: p.types.length > 0 ? p.types : p.cwid ? [] : [...DEFAULT_REACH_TYPES],
+    types: p.cwid ? [] : p.types,
     units: p.units,
     people: p.cwid ? [p.cwid] : [],
     positions: p.cwid ? ["first", "last"] : [],
@@ -210,7 +205,6 @@ export async function loadPortfolioReachTile(p: PortfolioParams, session: Sessio
           href: reachHref(links.subgroup(s)),
         }))
       : [],
-    fullTimeFaculty: p.types.length === 0 && !p.cwid,
     total: data.scopeTotal,
     citedHref: reachHref(links.group("reach")),
     totalHref: reachHref(links.scope()),

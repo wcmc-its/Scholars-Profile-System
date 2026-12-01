@@ -225,7 +225,7 @@ describe("params", () => {
   it("defaults to the Scholars list and leaves the default out of the URL", () => {
     const p = parsePortfolioParams(new URLSearchParams("from=2020&to=2024"));
     expect(p.view).toBe("scholars");
-    expect(portfolioQueryString(p)).toBe("from=2020&to=2024");
+    expect(portfolioQueryString(p)).toBe("type=full_time_faculty&from=2020&to=2024");
   });
 });
 
@@ -691,7 +691,7 @@ describe("loadPortfolio's grant stages", () => {
   it("round-trips act=grants in the query string", () => {
     const p = parsePortfolioParams(new URLSearchParams("act=grants"));
     expect(p.act).toBe("grants");
-    expect(portfolioQueryString(p)).toBe(`from=${p.from}&to=${p.to}&act=grants`);
+    expect(portfolioQueryString(p)).toBe(`type=full_time_faculty&from=${p.from}&to=${p.to}&act=grants`);
   });
 });
 
@@ -707,11 +707,19 @@ describe("research articles only (#3610)", () => {
 });
 
 describe("person type (type)", () => {
-  it("parses repeated type through parsePersonFilter and round-trips it; none is everyone", () => {
+  it("parses repeated type through parsePersonFilter and round-trips it; no type is full-time faculty, type=any everyone", () => {
     const p = parsePortfolioParams(new URLSearchParams("unit=dept:N1&type=full_time_faculty&type=postdoc&type=full_time_faculty&type=<x>"));
     expect(p.types).toEqual(["full_time_faculty", "postdoc"]);
     expect(parsePortfolioParams(new URLSearchParams(portfolioQueryString(p)))).toEqual(p);
-    expect(parsePortfolioParams(new URLSearchParams("from=2020&to=2024")).types).toEqual([]);
+    const parse = (qs: string) => parsePortfolioParams(new URLSearchParams(qs));
+    expect(parse("from=2020&to=2024").types).toEqual(["full_time_faculty"]);
+    expect(parse("type=any&from=2020&to=2024").types).toEqual([]);
+    // The rail's empty marker: its Person type group was submitted with no box ticked.
+    expect(parse("type=&from=2020&to=2024").types).toEqual([]);
+    expect(parse("type=&type=postdoc").types).toEqual(["postdoc"]);
+    // Everyone is said in the query string, so a link, the sort form or the download keeps it.
+    expect(new URLSearchParams(portfolioQueryString(parse("type=any"))).getAll("type")).toEqual(["any"]);
+    expect(parse(portfolioQueryString(parse("type=any"))).types).toEqual([]);
   });
 
   it("narrows every who-filtered query to the types, the all-of-WCM baseline, grants and trials included", async () => {
@@ -744,7 +752,8 @@ describe("person type (type)", () => {
     const choices: PortfolioChoices = { facets: { roleCategories: [], departments: [], centers: [], institutions: [] }, labels: new Map(), areas: [] };
     const rows = new Map(describePortfolioCriteria(parsePortfolioParams(new URLSearchParams("type=full_time_faculty")), choices, new Date(0)));
     expect(rows.get("Person type")).toMatch(/faculty/i);
-    expect(new Map(describePortfolioCriteria(parsePortfolioParams(new URLSearchParams("")), choices, new Date(0))).get("Person type")).toBe("All");
+    expect(new Map(describePortfolioCriteria(parsePortfolioParams(new URLSearchParams("")), choices, new Date(0))).get("Person type")).toMatch(/faculty/i);
+    expect(new Map(describePortfolioCriteria(parsePortfolioParams(new URLSearchParams("type=any")), choices, new Date(0))).get("Person type")).toBe("All");
   });
 });
 

@@ -465,8 +465,11 @@ describe("report 27 page", () => {
     const view = await page({ unit: "dept:N1", basis: "cy" });
     const note = within(view.getByTestId("subtitle")).getByTestId("downstream-reach-defaults-note");
     expect(note.textContent).toBe(
-      "This report starts from T0 and T1 papers by full-time faculty, and its People tab counts a person’s papers only where they are first or senior author. So its counts are lower than Guideline and policy citations and Patent citations for the same unit: those start from everyone, every stage and any author position.",
+      "This report starts from T0 and T1 papers, and its People tab counts a person’s papers only where they are first or senior author. So its counts are lower than Guideline and policy citations and Patent citations for the same unit: those start from every stage and any author position.",
     );
+    // The person type is no part of the difference: reports 24 and 25 open on
+    // full-time faculty too, and the links carry this page's.
+    expect(note.textContent).not.toMatch(/everyone|full-time faculty/);
     expect(note.textContent).not.toMatch(/—/);
     const related = within(view.getByTestId("related")).getAllByRole("link");
     expect(within(note).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual(

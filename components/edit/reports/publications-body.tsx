@@ -134,7 +134,7 @@ export async function renderPublicationsReport({
       <>
         <ReportSummary report={report} kind={kind} stageEnabled={stageEnabled} />
         {report.totalPublications > 0 ? (
-          <PublicationsReportTable rows={report.rows} stageEnabled={stageEnabled} />
+          <PublicationsReportTable rows={report.rows} stageEnabled={stageEnabled} everyone={kind === "center" || kind === "core"} />
         ) : null}
       </>
     ),

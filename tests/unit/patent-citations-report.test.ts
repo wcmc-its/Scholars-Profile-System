@@ -112,9 +112,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("parsePatentCitationParams", () => {
-  it("a bare URL is every paper of any year, by publication, most citing inventions first", () => {
+  it("a bare URL is full-time faculty's papers of any year, by publication, most citing inventions first", () => {
     expect(parse()).toEqual({
-      types: [],
+      types: ["full_time_faculty"],
       units: [],
       people: [],
       positions: [],
@@ -172,18 +172,29 @@ describe("parsePatentCitationParams", () => {
     });
   });
 
+  it("person type: no `type` is full-time faculty whatever else is set, `type=any` or an empty submitted group every type", () => {
+    expect(parse("basis=cy&from=2001").types).toEqual(["full_time_faculty"]);
+    expect(parse("type=any").types).toEqual([]);
+    expect(parse("type=&basis=cy").types).toEqual([]);
+    expect(parse("type=&type=postdoc").types).toEqual(["postdoc"]);
+    // Every person type is a filter the reset link clears, and the query string says it.
+    expect(isPatentCitationDefault(parse("type=any"))).toBe(false);
+    expect(patentCitationQueryString(parse("type=any"))).toBe("type=any&basis=cy");
+    expect(parse(patentCitationQueryString(parse("type=any"), { page: 2 }))).toEqual({ ...parse("type=any"), page: 2 });
+  });
+
   it("a stray `scope` param is not a filter", () => {
     expect(parse("scope=dept:N1")).toEqual(parse());
     expect(parse("scope=dept:N1")).not.toHaveProperty("scope");
   });
 
   it("the query string round-trips, always carries basis, and carries page only when asked", () => {
-    const qs = "unit=dept%3AN1&person=abc1001&assignee=Example+Biotech%2C+Inc.&where=body&basis=cy&from=2001&cfrom=2015&view=inventions&sort=recent&isort=recent&q=kinase";
+    const qs = "type=full_time_faculty&unit=dept%3AN1&person=abc1001&assignee=Example+Biotech%2C+Inc.&where=body&basis=cy&from=2001&cfrom=2015&view=inventions&sort=recent&isort=recent&q=kinase";
     const p = parse(`${qs}&page=3`);
     expect(patentCitationQueryString(p)).toBe(qs);
     expect(patentCitationQueryString(p, { page: 3 })).toBe(`${qs}&page=3`);
     expect(parse(patentCitationQueryString(p, { page: 3 }))).toEqual(p);
-    expect(patentCitationQueryString(parse())).toBe("basis=cy");
+    expect(patentCitationQueryString(parse())).toBe("type=full_time_faculty&basis=cy");
   });
 });
 
@@ -332,7 +343,7 @@ describe("access: open to every unit, landing on your own", () => {
   it("the bare-URL landing: `unit` set to every unit the viewer administers, institutions included", async () => {
     h.manageable.mockResolvedValue(units({ divisions: [{ code: "N5" }] }));
     const one = await patentCitationLanding(ADMIN);
-    expect(one).toBe("unit=div%3AN5&basis=cy");
+    expect(one).toBe("type=full_time_faculty&unit=div%3AN5&basis=cy");
     expect(parse(one!)).toEqual({ ...parse(), units: ["div:N5"] });
 
     h.manageable.mockResolvedValue(
@@ -359,7 +370,7 @@ describe("access: open to every unit, landing on your own", () => {
     expect(def.gate === "admin" && def.landing).toBe(patentCitationLanding);
     const at = (qs: string, who = ADMIN) =>
       reportLandingHref(def, "/edit/reports/patent-citations", new URLSearchParams(qs), who as never);
-    expect(await at("")).toBe("/edit/reports/patent-citations?unit=div%3AN5&basis=cy");
+    expect(await at("")).toBe("/edit/reports/patent-citations?type=full_time_faculty&unit=div%3AN5&basis=cy");
     // "Reset to defaults" (an explicit view), a removed unit chip, a link from Bibliometrics.
     for (const qs of ["view=publications", "basis=cy", "person=abc1001&basis=cy", "unit=dept%3AN2&basis=cy"]) {
       expect(await at(qs), qs).toBeNull();
@@ -402,8 +413,8 @@ describe("access: open to every unit, landing on your own", () => {
       (c) => c.group === "Person",
     );
     expect(chips).toEqual([
-      { group: "Person", value: "Example Person", removeQuery: "unit=div%3AN5&person=abc1002&basis=cy" },
-      { group: "Person", value: "Unknown person", mono: "abc1002", removeQuery: "unit=div%3AN5&person=abc1001&basis=cy" },
+      { group: "Person", value: "Example Person", removeQuery: "type=full_time_faculty&unit=div%3AN5&person=abc1002&basis=cy" },
+      { group: "Person", value: "Unknown person", mono: "abc1002", removeQuery: "type=full_time_faculty&unit=div%3AN5&person=abc1001&basis=cy" },
     ]);
   });
 
@@ -638,20 +649,26 @@ describe("access: open to every unit, landing on your own", () => {
   it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", async () => {
     const p = filtered("cfrom=2015&cto=2020&assignee=Example+Biotech&where=front&from=2001");
     const chips = patentCitationChips(p, new Map([["div:N5", "Division of Examples"]]));
+    // The default person type is a chip too; removing it is every type, said in the URL.
     expect(chips[0]).toEqual({
+      group: "Person type",
+      value: "Full-time faculty",
+      removeQuery: "type=any&unit=div%3AN5&assignee=Example+Biotech&where=front&basis=cy&from=2001&cfrom=2015&cto=2020",
+    });
+    expect(chips[1]).toEqual({
       group: "Org unit",
       value: "Division of Examples",
       // Not bare: removing the unit does not land the viewer on their units again.
-      removeQuery: "assignee=Example+Biotech&where=front&basis=cy&from=2001&cfrom=2015&cto=2020",
+      removeQuery: "type=full_time_faculty&assignee=Example+Biotech&where=front&basis=cy&from=2001&cfrom=2015&cto=2020",
     });
-    expect(chips.slice(1).map((c) => `${c.group}: ${c.value}`)).toEqual([
+    expect(chips.slice(2).map((c) => `${c.group}: ${c.value}`)).toEqual([
       "Published: 2001 or later",
       "Patent year: 2015 to 2020",
       "Assignee: Example Biotech",
       "Where cited: Front page",
     ]);
-    expect(chips[3].removeQuery).not.toContain("assignee=");
-    expect(chips[4].removeQuery).not.toContain("where=");
+    expect(chips[4].removeQuery).not.toContain("assignee=");
+    expect(chips[5].removeQuery).not.toContain("where=");
     const criteria = new Map(describePatentCitationCriteria(p, new Date("2026-11-26T12:00:00Z"), new Map([["div:N5", "Division of Examples"]])));
     expect(criteria.get("Report")).toBe("25. Patent citations");
     expect(criteria.has("Access")).toBe(false);
