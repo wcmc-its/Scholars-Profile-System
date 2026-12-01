@@ -140,7 +140,8 @@ export function OrcidQueueGuide() {
           more of the scholar&rsquo;s accepted papers, with nothing contesting it). The settings in
           the filter row narrow or widen the list: one candidate iD, which way a match passes,
           shared works, and works only on ORCID. Cornell Ithaca matches qualify by a
-          verified email, Affiliation Manager or a faculty web page instead.
+          verified email, Affiliation Manager or a faculty web page instead. A match found only on
+          publications waiting for review is confirmed one at a time.
         </QueueTerm>
         <QueueTerm term="Who can decide">Administrators only.</QueueTerm>
       </QueueHelpSection>

@@ -144,6 +144,7 @@ export const ORCID_CANDIDATE_SOURCES = [
   "infoed_biosketch_name",
   "cornell_affiliation_manager",
   "web_page_seed",
+  "authorship_byline",
 ] as const;
 export type OrcidCandidateSource = (typeof ORCID_CANDIDATE_SOURCES)[number];
 
@@ -159,6 +160,7 @@ export const ORCID_SOURCE_LABEL: Record<OrcidCandidateSource, string> = {
   infoed_biosketch_name: "NIH biosketch (name match)",
   cornell_affiliation_manager: "Cornell Affiliation Manager",
   web_page_seed: "Faculty web page publications",
+  authorship_byline: "Publications waiting for review",
 };
 
 /** `scholar.campus`: WCM, or Cornell Ithaca (Ithaca ORCID plan). */
@@ -439,6 +441,9 @@ export type OrcidQueueRow = {
   newWorksSample: OrcidQueueWork[];
   /** `orcid_candidate.source` values for the pair, read live. */
   sources: OrcidCandidateSource[];
+  /** authorship_byline only: where the iD was seen, as words that finish "The iD is
+   *  printed …" (`orcid_candidate.source_detail`). Absent for every other pair. */
+  sourceNote?: string | null;
   /** The ETL's facts behind the evidence; null on a row a v1 run wrote. */
   detail: OrcidEvidenceDetail | null;
   /** Conflicts / email verified: the iD on file. */
@@ -776,6 +781,14 @@ export function isIthacaBulkSource(source: string): boolean {
   return source === "cornell_affiliation_manager" || source === "web_page_seed";
 }
 
+/** A pair that only the authorship_byline source names: the iD is printed on
+ *  publications nobody has reviewed yet, so it is a lead to check by hand. Never
+ *  bulk-confirmed and never auto-confirmed, whatever the ORCID record shows. Shared
+ *  by the browser rule, the server floor and etl/orcid-evidence. */
+export function isAuthorshipBylineOnly(sources: readonly string[]): boolean {
+  return sources.length > 0 && sources.every((s) => s === "authorship_byline");
+}
+
 /** Why a scholar can't be bulk-confirmed. The browser rule (`bulkBlocker`) gives
  *  all but the last three, the server floor (`bulkConfirmableMany`) those too.
  *  `shared` and `institution` name the record-route check that failed for a pair
@@ -787,6 +800,7 @@ export const ORCID_BULK_BLOCKER_LABEL = {
   competitor: "Another scholar or iD competes for the same papers",
   name: "The name on ORCID differs",
   ithaca_source: "Cornell Ithaca, not from Affiliation Manager or a faculty web page",
+  review_only: "Found only on publications waiting for review",
   threshold: "Doesn't meet the Passes by, shared works or only on ORCID settings",
   shared: "Fewer than 3 shared works and fewer than 2 uncontested byline papers",
   institution:
@@ -821,6 +835,7 @@ export function bulkBlocker(s: OrcidQueueSummary, rule: OrcidBulkRule): OrcidBul
   if (s.decisions) return "decided";
   if (c.competitor) return "competitor";
   if (!c.nameAgrees) return "name";
+  if (isAuthorshipBylineOnly(c.sources)) return "review_only";
   // Cornell Ithaca: no SPS publications, so the work/source thresholds can't
   // apply. An email-verified pair qualifies (Ithaca is never auto-confirmed), and
   // a Strong one from an `isIthacaBulkSource`. The server floor does the rest; at

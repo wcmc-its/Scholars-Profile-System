@@ -147,6 +147,12 @@ describe("bulkBlocker", () => {
     ["competitor", { candidates: [cand({ competitor: true })] }],
     ["name", { candidates: [cand({ nameAgrees: false })] }],
     ["threshold", { candidates: [cand({ shared: 4 })] }],
+    ["review_only", { candidates: [cand({ sources: ["authorship_byline"] })] }],
+    [
+      "review_only",
+      { campus: "ithaca", candidates: [cand({ sources: ["authorship_byline"] })] },
+    ],
+    [null, { candidates: [cand({ sources: ["authorship_byline", "orcid_works"] })] }],
     [null, {}],
   ] as Array<[string | null, Partial<OrcidQueueSummary>]>)("%s", (want, over) => {
     expect(bulkBlocker(summary(over), ORCID_BULK_RULE_DEFAULT)).toBe(want);

@@ -874,6 +874,10 @@ describe("bulk-confirm", () => {
     h.state.rpmRejected = new Set([`jd0001|${ORCID}`]);
     expect(await blockerOf()).toBe("reciter_rejected");
     h.state.rpmRejected = new Set();
+    // Found only on publications waiting for review: confirmed by hand.
+    h.state.sources = [{ cwid: "jd0001", orcid: ORCID, source: "authorship_byline" }];
+    expect(await blockerOf()).toBe("review_only");
+    h.state.sources = [];
     h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: "self" });
     expect(await blockerOf()).toBe("on_file");
     expect(h.scholarUpdateMany).not.toHaveBeenCalled();

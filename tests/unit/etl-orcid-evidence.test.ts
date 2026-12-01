@@ -554,6 +554,20 @@ describe("email auto-confirm", () => {
     expect(plan).toEqual([]);
   });
 
+  it("never plans a pair only the authorship_byline source names", () => {
+    const plan = (sources: string[]) =>
+      planAutoConfirm(
+        [row("a", ORCID)],
+        new Map<string, string | null>([["a", null]]),
+        new Set(),
+        new Set(["a"]),
+        new Map([[`a|${ORCID}`, sources]]),
+      );
+    expect(plan(["authorship_byline"])).toEqual([]);
+    // A second source names the pair: the usual rule applies.
+    expect(plan(["authorship_byline", "orcid_email"])).toEqual([{ cwid: "a", orcid: ORCID }]);
+  });
+
   it("never plans an iD another scholar already holds", () => {
     const plan = planAutoConfirm(
       [row("a", ORCID)],

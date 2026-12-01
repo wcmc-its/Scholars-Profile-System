@@ -22,7 +22,8 @@ export function normalizeOrcid(input: string): string | null {
 }
 
 /** One `orcid_candidate` row for an iD, minus the cwid: what a source knows. */
-/** `detail`: web_page_seed only, the kinds of page ("Cornell profile and lab site"). */
+/** `detail`: web_page_seed, the kinds of page ("Cornell profile and lab site");
+ *  authorship_byline, where the iD was seen ("on 3 publications waiting for review, …"). */
 export type OrcidEvidence = { source: string; accepted: number; rejected: number; detail?: string | null };
 
 /** The scholar's first name — what a colleague would call them in a sentence
@@ -68,6 +69,8 @@ export function orcidEvidenceLine(e: OrcidEvidence, subject: string | null): str
       return `The ORCID registry record matches ${whose} name`;
     case "web_page_seed":
       return `Recorded on ${e.accepted} papers listed on ${whose} ${e.detail ?? "web pages"}`;
+    case "authorship_byline":
+      return `Printed next to an author name ${e.detail ?? "on publications waiting for review"}`;
     default:
       return e.source;
   }

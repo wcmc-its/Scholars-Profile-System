@@ -22,6 +22,15 @@
  *     A row SPS's Remove deleted comes back here every morning; readers drop
  *     it via `orcid_dismissal` (`withoutDismissed`), so the mirror stays a
  *     plain copy of the source.
+ *   - `authorship_review` (candidate authorships awaiting a curator) → `source =
+ *     'authorship_byline'`, when ORCID_AUTHORSHIP_BYLINE is "on": an iD printed on
+ *     at least one open row, held by nobody, whose rows point at exactly one person
+ *     (`authorshipBylineCandidates`). WCM and Cornell Ithaca rows alike, so it does
+ *     not wait on the Ithaca switches. A lead for a librarian to check, never
+ *     evidence on its own: `articles_accepted` stays 0 and the counts go to
+ *     `source_detail` as words. Off, the source reads empty and the delete pass
+ *     removes its rows. Not ready (table, column or grant absent) or an empty read:
+ *     logged, and its existing rows are left as they are.
  *
  * Full mirror each run for its own source values (`rpm_inferred` / `rpm_admin`):
  * rows RPM no longer has are deleted, so the table never accumulates a retracted
@@ -46,11 +55,18 @@ import { db } from "../../lib/db";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
 import { withEtlRun } from "@/lib/etl-run";
 import { assertSourceVolume } from "@/lib/etl-guard";
+import { readAuthorshipReview } from "../orcid-authorship-impact/source-guard";
 
 const ORCID_PATTERN = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
 const BATCH = 500;
 /** The source values this mirror owns; the delete pass never touches any other. */
-const RPM_SOURCES = ["rpm_inferred", "rpm_admin", "cornell_affiliation_manager", "web_page_seed"];
+const RPM_SOURCES = [
+  "rpm_inferred",
+  "rpm_admin",
+  "cornell_affiliation_manager",
+  "web_page_seed",
+  "authorship_byline",
+];
 /** Ithaca sources: matched to `campus = 'ithaca'` rows only. */
 const ITHACA_SOURCES = new Set<string>(["cornell_affiliation_manager", "web_page_seed"]);
 /** 370 live inferences on the 2026-11-21 dry run; a short read would silently drop them. */
@@ -61,11 +77,16 @@ const AFFILIATION_MANAGER_FLOOR = 5_000;
 export type SourceRow = {
   cwid: string;
   orcid: string;
-  source: "rpm_inferred" | "rpm_admin" | "cornell_affiliation_manager" | "web_page_seed";
+  source:
+    | "rpm_inferred"
+    | "rpm_admin"
+    | "cornell_affiliation_manager"
+    | "web_page_seed"
+    | "authorship_byline";
   articlesAccepted: number;
   articlesRejected: number;
   sourceUpdatedAt: Date | null;
-  /** web_page_seed only (see `webPageDetail`). */
+  /** web_page_seed (see `webPageDetail`) and authorship_byline (see `authorshipBylineDetail`). */
   sourceDetail?: string | null;
 };
 
@@ -192,6 +213,109 @@ export function toCandidates(
   return { rows, invalid };
 }
 
+/** `authorship_review` rows grouped by iD, status and the people named on them. */
+export type AuthorshipGroup = {
+  orcid: string | null;
+  status: string | null;
+  resolution_cwid: string | null;
+  top_cwid: string | null;
+  top_given_match: string | null;
+  n: number | bigint | string | null;
+};
+
+/** `ORCID_AUTHORSHIP_BYLINE`: exactly "on" reads the authorship_byline source. */
+export function isAuthorshipBylineEnabled(): boolean {
+  return process.env.ORCID_AUTHORSHIP_BYLINE === "on";
+}
+
+/** The sources the delete pass covers this run. An authorship_byline read that was
+ *  not ready keeps its rows from the last good run. Pure. */
+export function sourcesToPrune(keepAuthorshipByline: boolean): string[] {
+  return keepAuthorshipByline ? RPM_SOURCES.filter((s) => s !== "authorship_byline") : RPM_SOURCES;
+}
+
+/** What the card can say about an authorship_byline pair, as words (the counts are
+ *  review rows, never accepted papers). At most 100 characters. Pure. */
+export function authorshipBylineDetail(assigned: number, open: number): string {
+  const pubs = (n: number) => (n === 1 ? "1 publication" : `${n} publications`);
+  return assigned > 0
+    ? `on ${pubs(assigned)} a curator assigned to this person; ${open} more waiting for review`
+    : `on ${pubs(open)} waiting for review, where the full given name matches`;
+}
+
+/**
+ * Grouped `authorship_review` rows → authorship_byline candidates. For each iD on
+ * at least one open row that nobody has on file (`held`: bare, upper-case):
+ *  A. the people curators assigned rows carrying the iD to (`resolution_cwid` on
+ *     'assigned' / 'accepted' rows). Exactly one → that person; two or more → skipped.
+ *  B. only when A names nobody: the top candidates of the OPEN rows whose full
+ *     given name matches. Exactly one → that person; two or more → skipped.
+ * Pure.
+ */
+export function authorshipBylineCandidates(
+  groups: readonly AuthorshipGroup[],
+  held: ReadonlySet<string> = new Set(),
+): {
+  rows: SourceRow[];
+  invalid: number;
+  alreadyOnFile: number;
+  severalPeople: number;
+  noPerson: number;
+} {
+  const person = (v: string | null) => String(v ?? "").trim().toLowerCase();
+  const byOrcid = new Map<
+    string,
+    { open: number; assigned: Map<string, number>; fullName: Set<string> }
+  >();
+  let invalid = 0;
+  for (const g of groups) {
+    const orcid = String(g.orcid ?? "")
+      .trim()
+      .toUpperCase();
+    const n = Number(g.n ?? 0);
+    if (!ORCID_PATTERN.test(orcid) || !Number.isInteger(n) || n <= 0) {
+      invalid++;
+      continue;
+    }
+    let e = byOrcid.get(orcid);
+    if (!e) byOrcid.set(orcid, (e = { open: 0, assigned: new Map(), fullName: new Set() }));
+    const resolved = person(g.resolution_cwid);
+    const top = person(g.top_cwid);
+    if (g.status === "open") {
+      e.open += n;
+      if (top && g.top_given_match === "full") e.fullName.add(top);
+    } else if (resolved && (g.status === "assigned" || g.status === "accepted")) {
+      e.assigned.set(resolved, (e.assigned.get(resolved) ?? 0) + n);
+    }
+  }
+  const out = { rows: [] as SourceRow[], invalid, alreadyOnFile: 0, severalPeople: 0, noPerson: 0 };
+  for (const [orcid, e] of byOrcid) {
+    if (e.open === 0) continue;
+    if (held.has(orcid)) {
+      out.alreadyOnFile++;
+      continue;
+    }
+    const people = e.assigned.size > 0 ? [...e.assigned.keys()] : [...e.fullName];
+    if (people.length !== 1) {
+      if (people.length === 0) out.noPerson++;
+      else out.severalPeople++;
+      continue;
+    }
+    out.rows.push({
+      cwid: people[0],
+      orcid,
+      source: "authorship_byline",
+      // Review rows are not accepted papers: the tier and bulk rules read this
+      // column as accepted papers, so it stays 0 and the counts are words.
+      articlesAccepted: 0,
+      articlesRejected: 0,
+      sourceUpdatedAt: null,
+      sourceDetail: authorshipBylineDetail(e.assigned.get(people[0]) ?? 0, e.open),
+    });
+  }
+  return out;
+}
+
 /** Keeps rows for known scholars, one per (cwid, orcid, source) — the table's
  *  key — so an admin row and an inferred row for the same iD coexist. Pure. */
 export function mergeForScholars(
@@ -203,8 +327,15 @@ export function mergeForScholars(
   let noScholar = 0;
   for (const r of rows) {
     // Each source matches its own campus: a NetID that equals some WCM CWID must
-    // never land on the WCM row.
-    if (!(ITHACA_SOURCES.has(r.source) ? ithaca : scholars).has(r.cwid)) {
+    // never land on the WCM row. authorship_review names WCM people by CWID and
+    // Cornell Ithaca people by NetID in one column, and `scholar.cwid` is one key
+    // space for both campuses (etl/ithaca-roster never writes an Ithaca row over a
+    // WCM key), so that source matches a row on either campus.
+    const known =
+      r.source === "authorship_byline"
+        ? scholars.has(r.cwid) || ithaca.has(r.cwid)
+        : (ITHACA_SOURCES.has(r.source) ? ithaca : scholars).has(r.cwid);
+    if (!known) {
       noScholar++;
       continue;
     }
@@ -217,6 +348,9 @@ export function mergeForScholars(
 async function main(): Promise<number> {
   const ithacaOn = process.env.ITHACA_ORCID_CURATION === "on";
   let read: { rows: SourceRow[]; invalid: number } = { rows: [], invalid: 0 };
+  let authorship: AuthorshipGroup[] = [];
+  // Set when the authorship_byline read could not be trusted: its rows are kept.
+  let keepAuthorshipByline = false;
   await withReciterConnection(async (conn) => {
     const inferred = (await conn.query(
       `SELECT personIdentifier, orcid, articles_accepted, articles_rejected, updated_at
@@ -265,7 +399,50 @@ async function main(): Promise<number> {
       });
     }
     read = toCandidates(inferred, admin, netid, webSeed, pageKind);
+    if (isAuthorshipBylineEnabled()) {
+      const got = await readAuthorshipReview(
+        conn,
+        ["byline_orcid", "status", "resolution_cwid", "top_cwid", "top_given_match"],
+        async () =>
+          (await conn.query(
+            `SELECT byline_orcid AS orcid, status, resolution_cwid, top_cwid, top_given_match,
+                    COUNT(*) AS n
+               FROM authorship_review
+              WHERE byline_orcid IS NOT NULL AND byline_orcid <> ''
+              GROUP BY byline_orcid, status, resolution_cwid, top_cwid, top_given_match`,
+          )) as AuthorshipGroup[],
+      );
+      // Not ready, or an empty read (an outage, or capture switched off): never a
+      // reason to fail the run or to drop the rows the last good run wrote.
+      keepAuthorshipByline = !Array.isArray(got) || got.length === 0;
+      if (Array.isArray(got)) authorship = got;
+      if (keepAuthorshipByline) {
+        console.log(
+          `authorship_byline: SKIPPED (${Array.isArray(got) ? "0 authorship_review rows carry an iD" : got.notReady}); its orcid_candidate rows are left as they are.`,
+        );
+      }
+    }
   });
+  if (authorship.length > 0) {
+    const held = new Set(
+      (
+        await db.write.scholar.findMany({
+          where: { deletedAt: null, orcid: { not: null } },
+          select: { orcid: true },
+        })
+      ).map((s) =>
+        String(s.orcid)
+          .trim()
+          .replace(/^https?:\/\/orcid\.org\//i, "")
+          .toUpperCase(),
+      ),
+    );
+    const byline = authorshipBylineCandidates(authorship, held);
+    read = { rows: [...read.rows, ...byline.rows], invalid: read.invalid + byline.invalid };
+    console.log(
+      `authorship_byline: ${byline.rows.length} pairs (${byline.alreadyOnFile} iDs already on file, ${byline.severalPeople} pointing at several people, ${byline.noPerson} at nobody).`,
+    );
+  }
   console.log(
     `ReciterDB: ${read.rows.length} candidate rows (${read.invalid} skipped: malformed ORCID).`,
   );
@@ -283,7 +460,9 @@ async function main(): Promise<number> {
   const { keep, noScholar } = mergeForScholars(
     read.rows,
     await rowsOn("wcm"),
-    ithacaOn ? await rowsOn("ithaca") : new Set(),
+    // authorship_byline matches Cornell Ithaca rows whatever ITHACA_ORCID_CURATION
+    // says; off, the Ithaca-only sources read empty, so the set changes nothing for them.
+    ithacaOn || authorship.length > 0 ? await rowsOn("ithaca") : new Set(),
   );
   console.log(
     `${keep.length} rows for known scholars (${noScholar} rows for cwids not in scholar).`,
@@ -313,7 +492,7 @@ async function main(): Promise<number> {
     );
   }
   const { count: removed } = await db.write.orcidCandidate.deleteMany({
-    where: { source: { in: RPM_SOURCES }, syncedAt: { lt: now } },
+    where: { source: { in: sourcesToPrune(keepAuthorshipByline) }, syncedAt: { lt: now } },
   });
   const bySource = keep.reduce<Record<string, number>>(
     (m, r) => ((m[r.source] = (m[r.source] ?? 0) + 1), m),

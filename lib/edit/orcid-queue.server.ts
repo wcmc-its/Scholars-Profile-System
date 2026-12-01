@@ -28,6 +28,7 @@ import {
   bulkRoutes,
   compareCandidates,
   EMPTY_ORCID_QUEUE_FILTER,
+  isAuthorshipBylineOnly,
   isIthacaBulkSource,
   isOrcidCandidateSource,
   isReciterWorkStatus,
@@ -152,6 +153,8 @@ type OpenPair = {
 type QueueState = {
   open: OpenPair[];
   sources: Map<string, OrcidCandidateSource[]>;
+  /** `cwid|orcid` → an authorship_byline row's `source_detail`. */
+  notes: Map<string, string>;
   people: Set<string> | null;
   filter: OrcidQueueFilter;
 };
@@ -236,7 +239,7 @@ async function loadQueueState(
       ? Promise.resolve([])
       : client.orcidCandidate.findMany({
           where: { cwid: { in: cwids } },
-          select: { cwid: true, orcid: true, source: true },
+          select: { cwid: true, orcid: true, source: true, sourceDetail: true },
         }),
     matchPeople(client, cwids, filter),
   ]);
@@ -245,8 +248,10 @@ async function loadQueueState(
   );
   const dismissed = new Set(dismissals.map((d) => pairKey(d.cwid, d.orcid)));
   const sources = new Map<string, OrcidCandidateSource[]>();
+  const notes = new Map<string, string>();
   for (const c of candidates) {
     const k = pairKey(c.cwid, c.orcid);
+    if (c.source === "authorship_byline" && c.sourceDetail) notes.set(k, c.sourceDetail);
     if (isOrcidCandidateSource(c.source) && !(sources.get(k) ?? []).includes(c.source))
       sources.set(k, [...(sources.get(k) ?? []), c.source]);
   }
@@ -272,7 +277,7 @@ async function loadQueueState(
       onFile: state === "conflict" ? onFile : null,
     });
   }
-  return { open, sources, people, filter };
+  return { open, sources, notes, people, filter };
 }
 
 /** The pair passes the filter: its scholar the person facets, and (when
@@ -678,6 +683,7 @@ export async function bulkConfirmableMany(
     )
       return notEligible("other_scholar");
     if (cands.some((c) => c.articlesRejected > 0)) return notEligible("reciter_rejected");
+    if (isAuthorshipBylineOnly(cands.map((c) => c.source))) return notEligible("review_only");
     // A Strong Ithaca pair needs a bulk source; an email-verified one stands alone.
     if (ithaca && !ithacaEmail && !cands.some((c) => isIthacaBulkSource(c.source)))
       return notEligible("ithaca_source");
@@ -1253,6 +1259,7 @@ export async function loadOrcidQueueCard(
       newWorks: d?.newWorks ?? 0,
       newWorksSample: asWorks(d?.newWorksSample),
       sources: st.sources.get(pairKey(cwid, p.orcid)) ?? [],
+      sourceNote: st.notes.get(pairKey(cwid, p.orcid)) ?? null,
       detail,
       onFileOrcid: p.state === "queue" ? null : p.onFile,
       autoConfirmed: p.state === "auto_confirmed",

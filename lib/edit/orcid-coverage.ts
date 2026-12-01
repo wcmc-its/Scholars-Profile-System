@@ -38,7 +38,10 @@
  *    and an `orcid_*` row agree on (two independent sources, so the accepted
  *    counts no longer matter — but an RPM row with rejections saw the iD on
  *    articles the person REJECTED, a homonym's iD, and a registry name hit on
- *    that same iD is the same homonym, not a second witness). WEAK =
+ *    that same iD is the same homonym, not a second witness). An
+ *    `authorship_byline` row (the iD is printed on publications still waiting for
+ *    review, etl/orcid-candidates) is never strong-eligible and backs up no other
+ *    row; its `articles_accepted` is always 0. WEAK =
  *    no single strong candidate: a name-only registry match, thin support, a
  *    contradiction, or two or more strong candidate ORCIDs (a second candidate
  *    that is NOT strong-eligible — a homonym's name-only iD beside a
@@ -356,6 +359,8 @@ export function orcidVerdict(
           o.orcid === r.orcid &&
           o.source !== "infoed_biosketch_name" &&
           o.source !== "orcid_name" &&
+          // An iD printed on unreviewed publications is a lead, not a second witness.
+          o.source !== "authorship_byline" &&
           !(isRpmSource(o.source) && o.articlesRejected > 0),
       )) ||
     ((r.source === "orcid_works" || r.source === "orcid_crossref") && r.articlesAccepted >= minAccepted) ||

@@ -125,6 +125,7 @@ import {
 } from "@/etl/orcid-registry/orcid-api";
 import {
   bylineBandPapers,
+  isAuthorshipBylineOnly,
   type OrcidBylineDetail,
   type OrcidEvidenceDetail,
   type OrcidInstitutionPair,
@@ -1109,6 +1110,9 @@ export function planAutoConfirm(
   /** The scholars the ETL may confirm for: active WCM rows. Cornell Ithaca iDs are
    *  human-confirmed only (Ithaca ORCID plan, decision 3). */
   eligible: ReadonlySet<string>,
+  /** `cwid|orcid` → its `orcid_candidate` sources. A pair only the authorship_byline
+   *  source names is for a librarian to check, never for the ETL to confirm. */
+  sources?: ReadonlyMap<string, readonly string[]>,
 ): Array<{ cwid: string; orcid: string }> {
   const verified = rows.filter((r) => r.band === "email_verified");
   const perCwid = new Map<string, number>();
@@ -1126,7 +1130,8 @@ export function planAutoConfirm(
         perCwid.get(r.cwid) === 1 &&
         perOrcid.get(r.orcid) === 1 &&
         !heldIds.has(r.orcid) &&
-        eligible.has(r.cwid),
+        eligible.has(r.cwid) &&
+        !isAuthorshipBylineOnly(sources?.get(`${r.cwid}|${r.orcid}`) ?? []),
     )
     .map((r) => ({ cwid: r.cwid, orcid: r.orcid }));
 }
@@ -1766,6 +1771,7 @@ async function main(): Promise<number> {
     new Map(scholars.filter((s) => !s.deletedAt).map((s) => [s.cwid, s.orcid])),
     dismissed,
     new Set(active.filter((s) => s.campus === "wcm").map((s) => s.cwid)),
+    sources,
   );
   if (dryRun) {
     await autoConfirmStep(db.write, plan, { enabled: isEmailAutoconfirmEnabled(), dryRun });

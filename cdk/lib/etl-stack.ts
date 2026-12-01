@@ -1171,6 +1171,15 @@ export class EtlStack extends Stack {
       // hand-check passed and the staging queue (367 candidates) was reviewed.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       ITHACA_WEB_SEED_ORCID: "on",
+      // ORCID queue: etl:orcid-candidates reads reciterdb's authorship_review for iDs
+      // printed on publications waiting for review that nobody has on file and whose
+      // rows point at one person (source authorship_byline), only when this is exactly
+      // "on". WCM and Cornell Ithaca people alike. A lead for a librarian to check:
+      // never strong on its own, never bulk-confirmed, never auto-confirmed. Off, the
+      // source reads empty and the delete pass removes its rows. On in staging; off in
+      // prod until the staging queue has been reviewed.
+      // Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      ORCID_AUTHORSHIP_BYLINE: env === "prod" ? "off" : "on",
       // Research security dashboard — etl:research-security copies reciterdb's
       // watch-list screen (sensitive, per-person) into research_security_* only
       // when this is exactly "on"; otherwise the step reads and writes nothing.

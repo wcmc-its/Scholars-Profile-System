@@ -1981,7 +1981,12 @@ function NameAndSignals({ card, row: r }: { card: OrcidQueueCard; row: OrcidQueu
         {signal(
           sources.length >= 2,
           `Found by: ${foundBy(r)}`,
-          sources.length >= 2 ? sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ") : null,
+          [
+            sources.length >= 2 ? sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ") : null,
+            r.sourceNote ? `The iD is printed ${r.sourceNote}` : null,
+          ]
+            .filter(Boolean)
+            .join(". ") || null,
         )}
       </ul>
     </div>
