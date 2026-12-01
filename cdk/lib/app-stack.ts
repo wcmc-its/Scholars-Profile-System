@@ -2068,8 +2068,8 @@ export class AppStack extends Stack {
         // `coi_office` role (COI office dashboard, 2026-12). Read-only; unlocks
         // ONLY /edit/coi and its sub-views, never the scholar editor or the
         // coi-gap action routes. Same shape as research_security_viewer above.
-        //   COI_OFFICE_ENABLED -- master kill switch. On in staging, off in prod
-        //     until the role ships there.
+        //   COI_OFFICE_ENABLED -- master kill switch. Off in both envs until the
+        //     ED group below exists; then staging first, prod after.
         //   COI_OFFICE_ITEM_LEVEL -- lets the role see individual suggestions
         //     (company, paper, sentence), not just counts. Off in both envs
         //     until COI leadership signs off; superusers see them regardless.
@@ -2077,13 +2077,11 @@ export class AppStack extends Stack {
         //     confers the role.
         // All take effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         // DEPLOY ORDER: the ED group above must exist (with a valid memberURL)
-        // BEFORE `cdk deploy Sps-App-staging` ships COI_OFFICE_ENABLED=on.
-        // isCoiOffice runs on every /edit request; a missing group logs
-        // coi_office_check_failed reason=group_not_found per request, which
-        // trips RoleCheckFailed (observability-stack.ts) and pages P2 hourly.
-        // The role still fails closed. If the group is not there yet, set
-        // staging to "off" (and re-snapshot) before deploying.
-        COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "on" : "off",
+        // BEFORE COI_OFFICE_ENABLED flips to "on" in any env. isCoiOffice runs
+        // on every /edit request; a missing group logs coi_office_check_failed
+        // reason=group_not_found per request, which trips RoleCheckFailed
+        // (observability-stack.ts). The role still fails closed.
+        COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "off" : "off",
         COI_OFFICE_ITEM_LEVEL: envConfig.envName === "staging" ? "off" : "off",
         SCHOLARS_COI_OFFICE_GROUP_CN: "ITS:Library:Scholars/coi-office-role",
         // POLICY_CITATION_BADGES -- guideline and policy citation badges on
