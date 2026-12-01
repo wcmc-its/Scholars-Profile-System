@@ -279,6 +279,11 @@ export default async function EditReportsIndexPage({
             audience: "Superusers",
             rule: "Only superusers can run this report.",
           }),
+          catalogEntry(meta, 23, {
+            mode: "unit",
+            audience: "Superusers",
+            rule: "Only superusers can run this report.",
+          }),
         ]
       : []),
   ];

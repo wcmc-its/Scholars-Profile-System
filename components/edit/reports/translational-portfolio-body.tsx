@@ -55,6 +55,7 @@ import { KeepScroll, PortfolioDownloadMenu, RowWorks, RowWorksPanel, RowWorksTog
 import {
   AboutDisclosure,
   STAGE_FILL,
+  stageMark,
   StageDefinitions,
   StageKey,
   StageSwatch,
@@ -221,10 +222,10 @@ function Tile({ label, value, sub }: { label: string; value: React.ReactNode; su
 }
 
 /** A thin bar for a share (0–100), optionally with a tick at another share. */
-function ThinBar({ share, color, tick, faded }: { share: number; color: string; tick?: number; faded?: boolean }) {
+function ThinBar({ share, color, tick }: { share: number; color: string; tick?: number }) {
   return (
     <span className="bg-apollo-surface-2 relative mt-1 block h-1 rounded-sm" aria-hidden>
-      <span className={cn("block h-1 rounded-sm", faded && "opacity-35")} style={{ width: `${Math.min(100, share)}%`, background: color }} />
+      <span className="block h-1 rounded-sm" style={{ width: `${Math.min(100, share)}%`, background: color }} />
       {tick !== undefined && (
         <span className="absolute -top-1 -ml-px h-3 w-0.5 rounded-[1px] bg-[#2a2421]" style={{ left: `${Math.min(100, tick)}%` }} />
       )}
@@ -236,13 +237,14 @@ function ThinBar({ share, color, tick, faded }: { share: number; color: string; 
  * The staged shares of one row as a stacked bar (spec J2). With no stage
  * picked: stage order, labels on segments of 7% or more. With a pick: the
  * picked stages move to the left end in stage order, so every bar's pick shares
- * a baseline, and the others fade. A pick that is one unbroken run (T0 + T1)
- * gets one combined label ("T0 + T1 38%"; the number alone when `named` is
- * off); a pick that skips
- * a stage gets none, since its sum describes no part of the spectrum. The
- * label is inside the pick where it fits; where it does not, it is a white
- * flag on the pick's end, edged in the pick's colour, so it never reads as the
- * faded segment under it.
+ * a baseline, and the others take the unselected mark (`stageMark`: a neutral
+ * fill, the stage's colour along its foot; never opacity). A pick that is one
+ * unbroken run (T0 + T1) gets one combined label ("T0 + T1 38%"; the number
+ * alone when `named` is off); a pick that skips a stage gets none, since its
+ * sum describes no part of the spectrum. The label is inside the pick where it
+ * fits; where it does not, it is a white flag on the pick's end, edged in the
+ * pick's colour. With `pickLabel` off (Stage mix, whose own column carries the
+ * combined share) nothing sits over the bar: each picked segment keeps its own.
  */
 function MixBar({
   counts,
@@ -250,6 +252,7 @@ function MixBar({
   height = 28,
   labels = true,
   named = true,
+  pickLabel = true,
   minLabel = 7,
   notch,
   segment,
@@ -259,6 +262,8 @@ function MixBar({
   height?: number;
   labels?: boolean;
   named?: boolean;
+  /** The combined label over a picked run. */
+  pickLabel?: boolean;
   /** The smallest segment (in %) that carries its share as a label. */
   minLabel?: number;
   /** A reference's combined share of the picked run: marks at the bar's top and bottom edges (spec J6). */
@@ -290,8 +295,8 @@ function MixBar({
           const faded = pick.length > 0 && !pick.includes(k);
           const fill = (
             <>
-              <span className={cn("absolute inset-0", faded && "opacity-35")} style={{ background: STAGE_FILL[k].bg }} />
-              {labels && !run && !faded && ex[k] >= minLabel ? <span className="relative">{shown[k]}%</span> : null}
+              <span className="absolute inset-0" style={stageMark(k, faded)} />
+              {labels && !(run && pickLabel) && !faded && ex[k] >= minLabel ? <span className="relative">{shown[k]}%</span> : null}
             </>
           );
           return segment ? (
@@ -313,7 +318,7 @@ function MixBar({
           <span className="absolute bottom-0 block h-1.5 w-0.5 bg-[#2a2421]" />
         </span>
       )}
-      {labels && run && (
+      {labels && pickLabel && run && (
         <span
           className={cn(
             "pointer-events-none absolute top-1/2 -translate-y-1/2 text-[11.5px] leading-4 font-bold whitespace-nowrap tabular-nums",
@@ -596,6 +601,16 @@ export async function renderTranslationalPortfolioReport({
     mixActivity({ k: "trials", name: "Clinical trials", kind: "trials", view: "trials", noun: ["clinical trial", "clinical trials"], counts: data.trialStages.all, yearOf: (y) => y.trialStarts, segName: (k) => `${code(k)} (${PHASE_OF_STAGE[k]})`, base: null }),
     mixActivity({ k: "grants", name: "Grants", kind: "grants", view: "grants", noun: ["grant", "grants"], counts: data.grantStages.all, yearOf: (y) => y.grantCounts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: null }),
   ];
+  /** A row's "Selected stages" cell: "All stages" with no pick; else the picked
+   *  stages and, where they are one unbroken run, their combined share (the
+   *  figure the bar's own label carried; a pick that skips a stage has none). */
+  const selectedShare = (c: StageCounts) => {
+    if (p.stages.length === 0) return "All stages";
+    const pick = TRANSLATIONAL_STAGES.filter((k) => p.stages.includes(k));
+    if (stagedTotal(c) === 0) return "–";
+    const ex = exactStagedShares(c);
+    return isAdjacentRun(pick, TRANSLATIONAL_STAGES) ? `${selectionLabel(pick)} ${Math.round(pick.reduce((t, k) => t + ex[k], 0))}%` : selectionLabel(pick);
+  };
   /** One row of Stage mix: the activity (`y` null) or one of its years. */
   const mixRow = (a: MixActivity, y: PortfolioData["byYear"][number] | null) => {
     const c = y ? a.yearOf(y) : a.counts;
@@ -646,7 +661,7 @@ export async function renderTranslationalPortfolioReport({
       <div
         key={y ? y.year : "all"}
         role="row"
-        className="grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-1 sm:grid-cols-[150px_minmax(0,1fr)_150px]"
+        className="grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-1 sm:grid-cols-[150px_minmax(0,1fr)_130px_150px]"
         data-testid={y ? `portfolio-mix-year-${a.k}-${y.year}` : undefined}
       >
         <span role="rowheader" className="text-[13px]">
@@ -664,7 +679,25 @@ export async function renderTranslationalPortfolioReport({
           ) : (
             <span className="flex items-baseline gap-2">
               <span className="font-medium">{a.name}</span>
-              <span className="text-muted-foreground text-xs tabular-nums">{n.toLocaleString()}</span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {/* The activity's tile count, every stage: the same list. */}
+                <PanelCount
+                  n={n}
+                  className=""
+                  label={`${n.toLocaleString()} ${n === 1 ? a.noun[0] : a.noun[1]}, ${yearsLabel}`}
+                  testId={`portfolio-mix-total-${a.k}`}
+                  spec={{
+                    key: `mix-${a.k}-all-total`,
+                    title: a.name,
+                    note: yearsLabel,
+                    kind: "items",
+                    n,
+                    noun: a.noun,
+                    url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [] })}&kind=${a.kind}`,
+                    link: { href: href({ view: a.view, stages: [] }, "#items"), label: `Open the ${a.noun[1]} list` },
+                  }}
+                />
+              </span>
             </span>
           )}
         </span>
@@ -674,10 +707,18 @@ export async function renderTranslationalPortfolioReport({
               {a.k === "grants" ? "Grant stages are on the way" : `No ${a.noun[1]} with a stage`}
             </span>
           ) : staged > 0 ? (
-            <MixBar counts={c} picked={p.stages} height={y ? 18 : 28} segment={segment} />
+            <MixBar counts={c} picked={p.stages} height={y ? 18 : 28} pickLabel={false} segment={segment} />
           ) : (
             <span className="text-muted-foreground text-[13px]">No {a.noun[1]} with a stage</span>
           )}
+        </span>
+        {/* The picked stages' combined share, beside the bar and never over it. */}
+        <span
+          role="cell"
+          className={cn("tabular-nums", y ? "text-apollo-ink-2 text-xs" : "text-[13px] font-medium", p.stages.length === 0 && "max-sm:hidden")}
+          data-testid={`portfolio-mix-selected-${a.k}-${y ? y.year : "all"}`}
+        >
+          {selectedShare(c)}
         </span>
         <span role="cell" className="max-sm:hidden">
           <HoverTooltip text={`${a.name}, ${when}: ${n > 0 ? pct(cov) : "none"} have a stage`}>
@@ -721,6 +762,8 @@ export async function renderTranslationalPortfolioReport({
       counts: actOf(data.all, data.grantStages.all, data.trialStages.all),
       muted: false,
       listHref: (v) => href({ view: v, stages: [] }, "#items"),
+      itemsUrl: (kind) => `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [] })}&kind=${kind}`,
+      yearsLabel,
     },
     ...(data.page.reference
       ? [
@@ -736,6 +779,9 @@ export async function renderTranslationalPortfolioReport({
             listHref: (v: "activities" | "grants" | "trials") =>
               // All of WCM lists under its own default breakdown, not this page's.
               `${basePath}?${portfolioQueryString({ ...p, units: [], insts: [], areas: [], by: defaultUnitTab({ units: [], areas: [] }), view: v, stages: [], page: 1 })}#items`,
+            // The same scope as the row's counts (`refP` in the loader): no unit, institution or area.
+            itemsUrl: (kind: PortfolioItemKind) => `${ITEMS_PATH}?${portfolioQueryString({ ...p, units: [], insts: [], areas: [], by: defaultUnitTab({ units: [], areas: [] }), stages: [], page: 1 })}&kind=${kind}`,
+            yearsLabel,
           },
         ]
       : []),
@@ -1207,10 +1253,26 @@ export async function renderTranslationalPortfolioReport({
                   Each row is 100% of its own items with a stage. Hover a segment for its count; click it for the list. Open &ldquo;By year&rdquo; to see whether a row is shifting.
                 </span>
               </div>
+              {/* The card's one legend: full stage colours whatever the filter. */}
+              <span className="text-apollo-ink-2 flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid="portfolio-mix-legend">
+                {TRANSLATIONAL_STAGES.map((k) => (
+                  <span key={k} className="inline-flex items-center gap-1.5">
+                    <StageSwatch k={k} />
+                    {k === "T0" ? "T0 Basic" : `${code(k)} (${PHASE_OF_STAGE[k]})`}
+                  </span>
+                ))}
+                {p.stages.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5" data-testid="portfolio-mix-legend-unselected">
+                    <StageSwatch k="T2" unselected />
+                    Not selected (edge keeps the stage color)
+                  </span>
+                )}
+              </span>
               <div role="table" aria-label="Stage mix" className="flex flex-col gap-1.5">
-                <div role="row" className={cn(EYEBROW, "grid grid-cols-[minmax(0,1fr)] gap-4 max-sm:hidden sm:grid-cols-[150px_minmax(0,1fr)_150px]")}>
+                <div role="row" className={cn(EYEBROW, "grid grid-cols-[minmax(0,1fr)] gap-4 max-sm:hidden sm:grid-cols-[150px_minmax(0,1fr)_130px_150px]")}>
                   <span role="columnheader">Activity</span>
                   <span role="columnheader">Share of items with a stage</span>
+                  <span role="columnheader">Selected stages</span>
                   <span role="columnheader">Stage assigned</span>
                 </div>
                 {mixActivities.map((a) => (
@@ -1222,16 +1284,6 @@ export async function renderTranslationalPortfolioReport({
                       <YearRowsToggle name={a.k} summary={a.trend ? <span data-testid={`portfolio-trend-${a.k}`}>{a.trend.text}</span> : null} defaultOpen={a.trend?.moving ?? false}>
                         {data.byYear.map((y) => mixRow(a, y))}
                       </YearRowsToggle>
-                    )}
-                    {a.k === "trials" && !a.pending && (
-                      <span className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid="portfolio-trial-legend">
-                        {TRANSLATIONAL_STAGES.filter((k) => a.counts[k] > 0).map((k) => (
-                          <span key={k} className="inline-flex items-center gap-1.5">
-                            <StageSwatch k={k} />
-                            {code(k)} ({PHASE_OF_STAGE[k]}) {stagedShares(a.counts)[k]}%
-                          </span>
-                        ))}
-                      </span>
                     )}
                   </div>
                 ))}
@@ -1407,13 +1459,9 @@ export async function renderTranslationalPortfolioReport({
                           ).map(([v, n, one, many]) => (
                             <td key={v} className="px-2.5 py-2.5 text-right tabular-nums max-[860px]:inline max-[860px]:p-0 max-[860px]:text-[13px]">
                               {n > 0 && !rowPanel ? (
-                                v === "papers" ? (
-                                  n.toLocaleString()
-                                ) : (
-                                  <Link href={listLink(v, r.href)} aria-label={`${n.toLocaleString()} ${many}, ${r.label}`} className="hover:underline">
-                                    {n.toLocaleString()}
-                                  </Link>
-                                )
+                                <Link href={listLink(v === "papers" ? "activities" : v, r.href)} aria-label={`${n.toLocaleString()} ${many}, ${r.label}`} className="hover:underline">
+                                  {n.toLocaleString()}
+                                </Link>
                               ) : n > 0 ? (
                                 <HoverTooltip text={`${r.label}: ${n.toLocaleString()} ${n === 1 ? one : many}`} body={<TipBody title={r.label} lines={[`${n.toLocaleString()} ${n === 1 ? one : many}, ${yearsLabel}`]} action="Click for the list" />}>
                                   <PanelCount
@@ -1673,6 +1721,9 @@ type RefRowProps = {
   /** All of WCM on a unit or area page: muted, under the page's own row. */
   muted: boolean;
   listHref: (v: "activities" | "grants" | "trials") => string;
+  /** The side-panel list behind a count: the row's scope, every stage. */
+  itemsUrl: (kind: PortfolioItemKind) => string;
+  yearsLabel: string;
 };
 
 /**
@@ -1690,6 +1741,8 @@ function ReferenceRow({
   counts,
   muted,
   listHref,
+  itemsUrl,
+  yearsLabel,
   stages,
   notch,
 }: Omit<RefRowProps, "key"> & {
@@ -1698,12 +1751,24 @@ function ReferenceRow({
   notch: number | undefined;
 }) {
   const cov = stageAssignedShare(counts);
-  const num = (n: number, v: "activities" | "grants" | "trials", noun: string, tail: string) => (
+  const num = (n: number, v: "activities" | "grants" | "trials", one: string, noun: string, tail: string) => (
     <td className="px-2.5 py-2.5 text-right tabular-nums max-[860px]:inline max-[860px]:p-0">
       {n > 0 ? (
-        <Link href={listHref(v)} aria-label={`${n.toLocaleString()} ${noun}, ${label}`} className="hover:underline">
-          {n.toLocaleString()}
-        </Link>
+        <PanelCount
+          n={n}
+          className=""
+          label={`${n.toLocaleString()} ${noun}, ${label}`}
+          spec={{
+            key: `ref-${muted ? "wcm" : "scope"}-${v}`,
+            title: `${label}: ${noun}`,
+            note: yearsLabel,
+            kind: "items",
+            n,
+            noun: [one, noun],
+            url: itemsUrl(v === "activities" ? "papers" : v),
+            link: { href: listHref(v), label: `Open the ${noun} list` },
+          }}
+        />
       ) : (
         <span className="text-muted-foreground">–</span>
       )}
@@ -1723,9 +1788,9 @@ function ReferenceRow({
         <span className={cn("block", muted ? "font-medium" : "text-foreground")}>{label}</span>
         {note && <span className="text-muted-foreground block text-xs font-normal">{note}</span>}
       </th>
-      {num(pubs, "activities", "publications", " publications · ")}
-      {num(grants, "grants", "grants", " grants · ")}
-      {num(trials, "trials", "clinical trials", " trials")}
+      {num(pubs, "activities", "publication", "publications", " publications · ")}
+      {num(grants, "grants", "grant", "grants", " grants · ")}
+      {num(trials, "trials", "clinical trial", "clinical trials", " trials")}
       <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:px-0 max-[860px]:pt-2 max-[860px]:pb-1">
         {stagedTotal(counts) > 0 ? (
           // The scope's own row carries its notch's share as its label; all of WCM is marked against it.
@@ -1754,7 +1819,7 @@ function WorkItem({ w }: { w: RecentWork }) {
     <li className="border-apollo-border grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1.5 border-t py-3 md:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0">
         <PaperTitle pmid={w.pmid} title={w.title.trim().replace(/\.+$/, "")} className="text-sm leading-[1.4] font-medium" />
-        <PaperAreas areas={w.areas ?? []} className="mt-1 block truncate" />
+        <PaperAreas areas={w.areas ?? []} className="mt-1 block truncate has-[[aria-expanded=true]]:whitespace-normal" />
       </div>
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -1886,15 +1951,15 @@ function ScholarRow({
           className="flex h-2 gap-[3px]"
         >
           {TRANSLATIONAL_STAGES.filter((k) => s.counts[k] > 0).map((k) => {
-            const faded = hasSel && !stages.includes(k) && "opacity-35";
+            const mark = stageMark(k, hasSel && !stages.includes(k));
             const tipLine = `${stageName(k)}: ${s.counts[k].toLocaleString()} of ${countsIn(s.counts, TRANSLATIONAL_STAGES).toLocaleString()} staged publications`;
             return portfolioHref ? (
               // The segment repeats the count below it: out of the tab order, hidden from readers.
               <HoverTooltip key={k} text={`${s.name}, ${tipLine}`} body={tip("Click for the list", tipLine)} triggerClassName="block h-full min-w-1" triggerStyle={{ flex: ex[k] }}>
-                <PanelCount n={s.counts[k]} display="" spec={{ ...stageSpec(k), key: `${stageSpec(k).key}-bar` }} tabIndex={-1} aria-hidden className={cn("block h-full w-full rounded", faded)} style={{ background: STAGE_FILL[k].bg }} />
+                <PanelCount n={s.counts[k]} display="" spec={{ ...stageSpec(k), key: `${stageSpec(k).key}-bar` }} tabIndex={-1} aria-hidden className="block h-full w-full rounded" style={mark} />
               </HoverTooltip>
             ) : (
-              <span key={k} className={cn("block h-full min-w-1 rounded", faded)} style={{ flex: ex[k], background: STAGE_FILL[k].bg }} />
+              <span key={k} className="block h-full min-w-1 rounded" style={{ flex: ex[k], ...mark }} />
             );
           })}
         </span>

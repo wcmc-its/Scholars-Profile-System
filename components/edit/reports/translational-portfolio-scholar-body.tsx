@@ -41,7 +41,7 @@ import {
 import {
   AboutDisclosure,
   NoStageTag,
-  STAGE_FILL,
+  stageMark,
   StageDefinitions,
   StageKey,
   StageSwatch,
@@ -110,8 +110,6 @@ import { cn } from "@/lib/utils";
 const H2 = "text-xl font-semibold";
 const EYEBROW = "text-muted-foreground text-xs font-medium tracking-[0.05em] uppercase";
 const LINK = "text-apollo-slate hover:underline";
-/** A paper with no stage: an outlined, neutral square or tag. */
-const NO_STAGE_EDGE = "#b8afa6";
 const SQUARE = 14;
 /** Research areas shown before "Show N more areas" (spec K6). */
 const AREAS_SHOWN = 5;
@@ -201,19 +199,7 @@ export function ScholarPortfolioHeader({
 /** One square per paper, coloured by stage (No stage outlined); `faded` when
  *  the stage key has other stages selected. */
 function Square({ k, faded = false }: { k: StageBucket; faded?: boolean }) {
-  const bg = k === "none" ? "#ffffff" : STAGE_FILL[k].bg;
-  const edge = k === "none" ? NO_STAGE_EDGE : bg;
-  return (
-    <span
-      className={cn("block shrink-0 rounded-[3px]", faded && "opacity-20")}
-      style={{
-        width: SQUARE,
-        height: SQUARE,
-        background: bg,
-        boxShadow: `inset 0 0 0 1px ${edge}`,
-      }}
-    />
-  );
+  return <span className="block shrink-0 rounded-[3px]" style={{ width: SQUARE, height: SQUARE, ...stageMark(k, faded) }} />;
 }
 
 const ariaCounts = (c: StageCounts) => STAGE_BUCKETS.map((k) => `${code(k)} ${c[k]}`).join(", ");
@@ -312,12 +298,7 @@ export async function ScholarPortfolioBody({
             {STAGE_BUCKETS.filter((k) => a.counts[k] > 0).map((k) => (
               <span
                 key={k}
-                className={cn(dim(k) && "opacity-20")}
-                style={{
-                  flexGrow: a.counts[k],
-                  background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
-                  boxShadow: k === "none" ? `inset 0 0 0 1px ${NO_STAGE_EDGE}` : undefined,
-                }}
+                style={{ flexGrow: a.counts[k], ...stageMark(k, dim(k)) }}
               />
             ))}
           </span>
@@ -541,12 +522,7 @@ export async function ScholarPortfolioBody({
                 {STAGE_BUCKETS.filter((k) => counts[k] > 0).map((k) => (
                   <span
                     key={k}
-                    className={cn(dim(k) && "opacity-20")}
-                    style={{
-                      flexGrow: counts[k],
-                      background: k === "none" ? "#ffffff" : STAGE_FILL[k].bg,
-                      boxShadow: k === "none" ? `inset 0 0 0 1px ${NO_STAGE_EDGE}` : undefined,
-                    }}
+                    style={{ flexGrow: counts[k], ...stageMark(k, dim(k)) }}
                   />
                 ))}
               </span>

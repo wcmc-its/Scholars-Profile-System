@@ -345,3 +345,24 @@ export function YearRowsToggle({
     </>
   );
 }
+
+/** A paper's areas past the first few (`PaperAreas`): "+N more" shows them in the line, "less" folds them. */
+export function MoreAreas({ names, children }: { names: string[]; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {open && children}
+      {" · "}
+      <button
+        type="button"
+        className="whitespace-nowrap hover:underline"
+        aria-expanded={open}
+        aria-label={open ? "Show fewer research areas" : `${names.length} more research ${names.length === 1 ? "area" : "areas"}: ${names.join(" · ")}`}
+        onClick={() => setOpen(!open)}
+        data-testid="paper-areas-more"
+      >
+        {open ? "less" : `+${names.length} more`}
+      </button>
+    </>
+  );
+}
