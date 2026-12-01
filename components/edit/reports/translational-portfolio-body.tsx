@@ -679,7 +679,25 @@ export async function renderTranslationalPortfolioReport({
           ) : (
             <span className="flex items-baseline gap-2">
               <span className="font-medium">{a.name}</span>
-              <span className="text-muted-foreground text-xs tabular-nums">{n.toLocaleString()}</span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {/* The activity's tile count, every stage: the same list. */}
+                <PanelCount
+                  n={n}
+                  className=""
+                  label={`${n.toLocaleString()} ${n === 1 ? a.noun[0] : a.noun[1]}, ${yearsLabel}`}
+                  testId={`portfolio-mix-total-${a.k}`}
+                  spec={{
+                    key: `mix-${a.k}-all-total`,
+                    title: a.name,
+                    note: yearsLabel,
+                    kind: "items",
+                    n,
+                    noun: a.noun,
+                    url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [] })}&kind=${a.kind}`,
+                    link: { href: href({ view: a.view, stages: [] }, "#items"), label: `Open the ${a.noun[1]} list` },
+                  }}
+                />
+              </span>
             </span>
           )}
         </span>
@@ -744,6 +762,8 @@ export async function renderTranslationalPortfolioReport({
       counts: actOf(data.all, data.grantStages.all, data.trialStages.all),
       muted: false,
       listHref: (v) => href({ view: v, stages: [] }, "#items"),
+      itemsUrl: (kind) => `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [] })}&kind=${kind}`,
+      yearsLabel,
     },
     ...(data.page.reference
       ? [
@@ -759,6 +779,9 @@ export async function renderTranslationalPortfolioReport({
             listHref: (v: "activities" | "grants" | "trials") =>
               // All of WCM lists under its own default breakdown, not this page's.
               `${basePath}?${portfolioQueryString({ ...p, units: [], insts: [], areas: [], by: defaultUnitTab({ units: [], areas: [] }), view: v, stages: [], page: 1 })}#items`,
+            // The same scope as the row's counts (`refP` in the loader): no unit, institution or area.
+            itemsUrl: (kind: PortfolioItemKind) => `${ITEMS_PATH}?${portfolioQueryString({ ...p, units: [], insts: [], areas: [], by: defaultUnitTab({ units: [], areas: [] }), stages: [], page: 1 })}&kind=${kind}`,
+            yearsLabel,
           },
         ]
       : []),
@@ -1436,13 +1459,9 @@ export async function renderTranslationalPortfolioReport({
                           ).map(([v, n, one, many]) => (
                             <td key={v} className="px-2.5 py-2.5 text-right tabular-nums max-[860px]:inline max-[860px]:p-0 max-[860px]:text-[13px]">
                               {n > 0 && !rowPanel ? (
-                                v === "papers" ? (
-                                  n.toLocaleString()
-                                ) : (
-                                  <Link href={listLink(v, r.href)} aria-label={`${n.toLocaleString()} ${many}, ${r.label}`} className="hover:underline">
-                                    {n.toLocaleString()}
-                                  </Link>
-                                )
+                                <Link href={listLink(v === "papers" ? "activities" : v, r.href)} aria-label={`${n.toLocaleString()} ${many}, ${r.label}`} className="hover:underline">
+                                  {n.toLocaleString()}
+                                </Link>
                               ) : n > 0 ? (
                                 <HoverTooltip text={`${r.label}: ${n.toLocaleString()} ${n === 1 ? one : many}`} body={<TipBody title={r.label} lines={[`${n.toLocaleString()} ${n === 1 ? one : many}, ${yearsLabel}`]} action="Click for the list" />}>
                                   <PanelCount
@@ -1702,6 +1721,9 @@ type RefRowProps = {
   /** All of WCM on a unit or area page: muted, under the page's own row. */
   muted: boolean;
   listHref: (v: "activities" | "grants" | "trials") => string;
+  /** The side-panel list behind a count: the row's scope, every stage. */
+  itemsUrl: (kind: PortfolioItemKind) => string;
+  yearsLabel: string;
 };
 
 /**
@@ -1719,6 +1741,8 @@ function ReferenceRow({
   counts,
   muted,
   listHref,
+  itemsUrl,
+  yearsLabel,
   stages,
   notch,
 }: Omit<RefRowProps, "key"> & {
@@ -1727,12 +1751,24 @@ function ReferenceRow({
   notch: number | undefined;
 }) {
   const cov = stageAssignedShare(counts);
-  const num = (n: number, v: "activities" | "grants" | "trials", noun: string, tail: string) => (
+  const num = (n: number, v: "activities" | "grants" | "trials", one: string, noun: string, tail: string) => (
     <td className="px-2.5 py-2.5 text-right tabular-nums max-[860px]:inline max-[860px]:p-0">
       {n > 0 ? (
-        <Link href={listHref(v)} aria-label={`${n.toLocaleString()} ${noun}, ${label}`} className="hover:underline">
-          {n.toLocaleString()}
-        </Link>
+        <PanelCount
+          n={n}
+          className=""
+          label={`${n.toLocaleString()} ${noun}, ${label}`}
+          spec={{
+            key: `ref-${muted ? "wcm" : "scope"}-${v}`,
+            title: `${label}: ${noun}`,
+            note: yearsLabel,
+            kind: "items",
+            n,
+            noun: [one, noun],
+            url: itemsUrl(v === "activities" ? "papers" : v),
+            link: { href: listHref(v), label: `Open the ${noun} list` },
+          }}
+        />
       ) : (
         <span className="text-muted-foreground">–</span>
       )}
@@ -1752,9 +1788,9 @@ function ReferenceRow({
         <span className={cn("block", muted ? "font-medium" : "text-foreground")}>{label}</span>
         {note && <span className="text-muted-foreground block text-xs font-normal">{note}</span>}
       </th>
-      {num(pubs, "activities", "publications", " publications · ")}
-      {num(grants, "grants", "grants", " grants · ")}
-      {num(trials, "trials", "clinical trials", " trials")}
+      {num(pubs, "activities", "publication", "publications", " publications · ")}
+      {num(grants, "grants", "grant", "grants", " grants · ")}
+      {num(trials, "trials", "clinical trial", "clinical trials", " trials")}
       <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:px-0 max-[860px]:pt-2 max-[860px]:pb-1">
         {stagedTotal(counts) > 0 ? (
           // The scope's own row carries its notch's share as its label; all of WCM is marked against it.
@@ -1783,7 +1819,7 @@ function WorkItem({ w }: { w: RecentWork }) {
     <li className="border-apollo-border grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1.5 border-t py-3 md:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0">
         <PaperTitle pmid={w.pmid} title={w.title.trim().replace(/\.+$/, "")} className="text-sm leading-[1.4] font-medium" />
-        <PaperAreas areas={w.areas ?? []} className="mt-1 block truncate" />
+        <PaperAreas areas={w.areas ?? []} className="mt-1 block truncate has-[[aria-expanded=true]]:whitespace-normal" />
       </div>
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">

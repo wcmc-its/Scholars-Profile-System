@@ -36,6 +36,7 @@ vi.mock("@/lib/edit/downstream-reach-entry", () => ({ loadPortfolioReachTile: h.
 vi.mock("@/lib/edit/bibliometrics-access", () => ({ loadBibliometricsAccess: h.access }));
 
 import { renderTranslationalPortfolioReport } from "@/components/edit/reports/translational-portfolio-body";
+import { PaperAreas } from "@/components/edit/reports/translational-portfolio-parts";
 import type { PortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
 import type { AdminReportProps } from "@/lib/edit/report-registry";
 import { parsePortfolioParams, type PortfolioData } from "@/lib/edit/translational-portfolio-report";
@@ -605,12 +606,44 @@ describe("report 26's grants and clinical trials", () => {
     }
   });
 
+  it("opens an activity's Stage mix row count in the side panel: every stage, as the tile lists", async () => {
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 1, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = await page({ ...SP, stage: "T0" });
+      const count = within(container).getByTestId("portfolio-mix-total-pubs");
+      expect(count.tagName).toBe("BUTTON");
+      expect(count.textContent).toBe("125");
+      fireEvent.click(count);
+      const panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("Publications");
+      expect(within(panel).getByTestId("bibliometrics-panel-count").textContent).toBe("125 publications");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&kind=papers&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=activities#items`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows a paper's further areas in the line from a +N more button, named in its accessible name", () => {
+    const { getByTestId } = render(<PaperAreas areas={[1, 2, 3, 4, 5].map((i) => ({ id: `a${i}`, label: `Area ${i}` }))} />);
+    const more = getByTestId("paper-areas-more");
+    expect(more.tagName).toBe("BUTTON");
+    expect(more.getAttribute("aria-label")).toBe("2 more research areas: Area 4 · Area 5");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(getByTestId("paper-areas").textContent).toBe("Area 1 · Area 2 · Area 3 · Area 4 · Area 5 · less");
+    expect(getByTestId("paper-areas-more").getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("links each table count to its list", async () => {
     h.portfolio.mockResolvedValue({ ...DATA, table: [row("N9", { grants: 4, trials: 0 })] });
     const { container } = await page();
     // Under a page unit a row's query string drops it, so its counts keep the list-tab link.
     const unitTable = within(container).getByTestId("portfolio-table");
     expect(within(unitTable).getByRole("link", { name: "4 grants, Area N9" }).getAttribute("href")).toBe(`${BASE}?area=N9&view=grants#items`);
+    expect(within(unitTable).getByRole("link", { name: "200 publications, Area N9" }).getAttribute("href")).toBe(`${BASE}?area=N9&view=activities#items`);
     cleanup();
     const wcm = (await page({ from: "2020", to: "2021" })).container;
     const table = within(wcm).getByTestId("portfolio-table");
@@ -906,7 +939,25 @@ describe("report 26's page states (spec M)", () => {
     expect(within(c).getByTestId("portfolio-ref-scope").textContent).toContain("Department of Examples");
     const wcm = within(c).getByTestId("portfolio-ref-wcm");
     expect(wcm.textContent).toContain("All of WCMFor comparison");
-    expect(within(wcm).getByRole("link", { name: "250 publications, All of WCM" }).getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&view=activities#items`);
+    // Both pinned rows' counts open their lists in the side panel, the list tab as the panel's link.
+    const fetchMock = vi.fn(async (_u: string) => ({ ok: true, json: async () => ({ rows: [], total: 1, pageSize: 25 }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      fireEvent.click(within(wcm).getByRole("button", { name: "250 publications, All of WCM" }));
+      let panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("All of WCM: publications");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/edit/reports/translational-portfolio/items?from=2020&to=2021&kind=papers&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?from=2020&to=2021&view=activities#items`);
+      fireEvent.click(within(within(c).getByTestId("portfolio-ref-scope")).getByRole("button", { name: "12 grants, Department of Examples" }));
+      panel = within(document.body).getByTestId("bibliometrics-panel");
+      expect(panel.querySelector("h2")!.textContent).toBe("Department of Examples: grants");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock.mock.calls[1][0]).toBe("/api/edit/reports/translational-portfolio/items?unit=dept%3AN1&from=2020&to=2021&kind=grants&page=1");
+      expect(within(panel).getByTestId("bibliometrics-panel-link").getAttribute("href")).toBe(`${BASE}?unit=dept%3AN1&from=2020&to=2021&view=grants#items`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     const tabs = within(c).getByRole("navigation", { name: "Break down by" });
     expect(within(tabs).getByText("Departments").getAttribute("aria-disabled")).toBe("true");
     expect(within(tabs).getByRole("link", { name: "Divisions" }).getAttribute("aria-current")).toBe("page");

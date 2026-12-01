@@ -17,6 +17,7 @@
  */
 import Link from "next/link";
 
+import { MoreAreas } from "@/components/edit/reports/translational-portfolio-client";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import {
   isAdjacentRun,
@@ -301,37 +302,30 @@ const PAPER_AREAS_SHOWN = 3;
  * A paper's research areas on its row: the areas the page is filtered to
  * first and emphasised, then the paper's strongest (the caller passes them
  * highest score first) up to `PAPER_AREAS_SHOWN` in all; the rest fold into
- * "+N more", named in its tooltip. An area with an `href` narrows to it.
+ * "+N more", a button that names them and shows them in the line. An area
+ * with an `href` narrows to it.
  */
 export function PaperAreas({ areas, className }: { areas: { id: string; label: string; href?: string; picked?: boolean }[]; className?: string }) {
   if (areas.length === 0) return null;
   const picked = areas.filter((a) => a.picked);
   const shown = [...picked, ...areas.filter((a) => !a.picked).slice(0, Math.max(0, PAPER_AREAS_SHOWN - picked.length))];
   const rest = areas.filter((a) => !shown.includes(a));
+  const item = (a: (typeof areas)[number], sep: boolean) => (
+    <span key={a.id}>
+      {sep && " · "}
+      {a.href ? (
+        <Link href={a.href} aria-label={`${a.label}. Show only this area.`} className={cn("hover:underline", a.picked && "text-foreground font-medium")}>
+          {a.label}
+        </Link>
+      ) : (
+        <span className={cn(a.picked && "text-foreground font-medium")}>{a.label}</span>
+      )}
+    </span>
+  );
   return (
     <span className={cn("text-muted-foreground text-xs", className)} data-testid="paper-areas">
-      {shown.map((a, i) => (
-        <span key={a.id}>
-          {i > 0 && " · "}
-          {a.href ? (
-            <Link href={a.href} aria-label={`${a.label}. Show only this area.`} className={cn("hover:underline", a.picked && "text-foreground font-medium")}>
-              {a.label}
-            </Link>
-          ) : (
-            <span className={cn(a.picked && "text-foreground font-medium")}>{a.label}</span>
-          )}
-        </span>
-      ))}
-      {rest.length > 0 && (
-        <>
-          {" · "}
-          <HoverTooltip text={rest.map((a) => a.label).join(" · ")} wide>
-            <span tabIndex={0} className="whitespace-nowrap" data-testid="paper-areas-more">
-              +{rest.length} more
-            </span>
-          </HoverTooltip>
-        </>
-      )}
+      {shown.map((a, i) => item(a, i > 0))}
+      {rest.length > 0 && <MoreAreas names={rest.map((a) => a.label)}>{rest.map((a) => item(a, true))}</MoreAreas>}
     </span>
   );
 }
