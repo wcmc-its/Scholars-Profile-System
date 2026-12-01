@@ -94,7 +94,15 @@ export interface GapCandidate {
   attributionReason: string;
   entityScore: number;
   category: Category;
+  /** `opts.canonicalize(entity)` — the canonical sponsor short name (e.g. the one
+   *  key a parent and its subsidiary share), or null when no canonicalizer was
+   *  injected or the entity isn't in the canonical lookup. Persisted as the COI
+   *  office dashboard's company rollup key. */
+  canonicalEntity: string | null;
+  /** The disclosed entity closest to this one ("" when nothing scored > 0). */
   nearestDisclosed: string;
+  /** Fuzzy score of `nearestDisclosed` (1 = exact or canonical match). Below the
+   *  near-disclosed threshold for every surfaced (High/Medium) candidate. */
   nearestScore: number;
   failureModeGuess: string;
   tierReason: string;
@@ -165,7 +173,10 @@ export interface StatementResult {
   isNegation: boolean;
 }
 
-const DEFAULT_NEAR_DISCLOSED = 0.6;
+/** Fuzzy score at/above which an extracted entity counts as already disclosed.
+ *  Exported so the ETL's resolution-cause check (`lib/coi-gap/lifecycle`) uses
+ *  the same bar that suppresses a candidate in the first place. */
+export const DEFAULT_NEAR_DISCLOSED = 0.6;
 
 // --------------------------- negation / segmentation ---------------------------
 
@@ -1185,6 +1196,7 @@ export function analyzeStatement(
       if (scholar.surname && fuzzyScore(e.raw, scholar.surname) >= 0.8) continue;
       const norm = normalizeEntity(e.raw);
       if (!norm || norm.replace(/\s/g, "").length < 3) continue;
+      const canonicalEntity = opts.canonicalize ? opts.canonicalize(e.raw) : null;
 
       // Junk-word suppression: a bare boilerplate word ("All", "Various",
       // "Travel") is never a COI organization. Person-name suppression on SHAPE
@@ -1206,6 +1218,7 @@ export function analyzeStatement(
           attributionReason: unit.attribution.reason,
           entityScore: e.score,
           category: e.cat,
+          canonicalEntity,
           nearestDisclosed: nd0.entity,
           nearestScore: nd0.score,
           failureModeGuess: "junk-token",
@@ -1243,6 +1256,7 @@ export function analyzeStatement(
           attributionReason: unit.attribution.reason,
           entityScore: e.score,
           category: e.cat,
+          canonicalEntity,
           nearestDisclosed: ndR.entity,
           nearestScore: ndR.score,
           failureModeGuess: "co-author",
@@ -1282,6 +1296,7 @@ export function analyzeStatement(
         attributionReason: unit.attribution.reason,
         entityScore: e.score,
         category: e.cat,
+        canonicalEntity,
         nearestDisclosed: nd.entity,
         nearestScore: nd.score,
         failureModeGuess: failureModeGuess({

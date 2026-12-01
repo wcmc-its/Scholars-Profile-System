@@ -3,7 +3,13 @@
  * COI-gap candidates incremental, disavow-able, and self-healing.
  */
 import { describe, expect, it } from "vitest";
-import { reconcileCandidates, type ExistingGap, type FreshGap } from "@/lib/coi-gap/lifecycle";
+import {
+  isResolvedByDisclosure,
+  openedAtFor,
+  reconcileCandidates,
+  type ExistingGap,
+  type FreshGap,
+} from "@/lib/coi-gap/lifecycle";
 
 function fresh(pmid: string, entity: string, tier: "High" | "Medium" = "High"): FreshGap {
   return {
@@ -17,6 +23,9 @@ function fresh(pmid: string, entity: string, tier: "High" | "Medium" = "High"): 
     sourceSentence: `... ${entity} ...`,
     subjectType: "self",
     subjectMention: "Dr Smith",
+    canonicalEntity: null,
+    nearestDisclosedEntity: null,
+    nearestDisclosedScore: null,
   };
 }
 function existing(pmid: string, entity: string, status: ExistingGap["status"]): ExistingGap {
@@ -47,7 +56,7 @@ describe("reconcileCandidates", () => {
   it("resolves a gap that disappeared (scholar disclosed it)", () => {
     const r = reconcileCandidates([existing("1", "pfizer", "new")], []);
     expect(r.upserts).toHaveLength(0);
-    expect(r.resolve).toEqual([{ pmid: "1", normalizedEntity: "pfizer" }]);
+    expect(r.resolve).toEqual([{ pmid: "1", normalizedEntity: "pfizer", resolvedByDisclosure: false }]);
   });
 
   it("does NOT resolve a dismissed gap that disappeared (leaves it dismissed)", () => {
@@ -74,6 +83,77 @@ describe("reconcileCandidates", () => {
     expect(byEntity["pfizer"].status).toBe("dismissed");
     expect(byEntity["gilead"].status).toBe("new");
     expect(byEntity["novartis"]).toMatchObject({ status: "new", isNew: true });
-    expect(r.resolve).toEqual([{ pmid: "2", normalizedEntity: "merck" }]);
+    expect(r.resolve).toEqual([{ pmid: "2", normalizedEntity: "merck", resolvedByDisclosure: false }]);
+  });
+});
+
+// Synthetic entities only (public repo): no real companies.
+describe("opened_at (openedAtFor)", () => {
+  const now = new Date("2026-12-01T12:00:00Z");
+
+  it("stamps opened_at on a brand-new gap", () => {
+    const r = reconcileCandidates([], [fresh("1", "acmeco")]);
+    expect(r.upserts[0]).toMatchObject({ isNew: true, reopened: false });
+    expect(openedAtFor(r.upserts[0], now)).toEqual(now);
+  });
+
+  it("resets opened_at when a resolved gap reopens to new", () => {
+    const r = reconcileCandidates([existing("1", "acmeco", "resolved")], [fresh("1", "acmeco")]);
+    expect(r.upserts[0]).toMatchObject({ status: "new", isNew: false, reopened: true });
+    expect(openedAtFor(r.upserts[0], now)).toEqual(now);
+  });
+
+  it("leaves opened_at alone for a gap that stays new, acknowledged or dismissed", () => {
+    for (const status of ["new", "acknowledged", "dismissed"] as const) {
+      const r = reconcileCandidates([existing("1", "acmeco", status)], [fresh("1", "acmeco")]);
+      expect(r.upserts[0].reopened).toBe(false);
+      expect(openedAtFor(r.upserts[0], now)).toBeUndefined();
+    }
+  });
+});
+
+describe("resolved_by_disclosure", () => {
+  const withEntity = (entity: string, status: ExistingGap["status"] = "new"): ExistingGap => ({
+    pmid: "1",
+    normalizedEntity: entity.toLowerCase(),
+    entity,
+    status,
+  });
+
+  it("is true when the vanished gap's entity now matches a disclosure", () => {
+    const r = reconcileCandidates([withEntity("Zentrova Therapeutics")], [], {
+      disclosed: ["Zentrova Therapeutics Inc."],
+    });
+    expect(r.resolve).toEqual([{ pmid: "1", normalizedEntity: "zentrova therapeutics", resolvedByDisclosure: true }]);
+  });
+
+  it("is false when the gap vanished but nothing matching was disclosed", () => {
+    const r = reconcileCandidates([withEntity("Zentrova Therapeutics", "acknowledged")], [], {
+      disclosed: ["Quillmark Devices"],
+    });
+    expect(r.resolve[0].resolvedByDisclosure).toBe(false);
+  });
+
+  it("is false when no disclosure context is passed", () => {
+    const r = reconcileCandidates([withEntity("Zentrova Therapeutics")], []);
+    expect(r.resolve[0].resolvedByDisclosure).toBe(false);
+  });
+
+  it("counts a canonical-name match as disclosed", () => {
+    const canonicalize = (s: string) => (/zentrova|halvex/i.test(s) ? "ZentrovaGroup" : null);
+    expect(isResolvedByDisclosure("Halvex Bio", { disclosed: ["Zentrova Therapeutics"], canonicalize })).toBe(true);
+    expect(isResolvedByDisclosure("Halvex Bio", { disclosed: ["Zentrova Therapeutics"] })).toBe(false);
+  });
+
+  it("uses the near-disclosed threshold (0.6 by default, overridable)", () => {
+    // Token overlap 1 of 2 → containment 0.5 * 0.95 = 0.475, below 0.6.
+    expect(isResolvedByDisclosure("Zentrova Labs", { disclosed: ["Zentrova Robotics"] })).toBe(false);
+    expect(
+      isResolvedByDisclosure("Zentrova Labs", { disclosed: ["Zentrova Robotics"], nearDisclosedThreshold: 0.4 }),
+    ).toBe(true);
+  });
+
+  it("is false with an empty disclosed set", () => {
+    expect(isResolvedByDisclosure("Zentrova Therapeutics", { disclosed: [] })).toBe(false);
   });
 });

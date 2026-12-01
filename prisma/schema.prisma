@@ -4214,9 +4214,29 @@ model CoiGapCandidate {
   /// or null when the subject is unknown. Display fidelity for the mark; never a
   /// model verdict.
   subjectMention   String?   @map("subject_mention") @db.VarChar(128)
+  /// COI office dashboard — `canonicalizeSponsor(entity)`, the company rollup key
+  /// (one key across a parent and its subsidiaries). Null when the entity isn't in
+  /// the canonical sponsor lookup, and on rows not yet touched by a recompute.
+  canonicalEntity  String?   @map("canonical_entity") @db.VarChar(512)
+  /// COI office dashboard — the scholar's disclosed entity closest to this one and
+  /// its fuzzy score (below the near-disclosed threshold, else no candidate). Shows
+  /// why the suggestion counts as undisclosed. Null when nothing scored above 0.
+  nearestDisclosedEntity String?  @map("nearest_disclosed_entity") @db.VarChar(512)
+  nearestDisclosedScore  Decimal? @map("nearest_disclosed_score") @db.Decimal(4, 3)
+  /// COI office dashboard — when the row last became `new`: set on insert and
+  /// reset when a resolved row reopens. True open age; `firstSeenAt` is unchanged.
+  openedAt         DateTime? @map("opened_at")
+  /// COI office dashboard — set when the recompute closes the row as `resolved`:
+  /// true when the entity now matches one of the scholar's disclosures (they
+  /// disclosed it), false when it closed for another reason (statement or
+  /// authorship gone). Null while open and cleared on reopen.
+  resolvedByDisclosure Boolean? @map("resolved_by_disclosure")
 
   @@unique([cwid, pmid, normalizedEntity], name: "cwid_pmid_entity")
   @@index([cwid, status])
+  @@index([status, tier])
+  @@index([canonicalEntity])
+  @@index([status, openedAt])
   @@map("coi_gap_candidate")
 }
 

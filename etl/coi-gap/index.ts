@@ -22,10 +22,15 @@
  * Usage:
  *   npm run etl:coi-gap            # incremental since last successful run
  *   npm run etl:coi-gap -- --full  # recompute all scholars
+ *
+ * `--full` is also the backfill for columns added to existing rows (e.g. the
+ * COI office dashboard fields: canonical_entity, nearest_disclosed_*), since
+ * every surviving gap is re-upserted.
  */
 import { db, disconnect } from "../../lib/db";
-import { computeScholarGaps } from "@/lib/coi-gap/compute";
-import { reconcileCandidates, type CandidateStatus, type ExistingGap } from "@/lib/coi-gap/lifecycle";
+import { computeScholarState } from "@/lib/coi-gap/compute";
+import { openedAtFor, reconcileCandidates, type CandidateStatus, type ExistingGap } from "@/lib/coi-gap/lifecycle";
+import { canonicalizeSponsor } from "@/lib/sponsor-canonicalize";
 
 const FULL = process.argv.slice(2).includes("--full");
 const IN_BATCH = 1000;
@@ -124,19 +129,28 @@ async function main() {
     const CONCURRENCY = 10;
 
     async function processScholar(cwid: string): Promise<void> {
-      const fresh = await computeScholarGaps(cwid);
+      const { gaps: fresh, disclosed } = await computeScholarState(cwid);
       const existingRows = await db.write.coiGapCandidate.findMany({
         where: { cwid },
-        select: { pmid: true, normalizedEntity: true, status: true },
+        select: { pmid: true, normalizedEntity: true, entity: true, status: true },
       });
       const existing: ExistingGap[] = existingRows.map((e) => ({
         pmid: e.pmid,
         normalizedEntity: e.normalizedEntity,
+        entity: e.entity,
         status: e.status as CandidateStatus,
       }));
-      const { upserts, resolve } = reconcileCandidates(existing, fresh);
+      // The disclosed set + canonicalizer decide each resolved gap's cause
+      // (resolved_by_disclosure), at the same threshold the pipeline suppresses on.
+      const { upserts, resolve } = reconcileCandidates(existing, fresh, {
+        disclosed,
+        canonicalize: canonicalizeSponsor,
+      });
 
       for (const u of upserts) {
+        const now = new Date();
+        // Set on insert and on a resolved → new reopen; otherwise untouched.
+        const openedAt = openedAtFor(u, now);
         await db.write.coiGapCandidate.upsert({
           where: { cwid_pmid_entity: { cwid, pmid: u.pmid, normalizedEntity: u.normalizedEntity } },
           create: {
@@ -153,6 +167,11 @@ async function main() {
             // #1112 — per-mention subject attribution (self/coauthor/unknown + token).
             subjectType: u.subjectType,
             subjectMention: u.subjectMention,
+            // COI office dashboard fields.
+            canonicalEntity: u.canonicalEntity,
+            nearestDisclosedEntity: u.nearestDisclosedEntity,
+            nearestDisclosedScore: u.nearestDisclosedScore,
+            openedAt: openedAt ?? null,
           },
           update: {
             entity: u.entity,
@@ -166,7 +185,16 @@ async function main() {
             // once the byline is available) corrects an earlier "unknown".
             subjectType: u.subjectType,
             subjectMention: u.subjectMention,
-            lastSeenAt: new Date(),
+            // COI office dashboard fields, refreshed each recompute (the disclosed
+            // set can move the nearest match). firstSeenAt is never touched here.
+            canonicalEntity: u.canonicalEntity,
+            nearestDisclosedEntity: u.nearestDisclosedEntity,
+            nearestDisclosedScore: u.nearestDisclosedScore,
+            lastSeenAt: now,
+            // A reopened gap is open again from now, and its previous resolution
+            // cause no longer describes it.
+            ...(openedAt ? { openedAt } : {}),
+            ...(u.reopened ? { resolvedByDisclosure: null } : {}),
             // #988 — a reopened (resolved → new) gap must shed the prior review's
             // feedbackReason/reviewedAt so an active "new" row never carries a stale
             // reason (the audit `beforeValues` would otherwise report one). Only
@@ -177,14 +205,18 @@ async function main() {
         });
       }
 
-      if (resolve.length > 0) {
+      // Close disappeared gaps, split by resolution cause so each group is one
+      // updateMany (true = the scholar now discloses the entity).
+      for (const byDisclosure of [true, false]) {
+        const group = resolve.filter((r) => r.resolvedByDisclosure === byDisclosure);
+        if (group.length === 0) continue;
         await db.write.coiGapCandidate.updateMany({
           where: {
             cwid,
             status: { in: ["new", "acknowledged"] },
-            OR: resolve.map((r) => ({ pmid: r.pmid, normalizedEntity: r.normalizedEntity })),
+            OR: group.map((r) => ({ pmid: r.pmid, normalizedEntity: r.normalizedEntity })),
           },
-          data: { status: "resolved", lastSeenAt: new Date() },
+          data: { status: "resolved", lastSeenAt: new Date(), resolvedByDisclosure: byDisclosure },
         });
       }
 

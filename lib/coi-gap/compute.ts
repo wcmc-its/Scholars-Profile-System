@@ -93,8 +93,17 @@ export async function loadCoiInputs(cwid: string): Promise<CoiInputs | null> {
 }
 
 export async function computeScholarGaps(cwid: string): Promise<FreshGap[]> {
+  return (await computeScholarState(cwid)).gaps;
+}
+
+/** A scholar's current gaps plus the disclosed set they were matched against —
+ *  the ETL needs the latter to decide why a gap that disappeared was resolved
+ *  (`isResolvedByDisclosure`). `disclosed` is empty when the scholar can't be
+ *  analyzed (unknown / no usable surname). */
+export async function computeScholarState(cwid: string): Promise<{ gaps: FreshGap[]; disclosed: string[] }> {
   const inputs = await loadCoiInputs(cwid);
-  if (!inputs || inputs.statements.length === 0) return [];
+  if (!inputs) return { gaps: [], disclosed: [] };
+  if (inputs.statements.length === 0) return { gaps: [], disclosed: inputs.disclosed };
   const { scholar: s, disclosed, statements, rosters } = inputs;
 
   const byKey = new Map<string, FreshGap>();
@@ -119,11 +128,17 @@ export async function computeScholarGaps(cwid: string): Promise<FreshGap[]> {
         // (the highest-tier mention wins the dedup below, with its own subject).
         subjectType: c.subjectType,
         subjectMention: c.subjectMention,
+        // COI office dashboard: the company rollup key and the nearest disclosed
+        // entity (why this counts as undisclosed). "" / 0 from `nearestDisclosed`
+        // means nothing matched at all → stored as null.
+        canonicalEntity: c.canonicalEntity,
+        nearestDisclosedEntity: c.nearestDisclosed || null,
+        nearestDisclosedScore: c.nearestDisclosed ? c.nearestScore : null,
       };
       const k = `${fg.pmid}::${fg.normalizedEntity}`;
       const prev = byKey.get(k);
       if (!prev || RANK[fg.tier] > RANK[prev.tier]) byKey.set(k, fg);
     }
   }
-  return [...byKey.values()];
+  return { gaps: [...byKey.values()], disclosed };
 }
