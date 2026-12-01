@@ -4,8 +4,8 @@
  * opens so any roster or report can show it given just a cwid.
  *
  * Gate: the people who see person rows in /edit — anyone with a Profiles
- * roster scope (superuser / comms_steward / a unit admin) or a
- * grant on any report. The email is released for an internal viewer
+ * roster scope (superuser / comms_steward / a unit admin), a grant on any
+ * report, or the Development role (reports 24-27). The email is released for an internal viewer
  * (`gateEmailForViewer` table A, internal = authenticated), so a `none`
  * release code is withheld here exactly as on the profile.
  */
@@ -26,6 +26,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cwi
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const allowed =
+    // The Development role runs reports 24-27, whose rows carry this card.
+    session.isDeveloper === true ||
     !isEmptyScope(await loadDataQualityScope(session, db.read)) || (await hasAnyReportAccess(session.cwid));
   if (!allowed) return new NextResponse("Forbidden", { status: 403 });
 

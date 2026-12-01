@@ -40,7 +40,7 @@ import {
   withReachPublicationDetails,
 } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
-import { loadViewerUnits } from "@/lib/edit/policy-citations-report";
+import { canViewDownstreamReachReport } from "@/lib/edit/downstream-reach-report";
 
 export const dynamic = "force-dynamic";
 
@@ -51,8 +51,7 @@ export async function GET(request: Request) {
   const parsed = parseReachParams(new URL(request.url).searchParams);
   // `show=all` (the uncited toggle) adds the papers not cited to the Publications sheet.
   // The reviews-only group is never folded in the sheet, from whichever tab.
-  const mine = await loadViewerUnits(session);
-  if (mine !== null && mine.length === 0) return new NextResponse("Forbidden", { status: 403 });
+  if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });
   const params = await resolveReachParams({ ...parsed, showReviews: true });
 
   const generatedAt = new Date();
