@@ -79,6 +79,8 @@ const FIELDSET = "m-0 min-w-0 border-0 p-0";
  *  is open, across its reloads (sessionStorage; `RailOpenMemory`, `FiltersSheet`). */
 export const REACH_RAIL_OPEN_KEY = "downstream-reach-rail-open";
 export const REACH_SHEET_OPEN_KEY = "downstream-reach-filters-sheet";
+/** Where the rail keeps the page's scroll position across a filter change (`AutoSubmitForm`). */
+export const REACH_RAIL_SCROLL_KEY = "downstream-reach-rail-scroll";
 /** The Person type-ahead's route (`app/api/edit/reports/downstream-reach/people`). */
 export const REACH_PEOPLE_LOOKUP = "/api/edit/reports/downstream-reach/people";
 
@@ -377,7 +379,7 @@ export function DownstreamReachRail({
       help="Filters apply automatically. Numbers next to options count active people."
       testId={`${TEST}-rail`}
     >
-      <AutoSubmitForm action={basePath} className="group" data-testid={`${TEST}-filters`}>
+      <AutoSubmitForm action={basePath} className="group" keepScrollKey={REACH_RAIL_SCROLL_KEY} data-testid={`${TEST}-filters`}>
         <ViewState params={params} />
         <RailOpenMemory storageKey={REACH_RAIL_OPEN_KEY} />
         <RailToggleSection

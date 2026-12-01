@@ -625,3 +625,38 @@ export function Pager({
     </div>
   );
 }
+
+/** At most this many names in `PeopleOutsideTypesNote`; the rest are counted. */
+const OUTSIDE_NAMES_SHOWN = 5;
+
+/**
+ * Reports 24 and 25: the picked people (`person`) the Person type filter
+ * leaves out (`loadPeopleOutsideTypes`). The default is full-time faculty, so
+ * a postdoc picked by name would otherwise list nothing with nothing to say
+ * why (report 8's `article-count-list-types-note`, report 27's rail note).
+ * `names` are resolved names, never CWIDs; nothing is rendered when no one is
+ * left out. `everyTypeHref` is the same report under `type=any`.
+ */
+export function PeopleOutsideTypesNote({
+  names,
+  everyTypeHref,
+  testId,
+}: {
+  names: readonly string[];
+  everyTypeHref: string;
+  testId: string;
+}) {
+  if (names.length === 0) return null;
+  const shown = names.slice(0, OUTSIDE_NAMES_SHOWN);
+  const more = names.length - shown.length;
+  return (
+    <p className="text-muted-foreground m-0 text-[13px]" data-testid={testId}>
+      Only picked people who are of the ticked person types are counted. Left out:{" "}
+      {shown.join(", ")}
+      {more > 0 && ` and ${more.toLocaleString()} more`}.{" "}
+      <Link href={everyTypeHref} className="text-primary underline underline-offset-2" data-testid={`${testId}-any`}>
+        Include every person type
+      </Link>
+    </p>
+  );
+}

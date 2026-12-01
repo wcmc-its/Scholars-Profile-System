@@ -967,7 +967,7 @@ export function describePatentCitationCriteria(
   labels: ReadonlyMap<string, string> = new Map(),
   dataEnd: string = patentDataEndLabel(PATENT_DATA_END_FALLBACK),
 ): [string, string][] {
-  const search = { publications: "Search (publications)", inventions: "Search (inventions)", people: "Search (people)" };
+  const search = { publications: "Publication search", inventions: "Invention search", people: "People search" };
   return [
     ["Report", "25. Patent citations"],
     ["Generated", generatedAt.toISOString()],
@@ -1076,7 +1076,7 @@ export async function buildPatentCitationWorkbook(
     ],
     [
       "People sheet",
-      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports.`,
+      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on downloads of scholar lists.`,
     ],
   ]);
 

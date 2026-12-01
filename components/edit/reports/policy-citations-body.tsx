@@ -31,6 +31,7 @@ import {
   LINK,
   LIST_HEAD,
   Pager,
+  PeopleOutsideTypesNote,
   PersonCell,
   personCardFooter,
   personFacetOptions,
@@ -60,7 +61,12 @@ import { Button } from "@/components/ui/button";
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
-import { canViewDownstreamReachReport, parseReachParams, reachQueryString } from "@/lib/edit/downstream-reach-report";
+import {
+  canViewDownstreamReachReport,
+  loadPeopleOutsideTypes,
+  parseReachParams,
+  reachQueryString,
+} from "@/lib/edit/downstream-reach-report";
 import {
   isPatentCitationsReportEnabled,
   parsePatentCitationParams,
@@ -91,6 +97,7 @@ import {
   policyCitationQueryString,
   REVIEWS_SHOWN,
   SORT_LABEL,
+  UNKNOWN_PERSON,
   yearRange,
   yearSpan,
   type BodyPapers,
@@ -680,13 +687,15 @@ export async function renderPolicyCitationsReport({
     loadReachRelated(session, params),
   ]);
   const people = data.people.slice(offset, offset + POLICY_PAGE_SIZE);
-  const [docs, names, mayOpenBibliometrics] = await Promise.all([
+  const [docs, names, outsideTypes, mayOpenBibliometrics] = await Promise.all([
     // Citing documents for this page's rows only; `loadCitingDocuments` tests the filters again.
     loadCitingDocuments(
       params,
       data.pubs.map((r) => r.pmid),
     ),
     loadPersonNames(params, data.facetPeople),
+    // The picked people the Person type filter leaves out, for the note under the chips.
+    loadPeopleOutsideTypes(params),
     // One decision for everyone named on this page, not one per pill or row.
     loadBibliometricsAccess(
       view === "publications"
@@ -796,7 +805,7 @@ export async function renderPolicyCitationsReport({
             data-testid="policy-citations-download"
           >
             <Download className="size-4" aria-hidden />
-            Export spreadsheet
+            Download spreadsheet
           </a>
         </Button>
         <span className="text-muted-foreground text-xs" data-testid="policy-citations-download-note">
@@ -827,6 +836,11 @@ export async function renderPolicyCitationsReport({
               removeHref: href(c.removeQuery),
             }))}
             testId="policy-citations-chips"
+          />
+          <PeopleOutsideTypesNote
+            names={outsideTypes.map((c) => names.get(c) ?? UNKNOWN_PERSON)}
+            everyTypeHref={qs({ types: [] })}
+            testId="policy-citations-person-outside"
           />
           <StatTabs
             panelId="policy-citations-panel"

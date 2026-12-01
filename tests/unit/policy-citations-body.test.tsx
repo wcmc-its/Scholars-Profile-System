@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   docs: vi.fn(),
   access: vi.fn(),
   canReach: vi.fn(),
+  outside: vi.fn(),
   footers: new Map<string, ScholarCardFooter | undefined>(),
 }));
 
@@ -36,6 +37,7 @@ vi.mock("@/lib/edit/report-meta", async (actual) => ({
 vi.mock("@/lib/edit/downstream-reach-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/downstream-reach-report")>()),
   canViewDownstreamReachReport: h.canReach,
+  loadPeopleOutsideTypes: h.outside,
 }));
 vi.mock("@/lib/edit/policy-citations-report", async (actual) => ({
   ...(await actual<typeof import("@/lib/edit/policy-citations-report")>()),
@@ -231,6 +233,7 @@ beforeEach(() => {
   h.footers.clear();
   h.access.mockReset().mockResolvedValue(new Set());
   h.canReach.mockReset().mockResolvedValue(false);
+  h.outside.mockReset().mockResolvedValue([]);
   h.citations.mockReset().mockResolvedValue(data());
   h.documents.mockReset().mockResolvedValue(documents());
   h.docs.mockReset().mockResolvedValue(new Map([[PUB.pmid, DOCS]]));
@@ -818,5 +821,33 @@ describe("report 24 page", () => {
     const rail = v.getAllByTestId("policy-citations-person")[0];
     expect(rail.textContent).toContain("Unknown person");
     expect(rail.textContent).not.toContain("zzz9999");
+  });
+
+  it("a picked person the person type filter leaves out is named, with a link to every person type; no note otherwise", async () => {
+    // Everyone picked is of a ticked type: nothing to say.
+    const none = await page({ basis: "cy", person: "abc1001" });
+    expect(h.outside.mock.calls[0][0]).toMatchObject({ people: ["abc1001"], types: ["full_time_faculty"] });
+    expect(none.queryByTestId("policy-citations-person-outside")).toBeNull();
+    cleanup();
+    const others = [2, 3, 4, 5, 6, 7].map((i) => ({ ...PERSON, cwid: `abc100${i}`, name: `Example Postdoc ${i}` }));
+    h.citations.mockResolvedValue(data({ facetPeople: [PERSON, ...others] }));
+    // One left out, and one no name resolves for: never a bare CWID.
+    h.outside.mockResolvedValue(["abc1002", "zzz9999"]);
+    const v = await page({ basis: "cy", person: ["abc1001", "abc1002", "zzz9999"] });
+    const note = v.getByTestId("policy-citations-person-outside");
+    expect(note.textContent).toBe(
+      "Only picked people who are of the ticked person types are counted. Left out: Example Postdoc 2, Unknown person. Include every person type",
+    );
+    const any = queryOf(within(note).getByRole("link", { name: "Include every person type" }).getAttribute("href"));
+    expect(any.getAll("type")).toEqual(["any"]);
+    expect(any.getAll("person")).toEqual(["abc1001", "abc1002", "zzz9999"]);
+    cleanup();
+    // Many left out: the first five by name, the rest counted.
+    h.citations.mockResolvedValue(data({ facetPeople: [PERSON, ...others] }));
+    h.outside.mockResolvedValue(others.map((o) => o.cwid));
+    const many = await page({ basis: "cy", person: others.map((o) => o.cwid) });
+    expect(many.getByTestId("policy-citations-person-outside").textContent).toContain(
+      "Left out: Example Postdoc 2, Example Postdoc 3, Example Postdoc 4, Example Postdoc 5, Example Postdoc 6 and 1 more.",
+    );
   });
 });

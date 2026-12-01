@@ -664,37 +664,47 @@ describe("report 27 page", () => {
     h.reach.mockResolvedValue(data({ pubMatched: 1200, tabDocAll: 5119, peopleTotal: 75 }));
     const view = await page();
     const tab = (v: string) => view.getByTestId(`downstream-reach-view-${v}`);
-    // The open tab counts the list on the page, as the pager does, and links to that list.
-    expect(tab("publications").textContent).toBe("1,200Publications");
+    // The open tab counts every cited paper, the list its link opens (the reviews-only
+    // group unfolded); the pager counts the list on the page.
+    expect(tab("publications").textContent).toBe("1,875Publications");
     expect(view.getByTestId("downstream-reach-pager").textContent).toContain("of 1,200");
     expect(tab("publications").getAttribute("aria-selected")).toBe("true");
-    expect(tab("publications").getAttribute("href")).toBe(`${BASE}?${reachQueryString(paramsOf(""))}`);
-    expect(queryOf(tab("publications").getAttribute("href")).get("rev")).toBeNull();
+    expect(tab("publications").getAttribute("href")).toBe(`${BASE}?${reachLinks(paramsOf("")).view("publications")}`);
+    expect(queryOf(tab("publications").getAttribute("href")).get("rev")).toBe("1");
     // The other tabs are counted too, though their lists are not loaded.
     expect(tab("documents").textContent).toBe("5,119Citing documents");
     expect(tab("people").textContent).toBe("75People");
     expect(queryOf(tab("documents").getAttribute("href")).get("view")).toBe("documents");
   });
 
-  it("the open Publications tab counts what the list pages through: unfolded, filtered, searched or every paper", async () => {
-    for (const [query, matched] of [
+  it("the Publications tab counts the same list on every tab: every cited paper, or the cited-by filter's, never the page's own list", async () => {
+    for (const [query, count] of [
+      [{}, 1875],
       [{ rev: "1" }, 1875],
-      [{ grp: "reviews" }, 675],
+      [{ grp: "reviews" }, 1875],
       [{ cby: "trial", sort: "trial" }, 210],
-      [{ show: "all" }, 4210],
-      [{ q: "example" }, 7],
+      [{ show: "all" }, 1875],
+      [{ q: "example" }, 1875],
     ] as const) {
-      h.reach.mockResolvedValue(data({ pubMatched: matched }));
-      const view = await page({ ...query, basis: "cy" });
-      const tab = view.getByTestId("downstream-reach-view-publications");
       const label = JSON.stringify(query);
-      expect(tab.textContent, label).toBe(`${matched.toLocaleString()}Publications`);
-      expect(view.getByTestId("downstream-reach-pager").textContent, label).toContain(`of ${matched.toLocaleString()}`);
-      // Its link is the list it counts: the page's own, from its first page.
-      const p = paramsOf(new URLSearchParams({ ...query, basis: "cy" }).toString());
-      expect(tab.getAttribute("href"), label).toBe(`${BASE}?${reachQueryString(p)}`);
-      expect(tab.getAttribute("aria-selected"), label).toBe("true");
-      cleanup();
+      const tabs: (string | null)[][] = [];
+      for (const v of ["publications", "documents", "people"]) {
+        // The page's own list is some other length: the pager's count, not the tab's.
+        h.reach.mockResolvedValue(data({ pubMatched: 7 }));
+        const view = await page({ ...query, view: v, basis: "cy" });
+        const tab = view.getByTestId("downstream-reach-view-publications");
+        expect(tab.textContent, `${label} on ${v}`).toBe(`${count.toLocaleString()}Publications`);
+        if (v === "publications") expect(view.getByTestId("downstream-reach-pager").textContent, label).toContain("of 7");
+        tabs.push([tab.textContent, tab.getAttribute("href")]);
+        cleanup();
+      }
+      // One number and one link, whatever tab is open: the link drops the
+      // search, the group filter and show=all, and keeps the cited-by filter.
+      expect(new Set(tabs.map(([text]) => text)).size, label).toBe(1);
+      const q = queryOf(tabs[0][1]);
+      expect([q.get("q"), q.get("grp"), q.get("show"), q.get("cby")], label).toEqual([null, null, null, "cby" in query ? "trial" : null]);
+      expect(q.get("rev"), label).toBe("cby" in query ? null : "1");
+      for (const [, link] of tabs) expect(queryOf(link).toString(), label).toBe(q.toString());
     }
   });
 
