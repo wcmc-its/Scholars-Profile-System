@@ -170,6 +170,9 @@ export function AccountMenu({
   // "Account" default.
   const realName = effectiveScholar?.preferredName ?? probe?.displayName ?? null;
   const impersonating = probe?.impersonating ?? null;
+  // Whose profile the View / Edit rows are about: under View as, the target's
+  // (none when they have no Scholar row), never the real viewer's.
+  const profileSlug = impersonating ? (impersonating.targetSlug ?? null) : (effectiveScholar?.slug ?? null);
   // While viewing as someone the header names THEM, matching the banner.
   const fullName = impersonating?.targetName ?? realName;
   const label = fullName ? shortName(fullName) : "Account";
@@ -232,9 +235,9 @@ export function AccountMenu({
     </Link>
   );
   const viewRow =
-    showViewProfile && effectiveScholar ? (
+    showViewProfile && profileSlug ? (
       <Link
-        href={profilePath(effectiveScholar.slug)}
+        href={profilePath(profileSlug)}
         prefetch={false}
         className={ROW_CLASS}
         data-testid="account-menu-view"
@@ -328,7 +331,7 @@ export function AccountMenu({
                   <Separator className="my-1" />
                 </>
               ) : null}
-              {effectiveScholar ? (
+              {profileSlug ? (
                 <>
                   {viewRow}
                   {editRow}

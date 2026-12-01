@@ -70,6 +70,8 @@ type ScholarLite = { slug: string; preferredName: string };
 type ImpersonatingBlock = {
   targetCwid: string;
   targetName: string;
+  /** The target's public profile slug; absent when they have no Scholar row. */
+  targetSlug?: string;
   role: "owner" | "curator" | "scholar" | "comms_steward" | "proxy" | GlobalRole;
   unitKind: ImpersonationUnitKind | null;
   unit: string | null;
@@ -258,6 +260,7 @@ export async function GET(): Promise<NextResponse> {
       impersonating = {
         targetCwid,
         targetName: target.preferredName,
+        targetSlug: target.slug,
         role: display.role,
         unitKind: display.unitKind,
         unit: display.unit,
