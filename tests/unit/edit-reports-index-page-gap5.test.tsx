@@ -175,14 +175,14 @@ beforeEach(() => {
 });
 
 describe("/edit/reports — Gap 5: zero reportable units", () => {
-  it("superuser → renders the index (Institution-wide: superuser-only reports 15, 16 and 22 alone), does not 404", async () => {
+  it("superuser → renders the index (Institution-wide: superuser-only reports 15, 16, 22 and 23 alone), does not 404", async () => {
     mockGetEditSession.mockResolvedValue(SUPERUSER);
     const result = await EditReportsIndexPage({ searchParams: sp() });
     expect(mockNotFound).not.toHaveBeenCalled();
     const index = findByType(result, mockReportsIndex);
     expect(index).not.toBeNull();
     expect(index!.props.units).toEqual([
-      expect.objectContaining({ kind: "institution", reports: [expect.objectContaining({ n: 15 }), expect.objectContaining({ n: 16 }), expect.objectContaining({ n: 22 })] }),
+      expect.objectContaining({ kind: "institution", reports: [expect.objectContaining({ n: 15 }), expect.objectContaining({ n: 16 }), expect.objectContaining({ n: 22 }), expect.objectContaining({ n: 23 })] }),
     ]);
   });
 
@@ -243,7 +243,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     expect(mockGetDisplayTitlesScopes).not.toHaveBeenCalled();
   });
 
-  it("a superuser's institution row is 8, 9, 15, 16 and 22 — never report 10", async () => {
+  it("a superuser's institution row is 8, 9, 15, 16, 22 and 23 — never report 10", async () => {
     mockGetEditSession.mockResolvedValue(SUPERUSER);
     mockCanViewArticleCount.mockResolvedValue(true);
     mockGetHighImpactScopes.mockResolvedValue(new Set(["*"]));
@@ -254,7 +254,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
       reports: Array<{ n: number }>;
     }>;
     const institution = units.find((u) => u.kind === "institution");
-    expect(institution?.reports.map((r) => r.n)).toEqual([8, 9, 15, 16, 22]);
+    expect(institution?.reports.map((r) => r.n)).toEqual([8, 9, 15, 16, 22, 23]);
     expect(units.flatMap((u) => u.reports.map((r) => r.n))).not.toContain(10);
   });
 
@@ -377,7 +377,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     expect(units.map((u) => u.kind)).toEqual(["institution", "program", "center"]);
     expect(units[2].reports.map((r) => r.accessText)).toEqual(Array(6).fill("Unit owners and curators"));
     expect(units[1].reports[0].accessText).toBe("Superusers and comms stewards + 1 other");
-    expect(units[0].reports.map((r) => [r.n, r.accessText])).toEqual([[15, "Superusers"], [16, "Superusers"], [22, "Superusers"]]);
+    expect(units[0].reports.map((r) => [r.n, r.accessText])).toEqual([[15, "Superusers"], [16, "Superusers"], [22, "Superusers"], [23, "Superusers"]]);
   });
 
   it("group order: Institution-wide, then Mentoring programs, then units", async () => {
