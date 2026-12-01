@@ -795,7 +795,10 @@ export class EtlStack extends Stack {
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
-          actions: ["ses:SendEmail"],
+          // SendRawEmail: an HTML message with inline logos (etl:orcid-campaign)
+          // goes out as raw MIME, which SES authorizes under this second action
+          // even through the v2 SendEmail call. Same From condition.
+          actions: ["ses:SendEmail", "ses:SendRawEmail"],
           resources: [
             `arn:aws:ses:${this.region}:${this.account}:identity/*`,
             `arn:aws:ses:${this.region}:${this.account}:configuration-set/${SCHOLARS_MAIL_CONFIG_SET}`,
@@ -1110,6 +1113,22 @@ export class EtlStack extends Stack {
       // OrcidPush is dry-run, so a staging confirm never reaches Identity.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       ORCID_EMAIL_AUTOCONFIRM: env === "prod" ? "on" : "off",
+      // ORCID invitation emails (etl:orcid-campaign, OrcidCampaignWeekly). It
+      // sends only when ORCID_CAMPAIGN_SEND is exactly "on"; otherwise the step
+      // logs who it would mail and writes nothing. Off in both envs until the
+      // staging allowlist send and the prod dry run are reviewed. The allowlist
+      // (CWIDs; when set, only those people are mailed, and the job refuses to
+      // send outside prod without one) comes from SSM at DEPLOY time so no CWID
+      // lives in this public repo: create
+      // `/sps/<env>/etl/orcid-campaign-allowlist` (a single space = no
+      // allowlist) BEFORE deploying, or the deploy fails. Links use
+      // FEEDBACK_SITE_ORIGIN above.
+      ORCID_CAMPAIGN_SEND: env === "prod" ? "off" : "off",
+      ORCID_CAMPAIGN_MAX_PER_RUN: "200",
+      ORCID_CAMPAIGN_ALLOWLIST: ssm.StringParameter.valueForStringParameter(
+        this,
+        `/sps/${env}/etl/orcid-campaign-allowlist`,
+      ),
       // ORCID queue v2 (decision C) — etl:orcid-evidence lets history_match (the
       // scholar's own prior institutions) satisfy the institutional condition for
       // Strong only when this is exactly "on". Off: history_match and
@@ -2404,6 +2423,13 @@ export class EtlStack extends Stack {
       // pages over NAT egress, no secret, so the base family (external: false). Each
       // scholar at most every 30 days, one request every 2s. `continue`: report data only.
       { id: "MyncbiWeekly", npmScript: "etl:myncbi", external: false, tier: "continue" },
+      // ORCID invitation emails (etl/orcid-campaign): one invite per profile
+      // holder who has not connected an iD, one reminder 30 days later, then
+      // nothing. Reads and writes SPS-DB only and sends through SES with the
+      // task role, so the base family (external: false). Dry run unless
+      // ORCID_CAMPAIGN_SEND is on. `continue`: a failed send run must not stop
+      // the weekly refresh, and the next run picks up whoever was missed.
+      { id: "OrcidCampaignWeekly", npmScript: "etl:orcid-campaign", external: false, tier: "continue" },
       // ORCID candidate evidence (etl/orcid-evidence) -> orcid_candidate_evidence, the
       // bands /edit/orcid-queue reads, then the email auto-confirm (behind
       // ORCID_EMAIL_AUTOCONFIRM, off). Right after OrcidRegistryWeekly so it scores the

@@ -110,6 +110,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
       "Default": "/sps/prod/etl/openalex-mailto",
       "Type": "AWS::SSM::Parameter::Value<String>",
     },
+    "SsmParameterValuespsprodetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter": {
+      "Default": "/sps/prod/etl/orcid-campaign-allowlist",
+      "Type": "AWS::SSM::Parameter::Value<String>",
+    },
   },
   "Resources": {
     "AnnualScheduleRuleF1823588": {
@@ -2254,6 +2258,20 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsprodetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -3097,6 +3115,20 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsprodetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -3877,6 +3909,20 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsprodetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -4586,6 +4632,20 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_EMAIL_AUTOCONFIRM",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsprodetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
               },
               {
                 "Name": "ORCID_HISTORY_BAND",
@@ -5738,6 +5798,20 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsprodetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -6650,7 +6724,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
         "PolicyDocument": {
           "Statement": [
             {
-              "Action": "ses:SendEmail",
+              "Action": [
+                "ses:SendEmail",
+                "ses:SendRawEmail",
+              ],
               "Condition": {
                 "StringEquals": {
                   "ses:FromAddress": "no-reply@scholars-mail.weill.cornell.edu",
@@ -11486,7 +11563,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
           "Fn::Join": [
             "",
             [
-              "{"StartAt":"WeeklyStateMachineStartFromChoice","States":{"WeeklyStateMachineStartFromChoice":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PubMedSystematicReviewsWeekly"}],"Next":"TaskPubMedSystematicReviewsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Completeness"}],"Next":"TaskCompleteness"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"HeadshotPresence"}],"Next":"TaskHeadshotPresence"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterCollabReport"}],"Next":"TaskCancerCenterCollabReport"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterDiseaseAssignmentsWeekly"}],"Next":"TaskCancerCenterDiseaseAssignmentsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CoiGapWeekly"}],"Next":"TaskCoiGapWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FrtWeekly"}],"Next":"TaskFrtWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Spotlight"}],"Next":"TaskSpotlight"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterWeekly"}],"Next":"TaskReporterWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NsfWeekly"}],"Next":"TaskNsfWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"GatesWeekly"}],"Next":"TaskGatesWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NihProfileWeekly"}],"Next":"TaskNihProfileWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidRegistryWeekly"}],"Next":"TaskOrcidRegistryWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"InfoedBiosketchWeekly"}],"Next":"TaskInfoedBiosketchWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MyncbiWeekly"}],"Next":"TaskMyncbiWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidEvidenceWeekly"}],"Next":"TaskOrcidEvidenceWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IdentityLinksWeekly"}],"Next":"TaskIdentityLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PopsWeekly"}],"Next":"TaskPopsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterGrantsWeekly"}],"Next":"TaskReporterGrantsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalTrialsWeekly"}],"Next":"TaskClinicalTrialsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"AreaSignalInputsWeekly"}],"Next":"TaskAreaSignalInputsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"DataSharingWeekly"}],"Next":"TaskDataSharingWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MentoringBridgeWeekly"}],"Next":"TaskMentoringBridgeWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"JournalImpactFactorWeekly"}],"Next":"TaskJournalImpactFactorWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"TechnologyWeekly"}],"Next":"TaskTechnologyWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundingDigestWeekly"}],"Next":"TaskFundingDigestWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundableWorkWeekly"}],"Next":"TaskFundableWorkWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PolicyCitationsWeekly"}],"Next":"TaskPolicyCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalCitationsWeekly"}],"Next":"TaskClinicalCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PatentCitationsWeekly"}],"Next":"TaskPatentCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CitationLinksWeekly"}],"Next":"TaskCitationLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"SearchIndexWeekly"}],"Next":"TaskSearchIndexWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"RevalidateWeekly"}],"Next":"TaskRevalidateWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IntegrityWeekly"}],"Next":"TaskIntegrityWeekly"},{"Variable":"$.startFrom","IsPresent":true,"Next":"WeeklyStateMachineUnknownStartFrom"}],"Default":"TaskPubMedSystematicReviewsWeekly"},"TaskPubMedSystematicReviewsWeekly":{"Next":"TaskCompleteness","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyPubMedSystematicReviewsWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "{"StartAt":"WeeklyStateMachineStartFromChoice","States":{"WeeklyStateMachineStartFromChoice":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PubMedSystematicReviewsWeekly"}],"Next":"TaskPubMedSystematicReviewsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Completeness"}],"Next":"TaskCompleteness"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"HeadshotPresence"}],"Next":"TaskHeadshotPresence"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterCollabReport"}],"Next":"TaskCancerCenterCollabReport"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterDiseaseAssignmentsWeekly"}],"Next":"TaskCancerCenterDiseaseAssignmentsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CoiGapWeekly"}],"Next":"TaskCoiGapWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FrtWeekly"}],"Next":"TaskFrtWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Spotlight"}],"Next":"TaskSpotlight"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterWeekly"}],"Next":"TaskReporterWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NsfWeekly"}],"Next":"TaskNsfWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"GatesWeekly"}],"Next":"TaskGatesWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NihProfileWeekly"}],"Next":"TaskNihProfileWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidRegistryWeekly"}],"Next":"TaskOrcidRegistryWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"InfoedBiosketchWeekly"}],"Next":"TaskInfoedBiosketchWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MyncbiWeekly"}],"Next":"TaskMyncbiWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidCampaignWeekly"}],"Next":"TaskOrcidCampaignWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidEvidenceWeekly"}],"Next":"TaskOrcidEvidenceWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IdentityLinksWeekly"}],"Next":"TaskIdentityLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PopsWeekly"}],"Next":"TaskPopsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterGrantsWeekly"}],"Next":"TaskReporterGrantsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalTrialsWeekly"}],"Next":"TaskClinicalTrialsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"AreaSignalInputsWeekly"}],"Next":"TaskAreaSignalInputsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"DataSharingWeekly"}],"Next":"TaskDataSharingWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MentoringBridgeWeekly"}],"Next":"TaskMentoringBridgeWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"JournalImpactFactorWeekly"}],"Next":"TaskJournalImpactFactorWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"TechnologyWeekly"}],"Next":"TaskTechnologyWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundingDigestWeekly"}],"Next":"TaskFundingDigestWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundableWorkWeekly"}],"Next":"TaskFundableWorkWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PolicyCitationsWeekly"}],"Next":"TaskPolicyCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalCitationsWeekly"}],"Next":"TaskClinicalCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PatentCitationsWeekly"}],"Next":"TaskPatentCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CitationLinksWeekly"}],"Next":"TaskCitationLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"SearchIndexWeekly"}],"Next":"TaskSearchIndexWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"RevalidateWeekly"}],"Next":"TaskRevalidateWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IntegrityWeekly"}],"Next":"TaskIntegrityWeekly"},{"Variable":"$.startFrom","IsPresent":true,"Next":"WeeklyStateMachineUnknownStartFrom"}],"Default":"TaskPubMedSystematicReviewsWeekly"},"TaskPubMedSystematicReviewsWeekly":{"Next":"TaskCompleteness","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyPubMedSystematicReviewsWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -11702,7 +11779,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Ref": "EtlFailureTopic8361D0D0",
               },
-              "","Message":{"env":"prod","step":"OrcidRegistryWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- OrcidRegistryWeekly failed"}},"TaskMyncbiWeekly":{"Next":"TaskOrcidEvidenceWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyMyncbiWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "","Message":{"env":"prod","step":"OrcidRegistryWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- OrcidRegistryWeekly failed"}},"TaskMyncbiWeekly":{"Next":"TaskOrcidCampaignWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyMyncbiWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -11718,7 +11795,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Ref": "EtlFailureTopic8361D0D0",
               },
-              "","Message":{"env":"prod","step":"InfoedBiosketchWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- InfoedBiosketchWeekly failed"}},"TaskOrcidEvidenceWeekly":{"Next":"TaskIdentityLinksWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyOrcidEvidenceWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "","Message":{"env":"prod","step":"InfoedBiosketchWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- InfoedBiosketchWeekly failed"}},"TaskOrcidCampaignWeekly":{"Next":"TaskOrcidEvidenceWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyOrcidCampaignWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -11726,7 +11803,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Fn::ImportValue": "Sps-App-prod:ExportsOutputFnGetAttEcsCluster97242B84ArnEAEDD48A",
               },
-              "","TaskDefinition":"sps-etl-sources-prod","NetworkConfiguration":{"AwsvpcConfiguration":{"Subnets":["subnet-0c6593fb9c9a165c3","subnet-070cbc242efbddc3c"],"SecurityGroups":["sg-03babbb300ddb3b95"]}},"Overrides":{"ContainerOverrides":[{"Name":"etl","Command":["npm","run","etl:orcid-evidence"]}]},"LaunchType":"FARGATE","PlatformVersion":"LATEST"}},"NotifyMyncbiWeekly":{"Next":"TaskOrcidEvidenceWeekly","Type":"Task","ResultPath":null,"Resource":"arn:",
+              "","TaskDefinition":"sps-etl-prod","NetworkConfiguration":{"AwsvpcConfiguration":{"Subnets":["subnet-0c6593fb9c9a165c3","subnet-070cbc242efbddc3c"],"SecurityGroups":["sg-03babbb300ddb3b95"]}},"Overrides":{"ContainerOverrides":[{"Name":"etl","Command":["npm","run","etl:orcid-campaign"]}]},"LaunchType":"FARGATE","PlatformVersion":"LATEST"}},"NotifyMyncbiWeekly":{"Next":"TaskOrcidCampaignWeekly","Type":"Task","ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -11734,7 +11811,23 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Ref": "EtlFailureTopic8361D0D0",
               },
-              "","Message":{"env":"prod","step":"MyncbiWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- MyncbiWeekly failed"}},"TaskIdentityLinksWeekly":{"Next":"TaskPopsWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyIdentityLinksWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "","Message":{"env":"prod","step":"MyncbiWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- MyncbiWeekly failed"}},"TaskOrcidEvidenceWeekly":{"Next":"TaskIdentityLinksWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyOrcidEvidenceWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":states:::ecs:runTask.sync","Parameters":{"Cluster":"",
+              {
+                "Fn::ImportValue": "Sps-App-prod:ExportsOutputFnGetAttEcsCluster97242B84ArnEAEDD48A",
+              },
+              "","TaskDefinition":"sps-etl-sources-prod","NetworkConfiguration":{"AwsvpcConfiguration":{"Subnets":["subnet-0c6593fb9c9a165c3","subnet-070cbc242efbddc3c"],"SecurityGroups":["sg-03babbb300ddb3b95"]}},"Overrides":{"ContainerOverrides":[{"Name":"etl","Command":["npm","run","etl:orcid-evidence"]}]},"LaunchType":"FARGATE","PlatformVersion":"LATEST"}},"NotifyOrcidCampaignWeekly":{"Next":"TaskOrcidEvidenceWeekly","Type":"Task","ResultPath":null,"Resource":"arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":states:::sns:publish","Parameters":{"TopicArn":"",
+              {
+                "Ref": "EtlFailureTopic8361D0D0",
+              },
+              "","Message":{"env":"prod","step":"OrcidCampaignWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL prod -- OrcidCampaignWeekly failed"}},"TaskIdentityLinksWeekly":{"Next":"TaskPopsWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyIdentityLinksWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -12728,6 +12821,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
     },
     "SsmParameterValuespsstagingetlopenalexmailtoC96584B6F00A464EAD1953AFF4B05118Parameter": {
       "Default": "/sps/staging/etl/openalex-mailto",
+      "Type": "AWS::SSM::Parameter::Value<String>",
+    },
+    "SsmParameterValuespsstagingetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter": {
+      "Default": "/sps/staging/etl/orcid-campaign-allowlist",
       "Type": "AWS::SSM::Parameter::Value<String>",
     },
   },
@@ -15518,6 +15615,20 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsstagingetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -16361,6 +16472,20 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsstagingetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -17141,6 +17266,20 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsstagingetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -17850,6 +17989,20 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_EMAIL_AUTOCONFIRM",
                 "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsstagingetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
               },
               {
                 "Name": "ORCID_HISTORY_BAND",
@@ -19002,6 +19155,20 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_CAMPAIGN_SEND",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_MAX_PER_RUN",
+                "Value": "200",
+              },
+              {
+                "Name": "ORCID_CAMPAIGN_ALLOWLIST",
+                "Value": {
+                  "Ref": "SsmParameterValuespsstagingetlorcidcampaignallowlistC96584B6F00A464EAD1953AFF4B05118Parameter",
+                },
+              },
+              {
                 "Name": "ORCID_HISTORY_BAND",
                 "Value": "on",
               },
@@ -19919,7 +20086,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
         "PolicyDocument": {
           "Statement": [
             {
-              "Action": "ses:SendEmail",
+              "Action": [
+                "ses:SendEmail",
+                "ses:SendRawEmail",
+              ],
               "Condition": {
                 "StringEquals": {
                   "ses:FromAddress": "no-reply@scholars-mail.weill.cornell.edu",
@@ -24701,7 +24871,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
           "Fn::Join": [
             "",
             [
-              "{"StartAt":"WeeklyStateMachineStartFromChoice","States":{"WeeklyStateMachineStartFromChoice":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PubMedSystematicReviewsWeekly"}],"Next":"TaskPubMedSystematicReviewsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Completeness"}],"Next":"TaskCompleteness"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"HeadshotPresence"}],"Next":"TaskHeadshotPresence"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterCollabReport"}],"Next":"TaskCancerCenterCollabReport"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterDiseaseAssignmentsWeekly"}],"Next":"TaskCancerCenterDiseaseAssignmentsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CoiGapWeekly"}],"Next":"TaskCoiGapWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FrtWeekly"}],"Next":"TaskFrtWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Spotlight"}],"Next":"TaskSpotlight"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterWeekly"}],"Next":"TaskReporterWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NsfWeekly"}],"Next":"TaskNsfWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"GatesWeekly"}],"Next":"TaskGatesWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NihProfileWeekly"}],"Next":"TaskNihProfileWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidRegistryWeekly"}],"Next":"TaskOrcidRegistryWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"InfoedBiosketchWeekly"}],"Next":"TaskInfoedBiosketchWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MyncbiWeekly"}],"Next":"TaskMyncbiWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidEvidenceWeekly"}],"Next":"TaskOrcidEvidenceWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IdentityLinksWeekly"}],"Next":"TaskIdentityLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PopsWeekly"}],"Next":"TaskPopsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterGrantsWeekly"}],"Next":"TaskReporterGrantsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalTrialsWeekly"}],"Next":"TaskClinicalTrialsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"AreaSignalInputsWeekly"}],"Next":"TaskAreaSignalInputsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"DataSharingWeekly"}],"Next":"TaskDataSharingWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MentoringBridgeWeekly"}],"Next":"TaskMentoringBridgeWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"JournalImpactFactorWeekly"}],"Next":"TaskJournalImpactFactorWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"TechnologyWeekly"}],"Next":"TaskTechnologyWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundingDigestWeekly"}],"Next":"TaskFundingDigestWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundableWorkWeekly"}],"Next":"TaskFundableWorkWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PolicyCitationsWeekly"}],"Next":"TaskPolicyCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalCitationsWeekly"}],"Next":"TaskClinicalCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PatentCitationsWeekly"}],"Next":"TaskPatentCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CitationLinksWeekly"}],"Next":"TaskCitationLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"SearchIndexWeekly"}],"Next":"TaskSearchIndexWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"RevalidateWeekly"}],"Next":"TaskRevalidateWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IntegrityWeekly"}],"Next":"TaskIntegrityWeekly"},{"Variable":"$.startFrom","IsPresent":true,"Next":"WeeklyStateMachineUnknownStartFrom"}],"Default":"TaskPubMedSystematicReviewsWeekly"},"TaskPubMedSystematicReviewsWeekly":{"Next":"TaskCompleteness","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyPubMedSystematicReviewsWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "{"StartAt":"WeeklyStateMachineStartFromChoice","States":{"WeeklyStateMachineStartFromChoice":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PubMedSystematicReviewsWeekly"}],"Next":"TaskPubMedSystematicReviewsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Completeness"}],"Next":"TaskCompleteness"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"HeadshotPresence"}],"Next":"TaskHeadshotPresence"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterCollabReport"}],"Next":"TaskCancerCenterCollabReport"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CancerCenterDiseaseAssignmentsWeekly"}],"Next":"TaskCancerCenterDiseaseAssignmentsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CoiGapWeekly"}],"Next":"TaskCoiGapWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FrtWeekly"}],"Next":"TaskFrtWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"Spotlight"}],"Next":"TaskSpotlight"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterWeekly"}],"Next":"TaskReporterWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NsfWeekly"}],"Next":"TaskNsfWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"GatesWeekly"}],"Next":"TaskGatesWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"NihProfileWeekly"}],"Next":"TaskNihProfileWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidRegistryWeekly"}],"Next":"TaskOrcidRegistryWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"InfoedBiosketchWeekly"}],"Next":"TaskInfoedBiosketchWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MyncbiWeekly"}],"Next":"TaskMyncbiWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidCampaignWeekly"}],"Next":"TaskOrcidCampaignWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"OrcidEvidenceWeekly"}],"Next":"TaskOrcidEvidenceWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IdentityLinksWeekly"}],"Next":"TaskIdentityLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PopsWeekly"}],"Next":"TaskPopsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ReporterGrantsWeekly"}],"Next":"TaskReporterGrantsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalTrialsWeekly"}],"Next":"TaskClinicalTrialsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"AreaSignalInputsWeekly"}],"Next":"TaskAreaSignalInputsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"DataSharingWeekly"}],"Next":"TaskDataSharingWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"MentoringBridgeWeekly"}],"Next":"TaskMentoringBridgeWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"JournalImpactFactorWeekly"}],"Next":"TaskJournalImpactFactorWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"TechnologyWeekly"}],"Next":"TaskTechnologyWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundingDigestWeekly"}],"Next":"TaskFundingDigestWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"FundableWorkWeekly"}],"Next":"TaskFundableWorkWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PolicyCitationsWeekly"}],"Next":"TaskPolicyCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"ClinicalCitationsWeekly"}],"Next":"TaskClinicalCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"PatentCitationsWeekly"}],"Next":"TaskPatentCitationsWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"CitationLinksWeekly"}],"Next":"TaskCitationLinksWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"SearchIndexWeekly"}],"Next":"TaskSearchIndexWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"RevalidateWeekly"}],"Next":"TaskRevalidateWeekly"},{"And":[{"Variable":"$.startFrom","IsPresent":true},{"Variable":"$.startFrom","StringEquals":"IntegrityWeekly"}],"Next":"TaskIntegrityWeekly"},{"Variable":"$.startFrom","IsPresent":true,"Next":"WeeklyStateMachineUnknownStartFrom"}],"Default":"TaskPubMedSystematicReviewsWeekly"},"TaskPubMedSystematicReviewsWeekly":{"Next":"TaskCompleteness","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyPubMedSystematicReviewsWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -24917,7 +25087,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Ref": "EtlFailureTopic8361D0D0",
               },
-              "","Message":{"env":"staging","step":"OrcidRegistryWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- OrcidRegistryWeekly failed"}},"TaskMyncbiWeekly":{"Next":"TaskOrcidEvidenceWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyMyncbiWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "","Message":{"env":"staging","step":"OrcidRegistryWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- OrcidRegistryWeekly failed"}},"TaskMyncbiWeekly":{"Next":"TaskOrcidCampaignWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyMyncbiWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -24933,7 +25103,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Ref": "EtlFailureTopic8361D0D0",
               },
-              "","Message":{"env":"staging","step":"InfoedBiosketchWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- InfoedBiosketchWeekly failed"}},"TaskOrcidEvidenceWeekly":{"Next":"TaskIdentityLinksWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyOrcidEvidenceWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "","Message":{"env":"staging","step":"InfoedBiosketchWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- InfoedBiosketchWeekly failed"}},"TaskOrcidCampaignWeekly":{"Next":"TaskOrcidEvidenceWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyOrcidCampaignWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -24941,7 +25111,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Fn::ImportValue": "Sps-App-staging:ExportsOutputFnGetAttEcsCluster97242B84ArnEAEDD48A",
               },
-              "","TaskDefinition":"sps-etl-sources-staging","NetworkConfiguration":{"AwsvpcConfiguration":{"Subnets":["subnet-0c6593fb9c9a165c3","subnet-070cbc242efbddc3c"],"SecurityGroups":["sg-016b62e11314e7050"]}},"Overrides":{"ContainerOverrides":[{"Name":"etl","Command":["npm","run","etl:orcid-evidence"]}]},"LaunchType":"FARGATE","PlatformVersion":"LATEST"}},"NotifyMyncbiWeekly":{"Next":"TaskOrcidEvidenceWeekly","Type":"Task","ResultPath":null,"Resource":"arn:",
+              "","TaskDefinition":"sps-etl-staging","NetworkConfiguration":{"AwsvpcConfiguration":{"Subnets":["subnet-0c6593fb9c9a165c3","subnet-070cbc242efbddc3c"],"SecurityGroups":["sg-016b62e11314e7050"]}},"Overrides":{"ContainerOverrides":[{"Name":"etl","Command":["npm","run","etl:orcid-campaign"]}]},"LaunchType":"FARGATE","PlatformVersion":"LATEST"}},"NotifyMyncbiWeekly":{"Next":"TaskOrcidCampaignWeekly","Type":"Task","ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -24949,7 +25119,23 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Ref": "EtlFailureTopic8361D0D0",
               },
-              "","Message":{"env":"staging","step":"MyncbiWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- MyncbiWeekly failed"}},"TaskIdentityLinksWeekly":{"Next":"TaskPopsWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyIdentityLinksWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              "","Message":{"env":"staging","step":"MyncbiWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- MyncbiWeekly failed"}},"TaskOrcidEvidenceWeekly":{"Next":"TaskIdentityLinksWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyOrcidEvidenceWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":states:::ecs:runTask.sync","Parameters":{"Cluster":"",
+              {
+                "Fn::ImportValue": "Sps-App-staging:ExportsOutputFnGetAttEcsCluster97242B84ArnEAEDD48A",
+              },
+              "","TaskDefinition":"sps-etl-sources-staging","NetworkConfiguration":{"AwsvpcConfiguration":{"Subnets":["subnet-0c6593fb9c9a165c3","subnet-070cbc242efbddc3c"],"SecurityGroups":["sg-016b62e11314e7050"]}},"Overrides":{"ContainerOverrides":[{"Name":"etl","Command":["npm","run","etl:orcid-evidence"]}]},"LaunchType":"FARGATE","PlatformVersion":"LATEST"}},"NotifyOrcidCampaignWeekly":{"Next":"TaskOrcidEvidenceWeekly","Type":"Task","ResultPath":null,"Resource":"arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":states:::sns:publish","Parameters":{"TopicArn":"",
+              {
+                "Ref": "EtlFailureTopic8361D0D0",
+              },
+              "","Message":{"env":"staging","step":"OrcidCampaignWeekly","stateMachine.$":"$$.StateMachine.Name","execution.$":"$$.Execution.Name","error.$":"$.error"},"Subject":"SPS ETL staging -- OrcidCampaignWeekly failed"}},"TaskIdentityLinksWeekly":{"Next":"TaskPopsWeekly","Retry":[{"ErrorEquals":["States.TaskFailed","States.Timeout"],"IntervalSeconds":30,"MaxAttempts":2,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"NotifyIdentityLinksWeekly"}],"Type":"Task","TimeoutSeconds":14400,"ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },

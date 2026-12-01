@@ -400,6 +400,11 @@ export const SOURCE_COPY: Readonly<Record<string, EtlSourceCopy>> = {
     description: "Emails the weekly summary of site feedback to the Scholars team.",
     origin: "internal", // SPS-DB feedback rows, sent via SES
   },
+  OrcidCampaign: {
+    label: "ORCID Invitation Emails",
+    description: "Emails people who have not connected their ORCID iD: one invitation, then one reminder.",
+    origin: "internal", // SPS-DB scholar rows, sent via SES
+  },
   "ED-EmailVisibility-Import": {
     label: "Email Visibility",
     description: "Whether each scholar's email address is shown on their profile.",
