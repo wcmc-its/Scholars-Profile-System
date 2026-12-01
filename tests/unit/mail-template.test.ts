@@ -43,7 +43,7 @@ describe("template", () => {
 
   it("attaches exactly the logos the HTML names", () => {
     const html = renderHtml({ headline: "h", paragraphs: [] });
-    expect(inlineImagesFor(html).map((i) => i.cid)).toEqual(["wcm-its-logo", "wcm-its-logo-dark"]);
+    expect(inlineImagesFor(html).map((i) => i.cid)).toEqual(["wcm-its-logo"]);
     expect(inlineImagesFor("<p>no images</p>")).toEqual([]);
     expect(inlineImagesFor(html).every((i) => i.content.subarray(1, 4).toString() === "PNG")).toBe(true);
   });
@@ -60,8 +60,9 @@ describe("orcidInviteEmail", () => {
   it("shows the iD on file and asks to confirm it", () => {
     const { subject, content } = orcidInviteEmail(invite);
     expect(subject).toBe("Is this your ORCID iD?");
-    expect(renderHtml(content)).toContain("<strong>0000-0002-1825-0097</strong>");
-    expect(renderText(content)).toContain("0000-0002-1825-0097");
+    expect(renderHtml(content)).toContain('<strong><a href="https://orcid.org/0000-0002-1825-0097"');
+    expect(renderText(content)).toContain("0000-0002-1825-0097 (https://orcid.org/0000-0002-1825-0097)");
+    expect(renderHtml(content)).not.toContain("prefers-color-scheme");
     expect(content.greeting).toBe("Hi Jane,");
     expect(content.cta?.url).toBe(invite.connectUrl);
   });
@@ -102,7 +103,6 @@ describe("buildRawMessage", () => {
     expect(bodies(raw, "text/plain")).toEqual([text]);
     expect(bodies(raw, "text/html")).toEqual([html]);
     expect(raw.match(/Content-ID: <wcm-its-logo>/g)).toHaveLength(1);
-    expect(raw.match(/Content-ID: <wcm-its-logo-dark>/g)).toHaveLength(1);
     expect(raw.trimEnd().endsWith("--alt-B--")).toBe(true);
   });
 

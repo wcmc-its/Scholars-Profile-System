@@ -42,7 +42,7 @@ export function orcidInviteEmail(i: OrcidInvite): { subject: string; content: Em
 
   const lead = confirm
     ? [
-        { text: "We have this ORCID iD on file for you:", strong: i.orcid! },
+        { text: "We have this ORCID iD on file for you:", strong: i.orcid!, strongUrl: `https://orcid.org/${i.orcid}` },
         { text: `Confirming it takes about a minute: ${EASY}` },
       ]
     : [{ text: `Scholars doesn't have an ORCID iD for you yet. Connecting one takes about a minute: ${EASY}` }];
