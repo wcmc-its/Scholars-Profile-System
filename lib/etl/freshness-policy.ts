@@ -412,6 +412,18 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
     },
   },
   FeedbackDigest: { cadence: "weekly" }, // scholars-feedback-digest-<env>, Mondays
+  // OrcidCampaignWeekly (etl/orcid-campaign/index.ts withEtlRun). Acked because
+  // the registration ships before the step's first run in either env (each needs
+  // its `cdk deploy Sps-Etl-<env>`). Remove the ack once both envs have a
+  // successful run.
+  OrcidCampaign: {
+    cadence: "weekly",
+    ack: {
+      until: "2027-01-15",
+      reason:
+        "etl:orcid-campaign is new: no run on record until the first weekly run in each env; remove once both envs have a successful run",
+    },
+  },
   // ED email-visibility bridge (export -> S3 -> import). Only the import writes a
   // row; built only where edEmailVisibilityBridgeEnabled (staging today).
   "ED-EmailVisibility-Import": { cadence: "weekly", envs: ["staging"] },

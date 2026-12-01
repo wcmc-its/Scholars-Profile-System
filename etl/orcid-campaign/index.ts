@@ -7,7 +7,7 @@
  *
  * Env:
  *   ORCID_CAMPAIGN_SEND         "on" sends. Anything else is a dry run: it logs
- *                               the counts and writes nothing.
+ *                               the counts and sends nothing.
  *   ORCID_CAMPAIGN_ALLOWLIST    CWIDs; when set, only those people are mailed.
  *                               Required outside prod, where Connect points at
  *                               the ORCID sandbox and real people could not finish.
@@ -15,6 +15,7 @@
  *   FEEDBACK_SITE_ORIGIN        the public site origin, for the links.
  */
 import { db } from "@/lib/db";
+import { withEtlRun } from "@/lib/etl-run";
 import { sendMail } from "@/lib/edit/mailer";
 import { orcidInviteEmail } from "@/lib/mail/orcid-invite";
 import { inlineImagesFor, renderHtml, renderText } from "@/lib/mail/template";
@@ -24,7 +25,8 @@ import { parseAllowlist, planSends, type Candidate } from "./plan";
 
 const TAG = "[orcid-campaign]";
 
-async function main(): Promise<void> {
+/** Resolves to the number of emails sent (the run's rowsProcessed). */
+async function main(): Promise<number> {
   const origin = process.env.FEEDBACK_SITE_ORIGIN;
   if (!origin) throw new Error("FEEDBACK_SITE_ORIGIN is not set");
   const allowlist = parseAllowlist(process.env.ORCID_CAMPAIGN_ALLOWLIST);
@@ -62,8 +64,8 @@ async function main(): Promise<void> {
       `confirm=${count((p) => p.orcid !== null)} connect=${count((p) => p.orcid === null)}`,
   );
   if (!live) {
-    console.log(`${TAG} dry run: nothing sent, nothing written`);
-    return;
+    console.log(`${TAG} dry run: nothing sent`);
+    return 0;
   }
 
   let sent = 0;
@@ -103,10 +105,11 @@ async function main(): Promise<void> {
     await new Promise((r) => setTimeout(r, 200));
   }
   console.log(`${TAG} sent=${sent} failed=${failed}`);
-  if (failed > 0) process.exitCode = 1;
+  if (failed > 0) throw new Error(`${failed} of ${planned.length} sends failed`);
+  return sent;
 }
 
-main()
+withEtlRun("OrcidCampaign", main)
   .catch((err) => {
     console.error(`${TAG} failed:`, err);
     process.exitCode = 1;
