@@ -2068,11 +2068,11 @@ export class AppStack extends Stack {
         // `coi_office` role (COI office dashboard, 2026-12). Read-only; unlocks
         // ONLY /edit/coi and its sub-views, never the scholar editor or the
         // coi-gap action routes. Same shape as research_security_viewer above.
-        //   COI_OFFICE_ENABLED -- master kill switch. Off in both envs until the
-        //     ED group below exists; then staging first, prod after.
+        //   COI_OFFICE_ENABLED -- master kill switch. ED group created 2026-12-01;
+        //     on in staging, prod after a staging check.
         //   COI_OFFICE_ITEM_LEVEL -- lets the role see individual suggestions
-        //     (company, paper, sentence), not just counts. Off in both envs
-        //     until COI leadership signs off; superusers see them regardless.
+        //     (company, paper, sentence), not just counts. No leadership
+        //     sign-off needed (Paul, 2026-12-01); follows COI_OFFICE_ENABLED.
         //   SCHOLARS_COI_OFFICE_GROUP_CN -- the ED group whose membership
         //     confers the role.
         // All take effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
@@ -2081,8 +2081,8 @@ export class AppStack extends Stack {
         // on every /edit request; a missing group logs coi_office_check_failed
         // reason=group_not_found per request, which trips RoleCheckFailed
         // (observability-stack.ts). The role still fails closed.
-        COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "off" : "off",
-        COI_OFFICE_ITEM_LEVEL: envConfig.envName === "staging" ? "off" : "off",
+        COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "on" : "off",
+        COI_OFFICE_ITEM_LEVEL: envConfig.envName === "staging" ? "on" : "off",
         SCHOLARS_COI_OFFICE_GROUP_CN: "ITS:Library:Scholars/coi-office-role",
         // POLICY_CITATION_BADGES -- guideline and policy citation badges on
         // profile publication rows, and the "Guidelines and policy" section of
