@@ -276,3 +276,19 @@ export function tabHref(tab: CoiTab): string {
 export function pubmedUrl(pmid: string): string {
   return `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(pmid)}/`;
 }
+
+// ---------------------------------------------------------------------------
+// Scholar view (`/edit/coi/scholar/[cwid]`)
+// ---------------------------------------------------------------------------
+
+/** A CWID as the scholar view accepts it; anything else 404s before a query. */
+const COI_CWID_RE = /^[A-Za-z0-9]{2,32}$/;
+
+export function isCoiScholarCwid(cwid: string): boolean {
+  return COI_CWID_RE.test(cwid);
+}
+
+/** The read-only COI view of one scholar (item-level viewers only). */
+export function coiScholarHref(cwid: string): string {
+  return `${COI_BASE}/scholar/${encodeURIComponent(cwid)}`;
+}

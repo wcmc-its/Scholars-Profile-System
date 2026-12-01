@@ -23,6 +23,7 @@ import {
   COI_STATUSES,
   COI_TIERS,
   COI_BASE,
+  coiScholarHref,
   defaultSuggestionDir,
   pubmedUrl,
   suggestionsHref,
@@ -293,7 +294,15 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
     <>
       <tr className="border-apollo-border border-t" data-testid="coi-suggestion-row">
         <td className={tdClass}>
-          <div className="font-medium">{g.scholarName}</div>
+          <div className="font-medium">
+            <Link
+              href={coiScholarHref(g.cwid)}
+              className="text-apollo-slate hover:underline"
+              data-testid="coi-scholar-link"
+            >
+              {g.scholarName}
+            </Link>
+          </div>
           {!g.hasDisclosures && (
             <span
               className="bg-apollo-amber-tint text-apollo-amber border-apollo-amber-tint-border mt-0.5 inline-block rounded-full border px-2 py-px text-[11.5px] whitespace-nowrap"
