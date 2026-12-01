@@ -127,6 +127,13 @@ import { loadStoredResult, matchaSubmissionScope } from "@/lib/api/matcha-brief"
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
+import {
+  isMatchaPurpose,
+  isMatchaPurposesEnabled,
+  matchaPurposesFor,
+  toMatchaPurpose,
+  type MatchaPurpose,
+} from "@/lib/edit/matcha-purposes";
 import { isGrantMatchaEnabled } from "@/lib/edit/grant-recs";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import { identityImageEndpoint } from "@/lib/headshot";
@@ -325,6 +332,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (typeof description !== "string" || description.trim().length === 0) {
     return editError(400, "invalid_description", "description");
   }
+  // The purpose the search is run for. Absent = a client from before purposes (stored as NULL,
+  // read as Industry). One the session may not use is refused, never silently swapped.
+  const purposeAccess = matchaPurposesFor(session, isMatchaPurposesEnabled());
+  if (
+    body.purpose !== undefined &&
+    !(isMatchaPurpose(body.purpose) && purposeAccess.available.includes(body.purpose))
+  ) {
+    return editError(400, "invalid_purpose", "purpose");
+  }
+  const purpose: MatchaPurpose | null = body.purpose ?? null;
 
   // Grant Matcha (increment 2) — target the funding-OPPORTUNITIES corpus instead of people. Dark
   // behind GRANT_MATCHA. Fully isolated from the people path below: its own cache namespace, its own
@@ -523,6 +540,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           title: ask?.title ?? null,
           titleOverride,
           requesterOverride,
+          purpose,
           engine,
           candidateCount: candidates.length,
           submittedBy: session.cwid,
@@ -637,6 +655,7 @@ export async function GET(): Promise<NextResponse> {
         descriptionHash: true,
         title: true,
         titleOverride: true,
+        purpose: true,
         engine: true,
         candidateCount: true,
         submittedBy: true,
@@ -671,6 +690,7 @@ export async function GET(): Promise<NextResponse> {
       id: row.id,
       description: row.description,
       title: row.titleOverride ?? row.title,
+      purpose: toMatchaPurpose(row.purpose),
       engine: row.engine,
       candidateCount: row.candidateCount,
       // The label the drawer renders, and the ONLY submitter field on the wire. ALWAYS
@@ -860,6 +880,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     return editError(400, "invalid_submission_id", "submissionId");
   }
   if ("requester" in body) return patchRequester(session, submissionId, body.requester);
+  if ("purpose" in body) return patchPurpose(session, submissionId, body.purpose);
 
   const { title } = body;
   if (typeof title !== "string" || title.trim().length > TITLE_OVERRIDE_MAX) {
@@ -891,6 +912,36 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     return editOk({ submissionId, title: titleOverride ?? row.title, titleOverride });
   } catch (err) {
     logEditFailure(`${PATH}#rename`, err);
+    return editError(500, "submissions_unavailable");
+  }
+}
+
+/** PATCH `{ submissionId, purpose }`: the officer switched purpose on an open search. Written on
+ *  every row of the paste in the caller's scope, as Rename is, so reopening it from Recent comes
+ *  back under the purpose it was last viewed for. */
+async function patchPurpose(
+  session: EditSession,
+  submissionId: string,
+  purpose: unknown,
+): Promise<NextResponse> {
+  const access = matchaPurposesFor(session, isMatchaPurposesEnabled());
+  if (!(isMatchaPurpose(purpose) && access.available.includes(purpose))) {
+    return editError(400, "invalid_purpose", "purpose");
+  }
+  try {
+    const scope = submissionScope(session);
+    const row = await db.read.sponsorMatchSubmission.findUnique({
+      where: { id: submissionId, ...scope },
+      select: { descriptionHash: true },
+    });
+    if (!row) return editError(404, "not_found");
+    await db.write.sponsorMatchSubmission.updateMany({
+      where: { descriptionHash: row.descriptionHash, ...scope },
+      data: { purpose },
+    });
+    return editOk({ submissionId, purpose });
+  } catch (err) {
+    logEditFailure(`${PATH}#purpose`, err);
     return editError(500, "submissions_unavailable");
   }
 }

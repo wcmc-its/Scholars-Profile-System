@@ -61,7 +61,7 @@
  * be unchecked, because an extractor that reads an ask the sponsor never made must not be able
  * to skew a ranking with no way for the officer to say so.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   ExternalLink,
@@ -131,6 +131,7 @@ import {
   type MatchaPreference,
   type MatchSignal,
   type MatchaMeasures,
+  type ResearcherType,
   RESEARCHER_TYPE_LABEL,
   RESEARCH_ACTIVE_YEARS,
   type GrantCandidate,
@@ -193,6 +194,14 @@ import {
 } from "@/lib/match-display";
 import { extractLastNameSort } from "@/lib/name-sort";
 import { profilePath } from "@/lib/profile-url";
+import {
+  DEFAULT_MATCHA_PURPOSE,
+  MATCHA_PURPOSES,
+  POSITIVE_RESEARCHER_TYPES,
+  type MatchaPurpose,
+  type MatchaPurposeAccess,
+  type MatchaPurposeConfig,
+} from "@/lib/edit/matcha-purposes";
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
@@ -219,6 +228,8 @@ type Submission = {
   runCount?: number;
   /** The viewer ran this paste at least once — the drawer's Mine filter. */
   mine?: boolean;
+  /** The purpose it was last viewed for. Absent on older payloads. */
+  purpose?: MatchaPurpose;
 };
 
 /** Whose retained searches this list holds — the SERVER's verdict, not a second one derived from
@@ -539,9 +550,19 @@ function researcherTypeReason(m: MatchaMeasures): string {
   }
 }
 
+/** The open search's purpose, for the row and brief components that label by it. The default is
+ *  Industry, so anything rendered outside the panel behaves as it did before purposes. */
+const PurposeContext = createContext<MatchaPurposeConfig>(MATCHA_PURPOSES[DEFAULT_MATCHA_PURPOSE]);
+
+/** Whether this purpose shows the label for `type` (General shows only the positive types). */
+function showsResearcherType(cfg: MatchaPurposeConfig, type: ResearcherType | undefined): boolean {
+  return type != null && (cfg.allTypeLabels || POSITIVE_RESEARCHER_TYPES.has(type));
+}
+
 function ResearcherTypePill({ measures }: { measures?: MatchaMeasures }) {
+  const purposeCfg = useContext(PurposeContext);
   const type = measures?.researcherType;
-  if (!type) return null;
+  if (!type || !showsResearcherType(purposeCfg, type)) return null;
   return (
     <HoverTooltip wide text={researcherTypeReason(measures)}>
       <span className="border-border text-muted-foreground inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs">
@@ -659,6 +680,7 @@ export function MatchaPanel({
   allowEditPaste = true,
   sourceUrl,
   matchaBrief = false,
+  purposes,
 }: {
   /** Grant Matcha — seed the ask from an opportunity's title + synopsis so the officer lands on
    *  the extracted concepts + ranked researchers instead of a blank textarea. */
@@ -687,7 +709,15 @@ export function MatchaPanel({
   /** Matcha Phase 3 — per-PI briefs + search Rename. Server-computed from `MATCHA_BRIEF` (the
    *  brief route re-checks it). Off ⇒ the panel renders exactly as before. */
   matchaBrief?: boolean;
+  /** The purposes this sign-in may use and the one it opens on (`matchaPurposesFor`, computed
+   *  on the server from `MATCHA_PURPOSES`; the data route re-checks). Absent, or one purpose:
+   *  no picker, and the panel renders exactly as before. */
+  purposes?: MatchaPurposeAccess;
 } = {}) {
+  const [purpose, setPurpose] = useState<MatchaPurpose>(
+    purposes?.opensOn ?? DEFAULT_MATCHA_PURPOSE,
+  );
+  const purposeCfg = MATCHA_PURPOSES[purpose];
   const [description, setDescription] = useState(initialDescription ?? "");
   // Grant Matcha — which corpus this ask searches. "grants" POSTs `{ target: "grants" }` and
   // renders GrantCandidate cards; "people" is the original sponsor→researcher path. Toggle is only
@@ -1120,9 +1150,14 @@ export function MatchaPanel({
    *  collapses: an already-read ask is still the officer's context, and hiding it was the gripe. */
   async function runSearch(
     text: string,
-    opts: { include?: readonly string[]; fresh?: boolean } = {},
+    opts: { include?: readonly string[]; fresh?: boolean; purpose?: MatchaPurpose } = {},
   ) {
     if (pending || text.trim().length === 0) return;
+    // A replay from Recent comes back under the purpose it was last viewed for, when this
+    // sign-in may still use it.
+    const runPurpose =
+      opts.purpose && purposes?.available.includes(opts.purpose) ? opts.purpose : purpose;
+    if (runPurpose !== purpose) setPurpose(runPurpose);
     setStatus({ kind: "loading" });
     // #1991 — THE ASK IS SNAPSHOTTED AT SUBMIT, NOT AT RESOLVE. The card above the results answers
     // "what are we ranking?", and it was answering with the last thing FOUND: everything below moved
@@ -1169,6 +1204,8 @@ export function MatchaPanel({
           // Re-run: skip the persisted answer and compute now. Omitted on every other path so a
           // replay from Recent is served from the stored run when one exists.
           ...(opts.fresh ? { fresh: true } : {}),
+          // Sent only when purposes are on, so the request is otherwise unchanged.
+          ...(purposes ? { purpose: runPurpose } : {}),
           // Grant Matcha — ask the spine to hydrate `measures.esiEligible`. Sent ONLY when this
           // panel was handed an opportunity's requirements; the route re-checks GRANT_MATCHA as
           // the real boundary, and omitting the key leaves `/edit/matcha` byte-unchanged.
@@ -1605,8 +1642,13 @@ export function MatchaPanel({
   const researchSelEffective = useMemo<ReadonlySet<string>>(
     () =>
       researchSel ??
-      (!grantPath && defaultResearchLeavesSomeone && !clinicianAsk ? DEFAULT_RESEARCH : new Set()),
-    [researchSel, grantPath, defaultResearchLeavesSomeone, clinicianAsk],
+      (!grantPath &&
+      purposeCfg.defaultLaboratoryOnly &&
+      defaultResearchLeavesSomeone &&
+      !clinicianAsk
+        ? DEFAULT_RESEARCH
+        : new Set()),
+    [researchSel, grantPath, purposeCfg, defaultResearchLeavesSomeone, clinicianAsk],
   );
 
   // Person type. Same discipline as the two above: only rows that CARRY a role are counted, so
@@ -1772,15 +1814,17 @@ export function MatchaPanel({
   const [showIneligible, setShowIneligible] = useState(false);
   const aboveFloor = useMemo(
     () =>
-      sort === "fit"
+      sort === "fit" && purposeCfg.showFit
         ? visible.filter((r) => candidateFitTier(r.c, topScore) !== "weak")
         : visible,
-    [visible, sort, topScore],
+    [visible, sort, topScore, purposeCfg],
   );
   const belowFloor = useMemo(
     () =>
-      sort === "fit" ? visible.filter((r) => candidateFitTier(r.c, topScore) === "weak") : [],
-    [visible, sort, topScore],
+      sort === "fit" && purposeCfg.showFit
+        ? visible.filter((r) => candidateFitTier(r.c, topScore) === "weak")
+        : [],
+    [visible, sort, topScore, purposeCfg],
   );
 
   // Never strand a collapse bar over an empty list. If nothing cleared the floor — a facet that
@@ -2159,7 +2203,25 @@ export function MatchaPanel({
   function replayRecent(h: Submission, opts: { fresh?: boolean } = {}) {
     closeRecentDrawer();
     setDescription(h.description);
-    void runSearch(h.description, opts.fresh ? { fresh: true } : {});
+    void runSearch(h.description, { purpose: h.purpose, ...(opts.fresh ? { fresh: true } : {}) });
+  }
+
+  /** Switch purpose on the open search: filters return to the new purpose's defaults and the
+   *  labels change at once. The ranking is the same under every purpose, so nothing is re-run.
+   *  Saved on the search (fire-and-forget: a failed save costs only the remembered tab). */
+  function switchPurpose(next: MatchaPurpose) {
+    if (next === purpose) return;
+    setPurpose(next);
+    setResearchSel(null);
+    setRoleSel(null);
+    if (submissionId) {
+      void fetch("/api/edit/matcha", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ submissionId, purpose: next }),
+      }).catch(() => undefined);
+    }
   }
 
   /** Edit ask and re-run — the paste goes back in the textarea, on the idle view, unrun. */
@@ -2450,7 +2512,7 @@ export function MatchaPanel({
                 type="button"
                 onClick={() => {
                   setDescription(h.description);
-                  void runSearch(h.description);
+                  void runSearch(h.description, { purpose: h.purpose });
                 }}
                 className="border-apollo-border hover:bg-apollo-rail block w-full border-b px-5 py-[13px] pr-10 text-left transition-colors last:border-b-0"
               >
@@ -2704,6 +2766,7 @@ export function MatchaPanel({
     ) : null;
 
   return (
+    <PurposeContext.Provider value={purposeCfg}>
     <div data-slot="matcha-panel">
       <div className="mb-5 flex items-center gap-2">
         {/* The SCOPE copy rides the hover `ⓘ` beside the h1 — the "on the page" explainer. The
@@ -3226,6 +3289,29 @@ export function MatchaPanel({
                   hairline between whichever groups actually render (adjacent-sibling, so a hidden
                   group leaves no orphan rule). `p-1.5` is the mockup's 6px rail inset. */}
               <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80">
+                {!grantPath && purposes && purposes.available.length > 1 ? (
+                  <fieldset data-slot="matcha-purpose" className="p-3">
+                    <legend className="text-base font-semibold">Purpose</legend>
+                    <div className="mt-1.5 flex flex-col gap-1">
+                      {purposes.available.map((p) => (
+                        <label key={p} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="radio"
+                            name="matcha-purpose"
+                            value={p}
+                            checked={purpose === p}
+                            onChange={() => switchPurpose(p)}
+                            className="accent-[var(--color-accent-slate)]"
+                          />
+                          {MATCHA_PURPOSES[p].label}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
+                      {purposeCfg.blurb} The order of results is the same for every purpose.
+                    </p>
+                  </fieldset>
+                ) : null}
                 {conceptPanels.concept.length > 0 ? (
                   <ConceptRail
                     title="Concepts"
@@ -3710,7 +3796,7 @@ export function MatchaPanel({
                       </span>
                     ) : null}
                     {/* The compact sheet: people with a drafted brief, one row each. */}
-                    {briefsOn && sheetRows.length > 0 ? (
+                    {briefsOn && purposeCfg.angle && sheetRows.length > 0 ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -4116,6 +4202,7 @@ export function MatchaPanel({
       ) : null}
       {historyDrawer}
     </div>
+    </PurposeContext.Provider>
   );
 }
 
@@ -4915,6 +5002,7 @@ function CompactRow({
   /** Grant Matcha — inline eligibility pill. Absent ⇒ no pill (the `/edit/matcha` case). */
   eligBadge?: EligBadge;
 }) {
+  const purposeCfg = useContext(PurposeContext);
   const coverage = conceptCoverage(candidate, concepts);
   // §5a — COUNT WHAT THE SCHOLAR RANKS UNDER, NOT WHAT WE CAN EVIDENCE.
   //
@@ -5090,7 +5178,8 @@ function CompactRow({
         {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
         {/* Native `title`, not HoverTooltip: this row is one big button, and a tooltip trigger
             nested inside it would be a second interactive element. */}
-        {candidate.measures?.researcherType ? (
+        {candidate.measures?.researcherType &&
+        showsResearcherType(purposeCfg, candidate.measures.researcherType) ? (
           <span
             title={researcherTypeReason(candidate.measures)}
             className="border-border text-muted-foreground hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] sm:inline-flex"
@@ -5099,11 +5188,13 @@ function CompactRow({
           </span>
         ) : null}
         {/* Short tier word here (mockup's dense list), not the detailed card's "Strong fit". */}
-        <span
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${TIER_CLASS[tier]}`}
-        >
-          {tier}
-        </span>
+        {purposeCfg.showFit ? (
+          <span
+            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${TIER_CLASS[tier]}`}
+          >
+            {tier}
+          </span>
+        ) : null}
         {briefsOn ? (
           // Phone (<480px, layout v3): the strip yields its width to the name + brief line.
           <span className="contents max-[480px]:hidden">
@@ -5261,6 +5352,7 @@ function ResearcherRow({
   /** Grant Matcha — inline eligibility pill. Absent ⇒ no pill (the `/edit/matcha` case). */
   eligBadge?: EligBadge;
 }) {
+  const purposeCfg = useContext(PurposeContext);
   const name = candidate.name;
   // Chips + tier are DERIVED, never wired — so both stay live under the sliders. The raw
   // fused score is never rendered: it is an RRF sum and means nothing on its own.
@@ -5410,11 +5502,13 @@ function ResearcherRow({
           {/* The tier, and ONLY the tier. The mockup also draws a `.meter` bar whose width is
               fusedScore/topScore — that is the raw score rendered as a length, and the contract
               keeps that number out of the DOM. */}
-          <span
-            className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${TIER_CLASS[tier]}`}
-          >
-            {TIER_LABEL[tier]}
-          </span>
+          {purposeCfg.showFit ? (
+            <span
+              className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${TIER_CLASS[tier]}`}
+            >
+              {TIER_LABEL[tier]}
+            </span>
+          ) : null}
           {/* Grant Matcha — the eligibility pill sits INLINE beside the fit tier (mockup §9). */}
           {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
           <ResearcherTypePill measures={candidate.measures} />
@@ -6162,6 +6256,7 @@ function BriefRecordsBlock({
 
 /** The tinted brief panel inside the Detailed card (after the department line, above the strip). */
 function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
+  const purposeCfg = useContext(PurposeContext);
   const { state, records, canEdit, onDraft, onPatch } = brief;
   const [editing, setEditing] = useState<null | "why" | "angle" | "topics">(null);
   const [draft, setDraft] = useState("");
@@ -6253,7 +6348,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
 
         <div className="flex flex-col gap-1">
           <BriefSectionHeader
-            label="Why this PI"
+            label={purposeCfg.whyLabel}
             edited={whyEdited}
             editing={editing === "why"}
             canEdit={canEdit}
@@ -6269,7 +6364,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
             <BriefEditor
               value={draft}
               rows={4}
-              label={`Why this PI for ${name}`}
+              label={`${purposeCfg.whyLabel} for ${name}`}
               saving={saving}
               error={saveError}
               onChange={setDraft}
@@ -6281,6 +6376,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
           )}
         </div>
 
+        {purposeCfg.angle ? (
         <div className="flex flex-col gap-1" data-slot="matcha-brief-angle">
           <BriefSectionHeader
             label="Partnership angle"
@@ -6349,6 +6445,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
             </p>
           )}
         </div>
+        ) : null}
 
         <div className="flex flex-col gap-1">
           <BriefSectionHeader

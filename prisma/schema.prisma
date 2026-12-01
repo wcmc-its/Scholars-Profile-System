@@ -5469,6 +5469,10 @@ model SponsorMatchSubmission {
   /// model's. Applied to every row of a `descriptionHash` in the caller's scope, like `titleOverride`.
   requesterOverride String? @map("requester_override") @db.VarChar(120)
 
+  /// The purpose the search was run for (`lib/edit/matcha-purposes.ts`). NULL = predates
+  /// purposes, read as "industry". Changes who is shown and the write-up, never the ranking.
+  purpose String? @db.VarChar(16)
+
   /// Which engine answered — spine or bespoke. A submission's results are not interpretable
   /// without it.
   engine String @db.VarChar(16)
