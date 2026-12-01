@@ -97,11 +97,6 @@ export function isExpertWitnessType(activityType: string | null | undefined): bo
     .startsWith(LAW_FIRM_HEURISTIC.expertWitnessTypePrefix.toLowerCase());
 }
 
-/** NULL or only whitespace. */
-export function isBlank(v: string | null | undefined): boolean {
-  return v === null || v === undefined || v.trim() === "";
-}
-
 /** A possible law-firm disclosure filed outside Expert Witness. */
 export function isPossibleLawFirmDisclosure(
   entity: string | null | undefined,
@@ -142,8 +137,6 @@ export type CoiDataQualityList = {
 };
 
 export type CoiDataQuality = {
-  /** Rows in scope (every disclosure checked). */
-  checked: number;
   /** Ungrouped activity types, most rows first. */
   noGroup: { total: number; types: CoiNoGroupType[] };
   blanktype: CoiDataQualityList;
@@ -214,7 +207,6 @@ export function buildDataQuality(
     .map(([activityType, rows]) => ({ activityType, rows: rows.sort(byScholar) }))
     .sort((a, b) => b.rows.length - a.rows.length || a.activityType.localeCompare(b.activityType));
   return {
-    checked: all.length,
     noGroup: { total: types.reduce((n, t) => n + t.rows.length, 0), types },
     blanktype: pageOf(blank.sort(byScholar), pages.blanktype, pageSize),
     lawfirm: pageOf(law.sort(byScholar), pages.lawfirm, pageSize),

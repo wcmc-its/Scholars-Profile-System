@@ -191,10 +191,6 @@ export function CoiDataQualityView({ params, data, itemLevel }: CoiDataQualityPr
   const scholar = scholarColumn(itemLevel);
   return (
     <div data-testid="coi-data-quality">
-      <p className="text-muted-foreground mb-6 text-[13px]">
-        {count(data.checked, "disclosure", "disclosures")} checked.
-      </p>
-
       <section id="coi-dq-nogroup" className="mb-8" data-testid="coi-dq-nogroup">
         <Heading
           title="Activity types with no group"

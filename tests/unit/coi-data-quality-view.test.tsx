@@ -23,7 +23,6 @@ const ROW: CoiDataQualityRow = {
 
 function data(over: Partial<CoiDataQuality> = {}): CoiDataQuality {
   return {
-    checked: 10,
     noGroup: { total: 1, types: [{ activityType: "Consulting", rows: [ROW] }] },
     blanktype: {
       total: 1,

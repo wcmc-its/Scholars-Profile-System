@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildDataQuality,
-  isBlank,
   isExpertWitnessType,
   isPossibleLawFirmDisclosure,
   LAW_FIRM_HEURISTIC,
@@ -89,12 +88,6 @@ describe("isExpertWitnessType / isPossibleLawFirmDisclosure", () => {
     expect(isPossibleLawFirmDisclosure("Example LLP", null)).toBe(true);
     expect(isPossibleLawFirmDisclosure("Examplecorp", "Consulting")).toBe(false);
   });
-
-  it("isBlank", () => {
-    expect(isBlank(null)).toBe(true);
-    expect(isBlank("   ")).toBe(true);
-    expect(isBlank("x")).toBe(false);
-  });
 });
 
 function row(over: Partial<CoiDataQualityRow> & { id: string }): CoiDataQualityRow {
@@ -157,7 +150,6 @@ describe("buildDataQuality", () => {
 
   it("groups ungrouped types (most rows first), blank types apart, law firms apart", () => {
     const dq = buildDataQuality(rows, DEFAULT_DATA_QUALITY_PARAMS.pages);
-    expect(dq.checked).toBe(8);
     expect(dq.noGroup.total).toBe(3);
     expect(dq.noGroup.types.map((t) => [t.activityType, t.rows.map((r) => r.id)])).toEqual([
       ["Board Member", ["2", "1"]],
