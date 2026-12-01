@@ -23,6 +23,7 @@
  * bundle — middleware reads the overlay via `getEffectiveCwid` on a decoded
  * `SessionData`, which needs neither `next/headers` nor LDAP.
  */
+import { isCoiOffice } from "@/lib/auth/coi-office";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
@@ -95,7 +96,7 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
   const borrowedByNonSuperuser = cwid !== session.cwid && !(await isSuperuser(session.cwid));
   // #1514 — same concurrent resolve as getEditSession: independent fail-closed
   // checks, one directory round-trip of wall-clock instead of five.
-  const [su, cs, dev, hc, dsv, obs, ce, cd, rsv, pre] = await Promise.all([
+  const [su, cs, dev, hc, dsv, obs, ce, cd, rsv, pre, coi] = await Promise.all([
     isSuperuser(cwid),
     isCommsSteward(cwid),
     isDeveloper(cwid),
@@ -108,6 +109,7 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
     isCoreDirector(cwid),
     isResearchSecurityViewer(cwid),
     isProgramRosterEditor(cwid),
+    isCoiOffice(cwid),
   ]);
   // Same order as getEditSession: content editor first, then observer.
   return withObserverView(
@@ -129,6 +131,10 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
         isResearchSecurityViewer: rsv && !borrowedByNonSuperuser,
         // The program roster names trainees: same rule.
         isProgramRosterEditor: pre && !borrowedByNonSuperuser,
+        // The COI office reads suggested conflicts, which are not for an
+        // observer or content editor to see through a person they impersonate:
+        // same rule.
+        isCoiOffice: coi && !borrowedByNonSuperuser,
         isCoreDirector: cd,
         ...(borrowedByNonSuperuser ? { sensitiveDashboardsBlocked: true } : {}),
       },

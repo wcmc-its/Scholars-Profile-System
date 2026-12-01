@@ -947,6 +947,18 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "ITS:Library:Scholars/research-security-viewer-role",
               },
               {
+                "Name": "COI_OFFICE_ENABLED",
+                "Value": "off",
+              },
+              {
+                "Name": "COI_OFFICE_ITEM_LEVEL",
+                "Value": "off",
+              },
+              {
+                "Name": "SCHOLARS_COI_OFFICE_GROUP_CN",
+                "Value": "ITS:Library:Scholars/coi-office-role",
+              },
+              {
                 "Name": "POLICY_CITATION_BADGES",
                 "Value": "on",
               },
@@ -6235,6 +6247,18 @@ exports[`AppStack staging matches the snapshot 1`] = `
               {
                 "Name": "SCHOLARS_RESEARCH_SECURITY_VIEWER_GROUP_CN",
                 "Value": "ITS:Library:Scholars/research-security-viewer-role",
+              },
+              {
+                "Name": "COI_OFFICE_ENABLED",
+                "Value": "on",
+              },
+              {
+                "Name": "COI_OFFICE_ITEM_LEVEL",
+                "Value": "off",
+              },
+              {
+                "Name": "SCHOLARS_COI_OFFICE_GROUP_CN",
+                "Value": "ITS:Library:Scholars/coi-office-role",
               },
               {
                 "Name": "POLICY_CITATION_BADGES",

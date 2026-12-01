@@ -153,6 +153,7 @@ export function isConsoleRoleHolder(s: EditSession, g: ConsoleGrants): boolean {
     s.isDataSharingViewer === true ||
     s.isResearchSecurityViewer === true ||
     s.isProgramRosterEditor === true ||
+    s.isCoiOffice === true ||
     g.manageableUnitCount > 0 ||
     g.reportableUnitCount > 0 ||
     g.reportAccessCount > 0 ||
@@ -210,8 +211,9 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
   // (`lib/edit/report-audience.ts`), whatever else they can open.
   reports: (s, g) => isConsoleRoleHolder(s, g),
 
-  // COI is public data (decision 2026-10-01): superusers, observers and
-  // content editors by birthright, anyone else by an ad hoc grant.
+  // COI is public data (decision 2026-10-01): superusers, observers,
+  // content editors and the coi_office role by birthright, anyone else by an
+  // ad hoc grant.
   coi: (s, g) => dashboardVisible(s, "coi", g),
 
   // No per-unit data-sharing concept exists (by design — no unit-scoped

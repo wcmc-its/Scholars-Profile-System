@@ -43,6 +43,7 @@ export type ProbeImpersonating = {
     | "data_sharing_viewer"
     | "research_security_viewer"
     | "program_roster_editor"
+    | "coi_office"
     | "development";
   /** The administered unit's kind, or `null` for a plain scholar / any global role. */
   unitKind: "department" | "division" | "center" | "core" | "institution" | null;

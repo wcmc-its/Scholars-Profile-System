@@ -65,6 +65,7 @@ type GlobalRoleKey =
   | "data_sharing_viewer"
   | "research_security_viewer"
   | "program_roster_editor"
+  | "coi_office"
   | "development"
   | "content_editor"
   | "core_director"
@@ -102,6 +103,7 @@ const ROLE_LABEL: Record<CandidateRole, string> = {
   data_sharing_viewer: "Data Sharing Viewer",
   research_security_viewer: "Research Security Viewer",
   program_roster_editor: "Program Roster Editor",
+  coi_office: "COI office",
   development: "Development",
   content_editor: "Content Editor",
   core_director: "Cores director",

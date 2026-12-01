@@ -2065,6 +2065,20 @@ export class AppStack extends Stack {
         RESEARCH_SECURITY_VIEWER_ENABLED: "on",
         SCHOLARS_RESEARCH_SECURITY_VIEWER_GROUP_CN:
           "ITS:Library:Scholars/research-security-viewer-role",
+        // `coi_office` role (COI office dashboard, 2026-12). Read-only; unlocks
+        // ONLY /edit/coi and its sub-views, never the scholar editor or the
+        // coi-gap action routes. Same shape as research_security_viewer above.
+        //   COI_OFFICE_ENABLED -- master kill switch. On in staging, off in prod
+        //     until the role ships there.
+        //   COI_OFFICE_ITEM_LEVEL -- lets the role see individual suggestions
+        //     (company, paper, sentence), not just counts. Off in both envs
+        //     until COI leadership signs off; superusers see them regardless.
+        //   SCHOLARS_COI_OFFICE_GROUP_CN -- the ED group whose membership
+        //     confers the role.
+        // All take effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "on" : "off",
+        COI_OFFICE_ITEM_LEVEL: envConfig.envName === "staging" ? "off" : "off",
+        SCHOLARS_COI_OFFICE_GROUP_CN: "ITS:Library:Scholars/coi-office-role",
         // POLICY_CITATION_BADGES -- guideline and policy citation badges on
         // profile publication rows, and the "Guidelines and policy" section of
         // the publication modal. Render-only, read from the rollup columns and

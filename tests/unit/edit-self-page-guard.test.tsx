@@ -89,6 +89,7 @@ vi.mock("@/lib/auth/global-roles", () => ({
     data_sharing_viewer: { href: "/edit/data-sharing", label: "Data sharing" },
     development: { href: "/edit/grant-matcha", label: "Grant Matcha" },
     program_roster_editor: { href: "/edit/center/meyer_cancer_center/program-roster", label: "Program roster" },
+    coi_office: { href: "/edit/coi", label: "COI" },
   },
 }));
 vi.mock("@/lib/api/edit-context", () => ({ loadEditContext: mockLoadEditContext }));
@@ -229,6 +230,7 @@ describe("/edit (self) — global-role landing (#2482, widened 2026-08-19)", () 
     ["data_sharing_viewer", "/edit/data-sharing"],
     ["development", "/edit/grant-matcha"],
     ["program_roster_editor", "/edit/center/meyer_cancer_center/program-roster"],
+    ["coi_office", "/edit/coi"],
   ] as const)("no self-profile + %s → redirect to %s", async (role, home) => {
     mockLoadEditContext.mockResolvedValue(null);
     mockResolveGlobalRole.mockResolvedValue(role);
@@ -236,6 +238,17 @@ describe("/edit (self) — global-role landing (#2482, widened 2026-08-19)", () 
       `__REDIRECT__:${home}`,
     );
     expect(mockNotFound).not.toHaveBeenCalled();
+  });
+
+  it("coi_office is passed over while the COI dashboard is dark, followed when it is on", async () => {
+    mockLoadEditContext.mockResolvedValue(null);
+    vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "off");
+    await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow("__NOT_FOUND__");
+    expect(mockResolveGlobalRole.mock.calls.at(-1)?.[1]?.exclude).toContain("coi_office");
+    vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "on");
+    await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow("__NOT_FOUND__");
+    expect(mockResolveGlobalRole.mock.calls.at(-1)?.[1]?.exclude).not.toContain("coi_office");
+    vi.unstubAllEnvs();
   });
 
   it("no global role, no self-profile, no proxy grants → notFound() (unchanged)", async () => {

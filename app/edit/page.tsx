@@ -25,6 +25,7 @@ import { isObserver } from "@/lib/auth/observer";
 import { withContentEditorView, withObserverView } from "@/lib/auth/observer-view";
 import { GLOBAL_ROLE_HOME, resolveGlobalRole } from "@/lib/auth/global-roles";
 import { isResearchSecurityDashboardEnabled } from "@/lib/edit/research-security-dashboard";
+import { isDataQualityDashboardEnabled } from "@/lib/edit/data-quality";
 import { isPubliclyDisplayed } from "@/lib/eligibility";
 import { loadEditContext } from "@/lib/api/edit-context";
 import { db } from "@/lib/db";
@@ -158,7 +159,11 @@ export default async function EditSelfPage({
     // sensitive role is not followed for a non-superuser's "View as".
     const globalRole = await resolveGlobalRole(editCwid, {
       viewerCwid: session.cwid,
-      exclude: isResearchSecurityDashboardEnabled() ? [] : ["research_security_viewer"],
+      exclude: [
+        ...(isResearchSecurityDashboardEnabled() ? [] : (["research_security_viewer"] as const)),
+        // `/edit/coi` is dark while EDIT_DATA_QUALITY_DASHBOARD is off.
+        ...(isDataQualityDashboardEnabled() ? [] : (["coi_office"] as const)),
+      ],
     });
     // A program roster editor who also administers a unit lands on the unit
     // below, which links the roster.

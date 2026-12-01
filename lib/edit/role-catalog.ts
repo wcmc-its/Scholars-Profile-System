@@ -111,6 +111,15 @@ export const ROLE_CATALOG: readonly RoleCatalogEntry[] = [
     cannot: ["Edit profiles"],
   },
   {
+    key: "coi_office",
+    label: "COI office",
+    description: "The COI dashboard, read-only.",
+    source: "ed_group",
+    groupCn: ED("coi-office"),
+    can: ["COI dashboard"],
+    cannot: ["Any edit", "Scholar editor"],
+  },
+  {
     key: "reporting",
     label: "Reporting",
     description: "Reports and dashboards, one scope at a time.",

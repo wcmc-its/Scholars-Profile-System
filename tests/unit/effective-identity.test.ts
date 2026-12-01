@@ -319,6 +319,7 @@ describe("getEffectiveEditSession", () => {
       isDataSharingViewer: false,
       isResearchSecurityViewer: false,
       isProgramRosterEditor: false,
+      isCoiOffice: false,
       isCoreDirector: false,
     });
   });
@@ -444,6 +445,48 @@ describe("getEffectiveEditSession", () => {
     });
   });
 
+  describe("coi_office under View as", () => {
+    const COI_CN = "ITS:Library:Scholars/coi-office-role";
+    const HOLDER = ROLE_FIXTURES.scholar;
+
+    beforeEach(() => {
+      process.env.COI_OFFICE_ENABLED = "on";
+      process.env.SCHOLARS_COI_OFFICE_GROUP_CN = COI_CN;
+      const members: Record<string, string[]> = { [GROUP_CN]: [SUPERUSER_FIXTURE], [COI_CN]: [HOLDER] };
+      mockedOpenLdap.mockResolvedValue(
+        asClient(
+          fakeClient(
+            async (_base, options) => {
+              const cn = options.filter.match(/^\(cn=(.+)\)$/)?.[1] ?? "";
+              return { searchEntries: [{ cn, dn: `cn=${cn},ou=Groups` }] };
+            },
+            async (dn, _attr, value) => {
+              const cn = dn.match(/^cn=(.+),ou=Groups$/)?.[1] ?? "";
+              return (members[cn] ?? []).includes(value.match(/^uid=([^,]+),/)?.[1] ?? "");
+            },
+          ),
+        ),
+      );
+    });
+    afterEach(() => {
+      delete process.env.COI_OFFICE_ENABLED;
+      delete process.env.SCHOLARS_COI_OFFICE_GROUP_CN;
+    });
+
+    it("the holder has it; a superuser viewing as them inherits it; an observer does not", async () => {
+      mockedGetSession.mockResolvedValue(sessionAs(HOLDER, { cwid: HOLDER, impersonating: undefined }));
+      expect((await getEffectiveEditSession())?.isCoiOffice).toBe(true);
+      mockedGetSession.mockResolvedValue(sessionAs(HOLDER));
+      expect((await getEffectiveEditSession())?.isCoiOffice).toBe(true);
+      mockedGetSession.mockResolvedValue(sessionAs(HOLDER, { cwid: "obs0001" }));
+      expect(await getEffectiveEditSession()).toMatchObject({
+        cwid: HOLDER,
+        isCoiOffice: false,
+        sensitiveDashboardsBlocked: true,
+      });
+    });
+  });
+
   it("resolves the real cwid when the overlay has expired (read-time TTL)", async () => {
     // Overlay aged out: effective identity collapses back to the real superuser.
     mockedGetSession.mockResolvedValue(
@@ -461,6 +504,7 @@ describe("getEffectiveEditSession", () => {
       isDataSharingViewer: false,
       isResearchSecurityViewer: false,
       isProgramRosterEditor: false,
+      isCoiOffice: false,
       isCoreDirector: false,
     });
   });
