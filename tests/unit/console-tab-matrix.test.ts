@@ -81,6 +81,7 @@ function mergeSessions(a: EditSession, b: EditSession): EditSession {
     isResearchSecurityViewer:
       a.isResearchSecurityViewer === true || b.isResearchSecurityViewer === true,
     isProgramRosterEditor: a.isProgramRosterEditor === true || b.isProgramRosterEditor === true,
+    isCoiOffice: a.isCoiOffice === true || b.isCoiOffice === true,
     isObserver: a.isObserver === true || b.isObserver === true,
     isContentEditor: a.isContentEditor === true || b.isContentEditor === true,
   };

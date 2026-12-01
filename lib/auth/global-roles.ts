@@ -26,6 +26,7 @@
  * Node-runtime only (every predicate here reuses `lib/sources/ldap.ts`) —
  * never pull this into the Edge middleware bundle or a client component.
  */
+import { isCoiOffice } from "@/lib/auth/coi-office";
 import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
 import { isHonorsCurator } from "@/lib/auth/honors-curator";
@@ -44,6 +45,7 @@ export type GlobalRole =
   | "core_director"
   | "research_security_viewer"
   | "program_roster_editor"
+  | "coi_office"
   | "observer";
 
 /** Display label per role — reused by the session route; client components
@@ -53,6 +55,7 @@ export const GLOBAL_ROLE_LABEL: Record<GlobalRole, string> = {
   data_sharing_viewer: "Data Sharing Viewer",
   research_security_viewer: "Research Security Viewer",
   program_roster_editor: "Program Roster Editor",
+  coi_office: "COI office",
   development: "Development",
   content_editor: "Content Editor",
   core_director: "Cores director",
@@ -74,6 +77,7 @@ export const GLOBAL_ROLE_HOME: Record<GlobalRole, { href: string; label: string 
   data_sharing_viewer: { href: "/edit/data-sharing", label: "Data sharing" },
   research_security_viewer: { href: "/edit/research-security", label: "Research security" },
   program_roster_editor: { href: "/edit/center/meyer_cancer_center/program-roster", label: "Program roster" },
+  coi_office: { href: "/edit/coi", label: "COI" },
   // Matcha is the front door; its console nav reaches Grant Matcha too.
   development: { href: "/edit/matcha", label: "Matcha: Open search" },
   content_editor: { href: "/edit/profiles", label: "Profiles" },
@@ -93,6 +97,7 @@ const GLOBAL_ROLE_CHECKS: ReadonlyArray<{ role: GlobalRole; check: (cwid: string
   // `SENSITIVE_GLOBAL_ROLES`.
   { role: "research_security_viewer", check: isResearchSecurityViewer },
   { role: "program_roster_editor", check: isProgramRosterEditor },
+  { role: "coi_office", check: isCoiOffice },
   // Last: observer is the broadest read-only role, so any narrower one held alongside it wins.
   { role: "observer", check: isObserver },
 ];
@@ -102,6 +107,7 @@ const GLOBAL_ROLE_CHECKS: ReadonlyArray<{ role: GlobalRole; check: (cwid: string
 const SENSITIVE_GLOBAL_ROLES: ReadonlySet<GlobalRole> = new Set<GlobalRole>([
   "research_security_viewer",
   "program_roster_editor",
+  "coi_office",
 ]);
 
 /**

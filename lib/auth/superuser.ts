@@ -23,6 +23,7 @@
  * directory problem can never *grant* the admin tier.
  */
 import { cache } from "react";
+import { isCoiOffice } from "@/lib/auth/coi-office";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
@@ -93,6 +94,13 @@ export interface EditSession {
    * OPTIONAL for the same reason as `isDataSharingViewer`.
    */
   isProgramRosterEditor?: boolean;
+  /**
+   * Live `coi_office` verdict (`lib/auth/coi-office.ts`); a superuser is a
+   * superset of this. Gates ONLY `/edit/coi` and its sub-views (read-only);
+   * never the scholar editor or the coi-gap action routes. OPTIONAL for the
+   * same reason as `isDataSharingViewer`.
+   */
+  isCoiOffice?: boolean;
   /**
    * `true` ONLY on a "View as" session started by a non-superuser (an observer
    * or content editor). The sensitive dashboards (`SENSITIVE_DASHBOARDS`,
@@ -197,7 +205,7 @@ export async function getEditSession(): Promise<EditSession | null> {
   // #1514 — independent LDAPS group checks; resolve concurrently so the
   // wall-clock cost is one directory round-trip, not one each. All are
   // fail-closed and never throw, so Promise.all cannot reject.
-  const [su, cs, dev, hc, dsv, obs, ce, cd, rsv, pre] = await Promise.all([
+  const [su, cs, dev, hc, dsv, obs, ce, cd, rsv, pre, coi] = await Promise.all([
     isSuperuser(session.cwid),
     isCommsSteward(session.cwid),
     isDeveloper(session.cwid),
@@ -208,6 +216,7 @@ export async function getEditSession(): Promise<EditSession | null> {
     isCoreDirector(session.cwid),
     isResearchSecurityViewer(session.cwid),
     isProgramRosterEditor(session.cwid),
+    isCoiOffice(session.cwid),
   ]);
   // Content editor first: its synthetic steward grant then makes the observer
   // view a no-op, so someone in both groups edits rather than viewing only.
@@ -222,6 +231,7 @@ export async function getEditSession(): Promise<EditSession | null> {
         isDataSharingViewer: dsv,
         isResearchSecurityViewer: rsv,
         isProgramRosterEditor: pre,
+        isCoiOffice: coi,
         isCoreDirector: cd,
       },
       ce,

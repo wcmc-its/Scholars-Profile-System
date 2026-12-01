@@ -57,6 +57,7 @@ export type SubjectRole =
   | "data_sharing_viewer"
   | "research_security_viewer"
   | "program_roster_editor"
+  | "coi_office"
   | "development"
   | "content_editor"
   | "core_director"
@@ -72,6 +73,7 @@ const ROLE_LABEL: Record<SubjectRole, string> = {
   data_sharing_viewer: "Data Sharing Viewer",
   research_security_viewer: "Research Security Viewer",
   program_roster_editor: "Program Roster Editor",
+  coi_office: "COI office",
   development: "Development",
   content_editor: "Content Editor",
   core_director: "Cores director",
@@ -112,6 +114,7 @@ export const ROLE_LINKS: Record<SubjectRole, ReadonlyArray<{ label: string; href
   data_sharing_viewer: [{ label: "Data sharing", href: "/edit/data-sharing" }],
   research_security_viewer: [{ label: "Research security", href: "/edit/research-security" }],
   program_roster_editor: [{ label: "Program roster", href: "/edit/center/meyer_cancer_center/program-roster" }],
+  coi_office: [{ label: "COI", href: "/edit/coi" }],
   development: [
     { label: "Matcha: Open search", href: "/edit/matcha" },
     { label: "Matcha: Grants", href: "/edit/grant-matcha" },
