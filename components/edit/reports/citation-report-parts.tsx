@@ -504,11 +504,13 @@ export function PersonCell({
 }
 
 /** "· Related: Patent citations", beside the page's "All reports" link
- *  (`ReportRender.related`): the sister report, under the same who-filters. */
-export function RelatedReport({ name, href, testId }: { name: string; href: string; testId: string }) {
+ *  (`ReportRender.related`): the sister report, under the same who-filters.
+ *  `also`: a second one after it, which does not say "Related" again. */
+export function RelatedReport({ name, href, testId, also = false }: { name: string; href: string; testId: string; also?: boolean }) {
   return (
     <span className="text-muted-foreground" data-testid={testId}>
-      <span aria-hidden>· </span>Related:{" "}
+      <span aria-hidden>· </span>
+      {also ? null : "Related: "}
       <Link href={href} className={LINK}>
         {name}
       </Link>

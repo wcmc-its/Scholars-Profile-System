@@ -8,6 +8,11 @@
  * viewer's units restrict nothing here. No session → 401 · not someone who
  * can open the report → 403. `no-store`.
  *
+ * With `list` (`parsePolicyList`), behind the same gate and under the same
+ * filters: one page of a list a count on the page opens in its side panel, as
+ * JSON (`loadPolicyList`): papers and citing documents, no person named. An
+ * unknown list → 400.
+ *
  * The People sheet lists every matching person: this report is a decided,
  * named exception to the 50-scholar export cap (`SCHOLAR_EXPORT_CAP`,
  * `lib/api/export-scholars.ts`), which stays as it is for every other export.
@@ -27,8 +32,10 @@ import {
   buildPolicyCitationWorkbook,
   loadCitationPairs,
   loadPolicyCitations,
+  loadPolicyList,
   loadViewerUnits,
   parsePolicyCitationParams,
+  parsePolicyList,
   POLICY_LIST_CAP,
 } from "@/lib/edit/policy-citations-report";
 
@@ -39,7 +46,13 @@ export async function GET(request: Request) {
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const mine = await loadViewerUnits(session);
   if (mine !== null && mine.length === 0) return new NextResponse("Forbidden", { status: 403 });
-  const params = parsePolicyCitationParams(new URL(request.url).searchParams);
+  const sp = new URL(request.url).searchParams;
+  const params = parsePolicyCitationParams(sp);
+  if (sp.has("list")) {
+    const list = parsePolicyList(sp);
+    if (!list) return new NextResponse("Bad request", { status: 400 });
+    return NextResponse.json(await loadPolicyList(params, list), { headers: { "cache-control": "no-store" } });
+  }
 
   const generatedAt = new Date();
   const data = await loadPolicyCitations(params, POLICY_LIST_CAP);

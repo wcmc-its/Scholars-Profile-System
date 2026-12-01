@@ -436,7 +436,8 @@ export function compareRanked(a: LevelCounts, b: LevelCounts): number {
   return 0;
 }
 
-const newestFirst = (a: PubCounts, b: PubCounts) => (b.year ?? 0) - (a.year ?? 0) || a.pmid.localeCompare(b.pmid);
+type Dated = { pmid: string; year: number | null };
+export const newestFirst = (a: Dated, b: Dated) => (b.year ?? 0) - (a.year ?? 0) || a.pmid.localeCompare(b.pmid);
 
 /** Every sort falls back to the ranked order, then publication year, newest first. */
 export function sortPublications<T extends PubCounts>(rows: readonly T[], sort: PolicySort): T[] {
@@ -703,6 +704,7 @@ export const REVIEWS_SHOWN = 20;
 export async function loadCitingDocuments(
   p: PolicyCitationParams,
   pmids: readonly string[],
+  reviews = REVIEWS_SHOWN,
 ): Promise<Map<string, CitingDoc[]>> {
   const out = new Map<string, CitingDoc[]>();
   if (pmids.length === 0) return out;
@@ -739,7 +741,7 @@ export async function loadCitingDocuments(
               JOIN citing_document d ON d.id = l.citing_document_id
              WHERE d.level IN (${Prisma.join([...LEVELS])})
                ${docSql(p)}) t
-     WHERE t.level <> 'review' OR t.rn <= ${REVIEWS_SHOWN}
+     WHERE t.level <> 'review' OR t.rn <= ${reviews}
      ORDER BY t.year DESC, t.id`;
   for (const r of raw) {
     const level = LEVELS.find((l) => l === r.level);
@@ -982,6 +984,14 @@ export type DocRow = DocGroup & {
   papers: { pmid: string; title: string; journal: string | null; year: number | null }[];
 };
 
+/** These papers' own columns, less any outside the who-filter. */
+const loadDocPapers = (p: PolicyCitationParams, pmids: readonly string[]) =>
+  db.read.$queryRaw<{ pmid: string; title: string; journal: string | null; year: number | null }[]>`
+      SELECT p.pmid, p.title, p.journal, p.year
+        FROM publication p
+       WHERE p.pmid IN (${Prisma.join([...pmids])})
+         AND ${hasAuthorSql(p, Prisma.sql`p.pmid`)}`;
+
 async function withDocDetails(p: PolicyCitationParams, groups: DocGroup[]): Promise<DocRow[]> {
   if (groups.length === 0) return [];
   const shown = new Map(groups.map((g) => [g.key, g.pmids.slice(0, DOC_PAPERS_SHOWN)]));
@@ -994,11 +1004,7 @@ async function withDocDetails(p: PolicyCitationParams, groups: DocGroup[]): Prom
       SELECT d.id, d.title, d.url, d.journal, d.journal_abbrev, d.source
         FROM citing_document d
        WHERE d.id IN (${Prisma.join(groups.map((g) => g.docs[0].id))})`,
-    db.read.$queryRaw<{ pmid: string; title: string; journal: string | null; year: number | null }[]>`
-      SELECT p.pmid, p.title, p.journal, p.year
-        FROM publication p
-       WHERE p.pmid IN (${Prisma.join([...new Set([...shown.values()].flat())])})
-         AND ${hasAuthorSql(p, Prisma.sql`p.pmid`)}`,
+    loadDocPapers(p, [...new Set([...shown.values()].flat())]),
   ]);
   const doc = new Map(docs.map((d) => [Number(d.id), d]));
   const pub = new Map(pubs.map((r) => [r.pmid, { ...r, year: r.year === null ? null : Number(r.year) }]));
@@ -1027,6 +1033,18 @@ export type PolicyDocuments = {
   docs: DocRow[];
 };
 
+/** The By citing document tab's rows, in the chosen order, and the links they
+ *  were folded from. */
+async function listedDocGroups(p: PolicyCitationParams): Promise<{ links: DocLink[]; listed: DocGroup[] }> {
+  const links = await loadDocLinks({ ...p, bodies: [] });
+  const picked =
+    p.bodies.length === 0
+      ? links
+      : links.filter((l) => l.issuingBody !== null && p.bodies.includes(l.issuingBody));
+  const want = p.levels.length > 0 ? p.levels : LEVELS;
+  return { links, listed: sortDocGroups(groupDocLinks(picked).filter((g) => want.includes(g.level)), p.docSort) };
+}
+
 /** Page only: the By citing document tab and the rail's Issuing body counts,
  *  from one pass over the links. The pass leaves the issuing-body filter out,
  *  so the counts do not collapse to the bodies already ticked (a facet does
@@ -1035,18 +1053,91 @@ export type PolicyDocuments = {
  *  under one). No query of its own for the counts: this is the pass the tab
  *  already made. */
 export async function loadPolicyDocuments(p: PolicyCitationParams): Promise<PolicyDocuments> {
-  const links = await loadDocLinks({ ...p, bodies: [] });
-  const picked =
-    p.bodies.length === 0
-      ? links
-      : links.filter((l) => l.issuingBody !== null && p.bodies.includes(l.issuingBody));
-  const want = p.levels.length > 0 ? p.levels : LEVELS;
-  const listed = sortDocGroups(groupDocLinks(picked).filter((g) => want.includes(g.level)), p.docSort);
+  const { links, listed } = await listedDocGroups(p);
   const offset = (p.page - 1) * POLICY_PAGE_SIZE;
   return {
     bodyPapers: bodyPaperCounts(links),
     docTotal: listed.length,
     docs: p.view === "documents" ? await withDocDetails(p, listed.slice(offset, offset + POLICY_PAGE_SIZE)) : [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The count panel's lists (reports 24 and 25)
+// ---------------------------------------------------------------------------
+
+/** One row of a list a count opens in the side panel
+ *  (`bibliometrics-count-panel.tsx`, kind `items`): a WCM paper, or a citing
+ *  document or invention. */
+export type CitationItemRow =
+  | { kind: "pub"; id: string; title: string; journal: string | null; year: number | null }
+  | { kind: "doc"; id: string; title: string; href: string | null; meta: string };
+/** One page of such a list, as the panel reads it (`&page=N`). */
+export type CitationItemPage = { total: number; pageSize: number; rows: CitationItemRow[] };
+
+/** `list` on the download route: which list a count on the page opens.
+ *  `papers` is the By publication listing under the URL's filters (a By
+ *  person count names its person and type there); `doc-papers` the papers one
+ *  By citing document row counts (`doc`, its key); `reviews` every systematic
+ *  review citing one paper (`pmid`). */
+export type PolicyList = { list: "papers" } | { list: "doc-papers"; doc: string } | { list: "reviews"; pmid: string };
+
+/** null: no such list, or its argument is missing or malformed. */
+export function parsePolicyList(sp: URLSearchParams): PolicyList | null {
+  const list = sp.get("list");
+  const doc = sp.get("doc") ?? "";
+  const pmid = sp.get("pmid") ?? "";
+  if (list === "papers") return { list };
+  if (list === "doc-papers" && doc !== "" && doc.length <= 255) return { list, doc };
+  if (list === "reviews" && /^\d{1,16}$/.test(pmid)) return { list, pmid };
+  return null;
+}
+
+/** One page (`p.page`) of a list, under the page's own filters and loaders,
+ *  so a list is what its count counted. Titles, journals and years only: no
+ *  person is named in a row. */
+export async function loadPolicyList(p: PolicyCitationParams, want: PolicyList): Promise<CitationItemPage> {
+  const pageSize = POLICY_PAGE_SIZE;
+  const onPage = <T,>(rows: readonly T[]) => rows.slice((p.page - 1) * pageSize, p.page * pageSize);
+  if (want.list === "papers") {
+    const listed = sortPublications(listedAt(await loadPublicationCounts(p), p.levels), p.sort);
+    const rows = onPage(listed);
+    const pubs = await loadPublicationDetails(rows.map((r) => r.pmid));
+    return {
+      total: listed.length,
+      pageSize,
+      rows: rows.map((r) => ({
+        kind: "pub",
+        id: r.pmid,
+        title: pubs.get(r.pmid)?.title ?? "",
+        journal: pubs.get(r.pmid)?.journal ?? null,
+        year: r.year,
+      })),
+    };
+  }
+  if (want.list === "doc-papers") {
+    const pmids = (await listedDocGroups(p)).listed.find((g) => g.key === want.doc)?.pmids ?? [];
+    const pubs = pmids.length === 0 ? [] : await loadDocPapers(p, pmids);
+    const sorted = pubs.map((r) => ({ ...r, year: r.year === null ? null : Number(r.year) })).sort(newestFirst);
+    return {
+      total: sorted.length,
+      pageSize,
+      rows: onPage(sorted).map((r) => ({ kind: "pub", id: r.pmid, title: r.title, journal: r.journal, year: r.year })),
+    };
+  }
+  // Newest first, as the row lists its first `REVIEWS_SHOWN`.
+  const docs = (await loadCitingDocuments(p, [want.pmid], POLICY_LIST_CAP)).get(want.pmid) ?? [];
+  const reviews = docs.filter((d) => d.level === "review");
+  return {
+    total: reviews.length,
+    pageSize,
+    rows: onPage(reviews).map((d) => ({
+      kind: "doc",
+      id: String(d.id),
+      title: d.title,
+      href: d.url || null,
+      meta: [d.journal, d.year, d.pmid && `PMID ${d.pmid}`].filter(Boolean).join(" · "),
+    })),
   };
 }
 

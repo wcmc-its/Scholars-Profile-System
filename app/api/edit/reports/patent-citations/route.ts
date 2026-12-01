@@ -7,6 +7,11 @@
  * `PATENT_CITATIONS_REPORT` off → 404 · no session → 401 · not someone who can
  * open the report → 403. `no-store`.
  *
+ * With `list` (`parsePatentList`), behind the same gate and under the same
+ * filters: one page of a list a count on the page opens in its side panel, as
+ * JSON (`loadPatentList`): papers and patents, no person named. An unknown
+ * list → 400.
+ *
  * The People sheet lists every matching person, under report 24's decided,
  * named exception to the 50-scholar export cap (`SCHOLAR_EXPORT_CAP`,
  * `lib/api/export-scholars.ts`), which stays as it is for every other export:
@@ -23,8 +28,10 @@ import {
   buildPatentCitationWorkbook,
   isPatentCitationsReportEnabled,
   loadPatentCitations,
+  loadPatentList,
   loadPersonInventions,
   parsePatentCitationParams,
+  parsePatentList,
   PATENT_INVENTIONS_CAP,
   PATENT_LIST_CAP,
   withInventionDetails,
@@ -41,7 +48,13 @@ export async function GET(request: Request) {
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const mine = await loadViewerUnits(session);
   if (mine !== null && mine.length === 0) return new NextResponse("Forbidden", { status: 403 });
-  const params = parsePatentCitationParams(new URL(request.url).searchParams);
+  const sp = new URL(request.url).searchParams;
+  const params = parsePatentCitationParams(sp);
+  if (sp.has("list")) {
+    const list = parsePatentList(sp);
+    if (!list) return new NextResponse("Bad request", { status: 400 });
+    return NextResponse.json(await loadPatentList(params, list), { headers: { "cache-control": "no-store" } });
+  }
 
   const generatedAt = new Date();
   const data = await loadPatentCitations(params, { latest: true });
