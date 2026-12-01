@@ -359,9 +359,12 @@ export function formatLongDate(iso: string): string {
 }
 
 /** Any unit administrator (+ comms steward), or a person granted the report
- *  by row (`report_access`, for staff who administer no unit). */
+ *  by row (`report_access`, for staff who administer no unit). An institution
+ *  administrator counts (owner decision 2026-12-01), as on reports 24, 25 and
+ *  27: `canViewUsage` leaves them out for Usage and ORCID coverage only. */
 export async function canViewArticleCountReport(session: EditSession): Promise<boolean> {
   if (session.isCommsSteward || (await canViewUsage(session, db.read))) return true;
+  if ((await articleCountDefaultUnits(session)).length > 0) return true;
   return (await loadReportScopesForCwid(session.cwid, ARTICLE_COUNT_REPORT)).size > 0;
 }
 

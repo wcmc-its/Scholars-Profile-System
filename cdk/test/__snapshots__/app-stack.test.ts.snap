@@ -984,7 +984,7 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "DOWNSTREAM_REACH_REPORT",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SCHOLARS_PROGRAM_ROSTER_EDITOR_GROUP_CN",
