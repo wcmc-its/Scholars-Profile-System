@@ -21,6 +21,8 @@ import {
   applyCompanyDetail,
   buildCompanyHeader,
   companyAggregateSql,
+  companyDetailSql,
+  companyMediumSql,
   disclosureCompanyKey,
   disclosuresFor,
   foldCompanyKey,
@@ -176,6 +178,31 @@ describe("mergeCompanies", () => {
     expect(only.map((r) => r.companyKey)).toEqual(["Examplecorp"]);
   });
 
+  it("High mode sorted by Medium: a disclosure-only company keeps its open Medium count", () => {
+    // The aggregate (all tiers) returns Quietco with no High papers, 7 Medium.
+    const aggRows = [
+      agg({ companyKey: "Examplecorp", mediumRows: 2 }),
+      agg({
+        companyKey: "Quietco and Sons",
+        undisclosed: 0,
+        highRows: 0,
+        highPairs: 0,
+        mediumRows: 7,
+      }),
+      // Medium-only and not disclosed: not listed in High mode.
+      agg({ companyKey: "nobodyco", undisclosed: 0, highRows: 0, highPairs: 0, mediumRows: 50 }),
+    ];
+    const bySort = mergeCompanies(aggRows, disclosed, { ...P, sort: "medium", dir: "desc" }, true);
+    expect(bySort.map((r) => r.companyKey)).not.toContain("nobodyco");
+    const quiet = bySort.find((r) => r.companyKey === "quietco and sons")!;
+    expect(quiet).toMatchObject({ mediumPapers: 7, undisclosed: 0, highPapers: 0 });
+    // Ordered by that count, ahead of Examplecorp's 2.
+    expect(bySort.map((r) => r.companyKey).slice(0, 2)).toEqual([
+      "quietco and sons",
+      "Examplecorp",
+    ]);
+  });
+
   it("a search keeps disclosure-only companies whose key or spelling contains it", () => {
     const rows = mergeCompanies([], disclosed, { ...P, q: "quietco &" }, false);
     expect(rows.map((r) => r.companyKey)).toEqual(["quietco and sons"]);
@@ -254,8 +281,30 @@ describe("sortCompanies — allowlisted keys", () => {
     ["medium", "desc", ["a", "c", "b"]],
     ["medium", "asc", ["c", "a", "b"]],
     ["newest", "desc", ["c", "a", "b"]],
+    ["newest", "asc", ["b", "a", "c"]],
   ] as const)("%s %s", (sort, dir, want) => {
     expect(sortCompanies(rows, sort, dir).map((r) => r.companyKey)).toEqual(want);
+  });
+
+  it("newest: a year-only row sorts by its year, on the same scale as dated rows", () => {
+    const mixed = [
+      crow({ companyKey: "dated-old", newestDate: new Date("2019-06-01") }),
+      crow({ companyKey: "year-only-new", newestYear: 2025 }),
+      crow({ companyKey: "dated-mid", newestDate: new Date("2022-03-01") }),
+      crow({ companyKey: "none" }),
+    ];
+    expect(sortCompanies(mixed, "newest", "desc").map((r) => r.companyKey)).toEqual([
+      "year-only-new",
+      "dated-mid",
+      "dated-old",
+      "none",
+    ]);
+    expect(sortCompanies(mixed, "newest", "asc").map((r) => r.companyKey)).toEqual([
+      "dated-old",
+      "dated-mid",
+      "year-only-new",
+      "none",
+    ]);
   });
 
   it("covers every allowlisted sort", () => {
@@ -289,10 +338,25 @@ describe("companyAggregateSql", () => {
     expect(newest.sql).toContain("LEFT JOIN publication p");
   });
 
-  it("Medium sort in High mode reads every open row but keeps only High companies", () => {
+  it("Medium sort in High mode reads every open row, Medium-only companies included", () => {
     const q = companyAggregateSql({ ...P, sort: "medium" });
     expect(q.sql).not.toContain("c.tier = 'High' AND");
-    expect(q.sql).toContain("HAVING SUM(c.tier = 'High') > 0");
+    expect(q.sql).not.toContain("HAVING");
+    // A search leaves Medium-only companies to the TS disclosure-name match.
+    const s = companyAggregateSql({ ...P, sort: "medium", q: "quiet" });
+    expect(s.sql).toContain("HAVING (SUM(c.tier = 'High') = 0 OR SUM(");
+  });
+
+  it("detail reads: variants/newest in the tier filter; Medium count without the publication join", () => {
+    const d = companyDetailSql(P, ["Examplecorp"]);
+    expect(d.sql).toContain("c.tier = 'High' AND");
+    expect(d.sql).toContain("LEFT JOIN publication p");
+    expect(d.values).toContain("Examplecorp");
+    expect(companyDetailSql({ ...P, tier: "all" }, ["x"]).sql).toContain("TRUE AND");
+    const m = companyMediumSql(["Examplecorp"]);
+    expect(m.sql).toContain("c.tier = 'Medium'");
+    expect(m.sql).not.toContain("publication");
+    expect(m.values).toContain("Examplecorp");
   });
 
   it("binds and escapes the company search", () => {
@@ -335,7 +399,7 @@ describe("loadCoiCompanies", () => {
             entity: "Samplegen Inc.",
             canonical: "Examplecorp",
             n: 3,
-            mediumRows: 5,
+            mediumRows: 0,
             newestDate: new Date("2025-05-01"),
             newestYear: 2025,
           },
@@ -344,10 +408,16 @@ describe("loadCoiCompanies", () => {
             entity: "Examplecorp",
             canonical: null,
             n: 1,
-            mediumRows: 1,
+            mediumRows: 0,
             newestDate: null,
             newestYear: 2024,
           },
+        ];
+      }
+      if (sql.includes("c.tier = 'Medium' AND")) {
+        return [
+          { companyKey: "examplecorp", mediumRows: 6 },
+          { companyKey: "Quietco and Sons", mediumRows: 3 },
         ];
       }
       if (sql.includes("AS undisclosed")) {
@@ -364,9 +434,15 @@ describe("loadCoiCompanies", () => {
     expect(r.totalPages).toBe(2);
     // Disclosers desc: quietco (2), Examplecorp (1), then the zeros.
     expect(r.rows.map((x) => x.companyKey)).toEqual(["quietco and sons", "Examplecorp"]);
+    // Variants/newest only for the page row with open papers; the Medium
+    // count for both page rows (High mode); never for rows off the page.
     const detail = calls.find((c) => c.sql.includes(", c.entity"))!;
-    expect(detail.values).toEqual(expect.arrayContaining(["quietco and sons", "Examplecorp"]));
+    expect(detail.values).toContain("Examplecorp");
+    expect(detail.values).not.toContain("quietco and sons");
     expect(detail.values).not.toContain("widgetworks");
+    const medium = calls.find((c) => c.sql.includes("c.tier = 'Medium' AND"))!;
+    expect(medium.values).toEqual(expect.arrayContaining(["quietco and sons", "Examplecorp"]));
+    expect(medium.values).not.toContain("widgetworks");
     const ex = r.rows[1];
     expect(ex).toMatchObject({
       name: "Examplecorp",
@@ -375,8 +451,14 @@ describe("loadCoiCompanies", () => {
       mediumPapers: 6,
       newest: "2025-05-01",
     });
-    // Quietco has no open papers: zero Medium, name from the disclosure.
-    expect(r.rows[0]).toMatchObject({ name: "Quietco & Sons", mediumPapers: 0, disclosers: 2 });
+    // Quietco has no open High papers but 3 Medium: the count from the Medium
+    // read, the name still from the disclosure.
+    expect(r.rows[0]).toMatchObject({
+      name: "Quietco & Sons",
+      variants: [],
+      mediumPapers: 3,
+      disclosers: 2,
+    });
   });
 });
 

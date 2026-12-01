@@ -26,6 +26,7 @@ import {
   type CoiFollowThroughParams,
   type FollowThroughList,
 } from "@/lib/edit/coi-office-params";
+import { cn } from "@/lib/utils";
 
 const cardClass = "border-apollo-border-strong bg-apollo-surface rounded-[13px] border";
 const thClass = "px-3 py-2.5 font-medium";
@@ -81,7 +82,22 @@ const COMPANY: Column = {
   ),
 };
 
-const PAPERS: Column = { label: "Papers", right: true, cell: (r) => r.papers };
+/** The count opens the scholar's page, where this company's card lists the
+ *  papers it counts (open ones up top, reviewed ones under "reviewed"). */
+const PAPERS: Column = {
+  label: "Papers",
+  right: true,
+  cell: (r) => (
+    <Link
+      href={coiScholarHref(r.cwid)}
+      className="text-apollo-slate hover:underline"
+      aria-label={`${r.papers} ${r.papers === 1 ? "paper" : "papers"} of ${r.scholarName} naming ${r.companyName}`}
+      data-testid="coi-ft-papers"
+    >
+      {r.papers.toLocaleString("en-US")}
+    </Link>
+  ),
+};
 const TIER: Column = { label: "Tier", cell: (r) => r.tier };
 
 const COLUMNS: Record<FollowThroughList, Column[]> = {
@@ -165,7 +181,7 @@ function Section({
             <thead className="bg-apollo-surface-2 text-muted-foreground text-left text-[11.5px] tracking-[.06em] uppercase">
               <tr>
                 {cols.map((c) => (
-                  <th key={c.label} className={`${thClass}${c.right ? "text-right" : ""}`}>
+                  <th key={c.label} className={cn(thClass, c.right && "text-right")}>
                     {c.label}
                   </th>
                 ))}
@@ -179,10 +195,7 @@ function Section({
                   data-testid={`coi-ft-${list}-row`}
                 >
                   {cols.map((c) => (
-                    <td
-                      key={c.label}
-                      className={`${tdClass}${c.right ? "text-right tabular-nums" : ""}`}
-                    >
+                    <td key={c.label} className={cn(tdClass, c.right && "text-right tabular-nums")}>
                       {c.cell(r)}
                     </td>
                   ))}

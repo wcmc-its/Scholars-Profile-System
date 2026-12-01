@@ -21,11 +21,21 @@
  * every company, which only exists after the TS merge. So the database returns
  * one compact row per company (no names, no papers; a few thousand rows for
  * High), TS merges, sorts and pages, and only the page's companies are read in
- * detail (as-written variants, Medium counts, newest paper). The default view
- * (open High) reads only the ~15k open High rows through `(status, tier)`.
- * Two choices read every open row, ~300k, and cost more: tier "any", and
- * sorting by Medium papers. The publication join (newest paper) runs over
- * every counted row only when sorting by it.
+ * detail: as-written variants and newest paper from the papers in the tier
+ * filter, plus (High mode) a separate Medium count. The aggregate in the
+ * default view (open High) reads only the ~15k open High rows through
+ * `(status, tier)`, and so does the variants/newest read.
+ *
+ * What still reads every open Medium row (~290k on staging): the page's
+ * Medium count in High mode (no publication join, no per-spelling grouping),
+ * the aggregate for tier "any", and the aggregate when sorting by Medium
+ * papers. The key filter on those reads is `COALESCE(canonical_entity,
+ * normalized_entity) IN (...)`, which no index serves (normalized_entity has
+ * no index of its own), so it is a range scan of `(status, tier)`, not a key
+ * lookup. Measured end to end on the local DB (~186k open rows, about 0.6x
+ * staging; `loadCoiCompanies`: aggregate + disclosures + detail reads):
+ * default view 0.3-0.45 s, Medium sort about 1.3 s, tier "any" 1.5-1.75 s.
+ * Scaled to staging, tier "any" is near or over the 2 s target.
  *
  * Scope: live WCM scholars, students and alumni left out (as on the Overview).
  * Authorization is the page's job (item-level only). Read-only.
@@ -271,12 +281,20 @@ export type CoiCompaniesResult = {
 export function mergeCompanies(
   agg: readonly CompanyAggRow[],
   disclosed: ReadonlyMap<string, DisclosedCompany>,
-  params: Pick<CoiCompanyParams, "q" | "undisclosedOnly" | "sort" | "dir">,
+  params: Pick<CoiCompanyParams, "q" | "undisclosedOnly" | "sort" | "dir" | "tier">,
   mediumKnown: boolean,
 ): CoiCompanyRow[] {
   const byFold = new Map<string, CoiCompanyRow>();
+  // High mode sorted by Medium papers: the aggregate also returns companies
+  // with open Medium papers and no open High one. They are listed only when
+  // disclosed (below), carrying their Medium count.
+  const mediumOnly = new Map<string, number>();
   for (const r of agg) {
     const f = foldCompanyKey(r.companyKey);
+    if (params.tier === "High" && num(r.highRows) === 0) {
+      mediumOnly.set(f, (mediumOnly.get(f) ?? 0) + num(r.mediumRows));
+      continue;
+    }
     const date = dateOrNull(r.newestDate);
     const year = r.newestYear === null || r.newestYear === undefined ? null : num(r.newestYear);
     byFold.set(f, {
@@ -299,16 +317,17 @@ export function mergeCompanies(
     for (const [f, d] of disclosed) {
       if (byFold.has(f)) continue;
       if (q && !f.includes(q) && !d.variants.some((v) => foldCompanyKey(v).includes(q))) continue;
+      const name = d.canonical ? d.key : (d.variants[0] ?? d.key);
       byFold.set(f, {
         companyKey: d.key,
-        name: d.canonical ? d.key : (d.variants[0] ?? d.key),
-        variants: d.variants.filter((v) => foldCompanyKey(v) !== foldCompanyKey(d.key)).slice(0, 3),
+        name,
+        variants: d.variants.filter((v) => foldCompanyKey(v) !== foldCompanyKey(name)).slice(0, 3),
         disclosers: d.cwids.size,
         undisclosed: 0,
         highPapers: 0,
         highPairs: 0,
-        // High-only aggregate: it may still have open Medium papers (detail read).
-        mediumPapers: mediumKnown ? 0 : null,
+        // Known only when the aggregate counted Medium rows; else the detail read.
+        mediumPapers: mediumKnown ? (mediumOnly.get(f) ?? 0) : null,
         newest: null,
         newestDate: null,
         newestYear: null,
@@ -328,7 +347,13 @@ const SORT_VALUE: Record<CompanySort, (r: CoiCompanyRow) => number | string | nu
   high: (r) => r.highPapers,
   pairs: (r) => r.highPairs,
   medium: (r) => r.mediumPapers,
-  newest: (r) => (r.newestDate ? r.newestDate.getTime() : r.newestYear),
+  // One scale: a year with no date counts as 1 January of that year.
+  newest: (r) =>
+    r.newestDate
+      ? r.newestDate.getTime()
+      : r.newestYear !== null
+        ? Date.UTC(r.newestYear, 0, 1)
+        : null,
 };
 
 /** Sort by an allowlisted key; NULLs last; ties by company key. Pure. */
@@ -362,7 +387,11 @@ function tierOkSql(tier: CoiCompanyParams["tier"]): Prisma.Sql {
  * Exported for tests.
  *
  *  - High (the default): reads only open High rows (`(status, tier)`), unless
- *    the sort is Medium papers, which needs every open row.
+ *    the sort is Medium papers, which needs every open row. Then companies
+ *    with no open High paper come back too (High counts 0), so that a
+ *    disclosed company's Medium count is known; `mergeCompanies` lists them
+ *    only when disclosed. A search does not filter those out in SQL (it is
+ *    matched on the disclosure names in TS).
  *  - Any tier: every open row.
  *  - The publication join only when sorting by newest paper.
  */
@@ -372,10 +401,12 @@ export function companyAggregateSql(params: CoiCompanyParams): Prisma.Sql {
   const tierOk = tierOkSql(params.tier);
   const like = params.q ? likeContains(params.q) : null;
   const having: Prisma.Sql[] = [];
-  if (allTiers && params.tier === "High") having.push(Prisma.sql`SUM(c.tier = 'High') > 0`);
   if (like) {
+    const matches = Prisma.sql`SUM(${tierOk} AND (c.entity LIKE ${like} OR c.normalized_entity LIKE ${like} OR c.canonical_entity LIKE ${like})) > 0`;
     having.push(
-      Prisma.sql`SUM(${tierOk} AND (c.entity LIKE ${like} OR c.normalized_entity LIKE ${like} OR c.canonical_entity LIKE ${like})) > 0`,
+      allTiers && params.tier === "High"
+        ? Prisma.sql`(SUM(c.tier = 'High') = 0 OR ${matches})`
+        : matches,
     );
   }
   return Prisma.sql`
@@ -411,8 +442,8 @@ type DetailRow = {
 
 /**
  * Fill the page's rows from the detail read: name and variants, Medium papers,
- * newest paper (in the tier filter). Pure. Rows with no detail (disclosure
- * only) keep what they have.
+ * newest paper (in the tier filter). Pure. Rows with no detail, or only a
+ * Medium count (disclosure only), keep their name and variants.
  */
 export function applyCompanyDetail(
   rows: readonly CoiCompanyRow[],
@@ -445,6 +476,9 @@ export function applyCompanyDetail(
   return rows.map((r) => {
     const a = by.get(foldCompanyKey(r.companyKey));
     if (!a) return { ...r, mediumPapers: r.mediumPapers ?? 0 };
+    // Only a Medium count (no papers in the tier filter): keep the name and
+    // variants the row already has (from its disclosures).
+    if (a.names.size === 0) return { ...r, mediumPapers: r.mediumPapers ?? a.medium };
     const names = [...a.names.entries()]
       .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
       .map(([e]) => e);
@@ -467,7 +501,8 @@ export function applyCompanyDetail(
 
 /**
  * One page of the Companies tab: the aggregate and the disclosures, merged,
- * sorted and paged here, then one detail read for the page's companies.
+ * sorted and paged here, then the detail reads for the page's companies
+ * (variants and newest paper; Medium count in High mode), in parallel.
  */
 export async function loadCoiCompanies(
   client: CoiOfficeClient,
@@ -484,27 +519,65 @@ export async function loadCoiCompanies(
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(params.page, totalPages);
   const slice = merged.slice((page - 1) * pageSize, page * pageSize);
-  // Every page row still missing something: all of them in High mode (Medium
-  // papers), else only those with open papers (a disclosure-only company has none).
-  const keys = slice
-    .filter((r) => r.mediumPapers === null || r.undisclosed > 0)
-    .map((r) => r.companyKey);
-  if (keys.length === 0) return { rows: applyCompanyDetail(slice, []), total, page, totalPages };
+  // Variants and newest paper: the page rows with open papers in the tier
+  // filter (a disclosure-only company has none). Medium count: the page rows
+  // that don't have it yet (High mode, not sorted by Medium).
+  const namedKeys = slice.filter((r) => r.undisclosed > 0).map((r) => r.companyKey);
+  const mediumKeys = slice.filter((r) => r.mediumPapers === null).map((r) => r.companyKey);
+  const [named, medium] = await Promise.all([
+    namedKeys.length > 0
+      ? client.$queryRaw<DetailRow[]>(companyDetailSql(params, namedKeys))
+      : Promise.resolve([] as DetailRow[]),
+    mediumKeys.length > 0
+      ? client.$queryRaw<{ companyKey: string; mediumRows: unknown }[]>(
+          companyMediumSql(mediumKeys),
+        )
+      : Promise.resolve([]),
+  ]);
+  const detail: DetailRow[] = [
+    ...named,
+    ...medium.map((m) => ({
+      companyKey: m.companyKey,
+      entity: "",
+      canonical: null,
+      n: 0,
+      mediumRows: m.mediumRows,
+      newestDate: null,
+      newestYear: null,
+    })),
+  ];
+  return { rows: applyCompanyDetail(slice, detail), total, page, totalPages };
+}
 
-  const tierOk = tierOkSql(params.tier);
-  const detail = await client.$queryRaw<DetailRow[]>(Prisma.sql`
+/**
+ * The page's variants and newest paper, over the open papers in the tier
+ * filter (High: the `(status, tier)` range of ~15k rows). Medium rows are
+ * counted only when the tier filter includes them. Exported for tests.
+ */
+export function companyDetailSql(params: CoiCompanyParams, keys: readonly string[]): Prisma.Sql {
+  return Prisma.sql`
     SELECT ${COMPANY_KEY_SQL} AS companyKey, MAX(c.entity) AS entity,
       MAX(c.canonical_entity) AS canonical, COUNT(*) AS n,
       SUM(c.tier = 'Medium') AS mediumRows,
-      MAX(CASE WHEN ${tierOk} THEN p.date_added_to_entrez END) AS newestDate,
-      MAX(CASE WHEN ${tierOk} THEN p.year END) AS newestYear
+      MAX(p.date_added_to_entrez) AS newestDate,
+      MAX(p.year) AS newestYear
     FROM coi_gap_candidate c
     JOIN scholar s ON s.cwid = c.cwid
     LEFT JOIN publication p ON p.pmid = c.pmid
-    WHERE c.status = 'new' AND ${scholarScopeSql(false)}
-      AND ${COMPANY_KEY_SQL} IN (${Prisma.join(keys)})
-    GROUP BY ${COMPANY_KEY_SQL}, c.entity`);
-  return { rows: applyCompanyDetail(slice, detail), total, page, totalPages };
+    WHERE c.status = 'new' AND ${tierOkSql(params.tier)} AND ${scholarScopeSql(false)}
+      AND ${COMPANY_KEY_SQL} IN (${Prisma.join([...keys])})
+    GROUP BY ${COMPANY_KEY_SQL}, c.entity`;
+}
+
+/** Open Medium papers of the page's companies (no publication join). Exported for tests. */
+export function companyMediumSql(keys: readonly string[]): Prisma.Sql {
+  return Prisma.sql`
+    SELECT ${COMPANY_KEY_SQL} AS companyKey, COUNT(*) AS mediumRows
+    FROM coi_gap_candidate c
+    JOIN scholar s ON s.cwid = c.cwid
+    WHERE c.status = 'new' AND c.tier = 'Medium' AND ${scholarScopeSql(false)}
+      AND ${COMPANY_KEY_SQL} IN (${Prisma.join([...keys])})
+    GROUP BY ${COMPANY_KEY_SQL}`;
 }
 
 // ---------------------------------------------------------------------------
