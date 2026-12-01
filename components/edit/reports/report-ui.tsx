@@ -170,9 +170,10 @@ export function ReportStats({
 }
 
 /** The white card the results sit in, beside the rail. */
-export function ReportCard({ children, className }: { children: React.ReactNode; className?: string }) {
+export function ReportCard({ children, className, ...rest }: React.ComponentProps<"section">) {
   return (
     <section
+      {...rest}
       className={cn(
         "bg-apollo-surface border-apollo-border min-w-0 rounded-[var(--apollo-radius-card)] border p-6 sm:p-8",
         className,

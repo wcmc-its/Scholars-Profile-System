@@ -1,6 +1,6 @@
 /**
  * Report 27 — "Downstream reach" body. Report 24's shell (`ReportLayout`,
- * `ReportCard`) with report 27's own filter panel (`downstream-reach-rail.tsx`), tabs (`ReportTab`), pager and Download button,
+ * `ReportCard`) with report 27's own filter panel (`downstream-reach-rail.tsx`), tabs (`StatTabs`), pager and Download button,
  * the neutral stage tag (report 26's `StageTag`) and the public publication
  * modal. Every tab lists rows, not tables (spec F3, G1, G2).
  *
@@ -69,6 +69,7 @@
  * `lib/edit/downstream-reach-report.ts`; the download route
  * (`/api/edit/reports/downstream-reach`) takes the same query string.
  */
+import { StatTabs, type StatTab } from "@/components/edit/reports/stat-tabs";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -81,7 +82,6 @@ import {
   Pager,
   personCardFooter,
   PubMeta,
-  ReportTab,
   SearchField,
   SortSelect,
   Toolbar,
@@ -557,16 +557,14 @@ export async function renderDownstreamReachReport({
   // the open Citing documents tab under a search; every other tab link keeps
   // the cited-by filter and drops the search.
   const docSearch = view === "documents" && params.q !== "";
-  const tab = (v: ReachParams["view"], label: string, count: number | null) => (
-    <ReportTab
-      href={href(view === v && (v === "publications" || docSearch) ? reachQueryString(params) : links.view(v))}
-      current={view === v}
-      prominent
-      testId={`${TEST}-view-${v}`}
-    >
-      {count === null ? label : `${label} (${count.toLocaleString()})`}
-    </ReportTab>
-  );
+  const tab = (v: ReachParams["view"], label: string, count: number | null): StatTab => ({
+    key: v,
+    label,
+    count,
+    href: href(view === v && (v === "publications" || docSearch) ? reachQueryString(params) : links.view(v)),
+    current: view === v,
+    testId: `${TEST}-view-${v}`,
+  });
   const { cby } = params;
   const tabCount = {
     publications: view === "publications" ? data.pubMatched : cby ? data.typePapers[cby] : data.pubTotal,
@@ -1206,12 +1204,15 @@ export async function renderDownstreamReachReport({
               </details>
             )}
           </section>
-          <ReportCard className="overflow-hidden p-0 sm:p-0">
-            <nav className="border-apollo-border flex flex-wrap gap-x-7 border-b px-4" aria-label="Report views">
-              {tab("publications", "Publications", tabCount.publications)}
-              {tab("documents", "Citing documents", tabCount.documents)}
-              {tab("people", "People", tabCount.people)}
-            </nav>
+          <StatTabs
+            panelId={`${TEST}-panel`}
+            tabs={[
+              tab("publications", "Publications", tabCount.publications),
+              tab("documents", "Citing documents", tabCount.documents),
+              tab("people", "People", tabCount.people),
+            ]}
+          />
+          <ReportCard id={`${TEST}-panel`} role="tabpanel" aria-labelledby={`${TEST}-panel-tab-${view}`} className="overflow-hidden p-0 sm:p-0">
             {view === "publications" ? (
               <PublicationModalProvider>
                 {params.showAll ? (

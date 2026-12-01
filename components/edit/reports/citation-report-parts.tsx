@@ -516,42 +516,6 @@ export function RelatedReport({ name, href, testId }: { name: string; href: stri
   );
 }
 
-/** One tab of the results card: a link, since the tab is in the URL.
- *  `prominent` (report 27, Paul, 2026-11-30): report 8's tab type
- *  (`high-impact-results.tsx`), larger, the open tab semibold; off, the tab
- *  as reports 24 and 25 have it. */
-export function ReportTab({
-  href,
-  current,
-  testId,
-  prominent = false,
-  children,
-}: {
-  href: string;
-  current: boolean;
-  testId: string;
-  prominent?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      aria-current={current ? "page" : undefined}
-      data-testid={testId}
-      className={cn(
-        prominent
-          ? "-mb-px border-b-2 py-2.5 text-base whitespace-nowrap"
-          : "-mb-px border-b-2 px-0.5 pt-3.5 pb-3 font-medium whitespace-nowrap",
-        current
-          ? cn("border-apollo-maroon text-foreground", prominent && "font-semibold")
-          : "text-muted-foreground hover:text-foreground border-transparent",
-      )}
-    >
-      {children}
-    </Link>
-  );
-}
-
 /** A tab's GET form. `query` is everything in the URL except what the form
  *  itself sets, carried as hidden inputs. */
 export function Toolbar({

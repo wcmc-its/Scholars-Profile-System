@@ -236,7 +236,7 @@ describe("report 24 page", () => {
   it("header: the sentence reflects the filters; the export sits beside it with the cap note only past the cap", async () => {
     const v = await page();
     expect(v.getByTestId("subtitle").textContent).toBe(
-      "5,080 papers cited by a health authority, clinical guideline or consensus statement · published 2020 or later · all units · 16,525 when systematic reviews are included",
+      "Cited by a health authority, clinical guideline or consensus statement · published 2020 or later · all units · 16,525 when systematic reviews are included",
     );
     expect(v.getByTestId("policy-citations-download-note").textContent).toBe(
       "Publications, People, Citations and Criteria sheets · Publications lists the first 5,000 of 5,080",
@@ -249,7 +249,7 @@ describe("report 24 page", () => {
     h.citations.mockResolvedValue(data({ pubTotal: 12, pubMatched: 1, withReviews: 12 }));
     const all = await page({ basis: "cy", q: "sample" });
     expect(all.getByTestId("subtitle").textContent).toBe(
-      "12 papers cited by a health authority, clinical guideline, consensus statement or systematic review · published in any year · all units",
+      "Cited by a health authority, clinical guideline, consensus statement or systematic review · published in any year · all units",
     );
     expect(all.getByTestId("policy-citations-download-note").textContent).toBe(
       "Publications, People, Citations and Criteria sheets",
@@ -264,12 +264,12 @@ describe("report 24 page", () => {
     h.citations.mockResolvedValue(data({ pubTotal: 2661, withReviews: 15900 }));
     const one = await page({ basis: "cy", level: "guideline" });
     expect(one.getByTestId("subtitle").textContent).toBe(
-      "2,661 papers cited by a clinical guideline · published in any year · all units · 15,900 when systematic reviews are included",
+      "Cited by a clinical guideline · published in any year · all units · 15,900 when systematic reviews are included",
     );
     cleanup();
     const reviews = await page({ basis: "cy", level: ["guideline", "review"] });
     expect(reviews.getByTestId("subtitle").textContent).toBe(
-      "2,661 papers cited by a clinical guideline or systematic review · published in any year · all units",
+      "Cited by a clinical guideline or systematic review · published in any year · all units",
     );
   });
 
@@ -282,7 +282,9 @@ describe("report 24 page", () => {
     expect(v.container.textContent).not.toContain("By issuing body");
     expect(v.container.textContent).not.toContain("Citing documents by year published");
     const chips = v.getByTestId("policy-citations-chips");
-    expect(chips.nextElementSibling?.contains(v.getByRole("navigation", { name: "Report views" }))).toBe(true);
+    // The tabs follow the chips, above the card, which is their panel.
+    expect(chips.nextElementSibling).toBe(v.getByRole("tablist", { name: "View results by" }));
+    expect(chips.nextElementSibling?.nextElementSibling).toBe(v.getByRole("tabpanel"));
   });
 
   it("the rail: Type and Issuing body are open checklists with paper counts; bodies most first, full names on the short ones", async () => {
@@ -388,13 +390,13 @@ describe("report 24 page", () => {
 
   it("tabs: By publication, By citing document, By person, with counts; the rail's two groups", async () => {
     const v = await page();
-    const tabs = within(v.getByRole("navigation", { name: "Report views" })).getAllByRole("link");
+    const tabs = within(v.getByRole("tablist", { name: "View results by" })).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual([
-      "By publication (5,080)",
-      "By citing document (321)",
-      "By person (1)",
+      "5,080Publications",
+      "321Citing documents",
+      "1People",
     ]);
-    expect(tabs[0].getAttribute("aria-current")).toBe("page");
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
     const rail = v.getAllByTestId("policy-citations-rail")[0];
     expect(rail.textContent).toContain("Which citations are counted, in every number.");
     expect(rail.textContent).toContain("Which authorships, and so which papers, are in scope.");

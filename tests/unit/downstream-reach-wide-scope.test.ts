@@ -375,8 +375,8 @@ describe("the Citing documents tab above the ceiling", () => {
     expect(link.getAttribute("href")).toBe(`${BASE}?${reachLinks({ ...parse("view=documents") }).cited()}`);
     expect(new URLSearchParams(link.getAttribute("href")!.split("?")[1]).get("view")).toBeNull();
     // No number without its list: the tab carries no count.
-    expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents");
-    expect(view.getByTestId("downstream-reach-view-publications").textContent).toBe("Publications (20,001)");
+    expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("\u00a0Citing documents");
+    expect(view.getByTestId("downstream-reach-view-publications").textContent).toBe("20,001Publications");
     expect(view.queryByTestId("downstream-reach-documents")).toBeNull();
     expect(view.queryByTestId("downstream-reach-doc-row")).toBeNull();
     expect(view.queryByTestId("downstream-reach-pager")).toBeNull();
@@ -391,7 +391,7 @@ describe("the Citing documents tab above the ceiling", () => {
     pubs = wide(REACH_DOCS_PAPER_CEILING + 1);
     const view = await page({ view: "people" });
     expect(view.queryByTestId("downstream-reach-docs-too-wide")).toBeNull();
-    expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents");
+    expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("\u00a0Citing documents");
     expect(view.getByTestId("menu").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
     // Said beside the Download button too, not only inside the menu.
     expect(view.getByTestId("downstream-reach-download-warning").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
@@ -401,7 +401,7 @@ describe("the Citing documents tab above the ceiling", () => {
     const view = await page({ view: "documents" });
     expect(groupedCalls()).toHaveLength(1);
     expect(view.queryByTestId("downstream-reach-docs-too-wide")).toBeNull();
-    expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("Citing documents (1)");
+    expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("1Citing documents");
     const row = within(view.getByTestId("downstream-reach-doc-row"));
     // Its Cites line names both papers it counts.
     expect(within(row.getByTestId("downstream-reach-doc-cites")).getAllByRole("link")).toHaveLength(2);

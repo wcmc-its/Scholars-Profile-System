@@ -207,7 +207,7 @@ describe("report 25 page", () => {
   it("header: the count and the active filters; the export beside it, with the sheets and what is cut", async () => {
     const v = await page();
     expect(v.getByTestId("subtitle").textContent).toBe(
-      "24,366 papers cited in a US patent · any publication year · all units",
+      "Cited in a US patent · any publication year · all units",
     );
     expect(v.getByTestId("patent-citations-download-note").textContent).toBe(
       "Publications, Inventions, People and Criteria sheets · Publications lists the first 5,000 of 24,366 · Inventions lists the first 20,000 of 68,000",
@@ -229,7 +229,7 @@ describe("report 25 page", () => {
       q: "sample",
     });
     expect(narrowed.getByTestId("subtitle").textContent).toBe(
-      "12 papers cited in a US patent · published 2001 or later · Department of Examples · patents granted or published 2015 or later · assignee Example Biotech, Inc. · cited on the front page",
+      "Cited in a US patent · published 2001 or later · Department of Examples · patents granted or published 2015 or later · assignee Example Biotech, Inc. · cited on the front page",
     );
     expect(narrowed.getByTestId("patent-citations-download-note").textContent).toBe(
       "Publications, Inventions, People and Criteria sheets",
@@ -307,7 +307,9 @@ describe("report 25 page", () => {
     cleanup();
     const filtered = await page({ where: "front" });
     const chips = filtered.getByTestId("patent-citations-chips");
-    expect(chips.nextElementSibling?.contains(filtered.getByRole("navigation", { name: "Report views" }))).toBe(true);
+    // The tabs follow the chips, above the card, which is their panel.
+    expect(chips.nextElementSibling).toBe(filtered.getByRole("tablist", { name: "View results by" }));
+    expect(chips.nextElementSibling?.nextElementSibling).toBe(filtered.getByRole("tabpanel"));
   });
 
   it("the rail's Assignee checklist: open, the top names with their invention counts, the rest behind Show all", async () => {
@@ -354,13 +356,15 @@ describe("report 25 page", () => {
 
   it("tabs: three, with counts, the current one marked; fifty rows a page", async () => {
     const v = await page({ basis: "cy", page: "2" });
-    const tabs = within(v.getByRole("navigation", { name: "Report views" })).getAllByRole("link");
+    const tabs = within(v.getByRole("tablist", { name: "View results by" })).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual([
-      "By publication (24,366)",
-      "By invention (68,000)",
-      "By person (2,500)",
+      "24,366Publications",
+      "68,000Inventions",
+      "2,500People",
     ]);
-    expect(tabs.map((t) => t.getAttribute("aria-current"))).toEqual(["page", null, null]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual(["Publications, 24,366", "Inventions, 68,000", "People, 2,500"]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
     expect(tabs[1].getAttribute("href")).toBe(`${BASE}?basis=cy&view=inventions`);
     // Page 2 of the 120 listed: rows 51 to 100 get their details.
     const asked = h.pubs.mock.calls[0][1] as { pmid: string }[];
