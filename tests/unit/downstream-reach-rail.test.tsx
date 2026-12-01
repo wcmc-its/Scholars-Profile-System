@@ -284,10 +284,23 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
   it("an old single-area link and an old unit=inst: link still work", () => {
     expect(scopeLine("type=any&area=area_c&stage=any&basis=cy")).toBe("Third area");
     const p = params("unit=inst:INST1&unit=dept:N2&stage=any&basis=cy");
-    expect([p.units, p.inst]).toEqual([["dept:N2"], "INST1"]);
+    expect([p.units, p.insts]).toEqual([["dept:N2"], ["INST1"]]);
     const view = rail("unit=inst:INST1&unit=dept:N2&stage=any&basis=cy");
     expect(checked(view, "downstream-reach-affiliation")).toEqual(["INST1"]);
     expect(checked(view, "downstream-reach-org-unit")).toEqual(["dept:N2"]);
+    cleanup();
+    // An old link's single `inst=CODE`: that one box ticked.
+    expect(checked(rail("inst=INST2&stage=any&basis=cy"), "downstream-reach-affiliation")).toEqual(["INST2"]);
+  });
+
+  it("several primary affiliations: named in the scope line and the People summary", () => {
+    const qs = "type=any&inst=INST1&inst=INST2&stage=any&basis=cy";
+    expect(scopeLine(qs)).toBe("primary affiliation Example Institution and 1 more institution");
+    expect(reachScopeItems(params(qs), LABELS, (q) => q)[0].title).toBe(
+      "Primary affiliation: Example Institution; Second Institution",
+    );
+    expect(reachRailSummaries(params(qs), LABELS).people).toEqual({ summary: "2 institutions", changed: true });
+    expect(reachRailSummaries(params("type=any&inst=INST2&stage=any&basis=cy"), LABELS).people.summary).toBe("Second Institution");
   });
 });
 
@@ -649,24 +662,34 @@ describe("report 9's facets: Person type, units, institution, author position an
     }
   });
 
-  it("Institution: one primary affiliation (`inst`), report 9's list as radios, 'Any' first; every unit is offered, with no pinned block", () => {
+  it("Institution: several primary affiliations (`inst`, repeated), report 26's checklist, none ticked = any; every unit is offered, with no pinned block", () => {
     const view = rail("inst=INST2&stage=any&basis=cy");
     const section = view.getByTestId("downstream-reach-affiliation");
-    const radios = [...section.querySelectorAll<HTMLInputElement>("input")];
-    expect(radios.every((r) => r.type === "radio" && r.name === "inst")).toBe(true);
+    const boxes = [...section.querySelectorAll<HTMLInputElement>("input[name=inst]")];
+    expect(boxes.map((b) => b.type)).toEqual(["checkbox", "checkbox"]);
     expect(facetRows(view, "downstream-reach-affiliation")).toEqual([
-      ["", "Any", null, false, true],
       ["INST1", "Example Institution", "1", false, true],
       ["INST2", "Second Institution", "1", true, true],
     ]);
     expect(section.querySelector("summary")!.textContent).toBe("InstitutionSecond Institution");
+    // Ticking a second keeps the first: both are sent, and both parse.
     const sent = catchSubmit(view);
-    fireEvent.click(radios[0]);
-    expect(sent[0].getAll("inst")).toEqual([""]);
-    expect(params(sent[0].toString()).inst).toBeNull();
+    fireEvent.click(boxes[0]);
+    expect(sent[0].getAll("inst")).toEqual(["INST1", "INST2"]);
+    expect(params(sent[0].toString()).insts).toEqual(["INST1", "INST2"]);
+    // Unticking both sends none: any institution.
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    expect(sent.at(-1)!.getAll("inst")).toEqual([]);
+    expect(params(sent.at(-1)!.toString()).insts).toEqual([]);
+    cleanup();
+    // Both in the URL: both ticked, and the summary names them; a code no option carries still lists.
+    const two = rail("inst=INST1&inst=INST2&inst=GONE&stage=any&basis=cy");
+    expect(checked(two, "downstream-reach-affiliation")).toEqual(["INST1", "INST2", "GONE"]);
+    expect(two.getByTestId("downstream-reach-affiliation").querySelector("summary")!.textContent).toBe("Institution3 selected");
     // The rail does not know the viewer: no pinned "Unit" block, every unit to pick.
-    expect(view.queryByTestId("downstream-reach-scope")).toBeNull();
-    expect(facetRows(view, "downstream-reach-org-unit").map((r) => r[0])).toEqual(
+    expect(two.queryByTestId("downstream-reach-scope")).toBeNull();
+    expect(facetRows(two, "downstream-reach-org-unit").map((r) => r[0])).toEqual(
       expect.arrayContaining(["dept:N1", "dept:N2"]),
     );
   });

@@ -87,7 +87,6 @@ import {
   reachPubSql,
   reachInstSql,
   reachLanding,
-  reachWithin,
   reachPos,
   reachQueryString,
   reachTypeOfLevel,
@@ -148,7 +147,7 @@ import {
 import { POLICY_LEVELS } from "@/lib/citations/policy-rollup";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { PATENT_SOURCES } from "@/lib/edit/patent-citations-report";
-import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql, withholdPeopleSheet } from "@/lib/edit/policy-citations-report";
+import { POLICY_CITATIONS_ACCESS_RULE, policyScopeSql } from "@/lib/edit/policy-citations-report";
 import { REPORT_META_DEFAULTS } from "@/lib/edit/report-meta";
 import { REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
 import { parsePortfolioParams } from "@/lib/edit/translational-portfolio-report";
@@ -267,7 +266,7 @@ function matchingAuthors(pub: Pub, p: ReachParams, positions = p.positions, peop
     const s = fx.scholars.find((x) => x.cwid === a.cwid);
     if (!s || !s.active || a.confirmed === false) return false;
     if (p.units.length > 0 && !inUnits(s, p.units)) return false;
-    if (p.inst !== null && (s.org ?? "INST1") !== p.inst) return false;
+    if (p.insts.length > 0 && !p.insts.includes(s.org ?? "INST1")) return false;
     if (p.types.length > 0 && !p.types.includes(s.role ?? "full_time_faculty")) return false;
     if (people.length > 0 && !people.includes(a.cwid)) return false;
     return positions.length === 0 || positions.includes(a.position);
@@ -568,7 +567,7 @@ describe("parseReachParams", () => {
       ctypes: [],
       includeOwn: false,
       areas: [],
-      inst: null,
+      insts: [],
       pmid: null,
       docs: [],
       showAll: false,
@@ -914,19 +913,45 @@ describe("where the counts come from", () => {
   });
 
   it("the primary affiliation is ANDed with the org units, on the scholar; an old unit=inst: link is read as it", async () => {
-    expect(parse("unit=dept:N1&unit=inst:INST2")).toMatchObject({ units: ["dept:N1"], inst: "INST2" });
-    expect(parse("inst=INST1&unit=inst:INST2").inst).toBe("INST1");
+    expect(parse("unit=dept:N1&unit=inst:INST2")).toMatchObject({ units: ["dept:N1"], insts: ["INST2"] });
+    // An old link's single `inst=CODE` is a list of one, and writes back as it was.
+    expect(parse("inst=INST2").insts).toEqual(["INST2"]);
+    expect(new URLSearchParams(reachQueryString(parse("inst=INST2"))).getAll("inst")).toEqual(["INST2"]);
+    // The rail's old "Any" radio sent an empty value: no institution.
+    expect(parse("inst=").insts).toEqual([]);
     // Report 26's code rule: a code may hold a space, and round-trips.
-    expect(parse("inst=AB%20CD").inst).toBe("AB CD");
-    expect(parse("unit=inst:AB%20CD").inst).toBe("AB CD");
-    expect(parse(reachQueryString(parse("inst=AB%20CD"))).inst).toBe("AB CD");
-    expect(parse("inst=AB%3BCD").inst).toBeNull();
+    expect(parse("inst=AB%20CD").insts).toEqual(["AB CD"]);
+    expect(parse("unit=inst:AB%20CD").insts).toEqual(["AB CD"]);
+    expect(parse(reachQueryString(parse("inst=AB%20CD"))).insts).toEqual(["AB CD"]);
+    expect(parse("inst=AB%3BCD").insts).toEqual([]);
     cur = { ...parse("unit=dept:N1&inst=INST2") };
     await loadScopeTotal(cur);
     const { text, values } = calls().at(-1)!;
     // Two clauses, not one OR: a scholar of N1 AND at INST2.
     expect(text).toContain("AND (s.dept_code IN (?)) AND (s.primary_org_code IN (?))");
     expect(values).toEqual(expect.arrayContaining(["N1", "INST2"]));
+  });
+
+  it("several primary affiliations: repeated `inst`, any of them, still ANDed with the org units", async () => {
+    // Repeated, deduped, in the order given; an old `unit=inst:` joins them.
+    const p = parse("inst=INST1&inst=INST2&inst=INST1&unit=inst:INST3&unit=dept:N1");
+    expect(p).toMatchObject({ units: ["dept:N1"], insts: ["INST1", "INST2", "INST3"] });
+    // Round-trips as repeated `inst`, never as `unit=inst:`.
+    const qs = reachQueryString(p);
+    expect(new URLSearchParams(qs).getAll("inst")).toEqual(["INST1", "INST2", "INST3"]);
+    expect(new URLSearchParams(qs).getAll("unit")).toEqual(["dept:N1"]);
+    expect(parse(qs)).toEqual(p);
+    cur = { ...parse("unit=dept:N1&unit=dept:N2&inst=INST1&inst=INST2") };
+    await loadScopeTotal(cur);
+    const { text, values } = calls().at(-1)!;
+    // The institutions are OR-ed in one clause, and that clause is AND-ed with the units'.
+    expect(text).toContain("AND (s.dept_code IN (?,?)) AND (s.primary_org_code IN (?,?))");
+    expect(values).toEqual(expect.arrayContaining(["N1", "N2", "INST1", "INST2"]));
+    // In the fixture: either institution is everyone in both, each alone is fewer.
+    const total = async (q: string) => (await open(`${q}&stage=any&type=any`)).data.scopeTotal;
+    const [one, two, both] = [await total("inst=INST1"), await total("inst=INST2"), await total("inst=INST1&inst=INST2")];
+    expect(both).toBeGreaterThanOrEqual(Math.max(one, two));
+    expect(both).toBe(await total("view=publications"));
   });
 
   it("the chosen people a person type leaves out: one query, in any unit, none without a person and a type", async () => {
@@ -946,16 +971,19 @@ describe("where the counts come from", () => {
 
   it("the baseline keeps the primary affiliation, and its label names it", () => {
     const p = { ...parse("area=area_a&inst=INST2") };
-    expect(reachBaselineParams(p)).toMatchObject({ areas: [], units: [], inst: "INST2" });
+    expect(reachBaselineParams(p)).toMatchObject({ areas: [], units: [], insts: ["INST2"] });
     // The default person type rides along, and the label names it too.
     expect(reachBaselineLabel(p)).toBe("INST2 overall, full-time faculty");
     expect(reachBaselineLabel({ ...p, types: [] })).toBe("INST2 overall");
-    expect(reachBaselineLabel({ inst: null, types: ["full_time_faculty", "postdoc"] })).toBe(
+    expect(reachBaselineLabel({ insts: [], types: ["full_time_faculty", "postdoc"] })).toBe(
       "WCM overall, 2 person types",
     );
-    expect(reachBaselineLabel({ inst: null })).toBe("WCM overall");
+    expect(reachBaselineLabel({ insts: [] })).toBe("WCM overall");
     // The baseline is WCM (or the affiliation) for every viewer: no "your units".
-    expect(reachBaselineLabel({ inst: "INST2" })).toBe("INST2 overall");
+    expect(reachBaselineLabel({ insts: ["INST2"] })).toBe("INST2 overall");
+    // Several: two by name, more by how many.
+    expect(reachBaselineLabel({ insts: ["INST1", "INST2"] })).toBe("INST1 and INST2 overall");
+    expect(reachBaselineLabel({ insts: ["INST1", "INST2", "INST3"] })).toBe("3 institutions overall");
     // An affiliation alone: the baseline would be the selection itself, so none is shown.
     expect(hasReachBaseline(parse("inst=INST2"))).toBe(false);
   });
@@ -2222,7 +2250,7 @@ describe("access: open to every unit, landing on your own", () => {
     );
     const many = parse((await reachLanding(ADMIN))!);
     expect(many.units).toEqual(["dept:N1", "dept:N2", "div:D5", "center:C7"]);
-    expect(many.inst).toBeNull();
+    expect(many.insts).toEqual([]);
     // OR-ed: the fixture's two departments together are everyone in either.
     const both = await open(reachQueryString({ ...many, units: ["dept:N1", "dept:N2"], stages: [] }));
     const n1 = await open("unit=dept:N1&stage=any");
@@ -2230,24 +2258,32 @@ describe("access: open to every unit, landing on your own", () => {
     expect(both.data.scopeTotal).toBeGreaterThan(Math.max(n1.data.scopeTotal, n2.data.scopeTotal));
   });
 
-  it("the bare-URL landing, an institution grant: one institution alone is `inst`", async () => {
+  it("the bare-URL landing, institution grants: `inst`, however many (they are OR-ed)", async () => {
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "INST2" }] }));
     const qs = await reachLanding(ADMIN);
-    expect(new URLSearchParams(qs!).get("inst")).toBe("INST2");
+    expect(new URLSearchParams(qs!).getAll("inst")).toEqual(["INST2"]);
     expect(new URLSearchParams(qs!).getAll("unit")).toEqual([]);
     const p = parse(qs!);
-    expect(p).toEqual({ ...parse(), inst: "INST2" });
+    expect(p).toEqual({ ...parse(), insts: ["INST2"] });
     // The people the old pinned scope selected: that institution's.
     expect(flat(reachInstSql(p)).text).toContain("s.primary_org_code IN (?)");
     expect(flat(reachInstSql(p)).values).toEqual(["INST2"]);
+
+    // An institution and its affiliate: both, as one filter.
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "INST1" }, { code: "INST2" }] }));
+    const two = parse((await reachLanding(ADMIN))!);
+    expect(two).toEqual({ ...parse(), insts: ["INST1", "INST2"] });
+    expect(flat(reachInstSql(two)).text).toContain("s.primary_org_code IN (?,?)");
+    expect(flat(reachInstSql(two)).values).toEqual(["INST1", "INST2"]);
   });
 
   it("the bare-URL landing: a union this report cannot express lands on everything, never a narrower view", async () => {
     // `unit` AND `inst`: an institution beside a department would be the overlap, not the union.
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }], institutions: [{ code: "INST2" }] }));
     expect(await reachLanding(ADMIN)).toBeNull();
-    // `inst` is one value: several institutions have no filter state.
-    h.manageable.mockResolvedValue(units({ institutions: [{ code: "INST1" }, { code: "INST2" }] }));
+    h.manageable.mockResolvedValue(
+      units({ centers: [{ code: "C7" }], institutions: [{ code: "INST1" }, { code: "INST2" }] }),
+    );
     expect(await reachLanding(ADMIN)).toBeNull();
   });
 
@@ -2304,63 +2340,7 @@ describe("access: open to every unit, landing on your own", () => {
     expect(wb.getWorksheet("People")!.rowCount).toBeGreaterThan(1);
   });
 
-  it("the download's People sheet: everyone inside the viewer's own units, the 50-scholar cap beyond them", async () => {
-    const mine = ["dept:N1", "inst:INST2"];
-    // `unit` and `inst` are AND-ed: either one being the viewer's keeps the list inside their units.
-    expect(reachWithin(mine, parse("unit=dept:N1"))).toBe(true);
-    expect(reachWithin(mine, parse("inst=INST2"))).toBe(true);
-    expect(reachWithin(mine, parse("unit=dept:N2&inst=INST2"))).toBe(true);
-    expect(reachWithin(mine, parse(""))).toBe(false);
-    expect(reachWithin(mine, parse("unit=dept:N2"))).toBe(false);
-    expect(reachWithin(mine, parse("unit=dept:N1&unit=dept:N2"))).toBe(false);
-    expect(reachWithin(mine, parse("inst=INST1"))).toBe(false);
-
-    const person = (i: number): ReachPersonRow => ({
-      cwid: `zzz${1000 + i}`,
-      name: `Example Person ${i}`,
-      orgUnit: null,
-      personType: "Full-time faculty",
-      institution: "Example Institution",
-      title: null,
-      papers: 3,
-      scope: 5,
-      beyond: 2,
-      clinical: 1,
-      trial: 0,
-      policy: 0,
-      review: 0,
-      patent: 0,
-    });
-    const people = Array.from({ length: SCHOLAR_EXPORT_CAP + 1 }, (_, i) => person(i));
-    const sheet = async (withholdPeople: boolean) => {
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(
-        (await buildReachWorkbook(parse(), { pubs: [], pubTotal: 0, docs: [], docTotal: 0, people }, new Date(0), undefined, undefined, {
-          withholdPeople,
-        })) as unknown as ArrayBuffer,
-      );
-      const criteria = Object.fromEntries(
-        wb.getWorksheet("Criteria")!.getSheetValues().slice(2).map((r) => (r as unknown[]).slice(1, 3)),
-      );
-      return { rows: wb.getWorksheet("People")!.rowCount, note: String(criteria["People sheet"]) };
-    };
-    // Beyond the viewer's units, over the cap: the header alone, never a truncated list.
-    const withheld = await sheet(withholdPeopleSheet(mine, reachWithin(mine, parse("")), people.length));
-    expect(withheld.rows).toBe(1);
-    expect(withheld.note).toMatch(/^Left out: 51 people is more than the 50 a download may list beyond the units you administer\./);
-    // Inside them, and for a superuser or comms steward: everyone, as before.
-    for (const all of [
-      withholdPeopleSheet(mine, reachWithin(mine, parse("unit=dept:N1")), people.length),
-      withholdPeopleSheet(null, false, people.length),
-    ]) {
-      const listed = await sheet(all);
-      expect(listed.rows).toBe(people.length + 1);
-      expect(listed.note).toContain("Lists all 51 people");
-    }
-  });
-
-  it("the download route passes the People sheet rule through: a unit administrator's other unit, at most the cap", async () => {
-    // The fixture has two people, far under the cap, so the sheet lists them for anyone.
+  it("the download's People sheet lists a unit administrator's other unit", async () => {
     h.session.mockResolvedValue(ADMIN);
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
     cur = await resolveReachParams({ ...parse("unit=dept:N2&stage=any&own=in"), showReviews: true });
@@ -2415,11 +2395,23 @@ describe("access: open to every unit, landing on your own", () => {
       "Primary affiliation: Example Institution",
     ]);
     // Removing one area keeps the other.
-    expect(parse(chips[0].removeQuery!)).toMatchObject({ areas: ["area_b"], inst: "INST2" });
+    expect(parse(chips[0].removeQuery!)).toMatchObject({ areas: ["area_b"], insts: ["INST2"] });
     const criteria = new Map(describeReachCriteria(p, new Date(0), labels, areas));
     expect(criteria.get("Research area")).toBe("Any of: Example area; Second area");
     expect(criteria.get("Primary affiliation")).toBe("Example Institution");
     expect(new Map(describeReachCriteria({ ...parse() }, new Date(0))).get("Primary affiliation")).toBe("All");
+    // Several primary affiliations: a chip each, removed one at a time, and the Criteria sheet names them all.
+    const two = { ...parse("type=any&inst=INST2&inst=INST1&stage=any") };
+    const both = reachChips(two, labels, new Map(), areas);
+    expect(both.map((c) => `${c.group}: ${c.value}`)).toEqual([
+      "Primary affiliation: Example Institution",
+      "Primary affiliation: INST1",
+    ]);
+    expect(parse(both[0].removeQuery!).insts).toEqual(["INST1"]);
+    expect(parse(both[1].removeQuery!).insts).toEqual(["INST2"]);
+    expect(new Map(describeReachCriteria(two, new Date(0), labels, areas)).get("Primary affiliation")).toBe(
+      "Any of: Example Institution; INST1",
+    );
   });
 
   it("every person type or author position ticked is no filter: the same URL as none", () => {
@@ -2884,7 +2876,7 @@ describe("the workbook", () => {
     expect(criteria.get("Citing type")).toBe("All");
   });
 
-  it("the download lists every person through the route too, and says where a sheet was cut", async () => {
+  it("the download lists every person through the route too, for a unit administrator outside their units as well, and says where a sheet was cut", async () => {
     // Sixty first authors with three cited papers each, alongside the fixture.
     const extra = Array.from({ length: 60 }, (_, i) => ({ cwid: `yyy${String(i).padStart(4, "0")}`, name: `Extra ${String(i).padStart(2, "0")}`, dept: "N3", active: true }));
     const extraPubs: Pub[] = extra.flatMap((s, i) =>
@@ -2893,20 +2885,25 @@ describe("the workbook", () => {
     fx.scholars = [...SCHOLARS, ...extra];
     fx.pubs = [...PUBS, ...extraPubs];
     try {
-      h.session.mockResolvedValue(SUPER);
-      cur = await resolveReachParams(parse("view=people"));
-      const res = await GET(new Request("https://scholars.example/api/edit/reports/downstream-reach?view=people"));
-      expect(res.status).toBe(200);
-      const wb = await read(Buffer.from(await res.arrayBuffer()));
-      const people = wb.getWorksheet("People")!;
-      // Ada and the sixty: all of them, past the cap of 50.
-      expect(people.rowCount - 1).toBe(61);
-      expect(people.rowCount - 1).toBeGreaterThan(SCHOLAR_EXPORT_CAP);
-      const criteria = new Map(
-        (wb.getWorksheet("Criteria")!.getSheetValues() as unknown[][]).filter(Boolean).map((r) => [String(r[1]), String(r[2])]),
-      );
-      expect(criteria.get("Publications sheet")).toMatch(/^Lists all 187 papers/);
-      expect(criteria.get("People sheet")).toMatch(/^Lists all 61 people, with no contact details\./);
+      // A superuser, then an administrator of N1 alone asking for every unit
+      // (the sixty are in N3): the same sheet (the owner, 2026-11-30).
+      for (const who of [SUPER, ADMIN]) {
+        h.session.mockResolvedValue(who);
+        h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
+        cur = await resolveReachParams(parse("view=people"));
+        const res = await GET(new Request("https://scholars.example/api/edit/reports/downstream-reach?view=people"));
+        expect(res.status).toBe(200);
+        const wb = await read(Buffer.from(await res.arrayBuffer()));
+        const people = wb.getWorksheet("People")!;
+        // Ada and the sixty: all of them, past the cap of 50.
+        expect(people.rowCount - 1).toBe(61);
+        expect(people.rowCount - 1).toBeGreaterThan(SCHOLAR_EXPORT_CAP);
+        const criteria = new Map(
+          (wb.getWorksheet("Criteria")!.getSheetValues() as unknown[][]).filter(Boolean).map((r) => [String(r[1]), String(r[2])]),
+        );
+        expect(criteria.get("Publications sheet")).toMatch(/^Lists all 187 papers/);
+        expect(criteria.get("People sheet")).toMatch(/^Lists all 61 people, with no contact details\./);
+      }
     } finally {
       fx.scholars = SCHOLARS;
       fx.pubs = PUBS;
@@ -2967,7 +2964,7 @@ describe("the Bibliometrics tab's Downstream reach block", () => {
         basis: "cy",
         includeOwn: false,
         areas: [],
-        inst: null,
+        insts: [],
         view: "publications",
         showAll: false,
       });
@@ -3071,7 +3068,7 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(open).toMatchObject({
       units: ["dept:N1"],
       areas: ["area_a"],
-      inst: null,
+      insts: [],
       from: 2021,
       to: 2023,
       basis: "cy",
@@ -3160,7 +3157,7 @@ describe("the portfolio report's Downstream reach tile", () => {
   it("carries one primary institution as report 27's primary affiliation, ANDed with the unit", async () => {
     const inst = "unit=dept:N2&inst=INST2&from=2020&to=2024";
     const t = (await tile(inst))!;
-    expect(parse(qsOf(t.citedHref))).toMatchObject({ units: ["dept:N2"], inst: "INST2" });
+    expect(parse(qsOf(t.citedHref))).toMatchObject({ units: ["dept:N2"], insts: ["INST2"] });
     expect(await listLength(qsOf(t.citedHref))).toBe(t.cited);
     expect(await listLength(qsOf(t.totalHref))).toBe(t.total);
     // N2's papers are Ben Sample's, and he is at INST2: the affiliation narrows nothing here.
@@ -3176,11 +3173,22 @@ describe("the portfolio report's Downstream reach tile", () => {
     expect(await tile("unit=dept:N2&inst=INST1&from=2020&to=2024")).toMatchObject({ cited: 0, total: 0 });
   });
 
-  it("is absent under two primary institutions (report 27 takes one)", async () => {
-    const two = "unit=dept:N1&inst=HSS&inst=INST2&from=2020&to=2024";
-    expect(portfolioReachParams(portfolio(two))).toBeNull();
-    expect(await loadPortfolioReachTile(portfolio(two), SUPER)).toBeNull();
-    expect(h.queryRaw).not.toHaveBeenCalled();
+  it("carries several primary institutions straight through, as report 27 takes several (any of them)", async () => {
+    const two = "inst=INST1&inst=INST2&from=2020&to=2024";
+    expect(portfolioReachParams(portfolio(two))?.insts).toEqual(["INST1", "INST2"]);
+    const t = (await tile(two))!;
+    expect(t).not.toBeNull();
+    for (const href of [t.citedHref, t.totalHref, t.openHref]) {
+      expect(new URLSearchParams(qsOf(href)).getAll("inst"), href).toEqual(["INST1", "INST2"]);
+    }
+    expect(await listLength(qsOf(t.citedHref))).toBe(t.cited);
+    expect(await listLength(qsOf(t.totalHref))).toBe(t.total);
+    // Everyone in the fixture is at one of the two: the same as no institution filter.
+    const all = (await tile("from=2020&to=2024"))!;
+    expect([t.cited, t.total]).toEqual([all.cited, all.total]);
+    // And more than either alone.
+    const one = (await tile("inst=INST2&from=2020&to=2024"))!;
+    expect(t.total).toBeGreaterThan(one.total);
   });
 });
 

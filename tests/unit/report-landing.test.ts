@@ -1,14 +1,16 @@
 /** "Open, land on your own units" (reports 24 to 27): a bare first visit is
  *  redirected to the report filtered to the units the viewer administers, and
  *  nothing else is: any query string is taken as it is. Report 26's landing
- *  is here whole (its filters hold institutions apart); reports 24, 25 and 27
- *  have theirs beside their own tests. Fixture units are invented. */
+ *  is here whole (its filters hold institutions apart), with report 27's
+ *  institution cases, which follow it; reports 24, 25 and 27 have theirs
+ *  beside their own tests. Fixture units are invented. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ manageable: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} }, prisma: {} }));
 vi.mock("@/lib/edit/manageable-units", () => ({ loadManageableUnits: h.manageable }));
 
+import { parseReachParams, reachLanding } from "@/lib/edit/downstream-reach-report";
 import { MAX_LANDING_QUERY_LENGTH, REPORTS, reportLandingHref } from "@/lib/edit/report-registry";
 import {
   defaultYears,
@@ -79,6 +81,30 @@ describe("report 26's landing", () => {
   it("a value the report's parser would drop lands on everything, not on a narrower view", async () => {
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }, { code: "bad/code" }] }));
     expect(await portfolioLanding(ADMIN)).toBeNull();
+  });
+});
+
+describe("report 27's landing holds institutions apart as report 26's does", () => {
+  const reach = (qs: string) => parseReachParams(new URLSearchParams(qs));
+
+  it("two institution grants: both, as repeated `inst` (they are OR-ed), not everything", async () => {
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }, { code: "Q2" }] }));
+    const qs = await reachLanding(ADMIN);
+    expect(qs).not.toBeNull();
+    expect(new URLSearchParams(qs!).getAll("inst")).toEqual(["Q1", "Q2"]);
+    expect(new URLSearchParams(qs!).getAll("unit")).toEqual([]);
+    // Nothing else differs from the report's defaults.
+    expect(reach(qs!)).toEqual({ ...reach(""), insts: ["Q1", "Q2"] });
+  });
+
+  it("an institution beside another unit: `unit` AND `inst` is not either-or, so everything", async () => {
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }], institutions: [{ code: "Q1" }] }));
+    expect(await reachLanding(ADMIN)).toBeNull();
+  });
+
+  it("a value the report's parser would drop lands on everything, not on a narrower view", async () => {
+    h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }, { code: "bad/code" }] }));
+    expect(await reachLanding(ADMIN)).toBeNull();
   });
 });
 

@@ -13,8 +13,7 @@
  * units restrict no query. They only pick where a bare first visit lands
  * (`policyCitationLanding`: the report URL with no query string redirects to
  * the same report with `unit` set to the units the viewer administers, an
- * ordinary removable filter), and whether the download's People sheet may
- * list more than `SCHOLAR_EXPORT_CAP` people (`withholdPeopleSheet`).
+ * ordinary removable filter).
  *
  * What the filters do:
  *   - `type`, `unit`, `person`, `pos`, `basis` + `from` / `to` pick the
@@ -38,7 +37,6 @@ import ExcelJS from "exceljs";
 import type { EditSession } from "@/lib/auth/superuser";
 import { formatVolIssuePages } from "@/lib/citation";
 import { ISSUING_BODIES } from "@/lib/citations/issuing-bodies";
-import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { db } from "@/lib/db";
 import { articleCountDefaultUnits, articleYearExpr, BASIS_LABEL, type YearBasis } from "@/lib/edit/article-count-report";
 import { parsePersonFilter, personFilterCriteria, personFilterSql } from "@/lib/edit/person-filter";
@@ -255,7 +253,7 @@ type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
  *  division, center or institution, as `dept:` / `div:` / `center:` /
  *  `inst:` + CODE). null = a superuser or comms steward, who has no units of
  *  their own; [] = administers none. Reports 24, 25 and 27 use it for the
- *  gate, the landing and the download's People sheet: it restricts no query. */
+ *  gate and the landing: it restricts no query. */
 export async function loadViewerUnits(session: SessionLike): Promise<string[] | null> {
   if (session.isSuperuser || session.isCommsSteward) return null;
   return articleCountDefaultUnits(session);
@@ -284,30 +282,6 @@ export async function policyCitationLanding(session: SessionLike): Promise<strin
   if (units === null || units.length === 0) return null;
   return policyCitationQueryString({ ...parsePolicyCitationParams(new URLSearchParams()), units });
 }
-
-/**
- * Whether a download's People sheet is left out (reports 24, 25 and 27).
- *
- * These reports' People sheets are a named exception to the 50-scholar
- * export cap, decided while a unit administrator could only reach their own
- * units. The exception stays exactly that wide: a superuser or comms steward
- * (`mine: null`), or a selection inside the viewer's own units (`within`),
- * lists everyone. Any other selection is an ordinary scholar export: above
- * `SCHOLAR_EXPORT_CAP` people the sheet is withheld, never truncated
- * (report 26's Scholars sheet, report 9's People sheet).
- */
-export function withholdPeopleSheet(mine: readonly string[] | null, within: boolean, people: number): boolean {
-  return mine !== null && !within && people > SCHOLAR_EXPORT_CAP;
-}
-
-/** A `unit` selection that stays inside the viewer's own units: at least one
- *  unit, each of them the viewer's. (No unit at all is every unit.) */
-export const unitsWithin = (mine: readonly string[], units: readonly string[]): boolean =>
-  units.length > 0 && units.every((u) => mine.includes(u));
-
-/** The People sheet's Criteria row when it is withheld. */
-export const peopleSheetWithheldNote = (people: number): string =>
-  `Left out: ${people.toLocaleString()} people is more than the ${SCHOLAR_EXPORT_CAP} a download may list beyond the units you administer. Narrow the filters, or filter to your own units, to include them.`;
 
 // ---------------------------------------------------------------------------
 // SQL
@@ -1427,10 +1401,9 @@ export function describePolicyCitationCriteria(
  * `lib/api/export-scholars.ts`), which is left as it is. The report owner,
  * 2026-11-24: "I'm fine with breaking our per person rule. The report is kind
  * of pointless otherwise." The sheet carries name, CWID, org unit, person
- * type, primary institution and the counts, and no contact details.
- * `withholdPeople` (`withholdPeopleSheet`): the exception was decided for a
- * unit administrator's own units, so beyond them the cap applies and the
- * sheet keeps its header and lists no one.
+ * type, primary institution and the counts, and no contact details. The
+ * exception covers every unit, for any viewer who can open the report
+ * (decided by the owner, 2026-11-30).
  */
 export async function buildPolicyCitationWorkbook(
   p: PolicyCitationParams,
@@ -1438,7 +1411,6 @@ export async function buildPolicyCitationWorkbook(
   generatedAt: Date,
   labels?: ReadonlyMap<string, string>,
   citations: { rows: CitationPair[]; more: boolean } = { rows: [], more: false },
-  opts: { withholdPeople?: boolean } = {},
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const levelHeaders = ["Health authority documents", "Clinical guidelines", "Consensus statements", "Systematic reviews"];
@@ -1477,10 +1449,8 @@ export async function buildPolicyCitationWorkbook(
   ]);
   boldRow(people, 1);
   people.views = [{ state: "frozen", ySplit: 1 }];
-  if (!opts.withholdPeople) {
-    for (const r of data.people) {
-      people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, ...LEVELS.map((l) => r[l])]);
-    }
+  for (const r of data.people) {
+    people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, ...LEVELS.map((l) => r[l])]);
   }
   for (const [i, w] of [28, 10, 30, 22, 28, 16, 14, 16, 14].entries()) people.getColumn(i + 1).width = w;
 
@@ -1537,9 +1507,7 @@ export async function buildPolicyCitationWorkbook(
     ],
     [
       "People sheet",
-      opts.withholdPeople
-        ? peopleSheetWithheldNote(data.people.length)
-        : `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report is exempt from the 50-person limit on scholar exports (decided 2026-11-24).`,
+      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report is exempt from the 50-person limit on scholar exports (decided 2026-11-24).`,
     ],
   ]);
 

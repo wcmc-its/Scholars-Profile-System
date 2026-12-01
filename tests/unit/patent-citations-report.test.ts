@@ -1,7 +1,7 @@
 /** Report 25 (Patent citations): the param parser and its defaults, the flag
  *  gate (index, page, download), where the counts come from, access (open
  *  to every unit: the who-filter in every query, never the viewer's units,
- *  which only pick the bare-URL landing and the download's People sheet),
+ *  which only pick the bare-URL landing),
  *  grouping patent documents into inventions with the "related patents"
  *  label and the no-assignee fallback, and the workbook's sheets and caps
  *  (People: no cap, no contact column). Fixture people, units, papers, patents
@@ -488,7 +488,7 @@ describe("access: open to every unit, landing on your own", () => {
     // The Publications sheet's latest year comes from the links.
     expect(calls().some((c) => c.text.includes("MAX(x.latest) AS latest"))).toBe(true);
 
-    // The People sheet: everyone inside the viewer's own unit, the 50-scholar cap beyond it.
+    // The People sheet: everyone past the 50-scholar cap, outside the viewer's own unit too (the owner, 2026-11-30).
     people.n = SCHOLAR_EXPORT_CAP + 1;
     const sheet = async (qs: string) => {
       const wb = new ExcelJS.Workbook();
@@ -498,13 +498,12 @@ describe("access: open to every unit, landing on your own", () => {
       );
       return { rows: wb.getWorksheet("People")!.rowCount, note: String(criteria["People sheet"]) };
     };
-    const wide = await sheet("unit=dept:N2");
-    expect(wide.rows).toBe(1);
-    expect(wide.note).toMatch(/^Left out: 51 people is more than the 50 a download may list beyond the units you administer\./);
-    expect((await sheet("basis=cy")).rows).toBe(1);
-    const own = await sheet("unit=div:N5");
-    expect(own.rows).toBe(people.n + 1);
-    expect(own.note).toContain("Lists all 51 people");
+    for (const qs of ["unit=dept:N2", "basis=cy", "unit=div:N5"]) {
+      const got = await sheet(qs);
+      expect(got.rows, qs).toBe(people.n + 1);
+      expect(got.note, qs).toContain("Lists all 51 people");
+      expect(got.note, qs).not.toContain("Left out");
+    }
     h.session.mockResolvedValue(SUPER);
     expect((await sheet("basis=cy")).rows).toBe(people.n + 1);
   });

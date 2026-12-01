@@ -5,7 +5,7 @@
  * Three sections in order, who, then which papers, then which citations:
  *   - People: Person (several, type-ahead, each a removable tag), then report
  *     9's facets: Person type, Department / division, Centers, Institution
- *     (the primary affiliation, one).
+ *     (the primary affiliation, several: any of them).
  *   - Papers: Published (year basis, from and to), then report 9's facets:
  *     Research area (several, papers per area, searchable; a paper matches any
  *     chosen area), Author position and Stage of the cited paper.
@@ -146,9 +146,9 @@ export function reachScopeItems(
     const v = p.units.map(unit);
     add(several(v, ["org unit", "org units"]), `Org units: ${v.join("; ")}`);
   }
-  if (p.inst) {
-    const a = instLabel(p.inst, units);
-    add(`primary affiliation ${a}`, `Primary affiliation: ${a}`);
+  if (p.insts.length > 0) {
+    const v = p.insts.map((i) => instLabel(i, units));
+    add(`primary affiliation ${several(v, ["institution", "institutions"])}`, `Primary affiliation: ${v.join("; ")}`);
   }
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
   if (published) add(`published ${published}`, `Published: ${published}`);
@@ -220,7 +220,14 @@ export function reachRailSummaries(
           ),
         ]
       : []),
-    ...(p.inst ? [instLabel(p.inst, units)] : []),
+    ...(p.insts.length > 0
+      ? [
+          count(
+            p.insts.map((i) => instLabel(i, units)),
+            "institutions",
+          ),
+        ]
+      : []),
   ];
   const pos = reachPos(p.positions);
   const papers = [
@@ -256,7 +263,7 @@ export function reachRailSummaries(
         !same(p.people, d.people) ||
         !same(p.types, d.types) ||
         !same(p.units, d.units) ||
-        p.inst !== d.inst,
+        !same(p.insts, d.insts),
     },
     papers: {
       summary: cap(papers.join(" · ")),
@@ -290,7 +297,7 @@ export function reachActiveFilters(p: ReachParams): number {
     !same(p.people, d.people),
     !same(p.types, d.types),
     !same(p.units, d.units),
-    p.inst !== d.inst,
+    !same(p.insts, d.insts),
     !same(p.positions, d.positions),
     p.basis !== d.basis || p.from !== d.from || p.to !== d.to,
     !same(p.stages, d.stages),
@@ -352,12 +359,12 @@ export function DownstreamReachRail({
   outsideTypes = [],
 }: RailProps) {
   const opts = personFacetOptions(facets, params, labels.units, { typeLabel });
-  // The primary affiliation is one value (`inst`, a code): report 9's
-  // checklist as radios, "Any" first. A chosen code no option carries still
+  // The primary affiliation is its own filter (`inst`, codes): report 26's
+  // checklist, none ticked = any. A chosen code no option carries still
   // shows, so it can be cleared.
   const instOptions = opts.institutions.map((i) => ({ ...i, value: i.value.replace(/^inst:/, "") }));
-  if (params.inst && !instOptions.some((i) => i.value === params.inst)) {
-    instOptions.push({ value: params.inst, label: instLabel(params.inst, labels.units), count: 0 });
+  for (const i of params.insts) {
+    if (!instOptions.some((o) => o.value === i)) instOptions.push({ value: i, label: instLabel(i, labels.units), count: 0 });
   }
   const unitNames = (prefixes: string[]) =>
     params.units.filter((u) => prefixes.some((x) => u.startsWith(x))).map((u) => labels.units.get(u) ?? u);
@@ -474,18 +481,19 @@ export function DownstreamReachRail({
               <RailSection
               wrapSummary
                 label="Institution"
-                summary={params.inst ? instLabel(params.inst, labels.units) : "Any"}
+                summary={summarize(params.insts.map((i) => instLabel(i, labels.units)))}
                 testId={`${TEST}-affiliation`}
               >
                 <RailChecklist
                   name="inst"
-                  single
                   roomy
-                  options={[{ value: "", label: "Any" }, ...instOptions]}
-                  selected={[params.inst ?? ""]}
+                  options={instOptions}
+                  selected={params.insts}
+                  searchPlaceholder="Search institutions…"
+                  collapseAfter={5}
                   countLabel="People"
                 />
-                <span className="text-muted-foreground text-xs">The primary affiliation: one at a time.</span>
+                <span className="text-muted-foreground text-xs">The primary affiliation: any of those ticked.</span>
               </RailSection>
             )}
           </div>

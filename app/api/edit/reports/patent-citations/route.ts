@@ -3,7 +3,7 @@
  * `.xlsx`: Publications (the first `PATENT_LIST_CAP` in the chosen order),
  * Inventions (the first `PATENT_INVENTIONS_CAP`), People, Criteria. Same query
  * string as the page (`parsePatentCitationParams`), and like the page open to
- * every unit: the viewer's units restrict nothing here but the People sheet.
+ * every unit: the viewer's units restrict nothing here.
  * `PATENT_CITATIONS_REPORT` off → 404 · no session → 401 · not someone who can
  * open the report → 403. `no-store`.
  *
@@ -11,9 +11,8 @@
  * named exception to the 50-scholar export cap (`SCHOLAR_EXPORT_CAP`,
  * `lib/api/export-scholars.ts`), which stays as it is for every other export:
  * name, CWID, org unit, person type, primary institution and counts, no
- * contact details. The exception stays as wide as it was decided
- * (`withholdPeopleSheet`): for a unit administrator whose `unit` selection is
- * not inside their own units, the sheet is withheld above the cap.
+ * contact details. The exception covers every unit, for any viewer who can
+ * open the report (decided by the owner, 2026-11-30).
  */
 import { NextResponse } from "next/server";
 
@@ -32,7 +31,7 @@ import {
   withPublicationDetails,
 } from "@/lib/edit/patent-citations-report";
 import { unitLabels } from "@/lib/edit/person-filter";
-import { loadViewerUnits, unitsWithin, withholdPeopleSheet } from "@/lib/edit/policy-citations-report";
+import { loadViewerUnits } from "@/lib/edit/policy-citations-report";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +62,6 @@ export async function GET(request: Request) {
     },
     generatedAt,
     labels,
-    { withholdPeople: withholdPeopleSheet(mine, mine !== null && unitsWithin(mine, params.units), data.people.length) },
   );
   const filename = `Patent citations ${generatedAt.toISOString().slice(0, 10)}.xlsx`;
 

@@ -2,7 +2,7 @@
  *  defaults, the ranked sort, what Type (`level`) lists, the rail's counts
  *  per type and per issuing body and where they come from, access (open to
  *  every unit: no query or route narrows to the viewer's units, which only
- *  pick the bare-URL landing and the download's People sheet), de-dup by
+ *  pick the bare-URL landing), de-dup by
  *  `dedupKey`, excluded-study
  *  citations, edition grouping, the By citing document fold, and the
  *  workbook's sheets (People: no cap, no
@@ -63,8 +63,6 @@ import {
   policyScopeSql,
   policyCitationLanding,
   sortPublications,
-  unitsWithin,
-  withholdPeopleSheet,
   type PersonRow,
   type PolicyCitationData,
   type PubCounts,
@@ -573,21 +571,8 @@ describe("access: open to every unit, landing on your own", () => {
     for (const n of [0, 1]) expect(call(n).text).not.toMatch(/1 = 0|dept_code|div_code/);
   });
 
-  it("the download's People sheet: everyone inside the viewer's own units, the 50-scholar cap beyond them", async () => {
-    const mine = ["dept:N1", "inst:Q1"];
+  it("the download's People sheet lists everyone past the 50-scholar cap, for a unit administrator outside their own units too", async () => {
     const over = SCHOLAR_EXPORT_CAP + 1;
-    // A superuser or comms steward (no units of their own): the decided exception, as before.
-    expect(withholdPeopleSheet(null, false, 5000)).toBe(false);
-    // Inside the viewer's units: what a unit administrator could always export.
-    expect(unitsWithin(mine, ["dept:N1"])).toBe(true);
-    expect(unitsWithin(mine, ["dept:N1", "inst:Q1"])).toBe(true);
-    expect(withholdPeopleSheet(mine, true, 5000)).toBe(false);
-    // Beyond them (no unit filter is every unit): at most the cap, never truncated.
-    expect(unitsWithin(mine, [])).toBe(false);
-    expect(unitsWithin(mine, ["dept:N1", "dept:N2"])).toBe(false);
-    expect(withholdPeopleSheet(mine, false, SCHOLAR_EXPORT_CAP)).toBe(false);
-    expect(withholdPeopleSheet(mine, false, over)).toBe(true);
-
     const person = (i: number) => ({
       cwid: `abc${1000 + i}`,
       preferred_name: `Example Person ${i}`,
@@ -615,18 +600,13 @@ describe("access: open to every unit, landing on your own", () => {
     };
     h.session.mockResolvedValue(ADMIN);
     h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }] }));
-    // Every unit, more than the cap: the header alone, and the Criteria sheet says why.
-    const wide = await download("basis=cy");
-    expect(wide.rows).toBe(1);
-    expect(wide.note).toBe(
-      `Left out: ${over} people is more than the ${SCHOLAR_EXPORT_CAP} a download may list beyond the units you administer. Narrow the filters, or filter to your own units, to include them.`,
-    );
-    // Another unit, the same.
-    expect((await download("basis=cy&unit=dept:N2")).rows).toBe(1);
-    // Their own unit: everyone, as before this report opened.
-    const own = await download("basis=cy&unit=dept:N1");
-    expect(own.rows).toBe(over + 1);
-    expect(own.note).toContain(`Lists all ${over} people`);
+    // Every unit, another unit, their own unit: everyone, more than the cap (the owner, 2026-11-30).
+    for (const qs of ["basis=cy", "basis=cy&unit=dept:N2", "basis=cy&unit=dept:N1"]) {
+      const got = await download(qs);
+      expect(got.rows, qs).toBe(over + 1);
+      expect(got.note, qs).toContain(`Lists all ${over} people`);
+      expect(got.note, qs).not.toContain("Left out");
+    }
     // A superuser: everyone, whatever the selection.
     h.session.mockResolvedValue(SUPER);
     expect((await download("basis=cy")).rows).toBe(over + 1);

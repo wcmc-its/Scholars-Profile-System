@@ -160,8 +160,8 @@ export type PortfolioReachTile = {
  *   - `from` / `to`: calendar year of publication (`basis=cy`);
  *   - `area` (several): the same clause on `publication_topic`, a paper in
  *     any of them;
- *   - `inst` (one): the primary affiliation, the same clause on the scholar,
- *     ANDed with the units as on report 26;
+ *   - `inst` (several): the primary affiliation, the same clause on the
+ *     scholar, any of them, ANDed with the units as on report 26;
  *   - `cwid`: that scholar's first- or senior-author publications
  *     (`person` plus `pos=either`);
  *   - record type: both reports count publications only.
@@ -170,8 +170,6 @@ export type PortfolioReachTile = {
  * cannot carry a value (`expressible`).
  */
 export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
-  // Report 27 takes one primary affiliation; several have no form there.
-  if (p.insts.length > 1) return null;
   return expressible({
     ...base(),
     types: p.types.length > 0 ? p.types : p.cwid ? [] : [...DEFAULT_REACH_TYPES],
@@ -182,7 +180,7 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
     from: p.from,
     to: p.to,
     areas: p.areas,
-    inst: p.insts[0] ?? null,
+    insts: p.insts,
     stages: ["T0", "T1"],
   });
 }

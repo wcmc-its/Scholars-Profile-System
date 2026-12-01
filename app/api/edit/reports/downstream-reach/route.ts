@@ -5,7 +5,7 @@
  * selection is wider than `REACH_DOCS_PAPER_CEILING` cited papers, in which
  * case the grouped query is not run), People, Criteria. Same query
  * string as the page (`parseReachParams`), and like the page open to every
- * unit: the viewer's units restrict nothing here but the People sheet.
+ * unit: the viewer's units restrict nothing here.
  * `DOWNSTREAM_REACH_REPORT` off → 404, before the session or any query is
  * read · no session → 401 · not someone who can open the report → 403.
  * `no-store`.
@@ -18,10 +18,8 @@
  * of pointless otherwise."), extended to this report's People view by the
  * same owner on 2026-11-26 (downstream reach plan, decision 3). The People
  * sheet carries name, CWID, org unit, person type, primary institution and
- * counts, and no contact detail. The exception stays as wide as it was
- * decided (`withholdPeopleSheet`): for a unit administrator whose selection
- * is not inside their own units (`reachWithin`), the sheet is withheld above
- * the cap, never truncated.
+ * counts, and no contact detail. The exception covers every unit, for any
+ * viewer who can open the report (decided by the owner, 2026-11-30).
  */
 import { NextResponse } from "next/server";
 
@@ -37,13 +35,12 @@ import {
   parseReachParams,
   REACH_DOCS_CAP,
   REACH_LIST_CAP,
-  reachWithin,
   resolveReachParams,
   withReachDocDetails,
   withReachPublicationDetails,
 } from "@/lib/edit/downstream-reach-report";
 import { unitLabels } from "@/lib/edit/person-filter";
-import { loadViewerUnits, withholdPeopleSheet } from "@/lib/edit/policy-citations-report";
+import { loadViewerUnits } from "@/lib/edit/policy-citations-report";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +64,7 @@ export async function GET(request: Request) {
   const [pubs, docs, labels, areas, baseline] = await Promise.all([
     withReachPublicationDetails(params, data.pubs),
     withReachDocDetails(data.docs),
-    params.units.length > 0 || params.inst !== null ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
+    params.units.length > 0 || params.insts.length > 0 ? loadDataQualityFacets(db.read).then(unitLabels) : undefined,
     params.areas.length > 0 ? loadReachAreas() : [],
     loadReachBaseline(params),
   ]);
@@ -85,7 +82,6 @@ export async function GET(request: Request) {
     generatedAt,
     labels,
     new Map(areas.map((a) => [a.id, a.label])),
-    { withholdPeople: withholdPeopleSheet(mine, mine !== null && reachWithin(mine, params), (data.people ?? []).length) },
   );
   const filename = `Downstream reach ${generatedAt.toISOString().slice(0, 10)}.xlsx`;
 

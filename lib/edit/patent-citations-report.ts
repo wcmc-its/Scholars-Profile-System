@@ -7,8 +7,7 @@
  *
  * Built on report 24 (`policy-citations-report.ts`): the same who-filter and
  * the same access rule: open to every unit, landing on the viewer's own
- * (`patentCitationLanding`), with the download's People sheet under
- * `withholdPeopleSheet`. No query here knows who the viewer is.
+ * (`patentCitationLanding`). No query here knows who the viewer is.
  * The `...OfPmids` loaders take PMIDs and no filter: the Bibliometrics tab
  * calls them for one scholar's own PMIDs, after `authorizeCvExport`.
  *
@@ -37,7 +36,6 @@ import {
   likeArg,
   canViewPolicyCitationsReport,
   loadViewerUnits,
-  peopleSheetWithheldNote,
   loadPublicationDetails,
   policyScopeSql,
   pubYearCriteria,
@@ -918,8 +916,8 @@ const sheetNote = (shown: number, total: number, what: string, cap: number) =>
  * 50-scholar export cap (`SCHOLAR_EXPORT_CAP`, `lib/api/export-scholars.ts`,
  * which is left as it is) and goes no further: every matching person, with
  * name, CWID, org unit, person type, primary institution and the counts, and
- * no contact details. `withholdPeople` (`withholdPeopleSheet`): beyond the
- * viewer's own units the cap applies, and the sheet lists no one.
+ * no contact details. The exception covers every unit, for any viewer who
+ * can open the report (decided by the owner, 2026-11-30).
  */
 export async function buildPatentCitationWorkbook(
   p: PatentCitationParams,
@@ -932,7 +930,6 @@ export async function buildPatentCitationWorkbook(
   },
   generatedAt: Date,
   labels?: ReadonlyMap<string, string>,
-  opts: { withholdPeople?: boolean } = {},
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const sheet = (name: string, header: string[], widths: number[]) => addListSheet(wb, name, header, widths);
@@ -982,10 +979,8 @@ export async function buildPatentCitationWorkbook(
     ["Name", "CWID", "Org unit", "Person type", "Primary institution", "Papers cited in a patent", "Citing inventions"],
     [28, 10, 30, 22, 28, 16, 14],
   );
-  if (!opts.withholdPeople) {
-    for (const r of data.people) {
-      people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, r.papers, r.inventions]);
-    }
+  for (const r of data.people) {
+    people.addRow([r.name, r.cwid, r.orgUnit, r.personType, r.institution, r.papers, r.inventions]);
   }
 
   addCriteriaSheet(wb, [
@@ -997,9 +992,7 @@ export async function buildPatentCitationWorkbook(
     ],
     [
       "People sheet",
-      opts.withholdPeople
-        ? peopleSheetWithheldNote(data.people.length)
-        : `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports.`,
+      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports.`,
     ],
   ]);
 

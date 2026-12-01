@@ -10,8 +10,7 @@
  *
  * Built on report 24 (`policy-citations-report.ts`): the same who-filter and
  * the same access rule: open to every unit, landing on the viewer's own
- * (`reachLanding`), with the download's People sheet under
- * `withholdPeopleSheet`. No query here knows who the viewer is.
+ * (`reachLanding`). No query here knows who the viewer is.
  *
  * THE RULE this report is built on: a count is shown only where the reader can
  * open the list of exactly the records it counts. So every count here is
@@ -93,8 +92,6 @@ import {
   likeArg,
   canViewPolicyCitationsReport,
   loadViewerUnits,
-  peopleSheetWithheldNote,
-  unitsWithin,
   loadPublicationDetails,
   policyScopeSql,
   POSITION_LABEL,
@@ -518,10 +515,11 @@ export type ReachParams = WhoParams & {
   /** `area`, repeated: research areas (topic ids); a paper matches if it is
    *  in ANY of them. Empty = any. An old link's single `area` is a list of one. */
   areas: string[];
-  /** `inst`: the scholar's primary affiliation (an institution code, the
-   *  `inst:` unit without its prefix), ANDed with the other people filters;
-   *  null = any. An old link's `unit=inst:CODE` is read as this. */
-  inst: string | null;
+  /** `inst`, repeated: the scholar's primary affiliation (institution codes,
+   *  the `inst:` unit without its prefix), any of them, ANDed with the other
+   *  people filters as on report 26; empty = any. An old link's single
+   *  `inst=CODE` is a list of one, and its `unit=inst:CODE` is read as this. */
+  insts: string[];
   /** `pmid`: one paper only (a Publications cell's link into Citing documents). */
   pmid: string | null;
   /** `doc`: papers cited by each of these citing documents (their ids). */
@@ -660,6 +658,8 @@ const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
  *  (`primary_org_code` is VarChar(32)). */
 const INST_RE = /^[A-Za-z0-9 _-]{1,32}$/;
 const INST_PREFIX = "inst:";
+/** Report 26's limit on how many a URL may carry. */
+const MAX_REACH_INSTS = 50;
 
 /** View state, not filters: a URL with nothing else is bare. */
 // `with` and `dir` are the retired Connections view's, and `min`, `focus`, `fp`
@@ -690,8 +690,8 @@ const VIEW_KEYS = new Set([
  * listed: first and last alone is `either`, and any list with `middle` in it
  * is `any`, as is every position, so a middle-author link widens rather than
  * loses papers. `type=any` is every person type, as an empty submitted group
- * is. `area` repeats (any of them); `inst` is one, and an old link's
- * `unit=inst:CODE` becomes it.
+ * is. `area` and `inst` repeat (any of them); an old link's `unit=inst:CODE`
+ * becomes an `inst`.
  */
 export function parseReachParams(sp: URLSearchParams): ReachParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
@@ -717,17 +717,20 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
       : sp.has("type")
         ? []
         : [...DEFAULT_REACH_TYPES];
-  // The primary affiliation is its own filter (ANDed); an old link's
+  // The primary affiliation is its own filter (several are ORed, and the
+  // filter is ANDed with the rest, as on report 26); an old link's
   // `unit=inst:CODE` is read as it, and no `inst:` stays among the units.
-  // That changes what an old link means, in three ways: an institution beside
-  // a unit used to be ORed with it and is now ANDed; only the first of several
-  // institutions is kept; and an institution alone no longer shows the D3
-  // baseline, which keeps the affiliation and would equal the selection.
+  // That changes what an old link means, in two ways: an institution beside
+  // a unit used to be ORed with it and is now ANDed; and an institution alone
+  // no longer shows the D3 baseline, which keeps the affiliation and would
+  // equal the selection.
   // Accepted: the report has only run on staging (`DOWNSTREAM_REACH_REPORT`
   // is off in production), so no long-lived link carries the old reading.
   const units = unitsGiven.filter((u) => !u.startsWith(INST_PREFIX));
   const legacyInsts = unitsGiven.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
-  const inst = [sp.get("inst")?.trim() ?? "", ...legacyInsts.map((c) => c.trim())].find((c) => INST_RE.test(c)) ?? null;
+  const insts = [...new Set([...sp.getAll("inst"), ...legacyInsts].map((c) => c.trim()))]
+    .filter((c) => INST_RE.test(c))
+    .slice(0, MAX_REACH_INSTS);
   const own = sp.getAll("own");
   const areas = [...new Set(sp.getAll("area").map((a) => a.trim()))].filter((a) => ID_RE.test(a)).slice(0, MAX_REACH_AREAS);
   const pmid = sp.get("pmid")?.trim() ?? "";
@@ -768,7 +771,7 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
     ctypes,
     includeOwn: own.includes("in") && !own.includes("out"),
     areas,
-    inst,
+    insts,
     pmid: /^\d{1,16}$/.test(pmid) ? pmid : null,
     docs,
     // A cited-by or group filter lists its own papers, so it wins over `show=all`.
@@ -806,7 +809,7 @@ export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}
   for (const t of x.ctypes) q.append("ctype", t);
   if (x.includeOwn) q.set("own", "in");
   for (const a of x.areas) q.append("area", a);
-  if (x.inst) q.set("inst", x.inst);
+  for (const i of x.insts) q.append("inst", i);
   if (x.window !== null) q.set("win", String(x.window));
   q.set("basis", x.basis);
   for (const k of ["from", "to"] as const) if (x[k] !== null) q.set(k, String(x[k]));
@@ -977,32 +980,24 @@ export async function canViewDownstreamReachReport(session: SessionLike): Promis
  * report's defaults narrowed to the units the viewer administers, as a query
  * string, or null to render the bare URL as it is (every unit).
  *
- * This report holds an institution apart from the other units: `unit`
- * (departments, divisions, centers, OR-ed) AND one `inst`. So the viewer's
- * units are one filter state only when they are all departments, divisions
- * and centers (`unit`, repeated), or exactly one institution and nothing else
- * (`inst`). A viewer with several institutions, or an institution beside
- * another unit, has no filter state that means "any of mine": they land on
- * every unit, not on a narrower or an empty view.
+ * This report holds institutions apart from the other units, as report 26
+ * does (`portfolioLanding`): `unit` (departments, divisions, centers, OR-ed)
+ * AND `inst` (OR-ed). So the viewer's units are one filter state when they
+ * are all departments, divisions and centers (`unit`), or all institutions
+ * (`inst`, however many). A viewer with both has no filter state that means
+ * "any of mine" (the two would be AND-ed): they land on every unit, not on a
+ * narrower or an empty view. So does a value the parser would drop.
  */
 export async function reachLanding(session: SessionLike): Promise<string | null> {
   const mine = await loadViewerUnits(session);
   if (mine === null || mine.length === 0) return null;
   const insts = mine.filter((u) => u.startsWith(INST_PREFIX)).map((u) => u.slice(INST_PREFIX.length));
   const units = mine.filter((u) => !u.startsWith(INST_PREFIX));
-  const defaults = parseReachParams(new URLSearchParams());
-  if (insts.length === 0) return reachQueryString({ ...defaults, units });
-  if (units.length === 0 && insts.length === 1 && INST_RE.test(insts[0])) {
-    return reachQueryString({ ...defaults, inst: insts[0] });
-  }
-  return null;
+  if (units.length > 0 && insts.length > 0) return null;
+  const qs = reachQueryString({ ...parseReachParams(new URLSearchParams()), units, insts });
+  const got = parseReachParams(new URLSearchParams(qs));
+  return got.units.length === units.length && got.insts.length === insts.length ? qs : null;
 }
-
-/** A selection inside the viewer's own units (`withholdPeopleSheet`'s
- *  `within`): `unit` and `inst` are AND-ed, so either one being the viewer's
- *  keeps everyone listed inside their units. */
-export const reachWithin = (mine: readonly string[], p: Pick<ReachParams, "units" | "inst">): boolean =>
-  (p.inst !== null && mine.includes(`${INST_PREFIX}${p.inst}`)) || unitsWithin(mine, p.units);
 
 /** The citing documents a `doc` filter names, by id (a public fact about the
  *  document, so there is nothing to scope). An id that is not a citing
@@ -1115,10 +1110,12 @@ export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "st
        }`;
 }
 
-/** The primary affiliation, on a `scholar` alias: report 26's clause, ANDed
- *  with the rest of the people filters. */
-export const reachInstSql = (p: Pick<ReachParams, "inst">, scholar = "s"): Prisma.Sql =>
-  p.inst ? personFilterSql({ types: [], unitValues: [`${INST_PREFIX}${p.inst}`] }, { scholar }) : Prisma.empty;
+/** The primary affiliation, on a `scholar` alias: report 26's clause (any of
+ *  the institutions), ANDed with the rest of the people filters. */
+export const reachInstSql = (p: Pick<ReachParams, "insts">, scholar = "s"): Prisma.Sql =>
+  p.insts.length > 0
+    ? personFilterSql({ types: [], unitValues: p.insts.map((c) => `${INST_PREFIX}${c}`) }, { scholar })
+    : Prisma.empty;
 
 /** The authorship half of the scope (`policyScopeSql`, on `pa` and `s`), and
  *  the primary affiliation. */
@@ -1362,9 +1359,13 @@ export const reachShare = (cited: number, scope: number): string =>
 
 /** Whose baseline it is: WCM. The baseline keeps the primary affiliation and
  *  the person type (`reachBaselineParams`), so the label names them when set:
- *  the default view's reads "WCM overall, full-time faculty". */
-export const reachBaselineLabel = (p: Pick<ReachParams, "inst"> & { types?: readonly string[] }): string => {
-  const who = p.inst ? `${institutionDisplayName(p.inst)} overall` : "WCM overall";
+ *  the default view's reads "WCM overall, full-time faculty". One or two
+ *  institutions by name, more by how many (report 26's summary). */
+export const reachBaselineLabel = (p: Pick<ReachParams, "insts"> & { types?: readonly string[] }): string => {
+  const who =
+    p.insts.length === 0
+      ? "WCM overall"
+      : `${p.insts.length <= 2 ? p.insts.map(institutionDisplayName).join(" and ") : `${p.insts.length} institutions`} overall`;
   const types = p.types ?? [];
   if (types.length === 0) return who;
   if (types.length > 1) return `${who}, ${types.length} person types`;
@@ -1635,8 +1636,8 @@ export async function loadPubAreas(pmids: readonly string[]): Promise<Map<string
 
 /** Whether a filter picks the authors (spec F3): person, person type, or a
  *  unit (org unit, center, primary institution). */
-export const picksAuthors = (p: Pick<ReachParams, "people" | "types" | "units" | "inst">): boolean =>
-  p.people.length > 0 || p.types.length > 0 || p.units.length > 0 || p.inst !== null;
+export const picksAuthors = (p: Pick<ReachParams, "people" | "types" | "units" | "insts">): boolean =>
+  p.people.length > 0 || p.types.length > 0 || p.units.length > 0 || p.insts.length > 0;
 
 /** Per PMID, the authors whose authorship matches the filters: the scope's own
  *  authorship test (`policyScopeSql`), so exactly the authors that put each
@@ -2514,11 +2515,11 @@ export function reachChips(
   for (const a of p.areas) {
     chips.push({ group: "Research area", value: areaLabel.get(a) ?? a, removeQuery: qs({ areas: p.areas.filter((x) => x !== a) }) });
   }
-  if (p.inst) {
+  for (const i of p.insts) {
     chips.push({
       group: "Primary affiliation",
-      value: unitLabel.get(`${INST_PREFIX}${p.inst}`) ?? institutionDisplayName(p.inst),
-      removeQuery: qs({ inst: null }),
+      value: unitLabel.get(`${INST_PREFIX}${i}`) ?? institutionDisplayName(i),
+      removeQuery: qs({ insts: p.insts.filter((x) => x !== i) }),
     });
   }
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
@@ -2588,7 +2589,11 @@ export function describeReachCriteria(
     ["Report", "27. Downstream reach"],
     ["Generated", generatedAt.toISOString()],
     ...whoCriteria(p, labels),
-    ["Primary affiliation", p.inst ? (labels.get(`${INST_PREFIX}${p.inst}`) ?? institutionDisplayName(p.inst)) : "All"],
+    [
+      "Primary affiliation",
+      // One by name, several as the research areas read: "Any of: A; B".
+      `${p.insts.length > 1 ? "Any of: " : ""}${list(p.insts.map((i) => labels.get(`${INST_PREFIX}${i}`) ?? institutionDisplayName(i)))}`,
+    ],
     ...pubYearCriteria(p),
     ["Translational stage of the cited paper", list(p.stages.map(stageKeyLabel))],
     ["Citing type", list(inTypeOrder(p.ctypes).map((t) => REACH_TYPE_LABEL[t]))],
@@ -2665,9 +2670,8 @@ export const docsWithheldNote = (citedPapers: number): string =>
  * report's People view by the report owner on 2026-11-26 (plan decision 3:
  * "a named exception on this route only; the shared cap is unchanged"). The
  * sheet carries name, CWID, org unit, person type, primary institution and
- * the counts, and no contact details. `withholdPeople`
- * (`withholdPeopleSheet`): beyond the viewer's own units the cap applies, and
- * the sheet lists no one.
+ * the counts, and no contact details. The exception covers every unit, for
+ * any viewer who can open the report (decided by the owner, 2026-11-30).
  */
 export async function buildReachWorkbook(
   p: ReachParams,
@@ -2685,7 +2689,6 @@ export async function buildReachWorkbook(
   generatedAt: Date,
   labels?: ReadonlyMap<string, string>,
   areaLabel?: ReadonlyMap<string, string>,
-  opts: { withholdPeople?: boolean } = {},
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   // The type columns in the type order, as the page lists the types.
@@ -2780,7 +2783,7 @@ export async function buildReachWorkbook(
     ],
     [28, 10, 30, 22, 28, 14, 16, 16, 18, ...types.map(() => 16)],
   );
-  for (const r of opts.withholdPeople ? [] : data.people) {
+  for (const r of data.people) {
     const share = reachPersonShare(r);
     people.addRow([
       r.name,
@@ -2817,9 +2820,7 @@ export async function buildReachWorkbook(
     ],
     [
       "People sheet",
-      opts.withholdPeople
-        ? peopleSheetWithheldNote(data.people.length)
-        : `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports (extended to this report 2026-11-26).`,
+      `Lists all ${data.people.length.toLocaleString()} people, with no contact details. This report follows report 24's exemption from the 50-person limit on scholar exports (extended to this report 2026-11-26).`,
     ],
   ]);
 
