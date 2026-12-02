@@ -59,7 +59,7 @@ describe("template", () => {
 describe("orcidInviteEmail", () => {
   it("shows the iD on file and asks to confirm it", () => {
     const { subject, content } = orcidInviteEmail(invite);
-    expect(subject).toBe("Is this your ORCID iD?");
+    expect(subject).toBe("Confirm your ORCID iD in WCM Scholars");
     expect(renderHtml(content)).toContain('<strong><a href="https://orcid.org/0000-0002-1825-0097"');
     expect(renderText(content)).toContain("0000-0002-1825-0097 (https://orcid.org/0000-0002-1825-0097)");
     expect(renderHtml(content)).not.toContain("prefers-color-scheme");
@@ -71,7 +71,7 @@ describe("orcidInviteEmail", () => {
 
   it("asks to connect when there is no iD, and points to registration", () => {
     const { subject, content } = orcidInviteEmail({ ...invite, orcid: null });
-    expect(subject).toBe("Connect your ORCID iD to Scholars");
+    expect(subject).toBe("Connect your ORCID iD to WCM Scholars");
     expect(renderText(content)).toContain("you can create one for free during the same step");
     expect(renderText(content)).toContain("https://orcid.org/register");
     expect(renderText(content)).not.toContain("on file for you");
@@ -86,7 +86,7 @@ describe("orcidInviteEmail", () => {
   it("welcomes a new arrival and marks a reminder", () => {
     expect(renderText(orcidInviteEmail({ ...invite, newArrival: true }).content)).toContain("Welcome to Weill Cornell Medicine");
     const r = orcidInviteEmail({ ...invite, kind: "reminder", newArrival: true });
-    expect(r.subject).toBe("Reminder: Is this your ORCID iD?");
+    expect(r.subject).toBe("Reminder: Confirm your ORCID iD in WCM Scholars");
     expect(renderText(r.content)).toContain("A month ago");
     expect(renderText(r.content)).not.toContain("Welcome");
   });

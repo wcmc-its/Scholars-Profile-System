@@ -55,7 +55,7 @@ export function orcidInviteEmail(i: OrcidInvite): { subject: string; content: Em
         { text: "If you don't have an ORCID iD yet, you can create one for free during the same step." },
       ];
 
-  const subject = confirm ? "Is this your ORCID iD?" : "Connect your ORCID iD to Scholars";
+  const subject = confirm ? "Confirm your ORCID iD in WCM Scholars" : "Connect your ORCID iD to WCM Scholars";
   return {
     subject: i.kind === "reminder" ? `Reminder: ${subject}` : subject,
     content: {
