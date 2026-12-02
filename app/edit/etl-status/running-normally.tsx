@@ -1,7 +1,7 @@
 /**
  * The "Running normally" section of `/edit/etl-status` — the healthy imports,
- * grouped by how often they run, with a text filter and an External / Internal
- * switch.
+ * grouped by how often they run, with a text filter, an External / Internal
+ * switch, and system and subject pickers.
  *
  * A client island ONLY for the filter, the origin switch and the hide/show
  * toggle. Everything a reader sees is computed on the server and handed over as
@@ -18,6 +18,12 @@
 import * as React from "react";
 
 import { Input } from "@/components/ui/input";
+import {
+  SUBJECT_LABELS,
+  SYSTEM_LABELS,
+  type EtlSourceSubject,
+  type EtlSourceSystem,
+} from "@/lib/edit/etl-source-copy";
 import { cn } from "@/lib/utils";
 
 export type NormalGroupKey = "nightly" | "weekly" | "monthly" | "annual";
@@ -29,6 +35,9 @@ export type NormalRow = {
   label: string;
   description: string | null;
   origin: "external" | "internal" | null;
+  /** Which system runs the job; mirrored ReCiter / ReciterAI jobs are not ours to time. */
+  system: EtlSourceSystem;
+  subject: EtlSourceSubject | null;
   group: NormalGroupKey;
   /** "Sep 25, 03:26" in Eastern time; "—" when there is no good data. */
   lastGood: string;
@@ -76,6 +85,9 @@ const ORIGIN_OPTIONS: ReadonlyArray<{ value: OriginFilter; label: string }> = [
   { value: "internal", label: "Internal" },
 ];
 
+const selectClass =
+  "border-apollo-border-strong bg-apollo-surface text-foreground h-[34px] rounded-md border px-2 text-[13.5px]";
+
 /** Same units the Took column prints, summed across a group. */
 export function formatTotal(ms: number): string {
   if (ms < 950) return ms < 50 ? "<0.1 sec" : `${(ms / 1000).toFixed(1)} sec`;
@@ -109,12 +121,16 @@ export function RunningNormally({
 }) {
   const [query, setQuery] = React.useState("");
   const [origin, setOrigin] = React.useState<OriginFilter>("all");
+  const [system, setSystem] = React.useState<EtlSourceSystem | "all">("all");
+  const [subject, setSubject] = React.useState<EtlSourceSubject | "all">("all");
   const [open, setOpen] = React.useState(true);
 
   const q = query.trim().toLowerCase();
   const visible = rows.filter(
     (r) =>
       (origin === "all" || r.origin === origin) &&
+      (system === "all" || r.system === system) &&
+      (subject === "all" || r.subject === subject) &&
       (q === "" || `${r.label} ${r.source} ${r.description ?? ""}`.toLowerCase().includes(q)),
   );
   const groups = GROUPS.map((g) => ({
@@ -150,6 +166,34 @@ export function RunningNormally({
               className="border-apollo-border-strong h-[34px] w-[200px] text-[13.5px] md:text-[13.5px]"
               data-testid="etl-status-filter"
             />
+            <select
+              value={system}
+              onChange={(e) => setSystem(e.target.value as EtlSourceSystem | "all")}
+              aria-label="Filter imports by the system that runs them"
+              className={selectClass}
+              data-testid="etl-status-system-filter"
+            >
+              <option value="all">All systems</option>
+              {Object.entries(SYSTEM_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={subject}
+              onChange={(e) => setSubject(e.target.value as EtlSourceSubject | "all")}
+              aria-label="Filter imports by subject"
+              className={selectClass}
+              data-testid="etl-status-subject-filter"
+            >
+              <option value="all">All subjects</option>
+              {Object.entries(SUBJECT_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <div
               role="radiogroup"
               aria-label="Where the data comes from"
@@ -247,8 +291,11 @@ function SortableHeader({
 }
 
 function GroupBody({ label, rows }: { label: string; rows: NormalRow[] }) {
-  const measured = rows.map((r) => r.tookMs).filter((v): v is number => v !== null);
-  const missing = rows.length - measured.length;
+  // Only this app's own imports add up to "how long our run took". A mirrored
+  // ReCiter or ReciterAI job runs elsewhere, for hours, on its own schedule.
+  const ours = rows.filter((r) => r.system === "scholars");
+  const measured = ours.map((r) => r.tookMs).filter((v): v is number => v !== null);
+  const missing = ours.length - measured.length;
   const total = measured.reduce((a, b) => a + b, 0);
   return (
     <tbody data-testid={`etl-status-group-${label.toLowerCase()}`}>
@@ -335,15 +382,17 @@ function GroupBody({ label, rows }: { label: string; rows: NormalRow[] }) {
           </td>
         </tr>
       ))}
-      <tr className="bg-apollo-page border-apollo-border-strong text-muted-foreground border-t text-[12.5px]">
-        <td className="py-2 pl-[18px]" colSpan={COLUMNS.length - 1}>
-          Total run time, {rows.length} import{rows.length === 1 ? "" : "s"}
-          {missing > 0 ? ` (${missing} not recorded)` : ""}
-        </td>
-        <td className="text-foreground py-2 pr-[18px] text-right font-semibold whitespace-nowrap tabular-nums">
-          {measured.length === 0 ? "—" : formatTotal(total)}
-        </td>
-      </tr>
+      {ours.length === 0 ? null : (
+        <tr className="bg-apollo-page border-apollo-border-strong text-muted-foreground border-t text-[12.5px]">
+          <td className="py-2 pl-[18px]" colSpan={COLUMNS.length - 1}>
+            Total run time, {ours.length} Scholars import{ours.length === 1 ? "" : "s"}
+            {missing > 0 ? ` (${missing} not recorded)` : ""}
+          </td>
+          <td className="text-foreground py-2 pr-[18px] text-right font-semibold whitespace-nowrap tabular-nums">
+            {measured.length === 0 ? "—" : formatTotal(total)}
+          </td>
+        </tr>
+      )}
     </tbody>
   );
 }

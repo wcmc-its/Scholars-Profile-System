@@ -38,6 +38,8 @@ import {
   sourceDescription,
   sourceLabel,
   sourceOrigin,
+  sourceSubject,
+  sourceSystem,
 } from "@/lib/edit/etl-source-copy";
 import type { Cadence } from "@/lib/etl/freshness-policy";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -512,6 +514,8 @@ function toNormalRow(row: EtlSourceRow, now: Date): NormalRow {
     label: sourceLabel(row.source),
     description: sourceDescription(row.source),
     origin: sourceOrigin(row.source),
+    system: sourceSystem(row.source),
+    subject: sourceSubject(row.source),
     group: CADENCE_GROUP[row.cadence],
     lastGood: formatShort(row.lastSuccessAt, now),
     ago: formatAge(row.ageHours),
