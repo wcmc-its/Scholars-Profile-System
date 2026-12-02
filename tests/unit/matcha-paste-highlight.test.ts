@@ -96,3 +96,19 @@ describe("markPaste", () => {
     expect(marks(segs)).toEqual([["asthma", "asthma"]]);
   });
 });
+
+describe("synonyms and number", () => {
+  it("marks a vocabulary synonym and the other number of a member", () => {
+    const nafld = { ...concept("non-alcoholic fatty liver disease"), synonyms: ["NASH"] };
+    const hsc = concept("hepatic stellate cells");
+    const segs = markPaste("Targets in NASH/MASH via the hepatic stellate cell.", [nafld, hsc]);
+    expect(segs.filter((s) => s.term).map((s) => [s.text, s.term])).toEqual([
+      ["NASH", "non-alcoholic fatty liver disease"],
+      ["hepatic stellate cell", "hepatic stellate cells"],
+    ]);
+  });
+
+  it("keeps whole-word matching and the -is ending", () => {
+    expect(markPaste("CFTR and fibroses", [concept("CF"), concept("fibrosis")]).filter((s) => s.term)).toEqual([]);
+  });
+});

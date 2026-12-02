@@ -137,6 +137,7 @@ import {
 import { isGrantMatchaEnabled } from "@/lib/edit/grant-recs";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import { identityImageEndpoint } from "@/lib/headshot";
+import { resolveMeshDescriptor } from "@/lib/api/search-taxonomy";
 
 const PATH = "/api/edit/matcha";
 
@@ -563,7 +564,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const emergingWork = await loadEmergingWork(concepts, candidates);
 
     return editOk({
-      concepts,
+      concepts: await withSynonyms(concepts),
       candidates,
       emergingWork,
       preferences,
@@ -1024,6 +1025,22 @@ async function patchRequester(
     logEditFailure(`${PATH}#requester`, err);
     return editError(500, "submissions_unavailable");
   }
+}
+
+/** Each concept plus its vocabulary synonyms (MeSH entry terms), for marking the request text.
+ *  Display only. Read from the in-memory descriptor map; a miss or a load failure leaves the
+ *  concept as it was. Inverted index-style entries ("Cirrhosis, Liver") never occur in prose and
+ *  are dropped, as are very short ones that would mark stray letters. */
+async function withSynonyms(concepts: MatchaConcept[]): Promise<MatchaConcept[]> {
+  return Promise.all(
+    concepts.map(async (c) => {
+      const mesh = await resolveMeshDescriptor(c.term).catch(() => null);
+      const synonyms = (mesh ? [mesh.name, ...mesh.entryTerms] : []).filter(
+        (t) => t.length >= 3 && !t.includes(","),
+      );
+      return synonyms.length > 0 ? { ...c, synonyms } : c;
+    }),
+  );
 }
 
 /** Last-two-years `fundable_work` rows matched to the ask (`buildEmergingWork`).

@@ -2950,7 +2950,7 @@ describe("MatchaPanel", () => {
     expect(screen.getByText("Cara Gamma")).toBeTruthy();
   });
 
-  it("excludes a candidate the spine shipped no evidence for, and says how many are hidden", async () => {
+  it("excludes a candidate the spine shipped no evidence for, and lists them behind the count", async () => {
     stubFetch({
       concepts: CONCEPTS,
       candidates: [
@@ -2974,8 +2974,10 @@ describe("MatchaPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rank researchers" }));
     await screen.findByText("Alice Alpha");
 
-    // Excluded entirely — not collapsed under the floor, GONE — and the count is stated.
-    expect(screen.queryByText("Pugh Nomatch")).toBeNull();
+    // Excluded from the results — not collapsed under the floor — and the count opens the list.
+    const pugh = screen.getByText("Pugh Nomatch");
+    expect(pugh.closest('[data-slot="matcha-no-evidence"]')).not.toBeNull();
+    expect(pugh.closest('[data-slot="matcha-row"], [data-slot="matcha-compact-row"]')).toBeNull();
     expect(screen.queryByRole("button", { name: /weaker match/ })).toBeNull();
     expect(screen.getByText(/1 with no evidence hidden/)).toBeTruthy();
   });

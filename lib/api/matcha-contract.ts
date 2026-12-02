@@ -291,6 +291,11 @@ export type MatchaFitTier = "strong" | "good" | "weak";
  * points back to.
  */
 export type MatchaConcept = {
+  /** Display only, added per response (never stored with a run, never ranked on): the
+   *  controlled vocabulary's other names for this concept, so the request text can mark
+   *  "steatohepatitis" for a concept the extractor wrote as "non-alcoholic fatty liver disease".
+   *  Absent when the term resolved to no descriptor. */
+  synonyms?: string[];
   /** Representative term. The join key for `MatchaCandidate.contributions[].term`. */
   term: string;
   /** Splits the rail's Concept and Method panels. */
