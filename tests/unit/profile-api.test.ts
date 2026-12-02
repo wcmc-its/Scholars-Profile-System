@@ -275,6 +275,21 @@ describe("profile serializer — department/division leadership titles (#58 / #2
     expect(await leadershipTitles()).toEqual(["Chief, Hematology"]);
   });
 
+  it("drops a leadership line that repeats the primary title", async () => {
+    const prisma = await loadLeadershipMocks();
+    const scholar = (prisma as unknown as { scholar: { findFirst: Mock } }).scholar;
+    const base = await scholar.findFirst();
+    scholar.findFirst.mockResolvedValueOnce({ ...base, primaryTitle: "Chief, Hematology" });
+    prisma.orgUnitRoleAssignment.findMany.mockImplementation(
+      async (args: { where: { entityType: string } }) => {
+        if (args.where.entityType !== "division") return [];
+        return [{ entityId: "HEME", interim: false, sortOrder: 0, role: { label: "Chief" } }];
+      },
+    );
+    prisma.division.findMany.mockResolvedValue([{ code: "HEME", name: "Hematology" }]);
+    expect(await leadershipTitles()).toEqual([]);
+  });
+
   it("a row whose department/division vanished contributes no title line", async () => {
     const prisma = await loadLeadershipMocks();
     prisma.orgUnitRoleAssignment.findMany.mockImplementation(
