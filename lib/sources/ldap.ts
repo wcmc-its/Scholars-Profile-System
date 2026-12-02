@@ -1156,6 +1156,9 @@ export async function fetchDoctoralStudents(client: Client): Promise<EdFacultyEn
   return projectEntries(searchEntries, /* fallbackOu */ "students");
 }
 
+/** Placeholder ED writes into `weillCornellEduMiddleName` when there is none. */
+const MIDDLE_NAME_PLACEHOLDER = /^(?:none|nmn|n\/a|null)$/i;
+
 /**
  * Shared projection: LDAP search entries → EdFacultyEntry[]. Skips records with
  * no CWID. Phase 2 fields (primaryPersonTypeCode, personTypeCodes, ou, degreeCode)
@@ -1179,9 +1182,15 @@ export function projectEntries(
     if (!cwid) continue;
 
     const givenName = firstString(e.givenName) ?? "";
-    const middleName = firstString(e.weillCornellEduMiddleName) ?? "";
+    // ED fills a missing middle name with a placeholder ("None") that then
+    // shows in displayName too ("Jiansheng None Wu"); treat it as blank.
+    const rawMiddle = firstString(e.weillCornellEduMiddleName)?.trim() ?? "";
+    const middleName = MIDDLE_NAME_PLACEHOLDER.test(rawMiddle) ? "" : rawMiddle;
     const sn = stripSurnameNoise(firstString(e.sn) ?? "");
-    const displayName = stripTrailingDegree(firstString(e.displayName)?.trim() ?? "");
+    const rawDisplay = firstString(e.displayName)?.trim() ?? "";
+    const displayName = stripTrailingDegree(
+      middleName === rawMiddle ? rawDisplay : rawDisplay.replace(` ${rawMiddle} `, " "),
+    );
     const constructed = [givenName, sn].filter(Boolean).join(" ").trim();
     // fullName keeps the constructed form when it's richer than displayName
     // (carries the explicit middle name token for full-text search recall). It
