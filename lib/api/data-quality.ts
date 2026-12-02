@@ -106,7 +106,7 @@ export { PI_ROLES };
 /** #536 hidden identity classes — not publicly displayed; mirrors
  *  `isPubliclyDisplayed` in `lib/eligibility.ts`. Excluded when the viewer turns
  *  the hidden-scholars filter off (the roster defaults to including them). */
-const HIDDEN_ROLES = ["doctoral_student", "affiliate_alumni"] as const;
+const HIDDEN_ROLES = ["doctoral_student", "doctoral_student_md", "affiliate_alumni"] as const;
 
 /**
  * The prominence weights, the leadership tiers and the title heuristic moved to

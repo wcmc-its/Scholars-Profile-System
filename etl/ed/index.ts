@@ -23,7 +23,11 @@
 import { db } from "../../lib/db";
 import { assertPruneVolume, assertSourceVolume } from "../../lib/etl-guard";
 import { detectDivisionChief, type ChiefVerdict } from "./chief-detection";
-import { NON_ACADEMIC_DEPT_NAMES } from "../../lib/non-academic-units";
+import {
+  NON_ACADEMIC_DEPT_NAMES,
+  STUDENT_PROGRAM_CATCH_ALL_DIV_NAME,
+  STUDENT_PROGRAM_DEPT_NAMES,
+} from "../../lib/non-academic-units";
 import { resolveScholarTitles } from "./title-resolution";
 import { refreshWcmNamesakes } from "./namesakes";
 import { syncVolunteerMentors } from "./volunteers";
@@ -285,9 +289,52 @@ export function shouldReconcileHistoricalAppointments(
   return fetchSucceeded && rowCount > 0;
 }
 
+type ResolvedOrgUnit = {
+  deptCode: string | null;
+  divCode: string | null;
+  deptName: string | null;
+  divName: string | null;
+};
+
+/**
+ * The org unit of an enrolled doctoral student in a student-program unit
+ * (`STUDENT_PROGRAM_DEPT_NAMES`), read off the person entry: level1 is the
+ * program parent (the Department), level2 the program (the Division), except
+ * the catch-all level2, which is no program. Null for everyone else, including
+ * faculty and staff whose level1 is the same unit.
+ *
+ * These rows exist for access control only (lib/non-academic-units.ts).
+ *
+ * Exported for unit tests (tests/unit/etl-ed-student-program-unit.test.ts).
+ */
+export function resolveStudentProgramUnit(f: EdFacultyEntry): ResolvedOrgUnit | null {
+  if (!deriveRoleCategory(f).startsWith("doctoral_student")) return null;
+  if (!f.deptCode || !f.orgUnit || !STUDENT_PROGRAM_DEPT_NAMES.has(f.orgUnit)) return null;
+  const inProgram =
+    !!f.level2Code && !!f.level2Name && f.level2Name !== STUDENT_PROGRAM_CATCH_ALL_DIV_NAME;
+  return {
+    deptCode: f.deptCode,
+    deptName: f.orgUnit,
+    divCode: inProgram ? f.level2Code : null,
+    divName: inProgram ? f.level2Name : null,
+  };
+}
+
+/**
+ * `Scholar.primaryDepartment` for a resolved department name. Null for a
+ * non-academic unit: the column feeds public surfaces (the Funding facet, the
+ * search classifier vocabulary), which a student-program unit must stay off.
+ *
+ * Exported for unit tests (tests/unit/etl-ed-student-program-unit.test.ts).
+ */
+export function primaryDepartmentDisplayFor(deptName: string | null): string | null {
+  return deptName && !NON_ACADEMIC_DEPT_NAMES.has(deptName) ? deptName : null;
+}
+
 // Exported for unit tests (tests/unit/etl-ed-role-category.test.ts).
 export function deriveRoleCategory(f: EdFacultyEntry): RoleCategory {
   if (f.ou === "students" && f.degreeCode === "PHD") return "doctoral_student";
+  if (f.ou === "students" && f.degreeCode === "MD") return "doctoral_student_md";
 
   const primary = f.primaryPersonTypeCode ?? "";
   const codes = f.personTypeCodes;
@@ -765,7 +812,7 @@ async function main() {
     // merge before the upsert. Eligibility-carve consumers depend on this.
     let studentEntries: Awaited<ReturnType<typeof fetchDoctoralStudents>> = [];
     try {
-      console.log("Fetching doctoral (PHD) students from ou=students...");
+      console.log("Fetching PhD and MD students from ou=students...");
       studentEntries = await fetchDoctoralStudents(client);
       console.log(`ED returned ${studentEntries.length} doctoral students.`);
     } catch (err) {
@@ -922,7 +969,15 @@ async function main() {
 
     await client.unbind();
 
-    const allEntries = [...facultyEntries, ...studentEntries];
+    // Both feeds can return the same person, and the later entry wins the
+    // scholar row. An MD student record must not turn someone the academic
+    // feed already returns (a postdoc finishing an MD) into a hidden student.
+    // ponytail: PhD records keep their long-standing last-wins behaviour.
+    const academicCwids = new Set(facultyEntries.map((f) => f.cwid));
+    const allEntries = [
+      ...facultyEntries,
+      ...studentEntries.filter((s) => s.degreeCode === "PHD" || !academicCwids.has(s.cwid)),
+    ];
 
     // Sort by CWID for deterministic collision ordering.
     allEntries.sort((a, b) => a.cwid.localeCompare(b.cwid));
@@ -1076,12 +1131,15 @@ async function main() {
 
     /** Resolve the (deptCode, divCode, deptName, divName) tuple a single
      *  scholar should land at — same logic the scholar loop uses below. */
-    function resolveOrgUnit(f: EdFacultyEntry): {
-      deptCode: string | null;
-      divCode: string | null;
-      deptName: string | null;
-      divName: string | null;
-    } {
+    /** The level1 codes the student-program units hold this run. */
+    const studentProgramDeptCodes = new Set(
+      allEntries.flatMap((f) => resolveStudentProgramUnit(f)?.deptCode ?? []),
+    );
+
+    function resolveOrgUnit(f: EdFacultyEntry): ResolvedOrgUnit {
+      const studentProgramUnit = resolveStudentProgramUnit(f);
+      if (studentProgramUnit) return studentProgramUnit;
+
       const appts = appointmentsByCwid.get(f.cwid) ?? [];
       const primary = pickPrimaryActiveAppt(appts);
       // `f.primaryDepartment` (the person-entry weillCornellEduPrimaryDepartment)
@@ -1122,8 +1180,21 @@ async function main() {
         ? (DEPT_NAME_OVERRIDES[rawDeptName] ?? rawDeptName)
         : null;
 
+      let deptCode = primary?.deptCode ?? f.deptCode ?? null;
+      // A non-student whose code falls back to a student-program unit's code
+      // under an academic name (a former MD-PhD student, now a postdoc with a
+      // Medicine appointment) must not land in the hidden program unit. Give
+      // the pair its own key; the name-based consolidation below then aliases
+      // it to that department's canonical code, as it did before the program
+      // unit kept a row. ponytail: if no other code carries the name, the
+      // suffixed key becomes that department's code.
+      if (deptCode && studentProgramDeptCodes.has(deptCode)) {
+        if (!deptName) return { deptCode: null, divCode: null, deptName: null, divName: null };
+        deptCode = `${deptCode}:${deptName}`.slice(0, 64);
+      }
+
       return {
-        deptCode: primary?.deptCode ?? f.deptCode ?? null,
+        deptCode,
         divCode: effectiveDivCode,
         deptName,
         divName: effectiveDivName,
@@ -1311,7 +1382,7 @@ async function main() {
       // unresolved person-entry value (e.g. "Jedd Wolchok Lab" — the employee
       // SOR org assignment) leaks through. Use the same resolved deptName the
       // FK uses, falling back to null when no academic dept is identifiable.
-      const primaryDepartmentDisplay = resolved.deptName ?? null;
+      const primaryDepartmentDisplay = primaryDepartmentDisplayFor(resolved.deptName);
 
       if (existingScholar) {
         // Update in place; reactivate if soft-deleted.
@@ -1556,6 +1627,9 @@ async function main() {
     }> = [];
     const chairDeptsToClear: string[] = [];
     for (const dept of seenDepts.values()) {
+      // A student-program unit is not an academic department: no chair is
+      // detected or written for it, as when it had no Department row.
+      if (NON_ACADEMIC_DEPT_NAMES.has(dept.name)) continue;
       // Look up category so we know whether to match "Chair of X" or
       // "Director of X". Falls back to "clinical" for depts the seed file
       // doesn't know about; same default the upsert step uses. Moved ahead
@@ -2370,6 +2444,9 @@ async function main() {
     }
     // Belt + suspenders: any dept or division row with zero scholars referencing
     // it after the refresh is dead weight.
+    // ponytail: this also prunes a student-program unit (and its `unit_admin`
+    // grants go inert) in a run where it has zero active students. Exempt
+    // STUDENT_PROGRAM_DEPT_NAMES rows here if a program must outlive an empty term.
     const orphanDepts = await db.write.department.deleteMany({
       where: { scholarCount: 0, source: "ED" },
     });

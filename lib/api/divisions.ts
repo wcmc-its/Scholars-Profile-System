@@ -62,6 +62,7 @@ import { loadUnitRosterIndex } from "@/lib/api/unit-roster-index";
 import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
 import { resolveSearchPubsTranslationalStageFacet } from "@/lib/api/search-flags";
 import { displayStage } from "@/lib/translational-stage";
+import { NON_ACADEMIC_DEPT_NAMES } from "@/lib/non-academic-units";
 
 const FACULTY_PAGE_SIZE = 20;
 const PUB_PAGE_SIZE = 20;
@@ -178,7 +179,8 @@ async function getDivisionUncached(
   divSlug: string,
 ): Promise<DivisionDetail | null> {
   const dept = await prisma.department.findUnique({ where: { slug: deptSlug } });
-  if (!dept) return null;
+  // A non-academic unit's row exists for access control only: a 404 here.
+  if (!dept || NON_ACADEMIC_DEPT_NAMES.has(dept.name)) return null;
 
   const division = await prisma.division.findFirst({
     where: { deptCode: dept.code, slug: divSlug },

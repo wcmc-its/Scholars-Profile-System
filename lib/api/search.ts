@@ -158,6 +158,7 @@ import {
   type TypoFallbackMode,
   withTypoFallback,
 } from "@/lib/api/search-typo-fallback";
+import { PUBLIC_DEPARTMENT_WHERE, PUBLIC_DIVISION_WHERE } from "@/lib/non-academic-units";
 
 const PAGE_SIZE = 20;
 
@@ -6618,13 +6619,13 @@ export async function suggestEntities(
         },
       }),
       prisma.department.findMany({
-        where: { name: { contains: trimmed } },
+        where: { AND: [{ name: { contains: trimmed } }, PUBLIC_DEPARTMENT_WHERE] },
         orderBy: { name: "asc" },
         take: fetchN,
         select: { slug: true, name: true, scholarCount: true },
       }),
       prisma.division.findMany({
-        where: { name: { contains: trimmed } },
+        where: { name: { contains: trimmed }, ...PUBLIC_DIVISION_WHERE },
         orderBy: { name: "asc" },
         take: fetchN,
         select: {

@@ -68,6 +68,7 @@ import {
   DEPARTMENT_DIRECTOR_ROLE_KEY,
   DIVISION_CHIEF_ROLE_KEY,
 } from "@/lib/org-unit-roles";
+import { NON_ACADEMIC_DEPT_NAMES } from "@/lib/non-academic-units";
 
 // ---------------------------------------------------------------------------
 // Authorship weights — publications-doc index-time term repetition.
@@ -856,6 +857,8 @@ export function buildPublicationDoc(
   // from "[]" and the index size is unchanged for pubs with no WCM dept.
   const wcmAuthorDepartments = new Set<string>();
   for (const a of wcmAuthorRows) {
+    // A student author's program unit is not a public department.
+    if (NON_ACADEMIC_DEPT_NAMES.has(a.scholar!.department?.name ?? "")) continue;
     if (a.scholar!.deptCode) {
       wcmAuthorDepartments.add(a.scholar!.deptCode);
     } else {

@@ -106,6 +106,23 @@ describe("buildPublicationDoc — wcmAuthorDepartments (#837)", () => {
     expect(depts).toHaveLength(2);
   });
 
+  it("never emits a non-academic unit (a student author's program department)", () => {
+    const doc = buildPublicationDoc(
+      pub([
+        author({ cwid: "a1", position: 1, totalAuthors: 2, isFirst: true, deptCode: "MED" }),
+        author({
+          cwid: "a2",
+          position: 2,
+          totalAuthors: 2,
+          deptCode: "N9000",
+          deptName: "MD-PhD Program",
+        }),
+      ]),
+      NO_SUP,
+    );
+    expect((doc as Record<string, unknown>).wcmAuthorDepartments).toEqual(["MED"]);
+  });
+
   it("falls back to a name:<dept> key when the scholar has no FK deptCode", () => {
     const doc = buildPublicationDoc(
       pub([
