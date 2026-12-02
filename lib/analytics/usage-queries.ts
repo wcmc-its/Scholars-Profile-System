@@ -48,9 +48,15 @@ export const SEARCH_STATS_START = "2026-11-14";
  * chip click carries `src=chip`, so an UNTAGGED search for exactly a chip term
  * is automated (prod 11-14: a scraper sent thousands of untagged "molecular
  * imaging" searches). Those are left out of typed searches entirely.
+ * Scrapers also send a chip's "&" spelled "and" (prod 11-18: thousands of
+ * "wearable devices and sensors"), so both spellings are excluded.
  * ponytail: a person who types a chip term verbatim is dropped too; accepted.
  */
-const CHIP_TERMS = `(${[...new Set(HERO_SEARCH_SUGGESTIONS.map((t) => t.trim().toLowerCase()))]
+const CHIP_TERMS = `(${[
+  ...new Set(
+    HERO_SEARCH_SUGGESTIONS.map((t) => t.trim().toLowerCase()).flatMap((t) => [t, t.replace(/&/g, "and")]),
+  ),
+]
   .map((t) => `'${t.replace(/'/g, "''")}'`)
   .join(", ")})`;
 const TYPED = `metric = 'search_term' AND dimension NOT IN ${CHIP_TERMS}`;
