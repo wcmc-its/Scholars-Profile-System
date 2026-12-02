@@ -1,5 +1,6 @@
 /**
- * `/edit/coi` tabs (Overview · Suggestions · Scholars): URL parameters, href
+ * `/edit/coi` tabs (Overview · Suggestions · Scholars · Companies ·
+ * Follow-through) and the company page: URL parameters, href
  * builders and the small pure rules the COI office views share (status
  * precedence, age buckets). The queries live in `lib/api/coi-office.ts`.
  *
@@ -12,14 +13,25 @@
 
 export const COI_BASE = "/edit/coi";
 
-export const COI_TABS = ["overview", "suggestions", "scholars"] as const;
+export const COI_TABS = [
+  "overview",
+  "suggestions",
+  "scholars",
+  "companies",
+  "followthrough",
+] as const;
 export type CoiTab = (typeof COI_TABS)[number];
 
 export const COI_TAB_LABEL: Record<CoiTab, string> = {
   overview: "Overview",
   suggestions: "Suggestions",
   scholars: "Scholars",
+  companies: "Companies",
+  followthrough: "Follow-through",
 };
+
+/** Tabs that show individual suggestions: only for `canViewCoiItemLevel`. */
+export const COI_ITEM_LEVEL_TABS: readonly CoiTab[] = ["suggestions", "companies", "followthrough"];
 
 /** The roster's own parameters (`parseDataQualityParams`). A link from before
  *  the tabs existed carries them with no `tab`: it still opens the roster. */
@@ -168,6 +180,12 @@ export type CoiSuggestionParams = {
   unitValues: string[];
   /** Company search over the raw, normalized and canonical names. */
   company: string;
+  /**
+   * One exact company key (`COALESCE(canonical_entity, normalized_entity)`,
+   * compared under the column collation), as the Companies tab and the company
+   * page link it. Null = any company.
+   */
+  companyKey: string | null;
   yearFrom: number | null;
   yearTo: number | null;
   /** Only scholars with a leadership role (stored roster leadership tier). */
@@ -190,6 +208,7 @@ export const DEFAULT_SUGGESTION_PARAMS: CoiSuggestionParams = {
   age: null,
   unitValues: [],
   company: "",
+  companyKey: null,
   yearFrom: null,
   yearTo: null,
   leadership: false,
@@ -228,6 +247,7 @@ export function parseCoiSuggestionParams(source: Source): CoiSuggestionParams {
       .map((u) => u.trim())
       .filter(Boolean),
     company: (first(source, "company") ?? "").trim().slice(0, 200),
+    companyKey: parseCoiCompanyKey(first(source, "ckey")),
     yearFrom: year(first(source, "from")),
     yearTo: year(first(source, "to")),
     leadership: first(source, "lead") === "1",
@@ -250,6 +270,7 @@ export function suggestionsHref(over: Partial<CoiSuggestionParams> = {}): string
   if (s.age) p.set("age", s.age);
   for (const u of s.unitValues) p.append("unit", u);
   if (s.company) p.set("company", s.company);
+  if (s.companyKey) p.set("ckey", s.companyKey);
   if (s.yearFrom !== null) p.set("from", String(s.yearFrom));
   if (s.yearTo !== null) p.set("to", String(s.yearTo));
   if (s.leadership) p.set("lead", "1");
@@ -291,4 +312,182 @@ export function isCoiScholarCwid(cwid: string): boolean {
 /** The read-only COI view of one scholar (item-level viewers only). */
 export function coiScholarHref(cwid: string): string {
   return `${COI_BASE}/scholar/${encodeURIComponent(cwid)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Company key (`/edit/coi/company/[key]`, `?ckey=`)
+// ---------------------------------------------------------------------------
+
+/** The longest company key: `canonical_entity` / `normalized_entity` are VARCHAR(512). */
+export const COI_COMPANY_KEY_MAX = 512;
+
+/**
+ * A company key as a URL carries it, or null. Trimmed; 1-512 characters; no
+ * control characters. Anything else never reaches a query.
+ */
+export function parseCoiCompanyKey(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null;
+  const k = raw.trim();
+  if (k.length === 0 || k.length > COI_COMPANY_KEY_MAX) return null;
+  if (/[\u0000-\u001f\u007f]/.test(k)) return null;
+  return k;
+}
+
+/**
+ * The company page's `[key]` path segment as a key. The segment may arrive
+ * still percent-encoded, so an escape is decoded once (malformed = null). No
+ * key contains `%`: normalized keys are `[a-z0-9 ]` and canonical keys are
+ * sponsor short names, so decoding never double-decodes a real key.
+ */
+export function decodeCoiCompanyKeySegment(segment: string): string | null {
+  let s = segment;
+  if (/%[0-9A-Fa-f]{2}/.test(s)) {
+    try {
+      s = decodeURIComponent(s);
+    } catch {
+      return null;
+    }
+  }
+  return parseCoiCompanyKey(s);
+}
+
+/** The read-only COI view of one company (item-level viewers only),
+ *  optionally at one of its two sections. */
+export function coiCompanyHref(key: string, section?: "disclose" | "named"): string {
+  const base = `${COI_BASE}/company/${encodeURIComponent(key)}`;
+  return section ? `${base}#coi-company-${section}` : base;
+}
+
+// ---------------------------------------------------------------------------
+// Companies tab parameters
+// ---------------------------------------------------------------------------
+
+export const COMPANY_SORTS = [
+  "undisclosed",
+  "disclosers",
+  "company",
+  "high",
+  "pairs",
+  "medium",
+  "newest",
+] as const;
+export type CompanySort = (typeof COMPANY_SORTS)[number];
+
+export function defaultCompanyDir(k: CompanySort): SortDir {
+  return k === "company" ? "asc" : "desc";
+}
+
+export const COMPANIES_PAGE_SIZE = 50;
+
+export type CoiCompanyParams = {
+  /** Company search (contains, case-insensitive). */
+  q: string;
+  /** Which open suggestions count: High only (default) or any tier. */
+  tier: "High" | "all";
+  /** Only companies with at least one open suggestion (in the tier). */
+  undisclosedOnly: boolean;
+  sort: CompanySort;
+  dir: SortDir;
+  /** 1-based. */
+  page: number;
+};
+
+export const DEFAULT_COMPANY_PARAMS: CoiCompanyParams = {
+  q: "",
+  tier: "High",
+  undisclosedOnly: false,
+  sort: "undisclosed",
+  dir: "desc",
+  page: 1,
+};
+
+function pageNumber(v: string | undefined): number {
+  const n = Number.parseInt(v ?? "1", 10);
+  return Number.isFinite(n) && n > 1 ? n : 1;
+}
+
+export function parseCoiCompanyParams(source: Source): CoiCompanyParams {
+  const d = DEFAULT_COMPANY_PARAMS;
+  const sort = oneOf(first(source, "sort"), COMPANY_SORTS) ?? d.sort;
+  return {
+    q: (first(source, "q") ?? "").trim().slice(0, 200),
+    tier: first(source, "tier") === "all" ? "all" : "High",
+    undisclosedOnly: first(source, "undisclosed") === "1",
+    sort,
+    dir: oneOf(first(source, "dir"), ["asc", "desc"] as const) ?? defaultCompanyDir(sort),
+    page: pageNumber(first(source, "page")),
+  };
+}
+
+/** `/edit/coi?tab=companies&…`, omitting every default. */
+export function companiesHref(over: Partial<CoiCompanyParams> = {}): string {
+  const s = { ...DEFAULT_COMPANY_PARAMS, ...over };
+  const p = new URLSearchParams({ tab: "companies" });
+  if (s.q) p.set("q", s.q);
+  if (s.tier !== DEFAULT_COMPANY_PARAMS.tier) p.set("tier", s.tier);
+  if (s.undisclosedOnly) p.set("undisclosed", "1");
+  if (s.sort !== DEFAULT_COMPANY_PARAMS.sort) p.set("sort", s.sort);
+  if (s.dir !== defaultCompanyDir(s.sort)) p.set("dir", s.dir);
+  if (s.page > 1) p.set("page", String(s.page));
+  return `${COI_BASE}?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------------------
+// Follow-through tab parameters
+// ---------------------------------------------------------------------------
+
+/** "Ignored" thresholds: days open with no response. */
+export const IGNORED_DAYS = [30, 90, 180, 365] as const;
+export type IgnoredDays = (typeof IGNORED_DAYS)[number];
+
+export const FOLLOW_THROUGH_LISTS = ["ignored", "disclosed", "reopened"] as const;
+export type FollowThroughList = (typeof FOLLOW_THROUGH_LISTS)[number];
+
+export const FOLLOW_THROUGH_PAGE_SIZE = 25;
+
+export type CoiFollowThroughParams = {
+  days: IgnoredDays;
+  /** 1-based page of each list. */
+  pages: Record<FollowThroughList, number>;
+};
+
+export const DEFAULT_FOLLOW_THROUGH_PARAMS: CoiFollowThroughParams = {
+  days: 90,
+  pages: { ignored: 1, disclosed: 1, reopened: 1 },
+};
+
+/** Each list's own page parameter, so paging one keeps the others. */
+const FT_PAGE_PARAM: Record<FollowThroughList, string> = {
+  ignored: "ip",
+  disclosed: "dp",
+  reopened: "rp",
+};
+
+export function parseCoiFollowThroughParams(source: Source): CoiFollowThroughParams {
+  const daysRaw = Number.parseInt(first(source, "days") ?? "", 10);
+  return {
+    days: (IGNORED_DAYS as readonly number[]).includes(daysRaw)
+      ? (daysRaw as IgnoredDays)
+      : DEFAULT_FOLLOW_THROUGH_PARAMS.days,
+    pages: {
+      ignored: pageNumber(first(source, FT_PAGE_PARAM.ignored)),
+      disclosed: pageNumber(first(source, FT_PAGE_PARAM.disclosed)),
+      reopened: pageNumber(first(source, FT_PAGE_PARAM.reopened)),
+    },
+  };
+}
+
+/** `/edit/coi?tab=followthrough&…`, omitting every default, optionally at one list. */
+export function followThroughHref(
+  over: { days?: IgnoredDays; pages?: Partial<Record<FollowThroughList, number>> } = {},
+  list?: FollowThroughList,
+): string {
+  const days = over.days ?? DEFAULT_FOLLOW_THROUGH_PARAMS.days;
+  const pages = { ...DEFAULT_FOLLOW_THROUGH_PARAMS.pages, ...over.pages };
+  const p = new URLSearchParams({ tab: "followthrough" });
+  if (days !== DEFAULT_FOLLOW_THROUGH_PARAMS.days) p.set("days", String(days));
+  for (const l of FOLLOW_THROUGH_LISTS) {
+    if (pages[l] > 1) p.set(FT_PAGE_PARAM[l], String(pages[l]));
+  }
+  return `${COI_BASE}?${p.toString()}${list ? `#coi-ft-${list}` : ""}`;
 }

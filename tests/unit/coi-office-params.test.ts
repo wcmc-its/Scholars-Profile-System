@@ -28,7 +28,11 @@ describe("parseCoiTab", () => {
     expect(parseCoiTab({ page: "2" })).toBe("scholars");
   });
   it("ignores an unknown tab value", () => {
-    expect(parseCoiTab({ tab: "companies" })).toBe("overview");
+    expect(parseCoiTab({ tab: "dataquality" })).toBe("overview");
+  });
+  it("knows Companies and Follow-through", () => {
+    expect(parseCoiTab({ tab: "companies" })).toBe("companies");
+    expect(parseCoiTab({ tab: "followthrough" })).toBe("followthrough");
   });
 });
 
@@ -102,6 +106,7 @@ describe("Suggestions params", () => {
       age: "31-90" as const,
       unitValues: ["dept:D1"],
       company: "Acme 50%",
+      companyKey: "Examplecorp & Co",
       yearFrom: 2019,
       yearTo: 2024,
       leadership: true,

@@ -3,13 +3,18 @@
  * `EDIT_DATA_QUALITY_DASHBOARD` is on. Scope is always `{ all: true }`, so
  * there's nothing to resolve via `loadDataQualityScope`.
  *
- * Three tabs (`?tab=`, `lib/edit/coi-office-params.ts`):
+ * Five tabs (`?tab=`, `lib/edit/coi-office-params.ts`):
  *  - Overview: aggregates only (counts by tier, outcome, department, age).
  *  - Suggestions: one row per (scholar, company) with the papers as evidence.
- *    ITEM-LEVEL: only for `canViewCoiItemLevel` (superuser, or `coi_office`
- *    with `COI_OFFICE_ITEM_LEVEL` on). Anyone else gets a 404 for the tab, and
- *    its data is never loaded; the tab is not shown to them either.
  *  - Scholars: the prominence-sorted roster of pending COI-review counts.
+ *  - Companies: one row per company, who discloses it and who is named
+ *    without disclosing it.
+ *  - Follow-through: ignored, later disclosed and reopened suggestions.
+ *
+ * Suggestions, Companies and Follow-through are ITEM-LEVEL
+ * (`COI_ITEM_LEVEL_TABS`): only for `canViewCoiItemLevel` (superuser, or
+ * `coi_office` with `COI_OFFICE_ITEM_LEVEL` on). Anyone else gets a 404 for
+ * the tab, and its data is never loaded; the tab is not shown to them either.
  *
  * COI is public data (decision 2026-10-01): superusers, observers, content
  * editors and `coi_office` see the page by birthright, anyone else by an ad
@@ -25,15 +30,27 @@ import type { ReactNode } from "react";
 
 import { ConsoleShell } from "@/components/edit/console-shell";
 import { CoiRoster } from "@/components/edit/coi-roster";
+import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
+import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
 import { CoiTabs } from "@/components/edit/coi-office/coi-tabs";
 import { loadCoiOverview, loadCoiSuggestions } from "@/lib/api/coi-office";
+import { loadCoiCompanies } from "@/lib/api/coi-office-companies";
+import { loadCoiFollowThrough } from "@/lib/api/coi-office-followthrough";
 import { loadDataQualityFacets, loadDataQualityRoster, parseDataQualityParams } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { canViewCoiItemLevel, canViewDashboard } from "@/lib/edit/dashboard-access";
 import { db } from "@/lib/db";
-import { parseCoiSuggestionParams, parseCoiTab, type CoiTab } from "@/lib/edit/coi-office-params";
+import {
+  COI_ITEM_LEVEL_TABS,
+  COI_TABS,
+  parseCoiCompanyParams,
+  parseCoiFollowThroughParams,
+  parseCoiSuggestionParams,
+  parseCoiTab,
+  type CoiTab,
+} from "@/lib/edit/coi-office-params";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 
@@ -51,6 +68,10 @@ const TAB_NOTE: Record<Exclude<CoiTab, "scholars">, string> = {
     "Suggested conflicts of interest across Weill Cornell Medicine: companies named in scholars' publication COI statements that don't match their disclosures. Students and alumni are not counted.",
   suggestions:
     "One row per scholar and company, with the papers that name the company as evidence. Read-only: the scholar responds from their own profile.",
+  companies:
+    "One row per company: scholars who disclose it in WRG (Self disclosures, matched by the same rule as the suggestions) beside scholars whose papers name it without a matching disclosure. Students and alumni are not counted.",
+  followthrough:
+    'What happened after a suggestion surfaced. A "will disclose" response is not counted as follow-through; only a matching disclosure in WRG is. Students and alumni are not counted.',
 };
 
 export default async function EditCoiPage({
@@ -72,10 +93,12 @@ export default async function EditCoiPage({
   const tab = parseCoiTab(raw);
   const itemLevel = canViewCoiItemLevel(session);
   // Item-level data: refused, not just hidden. Nothing below loads it.
-  if (tab === "suggestions" && !itemLevel) {
+  if (COI_ITEM_LEVEL_TABS.includes(tab) && !itemLevel) {
     notFound();
   }
-  const tabs: CoiTab[] = itemLevel ? ["overview", "suggestions", "scholars"] : ["overview", "scholars"];
+  const tabs: CoiTab[] = itemLevel
+    ? [...COI_TABS]
+    : COI_TABS.filter((t) => !COI_ITEM_LEVEL_TABS.includes(t));
   const nav = <CoiTabs active={tab} tabs={tabs} />;
 
   const pendingSlugRequests =
@@ -103,6 +126,14 @@ export default async function EditCoiPage({
           canIncludeStudents={session.isSuperuser}
         />
       );
+    } else if (tab === "companies") {
+      const params = parseCoiCompanyParams(raw);
+      const result = await loadCoiCompanies(db.read, params);
+      content = <CoiCompanies params={{ ...params, page: result.page }} result={result} />;
+    } else if (tab === "followthrough") {
+      const params = parseCoiFollowThroughParams(raw);
+      const data = await loadCoiFollowThrough(db.read, params);
+      content = <CoiFollowThroughView params={params} data={data} />;
     } else {
       content = <CoiOverviewView overview={await loadCoiOverview(db.read)} itemLevel={itemLevel} />;
     }
