@@ -1735,6 +1735,10 @@ export function MatchaPanel({
   // honest "N with no evidence hidden" note, but everything downstream ranks over `results`.
   const results = useMemo(() => candidates.filter(hasMatchEvidence), [candidates]);
   const excludedCount = candidates.length - results.length;
+  const noEvidence = useMemo(
+    () => candidates.filter((c) => !hasMatchEvidence(c)),
+    [candidates],
+  );
 
   const ranked = useMemo(
     () =>
@@ -4844,9 +4848,27 @@ export function MatchaPanel({
                         research-match evidence for. A count, not names — a results view names people
                         it is FOR, not the ones it rejected. */}
                     {excludedCount > 0 ? (
-                      <p className="text-muted-foreground mt-4 text-[11px]">
-                        {excludedCount} with no evidence hidden
-                      </p>
+                      <details data-slot="matcha-no-evidence" className="text-muted-foreground mt-4 text-[11px]">
+                        <summary className="cursor-pointer font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline">
+                          {excludedCount} with no evidence hidden
+                        </summary>
+                        <p className="mt-1">
+                          Ranked on the request but with no publication, grant or trial to show.
+                        </p>
+                        <ul className="mt-1 columns-1 gap-6 sm:columns-2">
+                          {noEvidence.map((c) => (
+                            <li key={c.cwid} className="break-inside-avoid py-0.5">
+                              <a
+                                href={profilePath(encodeURIComponent(c.profileSlug))}
+                                className="text-foreground underline-offset-4 hover:underline"
+                              >
+                                {c.name}
+                              </a>
+                              {c.title ? ` · ${c.title}` : ""}{/* pub-html-ok: person job title */}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     ) : null}
 
                     {/* D4 — removed by the officer's own year cutoff. This count is the ONLY thing
@@ -5879,7 +5901,8 @@ function CompactRow({
                   </span>
                 ) : null}
               </span>
-              {briefLine ? <CompactBriefLineView line={briefLine} /> : null}
+              {/* Revised: no brief line on a closed row. It made drafted rows taller and read
+                  as more important; the brief shows when the row opens. */}
             </span>
             {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
           </>
@@ -6607,16 +6630,24 @@ function EmergingList({ items }: { items: readonly MatchaEmergingItem[] }) {
  *  researcher with new on-topic work stays visible even when publications rank them low. */
 function EmergingOnAsk({ items }: { items: readonly MatchaEmergingOnAsk[] }) {
   return (
-    <section data-slot="matcha-emerging-on-ask" className="border-border mt-6 border-t pt-4">
-      <h3 className="text-sm font-semibold">Emerging research on this request</h3>
+    <details data-slot="matcha-emerging-on-ask" className="border-border mt-6 border-t pt-4">
+      <summary className="cursor-pointer text-sm font-semibold">
+        Emerging research on this request{" "}
+        <span className="text-muted-foreground font-normal tabular-nums">({items.length})</span>
+      </summary>
       <p className="text-muted-foreground mt-0.5 text-xs">
-        Recent WCM conference abstracts and preprints that match this ask, by people not in the
-        results above. Shown for reference; they do not affect the ranking.
+        Recent WCM conference abstracts and preprints on the request&apos;s main concepts, by
+        people not in the results above. Shown for reference; they do not affect the ranking.
       </p>
       <ul className="mt-2 space-y-2">
         {items.map((w) => (
           <li key={w.id} className="text-xs">
             <EmergingList items={[w]} />
+            {w.concepts.length > 0 ? (
+              <div data-slot="matcha-emerging-concepts" className="text-muted-foreground mt-0.5">
+                Matched: {w.concepts.join(" · ")}
+              </div>
+            ) : null}
             <div className="text-muted-foreground mt-0.5">
               {w.authors.map((a, i) => (
                 <span key={a.cwid}>
@@ -6635,7 +6666,7 @@ function EmergingOnAsk({ items }: { items: readonly MatchaEmergingOnAsk[] }) {
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   );
 }
 

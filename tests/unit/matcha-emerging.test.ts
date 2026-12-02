@@ -9,9 +9,9 @@ import {
 } from "@/lib/api/matcha-emerging";
 
 const concepts = [
-  { term: "Crohn disease", kind: "concept" as const, members: ["Crohn disease", "Crohn's disease"] },
-  { term: "IBD", kind: "concept" as const, members: ["IBD", "inflammatory bowel disease"] },
-  { term: "Flow cytometry", kind: "method" as const, members: ["flow cytometry"] },
+  { term: "Crohn disease", kind: "concept" as const, centrality: 1, members: ["Crohn disease", "Crohn's disease"] },
+  { term: "IBD", kind: "concept" as const, centrality: 1, members: ["IBD", "inflammatory bowel disease"] },
+  { term: "Flow cytometry", kind: "method" as const, centrality: 1, members: ["flow cytometry"] },
 ];
 
 let n = 0;
@@ -39,7 +39,7 @@ describe("matchedConceptTerms", () => {
   });
   it("indexing-style members match prose: possessives, plurals, hyphens", () => {
     const mesh = [
-      { term: "Crohn disease", kind: "concept" as const, members: ["Crohn disease", "Inflammatory bowel diseases"] },
+      { term: "Crohn disease", kind: "concept" as const, centrality: 1, members: ["Crohn disease", "Inflammatory bowel diseases"] },
     ];
     for (const text of [
       "patients with Crohn's disease",
@@ -50,7 +50,7 @@ describe("matchedConceptTerms", () => {
       expect(matchedConceptTerms(text, mesh)).toEqual(["Crohn disease"]);
     expect(matchedConceptTerms("Crohnology of disease", mesh)).toEqual([]);
     // "-is" words keep their s: "Psoriatic arthritis" must not become "arthriti".
-    const pa = [{ term: "Psoriatic arthritis", kind: "concept" as const, members: ["Psoriatic arthritis"] }];
+    const pa = [{ term: "Psoriatic arthritis", kind: "concept" as const, centrality: 1, members: ["Psoriatic arthritis"] }];
     expect(matchedConceptTerms("early psoriatic arthritis cohort", pa)).toEqual(["Psoriatic arthritis"]);
     expect(matchedConceptTerms("psoriatic arthriti", pa)).toEqual([]);
   });
@@ -106,5 +106,23 @@ describe("buildEmergingWork", () => {
     );
     expect(r?.byCwid.a.map((i) => i.url).sort()).toEqual(["https://doi.org/10.1/x", "https://openalex.org/W10"]);
     expect(buildEmergingWork([work({ title: "nothing" })], concepts, new Set(["a"]))).toBeUndefined();
+  });
+});
+
+describe("onAsk keeps to the request's main concepts", () => {
+  it("drops an item that matched only a low-weighted concept", () => {
+    const weighted = [
+      { term: "Liver cirrhosis", kind: "concept" as const, centrality: 1, members: ["liver cirrhosis"] },
+      { term: "Biomarkers", kind: "concept" as const, centrality: 0.6, members: ["biomarkers"] },
+    ];
+    const r = buildEmergingWork(
+      [
+        work({ title: "Retinal biomarkers of ageing", authors: ["a"] }),
+        work({ title: "Biomarkers of liver cirrhosis", authors: ["b"] }),
+      ],
+      weighted,
+      new Set(),
+    );
+    expect(r?.onAsk.map((i) => i.title)).toEqual(["Biomarkers of liver cirrhosis"]);
   });
 });

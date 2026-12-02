@@ -47,6 +47,14 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** The needle as a pattern that also takes the other number and a possessive on its last word:
+ *  "hepatic stellate cells" marks "hepatic stellate cell", "fibroblast" marks "fibroblasts".
+ *  The "s" of "-is", "-us", "-ss" is not a plural and stays. */
+export function pluralTolerant(needle: string): string {
+  const stem = /[a-z]{3}[^isu]s$/i.test(needle) ? needle.slice(0, -1) : needle;
+  return escapeRegExp(stem) + "(?:['’]s|e?s)?";
+}
+
 /**
  * Split `paste` into segments, marking every literal occurrence of any concept member.
  *
@@ -66,7 +74,8 @@ export function markPaste(paste: string, concepts: readonly MatchaConcept[]): Pa
   const kindByTerm = new Map<string, ConceptKind>(); // concept term → kind (for the mark colour)
   for (const concept of concepts) {
     kindByTerm.set(concept.term, concept.kind);
-    for (const member of [concept.term, ...concept.members]) {
+    // Vocabulary synonyms too (display only): the extractor canonicalises, the paste does not.
+    for (const member of [concept.term, ...concept.members, ...(concept.synonyms ?? [])]) {
       const key = member.trim();
       // Must contain a letter or digit. A member that is empty, or is pure punctuation, would
       // otherwise match every hyphen or bracket in the email and scatter meaningless marks
@@ -88,7 +97,7 @@ export function markPaste(paste: string, concepts: readonly MatchaConcept[]): Pa
     // character in the original, and every span after it would slice the wrong text. Matching
     // the original keeps the index domain and the slice domain the same string, by
     // construction. (`i` handles the case-folding; `escapeRegExp` keeps the term a literal.)
-    const re = new RegExp(escapeRegExp(needle), "gi");
+    const re = new RegExp(pluralTolerant(needle), "gi");
     for (;;) {
       const m = re.exec(paste);
       if (m === null) break;
