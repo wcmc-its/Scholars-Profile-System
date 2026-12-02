@@ -626,7 +626,7 @@ describe("MatchaPanel", () => {
 
   it("CTL-IP facet keeps only technology holders; Clear filters restores all", async () => {
     await renderAndSearch();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Holds CTL technology/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Holds a licensed technology/ }));
     expect(screen.queryByText("Alice Alpha")).toBeNull();
     expect(screen.getByText("Bob Beta")).toBeTruthy();
 
@@ -646,7 +646,7 @@ describe("MatchaPanel", () => {
     await renderAndSearchPool();
 
     // 9-of-the-top-100 was the bug on staging. The holder is at 105; the count must see him.
-    const ctl = screen.getByRole("checkbox", { name: /Holds CTL technology/ });
+    const ctl = screen.getByRole("checkbox", { name: /Holds a licensed technology/ });
     expect(ctl.closest("label")!.textContent).toMatch(/1\s*$/);
 
     fireEvent.click(ctl);
@@ -739,7 +739,7 @@ describe("MatchaPanel", () => {
     // The officer sees 100 rows and downloads 120 — the cap must not silently truncate a
     // portfolio download. With the CTL filter on, the export narrows to the real match count.
     expect(screen.getByRole("button", { name: /Export \(120\)/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Holds CTL technology/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Holds a licensed technology/ }));
     expect(screen.getByRole("button", { name: /Export \(1\)/ })).toBeTruthy();
   });
 
@@ -1045,8 +1045,8 @@ describe("MatchaPanel", () => {
       ["Clinical researcher", "2"],
       ["Physician-scientist", "1"],
       ["Clinical or population researcher", "1"],
-      ["Funded, kind not evident", "1"],
-      ["No research signal", "2"],
+      ["Funded, kind unclear", "1"],
+      ["No research activity found", "2"],
     ]);
     // The children sit inside their parent's list item.
     const lab = box(/^Laboratory researcher ?\d/).closest("li")!;
@@ -1067,9 +1067,9 @@ describe("MatchaPanel", () => {
     // OR within the group.
     fireEvent.click(box(/^Clinical researcher ?\d/));
     expect(shown(ALL_KIND_RUN)).toEqual(["Alice Alpha", "Bob Beta", "Erin Epsilon"]);
-    fireEvent.click(box(/^Funded, kind not evident/));
+    fireEvent.click(box(/^Funded, kind unclear/));
     expect(screen.getByText("Carol Gamma")).toBeTruthy();
-    fireEvent.click(box(/^No research signal/));
+    fireEvent.click(box(/^No research activity found/));
     expect(shown(ALL_KIND_RUN)).toEqual(ALL_KIND_RUN);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));

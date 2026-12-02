@@ -252,7 +252,7 @@ const DEPT_FACET_MAX = 12;
  *  bounds how many rows we mount — never which candidates a filter or a facet can see.
  *
  *  It used to sit inside `ranked`, which silently made it all three: every facet counted, and
- *  every filter searched, only the top 100 of a pool that runs to ~800. "Holds CTL technology:
+ *  every filter searched, only the top 100 of a pool that runs to ~800. "Holds a licensed technology:
  *  9" meant 9 of the top 100, not 9 of the pool, and a CTL holder at rank 101 was unreachable
  *  by the one filter this console exists for. Facet over the pool; cap what you paint. */
 const RESULT_MAX = 100;
@@ -399,11 +399,11 @@ function toggled(set: ReadonlySet<string>, value: string): Set<string> {
 /** The sponsor console's default person-type selection (a `roleCategoryLabel` value). */
 const DEFAULT_PERSON_TYPE = roleCategoryLabel("full_time_faculty");
 
-/** "Funded, kind not evident": a research award as PI, but too few first/last-author papers of
+/** "Funded, kind unclear": a research award as PI, but too few first/last-author papers of
  *  either kind to say which (archetype `funded_investigator`). Also the export's Research kind
  *  cell for that person. */
-const KIND_FUNDED = "Funded, kind not evident";
-const KIND_NONE = "No research signal";
+const KIND_FUNDED = "Funded, kind unclear";
+const KIND_NONE = "No research activity found";
 
 /**
  * The Research filter: one nested group in place of the old flat "Researcher type" and "Research
@@ -568,8 +568,8 @@ export type ConceptMark = "records" | "keyword" | "none";
 export const CONCEPT_MARK_LABEL: Record<ConceptMark, string> = {
   records: "Evidence in Scholars records",
   // `ranked` (the person ranks under the concept but no evidence block was shipped) lands here
-  // too, so the label has to cover both.
-  keyword: "Keyword mention, or evidence not shown",
+  // too: with nothing to show for it, it must not read as evidence.
+  keyword: "Keyword mention only",
   none: "None",
 };
 
@@ -1714,82 +1714,6 @@ export function MatchaPanel({
     </>
   );
 
-  // Facet over the POOL (see RESULT_MAX) — which under a year cutoff IS the year-restricted pool.
-  // A facet offering "Neurology · 12" that filters down to 9 because 3 were hidden by the cutoff
-  // would be lying about its own result set.
-  const deptFacet = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of rankedInYear)
-      if (c.department) counts.set(c.department, (counts.get(c.department) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, DEPT_FACET_MAX);
-  }, [rankedInYear]);
-
-  // Facet over the concepts people actually MATCHED (their contributions), not the whole
-  // rail — a concept nobody ranked under is not a useful filter. Counts are over the full
-  // re-ranked pool, pre-filter — `ranked` is the whole pool now, which is what makes that
-  // sentence true. It was written when it was not.
-  const conceptFacet = useMemo(() => {
-    const label = new Map(concepts.map((c) => [c.term, c]));
-    const counts = new Map<string, number>();
-    for (const c of ranked)
-      for (const term of new Set(c.contributions.map((x) => x.term)))
-        if (label.has(term)) counts.set(term, (counts.get(term) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, CONCEPT_FACET_MAX);
-  }, [ranked, concepts]);
-
-  const ctlHolderCount = useMemo(
-    () => ranked.filter((c) => c.technologyCount > 0).length,
-    [ranked],
-  );
-
-  // #1654 — the mockup's two remaining groups, now that `measures` has a producer. Both
-  // count only rows that actually CARRY the measure: a candidate with no Scholar row is
-  // absent from the facet rather than silently counted as "not a clinician" / unstaged.
-  const stageFacet = useMemo(() => {
-    const counts = new Map<CareerStage, number>();
-    for (const c of ranked) {
-      const s = c.measures?.careerStage;
-      if (s) counts.set(s, (counts.get(s) ?? 0) + 1);
-    }
-    return CAREER_STAGE_ORDER.filter((s) => counts.has(s)).map(
-      (s) => [careerStageLabel(s), counts.get(s)!] as const,
-    );
-  }, [ranked]);
-
-  // Research. Offered only when the run carries `researchKinds`; a stored run from before the
-  // field has none, so it gets no group and no default (a default there would hide every row).
-  // A person with both kinds counts under both parents, so counts can sum past the total.
-  const researchCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    let carried = false;
-    for (const c of ranked) {
-      if (!c.measures?.researchKinds) continue;
-      carried = true;
-      for (const k of researchKeys(c.measures)) counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-    return carried ? counts : null;
-  }, [ranked]);
-  // An ask that singles out clinicians is not looking for a laboratory: no default then.
-  const clinicianAsk = preferences.some(
-    (p) =>
-      p.measure === "isClinician" ||
-      (p.measure === "researcherType" && p.types.includes("clinician")),
-  );
-  // Like the Person type default: applied only when it would leave someone to look at. Grant
-  // Matcha states its own eligibility, so it starts unfiltered.
-  const defaultResearchLeavesSomeone = (researchCounts?.get("lab") ?? 0) > 0;
-  const researchSelEffective = useMemo<ReadonlySet<string>>(
-    () =>
-      researchSel ??
-      (!grantPath &&
-      purposeCfg.defaultLaboratoryOnly &&
-      defaultResearchLeavesSomeone &&
-      !clinicianAsk
-        ? DEFAULT_RESEARCH
-        : new Set()),
-    [researchSel, grantPath, purposeCfg, defaultResearchLeavesSomeone, clinicianAsk],
-  );
-
   // Person type. Same discipline as the two above: only rows that CARRY a role are counted, so
   // a candidate with no Scholar row is absent from the facet rather than invented into one.
   // Ordered by count — unlike career stage there is no natural ladder to preserve.
@@ -1809,6 +1733,99 @@ export function MatchaPanel({
   const roleSelEffective = useMemo<ReadonlySet<string>>(
     () => roleSel ?? (!grantPath && hasFullTimeFaculty ? new Set([DEFAULT_PERSON_TYPE]) : new Set()),
     [roleSel, grantPath, hasFullTimeFaculty],
+  );
+
+  // Revised list: the other groups count the people in scope, so no count can exceed the list.
+  // Person type itself still counts everyone, since its unticked rows say who ticking would add.
+  const facetPool = useMemo(
+    () =>
+      revised && roleSelEffective.size > 0
+        ? ranked.filter((c) => roleSelEffective.has(roleCategoryLabel(c.measures?.roleCategory)))
+        : ranked,
+    [ranked, revised, roleSelEffective],
+  );
+  const facetPoolInYear = useMemo(
+    () =>
+      revised && roleSelEffective.size > 0
+        ? rankedInYear.filter((c) => roleSelEffective.has(roleCategoryLabel(c.measures?.roleCategory)))
+        : rankedInYear,
+    [rankedInYear, revised, roleSelEffective],
+  );
+
+  // Facet over the POOL (see RESULT_MAX) — which under a year cutoff IS the year-restricted pool.
+  // A facet offering "Neurology · 12" that filters down to 9 because 3 were hidden by the cutoff
+  // would be lying about its own result set.
+  const deptFacet = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of facetPoolInYear)
+      if (c.department) counts.set(c.department, (counts.get(c.department) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, DEPT_FACET_MAX);
+  }, [facetPoolInYear]);
+
+  // Facet over the concepts people actually MATCHED (their contributions), not the whole
+  // rail — a concept nobody ranked under is not a useful filter. Counts are over the full
+  // re-ranked pool, pre-filter — `ranked` is the whole pool now, which is what makes that
+  // sentence true. It was written when it was not.
+  const conceptFacet = useMemo(() => {
+    const label = new Map(concepts.map((c) => [c.term, c]));
+    const counts = new Map<string, number>();
+    for (const c of facetPool)
+      for (const term of new Set(c.contributions.map((x) => x.term)))
+        if (label.has(term)) counts.set(term, (counts.get(term) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, CONCEPT_FACET_MAX);
+  }, [facetPool, concepts]);
+
+  const ctlHolderCount = useMemo(
+    () => facetPool.filter((c) => c.technologyCount > 0).length,
+    [facetPool],
+  );
+
+  // #1654 — the mockup's two remaining groups, now that `measures` has a producer. Both
+  // count only rows that actually CARRY the measure: a candidate with no Scholar row is
+  // absent from the facet rather than silently counted as "not a clinician" / unstaged.
+  const stageFacet = useMemo(() => {
+    const counts = new Map<CareerStage, number>();
+    for (const c of facetPool) {
+      const s = c.measures?.careerStage;
+      if (s) counts.set(s, (counts.get(s) ?? 0) + 1);
+    }
+    return CAREER_STAGE_ORDER.filter((s) => counts.has(s)).map(
+      (s) => [careerStageLabel(s), counts.get(s)!] as const,
+    );
+  }, [facetPool]);
+
+  // Research. Offered only when the run carries `researchKinds`; a stored run from before the
+  // field has none, so it gets no group and no default (a default there would hide every row).
+  // A person with both kinds counts under both parents, so counts can sum past the total.
+  const researchCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let carried = false;
+    for (const c of facetPool) {
+      if (!c.measures?.researchKinds) continue;
+      carried = true;
+      for (const k of researchKeys(c.measures)) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return carried ? counts : null;
+  }, [facetPool]);
+  // An ask that singles out clinicians is not looking for a laboratory: no default then.
+  const clinicianAsk = preferences.some(
+    (p) =>
+      p.measure === "isClinician" ||
+      (p.measure === "researcherType" && p.types.includes("clinician")),
+  );
+  // Like the Person type default: applied only when it would leave someone to look at. Grant
+  // Matcha states its own eligibility, so it starts unfiltered.
+  const defaultResearchLeavesSomeone = (researchCounts?.get("lab") ?? 0) > 0;
+  const researchSelEffective = useMemo<ReadonlySet<string>>(
+    () =>
+      researchSel ??
+      (!grantPath &&
+      purposeCfg.defaultLaboratoryOnly &&
+      defaultResearchLeavesSomeone &&
+      !clinicianAsk
+        ? DEFAULT_RESEARCH
+        : new Set()),
+    [researchSel, grantPath, purposeCfg, defaultResearchLeavesSomeone, clinicianAsk],
   );
 
   const hasFilters =
@@ -1849,7 +1866,7 @@ export function MatchaPanel({
       onRemove: () => setResearchSel(toggled(researchSelEffective, v)),
     })),
     ...(ctlOnly
-      ? [{ key: "ctl", label: "Holds CTL technology", onRemove: () => setCtlOnly(false) }]
+      ? [{ key: "ctl", label: "Holds a licensed technology", onRemove: () => setCtlOnly(false) }]
       : []),
   ];
 
@@ -1963,17 +1980,17 @@ export function MatchaPanel({
   const [showIneligible, setShowIneligible] = useState(false);
   const aboveFloor = useMemo(
     () =>
-      sort === "fit" && purposeCfg.showFit
+      sort === "fit" && (purposeCfg.showFit || revised)
         ? visible.filter((r) => candidateFitTier(r.c, topScore) !== "weak")
         : visible,
-    [visible, sort, topScore, purposeCfg],
+    [visible, sort, topScore, purposeCfg, revised],
   );
   const belowFloor = useMemo(
     () =>
-      sort === "fit" && purposeCfg.showFit
+      sort === "fit" && (purposeCfg.showFit || revised)
         ? visible.filter((r) => candidateFitTier(r.c, topScore) === "weak")
         : [],
-    [visible, sort, topScore, purposeCfg],
+    [visible, sort, topScore, purposeCfg, revised],
   );
 
   // Never strand a collapse bar over an empty list. If nothing cleared the floor — a facet that
@@ -2996,7 +3013,7 @@ export function MatchaPanel({
                     </span>
                   ) : (
                     <span className="text-muted-foreground block text-[11px] tracking-[0.05em] uppercase">
-                      What we read from the ask
+                      {revised ? "Request" : "What we read from the ask"}
                     </span>
                   )}
                   {grantPath ? (
@@ -3184,7 +3201,7 @@ export function MatchaPanel({
                   ) : null}
                   {allowEditPaste ? (
                     <Button type="button" variant="outline" onClick={() => setEditing(true)}>
-                      Edit paste
+                      {revised ? "Edit request" : "Edit paste"}
                     </Button>
                   ) : null}
                   {grantPath ? (
@@ -3214,9 +3231,14 @@ export function MatchaPanel({
                         onClick={() =>
                           void runSearch(matchedText, { include: included, fresh: true })
                         }
-                        className="bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90"
+                        {...(revised
+                          ? { variant: "outline" as const }
+                          : {
+                              className:
+                                "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
+                            })}
                       >
-                        {pending ? <RankingLabel /> : "Re-run match"}
+                        {pending ? <RankingLabel /> : revised ? "Search again" : "Re-run match"}
                       </Button>
                       {recentButton}
                     </>
@@ -3692,10 +3714,12 @@ export function MatchaPanel({
                     measure, so they still disappear rather than lie. */}
                 <div data-slot="matcha-facets" className="p-3">
                   <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="text-base font-semibold">Filter</h2>
-                    <span className="text-muted-foreground text-xs tabular-nums">
-                      {ranked.length} → {filtered.length}
-                    </span>
+                    <h2 className="text-base font-semibold">{revised ? "Show" : "Filter"}</h2>
+                    {revised ? null : (
+                      <span className="text-muted-foreground text-xs tabular-nums">
+                        {ranked.length} → {filtered.length}
+                      </span>
+                    )}
                   </div>
 
                   {deptFacet.length > 0 ? (
@@ -3727,6 +3751,7 @@ export function MatchaPanel({
                     <FacetGroup
                       label="Person type"
                       options={roleFacet}
+                      adds={revised}
                       selected={roleSelEffective}
                       onToggle={(v) => setRoleSel(toggled(roleSelEffective, v))}
                       title="The Enterprise Directory's person type — faculty, postdoc, doctoral student, and so on."
@@ -3741,15 +3766,16 @@ export function MatchaPanel({
                   ) : null}
                   <FacetGroup
                     label="CTL portfolio"
-                    options={[["Holds CTL technology", ctlHolderCount]]}
-                    selected={ctlOnly ? new Set(["Holds CTL technology"]) : new Set()}
+                    options={[["Holds a licensed technology", ctlHolderCount]]}
+                    selected={ctlOnly ? new Set(["Holds a licensed technology"]) : new Set()}
                     onToggle={() => setCtlOnly(!ctlOnly)}
                     title="Only researchers who already hold licensable technology in the CTL portfolio."
                   />
 
                   <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-                    Any within a group · all across groups. Filtering keeps each row&rsquo;s
-                    original rank.
+                    {revised
+                      ? "Hides people. Never reorders. Ticks within a group widen the list; ticks across groups narrow it."
+                      : "Any within a group · all across groups. Filtering keeps each row\u2019s original rank."}
                   </p>
                   {hasFilters ? (
                     <button
@@ -3797,6 +3823,9 @@ export function MatchaPanel({
                         never hides it (D4). */}
                     {hasRecencyData ? (
                       <div role="group" aria-label="Recency" className="flex items-center gap-1">
+                        {revised ? (
+                          <span className="text-muted-foreground mr-1 text-xs">Recent work</span>
+                        ) : null}
                         {/* Grant path — the three modes ride ONE artboard segmented pill (the
                             year sub-control stays a detached select beside it); the email path
                             keeps its detached pills. Same buttons, same handlers, either way. */}
@@ -3900,6 +3929,9 @@ export function MatchaPanel({
                       aria-label="Sort researchers"
                       className={grantPath ? SEG_TRACK : "flex items-center"}
                     >
+                      {revised ? (
+                        <span className="text-muted-foreground mr-2 text-xs">Sort</span>
+                      ) : null}
                       {SORT_TABS.map((t, i) => (
                         <button
                           key={t.key}
@@ -4556,6 +4588,7 @@ function ConceptRail({
   rare: ReadonlySet<string>;
   onCentralityChange: (term: string, centrality: number) => void;
 }) {
+  const revised = useContext(RevisedListContext);
   return (
     <div data-slot="matcha-concepts" className="p-3">
       <h2 className="text-base font-semibold">{title}</h2>
@@ -4564,8 +4597,9 @@ function ConceptRail({
           centrality is what drives the ranking (see the IDF-inversion finding). Describing the
           slider is also more useful than describing a multiplicand nobody can edit. */}
       <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-        How central each concept is to the ask. Drag to reweight — the ranking updates live, with
-        no new search.
+        {revised
+          ? `Changes the order. Drag to reweight a ${title === "Methods" ? "method" : "concept"}; no new search.`
+          : "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."}
       </p>
       <ul className="mt-3 space-y-3">
         {concepts.map((c) => (
@@ -4705,7 +4739,10 @@ function FacetGroup({
   selected,
   onToggle,
   title,
+  adds = false,
 }: {
+  /** Unticked rows show "+N": the people ticking would add, not people now shown. */
+  adds?: boolean;
   label: string;
   options: readonly (readonly [string, number])[];
   selected: ReadonlySet<string>;
@@ -4743,7 +4780,9 @@ function FacetGroup({
                 className="size-3.5 shrink-0 accent-[var(--color-accent-slate)]"
               />
               <span className="min-w-0 flex-1 truncate">{value}</span>
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{n}</span>
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                {adds && !selected.has(value) ? `+${n}` : n}
+              </span>
             </label>
           </li>
         ))}
@@ -5854,7 +5893,7 @@ function ResearcherRow({
                     <ProvenanceChip evidence={evidence.evidence} />
                   </span>
                   <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-                    ask {concept.centrality.toFixed(2)}
+                    {revised ? "weight" : "ask"} {concept.centrality.toFixed(2)}
                   </span>
                 </div>
                 <EvidenceLine
@@ -6083,7 +6122,7 @@ function EmergingList({ items }: { items: readonly MatchaEmergingItem[] }) {
 function EmergingOnAsk({ items }: { items: readonly MatchaEmergingOnAsk[] }) {
   return (
     <section data-slot="matcha-emerging-on-ask" className="border-border mt-6 border-t pt-4">
-      <h3 className="text-sm font-semibold">Emerging on this ask</h3>
+      <h3 className="text-sm font-semibold">Emerging research on this request</h3>
       <p className="text-muted-foreground mt-0.5 text-xs">
         Recent WCM conference abstracts and preprints that match this ask, by people not in the
         results above. Shown for reference; they do not affect the ranking.
@@ -6481,7 +6520,7 @@ function BriefRecordsBlock({
               ))
             : none}
         </dd>
-        <dt className={capClass}>Translation</dt>
+        <dt className={capClass}>{bare ? "Technologies" : "Translation"}</dt>
         <dd className="flex flex-col gap-0.5">
           {translation.length > 0
             ? translation.map((t, i) => (
