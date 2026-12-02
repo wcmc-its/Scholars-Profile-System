@@ -416,7 +416,7 @@ function MenteeChipCard({
         </div>
         {mentee.currentPosition ? (
           <div className="text-muted-foreground text-xs leading-snug">
-            Now: {mentee.currentPosition}
+            Went on to: {mentee.currentPosition}
           </div>
         ) : null}
       </div>

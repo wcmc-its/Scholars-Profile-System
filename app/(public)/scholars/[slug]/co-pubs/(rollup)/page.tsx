@@ -324,7 +324,7 @@ function CoPubCitation({
             "Other mentee";
           return ` · ${label}${yearSeg}`;
         })()}
-        {entry.mentee.currentPosition ? ` · Now: ${entry.mentee.currentPosition}` : null}
+        {entry.mentee.currentPosition ? ` · Went on to: ${entry.mentee.currentPosition}` : null}
       </p>
     </div>
   );

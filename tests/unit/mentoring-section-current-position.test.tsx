@@ -1,5 +1,5 @@
 /**
- * The public Mentoring chip's "Now: …" line — the mentor-entered current
+ * The public Mentoring chip's "Went on to: …" line — the mentor-entered current
  * position of a mentee. Rendered only when set, and as plain text.
  * Synthetic names only — this repo is public.
  */
@@ -40,20 +40,20 @@ function renderSection(mentees: MenteeChip[]) {
 }
 
 describe("MentoringSection — mentee current position", () => {
-  it("renders 'Now: …' under the subtitle when the mentor entered one", () => {
+  it("renders 'Went on to: …' under the subtitle when the mentor entered one", () => {
     renderSection([chip({ currentPosition: "Assistant Professor, Example University" })]);
-    expect(screen.getByText("Now: Assistant Professor, Example University")).toBeTruthy();
+    expect(screen.getByText("Went on to: Assistant Professor, Example University")).toBeTruthy();
   });
 
-  it("renders no 'Now:' line when it is unset", () => {
+  it("renders no 'Went on to:' line when it is unset", () => {
     renderSection([chip({})]);
     expect(screen.getByText("Rowan Ellis")).toBeTruthy();
-    expect(screen.queryByText(/Now:/)).toBeNull();
+    expect(screen.queryByText(/Went on to:/)).toBeNull();
   });
 
   it("renders markup in the text literally, never as HTML", () => {
     const { container } = renderSection([chip({ currentPosition: "<b>Fellow</b>" })]);
-    expect(screen.getByText("Now: <b>Fellow</b>")).toBeTruthy();
+    expect(screen.getByText("Went on to: <b>Fellow</b>")).toBeTruthy();
     expect(container.querySelector("b")).toBeNull();
   });
 });
