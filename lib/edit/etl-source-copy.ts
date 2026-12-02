@@ -35,6 +35,7 @@ export const SUBJECT_LABELS = {
   publications: "Publications",
   funding: "Funding",
   clinical: "Clinical Research",
+  inventions: "Inventions",
   areas: "Research areas",
   methods: "Methods & cores",
   mentoring: "Mentoring",
@@ -409,7 +410,7 @@ export const SOURCE_COPY: Readonly<Record<string, EtlSourceCopy>> = {
     label: "Available Technologies",
     description: "Adds a scholar's licensable inventions from the WCM technology portfolio.",
     origin: "external", // innovation.weill.cornell.edu
-    subject: "publications",
+    subject: "inventions",
   },
   News: {
     label: "News Mentions",
