@@ -71,6 +71,14 @@ describe("getDepartmentsList", () => {
     expect(mockScholarFindMany).not.toHaveBeenCalled();
   });
 
+  it("excludes non-academic units from the department list", async () => {
+    mockDepartmentFindMany.mockResolvedValue([]);
+    await getDepartmentsList();
+    const where = mockDepartmentFindMany.mock.calls[0][0].where;
+    expect(where.name.notIn).toContain("MD-PhD Program");
+    expect(where.name.notIn).toContain("Graduate School");
+  });
+
   it("maps chair name + slug from batch-fetched scholars", async () => {
     mockDepartmentFindMany.mockResolvedValue([
       { code: "MED", name: "Medicine", slug: "medicine", scholarCount: 312 },

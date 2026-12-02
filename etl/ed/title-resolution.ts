@@ -42,6 +42,7 @@ import {
   type AppointmentTitle,
   type TitleOption,
 } from "@/lib/scholar-title";
+import { PUBLIC_DIVISION_WHERE } from "@/lib/non-academic-units";
 
 /** The Prisma surface this pass needs — base client or interactive tx. */
 export type TitleResolutionClient = Pick<
@@ -233,7 +234,10 @@ async function loadLeadershipTitles(client: TitleResolutionClient): Promise<{
       },
       orderBy: [{ sortOrder: "asc" }, { entityId: "asc" }],
     }),
+    // Academic divisions only: a student-program division confers no title and
+    // must not make a real division's name read as ambiguous.
     client.division.findMany({
+      where: PUBLIC_DIVISION_WHERE,
       select: { code: true, name: true, department: { select: { name: true } } },
     }),
     client.center.findMany({ select: { code: true, name: true, officialName: true } }),

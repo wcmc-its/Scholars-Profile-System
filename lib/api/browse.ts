@@ -36,6 +36,7 @@ import { EXTERNAL_LEADERS } from "@/lib/external-leaders";
 import type {
   DepartmentCategory,
 } from "@/lib/department-categories";
+import { PUBLIC_DEPARTMENT_WHERE } from "@/lib/non-academic-units";
 
 export type BrowseDepartmentDivisionChip = {
   code: string;
@@ -134,6 +135,7 @@ const TOPIC_CHIP_LIMIT = 2;
 
 export async function getDepartmentsList(): Promise<BrowseDepartment[]> {
   const depts = (await prisma.department.findMany({
+    where: PUBLIC_DEPARTMENT_WHERE,
     orderBy: { name: "asc" },
     select: {
       code: true,

@@ -1,15 +1,18 @@
 /**
  * Org units LDAP returns as a scholar's level1 unit that are NOT academic
- * departments. The ED ETL gives their members no department (so they never
- * appear under a fake department on /browse) and prunes the empty Department
- * rows; the title ladder never treats a "chair" of one as a department chair.
+ * departments. They never appear on a public surface, and the title ladder
+ * never treats a "chair" of one as a department chair.
  *
- * Graduate School and MD-PhD Program are student-only units — the level1 for
- * doctoral and MD-PhD students — not academic departments (Paul, 2026-09-25;
- * #2795 removed them from /browse). Their curated `leaderCwid` overrides
- * outlive the prune, which is why the title code checks this list too.
+ * Most have no Department row at all: the ED ETL gives their members no
+ * department and prunes the empty row. The exception is
+ * `STUDENT_PROGRAM_DEPT_NAMES`: those keep a Department row (and a Division row
+ * per program) that their doctoral students point at, so program staff can be
+ * granted edit access through the ordinary unit-admin path. Those rows exist
+ * for access control only, so every PUBLIC read of the department / division
+ * tables applies the `PUBLIC_*_WHERE` fragments below (or the equivalent name
+ * check); the internal /edit surfaces read them unfiltered.
  *
- * Import-free on purpose: read by the ETL and by server title code alike.
+ * Import-free on purpose: read by the ETL and by server code alike.
  */
 export const NON_ACADEMIC_DEPT_NAMES: ReadonlySet<string> = new Set([
   "Information Technologies and Services",
@@ -18,3 +21,17 @@ export const NON_ACADEMIC_DEPT_NAMES: ReadonlySet<string> = new Set([
   "Weill Cornell Graduate School",
   "MD-PhD Program",
 ]);
+
+/** The non-academic units whose enrolled doctoral students DO get dept/div
+ *  codes. Must be a subset of `NON_ACADEMIC_DEPT_NAMES`. */
+export const STUDENT_PROGRAM_DEPT_NAMES: ReadonlySet<string> = new Set(["MD-PhD Program"]);
+
+/** A student's catch-all level2 under a program unit: not a program, so it
+ *  never becomes a Division. */
+export const STUDENT_PROGRAM_CATCH_ALL_DIV_NAME = "Students";
+
+/** Prisma `where` for a public read of `department`. */
+export const PUBLIC_DEPARTMENT_WHERE = { name: { notIn: [...NON_ACADEMIC_DEPT_NAMES] } };
+
+/** Prisma `where` for a public read of `division`. */
+export const PUBLIC_DIVISION_WHERE = { department: PUBLIC_DEPARTMENT_WHERE };

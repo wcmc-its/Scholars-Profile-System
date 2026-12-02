@@ -280,6 +280,15 @@ describe("getDepartment", () => {
     expect(mockScholarFindUnique).not.toHaveBeenCalled();
   });
 
+  it("returns null for a non-academic unit's department row (access control only)", async () => {
+    mockDepartmentFindUnique.mockResolvedValue({
+      code: "N9000",
+      name: "MD-PhD Program",
+      slug: "md-phd-program",
+    });
+    expect(await getDepartment("md-phd-program")).toBeNull();
+  });
+
   it("returns department with the chair assignment resolved when chair appointment exists", async () => {
     mockDefaultDeptSetup();
     const result = await getDepartment("medicine");

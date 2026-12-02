@@ -22,7 +22,11 @@
  * operator's Dismiss takes.
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { NON_ACADEMIC_DEPT_NAMES } from "@/lib/non-academic-units";
+import {
+  NON_ACADEMIC_DEPT_NAMES,
+  PUBLIC_DEPARTMENT_WHERE,
+  PUBLIC_DIVISION_WHERE,
+} from "@/lib/non-academic-units";
 import {
   CENTER_ENTITY_TYPE,
   DEPARTMENT_CHAIR_ROLE_KEY,
@@ -85,7 +89,9 @@ export async function loadCurrentAppointmentTitles(
       select: { cwid: true, title: true, organization: true },
       orderBy: [{ isPrimary: "desc" }, { id: "asc" }],
     }),
-    client.department.findMany({ select: { name: true } }),
+    // Academic departments only, so an appointment in a student-program unit
+    // stays non-departmental, as when that unit had no row.
+    client.department.findMany({ where: PUBLIC_DEPARTMENT_WHERE, select: { name: true } }),
   ]);
   const departmentNames = new Set(departments.map((d) => d.name));
   const out = new Map<string, AppointmentTitle[]>();
@@ -219,11 +225,15 @@ export async function loadTitlePickerState(
       where: { code: divAssignment.entityId },
       select: { name: true, department: { select: { name: true } } },
     });
-    if (division) {
+    // A student-program division confers no title (same as title-resolution).
+    if (division && !NON_ACADEMIC_DEPT_NAMES.has(division.department?.name ?? "")) {
       // Ambiguity is a property of the whole division table, not of this
       // scholar — "Cardiology" is ambiguous even on a profile where only one
       // of the two divisions has a chief. Names only; cheap.
-      const allDivisions = await client.division.findMany({ select: { name: true } });
+      const allDivisions = await client.division.findMany({
+        where: PUBLIC_DIVISION_WHERE,
+        select: { name: true },
+      });
       chiefTitle = formatUnitLeadershipTitle({
         roleLabel: divAssignment.role.label,
         interim: divAssignment.interim,

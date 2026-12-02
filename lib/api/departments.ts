@@ -58,6 +58,7 @@ import {
 
 import { loadPublicViceChairs, type PublicViceChair } from "@/lib/api/unit-leadership-roles";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
+import { NON_ACADEMIC_DEPT_NAMES } from "@/lib/non-academic-units";
 
 export type DepartmentChair = {
   cwid: string;
@@ -150,7 +151,8 @@ async function countDeptPublications(deptCode: string): Promise<number> {
 
 async function getDepartmentUncached(slug: string): Promise<DepartmentDetail | null> {
   const dept = await prisma.department.findUnique({ where: { slug } });
-  if (!dept) return null;
+  // A non-academic unit's row exists for access control only: a 404 here.
+  if (!dept || NON_ACADEMIC_DEPT_NAMES.has(dept.name)) return null;
 
   // #540 — a retired (whole-unit-suppressed) department is a 404.
   if (await isUnitSuppressed("department", dept.code, prisma)) return null;

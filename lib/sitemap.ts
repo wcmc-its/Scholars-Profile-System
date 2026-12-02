@@ -25,6 +25,7 @@ import {
   getFamiliesForSupercategory,
 } from "@/lib/api/methods";
 import { siteBaseUrl } from "@/lib/site-url";
+import { PUBLIC_DEPARTMENT_WHERE } from "@/lib/non-academic-units";
 
 /**
  * Maximum URLs per child sitemap. Half the 50,000-URL protocol cap, which also
@@ -113,7 +114,10 @@ export async function buildSitemapEntries(): Promise<SitemapEntry[]> {
         select: { id: true, refreshedAt: true },
         orderBy: { id: "asc" },
       }),
+      // Non-academic units are never public; their divisions drop out below
+      // with them (no listed parent department).
       prisma.department.findMany({
+        where: PUBLIC_DEPARTMENT_WHERE,
         select: { code: true, slug: true, updatedAt: true },
         orderBy: { slug: "asc" },
       }),

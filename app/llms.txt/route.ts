@@ -13,6 +13,7 @@
  */
 import { prisma } from "@/lib/db";
 import { siteBaseUrl } from "@/lib/site-url";
+import { PUBLIC_DEPARTMENT_WHERE } from "@/lib/non-academic-units";
 
 export const revalidate = 86400;
 
@@ -30,6 +31,7 @@ export async function GET() {
         orderBy: { label: "asc" },
       }),
       prisma.department.findMany({
+        where: PUBLIC_DEPARTMENT_WHERE,
         select: { slug: true, name: true },
         orderBy: { name: "asc" },
       }),

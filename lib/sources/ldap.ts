@@ -131,6 +131,8 @@ export const ED_FACULTY_ATTRIBUTES = [
   "weillCornellEduOrgUnitCode;level2",       // division code (e.g. N2856)
   "weillCornellEduPrimaryOrgUnit;level1",    // primary appointment dept name
   "weillCornellEduPrimaryOrgUnitCode;level1",// primary appointment dept code
+  "weillCornellEduPrimaryOrgUnit;level2",    // primary level2 name (a student's program)
+  "weillCornellEduPrimaryOrgUnitCode;level2",// primary level2 code
   "weillCornellEduPrimaryDepartment",        // primary dept name (single-value)
   "weillCornellEduPrimaryDepartmentCode",    // primary dept code (legacy 10-digit)
   "weillCornellEduDepartmentCode",           // multi-valued legacy 10-digit code
@@ -272,6 +274,11 @@ export type EdFacultyEntry = {
   deptCode: string | null;       // primary department code (level1 in org-unit hierarchy)
   divCode: string | null;        // division code (level2 in org-unit hierarchy)
   orgUnit: string | null;        // human-readable "level2 · level1" string for display fallback
+  /** Person-entry primary level2 (code + name). Read only for student-program
+   *  units (`resolveStudentProgramUnit`, etl/ed/index.ts); everyone else's
+   *  division comes from the SOR appointment. */
+  level2Code: string | null;
+  level2Name: string | null;
   /** Issue #165 — canonical clinical profile URL from `labeledURI;pops`
    *  (e.g. "https://weillcornell.org/matthewfink"). Already normalized to
    *  https:// at projection time. Null when the attribute is absent. */
@@ -1247,6 +1254,8 @@ export function projectEntries(
       orgUnit:
         firstString(r["weillCornellEduPrimaryOrgUnit;level1"]) ??
         firstString(r["weillCornellEduOrgUnit;level1"]),
+      level2Code: firstString(r["weillCornellEduPrimaryOrgUnitCode;level2"]),
+      level2Name: firstString(r["weillCornellEduPrimaryOrgUnit;level2"]),
       // Issue #165 — canonical weillcornell.org clinical profile URL. Prefer
       // the option-tagged `labeledURI;pops` (POPS = the directory schema's
       // own tag) and fall back to the bare attribute if the tag is missing.

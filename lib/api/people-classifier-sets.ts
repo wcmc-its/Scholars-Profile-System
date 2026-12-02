@@ -21,6 +21,7 @@
  */
 import { prisma } from "@/lib/db";
 import { PEOPLE_INDEX, searchClient } from "@/lib/search";
+import { PUBLIC_DIVISION_WHERE } from "@/lib/non-academic-units";
 
 const TTL_MS = 24 * 60 * 60 * 1000; // daily — SPEC §6.1.1
 
@@ -124,6 +125,7 @@ async function loadCwidsAndDepartments(): Promise<{
  */
 async function loadDivisions(): Promise<Map<string, string[]>> {
   const rows = await prisma.division.findMany({
+    where: PUBLIC_DIVISION_WHERE,
     select: { name: true, code: true, deptCode: true },
   });
   const divisions = new Map<string, string[]>();
