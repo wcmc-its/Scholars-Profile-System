@@ -337,6 +337,18 @@ const TIER_CLASS: Record<MatchaFitTier, string> = {
   weak: "border-border text-muted-foreground bg-transparent",
 };
 
+/** Revised page: fit is a rank, not a warning, so it is slate (Strong filled, Good tinted). */
+const TIER_CLASS_REVISED: Record<MatchaFitTier, string> = {
+  strong: "border-[var(--apollo-slate)] bg-[var(--apollo-slate)] text-white",
+  good: "border-[var(--apollo-slate-tint-border)] bg-[var(--apollo-slate-tint)] text-[var(--apollo-slate)]",
+  weak: TIER_CLASS.weak,
+};
+
+/** Five concepts show as five columns; "Others" only when two or more are left over. */
+export function gridColumnCount(n: number): number {
+  return n === GRID_COLUMNS + 1 ? n : Math.min(n, GRID_COLUMNS);
+}
+
 /** Sort is presentation only — it reorders the rows, it never changes a rank. The mockup's
  *  `Seniority` option is now producible (#1654) but deliberately not added here: the two
  *  shipped sorts answer "who fits" and "find a name", and a seniority SORT would bury the
@@ -858,8 +870,9 @@ function ConceptGrid({
 }) {
   const marks = conceptMarks(candidate, concepts);
   if (marks.length === 0) return null;
-  const top = marks.slice(0, GRID_COLUMNS);
-  const rest = marks.slice(GRID_COLUMNS);
+  const cols = gridColumnCount(marks.length);
+  const top = marks.slice(0, cols);
+  const rest = marks.slice(cols);
   return (
     <span data-slot="matcha-concept-grid" className="flex shrink-0 items-center">
       {top.map(({ concept, mark }) => (
@@ -2154,6 +2167,23 @@ export function MatchaPanel({
   );
   const fullTimeOnly = roleSelEffective.size === 1 && roleSelEffective.has(DEFAULT_PERSON_TYPE);
   const outOfScope = rankedInYear.length - rankedRows.length;
+  // Revised: the default person type is a scope, not a filter; "include them" already says it.
+  const shownChips =
+    revised && fullTimeOnly
+      ? filterChips.filter((c) => c.key !== `role:${DEFAULT_PERSON_TYPE}`)
+      : filterChips;
+
+  const personTypeGroup =
+    roleFacet.length > 0 ? (
+      <FacetGroup
+        label="Person type"
+        options={roleFacet}
+        adds={revised}
+        selected={roleSelEffective}
+        onToggle={(v) => setRoleSel(toggled(roleSelEffective, v))}
+        title="The Enterprise Directory's person type — faculty, postdoc, doctoral student, and so on."
+      />
+    ) : null;
 
   // Uncapped, and deliberately: this is every candidate that matches the filters, and it is
   // what the export sends. `visible` below is the same list with the render cap applied.
@@ -3086,10 +3116,14 @@ export function MatchaPanel({
           <>
             <div className="my-4 flex items-center gap-3" aria-hidden="true">
               <div className="border-border h-0 flex-1 border-t border-dashed" />
-              <span className="text-muted-foreground text-[11px] tracking-[0.04em]">
-                RELEVANCE FLOOR
-              </span>
-              <div className="border-border h-0 flex-1 border-t border-dashed" />
+              {revised ? null : (
+                <>
+                  <span className="text-muted-foreground text-[11px] tracking-[0.04em]">
+                    RELEVANCE FLOOR
+                  </span>
+                  <div className="border-border h-0 flex-1 border-t border-dashed" />
+                </>
+              )}
             </div>
             <button
               type="button"
@@ -3417,7 +3451,9 @@ export function MatchaPanel({
                         {/* Who is asking — the model's guess, correctable. Same gate as Rename. */}
                         <div
                           data-slot="matcha-requester"
-                          className="text-muted-foreground flex w-full flex-wrap items-center gap-1.5 text-xs"
+                          className={`text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs ${
+                            revised ? "" : "w-full"
+                          }`}
                         >
                           {editingRequester ? (
                             <>
@@ -3883,6 +3919,7 @@ export function MatchaPanel({
                 {conceptPanels.method.length > 0 ? (
                   <ConceptRail
                     title="Methods"
+                    hideHint={conceptPanels.concept.length > 0}
                     concepts={conceptPanels.method}
                     rare={rare}
                     onCentralityChange={setCentrality}
@@ -4079,6 +4116,13 @@ export function MatchaPanel({
                       </span>
                     )}
                   </div>
+                  {revised ? (
+                    <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
+                      Hides people. Never reorders. Ticks within a group widen the list; ticks
+                      across groups narrow it.
+                    </p>
+                  ) : null}
+                  {revised ? personTypeGroup : null}
 
                   {deptFacet.length > 0 ? (
                     <FacetGroup
@@ -4105,16 +4149,7 @@ export function MatchaPanel({
                       title="Years since terminal degree, bucketed — the same derivation the funding matcher ranks on."
                     />
                   ) : null}
-                  {roleFacet.length > 0 ? (
-                    <FacetGroup
-                      label="Person type"
-                      options={roleFacet}
-                      adds={revised}
-                      selected={roleSelEffective}
-                      onToggle={(v) => setRoleSel(toggled(roleSelEffective, v))}
-                      title="The Enterprise Directory's person type — faculty, postdoc, doctoral student, and so on."
-                    />
-                  ) : null}
+                  {revised ? null : personTypeGroup}
                   {researchCounts ? (
                     <ResearchFacetGroup
                       counts={researchCounts}
@@ -4123,18 +4158,18 @@ export function MatchaPanel({
                     />
                   ) : null}
                   <FacetGroup
-                    label="CTL portfolio"
+                    label={revised ? "Licensed technology" : "CTL portfolio"}
                     options={[["Holds a licensed technology", ctlHolderCount]]}
                     selected={ctlOnly ? new Set(["Holds a licensed technology"]) : new Set()}
                     onToggle={() => setCtlOnly(!ctlOnly)}
                     title="Only researchers who already hold licensable technology in the CTL portfolio."
                   />
 
-                  <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-                    {revised
-                      ? "Hides people. Never reorders. Ticks within a group widen the list; ticks across groups narrow it."
-                      : "Any within a group · all across groups. Filtering keeps each row\u2019s original rank."}
-                  </p>
+                  {revised ? null : (
+                    <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+                      Any within a group · all across groups. Filtering keeps each row’s original rank.
+                    </p>
+                  )}
                   {hasFilters ? (
                     <button
                       type="button"
@@ -4308,7 +4343,7 @@ export function MatchaPanel({
                                 }`
                           }
                         >
-                          {t.label}
+                          {t.key === "fit" && revised && !purposeCfg.showFit ? "Rank" : t.label}
                         </button>
                       ))}
                     </div>
@@ -4324,11 +4359,15 @@ export function MatchaPanel({
                       >
                         <span className="text-muted-foreground text-[12.5px]">
                           <b className="text-foreground font-semibold">Briefs</b>{" "}
-                          {briefMap.size} drafted
+                          {revised
+                            ? `${briefMap.size} drafted${
+                                briefsSavedAt ? ` ${formatBriefDate(briefsSavedAt, true)}` : ""
+                              }`
+                            : `${briefMap.size} drafted`}
                           {briefDrafting.size > 0 ? ` · ${briefDrafting.size} drafting` : ""}
                           {briefFailedCount > 0 ? ` · ${briefFailedCount} failed` : ""}
                           {briefsSavedAt
-                            ? ` · drafted ${formatBriefDate(briefsSavedAt, true)}` +
+                            ? (revised ? "" : ` · drafted ${formatBriefDate(briefsSavedAt, true)}`) +
                               " · records may have changed"
                             : ""}
                         </span>
@@ -4593,12 +4632,12 @@ export function MatchaPanel({
                   </div>
                 </div>
 
-                {filterChips.length > 0 ? (
+                {shownChips.length > 0 ? (
                   <div
                     data-slot="matcha-active-filters"
                     className="mb-3 flex flex-wrap items-center gap-1.5"
                   >
-                    {filterChips.map((chip) => (
+                    {shownChips.map((chip) => (
                       <span
                         key={chip.key}
                         className="border-apollo-border bg-apollo-surface-2 inline-flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2 text-xs"
@@ -4728,10 +4767,12 @@ export function MatchaPanel({
                                   ))}
                                 </p>
                                 {density === "compact" && gridConcepts.length > 0 ? (
-                                  <div className="hidden items-end gap-2.5 px-2 pb-1.5 lg:flex">
-                                    <span className="flex-1" />
+                                  <div className="text-muted-foreground hidden items-end gap-2.5 px-2 pb-1.5 text-[11px] lg:flex">
+                                    <span className="w-3.5 shrink-0" aria-hidden="true" />
+                                    <span className="w-6 shrink-0 text-right">Rank</span>
+                                    <span className="flex-1">Person</span>
                                     <span className="flex shrink-0 items-end">
-                                      {gridConcepts.slice(0, GRID_COLUMNS).map((c) => (
+                                      {gridConcepts.slice(0, gridColumnCount(gridConcepts.length)).map((c) => (
                                         <button
                                           key={c.term}
                                           type="button"
@@ -4747,7 +4788,7 @@ export function MatchaPanel({
                                           {c.term}
                                         </button>
                                       ))}
-                                      {gridConcepts.length > GRID_COLUMNS ? (
+                                      {gridConcepts.length > gridColumnCount(gridConcepts.length) ? (
                                         <span className="text-muted-foreground w-[84px] shrink-0 text-center text-[11px] leading-tight">
                                           Others
                                         </span>
@@ -4936,11 +4977,14 @@ function GrantResultCard({
  */
 function ConceptRail({
   title,
+  hideHint = false,
   concepts,
   rare,
   onCentralityChange,
 }: {
   title: string;
+  /** Revised: the Concepts rail above already carries the same sentence. */
+  hideHint?: boolean;
   concepts: MatchaConcept[];
   /** Terms to badge, computed once across the whole ask by `rareTerms`. */
   rare: ReadonlySet<string>;
@@ -4954,11 +4998,13 @@ function ConceptRail({
           cover." That is now FALSE and must not ship: rarity is a bounded ±15% tiebreaker, and
           centrality is what drives the ranking (see the IDF-inversion finding). Describing the
           slider is also more useful than describing a multiplicand nobody can edit. */}
+      {revised && hideHint ? null : (
       <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
         {revised
           ? `Changes the order. Drag to reweight a ${title === "Methods" ? "method" : "concept"}; no new search.`
           : "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."}
       </p>
+      )}
       <ul className="mt-3 space-y-3">
         {concepts.map((c) => (
           <li key={c.term} className="flex flex-col gap-1">
@@ -4978,7 +5024,7 @@ function ConceptRail({
                     )}.`}
                   >
                     <span className="rounded-full bg-[var(--color-facet-method-fill)] px-1.5 py-0.5 text-xs text-[var(--color-facet-method-count)]">
-                      ·rare
+                      {revised ? "few papers at WCM" : "·rare"}
                     </span>
                   </HoverTooltip>
                 ) : null}
@@ -5070,7 +5116,11 @@ function ConceptRail({
               value={c.centrality}
               onChange={(e) => onCentralityChange(c.term, Number(e.target.value))}
               aria-label={`${c.term} centrality`}
-              className="w-full accent-[var(--color-accent-slate)]"
+              className={`w-full ${
+                revised && title === "Methods"
+                  ? "accent-[var(--color-facet-method-count)]"
+                  : "accent-[var(--color-accent-slate)]"
+              }`}
             />
           </li>
         ))}
@@ -5399,6 +5449,7 @@ function EmailPersonButton({ onEmail }: { onEmail: () => void }) {
  * modal to build, no Cc/Bcc/Send to get wrong, and no address for us to store.
  */
 function ContactButton({ cwid }: { cwid: string }) {
+  const revised = useContext(RevisedListContext);
   const [state, setState] = useState<"idle" | "loading" | "none">("idle");
 
   // Absent ≠ zero, applied to an address: "we could not release an email" is not "this person has
@@ -5427,7 +5478,12 @@ function ContactButton({ cwid }: { cwid: string }) {
           })
           .catch(() => setState("none"));
       }}
-      className="border-border text-foreground/80 shrink-0 rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-[var(--color-accent-slate)] disabled:opacity-50"
+      className={
+        revised
+          ? // An action, not a label: slate text, so it cannot read as another type badge.
+            "shrink-0 text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline disabled:opacity-50"
+          : "border-border text-foreground/80 shrink-0 rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-[var(--color-accent-slate)] disabled:opacity-50"
+      }
     >
       {state === "loading" ? "Resolving…" : "Contact"}
     </button>
@@ -5865,7 +5921,7 @@ function CompactRow({
         {/* Short tier word here (mockup's dense list), not the detailed card's "Strong fit". */}
         {purposeCfg.showFit ? (
           <span
-            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${TIER_CLASS[tier]}`}
+            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${(revised ? TIER_CLASS_REVISED : TIER_CLASS)[tier]}`}
           >
             {tier}
           </span>
@@ -5997,9 +6053,26 @@ const PROVENANCE_META: Record<
  *  matched the sponsor's SENSE (a MeSH-tagged off-topic paper still reads `subject-tagged`).
  *  Renders nothing for evidence that carries no such signal. */
 function ProvenanceChip({ evidence }: { evidence: ResultEvidence }) {
+  const revised = useContext(RevisedListContext);
   const provenance = evidenceProvenance(evidence);
   if (!provenance) return null;
   const { mark, label, title, className } = PROVENANCE_META[provenance];
+  if (revised) {
+    // Revised page: the grid's own glyph and words, no coloured pill.
+    const gridMark: ConceptMark = provenance === "tagged" ? "records" : "keyword";
+    return (
+      <HoverTooltip wide text={title} triggerClassName="shrink-0">
+        <span
+          data-slot="matcha-provenance-chip"
+          data-provenance={provenance}
+          className="text-muted-foreground inline-flex items-center gap-1 text-[11px]"
+        >
+          <ConceptMarkGlyph mark={gridMark} />
+          {provenance === "tagged" ? "Scholars records" : "keyword mention"}
+        </span>
+      </HoverTooltip>
+    );
+  }
   return (
     <HoverTooltip wide text={title} triggerClassName="shrink-0">
       <span
@@ -6150,6 +6223,10 @@ function ResearcherRow({
       data-slot="matcha-row"
       className={`border-apollo-border bg-apollo-surface mb-4 flex gap-3 rounded-xl border p-5 shadow-[var(--apollo-shadow-card)] ${
         brief ? "max-[480px]:gap-2 max-[480px]:p-3.5" : ""
+      } ${
+        // Revised: evidence marks take the request's blue, not search's red tint, so one colour
+        // means "matches the request" everywhere on the page. Scoped here; public search keeps red.
+        revised ? "[&_mark]:bg-[var(--color-facet-topic-fill)]" : ""
       }`}
     >
       {/* Rank over checkbox, sharing the compact row's left margin so the tick column runs straight
@@ -6206,7 +6283,7 @@ function ResearcherRow({
               keeps that number out of the DOM. */}
           {purposeCfg.showFit ? (
             <span
-              className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${TIER_CLASS[tier]}`}
+              className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${(revised ? TIER_CLASS_REVISED : TIER_CLASS)[tier]}`}
             >
               {TIER_LABEL[tier]}
             </span>
@@ -6225,14 +6302,23 @@ function ResearcherRow({
               control on a card whose visible content is a single character, and "button" is not a
               thing an officer with 100 rows open can act on. */}
           {onCollapse ? (
-            <button
-              type="button"
-              onClick={onCollapse}
-              aria-label={`Collapse ${name}`}
-              className="text-muted-foreground hover:text-foreground ml-auto shrink-0 text-xs leading-none"
-            >
-              ↑
-            </button>
+            // Revised + opened from Compact: the marks stay under their column heads. -mr cancels
+            // the card's extra right inset (border + p-5) against the compact row's px-2.
+            <span className="ml-auto flex items-center gap-2.5 lg:-mr-[13px]">
+              {revised ? (
+                <span className="hidden lg:contents">
+                  <ConceptGrid candidate={candidate} concepts={concepts} />
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={onCollapse}
+                aria-label={`Collapse ${name}`}
+                className="text-muted-foreground hover:text-foreground shrink-0 text-xs leading-none"
+              >
+                ↑
+              </button>
+            </span>
           ) : null}
         </div>
         {candidate.department ? (
@@ -6240,7 +6326,9 @@ function ResearcherRow({
         ) : null}
         {brief ? <BriefPanel name={name} brief={brief} /> : null}
         {revised ? (
-          <ConceptMarkList candidate={candidate} concepts={concepts} />
+          <span className={onCollapse ? "lg:hidden" : undefined}>
+            <ConceptMarkList candidate={candidate} concepts={concepts} />
+          </span>
         ) : (
           <CoverageStrip coverage={coverage} />
         )}
@@ -6369,9 +6457,13 @@ function ResearcherRow({
               wide
               text="Drives this scholar's rank, but the match is keyword-level or capped below the evidence shown above — so there is no publication to display here. Reweighting these still moves the ranking."
             >
-              <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
-                Ranks here
-              </span>
+              {revised ? (
+                <span className="text-muted-foreground text-xs">Keyword mention only:</span>
+              ) : (
+                <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
+                  Ranks here
+                </span>
+              )}
             </HoverTooltip>
             <span className="text-muted-foreground text-xs">
               {rankedNoEvidence.map((r) => r.concept.term).join(" · ")}

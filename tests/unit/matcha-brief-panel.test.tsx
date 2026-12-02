@@ -13,7 +13,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { MatchaPanel, conceptMarks, peopleSummary } from "@/components/edit/matcha-panel";
+import {
+  MatchaPanel,
+  conceptMarks,
+  gridColumnCount,
+  peopleSummary,
+} from "@/components/edit/matcha-panel";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import { NO_LAB_ANGLE, type BriefRecords, type BriefWire } from "@/lib/edit/matcha-brief-types";
 
@@ -914,5 +919,11 @@ describe("revised list helpers", () => {
     expect(peopleSummary(24, 87, true)).toBe("24 shown of 87 full-time faculty");
     expect(peopleSummary(1, 1, false)).toBe("1 person");
     expect(peopleSummary(90, 167, false)).toBe("90 shown of 167 people");
+  });
+});
+
+describe("gridColumnCount", () => {
+  it("gives the fifth concept its own column, and folds into Others only from six", () => {
+    expect([1, 4, 5, 6, 9].map(gridColumnCount)).toEqual([1, 4, 5, 4, 4]);
   });
 });
