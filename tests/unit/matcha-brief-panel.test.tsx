@@ -777,6 +777,15 @@ describe("purpose picker", () => {
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
 
+    // Revised wording: one count (no "N → M" in the rail), and the request card's own verbs.
+    screen.getByRole("button", { name: "Search again" });
+    screen.getByRole("button", { name: "Edit request" });
+    screen.getByRole("heading", { name: "Show" });
+    expect(document.querySelector('[data-slot="matcha-facets"]')!.textContent).not.toMatch(/→/);
+    expect(document.querySelector('[data-slot="matcha-list-head"]')!.textContent).toContain(
+      "Keyword mention only",
+    );
+
     // The revised list rides with the picker: a concept grid, and no weight-proportional meter.
     expect(document.querySelector('[data-slot="matcha-concept-grid"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="matcha-coverage"]')).toBeNull();
