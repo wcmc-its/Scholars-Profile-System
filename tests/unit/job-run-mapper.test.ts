@@ -9,6 +9,7 @@ import { TRACKED } from "../../lib/etl/freshness-policy";
 import { SOURCE_COPY } from "../../lib/edit/etl-source-copy";
 import { toSourceRow } from "../../lib/api/etl-status";
 import { stepTimeoutSeconds } from "../../lib/etl/duration-margin";
+import { buildRunningJobs } from "../../lib/api/job-run-live";
 
 const T0 = Date.UTC(2026, 10, 30, 14, 30, 0, 123); // 2026-11-30T14:30:00.123Z
 const HOUR = 3_600_000;
@@ -98,9 +99,9 @@ describe("job sources are connected to the board", () => {
     for (const source of Object.values(JOB_SOURCES)) expect(stepTimeoutSeconds(source)).toBeNull();
   });
 
-  it("tracks every mapped source except the forward-declared inst-client", () => {
+  it("tracks every mapped source", () => {
     const untracked = Object.values(JOB_SOURCES).filter((s) => TRACKED[s] === undefined);
-    expect(untracked).toEqual(["ReCiter-batch"]);
+    expect(untracked).toEqual([]);
   });
 });
 
@@ -137,5 +138,60 @@ describe("a partial run on the board", () => {
       now,
     );
     expect(r.errorMessage).toBeNull();
+  });
+});
+
+describe("jobs in flight (buildRunningJobs)", () => {
+  const T = Date.UTC(2026, 11, 2, 22, 30);
+  const HOUR_S = 3600;
+
+  it("reports an open whole-run row with the median of its past runs", () => {
+    const jobs = buildRunningJobs(
+      [{ job: "reciter-inst-client", step: null, started_ms: T }],
+      [
+        { job: "reciter-inst-client", seconds: 13 * HOUR_S },
+        { job: "reciter-inst-client", seconds: 16 * HOUR_S },
+        { job: "reciter-inst-client", seconds: 15 * HOUR_S },
+        { job: "reciterdb", seconds: 3 * HOUR_S },
+      ],
+    );
+    expect(jobs).toEqual([
+      {
+        source: "ReCiter-batch",
+        startedAt: new Date(T),
+        step: null,
+        typicalMs: 15 * HOUR_S * 1000,
+        basedOn: 3,
+      },
+    ]);
+  });
+
+  it("names the step in flight, ignoring a stray step from before this run", () => {
+    const jobs = buildRunningJobs(
+      [
+        { job: "reciterdb", step: "oldStray", started_ms: T - 1000 },
+        { job: "reciterdb", step: null, started_ms: T },
+        { job: "reciterdb", step: "retrieveNIH", started_ms: T + 60_000 },
+      ],
+      [],
+    );
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].step).toBe("retrieveNIH");
+    // No history yet: no estimate, rather than a made-up one.
+    expect(jobs[0].typicalMs).toBeNull();
+  });
+
+  it("keeps the latest attempt of a job and drops jobs the board does not know", () => {
+    const jobs = buildRunningJobs(
+      [
+        { job: "reciterdb", step: null, started_ms: T },
+        { job: "reciterdb", step: null, started_ms: T + 5000 },
+        { job: "some-new-job", step: null, started_ms: T },
+      ],
+      [],
+    );
+    expect(jobs.map((j) => [j.source, j.startedAt.getTime()])).toEqual([
+      ["ReCiterDB-nightly", T + 5000],
+    ]);
   });
 });

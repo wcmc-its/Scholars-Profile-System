@@ -568,8 +568,19 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
   // is live for the weekly and monthly jobs, same rule as the spotlight gate.
   // Each carries an ack because no row exists until the ReCiterDB side has
   // deployed and run; remove each ack once its first run is mirrored.
-  // `ReCiter-batch` (the institutional client) is NOT here yet: register it
-  // when its first row is mirrored.
+  // `ReCiter-batch` is the institutional client: a 13-16 h run that ends around
+  // 14:00 UTC, so it is ~17 h old when copied and ~41 h old just before the
+  // next copy, inside the 54 h allowance. `partial` (over 1% of its
+  // feature-generator calls failed) is live: the run still reached the end.
+  "ReCiter-batch": {
+    cadence: "nightly-mirrored",
+    liveStatuses: ["success", "partial"],
+    ack: {
+      until: "2026-12-05",
+      reason:
+        "reciterdb job_run ledger is new: the institutional client's first run finished 2026-12-02 and is copied by the next nightly; remove once that run is mirrored",
+    },
+  },
   "ReCiterDB-nightly": {
     cadence: "nightly-mirrored",
     liveStatuses: ["success", "partial"],

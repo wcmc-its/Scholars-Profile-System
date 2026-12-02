@@ -31,7 +31,9 @@ const {
   mockRedirect,
   mockPendingHonors,
   mockHonorsTabVisible,
+  mockRunning,
 } = vi.hoisted(() => ({
+  mockRunning: vi.fn(),
   mockSession: vi.fn(),
   mockDenial: vi.fn(),
   mockFindFirst: vi.fn(),
@@ -44,6 +46,7 @@ const {
 }));
 
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }));
+vi.mock("@/lib/api/job-run-live", () => ({ loadRunningJobs: mockRunning }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: mockSession }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: mockDenial }));
 vi.mock("@/lib/edit/slug-request", () => ({
@@ -119,6 +122,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
+  mockRunning.mockReset();
+  mockRunning.mockResolvedValue([]);
   // The env var the APP task def actually carries (cdk/lib/app-stack.ts).
   // SCHOLARS_ENV lives on the ETL task defs only, so stubbing that one here
   // would let a page that reads the wrong variable in prod stay green.
@@ -785,6 +790,55 @@ describe("/edit/etl-status triage layout", () => {
     expect(
       within(screen.getByTestId("etl-status-group-yearly")).getByTestId("etl-status-row-Hierarchy"),
     ).toBeTruthy();
+  });
+
+  it("shows a job in flight with its progress and expected finish", async () => {
+    fixtures = allHealthy();
+    mockRunning.mockResolvedValue([
+      {
+        source: "ReCiter-batch",
+        startedAt: new Date(NOW - 5 * HOUR),
+        step: null,
+        typicalMs: 15 * HOUR,
+        basedOn: 3,
+      },
+      {
+        source: "ReCiterDB-nightly",
+        startedAt: new Date(NOW - 4 * HOUR),
+        step: "retrieveNIH",
+        typicalMs: 3 * HOUR,
+        basedOn: 2,
+      },
+      { source: "ReCiterDB-identity", startedAt: new Date(NOW - HOUR), step: null, typicalMs: null, basedOn: 0 },
+    ]);
+    render(await Page({}));
+
+    const batch = screen.getByTestId("etl-status-running-ReCiter-batch");
+    // 5 of a usual 15 hours: a third of the bar, finishing 10 hours from now (18:00 Eastern).
+    expect(
+      parseFloat(within(batch).getByTestId("etl-status-running-bar").style.width),
+    ).toBeCloseTo((5 / 15) * 100, 2);
+    expect(batch.textContent).toContain("running for 5 hr");
+    expect(batch.textContent).toContain("Expected to finish around Aug 6, 18:00");
+    expect(batch.textContent).toContain("usually takes 15 hr, from 3 earlier runs");
+
+    // Past its usual length: a full bar and no finish time that has already gone by.
+    const nightly = screen.getByTestId("etl-status-running-ReCiterDB-nightly");
+    expect(within(nightly).getByTestId("etl-status-running-bar").style.width).toBe("100%");
+    expect(nightly.textContent).toContain("now on step retrieveNIH");
+    expect(nightly.textContent).toContain("Running longer than usual");
+    expect(nightly.textContent).not.toContain("Expected to finish");
+
+    // No history: no bar fill and no invented estimate.
+    const identity = screen.getByTestId("etl-status-running-ReCiterDB-identity");
+    expect(within(identity).queryByTestId("etl-status-running-bar")).toBeNull();
+    expect(identity.textContent).toContain("No earlier runs to estimate a finish time from.");
+  });
+
+  it("shows no Running now section when nothing is in flight", async () => {
+    fixtures = allHealthy();
+    render(await Page({}));
+    expect(screen.queryByTestId("etl-status-running")).toBeNull();
   });
 
   it("filters the healthy imports by the system that runs them and by subject", async () => {
