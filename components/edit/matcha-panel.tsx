@@ -168,6 +168,7 @@ import {
   briefWhy,
   firstSentence,
   methodLabel,
+  normalizeMethodName,
   methodsSummary,
   dedupeMethods,
   MAX_ANGLE_ROLE_CHARS,
@@ -799,11 +800,14 @@ export function conceptMarks(
   candidate: MatchaCandidate,
   concepts: readonly MatchaConcept[],
 ): { concept: MatchaConcept; mark: ConceptMark }[] {
-  const tagged = new Set(
-    (candidate.searchEvidence ?? [])
+  // The contribution says how it matched. A stored run from before that field falls back to
+  // the evidence blocks, which cover only the strongest few concepts.
+  const tagged = new Set([
+    ...candidate.contributions.filter((c) => c.match === "tagged").map((c) => c.term),
+    ...(candidate.searchEvidence ?? [])
       .filter((e) => evidenceProvenance(e.evidence) === "tagged")
       .map((e) => e.term),
-  );
+  ]);
   return conceptCoverage(candidate, concepts).map(({ concept, state }) => ({
     concept,
     mark: state === "none" ? "none" : tagged.has(concept.term) ? "records" : "keyword",
@@ -6418,7 +6422,7 @@ function ResearcherRow({
             nothing. A single muted line, not a per-concept row — it is the last thing read, and it
             is context for the evidence above it, not a headline. */}
         {revised && brief?.records && brief.state.kind !== "drafting" ? (
-          <ScholarsRecords records={brief.records} />
+          <ScholarsRecords records={brief.records} concepts={concepts} />
         ) : null}
         {gaps.length > 0 && !revised ? (
           <div
@@ -6936,8 +6940,24 @@ const METHODS_SHOWN = 8;
  * same facts the brief panel used to carry. Methods come straight from the records with their
  * paper counts, most used first, the long tail behind one line.
  */
-function ScholarsRecords({ records }: { records: BriefRecords }) {
-  const methods = dedupeMethods(records.methods);
+function ScholarsRecords({
+  records,
+  concepts,
+}: {
+  records: BriefRecords;
+  concepts: readonly MatchaConcept[];
+}) {
+  // Methods that match the request come first, then the rest, most used first. Paper counts
+  // alone cannot order them: often every method appears in one paper.
+  const asked = concepts.flatMap((c) => [c.term, ...c.members]).map(normalizeMethodName);
+  const onRequest = (name: string) => {
+    const n = normalizeMethodName(name);
+    return asked.some((a) => a.length > 2 && (n.includes(a) || a.includes(n)));
+  };
+  const methods = dedupeMethods(records.methods)
+    .map((m, i) => ({ m, i, hit: onRequest(m.name) }))
+    .sort((a, b) => Number(b.hit) - Number(a.hit) || a.i - b.i)
+    .map(({ m }) => m);
   const appointments = new Set(records.secondaryAppointments.map((a) => a.organization)).size +
     records.centers.length;
   const kinds = [
@@ -6969,17 +6989,17 @@ function ScholarsRecords({ records }: { records: BriefRecords }) {
         {methods.length > 0 ? (
           // ponytail: counts are papers only; grants and trials per method are not in the
           // records yet. Add them here when the brief records carry them.
-          <div data-slot="matcha-records-methods" className="flex flex-col gap-0.5">
-            <div className={BRIEF_CAP}>Methods and tools</div>
+          <div data-slot="matcha-records-methods" className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
+            <div className={`${BRIEF_CAP} col-span-full`}>Methods and tools</div>
             {methods.slice(0, METHODS_SHOWN).map((m) => (
               <div key={m.name}>{methodLabel(m)}</div>
             ))}
             {rest.length > 0 ? (
-              <details>
+              <details className="col-span-full">
                 <summary className="text-apollo-slate cursor-pointer">
                   Show {rest.length} more
                 </summary>
-                <div className="mt-0.5 flex flex-col gap-0.5">
+                <div className="mt-0.5 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
                   {rest.map((m) => (
                     <div key={m.name}>{methodLabel(m)}</div>
                   ))}

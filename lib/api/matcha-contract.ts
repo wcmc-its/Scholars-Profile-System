@@ -439,6 +439,11 @@ export type MatchaContribution = {
   term: string;
   /** 1-based rank in that concept's `searchPeople` ranking. Lower is better. */
   rank: number;
+  /** How this person matched the concept, for EVERY contribution (the evidence blocks are
+   *  capped at `MAX_EVIDENCE_CONCEPTS`; this is not). `tagged` is a structured hit, `keyword`
+   *  free text only. Absent when the concept produced no match evidence for them, and on a
+   *  stored run from before the field. */
+  match?: EvidenceProvenance;
 };
 
 /** Non-topical candidate attributes the preference nudges and status tags read.
