@@ -76,7 +76,14 @@ import {
   needsAttention,
   toSourceRow,
 } from "@/lib/api/etl-status";
-import { SOURCE_COPY, sourceDescription, sourceLabel } from "@/lib/edit/etl-source-copy";
+import {
+  SOURCE_COPY,
+  SUBJECT_LABELS,
+  sourceDescription,
+  sourceLabel,
+  sourceSubject,
+  sourceSystem,
+} from "@/lib/edit/etl-source-copy";
 import { TRACKED, type TrackedSpec, isTrackedInEnv } from "@/lib/etl/freshness-policy";
 
 const HOUR = 60 * 60 * 1000;
@@ -760,12 +767,17 @@ describe("/edit/etl-status triage layout", () => {
     render(await Page({}));
     const nightly = screen.getByTestId("etl-status-group-nightly");
     expect(within(nightly).getByTestId("etl-status-row-ED")).toBeTruthy();
-    const nightlyCount = expectedSources().filter((s) =>
-      ["nightly", "nightly-mirrored"].includes(TRACKED[s].cadence),
+    // The total counts only this app's own imports: a mirrored ReCiter or
+    // ReciterAI job runs elsewhere and would swamp it.
+    const nightlyCount = expectedSources().filter(
+      (s) =>
+        ["nightly", "nightly-mirrored"].includes(TRACKED[s].cadence) &&
+        sourceSystem(s) === "scholars",
     ).length;
+    expect(sourceSystem("ReCiterDB-nightly")).toBe("reciter");
     // Only ED has a measurable run; every other fixture is a zero-gap legacy row.
     expect(nightly.textContent).toContain(
-      `Total run time, ${nightlyCount} imports (${nightlyCount - 1} not recorded)`,
+      `Total run time, ${nightlyCount} Scholars imports (${nightlyCount - 1} not recorded)`,
     );
     expect(nightly.textContent).toContain("7 min");
     // A yearly import files under its own group, never under Nightly.
@@ -773,6 +785,51 @@ describe("/edit/etl-status triage layout", () => {
     expect(
       within(screen.getByTestId("etl-status-group-yearly")).getByTestId("etl-status-row-Hierarchy"),
     ).toBeTruthy();
+  });
+
+  it("filters the healthy imports by the system that runs them and by subject", async () => {
+    fixtures = allHealthy();
+    render(await Page({}));
+    const shown = () =>
+      within(screen.getByTestId("etl-status-table"))
+        .queryAllByTestId(/^etl-status-row-/)
+        .map((r) => r.dataset.testid!.replace("etl-status-row-", ""));
+    const all = shown();
+
+    fireEvent.change(screen.getByTestId("etl-status-system-filter"), {
+      target: { value: "reciter" },
+    });
+    expect(shown().length).toBeGreaterThan(0);
+    expect(shown()).toEqual(all.filter((s) => sourceSystem(s) === "reciter"));
+    // No Scholars-run import is showing, so there is no run time of ours to total.
+    expect(screen.getByTestId("etl-status-table").textContent).not.toContain("Total run time");
+
+    // The two pickers combine: ReciterAI jobs that feed Funding.
+    fireEvent.change(screen.getByTestId("etl-status-system-filter"), {
+      target: { value: "reciterai" },
+    });
+    fireEvent.change(screen.getByTestId("etl-status-subject-filter"), {
+      target: { value: "funding" },
+    });
+    expect(shown()).toEqual(["ReciterAI-grants"]);
+
+    fireEvent.change(screen.getByTestId("etl-status-system-filter"), { target: { value: "all" } });
+    fireEvent.change(screen.getByTestId("etl-status-subject-filter"), {
+      target: { value: "clinical" },
+    });
+    expect(shown().sort()).toEqual(["ClinicalCitations", "ClinicalTrials"]);
+  });
+
+  it("gives every tracked import a subject the filter lists", () => {
+    for (const source of expectedSources()) {
+      expect(sourceSubject(source), `${source} has no subject`).not.toBeNull();
+      expect(Object.keys(SUBJECT_LABELS)).toContain(sourceSubject(source));
+    }
+    // A job mirrored from another system's ledger must not be timed as ours.
+    for (const source of Object.keys(SOURCE_COPY)) {
+      const mirrored = /^(ReciterAI-|ReCiterDB-|ReCiter-batch$)/.test(source);
+      expect(sourceSystem(source) !== "scholars", source).toBe(mirrored);
+    }
   });
 
   it("filters the healthy imports by text and by where the data comes from", async () => {
