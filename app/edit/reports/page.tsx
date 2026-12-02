@@ -95,6 +95,7 @@ import {
   loadReportLiveness,
   loadReportableUnitsForActor,
   loadReportsContext,
+  reportNumbersForUnit,
   resolveReportsCenterCode,
   REPORT_NUMBERS_BY_KIND,
   type ReportLiveness,
@@ -314,8 +315,10 @@ export default async function EditReportsIndexPage({
     parentName?: string | null;
     /** Reached only as a leader (leadership report access): no "Edit … profile" link. */
     viewOnly?: boolean;
+    /** False for a center with no program taxonomy: general reports only. */
+    hasPrograms?: boolean;
   }> =
-    await loadReportableUnitsForActor(session, db.read, REPORTABLE_KINDS);
+    await loadReportableUnitsForActor(session, db.read, REPORTABLE_KINDS, { includeProgramless: true });
   let preselectedCode = preselected;
   if (preselected) {
     if (isAllCores(preselected) && kind === "core") {
@@ -326,12 +329,17 @@ export default async function EditReportsIndexPage({
       // decides — a center's code through its CenterProgram taxonomy gate, then
       // `loadReportsContext` for every kind. Allowed → the unit joins its group.
       const code =
-        kind === "center" ? await resolveReportsCenterCode(db.read, preselected) : preselected;
+        kind === "center"
+          ? await resolveReportsCenterCode(db.read, preselected, { allowProgramless: true })
+          : preselected;
       preselectedCode = code;
       if (!baseUnits.some((u) => u.kind === kind && u.code === code)) {
         const ctx = await loadReportsContext(code, session, db.read, kind);
         if (!ctx) return forbidden(session, code);
-        baseUnits = [...baseUnits, { code, kind, name: ctx.unit.name, viewOnly: ctx.viewOnly }];
+        const hasPrograms =
+          kind !== "center" ||
+          (await db.read.centerProgram.findFirst({ where: { centerCode: code }, select: { centerCode: true } })) !== null;
+        baseUnits = [...baseUnits, { code, kind, name: ctx.unit.name, viewOnly: ctx.viewOnly, hasPrograms }];
       }
     }
   }
@@ -342,11 +350,16 @@ export default async function EditReportsIndexPage({
 
   baseUnits = disambiguateNames(baseUnits);
   const liveness = await loadReportLiveness(
-    baseUnits.map((u) => ({ code: u.code, kind: u.kind })),
+    baseUnits.map((u) => ({ code: u.code, kind: u.kind, hasPrograms: u.hasPrograms })),
     db.read,
   );
   const toUnit = (u: (typeof baseUnits)[number]): ReportsIndexUnit => {
+    // `reports` stays the kind's full list: the group's picker filters it per
+    // unit through `onlyReports` (a program-less center's general reports).
     const reports = catalog.byKind[u.kind];
+    const allowed = reportNumbersForUnit(u.kind, u.hasPrograms);
+    const onlyReports =
+      allowed.length < reports.length ? reports.filter((r) => (allowed as readonly number[]).includes(r.n)).map((r) => r.n) : undefined;
     return {
       code: u.code,
       kind: u.kind,
@@ -355,6 +368,7 @@ export default async function EditReportsIndexPage({
       editHref: u.viewOnly ? "" : unitEditHref(u.kind, u.code),
       reports,
       perReport: serializePerReport(liveness.get(u.code), reports),
+      ...(onlyReports ? { onlyReports } : {}),
     };
   };
   // Every unit of a kind is one group, where the kind's first unit sat.
@@ -430,7 +444,13 @@ function buildKindGroup(
 ): ReportsIndexUnit {
   const unitOptions: ReportsIndexUnitOption[] = [...units]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map(({ code, name, editHref, perReport }) => ({ code, name, editHref, perReport }));
+    .map(({ code, name, editHref, perReport, onlyReports }) => ({
+      code,
+      name,
+      editHref,
+      perReport,
+      ...(onlyReports ? { onlyReports } : {}),
+    }));
   const name = units.length > 1 ? KIND_GROUP_NAME[kind] : undefined;
   if (withAll) {
     const onlyReports = ALL_CORES_REPORTS.map((n) => Number(n) as ReportsIndexReport["n"]);

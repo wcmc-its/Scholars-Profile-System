@@ -25,6 +25,7 @@ vi.mock("next/navigation", async (importOriginal) => {
 });
 
 import {
+  reportNumbersForUnit,
   loadReportLiveness,
   loadReportableUnitsForActor,
   resolveNumberedReportCenterCode,
@@ -76,6 +77,31 @@ describe("loadReportableUnitsForActor", () => {
     // Regression: a superuser bypasses loadUnitEditContext's retired-unit
     // gate, so retired centers must not be filtered out at the source.
     expect(mockLoadAllUnitsDirectory).toHaveBeenCalledWith(expect.anything(), { includeRetired: true });
+  });
+
+  it("includeProgramless: a center without a program taxonomy is listed, marked hasPrograms false", async () => {
+    mockLoadAllUnitsDirectory.mockResolvedValue([
+      { kind: "center", code: "meyer", name: "Meyer Cancer Center", centerType: "center" },
+      { kind: "center", code: "parker", name: "Parker Institute", centerType: "institute" },
+    ]);
+    const db = fakeDirectoryDb({ programCodes: ["meyer"] });
+    const units = await loadReportableUnitsForActor(
+      { cwid: "x", isSuperuser: true, isCommsSteward: false },
+      db as never,
+      ["center"],
+      { includeProgramless: true },
+    );
+    expect(units).toEqual([
+      { code: "meyer", kind: "center", name: "Meyer Cancer Center", centerType: "center" },
+      { code: "parker", kind: "center", name: "Parker Institute", centerType: "institute", hasPrograms: false },
+    ]);
+  });
+
+  it("reportNumbersForUnit: a program-less center gets only the general reports", () => {
+    expect(reportNumbersForUnit("center", false)).toEqual([3, 4, 5, 6]);
+    expect(reportNumbersForUnit("center")).toEqual(REPORT_NUMBERS_BY_KIND.center);
+    // hasPrograms only narrows centers.
+    expect(reportNumbersForUnit("department", false)).toEqual(REPORT_NUMBERS_BY_KIND.department);
   });
 
   it("comms_steward takes the same global path as a superuser, but retired units stay excluded (they do NOT bypass the retired gate)", async () => {

@@ -123,6 +123,7 @@ export async function resolveReportsCenterCode(
   // rather than widening `UnitEditContextClient` itself (out of scope here).
   db: UnitEditContextClient & Pick<PrismaClient, "core">,
   requested: string | undefined,
+  opts: { allowProgramless?: boolean } = {},
 ): Promise<string> {
   const [centers, programRows] = await Promise.all([
     loadAllUnitsForFinder(db).then((units) => units.filter((u) => u.kind === "center")),
@@ -130,8 +131,12 @@ export async function resolveReportsCenterCode(
   ]);
   const codesWithPrograms = new Set(programRows.map((p) => p.centerCode));
   const reportableCenters = centers.filter((c) => codesWithPrograms.has(c.code));
+  // `allowProgramless`: a center with no program taxonomy (Parker Institute,
+  // Weill Cancer Hub East) may be ADDRESSED for a general report
+  // (`PROGRAM_TAXONOMY_REPORTS` excluded). The default pick is unchanged.
+  const addressable = opts.allowProgramless ? centers : reportableCenters;
   const code = requested
-    ? reportableCenters.find((c) => c.code === requested)?.code
+    ? addressable.find((c) => c.code === requested)?.code
     : reportableCenters[0]?.code;
   if (!code) notFound();
   return code;
@@ -273,15 +278,22 @@ export async function resolveNumberedReportCenterCode(
   session: EditSession,
   db: UnitEditContextClient & ReportsDirectoryClient,
   requested: string | undefined,
-  opts: { allowedKinds?: readonly ReportableUnitKind[]; requestedKind?: ReportableUnitKind } = {},
+  opts: {
+    allowedKinds?: readonly ReportableUnitKind[];
+    requestedKind?: ReportableUnitKind;
+    /** The report is a general one (not in `PROGRAM_TAXONOMY_REPORTS`). */
+    allowProgramless?: boolean;
+  } = {},
 ): Promise<{ code: string; kind: ReportableUnitKind }> {
   const allowedKinds = opts.allowedKinds ?? ["center"];
+  const allowProgramless = opts.allowProgramless ?? false;
   if (requested) {
     const kind = opts.requestedKind ?? "center";
-    if (kind === "center") return { code: await resolveReportsCenterCode(db, requested), kind: "center" };
+    if (kind === "center")
+      return { code: await resolveReportsCenterCode(db, requested, { allowProgramless }), kind: "center" };
     return { code: requested, kind };
   }
-  const units = await loadReportableUnitsForActor(session, db, allowedKinds);
+  const units = await loadReportableUnitsForActor(session, db, allowedKinds, { includeProgramless: allowProgramless });
   if (units.length === 1) return { code: units[0].code, kind: units[0].kind };
   redirect("/edit/reports");
 }
@@ -324,6 +336,10 @@ export type ReportableUnit = {
   kind: ReportableUnitKind;
   name: string;
   centerType: "center" | "institute" | null;
+  /** `false` only on a center with no `CenterProgram` taxonomy, which is listed
+   *  only under `includeProgramless` and gets the general reports alone
+   *  (`reportNumbersForUnit`). Absent on every other unit. */
+  hasPrograms?: false;
   /** A division's parent department, when the source carries it (global viewers). */
   parentName?: string | null;
   /** The actor reaches this unit only as one of its leaders (leadership report
@@ -381,6 +397,9 @@ export async function loadReportableUnitsForActor(
   session: EditSession,
   db: ReportsDirectoryClient,
   allowedKinds: readonly ReportableUnitKind[] = ["center"],
+  /** List centers without a program taxonomy too (index, nav tab, general
+   *  reports). Off by default: every other caller keeps the taxonomy gate. */
+  opts: { includeProgramless?: boolean } = {},
 ): Promise<ReportableUnit[]> {
   const isGlobal = session.isSuperuser || session.isCommsSteward;
   const wantsKind = (k: ReportableUnitKind) => allowedKinds.includes(k);
@@ -494,12 +513,13 @@ export async function loadReportableUnitsForActor(
   return candidates
     // Center: gated on the CenterProgram taxonomy, unchanged. Department/
     // division: no equivalent gate — pass straight through.
-    .filter((c) => c.kind !== "center" || codesWithPrograms.has(c.code))
+    .filter((c) => c.kind !== "center" || codesWithPrograms.has(c.code) || opts.includeProgramless === true)
     .filter((c) => !retiredSet?.has(c.code))
     .map((c) => ({
       code: c.code,
       kind: c.kind,
       name: c.name,
+      ...(c.kind === "center" && !codesWithPrograms.has(c.code) ? { hasPrograms: false as const } : {}),
       centerType:
         c.kind !== "center" ? null : centerTypeByCode ? (centerTypeByCode.get(c.code) ?? "center") : (c.centerType ?? "center"),
       ...(c.parentName ? { parentName: c.parentName } : {}),
@@ -581,6 +601,20 @@ export const REPORT_NUMBERS_BY_KIND: Record<ReportableUnitKind, readonly ReportN
  *  named export since `app/edit/reports/page.tsx` still needs a default
  *  `totalCount` fallback; department/division totals are 2, not this. */
 export const REPORT_CATALOG_SIZE = REPORT_NUMBERS_BY_KIND.center.length;
+
+/** Center reports that need the Cancer Center's program taxonomy and its
+ *  Cancer-Center-only data (1 membership optimizer, 2 NCI Table 2A, 17-20
+ *  cancer relevance family + shared resources, 21 F and K awards). A center
+ *  without `CenterProgram` rows gets the rest: 3 Publications, 4 Grants,
+ *  5 Clinical trials, 6 NIH-funded pubs. */
+export const PROGRAM_TAXONOMY_REPORTS: readonly ReportNumber[] = [1, 2, 17, 18, 19, 20, 21];
+
+/** The numbered reports one unit gets: its kind's list, minus the taxonomy
+ *  reports for a center that has no program taxonomy. */
+export function reportNumbersForUnit(kind: ReportableUnitKind, hasPrograms = true): readonly ReportNumber[] {
+  const numbers = REPORT_NUMBERS_BY_KIND[kind];
+  return kind === "center" && !hasPrograms ? numbers.filter((n) => !PROGRAM_TAXONOMY_REPORTS.includes(n)) : numbers;
+}
 
 /** One report's liveness. Report 2 (NCI Table 2A) also carries its latest
  *  import cycle and how many of that cycle's rows are still awaiting human
@@ -734,7 +768,7 @@ function summarizeFunding(
  * class as the other kinds' member proxy, just a tighter one.
  */
 export async function loadReportLiveness(
-  units: ReadonlyArray<{ code: string; kind: ReportableUnitKind }>,
+  units: ReadonlyArray<{ code: string; kind: ReportableUnitKind; hasPrograms?: boolean }>,
   db: ReportsDirectoryClient,
 ): Promise<Map<string, ReportLiveness>> {
   const result = new Map<string, ReportLiveness>();
@@ -783,7 +817,7 @@ export async function loadReportLiveness(
 
   for (const unit of units) {
     const { code, kind } = unit;
-    const numbers = REPORT_NUMBERS_BY_KIND[kind];
+    const numbers = reportNumbersForUnit(kind, unit.hasPrograms);
     // A core has no membership at all, so its 3/6 liveness is the presence of
     // a confirmed `publication_core` usage set — NOT the active-member proxy,
     // which would read false for every core and paint "0 of 2 live" over a

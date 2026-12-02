@@ -102,13 +102,17 @@ export type ReportsIndexUnit = {
    *  are the selected unit's; the "Viewing" picker swaps them for another
    *  option's. */
   unitOptions?: ReadonlyArray<ReportsIndexUnitOption>;
+  /** The reports this unit gets when narrower than its kind's list (a center
+   *  with no program taxonomy). Carried onto its picker option. */
+  onlyReports?: ReadonlyArray<ReportN>;
 };
 
 export type ReportsIndexUnitOption = Pick<
   ReportsIndexUnit,
   "code" | "name" | "editHref" | "perReport"
 > & {
-  /** The "All cores" option only: the reports it lists (the rest are hidden). */
+  /** The reports this option lists (the rest are hidden): "All cores", or a
+   *  center with no program taxonomy. */
   onlyReports?: ReadonlyArray<ReportN>;
 };
 

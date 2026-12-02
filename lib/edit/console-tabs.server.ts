@@ -286,7 +286,7 @@ export const loadConsoleGrants = cache(
     const [ownerScope, units, reportable, usage, reportAccess, dashboards] = await Promise.all([
       session.isSuperuser ? Promise.resolve([]) : loadOwnerManagedUnitScope(session, db),
       loadManageableUnits(session.cwid, db, { allCores: session.isCoreDirector === true }),
-      loadReportableUnitsForActor(session, db, REPORTABLE_KINDS),
+      loadReportableUnitsForActor(session, db, REPORTABLE_KINDS, { includeProgramless: true }),
       canViewUsage(session, db),
       hasAnyReportAccess(session.cwid),
       registryDashboards(session.cwid),
