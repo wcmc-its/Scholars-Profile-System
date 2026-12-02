@@ -573,19 +573,9 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
   "ReCiterDB-nightly": {
     cadence: "nightly-mirrored",
     liveStatuses: ["success", "partial"],
-    ack: {
-      until: "2026-12-14",
-      reason:
-        "reciterdb job_run ledger is new: no run on record until the ReCiterDB change deploys and the nightly runs; remove once the first run is mirrored",
-    },
   },
   "ReCiterDB-identity": {
     cadence: "nightly-mirrored",
-    ack: {
-      until: "2026-12-14",
-      reason:
-        "reciterdb job_run ledger is new: no run on record until the ReCiterDB change deploys and the identity build runs; remove once the first run is mirrored",
-    },
   },
   "ReCiterDB-web-seeds": {
     cadence: "weekly-mirrored",
