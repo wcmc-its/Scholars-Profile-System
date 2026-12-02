@@ -745,8 +745,13 @@ describe("purpose picker", () => {
 
   async function searchWith(purposes?: typeof BOTH) {
     render(<MatchaPanel matchaBrief purposes={purposes} />);
-    fireEvent.change(screen.getByLabelText(/the ask/i), { target: { value: "CAR T collaborators" } });
-    fireEvent.click(screen.getByRole("button", { name: "Rank researchers" }));
+    // With purposes the home page is the revised one: "Request" and "Find researchers".
+    fireEvent.change(screen.getByLabelText(purposes ? "Request" : /the ask/i), {
+      target: { value: "CAR T collaborators" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: purposes ? "Find researchers" : "Rank researchers" }),
+    );
     await screen.findByText("Person 01");
   }
   const searchPost = (calls: Call[]) =>
@@ -836,6 +841,22 @@ describe("purpose picker", () => {
     const list = rec.querySelector('[data-slot="matcha-records-methods"]')!;
     expect(list.textContent).toContain("Method 01 · 20 papers");
     expect(list.querySelector("details summary")!.textContent).toBe("Show 2 more");
+  });
+
+  it("has a revised home page: Request, a disabled Find researchers, and Clear", () => {
+    stub({ candidates: pool(1) });
+    render(<MatchaPanel matchaBrief purposes={BOTH} />);
+    screen.getByRole("heading", { level: 1, name: "Matcha" });
+    const find = screen.getByRole("button", { name: "Find researchers" }) as HTMLButtonElement;
+    expect(find.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    // The purpose is chosen before the search, in the same card as the request.
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    const box = screen.getByLabelText("Request") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "CAR T collaborators" } });
+    expect(find.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(box.value).toBe("");
   });
 });
 

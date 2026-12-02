@@ -682,6 +682,21 @@ export async function GET(): Promise<NextResponse> {
     // handful of distinct actors), not the 500 scanned.
     const shipped = Array.from(newestPerPaste.values()).slice(0, SUBMISSION_LIST_MAX);
     const nameByCwid = await submitterNames(shipped.map((row) => row.submittedBy));
+    // Briefs drafted per request, for the home page's list. Fail-soft: a failed count reads as
+    // none, it does not take the list down.
+    const briefCountByHash = new Map<string, number>(
+      await (async () => {
+        const g = await db.read.matchaBrief.groupBy({
+          by: ["descriptionHash"],
+          where: { descriptionHash: { in: shipped.map((row) => row.descriptionHash) } },
+          _count: { _all: true },
+        });
+        return g.map((r) => [r.descriptionHash, r._count._all] as const);
+      })().catch((err: unknown) => {
+        logEditFailure(`${PATH}#briefCounts`, err);
+        return [];
+      }),
+    );
 
     // An explicit ALLOWLIST, not a `...rest` omit of `descriptionHash`: the hash is an internal
     // join key the console has no use for, and spreading the row would put every column added to
@@ -703,6 +718,7 @@ export async function GET(): Promise<NextResponse> {
       // Derived from the hash server-side; the hash itself never ships.
       runCount: runCountByHash.get(row.descriptionHash) ?? 1,
       mine: viewerRanHash.has(row.descriptionHash),
+      briefCount: briefCountByHash.get(row.descriptionHash) ?? 0,
     }));
 
     // `Recent (N)` counts `submissions`, which is post-scope, post-dedup and post-cap — so N is

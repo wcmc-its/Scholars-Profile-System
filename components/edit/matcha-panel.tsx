@@ -202,6 +202,7 @@ import {
   POSITIVE_RESEARCHER_TYPES,
   type MatchaPurpose,
   type MatchaPurposeAccess,
+  MATCHA_PURPOSE_ORDER,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
@@ -232,6 +233,8 @@ type Submission = {
   mine?: boolean;
   /** The purpose it was last viewed for. Absent on older payloads. */
   purpose?: MatchaPurpose;
+  /** Briefs drafted for this request. Absent on older payloads. */
+  briefCount?: number;
 };
 
 /** Whose retained searches this list holds — the SERVER's verdict, not a second one derived from
@@ -559,6 +562,220 @@ const PurposeContext = createContext<MatchaPurposeConfig>(MATCHA_PURPOSES[DEFAUL
 /** The revised results list (concept grid, one count line, rank among the people in scope). On
  *  wherever the purpose picker is, so it ships and goes dark with `MATCHA_PURPOSES`. */
 const RevisedListContext = createContext(false);
+
+/** How many saved searches the home page lists before "Show more". */
+const HOME_ROWS = 6;
+const HOME_COLUMNS = "minmax(0,1fr) 190px 90px 96px 28px";
+
+/**
+ * The home page's saved searches: one row per request, most recent first. Searches that found
+ * no one are folded behind a count. Admins (the server's `scope: "all"`) get Mine or Everyone,
+ * opening on Mine.
+ */
+function RecentSearchesTable({
+  history,
+  scopeAll,
+  onOpen,
+  onDelete,
+}: {
+  history: readonly Submission[];
+  scopeAll: boolean;
+  onOpen: (h: Submission) => void;
+  onDelete: (h: Submission) => void;
+}) {
+  const [whose, setWhose] = useState<"mine" | "everyone">("mine");
+  const [query, setQuery] = useState("");
+  const [purposeFilter, setPurposeFilter] = useState<MatchaPurpose | "all">("all");
+  const [showEmpty, setShowEmpty] = useState(false);
+  const [shown, setShown] = useState(HOME_ROWS);
+  if (history.length === 0) return null;
+  const mineCount = history.filter((h) => h.mine === true).length;
+  const q = query.trim().toLowerCase();
+  const matching = history.filter(
+    (h) =>
+      (!scopeAll || whose === "everyone" || h.mine === true) &&
+      (purposeFilter === "all" || (h.purpose ?? DEFAULT_MATCHA_PURPOSE) === purposeFilter) &&
+      (q === "" || `${h.title ?? ""} ${h.description}`.toLowerCase().includes(q)),
+  );
+  const empty = matching.filter((h) => h.candidateCount === 0);
+  const rows = showEmpty ? matching : matching.filter((h) => h.candidateCount > 0);
+  const seg = (on: boolean) =>
+    `px-3 py-1 text-[13px] ${on ? "bg-[var(--color-accent-slate)] font-medium text-white" : "bg-apollo-surface"}`;
+  return (
+    <section data-slot="matcha-home-recent" aria-label="Recent searches" className="mt-5">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[17px] font-semibold">Recent searches</h2>
+          {scopeAll ? (
+            <>
+              <div
+                role="group"
+                aria-label="Whose searches"
+                className="border-border flex overflow-hidden rounded-md border"
+              >
+                <button
+                  type="button"
+                  aria-pressed={whose === "mine"}
+                  onClick={() => setWhose("mine")}
+                  className={seg(whose === "mine")}
+                >
+                  Mine {mineCount}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={whose === "everyone"}
+                  onClick={() => setWhose("everyone")}
+                  className={seg(whose === "everyone")}
+                >
+                  Everyone {history.length}
+                </button>
+              </div>
+              <span className="text-muted-foreground text-xs">
+                As an admin you can see everyone&rsquo;s searches.
+              </span>
+            </>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            aria-label="Filter searches"
+            placeholder="Filter by title or text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="bg-apollo-surface h-8 w-[230px] text-[13px]"
+          />
+          <select
+            aria-label="Purpose"
+            value={purposeFilter}
+            onChange={(e) => setPurposeFilter(e.target.value as MatchaPurpose | "all")}
+            className="border-border bg-apollo-surface h-8 rounded-md border px-2 text-[13px]"
+          >
+            <option value="all">All purposes</option>
+            {MATCHA_PURPOSE_ORDER.map((p) => (
+              <option key={p} value={p}>
+                {MATCHA_PURPOSES[p].label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <div className="border-apollo-border bg-apollo-surface min-w-[720px] overflow-hidden rounded-xl border">
+          <div
+            className="bg-apollo-surface-2 border-apollo-border text-muted-foreground grid items-center gap-3.5 border-b px-4 py-2 text-xs"
+            style={{ gridTemplateColumns: HOME_COLUMNS }}
+          >
+            <span>Request</span>
+            <span>Last viewed as</span>
+            <span>Briefs</span>
+            <span>Last run</span>
+            <span aria-hidden />
+          </div>
+          {rows.length === 0 ? (
+            <p className="text-muted-foreground px-4 py-4 text-[13px]">
+              No searches match.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setPurposeFilter("all");
+                }}
+                className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+              >
+                Clear the filter.
+              </button>
+            </p>
+          ) : null}
+          {rows.slice(0, shown).map((h) => (
+            <div
+              key={h.id}
+              data-slot="matcha-home-row"
+              className="border-apollo-border hover:bg-apollo-rail grid min-h-14 items-center gap-3.5 border-b px-4 py-2 transition-colors"
+              style={{ gridTemplateColumns: HOME_COLUMNS }}
+            >
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => onOpen(h)}
+                  className="truncate text-left text-[13.5px] font-semibold underline-offset-4 hover:underline"
+                >
+                  {h.title ?? "Untitled search"}
+                </button>
+                <span className="text-muted-foreground truncate text-xs">
+                  {scopeAll && whose === "everyone" ? `${h.submittedByName} · ` : ""}
+                  {h.description.trim().split("\n")[0]}
+                </span>
+              </span>
+              <span>
+                <span className="border-border bg-apollo-surface-2 rounded-full border px-2 py-0.5 text-xs">
+                  {MATCHA_PURPOSES[h.purpose ?? DEFAULT_MATCHA_PURPOSE].label}
+                </span>
+              </span>
+              <span className="text-[13px]">
+                {(h.briefCount ?? 0) > 0 ? (
+                  // Opening the search is where its briefs are.
+                  <button
+                    type="button"
+                    onClick={() => onOpen(h)}
+                    className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                  >
+                    {h.briefCount} {h.briefCount === 1 ? "brief" : "briefs"}
+                  </button>
+                ) : (
+                  <span className="text-muted-foreground">None</span>
+                )}
+              </span>
+              <span className="text-muted-foreground text-[13px] tabular-nums">
+                {formatSubmittedDate(h.createdAt)}
+              </span>
+              <button
+                type="button"
+                aria-label={`Delete search: ${h.title ?? h.description.slice(0, 60)}`}
+                title="Delete: removes the saved text for good"
+                onClick={() => onDelete(h)}
+                className="text-muted-foreground hover:bg-apollo-red-tint hover:text-apollo-maroon rounded-md p-1.5 transition-colors"
+              >
+                <Trash2 className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          ))}
+          <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
+            <span>
+              {empty.length > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={showEmpty}
+                    onClick={() => setShowEmpty((v) => !v)}
+                    className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                  >
+                    {empty.length} {empty.length === 1 ? "search" : "searches"} that found no one
+                  </button>{" "}
+                  {showEmpty
+                    ? empty.length === 1 ? "is shown." : "are shown."
+                    : empty.length === 1 ? "is hidden." : "are hidden."}
+                </>
+              ) : null}
+            </span>
+            <span className="flex items-center gap-3">
+              Showing {Math.min(shown, rows.length)} of {rows.length}
+              {rows.length > shown ? (
+                <button
+                  type="button"
+                  onClick={() => setShown((n) => n + 20)}
+                  className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                >
+                  Show more
+                </button>
+              ) : null}
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 /** How many concepts get a column of their own. The rest are counted under "Others". */
 export const GRID_COLUMNS = 4;
@@ -2979,6 +3196,47 @@ export function MatchaPanel({
       </div>
     ) : null;
 
+  /** The purpose control with its description line: the same block under the request on the
+   *  home page and on the results page. `action` is the one primary button beside it. Radios,
+   *  so the arrow keys move between segments. One purpose means no control. */
+  const purposeBlock = (action: React.ReactNode, tail: React.ReactNode) =>
+    !grantPath && purposes && purposes.available.length > 1 ? (
+      <fieldset
+        data-slot="matcha-purpose"
+        disabled={pending}
+        className="border-apollo-border mt-4 border-t pt-3"
+      >
+        <legend className="sr-only">Purpose</legend>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span aria-hidden="true" className="text-[13px] font-semibold">
+            Purpose
+          </span>
+          <div className="border-border inline-flex flex-wrap rounded-md border p-0.5 text-sm">
+            {purposes.available.map((p) => (
+              <label key={p} className="cursor-pointer">
+                <input
+                  type="radio"
+                  name="matcha-purpose"
+                  value={p}
+                  checked={purpose === p}
+                  onChange={() => switchPurpose(p)}
+                  className="peer sr-only"
+                />
+                <span className="block rounded px-3 py-1 transition-colors peer-checked:bg-[var(--color-accent-slate)] peer-checked:font-medium peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent-slate)] peer-focus-visible:ring-offset-1">
+                  {MATCHA_PURPOSES[p].label}
+                </span>
+              </label>
+            ))}
+          </div>
+          {action}
+        </div>
+        <p role="status" className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
+          <b className="text-foreground font-semibold">{purposeCfg.lead}</b> {purposeCfg.blurb}
+          {tail}
+        </p>
+      </fieldset>
+    ) : null;
+
   return (
     <PurposeContext.Provider value={purposeCfg}>
     <RevisedListContext.Provider value={revised}>
@@ -2989,7 +3247,9 @@ export function MatchaPanel({
             opaque until then, which is why BOTH hovers exist rather than one. (The idle-only
             subtitle below is different copy — paste-flow HOW-TO, not scope — per the Matcha
             Empty State artboard; it disappears once a search commits, the ⓘ never does.) */}
-        <h1 className="text-2xl font-bold tracking-tight">Matcha: Open search</h1>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {revised ? "Matcha" : "Matcha: Open search"}
+        </h1>
         <HoverTooltip wide text={MATCHA_BLURB}>
           {/* tabIndex so the ⓘ is keyboard-reachable: this hover now carries the tool's scope copy
               that used to live in an always-visible subtitle, so focus-to-open + Radix's
@@ -3004,13 +3264,20 @@ export function MatchaPanel({
         </HoverTooltip>
         {/* Recent searches (N) — the idle page's trigger (Matcha.dc.html header). Once a search
             commits, the same button moves into the read-only ask card beside Re-run. */}
-        {!showAskCard && recentButton ? <div className="ml-auto">{recentButton}</div> : null}
+        {!showAskCard && recentButton && !revised ? (
+          <div className="ml-auto">{recentButton}</div>
+        ) : null}
       </div>
 
       {/* Matcha Empty State — the artboard's maroon title rule + subtitle. Idle-only (the same
           `!showAskCard` condition the ask form below renders on): once a search commits, the
           ask card takes over as the page's headline element and this chrome steps back. */}
-      {!showAskCard ? (
+      {!showAskCard && revised ? (
+        <p className="text-muted-foreground -mt-3 mb-4 text-[14px]">
+          Find Weill Cornell researchers who match a request.
+        </p>
+      ) : null}
+      {!showAskCard && !revised ? (
         <>
           <div aria-hidden="true" className="bg-apollo-maroon mt-2 mb-2.5 h-[3px] w-8 rounded-[2px]" />
           {/* Grant Matcha's corpus toggle changes what this surface ranks, so the paste-flow /
@@ -3320,66 +3587,35 @@ export function MatchaPanel({
                 askQuote
               )}
 
-              {/* Purpose sits with the request: request plus purpose is one search. Radios, so
-                  the arrow keys move between segments. One purpose means no control. */}
-              {!grantPath && purposes && purposes.available.length > 1 ? (
-                <fieldset
-                  data-slot="matcha-purpose"
-                  className="border-apollo-border mt-4 border-t pt-3"
-                >
-                  <legend className="sr-only">Purpose</legend>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <span aria-hidden="true" className="text-[13px] font-semibold">
-                      Purpose
+              {purposeBlock(
+                briefsOn && briefCanEdit && ranked.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="apollo"
+                    size="sm"
+                    className="ml-auto"
+                    disabled={briefTargets.length === 0}
+                    onClick={() => enqueueBriefs(briefTargets)}
+                  >
+                    {shortlistRows.length > 0
+                      ? `Draft briefs (${Math.min(
+                          shortlistRows.length,
+                          BRIEF_SHORTLIST_MAX,
+                        )} shortlisted)`
+                      : `Draft briefs (top ${BRIEF_TOP_N})`}
+                  </Button>
+                ) : null,
+                <>
+                  {" "}
+                  Same order under every purpose.
+                  {purposeCfg.outputs ? null : (
+                    <span data-slot="matcha-purpose-outputs">
+                      {" "}
+                      Results stay on screen under this purpose.
                     </span>
-                    <div className="border-border inline-flex rounded-md border p-0.5 text-sm">
-                      {purposes.available.map((p) => (
-                        <label key={p} className="cursor-pointer">
-                          <input
-                            type="radio"
-                            name="matcha-purpose"
-                            value={p}
-                            checked={purpose === p}
-                            onChange={() => switchPurpose(p)}
-                            className="peer sr-only"
-                          />
-                          <span className="block rounded px-3 py-1 transition-colors peer-checked:bg-[var(--color-accent-slate)] peer-checked:font-medium peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent-slate)] peer-focus-visible:ring-offset-1">
-                            {MATCHA_PURPOSES[p].label}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                    {/* The one primary action, beside the purpose it acts under. */}
-                    {briefsOn && briefCanEdit && ranked.length > 0 ? (
-                      <Button
-                        type="button"
-                        variant="apollo"
-                        size="sm"
-                        className="ml-auto"
-                        disabled={briefTargets.length === 0}
-                        onClick={() => enqueueBriefs(briefTargets)}
-                      >
-                        {shortlistRows.length > 0
-                          ? `Draft briefs (${Math.min(
-                              shortlistRows.length,
-                              BRIEF_SHORTLIST_MAX,
-                            )} shortlisted)`
-                          : `Draft briefs (top ${BRIEF_TOP_N})`}
-                      </Button>
-                    ) : null}
-                  </div>
-                  <p className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
-                    <b className="text-foreground font-semibold">{purposeCfg.lead}</b>{" "}
-                    {purposeCfg.blurb} Same order under every purpose.
-                    {purposeCfg.outputs ? null : (
-                      <span data-slot="matcha-purpose-outputs">
-                        {" "}
-                        Results stay on screen under this purpose.
-                      </span>
-                    )}
-                  </p>
-                </fieldset>
-              ) : null}
+                  )}
+                </>,
+              )}
             </section>
           </div>
       ) : (
@@ -3395,9 +3631,20 @@ export function MatchaPanel({
               corpus toggle, textarea, footer) in the file's standard apollo card chrome; the
               recents section below stays a SIBLING, outside this card. */}
           <div className="border-apollo-border bg-apollo-surface rounded-xl border px-[22px] py-5 shadow-[var(--apollo-shadow-card)]">
-            <label htmlFor="matcha-description" className="mb-1.5 block text-[13px] font-semibold">
-              The ask
-            </label>
+            <div className="mb-1.5 flex items-baseline justify-between gap-3">
+              <label htmlFor="matcha-description" className="block text-[13px] font-semibold">
+                {revised ? "Request" : "The ask"}
+              </label>
+              {revised && description.length > 0 && !pending ? (
+                <button
+                  type="button"
+                  onClick={() => setDescription("")}
+                  className="text-xs text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
             {/* Grant Matcha (increment 3) — the corpus toggle, mirroring the increment-1 engine
                 toggle chrome. Switching clears results back to the editable textarea so the officer
                 re-runs the ask under the new target rather than reading a stale cross-target list. */}
@@ -3439,44 +3686,95 @@ export function MatchaPanel({
               id="matcha-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              rows={6}
+              rows={revised ? 5 : 6}
+              disabled={revised && pending}
+              onKeyDown={(e) => {
+                // Ctrl or Cmd plus Enter runs the search, like the button.
+                if (revised && e.key === "Enter" && (e.metaKey || e.ctrlKey) && description.trim()) {
+                  e.preventDefault();
+                  void runSearch(description);
+                }
+              }}
               placeholder={
-                target === "grants"
-                  ? "Describe the research to find matching funding opportunities…"
-                  : "Paste the opportunity's description of their interest…"
+                revised
+                  ? "Paste an email or a description of what you are looking for."
+                  : target === "grants"
+                    ? "Describe the research to find matching funding opportunities…"
+                    : "Paste the opportunity's description of their interest…"
               }
               className="border-border w-full rounded-md border bg-background px-3 py-2 text-sm focus:border-[var(--color-accent-slate)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-slate)]"
               spellCheck={false}
             />
             {/* Slate, not `variant="apollo"` (maroon) — the whole matcher family (find-researchers,
                 opportunity intake, and the mockup) is slate. */}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              {/* Matcha Empty State — the idle hint. Empty paste: what nothing-typed-yet means
-                  (and, since nothing is sent until submit, that nothing is retained yet either).
-                  Non-empty: a live word count, so the officer has some sense of what they pasted
-                  before running it. */}
-              <span className="text-muted-foreground text-[12px]">
-                {description.trim().length === 0
-                  ? "Paste text to enable matching. Nothing is saved until you run it"
-                  : `${description.trim().split(/\s+/).length} words read`}
-              </span>
-              <Button
-                type="submit"
-                disabled={pending || description.trim().length === 0}
-                className="bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90"
-              >
-                {pending ? (
-                  <RankingLabel />
-                ) : target === "grants"
-                    ? "Rank opportunities"
-                    : "Rank researchers"}
-              </Button>
-            </div>
+            {revised ? (
+              <>
+                <p className="text-muted-foreground mt-2 text-[13px]">
+                  Paste it as it is. Matcha picks out the concepts and methods, and you can adjust
+                  their weights on the next page.
+                </p>
+                {purposeBlock(
+                  <Button
+                    type="submit"
+                    variant="apollo"
+                    className="ml-auto max-[480px]:w-full"
+                    disabled={pending || description.trim().length === 0}
+                    aria-describedby={
+                      description.trim().length === 0 ? "matcha-find-disabled" : undefined
+                    }
+                  >
+                    {pending ? <RankingLabel /> : "Find researchers"}
+                  </Button>,
+                  <>
+                    {" "}
+                    You can switch purpose on the results page without searching again.
+                    <span id="matcha-find-disabled" className="sr-only">
+                      Paste a request to search.
+                    </span>
+                  </>,
+                )}
+              </>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                {/* Matcha Empty State — the idle hint. Empty paste: what nothing-typed-yet means
+                    (and, since nothing is sent until submit, that nothing is retained yet either).
+                    Non-empty: a live word count, so the officer has some sense of what they pasted
+                    before running it. */}
+                <span className="text-muted-foreground text-[12px]">
+                  {description.trim().length === 0
+                    ? "Paste text to enable matching. Nothing is saved until you run it"
+                    : `${description.trim().split(/\s+/).length} words read`}
+                </span>
+                <Button
+                  type="submit"
+                  disabled={pending || description.trim().length === 0}
+                  className="bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90"
+                >
+                  {pending ? (
+                    <RankingLabel />
+                  ) : target === "grants"
+                      ? "Rank opportunities"
+                      : "Rank researchers"}
+                </Button>
+              </div>
+            )}
           </div>
         </form>
         {/* Hidden while a search runs: the loading state below would otherwise sit under the
             whole list, out of view. */}
-        {status.kind === "loading" ? null : recentSearchesSection}
+        {status.kind === "loading" ? null : revised ? (
+          <RecentSearchesTable
+            history={history}
+            scopeAll={historyScope === "all"}
+            onOpen={(h) => {
+              setDescription(h.description);
+              void runSearch(h.description, { purpose: h.purpose });
+            }}
+            onDelete={(h) => void deleteSubmission(h.id)}
+          />
+        ) : (
+          recentSearchesSection
+        )}
         </>
       )}
 
