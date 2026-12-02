@@ -317,3 +317,31 @@ describe("projectEntries — Cornell NetID (scholar.netid, etl/identity-links)",
     expect(project({ weillCornellEduCWID: "abc1001", sn: "Doe", weillCornellEduNetID: "  " }).netid).toBeNull();
   });
 });
+
+describe("projectEntries — a placeholder middle name is treated as blank", () => {
+  const project = (e: Record<string, unknown>) => projectEntries([e], "people")[0];
+
+  it("drops 'None' from both preferredName and fullName", () => {
+    const r = project({
+      weillCornellEduCWID: "abc1010",
+      givenName: "Alice",
+      weillCornellEduMiddleName: "None",
+      sn: "Fenwick",
+      displayName: "Alice None Fenwick",
+    });
+    expect(r.preferredName).toBe("Alice Fenwick");
+    expect(r.fullName).toBe("Alice Fenwick");
+  });
+
+  it("keeps a real middle name", () => {
+    const r = project({
+      weillCornellEduCWID: "abc1011",
+      givenName: "Alice",
+      weillCornellEduMiddleName: "Nonna",
+      sn: "Fenwick",
+      displayName: "Alice Nonna Fenwick",
+    });
+    expect(r.preferredName).toBe("Alice Nonna Fenwick");
+    expect(r.fullName).toBe("Alice Nonna Fenwick");
+  });
+});

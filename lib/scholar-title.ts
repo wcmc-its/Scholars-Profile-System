@@ -91,6 +91,8 @@ const RANK_WORDS = new Set([
   "interim",
   "acting",
   "senior",
+  // A program, not a donor: "Tri-Institutional Professor" is not named.
+  "tri-institutional",
 ]);
 
 /**

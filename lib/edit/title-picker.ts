@@ -85,7 +85,13 @@ export async function loadCurrentAppointmentTitles(
 ): Promise<Map<string, AppointmentTitle[]>> {
   const [rows, departments] = await Promise.all([
     client.appointment.findMany({
-      where: { source: "ED", endDate: null, ...(cwids ? { cwid: { in: [...cwids] } } : {}) },
+      // Current = open-ended OR ending in the future, as the profile reads it
+      // (lib/api/profile.ts isActive): endowed chairs are often term-dated.
+      where: {
+        source: "ED",
+        OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
+        ...(cwids ? { cwid: { in: [...cwids] } } : {}),
+      },
       select: { cwid: true, title: true, organization: true },
       orderBy: [{ isPrimary: "desc" }, { id: "asc" }],
     }),
