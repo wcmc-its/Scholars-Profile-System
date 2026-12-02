@@ -68,6 +68,13 @@ describe("app/robots — disallow list", () => {
     expect(disallow).toContain("/search");
   });
 
+  it("disallows /scholars/by-pmid/ (per-PMID redirects; crawler walk drove the p99 alarm 2026-12-01)", () => {
+    const { rules } = robots();
+    const r = Array.isArray(rules) ? rules[0] : rules;
+    const disallow = Array.isArray(r.disallow) ? r.disallow : [r.disallow];
+    expect(disallow).toContain("/scholars/by-pmid/");
+  });
+
   it("CRITICAL D-20: does NOT disallow /_next/ (Googlebot needs JS/CSS access)", () => {
     const { rules } = robots();
     const r = Array.isArray(rules) ? rules[0] : rules;
