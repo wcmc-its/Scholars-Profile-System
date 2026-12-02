@@ -769,8 +769,17 @@ describe("purpose picker", () => {
     ).toBe(true);
     expect(tiers().length).toBeGreaterThan(0);
 
+    // The picker sits in the request card, and Industry offers the outputs that leave the page.
+    expect(
+      screen.getByRole("radio", { name: "General expertise" }).closest('[data-slot="matcha-ask-card"]'),
+    ).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
+
     fireEvent.click(screen.getByRole("radio", { name: "General expertise" }));
     expect(tiers()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
+    screen.getByText(/Results stay on screen under this purpose\./);
     screen.getByText("Person 03"); // still listed: a purpose never removes anyone by rank
     await waitFor(() =>
       expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
