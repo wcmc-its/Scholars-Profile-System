@@ -339,7 +339,7 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
     const p = parse("stage=T2&stage=T3-4&pos=any");
     expect(parse(highImpactQueryString(p)).stages).toEqual(["T2", "T3-4"]);
     const chips = highImpactChips(p).filter((c) => c.group === "Translational stage");
-    expect(chips.map((c) => c.value)).toEqual(["T2 · Clinical trials and efficacy", "T3–4 · Practice and population health"]);
+    expect(chips.map((c) => c.value)).toEqual(["T2 · Clinical efficacy", "T3–4 · Practice and population health"]);
     expect(new URLSearchParams(chips[0].removeQuery!).getAll("stage")).toEqual(["T3-4"]);
   });
 
@@ -370,13 +370,13 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
     };
     const on = await load(parse("stage=T1&pos=any"));
     expect((on.getRow(1).values as unknown[]).slice(-2)).toEqual(["DOI", "Translational stage"]);
-    expect(on.getRow(2).getCell(11).value).toBe("T1 · Early translation");
+    expect(on.getRow(2).getCell(11).value).toBe("T1 · Early clinical research");
     expect(on.getRow(3).getCell(11).value).toBeNull();
     const off = await load(parseHighImpactParams(new URLSearchParams("stage=T1&pos=any")));
     expect(off.getRow(1).values).not.toContain("Translational stage");
 
     const at = new Date("2026-09-24T00:00:00Z");
-    expect(new Map(describeHighImpactCriteria(parse("stage=T1&pos=any"), at)).get("Translational stage")).toMatch(/^T1 · Early translation \(/);
+    expect(new Map(describeHighImpactCriteria(parse("stage=T1&pos=any"), at)).get("Translational stage")).toMatch(/^T1 · Early clinical research \(/);
     expect(new Map(describeHighImpactCriteria(parse("pos=any"), at)).get("Translational stage")).toBe("All");
     expect(new Map(describeHighImpactCriteria(parseHighImpactParams(new URLSearchParams("pos=any")), at)).has("Translational stage")).toBe(false);
   });

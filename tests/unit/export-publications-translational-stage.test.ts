@@ -1,7 +1,7 @@
 /**
  * The publications CSV export carries a "translationalStage" column: appended
  * LAST on both granularities (existing column positions do not move), holding
- * the display text ("T2 · Clinical trials and efficacy") or an empty cell when
+ * the display text ("T2 · Clinical efficacy") or an empty cell when
  * the paper has no displayable stage (`displayStage`: NA, unknown, low
  * confidence, or none recorded). The route drops the column while
  * SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET is off.
@@ -109,10 +109,10 @@ describe("publications export — translational stage column", () => {
   it("carries the display text on both row shapes", async () => {
     setStage("T2", "high");
     expect((await fetchArticleRows({ q: "" }))[0]!.translationalStage).toBe(
-      "T2 · Clinical trials and efficacy",
+      "T2 · Clinical efficacy",
     );
     expect((await fetchAuthorshipRows({ q: "" }))[0]!.translationalStage).toBe(
-      "T2 · Clinical trials and efficacy",
+      "T2 · Clinical efficacy",
     );
   });
 

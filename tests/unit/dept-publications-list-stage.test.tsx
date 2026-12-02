@@ -27,7 +27,7 @@ describe("DeptPublicationsList, Stage select", () => {
   it("shows the Stage select beside Sort when the flag is on", () => {
     render(<DeptPublicationsList {...base} hits={[HIT]} total={1} stageFilter stage="T2" />);
     const trigger = screen.getByRole("combobox", { name: "Translational stage" });
-    expect(trigger.textContent).toContain("T2 \u00b7 Clinical trials and efficacy");
+    expect(trigger.textContent).toContain("T2 \u00b7 Clinical efficacy");
     expect(screen.getByRole("combobox", { name: "Sort by" })).toBeTruthy();
   });
 

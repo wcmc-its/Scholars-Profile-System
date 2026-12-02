@@ -14,8 +14,8 @@ describe("TRANSLATIONAL_STAGES", () => {
     expect([...TRANSLATIONAL_STAGES]).toEqual(["T0", "T1", "T2", "T3-4"]);
     expect(TRANSLATIONAL_STAGE_LABELS).toEqual({
       T0: "Basic research",
-      T1: "Early translation",
-      T2: "Clinical trials and efficacy",
+      T1: "Early clinical research",
+      T2: "Clinical efficacy",
       "T3-4": "Practice and population health",
     });
   });

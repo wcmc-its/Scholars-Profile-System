@@ -503,7 +503,7 @@ export function citingDocsNote(level: CitingLevel): string {
   return `Documents citing the research articles in scope, each with the articles it cites.${own}${once}`;
 }
 
-/** "15 articles staged T1 Early translation": the stage lists' wording after the count. */
+/** "15 articles staged T1 Early clinical research": the stage lists' wording after the count. */
 export const UNSTAGED_PANEL: Record<UnstagedReason, readonly [string, string]> = {
   before: [`article published before ${STAGE_FIRST_YEAR}`, `articles published before ${STAGE_FIRST_YEAR}`],
   low: ["article with a low-confidence stage", "articles with a low-confidence stage"],

@@ -604,8 +604,8 @@ describe("TopicPublicationFeed — Stage select (SEARCH_PUBS_TRANSLATIONAL_STAGE
     expect(opts.map((o) => o.textContent)).toEqual([
       "All stages",
       "T0 · Basic research",
-      "T1 · Early translation",
-      "T2 · Clinical trials and efficacy",
+      "T1 · Early clinical research",
+      "T2 · Clinical efficacy",
       "T3\u20134 · Practice and population health",
     ]);
     expect(opts.map((o) => o.dataset.trailing)).toEqual(["1,234", "19", "6", "0", "2"]);

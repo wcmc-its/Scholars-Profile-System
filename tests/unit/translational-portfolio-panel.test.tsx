@@ -35,7 +35,7 @@ describe("the panel's item rows and header", () => {
     expect(within(staged).getByTestId("bibliometrics-title-7").getAttribute("aria-haspopup")).toBe("dialog");
     expect(within(staged).getByRole("link", { name: "7" }).getAttribute("href")).toBe("https://pubmed.ncbi.nlm.nih.gov/7/");
     expect(within(staged).getByRole("button", { name: "Copy PMID" })).toBeTruthy();
-    expect(staged.textContent).toContain("T1Early translation");
+    expect(staged.textContent).toContain("T1Early clinical research");
     expect(bare.textContent).toContain("No stage");
   });
 

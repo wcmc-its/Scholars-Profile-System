@@ -6,7 +6,7 @@ import {
 
 /**
  * A paper's translational stage as a small neutral outline badge: the code in
- * semibold, then the stage name ("T2 Clinical trials and efficacy"). It sits at
+ * semibold, then the stage name ("T2 Clinical efficacy"). It sits at
  * the end of the journal/year line on search, topic and unit publication rows.
  * Neutral on purpose: no per-stage colour, so no stage reads as better than
  * another. Not a link; the publication modal links the definition.

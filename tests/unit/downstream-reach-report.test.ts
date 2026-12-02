@@ -2975,7 +2975,7 @@ describe("the workbook", () => {
     );
     expect(criteria.get("Report")).toBe("27. Downstream reach");
     expect(criteria.get("Authors' own work")).toBe("Left out");
-    expect(criteria.get("Translational stage of the cited paper")).toBe("T0 · Basic research; T1 · Early translation");
+    expect(criteria.get("Translational stage of the cited paper")).toBe("T0 · Basic research; T1 · Early clinical research");
     expect(criteria.get("Citing type")).toBe("All");
   });
 

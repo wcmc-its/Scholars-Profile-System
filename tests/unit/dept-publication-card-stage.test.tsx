@@ -20,7 +20,7 @@ describe("PublicationCard (unit pages), stage badge", () => {
   it("ends the journal/year line with the stage badge", () => {
     render(<PublicationCard pub={{ ...PUB, translationalStage: "T1" }} />);
     const badge = screen.getByTestId("pub-row-stage");
-    expect(badge.parentElement!.textContent).toBe("Nature metabolism · 2026T1 Early translation");
+    expect(badge.parentElement!.textContent).toBe("Nature metabolism · 2026T1 Early clinical research");
     expect(badge.parentElement!.lastElementChild).toBe(badge);
   });
 

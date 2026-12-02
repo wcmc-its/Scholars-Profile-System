@@ -10,6 +10,7 @@ import {
 } from "@/lib/research-type";
 import { RESEARCH_ACTIVE_YEARS, RESEARCHER_TYPE_LABEL } from "@/lib/api/matcha-contract";
 import {
+  STAGE_FRAMEWORK_NOTE,
   TRANSLATIONAL_STAGE_DEFINITIONS,
   TRANSLATIONAL_STAGE_LABELS,
   TRANSLATIONAL_STAGES,
@@ -1306,7 +1307,7 @@ export default async function DocsPage() {
           ReciterAI assigns the stage automatically, using an AI model that reads the
           paper&apos;s synopsis or abstract. Nobody reviews the stages by hand. A paper shows no
           stage when the model is unsure or when the paper does not fit this spectrum. Only
-          publications that ReciterAI has summarized have a stage.
+          publications that ReciterAI has summarized have a stage. {STAGE_FRAMEWORK_NOTE}
         </p>
 
         <h2 id="showcase">Spotlight &amp; Selected research</h2>
