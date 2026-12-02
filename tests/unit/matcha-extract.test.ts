@@ -45,6 +45,7 @@ vi.mock("@aws-sdk/credential-providers", () => ({
 import {
   EXTRACT_SYSTEM_PROMPT,
   extractMatchaConcepts,
+  sanitizeConcepts,
   sanitizeRequester,
 } from "@/lib/api/matcha-extract";
 
@@ -393,5 +394,16 @@ describe("EXTRACT_SYSTEM_PROMPT title rules", () => {
     expect(EXTRACT_SYSTEM_PROMPT).toContain("`requester`");
     expect(EXTRACT_SYSTEM_PROMPT).toContain("If there is none, return null");
     expect(EXTRACT_SYSTEM_PROMPT).not.toMatch(/Lowercase, EXCEPT/);
+  });
+});
+
+describe("sanitizeConcepts drops a degenerate one-character term", () => {
+  it("keeps real terms, including two-letter ones, and drops 'x'", () => {
+    const out = sanitizeConcepts([
+      { term: "x", centrality: 0.3 },
+      { term: "HIV", centrality: 1 },
+      { term: "CF", centrality: 0.5 },
+    ]);
+    expect(out.map((c) => c.term)).toEqual(["HIV", "CF"]);
   });
 });
