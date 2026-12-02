@@ -315,7 +315,7 @@ describe("the body", () => {
     );
     expect(within(first).getByRole("button", { name: "Copy PMID" })).toBeTruthy();
     expect(within(first).getByTestId("bibliometrics-title-90005").getAttribute("aria-haspopup")).toBe("dialog");
-    expect(first.textContent).toContain("Clinical trials and efficacy");
+    expect(first.textContent).toContain("Clinical efficacy");
     const badge = within(first).getByTestId("paper-stage");
     expect(badge.getAttribute("aria-label")).toMatch(/^Focus the page on /);
     expect(noR(badge.getAttribute("href"))).toMatch(/[?&]stage=[^&#]+#p-pubs$/);
@@ -594,7 +594,7 @@ describe("grant stages on the scholar page", () => {
     const grants = within(c).getByTestId("scholar-portfolio-grants");
     expect(within(grants).getByTestId("scholar-portfolio-grants-open").getAttribute("aria-label")).toBe("Show the list: 2 awards");
     const [staged, bare] = within(grants).getAllByTestId("scholar-portfolio-grant");
-    expect(staged.textContent).toContain("T1Early translation");
+    expect(staged.textContent).toContain("T1Early clinical research");
     expect(bare.textContent).toContain("No stage");
     const chips = within(grants).getByTestId("scholar-portfolio-grant-stages");
     expect(chips.textContent).toBe("T1 1No stage 1");

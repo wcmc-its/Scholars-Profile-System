@@ -24,6 +24,7 @@ import {
   NO_STAGE_DEFINITION,
   NO_STAGE_LABEL,
   stageDefinition,
+  STAGE_FRAMEWORK_NOTE,
   STAGE_NOT_BETTER,
   toggleInSelection,
   TRANSLATIONAL_STAGE_LABELS,
@@ -250,6 +251,7 @@ export function StageDefinitions() {
         </span>
       ))}
       <span className="block">{STAGE_NOT_BETTER}</span>
+      <span className="block">{STAGE_FRAMEWORK_NOTE}</span>
     </>
   );
 }

@@ -173,7 +173,7 @@ describe("BibliometricsTool", () => {
     // At 25% coverage the breakdown shows; bars are as long as shares.
     expect(screen.queryByTestId("bibliometrics-stage-fold")).toBeNull();
     open("T2");
-    expect(panelTitle()).toBe("1 article staged T2 Clinical trials and efficacy");
+    expect(panelTitle()).toBe("1 article staged T2 Clinical efficacy");
     expect(panelTitles()).toEqual(["A staged paper"]);
     // No translational profile for this viewer: no link in the footer.
     expect(within(panel()).queryByTestId("bibliometrics-panel-link")).toBeNull();

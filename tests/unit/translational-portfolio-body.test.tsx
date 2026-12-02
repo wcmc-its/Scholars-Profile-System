@@ -578,7 +578,7 @@ describe("report 26's grants and clinical trials", () => {
     expect(item.textContent).toContain("An example award");
     expect(item.textContent).toContain("NCI· 5 R01 CA000001-03· 2019–2024");
     expect(item.textContent).toContain("Example Person 1 (PI), Example Person 2 (Co-PI)");
-    expect(item.textContent).toContain("T1Early translation");
+    expect(item.textContent).toContain("T1Early clinical research");
     expect(other.textContent).toContain("No stage");
     expect(within(container).getByTestId("portfolio-stage-key")).toBeTruthy();
     expect(container.textContent).toContain("1 to 2 of 2");
@@ -785,7 +785,7 @@ describe("report 26's trial stages", () => {
     h.portfolio.mockResolvedValue({ ...DATA, trialList: { total: 2, rows: [mk("P-1", "T2"), mk("P-2", null)] } });
     const { container } = await page({ ...SP, view: "trials" });
     const [a, b] = within(container).getAllByTestId("portfolio-trial");
-    expect(a.textContent).toContain("T2Clinical trials and efficacy");
+    expect(a.textContent).toContain("T2Clinical efficacy");
     expect(b.textContent).toContain("No stage");
     expect(within(container).getByTestId("portfolio-stage-key")).toBeTruthy();
   });
@@ -909,7 +909,7 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
     expect(within(within(container).getByTestId("portfolio-by-activity")).queryByTestId("mix-bar-pick")).toBeNull();
     expect(within(container).getByTestId("portfolio-stage-key").hasAttribute("data-keep-scroll")).toBe(true);
     expect(within(container).getByTestId("portfolio-stage-key-T1").getAttribute("aria-label")).toBe(
-      "T1 Early translation. Add it to the selection.",
+      "T1 Early clinical research. Add it to the selection.",
     );
   });
 

@@ -208,7 +208,7 @@ describe("the download route", () => {
       .map((r) => (r as unknown[]).slice(1));
     expect(rows).toEqual([
       ["PMID", "Title", "Journal", "Year", "Author role", "Translational stage"],
-      ["9001", "An example paper", "J Examples", 2022, "First", "T1 · Early translation"],
+      ["9001", "An example paper", "J Examples", 2022, "First", "T1 · Early clinical research"],
     ]);
   });
 });
@@ -514,7 +514,7 @@ describe("the grants sheet", () => {
     await wb.xlsx.load(buf as unknown as ArrayBuffer);
     const rows = wb.getWorksheet("Grants")!.getSheetValues().slice(1).map((r) => (r as unknown[]).slice(1));
     expect(rows[0].at(-1)).toBe("Translational stage");
-    expect(rows.slice(1).map((r) => r.at(-1))).toEqual(["T2 · Clinical trials and efficacy", "No stage"]);
+    expect(rows.slice(1).map((r) => r.at(-1))).toEqual(["T2 · Clinical efficacy", "No stage"]);
     const criteria = Object.fromEntries(
       wb.getWorksheet("Criteria")!.getSheetValues().slice(1).map((r) => (r as unknown[]).slice(1, 3)),
     );

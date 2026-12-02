@@ -25,8 +25,8 @@ export type TranslationalStageConfidence = (typeof TRANSLATIONAL_STAGE_CONFIDENC
 
 export const TRANSLATIONAL_STAGE_LABELS: Record<TranslationalStage, string> = {
   T0: "Basic research",
-  T1: "Early translation",
-  T2: "Clinical trials and efficacy",
+  T1: "Early clinical research",
+  T2: "Clinical efficacy",
   "T3-4": "Practice and population health",
 };
 
@@ -51,6 +51,11 @@ export const NO_STAGE_DEFINITION =
 
 /** Said wherever stages are defined. */
 export const STAGE_NOT_BETTER = "A later stage is not a better one.";
+
+/** Said wherever stages are defined: other T-schemes put animal work in T1
+ *  (reviewer feedback, 2026-12). The labels follow ReciterAI's boundaries. */
+export const STAGE_FRAMEWORK_NOTE =
+  "Frameworks differ on where animal studies sit. Here they are T0, and T1 begins with the first studies in people.";
 
 /**
  * One press on a multi-select stage key (report 26's, spec J2): toggles `k`,

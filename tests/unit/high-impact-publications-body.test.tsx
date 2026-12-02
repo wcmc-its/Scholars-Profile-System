@@ -509,6 +509,6 @@ describe("report 9 translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)",
     expect(h.list.mock.calls[0][0].stages).toEqual(["T2"]);
     const download = new URL(q.getByTestId("high-impact-download").getAttribute("href")!, "http://x");
     expect(download.searchParams.getAll("stage")).toEqual(["T2"]);
-    expect(q.getByTestId("high-impact-chips").textContent).toContain("T2 · Clinical trials and efficacy");
+    expect(q.getByTestId("high-impact-chips").textContent).toContain("T2 · Clinical efficacy");
   });
 });

@@ -314,7 +314,7 @@ describe("report 27 page", () => {
     ]);
     // The summary's full values are its title.
     expect(items[0].getAttribute("title")).toBe("People: Example Person; Unknown person (zzz9999); Unknown person (yyy8888)");
-    expect(items[3].getAttribute("title")).toBe("Stage of the cited paper: T2 · Clinical trials and efficacy");
+    expect(items[3].getAttribute("title")).toBe("Stage of the cited paper: T2 · Clinical efficacy");
     // One line of text: no chip row, no removable chips, and the definition is not the subtitle.
     expect(view.queryByTestId("downstream-reach-chips")).toBeNull();
     expect(line.textContent).not.toContain(REACH_DEFINITION);

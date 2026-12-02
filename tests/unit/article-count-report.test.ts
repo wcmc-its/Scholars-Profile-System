@@ -705,8 +705,8 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
     const { wb, criteria } = await load("from=2024&to=2025&stage=T2&stage=T3-4");
     const counts = wb.getWorksheet("Counts")!;
     expect(counts.getRow(1).values).toEqual([
-      undefined, "Calendar year", "Articles", "T0 · Basic research", "T1 · Early translation",
-      "T2 · Clinical trials and efficacy", "T3–4 · Practice and population health", "No stage",
+      undefined, "Calendar year", "Articles", "T0 · Basic research", "T1 · Early clinical research",
+      "T2 · Clinical efficacy", "T3–4 · Practice and population health", "No stage",
     ]);
     expect(counts.getRow(2).values).toEqual([undefined, 2024, 5, 1, 0, 2, 1, 1]);
     expect(counts.getRow(4).values).toEqual([undefined, "Total", 7, 1, 0, 2, 1, 3]);
@@ -715,7 +715,7 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
     expect(articles.getRow(2).getCell(10).value).toBe("T3–4 · Practice and population health");
     expect(articles.getRow(3).getCell(10).value).toBeNull();
     expect(criteria.get("Translational stage")).toBe(
-      "T2 · Clinical trials and efficacy; T3–4 · Practice and population health (articles with no stage, or a low-confidence one, are excluded)",
+      "T2 · Clinical efficacy; T3–4 · Practice and population health (articles with no stage, or a low-confidence one, are excluded)",
     );
     expect((await load("from=2024&to=2025")).criteria.get("Translational stage")).toBe("All");
   });
