@@ -6303,8 +6303,8 @@ function ResearcherRow({
               thing an officer with 100 rows open can act on. */}
           {onCollapse ? (
             // Revised + opened from Compact: the marks stay under their column heads. -mr cancels
-            // the card's extra right inset (border + p-5, less the narrower ↑ glyph) against the row's px-2.
-            <span className="ml-auto flex items-center gap-2.5 lg:-mr-[7px]">
+            // the card's extra right inset (border + p-5) plus the narrower ↑ glyph; measured on staging against the row's px-2.
+            <span className="ml-auto flex items-center gap-2.5 lg:-mr-[19px]">
               {revised ? (
                 <span className="hidden lg:contents">
                   <ConceptGrid candidate={candidate} concepts={concepts} />
