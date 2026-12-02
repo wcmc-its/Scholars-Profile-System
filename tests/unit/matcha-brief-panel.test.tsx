@@ -799,6 +799,11 @@ describe("purpose picker", () => {
     expect(within(card as HTMLElement).getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
 
+    // A row's person cell: the full name on its own line, the title beneath with a hover title.
+    const row = document.querySelector('[data-slot="matcha-compact-row"]')!;
+    expect(within(row as HTMLElement).getByText("Person 01").className).not.toContain("truncate");
+    expect(within(row as HTMLElement).getByText("Professor").getAttribute("title")).toBe("Professor");
+
     // The revised list rides with the picker: a concept grid, and no weight-proportional meter.
     expect(document.querySelector('[data-slot="matcha-concept-grid"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="matcha-coverage"]')).toBeNull();

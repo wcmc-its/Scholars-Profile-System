@@ -5795,37 +5795,73 @@ function CompactRow({
         <span className="text-muted-foreground w-6 shrink-0 text-right text-xs tabular-nums">
           {rank}
         </span>
-        {briefLine ? (
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate">
+        {revised ? (
+          <>
+            <HeadshotAvatar
+              size="roster"
+              cwid={candidate.cwid}
+              preferredName={candidate.name}
+              identityImageEndpoint={candidate.identityImageEndpoint ?? ""}
+            />
+            {/* Line 1 is the full name alone and is never cut. Line 2 is the type badge, then
+                the title, which truncates with the whole title on hover. */}
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-sm font-medium">{candidate.name}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {candidate.measures?.researcherType &&
+                showsResearcherType(purposeCfg, candidate.measures.researcherType) ? (
+                  <span
+                    title={researcherTypeReason(candidate.measures)}
+                    className="bg-apollo-surface-2 text-foreground/80 shrink-0 rounded-full px-2 py-0.5 text-[11px]"
+                  >
+                    {RESEARCHER_TYPE_LABEL[candidate.measures.researcherType]}
+                  </span>
+                ) : null}
+                {candidate.title ? (
+                  <span title={candidate.title} className="text-muted-foreground truncate text-xs">
+                    {candidate.title}
+                  </span>
+                ) : null}
+              </span>
+              {briefLine ? <CompactBriefLineView line={briefLine} /> : null}
+            </span>
+            {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
+          </>
+        ) : (
+          <>
+          {briefLine ? (
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate">
+                <span className="text-sm font-medium">{candidate.name}</span>
+                {candidate.title ? (
+                  <span className="text-muted-foreground ml-1.5 text-xs">{candidate.title}</span>
+                ) : null}
+              </span>
+              <CompactBriefLineView line={briefLine} />
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate">
               <span className="text-sm font-medium">{candidate.name}</span>
               {candidate.title ? (
                 <span className="text-muted-foreground ml-1.5 text-xs">{candidate.title}</span>
               ) : null}
             </span>
-            <CompactBriefLineView line={briefLine} />
-          </span>
-        ) : (
-          <span className="min-w-0 flex-1 truncate">
-            <span className="text-sm font-medium">{candidate.name}</span>
-            {candidate.title ? (
-              <span className="text-muted-foreground ml-1.5 text-xs">{candidate.title}</span>
-            ) : null}
-          </span>
+          )}
+          {/* Grant Matcha — the eligibility pill sits INLINE beside the fit tier (mockup §9). */}
+          {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
+          {/* Native `title`, not HoverTooltip: this row is one big button, and a tooltip trigger
+              nested inside it would be a second interactive element. */}
+          {candidate.measures?.researcherType &&
+          showsResearcherType(purposeCfg, candidate.measures.researcherType) ? (
+            <span
+              title={researcherTypeReason(candidate.measures)}
+              className="border-border text-muted-foreground hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] sm:inline-flex"
+            >
+              {RESEARCHER_TYPE_LABEL[candidate.measures.researcherType]}
+            </span>
+          ) : null}
+          </>
         )}
-        {/* Grant Matcha — the eligibility pill sits INLINE beside the fit tier (mockup §9). */}
-        {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
-        {/* Native `title`, not HoverTooltip: this row is one big button, and a tooltip trigger
-            nested inside it would be a second interactive element. */}
-        {candidate.measures?.researcherType &&
-        showsResearcherType(purposeCfg, candidate.measures.researcherType) ? (
-          <span
-            title={researcherTypeReason(candidate.measures)}
-            className="border-border text-muted-foreground hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] sm:inline-flex"
-          >
-            {RESEARCHER_TYPE_LABEL[candidate.measures.researcherType]}
-          </span>
-        ) : null}
         {/* Short tier word here (mockup's dense list), not the detailed card's "Strong fit". */}
         {purposeCfg.showFit ? (
           <span
