@@ -39,6 +39,7 @@ describe("resolveStudentProgramUnit", () => {
   it("gives no division for the catch-all 'Students' level2, or a missing one", () => {
     const expected = { deptCode: "N9000", deptName: "MD-PhD Program", divCode: null, divName: null };
     expect(resolveStudentProgramUnit(entry({ level2Name: "Students" }))).toEqual(expected);
+    expect(resolveStudentProgramUnit(entry({ level2Name: "Non-Degree Seeking" }))).toEqual(expected);
     expect(resolveStudentProgramUnit(entry({ level2Code: null, level2Name: null }))).toEqual(expected);
   });
 

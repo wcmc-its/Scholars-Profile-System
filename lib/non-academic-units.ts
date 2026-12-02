@@ -36,7 +36,10 @@ export const STUDENT_PROGRAM_DEPT_NAMES: ReadonlySet<string> = new Set([
 
 /** A student's catch-all level2 under a program unit: not a program, so it
  *  never becomes a Division. */
-export const STUDENT_PROGRAM_CATCH_ALL_DIV_NAME = "Students";
+export const STUDENT_PROGRAM_CATCH_ALL_DIV_NAMES: ReadonlySet<string> = new Set([
+  "Students",
+  "Non-Degree Seeking",
+]);
 
 /** Prisma `where` for a public read of `department`. */
 export const PUBLIC_DEPARTMENT_WHERE = { name: { notIn: [...NON_ACADEMIC_DEPT_NAMES] } };

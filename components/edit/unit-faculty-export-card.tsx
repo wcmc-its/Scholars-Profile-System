@@ -29,12 +29,15 @@ export async function UnitFacultyExportCard({
   code,
   source,
   manageHref,
+  students = false,
 }: {
   unitType: "department" | "division";
   code: string;
   source: string;
   /** A manual division's editable roster page. */
   manageHref?: string;
+  /** A student program unit: its members are students and it has no public page. */
+  students?: boolean;
 }) {
   const client = db.read as unknown as FacultyExportClient;
   const count =
@@ -45,9 +48,13 @@ export async function UnitFacultyExportCard({
   return (
     <div data-slot="unit-faculty-export-card" data-testid="unit-faculty-count">
       <UnitMembersSummary
-        description="Faculty in this unit, as shown on its public page. Export the full list as a CSV."
+        description={
+          students
+            ? "Students in this unit. Export the full list as a CSV."
+            : "Faculty in this unit, as shown on its public page. Export the full list as a CSV."
+        }
         count={count}
-        countLabel="faculty"
+        countLabel={students ? "students" : "faculty"}
         exportHref={`/edit/${unitType}/${encodeURIComponent(code)}/export`}
         manageHref={manageHref}
       />

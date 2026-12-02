@@ -25,7 +25,7 @@ import { assertPruneVolume, assertSourceVolume } from "../../lib/etl-guard";
 import { detectDivisionChief, type ChiefVerdict } from "./chief-detection";
 import {
   NON_ACADEMIC_DEPT_NAMES,
-  STUDENT_PROGRAM_CATCH_ALL_DIV_NAME,
+  STUDENT_PROGRAM_CATCH_ALL_DIV_NAMES,
   STUDENT_PROGRAM_DEPT_NAMES,
 } from "../../lib/non-academic-units";
 import { resolveScholarTitles } from "./title-resolution";
@@ -311,7 +311,7 @@ export function resolveStudentProgramUnit(f: EdFacultyEntry): ResolvedOrgUnit | 
   if (!deriveRoleCategory(f).startsWith("doctoral_student")) return null;
   if (!f.deptCode || !f.orgUnit || !STUDENT_PROGRAM_DEPT_NAMES.has(f.orgUnit)) return null;
   const inProgram =
-    !!f.level2Code && !!f.level2Name && f.level2Name !== STUDENT_PROGRAM_CATCH_ALL_DIV_NAME;
+    !!f.level2Code && !!f.level2Name && !STUDENT_PROGRAM_CATCH_ALL_DIV_NAMES.has(f.level2Name);
   return {
     deptCode: f.deptCode,
     deptName: f.orgUnit,

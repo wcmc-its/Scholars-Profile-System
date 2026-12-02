@@ -394,6 +394,7 @@ function unitSections(
         url={ctx.unit.url}
         slug={ctx.unit.slug}
         slugOverride={ctx.unit.slugOverride}
+        studentProgram={ctx.unit.studentProgram}
         urlPrefix={urlPrefix(ctx)}
         centerType={unitType === "center" ? (ctx.unit.centerType ?? "center") : null}
         overriddenFields={ctx.unit.overriddenFields}
@@ -439,7 +440,9 @@ function unitSections(
         />
       ),
     });
-  } else {
+  } else if (!ctx.unit.studentProgram) {
+    // A student program unit has no chair, chief or Vice Chairs: a leader set
+    // here would put the hidden unit's name on that person's public profile.
     const leader = ctx.unit.leader;
     sections.push({
       id: "leadership",
@@ -510,6 +513,7 @@ function unitSections(
             unitType={unitType}
             code={ctx.unit.code}
             source={ctx.unit.source}
+            students={ctx.unit.studentProgram}
             manageHref={hasRoster(ctx) ? rosterHref : undefined}
           />
         ),
@@ -687,7 +691,12 @@ export function renderRoster(ctx: UnitEditContext) {
         )}
         {/* Faculty CSV export (count + link) — extends #1102 to divisions. */}
         {hasFacultyExportTab(ctx) && (
-          <UnitFacultyExportCard unitType="division" code={ctx.unit.code} source={ctx.unit.source} />
+          <UnitFacultyExportCard
+            unitType="division"
+            code={ctx.unit.code}
+            source={ctx.unit.source}
+            students={ctx.unit.studentProgram}
+          />
         )}
       </div>
     );
@@ -696,7 +705,12 @@ export function renderRoster(ctx: UnitEditContext) {
   // faculty CSV export (extends #1102 to departments).
   if (hasFacultyExportTab(ctx)) {
     return (
-      <UnitFacultyExportCard unitType="department" code={ctx.unit.code} source={ctx.unit.source} />
+      <UnitFacultyExportCard
+        unitType="department"
+        code={ctx.unit.code}
+        source={ctx.unit.source}
+        students={ctx.unit.studentProgram}
+      />
     );
   }
   return null;

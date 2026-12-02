@@ -92,6 +92,7 @@ import { loadExternalMembersByCuid } from "@/lib/api/external-members";
 import type { ExternalMember, PrismaClient } from "@/lib/generated/prisma/client";
 import { fetchDirectoryPeopleByCwid } from "@/lib/sources/ldap";
 import { resolveDirectoryNames } from "@/lib/edit/directory-names";
+import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 
 /** Non-person `grantedBy` actors (the ED admin import stamps `"ED-ETL"`). */
 const GRANTED_BY_SENTINELS = new Set(["ED-ETL"]);
@@ -123,6 +124,9 @@ export type UnitEditContext = {
     /** parent dept slug — for a division's public-preview URL
      *  (`/departments/{deptSlug}/divisions/{slug}`). null for dept/center. */
     deptSlug: string | null;
+    /** A student program unit or one of its programs (lib/non-academic-units.ts):
+     *  console-only, its members are students, it has no chair. */
+    studentProgram: boolean;
     /** dept/div carry "ED" | "manual"; a center is always "manual". */
     source: "ED" | "manual";
     /** center only. */
@@ -1202,6 +1206,9 @@ export async function loadUnitEditContext(
       deptCode,
       deptName,
       deptSlug,
+      studentProgram: STUDENT_PROGRAM_DEPT_NAMES.has(
+        (unitType === "department" ? name : unitType === "division" ? deptName : null) ?? "",
+      ),
       source,
       centerType,
       overriddenFields: (Object.keys(overrides) as UnitFieldOverrideName[]).filter(
