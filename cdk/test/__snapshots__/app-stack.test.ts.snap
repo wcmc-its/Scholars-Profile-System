@@ -952,11 +952,11 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "COI_OFFICE_ENABLED",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "COI_OFFICE_ITEM_LEVEL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SCHOLARS_COI_OFFICE_GROUP_CN",

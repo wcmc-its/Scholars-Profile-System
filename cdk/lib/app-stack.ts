@@ -2075,7 +2075,7 @@ export class AppStack extends Stack {
         // ONLY /edit/coi and its sub-views, never the scholar editor or the
         // coi-gap action routes. Same shape as research_security_viewer above.
         //   COI_OFFICE_ENABLED -- master kill switch. ED group created 2026-12-01;
-        //     on in staging, prod after a staging check.
+        //     on in both envs since 2026-12-02.
         //   COI_OFFICE_ITEM_LEVEL -- lets the role see individual suggestions
         //     (company, paper, sentence), not just counts. No leadership
         //     sign-off needed (Paul, 2026-12-01); follows COI_OFFICE_ENABLED.
@@ -2087,8 +2087,8 @@ export class AppStack extends Stack {
         // on every /edit request; a missing group logs coi_office_check_failed
         // reason=group_not_found per request, which trips RoleCheckFailed
         // (observability-stack.ts). The role still fails closed.
-        COI_OFFICE_ENABLED: envConfig.envName === "staging" ? "on" : "off",
-        COI_OFFICE_ITEM_LEVEL: envConfig.envName === "staging" ? "on" : "off",
+        COI_OFFICE_ENABLED: "on", // Prod flipped 2026-12-02 after staging check of PRs 1-7.
+        COI_OFFICE_ITEM_LEVEL: "on", // Prod flipped 2026-12-02.
         SCHOLARS_COI_OFFICE_GROUP_CN: "ITS:Library:Scholars/coi-office-role",
         // POLICY_CITATION_BADGES -- guideline and policy citation badges on
         // profile publication rows, and the "Guidelines and policy" section of
