@@ -1630,6 +1630,8 @@ export function MatchaPanel({
     [concepts, preferences, activePrefs, titleSummary, requester],
   );
 
+  const revised = !grantPath && purposes != null && purposes.available.length > 1;
+
   // The committed request, with the pulled-out terms marked — the mockup's read-only ask quote.
   // `matchedText` (not `description`) so an in-progress textarea edit can't desync the marks.
   const askSegments = useMemo(() => markPaste(matchedText, concepts), [matchedText, concepts]);
@@ -1642,14 +1644,44 @@ export function MatchaPanel({
   // "Show source text" disclosure (Matcha Redesign.dc.html). Extracted so the two cannot drift.
   const askQuote = (
     <>
+      {revised && concepts.length > 0 ? (
+        <div
+          data-slot="matcha-ask-concepts"
+          className="mt-3 flex flex-wrap items-center gap-1.5 text-xs"
+        >
+          <span className="text-muted-foreground">
+            Matcha read {concepts.length} concept{concepts.length === 1 ? "" : "s"}:
+          </span>
+          {concepts.map((c) => (
+            <span
+              key={c.term}
+              className={`rounded-full px-2 py-0.5 ${
+                c.kind === "method"
+                  ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
+                  : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
+              }`}
+            >
+              {c.term}
+              {c.kind === "method" ? " · method" : ""}
+            </span>
+          ))}
+        </div>
+      ) : null}
       {/* The pasted request, read-only, each pulled-out term marked. `break-words` for the
           300-char Outlook SafeLinks URL that carries no break opportunity. D11 — clamped to
           ~4 lines until "Show full text". The marks are facet-blue: the highlights ARE the
           provenance ("what we read"), the one place this console reaches for that accent. */}
       <p
         data-slot="matcha-ask-quote"
+        // Revised card: the whole text in a box that scrolls past about eight lines. Focusable,
+        // so the keyboard can scroll it.
+        {...(revised ? { tabIndex: 0, role: "group", "aria-label": "Request text" } : {})}
         className={`text-muted-foreground mt-3 text-[13px] leading-[1.6] break-words whitespace-pre-wrap ${
-          showFullText ? "" : "line-clamp-4"
+          revised
+            ? "border-border max-h-[13.5em] overflow-y-auto rounded-md border px-3 py-2"
+            : showFullText
+              ? ""
+              : "line-clamp-4"
         }`}
       >
         {askSegments.map((s, i) =>
@@ -1680,17 +1712,24 @@ export function MatchaPanel({
           ),
         )}
       </p>
+      {revised ? (
+        <p className="text-muted-foreground mt-1 text-[11px]">
+          {matchedText.trim().split(/\s+/).length} words
+        </p>
+      ) : null}
       {/* D11 — expand the clamped paste. */}
-      <div className="mt-1.5 flex items-center gap-3.5">
-        <button
-          type="button"
-          onClick={() => setShowFullText((v) => !v)}
-          className="text-xs text-[var(--color-facet-topic-count)] underline-offset-4 hover:underline"
-        >
-          {showFullText ? "Show less" : "Show full text"}
-          <Caret dropdown open={showFullText} className="ml-0.5 inline-block align-[-2px]" />
-        </button>
-      </div>
+      {revised ? null : (
+        <div className="mt-1.5 flex items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => setShowFullText((v) => !v)}
+            className="text-xs text-[var(--color-facet-topic-count)] underline-offset-4 hover:underline"
+          >
+            {showFullText ? "Show less" : "Show full text"}
+            <Caret dropdown open={showFullText} className="ml-0.5 inline-block align-[-2px]" />
+          </button>
+        </div>
+      )}
       {/* Honest lower bound: a concept goes unmarked when the matcher canonicalised it to a
           form not verbatim in the paste — never because it was ignored. Shown only when
           something is actually unmarked; sits at the card foot, ruled off, per the mockup.
@@ -1702,7 +1741,7 @@ export function MatchaPanel({
           pluripotent stem cell models" was unhighlighted; it was not a concept. Whether it
           SHOULD have been is extractor coverage, and is not this sentence's job — but the
           sentence must not imply the highlight is a complete account of the paste. */}
-      {concepts.length > 0 && askMarked < concepts.length ? (
+      {concepts.length > 0 && askMarked < concepts.length && !revised ? (
         <p className="text-muted-foreground border-border mt-3 border-t pt-2.5 text-[11px] leading-[1.5]">
           {askMarked} of {concepts.length} concepts are highlighted — a concept goes unmarked
           when the matcher wrote it in standard terms (an abbreviation expanded, a brand
@@ -1728,7 +1767,6 @@ export function MatchaPanel({
   // Sponsor-path default: full-time faculty only, the people who can take on an industry
   // collaboration. Applied only when the run actually has some (else it would hide every row),
   // and never on Grant Matcha, whose opportunities can target postdocs and trainees.
-  const revised = !grantPath && purposes != null && purposes.available.length > 1;
   const hasFullTimeFaculty = roleFacet.some(([l]) => l === DEFAULT_PERSON_TYPE);
   const roleSelEffective = useMemo<ReadonlySet<string>>(
     () => roleSel ?? (!grantPath && hasFullTimeFaculty ? new Set([DEFAULT_PERSON_TYPE]) : new Set()),
@@ -3311,6 +3349,24 @@ export function MatchaPanel({
                         </label>
                       ))}
                     </div>
+                    {/* The one primary action, beside the purpose it acts under. */}
+                    {briefsOn && briefCanEdit && ranked.length > 0 ? (
+                      <Button
+                        type="button"
+                        variant="apollo"
+                        size="sm"
+                        className="ml-auto"
+                        disabled={briefTargets.length === 0}
+                        onClick={() => enqueueBriefs(briefTargets)}
+                      >
+                        {shortlistRows.length > 0
+                          ? `Draft briefs (${Math.min(
+                              shortlistRows.length,
+                              BRIEF_SHORTLIST_MAX,
+                            )} shortlisted)`
+                          : `Draft briefs (top ${BRIEF_TOP_N})`}
+                      </Button>
+                    ) : null}
                   </div>
                   <p className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
                     <b className="text-foreground font-semibold">{purposeCfg.lead}</b>{" "}
@@ -3974,7 +4030,7 @@ export function MatchaPanel({
                               " · records may have changed"
                             : ""}
                         </span>
-                        {briefCanEdit ? (
+                        {briefCanEdit && !revised ? (
                           <Button
                             type="button"
                             variant="apollo"

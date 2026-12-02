@@ -786,6 +786,14 @@ describe("purpose picker", () => {
       "Keyword mention only",
     );
 
+    // The request card: concept chips, the whole text in a box, and the one primary action.
+    const card = document.querySelector('[data-slot="matcha-ask-card"]')!;
+    expect(card.querySelector('[data-slot="matcha-ask-concepts"]')!.textContent).toMatch(/^Matcha read \d+ concepts?:/);
+    expect(card.querySelector('[data-slot="matcha-ask-quote"]')!.className).toContain("overflow-y-auto");
+    expect(within(card as HTMLElement).queryByRole("button", { name: /Show full text/ })).toBeNull();
+    expect(within(card as HTMLElement).getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
+
     // The revised list rides with the picker: a concept grid, and no weight-proportional meter.
     expect(document.querySelector('[data-slot="matcha-concept-grid"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="matcha-coverage"]')).toBeNull();
