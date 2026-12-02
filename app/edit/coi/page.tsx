@@ -3,13 +3,16 @@
  * `EDIT_DATA_QUALITY_DASHBOARD` is on. Scope is always `{ all: true }`, so
  * there's nothing to resolve via `loadDataQualityScope`.
  *
- * Five tabs (`?tab=`, `lib/edit/coi-office-params.ts`):
+ * Six tabs (`?tab=`, `lib/edit/coi-office-params.ts`):
  *  - Overview: aggregates only (counts by tier, outcome, department, age).
  *  - Suggestions: one row per (scholar, company) with the papers as evidence.
  *  - Scholars: the prominence-sorted roster of pending COI-review counts.
  *  - Companies: one row per company, who discloses it and who is named
  *    without disclosing it.
  *  - Follow-through: ignored, later disclosed and reopened suggestions.
+ *  - Data quality: checks on the WRG disclosures (`coi_activity`). Open to
+ *    every viewer (disclosures are public data); scholar names link to the
+ *    scholar view only for item-level viewers.
  *
  * Suggestions, Companies and Follow-through are ITEM-LEVEL
  * (`COI_ITEM_LEVEL_TABS`): only for `canViewCoiItemLevel` (superuser, or
@@ -31,12 +34,14 @@ import type { ReactNode } from "react";
 import { ConsoleShell } from "@/components/edit/console-shell";
 import { CoiRoster } from "@/components/edit/coi-roster";
 import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
+import { CoiDataQualityView } from "@/components/edit/coi-office/coi-data-quality";
 import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
 import { CoiTabs } from "@/components/edit/coi-office/coi-tabs";
 import { loadCoiOverview, loadCoiSuggestions } from "@/lib/api/coi-office";
 import { loadCoiCompanies } from "@/lib/api/coi-office-companies";
+import { loadCoiDataQuality } from "@/lib/api/coi-office-data-quality";
 import { loadCoiFollowThrough } from "@/lib/api/coi-office-followthrough";
 import { loadDataQualityFacets, loadDataQualityRoster, parseDataQualityParams } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
@@ -46,6 +51,7 @@ import {
   COI_ITEM_LEVEL_TABS,
   COI_TABS,
   parseCoiCompanyParams,
+  parseCoiDataQualityParams,
   parseCoiFollowThroughParams,
   parseCoiSuggestionParams,
   parseCoiTab,
@@ -72,6 +78,8 @@ const TAB_NOTE: Record<Exclude<CoiTab, "scholars">, string> = {
     "One row per company: scholars who disclose it in WRG (Self disclosures, matched by the same rule as the suggestions) beside scholars whose papers name it without a matching disclosure. Students and alumni are not counted.",
   followthrough:
     'What happened after a suggestion surfaced. A "will disclose" response is not counted as follow-through; only a matching disclosure in WRG is. Students and alumni are not counted.',
+  dataquality:
+    "Checks on the disclosures in WRG, so they can be fixed at the source. Students and alumni are not counted.",
 };
 
 export default async function EditCoiPage({
@@ -134,6 +142,16 @@ export default async function EditCoiPage({
       const params = parseCoiFollowThroughParams(raw);
       const data = await loadCoiFollowThrough(db.read, params);
       content = <CoiFollowThroughView params={params} data={data} />;
+    } else if (tab === "dataquality") {
+      const params = parseCoiDataQualityParams(raw);
+      const data = await loadCoiDataQuality(db.read, params);
+      content = (
+        <CoiDataQualityView
+          params={{ pages: { blanktype: data.blanktype.page, lawfirm: data.lawfirm.page } }}
+          data={data}
+          itemLevel={itemLevel}
+        />
+      );
     } else {
       content = <CoiOverviewView overview={await loadCoiOverview(db.read)} itemLevel={itemLevel} />;
     }

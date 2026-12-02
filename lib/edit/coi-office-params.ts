@@ -1,6 +1,6 @@
 /**
  * `/edit/coi` tabs (Overview · Suggestions · Scholars · Companies ·
- * Follow-through) and the company page: URL parameters, href
+ * Follow-through · Data quality) and the company page: URL parameters, href
  * builders and the small pure rules the COI office views share (status
  * precedence, age buckets). The queries live in `lib/api/coi-office.ts`.
  *
@@ -19,6 +19,7 @@ export const COI_TABS = [
   "scholars",
   "companies",
   "followthrough",
+  "dataquality",
 ] as const;
 export type CoiTab = (typeof COI_TABS)[number];
 
@@ -28,6 +29,7 @@ export const COI_TAB_LABEL: Record<CoiTab, string> = {
   scholars: "Scholars",
   companies: "Companies",
   followthrough: "Follow-through",
+  dataquality: "Data quality",
 };
 
 /** Tabs that show individual suggestions: only for `canViewCoiItemLevel`. */
@@ -490,4 +492,51 @@ export function followThroughHref(
     if (pages[l] > 1) p.set(FT_PAGE_PARAM[l], String(pages[l]));
   }
   return `${COI_BASE}?${p.toString()}${list ? `#coi-ft-${list}` : ""}`;
+}
+
+// ---------------------------------------------------------------------------
+// Data quality tab parameters
+// ---------------------------------------------------------------------------
+
+/** The Data quality tab's paged lists (the ungrouped-types list expands in place). */
+export const DATA_QUALITY_LISTS = ["blanktype", "lawfirm"] as const;
+export type DataQualityList = (typeof DATA_QUALITY_LISTS)[number];
+
+export const DATA_QUALITY_PAGE_SIZE = 50;
+
+export type CoiDataQualityParams = {
+  /** 1-based page of each paged list. */
+  pages: Record<DataQualityList, number>;
+};
+
+export const DEFAULT_DATA_QUALITY_PARAMS: CoiDataQualityParams = {
+  pages: { blanktype: 1, lawfirm: 1 },
+};
+
+/** Each list's own page parameter, so paging one keeps the other. */
+const DQ_PAGE_PARAM: Record<DataQualityList, string> = {
+  blanktype: "bp",
+  lawfirm: "lp",
+};
+
+export function parseCoiDataQualityParams(source: Source): CoiDataQualityParams {
+  return {
+    pages: {
+      blanktype: pageNumber(first(source, DQ_PAGE_PARAM.blanktype)),
+      lawfirm: pageNumber(first(source, DQ_PAGE_PARAM.lawfirm)),
+    },
+  };
+}
+
+/** `/edit/coi?tab=dataquality&…`, omitting every default, optionally at one section. */
+export function dataQualityHref(
+  pages: Partial<Record<DataQualityList, number>> = {},
+  section?: DataQualityList | "nogroup",
+): string {
+  const all = { ...DEFAULT_DATA_QUALITY_PARAMS.pages, ...pages };
+  const p = new URLSearchParams({ tab: "dataquality" });
+  for (const l of DATA_QUALITY_LISTS) {
+    if (all[l] > 1) p.set(DQ_PAGE_PARAM[l], String(all[l]));
+  }
+  return `${COI_BASE}?${p.toString()}${section ? `#coi-dq-${section}` : ""}`;
 }
