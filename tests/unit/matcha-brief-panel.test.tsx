@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { MatchaPanel } from "@/components/edit/matcha-panel";
+import { MatchaPanel, conceptMarks, peopleSummary } from "@/components/edit/matcha-panel";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import { NO_LAB_ANGLE, type BriefRecords, type BriefWire } from "@/lib/edit/matcha-brief-types";
 
@@ -755,6 +755,8 @@ describe("purpose picker", () => {
   it("is absent without purposes, and the search request is unchanged", async () => {
     const { calls } = stub({ candidates: pool(3), saved: [brief("p1")] });
     await searchWith();
+    expect(document.querySelector('[data-slot="matcha-concept-grid"]')).toBeNull();
+    expect(document.querySelector('[data-slot="matcha-coverage"]')).not.toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(searchPost(calls).body).not.toHaveProperty("purpose");
     expect(tiers().length).toBeGreaterThan(0);
@@ -775,6 +777,10 @@ describe("purpose picker", () => {
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
 
+    // The revised list rides with the picker: a concept grid, and no weight-proportional meter.
+    expect(document.querySelector('[data-slot="matcha-concept-grid"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="matcha-coverage"]')).toBeNull();
+
     fireEvent.click(screen.getByRole("radio", { name: "General expertise" }));
     expect(tiers()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
@@ -787,5 +793,48 @@ describe("purpose picker", () => {
         purpose: "general",
       }),
     );
+  });
+});
+
+describe("revised list helpers", () => {
+  const concept = (term: string, centrality: number): MatchaConcept =>
+    ({ term, kind: "concept", members: [term], centrality, weightFactor: 1 }) as MatchaConcept;
+  const ev = (term: string, strength: "tagged" | "mention") => ({
+    term,
+    evidence: { kind: "publications", strength, text: "", count: 1 },
+    pubCount: 1,
+    keyPaper: { descriptorUis: [], contentQuery: term },
+  });
+
+  it("marks a concept by how the person matched it, heaviest concept first", () => {
+    const person = {
+      ...pool(1)[0],
+      contributions: [
+        { term: "A", rank: 1 },
+        { term: "B", rank: 2 },
+        { term: "C", rank: 3 },
+      ],
+      searchEvidence: [ev("A", "tagged"), ev("B", "mention")],
+    } as MatchaCandidate;
+    const marks = conceptMarks(person, [
+      concept("D", 0.4),
+      concept("A", 0.9),
+      concept("B", 0.8),
+      concept("C", 0.7),
+      concept("Muted", 0),
+    ]);
+    expect(marks.map((m) => [m.concept.term, m.mark])).toEqual([
+      ["A", "records"],
+      ["B", "keyword"], // free-text hit only
+      ["C", "keyword"], // ranked under it, no evidence shipped
+      ["D", "none"],
+    ]);
+  });
+
+  it("writes one count line", () => {
+    expect(peopleSummary(87, 87, true)).toBe("87 full-time faculty");
+    expect(peopleSummary(24, 87, true)).toBe("24 shown of 87 full-time faculty");
+    expect(peopleSummary(1, 1, false)).toBe("1 person");
+    expect(peopleSummary(90, 167, false)).toBe("90 shown of 167 people");
   });
 });
