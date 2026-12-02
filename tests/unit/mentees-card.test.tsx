@@ -86,7 +86,7 @@ describe("MenteesCard — suppressible mentees", () => {
   it("shows a stored current position, and an Add button on a row without one", () => {
     renderCard(MENTEES, "self", { m1: "Assistant Professor, Example University" });
     expect(screen.getByTestId("mentee-position-self01:m1").textContent).toContain(
-      "Now: Assistant Professor, Example University",
+      "Went on to: Assistant Professor, Example University",
     );
     expect(screen.getByTestId("mentee-position-self01:m1-edit").textContent).toBe("Edit");
     expect(screen.getByTestId("mentee-position-self01:m2-edit").textContent).toBe(
@@ -121,7 +121,7 @@ describe("MenteesCard — suppressible mentees", () => {
     });
     await waitFor(() =>
       expect(screen.getByTestId("mentee-position-self01:m1").textContent).toContain(
-        "Now: Group Leader, Example Institute",
+        "Went on to: Group Leader, Example Institute",
       ),
     );
   });

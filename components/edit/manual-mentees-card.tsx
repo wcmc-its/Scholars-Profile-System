@@ -436,12 +436,12 @@ export function MenteeForm({
   );
 }
 
-/** A listed row's muted meta line: program · year · Now: current position. */
+/** A listed row's muted meta line: program · year · Went on to: current position. */
 function metaLine(row: ManualMentee): string {
   return [
     row.programLabel,
     row.year ? String(row.year) : null,
-    row.currentPosition ? `Now: ${row.currentPosition}` : null,
+    row.currentPosition ? `Went on to: ${row.currentPosition}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

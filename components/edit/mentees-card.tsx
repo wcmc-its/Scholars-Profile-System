@@ -146,7 +146,7 @@ function CurrentPosition({
         className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-sm"
         data-testid={testId}
       >
-        {value ? <span>Now: {value}</span> : null}
+        {value ? <span>Went on to: {value}</span> : null}
         <Button
           type="button"
           variant="ghost"

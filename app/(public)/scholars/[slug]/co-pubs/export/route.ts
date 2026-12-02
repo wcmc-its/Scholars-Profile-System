@@ -222,7 +222,7 @@ async function renderDocx(opts: {
         const subProgramLabel =
           menteeProgramLabel(e.mentee.programName, e.mentee.programType) ??
           "Other mentee";
-        const nowSeg = e.mentee.currentPosition ? ` · Now: ${e.mentee.currentPosition}` : "";
+        const nowSeg = e.mentee.currentPosition ? ` · Went on to: ${e.mentee.currentPosition}` : "";
         bodyChildren.push(
           new Paragraph({
             children: [

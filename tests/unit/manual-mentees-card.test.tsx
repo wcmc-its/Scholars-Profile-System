@@ -144,7 +144,7 @@ describe("ManualMenteesCard", () => {
     ]);
     await waitFor(() =>
       expect(screen.getByTestId("manual-mentee-0").textContent).toContain(
-        "Now: Assistant Professor, Example University",
+        "Went on to: Assistant Professor, Example University",
       ),
     );
   });
@@ -152,7 +152,7 @@ describe("ManualMenteesCard", () => {
   it("prefills the stored current position on Edit and keeps it through a save", async () => {
     const fetchMock = mockPost();
     renderCard([{ name: "Rowan Ellis", year: 2019, currentPosition: "Staff Scientist" }]);
-    expect(screen.getByTestId("manual-mentee-0").textContent).toContain("2019 · Now: Staff Scientist");
+    expect(screen.getByTestId("manual-mentee-0").textContent).toContain("2019 · Went on to: Staff Scientist");
 
     fireEvent.click(screen.getByTestId("manual-mentee-edit-0"));
     expect((screen.getByTestId("manual-mentee-position-edit-0") as HTMLInputElement).value).toBe(
