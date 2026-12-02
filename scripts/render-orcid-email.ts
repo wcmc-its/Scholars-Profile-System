@@ -35,7 +35,7 @@ for (const [name, invite] of Object.entries(samples)) {
   const html = renderHtml(content);
   const text = renderText(content);
   const raw = buildRawMessage(
-    { to: "jane.example@med.cornell.edu", subject, text, html, inlineImages: inlineImagesFor(html), fromName: "Scholars" },
+    { to: "jane.example@med.cornell.edu", subject, text, html, inlineImages: inlineImagesFor(html), fromName: "WCM Scholars" },
     "no-reply@scholars-mail.weill.cornell.edu",
   );
   // Browser preview: a browser cannot resolve `cid:`, so inline the logos as data URIs here only.
