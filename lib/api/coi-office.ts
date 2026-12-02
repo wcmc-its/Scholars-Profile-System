@@ -402,16 +402,68 @@ export async function loadCoiSuggestions(
   pageSize: number = SUGGESTIONS_PAGE_SIZE,
 ): Promise<CoiSuggestionsResult> {
   const where = suggestionWhereSql(params, now);
-  const [countRows] = await client.$queryRaw<{ n: unknown }[]>(Prisma.sql`
-    SELECT COUNT(*) AS n FROM (
-      SELECT 1 ${FROM_SQL} ${where} GROUP BY c.cwid, ${COMPANY_KEY_SQL}
-    ) t`);
-  const total = num(countRows?.n);
+  const total = await countSuggestionGroups(client, where);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(params.page, totalPages);
   if (total === 0) return { groups: [], total, page, totalPages };
 
-  const keys = await client.$queryRaw<GroupedRow[]>(Prisma.sql`
+  const keys = await readSuggestionKeys(client, where, params, {
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  });
+  if (keys.length === 0) return { groups: [], total, page, totalPages };
+  const groups = await groupsForKeys(client, where, keys, now);
+  return { groups, total, page, totalPages };
+}
+
+/** Keys per evidence read in {@link loadAllCoiSuggestions}. */
+export const SUGGESTION_EXPORT_BATCH = 500;
+
+/**
+ * Every Suggestions row under the filters, in the page's order (the export).
+ * Refuses rather than truncates: over `maxRows` (scholar, company) rows, it
+ * returns the count and no groups, having read nothing else. Otherwise one
+ * read for all the keys, then the evidence in batches of
+ * `SUGGESTION_EXPORT_BATCH` keys, one batch after another.
+ */
+export async function loadAllCoiSuggestions(
+  client: CoiOfficeClient,
+  params: Omit<CoiSuggestionParams, "page">,
+  maxRows: number,
+  now: Date = new Date(),
+): Promise<{ total: number; groups: CoiSuggestionGroup[] | null }> {
+  const where = suggestionWhereSql(params, now);
+  const total = await countSuggestionGroups(client, where);
+  if (total > maxRows) return { total, groups: null };
+  if (total === 0) return { total, groups: [] };
+  const keys = await readSuggestionKeys(client, where, params, null);
+  const groups: CoiSuggestionGroup[] = [];
+  for (let i = 0; i < keys.length; i += SUGGESTION_EXPORT_BATCH) {
+    groups.push(
+      ...(await groupsForKeys(client, where, keys.slice(i, i + SUGGESTION_EXPORT_BATCH), now)),
+    );
+  }
+  return { total, groups };
+}
+
+/** (scholar, company) rows under `where`. */
+async function countSuggestionGroups(client: CoiOfficeClient, where: Prisma.Sql): Promise<number> {
+  const [countRows] = await client.$queryRaw<{ n: unknown }[]>(Prisma.sql`
+    SELECT COUNT(*) AS n FROM (
+      SELECT 1 ${FROM_SQL} ${where} GROUP BY c.cwid, ${COMPANY_KEY_SQL}
+    ) t`);
+  return num(countRows?.n);
+}
+
+/** The (scholar, company) keys under `where`, grouped and sorted in the
+ *  database; one page of them, or all when `window` is null. */
+async function readSuggestionKeys(
+  client: CoiOfficeClient,
+  where: Prisma.Sql,
+  params: Pick<CoiSuggestionParams, "sort" | "dir">,
+  window: { limit: number; offset: number } | null,
+): Promise<GroupedRow[]> {
+  return client.$queryRaw<GroupedRow[]>(Prisma.sql`
     SELECT g.* FROM (
       SELECT c.cwid AS cwid,
         ${COMPANY_KEY_SQL} AS companyKey,
@@ -431,9 +483,20 @@ export async function loadCoiSuggestions(
       GROUP BY c.cwid, ${COMPANY_KEY_SQL}
     ) g
     ${suggestionOrderSql(params.sort, params.dir)}
-    LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
-  if (keys.length === 0) return { groups: [], total, page, totalPages };
+    ${window ? Prisma.sql`LIMIT ${window.limit} OFFSET ${window.offset}` : Prisma.empty}`);
+}
 
+/**
+ * The rows for `keys`, in `keys` order: which of their scholars have a
+ * disclosure on file, and their papers (same filters, matched to the keys in
+ * SQL), folded into rows.
+ */
+async function groupsForKeys(
+  client: CoiOfficeClient,
+  where: Prisma.Sql,
+  keys: readonly GroupedRow[],
+  now: Date,
+): Promise<CoiSuggestionGroup[]> {
   const cwids = [...new Set(keys.map((k) => k.cwid))];
   // Bound parameters are coercible, so each `=` uses the column collation.
   const matches = keys.map(
@@ -483,7 +546,7 @@ export async function loadCoiSuggestions(
       (at.get(`${a.cwid}\u0000${a.companyKey}`) ?? 0) -
       (at.get(`${b.cwid}\u0000${b.companyKey}`) ?? 0),
   );
-  return { groups, total, page, totalPages };
+  return groups;
 }
 
 export function toEvidenceRow(r: Record<string, unknown>): CoiEvidenceRow {

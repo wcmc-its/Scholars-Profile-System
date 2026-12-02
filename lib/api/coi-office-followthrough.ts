@@ -158,12 +158,16 @@ export function toFollowThroughRow(
 /**
  * All three lists: per list a count (pairs, papers) and one page of pairs,
  * then one read of which page scholars have any disclosure on file.
+ *
+ * `maxTotal` (the export): a list with more pairs than this keeps its count
+ * but reads no rows, so the caller can refuse it without reading them.
  */
 export async function loadCoiFollowThrough(
   client: CoiOfficeClient,
   params: CoiFollowThroughParams,
   now: Date = new Date(),
   pageSize: number = FOLLOW_THROUGH_PAGE_SIZE,
+  maxTotal: number = Number.POSITIVE_INFINITY,
 ): Promise<CoiFollowThrough> {
   const sections = await Promise.all(
     FOLLOW_THROUGH_LISTS.map(async (list) => {
@@ -179,7 +183,7 @@ export async function loadCoiFollowThrough(
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
       const page = Math.min(params.pages[list], totalPages);
       const rows =
-        total === 0
+        total === 0 || total > maxTotal
           ? []
           : await client.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         SELECT g.* FROM (

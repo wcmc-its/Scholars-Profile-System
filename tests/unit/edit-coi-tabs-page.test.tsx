@@ -60,6 +60,7 @@ import EditCoiPage from "@/app/edit/coi/page";
 import { CoiRoster } from "@/components/edit/coi-roster";
 import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
 import { CoiDataQualityView } from "@/components/edit/coi-office/coi-data-quality";
+import { CoiExportLink } from "@/components/edit/coi-office/coi-export-link";
 import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
@@ -328,5 +329,70 @@ describe("Companies and Follow-through — refused unless canViewCoiItemLevel", 
     expect(ft.content.type).toBe(CoiFollowThroughView);
     const [, fp] = h.followThrough.mock.calls[0];
     expect(fp).toMatchObject({ days: 90, pages: { ignored: 2, disclosed: 1, reopened: 1 } });
+  });
+});
+
+describe("Export to Excel link — only for viewers who pass the export gate", () => {
+  /** The `CoiExportLink` element's `href` (null = no link rendered). */
+  function exportHref(result: unknown): string | null {
+    const body = asEl(asEl(result).props.children);
+    const link = (body.props.children as unknown[]).map(asEl).find((k) => k.type === CoiExportLink);
+    expect(link).toBeDefined();
+    return link!.props.href as string | null;
+  }
+
+  it.each([
+    ["an observer", OBSERVER, false],
+    ["a content editor", CONTENT_EDITOR, false],
+    ["an ad hoc dash:coi grantee", GRANTEE, true],
+  ])("%s sees Data quality but no export link", async (_l, session, granted) => {
+    h.session.mockResolvedValue(session);
+    h.registry.mockResolvedValue(granted);
+    h.itemLevelFlag.mockReturnValue(true);
+    expect(exportHref(await EditCoiPage({ searchParams: sp({ tab: "dataquality" }) }))).toBeNull();
+  });
+
+  it("coi_office gets the Data quality link even with item level off", async () => {
+    h.session.mockResolvedValue(COI_OFFICE);
+    expect(
+      exportHref(await EditCoiPage({ searchParams: sp({ tab: "dataquality", lp: "2" }) })),
+    ).toBe("/edit/coi/export?tab=dataquality");
+  });
+
+  it("no link on the Overview", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    expect(exportHref(await EditCoiPage({ searchParams: sp() }))).toBeNull();
+  });
+
+  it("Suggestions: the link carries the current filters, not the page", async () => {
+    h.session.mockResolvedValue(COI_OFFICE);
+    h.itemLevelFlag.mockReturnValue(true);
+    const href = exportHref(
+      await EditCoiPage({
+        searchParams: sp({
+          tab: "suggestions",
+          tier: "Medium",
+          company: "ex",
+          page: "3",
+          students: "1",
+        }),
+      }),
+    );
+    // Students dropped for a non-superuser, as on the page.
+    expect(href).toBe("/edit/coi/export?tab=suggestions&tier=Medium&company=ex");
+  });
+
+  it("Companies and Follow-through carry theirs", async () => {
+    h.session.mockResolvedValue(SUPERUSER);
+    expect(
+      exportHref(
+        await EditCoiPage({ searchParams: sp({ tab: "companies", q: "ex", undisclosed: "1" }) }),
+      ),
+    ).toBe("/edit/coi/export?tab=companies&q=ex&undisclosed=1");
+    expect(
+      exportHref(
+        await EditCoiPage({ searchParams: sp({ tab: "followthrough", days: "30", ip: "2" }) }),
+      ),
+    ).toBe("/edit/coi/export?tab=followthrough&days=30");
   });
 });

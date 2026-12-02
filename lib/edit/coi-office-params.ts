@@ -291,6 +291,28 @@ export function scholarsHref(extra: Record<string, string> = {}): string {
   return `${COI_BASE}?${p.toString()}`;
 }
 
+/**
+ * The most rows any one sheet of a `/edit/coi` Excel export may hold. Over it
+ * the export is refused with a message, never truncated.
+ */
+export const COI_EXPORT_MAX_ROWS = 20_000;
+
+/** Paging parameters of every tab: an export is every row, so it drops them. */
+const PAGE_PARAMS = ["page", "ip", "dp", "rp", "bp", "lp"] as const;
+
+/**
+ * The Excel export (`/edit/coi/export`) of a tab URL built by one of the href
+ * builders here: the same tab and filters, no paging, no `#fragment`.
+ */
+export function coiExportHref(tabUrl: string): string {
+  const [path, query = ""] = tabUrl.split("#")[0].split("?");
+  if (path !== COI_BASE) throw new Error(`not a ${COI_BASE} URL: ${tabUrl}`);
+  const p = new URLSearchParams(query);
+  for (const k of PAGE_PARAMS) p.delete(k);
+  const qs = p.toString();
+  return `${COI_BASE}/export${qs ? `?${qs}` : ""}`;
+}
+
 export function tabHref(tab: CoiTab): string {
   return tab === "overview" ? COI_BASE : `${COI_BASE}?tab=${tab}`;
 }
