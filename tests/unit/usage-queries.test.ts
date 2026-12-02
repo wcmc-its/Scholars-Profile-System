@@ -111,6 +111,11 @@ describe("untagged exact Try-chip terms are not typed searches", () => {
     }
   });
 
+  it("also excludes a chip's '&' spelled 'and' (scraper variant)", () => {
+    expect(q.searchTerms).toContain("'wearable devices and sensors'");
+    expect(q.searchTotals).toContain("'wearable devices and sensors'");
+  });
+
   it("leaves tagged suggestion clicks alone", () => {
     expect(q.suggestedSearchTerms).not.toContain("NOT IN");
   });
