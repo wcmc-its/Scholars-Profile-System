@@ -16,6 +16,8 @@ export type Candidate = {
   preferredName: string;
   email: string;
   orcid: string | null;
+  /** With no iD on file: the one the Identifiers & profiles card offers, if any. */
+  suggestedOrcid: string | null;
   slug: string;
   createdAt: Date;
 };

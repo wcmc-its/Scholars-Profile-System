@@ -69,6 +69,19 @@ describe("orcidInviteEmail", () => {
     expect(content.cta?.url).toBe(invite.connectUrl);
   });
 
+  it("names the button the page shows in each state", () => {
+    const text = (extra: object) => renderText(orcidInviteEmail({ ...invite, ...extra }).content);
+    expect(text({})).toContain("select Sign in to ORCID to verify,");
+    expect(text({ orcid: null })).toContain("select Connect your ORCID iD,");
+    const suggested = orcidInviteEmail({ ...invite, orcid: null, suggestedOrcid: "0000-0001-5109-3700" });
+    expect(suggested.subject).toBe("Is this your ORCID iD? Confirm it in WCM Scholars");
+    const t = renderText(suggested.content);
+    expect(t).toContain("We think this may be your ORCID iD: 0000-0001-5109-3700 (https://orcid.org/0000-0001-5109-3700)");
+    expect(t).toContain("select Sign in to ORCID to confirm,");
+    expect(t).toContain("Select Not me");
+    expect(t).not.toContain("doesn't have an ORCID iD for you");
+  });
+
   it("asks to connect when there is no iD, and points to registration", () => {
     const { subject, content } = orcidInviteEmail({ ...invite, orcid: null });
     expect(subject).toBe("Connect your ORCID iD to WCM Scholars");

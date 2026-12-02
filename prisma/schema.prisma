@@ -5713,7 +5713,7 @@ model OrcidCampaignSend {
   id           Int      @id @default(autoincrement())
   cwid         String   @db.VarChar(32)
   kind         String   @db.VarChar(16) // 'invite' | 'reminder'
-  variant      String   @db.VarChar(16) // 'confirm' (an iD was on file) | 'connect'
+  variant      String   @db.VarChar(16) // 'confirm' (an iD was on file) | 'suggested' (one was offered) | 'connect'
   sentAt       DateTime @default(now()) @map("sent_at")
   sesMessageId String   @map("ses_message_id") @db.VarChar(128)
 

@@ -23,6 +23,7 @@ const base = {
 const samples: Record<string, OrcidInvite> = {
   "confirm-invite": { ...base, orcid: "0000-0002-1825-0097", kind: "invite" },
   "connect-invite": { ...base, orcid: null, kind: "invite" },
+  "suggested-invite": { ...base, orcid: null, suggestedOrcid: "0000-0001-5109-3700", kind: "invite" },
   "confirm-new-arrival": { ...base, orcid: "0000-0002-1825-0097", kind: "invite", newArrival: true },
   "confirm-reminder": { ...base, orcid: "0000-0002-1825-0097", kind: "reminder" },
   "connect-no-profile": { ...base, orcid: null, kind: "invite", profileUrl: undefined },
