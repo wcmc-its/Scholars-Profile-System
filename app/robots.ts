@@ -18,7 +18,9 @@ export default function robots(): MetadataRoute.Robots {
       // /search: facet combinations are unbounded, uncacheable URLs, each an
       // OpenSearch query. Crawlers walking them took prod down 2026-11-12.
       // Profiles reach crawlers via the sitemap, not search results.
-      disallow: ["/api/", "/admin/", "/search"],
+      // /scholars/by-pmid/: a redirect per PMID to a profile; crawlers walking
+      // thousands of them (DotBot et al.) drove the prod p99 alarm 2026-12-01.
+      disallow: ["/api/", "/admin/", "/search", "/scholars/by-pmid/"],
     },
     sitemap: `${base}/sitemap.xml`,
   };
