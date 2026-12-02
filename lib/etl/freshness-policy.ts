@@ -556,10 +556,9 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
   // already in the ledger as `complete`, so this starts green.
   "ReciterAI-tools": { cadence: "weekly-mirrored", liveStatuses: ["success", "skipped"] },
   // ReciterAI `pipeline_area_signals` (STAGE#area_signals#GLOBAL), daily after
-  // the SPS nightly, so mirrored the following night like its siblings. Acked
-  // because the producer is not deployed yet (ReciterAI build plan R2/R3,
-  // 2026-10-14): until its first run there is no row and this would read
-  // never-ran. Remove the ack once the first run is mirrored.
+  // the SPS nightly (09:00 UTC), so mirrored the following night like its
+  // siblings. No ack: it has run daily since 2026-10-14.
+  "ReciterAI-area-signals": { cadence: "nightly-mirrored" },
   // The ReCiter-side cluster jobs, mirrored from `reciterdb.job_run` by
   // etl/reciter (job-run-mapper.ts). `-mirrored` because we sample them once a
   // night: the 14:30 UTC nightly is ~11.5 h old when our 07:00 run copies it.
@@ -604,14 +603,6 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
       until: "2026-12-10",
       reason:
         "reciterdb job_run ledger is new: the monthly Cornell sync next runs on 2026-12-08; remove once that run is mirrored",
-    },
-  },
-  "ReciterAI-area-signals": {
-    cadence: "nightly-mirrored",
-    ack: {
-      until: "2026-11-30",
-      reason:
-        "ReciterAI pipeline_area_signals not deployed yet (area-signals build plan R2/R3); remove once STAGE#area_signals rows are mirrored",
     },
   },
 };
