@@ -3099,6 +3099,49 @@ export function MatchaPanel({
               ) : (
                 askQuote
               )}
+
+              {/* Purpose sits with the request: request plus purpose is one search. Radios, so
+                  the arrow keys move between segments. One purpose means no control. */}
+              {!grantPath && purposes && purposes.available.length > 1 ? (
+                <fieldset
+                  data-slot="matcha-purpose"
+                  className="border-apollo-border mt-4 border-t pt-3"
+                >
+                  <legend className="sr-only">Purpose</legend>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span aria-hidden="true" className="text-[13px] font-semibold">
+                      Purpose
+                    </span>
+                    <div className="border-border inline-flex rounded-md border p-0.5 text-sm">
+                      {purposes.available.map((p) => (
+                        <label key={p} className="cursor-pointer">
+                          <input
+                            type="radio"
+                            name="matcha-purpose"
+                            value={p}
+                            checked={purpose === p}
+                            onChange={() => switchPurpose(p)}
+                            className="peer sr-only"
+                          />
+                          <span className="block rounded px-3 py-1 transition-colors peer-checked:bg-[var(--color-accent-slate)] peer-checked:font-medium peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent-slate)] peer-focus-visible:ring-offset-1">
+                            {MATCHA_PURPOSES[p].label}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
+                    <b className="text-foreground font-semibold">{purposeCfg.lead}</b>{" "}
+                    {purposeCfg.blurb} Same order under every purpose.
+                    {purposeCfg.outputs ? null : (
+                      <span data-slot="matcha-purpose-outputs">
+                        {" "}
+                        Results stay on screen under this purpose.
+                      </span>
+                    )}
+                  </p>
+                </fieldset>
+              ) : null}
             </section>
           </div>
       ) : (
@@ -3289,29 +3332,6 @@ export function MatchaPanel({
                   hairline between whichever groups actually render (adjacent-sibling, so a hidden
                   group leaves no orphan rule). `p-1.5` is the mockup's 6px rail inset. */}
               <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80">
-                {!grantPath && purposes && purposes.available.length > 1 ? (
-                  <fieldset data-slot="matcha-purpose" className="p-3">
-                    <legend className="text-base font-semibold">Purpose</legend>
-                    <div className="mt-1.5 flex flex-col gap-1">
-                      {purposes.available.map((p) => (
-                        <label key={p} className="flex items-center gap-2 text-sm">
-                          <input
-                            type="radio"
-                            name="matcha-purpose"
-                            value={p}
-                            checked={purpose === p}
-                            onChange={() => switchPurpose(p)}
-                            className="accent-[var(--color-accent-slate)]"
-                          />
-                          {MATCHA_PURPOSES[p].label}
-                        </label>
-                      ))}
-                    </div>
-                    <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
-                      {purposeCfg.blurb} The order of results is the same for every purpose.
-                    </p>
-                  </fieldset>
-                ) : null}
                 {conceptPanels.concept.length > 0 ? (
                   <ConceptRail
                     title="Concepts"
@@ -3778,6 +3798,7 @@ export function MatchaPanel({
                         ) : null}
                       </div>
                     ) : null}
+                    {purposeCfg.outputs ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -3790,6 +3811,7 @@ export function MatchaPanel({
                         ? `Export all (${filtered.length})`
                         : `Export (${filtered.length})`}
                     </Button>
+                    ) : null}
                     {exportState === "error" ? (
                       <span role="alert" className="text-destructive text-xs">
                         Export failed. Try again.
@@ -3809,7 +3831,7 @@ export function MatchaPanel({
                       </Button>
                     ) : null}
                     {/* Matcha Phase 4 — the printable report. Same flag as the briefs. */}
-                    {briefsOn ? (
+                    {briefsOn && purposeCfg.outputs ? (
                       reportCwids.length > 0 ? (
                         <Button type="button" variant="outline" size="sm" onClick={openReport}>
                           <FileText className="size-3.5" />
@@ -3828,7 +3850,7 @@ export function MatchaPanel({
                       )
                     ) : null}
                     {/* Matcha contact — drafters only; the ticked rows are the recipients. */}
-                    {contactOn ? (
+                    {contactOn && purposeCfg.outputs ? (
                       shortlistRows.length > CONTACT_MAX ? (
                         <HoverTooltip
                           wide
@@ -3854,7 +3876,7 @@ export function MatchaPanel({
                       )
                     ) : null}
                     {/* Matcha targeted messages — same audience and cap as the Bcc action. */}
-                    {contactOn ? (
+                    {contactOn && purposeCfg.outputs ? (
                       shortlistRows.length > CONTACT_MAX ? (
                         <HoverTooltip
                           wide
@@ -4056,7 +4078,7 @@ export function MatchaPanel({
                     the surface cannot keep, and this console has shipped enough inert controls.
                     The count is `shortlistRows`, not `shortlist.size`, so it counts what Export
                     will actually write rather than what the Set remembers. */}
-                {shortlistRows.length > 0 ? (
+                {shortlistRows.length > 0 && purposeCfg.outputs ? (
                   <div
                     data-slot="matcha-shortlist"
                     className="border-apollo-border bg-apollo-surface-2 mb-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
@@ -5512,7 +5534,7 @@ function ResearcherRow({
           {/* Grant Matcha — the eligibility pill sits INLINE beside the fit tier (mockup §9). */}
           {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
           <ResearcherTypePill measures={candidate.measures} />
-          {brief?.onEmail ? (
+          {brief?.onEmail && purposeCfg.outputs ? (
             <EmailPersonButton onEmail={brief.onEmail} />
           ) : (
             <ContactButton cwid={candidate.cwid} />

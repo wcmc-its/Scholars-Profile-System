@@ -15,8 +15,13 @@ export type MatchaPurpose = "industry" | "general";
 
 export type MatchaPurposeConfig = {
   label: string;
-  /** One line under the picker: what this purpose is for and what it shows. */
+  /** Who the purpose is for: the bold lead-in of the line under the picker. */
+  lead: string;
+  /** The rest of that line: who is shown and how they are described. */
   blurb: string;
+  /** Offer the outputs that leave the page (export, report, email). False keeps results on
+   *  screen, and the page says so. */
+  outputs: boolean;
   /** Start with only laboratory researchers shown (changeable in the filters). */
   defaultLaboratoryOnly: boolean;
   /** Show the fit label ("Strong fit") and fold weak fits under a divider. */
@@ -34,8 +39,9 @@ export type MatchaPurposeConfig = {
 export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
   industry: {
     label: "Industry research partnership",
-    blurb:
-      "For a company's research interests. Shows laboratory researchers and writes a bench partnership angle.",
+    lead: "For a company's research interests.",
+    blurb: "Shows laboratory researchers, adds a fit label and writes a bench partnership angle.",
+    outputs: true,
     defaultLaboratoryOnly: true,
     showFit: true,
     allTypeLabels: true,
@@ -44,8 +50,9 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
   },
   general: {
     label: "General expertise",
-    blurb:
-      "For finding collaborators or who works on a topic. Shows all full-time faculty with a neutral summary.",
+    lead: "For finding who works on a topic.",
+    blurb: "Shows all full-time faculty, described neutrally, with no fit label.",
+    outputs: false,
     defaultLaboratoryOnly: false,
     showFit: false,
     allTypeLabels: false,
