@@ -63,6 +63,11 @@ import {
 } from "@/lib/api/matcha-contract";
 import { deriveGrantSignals } from "@/lib/api/match-researchers";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
+import {
+  evidenceCountFields,
+  loadOnTopicEvidenceCounts,
+  onTopicDescriptorUnion,
+} from "@/lib/api/matcha-evidence-counts";
 import { isResearchMatchEvidence } from "@/lib/api/result-evidence";
 import { searchPeople, type PeopleHit } from "@/lib/api/search";
 import { meshMatchTier } from "@/lib/search";
@@ -962,7 +967,9 @@ export async function rankResearchersForDescriptionSpine(
   // `researcherType` (every path) and `esiEligible` (grant-matcha path only), off ONE read.
   // Grants are UNFILTERED by source: a prior-institution RePORTER award still makes someone
   // research-active, and still forfeits ESI (see `loadEsiEligibilityByCwid`).
-  const [grouped, measureRows, hideFundingRows] = await Promise.all([
+  // The row's on-topic evidence counts ride the same parallel read. Read-only: they are computed
+  // over the already-fused pool and never touch the order (see `matcha-evidence-counts.ts`).
+  const [grouped, measureRows, hideFundingRows, onTopicCounts] = await Promise.all([
     db.read.scholarTechnology.groupBy({
       by: ["cwid"],
       where: { cwid: { in: cwids } },
@@ -996,6 +1003,10 @@ export async function rankResearchersForDescriptionSpine(
       where: { entityType: "scholar", fieldName: "hideFunding", value: "true", entityId: { in: cwids } },
       select: { entityId: true },
     }),
+    loadOnTopicEvidenceCounts(
+      onTopicDescriptorUnion(clusters.map((c) => c.descendantUis)),
+      cwids,
+    ),
   ]);
   // A suppressed grant is a curator's "not this person's", so it must not make them
   // research-active. Same suppression set the profile's Funding list applies.
@@ -1005,6 +1016,8 @@ export async function rankResearchersForDescriptionSpine(
     db.read,
   );
   const hideFunding = new Set(hideFundingRows.map((r) => r.entityId));
+  // A scholar who hides their Funding section gets no grant count either.
+  for (const cwid of hideFunding) onTopicCounts.grants?.delete(cwid);
   const techByCwid = new Map(grouped.map((g) => [g.cwid, g._count._all]));
   const now = new Date();
   const measuresByCwid = new Map(
@@ -1102,6 +1115,14 @@ export async function rankResearchersForDescriptionSpine(
       .slice(0, MAX_EVIDENCE_CONCEPTS)
       .map(({ ev }) => ev);
 
+    // Each contribution says how it matched, so the list can mark every concept and not only
+    // the few whose evidence blocks ship.
+    const contributions = f.contributions.map((c) => {
+      const ev = evidenceByTermCwid.get(evidenceKey(c.term, f.cwid));
+      const match = ev ? evidenceProvenance(ev.evidence) : null;
+      return match ? { ...c, match } : c;
+    });
+
     return {
       cwid: f.cwid,
       name: hit?.preferredName ?? f.cwid,
@@ -1109,13 +1130,7 @@ export async function rankResearchersForDescriptionSpine(
       title: hit?.primaryTitle ?? null,
       department: hit?.primaryDepartment ?? null,
       fusedScore: f.score,
-      // Each contribution says how it matched, so the list can mark every concept and not only
-      // the few whose evidence blocks ship.
-      contributions: f.contributions.map((c) => {
-        const ev = evidenceByTermCwid.get(evidenceKey(c.term, f.cwid));
-        const match = ev ? evidenceProvenance(ev.evidence) : null;
-        return match ? { ...c, match } : c;
-      }),
+      contributions,
       technologyCount: techByCwid.get(f.cwid) ?? 0,
       identityImageEndpoint: identityImageEndpoint(f.cwid),
       measures: measuresByCwid.get(f.cwid),
@@ -1127,6 +1142,7 @@ export async function rankResearchersForDescriptionSpine(
       // a different fact from a scholar sorting under the first token of `name`.
       lastNameSort: hit?.lastNameSort ?? null,
       ...(searchEvidence.length > 0 ? { searchEvidence } : {}),
+      ...evidenceCountFields(f.cwid, onTopicCounts, contributions),
     };
   });
   return { concepts, candidates, titleSummary, requester, culled, ...degraded };
