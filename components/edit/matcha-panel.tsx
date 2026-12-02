@@ -6024,7 +6024,10 @@ function ResearcherRow({
         {/* Gaps at the foot of the card (mockup): the sponsor asks this scholar answers with
             nothing. A single muted line, not a per-concept row — it is the last thing read, and it
             is context for the evidence above it, not a headline. */}
-        {gaps.length > 0 ? (
+        {revised && brief?.records && brief.state.kind !== "drafting" ? (
+          <ScholarsRecords records={brief.records} />
+        ) : null}
+        {gaps.length > 0 && !revised ? (
           <div
             data-slot="matcha-gaps"
             className="border-border mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t pt-2.5"
@@ -6402,7 +6405,10 @@ function BriefRecordsBlock({
   records,
   dataSourceNames = [],
   pills = [],
+  bare = false,
 }: {
+  /** Inside `ScholarsRecords`, which draws the rule and the label itself. */
+  bare?: boolean;
   records: BriefRecords | undefined;
   /** The brief's `dataSources`: when non-empty, the methods list splits into two groups. */
   dataSourceNames?: readonly string[];
@@ -6442,12 +6448,14 @@ function BriefRecordsBlock({
   return (
     <div
       data-slot="matcha-brief-records"
-      className="border-apollo-border-strong flex flex-col gap-2 border-t pt-2.5"
+      className={bare ? "flex flex-col gap-2" : "border-apollo-border-strong flex flex-col gap-2 border-t pt-2.5"}
     >
-      <div className="text-muted-foreground flex items-center gap-1.5 text-[11.5px]">
-        <Lock className="size-2.5" aria-hidden />
-        From Scholars records, not generated
-      </div>
+      {bare ? null : (
+        <div className="text-muted-foreground flex items-center gap-1.5 text-[11.5px]">
+          <Lock className="size-2.5" aria-hidden />
+          From Scholars records, not generated
+        </div>
+      )}
       <dl className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] max-[480px]:grid-cols-1 max-[480px]:gap-y-0.5">
         <dt className={capClass}>Funding</dt>
         <dd className="flex flex-col gap-0.5">
@@ -6527,9 +6535,80 @@ function BriefRecordsBlock({
   );
 }
 
+/** How many methods show before the fold. */
+const METHODS_SHOWN = 8;
+
+/**
+ * The revised card's records: one closed line naming each kind with its count, opening to the
+ * same facts the brief panel used to carry. Methods come straight from the records with their
+ * paper counts, most used first, the long tail behind one line.
+ */
+function ScholarsRecords({ records }: { records: BriefRecords }) {
+  const methods = dedupeMethods(records.methods);
+  const appointments = new Set(records.secondaryAppointments.map((a) => a.organization)).size +
+    records.centers.length;
+  const kinds = [
+    ["Funding", records.funding.length],
+    ["Technologies", records.translation.length],
+    ["Appointments", appointments],
+    ["Methods and tools", methods.length],
+    ["Clinical trials", records.trialCount],
+  ] as const;
+  if (kinds.every(([, n]) => n === 0)) return null;
+  const rest = methods.slice(METHODS_SHOWN);
+  return (
+    <details data-slot="matcha-records" className="border-apollo-border mt-3 border-t pt-2.5">
+      <summary className="cursor-pointer text-[13px] select-none">
+        <span className="font-semibold">Scholars records</span>{" "}
+        <span className="text-muted-foreground">
+          {kinds
+            .filter(([, n]) => n > 0)
+            .map(([label, n]) => `${label} ${n}`)
+            .join(" · ")}
+        </span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-2 text-[13px]">
+        <div className="text-muted-foreground flex items-center gap-1.5 text-[11.5px]">
+          <Lock className="size-2.5" aria-hidden />
+          Sourced from WCM. Not AI-drafted.
+        </div>
+        <BriefRecordsBlock records={{ ...records, methods: [], trialCount: 0 }} bare />
+        {methods.length > 0 ? (
+          // ponytail: counts are papers only; grants and trials per method are not in the
+          // records yet. Add them here when the brief records carry them.
+          <div data-slot="matcha-records-methods" className="flex flex-col gap-0.5">
+            <div className={BRIEF_CAP}>Methods and tools</div>
+            {methods.slice(0, METHODS_SHOWN).map((m) => (
+              <div key={m.name}>{methodLabel(m)}</div>
+            ))}
+            {rest.length > 0 ? (
+              <details>
+                <summary className="text-apollo-slate cursor-pointer">
+                  Show {rest.length} more
+                </summary>
+                <div className="mt-0.5 flex flex-col gap-0.5">
+                  {rest.map((m) => (
+                    <div key={m.name}>{methodLabel(m)}</div>
+                  ))}
+                </div>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
+        {records.trialCount > 0 ? (
+          <div>
+            {records.trialCount} clinical {records.trialCount === 1 ? "trial" : "trials"} on record
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 /** The tinted brief panel inside the Detailed card (after the department line, above the strip). */
 function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
   const purposeCfg = useContext(PurposeContext);
+  const revised = useContext(RevisedListContext);
   const { state, records, canEdit, onDraft, onPatch } = brief;
   const [editing, setEditing] = useState<null | "why" | "angle" | "topics">(null);
   const [draft, setDraft] = useState("");
@@ -6790,11 +6869,14 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
           )}
         </div>
 
-        <BriefRecordsBlock
-          records={records}
-          dataSourceNames={briefDataSources(b)}
-          pills={briefMethodPills(b, records?.methods ?? [])}
-        />
+        {/* Revised card: the records sit after the evidence, not inside the write-up. */}
+        {revised ? null : (
+          <BriefRecordsBlock
+            records={records}
+            dataSourceNames={briefDataSources(b)}
+            pills={briefMethodPills(b, records?.methods ?? [])}
+          />
+        )}
       </div>
     );
   }
