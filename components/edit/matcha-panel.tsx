@@ -103,6 +103,7 @@ import {
   conceptCoverage,
   conceptWeight,
   assessMatchSignal,
+  evidenceCountsLabel,
   evidenceMatchCount,
   evidenceProvenance,
   candidateFitTier,
@@ -5669,6 +5670,18 @@ function CoverageStrip({ coverage, inline = false }: { coverage: ConceptCoverage
   );
 }
 
+/** Revised compact row — the on-topic evidence counts ("4 grants · 6 trials · 31 pubs"), or
+ *  "Keyword mention only". Nothing on a stored run that predates the fields. */
+function EvidenceCountsLine({ candidate }: { candidate: MatchaCandidate }) {
+  const label = evidenceCountsLabel(candidate);
+  if (!label) return null;
+  return (
+    <span data-slot="matcha-evidence-counts" className="text-muted-foreground text-xs tabular-nums">
+      {label}
+    </span>
+  );
+}
+
 /**
  * D8 — one scannable row per scholar: rank · name+title · tier · coverage strip · asks covered
  * (x/8) · latest-evidence year · ›. A button that expands to the detailed card in place.
@@ -5903,6 +5916,7 @@ function CompactRow({
               </span>
               {/* Revised: no brief line on a closed row. It made drafted rows taller and read
                   as more important; the brief shows when the row opens. */}
+              <EvidenceCountsLine candidate={candidate} />
             </span>
             {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
           </>
