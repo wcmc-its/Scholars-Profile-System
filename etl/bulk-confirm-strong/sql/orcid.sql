@@ -17,7 +17,11 @@ WITH open_pair AS (
 per_scholar AS (SELECT cwid, COUNT(*) AS n_open FROM open_pair GROUP BY cwid),
 per_orcid   AS (SELECT orcid, COUNT(DISTINCT cwid) AS n_cwid FROM orcid_candidate_evidence GROUP BY orcid),
 held        AS (SELECT orcid, COUNT(*) AS n_held FROM scholar WHERE orcid IS NOT NULL GROUP BY orcid),
-rpm         AS (SELECT cwid, orcid, MAX(articles_rejected) AS max_rej FROM orcid_candidate GROUP BY cwid, orcid),
+rpm         AS (SELECT cwid, orcid, MAX(articles_rejected) AS max_rej,
+                       -- Sources other than authorship_byline (an iD printed on publications
+                       -- nobody has reviewed yet): a pair with none is confirmed by hand.
+                       SUM(source <> 'authorship_byline') AS n_other
+                FROM orcid_candidate GROUP BY cwid, orcid),
 any_dism    AS (SELECT DISTINCT cwid FROM orcid_dismissal)
 SELECT o.cwid,
        o.orcid,
@@ -54,5 +58,11 @@ WHERE o.band = 'strong'
   AND po.n_cwid = 1
   AND IFNULL(h.n_held, 0) = 0
   AND IFNULL(r.max_rej, 0) = 0
+  -- No live candidate row (withdrawn since the pair was scored, or moved off a merged
+  -- iD): judge by the sources recorded at scoring time.
+  AND IF(r.cwid IS NULL,
+         NOT (IFNULL(JSON_LENGTH(o.evidence_detail, '$.sources'), 0) = 1
+              AND IFNULL(JSON_UNQUOTE(JSON_EXTRACT(o.evidence_detail, '$.sources[0]')), '') = 'authorship_byline'),
+         r.n_other > 0)
   AND ad.cwid IS NULL
 ORDER BY share_of_record DESC, o.shared DESC, o.cwid

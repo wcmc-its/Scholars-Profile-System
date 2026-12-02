@@ -558,6 +558,22 @@ describe("orcidVerdict", () => {
     ).toBe("weak");
   });
 
+  it("authorship_byline: never strong, alone or beside a name-only biosketch, and never lowers a strong iD", () => {
+    expect(orcidVerdict([cand("x", "authorship_byline", 0, 0, "iD-a")])).toEqual({
+      tier: "weak",
+      orcid: null,
+      accepted: 0,
+    });
+    // Even a count in articles_accepted (the mirror always writes 0) is not read.
+    expect(orcidVerdict([cand("x", "authorship_byline", 50, 0, "iD-a")], 1).tier).toBe("weak");
+    expect(
+      orcidVerdict([cand("x", "infoed_biosketch_name", 0, 0, "iD-a"), cand("x", "authorship_byline", 0, 0, "iD-a")]).tier,
+    ).toBe("weak");
+    expect(
+      orcidVerdict([cand("x", "rpm_admin", 0, 0, "iD-a"), cand("x", "authorship_byline", 0, 0, "iD-b")]),
+    ).toEqual({ tier: "strong", orcid: "iD-a", accepted: 0 });
+  });
+
   it("infoed_biosketch_name: weak alone or beside another name-only iD; strong when an independent source agrees", () => {
     expect(orcidVerdict([cand("x", "infoed_biosketch_name", 0, 0, "iD-a")]).tier).toBe("weak");
     expect(

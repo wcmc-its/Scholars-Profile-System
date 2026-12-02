@@ -1159,8 +1159,10 @@ model OrcidCandidate {
   source           String    @db.VarChar(32)
   articlesAccepted Int       @default(0) @map("articles_accepted")
   articlesRejected Int       @default(0) @map("articles_rejected")
-  /// web_page_seed only: the kinds of page the evidence was listed on, as display
-  /// words ("Cornell profile, lab site and CV"); null for every other source.
+  /// web_page_seed: the kinds of page the evidence was listed on, as display
+  /// words ("Cornell profile, lab site and CV"). authorship_byline: where the iD
+  /// was seen, as words (its review-row counts never go in articles_accepted).
+  /// Null for every other source.
   sourceDetail     String?   @map("source_detail") @db.VarChar(100)
   /// The source row's own last-update time, so the dashboard can say how stale RPM's view is.
   sourceUpdatedAt  DateTime? @map("source_updated_at")

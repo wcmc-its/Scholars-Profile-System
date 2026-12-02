@@ -29,6 +29,9 @@
 import { db } from "../../lib/db";
 import { withEtlRun } from "@/lib/etl-run";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
+import { readAuthorshipReview } from "./source-guard";
+
+export { sourceNotReadyReason } from "./source-guard";
 
 const ORCID_PATTERN = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
 const INSERT_BATCH = 1000;
@@ -59,23 +62,6 @@ export function toOpenAuthorshipRows(source: readonly SourceRow[]): {
   return { rows: [...byOrcid].map(([orcid, openRows]) => ({ orcid, openRows })), invalid };
 }
 
-/** MySQL / MariaDB errors that mean "the source is not ready for us", not an outage:
- *  no such table (1146), unknown column (1054), SELECT denied on the table (1142)
- *  or on a column (1143). */
-const NOT_READY_ERRNOS: ReadonlySet<number> = new Set([1146, 1054, 1142, 1143]);
-
-/** Why the source cannot be read yet, or null when the error is something else
- *  (an outage, a timeout) and must propagate. Pure. */
-export function sourceNotReadyReason(err: unknown): string | null {
-  const errno = (err as { errno?: unknown } | null)?.errno;
-  if (typeof errno !== "number" || !NOT_READY_ERRNOS.has(errno)) return null;
-  return errno === 1146
-    ? "authorship_review does not exist"
-    : errno === 1054
-      ? "authorship_review has no byline_orcid column"
-      : "SELECT on authorship_review is denied to the SPS reciterdb user";
-}
-
 /** What to do with a read. `skip` = nothing to write and nothing to lose; `refuse`
  *  = an empty read against a table that has rows (never wipe on a source outage). Pure. */
 export function replaceDecision(incoming: number, existing: number): "replace" | "skip" | "refuse" {
@@ -85,33 +71,19 @@ export function replaceDecision(incoming: number, existing: number): "replace" |
 
 /** The grouped read, or the reason the source is not ready. */
 async function readSource(): Promise<SourceRow[] | { notReady: string }> {
-  return withReciterConnection(async (conn) => {
-    try {
-      // information_schema lists only columns the connected user may read, so an
-      // absent table, an absent column and a missing grant all count 0 here.
-      const [{ c }] = (await conn.query(
-        `SELECT COUNT(*) AS c FROM information_schema.columns
-          WHERE table_schema = DATABASE() AND table_name = 'authorship_review'
-            AND column_name IN ('byline_orcid', 'status')`,
-      )) as Array<{ c: number | bigint }>;
-      if (Number(c) < 2) {
-        return {
-          notReady:
-            "authorship_review.byline_orcid / status not visible (table or column absent, or no SELECT grant)",
-        };
-      }
-      return (await conn.query(
-        `SELECT byline_orcid AS orcid, COUNT(*) AS openRows
-           FROM authorship_review
-          WHERE status = 'open' AND byline_orcid IS NOT NULL AND byline_orcid <> ''
-          GROUP BY byline_orcid`,
-      )) as SourceRow[];
-    } catch (err) {
-      const notReady = sourceNotReadyReason(err);
-      if (notReady === null) throw err;
-      return { notReady };
-    }
-  });
+  return withReciterConnection((conn) =>
+    readAuthorshipReview(
+      conn,
+      ["byline_orcid", "status"],
+      async () =>
+        (await conn.query(
+          `SELECT byline_orcid AS orcid, COUNT(*) AS openRows
+             FROM authorship_review
+            WHERE status = 'open' AND byline_orcid IS NOT NULL AND byline_orcid <> ''
+            GROUP BY byline_orcid`,
+        )) as SourceRow[],
+    ),
+  );
 }
 
 async function main(): Promise<number> {
