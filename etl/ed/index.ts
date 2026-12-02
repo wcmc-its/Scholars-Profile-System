@@ -969,7 +969,15 @@ async function main() {
 
     await client.unbind();
 
-    const allEntries = [...facultyEntries, ...studentEntries];
+    // Both feeds can return the same person, and the later entry wins the
+    // scholar row. An MD student record must not turn someone the academic
+    // feed already returns (a postdoc finishing an MD) into a hidden student.
+    // ponytail: PhD records keep their long-standing last-wins behaviour.
+    const academicCwids = new Set(facultyEntries.map((f) => f.cwid));
+    const allEntries = [
+      ...facultyEntries,
+      ...studentEntries.filter((s) => s.degreeCode === "PHD" || !academicCwids.has(s.cwid)),
+    ];
 
     // Sort by CWID for deterministic collision ordering.
     allEntries.sort((a, b) => a.cwid.localeCompare(b.cwid));
