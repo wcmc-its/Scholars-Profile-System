@@ -206,6 +206,23 @@ describe("UnitEditPage — section gating", () => {
     expect(mockBasics.mock.calls.at(-1)?.[0]).toMatchObject({ studentProgram: true });
   });
 
+  it("a student program unit lists Programs, not Divisions, and offers no Retire", () => {
+    render(
+      <UnitEditPage
+        ctx={ctx({
+          actorRole: "superuser",
+          access: [],
+          studentProgram: true,
+          siblings: [{ code: "S9001", name: "Program A", slug: "program-a" }],
+        })}
+      />,
+    );
+    expect(sectionIds()).not.toContain("retire");
+    expect(screen.getByRole("heading", { name: "Programs" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Divisions" })).toBeNull();
+    expect(screen.queryByText(/division/i)).toBeNull();
+  });
+
   it("an Owner on a department adds Access", () => {
     render(<UnitEditPage ctx={ctx({ actorRole: "owner", access: [] })} />);
     expect(sectionIds()).toEqual(["basics", "leadership", "access"]);
