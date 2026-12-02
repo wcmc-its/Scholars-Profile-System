@@ -498,7 +498,7 @@ export class AppStack extends Stack {
     //
     // Image-scan-on-push catches CVEs before a deploy ramps; the lifecycle
     // policy keeps the last 30 tagged images (enough to bisect any recent
-    // regression) and expires untagged images after 7 d so failed/canceled
+    // regression) and expires untagged images after 1 d so failed/canceled
     // builds don't accumulate.
     // ------------------------------------------------------------------
     this.ecrRepository = new ecr.Repository(this, "EcrRepository", {
@@ -512,9 +512,9 @@ export class AppStack extends Stack {
           maxImageCount: 30,
         },
         {
-          description: "Expire untagged images after 7 days",
+          description: "Expire untagged images after 1 day",
           tagStatus: ecr.TagStatus.UNTAGGED,
-          maxImageAge: Duration.days(7),
+          maxImageAge: Duration.days(1),
         },
       ],
       removalPolicy: RemovalPolicy.RETAIN,
@@ -535,9 +535,9 @@ export class AppStack extends Stack {
           maxImageCount: 30,
         },
         {
-          description: "Expire untagged images after 7 days",
+          description: "Expire untagged images after 1 day",
           tagStatus: ecr.TagStatus.UNTAGGED,
-          maxImageAge: Duration.days(7),
+          maxImageAge: Duration.days(1),
         },
       ],
       removalPolicy: RemovalPolicy.RETAIN,
@@ -559,9 +559,9 @@ export class AppStack extends Stack {
           maxImageCount: 30,
         },
         {
-          description: "Expire untagged images after 7 days",
+          description: "Expire untagged images after 1 day",
           tagStatus: ecr.TagStatus.UNTAGGED,
-          maxImageAge: Duration.days(7),
+          maxImageAge: Duration.days(1),
         },
       ],
       removalPolicy: RemovalPolicy.RETAIN,
