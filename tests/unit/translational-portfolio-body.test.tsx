@@ -702,7 +702,7 @@ describe("report 26's trial stages", () => {
     const grants = within(panel).getByTestId("portfolio-activity-grants");
     expect(trials.querySelector('[role="cell"]')!.getAttribute("aria-label")).toBe("T0 0%, T1 50%, T2 50%, T3–4 0%; stage assigned 67%");
     // One legend for the card, above the rows; none under the trial years.
-    expect(within(panel).getByTestId("portfolio-mix-legend").textContent).toBe("T0 BasicT1 (Phase 1)T2 (Phase 2 and 3)T3–4 (Phase 4)");
+    expect(within(panel).getByTestId("portfolio-mix-legend").textContent).toBe("T0 Basic researchT1 Early clinical researchT2 Clinical efficacyT3–4 Practice and population health");
     expect(within(panel).queryByTestId("portfolio-trial-legend")).toBeNull();
     expect(within(panel).getByTestId("portfolio-mix-selected-pubs-all").textContent).toBe("All stages");
     // Grants: 6 of the 12 staged (1/2/2/1).

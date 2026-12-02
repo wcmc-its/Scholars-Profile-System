@@ -1258,7 +1258,8 @@ export async function renderTranslationalPortfolioReport({
                 {TRANSLATIONAL_STAGES.map((k) => (
                   <span key={k} className="inline-flex items-center gap-1.5">
                     <StageSwatch k={k} />
-                    {k === "T0" ? "T0 Basic" : `${code(k)} (${PHASE_OF_STAGE[k]})`}
+                    {/* Stage names, not trial phases: the legend serves every row. Trial phases stay on the trials row's hovers and trend. */}
+                    {stageName(k)}
                   </span>
                 ))}
                 {p.stages.length > 0 && (
