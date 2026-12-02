@@ -79,6 +79,7 @@ describe("rankTitleText — the EA ladder (2026-09-24)", () => {
   const cases: Array<[string | null, number]> = [
     ["Stephen and Suzanne Weiss Dean", 1],
     ["Provost", 1],
+    ["Tri-Institutional Professor", 12],
     ["Interim Dean", 1],
     ["Vice Provost for Research", 2],
     ["Vice Dean", 2],
