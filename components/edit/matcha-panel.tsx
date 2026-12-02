@@ -4864,7 +4864,7 @@ export function MatchaPanel({
                               >
                                 {c.name}
                               </a>
-                              {c.title ? ` · ${c.title}` : ""}
+                              {c.title ? ` · ${c.title}` : ""}{/* pub-html-ok: person job title */}
                             </li>
                           ))}
                         </ul>
