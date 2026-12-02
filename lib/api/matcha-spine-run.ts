@@ -51,6 +51,7 @@ import {
 } from "@/lib/api/matcha-axes";
 import {
   conceptWeight,
+  evidenceProvenance,
   recencyWeight,
   matchaMeasuresFrom,
   DEFAULT_K,
@@ -1108,7 +1109,13 @@ export async function rankResearchersForDescriptionSpine(
       title: hit?.primaryTitle ?? null,
       department: hit?.primaryDepartment ?? null,
       fusedScore: f.score,
-      contributions: f.contributions,
+      // Each contribution says how it matched, so the list can mark every concept and not only
+      // the few whose evidence blocks ship.
+      contributions: f.contributions.map((c) => {
+        const ev = evidenceByTermCwid.get(evidenceKey(c.term, f.cwid));
+        const match = ev ? evidenceProvenance(ev.evidence) : null;
+        return match ? { ...c, match } : c;
+      }),
       technologyCount: techByCwid.get(f.cwid) ?? 0,
       identityImageEndpoint: identityImageEndpoint(f.cwid),
       measures: measuresByCwid.get(f.cwid),

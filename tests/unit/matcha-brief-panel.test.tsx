@@ -814,11 +814,15 @@ describe("purpose picker", () => {
 
   it("puts the Scholars records after the write-up, closed, with methods by paper count", async () => {
     window.localStorage.setItem("sponsor-match-density", "detailed");
-    const methods = Array.from({ length: 10 }, (_, i) => ({
-      name: `Method ${String(i + 1).padStart(2, "0")}`,
-      category: null,
-      papers: 20 - i,
-    }));
+    const methods = [
+      ...Array.from({ length: 10 }, (_, i) => ({
+        name: `Method ${String(i + 1).padStart(2, "0")}`,
+        category: null,
+        papers: 20 - i,
+      })),
+      // Fewest papers, but it matches a concept in the request, so it leads.
+      { name: `${CONCEPTS[0].term} assay`, category: null, papers: 1 },
+    ];
     stub({
       candidates: pool(2),
       saved: [brief("p1")],
@@ -828,14 +832,15 @@ describe("purpose picker", () => {
     const rec = document.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
     expect(rec.open).toBe(false);
     expect(rec.querySelector("summary")!.textContent).toBe(
-      "Scholars records Methods and tools 10 · Clinical trials 2",
+      "Scholars records Methods and tools 11 · Clinical trials 2",
     );
     // Outside the tinted write-up, which no longer carries its own records block.
     expect(rec.closest('[data-slot="matcha-brief"]')).toBeNull();
     expect(document.querySelector('[data-slot="matcha-brief"] [data-slot="matcha-brief-records"]')).toBeNull();
     const list = rec.querySelector('[data-slot="matcha-records-methods"]')!;
     expect(list.textContent).toContain("Method 01 · 20 papers");
-    expect(list.querySelector("details summary")!.textContent).toBe("Show 2 more");
+    expect(list.children[1].textContent).toBe(`${CONCEPTS[0].term} assay · 1 paper`);
+    expect(list.querySelector("details summary")!.textContent).toBe("Show 3 more");
   });
 });
 
@@ -856,6 +861,8 @@ describe("revised list helpers", () => {
         { term: "A", rank: 1 },
         { term: "B", rank: 2 },
         { term: "C", rank: 3 },
+        // No evidence block shipped (they are capped), but the contribution says how it matched.
+        { term: "E", rank: 4, match: "tagged" },
       ],
       searchEvidence: [ev("A", "tagged"), ev("B", "mention")],
     } as MatchaCandidate;
@@ -864,12 +871,14 @@ describe("revised list helpers", () => {
       concept("A", 0.9),
       concept("B", 0.8),
       concept("C", 0.7),
+      concept("E", 0.6),
       concept("Muted", 0),
     ]);
     expect(marks.map((m) => [m.concept.term, m.mark])).toEqual([
       ["A", "records"],
       ["B", "keyword"], // free-text hit only
       ["C", "keyword"], // ranked under it, no evidence shipped
+      ["E", "records"],
       ["D", "none"],
     ]);
   });
