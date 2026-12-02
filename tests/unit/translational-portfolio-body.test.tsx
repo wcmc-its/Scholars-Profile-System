@@ -725,8 +725,8 @@ describe("report 26's trial stages", () => {
 
   it("folds each activity's year rows under By year, oldest first, each year label narrowing the page", async () => {
     const { container } = await page();
-    // Both years are full and the mix held, so the rows start closed.
-    expect(within(container).getByTestId("portfolio-trend-pubs").textContent).toBe("Steady each year: T0 40%, T1 30%, T2 20%, T3–4 10%, stage assigned 80%");
+    // Both years are full and the mix held, so the rows start closed and no trend line shows.
+    expect(within(container).queryByTestId("portfolio-trend-pubs")).toBeNull();
     const toggle = within(container).getByTestId("portfolio-years-toggle-pubs");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.textContent).toBe("By year");

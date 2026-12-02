@@ -1282,7 +1282,7 @@ export async function renderTranslationalPortfolioReport({
                     {a.pending ? (
                       <span className="text-muted-foreground text-[13px]">By year opens here too once stages arrive.</span>
                     ) : (
-                      <YearRowsToggle name={a.k} summary={a.trend ? <span data-testid={`portfolio-trend-${a.k}`}>{a.trend.text}</span> : null} defaultOpen={a.k !== "trials" && (a.trend?.moving ?? false)}>
+                      <YearRowsToggle name={a.k} summary={a.trend?.moving ? <span data-testid={`portfolio-trend-${a.k}`}>{a.trend.text}</span> : null} defaultOpen={a.k !== "trials" && (a.trend?.moving ?? false)}>
                         {data.byYear.map((y) => mixRow(a, y))}
                       </YearRowsToggle>
                     )}
