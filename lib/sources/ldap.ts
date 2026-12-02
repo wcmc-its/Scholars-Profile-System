@@ -32,13 +32,15 @@ export const DEFAULT_FACULTY_SOR_BASE =
   "ou=faculty,ou=sors,dc=weill,dc=cornell,dc=edu";
 export const DEFAULT_ACTIVE_FILTER =
   "(&(objectClass=eduPerson)(weillCornellEduPersonTypeCode=academic))";
-/** Phase 2 — only doctoral students (PHD degree code) feed the eligibility carve.
+/** Phase 2 — PhD and MD students (degree code PHD or MD). Both are hidden
+ *  identity classes; MD students are loaded so their program unit's staff can
+ *  be granted edit access (lib/non-academic-units.ts).
  *  Pin `weillCornellEduSORRecord` so a subtree search under the students SOR
  *  returns the person entries and NOT the nested SORRoleRecord program rows,
  *  which carry a CWID + PHD degreeCode but no name/personType and would otherwise
  *  project to junk scholar rows. */
 export const DEFAULT_DOCTORAL_STUDENT_FILTER =
-  "(&(objectClass=weillCornellEduSORRecord)(weillCornellEduDegreeCode=PHD))";
+  "(&(objectClass=weillCornellEduSORRecord)(|(weillCornellEduDegreeCode=PHD)(weillCornellEduDegreeCode=MD)))";
 /** Faculty SOR search: only currently-active appointments. Excludes
  *  faculty:expired rows so the profile sidebar shows live titles only. */
 export const DEFAULT_FACULTY_SOR_FILTER =

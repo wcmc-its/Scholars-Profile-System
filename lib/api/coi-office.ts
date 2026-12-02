@@ -43,7 +43,7 @@ export type CoiOfficeClient = Pick<PrismaClient, "$queryRaw">;
 
 /** Doctoral students and alumni: no public profile (`HIDDEN_ROLES`,
  *  `lib/api/data-quality.ts`). */
-export const HIDDEN_ROLES = ["doctoral_student", "affiliate_alumni"] as const;
+export const HIDDEN_ROLES = ["doctoral_student", "doctoral_student_md", "affiliate_alumni"] as const;
 
 /** The (scholar, company) group key's company half. */
 export const COMPANY_KEY_SQL = Prisma.raw("COALESCE(c.canonical_entity, c.normalized_entity)");

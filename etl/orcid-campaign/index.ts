@@ -47,7 +47,10 @@ async function main(): Promise<number> {
         email: { not: null },
         orcidAuthentication: null,
         // Not `NOT`: that would also drop the rows whose role is NULL.
-        OR: [{ roleCategory: null }, { roleCategory: { not: "doctoral_student" } }],
+        OR: [
+          { roleCategory: null },
+          { roleCategory: { notIn: ["doctoral_student", "doctoral_student_md"] } },
+        ],
       },
       select: { cwid: true, preferredName: true, email: true, orcid: true, slug: true, createdAt: true },
     }),

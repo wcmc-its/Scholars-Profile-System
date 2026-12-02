@@ -308,7 +308,7 @@ type ResolvedOrgUnit = {
  * Exported for unit tests (tests/unit/etl-ed-student-program-unit.test.ts).
  */
 export function resolveStudentProgramUnit(f: EdFacultyEntry): ResolvedOrgUnit | null {
-  if (deriveRoleCategory(f) !== "doctoral_student") return null;
+  if (!deriveRoleCategory(f).startsWith("doctoral_student")) return null;
   if (!f.deptCode || !f.orgUnit || !STUDENT_PROGRAM_DEPT_NAMES.has(f.orgUnit)) return null;
   const inProgram =
     !!f.level2Code && !!f.level2Name && f.level2Name !== STUDENT_PROGRAM_CATCH_ALL_DIV_NAME;
@@ -334,6 +334,7 @@ export function primaryDepartmentDisplayFor(deptName: string | null): string | n
 // Exported for unit tests (tests/unit/etl-ed-role-category.test.ts).
 export function deriveRoleCategory(f: EdFacultyEntry): RoleCategory {
   if (f.ou === "students" && f.degreeCode === "PHD") return "doctoral_student";
+  if (f.ou === "students" && f.degreeCode === "MD") return "doctoral_student_md";
 
   const primary = f.primaryPersonTypeCode ?? "";
   const codes = f.personTypeCodes;
@@ -811,7 +812,7 @@ async function main() {
     // merge before the upsert. Eligibility-carve consumers depend on this.
     let studentEntries: Awaited<ReturnType<typeof fetchDoctoralStudents>> = [];
     try {
-      console.log("Fetching doctoral (PHD) students from ou=students...");
+      console.log("Fetching PhD and MD students from ou=students...");
       studentEntries = await fetchDoctoralStudents(client);
       console.log(`ED returned ${studentEntries.length} doctoral students.`);
     } catch (err) {

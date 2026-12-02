@@ -51,8 +51,24 @@ describe("resolveStudentProgramUnit", () => {
   });
 
   it("returns null for a student of a unit that is not a student-program unit", () => {
-    expect(resolveStudentProgramUnit(entry({ orgUnit: "Graduate School" }))).toBeNull();
     expect(resolveStudentProgramUnit(entry({ orgUnit: "Medicine" }))).toBeNull();
+  });
+
+  it("covers MD students under their own program unit", () => {
+    expect(
+      resolveStudentProgramUnit(
+        entry({ degreeCode: "MD", orgUnit: "Medical Education", level2Name: "Doctor of Medicine" }),
+      ),
+    ).toEqual({
+      deptCode: "N9000",
+      deptName: "Medical Education",
+      divCode: "S9001",
+      divName: "Doctor of Medicine",
+    });
+  });
+
+  it("returns null for a student who is neither PhD nor MD", () => {
+    expect(resolveStudentProgramUnit(entry({ degreeCode: "MS", orgUnit: "Graduate School" }))).toBeNull();
   });
 });
 

@@ -26,6 +26,8 @@ export type RoleCategory =
   | "non_faculty_academic"
   | "non_academic"
   | "doctoral_student"
+  // An MD student (ED degree code MD). Hidden like `doctoral_student`.
+  | "doctoral_student_md"
   | "instructor"
   | "lecturer"
   | "emeritus";
