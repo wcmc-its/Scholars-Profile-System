@@ -10,6 +10,7 @@ const person = (cwid: string, over: Partial<Candidate> = {}): Candidate => ({
   preferredName: `Person ${cwid}`,
   email: `${cwid}@example.edu`,
   orcid: null,
+  suggestedOrcid: null,
   slug: cwid,
   createdAt: daysAgo(400),
   ...over,

@@ -17,7 +17,8 @@
 import { db } from "@/lib/db";
 import { withEtlRun } from "@/lib/etl-run";
 import { sendMail } from "@/lib/edit/mailer";
-import { orcidInviteEmail } from "@/lib/mail/orcid-invite";
+import { orcidVerdict, SUGGEST_MIN_ACCEPTED, withoutDismissed } from "@/lib/edit/orcid-coverage";
+import { orcidInviteEmail, orcidInviteVariant } from "@/lib/mail/orcid-invite";
 import { inlineImagesFor, renderHtml, renderText } from "@/lib/mail/template";
 import { profilePath } from "@/lib/profile-url";
 
@@ -54,14 +55,31 @@ async function main(): Promise<number> {
     db.write.orcidCampaignSend.findMany({ select: { cwid: true, kind: true, sentAt: true } }),
     db.write.orcidCampaignOptout.findMany({ select: { cwid: true } }),
   ]);
-  const candidates = scholars.filter((s): s is Candidate => !!s.email?.trim());
+  // For people with no iD on file: the iD their Identifiers & profiles card offers,
+  // by the card's own rule (`lib/api/edit-context.ts`), so email and page agree.
+  const noId = scholars.filter((s) => !s.orcid).map((s) => s.cwid);
+  const [candidateRows, dismissals] = await Promise.all([
+    db.write.orcidCandidate.findMany({
+      where: { cwid: { in: noId } },
+      select: { cwid: true, orcid: true, source: true, articlesAccepted: true, articlesRejected: true, sourceDetail: true },
+    }),
+    db.write.orcidDismissal.findMany({ where: { cwid: { in: noId } }, select: { cwid: true, orcid: true } }),
+  ]);
+  const byCwid = new Map<string, typeof candidateRows>();
+  for (const r of withoutDismissed(candidateRows, dismissals)) byCwid.set(r.cwid, [...(byCwid.get(r.cwid) ?? []), r]);
+  const candidates = scholars
+    .map((s) => ({
+      ...s,
+      suggestedOrcid: s.orcid ? null : orcidVerdict(byCwid.get(s.cwid) ?? [], SUGGEST_MIN_ACCEPTED).orcid,
+    }))
+    .filter((s): s is Candidate => !!s.email?.trim());
   const planned = planSends(candidates, prior, new Set(optouts.map((o) => o.cwid)), { now: new Date(), cap, allowlist });
 
   const count = (f: (p: (typeof planned)[number]) => boolean) => planned.filter(f).length;
   console.log(
     `${TAG} eligible=${candidates.length} planned=${planned.length} (cap ${cap}${allowlist ? `, allowlist ${allowlist.size}` : ""}): ` +
       `invite=${count((p) => p.kind === "invite")} reminder=${count((p) => p.kind === "reminder")} ` +
-      `confirm=${count((p) => p.orcid !== null)} connect=${count((p) => p.orcid === null)}`,
+      (["confirm", "suggested", "connect"] as const).map((v) => `${v}=${count((p) => orcidInviteVariant(p) === v)}`).join(" "),
   );
   if (!live) {
     console.log(`${TAG} dry run: nothing sent`);
@@ -74,6 +92,7 @@ async function main(): Promise<number> {
     const { subject, content } = orcidInviteEmail({
       displayName: p.preferredName,
       orcid: p.orcid,
+      suggestedOrcid: p.suggestedOrcid,
       kind: p.kind,
       newArrival: p.newArrival,
       connectUrl: `${origin}/edit?attr=identifiers-profiles`,
@@ -93,7 +112,7 @@ async function main(): Promise<number> {
       // ponytail: recorded after the send, so a crash between the two lines
       // re-sends one message next week. Claim the row first if that ever matters.
       await db.write.orcidCampaignSend.create({
-        data: { cwid: p.cwid, kind: p.kind, variant: p.orcid ? "confirm" : "connect", sesMessageId: messageId },
+        data: { cwid: p.cwid, kind: p.kind, variant: orcidInviteVariant(p), sesMessageId: messageId },
       });
       sent++;
     } catch (err) {
