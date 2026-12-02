@@ -890,7 +890,47 @@ export type MatchaCandidate = {
    * which trades payload size for it; that trade has not been made.)
    */
   searchEvidence?: MatchaSearchEvidence[];
+  /**
+   * On-topic evidence counts for the row ("4 grants · 6 trials · 31 pubs"): items tagged under
+   * ANY concept of the request, each counted once however many concepts it matches (see
+   * `lib/api/matcha-evidence-counts.ts`). Read-only: never a ranking input. Only types with at
+   * least one item appear. ABSENT on stored runs from before the field, when no type has items,
+   * and for a type whose count query failed. Absent is unknown, never zero.
+   */
+  evidenceCounts?: MatchaEvidenceCounts;
+  /**
+   * Every count type came back zero, no concept matched this scholar by a structured signal,
+   * and at least one matched by keyword: the row says "Keyword mention only". Absent otherwise,
+   * including on stored runs from before the field.
+   */
+  keywordMentionOnly?: true;
 };
+
+/** Distinct on-topic items per type. A key is present only when its count is at least 1. */
+export type MatchaEvidenceCounts = { grants?: number; trials?: number; pubs?: number };
+
+const EVIDENCE_COUNT_NOUNS: ReadonlyArray<[keyof MatchaEvidenceCounts, string, string]> = [
+  ["grants", "grant", "grants"],
+  ["trials", "trial", "trials"],
+  ["pubs", "pub", "pubs"],
+];
+
+/**
+ * The compact row's evidence line: "4 grants · 6 trials · 31 pubs" (zero types omitted), or
+ * "Keyword mention only". `null` when the candidate carries neither field (a stored run from
+ * before them, or nothing to say), so the row renders nothing rather than zeros.
+ */
+export function evidenceCountsLabel(candidate: MatchaCandidate): string | null {
+  const counts = candidate.evidenceCounts;
+  if (counts) {
+    const parts = EVIDENCE_COUNT_NOUNS.flatMap(([key, one, many]) => {
+      const n = counts[key];
+      return n && n > 0 ? [`${n} ${n === 1 ? one : many}`] : [];
+    });
+    if (parts.length > 0) return parts.join(" · ");
+  }
+  return candidate.keywordMentionOnly ? "Keyword mention only" : null;
+}
 
 /**
  * A non-topical nudge extracted from the paste ("we prefer physician-scientists"). Produced
