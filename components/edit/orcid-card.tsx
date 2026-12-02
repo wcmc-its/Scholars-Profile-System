@@ -395,6 +395,8 @@ export function OrcidCard({
       biosketches and other WCM systems, so you never have to type it. You’ll sign in at ORCID to
       prove the iD is yours; we record the iD and the name on it, and never change your ORCID
       record.
+      {(current || offer) &&
+        " Not your iD? Sign in with your own ORCID account and it replaces the one shown here."}
     </p>
   );
 
