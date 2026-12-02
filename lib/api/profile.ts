@@ -1816,7 +1816,9 @@ export const getScholarFullProfileBySlug = cache(
         scholar.division && scholar.division.name !== "Administration"
           ? scholar.division.name
           : null,
-      leadershipTitles,
+      // A leadership role can also be the display title (EA hierarchy), e.g.
+      // "Chief, Health Policy and Economics"; don't print it twice.
+      leadershipTitles: leadershipTitles.filter((t) => t !== scholar.primaryTitle),
       // email-visibility-spec § A + Cache-safety — this payload is rendered into
       // the CloudFront PATH-cached profile page, so it MUST be viewer-independent.
       // Bake only the cache-safe email: when the gate is on, `public` survives and
