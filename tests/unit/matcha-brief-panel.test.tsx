@@ -794,6 +794,32 @@ describe("purpose picker", () => {
       }),
     );
   });
+
+  it("puts the Scholars records after the write-up, closed, with methods by paper count", async () => {
+    window.localStorage.setItem("sponsor-match-density", "detailed");
+    const methods = Array.from({ length: 10 }, (_, i) => ({
+      name: `Method ${String(i + 1).padStart(2, "0")}`,
+      category: null,
+      papers: 20 - i,
+    }));
+    stub({
+      candidates: pool(2),
+      saved: [brief("p1")],
+      records: { ...EMPTY_RECORDS, methods, trialCount: 2 },
+    });
+    await searchWith(BOTH);
+    const rec = document.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
+    expect(rec.open).toBe(false);
+    expect(rec.querySelector("summary")!.textContent).toBe(
+      "Scholars records Methods and tools 10 · Clinical trials 2",
+    );
+    // Outside the tinted write-up, which no longer carries its own records block.
+    expect(rec.closest('[data-slot="matcha-brief"]')).toBeNull();
+    expect(document.querySelector('[data-slot="matcha-brief"] [data-slot="matcha-brief-records"]')).toBeNull();
+    const list = rec.querySelector('[data-slot="matcha-records-methods"]')!;
+    expect(list.textContent).toContain("Method 01 · 20 papers");
+    expect(list.querySelector("details summary")!.textContent).toBe("Show 2 more");
+  });
 });
 
 describe("revised list helpers", () => {
