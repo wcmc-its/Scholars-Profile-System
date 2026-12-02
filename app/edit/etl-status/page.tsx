@@ -44,6 +44,7 @@ import {
 import type { Cadence } from "@/lib/etl/freshness-policy";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
+import { loadRunningJobs, type RunningJob } from "@/lib/api/job-run-live";
 import { cn } from "@/lib/utils";
 
 import {
@@ -564,12 +565,93 @@ function SummaryBar({ segments }: { segments: Segment[] }) {
   );
 }
 
+/** One job in flight: how far along it is against its usual length, and when to expect it. */
+function RunningNow({ jobs, now }: { jobs: RunningJob[]; now: Date }) {
+  if (jobs.length === 0) return null;
+  return (
+    <section
+      className="flex flex-col gap-2.5"
+      id="etl-status-running"
+      data-testid="etl-status-running"
+      aria-label={`Running now, ${jobs.length} job${jobs.length === 1 ? "" : "s"}`}
+    >
+      <h2 className="m-0 text-lg font-semibold">Running now</h2>
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {jobs.map((job) => {
+          const elapsed = Math.max(0, now.getTime() - job.startedAt.getTime());
+          const fraction = job.typicalMs === null ? null : elapsed / job.typicalMs;
+          const over = fraction !== null && fraction > 1;
+          const usual =
+            job.typicalMs === null
+              ? null
+              : `usually takes ${formatDuration(new Date(0), new Date(job.typicalMs))}, from ${job.basedOn} earlier run${job.basedOn === 1 ? "" : "s"}`;
+          return (
+            <li
+              key={job.source}
+              className="border-apollo-border-strong bg-apollo-surface flex flex-col gap-2 rounded-[13px] border px-[18px] py-3.5"
+              data-testid={`etl-status-running-${job.source}`}
+            >
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="m-0 text-sm font-semibold">{sourceLabel(job.source)}</h3>
+                <span className="text-muted-foreground font-mono text-xs">{job.source}</span>
+              </div>
+              <div
+                className="bg-apollo-surface-2 h-2 overflow-hidden rounded-full"
+                role="progressbar"
+                aria-label={`${sourceLabel(job.source)} progress`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={
+                  fraction === null ? undefined : Math.round(Math.min(1, fraction) * 100)
+                }
+              >
+                {fraction === null ? null : (
+                  <span
+                    className={cn(
+                      "block h-full rounded-full",
+                      over ? "bg-apollo-amber" : "bg-apollo-slate",
+                    )}
+                    style={{ width: `${Math.max(2, Math.min(1, fraction) * 100)}%` }}
+                    data-testid="etl-status-running-bar"
+                  />
+                )}
+              </div>
+              <p className="text-muted-foreground m-0 text-[13px] leading-normal">
+                Started <span className="whitespace-nowrap">{formatShort(job.startedAt, now)}</span>
+                , running for {formatDuration(job.startedAt, now)}
+                {job.step === null ? "" : `, now on step ${job.step}`}.{" "}
+                {fraction === null ? (
+                  "No earlier runs to estimate a finish time from."
+                ) : over ? (
+                  <span className="text-foreground">Running longer than usual ({usual}).</span>
+                ) : (
+                  <>
+                    <span className="text-foreground">
+                      Expected to finish around{" "}
+                      <span className="whitespace-nowrap">
+                        {formatShort(new Date(job.startedAt.getTime() + job.typicalMs!), now)}
+                      </span>
+                    </span>{" "}
+                    ({usual}).
+                  </>
+                )}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function StatusBody({
   summary,
+  running,
   sortKey,
   sortDir,
 }: {
   summary: EtlStatusSummary;
+  running: RunningJob[];
   sortKey: NormalSortKey | null;
   sortDir: NormalSortDir;
 }) {
@@ -659,6 +741,8 @@ function StatusBody({
 
       <div className="mt-6 flex flex-col gap-6">
         <SummaryBar segments={segments} />
+
+        <RunningNow jobs={running} now={now} />
 
         <section
           className="flex flex-col gap-2.5"
@@ -757,6 +841,7 @@ export default async function EtlStatusPage({
   let pendingSlugRequests: number | null = null;
   let pendingHonors: number | null = null;
   let summary: EtlStatusSummary | null = null;
+  let running: RunningJob[] = [];
   let unavailable = false;
   // The two tab-badge counts read the SAME database as etl_run, so they need their
   // own fail-soft boundary: left unguarded, a DB outage 500s the one page an
@@ -777,7 +862,9 @@ export default async function EtlStatusPage({
   }
 
   try {
-    summary = await loadEtlStatus(db.read);
+    // The in-flight jobs are an extra: loadRunningJobs never throws, so it cannot
+    // take the board down with it.
+    [summary, running] = await Promise.all([loadEtlStatus(db.read), loadRunningJobs()]);
   } catch (err) {
     unavailable = true;
     console.error(
@@ -803,7 +890,7 @@ export default async function EtlStatusPage({
           this persists.
         </p>
       ) : (
-        <StatusBody summary={summary!} sortKey={sortKey} sortDir={sortDir} />
+        <StatusBody summary={summary!} running={running} sortKey={sortKey} sortDir={sortDir} />
       )}
     </ConsoleShell>
   );
