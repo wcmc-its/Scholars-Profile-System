@@ -88,7 +88,7 @@ async function main(): Promise<number> {
         text: renderText(content),
         html,
         inlineImages: inlineImagesFor(html),
-        fromName: "Scholars",
+        fromName: "WCM Scholars",
       });
       // ponytail: recorded after the send, so a crash between the two lines
       // re-sends one message next week. Claim the row first if that ever matters.
