@@ -491,7 +491,7 @@ describe("AppStack", () => {
         });
       });
 
-      it("attaches a lifecycle policy that keeps the last 30 tagged images and expires untagged after 7 days", () => {
+      it("attaches a lifecycle policy that keeps the last 30 tagged images and expires untagged after 1 day", () => {
         const repos = template.findResources("AWS::ECR::Repository");
         const policyText = Object.values(repos)[0]?.Properties
           ?.LifecyclePolicy?.LifecyclePolicyText as string | undefined;
@@ -516,7 +516,7 @@ describe("AppStack", () => {
         ).toBe(30);
         expect(
           (untagged?.selection as { countNumber?: number })?.countNumber,
-        ).toBe(7);
+        ).toBe(1);
       });
     });
 
