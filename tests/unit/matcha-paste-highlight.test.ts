@@ -111,4 +111,15 @@ describe("synonyms and number", () => {
   it("keeps whole-word matching and the -is ending", () => {
     expect(markPaste("CFTR and fibroses", [concept("CF"), concept("fibrosis")]).filter((s) => s.term)).toEqual([]);
   });
+
+  it("leaves web addresses, email addresses and the requester's own name unmarked", () => {
+    const paste =
+      "The Northlake Cancer Society (www.cancer.example.org, grants@cancer.example.org, https://x.io/cancer) funds cancer research. See cancer.example.org.";
+    const segs = markPaste(paste, [concept("cancer")], ["Northlake Cancer Society"]);
+    const marked = segs.filter((s) => s.term);
+    expect(marked.map((s) => s.text)).toEqual(["cancer"]);
+    expect(segs.map((s) => s.text).join("")).toBe(paste);
+    // Without the name, the name's own word is marked.
+    expect(markPaste("Northlake Cancer Society", [concept("cancer")]).some((s) => s.term)).toBe(true);
+  });
 });
