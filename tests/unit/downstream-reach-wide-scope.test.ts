@@ -209,7 +209,6 @@ async function page(query: Record<string, string | string[]>) {
       Fragment,
       null,
       createElement("div", { "data-testid": "aside" }, out.aside),
-      createElement("div", { "data-testid": "menu" }, out.menu),
       out.main,
     ),
   );
@@ -445,19 +444,19 @@ describe("the download's Citing documents sheet, from a tab that does not list t
     expect(boundCalls()).toHaveLength(0);
   });
 
-  it("the page says the sheet may be cut beside Download and in the menu, on the Publications and People tabs", async () => {
+  it("the page says the sheet may be cut in the note under Download, on the Publications and People tabs", async () => {
     pubs = wide(15_000, 2);
     distinctLinks = 30_000;
     const note = "The Citing documents sheet holds at most 20,000 rows, and this selection may have more.";
     for (const view of ["publications", "people"]) {
       const out = await page({ view });
       expect(out.getByTestId("downstream-reach-download-warning").textContent, view).toContain(note);
-      expect(out.getByTestId("menu").textContent, view).toContain(note);
+      expect(out.getByTestId("aside").textContent, view).toContain(note);
       cleanup();
     }
     // The links prove the sheet is whole: nothing is said about it.
     distinctLinks = 12_000;
-    expect((await page({ view: "people" })).getByTestId("menu").textContent).not.toContain("Citing documents sheet");
+    expect((await page({ view: "people" })).getByTestId("aside").textContent).not.toContain("Citing documents sheet");
   });
 });
 
@@ -483,8 +482,8 @@ describe("the Citing documents tab above the ceiling", () => {
     expect(view.queryByTestId("downstream-reach-pager")).toBeNull();
     expect(view.queryByTestId("downstream-reach-toolbar")).toBeNull();
     expect(view.queryByText(/No citing documents match/)).toBeNull();
-    expect(view.getByTestId("menu").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
-    // Said beside the Download button too, not only inside the menu.
+    expect(view.getByTestId("aside").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
+    // The warning is the amber part of that note.
     expect(view.getByTestId("downstream-reach-download-warning").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
   });
 
@@ -493,8 +492,8 @@ describe("the Citing documents tab above the ceiling", () => {
     const view = await page({ view: "people" });
     expect(view.queryByTestId("downstream-reach-docs-too-wide")).toBeNull();
     expect(view.getByTestId("downstream-reach-view-documents").textContent).toBe("\u00a0Citing documents");
-    expect(view.getByTestId("menu").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
-    // Said beside the Download button too, not only inside the menu.
+    expect(view.getByTestId("aside").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
+    // The warning is the amber part of that note.
     expect(view.getByTestId("downstream-reach-download-warning").textContent).toContain("The Citing documents sheet is not listed for a selection this wide.");
   });
 
@@ -507,7 +506,7 @@ describe("the Citing documents tab above the ceiling", () => {
     // Its Cites line names both papers it counts.
     expect(within(row.getByTestId("downstream-reach-doc-cites")).getAllByRole("link")).toHaveLength(2);
     expect(view.getByTestId("downstream-reach-toolbar")).toBeTruthy();
-    expect(view.getByTestId("menu").textContent).not.toContain("not listed");
+    expect(view.getByTestId("aside").textContent).not.toContain("not listed");
   });
 });
 

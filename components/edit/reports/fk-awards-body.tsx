@@ -7,8 +7,8 @@
  * `computeFkAwards` (`lib/edit/fk-awards.ts`).
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
-import { DownloadAside, SELECT } from "@/components/edit/reports/core-report-ui";
-import { ReportCard } from "@/components/edit/reports/report-ui";
+import { SELECT } from "@/components/edit/reports/core-report-ui";
+import { ReportCard, ReportDownload } from "@/components/edit/reports/report-ui";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import {
   FK_CATEGORIES,
@@ -139,6 +139,13 @@ export async function renderFkAwardsReport({
   );
 
   return {
+    aside: (
+      <ReportDownload
+        href={`/api/edit/center/${encodeURIComponent(code)}/fk-awards/xlsx?${fkAwardsQuery(params)}`}
+        note="One row per award, as shown."
+        testId="fk-awards"
+      />
+    ),
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
         <section className="bg-apollo-surface border-apollo-border min-w-0 rounded-[var(--apollo-radius-card)] border">
@@ -174,11 +181,6 @@ export async function renderFkAwardsReport({
                 Apply
               </button>
             </AutoSubmitForm>
-            <DownloadAside
-              href={`/api/edit/center/${encodeURIComponent(code)}/fk-awards/xlsx?${fkAwardsQuery(params)}`}
-              note="One row per award, as shown."
-              testId="fk-awards"
-            />
           </div>
           <div className="overflow-x-auto px-5 py-5">
             <CountTable counts={r.counts} />

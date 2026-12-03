@@ -2,11 +2,14 @@
 
 /**
  * Report 14's client islands: "Send to review" on an award row, and the
- * department table's CSV (aggregates only, no names).
+ * department table's CSV (aggregates only, no names), shown in the report
+ * header.
  */
 import { useState } from "react";
+import { Download } from "lucide-react";
 
 import { postRequeue } from "@/components/edit/grant-attribution-shared";
+import { Button } from "@/components/ui/button";
 
 export function RequeueButton({ id }: { id: string }) {
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
@@ -46,43 +49,42 @@ const cell = (v: string | number) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+/** The header's download (`ReportRender.aside`): the same button and note
+ *  line as `ReportDownload`, but the file is built here from `rows` (the
+ *  server's department roll-up), so it is a button, not a link. */
 export function DownloadCsvButton({
   filename,
   rows,
+  note,
 }: {
   filename: string;
   rows: ReadonlyArray<ReadonlyArray<string | number>>;
+  note?: string;
 }) {
   return (
-    <button
-      type="button"
-      onClick={() => {
-        const csv = rows.map((r) => r.map(cell).join(",")).join("\n");
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(url);
-      }}
-      className="border-apollo-border-strong bg-apollo-surface flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px]"
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
+    <>
+      <Button
+        type="button"
+        variant="apollo"
+        data-testid="grant-attribution-download"
+        onClick={() => {
+          const csv = rows.map((r) => r.map(cell).join(",")).join("\n");
+          const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(url);
+        }}
       >
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <path d="m7 10 5 5 5-5" />
-        <path d="M12 15V3" />
-      </svg>
-      Download CSV
-    </button>
+        <Download className="size-4" aria-hidden />
+        Download .csv
+      </Button>
+      {note && (
+        <p className="text-muted-foreground m-0 text-[13px]" data-testid="grant-attribution-download-note">
+          {note}
+        </p>
+      )}
+    </>
   );
 }

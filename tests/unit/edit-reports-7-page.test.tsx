@@ -41,7 +41,8 @@
  * `FiltersSheet` (mocked, so the walk sees the desktop rail once). Pinned
  * here: the section order; the mtype checkboxes split program / inferred;
  * the graduation range selects + unknown checkbox; tail / pubs as radios;
- * the stats, download href + note, distinct line, chips (× only where a
+ * the stats, download href + note (the header's `aside`, not the results
+ * card), distinct line, chips (× only where a
  * value differs from the default), reset link; the post-load facets narrow
  * what the island receives; the one-sentence subtitle and the footnote's
  * window rule. A gappy `years=` link rides a hidden `grad_exact` so another
@@ -97,7 +98,7 @@ vi.mock("@/lib/api/data-quality", async (importOriginal) => {
   return { ...actual, loadDataQualityFacets: h.mockFacets };
 });
 vi.mock("@/components/edit/report-access-popover", () => ({ ReportAccessPopover: h.mockPopover }));
-// The h1 + "About this report" disclosure live in `ReportHeader` (an async
+// The h1 + "About this report" drawer live in `ReportHeader` (an async
 // Server Component over `report_meta`, covered by `report-header.test.tsx`);
 // here it is a pass-through so the walk still reaches the page's subtitle.
 vi.mock("@/components/edit/report-header", () => ({ ReportHeader: h.mockReportHeader }));
@@ -216,6 +217,15 @@ function findByTestId(node: unknown, testId: string): El | null {
   return null;
 }
 
+/** An element inside the header's `aside` slot (the download): the page
+ *  streams the body's `aside` to `ReportHeader` as a prop, which
+ *  `resolveSuspense` has already awaited. */
+function inAside(result: unknown, testId: string): El | null {
+  const header = findByType(result, h.mockReportHeader);
+  expect(header).not.toBeNull();
+  return findByTestId(header!.props.aside, testId);
+}
+
 /** The access-badge props the page hands `ReportHeader` as `access` (the
  *  header renders the badge from them). Read off the mocked header's props;
  *  wrapped as `{ props }` so the assertions read like the element they used
@@ -327,7 +337,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
       cornellGrantable: false,
     });
     expect(findByTestId(result, "report-access-panel")).toBeNull();
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toBe(
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toBe(
       "/api/edit/reports/mentored-publications?years=2026%2C2025&mtype=aoc&tail=1&pubs=mentored",
     );
   });
@@ -487,7 +497,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
       searchParams: sp({ grad_from: "2024", grad_to: "2025", grad_unknown: "1" }),
     });
     expect(h.mockLoadReport).toHaveBeenCalledWith(expect.objectContaining({ gradYears: [2024, 2025, null] }));
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toBe(
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toBe(
       "/api/edit/reports/mentored-publications?years=2024%2C2025%2Cunknown&mtype=aoc&tail=1&pubs=mentored",
     );
   });
@@ -509,7 +519,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
       ["mtype", "aoc", true],
       ["mtype", "likely", true],
     ]);
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toBe(
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toBe(
       "/api/edit/reports/mentored-publications?years=2025&mtype=aoc%2Clikely&tail=2&pubs=mentored",
     );
 
@@ -577,7 +587,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
       tail: 1,
       ...MENTORED,
     });
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toBe(
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toBe(
       "/api/edit/reports/mentored-publications?years=2026%2C2025%2Cunknown&mtype=aoc&tail=1&pubs=mentored",
     );
   });
@@ -638,10 +648,10 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
         publications: `${BASE}?${base}&pubs=all&view=publications`,
       },
     });
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toBe(
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toBe(
       `/api/edit/reports/mentored-publications?${base}&pubs=all`,
     );
-    expect(textOf(findByTestId(result, "mentored-pubs-download-note"))).toContain(
+    expect(textOf(inAside(result, "mentored-pubs-download-note"))).toContain(
       "Raw Data (one row per learner and publication)",
     );
     expect(findByTestId(result, "mentored-pubs-all-missing")).toBeNull();
@@ -694,17 +704,24 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
       formIds: ["mentored-pubs-filters", "mentored-pubs-filters-sheet"],
     });
     expect(textOf(findByTestId(summary, "mentored-pubs-stats"))).toContain("learner1publications in window1all years3");
-    expect(textOf(findByTestId(summary, "mentored-pubs-download-note"))).toBe(
+    expect(textOf(inAside(summary, "mentored-pubs-download-note"))).toBe(
       "Includes the Summary (one row per learner), Raw Data (one row per learner, mentor and publication) and Query & Assumptions sheets, with these filters applied.",
     );
     expect(textOf(findByTestId(summary, "mentored-pubs-distinct"))).toBe(
       "1 distinct publication. A publication shared by two learners counts once here and once per learner above.",
     );
-    // The subtitle is one sentence; the rule moved to the footnote.
+    // The download is the header's, not the results card's.
+    expect(inAside(summary, "mentored-pubs-download")).not.toBeNull();
+    expect(textOf(inAside(summary, "mentored-pubs-download"))).toBe("Download .xlsx");
+    expect(findByTestId(summary, "mentored-pubs-download")).toBeNull();
+    expect(findByTestId(summary, "mentored-pubs-download-note")).toBeNull();
+    // The subtitle is one static sentence (the same whatever the filters); the rule moved to the footnote.
+    const SUBTITLE =
+      "Publications each learner co-authored with one of their mentors (or, by filter, every publication of each learner), with Journal Impact Factor and NIH iCite citations.";
     const header = findByType(summary, h.mockReportHeader)!;
-    expect(textOf(header.props.children)).toBe(
-      "Publications each learner co-authored with one of their mentors, with Journal Impact Factor and NIH iCite citations.",
-    );
+    expect(textOf(header.props.children)).toBe(SUBTITLE);
+    const allPubs = await EditReportsMentoredPublicationsPage({ searchParams: sp({ pubs: "all", window: "in" }) });
+    expect(textOf(findByType(allPubs, h.mockReportHeader)!.props.children)).toBe(SUBTITLE);
     expect(textOf(findByTestId(summary, "mentored-pubs-footnote"))).toContain(
       "“In window” means entry year ≤ publication year ≤ graduation year + 1; an MD learner with no entry year on the pairing sheet is assumed to have entered four years before graduating.",
     );
@@ -843,6 +860,9 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
     }));
     const result = await EditReportsMentoredPublicationsPage({ searchParams: sp({ pubs: "all" }) });
     expect(findByTestId(result, "mentored-pubs-all-missing")).not.toBeNull();
+    // No workbook to offer: the header gets no download.
+    expect(inAside(result, "mentored-pubs-download")).toBeNull();
+    expect(inAside(result, "mentored-pubs-download-note")).toBeNull();
     expect(findByType(result, h.mockTable)).toBeNull();
     // The rail stays, so "Publications" can be switched back.
     expect(findByType(result, h.mockAutoSubmitForm)).not.toBeNull();
@@ -957,7 +977,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
     expect(lists.every((l) => (l.selected as string[]).includes("center:MCC"))).toBe(true);
 
     expect(textOf(findByTestId(result, "mentored-pubs-footnote"))).toContain("current members only");
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toContain("unit=center%3AMCC");
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toContain("unit=center%3AMCC");
   });
 
   it("an unknown unit value still shows (raw) so it can be un-ticked, and still filters", async () => {
@@ -1007,7 +1027,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
     };
     walk(rail);
     expect(links).toEqual([`${BASE}?view=mentors`]);
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).not.toContain("view=");
+    expect(inAside(result, "mentored-pubs-download")?.props.href).not.toContain("view=");
   });
 
   it("a unit-only grant: pinned to the held unit (a foreign one requested is refused), every program, no × on the unit chip, only the held unit offered", async () => {
@@ -1046,7 +1066,7 @@ describe("/edit/reports/mentors-and-mentees (7) — wiring", () => {
     };
     collect(findByType(result, h.mockAutoSubmitForm));
     expect(lists.map((l) => (l.options as Array<{ value: string }>).map((o) => o.value))).toEqual([[], ["center:MCC"]]);
-    expect(findByTestId(result, "mentored-pubs-download")?.props.href).toContain("unit=center%3AMCC");
+    expect(inAside(result, "mentored-pubs-download")?.props.href).toContain("unit=center%3AMCC");
   });
 });
 

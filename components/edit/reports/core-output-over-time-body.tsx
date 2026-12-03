@@ -17,7 +17,6 @@ import {
   BarList,
   CoreScopeInputs,
   CoreTabs,
-  DownloadAside,
   RadioGroup,
   YearWindow,
 } from "@/components/edit/reports/core-report-ui";
@@ -26,6 +25,7 @@ import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
   RailSection,
   ReportCard,
+  ReportDownload,
   ReportLayout,
   ReportRail,
   ReportStats,
@@ -88,13 +88,6 @@ export function CoreOutputView({
             label: `confirmed publications, ${params.from}–${params.to} (${basisText})`,
           },
         ]}
-        aside={
-          <DownloadAside
-            href={`/api/edit/reports/core-output-over-time?${coreQueryString(coreId, coreOutputQuery(params))}`}
-            note="Includes the Criteria, By year and Publications sheets."
-            testId="core-output"
-          />
-        }
       />
       <CoreTabs
         testId="core-output-view"
@@ -305,7 +298,7 @@ export async function renderCoreOutputReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground text-sm">
+      <p>
         {scope ? (
           <>
             Confirmed publications across every core facility per year. Each publication counts
@@ -319,6 +312,13 @@ export async function renderCoreOutputReport({
           </>
         )}
       </p>
+    ),
+    aside: (
+      <ReportDownload
+        href={`/api/edit/reports/core-output-over-time?${coreQueryString(code, coreOutputQuery(params))}`}
+        note="Includes the Criteria, By year and Publications sheets."
+        testId="core-output"
+      />
     ),
     main: (
       <ReportLayout rail={rail}>

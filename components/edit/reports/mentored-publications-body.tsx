@@ -15,7 +15,8 @@
  * `Pub Reports/Mentored Publications Redesign.dc.html`), on the shared pieces
  * in `report-ui.tsx`: the filter rail (`MentoredPublicationsRail`, nine
  * sections in the spec's order, plus the Publications tab's Year facet kept)
- * beside a white card holding the headline numbers + Download and its note,
+ * beside a white card holding the headline numbers (Download and its note
+ * are the header's `ReportRender.aside`),
  * the "N distinct publications" line, the active-filter chips (× removes
  * one), the CWID-less faculty-asserted banner (its "View list" names each
  * dropped mentee and the mentor who added them — page-only, not in the
@@ -49,11 +50,9 @@
  * `accessKey: MENTORED_PUBS_REPORT`): no session → SSO login; an empty scope
  * set → `notFound()`. This body receives the non-empty `scopes`; the page
  * owns the header (eyebrow, name, access badge, "Edit details", "About this
- * report"). The body returns a one-sentence `subtitle` (the in-window rule
+ * report"). The body returns a one-sentence static `subtitle` (the in-window rule
  * lives in the Counting window section and the footnote, not the subtitle).
  */
-import { Download } from "lucide-react";
-
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { MentoredPublicationsTable } from "@/components/edit/mentored-publications-table";
 import {
@@ -61,8 +60,14 @@ import {
   MentoredPublicationsRail,
   PUBS_SET_LABEL,
 } from "@/components/edit/reports/mentored-publications-rail";
-import { FilterChips, ReportCard, ReportLayout, ReportStats, type FilterChip } from "@/components/edit/reports/report-ui";
-import { Button } from "@/components/ui/button";
+import {
+  FilterChips,
+  ReportCard,
+  ReportDownload,
+  ReportLayout,
+  ReportStats,
+  type FilterChip,
+} from "@/components/edit/reports/report-ui";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import {
@@ -318,12 +323,21 @@ export async function renderMentoredPublicationsReport({
   const distinct = report.publications.length;
 
   return {
-    subtitle: (
-      <p className="text-muted-foreground text-sm">
-        {allMode
-          ? "Every publication of each learner, the ones co-authored with a mentor flagged, with Journal Impact Factor and NIH iCite citations."
-          : "Publications each learner co-authored with one of their mentors, with Journal Impact Factor and NIH iCite citations."}
-      </p>
+    subtitle:
+      "Publications each learner co-authored with one of their mentors (or, by filter, every publication of each learner), with Journal Impact Factor and NIH iCite citations.",
+    // No workbook while the all-publication data is missing: every count would be zero.
+    aside: allPubsMissing ? undefined : (
+      <ReportDownload
+        href={downloadHref}
+        note={
+          <>
+            Includes the Summary (one row per learner), Raw Data (one row per{" "}
+            {allMode ? "learner and publication" : "learner, mentor and publication"}) and Query &amp; Assumptions
+            sheets, with these filters applied.
+          </>
+        }
+        testId="mentored-pubs"
+      />
     ),
     main: (
       <ReportLayout rail={rail()}>
@@ -352,21 +366,6 @@ export async function renderMentoredPublicationsReport({
                   { value: inWindow.toLocaleString(), label: "publications in window" },
                   { value: allYears.toLocaleString(), label: "all years" },
                 ]}
-                aside={
-                  <div className="flex flex-col items-start gap-2">
-                    <Button asChild variant="apollo">
-                      <a href={downloadHref} data-testid="mentored-pubs-download">
-                        <Download className="size-4" aria-hidden />
-                        Download .xlsx
-                      </a>
-                    </Button>
-                    <p className="text-muted-foreground text-[13px] text-pretty" data-testid="mentored-pubs-download-note">
-                      Includes the Summary (one row per learner), Raw Data (one row per{" "}
-                      {allMode ? "learner and publication" : "learner, mentor and publication"}) and Query &amp;
-                      Assumptions sheets, with these filters applied.
-                    </p>
-                  </div>
-                }
                 testId="mentored-pubs-stats"
               />
               <p className="text-muted-foreground mt-3 text-[13px]" data-testid="mentored-pubs-distinct">

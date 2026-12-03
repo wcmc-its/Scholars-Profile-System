@@ -4,8 +4,10 @@
  * the neutral stage tag (report 26's `StageTag`) and the public publication
  * modal. Every tab lists rows, not tables (spec F3, G1, G2).
  *
- * The header (spec F2): the scope line (the subtitle: every active filter in
- * plain text), the headline rate (the first reach group's share), the reach
+ * The report header (report header standard, 2026-12-02) holds the static
+ * definition (`subtitle`), the download (`aside`) and the method (`about`).
+ * The top of the body (spec F2): the scope line (every active filter as a
+ * pill), the headline rate (the first reach group's share), the reach
  * bar and its legend, the cited-by filters, and the years behind a
  * disclosure. Under the headline, the split line (Paul, 2026-11-30): the
  * papers cited beyond reviews in two parts, those cited by guidelines and
@@ -76,7 +78,6 @@ import { StatTabs, type StatTab } from "@/components/edit/reports/stat-tabs";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
 
 import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
@@ -107,7 +108,7 @@ import {
   reachActiveFilters,
   reachScopeItems,
 } from "@/components/edit/reports/downstream-reach-rail";
-import { ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
+import { AboutEntries, ReportCard, ReportDownload, ReportLayout } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
@@ -991,87 +992,69 @@ export async function renderDownstreamReachReport({
       </span>
     ),
     // One About (Paul, 2026-11-30): the method, one entry per term (spec
-    // Smaller fixes), rides the title row's About with the description, as
+    // Smaller fixes), rides the header's About drawer with the description, as
     // report 26 keeps one About; the bottom "How these numbers are counted"
     // is gone. The type entries are the cited-by filters' titles.
     about: (
-      <dl
-        className="text-muted-foreground mt-2 grid max-w-[760px] gap-x-4 gap-y-2 text-[13px] sm:grid-cols-[180px_1fr]"
-        data-testid={`${TEST}-how-counted`}
-      >
-        {[
-          ["This report", REACH_DEFINITION],
+      <AboutEntries
+        testId={`${TEST}-how-counted`}
+        entries={[
           ["Cited downstream", `${REACH_COUNTING_RULE} Every number opens the list of what it counts.`],
           ["Reach groups", REACH_GROUP_RULE],
-          ...REACH_TYPE_ORDER.map((t) => [REACH_TYPE_LABEL[t], REACH_TYPE_DEFINITION[t]]),
+          ...REACH_TYPE_ORDER.map((t): [string, ReactNode] => [REACH_TYPE_LABEL[t], REACH_TYPE_DEFINITION[t]]),
           ["Types", REACH_REVIEW_RULE],
           ["Authors' own work", REACH_OWN_WORK_RULE],
           ["People tab", REACH_PEOPLE_RULE],
           ["Stages", REACH_STAGE_RULE],
+          ...(wider.length > 0
+            ? [
+                [
+                  "Lower counts than other reports",
+                  // Why the same unit counts fewer here than on reports 24 and 25
+                  // (`DEFAULT_STAGES`, `REACH_PEOPLE_RULE`); the person type is the
+                  // same on all three, and rides on the links.
+                  <span key="defaults" data-not-a-count data-testid={`${TEST}-defaults-note`}>
+                    This report starts from {DEFAULT_STAGES.join(" and ")} papers, and its People tab counts
+                    a person&rsquo;s papers only where they are first or senior author. So its counts are lower than{" "}
+                    {wider.map((r, i) => (
+                      <Fragment key={r.key}>
+                        {i > 0 && " and "}
+                        {relatedLink(r)}
+                      </Fragment>
+                    ))}{" "}
+                    for the same unit: {wider.length > 1 ? "those start" : "that report starts"} from every stage and any
+                    author position.
+                  </span>,
+                ] as [string, ReactNode],
+              ]
+            : []),
           ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
-        ].map(([term, text]) => (
-          <div key={term} className="contents">
-            <dt className="text-foreground font-medium">{term}</dt>
-            <dd className="m-0">{text}</dd>
-          </div>
-        ))}
-      </dl>
+        ]}
+      />
     ),
-    // The scope line (spec F2): the one summary of the filters, which change in the rail.
-    subtitle: (
-      <>
-        <ScopeLine items={scope} testId={`${TEST}-scope-line`} />
-        {wider.length > 0 && (
-          // Why the same unit counts fewer here than on reports 24 and 25
-          // (`DEFAULT_STAGES`, `REACH_PEOPLE_RULE`); the person type is the
-          // same on all three, and rides on the links.
-          <p className="text-muted-foreground m-0 mt-1 text-[13px]" data-not-a-count data-testid={`${TEST}-defaults-note`}>
-            This report starts from {DEFAULT_STAGES.join(" and ")} papers, and its People tab counts
-            a person&rsquo;s papers only where they are first or senior author. So its counts are lower than{" "}
-            {wider.map((r, i) => (
-              <Fragment key={r.key}>
-                {i > 0 && " and "}
-                {relatedLink(r)}
-              </Fragment>
-            ))}{" "}
-            for the same unit: {wider.length > 1 ? "those start" : "that report starts"} from every stage and any
-            author position.
-          </p>
-        )}
-      </>
-    ),
-    // The title row (spec F2): Download (Report 26 and Bibliometrics say
-    // Download; Paul, 2026-11-30) beside the header's ⋯ menu
-    // (`ReportHeader`'s `compact`), which holds the visibility setting, Edit
-    // details and, from here, the list of export sheets.
+    // The header's one sentence: what the report counts, whatever the filters.
+    subtitle: <p data-testid={`${TEST}-subtitle`}>{REACH_DEFINITION}</p>,
+    // The header's download ("Download", never "export"): the sheets, and in
+    // amber what the file will cut or leave out, since it is then not what
+    // the page counts.
     aside: (
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-        {downloadNotes.length > 0 && (
-          // Said beside the button, not only in the ⋯ menu: the file will not be what the page counts.
-          <p className="text-apollo-amber m-0 max-w-[360px] text-right text-[13px]" data-testid={`${TEST}-download-warning`}>
-            {downloadNotes.join(" ")}
-          </p>
-        )}
-        <Button asChild variant="apollo" size="sm">
-          {/* The open tab's search rides along, so the file is what is on screen (the Criteria sheet names it). */}
-          <a
-            href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { showReviews: true })}`}
-            data-testid={`${TEST}-download`}
-          >
-            <Download className="size-4" aria-hidden />
-            Download
-          </a>
-        </Button>
-      </div>
-    ),
-    menu: (
-      <div className="flex flex-col gap-0.5" data-testid={`${TEST}-export-menu`}>
-        <span className="text-xs font-medium">What the download holds</span>
-        <span className="text-muted-foreground text-xs" data-testid={`${TEST}-download-note`}>
-          Publications, Citing documents, People and Criteria sheets
-          {downloadNotes.map((n) => ` · ${n}`).join("")}
-        </span>
-      </div>
+      <ReportDownload
+        // The open tab's search rides along, so the file is what is on screen (the Criteria sheet names it).
+        href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { showReviews: true })}`}
+        testId={TEST}
+        warn={downloadNotes.length > 0}
+        note={
+          <>
+            Publications, Citing documents, People and Criteria sheets
+            {downloadNotes.length > 0 && (
+              <>
+                {" · "}
+                <span data-testid={`${TEST}-download-warning`}>{downloadNotes.join(" ")}</span>
+              </>
+            )}
+          </>
+        }
+      />
     ),
     main: (
       <ReportLayout rail={rail} railScrollsWithPage>
@@ -1085,6 +1068,8 @@ export async function renderDownstreamReachReport({
               {rail}
             </FiltersSheet>
           </div>
+          {/* The scope line (spec F2): the one summary of the filters, which change in the rail. */}
+          <ScopeLine items={scope} testId={`${TEST}-scope-line`} />
           {/* The headline (spec F2): the first reach group's share, every number a link to its list.
               The baseline, too-young and by-year counts are of other selections than the page's:
               each opens its papers in the side panel, not by rewriting the page's filters. */}

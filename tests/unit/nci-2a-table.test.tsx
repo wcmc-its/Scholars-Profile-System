@@ -1,7 +1,7 @@
 /**
  * Report 2 (NCI Table 2a) redesign — the body (`nci-table-2a-body.tsx`:
  * progress, banner copy, stat tiles, status segments, selects, search, chips,
- * footer, Query & Assumptions) and the client table (`nci-2a-table.tsx`:
+ * footer; the CSV button and the definitions it hands the header) and the client table (`nci-2a-table.tsx`:
  * status pills, Accept = PATCH of the same value, Enter / blur saves, Esc
  * undoes, an empty draft never saves, read-only Program, show more, CSV).
  * Assertions are scoped to the rendered container. Fixture people are invented.
@@ -105,7 +105,7 @@ async function renderBody(
   kind = "center",
   ctx: { unit: { name: string }; viewOnly?: boolean } = { unit: { name: "Meyer" } },
 ) {
-  const { main } = await renderNciTable2aReport({
+  const { main, aside, about } = await renderNciTable2aReport({
     code: CENTER,
     kind,
     ctx,
@@ -113,7 +113,14 @@ async function renderBody(
     searchParams,
     basePath: BASE,
   } as unknown as Parameters<typeof renderNciTable2aReport>[0]);
-  const r = render(<div data-testid="body">{main}</div>);
+  // The page hands `aside` and `about` to the report header; `main` follows it.
+  const r = render(
+    <div data-testid="body">
+      <div data-testid="header-aside">{aside}</div>
+      <div data-testid="header-about">{about}</div>
+      <div data-testid="main">{main}</div>
+    </div>,
+  );
   return within(r.getByTestId("body"));
 }
 
@@ -186,6 +193,12 @@ describe("report 2 body", () => {
     );
     // The whole cycle: no "Filtered" marker.
     expect(q.getByTestId("nci-2a-download-note").textContent).not.toContain("Filtered");
+    // The download and its note are the header's, not the stats row's.
+    const aside = within(q.getByTestId("header-aside"));
+    expect(aside.getByTestId("nci-2a-download").textContent).toBe("Download .csv");
+    expect(aside.getByTestId("nci-2a-download-note").className).toContain("text-apollo-amber");
+    expect(within(q.getByTestId("main")).queryByTestId("nci-2a-download")).toBeNull();
+    expect(within(q.getByTestId("main")).queryByTestId("nci-2a-download-note")).toBeNull();
   });
 
   it("the review link stays while only not-inferred rows need review", async () => {
@@ -283,13 +296,20 @@ describe("report 2 body", () => {
     expect(q.queryByTestId("nci-2a-table")).toBeNull();
   });
 
-  it("the footer links the roster and Query & Assumptions states the CSV exemption", async () => {
+  it("the footer links the roster and the About definitions state the CSV exemption", async () => {
     const q = await renderBody();
     expect(q.getByRole("link", { name: "edit it in the center roster" }).getAttribute("href")).toBe(
       `/edit/center/${CENTER}`,
     );
-    const qa = q.getByTestId("nci-2a-assumptions");
-    expect(qa.textContent).toContain("Query & Assumptions");
+    const qa = within(q.getByTestId("header-about")).getByTestId("nci-2a-assumptions");
+    expect(within(q.getByTestId("main")).queryByTestId("nci-2a-assumptions")).toBeNull();
+    expect([...qa.querySelectorAll("dt")].map((d) => d.textContent)).toEqual([
+      "Rows",
+      "Cancer-relevant %",
+      "Program",
+      "Peer-reviewed",
+      "The CSV",
+    ]);
     expect(qa.textContent).toContain("exempt from the 50-person limit on scholar exports");
     expect(qa.textContent).toContain("no CWID column");
     expect(qa.textContent).toContain("Review Status");

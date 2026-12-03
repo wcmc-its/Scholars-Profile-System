@@ -1,17 +1,21 @@
 /**
- * `components/edit/report-header.tsx` — the shared header of every
- * `/edit/reports/[report]` page. An async Server Component: each test awaits
- * the element and renders it. Protects: the "Report N" eyebrow and the plain
- * name from `report_meta` as the h1; the access badge (`ReportAccessPopover`,
- * mocked to a marker) handed the page's props, in the heading row; "Edit details" (`ReportDetailsSheet`, mocked) for a superuser
- * with the meta and the request record, for a comms steward who manages a
- * row-granted report's grants (no request record), and for no one else; the
- * page's subtitle (`children`) then the "About this report" `<details>`
- * (closed, sanitized HTML inside) when a description exists and not at all
- * when it is null; a hostile stored body is re-sanitized on read. Assertions
- * are scoped to the rendered container, never `document.body`.
+ * `components/edit/report-header.tsx`: the shared header of every
+ * `/edit/reports/[report]` page, ONE layout (report header standard,
+ * 2026-12-02). An async Server Component: each test awaits the element and
+ * renders it. Protects: the "Report N" eyebrow (or the body's own) above the
+ * h1 (the `report_meta` name, or the body's title); the access badge
+ * (`ReportAccessPopover`, mocked to a marker) and "Edit details"
+ * (`ReportDetailsSheet`, mocked) beside the h1, for a superuser with the meta
+ * and the request record, for a comms steward who manages a row-granted
+ * report's grants (no request record), and for no one else; under a core's
+ * header no h1, the name an sr-only h2; the definition line (`children`, else
+ * the `report_meta` summary); the body's download (`aside`) at the right of
+ * the title row; `below`; "About this report", a button that opens a drawer
+ * (nothing of it in the DOM until then) holding the summary, the stored
+ * description re-sanitized on read, and the body's `about`; and `asOf` beside
+ * that button. Fixture meta is invented.
  */
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -67,31 +71,48 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ReportHeader", () => {
-  it("the eyebrow names the report number; the h1 is the plain name from report_meta", async () => {
+  it("the eyebrow is 'Report N' and the h1 the plain name from report_meta, eyebrow first", async () => {
     const q = await renderHeader({ n: "3", session: PLAIN });
     expect(h.mockReportMetaFor).toHaveBeenCalledWith("3");
-    expect(q.getByRole("heading", { level: 1 }).textContent).toBe("Publications");
-    expect(q.getByText("Report 3")).toBeTruthy();
+    const root = q.getByTestId("report-header");
+    const h1 = q.getByRole("heading", { level: 1 });
+    expect(h1.textContent).toBe("Publications");
+    const eyebrow = q.getByText("Report 3");
+    expect(root.contains(eyebrow)).toBe(true);
+    expect(eyebrow.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("under the core header → no h1; the name is an sr-only h2, the badge and subtitle stay", async () => {
+  it("a body's eyebrow and title replace the defaults", async () => {
+    const q = await renderHeader({
+      n: "26",
+      session: PLAIN,
+      eyebrow: "Publications · Report 26",
+      title: "An invented unit",
+    });
+    expect(q.getByRole("heading", { level: 1 }).textContent).toBe("An invented unit");
+    expect(q.getByText("Publications · Report 26")).toBeTruthy();
+    expect(q.queryByText("Report 26")).toBeNull();
+  });
+
+  it("under the core header → no h1; the name is an sr-only h2, the eyebrow, badge and definition stay", async () => {
     const q = await renderHeader({
       n: "11",
       session: PLAIN,
       access: { mode: "unit" },
       underCoreHeader: true,
+      title: "Never shown",
       children: <p data-testid="subtitle">Subtitle</p>,
     });
     expect(q.queryByRole("heading", { level: 1 })).toBeNull();
     const h2 = q.getByRole("heading", { level: 2 });
     expect(h2.textContent).toBe("Publications");
     expect(h2.className).toContain("sr-only");
-    expect(q.getByText("Report 11")).toBeTruthy();
+    expect(q.getAllByText("Report 11")).toHaveLength(1);
     expect(q.getByTestId("badge")).toBeTruthy();
     expect(q.getByTestId("subtitle")).toBeTruthy();
   });
 
-  it("access props → the badge in the heading row, before the subtitle", async () => {
+  it("access props → the badge beside the h1, before the definition", async () => {
     const q = await renderHeader({
       n: "3",
       session: PLAIN,
@@ -136,20 +157,20 @@ describe("ReportHeader", () => {
     );
   });
 
-  it("Edit details sits beside the access badge in the heading row, not in the right-hand column with the body's controls", async () => {
+  it("Edit details sits beside the access badge and the h1, not in the right-hand column with the body's download", async () => {
     const q = await renderHeader({
       n: "3",
       session: SUPERUSER,
       access: { mode: "unit" },
-      aside: <button data-testid="export">Export</button>,
+      aside: <a data-testid="export">Download .xlsx</a>,
     });
     const sheet = q.getByTestId("details-sheet");
     const wrap = q.getByTestId("report-header-access");
     expect(sheet.parentElement).toBe(q.getByRole("heading", { level: 1 }).parentElement);
     expect(wrap.nextElementSibling).toBe(sheet);
-    expect(q.getByTestId("export").parentElement!.contains(sheet)).toBe(false);
+    expect(q.getByTestId("report-header-aside").contains(sheet)).toBe(false);
 
-    // Under a core's header the badge rides the eyebrow row, and the link with it.
+    // Under a core's header the badge rides the eyebrow, and the link with it.
     const core = await renderHeader({ n: "11", session: SUPERUSER, access: { mode: "unit" }, underCoreHeader: true });
     expect(core.getByTestId("report-header-access").nextElementSibling).toBe(core.getByTestId("details-sheet"));
   });
@@ -169,35 +190,117 @@ describe("ReportHeader", () => {
     expect(h.mockLoadRequest).not.toHaveBeenCalled();
   });
 
-  it("description present → a CLOSED <details> with the HTML inside, after the children", async () => {
-    const q = await renderHeader({
+  it("the definition is the body's sentence, after the h1; with none, the report_meta summary", async () => {
+    const own = await renderHeader({
       n: "3",
       session: PLAIN,
       children: <p data-testid="subtitle">Every publication with a confirmed author.</p>,
     });
-    const details = q.getByTestId("report-description");
-    expect(details.tagName).toBe("DETAILS");
-    expect(details.hasAttribute("open")).toBe(false);
-    expect(details.querySelector("summary")?.textContent).toBe("About this report");
-    expect(details.querySelector("strong")?.textContent).toBe("JIF");
-    expect(details.querySelector("ul > li")?.textContent).toBe("one");
-    const h1 = q.getByRole("heading", { level: 1 });
-    const subtitle = q.getByTestId("subtitle");
-    expect(h1.compareDocumentPosition(subtitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const line = own.getByTestId("report-header-rendered");
+    expect(line.textContent).toBe("Every publication with a confirmed author.");
     expect(
-      subtitle.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING,
+      own.getByRole("heading", { level: 1 }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const fallback = await renderHeader({ n: "3", session: PLAIN });
+    expect(fallback.getByTestId("report-header-rendered").textContent).toBe(META.summary);
+  });
+
+  it("aside → the body's download in the title row, at the right; none → no wrapper", async () => {
+    const q = await renderHeader({
+      n: "3",
+      session: PLAIN,
+      aside: <a data-testid="export">Download .xlsx</a>,
+      children: <p data-testid="subtitle">Subtitle</p>,
+    });
+    const aside = q.getByTestId("report-header-aside");
+    const h1 = q.getByRole("heading", { level: 1 });
+    expect(aside.contains(q.getByTestId("export"))).toBe(true);
+    expect(aside.parentElement).toBe(h1.parentElement!.parentElement);
+    expect(h1.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(aside.compareDocumentPosition(q.getByTestId("subtitle")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The file is not part of a printed report.
+    expect(aside.className).toContain("print:hidden");
+
+    const none = await renderHeader({ n: "3", session: PLAIN });
+    expect(none.queryByTestId("report-header-aside")).toBeNull();
+  });
+
+  it("below sits under the definition, before About this report", async () => {
+    const q = await renderHeader({ n: "26", session: PLAIN, below: <p data-testid="below">Facts</p> });
+    const below = q.getByTestId("below");
+    expect(
+      q.getByTestId("report-header-rendered").compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      below.compareDocumentPosition(q.getByTestId("report-about-toggle")) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
-  it("description null → no <details> at all; children still render", async () => {
-    h.mockReportMetaFor.mockResolvedValue({ ...META, descriptionHtml: null });
+  it("About this report is a button under the definition; the drawer is not in the DOM until it is pressed", async () => {
     const q = await renderHeader({
       n: "3",
-      session: SUPERUSER,
+      session: PLAIN,
+      about: <dl data-testid="own-about">Method</dl>,
       children: <p data-testid="subtitle">Subtitle</p>,
     });
-    expect(q.queryByTestId("report-description")).toBeNull();
-    expect(q.getByTestId("subtitle")).toBeTruthy();
+    const toggle = q.getByTestId("report-about-toggle");
+    expect(toggle.tagName).toBe("BUTTON");
+    expect(toggle.textContent).toBe("About this report");
+    expect(
+      q.getByTestId("subtitle").compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByTestId("report-description")).toBeNull();
+    expect(document.querySelector("details")).toBeNull();
+    expect(document.querySelector("strong")).toBeNull();
+
+    fireEvent.click(toggle);
+    const drawer = within(screen.getByTestId("report-description"));
+    // The report's name heads the drawer; then the summary, the stored description, the body's own.
+    expect(drawer.getByRole("heading", { level: 2 }).textContent).toBe("Publications");
+    expect(drawer.getByText("What it shows")).toBeTruthy();
+    const summary = drawer.getByText(META.summary);
+    const strong = screen.getByTestId("report-description").querySelector("strong")!;
+    expect(strong.textContent).toBe("JIF");
+    expect(screen.getByTestId("report-description").querySelector("ul > li")?.textContent).toBe("one");
+    // The body's `about` renders twice: in the drawer and in the print-only copy.
+    const own = screen.getAllByTestId("own-about").find((el) => screen.getByTestId("report-description").contains(el))!;
+    expect(summary.compareDocumentPosition(strong) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strong.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("description null → the drawer still opens, with the summary and the body's about", async () => {
+    h.mockReportMetaFor.mockResolvedValue({ ...META, descriptionHtml: null });
+    const q = await renderHeader({ n: "3", session: SUPERUSER, about: <dl data-testid="own-about">Method</dl> });
+    fireEvent.click(q.getByTestId("report-about-toggle"));
+    const drawer = screen.getByTestId("report-description");
+    expect(within(drawer).getByText(META.summary)).toBeTruthy();
+    expect(within(drawer).getByTestId("own-about")).toBeTruthy();
+    expect(drawer.querySelector("strong")).toBeNull();
+  });
+
+  it("a closed drawer prints nothing, so the body's about has a print-only copy; none without an about", async () => {
+    const q = await renderHeader({ n: "3", session: PLAIN, about: <dl data-testid="own-about">Method</dl> });
+    const copy = q.getByTestId("own-about").parentElement!;
+    expect(copy.className).toContain("hidden");
+    expect(copy.className).toContain("print:block");
+    expect(q.getByTestId("report-about-toggle").className).toContain("print:hidden");
+
+    cleanup();
+    const none = await renderHeader({ n: "3", session: PLAIN });
+    expect(none.getByTestId("report-header").querySelector(".print\\:block")).toBeNull();
+  });
+
+  it("asOf sits beside About this report", async () => {
+    const q = await renderHeader({
+      n: "3",
+      session: PLAIN,
+      asOf: <span data-testid="as-of">Data as of Dec 1, 2026</span>,
+    });
+    const asOf = q.getByTestId("as-of");
+    const toggle = q.getByTestId("report-about-toggle");
+    expect(asOf.parentElement).toBe(toggle.parentElement);
+    expect(toggle.compareDocumentPosition(asOf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("re-sanitizes the stored description on read (defense in depth)", async () => {
@@ -206,12 +309,14 @@ describe("ReportHeader", () => {
       descriptionHtml: '<p>ok</p><script>alert(1)</script><img src=x onerror="alert(2)"><h2>t</h2>',
     });
     const q = await renderHeader({ n: "3", session: PLAIN });
-    const details = q.getByTestId("report-description");
-    expect(details.querySelector("script")).toBeNull();
-    expect(details.querySelector("img")).toBeNull();
-    expect(details.querySelector("h2")).toBeNull();
-    expect(details.textContent).toContain("ok");
-    expect(details.textContent).toContain("t");
-    expect(details.innerHTML).not.toContain("alert(");
+    fireEvent.click(q.getByTestId("report-about-toggle"));
+    const drawer = screen.getByTestId("report-description");
+    expect(drawer.querySelector("script")).toBeNull();
+    expect(drawer.querySelector("img")).toBeNull();
+    // The drawer's own title is the only h2: the stored one is stripped to text.
+    expect(drawer.querySelectorAll("h2")).toHaveLength(1);
+    expect(drawer.textContent).toContain("ok");
+    expect(drawer.textContent).toContain("t");
+    expect(drawer.innerHTML).not.toContain("alert(");
   });
 });

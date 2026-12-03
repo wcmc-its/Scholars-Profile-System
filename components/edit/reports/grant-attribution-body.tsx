@@ -1,6 +1,7 @@
 /**
  * Report 14 — Grant attribution (#3071) body. Totals for the latest run, the
- * evidence the check used, run by run, a department roll-up (CSV), and the
+ * evidence the check used, run by run, a department roll-up (its CSV is the
+ * header's download), and the
  * awards by outcome with a plain GET filter. Mockup: the Grant Attribution
  * Showcase canvas, board 3. Loader: `lib/edit/grant-attribution-report.ts`.
  *
@@ -102,7 +103,18 @@ export async function renderGrantAttributionReport({
   };
 
   return {
-    subtitle: <>Latest run {runDay(run.ranAt)}.</>,
+    // The department roll-up: built from the server's rows, no client state.
+    aside: (
+      <DownloadCsvButton
+        filename="grant-attribution-by-department.csv"
+        note="The department table: counts only, no names."
+        rows={[
+          ["Department", "Scholars", "Awards checked", "Shown", "Hidden", "In queue"],
+          ...r.depts.map((d) => [d.name, d.scholars, d.awards, d.show, d.hide, d.queue]),
+        ]}
+      />
+    ),
+    asOf: new Date(run.ranAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }),
     main: (
       <div className="mt-7 flex flex-col gap-5" data-testid="grant-attribution-report">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
@@ -201,16 +213,7 @@ export async function renderGrantAttributionReport({
         </div>
 
         <ReportCard className="flex flex-col gap-3 !p-5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="m-0 mr-auto text-base font-semibold">By department</h2>
-            <DownloadCsvButton
-              filename="grant-attribution-by-department.csv"
-              rows={[
-                ["Department", "Scholars", "Awards checked", "Shown", "Hidden", "In queue"],
-                ...r.depts.map((d) => [d.name, d.scholars, d.awards, d.show, d.hide, d.queue]),
-              ]}
-            />
-          </div>
+          <h2 className="m-0 text-base font-semibold">By department</h2>
           <div className="max-h-[420px] overflow-auto">
             <table className="w-full min-w-[640px] border-collapse text-[13.5px] tabular-nums">
               <thead className="bg-apollo-surface-2 sticky top-0">

@@ -53,7 +53,7 @@ export async function renderGrantsReport({ code, searchParams }: UnitReportProps
 
   return {
     subtitle: (
-      <p className="text-muted-foreground mb-4 text-sm">
+      <p>
         This center’s members’ grants active as of the chosen date.
       </p>
     ),

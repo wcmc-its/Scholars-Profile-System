@@ -62,7 +62,7 @@ vi.mock("@/components/edit/scholar-hover-card", () => ({
 
 import type { ReactNode } from "react";
 
-import { renderPolicyCitationsReport } from "@/components/edit/reports/policy-citations-body";
+import { POLICY_CITATIONS_DEFINITION, renderPolicyCitationsReport } from "@/components/edit/reports/policy-citations-body";
 import type { ScholarCardFooter } from "@/components/edit/scholar-hover-card";
 import type {
   CitingDoc,
@@ -242,7 +242,8 @@ beforeEach(() => {
 describe("report 24 page", () => {
   it("a unit is a filter like any other, and getting back to every unit never goes through the bare URL", async () => {
     const v = await page({ basis: "cy", unit: "dept:N1" });
-    expect(v.getByTestId("subtitle").textContent).toContain(" · dept:N1");
+    // The header never restates a filter: the unit is a chip in the body.
+    expect(v.getByTestId("subtitle").textContent).not.toContain("dept:N1");
     // No pinned "Unit" block in the rail, and the unit's chip can be removed.
     expect(v.queryByTestId("policy-citations-scope")).toBeNull();
     const chips = within(v.getByTestId("policy-citations-chips")).getAllByRole("listitem");
@@ -269,11 +270,15 @@ describe("report 24 page", () => {
     ).toMatch(/\?view=people$/);
   });
 
-  it("header: the sentence reflects the filters; the export sits beside it with the cap note only past the cap", async () => {
+  it("header: one static sentence, whatever the filters; the download sits in it with the cap note only past the cap", async () => {
     const v = await page();
-    expect(v.getByTestId("subtitle").textContent).toBe(
-      "Cited by a health authority, clinical guideline or consensus statement · published 2020 or later · all units · 16,525 when systematic reviews are included",
+    expect(v.getByTestId("subtitle").textContent).toBe(POLICY_CITATIONS_DEFINITION);
+    expect(POLICY_CITATIONS_DEFINITION).not.toMatch(/\d/);
+    // The download is the header's (`aside`), never the results card's.
+    expect(within(v.getByTestId("aside")).getByRole("link", { name: "Download .xlsx" })).toBe(
+      v.getByTestId("policy-citations-download"),
     );
+    expect(v.container.querySelector("#policy-citations-panel")!.textContent).not.toContain("Download");
     expect(v.getByTestId("policy-citations-download-note").textContent).toBe(
       "Publications, People, Citations and Criteria sheets · Publications lists the first 5,000 of 5,080",
     );
@@ -284,9 +289,7 @@ describe("report 24 page", () => {
 
     h.citations.mockResolvedValue(data({ pubTotal: 12, pubMatched: 1, withReviews: 12 }));
     const all = await page({ basis: "cy", q: "sample" });
-    expect(all.getByTestId("subtitle").textContent).toBe(
-      "Cited by a health authority, clinical guideline, consensus statement or systematic review · published in any year · all units",
-    );
+    expect(all.getByTestId("subtitle").textContent).toBe(POLICY_CITATIONS_DEFINITION);
     expect(all.getByTestId("policy-citations-download-note").textContent).toBe(
       "Publications, People, Citations and Criteria sheets",
     );
@@ -296,17 +299,21 @@ describe("report 24 page", () => {
     expect(all.getByTestId("policy-citations-pager").textContent).toContain("1–1 of 1");
   });
 
-  it("header: reviews unticked with other types says what ticking them adds; ticked, it says nothing more", async () => {
+  it("rail: reviews unticked says, under the Type list, what ticking them adds; ticked, it says nothing", async () => {
     h.citations.mockResolvedValue(data({ pubTotal: 2661, withReviews: 15900 }));
     const one = await page({ basis: "cy", level: "guideline" });
-    expect(one.getByTestId("subtitle").textContent).toBe(
-      "Cited by a clinical guideline · published in any year · all units · 15,900 when systematic reviews are included",
-    );
+    expect(one.getByTestId("subtitle").textContent).toBe(POLICY_CITATIONS_DEFINITION);
+    const hint = within(one.getAllByTestId("policy-citations-level")[0]).getByTestId("policy-citations-with-reviews");
+    expect(hint.textContent).toBe("15,900 papers when systematic reviews are included.");
+    // The number opens the list it counts: the same filters with reviews ticked.
+    expect(queryOf(within(hint).getByRole("link", { name: "15,900" }).getAttribute("href")!).getAll("level")).toEqual([
+      "guideline",
+      "review",
+    ]);
     cleanup();
     const reviews = await page({ basis: "cy", level: ["guideline", "review"] });
-    expect(reviews.getByTestId("subtitle").textContent).toBe(
-      "Cited by a clinical guideline or systematic review · published in any year · all units",
-    );
+    expect(reviews.getByTestId("subtitle").textContent).toBe(POLICY_CITATIONS_DEFINITION);
+    expect(reviews.queryByTestId("policy-citations-with-reviews")).toBeNull();
   });
 
   it("no summary block: no tiles, no issuing-body card, no chart; the results card follows the chips", async () => {

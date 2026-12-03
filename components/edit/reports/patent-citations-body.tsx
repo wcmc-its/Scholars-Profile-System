@@ -4,8 +4,10 @@
  * `report-ui.tsx`): the filter rail, the chips, the results card with its
  * three tabs, each with its own search or sort form and pages of
  * `PATENT_PAGE_SIZE`. The rail's Assignee checklist carries the invention
- * counts. The export button rides the report header (`aside`), the links to
- * reports 24 and 27 the back-link row (`related`).
+ * counts. The header holds one static sentence on what the report counts
+ * (`subtitle`) and the download (`aside`); the filters are the chips above
+ * the tabs, never the header. The links to reports 24 and 27 ride the
+ * back-link row (`related`).
  *
  * Filters, search, sort, tab and page are the URL. The only client state is
  * which rows are open (`Disclosure`); what an open row shows is rendered
@@ -19,7 +21,6 @@
  */
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
 
 import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
@@ -51,9 +52,14 @@ import {
 import { loadReachRelated } from "@/components/edit/reports/policy-citations-body";
 import { Disclosure } from "@/components/edit/reports/policy-citations-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { FilterChips, RailSection, ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
+import {
+  FilterChips,
+  RailSection,
+  ReportCard,
+  ReportDownload,
+  ReportLayout,
+} from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
-import { Button } from "@/components/ui/button";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
@@ -91,7 +97,6 @@ import {
 } from "@/lib/edit/patent-citations-report";
 import {
   citationActiveFilters,
-  fiscalLabel,
   loadPersonNames,
   parsePolicyCitationParams,
   policyCitationQueryString,
@@ -118,6 +123,10 @@ const PUB_COLS = "grid grid-cols-[minmax(0,1fr)_100px_110px] gap-x-5 px-4";
 const INVENTION_COLS = "grid grid-cols-[minmax(0,1fr)_200px_90px_100px] gap-x-4 px-4";
 const EXPANDER = "col-span-full mt-2.5 min-h-9 justify-self-start";
 const MUTED = "text-muted-foreground text-[13px]";
+
+/** What the report counts, whatever the filters: the header's one sentence. */
+export const PATENT_CITATIONS_DEFINITION =
+  "Publications by active scholars that a US patent cites, with related patents counted once.";
 
 const dot = (parts: (string | false | null)[]) => parts.filter(Boolean).join(" · ");
 
@@ -547,7 +556,6 @@ export async function renderPatentCitationsReport({
       {params.q ? `No ${what} match the search.` : `No ${what} match. Try widening the filters.`}
     </p>
   );
-  const published = yearSpan(params.from, params.to, fiscalLabel(params));
   const cut = (sheet: string, total: number, cap: number) =>
     total > cap && `${sheet} lists the first ${cap.toLocaleString()} of ${total.toLocaleString()}`;
   const overCap = [
@@ -570,33 +578,13 @@ export async function renderPatentCitationsReport({
         {reach && <RelatedReport {...reach} also testId="patent-citations-related-reach" />}
       </>
     ),
-    subtitle: (
-      <p className="text-muted-foreground text-sm" data-testid="patent-citations-subtitle">
-        Cited in a US patent ·{" "}
-        {dot([
-          published ? `published ${published}` : "any publication year",
-          params.units.length === 0 ? "all units" : params.units.map((u) => labels.get(u) ?? u).join("; "),
-          patentYear && `patents granted or published ${patentYear}`,
-          params.assignees.length > 0 && `assignee ${summarize(params.assignees)}`,
-          params.where !== "any" && WHERE_CITED_LABEL[params.where],
-        ])}
-      </p>
-    ),
+    subtitle: <p data-testid="patent-citations-subtitle">{PATENT_CITATIONS_DEFINITION}</p>,
     aside: (
-      <>
-        <Button asChild variant="apollo" size="sm">
-          <a
-            href={`/api/edit/reports/patent-citations?${patentCitationQueryString(params, { q: "" })}`}
-            data-testid="patent-citations-download"
-          >
-            <Download className="size-4" aria-hidden />
-            Download spreadsheet
-          </a>
-        </Button>
-        <span className="text-muted-foreground text-xs" data-testid="patent-citations-download-note">
-          {dot(["Publications, Inventions, People and Criteria sheets", ...overCap])}
-        </span>
-      </>
+      <ReportDownload
+        href={`/api/edit/reports/patent-citations?${patentCitationQueryString(params, { q: "" })}`}
+        testId="patent-citations"
+        note={dot(["Publications, Inventions, People and Criteria sheets", ...overCap])}
+      />
     ),
     main: (
       // Any change to the URL closes an open list: it counted the old filters.

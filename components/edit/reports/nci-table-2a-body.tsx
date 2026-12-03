@@ -20,7 +20,13 @@ import Link from "next/link";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { Nci2aDownloadButton, Nci2aTable } from "@/components/edit/reports/nci-2a-table";
-import { FilterChips, ReportCard, ReportStats } from "@/components/edit/reports/report-ui";
+import {
+  AboutEntries,
+  FilterChips,
+  ReportCard,
+  ReportDownload,
+  ReportStats,
+} from "@/components/edit/reports/report-ui";
 import { Progress } from "@/components/ui/progress";
 import {
   filterNci2a,
@@ -86,47 +92,60 @@ function Carry({
   );
 }
 
+/** The body's definitions, for the header's About drawer (`ReportRender.about`). */
 function QueryAndAssumptions({ cycle }: { cycle: string }) {
   return (
-    <section
-      className="text-muted-foreground max-w-[760px] text-[13px]"
-      data-testid="nci-2a-assumptions"
-    >
-      <h2 className="text-foreground text-sm font-semibold">Query &amp; Assumptions</h2>
-      <ul className="mt-1.5 list-disc space-y-1 pl-5">
-        <li>
-          Rows: every funded project in this center&apos;s latest OSRA import ({cycle}). Figures are
-          annual direct costs.
-        </li>
-        <li>
-          Cancer-relevant %: MCC&apos;s rubric, in bands of 100, 50, 25 or 0, from the project
-          title, abstract and Public Health Relevance statement. An NCI award (or a subcontract
-          whose prime sponsor is NCI), or a project naming Lynch syndrome or HPV, is 100 by rule (MCC rule; it needs no review and bulk Accept skips it).
-          Any other project is proposed by Bedrock and marked AI-suggested until a reviewer
-          accepts it (Confirmed) or saves a different value (Corrected, which names what the AI
-          said). Review progress counts the projects that have
-          an AI-suggested percentage. A project with no proposed percentage is Not inferred: it
-          counts as Needs review and is left out of the Cancer-relevant dollar figure.
-        </li>
-        <li>
-          Program: the PI&apos;s current program in the center roster; if the PI has none, the
-          program recorded at import.
-        </li>
-        <li>
-          Peer-reviewed: an NIH (including NCI) award, or a funder on NCI&apos;s list of
-          peer-reviewing organizations.
-        </li>
-        <li>
-          The CSV holds the rows these filters select (its name ends in -filtered when that is not
-          the whole cycle), one line per program, with a Review Status column (Confirmed, Corrected
-          or Needs review). A 25 or 50 percent row&apos;s Notes give the relevance reason after any
-          reviewer note. Training awards (T, F, K12, KL2, R25 and D43 activity codes) follow in a
-          separate section labeled T, with a Trainee Slots column a reviewer fills in under the
-          project. It is award-level NCI submission data, so it is exempt from the
-          50-person limit on scholar exports: it names PIs but has no CWID column.
-        </li>
-      </ul>
-    </section>
+    <AboutEntries
+      testId="nci-2a-assumptions"
+      entries={[
+        [
+          "Rows",
+          <>
+            Every funded project in this center&apos;s latest OSRA import ({cycle}). Figures are
+            annual direct costs.
+          </>,
+        ],
+        [
+          "Cancer-relevant %",
+          <>
+            MCC&apos;s rubric, in bands of 100, 50, 25 or 0, from the project title, abstract and
+            Public Health Relevance statement. An NCI award (or a subcontract whose prime sponsor is
+            NCI), or a project naming Lynch syndrome or HPV, is 100 by rule (MCC rule; it needs no
+            review and bulk Accept skips it). Any other project is proposed by Bedrock and marked
+            AI-suggested until a reviewer accepts it (Confirmed) or saves a different value
+            (Corrected, which names what the AI said). Review progress counts the projects that have
+            an AI-suggested percentage. A project with no proposed percentage is Not inferred: it
+            counts as Needs review and is left out of the Cancer-relevant dollar figure.
+          </>,
+        ],
+        [
+          "Program",
+          <>
+            The PI&apos;s current program in the center roster; if the PI has none, the program
+            recorded at import.
+          </>,
+        ],
+        [
+          "Peer-reviewed",
+          <>
+            An NIH (including NCI) award, or a funder on NCI&apos;s list of peer-reviewing
+            organizations.
+          </>,
+        ],
+        [
+          "The CSV",
+          <>
+            Holds the rows these filters select (its name ends in -filtered when that is not the
+            whole cycle), one line per program, with a Review Status column (Confirmed, Corrected or
+            Needs review). A 25 or 50 percent row&apos;s Notes give the relevance reason after any
+            reviewer note. Training awards (T, F, K12, KL2, R25 and D43 activity codes) follow in a
+            separate section labeled T, with a Trainee Slots column a reviewer fills in under the
+            project. It is award-level NCI submission data, so it is exempt from the 50-person limit
+            on scholar exports: it names PIs but has no CWID column.
+          </>,
+        ],
+      ]}
+    />
   );
 }
 
@@ -191,6 +210,15 @@ export async function renderNciTable2aReport({
     data.programs.some((p) => p.code === params.program);
 
   return {
+    // The CSV is built in the browser from the server's filtered rows (a prop,
+    // not client state), so the button sits in the header like any download.
+    aside: (
+      <>
+        <Nci2aDownloadButton filename={nci2aCsvFilename(cycle, filtered)} rows={rows} />
+        <ReportDownload href={null} note={note.text} warn={note.pending} testId="nci-2a" />
+      </>
+    ),
+    about: <QueryAndAssumptions cycle={cycle} />,
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
         <ReportCard className="grid gap-x-10 gap-y-7 md:grid-cols-2">
@@ -228,20 +256,6 @@ export async function renderNciTable2aReport({
           <ReportStats
             stats={nci2aStatTiles(stats)}
             testId="nci-2a-stats"
-            aside={
-              <div className="flex flex-col items-start gap-2">
-                <Nci2aDownloadButton filename={nci2aCsvFilename(cycle, filtered)} rows={rows} />
-                <p
-                  className={cn(
-                    "text-[13px]",
-                    note.pending ? "text-apollo-amber" : "text-muted-foreground",
-                  )}
-                  data-testid="nci-2a-download-note"
-                >
-                  {note.text}
-                </p>
-              </div>
-            }
           />
         </ReportCard>
 
@@ -373,7 +387,6 @@ export async function renderNciTable2aReport({
             </>
           )}
         </p>
-        <QueryAndAssumptions cycle={cycle} />
       </div>
     ),
   };

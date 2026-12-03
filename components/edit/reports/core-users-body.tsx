@@ -23,7 +23,6 @@ import {
   BarList,
   CoreScopeInputs,
   CoreTabs,
-  DownloadAside,
   RadioGroup,
   YearWindow,
 } from "@/components/edit/reports/core-report-ui";
@@ -31,6 +30,7 @@ import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
   RailSection,
   ReportCard,
+  ReportDownload,
   ReportLayout,
   ReportRail,
   ReportStats,
@@ -80,6 +80,37 @@ function summarize(labels: string[]): string {
   return labels.length <= 2 ? labels.join(", ") : `${labels.length} selected`;
 }
 
+/** The header's download (`ReportRender.aside`): the `.xlsx` of the filtered
+ *  people, or, above `SCHOLAR_EXPORT_CAP` people, only the reason there is
+ *  none (amber). Exported for the render test. */
+export function CoreUsersDownload({
+  coreId,
+  params,
+  people,
+}: {
+  coreId: string;
+  params: CoreUsersParams;
+  people: number;
+}) {
+  const allowed = coreUsersExportAllowed(people);
+  return (
+    <ReportDownload
+      href={
+        allowed && people > 0
+          ? `/api/edit/reports/core-users?${coreQueryString(coreId, coreUsersQuery(params))}`
+          : null
+      }
+      note={
+        allowed
+          ? "Includes the Criteria, People and Departments sheets."
+          : coreUsersOverCapMessage(people)
+      }
+      warn={!allowed}
+      testId="core-users"
+    />
+  );
+}
+
 /** The view: headline, tabs and table / bars. Exported for the render test. */
 export function CoreUsersView({
   coreId,
@@ -101,7 +132,6 @@ export function CoreUsersView({
   const href = (view: CoreUsersParams["view"]) =>
     `${basePath}?${coreQueryString(coreId, coreUsersQuery(params, view))}`;
   const { people, departments } = result;
-  const allowed = coreUsersExportAllowed(people.length);
   const maxDept = Math.max(1, ...departments.map((d) => d.people));
   return (
     <div data-testid="core-users">
@@ -114,41 +144,22 @@ export function CoreUsersView({
           },
         ]}
         aside={
-          <div className="flex flex-col items-start gap-4">
-            <DownloadAside
-              href={
-                allowed && people.length > 0
-                  ? `/api/edit/reports/core-users?${coreQueryString(coreId, coreUsersQuery(params))}`
-                  : null
-              }
-              note={
-                allowed
-                  ? "Includes the Criteria, People and Departments sheets."
-                  : coreUsersOverCapMessage(people.length)
-              }
-              refused={!allowed}
-              testId="core-users"
-            />
-            {contactCount !== null &&
-              people.length > 0 &&
-              (contactCount === 0 ? (
-                <p
-                  className="text-muted-foreground text-[13px]"
-                  data-testid="core-users-contact-note"
-                >
-                  No one here has a current Weill Cornell address to email.
-                </p>
-              ) : coreContactAllowed(contactCount) ? (
-                <CoreUsersContactButton
-                  query={coreQueryString(coreId, coreUsersQuery(params, "people"))}
-                  count={contactCount}
-                />
-              ) : (
-                <p className="text-apollo-amber text-[13px]" data-testid="core-users-contact-note">
-                  {coreContactOverCapMessage(contactCount)}
-                </p>
-              ))}
-          </div>
+          contactCount !== null && people.length > 0 ? (
+            contactCount === 0 ? (
+              <p className="text-muted-foreground text-[13px]" data-testid="core-users-contact-note">
+                No one here has a current Weill Cornell address to email.
+              </p>
+            ) : coreContactAllowed(contactCount) ? (
+              <CoreUsersContactButton
+                query={coreQueryString(coreId, coreUsersQuery(params, "people"))}
+                count={contactCount}
+              />
+            ) : (
+              <p className="text-apollo-amber text-[13px]" data-testid="core-users-contact-note">
+                {coreContactOverCapMessage(contactCount)}
+              </p>
+            )
+          ) : undefined
         }
       />
       <CoreTabs
@@ -379,12 +390,13 @@ export async function renderCoreUsersReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground text-sm">
+      <p>
         Everyone who authored a confirmed publication with{" "}
         {isAllCores(code) ? "any core facility" : ctx.unit.name}, with their department and person
         type. A person counts once however many papers they have.
       </p>
     ),
+    aside: <CoreUsersDownload coreId={code} params={params} people={result.people.length} />,
     main: (
       <ReportLayout rail={rail}>
         <div className="flex min-w-0 flex-col gap-4">

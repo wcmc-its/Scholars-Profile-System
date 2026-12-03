@@ -213,7 +213,6 @@ async function page(query: Record<string, string | string[]> = {}) {
     <>
       <div data-testid="subtitle">{out.subtitle}</div>
       <div data-testid="aside">{out.aside}</div>
-      <div data-testid="menu">{out.menu}</div>
       <div data-testid="about">{out.about}</div>
       <div data-testid="related">{out.related}</div>
       {out.main}
@@ -301,7 +300,7 @@ describe("report 27 page", () => {
       person: ["abc1001", "zzz9999", "yyy8888"],
     });
     const line = view.getByTestId("downstream-reach-scope-line");
-    const items = [...line.querySelectorAll("p > span")];
+    const items = [...line.querySelectorAll("li")];
     const text = items.map((i) => i.textContent!.replace(/^ · /, ""));
     // Plain values, in the reference's order; several values summarized.
     expect(text).toEqual([
@@ -315,12 +314,19 @@ describe("report 27 page", () => {
     // The summary's full values are its title.
     expect(items[0].getAttribute("title")).toBe("People: Example Person; Unknown person (zzz9999); Unknown person (yyy8888)");
     expect(items[3].getAttribute("title")).toBe("Stage of the cited paper: T2 · Clinical efficacy");
-    // One line of text: no chip row, no removable chips, and the definition is not the subtitle.
+    // A row of pills at the top of the body, never in the header, clamped to two rows.
     expect(view.queryByTestId("downstream-reach-chips")).toBeNull();
+    expect(within(view.getByTestId("subtitle")).queryByTestId("downstream-reach-scope-line")).toBeNull();
+    expect(line.compareDocumentPosition(view.getByTestId("downstream-reach-headline")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const i of items) expect(i.className).toContain("rounded-full");
+    expect(line.querySelector("ul")!.className).toContain("flex-wrap");
+    expect(line.querySelector("ul")!.className).toContain("max-h-[60px]");
+    // The header's sentence is the static definition: no filter, no date.
     expect(line.textContent).not.toContain(REACH_DEFINITION);
-    expect(line.querySelector("p")!.className).toContain("line-clamp-2");
+    expect(view.getByTestId("subtitle").textContent).toBe(REACH_DEFINITION);
     const how = view.getByTestId("downstream-reach-how-counted");
-    expect(how.querySelector("dd")!.textContent).toBe(REACH_DEFINITION);
+    // Said once: the header has it, so About does not repeat it.
+    expect(how.textContent).not.toContain(REACH_DEFINITION);
     // The Filters button counts the filters that differ from the defaults: people, unit, stage,
     // area, own work, and the years (a URL with filters has no default start year). The person
     // type is the default, so it is on the scope line and not in the count.
@@ -332,7 +338,7 @@ describe("report 27 page", () => {
       within(view.getAllByTestId("downstream-reach-rail")[0]).getByText("Reset to defaults");
     const bare = await page();
     // The scope line still names the default filters; the button does not count them.
-    expect(bare.getByTestId("downstream-reach-scope-line").querySelectorAll("p > span").length).toBeGreaterThan(0);
+    expect(bare.getByTestId("downstream-reach-scope-line").querySelectorAll("li").length).toBeGreaterThan(0);
     expect(bare.getByTestId("downstream-reach-filters-sheet-trigger").textContent).toBe("Filters");
     expect(reset(bare).tagName).toBe("SPAN");
     cleanup();
@@ -463,7 +469,9 @@ describe("report 27 page", () => {
     // The note's words are the parser's defaults.
     expect([[...DEFAULT_STAGES], [...DEFAULT_REACH_TYPES]]).toEqual([["T0", "T1"], ["full_time_faculty"]]);
     const view = await page({ unit: "dept:N1", basis: "cy" });
-    const note = within(view.getByTestId("subtitle")).getByTestId("downstream-reach-defaults-note");
+    // In the About drawer (`ReportRender.about`), not the header's sentence.
+    expect(within(view.getByTestId("subtitle")).queryByTestId("downstream-reach-defaults-note")).toBeNull();
+    const note = within(view.getByTestId("about")).getByTestId("downstream-reach-defaults-note");
     expect(note.textContent).toBe(
       "This report starts from T0 and T1 papers, and its People tab counts a person’s papers only where they are first or senior author. So its counts are lower than Guideline and policy citations and Patent citations for the same unit: those start from every stage and any author position.",
     );
@@ -544,8 +552,8 @@ describe("report 27 page", () => {
     const view = await page({ grp: "reach", sub: "gtp", basis: "cy" });
     const p = paramsOf("grp=reach&sub=gtp&basis=cy");
     expect(p.sub).toBe("gtp");
-    const items = [...view.getByTestId("downstream-reach-scope-line").querySelectorAll("p > span")];
-    expect(items.map((i) => i.textContent)).toContain(" · papers cited by guidelines and policy, registered trials or patents×");
+    const items = [...view.getByTestId("downstream-reach-scope-line").querySelectorAll("li")];
+    expect(items.map((i) => i.textContent)).toContain(" · papers cited by guidelines and policy, registered trials or patents");
     const item = items.find((i) => i.textContent!.includes("papers cited by guidelines and policy, registered trials or patents"))!;
     const remove = within(item as HTMLElement).getByRole("link", { name: "Remove papers cited by guidelines and policy, registered trials or patents" });
     // Removing it keeps the whole reach group.
@@ -1609,7 +1617,6 @@ describe("report 27 page", () => {
     for (const t of REACH_TYPES) expect(how.textContent).toContain(REACH_TYPE_DEFINITION[t]);
     // Every term the bottom disclosure held.
     expect([...how.querySelectorAll("dt")].map((d) => d.textContent)).toEqual([
-      "This report",
       "Cited downstream",
       "Reach groups",
       "Guidelines and policy",
@@ -1621,6 +1628,7 @@ describe("report 27 page", () => {
       "Authors' own work",
       "People tab",
       "Stages",
+      "Lower counts than other reports",
       "Sources",
     ]);
   });
@@ -1632,18 +1640,19 @@ describe("report 27 page", () => {
     const q = queryOf(href);
     // Every cited paper: the reviews-only group is never folded in the download.
     expect([q.getAll("ctype"), q.get("own"), q.get("q"), q.get("show"), q.get("rev")]).toEqual([["patent"], "in", "kinase", "all", "1"]);
-    // "Download", as report 26 and Bibliometrics say (Paul, 2026-11-30).
-    expect(view.getByTestId("downstream-reach-download").textContent).toBe("Download");
-    expect(view.getByTestId("downstream-reach-download-note").textContent).toBe(
-      "Publications, Citing documents, People and Criteria sheets",
+    // The header's download, labelled as on every report (report header standard, 2026-12-02).
+    expect(view.getByTestId("downstream-reach-download").textContent).toBe("Download .xlsx");
+    // One muted line under the button lists the sheets. Nothing is cut here, so no warning.
+    const note = within(view.getByTestId("aside")).getByTestId("downstream-reach-download-note");
+    expect(note.textContent).toBe("Publications, Citing documents, People and Criteria sheets");
+    expect(note.className).toContain("text-muted-foreground");
+    expect(view.getByTestId("aside").textContent).toBe(
+      "Download .xlsxPublications, Citing documents, People and Criteria sheets",
     );
-    // The title row holds Download; the list of sheets rides the header's ⋯ menu (`ReportHeader` compact).
-    // Nothing is cut here, so no note beside the button.
-    expect(view.getByTestId("aside").textContent).toBe("Download");
     expect(view.queryByTestId("downstream-reach-download-warning")).toBeNull();
-    expect(within(view.getByTestId("menu")).getByTestId("downstream-reach-download-note")).toBeTruthy();
-    // The menu names the button it sits beside.
-    expect(view.getByTestId("downstream-reach-export-menu").textContent).toContain("What the download holds");
+    // No ⋯ menu, and no second download in the body.
+    expect(view.queryByTestId("downstream-reach-export-menu")).toBeNull();
+    expect(view.getAllByText(/^Download/)).toHaveLength(1);
     // "Download", never "export", anywhere a reader looks.
     expect(view.container.textContent).not.toMatch(/export/i);
     for (const el of view.container.querySelectorAll("[aria-label], [title]")) {
@@ -1661,7 +1670,7 @@ describe("report 27 page", () => {
     expect([docs.get("view"), docs.get("q")]).toEqual(["documents", "NCT01234567"]);
   });
 
-  it("a download that will be cut says so in visible text beside the button, in amber, and in the menu", async () => {
+  it("a download that will be cut says so in the note under the button, in amber", async () => {
     // Under the limits: nothing beside the button.
     expect((await page({ basis: "cy" })).queryByTestId("downstream-reach-download-warning")).toBeNull();
     cleanup();
@@ -1671,8 +1680,10 @@ describe("report 27 page", () => {
     const warning = cut.getByTestId("downstream-reach-download-warning");
     // The sheet unfolds the reviews-only group, so it is the 6,200, not the 5,000 the folded page lists.
     expect(warning.textContent).toBe("The Publications sheet lists the first 5,000 of these 6,200 papers.");
-    expect(warning.className).toContain("text-apollo-amber");
-    expect(within(cut.getByTestId("aside")).getByTestId("downstream-reach-download-warning")).toBe(warning);
+    // The whole note turns amber: the file is not what the page counts.
+    const cutNote = within(cut.getByTestId("aside")).getByTestId("downstream-reach-download-note");
+    expect(cutNote.className).toContain("text-apollo-amber");
+    expect(within(cutNote).getByTestId("downstream-reach-download-warning")).toBe(warning);
     expect(cut.getByTestId("downstream-reach-download-note").textContent).toBe(
       "Publications, Citing documents, People and Criteria sheets · The Publications sheet lists the first 5,000 of these 6,200 papers.",
     );
@@ -1693,7 +1704,7 @@ describe("report 27 page", () => {
       const bounded = await page({ view, basis: "cy" });
       const note = "The Citing documents sheet holds at most 20,000 rows, and this selection may have more.";
       expect(bounded.getByTestId("downstream-reach-download-warning").textContent, view).toBe(note);
-      expect(bounded.getByTestId("downstream-reach-download-warning").className).toContain("text-apollo-amber");
+      expect(bounded.getByTestId("downstream-reach-download-note").className).toContain("text-apollo-amber");
       expect(bounded.getByTestId("downstream-reach-download-note").textContent, view).toBe(
         `Publications, Citing documents, People and Criteria sheets · ${note}`,
       );

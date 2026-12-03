@@ -76,11 +76,17 @@ const LIST = [
 ];
 
 async function renderBody(searchParams: Record<string, string | string[]> = {}) {
-  const { main } = await renderHighImpactPublicationsReport({
+  const { main, aside } = await renderHighImpactPublicationsReport({
     searchParams,
     basePath: BASE,
   } as Parameters<typeof renderHighImpactPublicationsReport>[0]);
-  const r = render(<div data-testid="body">{main}</div>);
+  // `aside` is the header's slot (the download); `main` is the page under the header.
+  const r = render(
+    <div data-testid="body">
+      <div data-testid="header-aside">{aside}</div>
+      <div data-testid="main">{main}</div>
+    </div>,
+  );
   return within(r.getByTestId("body"));
 }
 
@@ -167,6 +173,30 @@ describe("report 9 body", () => {
     );
     expect(q.getAllByRole("link", { name: "Reset to defaults" })[0].getAttribute("href")).toBe(
       BASE,
+    );
+  });
+
+  it("the download and its note are the header's aside, not in the results card; the subtitle is one static sentence and the default view is an About entry", async () => {
+    const q = await renderBody({ pos: "first", unit: "dept:MED" });
+    const aside = within(q.getByTestId("header-aside"));
+    expect(aside.getByTestId("high-impact-download").textContent).toBe("Download .xlsx");
+    expect(aside.getByTestId("high-impact-download-note").className).toContain("text-muted-foreground");
+    const main = within(q.getByTestId("main"));
+    expect(main.queryByTestId("high-impact-download")).toBeNull();
+    expect(main.queryByTestId("high-impact-download-note")).toBeNull();
+    expect(main.getByTestId("report-stats").querySelector("a")).toBeNull();
+    expect(main.getByTestId("high-impact-chips")).toBeTruthy();
+
+    const props = { basePath: BASE } as Parameters<typeof renderHighImpactPublicationsReport>[0];
+    const a = await renderHighImpactPublicationsReport({ ...props, searchParams: {} });
+    const b = await renderHighImpactPublicationsReport({ ...props, searchParams: { pos: "any", from: "2020" } });
+    expect(a.subtitle).toBe(
+      "Scholars who published in top-tier journals, with their article counts, author positions, citations and journals.",
+    );
+    expect(b.subtitle).toBe(a.subtitle);
+    const about = render(<>{a.about}</>);
+    expect(about.getByTestId("high-impact-about").textContent).toBe(
+      "Default viewOpens on original research by full-time faculty as first or last author this year.",
     );
   });
 

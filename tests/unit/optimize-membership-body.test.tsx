@@ -1,6 +1,7 @@
 /**
- * Report 1's server body: loads the rows once, puts "Last refreshed …" in the
- * header subtitle (none before the first weekly run), and hands the card the
+ * Report 1's server body: loads the rows once, returns the refresh stamp as
+ * the header's `asOf` (none before the first weekly run), names the center
+ * above the card, and hands the card the
  * URL's parsed thresholds, the unit param to keep and the export cap.
  */
 import { render, within } from "@testing-library/react";
@@ -35,22 +36,24 @@ function props(searchParams: UnitReportProps["searchParams"]): UnitReportProps {
 beforeEach(() => vi.clearAllMocks());
 
 describe("renderOptimizeMembershipReport", () => {
-  it("stamps the subtitle and passes the parsed URL to the card", async () => {
+  it("returns the refresh date as asOf and passes the parsed URL to the card", async () => {
     h.load.mockResolvedValue({ rows: [], lastRefreshedAt: "2026-09-20T12:05:00.000Z" });
     const out = await renderOptimizeMembershipReport(
       props({ center: "meyer_cancer_center", c: "4", xmode: "percent", tab: "recruit" }),
     );
     const { container } = render(
       <>
-        {out.subtitle}
-        {out.main}
+        <div data-testid="as-of">{out.asOf}</div>
+        <div data-testid="main">{out.main}</div>
       </>,
     );
-    expect(within(container).getByTestId("om-center").textContent).toBe(
+    expect(out.subtitle).toBeUndefined();
+    expect(out.aside).toBeUndefined();
+    expect(within(within(container).getByTestId("main")).getByTestId("om-center").textContent).toBe(
       "Sandra and Edward Meyer Cancer Center",
     );
-    expect(within(container).getByTestId("om-refreshed").textContent).toBe(
-      "Last refreshed Sep 20, 2026, 8:05 AM",
+    expect(within(within(container).getByTestId("as-of")).getByTestId("om-refreshed").textContent).toBe(
+      "Sep 20, 2026, 8:05 AM",
     );
     expect(h.load).toHaveBeenCalledWith({}, "meyer_cancer_center");
     expect(h.card).toHaveBeenCalledWith(
@@ -67,10 +70,10 @@ describe("renderOptimizeMembershipReport", () => {
   it("names the center but has no refreshed stamp before the first weekly run", async () => {
     h.load.mockResolvedValue({ rows: [], lastRefreshedAt: null });
     const out = await renderOptimizeMembershipReport(props({}));
-    const { container } = render(<>{out.subtitle}</>);
+    const { container } = render(<>{out.main}</>);
     expect(within(container).getByTestId("om-center").textContent).toBe(
       "Sandra and Edward Meyer Cancer Center",
     );
-    expect(within(container).queryByTestId("om-refreshed")).toBeNull();
+    expect(out.asOf).toBeUndefined();
   });
 });

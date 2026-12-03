@@ -9,13 +9,14 @@
  * rows under a "By year" toggle; "Stage shares for" (`act`) switches the table
  * between them. A series is never mixed into another's shares.
  *
- * Layout (revision spec J1, J2, 2026-11-29): report 27's compact title row
- * (Download beside the ⋯ menu), the scope line and "About this report" (every
- * definition, once) as the subtitle; the filter rail (`ReportLayout`; one GET
- * `AutoSubmitForm`: the scholar lookup, then report 27's People and Papers
- * sections with report 9's facets, org units several at a time); then the
- * stage key pinned under the console bar (the page's only stage control), the
- * summary tiles, Stage mix (a stacked bar per activity of the STAGED shares,
+ * Layout (revision spec J1, J2, 2026-11-29; report header standard,
+ * 2026-12-02): the shared header carries a one-sentence definition, the
+ * Download menu and every definition, once, in its About drawer (`about`); the
+ * filter rail (`ReportLayout`; one GET `AutoSubmitForm`: the scholar lookup,
+ * then report 27's People and Papers sections with report 9's facets, org
+ * units several at a time); then the stage key pinned under the console bar
+ * (the page's only stage control), the scope line (the filters in plain
+ * words), the summary tiles, Stage mix (a stacked bar per activity of the STAGED shares,
  * Stage assigned beside it, each segment opening its list), the unit
  * table, and the Scholars / Publications list (each scholar linking to their
  * own page, `/edit/scholar/[cwid]/translational-portfolio`, for a viewer who
@@ -50,10 +51,9 @@ import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
+import { AboutEntries, RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
 import { KeepScroll, PortfolioDownloadMenu, RowWorks, RowWorksPanel, RowWorksToggle, ScholarLookup, ScrollToHash, YearRowsToggle } from "@/components/edit/reports/translational-portfolio-client";
 import {
-  AboutDisclosure,
   STAGE_FILL,
   stageMark,
   StageDefinitions,
@@ -936,117 +936,99 @@ export async function renderTranslationalPortfolioReport({
       Fewer than {MIN_STABLE_STAGED} staged publications; shares are unstable.
     </p>
   );
-  const heading =
-    st.kind === "unit" ? (
-      <div className="flex min-w-0 flex-col gap-1" data-testid="portfolio-unit-heading">
-        <span className={EYEBROW}>Translational portfolio · Report 26</span>
-        <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">
-          {(choices.labels.get(st.unit) ?? st.unit).replace(parentDept ? ` (${parentDept.label})` : "", "")}
-        </h1>
-        <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px]">
-          <span data-testid="portfolio-unit-meta">
-            {[
-              st.type === "dept" ? "Department" : st.type === "div" ? `Division${parentDept ? ` of ${parentDept.label}` : ""}` : "Center",
-              ...(st.type === "dept"
-                ? (() => {
-                    const n = choices.facets.departments.find((d) => d.value === st.unit)?.divisions.length ?? 0;
-                    return n > 0 ? [`${n} division${n === 1 ? "" : "s"}`] : [];
-                  })()
-                : []),
-              scholarsLine,
-            ].join(" · ")}
-          </span>
-          {leader && (
-            <span className="text-foreground inline-flex items-center gap-2" data-testid="portfolio-unit-leader">
-              {leader.label}
-              <HeadshotAvatar cwid={leader.cwid} preferredName={leader.name} size="sm" className="size-7" />
-              {canOpen.has(leader.cwid) ? (
-                <Link href={personHref(leader.cwid)} className={LINK}>
-                  {leader.name}
-                </Link>
-              ) : (
-                <span>{leader.name}</span>
-              )}
-            </span>
-          )}
-        </span>
-        {caution}
-      </div>
-    ) : st.kind === "area" ? (
-      <div className="flex min-w-0 flex-col gap-1" data-testid="portfolio-area-heading">
-        <span className={EYEBROW}>Translational portfolio · Report 26</span>
-        <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.01em]">{areaLabel.get(st.area) ?? st.area}</h1>
-        <span className="text-muted-foreground text-[13.5px]" data-testid="portfolio-area-meta">
-          Research area · {countsTotal(data.all).toLocaleString()} publications · {scholarsLine} · assigned by ReCiterAI
-        </span>
-        {data.page.overlap.length > 0 && (
-          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px]" data-testid="portfolio-area-overlap">
-            <span className="text-muted-foreground mr-1">Publications here are often also in</span>
-            {data.page.overlap.map((o) => (
-              <Link
-                key={o.id}
-                href={pageHref({ areas: [o.id] })}
-                title={`${o.share}% of this area's publications are also in ${o.label}. Open its page.`}
-                className="bg-apollo-surface-2 hover:border-apollo-slate hover:text-apollo-slate inline-flex min-h-7 items-center gap-1 rounded-full border border-transparent px-2.5"
-              >
-                {o.label} <b className="text-apollo-slate font-semibold tabular-nums">{o.share}%</b>
-              </Link>
-            ))}
-          </span>
-        )}
-        {caution}
-      </div>
-    ) : undefined;
+  // The header renders the `<h1>` and the eyebrow naming the report; the body
+  // gives the name and the facts under the definition line.
+  const heading: ReportRender["heading"] =
+    st.kind === "unit"
+      ? {
+          title: (choices.labels.get(st.unit) ?? st.unit).replace(parentDept ? ` (${parentDept.label})` : "", ""),
+          below: (
+            <div className="mt-2 flex min-w-0 flex-col gap-1" data-testid="portfolio-unit-heading">
+              <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px]">
+                <span data-testid="portfolio-unit-meta">
+                  {[
+                    st.type === "dept" ? "Department" : st.type === "div" ? `Division${parentDept ? ` of ${parentDept.label}` : ""}` : "Center",
+                    ...(st.type === "dept"
+                      ? (() => {
+                          const n = choices.facets.departments.find((d) => d.value === st.unit)?.divisions.length ?? 0;
+                          return n > 0 ? [`${n} division${n === 1 ? "" : "s"}`] : [];
+                        })()
+                      : []),
+                    scholarsLine,
+                  ].join(" · ")}
+                </span>
+                {leader && (
+                  <span className="text-foreground inline-flex items-center gap-2" data-testid="portfolio-unit-leader">
+                    {leader.label}
+                    <HeadshotAvatar cwid={leader.cwid} preferredName={leader.name} size="sm" className="size-7" />
+                    {canOpen.has(leader.cwid) ? (
+                      <Link href={personHref(leader.cwid)} className={LINK}>
+                        {leader.name}
+                      </Link>
+                    ) : (
+                      <span>{leader.name}</span>
+                    )}
+                  </span>
+                )}
+              </span>
+              {caution}
+            </div>
+          ),
+        }
+      : st.kind === "area"
+        ? {
+            title: areaLabel.get(st.area) ?? st.area,
+            below: (
+              <div className="mt-2 flex min-w-0 flex-col gap-1" data-testid="portfolio-area-heading">
+                <span className="text-muted-foreground text-[13.5px]" data-testid="portfolio-area-meta">
+                  Research area · {countsTotal(data.all).toLocaleString()} publications · {scholarsLine} · assigned by ReCiterAI
+                </span>
+                {caution}
+              </div>
+            ),
+          }
+        : undefined;
 
   return {
     heading,
     related,
-    subtitle: (
-      <>
-        <ScopeLine items={scope} testId="portfolio-scope-line" />
-        <AboutDisclosure
-          summary="About this report"
-          testId="portfolio-about"
-          entries={[
-            [
-              "What it shows",
-              "Where WCM research articles sit between basic research and population health, and who does the work. The scholar list describes where someone's work sits, not its quality.",
-            ],
-            ["Stage definitions", <StageDefinitions key="defs" />],
-            [
-              "Stages",
-              <>
-                Assigned by ReCiterAI from each abstract or summary; nobody reviews them by hand. A stage counts only when the model
-                was not unsure, so low-confidence and out-of-spectrum publications have no stage. Corrections are made in ReCiter.{" "}
-                <a href={methodologyHref("translationalStage")} className={cn(LINK, "print:hidden")}>
-                  How stages are defined
-                </a>
-              </>,
-            ],
-            // The entry's own term is the label, and the stage rule says where a trial's stage comes from.
-            ["Clinical trials", `${unlabelled(TRIAL_RULE).replace(/ Its stage [^.]*\.$/, "")} ${TRIAL_STAGE_RULE}`],
-            ["Grants", `${unlabelled(GRANT_RULE)} ${GRANT_STAGE_RULE}`],
-            [
-              "Counting",
-              `${COUNTING_RULE} Shares are among items with a stage, so each row adds up to 100%; Stage assigned shows how many have one. ${ACTIVITY_AREA_RULE}`,
-            ],
-            [
-              "Research areas",
-              "Assigned to publications by ReCiterAI. A publication can be in several areas, so areas overlap and their counts don't add up to the total. An area's page counts the departments of the area's WCM authors the same way.",
-            ],
-            [
-              "Units",
-              "A department, division or center gets the same page as All of WCM, at its own scope. It shows where that unit's work sits; it is not a ranking of units or a review of their leadership.",
-            ],
-          ]}
-        />
-      </>
+    subtitle:
+      "Where publications, clinical trials and grants sit between basic research and population health, and who does the work.",
+    about: (
+      <AboutEntries
+        testId="portfolio-about"
+        entries={[
+          ["Scholar list", "Describes where someone's work sits between the stages, not its quality."],
+          ["Stage definitions", <StageDefinitions key="defs" />],
+          [
+            "Stages",
+            <>
+              Assigned by ReCiterAI from each abstract or summary; nobody reviews them by hand. A stage counts only when the model
+              was not unsure, so low-confidence and out-of-spectrum publications have no stage. Corrections are made in ReCiter.{" "}
+              <a href={methodologyHref("translationalStage")} className={cn(LINK, "print:hidden")}>
+                How stages are defined
+              </a>
+            </>,
+          ],
+          // The entry's own term is the label, and the stage rule says where a trial's stage comes from.
+          ["Clinical trials", `${unlabelled(TRIAL_RULE).replace(/ Its stage [^.]*\.$/, "")} ${TRIAL_STAGE_RULE}`],
+          ["Grants", `${unlabelled(GRANT_RULE)} ${GRANT_STAGE_RULE}`],
+          [
+            "Counting",
+            `${COUNTING_RULE} Shares are among items with a stage, so each row adds up to 100%; Stage assigned shows how many have one. ${ACTIVITY_AREA_RULE}`,
+          ],
+          [
+            "Research areas",
+            "Assigned to publications by ReCiterAI. A publication can be in several areas, so areas overlap and their counts don't add up to the total. An area's page counts the departments of the area's WCM authors the same way.",
+          ],
+          [
+            "Units",
+            "A department, division or center gets the same page as All of WCM, at its own scope. It shows where that unit's work sits; it is not a ranking of units or a review of their leadership.",
+          ],
+        ]}
+      />
     ),
-    aside: (
-      <div className="print:hidden">
-        <PortfolioDownloadMenu xlsxHref={`/api/edit/reports/translational-portfolio?${portfolioQueryString({ ...p, page: 1 })}`} />
-      </div>
-    ),
+    aside: <PortfolioDownloadMenu xlsxHref={`/api/edit/reports/translational-portfolio?${portfolioQueryString({ ...p, page: 1 })}`} />,
     main: (
       <div className="[print-color-adjust:exact]" data-testid="portfolio-report">
         <ScrollToHash />
@@ -1074,6 +1056,9 @@ export async function renderTranslationalPortfolioReport({
                 testId="portfolio-stage-key"
               />
             </div>
+
+            {/* The filters in plain words, directly above the headline numbers. */}
+            <ScopeLine items={scope} testId="portfolio-scope-line" />
 
             {/* Summary tiles (spec J3): each figure opens its list in the side panel. */}
             {/* The reach tile carries the most text; a wider column keeps the row short. */}
@@ -1701,6 +1686,21 @@ export async function renderTranslationalPortfolioReport({
               )}
             </ReportCard>
 
+            {st.kind === "area" && data.page.overlap.length > 0 && (
+              <ReportCard className="flex flex-wrap items-center gap-1.5 text-[13px]" data-testid="portfolio-area-overlap">
+                <span className="text-muted-foreground mr-1">Publications here are often also in</span>
+                {data.page.overlap.map((o) => (
+                  <Link
+                    key={o.id}
+                    href={pageHref({ areas: [o.id] })}
+                    title={`${o.share}% of this area's publications are also in ${o.label}. Open its page.`}
+                    className="bg-apollo-surface-2 hover:border-apollo-slate hover:text-apollo-slate inline-flex min-h-7 items-center gap-1 rounded-full border border-transparent px-2.5"
+                  >
+                    {o.label} <b className="text-apollo-slate font-semibold tabular-nums">{o.share}%</b>
+                  </Link>
+                ))}
+              </ReportCard>
+            )}
           </div>
         </ReportLayout>
         </CountPanelProvider>

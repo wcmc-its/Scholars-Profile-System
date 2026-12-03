@@ -13,9 +13,10 @@
  */
 import * as React from "react";
 import Link from "next/link";
-import { X } from "lucide-react";
+import { Download, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Caret } from "@/components/ui/caret";
 
 /** The rail around a body's filters: "Filters", the reset link, a help line,
@@ -213,5 +214,65 @@ export function ReportLayout({
       </div>
       {children}
     </div>
+  );
+}
+
+/** The header's download (`ReportRender.aside`), the same on every report:
+ *  the button, then one muted line on what the file holds (its sheets, a row
+ *  cap). `warn` turns the line amber: the file is not what the page counts.
+ *  `href` null (a refused export): the line alone. */
+export function ReportDownload({
+  href,
+  note,
+  warn = false,
+  format = "xlsx",
+  testId,
+}: {
+  href: string | null;
+  note?: React.ReactNode;
+  warn?: boolean;
+  format?: "xlsx" | "csv";
+  testId: string;
+}) {
+  return (
+    <>
+      {href && (
+        <Button asChild variant="apollo">
+          <a href={href} data-testid={`${testId}-download`}>
+            <Download className="size-4" aria-hidden />
+            Download .{format}
+          </a>
+        </Button>
+      )}
+      {note && (
+        <p
+          className={cn("m-0 text-[13px]", warn ? "text-apollo-amber" : "text-muted-foreground")}
+          data-testid={`${testId}-download-note`}
+        >
+          {note}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A body's definitions for the About drawer (`ReportRender.about`): a
+ *  heading per term, stacked, in the drawer's own type. */
+export function AboutEntries({
+  entries,
+  testId,
+}: {
+  entries: ReadonlyArray<readonly [string, React.ReactNode]>;
+  testId?: string;
+}) {
+  return (
+    <dl className="m-0 flex flex-col gap-4" data-testid={testId}>
+      {entries.map(([term, def]) => (
+        <div key={term}>
+          <dt className="text-foreground mb-1 font-semibold">{term}</dt>
+          <dd className="text-muted-foreground m-0">{def}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
