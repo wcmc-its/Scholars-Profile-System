@@ -34,7 +34,7 @@ import {
   type CoiCompanyRow,
   type CompanyAggRow,
 } from "@/lib/api/coi-office-companies";
-import { suggestionWhereSql } from "@/lib/api/coi-office";
+import { suggestionFromSql, suggestionWhereSql } from "@/lib/api/coi-office";
 import {
   COMPANY_SORTS,
   DEFAULT_COMPANY_PARAMS,
@@ -327,20 +327,33 @@ describe("companyAggregateSql", () => {
     expect(q.sql).toContain("c.tier = 'High' AND");
     expect(q.sql).not.toContain("publication");
     expect(q.sql).not.toContain("HAVING");
-    expect(q.sql).toContain("GROUP BY COALESCE(c.canonical_entity, c.normalized_entity)");
+    expect(q.sql).toContain("GROUP BY c.company_key");
+    // Candidates first; the ~15k open High rows come through (status, tier),
+    // MySQL's own pick, so no forced index.
+    expect(q.sql).toContain("STRAIGHT_JOIN scholar s");
+    expect(q.sql).not.toContain("FORCE INDEX");
     expect(q.values).toContain("doctoral_student");
   });
 
   it("any tier reads every open row; newest adds the publication join", () => {
     const any = companyAggregateSql({ ...P, tier: "all" });
     expect(any.sql).not.toContain("c.tier = 'High' AND");
+    // Every open row: index-only, in key order, through the company key index.
+    expect(any.sql).toMatch(
+      /FROM coi_gap_candidate c FORCE INDEX \(coi_gap_candidate_company_key_status_tier_cwid_idx\)\s+STRAIGHT_JOIN scholar s/,
+    );
     const newest = companyAggregateSql({ ...P, sort: "newest" });
     expect(newest.sql).toContain("LEFT JOIN publication p");
+    // The newest sort reads each row's paper: the index alone can't serve it.
+    expect(companyAggregateSql({ ...P, tier: "all", sort: "newest" }).sql).not.toContain(
+      "FORCE INDEX",
+    );
   });
 
   it("Medium sort in High mode reads every open row, Medium-only companies included", () => {
     const q = companyAggregateSql({ ...P, sort: "medium" });
     expect(q.sql).not.toContain("c.tier = 'High' AND");
+    expect(q.sql).toContain("FORCE INDEX (coi_gap_candidate_company_key_status_tier_cwid_idx)");
     expect(q.sql).not.toContain("HAVING");
     // A search leaves Medium-only companies to the TS disclosure-name match.
     const s = companyAggregateSql({ ...P, sort: "medium", q: "quiet" });
@@ -357,6 +370,13 @@ describe("companyAggregateSql", () => {
     expect(m.sql).toContain("c.tier = 'Medium'");
     expect(m.sql).not.toContain("publication");
     expect(m.values).toContain("Examplecorp");
+    // Both are key-list ranges of the company key index, candidates first.
+    for (const q of [d, m]) {
+      expect(q.sql).toContain("c.company_key IN (?)");
+      expect(q.sql).toMatch(
+        /FROM coi_gap_candidate c FORCE INDEX \(coi_gap_candidate_company_key_status_tier_cwid_idx\)\s+STRAIGHT_JOIN scholar s/,
+      );
+    }
   });
 
   it("binds and escapes the company search", () => {
@@ -373,11 +393,20 @@ describe("Suggestions ?ckey= (the Companies counts' target)", () => {
       { ...DEFAULT_SUGGESTION_PARAMS, companyKey: "foo' and bar" },
       new Date(),
     );
-    expect(w.sql).toContain("COALESCE(c.canonical_entity, c.normalized_entity) = ?");
+    expect(w.sql).toContain("c.company_key = ?");
     expect(w.values).toContain("foo' and bar");
     expect(w.sql).not.toContain("foo'");
     expect(suggestionWhereSql(DEFAULT_SUGGESTION_PARAMS, new Date()).sql).not.toContain(
-      "c.normalized_entity) = ?",
+      "c.company_key = ?",
+    );
+  });
+
+  it("reads candidates first when filtered to one company, else leaves the order to MySQL", () => {
+    expect(suggestionFromSql({ companyKey: "Examplecorp" }).sql).toContain(
+      "FROM coi_gap_candidate c\n  STRAIGHT_JOIN scholar s ON s.cwid = c.cwid",
+    );
+    expect(suggestionFromSql({ companyKey: null }).sql).toContain(
+      "FROM coi_gap_candidate c\n  JOIN scholar s ON s.cwid = c.cwid",
     );
   });
 });
@@ -392,7 +421,7 @@ describe("loadCoiCompanies", () => {
           act({ cwid: "zz0003", entity: "Quietco & Sons" }),
         ];
       }
-      if (sql.includes("GROUP BY COALESCE(c.canonical_entity, c.normalized_entity), c.entity")) {
+      if (sql.includes("GROUP BY c.company_key, c.entity")) {
         return [
           {
             companyKey: "Examplecorp",

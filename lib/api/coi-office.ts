@@ -45,8 +45,24 @@ export type CoiOfficeClient = Pick<PrismaClient, "$queryRaw">;
  *  `lib/api/data-quality.ts`). */
 export const HIDDEN_ROLES = ["doctoral_student", "doctoral_student_md", "affiliate_alumni"] as const;
 
-/** The (scholar, company) group key's company half. */
-export const COMPANY_KEY_SQL = Prisma.raw("COALESCE(c.canonical_entity, c.normalized_entity)");
+/**
+ * The (scholar, company) group key's company half:
+ * `COALESCE(canonical_entity, normalized_entity)`, read from the STORED
+ * generated column `company_key` (same value, same collation), which the
+ * `(company_key, status, tier, cwid)` index serves. Migration
+ * `coi_gap_candidate_company_key`.
+ */
+export const COMPANY_KEY_SQL = Prisma.raw("c.company_key");
+
+/**
+ * `FORCE INDEX` for the `(company_key, status, tier, cwid)` index, on reads of
+ * many companies' open rows. MySQL otherwise picks `(status, tier)` there and
+ * reads (then sorts) every open row; through this index those reads are
+ * index-only, in key order. Use with `STRAIGHT_JOIN` (`c` first).
+ */
+export const COMPANY_KEY_INDEX_SQL = Prisma.raw(
+  "FORCE INDEX (coi_gap_candidate_company_key_status_tier_cwid_idx)",
+);
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -108,6 +124,24 @@ export const FROM_SQL = Prisma.sql`FROM coi_gap_candidate c
   LEFT JOIN department d ON d.code = s.dept_code
   LEFT JOIN division dv ON dv.code = s.div_code
   LEFT JOIN publication p ON p.pmid = c.pmid`;
+
+/**
+ * `FROM_SQL` with the candidate rows read first (`STRAIGHT_JOIN`). MySQL
+ * underestimates the in-scope scholars about 15-fold (~600 against ~9k), so
+ * on its own it starts from the scholars and reads every one's candidate rows
+ * to keep one company's: ~1 s per read on staging. Only for reads whose
+ * candidate rows are narrowed by an index (one company key).
+ */
+export const FROM_CANDIDATES_FIRST_SQL = Prisma.sql`FROM coi_gap_candidate c
+  STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
+  LEFT JOIN department d ON d.code = s.dept_code
+  LEFT JOIN division dv ON dv.code = s.div_code
+  LEFT JOIN publication p ON p.pmid = c.pmid`;
+
+/** The Suggestions reads' `FROM`: candidates first when filtered to one company. */
+export function suggestionFromSql(p: Pick<CoiSuggestionParams, "companyKey">): Prisma.Sql {
+  return p.companyKey ? FROM_CANDIDATES_FIRST_SQL : FROM_SQL;
+}
 
 /** Open age in days, as SQL (`COALESCE(opened_at, first_seen_at)`). */
 function openDaysSql(now: Date): Prisma.Sql {
@@ -389,11 +423,14 @@ export type CoiSuggestionsResult = {
  * `coi_activity(cwid)`) and the page's papers (same filters, matched to the
  * page's keys in SQL), folded into rows in the page's order.
  *
- * The papers read matches each paper to its page group in SQL, comparing
- * `COALESCE(canonical_entity, normalized_entity)` to the returned key with the
- * column's own collation, so a paper lands in exactly the group the GROUP BY
- * counted it in (case- and accent-insensitive), and papers of the page's
- * scholars for other companies are never read.
+ * The papers read matches each paper to its page group in SQL, joining the
+ * company key to the returned key under the column's own collation, so a paper
+ * lands in exactly the group the GROUP BY counted it in (case- and
+ * accent-insensitive), and papers of the page's scholars for other companies
+ * are never read.
+ *
+ * Filtered to one company (`companyKey`), every read starts from that
+ * company's candidate rows (`suggestionFromSql`).
  */
 export async function loadCoiSuggestions(
   client: CoiOfficeClient,
@@ -401,18 +438,18 @@ export async function loadCoiSuggestions(
   now: Date = new Date(),
   pageSize: number = SUGGESTIONS_PAGE_SIZE,
 ): Promise<CoiSuggestionsResult> {
-  const where = suggestionWhereSql(params, now);
-  const total = await countSuggestionGroups(client, where);
+  const q = { from: suggestionFromSql(params), where: suggestionWhereSql(params, now) };
+  const total = await countSuggestionGroups(client, q);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(params.page, totalPages);
   if (total === 0) return { groups: [], total, page, totalPages };
 
-  const keys = await readSuggestionKeys(client, where, params, {
+  const keys = await readSuggestionKeys(client, q, params, {
     limit: pageSize,
     offset: (page - 1) * pageSize,
   });
   if (keys.length === 0) return { groups: [], total, page, totalPages };
-  const groups = await groupsForKeys(client, where, keys, now);
+  const groups = await groupsForKeys(client, q, keys, now);
   return { groups, total, page, totalPages };
 }
 
@@ -432,34 +469,40 @@ export async function loadAllCoiSuggestions(
   maxRows: number,
   now: Date = new Date(),
 ): Promise<{ total: number; groups: CoiSuggestionGroup[] | null }> {
-  const where = suggestionWhereSql(params, now);
-  const total = await countSuggestionGroups(client, where);
+  const q = { from: suggestionFromSql(params), where: suggestionWhereSql(params, now) };
+  const total = await countSuggestionGroups(client, q);
   if (total > maxRows) return { total, groups: null };
   if (total === 0) return { total, groups: [] };
-  const keys = await readSuggestionKeys(client, where, params, null);
+  const keys = await readSuggestionKeys(client, q, params, null);
   const groups: CoiSuggestionGroup[] = [];
   for (let i = 0; i < keys.length; i += SUGGESTION_EXPORT_BATCH) {
     groups.push(
-      ...(await groupsForKeys(client, where, keys.slice(i, i + SUGGESTION_EXPORT_BATCH), now)),
+      ...(await groupsForKeys(client, q, keys.slice(i, i + SUGGESTION_EXPORT_BATCH), now)),
     );
   }
   return { total, groups };
 }
 
-/** (scholar, company) rows under `where`. */
-async function countSuggestionGroups(client: CoiOfficeClient, where: Prisma.Sql): Promise<number> {
+/** One Suggestions read's `FROM` and `WHERE`. */
+type SuggestionQuery = { from: Prisma.Sql; where: Prisma.Sql };
+
+/** (scholar, company) rows under the query. */
+async function countSuggestionGroups(
+  client: CoiOfficeClient,
+  { from, where }: SuggestionQuery,
+): Promise<number> {
   const [countRows] = await client.$queryRaw<{ n: unknown }[]>(Prisma.sql`
     SELECT COUNT(*) AS n FROM (
-      SELECT 1 ${FROM_SQL} ${where} GROUP BY c.cwid, ${COMPANY_KEY_SQL}
+      SELECT 1 ${from} ${where} GROUP BY c.cwid, ${COMPANY_KEY_SQL}
     ) t`);
   return num(countRows?.n);
 }
 
-/** The (scholar, company) keys under `where`, grouped and sorted in the
+/** The (scholar, company) keys under the query, grouped and sorted in the
  *  database; one page of them, or all when `window` is null. */
 async function readSuggestionKeys(
   client: CoiOfficeClient,
-  where: Prisma.Sql,
+  { from, where }: SuggestionQuery,
   params: Pick<CoiSuggestionParams, "sort" | "dir">,
   window: { limit: number; offset: number } | null,
 ): Promise<GroupedRow[]> {
@@ -479,7 +522,7 @@ async function readSuggestionKeys(
         MIN(CASE c.status WHEN 'new' THEN 0 WHEN 'acknowledged' THEN 1
           WHEN 'dismissed' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END) AS statusRank,
         MIN(CASE WHEN c.status = 'new' THEN COALESCE(c.opened_at, c.first_seen_at) END) AS oldestOpenAt
-      ${FROM_SQL} ${where}
+      ${from} ${where}
       GROUP BY c.cwid, ${COMPANY_KEY_SQL}
     ) g
     ${suggestionOrderSql(params.sort, params.dir)}
@@ -487,25 +530,35 @@ async function readSuggestionKeys(
 }
 
 /**
+ * The page's keys as a derived table `m` (cwid, k, idx), for the papers read
+ * to join on. Exported for tests.
+ */
+export function suggestionKeyListSql(keys: readonly Pick<GroupedRow, "cwid" | "companyKey">[]) {
+  return Prisma.join(
+    keys.map((k, i) => Prisma.sql`SELECT ${k.cwid} AS cwid, ${k.companyKey} AS k, ${i} AS idx`),
+    " UNION ALL ",
+  );
+}
+
+/**
  * The rows for `keys`, in `keys` order: which of their scholars have a
  * disclosure on file, and their papers (same filters, matched to the keys in
  * SQL), folded into rows.
+ *
+ * The papers JOIN the key list on (cwid, company key), each `=` under the
+ * columns' collation (`utf8mb4_unicode_ci`, named on the list's side, where
+ * it does not stop an index lookup on `c`), so a paper lands in exactly the
+ * group the GROUP BY counted it in. Each paper is a lookup, not a test
+ * against every key: the export's 500-key batches had taken ~0.4 s each on
+ * staging, comparing every paper of the batch's scholars with every key.
  */
 async function groupsForKeys(
   client: CoiOfficeClient,
-  where: Prisma.Sql,
+  { from, where }: SuggestionQuery,
   keys: readonly GroupedRow[],
   now: Date,
 ): Promise<CoiSuggestionGroup[]> {
   const cwids = [...new Set(keys.map((k) => k.cwid))];
-  // Bound parameters are coercible, so each `=` uses the column collation.
-  const matches = keys.map(
-    (k) => Prisma.sql`c.cwid = ${k.cwid} AND ${COMPANY_KEY_SQL} = ${k.companyKey}`,
-  );
-  const pageIdx = Prisma.sql`CASE ${Prisma.join(
-    matches.map((m, i) => Prisma.sql`WHEN ${m} THEN ${i}`),
-    " ",
-  )} END`;
   const [disclosedRows, raw] = await Promise.all([
     client.$queryRaw<{ cwid: string }[]>(Prisma.sql`
       SELECT DISTINCT a.cwid AS cwid FROM coi_activity a WHERE a.cwid IN (${Prisma.join(cwids)})`),
@@ -513,12 +566,12 @@ async function groupsForKeys(
     SELECT c.id, c.cwid, c.pmid, c.entity, c.normalized_entity, c.canonical_entity, c.tier,
       c.attribution, c.source_sentence, c.status, c.feedback_reason,
       c.nearest_disclosed_entity, c.nearest_disclosed_score, c.opened_at, c.first_seen_at,
-      p.title, p.year, p.date_added_to_entrez, ${pageIdx} AS page_idx
-    ${FROM_SQL} ${where} AND c.cwid IN (${Prisma.join(cwids)})
-      AND (${Prisma.join(
-        matches.map((m) => Prisma.sql`(${m})`),
-        " OR ",
-      )})`),
+      p.title, p.year, p.date_added_to_entrez, m.idx AS page_idx
+    ${from}
+    JOIN (${suggestionKeyListSql(keys)}) m
+      ON c.cwid = m.cwid COLLATE utf8mb4_unicode_ci
+      AND ${COMPANY_KEY_SQL} = m.k COLLATE utf8mb4_unicode_ci
+    ${where}`),
   ]);
   const disclosed = new Set(disclosedRows.map((r) => String(r.cwid)));
   const rows = raw.flatMap((r) => {
@@ -720,7 +773,11 @@ export function foldOpenCounts(
  *  - Department: `STRAIGHT_JOIN` so it starts from the open High rows
  *    (`(status, tier)`), not from every in-scope scholar's open papers
  *    (MySQL's own choice, which read all ~290k open rows to keep ~15k).
- *  - Outcomes and age buckets: unchanged (fast already).
+ *  - Outcomes: `STRAIGHT_JOIN` too, from the closed rows (`(status, tier)`).
+ *    Left to itself MySQL may start from the scholars (it underestimates
+ *    them) and read every candidate row: ~0.1 s against ~0.4 s, measured on
+ *    a staging-sized MySQL 8 copy.
+ *  - Age buckets: unchanged (fast already).
  *
  * The replica runs these one after another whatever the client does, so
  * `Promise.all` saves only round trips.
@@ -756,7 +813,7 @@ export async function loadCoiOverview(
     >(Prisma.sql`
       SELECT c.status AS status, c.feedback_reason AS reason,
         c.resolved_by_disclosure AS byDisclosure, COUNT(*) AS n
-      FROM coi_gap_candidate c JOIN scholar s ON s.cwid = c.cwid
+      FROM coi_gap_candidate c STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
       WHERE c.status <> 'new' AND ${scope}
       GROUP BY c.status, c.feedback_reason, c.resolved_by_disclosure`),
     client.$queryRaw<

@@ -26,16 +26,17 @@
  * default view (open High) reads only the ~15k open High rows through
  * `(status, tier)`, and so does the variants/newest read.
  *
- * What still reads every open Medium row (~290k on staging): the page's
- * Medium count in High mode (no publication join, no per-spelling grouping),
- * the aggregate for tier "any", and the aggregate when sorting by Medium
- * papers. The key filter on those reads is `COALESCE(canonical_entity,
- * normalized_entity) IN (...)`, which no index serves (normalized_entity has
- * no index of its own), so it is a range scan of `(status, tier)`, not a key
- * lookup. Measured end to end on the local DB (~186k open rows, about 0.6x
- * staging; `loadCoiCompanies`: aggregate + disclosures + detail reads):
- * default view 0.3-0.45 s, Medium sort about 1.3 s, tier "any" 1.5-1.75 s.
- * Scaled to staging, tier "any" is near or over the 2 s target.
+ * Reads that cover every open Medium row (~290k on staging): the page's
+ * Medium count in High mode, the aggregate for tier "any", and the aggregate
+ * when sorting by Medium papers. They go through the `(company_key, status,
+ * tier, cwid)` index (company_key is the stored key, migration
+ * `coi_gap_candidate_company_key`): the Medium count is the page's key ranges
+ * and the aggregate a scan of the index alone, already in key order. The
+ * variants/newest read is the page's key ranges too, plus each row's paper.
+ * Measured on a staging-sized MySQL 8.0 copy (synthetic rows, a loaded
+ * machine; `loadCoiCompanies`), before and after: default view 0.7-0.9 s to
+ * 0.2-0.35 s, Medium sort 2.0-3.3 s to 0.55-0.75 s, tier "any" 3.3-3.9 s to
+ * 1.3-1.6 s (left: the "any" variants/newest read of the page's ~100k rows).
  *
  * Scope: live WCM scholars, students and alumni left out (as on the Overview).
  * Authorization is the page's job (item-level only). Read-only.
@@ -45,6 +46,7 @@
 import "server-only";
 
 import {
+  COMPANY_KEY_INDEX_SQL,
   COMPANY_KEY_SQL,
   dateOrNull,
   isoDay,
@@ -394,6 +396,12 @@ function tierOkSql(tier: CoiCompanyParams["tier"]): Prisma.Sql {
  *    matched on the disclosure names in TS).
  *  - Any tier: every open row.
  *  - The publication join only when sorting by newest paper.
+ *
+ * Candidate rows first (`STRAIGHT_JOIN`; see `FROM_CANDIDATES_FIRST_SQL`).
+ * Every open row (any tier, or the Medium sort) is read index-only through
+ * `(company_key, status, tier, cwid)`, already in key order (forced: MySQL
+ * would read and sort every row). Not with the newest sort, which needs each
+ * row's paper, so the rows themselves.
  */
 export function companyAggregateSql(params: CoiCompanyParams): Prisma.Sql {
   const allTiers = params.tier === "all" || params.sort === "medium";
@@ -421,8 +429,8 @@ export function companyAggregateSql(params: CoiCompanyParams): Prisma.Sql {
       MAX(CASE WHEN ${tierOk} THEN p.year END) AS newestYear`
           : Prisma.empty
       }
-    FROM coi_gap_candidate c
-    JOIN scholar s ON s.cwid = c.cwid
+    FROM coi_gap_candidate c ${allTiers && !withNewest ? COMPANY_KEY_INDEX_SQL : Prisma.empty}
+    STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
     ${withNewest ? Prisma.sql`LEFT JOIN publication p ON p.pmid = c.pmid` : Prisma.empty}
     WHERE c.status = 'new' AND ${allTiers ? Prisma.empty : Prisma.sql`c.tier = 'High' AND`} ${scholarScopeSql(false)}
     GROUP BY ${COMPANY_KEY_SQL}
@@ -585,8 +593,9 @@ async function withCompanyDetail(
 
 /**
  * The page's variants and newest paper, over the open papers in the tier
- * filter (High: the `(status, tier)` range of ~15k rows). Medium rows are
- * counted only when the tier filter includes them. Exported for tests.
+ * filter: the page's keys' ranges of `(company_key, status, tier, cwid)`.
+ * Medium rows are counted only when the tier filter includes them. Exported
+ * for tests.
  */
 export function companyDetailSql(params: CoiCompanyParams, keys: readonly string[]): Prisma.Sql {
   return Prisma.sql`
@@ -595,20 +604,23 @@ export function companyDetailSql(params: CoiCompanyParams, keys: readonly string
       SUM(c.tier = 'Medium') AS mediumRows,
       MAX(p.date_added_to_entrez) AS newestDate,
       MAX(p.year) AS newestYear
-    FROM coi_gap_candidate c
-    JOIN scholar s ON s.cwid = c.cwid
+    FROM coi_gap_candidate c ${COMPANY_KEY_INDEX_SQL}
+    STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
     LEFT JOIN publication p ON p.pmid = c.pmid
     WHERE c.status = 'new' AND ${tierOkSql(params.tier)} AND ${scholarScopeSql(false)}
       AND ${COMPANY_KEY_SQL} IN (${Prisma.join([...keys])})
     GROUP BY ${COMPANY_KEY_SQL}, c.entity`;
 }
 
-/** Open Medium papers of the page's companies (no publication join). Exported for tests. */
+/**
+ * Open Medium papers of the page's companies (no publication join): index-only
+ * ranges of `(company_key, status, tier, cwid)`. Exported for tests.
+ */
 export function companyMediumSql(keys: readonly string[]): Prisma.Sql {
   return Prisma.sql`
     SELECT ${COMPANY_KEY_SQL} AS companyKey, COUNT(*) AS mediumRows
-    FROM coi_gap_candidate c
-    JOIN scholar s ON s.cwid = c.cwid
+    FROM coi_gap_candidate c ${COMPANY_KEY_INDEX_SQL}
+    STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
     WHERE c.status = 'new' AND c.tier = 'Medium' AND ${scholarScopeSql(false)}
       AND ${COMPANY_KEY_SQL} IN (${Prisma.join([...keys])})
     GROUP BY ${COMPANY_KEY_SQL}`;
@@ -640,7 +652,7 @@ export async function loadCoiCompanyHeader(
     Prisma.sql`
     SELECT c.entity AS entity, MAX(c.canonical_entity) AS canonical, COUNT(*) AS n
     FROM coi_gap_candidate c
-    JOIN scholar s ON s.cwid = c.cwid
+    STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
     WHERE ${COMPANY_KEY_SQL} = ${key} AND ${scholarScopeSql(false)}
     GROUP BY c.entity
     ORDER BY n DESC, entity ASC

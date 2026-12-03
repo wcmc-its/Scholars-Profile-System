@@ -171,8 +171,8 @@ describe("loadCoiScholarSuggestions", () => {
     ]);
     const r = await loadCoiScholarSuggestions(client, HEADER, NOW);
     const sql = calls[0].sql;
-    expect(sql).toContain("GROUP BY COALESCE(c.canonical_entity, c.normalized_entity)");
-    expect(sql).toContain("g.companyKey = COALESCE(c.canonical_entity, c.normalized_entity)");
+    expect(sql).toContain("GROUP BY c.company_key");
+    expect(sql).toContain("g.companyKey = c.company_key");
     expect(calls[0].values.filter((v) => v === "zz0001")).toHaveLength(2);
 
     expect(r.open).toHaveLength(1);
