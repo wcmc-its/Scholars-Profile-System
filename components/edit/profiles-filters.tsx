@@ -32,6 +32,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import type {
   DataQualityFacets,
   DataQualityGapFilter,
+  OrcidFilter,
   OverviewAgeFilter,
   RankFilter,
 } from "@/lib/api/data-quality";
@@ -56,6 +57,10 @@ export type ProfilesFiltersProps = {
   includeStudents: boolean;
   /** Only suppressed (not publicly visible) profiles (`?visibility=hidden`). */
   hiddenOnly: boolean;
+  /** Suppressed profiles left out (`?visibility=visible`). */
+  visibleOnly?: boolean;
+  /** No iD on file / an iD on file that is not confirmed (`?orcid=`). */
+  orcid?: OrcidFilter;
   /** Currently-applied ranks (`?rank=`). */
   ranks: RankFilter[];
 };
@@ -68,7 +73,9 @@ type FilterState = {
   gap: DataQualityGapFilter;
   overviewAge: OverviewAgeFilter;
   students: boolean;
-  hiddenOnly: boolean;
+  /** `hidden` = only suppressed profiles, `visible` = none of them. */
+  visibility: "all" | "hidden" | "visible";
+  orcid: OrcidFilter | "all";
 };
 
 function hrefFor(s: FilterState): string {
@@ -80,7 +87,8 @@ function hrefFor(s: FilterState): string {
   if (s.gap !== "all") p.set("gap", s.gap);
   if (s.overviewAge !== "all") p.set("overviewAge", s.overviewAge);
   if (s.students) p.set("students", "1");
-  if (s.hiddenOnly) p.set("visibility", "hidden");
+  if (s.visibility !== "all") p.set("visibility", s.visibility);
+  if (s.orcid !== "all") p.set("orcid", s.orcid);
   // No `page` → any filter change resets to the first page.
   const qs = p.toString();
   return qs ? `${BASE}?${qs}` : BASE;
@@ -95,6 +103,8 @@ export function ProfilesFilters({
   overviewAge,
   includeStudents,
   hiddenOnly,
+  visibleOnly = false,
+  orcid,
   ranks,
 }: ProfilesFiltersProps) {
   const router = useRouter();
@@ -109,7 +119,10 @@ export function ProfilesFilters({
   const [gapVal, setGapVal] = useState<DataQualityGapFilter>(gap);
   const [ageVal, setAgeVal] = useState<OverviewAgeFilter>(overviewAge);
   const [students, setStudents] = useState(includeStudents);
-  const [hiddenVal, setHiddenVal] = useState(hiddenOnly);
+  const [visibility, setVisibility] = useState<FilterState["visibility"]>(
+    hiddenOnly ? "hidden" : visibleOnly ? "visible" : "all",
+  );
+  const [orcidVal, setOrcidVal] = useState<FilterState["orcid"]>(orcid ?? "all");
 
   // The search box lives above the table; `q` arrives fresh on every soft nav.
   const current = (): FilterState => ({
@@ -120,7 +133,8 @@ export function ProfilesFilters({
     gap: gapVal,
     overviewAge: ageVal,
     students,
-    hiddenOnly: hiddenVal,
+    visibility,
+    orcid: orcidVal,
   });
 
   const apply = (over: Partial<FilterState>) => {
@@ -157,7 +171,8 @@ export function ProfilesFilters({
     setGapVal("all");
     setAgeVal("all");
     setStudents(false);
-    setHiddenVal(false);
+    setVisibility("all");
+    setOrcidVal("all");
     startTransition(() => router.replace(BASE, { scroll: false }));
   };
 
@@ -250,6 +265,27 @@ export function ProfilesFilters({
         </select>
       </div>
 
+      <div className="mb-4 flex flex-col gap-1">
+        <label htmlFor={`${id}-orcid`} className="text-apollo-ink-2 text-xs">
+          ORCID iD
+        </label>
+        <select
+          id={`${id}-orcid`}
+          value={orcidVal}
+          onChange={(e) => {
+            const v = e.target.value as FilterState["orcid"];
+            setOrcidVal(v);
+            apply({ orcid: v });
+          }}
+          className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+          data-testid="profiles-orcid-filter"
+        >
+          <option value="all">Any</option>
+          <option value="missing">No iD on file</option>
+          <option value="unconfirmed">On file, not confirmed</option>
+        </select>
+      </div>
+
       <RosterFacet
         title="Person type"
         options={roleOptions}
@@ -328,15 +364,34 @@ export function ProfilesFilters({
         <input
           id={`${id}-hidden-only`}
           type="checkbox"
-          checked={hiddenVal}
+          checked={visibility === "hidden"}
           onChange={(e) => {
-            setHiddenVal(e.target.checked);
-            apply({ hiddenOnly: e.target.checked });
+            const v = e.target.checked ? "hidden" : "all";
+            setVisibility(v);
+            apply({ visibility: v });
           }}
           className="size-3.5 accent-[var(--color-primary-cornell-red)]"
           data-testid="profiles-hidden-only"
         />
         Only profiles hidden from the public
+      </label>
+      <label
+        className="text-apollo-ink-2 mt-2 flex items-center gap-2 text-xs"
+        htmlFor={`${id}-visible-only`}
+      >
+        <input
+          id={`${id}-visible-only`}
+          type="checkbox"
+          checked={visibility === "visible"}
+          onChange={(e) => {
+            const v = e.target.checked ? "visible" : "all";
+            setVisibility(v);
+            apply({ visibility: v });
+          }}
+          className="size-3.5 accent-[var(--color-primary-cornell-red)]"
+          data-testid="profiles-visible-only"
+        />
+        Leave out profiles hidden from the public
       </label>
     </form>
   );

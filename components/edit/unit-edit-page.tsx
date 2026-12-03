@@ -173,6 +173,9 @@ export type UnitEditPageProps = {
    *  page computes this server-side (`loadConsoleTabs(session, db.read)`);
    *  default `false` keeps the flat label for a caller that hasn't. */
   orgUnitsNavVisible?: boolean;
+  /** Whether the viewer may open `/edit/orcid-coverage` (the caller's
+   *  `loadConsoleTabs(...).orcidCoverage`); gates the header link to it. */
+  orcidCoverageVisible?: boolean;
   /** Observer viewing a unit they have no real role on: "View only", `inert`. */
   readOnly?: boolean;
   /** A department's Vice Chairs (`UNIT_LEADERSHIP_ROLES`). `null` / omitted
@@ -191,6 +194,7 @@ export function UnitEditPage({
   ctx,
   attr,
   orgUnitsNavVisible = false,
+  orcidCoverageVisible = false,
   readOnly = false,
   viceChairs = null,
   programRosterHref,
@@ -226,6 +230,13 @@ export function UnitEditPage({
       : `/edit/reports?center=${encodeURIComponent(ctx.unit.code)}&kind=${ctx.unit.unitType}`
     : undefined;
 
+  // ORCID coverage for this unit's people (`unit=` is the Profiles roster's
+  // vocabulary; `nih=all` = every person type, not the bare-visit default).
+  const unitPrefix = { department: "dept", division: "div", center: "center" }[ctx.unit.unitType];
+  const orcidCoverageHref = orcidCoverageVisible
+    ? `/edit/orcid-coverage?unit=${encodeURIComponent(`${unitPrefix}:${ctx.unit.code}`)}&nih=all`
+    : undefined;
+
   // Every unit renders the single-scroll editor (Edit Center / Edit Org Unit
   // mockups, 2026-09-25) — every section on one page. The Members roster keeps
   // its own full-width `?attr=roster` page below (EditShell with `hideRail`).
@@ -241,6 +252,7 @@ export function UnitEditPage({
         contentEditor={ctx.accessReadOnly === true}
         previewHref={previewHref}
         reportsHref={reportsHref}
+        orcidCoverageHref={orcidCoverageHref}
         programRosterHref={programRosterHref}
         sections={unitSections(ctx, visible, basePath, viceChairs, methodServices)}
         initialSection={attr ? LEGACY_ATTR_SECTION[attr as AttrKey] : undefined}

@@ -126,6 +126,9 @@ export interface ConsoleGrants {
    *  the units that cover PEOPLE (a core-only grant does not). Feeds
    *  `orcidQueue` (the unit-scoped view). */
   viewerAdminsPeopleUnit: boolean;
+  /** Holds an institution grant, either role. Feeds `orcidCoverage` (scoped to
+   *  that institution). */
+  viewerAdminsInstitution?: boolean;
   /** 1 when this cwid holds any `report_access` row (reports 7–9), else 0
    *  — the non-unit report grants. A holder with a Scholar
    *  row lands on their own profile editor, so without this the Reports tab
@@ -232,7 +235,8 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
   // WCM-wide aggregates stay internal), from any page. `canViewUsage`
   // already ORs in `isSuperuser`.
   usage: (s, g) => dashboardVisible(s, "usage", g),
-  // `/edit/orcid-coverage` — same audience as Usage (org-wide aggregates).
+  // `/edit/orcid-coverage` — Usage's audience plus institution admins; a unit
+  // admin sees their own people only (`loadOrcidCoverageScope`).
   orcidCoverage: (s, g) => dashboardVisible(s, "orcid-coverage", g),
 
   // Gap 1b: developers get these from the `/edit` landing page too, because
@@ -304,6 +308,7 @@ export const loadConsoleGrants = cache(
       viewerAdminsScopedUnit:
         units.departments.length + units.divisions.length + units.centers.length > 0,
       viewerAdminsPeopleUnit: adminsPeopleUnit(units),
+      viewerAdminsInstitution: units.institutions.length > 0,
       reportAccessCount: reportAccess ? 1 : 0,
       dashboards,
     };

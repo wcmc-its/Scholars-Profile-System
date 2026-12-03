@@ -104,6 +104,7 @@ import {
   conceptWeight,
   assessMatchSignal,
   evidenceCountsLabel,
+  evidenceCountsScope,
   evidenceMatchCount,
   evidenceProvenance,
   candidateFitTier,
@@ -1901,7 +1902,7 @@ export function MatchaPanel({
               }`}
             >
               {c.term}
-              {c.kind === "method" ? " · method" : ""}
+              {c.kind === "method" ? " · approach" : ""}
             </span>
           ))}
         </div>
@@ -2279,18 +2280,22 @@ export function MatchaPanel({
         : visible,
     [visible, sort, topScore, purposeCfg, revised],
   );
+  // The fold reads past RESULT_MAX so head + fold add up to the headline count (101 = 19 + 82,
+  // not 19 + 81). It renders only when opened.
+  // ponytail: the head stays capped at RESULT_MAX; a run with >100 above the floor still drops
+  // strong rows past 100 — page the head if that ever happens.
   const belowFloor = useMemo(
     () =>
       sort === "fit" && (purposeCfg.showFit || revised)
-        ? visible.filter((r) => candidateFitTier(r.c, topScore) === "weak")
+        ? (revised ? eligibleRows : visible).filter((r) => candidateFitTier(r.c, topScore) === "weak")
         : [],
-    [visible, sort, topScore, purposeCfg, revised],
+    [visible, eligibleRows, sort, topScore, purposeCfg, revised],
   );
 
   // Never strand a collapse bar over an empty list. If nothing cleared the floor — a facet that
   // isolated only weak matches, or a weak top hit — there is no floor to draw, so show what we
   // have as flat cards. The bar appears only when there is genuinely a head above a tail.
-  const primaryRows = aboveFloor.length > 0 ? aboveFloor : belowFloor;
+  const primaryRows = aboveFloor.length > 0 ? aboveFloor : belowFloor.slice(0, RESULT_MAX);
   /** The grid's columns: the same order `conceptCoverage` gives every row. */
   const gridConcepts = useMemo(
     () => concepts.filter((c) => conceptWeight(c) > 0).sort((a, b) => conceptWeight(b) - conceptWeight(a)),
@@ -3923,7 +3928,7 @@ export function MatchaPanel({
                 ) : null}
                 {conceptPanels.method.length > 0 ? (
                   <ConceptRail
-                    title="Methods"
+                    title={revised ? "Approaches" : "Methods"}
                     hideHint={conceptPanels.concept.length > 0}
                     concepts={conceptPanels.method}
                     rare={rare}
@@ -3940,8 +3945,8 @@ export function MatchaPanel({
                   <div data-slot="matcha-culled" className="p-3">
                     <h2 className="text-base font-semibold">Also detected</h2>
                     <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                      Pulled from the paste but not searched. Add one to include it — this re-runs
-                      the match.
+                      Read from the request but not searched. Add one to include it; this runs the
+                      search again.
                     </p>
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {culledVisible.map((c) => (
@@ -4984,91 +4989,10 @@ function GrantResultCard({
   );
 }
 
-/**
- * The editable rail: one range slider per merged concept.
- *
- * The floor is 0, not 0.05. Under #1673 a 0 round-tripped through the server's
- * `sanitizeConcepts`, which rewrote any non-positive centrality to 0.3 — so a 0 stop
- * silently snapped back and "mute this concept" was impossible to express. Now that the
- * re-rank is client-side there is no sanitize hop, and 0 means exactly what it looks like:
- * the concept's fusion weight goes to zero and it stops contributing, without being
- * dropped from the rail (slide it back up and its candidates return).
- *
- * Rows are NOT removable and keep their server order (most-central first) — the console
- * reweights, it never drops a concept. Native `<input type=range>` keeps it accessible
- * and on-idiom (no custom slider).
- */
-function ConceptRail({
-  title,
-  hideHint = false,
-  concepts,
-  rare,
-  onCentralityChange,
-}: {
-  title: string;
-  /** Revised: the Concepts rail above already carries the same sentence. */
-  hideHint?: boolean;
-  concepts: MatchaConcept[];
-  /** Terms to badge, computed once across the whole ask by `rareTerms`. */
-  rare: ReadonlySet<string>;
-  onCentralityChange: (term: string, centrality: number) => void;
-}) {
-  const revised = useContext(RevisedListContext);
+/** The ⓘ beside a concept: where it came from in the request, and any merged forms. */
+function ConceptInfo({ c }: { c: MatchaConcept }) {
   return (
-    <div data-slot="matcha-concepts" className="p-3">
-      <h2 className="text-base font-semibold">{title}</h2>
-      {/* The mockup's caption here read "Rarity (fixed) rewards experts in areas few at WCM
-          cover." That is now FALSE and must not ship: rarity is a bounded ±15% tiebreaker, and
-          centrality is what drives the ranking (see the IDF-inversion finding). Describing the
-          slider is also more useful than describing a multiplicand nobody can edit. */}
-      {revised && hideHint ? null : (
-      <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-        {revised
-          ? `Changes the order. Drag to reweight a ${title === "Methods" ? "method" : "concept"}; no new search.`
-          : "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."}
-      </p>
-      )}
-      <ul className="mt-3 space-y-3">
-        {concepts.map((c) => (
-          <li key={c.term} className="flex flex-col gap-1">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="min-w-0">
-                <span className="text-sm font-medium">{c.term}</span>
-                {/* Reads `corpusCoverage`, never `weightFactor` — the badge is a claim about
-                    the LITERATURE, not about the ranking. The tooltip states the measured
-                    fact and stops there; it deliberately does NOT say "so it counts for
-                    more", which is what made the old badge misleading. */}
-                {rare.has(c.term) && c.corpusCoverage != null ? (
-                  <HoverTooltip
-                    wide
-                    triggerClassName="ml-1.5"
-                    text={`Scarce at Weill Cornell relative to the other concepts in this ask — ${oneInN(
-                      c.corpusCoverage,
-                    )}.`}
-                  >
-                    <span className="rounded-full bg-[var(--color-facet-method-fill)] px-1.5 py-0.5 text-xs text-[var(--color-facet-method-count)]">
-                      {revised ? "few papers at WCM" : "·rare"}
-                    </span>
-                  </HoverTooltip>
-                ) : null}
-                {/* #1972 side-finding — the ranker already weights on MeSH resolution confidence
-                    internally (a 10x difference between `exact` and `partial` in the fusion), but
-                    until now nothing on the wire said so. Surface only the uncertain case: `exact`/
-                    `entry-term` are the default, unremarkable path and would just be noise on every
-                    row. Absent `meshConfidence` (never resolved to a descriptor at all) is not this
-                    case either — that concept still searches on bare text, just without the MeSH
-                    boost, and is not what this badge is warning about. */}
-                {c.meshConfidence === "partial" ? (
-                  <HoverTooltip
-                    wide
-                    triggerClassName="ml-1.5"
-                    text="This concept only matched a MeSH term via a partial (word-window) resolution, not a verbatim one — the topical boost behind it is weaker and less certain."
-                  >
-                    <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs">
-                      ·weak match
-                    </span>
-                  </HoverTooltip>
-                ) : null}
+    <>
                 {/* Warm-palette redesign — provenance `ⓘ` on EVERY concept/method, replacing the old
                     inline gloss paragraph AND the inline member chips. Reuses the SAME `HoverTooltip`
                     primitive `·rare` uses (no Radix-in-server-component hazard). Leads with "From the
@@ -5126,9 +5050,116 @@ function ConceptRail({
                     i
                   </span>
                 </HoverTooltip>
+    </>
+  );
+}
+
+/**
+ * The editable rail: one range slider per merged concept.
+ *
+ * The floor is 0, not 0.05. Under #1673 a 0 round-tripped through the server's
+ * `sanitizeConcepts`, which rewrote any non-positive centrality to 0.3 — so a 0 stop
+ * silently snapped back and "mute this concept" was impossible to express. Now that the
+ * re-rank is client-side there is no sanitize hop, and 0 means exactly what it looks like:
+ * the concept's fusion weight goes to zero and it stops contributing, without being
+ * dropped from the rail (slide it back up and its candidates return).
+ *
+ * Rows are NOT removable and keep their server order (most-central first) — the console
+ * reweights, it never drops a concept. Native `<input type=range>` keeps it accessible
+ * and on-idiom (no custom slider).
+ */
+function ConceptRail({
+  title,
+  hideHint = false,
+  concepts,
+  rare,
+  onCentralityChange,
+}: {
+  title: string;
+  /** Revised: the Concepts rail above already carries the same sentence. */
+  hideHint?: boolean;
+  concepts: MatchaConcept[];
+  /** Terms to badge, computed once across the whole ask by `rareTerms`. */
+  rare: ReadonlySet<string>;
+  onCentralityChange: (term: string, centrality: number) => void;
+}) {
+  const revised = useContext(RevisedListContext);
+  return (
+    <div data-slot="matcha-concepts" className="p-3">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {/* The mockup's caption here read "Rarity (fixed) rewards experts in areas few at WCM
+          cover." That is now FALSE and must not ship: rarity is a bounded ±15% tiebreaker, and
+          centrality is what drives the ranking (see the IDF-inversion finding). Describing the
+          slider is also more useful than describing a multiplicand nobody can edit. */}
+      {revised && hideHint ? null : (
+      <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
+        {revised
+          ? `Changes the order. Drag to reweight a ${title === "Concepts" ? "concept" : "approach"}; no new search.`
+          : "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."}
+      </p>
+      )}
+      <ul className="mt-3 space-y-3">
+        {concepts.map((c) => (
+          <li key={c.term} className="flex flex-col gap-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`min-w-0 ${revised && c.centrality === 0 ? "opacity-50" : ""}`}>
+                <span className="text-sm font-medium">{c.term}</span>
+                {revised ? <ConceptInfo c={c} /> : null}
+                {/* Revised: tags always sit on their own line under the name, never beside it on
+                    one row and wrapped below on the next. */}
+                <span className={revised ? "mt-1 flex flex-wrap gap-1.5 empty:hidden" : "contents"}>
+                {/* Reads `corpusCoverage`, never `weightFactor` — the badge is a claim about
+                    the LITERATURE, not about the ranking. The tooltip states the measured
+                    fact and stops there; it deliberately does NOT say "so it counts for
+                    more", which is what made the old badge misleading. */}
+                {rare.has(c.term) && c.corpusCoverage != null ? (
+                  <HoverTooltip
+                    wide
+                    triggerClassName={revised ? undefined : "ml-1.5"}
+                    text={`Scarce at Weill Cornell relative to the other concepts in this request — ${oneInN(
+                      c.corpusCoverage,
+                    )}.`}
+                  >
+                    <span className="rounded-full bg-[var(--color-facet-method-fill)] px-1.5 py-0.5 text-xs text-[var(--color-facet-method-count)] whitespace-nowrap">
+                      {revised ? "few papers at WCM" : "·rare"}
+                    </span>
+                  </HoverTooltip>
+                ) : null}
+                {/* #1972 side-finding — the ranker already weights on MeSH resolution confidence
+                    internally (a 10x difference between `exact` and `partial` in the fusion), but
+                    until now nothing on the wire said so. Surface only the uncertain case: `exact`/
+                    `entry-term` are the default, unremarkable path and would just be noise on every
+                    row. Absent `meshConfidence` (never resolved to a descriptor at all) is not this
+                    case either — that concept still searches on bare text, just without the MeSH
+                    boost, and is not what this badge is warning about. */}
+                {c.meshConfidence === "partial" ? (
+                  <HoverTooltip
+                    wide
+                    triggerClassName={revised ? undefined : "ml-1.5"}
+                    text="This concept only matched a MeSH term via a partial (word-window) resolution, not a verbatim one — the topical boost behind it is weaker and less certain."
+                  >
+                    <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap">
+                      {revised ? "weak match" : "·weak match"}
+                    </span>
+                  </HoverTooltip>
+                ) : null}
+                {/* Revised: no subject heading at all means the concept can only match by keyword,
+                    so its column is a dashed ring for nearly everyone. Same tag, its own reason. */}
+                {revised && c.meshConfidence == null ? (
+                  <HoverTooltip
+                    wide
+                    text="No subject heading matches this concept, so it can only match on keyword mentions. Its column shows a dashed ring for almost everyone; lower its weight if that does not help."
+                  >
+                    <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap">
+                      weak match
+                    </span>
+                  </HoverTooltip>
+                ) : null}
+                </span>
+                {revised ? null : <ConceptInfo c={c} />}
               </span>
-              <span className="text-muted-foreground font-mono text-xs tabular-nums">
-                {c.centrality.toFixed(2)}
+              <span className="text-muted-foreground shrink-0 font-mono text-xs tabular-nums">
+                {revised && c.centrality === 0 ? "not used" : c.centrality.toFixed(2)}
               </span>
             </div>
             <input
@@ -5140,7 +5171,7 @@ function ConceptRail({
               onChange={(e) => onCentralityChange(c.term, Number(e.target.value))}
               aria-label={`${c.term} centrality`}
               className={`w-full ${
-                revised && title === "Methods"
+                revised && title !== "Concepts"
                   ? "accent-[var(--color-facet-method-count)]"
                   : "accent-[var(--color-accent-slate)]"
               }`}
@@ -5672,12 +5703,39 @@ function CoverageStrip({ coverage, inline = false }: { coverage: ConceptCoverage
 
 /** Revised compact row — the on-topic evidence counts ("4 grants · 6 trials · 31 pubs"), or
  *  "Keyword mention only". Nothing on a stored run that predates the fields. */
-function EvidenceCountsLine({ candidate }: { candidate: MatchaCandidate }) {
+function EvidenceCountsLine({
+  candidate,
+  concepts,
+}: {
+  candidate: MatchaCandidate;
+  concepts: readonly MatchaConcept[];
+}) {
   const label = evidenceCountsLabel(candidate);
   if (!label) return null;
+  const counted = Object.values(candidate.evidenceCounts ?? {}).some((n) => (n ?? 0) > 0);
+  if (!counted)
+    return (
+      <span className="text-muted-foreground min-w-0 truncate text-xs">
+        {candidate.title ? "· " : ""}
+        {label}
+      </span>
+    );
+  // The counts are items tagged under the concepts that have a subject heading, fixed when the
+  // search ran. Name those concepts, so the line never reads as evidence for the columns shown;
+  // and drop it when every one of them is weighted out.
+  // ponytail: a label, not a recount; per-weight counts need per-concept item sets on the wire.
+  const scope = evidenceCountsScope(concepts);
+  if (!scope) return null;
+  const on = scope.on ? ` on ${scope.on}` : "";
   return (
-    <span data-slot="matcha-evidence-counts" className="text-muted-foreground text-xs tabular-nums">
+    <span
+      data-slot="matcha-evidence-counts"
+      title={scope.topics.length > 1 ? `Tagged under ${scope.topics.join(", ")}` : undefined}
+      className="text-muted-foreground min-w-0 truncate text-xs tabular-nums"
+    >
+      {candidate.title ? "· " : ""}
       {label}
+      {on}
     </span>
   );
 }
@@ -5909,14 +5967,16 @@ function CompactRow({
                   </span>
                 ) : null}
                 {candidate.title ? (
-                  <span title={candidate.title} className="text-muted-foreground truncate text-xs">
+                  <span title={candidate.title} className="text-muted-foreground min-w-[10rem] truncate text-xs">
                     {candidate.title}
                   </span>
                 ) : null}
+                {/* The counts share the title line, so rows stay two lines tall. They give way
+                    before the title does (the title keeps 10rem). */}
+                <EvidenceCountsLine candidate={candidate} concepts={concepts} />
               </span>
               {/* Revised: no brief line on a closed row. It made drafted rows taller and read
                   as more important; the brief shows when the row opens. */}
-              <EvidenceCountsLine candidate={candidate} />
             </span>
             {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
           </>
@@ -6303,6 +6363,57 @@ function ResearcherRow({
         />
       )}
       <div className="min-w-0 flex-1">
+        {revised && onCollapse ? (
+          // Opened from Compact: two lines (name and Contact; then badges and title), with the
+          // marks in their own column on the right so they sit under the column heads whatever
+          // the title length.
+          <div className="flex items-start gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <a
+                  href={profilePath(encodeURIComponent(candidate.profileSlug))}
+                  className="text-base font-semibold leading-snug text-foreground underline-offset-4 hover:underline"
+                >
+                  {name}
+                </a>
+                {brief?.onEmail && purposeCfg.outputs ? (
+                  <EmailPersonButton onEmail={brief.onEmail} />
+                ) : (
+                  <ContactButton cwid={candidate.cwid} />
+                )}
+              </div>
+              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                {purposeCfg.showFit ? (
+                  <span
+                    className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${TIER_CLASS_REVISED[tier]}`}
+                  >
+                    {TIER_LABEL[tier]}
+                  </span>
+                ) : null}
+                {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
+                <ResearcherTypePill measures={candidate.measures} />
+                {candidate.title ? (
+                  <span className="text-muted-foreground text-sm">{candidate.title}</span>
+                ) : null}
+              </div>
+            </div>
+            {/* -mr cancels the card's extra right inset (border + p-5) plus the narrower ↑ glyph;
+                measured on staging against the row's px-2. */}
+            <span className="flex shrink-0 items-center gap-2.5 lg:-mr-[19px]">
+              <span className="hidden lg:contents">
+                <ConceptGrid candidate={candidate} concepts={concepts} />
+              </span>
+              <button
+                type="button"
+                onClick={onCollapse}
+                aria-label={`Collapse ${name}`}
+                className="text-muted-foreground hover:text-foreground shrink-0 text-xs leading-none"
+              >
+                ↑
+              </button>
+            </span>
+          </div>
+        ) : (
         <div className="flex flex-wrap items-baseline gap-x-2">
           {/* `profilePath`, not a hand-built path — the export builds its URL column from
               the same helper, so the link and the export cannot drift apart. */}
@@ -6358,6 +6469,7 @@ function ResearcherRow({
             </span>
           ) : null}
         </div>
+        )}
         {candidate.department ? (
           <div className="text-muted-foreground text-sm">{candidate.department}</div>
         ) : null}
@@ -6463,15 +6575,36 @@ function ResearcherRow({
                   data-slot="matcha-evidence-supporting"
                   className="border-border flex items-baseline justify-between gap-2 border-t pt-2.5 text-sm"
                 >
-                  <span className="text-muted-foreground">
-                    {concept.term}{" "}
-                    <span className="text-[11px] tabular-nums">{concept.centrality.toFixed(2)}</span>
-                  </span>
-                  {matched != null ? (
-                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                      {matched} of {evidence.pubCount} pub{evidence.pubCount === 1 ? "" : "s"}
-                    </span>
-                  ) : null}
+                  {revised ? (
+                    // Same shape as a primary block: concept left, "weight" on the right.
+                    <>
+                      <span className="text-muted-foreground">
+                        {concept.term}
+                        {matched != null ? (
+                          <span className="text-xs tabular-nums">
+                            {" "}
+                            · tagged in {matched} of {evidence.pubCount} pub
+                            {evidence.pubCount === 1 ? "" : "s"}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                        weight {concept.centrality.toFixed(2)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-muted-foreground">
+                        {concept.term}{" "}
+                        <span className="text-[11px] tabular-nums">{concept.centrality.toFixed(2)}</span>
+                      </span>
+                      {matched != null ? (
+                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                          {matched} of {evidence.pubCount} pub{evidence.pubCount === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                    </>
+                  )}
                 </div>
               );
             })}

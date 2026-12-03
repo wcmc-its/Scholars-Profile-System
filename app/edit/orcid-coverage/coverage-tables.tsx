@@ -447,7 +447,11 @@ export function CoverageTables({
   campus,
   campuses,
   waiting = false,
+  hideDept = false,
 }: {
+  /** No department table: the people shown are an educational program's
+   *  students, and a program is not a department. */
+  hideDept?: boolean;
   byRole: CoverageRow[];
   byDept: CoverageRow[];
   /** "Every person type in …." — the person-type table's scope. */
@@ -598,6 +602,7 @@ export function CoverageTables({
         ) : null}
       </section>
 
+      {hideDept ? null : (
       <section className="flex flex-col gap-3" data-testid="orcid-coverage-by-dept-section">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
           <h2 className="m-0 text-lg font-semibold">By department</h2>
@@ -651,6 +656,7 @@ export function CoverageTables({
           ) : null}
         </div>
       </section>
+      )}
     </>
   );
 }

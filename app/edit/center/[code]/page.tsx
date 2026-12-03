@@ -109,6 +109,7 @@ export default async function EditCenterPage({
       ctx={ctx}
       attr={attr}
       orgUnitsNavVisible={consoleTabs.units}
+      orcidCoverageVisible={consoleTabs.orcidCoverage}
       readOnly={readOnly}
       programRosterHref={
         code === PROGRAM_ROSTER_CENTER && canViewProgramRoster(session) ? PROGRAM_ROSTER_PATH : undefined

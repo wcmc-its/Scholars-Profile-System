@@ -4,7 +4,12 @@ import {
   loadOnTopicEvidenceCounts,
   onTopicDescriptorUnion,
 } from "@/lib/api/matcha-evidence-counts";
-import { evidenceCountsLabel, type MatchaCandidate } from "@/lib/api/matcha-contract";
+import {
+  evidenceCountsLabel,
+  evidenceCountsScope,
+  type MatchaCandidate,
+  type MatchaConcept,
+} from "@/lib/api/matcha-contract";
 import { FUNDING_INDEX, PUBLICATIONS_INDEX, TRIALS_INDEX } from "@/lib/search";
 
 type Doc = Record<string, string | string[] | null>;
@@ -124,5 +129,35 @@ describe("on-topic evidence counts", () => {
     expect(evidenceCountsLabel({ ...base, evidenceCounts: { pubs: 1 } })).toBe("1 pub");
     expect(evidenceCountsLabel({ ...base, keywordMentionOnly: true })).toBe("Keyword mention only");
     expect(evidenceCountsLabel(base)).toBeNull();
+  });
+});
+
+describe("evidenceCountsScope", () => {
+  const concept = (term: string, centrality: number, tagged: boolean) =>
+    ({
+      kind: "concept",
+      term,
+      members: [term],
+      centrality,
+      weightFactor: 1,
+      ...(tagged ? { meshConfidence: "exact" } : {}),
+    }) as MatchaConcept;
+
+  it("names the one concept the counts are tagged under", () => {
+    expect(
+      evidenceCountsScope([concept("HIV infection", 1, true), concept("HIV cure", 0.6, false)]),
+    ).toEqual({ on: "HIV infection", topics: ["HIV infection"] });
+  });
+
+  it("drops the line when every counted concept is weighted out", () => {
+    expect(
+      evidenceCountsScope([concept("HIV infection", 0, true), concept("HIV cure", 1, false)]),
+    ).toBeNull();
+  });
+
+  it("names the heaviest topic and how many more when several have a heading", () => {
+    expect(
+      evidenceCountsScope([concept("gene editing", 0, true), concept("HIV infection", 1, true)])?.on,
+    ).toBe("HIV infection +1");
   });
 });
