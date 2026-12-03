@@ -376,9 +376,7 @@ export class EtlStack extends Stack {
       },
       {
         // #608 -- the nightly etl:jenzabar step reads PhD primary-mentor rows
-        // from the Jenzabar SQL Server via lib/sources/mssql-jenzabar.ts. The
-        // etl/hierarchy secret's legacy "Jenzabar" wording is stale (hierarchy
-        // now reads ReciterAI S3 via IAM), so Jenzabar gets its own stub.
+        // from the Jenzabar SQL Server via lib/sources/mssql-jenzabar.ts.
         constructId: "EtlSecretJenzabar",
         secretName: `scholars/${env}/etl/jenzabar`,
         keys: [

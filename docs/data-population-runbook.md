@@ -34,7 +34,7 @@ export REGION=us-east-1
 |---|---|---|
 | Stacks deployed | `aws cloudformation list-stacks --query "StackSummaries[?contains(StackName,'Sps-') && contains(StackName,'$ENV') && StackStatus=='CREATE_COMPLETE' || StackStatus=='UPDATE_COMPLETE'].StackName"` | Network, Secrets, Data, App, **Etl**, Observability |
 | App is serving | `aws ecs describe-services --cluster sps-cluster-$ENV --services sps-app-$ENV --query "services[0].{desired:desiredCount,running:runningCount}"` | desired ≥ 1, running ≥ 1 |
-| Source + db secrets populated | `for s in db/etl etl/ed etl/asms etl/infoed etl/coi etl/reciter etl/dynamodb etl/spotlight etl/hierarchy; do aws secretsmanager describe-secret --secret-id scholars/$ENV/$s --query "{n:Name,v:VersionIdsToStages}"; done` | each has an `AWSCURRENT` version |
+| Source + db secrets populated | `for s in db/etl etl/ed etl/asms etl/infoed etl/coi etl/reciter; do aws secretsmanager describe-secret --secret-id scholars/$ENV/$s --query "{n:Name,v:VersionIdsToStages}"; done` | each has an `AWSCURRENT` version |
 | Aurora schema migrated | (one-shot `sps-migrate-$ENV` task already run) | tables exist |
 | ETL image present (#454) | `aws ecr describe-images --repository-name scholars-etl-$ENV --image-ids imageTag=latest --query "imageDetails[0].imageTags"` | `["latest", ...]` |
 

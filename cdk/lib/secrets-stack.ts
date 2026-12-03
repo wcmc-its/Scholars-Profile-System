@@ -291,24 +291,6 @@ export class SecretsStack extends Stack {
         description:
           "SPS ETL credentials — Jenzabar SQL Server connection for the #608 weekly PhD-mentor import (SCHOLARS_JENZABAR_* server/port/database/username/password).",
       },
-      {
-        constructId: "EtlDynamodb",
-        name: `scholars/${env}/etl/dynamodb`,
-        description:
-          "SPS ETL credentials — ReciterAI DynamoDB scan (IAM scoped).",
-      },
-      {
-        constructId: "EtlSpotlight",
-        name: `scholars/${env}/etl/spotlight`,
-        description:
-          "SPS ETL credentials — Spotlight S3 manifest + signed payload pull.",
-      },
-      {
-        constructId: "EtlHierarchy",
-        name: `scholars/${env}/etl/hierarchy`,
-        description:
-          "SPS ETL credentials — annual hierarchy import (Jenzabar / org chart source).",
-      },
       // CTSC roster (etl:ctsc-roster) — JSON keys CTSC_FEED_URL + CTSC_FEED_TOKEN
       // for the CTSC investigators-and-trainees feed (the one the ReCiter
       // Institutional Client reads). Seed out-of-band before EtlStack deploys.
