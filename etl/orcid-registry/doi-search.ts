@@ -19,9 +19,11 @@
  *      distinct papers.
  *   4. `decideDoiSearch`: an iD with ≥3 papers, exactly one such iD for the scholar,
  *      the iD not already tied to someone else (on file, or given by email / works /
- *      Crossref this run), and no other scholar winning it. Anything weaker is
- *      counted in the log and NOT written: a name-only or 1-2 paper row would sit in
- *      the queue as Weak.
+ *      Crossref this run), and no other scholar winning it or able to win it: a
+ *      record that also carries the name and ≥3 papers of another scholar in the
+ *      pool (`contestedIds`) goes to nobody, whether or not that scholar was
+ *      searched this run. Anything weaker is counted in the log and NOT written: a
+ *      name-only or 1-2 paper row would sit in the queue as Weak.
  *
  * A capped number of people is searched per run (ORCID_DOI_SEARCH_MAX, default
  * 1500), least recently searched first (`orcid_doi_searched`), full-time faculty
@@ -32,6 +34,9 @@
  * read, and the sweep's delete pass leaves `orcid_doi_search` rows alone. Fail soft:
  * a refusal from ORCID, a run of failed requests, or any error in here logs and
  * skips the step with the previous run's rows kept. It never throws into the sweep.
+ * A 4xx that is ORCID's answer about one record or one query is not an outage: the
+ * record is skipped, or the scholar keeps their row and goes to the back of the
+ * rotation.
  */
 import { db } from "../../lib/db";
 import { lastNameKey } from "@/lib/last-name-key";
@@ -201,7 +206,8 @@ export type DoiDropped = {
   severalIds: number;
   /** Winning iDs already tied to someone else. */
   taken: number;
-  /** Winning iDs that two scholars won; dropped for both. */
+  /** Winning iDs that two scholars won, or that another scholar in the pool also
+   *  qualifies for; dropped for all of them. */
   sharedId: number;
 };
 
@@ -209,12 +215,12 @@ export type DoiDropped = {
  *  name agrees and it lists ≥3 of their papers, and it is the ONLY such iD for them
  *  (two = a duplicate record or a namesake co-author: nothing). `carried` are earlier
  *  runs' rows for scholars not searched this run; they stand beside the new winners.
- *  Then an iD in `taken` goes to nobody, and an iD two scholars hold is dropped for
- *  both. Pure. */
+ *  Then an iD in `taken` goes to nobody, and an iD two scholars hold, or one in
+ *  `contested` (see `contestedIds`), is dropped for everyone. Pure. */
 export function decideDoiSearch(
   hits: ReadonlyMap<string, DoiHit[]>,
   scholars: ReadonlyMap<string, NamedScholar>,
-  opts: { taken?: ReadonlySet<string>; carried?: SourceRow[] } = {},
+  opts: { taken?: ReadonlySet<string>; carried?: SourceRow[]; contested?: ReadonlySet<string> } = {},
 ): { rows: SourceRow[]; dropped: DoiDropped } {
   const dropped: DoiDropped = { name: 0, fewPapers: 0, severalIds: 0, taken: 0, sharedId: 0 };
   const winners: SourceRow[] = [...(opts.carried ?? [])];
@@ -241,9 +247,42 @@ export function decideDoiSearch(
   dropped.taken = winners.length - free.length;
   const owners = new Map<string, Set<string>>();
   for (const w of free) owners.set(w.orcid, (owners.get(w.orcid) ?? new Set()).add(w.cwid));
-  const rows = free.filter((w) => owners.get(w.orcid)!.size === 1);
+  const rows = free.filter((w) => owners.get(w.orcid)!.size === 1 && !opts.contested?.has(w.orcid));
   dropped.sharedId = free.length - rows.length;
   return { rows, dropped };
+}
+
+/** The iDs more than one scholar could win. For each record a searched scholar
+ *  qualified on (`claims`: its names, its work ids, that scholar), any OTHER scholar
+ *  in `pool` whose name agrees with the record and who has ≥3 papers on it makes the
+ *  iD contested. It reads the record already in hand against the whole pool, so the
+ *  answer does not depend on which of the two was searched this run: without it, two
+ *  namesakes in different cohorts under the per-run cap would each be written the iD
+ *  on alternate runs. Pure. */
+export function contestedIds(
+  claims: Array<{ cwid: string; orcid: string; names: string[]; workIds: Set<string> }>,
+  pool: NamedScholar[],
+  papers: ReadonlyMap<string, DoiPaper[]>,
+): Set<string> {
+  const bySurname = new Map<string, NamedScholar[]>();
+  for (const s of pool) {
+    for (const key of new Set([fold(s.fullName), fold(s.preferredName)].map(lastNameKey).filter(Boolean))) {
+      bySurname.set(key, [...(bySurname.get(key) ?? []), s]);
+    }
+  }
+  const out = new Set<string>();
+  for (const c of claims) {
+    if (out.has(c.orcid)) continue;
+    const rivals = new Set(c.names.flatMap((n) => bySurname.get(lastNameKey(n)) ?? []));
+    for (const s of rivals) {
+      if (s.cwid === c.cwid || !recordNameAgrees(c.names, s)) continue;
+      if (sharedPapers(c.workIds, doiIndex(papers.get(s.cwid) ?? [])).size >= MIN_DOI_PAPERS) {
+        out.add(c.orcid);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /** Everything the step reads and writes, so the tests can stand in for the database. */
@@ -332,7 +371,8 @@ export type DoiSearchResult = {
   ran: boolean;
   /** The complete `orcid_doi_search` set for this run (new and carried). */
   rows: SourceRow[];
-  /** Scholars whose search completed; stamped after the mirror is written. */
+  /** Scholars to stamp after the mirror is written: those whose search completed,
+   *  and those ORCID answered with a 4xx for their query (they keep their row). */
   searched: string[];
 };
 const SKIPPED: DoiSearchResult = { ran: false, rows: [], searched: [] };
@@ -344,6 +384,14 @@ export type DoiSearchInput = {
 };
 
 const refused = (err: unknown) => err instanceof OrcidHttpError && (err.status === 401 || err.status === 403);
+/** A 4xx that is ORCID's answer about this one record or query (404 unknown iD, 409
+ *  deactivated or locked record, 400 / 414 for a query), which the next run would get
+ *  again. Not a refusal, a timeout or rate limiting, and never a sign of an outage. */
+const answered = (err: unknown) =>
+  err instanceof OrcidHttpError &&
+  err.status >= 400 &&
+  err.status < 500 &&
+  ![401, 403, 408, 429].includes(err.status);
 
 /** The whole step. Never throws. Reads nothing and requests nothing unless
  *  ORCID_DOI_SEARCH is exactly "on". Writes nothing itself: the caller mirrors
@@ -369,10 +417,13 @@ export async function runDoiSearch(
 
     const hits = new Map<string, DoiHit[]>();
     const searched: string[] = [];
+    const done = new Set<string>();
+    const claims: Parameters<typeof contestedIds>[0] = [];
     let failed = 0;
     let consecutive = 0;
     let truncated = 0;
     let worksRead = 0;
+    let worksUnreadable = 0;
     for (const cwid of targets) {
       const s = byCwid.get(cwid)!;
       const mine = papers.get(cwid) ?? [];
@@ -381,6 +432,7 @@ export async function runDoiSearch(
         // Nothing to ask (cannot happen for an eligible scholar unless one DOI alone
         // is over the query cap). Stamped, so they do not hold a place every run.
         searched.push(cwid);
+        done.add(cwid);
         continue;
       }
       try {
@@ -396,22 +448,38 @@ export async function runDoiSearch(
           try {
             const works = await api.works(hit.orcid);
             worksRead++;
-            hit.papers = sharedPapers(extractWorkIds(works), index).size;
+            const workIds = extractWorkIds(works);
+            hit.papers = sharedPapers(workIds, index).size;
             const at = works["last-modified-date"]?.value;
             hit.updatedAt = at ? new Date(at) : null;
+            if (hit.papers >= MIN_DOI_PAPERS) claims.push({ cwid, orcid: hit.orcid, names, workIds });
           } catch (err) {
-            // A deprecated (merged) record has no works of its own: not this scholar's iD.
-            if (!(err instanceof OrcidDeprecatedError)) throw err;
+            // A deprecated (merged) record has no works of its own, and a 404 / 409 is
+            // a record that cannot be read (unknown, deactivated, locked): not this
+            // scholar's iD, and not a failed search. The sweep's own /works pass
+            // treats them the same way.
+            const unreadable = err instanceof OrcidHttpError && (err.status === 404 || err.status === 409);
+            if (!(err instanceof OrcidDeprecatedError) && !unreadable) throw err;
+            if (unreadable) worksUnreadable++;
           }
         }
         hits.set(cwid, list);
         searched.push(cwid);
+        done.add(cwid);
         consecutive = 0;
       } catch (err) {
         if (refused(err)) throw err;
         failed++;
-        consecutive++;
         if (failed <= 3) console.warn(`DOI search failed for one scholar: ${(err as Error).message}`);
+        if (answered(err)) {
+          // ORCID's answer to this scholar's own request; asking again next run gets
+          // it again. Stamped so they go to the back of the rotation instead of
+          // holding a place at the front every run, but not `done`: a row they hold
+          // is carried. Says nothing about an outage either way.
+          searched.push(cwid);
+          continue;
+        }
+        consecutive++;
         if (consecutive >= MAX_CONSECUTIVE_FAILURES) {
           throw new Error(`${consecutive} scholars in a row failed`, { cause: err });
         }
@@ -420,7 +488,6 @@ export async function runDoiSearch(
 
     // Earlier runs' rows for people still eligible whose search did not complete this
     // run (not reached under the cap, or failed). Everyone else's old row lapses.
-    const done = new Set(searched);
     const stillEligible = new Set(eligible);
     const carried = priorAll.filter((r) => stillEligible.has(r.cwid) && !done.has(r.cwid));
     // An iD on file for someone, or one the sweep gave by email / works / Crossref
@@ -428,17 +495,19 @@ export async function runDoiSearch(
     const taken = new Set<string>();
     for (const sch of scholars) if (sch.orcid && !sch.deletedAt) taken.add(sch.orcid.toUpperCase());
     for (const r of rows) if (r.source !== "orcid_name") taken.add(r.orcid);
-    const { rows: out, dropped } = decideDoiSearch(hits, byCwid, { taken, carried });
+    const contested = contestedIds(claims, pool, papers);
+    const { rows: out, dropped } = decideDoiSearch(hits, byCwid, { taken, carried, contested });
 
     console.log(
       `DOI search: ${pool.length} scholars with no iD and no suggestion, ${eligible.length} with ${MIN_DOI_PAPERS}+ DOIs, ` +
-        `${targets.length} searched this run (${failed} failed, ${truncated} over ${MAX_HITS} hits), ${worksRead} records read`,
+        `${targets.length} searched this run (${failed} failed, ${truncated} over ${MAX_HITS} hits), ${worksRead} records read` +
+        (worksUnreadable ? `, ${worksUnreadable} unreadable (404 / 409)` : ""),
     );
     console.log(
       `DOI search: ${out.length} ${DOI_SEARCH_SOURCE} (${carried.length} carried from earlier runs); dropped: ` +
         `${dropped.name} hits by name, ${dropped.fewPapers} with under ${MIN_DOI_PAPERS} papers, ` +
         `${dropped.severalIds} scholars with several iDs, ${dropped.taken} iDs already someone's, ` +
-        `${dropped.sharedId} won by two scholars`,
+        `${dropped.sharedId} won by or open to two scholars`,
     );
     return { ran: true, rows: out, searched };
   } catch (err) {

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/db", () => ({ db: { write: {} } }));
 
 import {
+  contestedIds,
   decideDoiSearch,
   DOI_SEARCH_SOURCE,
   DOIS_PER_SCHOLAR,
@@ -31,7 +32,7 @@ import {
   type DoiSearchScholar,
   type DoiSearchStore,
 } from "@/etl/orcid-registry/doi-search";
-import { mergeForScholars, ORCID_SOURCES, ownedSources, type SourceRow } from "@/etl/orcid-registry/index";
+import { extractWorkIds, mergeForScholars, ORCID_SOURCES, ownedSources, type SourceRow } from "@/etl/orcid-registry/index";
 import {
   expandedSearchAll,
   OrcidHttpError,
@@ -274,6 +275,35 @@ describe("decideDoiSearch", () => {
     expect(decideDoiSearch(hits, scholars, { carried: [row("a2", ID_A)] }).rows).toEqual([]);
     expect(decideDoiSearch(new Map(), scholars, { carried: [row("a2", ID_B)], taken: new Set([ID_B]) }).rows).toEqual([]);
   });
+
+  it("a contested iD goes to nobody, the new winner and a carried row alike", () => {
+    const hits = new Map([["a1", [hit(ID_A, "Marisol Quenby", 4)]]]);
+    const out = decideDoiSearch(hits, scholars, { carried: [row("a2", ID_A), row("a2", ID_B)], contested: new Set([ID_A]) });
+    expect(out.rows.map((r) => [r.cwid, r.orcid])).toEqual([["a2", ID_B]]);
+    expect(out.dropped.sharedId).toBe(2);
+  });
+});
+
+describe("contestedIds", () => {
+  const pool = [scholar("t1", "Marisol Quenby"), scholar("t2", "Marisol Quenby"), scholar("t3", "Tobias Arkwell")];
+  const papers = new Map([
+    ["t1", papersOf("t1p", 3)],
+    ["t2", papersOf("t2p", 3)],
+    ["t3", papersOf("t3p", 3)],
+  ]);
+  const ids = (dois: string[]) => extractWorkIds(worksWith(dois));
+  const claim = (dois: string[]) => [{ cwid: "t1", orcid: ID_A, names: ["Marisol Quenby"], workIds: ids(dois) }];
+  const dois = (prefix: string, n: number) => papersOf(prefix, n).map((p) => p.doi);
+
+  it("another pool scholar with the name and 3 papers on the record contests it", () => {
+    expect([...contestedIds(claim([...dois("t1p", 3), ...dois("t2p", 3)]), pool, papers)]).toEqual([ID_A]);
+  });
+
+  it("two papers, another name, or the claimant alone do not", () => {
+    expect(contestedIds(claim([...dois("t1p", 3), ...dois("t2p", 2)]), pool, papers).size).toBe(0);
+    expect(contestedIds(claim([...dois("t1p", 3), ...dois("t3p", 3)]), pool, papers).size).toBe(0);
+    expect(contestedIds(claim(dois("t1p", 3)), pool, papers).size).toBe(0);
+  });
 });
 
 describe("runDoiSearch", () => {
@@ -429,6 +459,97 @@ describe("runDoiSearch", () => {
     expect(out.ran).toBe(true);
     expect(out.searched).toEqual(["a1", "a3"]);
     expect(out.rows.map((r) => [r.cwid, r.orcid]).sort()).toEqual([["a1", ID_A], ["a2", ID_B]]);
+  });
+
+  it("two namesakes on one record: neither is written, whichever cohort the cap puts them in", async () => {
+    const twins = [scholar("t1", "Marisol Quenby"), scholar("t2", "Marisol Quenby")];
+    const twinPapers = new Map([
+      ["t1", papersOf("t1p", 3)],
+      ["t2", papersOf("t2p", 3)],
+    ]);
+    const stamped = new Map<string, Date>();
+    let prior: SourceRow[] = [];
+    const store = makeStore({
+      loadDoiPapers: vi.fn(async () => twinPapers),
+      loadPriorRows: vi.fn(async () => prior),
+      loadSearchedAt: vi.fn(async () => new Map(stamped)),
+      markSearched: vi.fn(async (cwids: string[], now: Date) => {
+        for (const c of cwids) stamped.set(c, now);
+      }),
+    });
+    const api = makeApi({
+      search: vi.fn(async () => ({ numFound: 1, results: [rec(ID_A, "Marisol", "Quenby")] })),
+      works: vi.fn(async () => worksWith([...twinPapers.get("t1")!, ...twinPapers.get("t2")!].map((p) => p.doi))),
+    });
+    const order: string[] = [];
+    for (let run = 1; run <= 4; run++) {
+      const out = await runDoiSearch({ scholars: twins, rows: [] }, store, api, { ...ON, ORCID_DOI_SEARCH_MAX: "1" });
+      expect(out.rows).toEqual([]);
+      order.push(...out.searched);
+      prior = out.rows;
+      await recordDoiSearched(out, store, new Date(Date.UTC(2026, 11, run)));
+    }
+    expect(order).toEqual(["t1", "t2", "t1", "t2"]);
+    // A row one of them was written before the rule existed goes too.
+    prior = [row("t2", ID_A)];
+    expect((await runDoiSearch({ scholars: twins, rows: [] }, store, api, { ...ON, ORCID_DOI_SEARCH_MAX: "1" })).rows).toEqual([]);
+  });
+
+  it("a record that answers 404 / 409 on /works is skipped; the scholar's search still completes", async () => {
+    const api = makeApi({
+      search: vi.fn(async (q: string) => {
+        const results = q.includes("a1p") ? [rec(ID_B, "Marisol", "Quenby"), rec(ID_A, "Marisol", "Quenby")] : [];
+        return { numFound: results.length, results };
+      }),
+      works: vi.fn(async (orcid: string) => {
+        if (orcid === ID_B) throw new OrcidHttpError(409, `https://pub.orcid.org/v3.0/${orcid}/works`);
+        return worksWith(["10.5555/a1p.0", "10.5555/a1p.1", "10.5555/a1p.2"]);
+      }),
+    });
+    const out = await runDoiSearch({ scholars: people, rows: [] }, makeStore(), api, ON);
+    expect(out.searched).toEqual(["a1", "a2", "a3"]);
+    expect(out.rows.map((r) => [r.cwid, r.orcid])).toEqual([["a1", ID_A]]);
+  });
+
+  it("scholars whose hit can never be read do not stall the rotation", async () => {
+    const stuck = Array.from({ length: 6 }, (_, i) => scholar(`s${i}`, `Stuck${i} Surname${i}`));
+    const fine = Array.from({ length: 4 }, (_, i) => scholar(`w${i}`, `Fine${i} Other${i}`));
+    const store = makeStore({
+      loadDoiPapers: vi.fn(async (cwids: string[]) => new Map(cwids.map((c) => [c, papersOf(c, 3)]))),
+    });
+    const api = makeApi({
+      search: vi.fn(async (q: string) => {
+        const s = stuck.find((x) => q.includes(`/${x.cwid}.`));
+        const results = s ? [rec(ID_A, s.fullName.split(" ")[0]!, s.fullName.split(" ")[1]!)] : [];
+        return { numFound: results.length, results };
+      }),
+      works: vi.fn(async () => {
+        throw new OrcidHttpError(409, "https://pub.orcid.org/v3.0/x/works");
+      }),
+    });
+    const out = await runDoiSearch({ scholars: [...stuck, ...fine], rows: [] }, store, api, ON);
+    expect(out.ran).toBe(true);
+    expect(out.searched).toHaveLength(10);
+    expect(api.works).toHaveBeenCalledTimes(6);
+  });
+
+  it("a 4xx answer to a scholar's query: stamped, their row kept, not counted toward an outage", async () => {
+    const crowd = Array.from({ length: 7 }, (_, i) => scholar(`z${i}`, `Person${i} Surname${i}`));
+    const store = makeStore({
+      loadDoiPapers: vi.fn(async (cwids: string[]) => new Map(cwids.map((c) => [c, papersOf(c, 3)]))),
+      loadPriorRows: vi.fn(async () => [row("z0", ID_B)]),
+    });
+    const api = makeApi({
+      search: vi.fn(async (q: string) => {
+        if (!q.includes("/z6.")) throw new OrcidHttpError(400, "https://pub.orcid.org/v3.0/expanded-search/");
+        return { numFound: 0, results: [] };
+      }),
+    });
+    const out = await runDoiSearch({ scholars: crowd, rows: [] }, store, api, ON);
+    expect(out.ran).toBe(true);
+    expect(api.search).toHaveBeenCalledTimes(7);
+    expect(out.searched).toHaveLength(7);
+    expect(out.rows.map((r) => [r.cwid, r.orcid])).toEqual([["z0", ID_B]]);
   });
 
   it("a database error in the step is swallowed too", async () => {
