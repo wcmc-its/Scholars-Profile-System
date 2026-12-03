@@ -835,8 +835,7 @@ describe("purpose picker", () => {
     );
   });
 
-  it("puts the Scholars records after the write-up, closed, with methods by paper count", async () => {
-    window.localStorage.setItem("sponsor-match-density", "detailed");
+  it("puts the records after the write-up in the detail panel, closed, with methods by paper count", async () => {
     const methods = [
       ...Array.from({ length: 10 }, (_, i) => ({
         name: `Method ${String(i + 1).padStart(2, "0")}`,
@@ -852,10 +851,14 @@ describe("purpose picker", () => {
       records: { ...EMPTY_RECORDS, methods, trialCount: 2 },
     });
     await searchWith(BOTH);
-    const rec = document.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
+    // Nothing expands in the list; the records are in the person's detail panel.
+    expect(document.querySelector('[data-slot="matcha-records"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 01" }));
+    const panel = document.querySelector('[data-slot="matcha-detail-panel"]')!;
+    const rec = panel.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
     expect(rec.open).toBe(false);
     expect(rec.querySelector("summary")!.textContent).toBe(
-      "Scholars records Methods and tools 11 · Clinical trials 2",
+      "Other relevant activity Methods and tools 11 · Clinical trials 2",
     );
     // Outside the tinted write-up, which no longer carries its own records block.
     expect(rec.closest('[data-slot="matcha-brief"]')).toBeNull();

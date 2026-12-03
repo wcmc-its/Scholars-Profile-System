@@ -198,6 +198,7 @@ import {
   emailFocus,
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
+import { DetailPanel } from "@/components/edit/matcha/detail-panel";
 import { RequestStrip } from "@/components/edit/matcha/request-strip";
 import { ResultsList } from "@/components/edit/matcha/results-list";
 import { ResultsRail } from "@/components/edit/matcha/results-rail";
@@ -1262,6 +1263,12 @@ export function MatchaPanel({
   // Revised list: the one person open in the detail panel. Cleared by a new search, by the
   // person leaving the list, and by the panel's close button.
   const [detailCwid, setDetailCwid] = useState<string | null>(null);
+  // The open person's brief or note has unsaved edits; moving on asks before discarding them.
+  const detailDirtyRef = useRef(false);
+  const onDetailDirty = useCallback((dirty: boolean) => {
+    detailDirtyRef.current = dirty;
+  }, []);
+  const [discardPrompt, setDiscardPrompt] = useState<{ next: string | null } | null>(null);
   const currentYear = useMemo(() => new Date().getUTCFullYear(), []);
   // D8 — cwids force-expanded to the detailed card while in Compact mode (a row click). Cleared on
   // each new search: a previous run's expansions do not carry to different people.
@@ -1681,6 +1688,7 @@ export function MatchaPanel({
       opts.purpose && purposes?.available.includes(opts.purpose) ? opts.purpose : purpose;
     if (runPurpose !== purpose) setPurpose(runPurpose);
     setDetailCwid(null);
+    setDiscardPrompt(null);
     setStatus({ kind: "loading" });
     // #1991 — THE ASK IS SNAPSHOTTED AT SUBMIT, NOT AT RESOLVE. The card above the results answers
     // "what are we ranking?", and it was answering with the last thing FOUND: everything below moved
@@ -3466,6 +3474,12 @@ export function MatchaPanel({
   useEffect(() => {
     if (detailCwid && !detailRow) setDetailCwid(null);
   }, [detailCwid, detailRow]);
+  /** Open another person, or close (null). Unsaved brief or note edits are asked about first. */
+  function requestDetail(next: string | null) {
+    if (next === detailCwid) return;
+    if (detailDirtyRef.current) setDiscardPrompt({ next });
+    else setDetailCwid(next);
+  }
   const briefedCwids = useMemo(() => new Set(briefMap.keys()), [briefMap]);
   /** What "#" counts. The rank is among the people in scope (the ticked person types) and is not
    *  recounted when another filter hides someone, so it is "among people shown" only when no
@@ -5200,7 +5214,7 @@ export function MatchaPanel({
                       onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
                       briefed={briefsOn ? briefedCwids : null}
                       detailCwid={detailRow?.c.cwid ?? null}
-                      onOpen={setDetailCwid}
+                      onOpen={requestDetail}
                       emerging={
                         emerging && emerging.onAsk.length > 0
                           ? {
@@ -5221,6 +5235,63 @@ export function MatchaPanel({
                         ) : null
                       }
                     />
+                    {detailRow ? (
+                      <DetailPanel
+                        candidate={detailRow.c}
+                        rankText={
+                          rankAmongShown
+                            ? `rank ${detailRow.rank} of ${eligibleRows.length} shown`
+                            : `rank ${detailRow.rank} of ${rankedRows.length} ${rankNoun}`
+                        }
+                        concepts={concepts}
+                        topScore={topScore}
+                        runId={runId}
+                        {...(briefsOn ? { brief: briefPropsFor(detailRow.c.cwid) } : {})}
+                        emergingItems={emerging?.byCwid[detailRow.c.cwid]}
+                        onClose={() => requestDetail(null)}
+                        onDirtyChange={onDetailDirty}
+                      />
+                    ) : null}
+                    {discardPrompt ? (
+                      <Dialog
+                        open
+                        onOpenChange={(open) => {
+                          if (!open) setDiscardPrompt(null);
+                        }}
+                      >
+                        <DialogContent data-slot="matcha-discard-prompt">
+                          <DialogHeader>
+                            <DialogTitle className="leading-snug">Discard unsaved edits?</DialogTitle>
+                            <DialogDescription>
+                              Your edits for {detailRow?.c.name ?? "this person"} have not been
+                              saved.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <DialogFooter>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setDiscardPrompt(null)}
+                            >
+                              Keep editing
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                detailDirtyRef.current = false;
+                                setDetailCwid(discardPrompt.next);
+                                setDiscardPrompt(null);
+                              }}
+                            >
+                              Discard edits
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+                    ) : null}
                   </div>
                 ) : (
                   <>
@@ -6062,7 +6133,7 @@ function RankingLabel() {
 
 /** Matcha contact — one researcher's email: opens the targeted review dialog for that person
  *  (addresses resolved there, on open, through the gated contacts route). */
-function EmailPersonButton({ onEmail }: { onEmail: () => void }) {
+export function EmailPersonButton({ onEmail }: { onEmail: () => void }) {
   return (
     <button
       type="button"
@@ -6103,7 +6174,7 @@ function EmailPersonButton({ onEmail }: { onEmail: () => void }) {
  * ponytail: `mailto:` — the officer's own mail client composes, which is why there is no compose
  * modal to build, no Cc/Bcc/Send to get wrong, and no address for us to store.
  */
-function ContactButton({ cwid }: { cwid: string }) {
+export function ContactButton({ cwid }: { cwid: string }) {
   const revised = useContext(RevisedListContext);
   const [state, setState] = useState<"idle" | "loading" | "none">("idle");
 
@@ -6304,7 +6375,7 @@ function CoverageStrip({ coverage, inline = false }: { coverage: ConceptCoverage
 
 /** Revised compact row — the on-topic evidence counts ("4 grants · 6 trials · 31 pubs"), or
  *  "Keyword mention only". Nothing on a stored run that predates the fields. */
-function EvidenceCountsLine({
+export function EvidenceCountsLine({
   candidate,
   concepts,
 }: {
@@ -6778,6 +6849,348 @@ function ProvenanceChip({ evidence }: { evidence: ResultEvidence }) {
   );
 }
 
+/**
+ * A person's evidence, one block per matched concept, then the concepts they rank under with
+ * nothing to show. Shared by the result card and the revised detail panel.
+ */
+export function EvidenceBlocks({
+  candidate,
+  concepts,
+  runId,
+  inView,
+}: {
+  candidate: MatchaCandidate;
+  concepts: readonly MatchaConcept[];
+  /** #1696 — the current ranking run. See `claimedPmids` below: a card can OUTLIVE a run. */
+  runId: number;
+  /** The card is on screen, so its papers may be fetched. */
+  inView: boolean;
+}) {
+  const revised = useContext(RevisedListContext);
+  // #1780 follow-up — the concepts this scholar RANKS under (drives the score) but for which the
+  // spine shipped no evidence: keyword-level, or capped below the evidence blocks above. Named
+  // here because nothing else does: the strip shows an unlabeled `ranked` segment, the blocks
+  // caption only the evidenced concepts, and the gaps line only the `none` ones. Live-derived, so
+  // muting a concept drops it. This is what makes reweighting legible — an officer who zeroes the
+  // concepts a #1 "ranks under, no evidence" would otherwise see nothing to zero (Safford, staging).
+  const rankedNoEvidence = conceptCoverage(candidate, concepts).filter((c) => c.state === "ranked");
+  // #1696 — one evidence block per concept this candidate matched, joined to the chips above by
+  // `term` and ordered the same way, because it IS the same list: `matchedEvidence` derives from
+  // `matchedConcepts`. Mute a concept and its chip and its evidence block disappear together —
+  // a block still captioned "Fibrosis" under a slider dragged to zero would be the card
+  // contradicting the ranking beside it.
+  const evidenceBlocks = matchedEvidence(candidate, concepts);
+  /**
+   * #1689 — `EvidenceLine` de-dups representative papers across a card's lines through this
+   * shared set, and since #1696 that de-dup is doing real work: the card now renders one line PER
+   * CONCEPT, and a paper a scholar wrote about two of them would otherwise be offered as the
+   * representative for both. Whichever line's lazy fetch resolves first claims it; the loser sends
+   * the claimed pmids as `exclude=` and surfaces its own next-best paper instead.
+   *
+   * THE SET'S LIFETIME IS THE PROBLEM, and `[]` was the wrong answer. `EvidenceLine` only ever
+   * ADDS to this set — it has no release-on-unmount — so a claim outlives the line that made it.
+   * Mute a concept and its block unmounts with its pmids still claimed; unmute it and the block
+   * remounts, re-fetches (a fresh line, so its one-shot `keyPaperFetched` ref is clean) and
+   * EXCLUDES THE VERY PAPER IT ITSELF SHOWED A MOMENT AGO. The officer sees the disclosure come
+   * back with a worse paper — or empty, so the chevron silently vanishes while the count line
+   * beside it still reads "142 of 210 publications tagged". Reproduced, not theorised.
+   *
+   * So the set is keyed to WHAT IS ACTUALLY ON SCREEN: the current run, and the current block
+   * list. Both are needed and neither is redundant:
+   *   - `runId` — a new ranking run. (Belt-and-braces today: the panel swaps the whole results
+   *     tree for skeletons while `status.kind === "loading"`, so these rows already unmount
+   *     between runs and the set is rebuilt regardless. That unmount is INCIDENTAL — a future
+   *     "don't flash skeletons on re-rank" change would remove it and silently reintroduce the
+   *     leak across runs. Keying on the run makes the reset a property of this component instead
+   *     of a side effect of a conditional 500 lines away.)
+   *   - `blockTerms` — the set of blocks currently rendered. THIS is the one that fires today: it
+   *     changes on exactly the mute/unmute above, and on nothing else. A slider dragged 0.9 → 0.5
+   *     does not change WHICH concepts matched, so the key holds, the set survives, and the lines
+   *     do not re-fetch papers they already claimed — which is what the old `[]` was protecting.
+   *
+   * `useMemo`-as-reset, not a computed value (the factory reads neither dep) — minting the set
+   * during render is pure, unlike clearing a ref's contents, which persists across React's
+   * discarded/StrictMode renders. Same idiom, for the same reason, as
+   * `components/search/people-result-card.tsx`'s `useMemo(() => new Set<string>(), [qParam])`.
+   *
+   * RESIDUAL, and it is the honest trade: re-minting the set on a mute also forgets the claims of
+   * the SIBLING blocks that stayed mounted, so after a mute/unmute cycle two blocks can briefly
+   * offer the same paper. That is a cosmetic duplicate; the bug it replaces is a block that hides
+   * its own best paper or renders an empty disclosure. The real fix is release-on-unmount inside
+   * `EvidenceLine` (the set would then be exactly "claims by mounted lines", with no reset needed
+   * at all) — but that is a shared component the public People card renders too, so it belongs in
+   * its own change rather than riding along here.
+   */
+  const blockTerms = JSON.stringify(evidenceBlocks.map((b) => b.concept.term));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const claimedPmids = useMemo(() => new Set<string>(), [runId, blockTerms]);
+
+  // AUTO-RESOLVE IN ORDER, ONE BLOCK AT A TIME — the de-dup depends on it.
+  //
+  // `claimedPmids` makes a card's blocks show DIFFERENT papers: whoever resolves first claims the
+  // paper, and the others send it as `exclude=`. That works on the click path because a human opens
+  // one disclosure at a time. Auto-resolving fires every block in the SAME commit, so every one of
+  // them reads an empty claimed set, and a paper that is the best evidence for two of the sponsor's
+  // concepts gets offered as the representative for both — the exact duplicate #1696 removed.
+  //
+  // So block i waits for block i-1 to settle. `resolvedCount` is keyed to the block list (same key
+  // as the claimed set itself), so a mute/unmute restarts the chain along with the Set it protects.
+  const [resolvedCount, setResolvedCount] = useState(0);
+  useEffect(() => setResolvedCount(0), [runId, blockTerms]);
+
+  return (
+    <>
+        {evidenceBlocks.length > 0 ? (
+          <div className="mt-2 space-y-2.5">
+            {/* PRIMARY register — the strongest concepts carry the full artifact. */}
+            {evidenceBlocks.slice(0, PRIMARY_BLOCKS).map(({ concept, evidence }, i) => (
+              // `runId` in the key is the OTHER HALF of the claimedPmids reset above, and it is
+              // required: a fresh Set is useless if the `EvidenceLine` beneath keeps its one-shot
+              // `keyPaperFetched` ref from the last run and never fetches again. Baking the run
+              // into the key remounts the line, dropping that guard along with its expand state
+              // and any papers it resolved for the PREVIOUS paste. (Same two-part idiom as
+              // `people-result-card.tsx`, which bakes `qParam` into both.) `term` alone keeps a
+              // card's sibling blocks distinct WITHIN a run.
+              <div key={`${runId}:${concept.term}`} data-slot="matcha-evidence">
+                {/* The concept, its provenance, and what the sponsor asked for it — the facts the
+                    block answers, on one line. The provenance chip LEADS the block (colour first),
+                    so an officer sees whether a hit is structured or keyword-only before reading the
+                    paper. `centrality` is the slider's own value — the number the officer set. */}
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-foreground text-sm font-semibold">{concept.term}</span>
+                    <ProvenanceChip evidence={evidence.evidence} />
+                  </span>
+                  {/* Revised: the weight is in the rail, once. */}
+                  {revised ? null : (
+                    <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                      ask {concept.centrality.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                <EvidenceLine
+                  evidence={evidence.evidence}
+                  cwid={candidate.cwid}
+                  slug={candidate.profileSlug}
+                  pubCount={evidence.pubCount}
+                  q={evidence.keyPaper.contentQuery}
+                  keyPaperConfig={evidence.keyPaper}
+                  hasQuery
+                  badged={false}
+                  claimedPmids={claimedPmids}
+                  stacked={false}
+                  // The artifact on the face, resolved when the card is on screen. `inView` is the
+                  // whole reason this is affordable: the pool runs to ~800 and we render 100, so
+                  // fetching a paper per concept per RENDERED card would be ~300 requests for a
+                  // page the officer sees five rows of. The observer buys the design spec back.
+                  //
+                  // ponytail: MATCHA_GLOSS_INWORDS marks the sponsor's phrasing on the artifact
+                  // title, but nothing LABELS the mark as theirs (the redesign spec's 4th
+                  // touchpoint). Deferred, not forgotten: `titleHtml` is one opaque string whose
+                  // marks come from three merged `should` clauses (literal query, concept label,
+                  // gloss), so the client cannot attribute a mark today, and a client-side compare
+                  // against `glossTerms` would be wrong on exactly the stemmed cases the gloss
+                  // subtraction exists to handle ("decline" vs a marked "Declining"). An honest
+                  // label needs per-mark attribution — a separate highlight field on the contract.
+                  // Re-decide at the staging flip, once the §1 gate reports a non-zero population.
+                  artifactLead
+                  autoResolve={inView && i <= resolvedCount}
+                  onResolved={() => setResolvedCount((n) => Math.max(n, i + 1))}
+                />
+              </div>
+            ))}
+            {/* SUPPORTING register — the weaker matched concepts demote to a one-line row: the
+                concept, its ask weight, and the tagged paper count. It does NOT mount an
+                `EvidenceLine`, so it fires no key-paper fetch (fewer requests per card) — which
+                is also why it carries no role or year: those live in the artifact it never
+                fetched. Absent ≠ hidden: the concept and its count are the honest supporting fact. */}
+            {evidenceBlocks.slice(PRIMARY_BLOCKS).map(({ concept, evidence }) => {
+              // The MATCHED count for THIS concept — not `pubCount`, which is the scholar's total and
+              // is identical for every concept on the card (the count "seemed off" because it was the
+              // same big number everywhere). Absent for a countless kind ⇒ render no count, never the
+              // total.
+              const matched = evidenceMatchCount(evidence.evidence);
+              // Revised labels its count, so a keyword-only count can show too. One form for every
+              // row at the foot: "concept · tagged in N of M pubs", "concept · keyword only in N of
+              // M pubs", or "concept · keyword only" when there is no count.
+              const ev = evidence.evidence;
+              const mentioned =
+                revised && matched == null && ev.kind === "publications" && ev.strength === "mention" &&
+                typeof ev.count === "number"
+                  ? ev.count
+                  : null;
+              return (
+                <div
+                  key={`${runId}:${concept.term}`}
+                  data-slot="matcha-evidence-supporting"
+                  className="border-border flex items-baseline justify-between gap-2 border-t pt-2.5 text-sm"
+                >
+                  {revised ? (
+                    <>
+                      <span className="text-muted-foreground">
+                        {concept.term}
+                        {matched != null || mentioned != null ? (
+                          <span className="text-xs tabular-nums">
+                            {" "}
+                            · {matched != null ? "tagged" : "keyword only"} in {matched ?? mentioned} of{" "}
+                            {evidence.pubCount} pub
+                            {evidence.pubCount === 1 ? "" : "s"}
+                          </span>
+                        ) : null}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-muted-foreground">
+                        {concept.term}{" "}
+                        <span className="text-[11px] tabular-nums">{concept.centrality.toFixed(2)}</span>
+                      </span>
+                      {matched != null ? (
+                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                          {matched} of {evidence.pubCount} pub{evidence.pubCount === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+        {/* #1780 follow-up — name the "ranks under, no evidence" concepts. They once rendered one
+            row PER CONCEPT and were deleted: those read as a contradiction of the evidence count,
+            and the strip's lighter `ranked` segment carries the FILL fact. But a strip segment is
+            UNLABELED — the concept actually DRIVING a rank is otherwise un-nameable anywhere on the
+            card, so an officer reweighting a #1 whose reasons are all keyword-level (Safford, staging
+            2026-07-17) has nothing to grab. Back as a SINGLE muted line, not per-concept rows, in the
+            strip's own `ranked` colour: it names the drivers without masquerading as evidence, and
+            fulfils the `asksCovered` tooltip's promise ("open the row to see which"). */}
+        {rankedNoEvidence.length > 0 && revised ? (
+          <div data-slot="matcha-ranked-no-evidence" className="mt-2.5 space-y-2.5">
+            {rankedNoEvidence.map((r) => (
+              <div
+                key={r.concept.term}
+                className="border-border text-muted-foreground border-t pt-2.5 text-sm"
+              >
+                {r.concept.term} <span className="text-xs">· keyword only</span>
+              </div>
+            ))}
+          </div>
+        ) : rankedNoEvidence.length > 0 ? (
+          <div
+            data-slot="matcha-ranked-no-evidence"
+            className="border-border mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t pt-2.5"
+          >
+            <HoverTooltip
+              wide
+              text="Drives this scholar's rank, but the match is keyword-level or capped below the evidence shown above — so there is no publication to display here. Reweighting these still moves the ranking."
+            >
+              <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
+                Ranks here
+              </span>
+            </HoverTooltip>
+            <span className="text-muted-foreground text-xs">
+              {rankedNoEvidence.map((r) => r.concept.term).join(" · ")}
+            </span>
+          </div>
+        ) : null}
+    </>
+  );
+}
+
+/** The rest of a person's card: topic chips, top papers, emerging work and held technologies. */
+export function EvidenceExtras({
+  candidate,
+  emergingItems,
+}: {
+  candidate: MatchaCandidate;
+  /** This researcher's conference abstracts and preprints that match the ask. Absent ⇒ none. */
+  emergingItems?: MatchaEmergingItem[];
+}) {
+  const papers = candidate.evidence?.papers ?? [];
+  const topics = candidate.evidence?.topics ?? [];
+  return (
+    <>
+        {topics.length > 0 ? (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {topics.map((t) => (
+              <HoverTooltip
+                key={t.label}
+                text={`${t.pubCount} matching paper${t.pubCount === 1 ? "" : "s"} in this topic`}
+              >
+                <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs">
+                  {t.label}
+                </span>
+              </HoverTooltip>
+            ))}
+          </div>
+        ) : null}
+        {papers.length > 0 ? (
+          <details className="mt-1.5">
+            <summary className={`flex w-fit items-center gap-1 text-muted-foreground cursor-pointer text-xs select-none ${SUMMARY_NO_MARKER}`}>
+              <Caret />
+              Why this match — top paper{papers.length === 1 ? "" : "s"}
+            </summary>
+            <ul className="mt-1 space-y-1">
+              {papers.map((p) => (
+                <li key={p.pmid} className="text-xs">
+                  <a
+                    href={`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-foreground/90 underline-offset-4 hover:underline"
+                  >
+                    <PubTitle value={p.title} />
+                  </a>{" "}
+                  <span className="text-muted-foreground">
+                    {p.journal ? (
+                      <>
+                        <PubJournal value={p.journal} className="not-italic" />
+                        {" · "}
+                      </>
+                    ) : null}
+                    {(p.year ? `${p.year}` : "") +
+                      (p.relevance != null
+                        ? `${p.year ? " · " : ""}${Math.round(p.relevance * 100)}% match`
+                        : "")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {emergingItems && emergingItems.length > 0 ? (
+          <details className="mt-1.5" data-slot="matcha-emerging">
+            <summary className={`flex w-fit items-center gap-1 text-muted-foreground cursor-pointer text-xs select-none ${SUMMARY_NO_MARKER}`}>
+              <Caret />
+              Emerging work — {emergingItems.length} abstract
+              {emergingItems.length === 1 ? "" : "s"} or preprint
+              {emergingItems.length === 1 ? "" : "s"}
+            </summary>
+            <EmergingList items={emergingItems} />
+          </details>
+        ) : null}
+        {/* Teal, per the mockup — CTL-IP gets its own hue so it does not read as another
+            concept chip. Both hexes already ship in globals.css on `.entity-badge--institute`. */}
+        {candidate.technologyCount > 0 ? (
+          // `mt-1.5` rides the WRAPPER: it is the inline-level box the surrounding block lays out
+          // now, so a margin left on the child would indent inside the wrapper instead of spacing
+          // the badge off the block above it.
+          <HoverTooltip
+            wide
+            triggerClassName="mt-1.5"
+            text="Licensable technologies this researcher already holds in the CTL portfolio."
+          >
+            <span className="inline-flex rounded-full bg-[#e0eded] px-2 py-0.5 text-xs font-medium text-[#2c5862]">
+              {candidate.technologyCount} CTL technolog
+              {candidate.technologyCount === 1 ? "y" : "ies"}
+            </span>
+          </HoverTooltip>
+        ) : null}
+    </>
+  );
+}
+
 function ResearcherRow({
   candidate,
   rank,
@@ -6829,13 +7242,6 @@ function ResearcherRow({
   // strip's caption to a single muted line at the card's foot (mockup), where a gap belongs: after
   // the evidence, not ahead of it.
   const gaps = coverage.filter((c) => c.state === "none");
-  // #1780 follow-up — the concepts this scholar RANKS under (drives the score) but for which the
-  // spine shipped no evidence: keyword-level, or capped below the evidence blocks above. Named
-  // here because nothing else does: the strip shows an unlabeled `ranked` segment, the blocks
-  // caption only the evidenced concepts, and the gaps line only the `none` ones. Live-derived, so
-  // muting a concept drops it. This is what makes reweighting legible — an officer who zeroes the
-  // concepts a #1 "ranks under, no evidence" would otherwise see nothing to zero (Safford, staging).
-  const rankedNoEvidence = coverage.filter((c) => c.state === "ranked");
   // Revised: the department rides the title line, and only when the title does not already name
   // it ("Professor of Medicine" needs no "Medicine"). It never takes a line of its own.
   const titleLine =
@@ -6845,72 +7251,7 @@ function ResearcherRow({
       ? [candidate.title, candidate.department].filter(Boolean).join(" · ")
       : candidate.title;
   const tier = candidateFitTier(candidate, topScore);
-  const papers = candidate.evidence?.papers ?? [];
-  const topics = candidate.evidence?.topics ?? [];
-  // #1696 — one evidence block per concept this candidate matched, joined to the chips above by
-  // `term` and ordered the same way, because it IS the same list: `matchedEvidence` derives from
-  // `matchedConcepts`. Mute a concept and its chip and its evidence block disappear together —
-  // a block still captioned "Fibrosis" under a slider dragged to zero would be the card
-  // contradicting the ranking beside it.
-  const evidenceBlocks = matchedEvidence(candidate, concepts);
-  /**
-   * #1689 — `EvidenceLine` de-dups representative papers across a card's lines through this
-   * shared set, and since #1696 that de-dup is doing real work: the card now renders one line PER
-   * CONCEPT, and a paper a scholar wrote about two of them would otherwise be offered as the
-   * representative for both. Whichever line's lazy fetch resolves first claims it; the loser sends
-   * the claimed pmids as `exclude=` and surfaces its own next-best paper instead.
-   *
-   * THE SET'S LIFETIME IS THE PROBLEM, and `[]` was the wrong answer. `EvidenceLine` only ever
-   * ADDS to this set — it has no release-on-unmount — so a claim outlives the line that made it.
-   * Mute a concept and its block unmounts with its pmids still claimed; unmute it and the block
-   * remounts, re-fetches (a fresh line, so its one-shot `keyPaperFetched` ref is clean) and
-   * EXCLUDES THE VERY PAPER IT ITSELF SHOWED A MOMENT AGO. The officer sees the disclosure come
-   * back with a worse paper — or empty, so the chevron silently vanishes while the count line
-   * beside it still reads "142 of 210 publications tagged". Reproduced, not theorised.
-   *
-   * So the set is keyed to WHAT IS ACTUALLY ON SCREEN: the current run, and the current block
-   * list. Both are needed and neither is redundant:
-   *   - `runId` — a new ranking run. (Belt-and-braces today: the panel swaps the whole results
-   *     tree for skeletons while `status.kind === "loading"`, so these rows already unmount
-   *     between runs and the set is rebuilt regardless. That unmount is INCIDENTAL — a future
-   *     "don't flash skeletons on re-rank" change would remove it and silently reintroduce the
-   *     leak across runs. Keying on the run makes the reset a property of this component instead
-   *     of a side effect of a conditional 500 lines away.)
-   *   - `blockTerms` — the set of blocks currently rendered. THIS is the one that fires today: it
-   *     changes on exactly the mute/unmute above, and on nothing else. A slider dragged 0.9 → 0.5
-   *     does not change WHICH concepts matched, so the key holds, the set survives, and the lines
-   *     do not re-fetch papers they already claimed — which is what the old `[]` was protecting.
-   *
-   * `useMemo`-as-reset, not a computed value (the factory reads neither dep) — minting the set
-   * during render is pure, unlike clearing a ref's contents, which persists across React's
-   * discarded/StrictMode renders. Same idiom, for the same reason, as
-   * `components/search/people-result-card.tsx`'s `useMemo(() => new Set<string>(), [qParam])`.
-   *
-   * RESIDUAL, and it is the honest trade: re-minting the set on a mute also forgets the claims of
-   * the SIBLING blocks that stayed mounted, so after a mute/unmute cycle two blocks can briefly
-   * offer the same paper. That is a cosmetic duplicate; the bug it replaces is a block that hides
-   * its own best paper or renders an empty disclosure. The real fix is release-on-unmount inside
-   * `EvidenceLine` (the set would then be exactly "claims by mounted lines", with no reset needed
-   * at all) — but that is a shared component the public People card renders too, so it belongs in
-   * its own change rather than riding along here.
-   */
-  const blockTerms = JSON.stringify(evidenceBlocks.map((b) => b.concept.term));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const claimedPmids = useMemo(() => new Set<string>(), [runId, blockTerms]);
   const [rowRef, inView] = useInViewOnce<HTMLDivElement>();
-
-  // AUTO-RESOLVE IN ORDER, ONE BLOCK AT A TIME — the de-dup depends on it.
-  //
-  // `claimedPmids` makes a card's blocks show DIFFERENT papers: whoever resolves first claims the
-  // paper, and the others send it as `exclude=`. That works on the click path because a human opens
-  // one disclosure at a time. Auto-resolving fires every block in the SAME commit, so every one of
-  // them reads an empty claimed set, and a paper that is the best evidence for two of the sponsor's
-  // concepts gets offered as the representative for both — the exact duplicate #1696 removed.
-  //
-  // So block i waits for block i-1 to settle. `resolvedCount` is keyed to the block list (same key
-  // as the claimed set itself), so a mute/unmute restarts the chain along with the Set it protects.
-  const [resolvedCount, setResolvedCount] = useState(0);
-  useEffect(() => setResolvedCount(0), [runId, blockTerms]);
 
   return (
     // Each candidate is its own bordered card (mockup): a full border + radius replacing the old
@@ -7109,236 +7450,8 @@ function ResearcherRow({
             is the only question the stack raises. Each block carries its OWN `keyPaper`, so its
             disclosure reveals papers about ITS concept; the shared `claimedPmids` keeps those
             sets disjoint across the stack. */}
-        {evidenceBlocks.length > 0 ? (
-          <div className="mt-2 space-y-2.5">
-            {/* PRIMARY register — the strongest concepts carry the full artifact. */}
-            {evidenceBlocks.slice(0, PRIMARY_BLOCKS).map(({ concept, evidence }, i) => (
-              // `runId` in the key is the OTHER HALF of the claimedPmids reset above, and it is
-              // required: a fresh Set is useless if the `EvidenceLine` beneath keeps its one-shot
-              // `keyPaperFetched` ref from the last run and never fetches again. Baking the run
-              // into the key remounts the line, dropping that guard along with its expand state
-              // and any papers it resolved for the PREVIOUS paste. (Same two-part idiom as
-              // `people-result-card.tsx`, which bakes `qParam` into both.) `term` alone keeps a
-              // card's sibling blocks distinct WITHIN a run.
-              <div key={`${runId}:${concept.term}`} data-slot="matcha-evidence">
-                {/* The concept, its provenance, and what the sponsor asked for it — the facts the
-                    block answers, on one line. The provenance chip LEADS the block (colour first),
-                    so an officer sees whether a hit is structured or keyword-only before reading the
-                    paper. `centrality` is the slider's own value — the number the officer set. */}
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-foreground text-sm font-semibold">{concept.term}</span>
-                    <ProvenanceChip evidence={evidence.evidence} />
-                  </span>
-                  {/* Revised: the weight is in the rail, once. */}
-                  {revised ? null : (
-                    <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-                      ask {concept.centrality.toFixed(2)}
-                    </span>
-                  )}
-                </div>
-                <EvidenceLine
-                  evidence={evidence.evidence}
-                  cwid={candidate.cwid}
-                  slug={candidate.profileSlug}
-                  pubCount={evidence.pubCount}
-                  q={evidence.keyPaper.contentQuery}
-                  keyPaperConfig={evidence.keyPaper}
-                  hasQuery
-                  badged={false}
-                  claimedPmids={claimedPmids}
-                  stacked={false}
-                  // The artifact on the face, resolved when the card is on screen. `inView` is the
-                  // whole reason this is affordable: the pool runs to ~800 and we render 100, so
-                  // fetching a paper per concept per RENDERED card would be ~300 requests for a
-                  // page the officer sees five rows of. The observer buys the design spec back.
-                  //
-                  // ponytail: MATCHA_GLOSS_INWORDS marks the sponsor's phrasing on the artifact
-                  // title, but nothing LABELS the mark as theirs (the redesign spec's 4th
-                  // touchpoint). Deferred, not forgotten: `titleHtml` is one opaque string whose
-                  // marks come from three merged `should` clauses (literal query, concept label,
-                  // gloss), so the client cannot attribute a mark today, and a client-side compare
-                  // against `glossTerms` would be wrong on exactly the stemmed cases the gloss
-                  // subtraction exists to handle ("decline" vs a marked "Declining"). An honest
-                  // label needs per-mark attribution — a separate highlight field on the contract.
-                  // Re-decide at the staging flip, once the §1 gate reports a non-zero population.
-                  artifactLead
-                  autoResolve={inView && i <= resolvedCount}
-                  onResolved={() => setResolvedCount((n) => Math.max(n, i + 1))}
-                />
-              </div>
-            ))}
-            {/* SUPPORTING register — the weaker matched concepts demote to a one-line row: the
-                concept, its ask weight, and the tagged paper count. It does NOT mount an
-                `EvidenceLine`, so it fires no key-paper fetch (fewer requests per card) — which
-                is also why it carries no role or year: those live in the artifact it never
-                fetched. Absent ≠ hidden: the concept and its count are the honest supporting fact. */}
-            {evidenceBlocks.slice(PRIMARY_BLOCKS).map(({ concept, evidence }) => {
-              // The MATCHED count for THIS concept — not `pubCount`, which is the scholar's total and
-              // is identical for every concept on the card (the count "seemed off" because it was the
-              // same big number everywhere). Absent for a countless kind ⇒ render no count, never the
-              // total.
-              const matched = evidenceMatchCount(evidence.evidence);
-              // Revised labels its count, so a keyword-only count can show too. One form for every
-              // row at the foot: "concept · tagged in N of M pubs", "concept · keyword only in N of
-              // M pubs", or "concept · keyword only" when there is no count.
-              const ev = evidence.evidence;
-              const mentioned =
-                revised && matched == null && ev.kind === "publications" && ev.strength === "mention" &&
-                typeof ev.count === "number"
-                  ? ev.count
-                  : null;
-              return (
-                <div
-                  key={`${runId}:${concept.term}`}
-                  data-slot="matcha-evidence-supporting"
-                  className="border-border flex items-baseline justify-between gap-2 border-t pt-2.5 text-sm"
-                >
-                  {revised ? (
-                    <>
-                      <span className="text-muted-foreground">
-                        {concept.term}
-                        {matched != null || mentioned != null ? (
-                          <span className="text-xs tabular-nums">
-                            {" "}
-                            · {matched != null ? "tagged" : "keyword only"} in {matched ?? mentioned} of{" "}
-                            {evidence.pubCount} pub
-                            {evidence.pubCount === 1 ? "" : "s"}
-                          </span>
-                        ) : null}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-muted-foreground">
-                        {concept.term}{" "}
-                        <span className="text-[11px] tabular-nums">{concept.centrality.toFixed(2)}</span>
-                      </span>
-                      {matched != null ? (
-                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                          {matched} of {evidence.pubCount} pub{evidence.pubCount === 1 ? "" : "s"}
-                        </span>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-        {/* #1780 follow-up — name the "ranks under, no evidence" concepts. They once rendered one
-            row PER CONCEPT and were deleted: those read as a contradiction of the evidence count,
-            and the strip's lighter `ranked` segment carries the FILL fact. But a strip segment is
-            UNLABELED — the concept actually DRIVING a rank is otherwise un-nameable anywhere on the
-            card, so an officer reweighting a #1 whose reasons are all keyword-level (Safford, staging
-            2026-07-17) has nothing to grab. Back as a SINGLE muted line, not per-concept rows, in the
-            strip's own `ranked` colour: it names the drivers without masquerading as evidence, and
-            fulfils the `asksCovered` tooltip's promise ("open the row to see which"). */}
-        {rankedNoEvidence.length > 0 && revised ? (
-          <div data-slot="matcha-ranked-no-evidence" className="mt-2.5 space-y-2.5">
-            {rankedNoEvidence.map((r) => (
-              <div
-                key={r.concept.term}
-                className="border-border text-muted-foreground border-t pt-2.5 text-sm"
-              >
-                {r.concept.term} <span className="text-xs">· keyword only</span>
-              </div>
-            ))}
-          </div>
-        ) : rankedNoEvidence.length > 0 ? (
-          <div
-            data-slot="matcha-ranked-no-evidence"
-            className="border-border mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t pt-2.5"
-          >
-            <HoverTooltip
-              wide
-              text="Drives this scholar's rank, but the match is keyword-level or capped below the evidence shown above — so there is no publication to display here. Reweighting these still moves the ranking."
-            >
-              <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
-                Ranks here
-              </span>
-            </HoverTooltip>
-            <span className="text-muted-foreground text-xs">
-              {rankedNoEvidence.map((r) => r.concept.term).join(" · ")}
-            </span>
-          </div>
-        ) : null}
-        {topics.length > 0 ? (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {topics.map((t) => (
-              <HoverTooltip
-                key={t.label}
-                text={`${t.pubCount} matching paper${t.pubCount === 1 ? "" : "s"} in this topic`}
-              >
-                <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs">
-                  {t.label}
-                </span>
-              </HoverTooltip>
-            ))}
-          </div>
-        ) : null}
-        {papers.length > 0 ? (
-          <details className="mt-1.5">
-            <summary className={`flex w-fit items-center gap-1 text-muted-foreground cursor-pointer text-xs select-none ${SUMMARY_NO_MARKER}`}>
-              <Caret />
-              Why this match — top paper{papers.length === 1 ? "" : "s"}
-            </summary>
-            <ul className="mt-1 space-y-1">
-              {papers.map((p) => (
-                <li key={p.pmid} className="text-xs">
-                  <a
-                    href={`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-foreground/90 underline-offset-4 hover:underline"
-                  >
-                    <PubTitle value={p.title} />
-                  </a>{" "}
-                  <span className="text-muted-foreground">
-                    {p.journal ? (
-                      <>
-                        <PubJournal value={p.journal} className="not-italic" />
-                        {" · "}
-                      </>
-                    ) : null}
-                    {(p.year ? `${p.year}` : "") +
-                      (p.relevance != null
-                        ? `${p.year ? " · " : ""}${Math.round(p.relevance * 100)}% match`
-                        : "")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {emergingItems && emergingItems.length > 0 ? (
-          <details className="mt-1.5" data-slot="matcha-emerging">
-            <summary className={`flex w-fit items-center gap-1 text-muted-foreground cursor-pointer text-xs select-none ${SUMMARY_NO_MARKER}`}>
-              <Caret />
-              Emerging work — {emergingItems.length} abstract
-              {emergingItems.length === 1 ? "" : "s"} or preprint
-              {emergingItems.length === 1 ? "" : "s"}
-            </summary>
-            <EmergingList items={emergingItems} />
-          </details>
-        ) : null}
-        {/* Teal, per the mockup — CTL-IP gets its own hue so it does not read as another
-            concept chip. Both hexes already ship in globals.css on `.entity-badge--institute`. */}
-        {candidate.technologyCount > 0 ? (
-          // `mt-1.5` rides the WRAPPER: it is the inline-level box the surrounding block lays out
-          // now, so a margin left on the child would indent inside the wrapper instead of spacing
-          // the badge off the block above it.
-          <HoverTooltip
-            wide
-            triggerClassName="mt-1.5"
-            text="Licensable technologies this researcher already holds in the CTL portfolio."
-          >
-            <span className="inline-flex rounded-full bg-[#e0eded] px-2 py-0.5 text-xs font-medium text-[#2c5862]">
-              {candidate.technologyCount} CTL technolog
-              {candidate.technologyCount === 1 ? "y" : "ies"}
-            </span>
-          </HoverTooltip>
-        ) : null}
+        <EvidenceBlocks candidate={candidate} concepts={concepts} runId={runId} inView={inView} />
+        <EvidenceExtras candidate={candidate} emergingItems={emergingItems} />
         {/* Gaps at the foot of the card (mockup): the sponsor asks this scholar answers with
             nothing. A single muted line, not a per-concept row — it is the last thing read, and it
             is context for the evidence above it, not a headline. */}
@@ -7473,7 +7586,7 @@ type BriefPatch = {
 };
 
 /** What a row needs to render its brief. Absent ⇒ the flag is off (or there is no saved run). */
-type BriefRowProps = {
+export type BriefRowProps = {
   state: BriefState;
   records: BriefRecords | undefined;
   /** False for an observer (GET `canEdit:false`): read-only, no draft/edit/revert/retry/note. */
@@ -7893,7 +8006,7 @@ const METHODS_SHOWN = 8;
  * same facts the brief panel used to carry. Methods come straight from the records with their
  * paper counts, most used first, the long tail behind one line.
  */
-function ScholarsRecords({
+export function ScholarsRecords({
   records,
   concepts,
   profileSlug,
@@ -7928,7 +8041,7 @@ function ScholarsRecords({
   return (
     <details data-slot="matcha-records" className="border-apollo-border mt-3 border-t pt-2.5">
       <summary className="cursor-pointer text-[13px] select-none">
-        <span className="font-semibold">Scholars records</span>{" "}
+        <span className="font-semibold">Other relevant activity</span>{" "}
         <span className="text-muted-foreground">
           {kinds
             .filter(([, n]) => n > 0)
@@ -7991,15 +8104,32 @@ function ScholarsRecords({
 }
 
 /** The tinted brief panel inside the Detailed card (after the department line, above the strip). */
-function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
+export function BriefPanel({
+  name,
+  brief,
+  onDirtyChange,
+}: {
+  name: string;
+  brief: BriefRowProps;
+  /** Told when an open editor holds text that differs from what it opened with. */
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const purposeCfg = useContext(PurposeContext);
   const revised = useContext(RevisedListContext);
   const { state, records, canEdit, onDraft, onPatch } = brief;
   const [editing, setEditing] = useState<null | "why" | "angle" | "topics">(null);
   const [draft, setDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
+  // What the open editor started from, so an untouched editor does not count as unsaved.
+  const [opened, setOpened] = useState({ draft: "", role: "" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const dirty =
+    editing !== null &&
+    (draft !== opened.draft || (editing === "angle" && roleDraft !== opened.role));
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   async function save(patch: BriefPatch) {
     setSaving(true);
@@ -8103,6 +8233,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
             name={name}
             onEdit={() => {
               setDraft(why);
+              setOpened({ draft: why, role: "" });
               setSaveError(false);
               setEditing("why");
             }}
@@ -8136,6 +8267,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
               // The "no laboratory angle" sentence is an empty state, not text to edit.
               setDraft(hasAngle(angle) ? angle : "");
               setRoleDraft(role);
+              setOpened({ draft: hasAngle(angle) ? angle : "", role });
               setSaveError(false);
               setEditing("angle");
             }}
@@ -8204,6 +8336,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
             name={name}
             onEdit={() => {
               setDraft(topics.map((t) => t.text).join("\n"));
+              setOpened({ draft: topics.map((t) => t.text).join("\n"), role: "" });
               setSaveError(false);
               setEditing("topics");
             }}
@@ -8290,15 +8423,28 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
 
 /** The shared note at the card's foot. Collapsed until used; NEVER exported (see
  *  `briefExportFields`). Shared by everyone who opens the paste, which is what the label says. */
-function BriefNote({ name, brief }: { name: string; brief: BriefRowProps }) {
+export function BriefNote({
+  name,
+  brief,
+  onDirtyChange,
+}: {
+  name: string;
+  brief: BriefRowProps;
+  /** Told when the open editor holds text that differs from the saved note. */
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const { state, canEdit, onPatch } = brief;
   const revised = useContext(RevisedListContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const note = state.kind === "ready" ? state.brief.note : null;
+  const dirty = editing && draft !== (note ?? "");
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   if (state.kind !== "ready") return null;
-  const note = state.brief.note;
   if (!note && !canEdit) return null;
 
   async function save(value: string | null) {
@@ -8316,10 +8462,13 @@ function BriefNote({ name, brief }: { name: string; brief: BriefRowProps }) {
       {editing || note ? (
         <div className="bg-apollo-lock-bg flex flex-col gap-1.5 rounded-lg px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-            {lock}
-            <span className="font-semibold">Note</span>
+            {/* Revised: the note is shared, so nothing (a lock included) may suggest it is private. */}
+            {revised ? null : lock}
+            <span className="font-semibold">{revised ? "Shared note" : "Note"}</span>
             <span className="text-muted-foreground text-xs">
-              Never exported · visible to anyone who opens this search
+              {revised
+                ? "Visible to anyone who opens this search"
+                : "Never exported · visible to anyone who opens this search"}
             </span>
             <span className="flex-1" />
             {canEdit && !editing ? (
@@ -8366,8 +8515,8 @@ function BriefNote({ name, brief }: { name: string; brief: BriefRowProps }) {
               }}
               className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-[12.5px]"
             >
-              <Lock className="size-[11px]" aria-hidden />
-              {revised ? "Add a private note" : "Add a note (never exported)"}
+              {revised ? null : <Lock className="size-[11px]" aria-hidden />}
+              {revised ? "Add a shared note" : "Add a note (never exported)"}
             </button>
           );
           return revised ? <HoverTooltip text="Never exported">{add}</HoverTooltip> : add;
