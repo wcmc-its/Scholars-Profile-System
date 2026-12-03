@@ -41,7 +41,20 @@ import {
   surnamesAgree,
   type BandInput,
   nameDisagrees,
+  feedbackTerms,
+  isNameOnlyCapEnabled,
+  isRpmRejectedContestsEnabled,
+  isTitleSignalEnabled,
+  nameOnlyCapShift,
+  rowBand,
+  rpmRejectedShift,
+  titleSignalShift,
 } from "@/etl/orcid-evidence/index";
+import {
+  normalizeTitleText,
+  titleDetailOf,
+  titleResultOf,
+} from "@/etl/orcid-evidence/title-match";
 import { indexScholarWorks } from "@/etl/orcid-registry/index";
 import type { ExternalId, RecordResponse } from "@/etl/orcid-registry/orcid-api";
 
@@ -234,6 +247,8 @@ describe("recordFacts + the per-pair evidence", () => {
         kind: "employment",
         start: null,
         end: null,
+        title: null,
+        department: null,
       },
     ]);
     expect(f.works).toHaveLength(4);
@@ -1157,5 +1172,349 @@ describe("v2.1: PMIDs from DOIs and titles, and ReCiter status", () => {
       pubmedUnknown: 1,
     });
     expect(row!.evidenceDetail.workStatus!.counts.not_in_pubmed).toBeUndefined();
+  });
+});
+
+describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title signal", () => {
+  const KEY = `jd0001|${ORCID}`;
+  const JANE_TITLED = {
+    ...JANE,
+    primaryTitle: "Professor of Clinical Medicine",
+    primaryDepartment: "Medicine & Public Health",
+  };
+
+  /** No verified email, one Cornell employment (by ROR) with the given title and
+   *  department, and `papers` of the scholar's three papers among the works. */
+  function thinRecord(
+    opts: { title?: string | null; department?: string | null; papers?: number } = {},
+  ): RecordResponse {
+    const r = record({ emails: { email: [] } });
+    const acts = r["activities-summary"]!;
+    const entry = acts.employments!["affiliation-group"]![0]!.summaries![0]!["employment-summary"]!;
+    entry["role-title"] = opts.title ?? null;
+    entry["department-name"] = opts.department ?? null;
+    acts.works = {
+      "last-modified-date": null,
+      group: [
+        work("Paper one", "2020", [pmid("101")]),
+        work("Paper two", "2021", [pmid("102")]),
+        work("Paper three", "2022", [pmid("103")]),
+      ].slice(0, opts.papers ?? 1),
+    };
+    return r;
+  }
+
+  const assemble = (
+    rec: RecordResponse,
+    over: Partial<Parameters<typeof assembleEvidence>[0]> = {},
+  ) =>
+    assembleEvidence({
+      pairs: [{ cwid: "jd0001", orcid: ORCID }],
+      onFile: new Set(),
+      facts: new Map([[ORCID, recordFacts(ORCID, rec)]]),
+      scholars: new Map([["jd0001", JANE_TITLED]]),
+      works: indexScholarWorks(JANE_PAPERS),
+      active: [JANE_TITLED],
+      sources: new Map([[KEY, ["orcid_name"]]]),
+      ...over,
+    });
+
+  describe("bandOf", () => {
+    const thin: BandInput = { ...base, instMatch: true, nameAgrees: true, shared: 2 };
+
+    it("nameOnly caps a pair with under 3 shared papers, no byline paper and no verified email at weak", () => {
+      expect(bandOf(thin)).toBe("moderate");
+      expect(bandOf({ ...thin, nameOnly: true })).toBe("weak");
+      expect(bandOf({ ...thin, nameOnly: false })).toBe("moderate");
+    });
+
+    it("nameOnly does not cap 3 shared papers, a byline paper, or a verified email", () => {
+      expect(bandOf({ ...thin, nameOnly: true, shared: 3 })).toBe("strong");
+      expect(bandOf({ ...thin, nameOnly: true, byline: 1 })).toBe("moderate");
+      expect(bandOf({ ...thin, nameOnly: true, emailVerified: true })).toBe("email_verified");
+      // Verified email beside a competitor: not the email band, and not capped either.
+      expect(
+        bandOf({ ...thin, nameOnly: true, emailVerified: true, competitor: true, shared: 3 }),
+      ).toBe("moderate");
+    });
+
+    it("rpmContested keeps a pair out of strong and shared_only, and moves nothing up", () => {
+      const strong: BandInput = { ...base, instMatch: true, nameAgrees: true, shared: 5 };
+      expect(bandOf(strong)).toBe("strong");
+      expect(bandOf({ ...strong, rpmContested: true })).toBe("moderate");
+      const sharedOnly: BandInput = { ...base, nameAgrees: true, shared: 5 };
+      expect(bandOf(sharedOnly)).toBe("shared_only");
+      expect(bandOf({ ...sharedOnly, rpmContested: true })).toBe("moderate");
+      const byline: BandInput = { ...base, nameAgrees: true, byline: 2 };
+      expect(bandOf(byline)).toBe("strong");
+      expect(bandOf({ ...byline, rpmContested: true })).toBe("moderate");
+      expect(bandOf({ ...base, rpmContested: true })).toBe("weak");
+      expect(bandOf({ ...base, competitor: true, rpmContested: true })).toBe("weak");
+      // A verified email is ORCID's own check: untouched.
+      expect(bandOf({ ...strong, emailVerified: true, rpmContested: true })).toBe(
+        "email_verified",
+      );
+    });
+  });
+
+  describe("the title normalizer and comparison", () => {
+    it("folds case, accents, punctuation, whitespace and & / and", () => {
+      expect(normalizeTitleText("  Professor of  Clinical Medicine ")).toBe(
+        "professor of clinical medicine",
+      );
+      expect(normalizeTitleText("Médecine & Santé-Publique")).toBe("medecine and sante publique");
+      expect(normalizeTitleText("Medecine and Sante Publique.")).toBe(
+        "medecine and sante publique",
+      );
+      expect(normalizeTitleText("Assistant Professor, Pediatrics")).toBe(
+        "assistant professor pediatrics",
+      );
+      expect(normalizeTitleText(null)).toBe("");
+      expect(normalizeTitleText(" -- ")).toBe("");
+    });
+
+    const ours = { title: "Professor of Clinical Medicine", department: "Medicine & Public Health" };
+
+    it("exact equality after normalization only: nothing fuzzy", () => {
+      expect(
+        titleResultOf(
+          { title: "PROFESSOR OF CLINICAL MEDICINE", department: "Medicine and Public Health" },
+          ours,
+        ),
+      ).toBe("title_dept");
+      expect(
+        titleResultOf({ title: "professor of clinical medicine", department: "Surgery" }, ours),
+      ).toBe("title");
+      expect(titleResultOf({ title: "Professor of Clinical Medicine", department: null }, ours)).toBe(
+        "title",
+      );
+      // A shorter or longer title is a different title.
+      expect(titleResultOf({ title: "Professor", department: ours.department }, ours)).toBeNull();
+      expect(
+        titleResultOf({ title: "Professor of Clinical Medicine (Interim)", department: null }, ours),
+      ).toBeNull();
+      // The department alone is nothing, and "Department of X" is not "X".
+      expect(titleResultOf({ title: null, department: ours.department }, ours)).toBeNull();
+      expect(
+        titleResultOf(
+          { title: ours.title, department: "Department of Medicine and Public Health" },
+          ours,
+        ),
+      ).toBe("title");
+      // Two empty values never match.
+      expect(titleResultOf({ title: null, department: null }, { title: null, department: null })).toBeNull();
+      expect(titleResultOf({ title: " ", department: null }, { title: "", department: null })).toBeNull();
+    });
+
+    it("titleDetailOf keeps the best entry: title and department must be on the SAME entry", () => {
+      expect(titleDetailOf([], ours)).toBeNull();
+      expect(titleDetailOf([{ title: null, department: " ", name: "Example Medical College" }], ours)).toBeNull();
+      const split = titleDetailOf(
+        [
+          { title: "Instructor", department: "Medicine & Public Health", name: "Example Medical College" },
+          { title: "Professor of Clinical Medicine", department: "Surgery", name: "Example Medical College" },
+        ],
+        ours,
+      );
+      expect(split).toEqual({
+        orcid: {
+          title: "Professor of Clinical Medicine",
+          department: "Surgery",
+          organization: "Example Medical College",
+        },
+        ours,
+        result: "title",
+      });
+      const both = titleDetailOf(
+        [
+          { title: "Professor of Clinical Medicine", department: null, name: "A" },
+          { title: "Professor of clinical medicine", department: "Medicine and Public Health", name: "B" },
+        ],
+        ours,
+      );
+      expect(both).toMatchObject({ orcid: { organization: "B" }, result: "title_dept" });
+      // No match: the first entry with a title is shown, result null.
+      expect(
+        titleDetailOf(
+          [
+            { title: null, department: "Radiology", name: "A" },
+            { title: "Fellow", department: null, name: "B" },
+          ],
+          { title: null, department: null },
+        ),
+      ).toEqual({
+        orcid: { title: "Fellow", department: null, organization: "B" },
+        ours: { title: null, department: null },
+        result: null,
+      });
+    });
+  });
+
+  it("recordFacts keeps role-title and department-name on the affiliation", () => {
+    const f = recordFacts(ORCID, thinRecord({ title: " Professor ", department: "Medicine" }));
+    expect(f.orgs[0]).toMatchObject({ kind: "employment", title: "Professor", department: "Medicine" });
+    expect(recordFacts(ORCID, thinRecord()).orgs[0]).toMatchObject({ title: null, department: null });
+  });
+
+  it("flags off: the facts are stored, the band does not move, and the shifts say what would", () => {
+    const rows = assemble(
+      thinRecord({ title: "Professor of Clinical Medicine", department: "Medicine and Public Health" }),
+    );
+    expect(rows[0]).toMatchObject({ band: "moderate", shared: 1, nameAgrees: true, instMatch: true });
+    expect(rows[0]!.evidenceDetail).toMatchObject({
+      nameOnly: true,
+      rpmRejected: 0,
+      titles: {
+        orcid: {
+          title: "Professor of Clinical Medicine",
+          department: "Medicine and Public Health",
+          organization: "Example Medical College",
+        },
+        ours: { title: "Professor of Clinical Medicine", department: "Medicine & Public Health" },
+        result: "title_dept",
+      },
+    });
+    expect(nameOnlyCapShift(rows)).toEqual({ "moderate->weak": 1 });
+    // With the title signal already on, the cap would not touch this pair.
+    expect(nameOnlyCapShift(rows, { titleSignal: true })).toEqual({});
+    expect(titleSignalShift(rows)).toEqual({ "weak->moderate": 1 });
+    expect(rpmRejectedShift(rows)).toEqual({});
+  });
+
+  it("ORCID_NAME_ONLY_CAP on: a name-only pair with thin evidence is weak", () => {
+    const rec = thinRecord({ title: "Instructor", department: "Medicine and Public Health" });
+    const rows = assemble(rec, { nameOnlyCap: true, titleSignal: true });
+    expect(rows[0]).toMatchObject({ band: "weak" });
+    expect(rows[0]!.evidenceDetail.titles).toMatchObject({ result: null });
+    // A second source, or three shared papers, and the cap does not apply.
+    expect(
+      assemble(rec, { nameOnlyCap: true, sources: new Map([[KEY, ["orcid_name", "orcid_works"]]]) })[0],
+    ).toMatchObject({ band: "moderate", evidenceDetail: { nameOnly: false } });
+    expect(assemble(thinRecord({ papers: 3 }), { nameOnlyCap: true })[0]).toMatchObject({
+      band: "strong",
+      evidenceDetail: { nameOnly: true },
+    });
+    // No sources recorded is not "name only".
+    expect(assemble(rec, { nameOnlyCap: true, sources: undefined })[0]).toMatchObject({
+      band: "moderate",
+      evidenceDetail: { nameOnly: false },
+    });
+  });
+
+  it("ORCID_TITLE_SIGNAL: only title AND department lift the cap, and only with the flag on", () => {
+    const both = thinRecord({
+      title: "Professor of Clinical Medicine",
+      department: "Medicine and Public Health",
+    });
+    expect(assemble(both, { nameOnlyCap: true })[0]).toMatchObject({ band: "weak" });
+    expect(assemble(both, { nameOnlyCap: true, titleSignal: true })[0]).toMatchObject({
+      band: "moderate",
+    });
+    // The title signal alone changes nothing: it promotes no one.
+    expect(assemble(both, { titleSignal: true })[0]).toMatchObject({ band: "moderate" });
+    const titleOnly = thinRecord({ title: "Professor of Clinical Medicine", department: "Surgery" });
+    const rows = assemble(titleOnly, { nameOnlyCap: true, titleSignal: true });
+    expect(rows[0]).toMatchObject({ band: "weak", evidenceDetail: { titles: { result: "title" } } });
+    expect(titleSignalShift(rows)).toEqual({});
+  });
+
+  it("the title signal counts only when the names agree", () => {
+    const row = assemble(
+      thinRecord({ title: "Professor of Clinical Medicine", department: "Medicine and Public Health" }),
+    )[0]!;
+    const differs = { ...row, nameAgrees: false };
+    const flags = { nameOnlyCap: true, titleSignal: true };
+    expect(feedbackTerms(row, flags)).toEqual({ nameOnly: false, rpmContested: false });
+    expect(feedbackTerms(differs, flags)).toEqual({ nameOnly: true, rpmContested: false });
+    expect(feedbackTerms(row, {})).toEqual({ nameOnly: false, rpmContested: false });
+    expect(rowBand(row, flags)).toBe("moderate");
+    expect(rowBand(differs, flags)).toBe("weak");
+  });
+
+  it("the title signal reads Cornell employment entries only", () => {
+    const rec = thinRecord({ title: "Professor of Clinical Medicine", department: "Medicine and Public Health" });
+    const org = rec["activities-summary"]!.employments!["affiliation-group"]![0]!.summaries![0]![
+      "employment-summary"
+    ]!.organization!;
+    org.name = "Example State University";
+    org["disambiguated-organization"] = null;
+    expect(assemble(rec)[0]!.evidenceDetail.titles).toBeUndefined();
+    // The same entry as an education entry (the title is a degree there).
+    const edu = thinRecord();
+    const acts = edu["activities-summary"]!;
+    acts.educations = {
+      "affiliation-group": [
+        {
+          summaries: [
+            {
+              "education-summary": {
+                ...acts.employments!["affiliation-group"]![0]!.summaries![0]!["employment-summary"]!,
+                "role-title": "Professor of Clinical Medicine",
+                "department-name": "Medicine and Public Health",
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(assemble(edu)[0]!.evidenceDetail.titles).toBeUndefined();
+  });
+
+  it("ORCID_RPM_REJECTED_CONTESTS off: the count is stored and the shift logged; on: no strong", () => {
+    const args = {
+      sources: new Map([[KEY, ["orcid_works", "rpm_inferred"]]]),
+      rpmRejected: new Map([[KEY, 2]]),
+    };
+    const off = assemble(thinRecord({ papers: 3 }), args);
+    expect(off[0]).toMatchObject({
+      band: "strong",
+      evidenceDetail: { rpmRejected: 2, nameOnly: false },
+    });
+    expect(rpmRejectedShift(off)).toEqual({ "strong->moderate": 1 });
+    expect(nameOnlyCapShift(off)).toEqual({});
+    const on = assemble(thinRecord({ papers: 3 }), { ...args, rpmRejectedContests: true });
+    expect(on[0]).toMatchObject({ band: "moderate", evidenceDetail: { rpmRejected: 2 } });
+    // No rejected paper: the flag moves nothing.
+    expect(
+      assemble(thinRecord({ papers: 3 }), { sources: args.sources, rpmRejectedContests: true })[0],
+    ).toMatchObject({ band: "strong", evidenceDetail: { rpmRejected: 0 } });
+  });
+
+  it("a contested pair gets no Ithaca-source lift to strong", () => {
+    const args = {
+      sources: new Map([[KEY, ["cornell_affiliation_manager", "rpm_inferred"]]]),
+      rpmRejected: new Map([[KEY, 1]]),
+    };
+    expect(assemble(thinRecord(), args)[0]).toMatchObject({ band: "strong" });
+    expect(assemble(thinRecord(), { ...args, rpmRejectedContests: true })[0]).toMatchObject({
+      band: "moderate",
+    });
+  });
+
+  it('each flag is exactly "on"', () => {
+    for (const [name, read] of [
+      ["ORCID_NAME_ONLY_CAP", isNameOnlyCapEnabled],
+      ["ORCID_RPM_REJECTED_CONTESTS", isRpmRejectedContestsEnabled],
+      ["ORCID_TITLE_SIGNAL", isTitleSignalEnabled],
+    ] as const) {
+      const prev = process.env[name];
+      try {
+        for (const [v, want] of [
+          ["on", true],
+          ["ON", false],
+          ["1", false],
+          ["true", false],
+          ["off", false],
+        ] as const) {
+          process.env[name] = v;
+          expect(read()).toBe(want);
+        }
+        delete process.env[name];
+        expect(read()).toBe(false);
+      } finally {
+        if (prev === undefined) delete process.env[name];
+        else process.env[name] = prev;
+      }
+    }
   });
 });

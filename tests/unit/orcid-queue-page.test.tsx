@@ -959,6 +959,40 @@ describe("loaders", () => {
     );
   });
 
+  it("evidence_detail scoring facts: absent on an earlier run's row, validated when present", async () => {
+    const detailOf = async (extra: Record<string, unknown>) => {
+      const c = client({ detail: { ...DETAIL, ...extra } });
+      return (await (await actual()).loadOrcidQueueCard(c, "a00001"))!.candidates[0]!.detail!;
+    };
+    const older = await detailOf({});
+    expect(older).not.toHaveProperty("nameOnly");
+    expect(older).not.toHaveProperty("rpmRejected");
+    expect(older).not.toHaveProperty("titles");
+    const titles = {
+      orcid: { title: "Professor", department: "Medicine", organization: "Example Medical College" },
+      ours: { title: "Professor", department: null },
+      result: "title",
+    };
+    expect(await detailOf({ nameOnly: true, rpmRejected: 3, titles })).toMatchObject({
+      nameOnly: true,
+      rpmRejected: 3,
+      titles,
+    });
+    const odd = await detailOf({
+      nameOnly: "yes",
+      rpmRejected: -1,
+      titles: { ...titles, result: "fuzzy", orcid: { title: 7 } },
+    });
+    expect(odd).not.toHaveProperty("nameOnly");
+    expect(odd).not.toHaveProperty("rpmRejected");
+    expect(odd.titles).toEqual({
+      orcid: { title: null, department: null, organization: null },
+      ours: { title: "Professor", department: null },
+      result: null,
+    });
+    expect(await detailOf({ titles: "x" })).not.toHaveProperty("titles");
+  });
+
   it("the card: every candidate with its evidence, sources and work statuses; the publication count", async () => {
     const card = (await (await actual()).loadOrcidQueueCard(client(), "a00001"))!;
     expect(card).toMatchObject({
@@ -1581,6 +1615,96 @@ describe("client", () => {
     mount([CARD({}, [{ ...ROW, newWorks: 0, newWorksSample: [] }])]);
     await screen.findByTestId("orcid-queue-card-jd0001");
     expect(screen.getByTestId("orcid-queue-pubs-both").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("scoring facts: an earlier run's card shows none of them", async () => {
+    mount([CARD()]);
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.queryByTestId("orcid-queue-titles")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-name-only")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-rpm-rejected")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-names").textContent).not.toContain("Title on ORCID");
+  });
+
+  it("scoring facts: the title on ORCID beside ours, name-only caution, ReCiter's rejected papers", async () => {
+    const titles = {
+      orcid: { title: "Professor", department: "Medicine", organization: "Example Medical College" },
+      ours: { title: "Professor", department: "Medicine" },
+      result: "title_dept" as const,
+    };
+    mount(
+      [
+        CARD({}, [
+          { ...ROW, band: "moderate", detail: { ...DETAIL, titles, nameOnly: true, rpmRejected: 2 } },
+        ]),
+      ],
+      { pmBaseUrl: "https://pm.example.org" },
+    );
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    const names = screen.getByTestId("orcid-queue-names").textContent ?? "";
+    expect(names).toContain("Title on ORCID: Title and department match");
+    expect(screen.getByTestId("orcid-queue-titles").textContent).toBe(
+      "ORCID: Professor, MedicineOurs: Professor, Medicine",
+    );
+    expect(screen.getByTestId("orcid-queue-name-only").textContent).toBe(
+      "Found by name search only",
+    );
+    const rejected = screen.getByTestId("orcid-queue-rpm-rejected");
+    expect(rejected.textContent).toBe(
+      "ReCiter rejected 2 papers that carry this iD for this person",
+    );
+    // The count opens the scholar's Publication Manager page.
+    expect(within(rejected).getByRole("link", { name: "2" }).getAttribute("href")).toBe(
+      "https://pm.example.org/curate/jd0001",
+    );
+  });
+
+  it("scoring facts: no title on the record = no row; a strong pair gets no name-only caution", async () => {
+    const titles = {
+      orcid: { title: null, department: "Medicine", organization: null },
+      ours: { title: "Professor", department: "Medicine" },
+      result: null,
+    };
+    mount([
+      CARD({}, [
+        { ...ROW, band: "strong", detail: { ...DETAIL, titles, nameOnly: true, rpmRejected: 1 } },
+      ]),
+    ]);
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.queryByTestId("orcid-queue-titles")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-name-only")).toBeNull();
+    // No Publication Manager URL: the count is plain text.
+    const rejected = screen.getByTestId("orcid-queue-rpm-rejected");
+    expect(rejected.textContent).toBe(
+      "ReCiter rejected 1 paper that carries this iD for this person",
+    );
+    expect(within(rejected).queryByRole("link")).toBeNull();
+  });
+
+  const TITLES_DIFFER = {
+    orcid: { title: "Instructor", department: null, organization: "Example Medical College" },
+    ours: { title: "Professor", department: null },
+    result: null,
+  };
+
+  it("scoring facts: a title that differs says No match", async () => {
+    mount([CARD({}, [{ ...ROW, detail: { ...DETAIL, titles: TITLES_DIFFER } }])]);
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.getByTestId("orcid-queue-names").textContent).toContain(
+      "Title on ORCID: No match",
+    );
+    expect(screen.getByTestId("orcid-queue-titles").textContent).toBe(
+      "ORCID: InstructorOurs: Professor",
+    );
+  });
+
+  it("scoring facts: a title that matches beside differing names is not counted", async () => {
+    const titles = { ...TITLES_DIFFER, result: "title" as const };
+    mount([CARD({}, [{ ...ROW, nameAgrees: false, detail: { ...DETAIL, titles } }])]);
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.getByTestId("orcid-queue-titles").textContent).toContain(
+      "Not counted: the names differ.",
+    );
   });
 
   it("names side by side and the signals with their facts", async () => {

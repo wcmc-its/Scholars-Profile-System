@@ -24,6 +24,7 @@ import {
   ORCID_QUEUE_BAND_LABEL,
   ORCID_SOURCE_LABEL,
   ORCID_SURNAME_RULE_LABEL,
+  pmCurateHref,
   tierLabel,
   weakKind,
   type OrcidInstitutionPair,
@@ -286,7 +287,7 @@ export function CandidateRow({
             />
           ) : null}
           <div className="grid gap-4 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,2fr)]">
-            <NameAndSignals card={card} row={r} />
+            <NameAndSignals card={card} row={r} pmBaseUrl={pmBaseUrl} />
             <Publications card={card} row={r} pmBaseUrl={pmBaseUrl} />
           </div>
           {canDecide && r.autoConfirmed && !outcome ? (
@@ -511,8 +512,28 @@ export function groupInstitutions(pairs: OrcidInstitutionPair[]) {
   return groups;
 }
 
-function NameAndSignals({ card, row: r }: { card: OrcidQueueCard; row: OrcidQueueRow }) {
+const TITLE_VERDICT = {
+  title_dept: "Title and department match",
+  title: "Title matches",
+  none: "No match",
+} as const;
+
+const titleLine = (t: { title: string | null; department: string | null }) =>
+  [t.title, t.department].filter(Boolean).join(", ") || "None on file";
+
+function NameAndSignals({
+  card,
+  row: r,
+  pmBaseUrl,
+}: {
+  card: OrcidQueueCard;
+  row: OrcidQueueRow;
+  pmBaseUrl: string | null;
+}) {
   const d = r.detail;
+  const titles = d?.titles?.orcid.title ? d.titles : null;
+  const rpmRejected = d?.rpmRejected ?? 0;
+  const pm = pmCurateHref(pmBaseUrl, card.cwid);
   const name = orcidDisplayName(r);
   const sources = r.sources.filter(isOrcidCandidateSource);
   const signal = (on: boolean, text: React.ReactNode, sub?: React.ReactNode) => (
@@ -605,7 +626,42 @@ function NameAndSignals({ card, row: r }: { card: OrcidQueueCard; row: OrcidQueu
             .filter(Boolean)
             .join(". ") || null,
         )}
+        {titles
+          ? signal(
+              titles.result !== null && r.nameAgrees,
+              `Title on ORCID: ${TITLE_VERDICT[titles.result ?? "none"]}`,
+              <span data-testid="orcid-queue-titles">
+                <span className="block">
+                  ORCID: <span className="text-foreground">{titleLine(titles.orcid)}</span>
+                </span>
+                <span className="block">
+                  Ours: <span className="text-foreground">{titleLine(titles.ours)}</span>
+                </span>
+                {titles.result !== null && !r.nameAgrees ? (
+                  <span className="block">Not counted: the names differ.</span>
+                ) : null}
+              </span>,
+            )
+          : null}
       </ul>
+      {d?.nameOnly && (r.band === "weak" || r.band === "moderate") ? (
+        <span className="text-apollo-amber text-[13px]" data-testid="orcid-queue-name-only">
+          Found by name search only
+        </span>
+      ) : null}
+      {rpmRejected > 0 ? (
+        <span className="text-apollo-amber text-[13px]" data-testid="orcid-queue-rpm-rejected">
+          ReCiter rejected{" "}
+          {pm ? (
+            <a href={pm} target="_blank" rel="noreferrer" className="font-semibold underline">
+              {fmt(rpmRejected)}
+            </a>
+          ) : (
+            fmt(rpmRejected)
+          )}{" "}
+          {rpmRejected === 1 ? "paper that carries" : "papers that carry"} this iD for this person
+        </span>
+      ) : null}
     </div>
   );
 }
