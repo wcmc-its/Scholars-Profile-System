@@ -1,0 +1,413 @@
+"use client";
+
+/**
+ * The ranked list on the revised Matcha results page: one compact row per person, every row the
+ * same height, with a sticky header and the folds (weaker matches, emerging research, people
+ * with no evidence) after the rows. A row opens the person in the detail panel; nothing expands
+ * in place.
+ *
+ * The concept columns show only where the list is wide enough for them (and never below `lg`),
+ * because the list is not wrapped in a horizontal scroll container.
+ */
+import { useContext, useState } from "react";
+import { ChevronRight, FileText } from "lucide-react";
+
+import {
+  CONCEPT_MARK_LABEL,
+  CONCEPT_MARK_SHORT,
+  ConceptMarkGlyph,
+  PurposeContext,
+  TIER_CLASS_REVISED,
+  candidateTitleLine,
+  conceptMarks,
+  gridColumnCount,
+  researcherTypeReason,
+  showsResearcherType,
+} from "@/components/edit/matcha-panel";
+import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
+import { ClickTip, TIP_TEXT } from "@/components/ui/click-tip";
+import {
+  RESEARCHER_TYPE_LABEL,
+  candidateFitTier,
+  type MatchaCandidate,
+  type MatchaConcept,
+} from "@/lib/api/matcha-contract";
+
+export type ListRow = { c: MatchaCandidate; rank: number };
+
+/** Shown where the list is wide enough for the concept columns; the count stands in elsewhere. */
+const WIDE = "hidden lg:@[720px]:flex";
+const NARROW = "lg:@[720px]:hidden";
+
+const COL_RANK = "w-6 shrink-0";
+const COL_AVATAR = "w-8 shrink-0";
+const COL_FIT = "w-14 shrink-0";
+const COL_CONCEPT = "w-[72px] shrink-0";
+const COL_OTHERS = "w-11 shrink-0";
+const COL_CHEVRON = "w-3.5 shrink-0";
+
+/** One disclosure style for every fold under the rows: chevron, label, count. */
+function Fold({
+  slot,
+  label,
+  count,
+  open,
+  onToggle,
+  children,
+}: {
+  slot: string;
+  label: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div data-slot={slot} className="border-apollo-border border-t">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="hover:bg-apollo-surface-2 flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] transition-colors"
+      >
+        <ChevronRight
+          aria-hidden
+          className={`text-muted-foreground size-3.5 shrink-0 transition-transform ${
+            open ? "rotate-90" : ""
+          }`}
+        />
+        <span>{label}</span>
+        <span className="text-muted-foreground text-xs tabular-nums">{count}</span>
+      </button>
+      {open ? children : null}
+    </div>
+  );
+}
+
+function Row({
+  row,
+  concepts,
+  topScore,
+  showRank,
+  ticked,
+  onTick,
+  briefed,
+  open,
+  onOpen,
+}: {
+  row: ListRow;
+  concepts: readonly MatchaConcept[];
+  topScore: number;
+  showRank: boolean;
+  ticked: boolean;
+  onTick: () => void;
+  briefed: boolean;
+  /** This person is the one in the detail panel. */
+  open: boolean;
+  onOpen: () => void;
+}) {
+  const purposeCfg = useContext(PurposeContext);
+  const { c, rank } = row;
+  const tier = candidateFitTier(c, topScore);
+  const titleLine = candidateTitleLine(c);
+  const type = c.measures?.researcherType;
+  const marks = conceptMarks(c, concepts);
+  const cols = gridColumnCount(marks.length);
+  const top = marks.slice(0, cols);
+  const rest = marks.slice(cols);
+  const restHit = rest.filter((r) => r.mark !== "none").length;
+  const covered = marks.filter((m) => m.mark !== "none").length;
+  return (
+    <li
+      data-slot="matcha-compact-row"
+      data-selected={open ? "true" : undefined}
+      className={`border-apollo-border flex items-center gap-2 border-b px-3 py-2 transition-colors ${
+        open ? "bg-[var(--apollo-slate-tint)]" : "hover:bg-apollo-surface-2"
+      }`}
+    >
+      {/* A sibling of the row button, never inside it. */}
+      <input
+        type="checkbox"
+        checked={ticked}
+        onChange={onTick}
+        aria-label={`Select ${c.name}`}
+        className="size-3.5 shrink-0 accent-[var(--color-accent-slate)]"
+      />
+      <button
+        type="button"
+        data-detail-row={c.cwid}
+        aria-label={`Open details for ${c.name}`}
+        aria-current={open ? "true" : undefined}
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
+        <span className={`${COL_RANK} text-muted-foreground text-right text-xs tabular-nums`}>
+          {showRank ? rank : null}
+        </span>
+        <HeadshotAvatar
+          size="roster"
+          className="size-8"
+          cwid={c.cwid}
+          preferredName={c.name}
+          identityImageEndpoint={c.identityImageEndpoint ?? ""}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span title={c.name} className="truncate text-[13px] font-medium">
+              {c.name}
+            </span>
+            {briefed ? (
+              <FileText
+                role="img"
+                aria-label="Brief drafted"
+                data-slot="matcha-row-brief"
+                className="size-[13px] shrink-0 text-[var(--apollo-slate)]"
+              />
+            ) : null}
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {type && c.measures && showsResearcherType(purposeCfg, type) ? (
+              <span
+                title={researcherTypeReason(c.measures)}
+                className="bg-apollo-surface-2 text-foreground/80 shrink-0 rounded-full px-2 py-0.5 text-[11px]"
+              >
+                {RESEARCHER_TYPE_LABEL[type]}
+              </span>
+            ) : null}
+            {titleLine ? (
+              <span title={titleLine} className="text-muted-foreground truncate text-xs">
+                {titleLine}
+              </span>
+            ) : null}
+          </span>
+        </span>
+        {purposeCfg.showFit ? (
+          <span className={`${COL_FIT} flex justify-center`}>
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${TIER_CLASS_REVISED[tier]}`}
+            >
+              {tier}
+            </span>
+          </span>
+        ) : null}
+        {marks.length > 0 ? (
+          <>
+            <span data-slot="matcha-concept-grid" className={`${WIDE} shrink-0 items-center gap-2`}>
+              {top.map(({ concept, mark }) => (
+                <span
+                  key={concept.term}
+                  data-term={concept.term}
+                  data-mark={mark}
+                  title={`${concept.term}: ${CONCEPT_MARK_LABEL[mark]}`}
+                  className={`${COL_CONCEPT} flex items-center justify-center`}
+                >
+                  <ConceptMarkGlyph mark={mark} />
+                  <span className="sr-only">
+                    {concept.term}: {CONCEPT_MARK_LABEL[mark]}
+                  </span>
+                </span>
+              ))}
+              {rest.length > 0 ? (
+                <span
+                  data-slot="matcha-concept-others"
+                  title={rest.map((r) => `${r.concept.term}: ${CONCEPT_MARK_LABEL[r.mark]}`).join("\n")}
+                  className={`${COL_OTHERS} text-muted-foreground text-center text-xs tabular-nums`}
+                >
+                  {restHit > 0 ? `${restHit}/${rest.length}` : "–"}
+                </span>
+              ) : null}
+            </span>
+            <span
+              title={`Ranks under ${covered} of the ${marks.length} concepts in this request`}
+              className={`${NARROW} text-muted-foreground shrink-0 text-xs tabular-nums`}
+            >
+              {covered} of {marks.length}
+            </span>
+          </>
+        ) : null}
+        <ChevronRight aria-hidden className={`${COL_CHEVRON} text-muted-foreground h-3.5`} />
+      </button>
+    </li>
+  );
+}
+
+export function ResultsList({
+  rows,
+  weakRows,
+  concepts,
+  gridConcepts,
+  topScore,
+  showRank,
+  rankNote,
+  conceptSel,
+  onToggleConcept,
+  ticked,
+  onTick,
+  briefed,
+  detailCwid,
+  onOpen,
+  emerging,
+  noEvidence,
+  footNote,
+}: {
+  /** The rows above the fold, in display order. */
+  rows: readonly ListRow[];
+  /** Weak fits, folded under "Weaker matches". */
+  weakRows: readonly ListRow[];
+  /** Every searched concept (a row's marks are derived from them). */
+  concepts: readonly MatchaConcept[];
+  /** The concepts that carry weight, heaviest first: the column order. */
+  gridConcepts: readonly MatchaConcept[];
+  topScore: number;
+  /** False when sorted by name: a rank beside an A to Z list would read as the order. */
+  showRank: boolean;
+  /** What "#" counts, for the legend. */
+  rankNote: string;
+  conceptSel: ReadonlySet<string>;
+  onToggleConcept: (term: string) => void;
+  ticked: ReadonlySet<string>;
+  onTick: (cwid: string) => void;
+  /** The people with a drafted brief; null when briefs are off. */
+  briefed: ReadonlySet<string> | null;
+  detailCwid: string | null;
+  onOpen: (cwid: string) => void;
+  emerging: { count: number; body: React.ReactNode } | null;
+  noEvidence: { count: number; body: React.ReactNode } | null;
+  /** The hidden-by-year note. */
+  footNote: React.ReactNode;
+}) {
+  const purposeCfg = useContext(PurposeContext);
+  const [showWeak, setShowWeak] = useState(false);
+  const [showEmerging, setShowEmerging] = useState(false);
+  const [showNoEvidence, setShowNoEvidence] = useState(false);
+  const cols = gridColumnCount(gridConcepts.length);
+  const others = gridConcepts.length - cols;
+  const row = (r: ListRow) => (
+    <Row
+      key={r.c.cwid}
+      row={r}
+      concepts={concepts}
+      topScore={topScore}
+      showRank={showRank}
+      ticked={ticked.has(r.c.cwid)}
+      onTick={() => onTick(r.c.cwid)}
+      briefed={briefed?.has(r.c.cwid) ?? false}
+      open={detailCwid === r.c.cwid}
+      onOpen={() => onOpen(r.c.cwid)}
+    />
+  );
+  return (
+    <section
+      aria-label="Ranked people"
+      data-slot="matcha-list"
+      className="border-apollo-border bg-apollo-surface @container min-w-0 flex-1 rounded-xl border"
+    >
+      {/* Sticks under the console bar while the list scrolls. */}
+      <div
+        data-slot="matcha-list-head"
+        className="border-apollo-border-strong bg-apollo-surface-2 text-muted-foreground sticky top-14 z-10 flex items-end gap-2 rounded-t-xl border-b px-3 py-2 text-xs leading-tight"
+      >
+        <span className="w-3.5 shrink-0" aria-hidden="true" />
+        <span className="flex min-w-0 flex-1 items-end gap-2">
+          <span className={`${COL_RANK} text-right`}>{showRank ? "#" : null}</span>
+          <span className={COL_AVATAR} aria-hidden="true" />
+          <span className="min-w-0 flex-1">Person</span>
+          {purposeCfg.showFit ? <span className={`${COL_FIT} text-center`}>Fit</span> : null}
+          {gridConcepts.length > 0 ? (
+            <span className={`${WIDE} shrink-0 items-end gap-2`}>
+              {gridConcepts.slice(0, cols).map((c) => (
+                <button
+                  key={c.term}
+                  type="button"
+                  aria-pressed={conceptSel.has(c.term)}
+                  aria-label={`Show only people with evidence for ${c.term}`}
+                  title={c.term}
+                  onClick={() => onToggleConcept(c.term)}
+                  className={`${COL_CONCEPT} text-center text-[11px] leading-tight hyphens-none hover:text-[var(--color-accent-slate)] ${
+                    conceptSel.has(c.term) ? "font-semibold text-[var(--color-accent-slate)]" : ""
+                  }`}
+                >
+                  <span className="line-clamp-2">{c.term}</span>
+                </button>
+              ))}
+              {others > 0 ? (
+                <span className={`${COL_OTHERS} text-center text-[11px]`}>+{others} more</span>
+              ) : null}
+            </span>
+          ) : null}
+          <span className={COL_CHEVRON} aria-hidden="true" />
+        </span>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground px-3 py-4 text-sm">
+          No researchers match the selected filters.
+        </p>
+      ) : (
+        <ul>{rows.map(row)}</ul>
+      )}
+
+      <div
+        data-slot="matcha-list-legend"
+        className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-xs"
+      >
+        {(["records", "keyword", "none"] as const).map((m) => (
+          <span key={m} className="flex items-center gap-1.5">
+            <ConceptMarkGlyph mark={m} />
+            {m === "none" ? (
+              CONCEPT_MARK_SHORT[m]
+            ) : (
+              <ClickTip className={TIP_TEXT} text={CONCEPT_MARK_LABEL[m]}>
+                {CONCEPT_MARK_SHORT[m]}
+              </ClickTip>
+            )}
+          </span>
+        ))}
+        {briefed ? (
+          <span className="flex items-center gap-1.5">
+            <FileText aria-hidden className="size-[13px] text-[var(--apollo-slate)]" />
+            Brief drafted
+          </span>
+        ) : null}
+        {showRank ? <span className="grow text-right">{rankNote}</span> : null}
+      </div>
+
+      {weakRows.length > 0 ? (
+        <Fold
+          slot="matcha-floor"
+          label="Weaker matches"
+          count={weakRows.length}
+          open={showWeak}
+          onToggle={() => setShowWeak((v) => !v)}
+        >
+          <ul className="border-apollo-border border-t">{weakRows.map(row)}</ul>
+        </Fold>
+      ) : null}
+      {emerging ? (
+        <Fold
+          slot="matcha-emerging-on-ask"
+          label="Emerging research on this request"
+          count={emerging.count}
+          open={showEmerging}
+          onToggle={() => setShowEmerging((v) => !v)}
+        >
+          <div className="px-3 pb-3">{emerging.body}</div>
+        </Fold>
+      ) : null}
+      {noEvidence ? (
+        <Fold
+          slot="matcha-no-evidence"
+          label="People with no evidence"
+          count={noEvidence.count}
+          open={showNoEvidence}
+          onToggle={() => setShowNoEvidence((v) => !v)}
+        >
+          <div className="text-muted-foreground px-3 pb-3 text-[11px]">{noEvidence.body}</div>
+        </Fold>
+      ) : null}
+      {footNote ? (
+        <div className="border-apollo-border border-t px-3 py-2">{footNote}</div>
+      ) : null}
+    </section>
+  );
+}

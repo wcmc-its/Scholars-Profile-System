@@ -199,6 +199,7 @@ import {
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
 import { RequestStrip } from "@/components/edit/matcha/request-strip";
+import { ResultsList } from "@/components/edit/matcha/results-list";
 import { ResultsRail } from "@/components/edit/matcha/results-rail";
 import { ResultsToolbar } from "@/components/edit/matcha/results-toolbar";
 import { SelectionBar } from "@/components/edit/matcha/selection-bar";
@@ -341,7 +342,7 @@ function formatSubmittedDate(iso: string): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-const TIER_LABEL: Record<MatchaFitTier, string> = {
+export const TIER_LABEL: Record<MatchaFitTier, string> = {
   strong: "Strong fit",
   good: "Good fit",
   weak: "Weak fit",
@@ -357,7 +358,7 @@ const TIER_CLASS: Record<MatchaFitTier, string> = {
 };
 
 /** Revised page: fit is a rank, not a warning, so it is slate (Strong filled, Good tinted). */
-const TIER_CLASS_REVISED: Record<MatchaFitTier, string> = {
+export const TIER_CLASS_REVISED: Record<MatchaFitTier, string> = {
   strong: "border-[var(--apollo-slate)] bg-[var(--apollo-slate)] text-white",
   good: "border-[var(--apollo-slate-tint-border)] bg-[var(--apollo-slate-tint)] text-[var(--apollo-slate)]",
   weak: TIER_CLASS.weak,
@@ -529,7 +530,7 @@ function researchKindLabels(m: MatchaMeasures | undefined): string[] {
 }
 
 /** Why this scholar got their researcher type, the pill's hover. */
-function researcherTypeReason(m: MatchaMeasures): string {
+export function researcherTypeReason(m: MatchaMeasures): string {
   const inWindow = `in the last ${RESEARCH_ACTIVE_YEARS} years`;
   const lab = m.labPubs5y ?? 0;
   const clinical = m.clinicalPubs5y ?? 0;
@@ -589,7 +590,7 @@ function researcherTypeReason(m: MatchaMeasures): string {
 
 /** The open search's purpose, for the row and brief components that label by it. The default is
  *  Industry, so anything rendered outside the panel behaves as it did before purposes. */
-const PurposeContext = createContext<MatchaPurposeConfig>(MATCHA_PURPOSES[DEFAULT_MATCHA_PURPOSE]);
+export const PurposeContext = createContext<MatchaPurposeConfig>(MATCHA_PURPOSES[DEFAULT_MATCHA_PURPOSE]);
 
 /** The revised results list (concept grid, one count line, rank among the people in scope). On
  *  wherever the purpose picker is, so it ships and goes dark with `MATCHA_PURPOSES`. */
@@ -883,7 +884,7 @@ export const CONCEPT_MARK_LABEL: Record<ConceptMark, string> = {
 };
 
 /** The key above the list. The longer wording is the tip on each. */
-const CONCEPT_MARK_SHORT: Record<ConceptMark, string> = {
+export const CONCEPT_MARK_SHORT: Record<ConceptMark, string> = {
   records: "Records",
   keyword: "Keyword only",
   none: "None",
@@ -1013,8 +1014,17 @@ function ConceptMarkList({
   );
 }
 
+/** The revised title line: the department rides the title, and only when the title does not
+ *  already name it ("Professor of Medicine" needs no "Medicine"). */
+export function candidateTitleLine(candidate: MatchaCandidate): string | null | undefined {
+  return candidate.department &&
+    !candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())
+    ? [candidate.title, candidate.department].filter(Boolean).join(" · ")
+    : candidate.title;
+}
+
 /** Whether this purpose shows the label for `type` (General shows only the positive types). */
-function showsResearcherType(cfg: MatchaPurposeConfig, type: ResearcherType | undefined): boolean {
+export function showsResearcherType(cfg: MatchaPurposeConfig, type: ResearcherType | undefined): boolean {
   return type != null && (cfg.allTypeLabels || POSITIVE_RESEARCHER_TYPES.has(type));
 }
 
@@ -1249,6 +1259,9 @@ export function MatchaPanel({
   // Revised rail: the Any / Prefer recent pair's last value, which "Published since: Any year"
   // returns to. The year itself is the same `recency` state as the legacy Since mode.
   const [recencyPair, setRecencyPair] = useState<"any" | "recent">("recent");
+  // Revised list: the one person open in the detail panel. Cleared by a new search, by the
+  // person leaving the list, and by the panel's close button.
+  const [detailCwid, setDetailCwid] = useState<string | null>(null);
   const currentYear = useMemo(() => new Date().getUTCFullYear(), []);
   // D8 — cwids force-expanded to the detailed card while in Compact mode (a row click). Cleared on
   // each new search: a previous run's expansions do not carry to different people.
@@ -1667,6 +1680,7 @@ export function MatchaPanel({
     const runPurpose =
       opts.purpose && purposes?.available.includes(opts.purpose) ? opts.purpose : purpose;
     if (runPurpose !== purpose) setPurpose(runPurpose);
+    setDetailCwid(null);
     setStatus({ kind: "loading" });
     // #1991 — THE ASK IS SNAPSHOTTED AT SUBMIT, NOT AT RESOLVE. The card above the results answers
     // "what are we ranking?", and it was answering with the last thing FOUND: everything below moved
@@ -3444,6 +3458,46 @@ export function MatchaPanel({
     </Button>
   );
 
+  // ── Revised list + detail panel ──
+  /** Every row the revised list can paint: the head, then the weaker-matches fold. */
+  const listRows = useMemo(() => [...primaryRows, ...collapsedWeak], [primaryRows, collapsedWeak]);
+  /** The open person's row; undefined once they leave the list, which closes the panel. */
+  const detailRow = detailCwid ? listRows.find(({ c }) => c.cwid === detailCwid) : undefined;
+  useEffect(() => {
+    if (detailCwid && !detailRow) setDetailCwid(null);
+  }, [detailCwid, detailRow]);
+  const briefedCwids = useMemo(() => new Set(briefMap.keys()), [briefMap]);
+  /** What "#" counts. The rank is among the people in scope (the ticked person types) and is not
+   *  recounted when another filter hides someone, so it is "among people shown" only when no
+   *  other filter is on. */
+  const rankNoun = fullTimeOnly ? "full-time faculty" : "people";
+  const rankAmongShown = eligibleRows.length === rankedRows.length;
+  const rankNote = rankAmongShown
+    ? "# is rank among people shown"
+    : `# is rank among all ${rankedRows.length} ${rankNoun}, before other filters`;
+
+  /** What the no-evidence fold opens to, under either layout. */
+  const noEvidenceBody = (
+    <>
+                        <p className="mt-1">
+                          Ranked on the request but with no publication, grant or trial to show.
+                        </p>
+                        <ul className="mt-1 columns-1 gap-6 sm:columns-2">
+                          {noEvidence.map((c) => (
+                            <li key={c.cwid} className="break-inside-avoid py-0.5">
+                              <a
+                                href={profilePath(encodeURIComponent(c.profileSlug))}
+                                className="text-foreground underline-offset-4 hover:underline"
+                              >
+                                {c.name}
+                              </a>
+                              {c.title ? ` · ${c.title}` : ""}{/* pub-html-ok: person job title */}
+                            </li>
+                          ))}
+                        </ul>
+    </>
+  );
+
   /** The dialogs the output actions open (individual email, BCC email, the report prompt). One
    *  block, rendered beside whichever toolbar is on the page. */
   const outputDialogs = (
@@ -5130,6 +5184,46 @@ export function MatchaPanel({
                   </>
                 )}
 
+                {revised ? (
+                  <div className="flex items-start gap-4">
+                    <ResultsList
+                      rows={primaryRows}
+                      weakRows={collapsedWeak}
+                      concepts={concepts}
+                      gridConcepts={gridConcepts}
+                      topScore={topScore}
+                      showRank={sort !== "name"}
+                      rankNote={rankNote}
+                      conceptSel={conceptSel}
+                      onToggleConcept={(term) => setConceptSel(toggled(conceptSel, term))}
+                      ticked={shortlist}
+                      onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
+                      briefed={briefsOn ? briefedCwids : null}
+                      detailCwid={detailRow?.c.cwid ?? null}
+                      onOpen={setDetailCwid}
+                      emerging={
+                        emerging && emerging.onAsk.length > 0
+                          ? {
+                              count: emerging.onAsk.length,
+                              body: <EmergingOnAskBody items={emerging.onAsk} />,
+                            }
+                          : null
+                      }
+                      noEvidence={
+                        excludedCount > 0 ? { count: excludedCount, body: noEvidenceBody } : null
+                      }
+                      footNote={
+                        hiddenByYear > 0 ? (
+                          <p className="text-muted-foreground text-[11px]">
+                            {hiddenByYear} hidden · no publication since {yearCutoff}. Set
+                            Published since to “Any year” to include them.
+                          </p>
+                        ) : null
+                      }
+                    />
+                  </div>
+                ) : (
+                  <>
                 {visible.length === 0 && ineligibleRows.length === 0 ? (
                   /* Genuinely empty — the facets matched nobody and the gate hid nobody. The
                      gate-hid-everyone case is NOT this branch: it renders below, where the
@@ -5331,22 +5425,7 @@ export function MatchaPanel({
                         <summary className="cursor-pointer font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline">
                           {excludedCount} with no evidence{revised ? "" : " hidden"}
                         </summary>
-                        <p className="mt-1">
-                          Ranked on the request but with no publication, grant or trial to show.
-                        </p>
-                        <ul className="mt-1 columns-1 gap-6 sm:columns-2">
-                          {noEvidence.map((c) => (
-                            <li key={c.cwid} className="break-inside-avoid py-0.5">
-                              <a
-                                href={profilePath(encodeURIComponent(c.profileSlug))}
-                                className="text-foreground underline-offset-4 hover:underline"
-                              >
-                                {c.name}
-                              </a>
-                              {c.title ? ` · ${c.title}` : ""}{/* pub-html-ok: person job title */}
-                            </li>
-                          ))}
-                        </ul>
+                        {noEvidenceBody}
                       </details>
                     ) : null}
 
@@ -5364,6 +5443,8 @@ export function MatchaPanel({
                         “Any” to include them
                       </p>
                     ) : null}
+                  </>
+                )}
                   </>
                 )}
               </main>
@@ -7324,6 +7405,15 @@ function EmergingOnAsk({ items }: { items: readonly MatchaEmergingOnAsk[] }) {
         Emerging research on this request{" "}
         <span className="text-muted-foreground font-normal tabular-nums">({items.length})</span>
       </summary>
+      <EmergingOnAskBody items={items} />
+    </details>
+  );
+}
+
+/** What the "Emerging research on this request" fold opens to. */
+function EmergingOnAskBody({ items }: { items: readonly MatchaEmergingOnAsk[] }) {
+  return (
+    <>
       <p className="text-muted-foreground mt-0.5 text-xs">
         Recent WCM conference abstracts and preprints on the request&apos;s main concepts, by
         people not in the results above. Shown for reference; they do not affect the ranking.
@@ -7355,7 +7445,7 @@ function EmergingOnAsk({ items }: { items: readonly MatchaEmergingOnAsk[] }) {
           </li>
         ))}
       </ul>
-    </details>
+    </>
   );
 }
 

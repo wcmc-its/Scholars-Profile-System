@@ -790,13 +790,16 @@ describe("purpose picker", () => {
     screen.getByRole("heading", { name: "Filter" });
     screen.getByRole("heading", { name: "Rank by" });
     expect(document.querySelector('[data-slot="matcha-facets"]')!.textContent).not.toMatch(/→/);
-    // The key in its short form; the longer wording opens on click, not on hover alone.
-    const head = document.querySelector('[data-slot="matcha-list-head"]') as HTMLElement;
-    expect(head.textContent).toContain("Keyword only");
-    expect(head.textContent).not.toContain("Keyword mention only");
-    fireEvent.click(within(head).getByRole("button", { name: "Keyword only" }));
+    // The key sits at the foot of the list in its short form; the longer wording opens on
+    // click, not on hover alone.
+    const legend = document.querySelector('[data-slot="matcha-list-legend"]') as HTMLElement;
+    expect(legend.textContent).toContain("Keyword only");
+    expect(legend.textContent).not.toContain("Keyword mention only");
+    fireEvent.click(within(legend).getByRole("button", { name: "Keyword only" }));
     screen.getByText("Keyword mention only");
-    expect(head.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe("1 brief");
+    expect(document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe(
+      "Briefs: 1 of top 10 drafted",
+    );
 
     // The request strip: no concept chips, the original text closed, and no draft button.
     const strip = document.querySelector('[data-slot="matcha-request-strip"]')!;
@@ -807,10 +810,13 @@ describe("purpose picker", () => {
     expect(within(strip as HTMLElement).queryByRole("button", { name: /^Draft briefs/ })).toBeNull();
     expect(screen.getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
 
-    // A row's person cell: the full name on its own line, the title beneath with a hover title.
+    // A row's person cell: the name on its own line, the title beneath (with the department
+    // the title does not already name), each with the whole text on hover.
     const row = document.querySelector('[data-slot="matcha-compact-row"]')!;
-    expect(within(row as HTMLElement).getByText("Person 01").className).not.toContain("truncate");
-    expect(within(row as HTMLElement).getByText("Professor").getAttribute("title")).toBe("Professor");
+    expect(within(row as HTMLElement).getByText("Person 01").getAttribute("title")).toBe("Person 01");
+    expect(
+      within(row as HTMLElement).getByText("Professor · Medicine").getAttribute("title"),
+    ).toBe("Professor · Medicine");
 
     // The revised list rides with the picker: a concept grid, and no weight-proportional meter.
     expect(document.querySelector('[data-slot="matcha-concept-grid"]')).not.toBeNull();
