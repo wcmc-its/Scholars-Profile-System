@@ -46,7 +46,10 @@ const {
 }));
 
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }));
-vi.mock("@/lib/api/job-run-live", () => ({ loadRunningJobs: mockRunning }));
+vi.mock("@/lib/api/job-run-live", () => ({
+  loadRunningJobs: mockRunning,
+  loadRunningImports: vi.fn().mockResolvedValue([]),
+}));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: mockSession }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: mockDenial }));
 vi.mock("@/lib/edit/slug-request", () => ({
