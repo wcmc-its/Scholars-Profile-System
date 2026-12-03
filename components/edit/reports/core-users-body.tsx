@@ -141,7 +141,7 @@ export function CoreUsersView({
     params,
     {
       type: (t) => labelOf(result.typeOptions, t) ?? formatRoleCategory(t) ?? t,
-      unit: (u) => labelOf(result.deptOptions, u) ?? u,
+      unit: (u) => labelOf(result.deptOptions, u) ?? "A department with no users in these years",
     },
     (p) => `${basePath}?${coreQueryString(coreId, coreUsersQuery(p))}`,
   );

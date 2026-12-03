@@ -139,8 +139,8 @@ function unitSection(v: string): "dept" | "center" | "inst" {
 }
 
 const UNIT_GROUP: Record<string, string> = {
-  dept: "Department",
-  div: "Division",
+  dept: "Department / division",
+  div: "Department / division",
   center: "Center",
   inst: "Institution",
 };
@@ -596,12 +596,12 @@ export async function renderArticleCountReport({
   if (params.types.length > 0)
     chips.push({ group: "Person type", value: params.types.map((t) => roleLabel.get(t) ?? t).join("; "), removeHref: href({ ...params, types: [] }) });
   const unitKind = (u: string) => (u.slice(0, u.indexOf(":")) in UNIT_GROUP ? u.slice(0, u.indexOf(":")) : "");
-  for (const kind of [...Object.keys(UNIT_GROUP), ""]) {
-    const mine = params.units.filter((u) => unitKind(u) === kind);
-    const group = UNIT_GROUP[kind] ?? "Unit";
+  // One chip per rail section: departments and divisions share one.
+  for (const group of [...new Set(Object.values(UNIT_GROUP)), "Unit"]) {
+    const mine = params.units.filter((u) => (UNIT_GROUP[unitKind(u)] ?? "Unit") === group);
     if (mine.length > 0)
       chips.push({
-        group: mine.length === 1 ? group : `${group}s`,
+        group: mine.length === 1 || group.includes("/") ? group : `${group}s`,
         value: mine.map((u) => labels.get(u) ?? u).join("; "),
         removeHref: href({ ...params, units: params.units.filter((u) => !mine.includes(u)) }),
       });

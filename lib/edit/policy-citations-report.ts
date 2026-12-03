@@ -1328,6 +1328,8 @@ export type PolicyChip = {
   /** A CWID shown after the value, in monospace (a person with no name to show). */
   mono?: string;
   removeQuery: string;
+  /** How many values the chip holds (several of one filter share a chip); 1 when absent. */
+  n?: number;
 };
 
 /** A ticked `person` no name resolves for (not a scholar). */
@@ -1367,7 +1369,7 @@ export function facetChips<V extends string>(
   without: (keep: (v: V) => boolean) => string,
 ): PolicyChip[] {
   if (values.length === 0) return [];
-  return [{ group, value: values.map(label).join("; "), removeQuery: without(() => false) }];
+  return [{ group, value: values.map(label).join("; "), removeQuery: without(() => false), ...(values.length > 1 ? { n: values.length } : {}) }];
 }
 
 /** The who-filter's chips. */
@@ -1418,7 +1420,7 @@ export function whoChips(
  *  person type, which has no chip, counts one when it is not the default, and
  *  each ticked person type counts one (report 26's count). */
 export function citationActiveFilters(chips: readonly PolicyChip[], p: Pick<WhoParams, "types" | "units">): number {
-  const rest = chips.filter((c) => c.group !== "Person type").length;
+  const rest = chips.filter((c) => c.group !== "Person type").reduce((s, c) => s + (c.n ?? 1), 0);
   return rest + (isDefaultPersonTypes(p.types, p.units) ? 0 : Math.max(1, p.types.length));
 }
 

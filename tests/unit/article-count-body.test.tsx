@@ -168,7 +168,7 @@ describe("report 8 body — results card", () => {
     expect(years.searchParams.get("jif")).toBe("5");
     // The chips sit directly above the headline number.
     expect(chips.compareDocumentPosition(body.getByTestId("report-stats")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const div = hrefOf(within(chips).getByRole("link", { name: "Remove Division: Cardiology (Medicine)" }));
+    const div = hrefOf(within(chips).getByRole("link", { name: "Remove Department / division: Cardiology (Medicine)" }));
     expect(div.pathname).toBe(BASE);
     expect(div.searchParams.getAll("unit")).toEqual([]);
     expect(div.searchParams.get("type")).toBe("postdoc");
@@ -322,7 +322,7 @@ describe("report 8 body — unit default, date added, CWID list", () => {
     const bare = await renderBody({}, UNIT_ADMIN);
     expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["div:CARD"] }));
     const chip = within(bare.body.getByTestId("article-count-chips")).getByRole("link", {
-      name: "Remove Division: Cardiology (Medicine)",
+      name: "Remove Department / division: Cardiology (Medicine)",
     });
     // Removing the default keeps the marker, so it never comes back.
     expect(hrefOf(chip).searchParams.get("f")).toBe("1");

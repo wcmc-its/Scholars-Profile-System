@@ -74,6 +74,7 @@ import {
   type DocLink,
   parsePolicyCitationParams,
   policyCitationChips,
+  citationActiveFilters,
   policyCitationQueryString,
   policyScopeSql,
   policyCitationLanding,
@@ -840,7 +841,10 @@ describe("access: open to every unit, landing on your own", () => {
       group: "Org unit",
       value: "Department of Examples; Division of Samples",
       removeQuery: "type=full_time_faculty&type=postdoc&level=guideline&level=review&basis=cy",
+      n: 2,
     });
+    // The phone's "Filters (N)" counts values, not chips: 2 types, 2 units, 2 document types.
+    expect(citationActiveFilters(chips, p)).toBe(6);
     const levels = chips.filter((c) => c.group === "Citing document type");
     expect(levels).toHaveLength(1);
     expect(levels[0].value).toContain("; ");

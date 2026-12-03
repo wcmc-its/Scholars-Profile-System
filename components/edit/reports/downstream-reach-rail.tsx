@@ -127,11 +127,14 @@ export function reachScopeItems(
   const add = (group: string, value: string, over: Partial<ReachParams>, mono?: string) =>
     out.push({ group, value, removeHref: href(reachQueryString(p, over)), ...(mono ? { mono } : {}) });
   const unit = (u: string) => units.get(u) ?? u;
-  if (p.people.length === 1 && !people.has(p.people[0])) {
-    // A CWID is never the name: an unresolved one says so, the CWID beside it.
-    add("Person", UNKNOWN_PERSON, { people: [] }, p.people[0]);
-  } else if (p.people.length > 0) {
-    add(p.people.length === 1 ? "Person" : "People", p.people.map((c) => personLabel(c, people)).join("; "), { people: [] });
+  if (p.people.length > 0) {
+    // A CWID is never the name: an unresolved one says so, its CWID after the names, in monospace.
+    add(
+      p.people.length === 1 ? "Person" : "People",
+      p.people.map((c) => people.get(c) ?? UNKNOWN_PERSON).join("; "),
+      { people: [] },
+      p.people.filter((c) => !people.has(c)).join("; "),
+    );
   }
   const pos = reachPos(p.positions);
   if (pos !== "any") add("Author position", AUTHOR_POSITION_LABEL[pos], { positions: [] });

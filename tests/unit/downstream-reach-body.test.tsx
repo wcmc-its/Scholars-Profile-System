@@ -303,7 +303,8 @@ describe("report 27 page", () => {
     const items = [...line.querySelectorAll("li")];
     // Labelled, in the reference's order; several values of one filter in one chip.
     expect(items.map((i) => i.textContent)).toEqual([
-      "People:Example Person; Unknown person (zzz9999); Unknown person (yyy8888)",
+      // A CWID is never in the value: the unresolved ones follow the names, in monospace.
+      "People:Example Person; Unknown person; Unknown personzzz9999; yyy8888",
       "Person type:Full-time faculty",
       "Org unit:Department of Examples",
       "Stage:T2 · Clinical efficacy",
