@@ -303,7 +303,7 @@ function kindLabel(ctx: UnitEditContext): string {
     case "center":
       return ctx.unit.centerType === "institute" ? "Institute" : "Center";
     case "department":
-      return ctx.unit.studentProgram ? "Student programs" : "Department";
+      return ctx.unit.studentProgram ? "Educational program" : "Department";
     case "division":
       if (ctx.unit.studentProgram) {
         return ctx.unit.deptName ? `Program · ${ctx.unit.deptName}` : "Program";
@@ -315,7 +315,7 @@ function kindLabel(ctx: UnitEditContext): string {
 /** The breadcrumb's second segment — always the unit's kind, matching the
  *  EditShell crumb on the same unit's Members page. */
 function crumbLabel(ctx: UnitEditContext): string {
-  if (ctx.unit.studentProgram) return "Student programs";
+  if (ctx.unit.studentProgram) return "Educational programs";
   switch (ctx.unit.unitType) {
     case "center":
       return "Centers";
@@ -414,7 +414,7 @@ function unitSections(
   // has its own page); the caller passes null unless the flag is on AND the
   // viewer is a superuser (the whole editor) or one of the department's own
   // editors with a service to keep up to date (its publications only).
-  if (unitType === "department" && methodServices) {
+  if (unitType === "department" && methodServices && !ctx.unit.studentProgram) {
     sections.push({
       id: "method-services",
       label: "Method services",

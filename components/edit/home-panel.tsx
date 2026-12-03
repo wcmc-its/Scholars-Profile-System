@@ -226,7 +226,7 @@ function ManageableUnitsSection({ units }: { units: ManageableUnit[] }) {
               testId={`home-unit-${unit.kind}-${unit.code}`}
               marker="info"
               title={unit.name}
-              subtitle={unitKindLabel(unit.kind)}
+              subtitle={unitKindLabel(unit.kind, unit.educational)}
               action={
                 <RowButton href={unit.href} testId={`home-unit-edit-${unit.kind}-${unit.code}`}>
                   Edit

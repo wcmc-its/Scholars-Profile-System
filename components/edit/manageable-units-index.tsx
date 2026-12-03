@@ -91,7 +91,7 @@ function UnitRow({ unit, showAddCenter }: { unit: ManageableUnit; showAddCenter:
           <RoleTag role={unit.role} />
         </div>
         <div className="text-muted-foreground text-sm">
-          {unitKindLabel(unit.kind)} · {unit.code}
+          {unitKindLabel(unit.kind, unit.educational)} · {unit.code}
         </div>
       </div>
       <div className="flex flex-none items-center gap-4">
