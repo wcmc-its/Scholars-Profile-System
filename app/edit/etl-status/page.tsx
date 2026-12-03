@@ -44,7 +44,7 @@ import {
 import type { Cadence } from "@/lib/etl/freshness-policy";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
-import { loadRunningJobs, type RunningJob } from "@/lib/api/job-run-live";
+import { loadRunningImports, loadRunningJobs, type RunningJob } from "@/lib/api/job-run-live";
 import { cn } from "@/lib/utils";
 
 import {
@@ -864,7 +864,14 @@ export default async function EtlStatusPage({
   try {
     // The in-flight jobs are an extra: loadRunningJobs never throws, so it cannot
     // take the board down with it.
-    [summary, running] = await Promise.all([loadEtlStatus(db.read), loadRunningJobs()]);
+    let own: RunningJob[];
+    let cluster: RunningJob[];
+    [summary, own, cluster] = await Promise.all([
+      loadEtlStatus(db.read),
+      loadRunningImports(db.read),
+      loadRunningJobs(),
+    ]);
+    running = [...own, ...cluster];
   } catch (err) {
     unavailable = true;
     console.error(

@@ -9,7 +9,7 @@ import { TRACKED } from "../../lib/etl/freshness-policy";
 import { SOURCE_COPY } from "../../lib/edit/etl-source-copy";
 import { toSourceRow } from "../../lib/api/etl-status";
 import { stepTimeoutSeconds } from "../../lib/etl/duration-margin";
-import { buildRunningJobs } from "../../lib/api/job-run-live";
+import { buildRunningImports, buildRunningJobs } from "../../lib/api/job-run-live";
 
 const T0 = Date.UTC(2026, 10, 30, 14, 30, 0, 123); // 2026-11-30T14:30:00.123Z
 const HOUR = 3_600_000;
@@ -193,5 +193,54 @@ describe("jobs in flight (buildRunningJobs)", () => {
     expect(jobs.map((j) => [j.source, j.startedAt.getTime()])).toEqual([
       ["ReCiterDB-nightly", T + 5000],
     ]);
+  });
+});
+
+describe("Scholars imports in flight (buildRunningImports)", () => {
+  const NOW = new Date("2026-12-03T08:00:00Z");
+  const at = (iso: string) => new Date(iso);
+  const done = (source: string, start: string, end: string) => ({
+    source,
+    status: "success",
+    startedAt: at(start),
+    completedAt: at(end),
+  });
+  const open = (source: string, start: string) => ({
+    source,
+    status: "running",
+    startedAt: at(start),
+    completedAt: null,
+  });
+
+  it("reports a source whose latest row is running, with its median past duration", () => {
+    const jobs = buildRunningImports(
+      [
+        done("ED", "2026-12-01T07:45:00Z", "2026-12-01T07:55:00Z"),
+        done("ED", "2026-12-02T07:45:00Z", "2026-12-02T08:05:00Z"),
+        open("ED", "2026-12-03T07:45:00Z"),
+      ],
+      NOW,
+    );
+    expect(jobs).toEqual([
+      {
+        source: "ED",
+        startedAt: at("2026-12-03T07:45:00Z"),
+        step: null,
+        typicalMs: 15 * 60_000,
+        basedOn: 2,
+      },
+    ]);
+  });
+
+  it("skips an open row a later run superseded, and one past the task timeout", () => {
+    const jobs = buildRunningImports(
+      [
+        open("ED", "2026-12-03T07:00:00Z"),
+        done("ED", "2026-12-03T07:30:00Z", "2026-12-03T07:40:00Z"),
+        open("ASMS", "2026-12-03T03:00:00Z"),
+      ],
+      NOW,
+    );
+    expect(jobs).toEqual([]);
   });
 });

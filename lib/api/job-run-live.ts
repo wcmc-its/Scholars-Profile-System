@@ -13,6 +13,7 @@
  * render the same without this as it did before this existed.
  */
 import { JOB_SOURCES } from "@/etl/reciter/job-run-mapper";
+import { type EtlStatusClient, RUNNING_TIMEOUT_HOURS } from "@/lib/api/etl-status";
 import { withReciterConnection } from "@/lib/sources/reciterdb";
 
 export type RunningJob = {
@@ -92,6 +93,77 @@ export async function loadRunningJobs(): Promise<RunningJob[]> {
     console.error(
       JSON.stringify({
         event: "etl_status_running_jobs_failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return [];
+  }
+}
+
+/** One `etl_run` row, as much of it as an in-flight estimate needs. */
+export type ImportRunRow = {
+  source: string;
+  status: string;
+  startedAt: Date;
+  completedAt: Date | null;
+};
+
+/**
+ * Pure: Scholars' own imports in flight, from `etl_run` rows in start order.
+ * A source counts only when its LATEST row is `running` and still inside the
+ * task timeout; an older open row is one a killed task left behind, which the
+ * board already reports as stopped.
+ */
+export function buildRunningImports(rows: ImportRunRow[], now: Date): RunningJob[] {
+  const bySource = new Map<string, ImportRunRow[]>();
+  for (const row of rows) bySource.set(row.source, [...(bySource.get(row.source) ?? []), row]);
+  const cutoff = now.getTime() - RUNNING_TIMEOUT_HOURS * 3_600_000;
+  const jobs: RunningJob[] = [];
+  for (const [source, runs] of bySource) {
+    const latest = runs[runs.length - 1];
+    if (latest.status !== "running" || latest.startedAt.getTime() <= cutoff) continue;
+    const past = runs
+      .filter((r) => r.status === "success" && r.completedAt !== null)
+      .map((r) => r.completedAt!.getTime() - r.startedAt.getTime())
+      .filter((ms) => ms > 0);
+    jobs.push({
+      source,
+      startedAt: latest.startedAt,
+      step: null,
+      typicalMs: past.length === 0 ? null : median(past),
+      basedOn: past.length,
+    });
+  }
+  return jobs;
+}
+
+/** Best-effort, like `loadRunningJobs`: any failure is an empty list and one log line. */
+export async function loadRunningImports(
+  client: EtlStatusClient,
+  now: Date = new Date(),
+): Promise<RunningJob[]> {
+  try {
+    const open = await client.etlRun.findMany({
+      where: {
+        status: "running",
+        startedAt: { gt: new Date(now.getTime() - RUNNING_TIMEOUT_HOURS * 3_600_000) },
+      },
+      select: { source: true },
+    });
+    if (open.length === 0) return [];
+    const rows = await client.etlRun.findMany({
+      where: {
+        source: { in: [...new Set(open.map((r) => r.source))] },
+        startedAt: { gt: new Date(now.getTime() - HISTORY_DAYS * 24 * 3_600_000) },
+      },
+      orderBy: { startedAt: "asc" },
+      select: { source: true, status: true, startedAt: true, completedAt: true },
+    });
+    return buildRunningImports(rows, now);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "etl_status_running_imports_failed",
         error: err instanceof Error ? err.message : String(err),
       }),
     );
