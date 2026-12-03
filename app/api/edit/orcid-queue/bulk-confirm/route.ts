@@ -19,8 +19,10 @@
  * review list uses it so it shows only pairs the server will confirm, and its
  * "why not" counts from each refusal's `blocker`.
  *
- * Gates as `decide`: the queue flag (404), the shared preamble, View as (403),
- * `isSuperuser` (403).
+ * Gates: the queue flag (404), the shared preamble, View as (403),
+ * `isSuperuser` (403). SUPERUSER-ONLY: unlike `decide` and `undo`, an org-unit
+ * administrator is refused here, dry run included (their queue has no Bulk
+ * review).
  */
 import { type NextRequest, NextResponse } from "next/server";
 

@@ -6,8 +6,9 @@
  * dismissOthers?, noneOfThese?, retireOthers?, shared? }`.
  *  - confirm: the pair must be in `orcid_candidate_evidence`. Same write as
  *    `POST /api/edit/orcid` (`scholar.orcid`, `orcid_confirmed_at`, the pair's
- *    dismissal deleted) plus `orcid_confirm_method = "librarian"` and
- *    `orcid_confirmed_by` = the real librarian. An iD already on file is a 409;
+ *    dismissal deleted) plus `orcid_confirm_method = "librarian"` (a
+ *    superuser) or `"unit_admin"` (an org-unit administrator) and
+ *    `orcid_confirmed_by` = the real person. An iD already on file is a 409;
  *    a DIFFERENT iD on file (Conflicts tab) is a 409 unless `replace: true`,
  *    which also dismisses the replaced iD.
  *  - dismiss: an `orcid_dismissal` row ("Not this person"). On an iD the ETL
@@ -32,7 +33,11 @@
  *
  * Gates, in order: `ORCID_LIBRARIAN_QUEUE` (404 when off), the shared preamble
  * (session, live superuser re-check, same-origin), View as (403: an
- * impersonated decision would never be the librarian's), `isSuperuser` (403).
+ * impersonated decision would never be the actor's own), then the scope: a
+ * superuser, or an org-unit administrator whose units cover the scholar (403
+ * `not_in_scope` otherwise, which is also what a viewer with no unit grant
+ * gets). With `shared`, the OTHER scholar must be in scope too (403
+ * `other_not_in_scope`): both decisions write to that person's record.
  * The cwid is not shape-checked: Cornell NetIDs come later.
  */
 import { type NextRequest, NextResponse } from "next/server";
@@ -47,6 +52,8 @@ import {
   dismissOthers,
   dismissPair,
   OrcidQueueRefused,
+  orcidQueueScope,
+  queueWriteAccess,
 } from "@/lib/edit/orcid-queue.server";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import { reflectOverviewEdit } from "@/lib/edit/revalidation";
@@ -65,20 +72,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
   if (impersonatedCwid !== null) return editError(403, "impersonation_refused");
-  if (!session.isSuperuser) {
+  const { cwid, decision, replace } = body;
+  const validCwid = typeof cwid === "string" && cwid.length > 0 && cwid.length <= 32;
+  // The REAL cwid: View as was refused above, and a unit grant is the person's own.
+  const scope = orcidQueueScope(session, realCwid);
+  const access = validCwid ? await queueWriteAccess(db.read, scope, cwid) : { ok: scope.all };
+  if (!access.ok) {
     logEditDenial({
       actorCwid: realCwid,
-      targetCwid: "orcid-queue",
+      targetCwid: validCwid ? cwid : "orcid-queue",
       path: PATH,
-      reason: "not_superuser",
+      reason: "not_in_scope",
     });
-    return editError(403, "not_superuser");
+    return editError(403, "not_in_scope");
   }
-
-  const { cwid, decision, replace } = body;
-  if (typeof cwid !== "string" || cwid.length === 0 || cwid.length > 32) {
-    return editError(400, "invalid_cwid", "cwid");
-  }
+  if (!validCwid) return editError(400, "invalid_cwid", "cwid");
   const orcid = typeof body.orcid === "string" ? normalizeOrcid(body.orcid) : null;
   if (!orcid) return editError(400, "invalid_orcid", "orcid");
   if (decision !== "confirm" && decision !== "dismiss")
@@ -113,9 +121,30 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return editError(400, "invalid_body", "shared");
     shared = { cwid: s.cwid, belongs: s.belongs };
   }
+  // "Belongs to X" confirms the iD for X and "Not either" rules it out for X:
+  // either way a write to X's record, so X must be inside the scope as well.
+  const otherAccess = shared ? await queueWriteAccess(db.read, scope, shared.cwid) : null;
+  if (shared && !otherAccess?.ok) {
+    logEditDenial({
+      actorCwid: realCwid,
+      targetCwid: shared.cwid,
+      path: PATH,
+      reason: "other_not_in_scope",
+    });
+    return editError(403, "other_not_in_scope");
+  }
 
   const ts = new Date();
-  const meta = { actor: realCwid, impersonatedCwid, requestId, ts, noneOfThese, retire };
+  const meta = {
+    actor: realCwid,
+    impersonatedCwid,
+    requestId,
+    ts,
+    noneOfThese,
+    retire,
+    ...("via" in access && access.via ? { via: access.via } : {}),
+    ...(otherAccess?.ok && otherAccess.via ? { viaOther: otherAccess.via } : {}),
+  };
   let undid = false;
   let dismissed: string[] = [];
   try {

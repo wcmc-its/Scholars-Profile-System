@@ -346,6 +346,12 @@ describe("OrcidCard — Connect your ORCID iD (#3115)", () => {
       "Added by a Publication Manager admin",
     );
     cleanup();
+    render(<OrcidCard {...base} onFile={ID} confirmMethod="unit_admin" />);
+    expect(screen.getByTestId("orcid-on-file-status").textContent).toContain("Confirmed");
+    expect(screen.getByTestId("orcid-on-file-evidence").textContent).toContain(
+      "Confirmed by a unit administrator",
+    );
+    cleanup();
     render(<OrcidCard {...base} onFile={ID} confirmMethod={null} />);
     expect(screen.getByTestId("orcid-on-file-status").textContent).toContain("On file");
     cleanup();

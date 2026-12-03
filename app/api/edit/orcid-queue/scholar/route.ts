@@ -5,7 +5,9 @@
  * The page lists every scholar as a summary and fetches the selected one here.
  *
  * Gates, in order, as the page: `ORCID_LIBRARIAN_QUEUE` (404 when off), a
- * session (401), `requireSuperuserGet` (403). A View-as session may read: the
+ * session (401), then the scope (403): a superuser reads anyone, an org-unit
+ * administrator only a scholar their units cover (`queueWriteAccess`, the same
+ * check the writes make), anyone else nobody. A View-as session may read: the
  * page is read-only then, and the decide route refuses its writes. 404 when the
  * scholar has nothing in the queue (decided since the list loaded, or the ETL
  * dropped the pair). The cwid is not shape-checked: Cornell NetIDs come later.
@@ -14,9 +16,13 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
-import { requireSuperuserGet } from "@/lib/edit/authz";
+import { logEditDenial } from "@/lib/edit/authz";
 import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
-import { loadOrcidQueueCard } from "@/lib/edit/orcid-queue.server";
+import {
+  loadOrcidQueueCard,
+  orcidQueueScope,
+  queueWriteAccess,
+} from "@/lib/edit/orcid-queue.server";
 
 export const dynamic = "force-dynamic";
 
@@ -26,13 +32,24 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!isOrcidLibrarianQueueEnabled()) return new NextResponse(null, { status: 404 });
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse(null, { status: 401 });
-  if (requireSuperuserGet({ session, path: PATH, targetId: "orcid-queue" }) !== null)
-    return new NextResponse(null, { status: 403 });
-
   const cwid = request.nextUrl.searchParams.get("cwid") ?? "";
+  const scope = orcidQueueScope(session, session.cwid);
+  // Out of scope answers 403 whether or not the scholar exists or is queued.
+  if (
+    !scope.all &&
+    (cwid.length === 0 || cwid.length > 32 || !(await queueWriteAccess(db.read, scope, cwid)).ok)
+  ) {
+    logEditDenial({
+      actorCwid: session.cwid,
+      targetCwid: cwid.slice(0, 32) || "orcid-queue",
+      path: PATH,
+      reason: "not_in_scope_get",
+    });
+    return new NextResponse(null, { status: 403 });
+  }
   if (cwid.length === 0 || cwid.length > 32) return new NextResponse(null, { status: 400 });
 
-  const card = await loadOrcidQueueCard(db.read, cwid);
+  const card = await loadOrcidQueueCard(db.read, cwid, scope);
   if (!card) return new NextResponse(null, { status: 404 });
   return NextResponse.json(card, { headers: { "cache-control": "private, no-store" } });
 }

@@ -129,6 +129,8 @@ function provenanceLine(method: string | null | undefined, subject: string | nul
       return "Confirmed by a delegate";
     case "librarian":
       return "Confirmed by a WCM librarian";
+    case "unit_admin":
+      return "Confirmed by a unit administrator";
     case "email_verified":
       return "Matched to a verified WCM email on the ORCID record";
     case "rpm_admin":

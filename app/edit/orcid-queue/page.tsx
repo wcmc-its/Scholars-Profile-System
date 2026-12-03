@@ -1,7 +1,8 @@
 /**
- * `/edit/orcid-queue` — the ORCID librarian confirmation queue
+ * `/edit/orcid-queue` — the ORCID confirmation queue
  * (docs/orcid-librarian-queue-spec.md). People rarely confirm their own iD, so
- * librarians confirm candidate iDs on the evidence etl/orcid-evidence gathers
+ * librarians (every scholar) and org-unit administrators (the scholars their
+ * units cover) confirm candidate iDs on the evidence etl/orcid-evidence gathers
  * from each public ORCID record: a verified institutional email, an
  * institution in the record's affiliations, papers shared with the scholar's
  * publications, name agreement, and competing scholars or iDs.
@@ -21,8 +22,11 @@
  * (cdk/lib/app-stack.ts, per env; https only, else the SPS-wide default).
  *
  * Order of checks, every GET: session, then the flag (`ORCID_LIBRARIAN_QUEUE`
- * off ⇒ 404 for everyone), then `requireSuperuserGet` (librarians are
- * superusers; no new role). A View-as session reads the queue with every
+ * off ⇒ 404 for everyone), then `isOrcidQueueTabVisible` (the tab's own
+ * predicate): a superuser, or an Owner / Curator of a department, division,
+ * center or institution. One page with a scope, not two: a unit administrator
+ * gets the same list cut to their units (`OrcidQueueScope`), their own units
+ * in the filter bar, and no Bulk review. A View-as session reads the queue with every
  * control off: the routes refuse impersonated decisions. `force-dynamic` +
  * `noindex` like every `/edit` page.
  */
@@ -40,12 +44,16 @@ import { getSession } from "@/lib/auth/session-server";
 import { db } from "@/lib/db";
 import { requireSuperuserGet } from "@/lib/edit/authz";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
+import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
+  adminsPeopleUnit,
   isOrcidLibrarianQueueEnabled,
+  isOrcidQueueTabVisible,
+  narrowQueueFacets,
   parseOrcidQueueFilter,
   publicationManagerBaseUrl,
 } from "@/lib/edit/orcid-queue";
-import { loadOrcidQueue } from "@/lib/edit/orcid-queue.server";
+import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 
@@ -70,8 +78,11 @@ export default async function OrcidQueuePage({
   if (!isOrcidLibrarianQueueEnabled()) {
     notFound();
   }
-  // Superuser re-check on every GET. Emits the `edit_authz_denied` line.
-  if (requireSuperuserGet({ session, path: BASE_PATH, targetId: "orcid-queue" }) !== null) {
+  // Re-checked on every GET: a superuser, or a unit administrator (their own
+  // grants, read fresh). Anyone else gets the `edit_authz_denied` line.
+  const units = session.isSuperuser ? null : await loadManageableUnits(session.cwid, db.read);
+  if (!isOrcidQueueTabVisible(session, units !== null && adminsPeopleUnit(units))) {
+    requireSuperuserGet({ session, path: BASE_PATH, targetId: "orcid-queue" });
     // A deep link for one person (PM's "Change in Scholars") sends anyone without
     // queue rights to that person's ORCID tab, which runs its own edit check.
     const q = (await searchParams)?.q;
@@ -92,8 +103,10 @@ export default async function OrcidQueuePage({
 
   const params = (await searchParams) ?? {};
   const filter = parseOrcidQueueFilter(params);
-  const [data, rawSession, pendingSlugRequests, pendingHonors, facets] = await Promise.all([
-    loadOrcidQueue(db.read, filter),
+  const scope = orcidQueueScope(session, session.cwid);
+  const codes = (us: Array<{ code: string }>) => us.map((u) => u.code);
+  const [data, rawSession, pendingSlugRequests, pendingHonors, allFacets] = await Promise.all([
+    loadOrcidQueue(db.read, filter, { scope }),
     getSession(),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : Promise.resolve(null),
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : Promise.resolve(null),
@@ -109,6 +122,16 @@ export default async function OrcidQueuePage({
       return null;
     }),
   ]);
+  // A unit administrator filters by their own units only.
+  const facets =
+    allFacets && units
+      ? narrowQueueFacets(allFacets, {
+          departments: codes(units.departments),
+          divisions: codes(units.divisions),
+          centers: codes(units.centers),
+          institutions: codes(units.institutions),
+        })
+      : allFacets;
 
   return (
     <ConsoleShell
@@ -126,10 +149,18 @@ export default async function OrcidQueuePage({
               toggleTestId="orcid-queue-guide-toggle"
               introClassName="text-muted-foreground m-0 max-w-[80ch] text-[14.5px] leading-normal"
               intro={
-                <>
-                  ORCID iDs that may belong to a scholar, with the evidence from each public ORCID
-                  record. A confirmed iD goes on file; WCM iDs reach WCM Identity overnight.
-                </>
+                scope.all ? (
+                  <>
+                    ORCID iDs that may belong to a scholar, with the evidence from each public
+                    ORCID record. A confirmed iD goes on file; WCM iDs reach WCM Identity overnight.
+                  </>
+                ) : (
+                  <>
+                    ORCID iD recommendations for the people in your units, with the evidence from
+                    each public ORCID record. A confirmed iD goes on file; WCM iDs reach WCM
+                    Identity overnight.
+                  </>
+                )
               }
             >
               <OrcidQueueGuide />

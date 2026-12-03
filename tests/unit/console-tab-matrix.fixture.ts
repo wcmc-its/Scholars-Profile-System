@@ -32,6 +32,7 @@ export const grants = (over: Partial<ConsoleGrants> = {}): ConsoleGrants => ({
   reportableUnitCount: 0,
   viewerCanViewUsage: false,
   viewerAdminsScopedUnit: false,
+  viewerAdminsPeopleUnit: false,
   reportAccessCount: 0,
   dashboards: new Set(),
   ...over,
@@ -203,24 +204,45 @@ export const INTENDED_MATRIX: MatrixRow[] = [
       reportableUnitCount: 2,
       viewerCanViewUsage: true,
       viewerAdminsScopedUnit: true,
+      viewerAdminsPeopleUnit: true,
     }),
-    expect: ["profiles", "units", "administrators", "reports", "usage", "orcidCoverage", "activity"],
+    expect: [
+      "profiles",
+      "units",
+      "administrators",
+      "reports",
+      "usage",
+      "orcidCoverage",
+      "activity",
+      "orcidQueue",
+    ],
     pins:
       "Gap 3 (D5: administrators for Owners) + Gap 4 (reports/usage everywhere); " +
-      "2026-11-17 — a department / division / center admin gets the unit-scoped Activity tab",
+      "2026-11-17 — a department / division / center admin gets the unit-scoped Activity tab; " +
+      "2026-12-03 — and the ORCID queue, cut to the people their units cover",
+  },
+  {
+    name: "unit Curator of an institution only (people, but no scoped-unit dashboards)",
+    session: sess(),
+    grants: grants({ manageableUnitCount: 1, viewerAdminsPeopleUnit: true }),
+    expect: ["profiles", "units", "reports", "orcidQueue"],
+    pins:
+      "2026-12-03 — an institution covers people (Scholar.primaryOrgCode), so its " +
+      "administrator gets the ORCID queue; Activity stays department / division / center",
   },
   {
     // Org-unit publications reports plan (2026-08-16) widened reports 3/6 to
     // department/division too, so `reportableUnitCount` now counts all three
     // kinds — `core` (a `manageableUnitCount` kind with no report loader) is
     // the one remaining divergence case, not department/division anymore.
-    name: "unit Owner of an institution or core only (0 reportable units)",
+    name: "unit Owner of a core only (0 reportable units)",
     session: sess(),
     grants: grants({ ownerUnitCount: 1, manageableUnitCount: 1 }),
     expect: ["profiles", "units", "administrators", "reports"],
     pins:
       "reportableUnitCount vs manageableUnitCount divergence, Part B §4; " +
-      "2026-11-17 — a core-only admin gets no Activity tab (a core has no people to scope to)",
+      "2026-11-17 — a core-only admin gets no Activity tab (a core has no people to scope to); " +
+      "2026-12-03 — and no ORCID queue, for the same reason",
   },
   {
     name: "unit Curator (1 manageable center, nothing else)",
@@ -229,11 +251,13 @@ export const INTENDED_MATRIX: MatrixRow[] = [
       manageableUnitCount: 1,
       reportableUnitCount: 1,
       viewerAdminsScopedUnit: true,
+      viewerAdminsPeopleUnit: true,
     }),
-    expect: ["profiles", "units", "reports", "activity"],
+    expect: ["profiles", "units", "reports", "activity", "orcidQueue"],
     pins:
       "D5 by-design exclusion — curators never see Administrators (ownerUnitCount stays 0); " +
-      "2026-11-17 — a curator gets the unit-scoped Activity tab like an owner",
+      "2026-11-17 — a curator gets the unit-scoped Activity tab like an owner; " +
+      "2026-12-03 — and the ORCID queue for their unit's people",
   },
   {
     name: "pure developer",

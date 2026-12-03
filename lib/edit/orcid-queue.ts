@@ -9,12 +9,16 @@
  * client at module scope. The loaders and writers live in
  * `orcid-queue.server.ts` and take the client as a parameter.
  *
- * WHO. Librarians are superusers; there is no new role. The page, every route
- * and the subnav tab read `isSuperuser` — never a comms_steward, observer or
- * content editor, and never an impersonated decision (the routes refuse View
- * as, so `orcid_confirmed_by` is always the real librarian).
+ * WHO. Librarians are superusers and see every scholar. An org-unit
+ * administrator (Owner or Curator of a department, division, center or
+ * institution) sees and decides only the scholars their units cover: the scope
+ * is `OrcidQueueScope` in `orcid-queue.server.ts`, resolved from the session on
+ * every read and write. Never a comms_steward, observer or content editor with
+ * no unit grant, and never an impersonated decision (the routes refuse View as,
+ * so `orcid_confirmed_by` is always the real person).
  */
 
+import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { PUBLICATION_MANAGER_URL } from "@/lib/edit/request-a-change";
 
 /** `ORCID_LIBRARIAN_QUEUE`: exactly "on" shows the page, the tab and the routes. */
@@ -23,8 +27,53 @@ export function isOrcidLibrarianQueueEnabled(): boolean {
 }
 
 /** The tab predicate AND the page gate: the same function (I2 parity). */
-export function isOrcidQueueTabVisible(session: { isSuperuser: boolean }): boolean {
-  return isOrcidLibrarianQueueEnabled() && session.isSuperuser;
+export function isOrcidQueueTabVisible(
+  session: { isSuperuser: boolean },
+  /** The viewer administers a department, division, center or institution. */
+  adminsPeopleUnit = false,
+): boolean {
+  return isOrcidLibrarianQueueEnabled() && (session.isSuperuser || adminsPeopleUnit);
+}
+
+/** The viewer holds a grant on a unit that covers PEOPLE: a department,
+ *  division, center or institution (a core-only grant does not). Pure. */
+export function adminsPeopleUnit(units: {
+  departments: unknown[];
+  divisions: unknown[];
+  centers: unknown[];
+  institutions: unknown[];
+}): boolean {
+  return (
+    units.departments.length +
+      units.divisions.length +
+      units.centers.length +
+      units.institutions.length >
+    0
+  );
+}
+
+/** The filter bar's unit options for a unit administrator: their own units
+ *  only. A division they administer on its own is listed like a department (the
+ *  bar flattens both into one list); a department they administer keeps its
+ *  divisions (the cascade). Pure. */
+export function narrowQueueFacets(
+  facets: DataQualityFacets,
+  mine: { departments: string[]; divisions: string[]; centers: string[]; institutions: string[] },
+): DataQualityFacets {
+  const has = (prefix: string, codes: string[], value: string) =>
+    codes.some((c) => value === `${prefix}:${c}`);
+  return {
+    ...facets,
+    departments: facets.departments.flatMap((d) =>
+      has("dept", mine.departments, d.value)
+        ? [d]
+        : d.divisions
+            .filter((v) => has("div", mine.divisions, v.value))
+            .map((v) => ({ ...v, divisions: [] })),
+    ),
+    centers: facets.centers.filter((c) => has("center", mine.centers, c.value)),
+    institutions: facets.institutions.filter((i) => has("inst", mine.institutions, i.value)),
+  };
 }
 
 /** etl/orcid-evidence's bands, strongest first. */
@@ -394,8 +443,8 @@ export const EMPTY_ORCID_QUEUE_FILTER: OrcidQueueFilter = {
   campuses: [],
 };
 
-/** Unit kinds the queue offers (no centers). */
-const QUEUE_UNIT = /^(dept|div|inst):[^\s]{1,64}$/;
+/** Unit kinds the queue's filter takes. */
+const QUEUE_UNIT = /^(dept|div|center|inst):[^\s]{1,64}$/;
 const MAX_FILTER_VALUES = 50;
 
 /** `type=…&unit=…&source=…`, sorted: "" for no filter. Pure. */
@@ -434,7 +483,15 @@ export type OrcidQueueRow = {
   nameAgrees: boolean;
   shared: number;
   competitor: boolean;
-  competitors: Array<{ cwid: string; name: string; shared: number | null; reason: string | null }>;
+  competitors: Array<{
+    cwid: string;
+    name: string;
+    shared: number | null;
+    reason: string | null;
+    /** A unit administrator's card: this person is outside their units, so the
+     *  name is shown and nothing can be decided for them. */
+    outOfScope?: true;
+  }>;
   competitorOrcids: Array<{ orcid: string; shared: number | null }>;
   worksTotal: number;
   newWorks: number;
@@ -456,7 +513,13 @@ export type OrcidQueueRow = {
  *  (NULL method: an unconfirmed value WCM Identity's import wrote before Scholars
  *  became the authority). */
 export type OrcidOnFileHow =
-  "self" | "proxy" | "librarian" | "email_verified" | "authenticated" | "identity";
+  | "self"
+  | "proxy"
+  | "librarian"
+  | "unit_admin"
+  | "email_verified"
+  | "authenticated"
+  | "identity";
 
 export type OrcidOnFile = {
   orcid: string;
@@ -546,8 +609,9 @@ export type OrcidQueueSummary = {
   firstQueuedAt: string | null;
   lastQueuedAt: string | null;
   /** v3 B2: decisions on file for the scholar (null = none): an iD ruled out
-   *  by the scholar themselves or by staff (a librarian or proxy), an iD a
-   *  librarian confirmed, and the latest decision's ISO time. A scholar with
+   *  by the scholar themselves or by staff (a librarian or proxy), an iD
+   *  confirmed in the queue (`librarian`: by a librarian or a unit
+   *  administrator), and the latest decision's ISO time. A scholar with
    *  no candidates left is listed for these alone. */
   decisions: { byScholar: boolean; byStaff: boolean; librarian: boolean; at: string | null } | null;
 };
@@ -558,6 +622,9 @@ export type OrcidQueueSummary = {
 export type OrcidQueueData = {
   summaries: OrcidQueueSummary[];
   filter: OrcidQueueFilter;
+  /** A unit administrator's queue: only the people in their units, one at a
+   *  time (no Bulk review). Absent = every scholar (a superuser). */
+  scoped?: true;
 };
 
 /** Band strength: 0 = strongest. Pure. */
