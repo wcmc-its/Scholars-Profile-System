@@ -6,6 +6,7 @@
  * present). Centers are flat-listed without grouping. Cards in a row are
  * equal height with the footer pinned to the bottom.
  */
+import { stripInlineLinks } from "@/lib/inline-links";
 import type { BrowseCenter } from "@/lib/api/browse";
 import {
   BROWSE_CARD_CLASS,
@@ -41,7 +42,7 @@ export function CentersGrid({ centers }: { centers: BrowseCenter[] }) {
                 <span className="text-[16px] leading-[22px]">{c.name}</span>
                 {c.description && (
                   <span className="mt-2 text-[13px] leading-[19px] text-pretty text-muted-foreground">
-                    {c.description}
+                    {stripInlineLinks(c.description)}
                   </span>
                 )}
                 {(c.scholarCount > 0 || c.directorName) && (

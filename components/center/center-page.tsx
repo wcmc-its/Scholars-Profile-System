@@ -1,3 +1,4 @@
+import { renderInlineLinks, stripInlineLinks } from "@/lib/inline-links";
 import { notFound } from "next/navigation";
 import { buildOrganizationJsonLd, serializeJsonLd } from "@/lib/seo/jsonld";
 import {
@@ -195,7 +196,7 @@ export async function CenterPage({
     slug: detail.slug,
     route: "centers",
     name: detail.name,
-    description: detail.description ?? null,
+    description: detail.description ? stripInlineLinks(detail.description) : null,
   });
 
   return (
@@ -248,7 +249,7 @@ export async function CenterPage({
         />
         {detail.description && (
           <p className="mt-[14px] max-w-[600px] text-pretty text-[15px] leading-[25px] text-muted-foreground">
-            {detail.description}
+            {renderInlineLinks(detail.description)}
           </p>
         )}
         <EditUnitLink kind="center" code={detail.code} />

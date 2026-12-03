@@ -1,3 +1,4 @@
+import { stripInlineLinks } from "@/lib/inline-links";
 import type { Metadata } from "next";
 import { CenterPage } from "@/components/center/center-page";
 import { getCenter } from "@/lib/api/centers";
@@ -16,7 +17,7 @@ export async function generateMetadata({
   return {
     title: c.name,
     description:
-      c.description ??
+      (c.description ? stripInlineLinks(c.description) : null) ??
       `Members and research at ${c.name}, Weill Cornell Medicine.`,
     alternates: { canonical: `/centers/${slug}` },
   };
