@@ -22,7 +22,7 @@ import { EditPage, visibleAttrKeys } from "@/components/edit/edit-page";
 import { ForbiddenEditPage } from "@/components/edit/forbidden-edit-page";
 import { loadEditContext } from "@/lib/api/edit-context";
 import { db } from "@/lib/db";
-import { isPubliclyDisplayed } from "@/lib/eligibility";
+import { isPubliclyDisplayed, isUnitAdminEditableHiddenRole } from "@/lib/eligibility";
 import { resolveScholarEditAccess } from "@/lib/edit/scholar-edit-access";
 import {
   listUnitAdminEditorsForScholar,
@@ -156,9 +156,16 @@ export default async function EditScholarPage({
   }
 
   // #536 — a hidden identity class (doctoral student) has no public profile, so
-  // only a superuser may reach its edit surface. A non-superuser — including the
-  // scholar themselves (isSelf) — 404s, matching the public route's posture.
-  if (!session.isSuperuser && !isPubliclyDisplayed(ctx.scholar.roleCategory)) {
+  // its edit surface is closed to a non-superuser, including the scholar
+  // themselves (isSelf): a 404, matching the public route's posture. The one
+  // exception is the administrator of the unit that holds them (an educational
+  // program for a student, the Cornell University institution for an Ithaca
+  // scholar), who maintains the record.
+  if (
+    !session.isSuperuser &&
+    !isPubliclyDisplayed(ctx.scholar.roleCategory) &&
+    !(isUnitAdmin && isUnitAdminEditableHiddenRole(ctx.scholar.roleCategory))
+  ) {
     notFound();
   }
 
