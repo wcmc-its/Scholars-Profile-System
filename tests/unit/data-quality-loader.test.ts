@@ -355,6 +355,28 @@ describe("loadDataQualityRoster — filters + pagination", () => {
     expect(JSON.stringify(hiddenClause)).toContain("affiliate_alumni");
   });
 
+  it("stays WCM-only unless the request is about the Cornell University institution", async () => {
+    const whereFor = async (opts: Parameters<typeof loadDataQualityRoster>[0]) => {
+      const { client, scholarFindMany } = fakeClient({ scholars: [] });
+      await loadDataQualityRoster(opts, asClient(client));
+      return scholarFindMany.mock.calls[0][0].where;
+    };
+    // A superuser's unfiltered roster, and another institution's, never see Ithaca rows.
+    expect((await whereFor({ scope: { all: true } })).campus).toBe("wcm");
+    expect((await whereFor({ scope: { all: true }, unitValues: ["inst:HMC"] })).campus).toBe("wcm");
+    // The Cornell filter, or a Cornell administrator's scope, admits them, and
+    // only as Cornell rows.
+    const admits = { campus: "ithaca", primaryOrgCode: "Cornell" };
+    for (const opts of [
+      { scope: { all: true as const }, unitValues: ["inst:Cornell"] },
+      { scope: { all: false as const, unitCodes: [], centerCodes: [], institutionCodes: ["Cornell"] } },
+    ]) {
+      const where = await whereFor(opts as Parameters<typeof loadDataQualityRoster>[0]);
+      expect(where.campus).toBeUndefined();
+      expect(where.AND).toContainEqual({ OR: [{ campus: "wcm" }, admits] });
+    }
+  });
+
   it("an explicit person-type multi-select governs and skips the hidden-OR", async () => {
     const { client, scholarFindMany } = fakeClient({ scholars: [] });
     await loadDataQualityRoster(
