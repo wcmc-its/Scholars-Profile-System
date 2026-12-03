@@ -6,7 +6,7 @@
 -- expression, so each read of one company, or of a page of companies, read
 -- every open row (~300k on staging) and computed the key per row.
 --
--- `company_key` is that expression as a STORED generated column, under the
+-- `company_key` is that expression as a VIRTUAL generated column, under the
 -- same collation as the two columns it comes from (utf8mb4_unicode_ci, case-
 -- and accent-insensitive), so grouping and comparing on it is exactly what
 -- grouping and comparing on the expression was. The database keeps it in step
@@ -26,16 +26,25 @@
 -- no index answers as a range; with both in one index the test runs on index
 -- entries and only the few reopened rows are read (the query forces it).
 --
--- Adding a STORED column rebuilds the table (ALGORITHM=COPY; writes wait).
--- ~350k rows on staging: seconds. Applied by the normal `prisma migrate
--- deploy` (sps-migrate task); no other deploy step.
+-- VIRTUAL, not STORED: adding it is INSTANT (no table copy, writes never
+-- wait), and the indexes below still hold the key itself, so the index-only
+-- GROUP BY and the key-range reads are the same as with a stored column. The
+-- two indexes are one in-place, online build (LOCK=NONE: the ETL upserts and
+-- the scholar dismiss/feedback/restore writes carry on). Applied by the normal
+-- `prisma migrate deploy` (sps-migrate task); no other deploy step.
+--
+-- Both index names are referenced from code (FORCE INDEX):
+-- `coi_gap_candidate_company_key_status_tier_cwid_idx` as COMPANY_KEY_INDEX_SQL
+-- (lib/api/coi-office.ts) and `coi_gap_candidate_opened_at_first_seen_at_idx`
+-- in lib/api/coi-office-followthrough.ts. Renaming or dropping either fails
+-- those reads (ER_KEY_DOES_NOT_EXITS); change the code in the same PR.
 
 ALTER TABLE `coi_gap_candidate`
   ADD COLUMN `company_key` VARCHAR(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
-    GENERATED ALWAYS AS (COALESCE(`canonical_entity`, `normalized_entity`)) STORED;
+    GENERATED ALWAYS AS (COALESCE(`canonical_entity`, `normalized_entity`)) VIRTUAL,
+  ALGORITHM=INSTANT;
 
-CREATE INDEX `coi_gap_candidate_company_key_status_tier_cwid_idx`
-  ON `coi_gap_candidate`(`company_key`, `status`, `tier`, `cwid`);
-
-CREATE INDEX `coi_gap_candidate_opened_at_first_seen_at_idx`
-  ON `coi_gap_candidate`(`opened_at`, `first_seen_at`);
+ALTER TABLE `coi_gap_candidate`
+  ADD INDEX `coi_gap_candidate_company_key_status_tier_cwid_idx` (`company_key`, `status`, `tier`, `cwid`),
+  ADD INDEX `coi_gap_candidate_opened_at_first_seen_at_idx` (`opened_at`, `first_seen_at`),
+  ALGORITHM=INPLACE, LOCK=NONE;

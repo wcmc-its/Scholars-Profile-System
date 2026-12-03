@@ -672,6 +672,8 @@ describe("loadCoiSuggestions", () => {
       /JOIN \(SELECT \? AS cwid[\s\S]*\) m\s+ON c\.cwid = m\.cwid COLLATE utf8mb4_unicode_ci\s+AND c\.company_key = m\.k COLLATE utf8mb4_unicode_ci/,
     );
     expect(detail.sql).not.toContain("CASE WHEN c.cwid");
+    // The page's scholars, repeated as a range hint on c.
+    expect(detail.sql).toMatch(/AND c\.cwid IN \(\?\)\s*$/);
     expect(detail.values.slice(0, 3)).toEqual(["zz0001", "Examplecorp", 0]);
   });
 

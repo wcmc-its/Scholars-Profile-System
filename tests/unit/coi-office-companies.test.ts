@@ -360,6 +360,20 @@ describe("companyAggregateSql", () => {
     expect(s.sql).toContain("HAVING (SUM(c.tier = 'High') = 0 OR SUM(");
   });
 
+  it("a search leaves the plan to MySQL: its HAVING reads each row's names", () => {
+    // Through the company key index that would be a primary-key lookup per
+    // open row, in key order, so no forced index with `q`.
+    for (const params of [
+      { ...P, tier: "all" as const, q: "quiet" },
+      { ...P, sort: "medium" as const, q: "quiet" },
+    ]) {
+      const q = companyAggregateSql(params);
+      expect(q.sql).toContain("HAVING");
+      expect(q.sql).not.toContain("FORCE INDEX");
+      expect(q.sql).toContain("STRAIGHT_JOIN scholar s");
+    }
+  });
+
   it("detail reads: variants/newest in the tier filter; Medium count without the publication join", () => {
     const d = companyDetailSql(P, ["Examplecorp"]);
     expect(d.sql).toContain("c.tier = 'High' AND");

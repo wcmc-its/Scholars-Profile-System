@@ -47,7 +47,7 @@ export const HIDDEN_ROLES = ["doctoral_student", "doctoral_student_md", "affilia
 
 /**
  * The (scholar, company) group key's company half:
- * `COALESCE(canonical_entity, normalized_entity)`, read from the STORED
+ * `COALESCE(canonical_entity, normalized_entity)`, read from the VIRTUAL
  * generated column `company_key` (same value, same collation), which the
  * `(company_key, status, tier, cwid)` index serves. Migration
  * `coi_gap_candidate_company_key`.
@@ -551,6 +551,8 @@ export function suggestionKeyListSql(keys: readonly Pick<GroupedRow, "cwid" | "c
  * group the GROUP BY counted it in. Each paper is a lookup, not a test
  * against every key: the export's 500-key batches had taken ~0.4 s each on
  * staging, comparing every paper of the batch's scholars with every key.
+ * The `c.cwid IN (...)` repeats what the join implies, as a range hint on `c`,
+ * so the plan cannot fall back to reading every in-scope scholar's rows.
  */
 async function groupsForKeys(
   client: CoiOfficeClient,
@@ -571,7 +573,7 @@ async function groupsForKeys(
     JOIN (${suggestionKeyListSql(keys)}) m
       ON c.cwid = m.cwid COLLATE utf8mb4_unicode_ci
       AND ${COMPANY_KEY_SQL} = m.k COLLATE utf8mb4_unicode_ci
-    ${where}`),
+    ${where} AND c.cwid IN (${Prisma.join(cwids)})`),
   ]);
   const disclosed = new Set(disclosedRows.map((r) => String(r.cwid)));
   const rows = raw.flatMap((r) => {

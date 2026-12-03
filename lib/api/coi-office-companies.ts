@@ -29,7 +29,7 @@
  * Reads that cover every open Medium row (~290k on staging): the page's
  * Medium count in High mode, the aggregate for tier "any", and the aggregate
  * when sorting by Medium papers. They go through the `(company_key, status,
- * tier, cwid)` index (company_key is the stored key, migration
+ * tier, cwid)` index (company_key is the generated key column, migration
  * `coi_gap_candidate_company_key`): the Medium count is the page's key ranges
  * and the aggregate a scan of the index alone, already in key order. The
  * variants/newest read is the page's key ranges too, plus each row's paper.
@@ -401,7 +401,9 @@ function tierOkSql(tier: CoiCompanyParams["tier"]): Prisma.Sql {
  * Every open row (any tier, or the Medium sort) is read index-only through
  * `(company_key, status, tier, cwid)`, already in key order (forced: MySQL
  * would read and sort every row). Not with the newest sort, which needs each
- * row's paper, so the rows themselves.
+ * row's paper, nor with a search, whose HAVING reads each row's names: either
+ * way the rows themselves are read, and through this index that would be one
+ * primary-key lookup per open row in key order, so the plan is left to MySQL.
  */
 export function companyAggregateSql(params: CoiCompanyParams): Prisma.Sql {
   const allTiers = params.tier === "all" || params.sort === "medium";
@@ -429,7 +431,7 @@ export function companyAggregateSql(params: CoiCompanyParams): Prisma.Sql {
       MAX(CASE WHEN ${tierOk} THEN p.year END) AS newestYear`
           : Prisma.empty
       }
-    FROM coi_gap_candidate c ${allTiers && !withNewest ? COMPANY_KEY_INDEX_SQL : Prisma.empty}
+    FROM coi_gap_candidate c ${allTiers && !withNewest && !like ? COMPANY_KEY_INDEX_SQL : Prisma.empty}
     STRAIGHT_JOIN scholar s ON s.cwid = c.cwid
     ${withNewest ? Prisma.sql`LEFT JOIN publication p ON p.pmid = c.pmid` : Prisma.empty}
     WHERE c.status = 'new' AND ${allTiers ? Prisma.empty : Prisma.sql`c.tier = 'High' AND`} ${scholarScopeSql(false)}
