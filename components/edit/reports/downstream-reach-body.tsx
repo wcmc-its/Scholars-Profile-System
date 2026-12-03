@@ -212,7 +212,7 @@ import {
 import { cn, htmlToPlainText } from "@/lib/utils";
 
 /** The headline rate: big, and a link like every count. */
-const BIG = "text-[40px] leading-none font-bold tracking-[-0.02em] tabular-nums";
+const BIG = "text-[30px] leading-[1.2] font-semibold tracking-[-0.025em] tabular-nums";
 const TEST = "downstream-reach";
 
 const noun = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
