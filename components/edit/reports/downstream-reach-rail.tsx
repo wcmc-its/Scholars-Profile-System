@@ -41,7 +41,7 @@ import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-
 import { RailOpenMemory, RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { RailSection, ReportRail } from "@/components/edit/reports/report-ui";
+import { RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   BASIS_LABEL,
@@ -419,7 +419,7 @@ export function DownstreamReachRail({
             </p>
           )}
           {/* Report 9's facets, edge to edge as on its rail. */}
-          <div className="-mx-[18px] -mb-4">
+          <div className={RAIL_GROUP_BODY}>
             {opts.types.length > 0 && (
               <RailSection
               wrapSummary
@@ -539,7 +539,7 @@ export function DownstreamReachRail({
               </p>
             )}
           </fieldset>
-          <div className="-mx-[18px] -mb-4">
+          <div className={RAIL_GROUP_BODY}>
             <RailSection
               wrapSummary
               label="Research area"

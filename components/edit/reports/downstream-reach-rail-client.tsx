@@ -69,7 +69,8 @@ export function RailOpenMemory({ storageKey }: { storageKey: string }) {
 }
 
 /**
- * One panel section: the header is a button (`aria-expanded`) with the
+ * One panel group (People, Papers): a heading over the sections it holds,
+ * which sit indented under it. The header is a button (`aria-expanded`) with the
  * section's name, a dot when it differs from the report's defaults, and a
  * one-line summary of its values. Opening and closing is client-only; the
  * body stays in the form either way. Starts open; with `rememberKey` (and a
@@ -82,11 +83,16 @@ export function RailToggleSection({
   changed,
   wrapSummary = false,
   rememberKey,
+  note,
   children,
   testId,
 }: {
   title: string;
+  /** The group's values in a line, shown while it is closed (open, its
+   *  sections say them). */
   summary: string;
+  /** A line under the title about the whole group. */
+  note?: string;
   /** Differs from the report's defaults: the dot. */
   changed: boolean;
   /** Two lines before the ellipsis, not one (report 27, Paul, 2026-11-30);
@@ -118,7 +124,7 @@ export function RailToggleSection({
         data-testid={testId && `${testId}-toggle`}
       >
         <span className="min-w-0 flex-1">
-          <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-[0.08em] uppercase">
+          <span className="text-foreground flex items-center gap-1.5 text-[15px] font-medium">
             {title}
             {changed && (
               <span
@@ -130,8 +136,9 @@ export function RailToggleSection({
               />
             )}
           </span>
+          {note && <span className="text-muted-foreground mt-0.5 block text-xs">{note}</span>}
           <span
-            className={wrapSummary ? "mt-0.5 line-clamp-2 text-sm" : "mt-0.5 block truncate text-sm"}
+            className={cn(wrapSummary ? "mt-0.5 line-clamp-2 text-sm" : "mt-0.5 truncate text-sm", open ? "hidden" : !wrapSummary && "block")}
             title={summary}
             data-testid={testId && `${testId}-summary`}
           >

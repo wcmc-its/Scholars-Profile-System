@@ -50,28 +50,73 @@ describe("portfolioScopeItems", () => {
     inst: (c: string) => c,
   };
   const now = new Date("2026-11-29T12:00:00Z");
-  const text = (qs: string) => portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now).map((i) => i.text).join(" · ");
+  const text = (qs: string) =>
+    portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now)
+      .map((i) => `${i.group}: ${i.value}`)
+      .join(" · ");
+  const items = (qs: string, locked: "units" | "areas" | null = null) =>
+    portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now, (over) => JSON.stringify(over), locked);
   it("gives a chip only to a filter that narrows, and a remove link to each one that can come off", () => {
-    const items = (qs: string) =>
-      portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now, (over) => JSON.stringify(over));
     // The default years always have a value: a chip, no remove link.
     expect(items("type=full_time_faculty&from=2020&to=2026")).toEqual([
-      { text: "Full-time faculty", title: "Person types: Full-time faculty", removeHref: '{"types":[]}' },
-      { text: "Published 2020 or later", title: "Published: 2020–2026" },
+      { group: "Person type", value: "Full-time faculty", removeHref: '{"types":[]}' },
+      { group: "Published", value: "2020 or later", removeHref: null },
     ]);
     // Narrowed years go back to the default range; every person type has no chip.
-    const narrowed = items("type=any&unit=dept:N1&from=2023&to=2023");
-    expect(narrowed.map((i) => i.removeHref)).toEqual(['{"units":[]}', '{"from":2020,"to":2026}']);
+    expect(items("type=any&unit=dept:N1&from=2023&to=2023")).toEqual([
+      { group: "Org unit", value: "Medicine", removeHref: '{"units":[]}' },
+      { group: "Published", value: "2023", removeHref: '{"from":2020,"to":2026}' },
+    ]);
+    // Every filter set: one chip each, in this order, each with its own remove link.
+    expect(items("unit=dept:N1&unit=dept:N2&type=full_time_faculty&inst=HSS&inst=WCMC&from=2021&to=2023&area=area_a")).toEqual([
+      { group: "Org units", value: "Medicine; Pediatrics", removeHref: '{"units":[]}' },
+      { group: "Person type", value: "Full-time faculty", removeHref: '{"types":[]}' },
+      { group: "Primary institution", value: "HSS; WCMC", removeHref: '{"insts":[]}' },
+      { group: "Published", value: "2021 to 2023", removeHref: '{"from":2020,"to":2026}' },
+      { group: "Research area", value: "Example area", removeHref: '{"areas":[]}' },
+    ]);
+    // Without `href` a chip that can come off still has a link (a string), one that cannot has null.
+    expect(
+      portfolioScopeItems(parsePortfolioParams(new URLSearchParams("type=full_time_faculty&from=2020&to=2026")), labels, now).map((i) => i.removeHref),
+    ).toEqual(["", null]);
+  });
+  it("keeps the chip of the unit or research area a page is about: no remove link on the locked group, the others as before", () => {
+    const qs = "type=full_time_faculty&unit=dept:N1&from=2021&to=2023&area=area_a";
+    const hrefs = (locked: "units" | "areas" | null) => items(qs, locked).map((i) => [i.group, i.removeHref]);
+    expect(hrefs(null)).toEqual([
+      ["Org unit", '{"units":[]}'],
+      ["Person type", '{"types":[]}'],
+      ["Published", '{"from":2020,"to":2026}'],
+      ["Research area", '{"areas":[]}'],
+    ]);
+    // A unit page: its unit stays, the rest come off.
+    expect(hrefs("units")).toEqual([
+      ["Org unit", null],
+      ["Person type", '{"types":[]}'],
+      ["Published", '{"from":2020,"to":2026}'],
+      ["Research area", '{"areas":[]}'],
+    ]);
+    // An area page: its area stays; a unit narrowing its people comes off.
+    expect(hrefs("areas")).toEqual([
+      ["Org unit", '{"units":[]}'],
+      ["Person type", '{"types":[]}'],
+      ["Published", '{"from":2020,"to":2026}'],
+      ["Research area", null],
+    ]);
+    // Locking changes only the link: the chips and their words are the same.
+    expect(items(qs, "units").map((i) => [i.group, i.value])).toEqual(items(qs).map((i) => [i.group, i.value]));
+    // A locked group with no filter set adds no chip.
+    expect(items("type=any&from=2020&to=2026", "units")).toEqual([{ group: "Published", value: "2020 or later", removeHref: null }]);
   });
 
   it("reads as the spec's line", () => {
-    expect(text("type=full_time_faculty&from=2020&to=2026")).toBe("Full-time faculty · Published 2020 or later");
+    expect(text("type=full_time_faculty&from=2020&to=2026")).toBe("Person type: Full-time faculty · Published: 2020 or later");
   });
-  it("names one unit, summarizes several, and states a closed year range", () => {
-    expect(text("type=any&unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · Published 2021 to 2023 · Example area");
-    expect(text("type=any&unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · Published 2023");
+  it("names one unit, lists several in full, and states a closed year range", () => {
+    expect(text("type=any&unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Org unit: Medicine · Published: 2021 to 2023 · Research area: Example area");
+    expect(text("type=any&unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Org units: Medicine; Pediatrics · Published: 2023");
     // No `type` in the URL is full-time faculty, and the line says so.
-    expect(text("unit=dept:N1&from=2021&to=2023")).toBe("Medicine · Full-time faculty · Published 2021 to 2023");
+    expect(text("unit=dept:N1&from=2021&to=2023")).toBe("Org unit: Medicine · Person type: Full-time faculty · Published: 2021 to 2023");
   });
 });
 

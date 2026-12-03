@@ -46,12 +46,11 @@ import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { ArticleCitationList } from "@/components/edit/reports/article-citation-list";
 import { toCitationRow } from "@/components/edit/reports/article-count-body";
 import { SELECT } from "@/components/edit/reports/citation-report-parts";
-import { ScopeLine } from "@/components/edit/reports/downstream-reach-client";
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { RailToggleSection } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { AboutEntries, RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
+import { AboutEntries, FilterChips, RAIL_GROUP_BODY, RailSection, ReportCard, ReportLayout, ReportRail } from "@/components/edit/reports/report-ui";
 import { KeepScroll, PortfolioDownloadMenu, RowWorks, RowWorksPanel, RowWorksToggle, ScholarLookup, ScrollToHash, YearRowsToggle } from "@/components/edit/reports/translational-portfolio-client";
 import {
   STAGE_FILL,
@@ -215,9 +214,9 @@ function Segmented({
 
 function Tile({ label, value, sub }: { label: string; value: React.ReactNode; sub: React.ReactNode }) {
   return (
-    <div className="bg-apollo-surface border-apollo-border flex flex-col gap-1.5 rounded-xl border p-4">
-      <span className="text-muted-foreground text-xs leading-[1.35] font-medium tracking-[0.05em] uppercase">{label}</span>
-      <span className="text-[30px] leading-[1.15] font-semibold tracking-[-0.025em] tabular-nums">{value}</span>
+    <div className="flex min-w-0 flex-col">
+      <span className="text-[30px] leading-[1.2] font-semibold tracking-[-0.025em] tabular-nums">{value}</span>
+      <span className="font-medium">{label}</span>
       <span className="text-muted-foreground text-[13px]">{sub}</span>
     </div>
   );
@@ -397,7 +396,6 @@ export async function renderTranslationalPortfolioReport({
   const defaults = defaultYears();
 
   // The scope line: the filters in plain words (they change in the rail).
-  const scope = portfolioScopeItems(p, { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel }, undefined, href);
   const isDefault =
     p.units.length === 0 && isDefaultPersonTypes(p.types, p.units) && p.insts.length === 0 && p.areas.length === 0 && p.from === defaults.from && p.to === defaults.to;
   // Never the bare URL: that is a first visit, which lands a unit
@@ -428,7 +426,7 @@ export async function renderTranslationalPortfolioReport({
     <ReportRail
       resetHref={isDefault ? null : resetHref}
       resetLabel="Clear all"
-      help="Filters apply automatically. Numbers next to options count active people."
+      help="Filters apply automatically."
       className="print:hidden"
       testId="portfolio-rail"
     >
@@ -448,11 +446,12 @@ export async function renderTranslationalPortfolioReport({
         </div>
         <RailToggleSection
           title="People"
+          note="Counts beside options are active people."
           summary={peopleSummary}
           changed={p.units.length > 0 || !isDefaultPersonTypes(p.types, p.units) || p.insts.length > 0}
           testId="portfolio-section-people"
         >
-          <div className="-mx-[18px] -mb-4">
+          <div className={RAIL_GROUP_BODY}>
             <RailSection label="Person type" summary={p.types.length === 0 ? "Everyone" : summarize(p.types.map(typeLabel))} testId="portfolio-rail-type">
               {/* Says the group was submitted: no person type ticked then means
                   every type, not the full-time faculty default. */}
@@ -503,7 +502,7 @@ export async function renderTranslationalPortfolioReport({
               </select>
             </div>
           </fieldset>
-          <div className="-mx-[18px] -mb-4">
+          <div className={RAIL_GROUP_BODY}>
             <RailSection
               label="Research area"
               summary={p.areas.length === 0 ? "All research areas" : summarize(p.areas.map((a) => areaLabel.get(a) ?? a))}
@@ -878,6 +877,14 @@ export async function renderTranslationalPortfolioReport({
   // The page's own header (spec M): a unit's or a research area's name in place
   // of the report's, with its breadcrumb beside "All reports".
   const st = data.page.state;
+  // The filter chips: the unit or research area a page is about stays on it.
+  const scope = portfolioScopeItems(
+    p,
+    { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel },
+    undefined,
+    href,
+    st.kind === "unit" ? "units" : st.kind === "area" ? "areas" : null,
+  );
   const small = stagedTotal(data.all) < MIN_STABLE_STAGED;
   const crumbSep = (
     <span aria-hidden className="text-muted-foreground">
@@ -1046,26 +1053,20 @@ export async function renderTranslationalPortfolioReport({
               </FiltersSheet>
             </div>
 
-            {/* The page's one stage control (spec J2): pinned while scrolling. */}
             <KeepScroll />
-            <div className="contents">
-              <StageKey
-                selected={p.stages}
-                action={basePath}
-                qsFor={(next) => portfolioQueryString({ ...p, stages: next.filter((k): k is TranslationalStage => k !== "none"), page: 1 })}
-                testId="portfolio-stage-key"
-              />
-            </div>
 
-            {/* The filters in plain words, directly above the headline numbers. */}
-            <ScopeLine items={scope} testId="portfolio-scope-line" />
+            {/* The filters, directly above the headline numbers. */}
+            <FilterChips chips={scope} testId="portfolio-scope-line" />
 
             {/* Summary tiles (spec J3): each figure opens its list in the side panel. */}
             {/* The reach tile carries the most text; a wider column keeps the row short. */}
             <section
               id="portfolio-summary"
               aria-label="Summary"
-              className={cn("grid scroll-mt-36 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3", reach && "lg:grid-cols-[1fr_1fr_1fr_1.6fr]")}
+              className={cn(
+                "bg-apollo-surface border-apollo-border grid scroll-mt-36 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-7 gap-y-5 rounded-xl border px-[26px] py-[22px]",
+                reach && "lg:grid-cols-[1fr_1fr_1fr_1.6fr]",
+              )}
               data-testid="portfolio-tiles"
             >
               {(
@@ -1231,9 +1232,19 @@ export async function renderTranslationalPortfolioReport({
             {/* Stage mix (spec J4): one card, an activity per row, its years under it. */}
             <section id="activity" aria-labelledby="activity-h" className="bg-apollo-surface border-apollo-border flex scroll-mt-36 flex-col gap-3 rounded-xl border px-6 py-5 print:break-inside-avoid" data-testid="portfolio-by-activity">
               <div className="flex flex-col gap-1">
-                <h2 id="activity-h" className={H2}>
-                  Stage mix, {yearsLabel}
-                </h2>
+                {/* The page's one stage control (spec J2), on the card it colours. */}
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <h2 id="activity-h" className={H2}>
+                    Stage mix, {yearsLabel}
+                  </h2>
+                  <StageKey
+                    pinned={false}
+                    selected={p.stages}
+                    action={basePath}
+                    qsFor={(next) => portfolioQueryString({ ...p, stages: next.filter((k): k is TranslationalStage => k !== "none"), page: 1 })}
+                    testId="portfolio-stage-key"
+                  />
+                </div>
                 <span className="text-muted-foreground text-[13px]">
                   Each row is 100% of its own items with a stage. Hover a segment for its count; click it for the list. Open &ldquo;By year&rdquo; to see whether a row is shifting.
                 </span>

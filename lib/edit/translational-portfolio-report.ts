@@ -387,48 +387,39 @@ export function portfolioQueryString(p: PortfolioParams): string {
   return q.toString();
 }
 
-/** One chip above the headline numbers (report 27's `ScopeItem` shape): its
- *  words, every value as the hover title, and the link that removes it. */
-export type PortfolioScopeItem = { text: string; title: string; removeHref?: string };
+/** One chip above the headline numbers (`FilterChip`'s shape): the filter's
+ *  name, its value, and the link that takes it off (null: it stays). */
+export type PortfolioScopeItem = { group: string; value: string; removeHref: string | null };
 
 /**
- * The filter chips: one per filter that narrows the report, "Full-time
- * faculty · Published 2020 or later" (the chip row capitalizes each). No
- * chip for a filter that is not set (all of WCM, every person type, every
- * research area). With `href`, a chip that can be taken off carries the link
- * that does it; the years always have a value, so theirs goes back to the
- * default range and the default range has none. Stages are not here: the
- * stage key shows them.
+ * The filter chips: one per filter that narrows the report ("Person type:
+ * Full-time faculty", "Published: 2020 or later"). No chip for a filter that
+ * is not set (all of WCM, every person type, every research area). A chip
+ * that can be taken off carries the link that does it. One that cannot has
+ * none and shows grey: the default years (they always have a value; narrowed
+ * years go back to the default range) and `locked`, the unit or research
+ * area a page is about. Stages are not here: the stage key shows them.
  */
 export function portfolioScopeItems(
   p: PortfolioParams,
   labels: { units: ReadonlyMap<string, string>; areas: ReadonlyMap<string, string>; type: (t: string) => string; inst: (c: string) => string },
   now = new Date(),
-  href?: (over: Partial<PortfolioParams>) => string,
+  href: (over: Partial<PortfolioParams>) => string = () => "",
+  locked: "units" | "areas" | null = null,
 ): PortfolioScopeItem[] {
-  const several = (v: string[], one: string, many: string) =>
-    v.length === 1 ? v[0] : `${v[0]} and ${v.length - 1} more ${v.length === 2 ? one : many}`;
   const out: PortfolioScopeItem[] = [];
-  const add = (text: string, title: string, over?: Partial<PortfolioParams>) =>
-    out.push({ text, title, ...(href && over ? { removeHref: href(over) } : {}) });
+  const add = (group: string, value: string, over: Partial<PortfolioParams> | null) =>
+    out.push({ group, value, removeHref: over ? href(over) : null });
   if (p.units.length > 0) {
-    const v = p.units.map((u) => labels.units.get(u) ?? u);
-    add(several(v, "org unit", "org units"), `Org units: ${v.join("; ")}`, { units: [] });
+    add(p.units.length === 1 ? "Org unit" : "Org units", p.units.map((u) => labels.units.get(u) ?? u).join("; "), locked === "units" ? null : { units: [] });
   }
-  if (p.types.length > 0) {
-    const v = p.types.map(labels.type);
-    add(v.length === 1 ? v[0] : `${v.length} person types`, `Person types: ${v.join("; ")}`, { types: [] });
-  }
-  if (p.insts.length > 0) {
-    const v = p.insts.map(labels.inst);
-    add(`Primary institution ${several(v, "institution", "institutions")}`, `Primary institution: ${v.join("; ")}`, { insts: [] });
-  }
+  if (p.types.length > 0) add("Person type", p.types.map(labels.type).join("; "), { types: [] });
+  if (p.insts.length > 0) add("Primary institution", p.insts.map(labels.inst).join("; "), { insts: [] });
   const d = defaultYears(now);
   const years = p.from === p.to ? String(p.from) : p.to === d.to ? `${p.from} or later` : `${p.from} to ${p.to}`;
-  add(`Published ${years}`, `Published: ${p.from}–${p.to}`, p.from === d.from && p.to === d.to ? undefined : d);
+  add("Published", years, p.from === d.from && p.to === d.to ? null : d);
   if (p.areas.length > 0) {
-    const v = p.areas.map((a) => labels.areas.get(a) ?? a);
-    add(several(v, "research area", "research areas"), `Research areas: ${v.join("; ")}`, { areas: [] });
+    add(p.areas.length === 1 ? "Research area" : "Research areas", p.areas.map((a) => labels.areas.get(a) ?? a).join("; "), locked === "areas" ? null : { areas: [] });
   }
   return out;
 }
