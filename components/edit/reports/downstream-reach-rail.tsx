@@ -41,7 +41,7 @@ import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-
 import { RailOpenMemory, RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { RailSection, ReportRail } from "@/components/edit/reports/report-ui";
+import { RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   BASIS_LABEL,
@@ -134,7 +134,7 @@ export function reachScopeItems(
   const unit = (u: string) => units.get(u) ?? u;
   if (p.people.length > 0) {
     const v = p.people.map((c) => personLabel(c, people));
-    add(peopleText(v), `People: ${v.join("; ")}`);
+    add(peopleText(v), `People: ${v.join("; ")}`, reachQueryString(p, { people: [] }));
   }
   const pos = reachPos(p.positions);
   if (pos !== "any") add(inline(AUTHOR_POSITION_LABEL[pos]), `Author position: ${AUTHOR_POSITION_LABEL[pos]}`);
@@ -143,15 +143,16 @@ export function reachScopeItems(
     add(
       v.length === 1 ? inline(v[0]) : `${v.length} person types`,
       `Person types: ${v.join("; ")}`,
+      reachQueryString(p, { types: [] }),
     );
   }
   if (p.units.length > 0) {
     const v = p.units.map(unit);
-    add(several(v, ["org unit", "org units"]), `Org units: ${v.join("; ")}`);
+    add(several(v, ["org unit", "org units"]), `Org units: ${v.join("; ")}`, reachQueryString(p, { units: [] }));
   }
   if (p.insts.length > 0) {
     const v = p.insts.map((i) => instLabel(i, units));
-    add(`primary affiliation ${several(v, ["institution", "institutions"])}`, `Primary affiliation: ${v.join("; ")}`);
+    add(`primary affiliation ${several(v, ["institution", "institutions"])}`, `Primary affiliation: ${v.join("; ")}`, reachQueryString(p, { insts: [] }));
   }
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
   if (published) add(`published ${published}`, `Published: ${published}`);
@@ -163,7 +164,7 @@ export function reachScopeItems(
   }
   if (p.areas.length > 0) {
     const v = p.areas.map((a) => areas.get(a) ?? a);
-    add(several(v, ["research area", "research areas"]), `Research areas: ${v.join("; ")}`);
+    add(several(v, ["research area", "research areas"]), `Research areas: ${v.join("; ")}`, reachQueryString(p, { areas: [] }));
   }
   if (p.ctypes.length > 0) {
     const v = REACH_TYPE_ORDER.filter((t) => p.ctypes.includes(t)).map((t) => REACH_TYPE_LABEL[t]);
@@ -418,7 +419,7 @@ export function DownstreamReachRail({
             </p>
           )}
           {/* Report 9's facets, edge to edge as on its rail. */}
-          <div className="-mx-[18px] -mb-4">
+          <div className={RAIL_GROUP_BODY}>
             {opts.types.length > 0 && (
               <RailSection
               wrapSummary
@@ -538,7 +539,7 @@ export function DownstreamReachRail({
               </p>
             )}
           </fieldset>
-          <div className="-mx-[18px] -mb-4">
+          <div className={RAIL_GROUP_BODY}>
             <RailSection
               wrapSummary
               label="Research area"

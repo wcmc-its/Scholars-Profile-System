@@ -158,8 +158,12 @@ export function StageKey({
   action,
   qsFor,
   countNoun = "papers",
+  pinned = true,
   testId = "stage-key",
 }: {
+  /** Pinned under the console bar in its own box (the scholar page); off, it
+   *  sits bare in whatever holds it (report 26's Stage mix card). */
+  pinned?: boolean;
   selected: readonly StageBucket[];
   /** The scholar page's key also lists No stage. */
   withNone?: boolean;
@@ -179,11 +183,11 @@ export function StageKey({
   return (
     // The band behind the bar is the page's own colour and starts at the
     // console bar's lower edge (h-14), so nothing scrolls into view above it.
-    <div className="bg-apollo-page sticky top-14 z-20 -my-2 py-2 print:static">
+    <div className={pinned ? "bg-apollo-page sticky top-14 z-20 -my-2 py-2 print:static" : "print:hidden"}>
     <div
       role="group"
       aria-label="Filter by stage"
-      className="bg-apollo-surface border-apollo-border flex flex-wrap items-center gap-1.5 rounded-[10px] border px-2.5 py-2"
+      className={cn("flex flex-wrap items-center gap-1.5", pinned && "bg-apollo-surface border-apollo-border rounded-[10px] border px-2.5 py-2")}
       data-keep-scroll
       data-testid={testId}
     >

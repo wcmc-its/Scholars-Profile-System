@@ -120,9 +120,19 @@ async function pageWithHeader(searchParams: AdminReportProps["searchParams"] = S
     </>,
   );
 }
-/** Each tile as [label, value, sub]. */
+/** Each tile as [value, label, sub]: the number leads. */
 const tiles = (root: HTMLElement) =>
   [...within(root).getByTestId("portfolio-tiles").children].map((t) => [...t.children].map((x) => x.textContent));
+/** Each filter chip as [its text, its remove link's name or null, its background]. */
+const chips = (root: HTMLElement) =>
+  [...within(root).getByTestId("portfolio-scope-line").querySelectorAll("li")].map((li) => [
+    li.textContent,
+    li.querySelector("a")?.getAttribute("aria-label") ?? null,
+    li.className.split(" ").find((c) => c.startsWith("bg-")),
+  ]);
+/** The filters a chip's remove link leaves on. */
+const removes = (root: HTMLElement, name: string) =>
+  new URLSearchParams(within(within(root).getByTestId("portfolio-scope-line")).getByRole("link", { name }).getAttribute("href")!.split("?")[1]);
 
 beforeEach(() => {
   h.portfolio.mockReset().mockResolvedValue(DATA);
@@ -132,9 +142,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const THREE = [
-  ["Publications", "125", "80% have a stage"],
-  ["Clinical trials", "3", "67% have a stage"],
-  ["Grants", "12", "50% have a stage"],
+  ["125", "Publications", "80% have a stage"],
+  ["3", "Clinical trials", "67% have a stage"],
+  ["12", "Grants", "50% have a stage"],
 ];
 
 describe("report 26's Downstream reach tile", () => {
@@ -142,6 +152,11 @@ describe("report 26's Downstream reach tile", () => {
   it("is not drawn when its loader returns none, and the tiles are the three the page has (no areas tile)", async () => {
     const { container } = await page();
     expect(tiles(container)).toEqual(THREE);
+    // One card holds every tile: the section is the card, a tile has no box of its own.
+    const card = within(container).getByTestId("portfolio-tiles");
+    expect(card.tagName).toBe("SECTION");
+    for (const c of ["bg-apollo-surface", "border-apollo-border", "border", "rounded-xl"]) expect(card.className.split(" "), c).toContain(c);
+    for (const t of card.children) expect(t.className, t.textContent ?? "").not.toMatch(/\bborder\b|rounded|bg-apollo/);
     expect(within(container).queryByTestId("portfolio-reach-cited")).toBeNull();
     expect(container.textContent).not.toContain("cited downstream");
     expect(container.textContent).not.toContain("Areas spanning");
@@ -163,8 +178,8 @@ describe("report 26's Downstream reach tile", () => {
     const all = tiles(container);
     expect(all.slice(0, 3)).toEqual(THREE);
     expect(all[3]).toEqual([
-      "T0 and T1 cited downstream",
       "1,234 of 5,678 (22%)",
+      "T0 and T1 cited downstream",
       "234 cited by guidelines and policy, registered trials or patents · 1,000 by clinical studies onlyOpen in Downstream reach",
     ]);
     // Report 27's split line: each number opens its part there (Paul, 2026-11-30).
@@ -209,9 +224,9 @@ describe("report 26's Downstream reach tile", () => {
       const { container } = await page({ ...SP, stage: "T2" });
       // Each sub-line is the picked stage's share of the items with a stage, not how many have one.
       expect(tiles(container)).toEqual([
-        ["Publications in T2", "20", "20% of publications with a stage"],
-        ["Clinical trials in T2", "1", "50% of clinical trials with a stage"],
-        ["Grants in T2", "2", "33% of grants with a stage"],
+        ["20", "Publications in T2", "20% of publications with a stage"],
+        ["1", "Clinical trials in T2", "50% of clinical trials with a stage"],
+        ["2", "Grants in T2", "33% of grants with a stage"],
       ]);
       fireEvent.click(within(container).getByTestId("portfolio-tile-trials"));
       const panel = within(document.body).getByTestId("bibliometrics-panel");
@@ -235,10 +250,10 @@ describe("report 26's Downstream reach tile", () => {
       grantStages: { all: { T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 12 }, baseline: DATA.grantStages.baseline },
     });
     const { container } = await page();
-    expect(tiles(container)[2]).toEqual(["Grants", "12", "Stages coming"]);
+    expect(tiles(container)[2]).toEqual(["12", "Grants", "Stages coming"]);
     cleanup();
     // Until then the Grants tile does not follow a stage pick: it would count none.
-    expect(tiles((await page({ ...SP, stage: "T2" })).container)[2]).toEqual(["Grants", "12", "Stages coming"]);
+    expect(tiles((await page({ ...SP, stage: "T2" })).container)[2]).toEqual(["12", "Grants", "Stages coming"]);
   });
 
   it("leaves the rest of the page as it was", async () => {
@@ -494,8 +509,22 @@ describe("report 26's primary institution filter", () => {
     h.tile.mockResolvedValue(TILE);
     const { container } = await pageWithHeader({ ...SP, inst: ["HSS", "WCMC"] });
     const line = within(container).getByTestId("portfolio-scope-line");
-    expect(line.textContent).toContain("primary institution Hospital for Special Surgery and 1 more institution");
-    expect(line.querySelector('[title="Primary institution: Hospital for Special Surgery; Weill Cornell Medicine"]')).not.toBeNull();
+    // Every institution by name, none summarized away; each chip here comes off (white).
+    expect(line.tagName).toBe("UL");
+    expect(chips(container)).toEqual([
+      ["Org unit:Department of Examples", "Remove Org unit: Department of Examples", "bg-apollo-surface"],
+      ["Person type:Full-time faculty", "Remove Person type: Full-time faculty", "bg-apollo-surface"],
+      [
+        "Primary institution:Hospital for Special Surgery; Weill Cornell Medicine",
+        "Remove Primary institution: Hospital for Special Surgery; Weill Cornell Medicine",
+        "bg-apollo-surface",
+      ],
+      ["Published:2020 to 2021", "Remove Published: 2020 to 2021", "bg-apollo-surface"],
+    ]);
+    // Its link takes the institutions off and keeps the rest.
+    const off = removes(container, "Remove Primary institution: Hospital for Special Surgery; Weill Cornell Medicine");
+    expect(off.getAll("inst")).toEqual([]);
+    expect([off.getAll("unit"), off.getAll("type"), off.get("from"), off.get("to")]).toEqual([["dept:N1"], ["full_time_faculty"], "2020", "2021"]);
     expect(h.tile.mock.calls[0][0].insts).toEqual(["HSS", "WCMC"]);
   });
 });
@@ -507,9 +536,16 @@ describe("report 26's person type filter", () => {
     const rail = within(container).getByTestId("portfolio-rail-type");
     const box = rail.querySelector<HTMLInputElement>('input[name="type"][value="full_time_faculty"]');
     expect(box?.checked).toBe(true);
-    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      "Department of Examples · full-time faculty · published 2020 to 2021 · all research areas",
-    );
+    expect(chips(container)).toEqual([
+      ["Org unit:Department of Examples", "Remove Org unit: Department of Examples", "bg-apollo-surface"],
+      ["Person type:Full-time faculty", "Remove Person type: Full-time faculty", "bg-apollo-surface"],
+      ["Published:2020 to 2021", "Remove Published: 2020 to 2021", "bg-apollo-surface"],
+    ]);
+    // Taking the person type off is every type, spelled out (a bare URL is full-time faculty again).
+    expect(removes(container, "Remove Person type: Full-time faculty").getAll("type")).toEqual(["any"]);
+    // Narrowed years go back to the default range, not to no years.
+    const years = removes(container, "Remove Published: 2020 to 2021");
+    expect([years.get("from"), years.get("to")]).toEqual(["2020", String(new Date().getUTCFullYear())]);
     expect(h.tile.mock.calls[0][0].types).toEqual(["full_time_faculty"]);
   });
   it("is full-time faculty, ticked, without a type; the form says its group was submitted", async () => {
@@ -519,18 +555,15 @@ describe("report 26's person type filter", () => {
     expect(rail.querySelector<HTMLInputElement>('input[type="checkbox"][name="type"][value="full_time_faculty"]')?.checked).toBe(true);
     // Unticking every box then sends `type=`, which is every type, not the default again.
     expect(rail.querySelector<HTMLInputElement>('input[type="hidden"][name="type"]')?.value).toBe("");
-    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      "Department of Examples · full-time faculty · published 2020 to 2021 · all research areas",
-    );
+    expect(chips(container).map((c) => c[0])).toEqual(["Org unit:Department of Examples", "Person type:Full-time faculty", "Published:2020 to 2021"]);
   });
   it("is everyone, and unticked, on type=any, which every link, the sort form and the download keep", async () => {
     const { container } = await pageWithHeader({ ...SP, type: "any" });
     const rail = within(container).getByTestId("portfolio-rail-type");
     expect(rail.textContent).toContain("Everyone");
     expect(rail.querySelector<HTMLInputElement>('input[type="checkbox"][name="type"]')?.checked).toBe(false);
-    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      "Department of Examples · published 2020 to 2021 · all research areas",
-    );
+    // Every type is no filter: no Person type chip.
+    expect(chips(container).map((c) => c[0])).toEqual(["Org unit:Department of Examples", "Published:2020 to 2021"]);
     // Not the default: Clear all is offered, and goes back to full-time faculty.
     const clear = within(container).getAllByRole("link", { name: "Clear all" })[0].getAttribute("href")!;
     expect(new URLSearchParams(clear.split("?")[1]).getAll("type")).toEqual(["full_time_faculty"]);
@@ -823,8 +856,8 @@ describe("report 26's grant stages", () => {
   it("says only grants with a research area count under an area filter, beside their stage share", async () => {
     const { container } = await page({ ...SP, area: "area_a" });
     expect(tiles(container).slice(1)).toEqual([
-      ["Clinical trials", "3", "67% have a stage. Only trials with a research area"],
-      ["Grants", "12", "50% have a stage. Only grants with a research area"],
+      ["3", "Clinical trials", "67% have a stage. Only trials with a research area"],
+      ["12", "Grants", "50% have a stage. Only grants with a research area"],
     ]);
   });
 });
@@ -837,11 +870,14 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
   it("reads the default scope in plain words, with every definition in About and no How to read this", async () => {
     const { container } = await pageWithHeader({});
     const year = new Date().getUTCFullYear();
-    expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      year === 2020
-        ? "All of WCM · full-time faculty · published 2020 · all research areas"
-        : "All of WCM · full-time faculty · published 2020 or later · all research areas",
-    );
+    // The default years always have a value: their chip stays (grey, no remove link). The person type comes off (white).
+    expect(chips(container)).toEqual([
+      ["Person type:Full-time faculty", "Remove Person type: Full-time faculty", "bg-apollo-surface"],
+      [year === 2020 ? "Published:2020" : "Published:2020 or later", null, "bg-apollo-surface-2"],
+    ]);
+    // Each chip is "Group:" then its value.
+    const first = within(container).getByTestId("portfolio-scope-line").querySelector("li")!;
+    expect([...first.children].slice(0, 2).map((x) => x.textContent)).toEqual(["Person type:", "Full-time faculty"]);
     // The header's definition is one static sentence: no filter, no year.
     const subtitle = within(container).getByTestId("subtitle");
     expect(subtitle.textContent).toBe(
@@ -935,6 +971,32 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
       .map((x) => x.getAttribute("data-testid"))
       .filter((t) => ["portfolio-rail-scholar", "portfolio-section-people", "portfolio-section-papers"].includes(t ?? ""));
     expect(order).toEqual(["portfolio-rail-scholar", "portfolio-section-people", "portfolio-section-papers"]);
+    // The rail's help is one sentence; what the counts mean is said on People, where they are.
+    const railEl = within(container).getAllByTestId("portfolio-rail")[0];
+    expect(railEl.textContent).toContain("Filters apply automatically.");
+    expect(railEl.textContent).not.toContain("Numbers next to options");
+    const people = within(form).getByTestId("portfolio-section-people-toggle");
+    const papers = within(form).getByTestId("portfolio-section-papers-toggle");
+    expect(people.textContent).toContain("Counts beside options are active people.");
+    expect(papers.textContent).not.toContain("Counts beside options");
+    // A group's title is a heading in the rail's own type, not an uppercase eyebrow.
+    for (const t of [people, papers]) {
+      const title = t.querySelector("span > span")!;
+      expect(title.className.split(" ")).toEqual(expect.arrayContaining(["text-foreground", "text-[15px]", "font-medium"]));
+      expect(title.className).not.toMatch(/uppercase|tracking-/);
+    }
+    expect(people.querySelector("span > span")!.textContent).toBe("People");
+    // Open, a group's sections say its values: the summary line is hidden until it is closed.
+    const summary = within(form).getByTestId("portfolio-section-people-summary");
+    expect(people.getAttribute("aria-expanded")).toBe("true");
+    expect(summary.className.split(" ")).toContain("hidden");
+    fireEvent.click(people);
+    expect(people.getAttribute("aria-expanded")).toBe("false");
+    expect(summary.className.split(" ")).not.toContain("hidden");
+    expect(summary.textContent).not.toBe("");
+    // The group's sections are set in from its title, full bleed on the right.
+    expect(within(form).getByTestId("portfolio-rail-type").parentElement!.className).toBe("-mr-[18px] -mb-4 -ml-1.5");
+    expect(within(form).getByTestId("portfolio-rail-area").parentElement!.className).toBe("-mr-[18px] -mb-4 -ml-1.5");
   });
 });
 
@@ -1000,6 +1062,12 @@ describe("report 26's page states (spec M)", () => {
     expect(within(tabs).getByText("Departments").getAttribute("aria-disabled")).toBe("true");
     expect(within(tabs).getByRole("link", { name: "Divisions" }).getAttribute("aria-current")).toBe("page");
     expect(within(c).queryByTestId("portfolio-small-unit")).toBeNull();
+    // The unit the page is about stays on it: its chip is grey with no remove link; the others come off.
+    expect(chips(c)).toEqual([
+      ["Org unit:Department of Examples", null, "bg-apollo-surface-2"],
+      ["Person type:Full-time faculty", "Remove Person type: Full-time faculty", "bg-apollo-surface"],
+      ["Published:2020 to 2021", "Remove Published: 2020 to 2021", "bg-apollo-surface"],
+    ]);
   });
 
   it("gives one research area its header, overlap chips, breadcrumb and Most active in; Research areas is off", async () => {
@@ -1031,6 +1099,12 @@ describe("report 26's page states (spec M)", () => {
     expect(c.textContent).toContain("A publication counts in every department of its WCM authors");
     const tabs = within(c).getByRole("navigation", { name: "Break down by" });
     expect(within(tabs).getByText("Research areas").getAttribute("aria-disabled")).toBe("true");
+    // The area the page is about stays on it.
+    expect(chips(c)).toEqual([
+      ["Person type:Full-time faculty", "Remove Person type: Full-time faculty", "bg-apollo-surface"],
+      ["Published:2020 to 2021", "Remove Published: 2020 to 2021", "bg-apollo-surface"],
+      ["Research area:Example area", null, "bg-apollo-surface-2"],
+    ]);
   });
 
   it("names an institution filter on the pinned row, never All of WCM, and an area within a unit by both", async () => {
@@ -1174,8 +1248,18 @@ describe("report 26's UI review fixes", () => {
   it("labels the stage key as a filter and names a trial's stage with its trial phase", async () => {
     const { container } = await page();
     expect(within(container).getByTestId("portfolio-stage-key").firstElementChild!.textContent).toBe("Filter by stage");
-    // The bar sticks under the console bar inside an opaque band of the page's colour.
-    expect(within(container).getByTestId("portfolio-stage-key").parentElement!.className).toMatch(/bg-apollo-page.*sticky.*top-14/);
+    // The key is in the Stage mix card's header row, beside its heading: not pinned, and no box of its own.
+    const key = within(container).getByTestId("portfolio-stage-key");
+    expect(within(container).getAllByTestId("portfolio-stage-key")).toHaveLength(1);
+    expect(key.parentElement!.className).toBe("print:hidden");
+    expect(key.closest("[class*='sticky']")).toBeNull();
+    expect(key.className).not.toMatch(/\bborder\b|bg-apollo|rounded/);
+    const card = key.closest("section")!;
+    expect(card.getAttribute("data-testid")).toMatch(/^portfolio-by-act/);
+    const row = key.parentElement!.parentElement!;
+    expect(row.firstElementChild).toBe(card.querySelector("h2#activity-h"));
+    expect(row.firstElementChild!.textContent).toMatch(/^Stage mix, /);
+    expect(row.lastElementChild).toBe(key.parentElement);
     expect(within(container).getByTestId("portfolio-tile-trials").closest("[data-testid='portfolio-tiles'] > *")!.textContent).toContain("67% have a stage");
   });
 

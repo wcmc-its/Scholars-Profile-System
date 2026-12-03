@@ -614,6 +614,14 @@ describe("report 9's facets: Person type, units, institution, author position an
       // `block` is emitted after `line-clamp-2` and its display:block beats -webkit-box, so the clamp would do nothing.
       expect(line.className.split(" "), s).not.toContain("block");
       expect(line.className, s).not.toContain("truncate");
+      // Open, the group's sections say its values: the line is hidden until the group is closed.
+      const toggle = view.getByTestId(`downstream-reach-section-${s}-toggle`);
+      expect(toggle.getAttribute("aria-expanded"), s).toBe("true");
+      expect(line.className, s).toBe("mt-0.5 line-clamp-2 text-sm hidden");
+      fireEvent.click(toggle);
+      expect(line.className, s).toBe("mt-0.5 line-clamp-2 text-sm");
+      fireEvent.click(toggle);
+      expect(line.className, s).toBe("mt-0.5 line-clamp-2 text-sm hidden");
     }
     for (const id of ["person-type", "org-unit", "affiliation", "area", "position", "stage"]) {
       const line = view.getByTestId(`downstream-reach-${id}-summary`);
@@ -637,7 +645,42 @@ describe("report 9's facets: Person type, units, institution, author position an
         <span />
       </RailToggleSection>,
     );
-    expect(toggle.getByTestId("r26-summary").className).toBe("mt-0.5 block truncate text-sm");
+    // One line when shown, which is only while the group is closed.
+    expect(toggle.getByTestId("r26-summary").className).toBe("mt-0.5 truncate text-sm hidden");
+    fireEvent.click(toggle.getByTestId("r26-toggle"));
+    expect(toggle.getByTestId("r26-summary").className).toBe("mt-0.5 truncate text-sm block");
+    expect(toggle.getByTestId("r26-summary").textContent).toBe("Anyone");
+  });
+
+  it("a group's title is a heading, not an uppercase eyebrow, with an optional note under it; its sections are set in from the title", () => {
+    const bare = render(
+      <RailToggleSection title="People" summary="Anyone" changed={false} testId="g">
+        <span />
+      </RailToggleSection>,
+    );
+    const title = bare.getByTestId("g-toggle").querySelector("span > span")!;
+    expect(title.textContent).toBe("People");
+    expect(title.className).toBe("text-foreground flex items-center gap-1.5 text-[15px] font-medium");
+    // No note unless one is given: the title, then the summary.
+    expect(title.nextElementSibling).toBe(bare.getByTestId("g-summary"));
+    cleanup();
+    const noted = render(
+      <RailToggleSection title="People" note="Counts beside options are active people." summary="Anyone" changed={false} testId="g">
+        <span />
+      </RailToggleSection>,
+    );
+    const note = noted.getByTestId("g-toggle").querySelector("span > span")!.nextElementSibling!;
+    expect(note.textContent).toBe("Counts beside options are active people.");
+    expect(note.nextElementSibling).toBe(noted.getByTestId("g-summary"));
+    // The note stays when the group is closed; only the summary comes and goes.
+    fireEvent.click(noted.getByTestId("g-toggle"));
+    expect(noted.getByTestId("g-toggle").textContent).toBe("PeopleCounts beside options are active people.Anyone");
+    cleanup();
+    // Report 27's groups have no note, and their sections sit in the same inset wrapper.
+    const view = rail("inst=INST2&unit=dept:N1&stage=any&basis=cy");
+    expect(view.getByTestId("downstream-reach-section-people-toggle").textContent).not.toContain("Counts beside options");
+    expect(view.getByTestId("downstream-reach-person-type").parentElement!.className).toBe("-mr-[18px] -mb-4 -ml-1.5");
+    expect(view.getByTestId("downstream-reach-area").parentElement!.className).toBe("-mr-[18px] -mb-4 -ml-1.5");
   });
 
   it("a section the reader opened stays open after a tick reloads the page, and one they closed stays closed (sessionStorage)", () => {

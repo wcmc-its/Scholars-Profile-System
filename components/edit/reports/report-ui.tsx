@@ -106,6 +106,11 @@ export function RailSection({
   );
 }
 
+/** Around the sections of a rail group (`RailToggleSection`: People, Papers):
+ *  full bleed on the right, set in from the group's title on the left, so
+ *  the sections read as its parts. */
+export const RAIL_GROUP_BODY = "-mr-[18px] -mb-4 -ml-1.5";
+
 export type FilterChip = {
   group: string;
   value: string;
@@ -124,7 +129,11 @@ export function FilterChips({ chips, testId = "report-chips" }: { chips: Readonl
       {chips.map((c) => (
         <li
           key={`${c.group}:${c.value}:${c.mono ?? ""}`}
-          className="bg-apollo-surface-2 border-apollo-border-strong inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-1.5 pl-2.5 text-[13px]"
+          // White: it comes off. Grey: it stays (a default that always has a value, the page's own subject).
+          className={cn(
+            "border-apollo-border-strong inline-flex items-center gap-1.5 rounded-full border py-0.5 pl-2.5 text-[13px]",
+            c.removeHref !== null ? "bg-apollo-surface pr-1.5" : "bg-apollo-surface-2 pr-2.5",
+          )}
         >
           <span className="text-muted-foreground">{c.group}:</span>
           <span>{c.value}</span>
