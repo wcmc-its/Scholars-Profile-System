@@ -39,6 +39,7 @@ import type {
   DataQualityEntry,
   DataQualityFacets,
   DataQualityGapFilter,
+  OrcidFilter,
   OverviewAgeFilter,
   RankFilter,
 } from "@/lib/api/data-quality";
@@ -59,6 +60,10 @@ export type ProfilesRosterProps = {
   overviewAge: OverviewAgeFilter;
   includeStudents: boolean;
   hiddenOnly: boolean;
+  /** `?visibility=visible`: suppressed profiles left out. */
+  visibleOnly?: boolean;
+  /** `?orcid=`: no iD on file, or an iD on file that is not confirmed. */
+  orcid?: OrcidFilter;
   ranks: RankFilter[];
   page: number;
   pageSize: number;
@@ -80,6 +85,8 @@ type FilterState = {
   overviewAge: OverviewAgeFilter;
   includeStudents: boolean;
   hiddenOnly: boolean;
+  visibleOnly: boolean;
+  orcid: OrcidFilter | undefined;
   ranks: RankFilter[];
 };
 
@@ -94,6 +101,8 @@ function filterParams(f: FilterState): URLSearchParams {
   if (f.overviewAge !== "all") p.set("overviewAge", f.overviewAge);
   if (f.includeStudents) p.set("students", "1");
   if (f.hiddenOnly) p.set("visibility", "hidden");
+  else if (f.visibleOnly) p.set("visibility", "visible");
+  if (f.orcid) p.set("orcid", f.orcid);
   return p;
 }
 
@@ -145,6 +154,8 @@ export function ProfilesRoster({
   overviewAge,
   includeStudents,
   hiddenOnly,
+  visibleOnly = false,
+  orcid,
   ranks,
   page,
   pageSize,
@@ -160,6 +171,8 @@ export function ProfilesRoster({
     overviewAge,
     includeStudents,
     hiddenOnly,
+    visibleOnly,
+    orcid,
     ranks,
   };
   const start = total === 0 ? 0 : page * pageSize + 1;
@@ -175,6 +188,8 @@ export function ProfilesRoster({
     overviewAge,
     includeStudents,
     hiddenOnly,
+    visibleOnly,
+    orcid,
     ranks,
   };
   // Rail filters only (search sits above the table); the default "hide students"
@@ -186,7 +201,8 @@ export function ProfilesRoster({
     (gap !== "all" ? 1 : 0) +
     (overviewAge !== "all" ? 1 : 0) +
     (includeStudents ? 1 : 0) +
-    (hiddenOnly ? 1 : 0);
+    (hiddenOnly || visibleOnly ? 1 : 0) +
+    (orcid ? 1 : 0);
   const gapHref = (g: DataQualityGapFilter) => pageHref({ ...filters, gap: g }, 0);
 
   return (
@@ -247,6 +263,7 @@ export function ProfilesRoster({
                   <th className="px-3 py-2">Person type</th>
                   <th className="px-3 py-2 text-center">Overview</th>
                   <th className="px-3 py-2">Overview updated</th>
+                  <th className="px-3 py-2">ORCID iD</th>
                   <th className="px-3 py-2">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -255,7 +272,7 @@ export function ProfilesRoster({
               <tbody className="text-apollo-ink">
                 {entries.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="text-muted-foreground px-3 py-6 text-center">
+                    <td colSpan={6} className="text-muted-foreground px-3 py-6 text-center">
                       No profiles match your search.
                     </td>
                   </tr>
@@ -266,7 +283,8 @@ export function ProfilesRoster({
                         <RosterScholarCell
                           cwid={e.cwid}
                           name={e.name}
-                          editHref={e.editHref}
+                          // From an ORCID filter the row opens where the iD is set.
+                          editHref={orcid ? `${e.editHref}?attr=identifiers-profiles` : e.editHref}
                           hasHeadshot={e.headshot === "present"}
                           headshotCheckedAt={e.headshotCheckedAt}
                           isVisible={e.isVisible}
@@ -278,6 +296,18 @@ export function ProfilesRoster({
                       <td className="px-3 py-2 text-center">{e.hasOverview ? <Yes /> : <Gap />}</td>
                       <td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap">
                         {overviewUpdated(e)}
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap" data-testid={`roster-orcid-${e.cwid}`}>
+                        {e.orcid ? (
+                          <>
+                            <span className="font-mono text-xs">{e.orcid}</span>
+                            <span className="text-muted-foreground block text-xs">
+                              {e.orcidConfirmed ? "Confirmed" : "Not confirmed"}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">None on file</span>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="flex items-center justify-end gap-3">

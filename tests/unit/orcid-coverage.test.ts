@@ -21,9 +21,12 @@ import {
   orcidCoverageFilename,
   orcidCoverageActiveFilters,
   orcidCoverageQuery,
+  orcidCoverageRosterHref,
   orcidTiers,
   orcidVerdict,
   parseOrcidCoverageParams,
+  parseScopedOrcidCoverageParams,
+  unitInScope,
   SUGGEST_MIN_ACCEPTED,
   piNoEra,
   withoutDismissed,
@@ -654,30 +657,31 @@ describe("loadOrcidCoverage", () => {
     expect(r.tiles.overall).toMatchObject({ people: 3, orcid: 2, confirmed: 1, strong: 0, weak: 0 });
   });
 
-  it("a unit selection is resolved by one raw read through personFilterSql; none → no read", async () => {
-    const queryRaw = vi.fn().mockResolvedValue([{ cwid: "f1" }]);
+  it("a unit selection is resolved by one cwid read through the roster's where; none → no read", async () => {
+    // The unit read selects cwid alone; the population read selects the row.
+    const findMany = vi.fn(async (args: { select: Record<string, unknown> }) =>
+      Object.keys(args.select).length === 1
+        ? [{ cwid: "f1" }]
+        : [s("f1", "full_time_faculty", "Dept A", true), s("f6", "full_time_faculty", "Dept C")],
+    );
     const fake = {
-      scholar: {
-        findMany: vi.fn().mockResolvedValue([
-          s("f1", "full_time_faculty", "Dept A", true),
-          s("f6", "full_time_faculty", "Dept C"),
-        ]),
-      },
+      scholar: { findMany },
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
-      $queryRaw: queryRaw,
     };
     const client = fake as unknown as OrcidCoverageClient;
     await loadOrcidCoverage(client, ALL);
-    expect(queryRaw).not.toHaveBeenCalled();
+    expect(findMany).toHaveBeenCalledTimes(1);
 
     const r = await loadOrcidCoverage(client, parseOrcidCoverageParams({ unit: "dept:AB1" }));
-    expect(queryRaw).toHaveBeenCalledTimes(1);
-    const sqlText = JSON.stringify(queryRaw.mock.calls[0]);
-    expect(sqlText).toContain("dept_code");
-    expect(sqlText).toContain("AB1");
+    expect(findMany).toHaveBeenCalledTimes(3);
+    const unitRead = findMany.mock.calls[2][0] as unknown as { where: unknown };
+    // The roster's rule (WCM rows, the unit) over the people counted here.
+    expect(JSON.stringify(unitRead.where)).toContain('"deptCode":{"in":["AB1"]}');
+    expect(JSON.stringify(unitRead.where)).toContain('"campus":"wcm"');
+    expect(JSON.stringify(unitRead.where)).toContain('"status":"active"');
     expect(r.byDept.map((x) => [x.label, x.people])).toEqual([["Dept A", 1]]);
     expect(r.byRole.reduce((n, x) => n + x.people, 0)).toBe(1);
     expect(r.tiles.overall.people).toBe(2);
@@ -964,15 +968,15 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
   });
 
   it("loader: WCM and Ithaca reads are unchanged; all reads both populations plus campus", async () => {
-    const findMany = vi.fn().mockResolvedValue([...WCM, ...ITHACA]);
-    const queryRaw = vi.fn().mockResolvedValue([{ cwid: "f1" }]);
+    const findMany = vi.fn(async (args: { select: Record<string, unknown> }) =>
+      Object.keys(args.select).length === 1 ? [{ cwid: "f1" }] : [...WCM, ...ITHACA],
+    );
     const client = {
       scholar: { findMany },
       grant: { groupBy: vi.fn().mockResolvedValue([]) },
       personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
       orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
       orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
-      $queryRaw: queryRaw,
     } as unknown as OrcidCoverageClient;
     const select = {
       cwid: true,
@@ -996,8 +1000,9 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
       },
       select: { ...select, campus: true },
     });
-    // The unit read stays WCM's (status = active): it can only ever match WCM rows.
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    // The unit read stays WCM's (a department): it can only ever match WCM rows.
+    expect(findMany).toHaveBeenCalledTimes(4);
+    expect(JSON.stringify(findMany.mock.calls[3][0])).toContain('"campus":"wcm"');
     expect(r.campuses!.map((c) => c.total.people)).toEqual([1, 9]);
   });
 });
@@ -1355,5 +1360,159 @@ describe("open authorship rows waiting", () => {
     expect(failed.tiles.overall.people).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+/** Unit mode: a department / division / center / institution admin's view. */
+describe("unit mode", () => {
+  const DEPT_ADMIN = {
+    all: false as const,
+    unitCodes: ["AB1", "AB2"], // department AB1 and its division AB2
+    centerCodes: ["CC1"],
+    institutionCodes: ["II1"],
+  };
+
+  it("unitInScope: only the viewer's own units, by kind; a site-wide scope takes anything", () => {
+    for (const ok of ["dept:AB1", "div:AB2", "center:CC1", "inst:II1"]) {
+      expect(unitInScope(ok, DEPT_ADMIN)).toBe(true);
+    }
+    for (const no of ["dept:ZZ9", "div:ZZ9", "center:AB1", "inst:CC1", "center:ZZ9", "junk", "dept:"]) {
+      expect(unitInScope(no, DEPT_ADMIN)).toBe(false);
+    }
+    expect(unitInScope("dept:ZZ9", { all: true })).toBe(true);
+  });
+
+  it("params are clamped to the viewer's units; a site-wide viewer's parse is untouched", () => {
+    const raw = { unit: ["dept:AB1", "dept:ZZ9", "center:ZZ9"], nih: "ever" };
+    expect(parseScopedOrcidCoverageParams(raw, DEPT_ADMIN).units).toEqual(["dept:AB1"]);
+    // Another unit alone: nothing of it survives, and the view is all their units.
+    expect(parseScopedOrcidCoverageParams({ unit: "dept:ZZ9" }, DEPT_ADMIN).units).toEqual([]);
+    expect(
+      parseScopedOrcidCoverageParams(new URLSearchParams("unit=dept:ZZ9&unit=div:AB2"), DEPT_ADMIN).units,
+    ).toEqual(["div:AB2"]);
+    expect(parseScopedOrcidCoverageParams(raw, { all: true })).toEqual(parseOrcidCoverageParams(raw));
+    expect(parseScopedOrcidCoverageParams({}, { all: true })).toEqual(parseOrcidCoverageParams({}));
+  });
+
+  it("a scoped bare visit counts every person type, and campus is ignored", () => {
+    const bare = parseScopedOrcidCoverageParams({}, DEPT_ADMIN);
+    expect(bare).toMatchObject({ types: [], units: [], nih: "all" });
+    for (const campus of ["ithaca", "all"]) {
+      const p = parseScopedOrcidCoverageParams({ campus, unit: "dept:AB1" }, DEPT_ADMIN);
+      expect(p.campus).toBeUndefined();
+      expect(p.units).toEqual(["dept:AB1"]);
+    }
+    // An explicit person type is still honoured.
+    expect(parseScopedOrcidCoverageParams({ type: "postdoc" }, DEPT_ADMIN).types).toEqual(["postdoc"]);
+  });
+
+  it("the roster link carries the units, every person type and no suppressed profile; none under an NIH filter", () => {
+    expect(orcidCoverageRosterHref({ units: ["dept:AB1", "div:AB2"], nih: "all" }, "missing")).toBe(
+      "/edit/profiles?unit=dept%3AAB1&unit=div%3AAB2&orcid=missing&students=1&visibility=visible",
+    );
+    expect(orcidCoverageRosterHref({ units: [], nih: "all" }, "unconfirmed")).toBe(
+      "/edit/profiles?orcid=unconfirmed&students=1&visibility=visible",
+    );
+    expect(orcidCoverageRosterHref({ units: [], nih: "all" })).toBe(
+      "/edit/profiles?students=1&visibility=visible",
+    );
+    expect(orcidCoverageRosterHref({ units: ["dept:AB1"], nih: "ever" }, "missing")).toBeNull();
+  });
+
+  const reads = (unitCwids: string[], rows: ScholarRow[]) => {
+    const findMany = vi.fn(async (args: { select: Record<string, unknown> }) =>
+      Object.keys(args.select).length === 1 ? unitCwids.map((cwid) => ({ cwid })) : rows,
+    );
+    const client = {
+      scholar: { findMany },
+      grant: { groupBy: vi.fn().mockResolvedValue([]) },
+      personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
+      orcidCandidate: { findMany: vi.fn().mockResolvedValue([cand("f6", "rpm_inferred", 5)]) },
+      orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
+      divisionMembership: { findMany: vi.fn().mockResolvedValue([]) },
+      centerMembership: { findMany: vi.fn().mockResolvedValue([]) },
+      division: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as OrcidCoverageClient;
+    const where = (call: number) =>
+      JSON.stringify((findMany.mock.calls[call][0] as unknown as { where: unknown }).where);
+    return { client, findMany, where };
+  };
+  const WCM_ROWS = [
+    s("f1", "full_time_faculty", "Dept A", true, true),
+    s("f2", "full_time_faculty", "Dept A"),
+    s("f6", "full_time_faculty", "Dept C"),
+    s("p9", "postdoc", "Dept C", true),
+  ];
+
+  it("a scoped viewer never gets a site-wide number: tiles, tables and sources are their people only", async () => {
+    const scope = { all: false as const, unitCodes: ["AB1"], centerCodes: [], institutionCodes: [] };
+    const { client, where } = reads(["f1", "f2"], WCM_ROWS);
+    // No `unit` at all: the scope alone still narrows.
+    const r = await loadOrcidCoverage(client, parseScopedOrcidCoverageParams({}, scope), scope);
+    expect(where(1)).toContain('"deptCode":{"in":["AB1"]}');
+    expect(r.tiles.overall).toMatchObject({ people: 2, orcid: 1, confirmed: 1 });
+    expect(r.tiles.fullTime.people).toBe(2);
+    expect(r.byRole.map((x) => [x.key, x.people])).toEqual([["full_time_faculty", 2]]);
+    expect(r.byDept.map((x) => [x.label, x.people])).toEqual([["Dept A", 2]]);
+    // f6 holds the only candidate, and is not theirs.
+    expect(r.sources.rpmStrong).toBe(0);
+    // The same read site-wide counts everyone.
+    const all = await loadOrcidCoverage(reads([], WCM_ROWS).client, parseOrcidCoverageParams({ nih: "all" }));
+    expect(all.tiles.overall.people).toBe(4);
+    expect(all.sources.rpmStrong).toBe(1);
+  });
+
+  it("an institution admin is scoped to the institution's people", async () => {
+    const scope = { all: false as const, unitCodes: [], centerCodes: [], institutionCodes: ["II1"] };
+    const { client, where } = reads(["p9"], WCM_ROWS);
+    const r = await loadOrcidCoverage(client, parseScopedOrcidCoverageParams({}, scope), scope);
+    expect(where(1)).toContain('"primaryOrgCode":{"in":["II1"]}');
+    expect(r.byRole.map((x) => [x.key, x.people, x.orcid])).toEqual([["postdoc", 1, 1]]);
+    expect(r.tiles.overall.people).toBe(1);
+  });
+
+  it("inst:Cornell counts the Cornell Ithaca rows, in the tables only", async () => {
+    const ithaca = (cwid: string, orcid = false): ScholarRow => ({
+      ...s(cwid, "ithaca_faculty", "Physics", orcid),
+      campus: "ithaca",
+    });
+    const rows = [...WCM_ROWS.map((r) => ({ ...r, campus: "wcm" })), ithaca("if1", true), ithaca("if2")];
+    const { client, findMany, where } = reads(["if1", "if2"], rows);
+    // A grant and an eRA row on an Ithaca id must not count: nothing WCM-only is tracked there.
+    (client.grant.groupBy as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { cwid: "if1", role: "PI", _max: { endDate: new Date("2030-01-01T00:00:00Z") } },
+    ]);
+    (client.personNihProfile.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([{ cwid: "if1" }]);
+    const r = await loadOrcidCoverage(client, parseOrcidCoverageParams({ unit: "inst:Cornell" }));
+    // The population read admits the Ithaca rows (external, never active) and marks them.
+    expect(findMany.mock.calls[0][0]).toMatchObject({
+      where: {
+        deletedAt: null,
+        OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
+      },
+      select: { campus: true },
+    });
+    // The unit read is the roster's Cornell rule.
+    expect(where(1)).toContain('{"campus":"ithaca","primaryOrgCode":"Cornell"}');
+    expect(r.byRole.map((x) => [x.key, x.people, x.orcid, x.nihPeople, x.era])).toEqual([
+      ["ithaca_faculty", 2, 1, 0, 0],
+    ]);
+    expect(r.byDept.map((x) => [x.label, x.people])).toEqual([["Physics", 2]]);
+    // The site-wide tiles stay WCM's.
+    expect(r.tiles.overall.people).toBe(4);
+    // Any other unit leaves the reads as they were.
+    const plain = reads(["f1"], WCM_ROWS);
+    await loadOrcidCoverage(plain.client, parseOrcidCoverageParams({ unit: "inst:II1" }));
+    expect(plain.findMany.mock.calls[0][0]).toMatchObject({ where: { deletedAt: null, status: "active" } });
+    expect(plain.where(1)).toContain('"campus":"wcm"');
+  });
+
+  it("a Cornell University admin's scope reads the Ithaca rows with no unit in the URL", async () => {
+    const scope = { all: false as const, unitCodes: [], centerCodes: [], institutionCodes: ["Cornell"] };
+    const row: ScholarRow = { ...s("if1", "ithaca_student_grad", "Physics", true), campus: "ithaca" };
+    const { client, findMany } = reads(["if1"], [...WCM_ROWS, row]);
+    const r = await loadOrcidCoverage(client, parseScopedOrcidCoverageParams({}, scope), scope);
+    expect(findMany.mock.calls[0][0]).toMatchObject({ select: { campus: true } });
+    expect(r.byRole.map((x) => [x.key, x.people, x.orcid])).toEqual([["ithaca_student_grad", 1, 1]]);
   });
 });

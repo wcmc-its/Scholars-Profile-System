@@ -5,10 +5,14 @@
  * every SciENcv biosketch since May 2026; the department table sorted by
  * "NIH-funded without ORCID" is the outreach list.
  *
- * Standalone console page like `/edit/usage` (org-wide, not a unit-scoped
- * `/edit/reports/N`): same audience (`canViewUsage` — superuser or any
- * `UnitAdmin` grant), auth re-checked on every GET, aggregates only, one CSV
- * of the department table. Filters are one sticky bar of dropdowns
+ * Standalone console page like `/edit/usage`: `canViewUsage`'s audience plus
+ * institution admins, auth re-checked on every GET, aggregates only, one CSV
+ * of the department table. Site-wide for the site-wide roles. A department /
+ * division / center / institution admin gets unit mode
+ * (`loadOrcidCoverageScope`): only their own people, three plain tiles about
+ * them in place of the site-wide ones, the unit filters narrowed to their
+ * units, and each count of people linked to that list in the Profiles roster
+ * (`orcidCoverageRosterHref`), where they can open a person and set the iD. Filters are one sticky bar of dropdowns
  * (`./filter-bar`): NIH funding plus the shared who-filter facets (person type
  * / department-division / centers / institution, `type` + `unit` params,
  * `lib/edit/person-filter.ts`); each change navigates and the server
@@ -39,9 +43,12 @@ import { ConsoleShell } from "@/components/edit/console-shell";
 import { ForbiddenEditPage } from "@/components/edit/forbidden-edit-page";
 import { QueueTerm as Definition } from "@/components/edit/queue-help";
 import { QueueIntro } from "@/components/edit/queue-intro";
+import Link from "next/link";
+
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
-import { canViewDashboard } from "@/lib/edit/dashboard-access";
+import { canViewDashboard, loadOrcidCoverageScope } from "@/lib/edit/dashboard-access";
+import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
@@ -58,9 +65,12 @@ import {
   SUGGEST_MIN_ACCEPTED,
   loadOrcidCoverage,
   orcidCoverageQuery,
-  parseOrcidCoverageParams,
+  orcidCoverageRosterHref,
+  parseScopedOrcidCoverageParams,
   pct,
+  unitInScope,
 } from "@/lib/edit/orcid-coverage";
+import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { unitLabels } from "@/lib/edit/person-filter";
 import { formatRoleCategory } from "@/lib/role-display";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -127,6 +137,112 @@ function Tile({
         </span>
       </div>
     </div>
+  );
+}
+
+/** Unit mode's headline: the people the viewer administers (after the unit and
+ *  NIH filters, every person type), how many have an iD on file, how many
+ *  confirmed it. Each count of people opens that list in the Profiles roster
+ *  when one can equal it (`orcidCoverageRosterHref`). */
+function UnitTiles({
+  c,
+  who,
+  hrefs,
+}: {
+  c: Pick<CoverageCounts, "people" | "orcid" | "confirmed">;
+  /** Whose people these are, as a sentence. */
+  who: string;
+  hrefs: { people: string | null; missing: string | null; unconfirmed: string | null };
+}) {
+  const card = cn(cardClass, "flex flex-col gap-2.5 px-[18px] py-4");
+  const label = "text-muted-foreground text-xs font-medium tracking-[0.1em] uppercase";
+  const big = "text-[32px] leading-none font-semibold tracking-[-0.01em] tabular-nums";
+  const sub = "text-muted-foreground flex flex-col gap-0.5 text-[13px] tabular-nums";
+  const count = (n: number, text: string, href: string | null, testId: string) =>
+    href === null ? (
+      <span data-testid={testId}>
+        <span className="text-foreground font-medium">{n.toLocaleString()}</span> {text}
+      </span>
+    ) : (
+      <Link href={href} className="text-apollo-slate hover:underline" data-testid={testId}>
+        <span className="font-medium">{n.toLocaleString()}</span> {text}
+      </Link>
+    );
+  return (
+    <>
+      <div className={card} data-testid="orcid-coverage-unit-people">
+        <div className={label}>People</div>
+        <span className={big}>{c.people.toLocaleString()}</span>
+        <div className={sub}>
+          <span>{who}</span>
+          {hrefs.people === null ? null : (
+            <Link
+              href={hrefs.people}
+              className="text-apollo-slate hover:underline"
+              data-testid="orcid-coverage-unit-people-link"
+            >
+              Open these people in Profiles
+            </Link>
+          )}
+        </div>
+      </div>
+      <div className={card} data-testid="orcid-coverage-unit-orcid">
+        <div className={label}>With an ORCID iD</div>
+        <span className={big}>{pct(c.orcid, c.people)}</span>
+        <div className={sub}>
+          <span>
+            <span className="text-foreground font-medium">{c.orcid.toLocaleString()}</span> of{" "}
+            {c.people.toLocaleString()} have an iD on file
+          </span>
+          {count(c.people - c.orcid, "without an iD", hrefs.missing, "orcid-coverage-unit-missing")}
+        </div>
+      </div>
+      <div className={card} data-testid="orcid-coverage-unit-confirmed">
+        <div className={label}>Confirmed</div>
+        <span className={big}>{pct(c.confirmed, c.people)}</span>
+        <div className={sub}>
+          <span>
+            <span className="text-foreground font-medium">{c.confirmed.toLocaleString()}</span> of{" "}
+            {c.people.toLocaleString()} confirmed their iD here
+          </span>
+          {count(
+            c.orcid - c.confirmed,
+            "on file, not yet confirmed",
+            hrefs.unconfirmed,
+            "orcid-coverage-unit-unconfirmed",
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The unit facets a scoped viewer may pick from: their own units. A division
+ *  whose department is not theirs stands on its own (its label names the
+ *  department). */
+function scopeFacets(f: DataQualityFacets, scope: DataQualityScope): DataQualityFacets {
+  const mine = (o: { value: string }) => unitInScope(o.value, scope);
+  return {
+    ...f,
+    departments: [
+      ...f.departments.filter(mine).map((d) => ({ ...d, divisions: d.divisions.filter(mine) })),
+      ...f.departments
+        .filter((d) => !mine(d))
+        .flatMap((d) => d.divisions.filter(mine))
+        .map((d) => ({ ...d, divisions: [] })),
+    ],
+    centers: f.centers.filter(mine),
+    institutions: f.institutions.filter(mine),
+  };
+}
+
+/** `unit` values that are educational programs (`STUDENT_PROGRAM_DEPT_NAMES`
+ *  and their divisions): students, grouped by program, never "departments". */
+function programUnitValues(f: DataQualityFacets): Set<string> {
+  return new Set(
+    f.departments
+      .filter((d) => STUDENT_PROGRAM_DEPT_NAMES.has(d.label))
+      .flatMap((d) => [d.value, ...d.divisions.map((v) => v.value)]),
   );
 }
 
@@ -402,11 +518,15 @@ function Body({
   data,
   facets,
   ignoredLegacyDept,
+  unitMode = null,
 }: {
   data: OrcidCoverage;
   /** null = the facet load failed: numbers render, the filter panel does not. */
   facets: DataQualityFacets | null;
   ignoredLegacyDept: boolean;
+  /** Set for a scoped viewer (`facets` are then their own units). `programOnly`:
+   *  everything shown is an educational program, so no department table. */
+  unitMode?: { programOnly: boolean } | null;
 }) {
   const { params, tiles } = data;
   const ithaca = params.campus === "ithaca";
@@ -424,7 +544,16 @@ function Body({
         );
   const RoleLabel = `${roleLabel[0].toUpperCase()}${roleLabel.slice(1)}`;
   const unitText =
-    params.units.length === 0 ? "" : ` in ${orList(params.units.map((u) => units.get(u) ?? u))}`;
+    params.units.length > 0
+      ? ` in ${orList(params.units.map((u) => units.get(u) ?? u))}`
+      : unitMode
+        ? " in your units"
+        : "";
+  // Unit mode's tiles: the person-type rows are disjoint, so they sum to the people shown.
+  const sum = (k: "people" | "orcid" | "confirmed") => data.byRole.reduce((n, r) => n + r[k], 0);
+  const yourUnits = facets
+    ? [...facets.departments, ...facets.centers, ...facets.institutions].map((o) => o.label)
+    : [];
   const nihLabel = params.nih === "all" ? "" : ` · ${NIH_FILTER_LABELS[params.nih]}`;
   // On both campuses the WCM-only filters (unit, NIH) narrow the WCM half only.
   const wcmOnlyNote =
@@ -477,7 +606,25 @@ function Body({
           className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
           data-testid="orcid-coverage-tiles"
         >
-          {ithaca ? <IthacaTiles tiles={tiles} /> : <WcmTiles tiles={tiles} />}
+          {unitMode ? (
+            <UnitTiles
+              c={{ people: sum("people"), orcid: sum("orcid"), confirmed: sum("confirmed") }}
+              who={
+                params.units.length > 0 || yourUnits.length === 0
+                  ? `Every person type${unitText}${nihLabel}.`
+                  : `Every person type in your units${nihLabel}: ${yourUnits.join(", ")}.`
+              }
+              hrefs={{
+                people: orcidCoverageRosterHref(params),
+                missing: orcidCoverageRosterHref(params, "missing"),
+                unconfirmed: orcidCoverageRosterHref(params, "unconfirmed"),
+              }}
+            />
+          ) : ithaca ? (
+            <IthacaTiles tiles={tiles} />
+          ) : (
+            <WcmTiles tiles={tiles} />
+          )}
           {impact ? (
             <WaitingTile
               rows={impact.rows}
@@ -504,6 +651,7 @@ function Body({
           facets={facets}
           initial={params}
           nihOptions={NIH_FILTERS.map((value) => ({ value, label: NIH_FILTER_LABELS[value] }))}
+          {...(unitMode ? { scoped: true } : {})}
         />
       )}
 
@@ -532,6 +680,7 @@ function Body({
         {...(ithaca || both ? { campus: params.campus as "ithaca" | "all" } : {})}
         {...(both ? { campuses: data.campuses } : {})}
         {...(impact ? { waiting: true } : {})}
+        {...(unitMode?.programOnly ? { hideDept: true } : {})}
       />
     </>
   );
@@ -570,11 +719,17 @@ export default async function EditOrcidCoveragePage({
     session.isSuperuser && isSlugRequestEnabled() ? await countPendingSlugRequests(db.read) : null;
   const pendingHonors = isHonorsQueueTabVisible(session) ? await countPendingHonors(db.read) : null;
 
-  const { ignoredLegacyDept, ...params } = parseOrcidCoverageParams(await searchParams);
+  // Site-wide, or the viewer's own units: from the session, never the URL.
+  const scope = await loadOrcidCoverageScope(session);
+  const { ignoredLegacyDept, ...params } = parseScopedOrcidCoverageParams(
+    await searchParams,
+    scope,
+  );
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const [coverageR, facetsR] = await Promise.allSettled([
-    loadOrcidCoverage(db.read, params),
+    // Site-wide: the loader's own default, the call it always was.
+    loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope])),
     loadDataQualityFacets(db.read, { ithacaRoles: true }),
   ]);
   const logFailure = (event: string, err: unknown) =>
@@ -588,7 +743,19 @@ export default async function EditOrcidCoveragePage({
   if (coverageR.status === "rejected") logFailure("orcid_coverage_read_failed", coverageR.reason);
   if (facetsR.status === "rejected") logFailure("orcid_coverage_facets_failed", facetsR.reason);
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
-  const facets = facetsR.status === "fulfilled" ? facetsR.value : null;
+  const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
+  const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
+  // The units on screen: the selection, else every unit the viewer administers.
+  const shownUnits =
+    params.units.length > 0 || !facets
+      ? params.units
+      : [...facets.departments.flatMap((d) => [d, ...d.divisions]), ...facets.centers, ...facets.institutions].map(
+          (o) => o.value,
+        );
+  const programs = allFacets ? programUnitValues(allFacets) : new Set<string>();
+  const unitMode = scope.all
+    ? null
+    : { programOnly: shownUnits.length > 0 && shownUnits.every((u) => programs.has(u)) };
 
   return (
     <ConsoleShell
@@ -624,7 +791,12 @@ export default async function EditOrcidCoveragePage({
             if this persists.
           </p>
         ) : (
-          <Body data={coverage} facets={facets} ignoredLegacyDept={ignoredLegacyDept} />
+          <Body
+            data={coverage}
+            facets={facets}
+            ignoredLegacyDept={ignoredLegacyDept}
+            unitMode={unitMode}
+          />
         )}
       </div>
     </ConsoleShell>

@@ -204,9 +204,18 @@ export type DataQualityEntry = {
   pendingCoiHigh: number;
   pendingCoiMedium: number;
   prominence: number;
+  /** The ORCID iD on file (`scholar.orcid`), or null. Profiles-only. */
+  orcid?: string | null;
+  /** The person confirmed that iD in Scholars (`orcidConfirmedAt`). Profiles-only. */
+  orcidConfirmed?: boolean;
   /** Deep link into the scholar's edit surface (the edit page enforces authz). */
   editHref: string;
 };
+
+/** The Profiles roster's ORCID filter (`?orcid=`): no iD on file, or an iD on
+ *  file that the person has not confirmed. Plain `scholar` columns. */
+export const ORCID_FILTERS = ["missing", "unconfirmed"] as const;
+export type OrcidFilter = (typeof ORCID_FILTERS)[number];
 
 export type DataQualityOptions = {
   /** Resolved viewer scope (`loadDataQualityScope`). */
@@ -231,6 +240,11 @@ export type DataQualityOptions = {
   includeHidden?: boolean;
   /** Only suppressed (not publicly visible) profiles. Profiles-only. */
   hiddenOnly?: boolean;
+  /** Leave suppressed profiles out: the people `/edit/orcid-coverage` counts
+   *  (`COUNTED_STATUS_WHERE`). Profiles-only. */
+  visibleOnly?: boolean;
+  /** ORCID filter (`OrcidFilter`). Profiles-only. */
+  orcid?: OrcidFilter;
   /** Rank multi-select (ORed); see `RANK_WHERE`. Empty = no filter. */
   ranks?: readonly RankFilter[];
   /** Page size (default 50, capped at 200). */
@@ -417,6 +431,23 @@ export async function loadScholarCard(
  * `filterRosterCwids` = hand-added members of the SELECTED divisions (a `div:`
  * filter matches them too, `lib/edit/person-filter.ts`).
  */
+/** The Cornell University institution IS the Cornell Ithaca rows: a request
+ *  about it (the viewer's scope, or an `inst:` filter) admits them, and nothing
+ *  else does. Shared with `/edit/orcid-coverage`, which must read those rows to
+ *  count them. */
+export function asksForIthaca(scope: DataQualityScope, unitValues: readonly string[] = []): boolean {
+  return (
+    (scope.all === false && (scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE)) ||
+    unitValues.includes(`inst:${ITHACA_INSTITUTION_CODE}`)
+  );
+}
+
+/** Not suppressed: an active WCM profile, or a Cornell Ithaca row (always
+ *  `external`). The population `/edit/orcid-coverage` counts. */
+export const COUNTED_STATUS_WHERE: Prisma.ScholarWhereInput = {
+  OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
+};
+
 function buildWhere(
   opts: DataQualityOptions,
   scopeCenterCwids: readonly string[],
@@ -429,14 +460,11 @@ function buildWhere(
   // institution (the viewer's scope, or an `inst:` filter): that institution
   // IS the Cornell Ithaca rows, so they are admitted, and only through it. A
   // superuser's unfiltered roster stays WCM-only.
-  const asksForIthaca =
-    (opts.scope.all === false &&
-      (opts.scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE)) ||
-    (opts.unitValues ?? []).includes(`inst:${ITHACA_INSTITUTION_CODE}`);
-  const where: Prisma.ScholarWhereInput = asksForIthaca
+  const ithaca = asksForIthaca(opts.scope, opts.unitValues);
+  const where: Prisma.ScholarWhereInput = ithaca
     ? { deletedAt: null }
     : { deletedAt: null, campus: "wcm" };
-  if (asksForIthaca) {
+  if (ithaca) {
     and.push({
       OR: [{ campus: "wcm" }, { campus: "ithaca", primaryOrgCode: ITHACA_INSTITUTION_CODE }],
     });
@@ -466,6 +494,13 @@ function buildWhere(
   }
   if (person.unit) and.push(person.unit);
   if (opts.hiddenOnly) where.status = { not: "active" };
+  if (opts.visibleOnly) and.push(COUNTED_STATUS_WHERE);
+  // Plain column predicates, so the DB-paged path counts and pages them.
+  if (opts.orcid === "missing") where.orcid = null;
+  else if (opts.orcid === "unconfirmed") {
+    where.orcid = { not: null };
+    where.orcidConfirmedAt = null;
+  }
   if (opts.ranks && opts.ranks.length > 0) and.push({ OR: opts.ranks.map((r) => RANK_WHERE[r]) });
 
   if (opts.scope.all === false) {
@@ -493,9 +528,9 @@ function buildWhere(
  * `overviewAge`, which need derived per-scholar state): the membership
  * pre-reads `buildWhere` needs, then `buildWhere`. Shared by both paths.
  */
-async function resolveCandidateWhere(
+export async function resolveCandidateWhere(
   opts: DataQualityOptions,
-  client: DataQualityClient,
+  client: Pick<DataQualityClient, "division" | "divisionMembership" | "centerMembership">,
 ): Promise<Prisma.ScholarWhereInput> {
   // Manual DIVISION-roster membership, viewer's granted divisions only. Amendment
   // 4 derives a scholar's editable units as deptCode ∪ divCode ∪ `DivisionMembership`
@@ -674,6 +709,8 @@ type EntryRow = {
   status: string;
   hasHeadshot: boolean | null;
   headshotCheckedAt: Date | null;
+  orcid?: string | null;
+  orcidConfirmedAt?: Date | null;
   department: { name: string } | null;
   division: { name: string } | null;
 };
@@ -706,6 +743,8 @@ function toEntry(s: EntryRow, d: EntryDerived, now: number): DataQualityEntry {
     pendingCoiHigh: d.coiHigh,
     pendingCoiMedium: d.coiMedium,
     prominence: d.prominence,
+    orcid: s.orcid ?? null,
+    orcidConfirmed: Boolean(s.orcid) && s.orcidConfirmedAt != null,
     editHref: `/edit/scholar/${encodeURIComponent(s.cwid)}`,
   };
 }
@@ -741,6 +780,8 @@ const ENTRY_SELECT = {
   overview: true,
   hasHeadshot: true,
   headshotCheckedAt: true,
+  orcid: true,
+  orcidConfirmedAt: true,
   department: { select: { name: true } },
   division: { select: { name: true } },
 } as const;
@@ -1081,6 +1122,8 @@ const PROFILE_CSV_HEADERS = [
   "headshot_checked",
   "has_overview",
   "overview_updated",
+  "orcid",
+  "orcid_confirmed",
 ] as const;
 /** COI-page-only columns. */
 const COI_CSV_HEADERS = ["pending_coi_high", "pending_coi_medium"] as const;
@@ -1126,6 +1169,8 @@ export function buildDataQualityCsv(
           e.headshotCheckedAt?.slice(0, 10) ?? "",
           e.hasOverview ? "yes" : "no",
           overviewUpdatedCell(e),
+          e.orcid ?? "",
+          e.orcid ? (e.orcidConfirmed ? "yes" : "no") : "",
         ]
       : [];
     const coi = opts.includeCoi ? [e.pendingCoiHigh, e.pendingCoiMedium] : [];
@@ -1168,6 +1213,10 @@ export type ParsedDataQualityParams = {
   includeStudents: boolean;
   /** Profiles roster: `?visibility=hidden` lists only suppressed profiles. */
   hiddenOnly: boolean;
+  /** Profiles roster: `?visibility=visible` leaves suppressed profiles out. */
+  visibleOnly: boolean;
+  /** Profiles roster: `?orcid=missing|unconfirmed`; anything else = no filter. */
+  orcid?: OrcidFilter;
   ranks: RankFilter[];
   page: number;
 };
@@ -1202,6 +1251,8 @@ export function parseDataQualityParams(
     includeHidden: !(hidden === "0" || hidden === "false"),
     includeStudents: first("students") === "1",
     hiddenOnly: first("visibility") === "hidden",
+    visibleOnly: first("visibility") === "visible",
+    orcid: ORCID_FILTERS.find((o) => o === first("orcid")),
     ranks: RANK_FILTERS.filter((r) => valuesOf("rank").includes(r)),
     page: Math.max(Number.parseInt(first("page") ?? "0", 10) || 0, 0),
   };

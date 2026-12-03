@@ -159,6 +159,7 @@ export default async function EditInstitutionPage({
       // A comms steward or content editor with no grant edits at curator parity.
       actorRole={session.isSuperuser ? "superuser" : role === "none" ? "curator" : role}
       orgUnitsNavVisible={consoleTabs.units}
+      orcidCoverageVisible={consoleTabs.orcidCoverage}
     />
   );
 }

@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   mockGetEditSession: vi.fn(),
   mockCanViewUsage: vi.fn(),
   mockLoad: vi.fn(),
+  mockScope: vi.fn(),
   mockFacets: vi.fn(),
   mockReplace: vi.fn(),
   mockRedirect: vi.fn((url: string) => {
@@ -23,6 +24,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.mockGetEditSession }));
 vi.mock("@/lib/edit/usage-access", () => ({ canViewUsage: h.mockCanViewUsage }));
+vi.mock("@/lib/edit/dashboard-access", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/edit/dashboard-access")>()),
+  loadOrcidCoverageScope: h.mockScope,
+}));
 vi.mock("@/lib/edit/orcid-coverage", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/orcid-coverage")>()),
   loadOrcidCoverage: h.mockLoad,
@@ -80,6 +85,7 @@ beforeEach(() => {
   h.mockFacets.mockResolvedValue(FACETS);
   h.mockGetEditSession.mockResolvedValue(ADMIN);
   h.mockCanViewUsage.mockResolvedValue(true);
+  h.mockScope.mockResolvedValue({ all: true });
   h.mockLoad.mockImplementation(
     async (_db: unknown, params: ReturnType<typeof parseOrcidCoverageParams>) =>
       buildOrcidCoverage(
@@ -869,5 +875,111 @@ describe("/edit/orcid-coverage — open authorship rows waiting", () => {
     expect(
       within(getByTestId("orcid-coverage-page")).getByTestId("orcid-coverage-waiting").textContent,
     ).toContain("Every person type in Dept A · No NIH award on file.");
+  });
+});
+
+describe("/edit/orcid-coverage — unit mode", () => {
+  const CURATOR = { cwid: "cur001", isSuperuser: false, isCommsSteward: false };
+  // Department AA1 (so its division AA2 too) and center CC1; not institution II1.
+  const SCOPE = { all: false, unitCodes: ["AA1", "AA2"], centerCodes: ["CC1"], institutionCodes: [] };
+  beforeEach(() => {
+    h.mockGetEditSession.mockResolvedValue(CURATOR);
+    h.mockScope.mockResolvedValue(SCOPE);
+  });
+
+  it("the loader gets the scope; another unit in the URL is dropped; a bare visit is every person type", async () => {
+    render(await EditOrcidCoveragePage({ searchParams: sp({ unit: "inst:II1", campus: "all" }) }));
+    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: [], nih: "all" }, SCOPE);
+    render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: [], nih: "all" }, SCOPE);
+    render(await EditOrcidCoveragePage({ searchParams: sp({ unit: "div:AA2", nih: "all" }) }));
+    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: ["div:AA2"], nih: "all" }, SCOPE);
+  });
+
+  it("three plain tiles about their people, each count linked to its list in Profiles; no site-wide tile", async () => {
+    const { getByTestId } = render(
+      await EditOrcidCoveragePage({ searchParams: sp({ unit: "dept:AA1", nih: "all" }) }),
+    );
+    const page = within(getByTestId("orcid-coverage-page"));
+    const tiles = page.getByTestId("orcid-coverage-tiles").textContent ?? "";
+    expect(tiles).not.toMatch(/Full-time faculty|All active people|NIH-funded/);
+    expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain("People4");
+    expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain(
+      "Every person type in Dept A.",
+    );
+    expect(page.getByTestId("orcid-coverage-unit-orcid").textContent).toContain("2 of 4 have an iD on file");
+    expect(page.getByTestId("orcid-coverage-unit-confirmed").textContent).toContain("1 of 4 confirmed");
+    const list = "unit=dept%3AAA1";
+    const tail = "students=1&visibility=visible";
+    const missing = page.getByTestId("orcid-coverage-unit-missing");
+    expect(missing.textContent).toBe("2 without an iD");
+    expect(missing.getAttribute("href")).toBe(`/edit/profiles?${list}&orcid=missing&${tail}`);
+    const unconfirmed = page.getByTestId("orcid-coverage-unit-unconfirmed");
+    expect(unconfirmed.textContent).toBe("1 on file, not yet confirmed");
+    expect(unconfirmed.getAttribute("href")).toBe(`/edit/profiles?${list}&orcid=unconfirmed&${tail}`);
+    expect(page.getByTestId("orcid-coverage-unit-people-link").getAttribute("href")).toBe(
+      `/edit/profiles?${list}&${tail}`,
+    );
+  });
+
+  it("no unit selected: all their units, named; the links fall back to the roster's own scope", async () => {
+    const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    const page = within(getByTestId("orcid-coverage-page"));
+    expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain(
+      "Every person type in your units: Dept A, Center Q.",
+    );
+    expect(page.getByTestId("orcid-coverage-unit-missing").getAttribute("href")).toBe(
+      "/edit/profiles?orcid=missing&students=1&visibility=visible",
+    );
+  });
+
+  it("under an NIH filter the counts are plain text: the roster cannot list that population", async () => {
+    const { getByTestId } = render(
+      await EditOrcidCoveragePage({ searchParams: sp({ nih: "ever" }) }),
+    );
+    const missing = within(getByTestId("orcid-coverage-page")).getByTestId("orcid-coverage-unit-missing");
+    expect(missing.tagName).toBe("SPAN");
+    expect(missing.textContent).toBe("1 without an iD");
+  });
+
+  it("the filter bar offers only their units and no campus choice", async () => {
+    const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    const bar = within(getByTestId("orcid-coverage-filters"));
+    expect(bar.queryByTestId("orcid-coverage-filter-campus")).toBeNull();
+    expect(bar.getByTestId("orcid-coverage-filter-nih")).toBeTruthy();
+    fireEvent.click(bar.getByTestId("orcid-coverage-filter-dept"));
+    expect(document.body.textContent).toContain("Div X (Dept A)");
+    fireEvent.click(bar.getByTestId("orcid-coverage-filter-inst"));
+    expect(document.body.textContent).not.toContain("Inst Z");
+  });
+
+  it("an educational program is not shown as a department: no department table", async () => {
+    h.mockFacets.mockResolvedValue({
+      ...FACETS,
+      departments: [
+        {
+          value: "dept:GS1",
+          label: "Graduate School",
+          count: 5,
+          divisions: [{ value: "div:GS2", label: "Program P (Graduate School)", count: 5 }],
+        },
+        ...FACETS.departments,
+      ],
+    });
+    // A curator of one program (a division of the Graduate School).
+    h.mockScope.mockResolvedValue({ all: false, unitCodes: ["GS2"], centerCodes: [], institutionCodes: [] });
+    const program = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    const page = within(program.getByTestId("orcid-coverage-page"));
+    expect(page.queryByTestId("orcid-coverage-by-dept-section")).toBeNull();
+    expect(page.getByTestId("orcid-coverage-by-role")).toBeTruthy();
+    expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain(
+      "Every person type in your units: Program P (Graduate School).",
+    );
+    expect(page.getByTestId("orcid-coverage-tiles").textContent).not.toMatch(/faculty|department/i);
+    program.unmount();
+    // A department admin keeps the department table.
+    h.mockScope.mockResolvedValue(SCOPE);
+    const dept = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    expect(dept.getByTestId("orcid-coverage-by-dept-section")).toBeTruthy();
   });
 });

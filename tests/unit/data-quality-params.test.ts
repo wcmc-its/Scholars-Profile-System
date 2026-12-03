@@ -36,8 +36,24 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
       includeHidden: false,
       includeStudents: false,
       hiddenOnly: false,
+      visibleOnly: false,
       ranks: [],
       page: 2,
+    });
+  });
+
+  it("orcid: missing / unconfirmed, anything else no filter; visibility: hidden or visible", () => {
+    expect(parseDataQualityParams({ orcid: "missing" }).orcid).toBe("missing");
+    expect(parseDataQualityParams(new URLSearchParams("orcid=unconfirmed")).orcid).toBe("unconfirmed");
+    expect(parseDataQualityParams({ orcid: "confirmed" }).orcid).toBeUndefined();
+    expect(parseDataQualityParams({}).orcid).toBeUndefined();
+    expect(parseDataQualityParams({ visibility: "visible" })).toMatchObject({
+      visibleOnly: true,
+      hiddenOnly: false,
+    });
+    expect(parseDataQualityParams({ visibility: "hidden" })).toMatchObject({
+      visibleOnly: false,
+      hiddenOnly: true,
     });
   });
 

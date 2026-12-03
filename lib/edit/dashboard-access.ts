@@ -23,7 +23,12 @@ import { isCoiOfficeItemLevelEnabled } from "@/lib/auth/coi-office";
 import type { EditSession } from "@/lib/auth/superuser";
 import { registryAdmitsDashboard } from "@/lib/auth/functional-role-authz";
 import { db } from "@/lib/db";
-import { isDataQualityDashboardEnabled, loadDataQualityScope } from "@/lib/edit/data-quality";
+import {
+  type DataQualityScope,
+  isDataQualityDashboardEnabled,
+  isEmptyScope,
+  loadDataQualityScope,
+} from "@/lib/edit/data-quality";
 import { isDataSharingDashboardEnabled } from "@/lib/edit/data-sharing-dashboard";
 import { UNGRANTABLE_DASHBOARDS, type Dashboard } from "@/lib/edit/functional-roles";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
@@ -88,6 +93,8 @@ export async function adminsScopedUnit(
  * Who sees each dashboard without a grant. `viewerCanViewUsage` is the
  * already-resolved `canViewUsage` verdict and `viewerAdminsScopedUnit` the
  * already-resolved {@link adminsScopedUnit} one (each needs a DB read).
+ * `viewerAdminsInstitution`: holds an institution grant, which opens ORCID
+ * coverage (scoped to that institution) and nothing else here.
  *
  * COI is public data (decision 2026-10-01), so observers and content editors
  * see it like every other dashboard; its page is read-only. The `coi_office`
@@ -98,6 +105,7 @@ export function dashboardBirthright(
   d: Dashboard,
   viewerCanViewUsage: boolean,
   viewerAdminsScopedUnit = false,
+  viewerAdminsInstitution = false,
 ): boolean {
   switch (d) {
     case "coi":
@@ -108,8 +116,9 @@ export function dashboardBirthright(
         s.isCoiOffice === true
       );
     case "usage":
-    case "orcid-coverage":
       return viewerCanViewUsage;
+    case "orcid-coverage":
+      return viewerCanViewUsage || viewerAdminsInstitution;
     case "etl-status":
       return s.isSuperuser;
     case "activity":
@@ -176,13 +185,20 @@ export function dashboardVisible(
   g: {
     viewerCanViewUsage: boolean;
     viewerAdminsScopedUnit: boolean;
+    viewerAdminsInstitution?: boolean;
     dashboards: ReadonlySet<Dashboard>;
   },
 ): boolean {
   return (
     isDashboardFlagOn(d) &&
     !dashboardBlocked(s, d) &&
-    (dashboardBirthright(s, d, g.viewerCanViewUsage, g.viewerAdminsScopedUnit) ||
+    (dashboardBirthright(
+      s,
+      d,
+      g.viewerCanViewUsage,
+      g.viewerAdminsScopedUnit,
+      g.viewerAdminsInstitution,
+    ) ||
       (!UNGRANTABLE_DASHBOARDS.has(d) && g.dashboards.has(d)))
   );
 }
@@ -190,7 +206,10 @@ export function dashboardVisible(
 /** The page / route form: resolves the reads it needs. */
 export async function canViewDashboard(s: DashboardViewer, d: Dashboard): Promise<boolean> {
   if (!isDashboardFlagOn(d) || dashboardBlocked(s, d)) return false;
-  const usage = d === "usage" || d === "orcid-coverage" ? await canViewUsage(s, db.read) : false;
+  const usage =
+    d === "usage" || d === "orcid-coverage"
+      ? await canViewUsage(s, db.read, { institution: d === "orcid-coverage" })
+      : false;
   const scoped =
     d === "activity" && !s.isSuperuser ? await adminsScopedUnit(s.cwid, db.read) : false;
   if (dashboardBirthright(s, d, usage, scoped)) return true;
@@ -254,6 +273,30 @@ export async function loadDashboardScope(
     unitNames: [...granted.departments, ...granted.divisions, ...granted.centers].map((u) => u.name),
     memberCwids: memberCwids ?? [],
   };
+}
+
+/**
+ * What a viewer who passed the ORCID coverage gate sees. Site-wide (`all`), as
+ * before: a superuser, an observer, a content editor, a comms steward, an ad
+ * hoc `dash:` grantee, and a core-only admin (a core has no people to scope
+ * to). Anyone else is there as a department / division / center / institution
+ * admin (owner or curator) and sees those units' people only: the scope the
+ * Profiles roster gives them (`loadDataQualityScope`), so a count on that page
+ * and its list in Profiles are about the same people. Resolved from the
+ * session, never from a request parameter.
+ */
+export async function loadOrcidCoverageScope(s: EditSession): Promise<DataQualityScope> {
+  if (
+    s.isSuperuser ||
+    s.isCommsSteward ||
+    s.isObserver === true ||
+    s.isContentEditor === true ||
+    (await registryAdmitsDashboard(s.cwid, "orcid-coverage"))
+  ) {
+    return { all: true };
+  }
+  const scope = await loadDataQualityScope(s, db.read);
+  return isEmptyScope(scope) ? { all: true } : scope;
 }
 
 /**

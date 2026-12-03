@@ -26,6 +26,8 @@ export type InstitutionEditSectionsProps = {
   actorRole: UnitActorRole;
   /** Whether "Org units" links back to `/edit/units`. */
   orgUnitsNavVisible: boolean;
+  /** Whether the viewer may open `/edit/orcid-coverage`: links to it. */
+  orcidCoverageVisible?: boolean;
 };
 
 export function InstitutionEditSections({
@@ -37,6 +39,7 @@ export function InstitutionEditSections({
   actorCwid,
   actorRole,
   orgUnitsNavVisible,
+  orcidCoverageVisible = false,
 }: InstitutionEditSectionsProps) {
   const profilesHref = `/edit/profiles?unit=${encodeURIComponent(`inst:${code}`)}`;
   const sections: UnitEditSection[] = [
@@ -60,6 +63,17 @@ export function InstitutionEditSections({
             {scholarCount === 1 ? "scholar" : "scholars"} in Profiles
             <ArrowRight className="size-3.5" aria-hidden />
           </Link>
+          {orcidCoverageVisible && (
+            <Link
+              href={`/edit/orcid-coverage?unit=${encodeURIComponent(`inst:${code}`)}&nih=all`}
+              prefetch={false}
+              className="text-apollo-slate inline-flex items-center gap-1 text-sm font-medium"
+              data-testid="institution-orcid-coverage-link"
+            >
+              ORCID coverage for these scholars
+              <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
+          )}
         </section>
       ),
     },

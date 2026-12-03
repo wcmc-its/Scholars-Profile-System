@@ -10,10 +10,15 @@ const h = vi.hoisted(() => ({
   canView: vi.fn(),
   facets: vi.fn(),
   load: vi.fn(),
+  scope: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
 vi.mock("@/lib/edit/usage-access", () => ({ canViewUsage: h.canView }));
+vi.mock("@/lib/edit/dashboard-access", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/edit/dashboard-access")>()),
+  loadOrcidCoverageScope: h.scope,
+}));
 vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: h.facets }));
 vi.mock("@/lib/db", () => ({ db: { read: {} } }));
 vi.mock("@/lib/edit/orcid-coverage", async (importActual) => ({
@@ -31,6 +36,7 @@ beforeEach(() => {
   h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: true });
   h.canView.mockResolvedValue(true);
   h.load.mockResolvedValue({ byDept: [] });
+  h.scope.mockResolvedValue({ all: true });
 });
 
 describe("GET /edit/orcid-coverage/export — unit labels", () => {
@@ -101,5 +107,34 @@ describe("GET /edit/orcid-coverage/export — unit labels", () => {
     const res = await GET(req(""));
     expect(res.status).toBe(200);
     expect(h.facets).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /edit/orcid-coverage/export — unit mode", () => {
+  it("a unit admin's download is scoped like the page: clamped units, the scope to the loader, and it says so", async () => {
+    const scope = { all: false, unitCodes: ["N1234"], centerCodes: [], institutionCodes: [] };
+    h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: false });
+    h.scope.mockResolvedValue(scope);
+    h.facets.mockRejectedValue(new Error("unused"));
+    const res = await GET(req("?unit=dept:N1234&unit=dept:N9999&campus=all"));
+    expect(res.status).toBe(200);
+    expect(h.load).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ units: ["dept:N1234"], types: [], nih: "all" }),
+      scope,
+    );
+    expect(h.load.mock.calls[0][1].campus).toBeUndefined();
+    const text = await res.text();
+    expect(text).toContain("Scope,Only the units you administer");
+    expect(text).not.toContain("N9999");
+    // With no unit in the URL the scope still reaches the loader.
+    await GET(req(""));
+    expect(h.load).toHaveBeenLastCalledWith({}, expect.objectContaining({ units: [] }), scope);
+  });
+
+  it("a site-wide viewer's call and CSV are what they were", async () => {
+    const res = await GET(req("?unit=dept:N9999"));
+    expect(h.load.mock.calls[0]).toHaveLength(2);
+    expect(await res.text()).not.toContain("Scope,");
   });
 });

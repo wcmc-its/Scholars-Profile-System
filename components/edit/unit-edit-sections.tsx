@@ -59,6 +59,7 @@ export function UnitEditSections({
   contentEditor = false,
   previewHref,
   reportsHref,
+  orcidCoverageHref,
   programRosterHref,
   sections,
   initialSection,
@@ -83,6 +84,8 @@ export function UnitEditSections({
   contentEditor?: boolean;
   previewHref?: string;
   reportsHref?: string;
+  /** `/edit/orcid-coverage` for this unit's people, for a viewer who may open it. */
+  orcidCoverageHref?: string;
   /** The internal program roster, for a viewer who may open it. */
   programRosterHref?: string;
   sections: ReadonlyArray<UnitEditSection>;
@@ -161,7 +164,7 @@ export function UnitEditSections({
               Changes are logged against your account.
             </p>
           </div>
-          {(reportsHref || previewHref || programRosterHref) && (
+          {(reportsHref || previewHref || programRosterHref || orcidCoverageHref) && (
             <div className="flex flex-wrap items-center gap-2">
               {programRosterHref && (
                 <Button asChild variant="ghost" size="sm" className="text-apollo-slate">
@@ -175,6 +178,14 @@ export function UnitEditSections({
                 <Button asChild variant="ghost" size="sm" className="text-apollo-slate">
                   <Link href={reportsHref} data-testid="edit-reports-link">
                     View reports
+                    <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                </Button>
+              )}
+              {orcidCoverageHref && (
+                <Button asChild variant="ghost" size="sm" className="text-apollo-slate">
+                  <Link href={orcidCoverageHref} prefetch={false} data-testid="edit-orcid-coverage-link">
+                    ORCID coverage
                     <ArrowRight className="size-4" aria-hidden />
                   </Link>
                 </Button>

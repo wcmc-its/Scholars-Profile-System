@@ -1,0 +1,118 @@
+/**
+ * Who sees `/edit/orcid-coverage` site-wide and who sees only their own units
+ * (`loadOrcidCoverageScope`), and the gate that now admits institution admins
+ * to that page alone (`canViewDashboard`). Synthetic ids only.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Grant = { cwid: string; entityType: string; entityId: string };
+
+const h = vi.hoisted(() => ({ grants: [] as Grant[], registry: vi.fn() }));
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    read: {
+      unitAdmin: {
+        findFirst: async ({ where }: { where: { cwid: string; entityType: { in: string[] } } }) =>
+          h.grants.find((g) => g.cwid === where.cwid && where.entityType.in.includes(g.entityType)) ??
+          null,
+        findMany: async ({ where }: { where: { cwid: string } }) =>
+          h.grants.filter((g) => g.cwid === where.cwid),
+      },
+      // Department N1000 has one division, N1001.
+      division: {
+        findMany: async ({ where }: { where: { deptCode: { in: string[] } } }) =>
+          where.deptCode.in.includes("N1000") ? [{ code: "N1001" }] : [],
+      },
+    },
+    write: {},
+  },
+}));
+vi.mock("@/lib/auth/functional-role-authz", () => ({ registryAdmitsDashboard: h.registry }));
+
+import {
+  canViewDashboard,
+  dashboardVisible,
+  loadOrcidCoverageScope,
+} from "@/lib/edit/dashboard-access";
+import type { EditSession } from "@/lib/auth/superuser";
+
+const session = (over: Partial<EditSession> = {}) =>
+  ({ cwid: "abc1234", isSuperuser: false, isCommsSteward: false, ...over }) as EditSession;
+const grant = (entityType: string, entityId: string): Grant => ({ cwid: "abc1234", entityType, entityId });
+
+beforeEach(() => {
+  h.grants = [];
+  h.registry.mockReset().mockResolvedValue(false);
+});
+
+describe("loadOrcidCoverageScope", () => {
+  it("site-wide roles keep the whole page, whatever units they also administer", async () => {
+    h.grants = [grant("department", "N1000")];
+    for (const role of [
+      { isSuperuser: true },
+      { isCommsSteward: true },
+      { isObserver: true },
+      { isContentEditor: true },
+    ]) {
+      expect(await loadOrcidCoverageScope(session(role))).toEqual({ all: true });
+    }
+    h.registry.mockResolvedValue(true); // an ad hoc `dash:orcid-coverage` grant
+    expect(await loadOrcidCoverageScope(session())).toEqual({ all: true });
+    expect(h.registry).toHaveBeenCalledWith("abc1234", "orcid-coverage");
+  });
+
+  it("a department admin is scoped to the department and its divisions", async () => {
+    h.grants = [grant("department", "N1000")];
+    expect(await loadOrcidCoverageScope(session())).toEqual({
+      all: false,
+      unitCodes: ["N1000", "N1001"],
+      centerCodes: [],
+      institutionCodes: [],
+    });
+  });
+
+  it("division, center and institution admins are scoped to exactly those", async () => {
+    h.grants = [grant("division", "N2001"), grant("center", "C1"), grant("institution", "HMC")];
+    expect(await loadOrcidCoverageScope(session())).toEqual({
+      all: false,
+      unitCodes: ["N2001"],
+      centerCodes: ["C1"],
+      institutionCodes: ["HMC"],
+    });
+  });
+
+  it("a core-only admin has no people to scope to and keeps the site-wide page; a core beside a unit does not widen it", async () => {
+    h.grants = [grant("core", "7")];
+    expect(await loadOrcidCoverageScope(session())).toEqual({ all: true });
+    h.grants = [grant("core", "7"), grant("center", "C1")];
+    expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false, centerCodes: ["C1"] });
+  });
+});
+
+describe("canViewDashboard — institution admins", () => {
+  it("an institution grant opens ORCID coverage, and still not Usage", async () => {
+    h.grants = [grant("institution", "HMC")];
+    expect(await canViewDashboard(session(), "orcid-coverage")).toBe(true);
+    expect(await canViewDashboard(session(), "usage")).toBe(false);
+  });
+
+  it("the tab predicate agrees: the ORCID coverage tab shows for an institution admin, Usage does not", () => {
+    const g = {
+      viewerCanViewUsage: false,
+      viewerAdminsScopedUnit: false,
+      viewerAdminsInstitution: true,
+      dashboards: new Set<never>(),
+    };
+    expect(dashboardVisible(session(), "orcid-coverage", g)).toBe(true);
+    expect(dashboardVisible(session(), "usage", g)).toBe(false);
+    expect(dashboardVisible(session(), "orcid-coverage", { ...g, viewerAdminsInstitution: false })).toBe(false);
+  });
+
+  it("no grant opens neither; a department grant opens both", async () => {
+    expect(await canViewDashboard(session(), "orcid-coverage")).toBe(false);
+    h.grants = [grant("department", "N1000")];
+    expect(await canViewDashboard(session(), "orcid-coverage")).toBe(true);
+    expect(await canViewDashboard(session(), "usage")).toBe(true);
+  });
+});
