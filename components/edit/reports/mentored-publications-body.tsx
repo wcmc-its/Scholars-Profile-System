@@ -117,7 +117,7 @@ function pageHref(basePath: string, params: MentoredPubsParams, keepQ: boolean):
 const sameSet = <T,>(a: ReadonlyArray<T>, b: ReadonlyArray<T>) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
-/** "Program pairings (6)" / "MD" / "4 types". */
+/** "Program pairings (6)" / "MD" / "MD; PhD; Postdoc", each type by name. */
 function typesChip(types: ReadonlyArray<MentorshipTypeKey>, choices: ReadonlyArray<MentorshipTypeKey>): string {
   const program = choices.filter((k) => !INFERRED_TYPE_KEYS.includes(k));
   const inferred = types.filter((k) => INFERRED_TYPE_KEYS.includes(k));
@@ -125,11 +125,11 @@ function typesChip(types: ReadonlyArray<MentorshipTypeKey>, choices: ReadonlyArr
   if (inferred.length === 0 && program.length > 1 && sameSet(types, program)) {
     return `Program pairings (${program.length})`;
   }
-  return `${types.length} types`;
+  return types.map((k) => MENTORSHIP_TYPE_LABEL[k]).join("; ");
 }
 
-const joinOrCount = (labels: string[], noun: string) =>
-  labels.length <= 2 ? labels.join(", ") : `${labels.length} ${noun}`;
+/** A filter's values in one chip, each by name (report 26's rule). */
+const joinNames = (labels: string[]) => labels.join("; ");
 
 /** Report 7's body: rail + card, over the scopes the person gate resolved. */
 export async function renderMentoredPublicationsReport({
@@ -253,31 +253,28 @@ export async function renderMentoredPublicationsReport({
   if (params.window.length > 0) {
     chips.push({
       group: "In window",
-      value: params.window.map((w) => WINDOW_FACET_LABEL[w]).join(", "),
+      value: joinNames(params.window.map((w) => WINDOW_FACET_LABEL[w])),
       removeHref: href({ window: [] }),
     });
   }
   if (params.position.length > 0) {
     chips.push({
       group: "Author position",
-      value: params.position.map((p) => POSITION_FACET_LABEL[p]).join(", "),
+      value: joinNames(params.position.map((p) => POSITION_FACET_LABEL[p])),
       removeHref: href({ position: [] }),
     });
   }
   if (params.pubYears.length > 0) {
     chips.push({
       group: "Publication year",
-      value: joinOrCount(params.pubYears.map(String), "years"),
+      value: joinNames(params.pubYears.map(String)),
       removeHref: href({ pubYears: [] }),
     });
   }
   if (params.mentors.length > 0) {
     chips.push({
       group: "Mentor",
-      value: joinOrCount(
-        params.mentors.map((c) => mentorName.get(c) ?? c),
-        "mentors",
-      ),
+      value: joinNames(params.mentors.map((c) => mentorName.get(c) ?? c)),
       removeHref: href({ mentors: [] }),
     });
   }
@@ -287,10 +284,7 @@ export async function renderMentoredPublicationsReport({
   if (params.units.length > 0) {
     chips.push({
       group: "Mentor's unit",
-      value: joinOrCount(
-        params.units.map((u) => unitLabel.get(u) ?? u),
-        "units",
-      ),
+      value: joinNames(params.units.map((u) => unitLabel.get(u) ?? u)),
       // Years go back to the default too: the ones on the page were resolved
       // against the unit's narrower choices. Nothing to remove when a pinned
       // holder already sees every unit they hold.
@@ -360,6 +354,10 @@ export async function renderMentoredPublicationsReport({
             </p>
           ) : (
             <>
+              {/* The filters, directly above the headline numbers. */}
+              <div className="mb-5">
+                <FilterChips chips={chips} testId="mentored-pubs-chips" />
+              </div>
               <ReportStats
                 stats={[
                   { value: report.summary.length.toLocaleString(), label: report.summary.length === 1 ? "learner" : "learners" },
@@ -372,9 +370,6 @@ export async function renderMentoredPublicationsReport({
                 {distinct.toLocaleString()} distinct {distinct === 1 ? "publication" : "publications"}. A publication
                 shared by two learners counts once here and once per learner above.
               </p>
-              <div className="mt-4">
-                <FilterChips chips={chips} testId="mentored-pubs-chips" />
-              </div>
               {loaded.droppedNoCwid > 0 && (
                 <div
                   className="bg-apollo-amber-tint border-apollo-amber-tint-border text-apollo-amber mt-4 rounded-lg border px-3.5 py-2.5 text-[13px] text-pretty"

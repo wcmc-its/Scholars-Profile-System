@@ -217,12 +217,11 @@ describe("highImpactChips", () => {
   ]);
   const q = (s: string | null) => (s === null ? null : parseHighImpactParams(new URLSearchParams(s)));
 
-  it("the defaults: years and all journals unremovable; person type, article type and position removable", () => {
+  it("the defaults: this year unremovable; every journal family is no chip; person type, article type and position removable", () => {
     const chips = highImpactChips(parseHighImpactParams(new URLSearchParams()));
     const year = String(new Date().getFullYear());
     expect(chips.map((c) => [c.group, c.value, c.removeQuery !== null])).toEqual([
       ["Years", year, false],
-      ["Journals", `All ${JOURNAL_FAMILIES.length} top-tier families`, false],
       ["Person type", "Full-time faculty", true],
       ["Article type", "Academic Article", true],
       ["Author", "First or last author", true],
@@ -242,21 +241,23 @@ describe("highImpactChips", () => {
     // The last journal family removed → every family (none checked = all).
     expect(q(by("Journals").removeQuery)!.journals).toHaveLength(JOURNAL_FAMILIES.length);
     expect(q(by("Author").removeQuery)).toMatchObject({ pos: "any", units: ["dept:MED", "center:CC"] });
-    for (const c of chips) if (c.removeQuery !== null) expect(c.removeQuery).toContain("from=2024");
+    for (const c of chips) if (c.group !== "Years") expect(c.removeQuery).toContain("from=2024");
+    // Years moved off the default come off, back to this calendar year; the rest stays.
+    const year = new Date().getFullYear();
+    expect(q(by("Years").removeQuery)).toMatchObject({ basis: "cy", from: year, to: year, units: ["dept:MED", "center:CC"], pos: "first" });
   });
 
-  it("more than three values collapse to one \"N selected\" chip that clears the facet", () => {
+  it("several values of one facet are one chip naming each, joined with '; ', that clears the facet", () => {
     const p = parseHighImpactParams(
       new URLSearchParams("pos=any&atype=A&atype=B&atype=C&atype=D&journal=jama&journal=nejm"),
     );
     const chips = highImpactChips(p);
     const at = chips.filter((c) => c.group === "Article type");
-    expect(at).toEqual([{ group: "Article type", value: "4 selected", removeQuery: expect.any(String) }]);
+    expect(at).toEqual([{ group: "Article type", value: "A; B; C; D", removeQuery: expect.any(String) }]);
     expect(q(at[0].removeQuery)!.atypes).toEqual([]);
-    expect(chips.filter((c) => c.group === "Journals").map((c) => c.value)).toEqual([
-      "JAMA (all JAMA journals)",
-      "NEJM (all NEJM journals)",
-    ]);
+    const journals = chips.filter((c) => c.group === "Journals");
+    expect(journals.map((c) => c.value)).toEqual(["JAMA (all JAMA journals); NEJM (all NEJM journals)"]);
+    expect(q(journals[0].removeQuery)!.journals).toHaveLength(JOURNAL_FAMILIES.length);
     expect(chips.some((c) => c.group === "Author")).toBe(false);
   });
 });
@@ -335,12 +336,12 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
     expect(isHighImpactDefault({ ...bare, stages: ["T2"] })).toBe(false);
   });
 
-  it("the query string round-trips the stages; a chip per stage removes only it", () => {
+  it("the query string round-trips the stages; one chip names the stages and removes them all", () => {
     const p = parse("stage=T2&stage=T3-4&pos=any");
     expect(parse(highImpactQueryString(p)).stages).toEqual(["T2", "T3-4"]);
     const chips = highImpactChips(p).filter((c) => c.group === "Translational stage");
-    expect(chips.map((c) => c.value)).toEqual(["T2 · Clinical efficacy", "T3–4 · Practice and population health"]);
-    expect(new URLSearchParams(chips[0].removeQuery!).getAll("stage")).toEqual(["T3-4"]);
+    expect(chips.map((c) => c.value)).toEqual(["T2 · Clinical efficacy; T3–4 · Practice and population health"]);
+    expect(new URLSearchParams(chips[0].removeQuery!).getAll("stage")).toEqual([]);
   });
 
   it("SQL: the shared scope carries the stage clause (bound, NULL confidence matches) and no by-year split", async () => {

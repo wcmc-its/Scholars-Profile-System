@@ -1357,17 +1357,17 @@ export async function loadPersonNames(
   return names;
 }
 
-/** One facet's chips: one per value up to three, else one "N selected" chip
- *  that clears the facet. `without` is the query string with only the kept
- *  values. */
+/** One facet's chip: every value by name, joined with "; ", removing the
+ *  whole facet; none when nothing is picked. `without` is the query string
+ *  with only the kept values. */
 export function facetChips<V extends string>(
   group: string,
   values: readonly V[],
   label: (v: V) => string,
   without: (keep: (v: V) => boolean) => string,
 ): PolicyChip[] {
-  if (values.length > 3) return [{ group, value: `${values.length} selected`, removeQuery: without(() => false) }];
-  return values.map((v) => ({ group, value: label(v), removeQuery: without((x) => x !== v) }));
+  if (values.length === 0) return [];
+  return [{ group, value: values.map(label).join("; "), removeQuery: without(() => false) }];
 }
 
 /** The who-filter's chips. */
@@ -1414,11 +1414,12 @@ export function whoChips(
 }
 
 /** The phone "Filters (N)" count on reports 24 and 25: the chips, but the
- *  person type default counts nothing (its chip is not a change) and every
- *  person type, which has no chip, counts one when it is not the default. */
+ *  person type default counts nothing (its chip is not a change), every
+ *  person type, which has no chip, counts one when it is not the default, and
+ *  each ticked person type counts one (report 26's count). */
 export function citationActiveFilters(chips: readonly PolicyChip[], p: Pick<WhoParams, "types" | "units">): number {
-  if (isDefaultPersonTypes(p.types, p.units)) return chips.filter((c) => c.group !== "Person type").length;
-  return chips.length + (p.types.length === 0 ? 1 : 0);
+  const rest = chips.filter((c) => c.group !== "Person type").length;
+  return rest + (isDefaultPersonTypes(p.types, p.units) ? 0 : Math.max(1, p.types.length));
 }
 
 /** The active filters as chips. */

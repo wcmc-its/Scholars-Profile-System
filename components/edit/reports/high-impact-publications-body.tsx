@@ -387,13 +387,8 @@ export async function renderHighImpactPublicationsReport({
             </FiltersSheet>
           </div>
           <ReportCard>
-            <ReportStats
-              stats={[
-                { value: totals.scholars.toLocaleString(), label: "scholars" },
-                { value: totals.articles.toLocaleString(), label: "distinct publications" },
-              ]}
-            />
-            <div className="mt-5">
+            {/* The filters, directly above the headline numbers. */}
+            <div className="mb-5">
               <FilterChips
                 chips={chips.map((c) => ({
                   group: c.group,
@@ -403,6 +398,12 @@ export async function renderHighImpactPublicationsReport({
                 testId="high-impact-chips"
               />
             </div>
+            <ReportStats
+              stats={[
+                { value: totals.scholars.toLocaleString(), label: "scholars" },
+                { value: totals.articles.toLocaleString(), label: "distinct publications" },
+              ]}
+            />
             <HighImpactResults
               view={params.view}
               tabHrefs={{
