@@ -81,7 +81,7 @@ afterEach(cleanup);
 describe("report 14: grant attribution", () => {
   it("the run date is asOf, a bare date; no subtitle, so the header shows the report's summary", async () => {
     const out = await grant();
-    expect(out.asOf).toBe("Nov 30");
+    expect(out.asOf).toBe("Nov 30, 2026");
     expect(out.subtitle).toBeUndefined();
   });
 

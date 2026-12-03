@@ -126,10 +126,10 @@ export function ScopeLine({
             <li
               key={n}
               title={i.title}
-              className="bg-apollo-surface-2 border-apollo-border-strong inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] leading-normal"
+              className="bg-apollo-surface-2 border-apollo-border-strong inline-flex items-center gap-1.5 max-w-full rounded-full border px-2.5 py-0.5 text-[13px] leading-normal"
             >
               {n > 0 && <span className="sr-only"> · </span>}
-              <span>{i.text}</span>
+              <span className="truncate">{i.text}</span>
               {i.removeHref && (
                 <a
                   href={i.removeHref}

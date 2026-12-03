@@ -114,7 +114,7 @@ export async function renderGrantAttributionReport({
         ]}
       />
     ),
-    asOf: runDay(run.ranAt),
+    asOf: new Date(run.ranAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }),
     main: (
       <div className="mt-7 flex flex-col gap-5" data-testid="grant-attribution-report">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">

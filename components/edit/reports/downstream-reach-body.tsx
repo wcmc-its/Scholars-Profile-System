@@ -999,7 +999,6 @@ export async function renderDownstreamReachReport({
       <AboutEntries
         testId={`${TEST}-how-counted`}
         entries={[
-          ["This report", REACH_DEFINITION],
           ["Cited downstream", `${REACH_COUNTING_RULE} Every number opens the list of what it counts.`],
           ["Reach groups", REACH_GROUP_RULE],
           ...REACH_TYPE_ORDER.map((t): [string, ReactNode] => [REACH_TYPE_LABEL[t], REACH_TYPE_DEFINITION[t]]),

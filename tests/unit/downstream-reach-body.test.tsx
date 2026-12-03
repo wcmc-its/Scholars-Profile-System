@@ -325,7 +325,8 @@ describe("report 27 page", () => {
     expect(line.textContent).not.toContain(REACH_DEFINITION);
     expect(view.getByTestId("subtitle").textContent).toBe(REACH_DEFINITION);
     const how = view.getByTestId("downstream-reach-how-counted");
-    expect(how.querySelector("dd")!.textContent).toBe(REACH_DEFINITION);
+    // Said once: the header has it, so About does not repeat it.
+    expect(how.textContent).not.toContain(REACH_DEFINITION);
     // The Filters button counts the filters that differ from the defaults: people, unit, stage,
     // area, own work, and the years (a URL with filters has no default start year). The person
     // type is the default, so it is on the scope line and not in the count.
@@ -1616,7 +1617,6 @@ describe("report 27 page", () => {
     for (const t of REACH_TYPES) expect(how.textContent).toContain(REACH_TYPE_DEFINITION[t]);
     // Every term the bottom disclosure held.
     expect([...how.querySelectorAll("dt")].map((d) => d.textContent)).toEqual([
-      "This report",
       "Cited downstream",
       "Reach groups",
       "Guidelines and policy",
