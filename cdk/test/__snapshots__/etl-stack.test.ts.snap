@@ -2304,6 +2304,14 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
+              },
+              {
                 "Name": "RESEARCH_SECURITY_ETL",
                 "Value": "on",
               },
@@ -3169,6 +3177,14 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
+              },
+              {
                 "Name": "RESEARCH_SECURITY_ETL",
                 "Value": "on",
               },
@@ -3971,6 +3987,14 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
+              },
+              {
                 "Name": "RESEARCH_SECURITY_ETL",
                 "Value": "on",
               },
@@ -4702,6 +4726,14 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_REGISTRY_KEEP",
                 "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -5874,6 +5906,14 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_REGISTRY_KEEP",
                 "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -15701,6 +15741,14 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
+              },
+              {
                 "Name": "RESEARCH_SECURITY_ETL",
                 "Value": "on",
               },
@@ -16566,6 +16614,14 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
+              },
+              {
                 "Name": "RESEARCH_SECURITY_ETL",
                 "Value": "on",
               },
@@ -17368,6 +17424,14 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
+              },
+              {
                 "Name": "RESEARCH_SECURITY_ETL",
                 "Value": "on",
               },
@@ -18099,6 +18163,14 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_REGISTRY_KEEP",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -19271,6 +19343,14 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_REGISTRY_KEEP",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_DOI_SEARCH_MAX",
+                "Value": "1500",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",

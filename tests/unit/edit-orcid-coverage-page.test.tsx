@@ -266,7 +266,7 @@ describe("/edit/orcid-coverage", () => {
       ],
       // Loader order: outreach (NIH-funded without ORCID) desc.
       byDept: [...depts].reverse(),
-      sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryWeak: 0 },
+      sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryDoiSearch: 0, registryWeak: 0 },
     });
     const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
     const page = within(getByTestId("orcid-coverage-page"));
@@ -970,7 +970,7 @@ describe("/edit/orcid-coverage — unit mode", () => {
     const data = (rows: ReturnType<typeof row>[]) => ({
       params: { types: [], units: [], nih: "all" },
       tiles: {},
-      sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryWeak: 0 },
+      sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryDoiSearch: 0, registryWeak: 0 },
       byRole: rows,
       byDept: rows,
     });

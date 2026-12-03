@@ -23,14 +23,17 @@
  *    `articles_accepted` = the shared count), or by name alone with 0–2 shared
  *    works or an ambiguous overlap (`orcid_name`); or, for people the
  *    WCM-affiliated pool missed, by the iD publishers deposited in Crossref on
- *    ≥3 of the person's papers (`orcid_crossref`, `articles_accepted` = papers).
+ *    ≥3 of the person's papers (`orcid_crossref`, `articles_accepted` = papers),
+ *    or by a registry record found by searching for the person's own DOIs, whose
+ *    name agrees and which lists ≥3 of their papers (`orcid_doi_search`,
+ *    `articles_accepted` = papers).
  *    `articles_rejected` is 0 on
  *    every registry row. STRONG = exactly one distinct strong-eligible ORCID
  *    across the person's rows, where strong-eligible is: any `orcid_email` row;
  *    any `infoed_biosketch` row (the iD on the person's NIH biosketch in InfoEd);
  *    an `infoed_biosketch_name` row (the same, but the biosketch was matched to the
  *    person by name) only when another non-name-only source names the same iD;
- *    an `orcid_works` or `orcid_crossref` row with ≥ STRONG_MIN_ACCEPTED papers; the SOLE
+ *    an `orcid_works`, `orcid_crossref` or `orcid_doi_search` row with ≥ STRONG_MIN_ACCEPTED papers; the SOLE
  *    `rpm_inferred` row when it has ≥ STRONG_MIN_ACCEPTED accepted articles and
  *    no rejected one; any `rpm_admin` or `identity` row (an iD already on file in
  *    Publication Manager or WCM Identity, so the scholar is asked to confirm it);
@@ -453,7 +456,8 @@ export function orcidVerdict(
           o.source !== "authorship_byline" &&
           !(isRpmSource(o.source) && o.articlesRejected > 0),
       )) ||
-    ((r.source === "orcid_works" || r.source === "orcid_crossref") && r.articlesAccepted >= minAccepted) ||
+    ((r.source === "orcid_works" || r.source === "orcid_crossref" || r.source === "orcid_doi_search") &&
+      r.articlesAccepted >= minAccepted) ||
     (r === soleInferred && r.articlesRejected === 0 && r.articlesAccepted >= minAccepted) ||
     // Two independent sources agreeing on one iD outweighs either one's accepted counts.
     (rpmOrcids.has(r.orcid) && registryOrcids.has(r.orcid));
@@ -595,6 +599,8 @@ export type InferenceSourceCounts = {
   registryWorks: number;
   /** `orcid_crossref` with `STRONG_MIN_ACCEPTED`+ papers carrying the iD in Crossref. */
   registryCrossref: number;
+  /** `orcid_doi_search` with `STRONG_MIN_ACCEPTED`+ of the person's papers on the record. */
+  registryDoiSearch: number;
   /** `orcid_name`, or an `orcid_works` row under the strong bar, and no strong registry row. */
   registryWeak: number;
 };
@@ -610,6 +616,7 @@ export function inferenceSourceCounts(
     registryEmail: new Set<string>(),
     registryWorks: new Set<string>(),
     registryCrossref: new Set<string>(),
+    registryDoiSearch: new Set<string>(),
     registryAny: new Set<string>(),
   };
   for (const c of candidates) {
@@ -625,15 +632,23 @@ export function inferenceSourceCounts(
         sets.registryWorks.add(c.cwid);
       else if (c.source === "orcid_crossref" && c.articlesAccepted >= STRONG_MIN_ACCEPTED)
         sets.registryCrossref.add(c.cwid);
+      else if (c.source === "orcid_doi_search" && c.articlesAccepted >= STRONG_MIN_ACCEPTED)
+        sets.registryDoiSearch.add(c.cwid);
     }
   }
-  const registryStrong = new Set([...sets.registryEmail, ...sets.registryWorks, ...sets.registryCrossref]);
+  const registryStrong = new Set([
+    ...sets.registryEmail,
+    ...sets.registryWorks,
+    ...sets.registryCrossref,
+    ...sets.registryDoiSearch,
+  ]);
   return {
     rpmStrong: sets.rpmStrong.size,
     rpmWeak: [...sets.rpmAny].filter((c) => !sets.rpmStrong.has(c)).length,
     registryEmail: sets.registryEmail.size,
     registryWorks: sets.registryWorks.size,
     registryCrossref: sets.registryCrossref.size,
+    registryDoiSearch: sets.registryDoiSearch.size,
     registryWeak: [...sets.registryAny].filter((c) => !registryStrong.has(c)).length,
   };
 }

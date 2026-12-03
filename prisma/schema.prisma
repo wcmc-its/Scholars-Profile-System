@@ -1156,6 +1156,17 @@ model OrcidRegistryRecord {
   @@map("orcid_registry_record")
 }
 
+/// When each scholar's DOIs were last searched for in the ORCID registry (the
+/// `orcid_doi_search` step of etl/orcid-registry). The step searches a capped
+/// number of people per run, least recently searched first; this is the
+/// rotation key. No FK. Written only when ORCID_DOI_SEARCH is on.
+model OrcidDoiSearched {
+  cwid       String   @id @db.VarChar(32)
+  searchedAt DateTime @map("searched_at")
+
+  @@map("orcid_doi_searched")
+}
+
 /// An iD suggestion for a person with NO active scholar row (an alumnus, a
 /// former scholar), whom `orcid_candidate` (FK to scholar) cannot hold. No FK:
 /// the CWID comes from the mentoring and student-program tables. Full replace
@@ -1202,9 +1213,9 @@ model PersonOrcidCandidate {
 /// in RPM, `articlesAccepted` / `articlesRejected` the support; `rpm_admin`:
 /// hand-entered by an RPM administrator, treated as asserted) and
 /// `etl/orcid-registry` (weekly, pub.orcid.org + Crossref — `orcid_email` /
-/// `orcid_works` / `orcid_crossref` / `orcid_name`; `articlesAccepted` = works
-/// shared with the person's own publications, or for `orcid_crossref` their
-/// papers carrying the iD in Crossref). `source` is part of the key so the two mirrors never overwrite
+/// `orcid_works` / `orcid_crossref` / `orcid_doi_search` / `orcid_name`;
+/// `articlesAccepted` = works shared with the person's own publications, or for
+/// `orcid_crossref` their papers carrying the iD in Crossref). `source` is part of the key so the two mirrors never overwrite
 /// each other: the same (cwid, orcid) from RPM and from the registry is two
 /// rows, which is the "two sources agree" case `/edit/orcid-coverage` grades
 /// strong. Consumed ONLY by that page; never rendered on the public profile or

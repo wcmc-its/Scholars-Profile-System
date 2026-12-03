@@ -187,7 +187,7 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
   "ORCID-authorship-impact": { cadence: "nightly" },
   // Active scholars → reciterdb scholar_active (Publication Manager's ORCID gate); prod writes, staging dry-runs.
   "Scholar-active-export": { cadence: "nightly" },
-  // Public ORCID registry sweep → orcid_candidate (orcid_email / orcid_works / orcid_crossref / orcid_name); weekly step.
+  // Public ORCID registry sweep → orcid_candidate (orcid_email / orcid_works / orcid_crossref / orcid_doi_search / orcid_name); weekly step.
   "ORCID-registry": { cadence: "weekly" },
   // ORCID candidate evidence (etl/orcid-evidence) → orcid_candidate_evidence, the
   // librarian queue's bands, plus the flag-gated email auto-confirm; weekly, after the registry.

@@ -221,13 +221,16 @@ async function orcidGet(url: string): Promise<unknown> {
   throw lastErr;
 }
 
-/** Every hit for a Solr query, paged 200 at a time until `start` reaches `num-found`. */
+/** Every hit for a Solr query, paged 200 at a time until `start` reaches `num-found`,
+ *  or until `maxResults` hits are in hand (the DOI search: a consortium paper can
+ *  return thousands of co-authors; `numFound` still says how many there were). */
 export async function expandedSearchAll(
   q: string,
+  maxResults = Infinity,
 ): Promise<{ numFound: number; results: ExpandedResult[] }> {
   const results: ExpandedResult[] = [];
   let numFound = 0;
-  for (let start = 0; start === 0 || start < numFound; start += ROWS) {
+  for (let start = 0; (start === 0 || start < numFound) && results.length < maxResults; start += ROWS) {
     const page = (await orcidGet(
       `${PUB}/expanded-search/?q=${encodeURIComponent(q)}&start=${start}&rows=${ROWS}`,
     )) as { "num-found": number; "expanded-result": ExpandedResult[] | null };
