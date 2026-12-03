@@ -146,7 +146,7 @@ describe("evidenceCountsScope", () => {
   it("names the one concept the counts are tagged under", () => {
     expect(
       evidenceCountsScope([concept("HIV infection", 1, true), concept("HIV cure", 0.6, false)]),
-    ).toEqual({ on: "HIV infection", topics: ["HIV infection"] });
+    ).toEqual({ topics: ["HIV infection"] });
   });
 
   it("drops the line when every counted concept is weighted out", () => {
@@ -155,9 +155,10 @@ describe("evidenceCountsScope", () => {
     ).toBeNull();
   });
 
-  it("names the heaviest topic and how many more when several have a heading", () => {
+  it("lists the counted topics heaviest first", () => {
     expect(
-      evidenceCountsScope([concept("gene editing", 0, true), concept("HIV infection", 1, true)])?.on,
-    ).toBe("HIV infection +1");
+      evidenceCountsScope([concept("gene editing", 0, true), concept("HIV infection", 1, true)])
+        ?.topics,
+    ).toEqual(["HIV infection", "gene editing"]);
   });
 });
