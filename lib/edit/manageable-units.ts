@@ -37,7 +37,7 @@ import {
   DIVISION_CHIEF_ROLE_KEY,
 } from "@/lib/org-unit-roles";
 import { compactUnitName, officialUnitName } from "@/lib/org-unit-names";
-import { INSTITUTIONS } from "@/lib/institutions";
+import { HOME_INSTITUTION_CODE, INSTITUTIONS, institutionDisplayName } from "@/lib/institutions";
 
 /** The org-unit `EntityType`s a `unit_admin` grant can target. `institution`
  *  is an ED primary-organization code (lib/institutions.ts) with no unit page
@@ -357,6 +357,53 @@ export type UnitDirectoryEntry = {
   retired: boolean;
   href: string;
 };
+
+/** A row of the `/edit/units` directory: a unit, or an institution
+ *  (`institutionDirectoryEntries`), which has no unit table behind it. */
+export type UnitDirectoryRow = Omit<UnitDirectoryEntry, "kind"> & {
+  kind: UnitPageKind | "institution";
+};
+
+/**
+ * Every institution as a directory row: the whole `INSTITUTIONS` catalog plus
+ * the home institution, so one with no active scholars is still listed (it can
+ * still be granted). An institution is an ED primary-organization code, not an
+ * org unit: no page, description or leader, so the row opens the Profiles
+ * roster filtered to it. `counts` is that roster's Institution facet
+ * (`inst:<code>` → count), so the number is the number of rows the link opens.
+ */
+export function institutionDirectoryEntries(
+  counts: ReadonlyArray<{ value: string; count: number }>,
+): UnitDirectoryRow[] {
+  const countOf = new Map(counts.map((c) => [c.value, c.count]));
+  return [HOME_INSTITUTION_CODE, ...Object.keys(INSTITUTIONS)]
+    .map((code): UnitDirectoryRow => {
+      const name = institutionDisplayName(code);
+      return {
+        kind: "institution",
+        code,
+        name,
+        officialName: name,
+        compactName: name,
+        description: null,
+        slug: code,
+        kindLabel: unitKindLabel("institution"),
+        category: null,
+        centerType: null,
+        leaderCwid: null,
+        leaderName: null,
+        leaderInterim: false,
+        scholarCount: countOf.get(`inst:${code}`) ?? 0,
+        source: "ED",
+        parentDeptCode: null,
+        parentDeptName: null,
+        sortOrder: null,
+        retired: false,
+        href: `/edit/profiles?unit=${encodeURIComponent(`inst:${code}`)}`,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** The narrow Prisma surface `loadAllUnitsDirectory` reads — `db.read` satisfies it. */
 export type AllUnitsDirectoryClient = Pick<
