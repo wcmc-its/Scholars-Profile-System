@@ -2297,7 +2297,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_AUTHORSHIP_BYLINE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -3158,7 +3158,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_AUTHORSHIP_BYLINE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -3956,7 +3956,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_AUTHORSHIP_BYLINE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -4685,7 +4685,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_AUTHORSHIP_BYLINE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
@@ -5853,7 +5853,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_AUTHORSHIP_BYLINE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "RESEARCH_SECURITY_ETL",
