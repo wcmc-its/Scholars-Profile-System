@@ -77,6 +77,8 @@ export type UnitBasicsSectionProps = {
   canEditSuperuserFields: boolean;
   /** Section heading id (the page has several sections, each needs its own). */
   headingId?: string;
+  /** A student program unit: console-only, no public page. */
+  studentProgram?: boolean;
 };
 
 export function UnitBasicsSection({
@@ -88,6 +90,7 @@ export function UnitBasicsSection({
   url,
   slug,
   slugOverride = null,
+  studentProgram = false,
   urlPrefix,
   centerType = null,
   overriddenFields = [],
@@ -272,7 +275,11 @@ export function UnitBasicsSection({
       <SectionHeader
         id={headingId}
         title="Basics"
-        description={`Shown on the ${kind}’s public page, in search and on browse.`}
+        description={
+          studentProgram
+            ? "Used in the console only. A student program unit has no public page."
+            : `Shown on the ${kind}’s public page, in search and on browse.`
+        }
       />
 
       <div className="flex flex-col gap-1.5">

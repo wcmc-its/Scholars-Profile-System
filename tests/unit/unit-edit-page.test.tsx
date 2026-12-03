@@ -109,6 +109,7 @@ function ctx(over: {
   centerLeadership?: UnitEditContext["centerLeadership"];
   description?: string | null;
   leader?: Partial<UnitEditContext["unit"]["leader"]>;
+  studentProgram?: boolean;
 }): UnitEditContext {
   const unitType = over.unitType ?? "department";
   return {
@@ -123,6 +124,7 @@ function ctx(over: {
       deptCode: unitType === "division" ? "N1000" : null,
       deptName: unitType === "division" ? "Parent" : null,
       deptSlug: unitType === "division" ? "parent" : null,
+      studentProgram: over.studentProgram ?? false,
       source: over.source ?? "ED",
       centerType: unitType === "center" ? "center" : null,
       overriddenFields: [],
@@ -196,6 +198,29 @@ describe("UnitEditPage — section gating", () => {
       urlPrefix: "/departments/",
     });
     expect(screen.getByTestId("panel-leader")).toBeTruthy();
+  });
+
+  it("a student program unit has no Leadership section and tells Basics it is one", () => {
+    render(<UnitEditPage ctx={ctx({ actorRole: "curator", studentProgram: true })} />);
+    expect(sectionIds()).toEqual(["basics"]);
+    expect(mockBasics.mock.calls.at(-1)?.[0]).toMatchObject({ studentProgram: true });
+  });
+
+  it("a student program unit lists Programs, not Divisions, and offers no Retire", () => {
+    render(
+      <UnitEditPage
+        ctx={ctx({
+          actorRole: "superuser",
+          access: [],
+          studentProgram: true,
+          siblings: [{ code: "S9001", name: "Program A", slug: "program-a" }],
+        })}
+      />,
+    );
+    expect(sectionIds()).not.toContain("retire");
+    expect(screen.getByRole("heading", { name: "Programs" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Divisions" })).toBeNull();
+    expect(screen.queryByText(/division/i)).toBeNull();
   });
 
   it("an Owner on a department adds Access", () => {

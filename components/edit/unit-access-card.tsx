@@ -80,6 +80,8 @@ export type UnitAccessCardProps = {
   headingId?: string;
   /** A content editor reads the access list but never grants or removes. */
   readOnly?: boolean;
+  /** A student program unit or one of its programs: program wording. */
+  studentProgram?: boolean;
   /** Ithaca login step 4: a center, ITHACA_LOGIN on, and a superuser or comms
    *  steward viewing — the Grant row offers a Cornell (Ithaca) NetID, granted
    *  as a curator on `netid@cornell.edu`. */
@@ -101,6 +103,7 @@ export function UnitAccessCard({
   headingId,
   readOnly = false,
   cornellGrantable = false,
+  studentProgram = false,
 }: UnitAccessCardProps) {
   // Defensive: the rail only mounts this panel for Owner/Superuser, where
   // `access` is non-null. A null slips through ⇒ render nothing.
@@ -233,14 +236,24 @@ export function UnitAccessCard({
     setRevokeTarget(null);
   }
 
-  const hint = CASCADE_HINT[entityType];
+  const noun =
+    studentProgram && entityType === "department"
+      ? "unit"
+      : studentProgram && entityType === "division"
+        ? "program"
+        : entityType;
+  const hint = !studentProgram
+    ? CASCADE_HINT[entityType]
+    : entityType === "department"
+      ? "An Owner or Curator here covers this unit and every program in it."
+      : "An Owner or Curator here covers only this program.";
 
   return (
     <EditPanel
       slot="unit-access-card"
       headingId={headingId}
       heading="Access"
-      description={`Owners, curators and communications stewards can edit this ${entityType}. Owners and communications stewards can also manage access.`}
+      description={`Owners, curators and communications stewards can edit this ${noun}. Owners and communications stewards can also manage access.`}
     >
       <div className="flex flex-col gap-3">
         {hint && <p className="text-muted-foreground text-sm">{hint}</p>}

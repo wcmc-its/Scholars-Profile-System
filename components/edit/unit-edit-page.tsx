@@ -303,8 +303,11 @@ function kindLabel(ctx: UnitEditContext): string {
     case "center":
       return ctx.unit.centerType === "institute" ? "Institute" : "Center";
     case "department":
-      return "Department";
+      return ctx.unit.studentProgram ? "Student programs" : "Department";
     case "division":
+      if (ctx.unit.studentProgram) {
+        return ctx.unit.deptName ? `Program · ${ctx.unit.deptName}` : "Program";
+      }
       return ctx.unit.deptName ? `Division · ${ctx.unit.deptName}` : "Division";
   }
 }
@@ -312,6 +315,7 @@ function kindLabel(ctx: UnitEditContext): string {
 /** The breadcrumb's second segment — always the unit's kind, matching the
  *  EditShell crumb on the same unit's Members page. */
 function crumbLabel(ctx: UnitEditContext): string {
+  if (ctx.unit.studentProgram) return "Student programs";
   switch (ctx.unit.unitType) {
     case "center":
       return "Centers";
@@ -354,7 +358,9 @@ function unitSections(
   const has = (key: AttrKey) => visible.some((a) => a.key === key);
   const unitType = ctx.unit.unitType;
   const retired = ctx.unit.suppression !== null;
-  const retireSection: UnitEditSection | null = has("retire")
+  // No Retire on a student program unit: it has no public page to take down,
+  // and retiring it would lock its own staff out.
+  const retireSection: UnitEditSection | null = has("retire") && !ctx.unit.studentProgram
     ? {
         id: "retire",
         label: "Retire",
@@ -394,6 +400,7 @@ function unitSections(
         url={ctx.unit.url}
         slug={ctx.unit.slug}
         slugOverride={ctx.unit.slugOverride}
+        studentProgram={ctx.unit.studentProgram}
         urlPrefix={urlPrefix(ctx)}
         centerType={unitType === "center" ? (ctx.unit.centerType ?? "center") : null}
         overriddenFields={ctx.unit.overriddenFields}
@@ -439,7 +446,9 @@ function unitSections(
         />
       ),
     });
-  } else {
+  } else if (!ctx.unit.studentProgram) {
+    // A student program unit has no chair, chief or Vice Chairs: a leader set
+    // here would put the hidden unit's name on that person's public profile.
     const leader = ctx.unit.leader;
     sections.push({
       id: "leadership",
@@ -510,6 +519,7 @@ function unitSections(
             unitType={unitType}
             code={ctx.unit.code}
             source={ctx.unit.source}
+            students={ctx.unit.studentProgram}
             manageHref={hasRoster(ctx) ? rosterHref : undefined}
           />
         ),
@@ -539,9 +549,9 @@ function unitSections(
     const divisions = ctx.siblingDivisions ?? [];
     sections.push({
       id: "divisions",
-      label: "Divisions",
+      label: ctx.unit.studentProgram ? "Programs" : "Divisions",
       stat: String(divisions.length),
-      content: <UnitDivisionsList divisions={divisions} />,
+      content: <UnitDivisionsList divisions={divisions} programs={ctx.unit.studentProgram} />,
     });
   }
 
@@ -573,6 +583,7 @@ function unitSections(
           access={ctx.access}
           actorCwid={ctx.actorCwid}
           headingId="access-heading"
+          studentProgram={ctx.unit.studentProgram}
           readOnly={ctx.accessReadOnly === true}
           cornellGrantable={
             unitType === "center" &&
@@ -615,17 +626,22 @@ function activeCenterMemberCount(
 /** A department's Divisions section: a grid of links to each division editor. */
 function UnitDivisionsList({
   divisions,
+  programs = false,
 }: {
   divisions: NonNullable<UnitEditContext["siblingDivisions"]>;
+  /** A student program unit: its sub-units are programs, with no leadership. */
+  programs?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3">
       <header className="flex flex-col gap-0.5">
         <h2 id="divisions-heading" className="text-[17px] font-[600] tracking-[-0.015em]">
-          Divisions
+          {programs ? "Programs" : "Divisions"}
         </h2>
         <p className="text-muted-foreground text-[13px]">
-          Each division has its own editor. Open one to change its leadership or access.
+          {programs
+            ? "Each program has its own editor. Open one to manage its access."
+            : "Each division has its own editor. Open one to change its leadership or access."}
         </p>
       </header>
       <ul className="border-apollo-border grid grid-cols-1 overflow-hidden rounded-[10px] border sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]">
@@ -687,7 +703,12 @@ export function renderRoster(ctx: UnitEditContext) {
         )}
         {/* Faculty CSV export (count + link) — extends #1102 to divisions. */}
         {hasFacultyExportTab(ctx) && (
-          <UnitFacultyExportCard unitType="division" code={ctx.unit.code} source={ctx.unit.source} />
+          <UnitFacultyExportCard
+            unitType="division"
+            code={ctx.unit.code}
+            source={ctx.unit.source}
+            students={ctx.unit.studentProgram}
+          />
         )}
       </div>
     );
@@ -696,7 +717,12 @@ export function renderRoster(ctx: UnitEditContext) {
   // faculty CSV export (extends #1102 to departments).
   if (hasFacultyExportTab(ctx)) {
     return (
-      <UnitFacultyExportCard unitType="department" code={ctx.unit.code} source={ctx.unit.source} />
+      <UnitFacultyExportCard
+        unitType="department"
+        code={ctx.unit.code}
+        source={ctx.unit.source}
+        students={ctx.unit.studentProgram}
+      />
     );
   }
   return null;
