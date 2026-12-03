@@ -237,6 +237,21 @@ describe("extractMatchaConcepts", () => {
     expect(out.titleSummary).toBe("Gene editing for cystic fibrosis");
   });
 
+  it("capitalises the first letter of a lowercase titleSummary, and lowercases nothing", async () => {
+    const titleOf = async (titleSummary: string) => {
+      mockGenerateObject.mockResolvedValueOnce({
+        object: { concepts: [{ term: "t", centrality: 1, kind: "topic" }], titleSummary },
+      });
+      return (await extractMatchaConcepts(`ask ${titleSummary}`)).titleSummary;
+    };
+    expect(await titleOf("gene editing for Cystic Fibrosis")).toBe(
+      "Gene editing for Cystic Fibrosis",
+    );
+    // A first word with a capital already in it is a deliberate casing.
+    expect(await titleOf("mRNA vaccines for RSV")).toBe("mRNA vaccines for RSV");
+    expect(await titleOf("HER2-low breast cancer")).toBe("HER2-low breast cancer");
+  });
+
   it("drops a titleSummary that is absent or runs to prose (never becomes a header)", async () => {
     mockGenerateObject.mockResolvedValue({
       object: {
