@@ -92,7 +92,14 @@ export default async function EditInstitutionPage({
       : Promise.resolve([]),
     // The Profiles roster's own Institution facet rule, so the count is the
     // number of rows the link opens.
-    db.read.scholar.count({ where: { deletedAt: null, status: "active", primaryOrgCode: code } }),
+    // (Cornell Ithaca rows are `external`, and count toward their institution.)
+    db.read.scholar.count({
+      where: {
+        deletedAt: null,
+        primaryOrgCode: code,
+        OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
+      },
+    }),
     loadConsoleTabs(session, db.read),
   ]);
 
