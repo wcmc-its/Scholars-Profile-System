@@ -114,7 +114,7 @@ export function Nci2aDownloadButton({
       data-testid="nci-2a-download"
     >
       <Download className="size-4" aria-hidden />
-      Download CSV
+      Download .csv
     </Button>
   );
 }

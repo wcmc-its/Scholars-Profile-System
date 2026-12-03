@@ -7,8 +7,8 @@
  * relevance decisions.
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
-import { DownloadAside, YearWindow } from "@/components/edit/reports/core-report-ui";
-import { ReportCard } from "@/components/edit/reports/report-ui";
+import { YearWindow } from "@/components/edit/reports/core-report-ui";
+import { ReportCard, ReportDownload } from "@/components/edit/reports/report-ui";
 import { HIGH_IMPACT_THRESHOLD } from "@/lib/edit/cancer-center-publications-report";
 import {
   collabPubMatrixQuery,
@@ -61,6 +61,13 @@ export async function renderCollabPubMatrixReport({
   const excluded = new Set(params.excluded);
 
   return {
+    aside: (
+      <ReportDownload
+        href={`/api/edit/center/${encodeURIComponent(code)}/collab-pub-matrix/xlsx?${collabPubMatrixQuery(params)}`}
+        note="Publication Data and Report Details sheets, as in EVAL."
+        testId="collab-pub-matrix"
+      />
+    ),
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
         <section className="bg-apollo-surface border-apollo-border min-w-0 rounded-[var(--apollo-radius-card)] border">
@@ -124,11 +131,6 @@ export async function renderCollabPubMatrixReport({
                 Apply
               </button>
             </AutoSubmitForm>
-            <DownloadAside
-              href={`/api/edit/center/${encodeURIComponent(code)}/collab-pub-matrix/xlsx?${collabPubMatrixQuery(params)}`}
-              note="Publication Data and Report Details sheets, as in EVAL."
-              testId="collab-pub-matrix"
-            />
           </div>
           <div className="overflow-x-auto">
             <table

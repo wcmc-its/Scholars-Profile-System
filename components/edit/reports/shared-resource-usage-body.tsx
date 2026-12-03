@@ -10,8 +10,8 @@
 import * as React from "react";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
-import { DownloadAside, SELECT } from "@/components/edit/reports/core-report-ui";
-import { ReportCard, ReportStats } from "@/components/edit/reports/report-ui";
+import { SELECT } from "@/components/edit/reports/core-report-ui";
+import { ReportCard, ReportDownload, ReportStats } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { EXTENDED_GROUP_PALETTE } from "@/lib/center-collaboration/graph";
 import { nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
@@ -242,13 +242,6 @@ export async function renderSharedResourceUsageReport({
             Apply
           </button>
         </AutoSubmitForm>
-        {u && (
-          <DownloadAside
-            href={`/api/edit/center/${encodeURIComponent(code)}/shared-resource-usage/xlsx?${sharedResourceQuery({ quarter: shownQuarter, core: params.core })}`}
-            note="The subsidy-by-lab table below, with a Criteria sheet."
-            testId="shared-resource"
-          />
-        )}
       </div>
     </section>
   );
@@ -280,6 +273,13 @@ export async function renderSharedResourceUsageReport({
         {r.quarter.label}, by the date each charge was sent to the ERP.
       </p>
     ) : undefined,
+    aside: (
+      <ReportDownload
+        href={`/api/edit/center/${encodeURIComponent(code)}/shared-resource-usage/xlsx?${sharedResourceQuery({ quarter: shownQuarter, core: params.core })}`}
+        note="The subsidy-by-lab table below, with a Criteria sheet."
+        testId="shared-resource"
+      />
+    ),
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
         {filters}

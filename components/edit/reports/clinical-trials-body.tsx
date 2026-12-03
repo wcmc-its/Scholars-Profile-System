@@ -44,7 +44,7 @@ export async function renderClinicalTrialsReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground text-sm">
+      <p>
         Clinical trials that current center members lead, with phase, sponsor and accrual status.
       </p>
     ),

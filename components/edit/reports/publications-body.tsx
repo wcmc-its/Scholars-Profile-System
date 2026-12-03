@@ -116,7 +116,7 @@ export async function renderPublicationsReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground text-sm">
+      <p>
         {kind === "core" ? (
           <>
             Every publication with a confirmed use of {ctx.unit.name}, joined to Journal Impact

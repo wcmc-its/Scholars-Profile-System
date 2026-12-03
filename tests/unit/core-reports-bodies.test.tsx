@@ -1,8 +1,9 @@
 /**
  * The three core-only report bodies render (reports 11–13): headline, tabs
  * that keep the core addressed (`center=<coreId>&kind=core`), the table /
- * bars, the download link or — for report 11 over `SCHOLAR_EXPORT_CAP` — the
- * refusal note with NO link, and report 13's non-NIH note. Report 11's full
+ * bars, and report 13's non-NIH note. The download is the header's
+ * (`ReportRender.aside`), not the view's: report 11's link, or over
+ * `SCHOLAR_EXPORT_CAP` the refusal note with NO link. Report 11's full
  * body is rendered once with its loaders mocked, to pin the rail's hidden core
  * inputs. Assertions are scoped to the rendered container, never
  * `document.body`. Fixture data is invented.
@@ -35,7 +36,11 @@ vi.mock("@/lib/edit/core-users-report", async (orig) => ({
 
 import { CoreGrantsView } from "@/components/edit/reports/core-grants-body";
 import { CoreOutputView } from "@/components/edit/reports/core-output-over-time-body";
-import { CoreUsersView, renderCoreUsersReport } from "@/components/edit/reports/core-users-body";
+import {
+  CoreUsersDownload,
+  CoreUsersView,
+  renderCoreUsersReport,
+} from "@/components/edit/reports/core-users-body";
 import { buildCoreOutput, parseCoreOutputParams } from "@/lib/edit/core-output-report";
 import { filterAwards, parseCoreGrantsParams, type AwardRow } from "@/lib/edit/core-grants-report";
 import {
@@ -72,7 +77,7 @@ function users(n: number, clients: string[] = []) {
 describe("report 11 — CoreUsersView", () => {
   const BASE = "/edit/reports/core-users";
 
-  it("lists people with the known-client marker, and a download link scoped to the core", () => {
+  it("lists people with the known-client marker; the download is the header's, not the view's", () => {
     const { container } = render(
       <CoreUsersView
         coreId={CORE}
@@ -86,9 +91,8 @@ describe("report 11 — CoreUsersView", () => {
     const table = view.getByTestId("core-users-table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getAllByTestId("core-users-known-client")).toHaveLength(1);
-    expect(view.getByTestId("core-users-download").getAttribute("href")).toBe(
-      "/api/edit/reports/core-users?center=14&kind=core",
-    );
+    expect(view.queryByTestId("core-users-download")).toBeNull();
+    expect(view.queryByTestId("core-users-download-note")).toBeNull();
     expect(view.getByTestId("core-users-view-departments").getAttribute("href")).toBe(
       `${BASE}?center=14&kind=core&view=departments`,
     );
@@ -114,21 +118,36 @@ describe("report 11 — CoreUsersView", () => {
     expect(cards.textContent).toContain("Known client");
   });
 
-  it("over the scholar-list cap: no download link, the note says why", () => {
+  it("header download: a link scoped to the core, with the sheets it holds", () => {
     const { container } = render(
-      <CoreUsersView
+      <CoreUsersDownload
         coreId={CORE}
-        basePath={BASE}
         params={parseCoreUsersParams(new URLSearchParams())}
-        result={users(51)}
-        totalConfirmed={51}
+        people={2}
+      />,
+    );
+    const view = within(container);
+    const link = view.getByTestId("core-users-download");
+    expect(link.getAttribute("href")).toBe("/api/edit/reports/core-users?center=14&kind=core");
+    expect(link.textContent).toBe("Download .xlsx");
+    expect(view.getByTestId("core-users-download-note").textContent).toBe(
+      "Includes the Criteria, People and Departments sheets.",
+    );
+  });
+
+  it("header download over the scholar-list cap: no link, the amber note says why", () => {
+    const { container } = render(
+      <CoreUsersDownload
+        coreId={CORE}
+        params={parseCoreUsersParams(new URLSearchParams())}
+        people={51}
       />,
     );
     const view = within(container);
     expect(view.queryByTestId("core-users-download")).toBeNull();
-    expect(view.getByTestId("core-users-download-note").textContent).toMatch(
-      /51 people match.*50 or fewer/,
-    );
+    const note = view.getByTestId("core-users-download-note");
+    expect(note.textContent).toMatch(/51 people match.*50 or fewer/);
+    expect(note.className).toContain("text-apollo-amber");
   });
 
   it("Email these users: hidden without a contact count (not an owner)", () => {
@@ -213,6 +232,12 @@ describe("report 11 — CoreUsersView", () => {
     const form = within(container).getAllByTestId("core-users-filters")[0] as HTMLFormElement;
     expect((form.elements.namedItem("center") as HTMLInputElement).value).toBe(CORE);
     expect((form.elements.namedItem("kind") as HTMLInputElement).value).toBe("core");
+    // The download is returned for the header (`aside`), and is not in the body.
+    expect(within(container).queryByTestId("core-users-download")).toBeNull();
+    const aside = render(<div>{out.aside}</div>);
+    expect(
+      within(aside.container).getByTestId("core-users-download").getAttribute("href"),
+    ).toBe("/api/edit/reports/core-users?center=14&kind=core");
   });
 });
 
@@ -252,9 +277,8 @@ describe("report 12 — CoreOutputView", () => {
     expect(items[1].textContent).toContain("YTD");
     expect(items[1].textContent).toContain("Paper two");
     expect(items[1].textContent).toContain("Manually added");
-    expect(within(container).getByTestId("core-output-download").getAttribute("href")).toContain(
-      "center=14&kind=core",
-    );
+    // The download is the header's (`ReportRender.aside`), not the view's.
+    expect(within(container).queryByTestId("core-output-download")).toBeNull();
   });
 
   it("Publications tab lists the papers", () => {

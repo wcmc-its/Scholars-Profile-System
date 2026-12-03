@@ -9,11 +9,8 @@
  * show the same rows in the same seven columns. The answers come from report
  * 17 (`center_publication_relevance`).
  */
-import { Download } from "lucide-react";
-
-import { ReportCard, ReportStats } from "@/components/edit/reports/report-ui";
+import { ReportCard, ReportDownload, ReportStats } from "@/components/edit/reports/report-ui";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
-import { Button } from "@/components/ui/button";
 import { nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
 import {
   parsePubCitationParams,
@@ -53,6 +50,12 @@ export async function renderPubCitationReport({
   const yes = rows.filter((r) => r.relevant === true).length;
 
   return {
+    aside: (
+      <ReportDownload
+        href={`/api/edit/center/${encodeURIComponent(code)}/pub-citation?${pubCitationQueryString(params)}`}
+        testId="pub-citation"
+      />
+    ),
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
         <ReportCard>
@@ -110,17 +113,6 @@ export async function renderPubCitationReport({
                   ? [{ value: unknownTenure.toLocaleString(), label: "on unknown WCM tenure" }]
                   : []),
               ]}
-              aside={
-                <Button asChild variant="apollo">
-                  <a
-                    href={`/api/edit/center/${encodeURIComponent(code)}/pub-citation?${pubCitationQueryString(params)}`}
-                    data-testid="pub-citation-download"
-                  >
-                    <Download className="size-4" aria-hidden />
-                    Download .xlsx
-                  </a>
-                </Button>
-              }
             />
           </div>
         </ReportCard>

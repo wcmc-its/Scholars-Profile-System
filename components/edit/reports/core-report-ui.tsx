@@ -2,15 +2,13 @@
  * Pieces the three core-only report bodies (11 Core users, 12 Output over
  * time, 13 Grants citing the core) share on top of `report-ui.tsx`: the tab
  * links, the horizontal bar list (the mockup's By year / By department / By
- * funder), the radio group for a rail section, and the download button with
- * its note. Server-safe: no hooks, no state. A bar that has items is a native
- * `<details>`, so "click a year to see its papers" needs no client code.
+ * funder) and the radio group for a rail section. The download is the
+ * header's (`ReportDownload`, `report-ui.tsx`). Server-safe: no hooks, no
+ * state. A bar that has items is a native `<details>`, so "click a year to see its papers" needs no client code.
  */
 import * as React from "react";
 import Link from "next/link";
-import { Download } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export const RADIO = "flex cursor-pointer items-center gap-2 text-sm";
@@ -170,38 +168,6 @@ export function RadioGroup<T extends string>({
           )}
         </label>
       ))}
-    </div>
-  );
-}
-
-/** The download button and its note, or — when refused — only the note. */
-export function DownloadAside({
-  href,
-  note,
-  refused = false,
-  testId,
-}: {
-  href: string | null;
-  note: string;
-  refused?: boolean;
-  testId: string;
-}) {
-  return (
-    <div className="flex flex-col items-start gap-2">
-      {href && (
-        <Button asChild variant="apollo">
-          <a href={href} data-testid={`${testId}-download`}>
-            <Download className="size-4" aria-hidden />
-            Download .xlsx
-          </a>
-        </Button>
-      )}
-      <p
-        className={cn("text-[13px]", refused ? "text-apollo-amber" : "text-muted-foreground")}
-        data-testid={`${testId}-download-note`}
-      >
-        {note}
-      </p>
     </div>
   );
 }

@@ -36,7 +36,7 @@ export async function renderNihFundedPubsReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground text-sm">
+      <p>
         {kind === "core"
           ? `Every publication with a confirmed use of ${ctx.unit.name} and a matched NIH RePORTER funding link.`
           : `Every ${ctx.unit.name} member publication with a matched NIH RePORTER funding link.`}

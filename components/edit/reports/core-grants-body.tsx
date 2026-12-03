@@ -15,13 +15,13 @@ import {
   BarList,
   CoreScopeInputs,
   CoreTabs,
-  DownloadAside,
   RadioGroup,
 } from "@/components/edit/reports/core-report-ui";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
   RailSection,
   ReportCard,
+  ReportDownload,
   ReportLayout,
   ReportRail,
   ReportStats,
@@ -79,13 +79,6 @@ export function CoreGrantsView({
           },
           { value: result.linkedPapers.toLocaleString(), label: "linked confirmed papers" },
         ]}
-        aside={
-          <DownloadAside
-            href={`/api/edit/reports/core-grants?${coreQueryString(coreId, coreGrantsQuery(params))}`}
-            note="Includes the Criteria, Grants and By funder sheets."
-            testId="core-grants"
-          />
-        }
       />
       <p className="text-muted-foreground mt-3 text-[13px]" data-testid="core-grants-nih-note">
         {NON_NIH_NOTE}
@@ -277,11 +270,18 @@ export async function renderCoreGrantsReport({
 
   return {
     subtitle: (
-      <p className="text-muted-foreground text-sm">
+      <p>
         Grants that fund at least one confirmed publication of{" "}
         {isAllCores(code) ? "any core facility" : ctx.unit.name}. A grant is linked when NIH
         RePORTER or ReCiter ties the paper to it.
       </p>
+    ),
+    aside: (
+      <ReportDownload
+        href={`/api/edit/reports/core-grants?${coreQueryString(code, coreGrantsQuery(params))}`}
+        note="Includes the Criteria, Grants and By funder sheets."
+        testId="core-grants"
+      />
     ),
     main: (
       <ReportLayout rail={rail}>
