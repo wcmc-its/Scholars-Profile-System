@@ -28,10 +28,15 @@ export function isOrcidLibrarianQueueEnabled(): boolean {
 
 /** The tab predicate AND the page gate: the same function (I2 parity). */
 export function isOrcidQueueTabVisible(
-  session: { isSuperuser: boolean },
+  session: { isSuperuser: boolean; sensitiveDashboardsBlocked?: boolean },
   /** The viewer administers a department, division, center or institution. */
   adminsPeopleUnit = false,
 ): boolean {
+  // A "View as" overlay started by an observer or content editor
+  // (`sensitiveDashboardsBlocked`, lib/auth/effective-identity.ts) never opens
+  // the queue through the person they are viewing as: it names candidate iDs
+  // and who decided what. A superuser's overlay still does.
+  if (session.sensitiveDashboardsBlocked === true) return false;
   return isOrcidLibrarianQueueEnabled() && (session.isSuperuser || adminsPeopleUnit);
 }
 

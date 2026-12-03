@@ -2385,3 +2385,19 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
     );
   });
 });
+
+describe("ORCID queue under an observer's View as", () => {
+  it("never shows the tab through the person being viewed as", async () => {
+    const { isOrcidQueueTabVisible } = await import("@/lib/edit/orcid-queue");
+    const prev = process.env.ORCID_LIBRARIAN_QUEUE;
+    process.env.ORCID_LIBRARIAN_QUEUE = "on";
+    try {
+      expect(isOrcidQueueTabVisible({ isSuperuser: false }, true)).toBe(true);
+      expect(
+        isOrcidQueueTabVisible({ isSuperuser: false, sensitiveDashboardsBlocked: true }, true),
+      ).toBe(false);
+    } finally {
+      process.env.ORCID_LIBRARIAN_QUEUE = prev;
+    }
+  });
+});

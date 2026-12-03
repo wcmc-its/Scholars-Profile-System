@@ -36,8 +36,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const scope = orcidQueueScope(session, session.cwid);
   // Out of scope answers 403 whether or not the scholar exists or is queued.
   if (
-    !scope.all &&
-    (cwid.length === 0 || cwid.length > 32 || !(await queueWriteAccess(db.read, scope, cwid)).ok)
+    // An observer's or content editor's "View as" never reads a card.
+    session.sensitiveDashboardsBlocked === true ||
+    (!scope.all &&
+      (cwid.length === 0 || cwid.length > 32 || !(await queueWriteAccess(db.read, scope, cwid)).ok))
   ) {
     logEditDenial({
       actorCwid: session.cwid,
