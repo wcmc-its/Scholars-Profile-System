@@ -29,7 +29,7 @@ export type RunningJob = {
 };
 
 /**
- * Past every job's Kubernetes deadline (the longest is 22 h): an open row older
+ * Past every job's Kubernetes deadline (the longest is 23 h): an open row older
  * than this is an orphan the next start will close, not a run in progress.
  */
 const ORPHAN_HOURS = 30;
