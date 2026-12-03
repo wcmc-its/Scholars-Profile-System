@@ -155,9 +155,9 @@ describe("evidenceCountsScope", () => {
     ).toBeNull();
   });
 
-  it("counts topics when several have a heading", () => {
+  it("names the heaviest topic and how many more when several have a heading", () => {
     expect(
-      evidenceCountsScope([concept("HIV infection", 1, true), concept("gene editing", 0, true)])?.on,
-    ).toBe("2 topics");
+      evidenceCountsScope([concept("gene editing", 0, true), concept("HIV infection", 1, true)])?.on,
+    ).toBe("HIV infection +1");
   });
 });

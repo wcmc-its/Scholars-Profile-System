@@ -5715,7 +5715,7 @@ function EvidenceCountsLine({
   const counted = Object.values(candidate.evidenceCounts ?? {}).some((n) => (n ?? 0) > 0);
   if (!counted)
     return (
-      <span className="text-muted-foreground shrink-0 text-xs">
+      <span className="text-muted-foreground min-w-0 truncate text-xs">
         {candidate.title ? "· " : ""}
         {label}
       </span>
@@ -5731,7 +5731,7 @@ function EvidenceCountsLine({
     <span
       data-slot="matcha-evidence-counts"
       title={scope.topics.length > 1 ? `Tagged under ${scope.topics.join(", ")}` : undefined}
-      className="text-muted-foreground shrink-0 text-xs tabular-nums"
+      className="text-muted-foreground min-w-0 truncate text-xs tabular-nums"
     >
       {candidate.title ? "· " : ""}
       {label}
@@ -5967,11 +5967,12 @@ function CompactRow({
                   </span>
                 ) : null}
                 {candidate.title ? (
-                  <span title={candidate.title} className="text-muted-foreground truncate text-xs">
+                  <span title={candidate.title} className="text-muted-foreground min-w-[10rem] truncate text-xs">
                     {candidate.title}
                   </span>
                 ) : null}
-                {/* The counts share the title line, so rows stay two lines tall. */}
+                {/* The counts share the title line, so rows stay two lines tall. They give way
+                    before the title does (the title keeps 10rem). */}
                 <EvidenceCountsLine candidate={candidate} concepts={concepts} />
               </span>
               {/* Revised: no brief line on a closed row. It made drafted rows taller and read
@@ -6363,17 +6364,24 @@ function ResearcherRow({
       )}
       <div className="min-w-0 flex-1">
         {revised && onCollapse ? (
-          // Opened from Compact: the collapsed row's two lines (name; then badges, title and
-          // Contact), with the marks in their own column on the right so they sit under the
-          // column heads whatever the title length.
+          // Opened from Compact: two lines (name and Contact; then badges and title), with the
+          // marks in their own column on the right so they sit under the column heads whatever
+          // the title length.
           <div className="flex items-start gap-2.5">
             <div className="min-w-0 flex-1">
-              <a
-                href={profilePath(encodeURIComponent(candidate.profileSlug))}
-                className="text-base font-semibold leading-snug text-foreground underline-offset-4 hover:underline"
-              >
-                {name}
-              </a>
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <a
+                  href={profilePath(encodeURIComponent(candidate.profileSlug))}
+                  className="text-base font-semibold leading-snug text-foreground underline-offset-4 hover:underline"
+                >
+                  {name}
+                </a>
+                {brief?.onEmail && purposeCfg.outputs ? (
+                  <EmailPersonButton onEmail={brief.onEmail} />
+                ) : (
+                  <ContactButton cwid={candidate.cwid} />
+                )}
+              </div>
               <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 {purposeCfg.showFit ? (
                   <span
@@ -6387,11 +6395,6 @@ function ResearcherRow({
                 {candidate.title ? (
                   <span className="text-muted-foreground text-sm">{candidate.title}</span>
                 ) : null}
-                {brief?.onEmail && purposeCfg.outputs ? (
-                  <EmailPersonButton onEmail={brief.onEmail} />
-                ) : (
-                  <ContactButton cwid={candidate.cwid} />
-                )}
               </div>
             </div>
             {/* -mr cancels the card's extra right inset (border + p-5) plus the narrower ↑ glyph;
