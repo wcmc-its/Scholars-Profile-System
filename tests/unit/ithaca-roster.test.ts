@@ -41,6 +41,7 @@ const row = (over: Partial<RosterRow>): RosterRow => ({
   display_name: null,
   given_name: null,
   surname: null,
+  primary_college: null,
   ...over,
 });
 
@@ -76,6 +77,15 @@ describe("toPeople", () => {
       ["ab12", "Ann Bee", "Ann B. Bee", "ab12@cornell.edu"],
       ["cd34", "Ann Bee", "Ann Bee", null],
     ]);
+  });
+
+  it("carries the college code as the roster spells it, null when blank", () => {
+    const { people } = toPeople([
+      row({ netid: "ab12", is_faculty: 1, primary_college: " CVM " }),
+      row({ netid: "cd34", is_faculty: 1, primary_college: "TECH" }),
+      row({ netid: "ef56", is_faculty: 1, primary_college: "" }),
+    ]);
+    expect(people.map((p) => p.collegeCode)).toEqual(["CVM", "TECH", null]);
   });
 });
 
