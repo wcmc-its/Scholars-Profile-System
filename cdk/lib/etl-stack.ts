@@ -1178,6 +1178,13 @@ export class EtlStack extends Stack {
       // 2026-12-03, after the staging run and a review of the staging queue.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       ORCID_AUTHORSHIP_BYLINE: "on",
+      // ORCID registry sweep: etl:orcid-registry (OrcidRegistryWeekly) also keeps every
+      // swept record (orcid_registry_record) and name-matches the ones with no live
+      // scholar row to alumni and former scholars (person_orcid_candidate), only when
+      // this is exactly "on". Off, the run reads and writes nothing beyond the sweep.
+      // Stored for reporting; nothing reads the two tables yet. Staging first.
+      // Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      ORCID_REGISTRY_KEEP: env === "prod" ? "off" : "on",
       // Research security dashboard — etl:research-security copies reciterdb's
       // watch-list screen (sensitive, per-person) into research_security_* only
       // when this is exactly "on"; otherwise the step reads and writes nothing.

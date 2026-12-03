@@ -5,7 +5,9 @@
  * `weillCornellEduSORRoleRecord`), including expired rows so alumni
  * mentees resolve to their program of study. Collapses to one row per
  * CWID (active beats expired; among ties, the most recent endDate wins)
- * and truncate-rebuilds `student_phd_program`.
+ * and truncate-rebuilds `student_phd_program`. Each row also takes the
+ * student's first and last name from their `ou=people` entry (null when
+ * `ou=people` no longer lists them).
  *
  * Consumed by the mentoring chip subtitle in `lib/api/mentoring.ts` —
  * `programName` precedence is ED program → Jenzabar `major_desc` → null.
@@ -16,8 +18,10 @@ import { db } from "../../lib/db";
 import { assertSourceVolume } from "../../lib/etl-guard";
 import {
   collapsePhdStudentProgramRecords,
+  fetchPersonNamesByCwid,
   fetchPhdStudentProgramRecords,
   openLdap,
+  type PersonLookup,
 } from "@/lib/sources/ldap";
 
 const INSERT_BATCH = 500;
@@ -47,8 +51,23 @@ async function main() {
     const collapsed = collapsePhdStudentProgramRecords(raw);
     console.log(`Collapsed to ${collapsed.size} distinct CWIDs.`);
 
+    // The role record carries no name; the person entry under ou=people does.
+    // Read by etl/orcid-registry to name-match alumni who have no scholar row.
+    // A failed lookup leaves the names null rather than failing the import.
+    let names = new Map<string, PersonLookup>();
+    try {
+      names = await fetchPersonNamesByCwid([...collapsed.keys()]);
+    } catch (err) {
+      console.warn(
+        `Student name lookup skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    console.log(`Names found in ou=people for ${names.size} of ${collapsed.size} CWIDs.`);
+
     const rows = [...collapsed.values()].map((r) => ({
       cwid: r.cwid,
+      firstName: names.get(r.cwid)?.firstName?.slice(0, 64) ?? null,
+      lastName: names.get(r.cwid)?.lastName?.slice(0, 64) ?? null,
       program: r.program,
       programCode: r.programCode,
       expectedGradYear: r.expectedGradYear,

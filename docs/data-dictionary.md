@@ -58,7 +58,7 @@ DB column name. FKs reference `scholar.cwid` (CWID-canonical). Soft delete is
 |---|---|---|
 | **`phd_mentor_relationship`** (`PhdMentorRelationship`) | Jenzabar | PhD thesis advisor↔advisee (ADVISOR_TYPE='MAJSP'). Truncate-and-rebuild; **no FK to Scholar** (mentees may be alumni). |
 | **`postdoc_mentor_relationship`** (`PostdocMentorRelationship`) | ED (SOR role records) | Postdoc↔reporting-manager edges, incl. expired; date-ranged chips. No FK to Scholar. |
-| **`student_phd_program`** (`StudentPhdProgram`) | ED | One PhD-program record per CWID (`program`, `programCode`, `expectedGradYear`, `status`, `exitReason`). |
+| **`student_phd_program`** (`StudentPhdProgram`) | ED | One PhD-program record per CWID (`program`, `programCode`, `expectedGradYear`, `status`, `exitReason`), expired rows included. `firstName` / `lastName` come from the `ou=people` entry (the role record has no name) and are null when `ou=people` no longer lists the CWID. |
 
 ## 3. Publications
 
@@ -129,6 +129,8 @@ not in these tables. See [`ADR-005`](./ADR-005-manual-override-layer.md) and
 | **`etl_run`** (`EtlRun`) | Internal | Per-source run log: `source`, `startedAt`/`completedAt`, `status`, `rowsProcessed`, `errorMessage`. The data-freshness audit table — query it to answer "when did X last refresh?" |
 | **`etl_state`** (`EtlState`) | Internal | Single-row cross-ETL coordination; `lastTopicRebuildAt` drives the reciter→dynamodb "topics updating" placeholder. |
 | **`completeness_snapshot`** (`CompletenessSnapshot`) | Internal | Weekly profile-completeness snapshot; `belowThreshold` wires to a health alarm. |
+| **`orcid_registry_record`** (`OrcidRegistryRecord`) | ORCID public registry (`etl:orcid-registry`, weekly) | One row per ORCID record the sweep has seen naming the institution, matched to a scholar or not; **PK = `orcid`**. `givenNames`, `familyNames`, `creditName`, `otherNames` (JSON), `institutionNames` (JSON, as expanded-search returns them), `hasPublicEmail` (the address is never stored), `firstSeenAt`, `lastSeenAt`. Upserted per run, never deleted. Written only when `ORCID_REGISTRY_KEEP` is on. |
+| **`person_orcid_candidate`** (`PersonOrcidCandidate`) | Internal (`etl:orcid-registry`) | iD suggestions for people with **no active scholar row** (alumni, former scholars), whom `orcid_candidate` cannot hold; **PK = (`cwid`, `orcid`)**, no FK. `personKind` (`phd_alumnus` / `postdoc_alumnus` / `md_alumnus` / `former_scholar`), `source` (`registry_name`), `givenAgrees` (`full` / `initial`), `mentorCopubs`, `computedAt`. Full replace per run per source. Reporting only; not read by any page yet. |
 
 ## Enums
 
