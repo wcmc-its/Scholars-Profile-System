@@ -658,3 +658,20 @@ describe("loadAllUnitsDirectory", () => {
     });
   });
 });
+
+describe("institutionDirectoryEntries", () => {
+  it("lists the whole catalog plus the home institution, counting from the facet", async () => {
+    const { institutionDirectoryEntries } = await import("@/lib/edit/manageable-units");
+    const rows = institutionDirectoryEntries([{ value: "inst:WCMC", count: 9000 }]);
+    const by = new Map(rows.map((r) => [r.code, r]));
+    expect(by.get("WCMC")).toMatchObject({ name: "Weill Cornell Medicine", scholarCount: 9000 });
+    // No active scholars, still listed.
+    expect(by.get("CMCIthaca")).toMatchObject({
+      kind: "institution",
+      name: "Cayuga Medical Center of Ithaca",
+      scholarCount: 0,
+      href: "/edit/profiles?unit=inst%3ACMCIthaca",
+    });
+    expect(by.get("Cornell")?.name).toBe("Cornell University");
+  });
+});

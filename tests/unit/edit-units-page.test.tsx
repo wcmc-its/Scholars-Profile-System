@@ -32,6 +32,9 @@ vi.mock("@/lib/auth/effective-identity", () => ({
 vi.mock("@/lib/edit/manageable-units", () => ({
   loadManageableUnits: mockLoadManageableUnits,
   loadAllUnitsDirectory: mockLoadAllUnitsDirectory,
+  // Stand-in: one row per facet option (the real one lists the whole catalog).
+  institutionDirectoryEntries: (counts: Array<{ value: string }>) =>
+    counts.map((c) => ({ kind: "institution", code: c.value.slice(5) })),
 }));
 vi.mock("@/lib/edit/slug-request", () => ({
   isSlugRequestEnabled: () => false,
@@ -45,7 +48,6 @@ vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: mockLoadFacets }));
 
 import EditUnitsPage from "@/app/edit/units/page";
-import { InstitutionsDirectory } from "@/components/edit/institutions-directory";
 
 type El = { type: unknown; props: Record<string, unknown> };
 const asEl = (v: unknown) => v as El;
@@ -135,7 +137,7 @@ describe("/edit/units — page header", () => {
     const result = asEl(await EditUnitsPage({ searchParams: Promise.resolve({}) }));
     expect(findAll(result, (el) => el.props["data-testid"] === "all-units-create")).toHaveLength(0);
     const p = findAll(result, (el) => el.type === "p")[0];
-    expect(textOf(p)).toContain("Every department, division, center and core.");
+    expect(textOf(p)).toContain("Every department, division, educational program, center, core and institution.");
   });
 
   it("unit owner: keeps the 'you can edit' copy and gets no directory", async () => {
@@ -241,25 +243,27 @@ describe("/edit/units — Institutions section", () => {
       { value: "inst:HMC", label: "Hamad Medical Corporation", count: 456 },
     ],
   };
-  const institutionsOf = async (session: object, params: Record<string, string> = {}) => {
+  const institutionRows = async (session: object) => {
     mockGetEditSession.mockResolvedValue(session);
-    const page = asEl(await EditUnitsPage({ searchParams: Promise.resolve(params) }));
-    const kids = (page.props.children as unknown[]).flat().filter(Boolean).map(asEl);
-    return kids.find((k) => k.type === InstitutionsDirectory)!.props.institutions;
+    const result = asEl(await EditUnitsPage({ searchParams: Promise.resolve({}) }));
+    const dir = findAll(
+      result,
+      (el) => Array.isArray(el.props.units) && !("isSuperuser" in el.props),
+    )[0];
+    return ((dir?.props.units ?? []) as Array<{ kind: string; code: string }>).filter(
+      (u) => u.kind === "institution",
+    );
   };
 
   beforeEach(() => mockLoadFacets.mockResolvedValue(FACETS));
 
-  it("a superuser gets every institution with scholars, minus the home institution", async () => {
-    expect(await institutionsOf({ ...OWNER, isSuperuser: true })).toEqual([FACETS.institutions[1]]);
+  it("a superuser's directory carries the institutions, home institution included", async () => {
+    const rows = await institutionRows({ ...OWNER, isSuperuser: true });
+    expect(rows.map((r) => r.code)).toEqual(["WCMC", "HMC"]);
   });
 
   it("a unit administrator gets none, and the facets are not read", async () => {
-    expect(await institutionsOf(OWNER)).toEqual([]);
+    expect(await institutionRows(OWNER)).toEqual([]);
     expect(mockLoadFacets).not.toHaveBeenCalled();
-  });
-
-  it("a ?kind= narrowing hides it", async () => {
-    expect(await institutionsOf({ ...OWNER, isSuperuser: true }, { kind: "center" })).toEqual([]);
   });
 });

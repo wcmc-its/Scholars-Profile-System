@@ -41,7 +41,7 @@ import Link from "next/link";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import type { UnitDirectoryEntry } from "@/lib/edit/manageable-units";
+import type { UnitDirectoryRow as UnitDirectoryEntry } from "@/lib/edit/manageable-units";
 import { unitSectionKind, type UnitSectionKind } from "@/lib/edit/unit-kind-filter";
 import { cn } from "@/lib/utils";
 import { Caret } from "@/components/ui/caret";
@@ -55,6 +55,7 @@ const KIND_ORDER: ReadonlyArray<{ kind: UnitSectionKind; title: string }> = [
   { kind: "program", title: "Educational programs" },
   { kind: "center", title: "Centers" },
   { kind: "core", title: "Cores" },
+  { kind: "institution", title: "Institutions" },
 ];
 
 /** Unit · Code · Scholars · Leader · Desc. · chevron — a section header spans them all. */
@@ -103,6 +104,8 @@ export function sourceLabel(source: string): string {
 /** The finer unit type the Type facet filters on — a department's browse
  *  category, or "Institute" for an institute-type center. Null otherwise. */
 export function unitTypeLabel(u: UnitDirectoryEntry): string | null {
+  // A department category does not describe an educational program.
+  if (u.educational) return null;
   if (u.kind === "center") return u.centerType === "institute" ? "Institute" : null;
   return u.category ? categoryLabel(u.category) : null;
 }
@@ -111,11 +114,16 @@ function hasNoDescription(u: UnitDirectoryEntry): boolean {
   return !u.description || u.description.trim().length === 0;
 }
 
+/** An institution has no description and no leader, and an educational
+ *  program has no leader: a field a unit cannot hold is never a gap. */
+const takesDescription = (u: UnitDirectoryEntry) => u.kind !== "institution";
+const takesLeader = (u: UnitDirectoryEntry) => u.kind !== "institution" && !u.educational;
+
 const GAP_TEST: Record<Gap, (u: UnitDirectoryEntry) => boolean> = {
   any: () => true,
-  desc: (u) => hasNoDescription(u),
-  lead: (u) => !u.leaderName,
-  both: (u) => hasNoDescription(u) && !u.leaderName,
+  desc: (u) => takesDescription(u) && hasNoDescription(u),
+  lead: (u) => takesLeader(u) && !u.leaderName,
+  both: (u) => takesDescription(u) && hasNoDescription(u) && takesLeader(u) && !u.leaderName,
 };
 
 /**
@@ -604,7 +612,7 @@ function UnitRow({ unit }: { unit: UnitDirectoryEntry }) {
         <span className="text-muted-foreground block text-[12.5px] leading-snug">{meta}</span>
         {/* Phones drop the Leader column; the leader rides under the name instead. */}
         <span className="text-muted-foreground block text-[12.5px] leading-snug sm:hidden">
-          {leader ?? "No leader"}
+          {leader ?? (takesLeader(unit) ? "No leader" : "")}
         </span>
       </td>
 
@@ -625,6 +633,10 @@ function UnitRow({ unit }: { unit: UnitDirectoryEntry }) {
       <td className="hidden max-w-[240px] truncate px-3 py-3 align-middle sm:table-cell">
         {leader ? (
           <span className="text-foreground">{leader}</span>
+        ) : !takesLeader(unit) ? (
+          <span className="text-muted-foreground" aria-hidden>
+            –
+          </span>
         ) : (
           <span
             className="text-muted-foreground"
@@ -636,7 +648,11 @@ function UnitRow({ unit }: { unit: UnitDirectoryEntry }) {
       </td>
 
       <td className="px-3 py-3 align-middle whitespace-nowrap">
-        {hasDescription ? (
+        {!takesDescription(unit) ? (
+          <span className="text-muted-foreground" aria-hidden>
+            –
+          </span>
+        ) : hasDescription ? (
           // The description text itself is not a column (it is a paragraph, and
           // every row would truncate it) — the mark says "present", the tooltip
           // shows it.
