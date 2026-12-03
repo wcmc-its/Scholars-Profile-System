@@ -209,7 +209,7 @@ import {
   MATCHA_PURPOSE_ORDER,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
-import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
+import { markPaste, markedConceptCount, pluralTolerant } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
 type Status =
@@ -1891,7 +1891,10 @@ export function MatchaPanel({
 
   // The committed request, with the pulled-out terms marked — the mockup's read-only ask quote.
   // `matchedText` (not `description`) so an in-progress textarea edit can't desync the marks.
-  const askSegments = useMemo(() => markPaste(matchedText, concepts), [matchedText, concepts]);
+  const askSegments = useMemo(
+    () => markPaste(matchedText, concepts, effectiveRequester ? [effectiveRequester] : []),
+    [matchedText, concepts, effectiveRequester],
+  );
   const askMarked = useMemo(() => markedConceptCount(askSegments), [askSegments]);
   // Show the read-only ask once a search has committed and the officer is not editing the paste.
   const showAskCard = !editing && matchedText.length > 0;
@@ -1960,23 +1963,40 @@ export function MatchaPanel({
             // lines — it wraps as a unit. Accepted: a mark spans one canonicalised term (a
             // word or two), never the 300-char SafeLinks URL `break-words` above exists for.
             // If a long term ever wraps badly here, that is this trade, not a mystery.
-            <HoverTooltip key={i} text={s.term}>
-              {/* #1780 — method marks take the rail's purple (facet-method) token, concepts
-                  the blue (facet-topic) one, so the paste read-back matches the Concept/Method
-                  rail split. */}
-              <mark
-                data-slot="matcha-ask-mark"
-                data-term={s.term}
-                data-kind={s.kind}
-                className={`rounded-[3px] px-[3px] ${
-                  s.kind === "method"
-                    ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
-                    : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
-                }`}
-              >
-                {s.text}
-              </mark>
-            </HoverTooltip>
+            (() => {
+              // #1780 — method marks take the rail's purple (facet-method) token, concepts the
+              // blue (facet-topic) one, so the paste read-back matches the Concept/Method rail.
+              const mark = (
+                <mark
+                  data-slot="matcha-ask-mark"
+                  data-term={s.term}
+                  data-kind={s.kind}
+                  className={`rounded-[3px] px-[3px] ${
+                    s.kind === "method"
+                      ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
+                      : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
+                  }`}
+                >
+                  {s.text}
+                </mark>
+              );
+              if (!revised) {
+                return (
+                  <HoverTooltip key={i} text={s.term}>
+                    {mark}
+                  </HoverTooltip>
+                );
+              }
+              // Revised: a tip only where the words differ from the concept they were read as
+              // ("cancer" read as "neoplasms"). The same word needs no explaining.
+              return new RegExp(`^${pluralTolerant(s.term)}$`, "i").test(s.text) ? (
+                <span key={i}>{mark}</span>
+              ) : (
+                <ClickTip key={i} text={`Matched as ${s.term}`}>
+                  {mark}
+                </ClickTip>
+              );
+            })()
           ) : (
             <span key={i}>{s.text}</span>
           ),
@@ -3980,7 +4000,7 @@ export function MatchaPanel({
                   border), and the inner groups drop their own boxes: `divide-y` draws a single
                   hairline between whichever groups actually render (adjacent-sibling, so a hidden
                   group leaves no orphan rule). `p-1.5` is the mockup's 6px rail inset. */}
-              <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80">
+              <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80 lg:self-start">
                 {conceptPanels.concept.length > 0 ? (
                   <ConceptRail
                     title="Concepts"
@@ -6414,6 +6434,14 @@ function ResearcherRow({
   // muting a concept drops it. This is what makes reweighting legible — an officer who zeroes the
   // concepts a #1 "ranks under, no evidence" would otherwise see nothing to zero (Safford, staging).
   const rankedNoEvidence = coverage.filter((c) => c.state === "ranked");
+  // Revised: the department rides the title line, and only when the title does not already name
+  // it ("Professor of Medicine" needs no "Medicine"). It never takes a line of its own.
+  const titleLine =
+    revised &&
+    candidate.department &&
+    !candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())
+      ? [candidate.title, candidate.department].filter(Boolean).join(" · ")
+      : candidate.title;
   const tier = candidateFitTier(candidate, topScore);
   const papers = candidate.evidence?.papers ?? [];
   const topics = candidate.evidence?.topics ?? [];
@@ -6564,8 +6592,8 @@ function ResearcherRow({
                 ) : null}
                 {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
                 <ResearcherTypePill measures={candidate.measures} />
-                {candidate.title ? (
-                  <span className="text-muted-foreground text-sm">{candidate.title}</span>
+                {titleLine ? (
+                  <span className="text-muted-foreground text-sm">{titleLine}</span>
                 ) : null}
               </div>
             </div>
@@ -6595,8 +6623,8 @@ function ResearcherRow({
           >
             {name}
           </a>
-          {candidate.title ? (
-            <span className="text-muted-foreground text-sm">{candidate.title}</span>
+          {titleLine ? (
+            <span className="text-muted-foreground text-sm">{titleLine}</span>
           ) : null}
           {/* The tier, and ONLY the tier. The mockup also draws a `.meter` bar whose width is
               fusedScore/topScore — that is the raw score rendered as a length, and the contract
@@ -6642,8 +6670,7 @@ function ResearcherRow({
           ) : null}
         </div>
         )}
-        {candidate.department &&
-        !(revised && candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())) ? (
+        {candidate.department && !revised ? (
           <div className="text-muted-foreground text-sm">{candidate.department}</div>
         ) : null}
         {brief ? <BriefPanel name={name} brief={brief} /> : null}
@@ -6745,7 +6772,9 @@ function ResearcherRow({
               // same big number everywhere). Absent for a countless kind ⇒ render no count, never the
               // total.
               const matched = evidenceMatchCount(evidence.evidence);
-              // Revised labels its count, so a keyword-mention count can show too ("mentioned in").
+              // Revised labels its count, so a keyword-only count can show too. One form for every
+              // row at the foot: "concept · tagged in N of M pubs", "concept · keyword only in N of
+              // M pubs", or "concept · keyword only" when there is no count.
               const ev = evidence.evidence;
               const mentioned =
                 revised && matched == null && ev.kind === "publications" && ev.strength === "mention" &&
@@ -6765,7 +6794,7 @@ function ResearcherRow({
                         {matched != null || mentioned != null ? (
                           <span className="text-xs tabular-nums">
                             {" "}
-                            · {matched != null ? "tagged" : "mentioned"} in {matched ?? mentioned} of{" "}
+                            · {matched != null ? "tagged" : "keyword only"} in {matched ?? mentioned} of{" "}
                             {evidence.pubCount} pub
                             {evidence.pubCount === 1 ? "" : "s"}
                           </span>
@@ -6798,7 +6827,18 @@ function ResearcherRow({
             2026-07-17) has nothing to grab. Back as a SINGLE muted line, not per-concept rows, in the
             strip's own `ranked` colour: it names the drivers without masquerading as evidence, and
             fulfils the `asksCovered` tooltip's promise ("open the row to see which"). */}
-        {rankedNoEvidence.length > 0 ? (
+        {rankedNoEvidence.length > 0 && revised ? (
+          <div data-slot="matcha-ranked-no-evidence" className="mt-2.5 space-y-2.5">
+            {rankedNoEvidence.map((r) => (
+              <div
+                key={r.concept.term}
+                className="border-border text-muted-foreground border-t pt-2.5 text-sm"
+              >
+                {r.concept.term} <span className="text-xs">· keyword only</span>
+              </div>
+            ))}
+          </div>
+        ) : rankedNoEvidence.length > 0 ? (
           <div
             data-slot="matcha-ranked-no-evidence"
             className="border-border mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t pt-2.5"
@@ -6807,13 +6847,9 @@ function ResearcherRow({
               wide
               text="Drives this scholar's rank, but the match is keyword-level or capped below the evidence shown above — so there is no publication to display here. Reweighting these still moves the ranking."
             >
-              {revised ? (
-                <span className="text-muted-foreground text-xs">Keyword mention only:</span>
-              ) : (
-                <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
-                  Ranks here
-                </span>
-              )}
+              <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
+                Ranks here
+              </span>
             </HoverTooltip>
             <span className="text-muted-foreground text-xs">
               {rankedNoEvidence.map((r) => r.concept.term).join(" · ")}
@@ -6900,7 +6936,7 @@ function ResearcherRow({
             nothing. A single muted line, not a per-concept row — it is the last thing read, and it
             is context for the evidence above it, not a headline. */}
         {revised && brief?.records && brief.state.kind !== "drafting" ? (
-          <ScholarsRecords records={brief.records} concepts={concepts} />
+          <ScholarsRecords records={brief.records} concepts={concepts} profileSlug={candidate.profileSlug} />
         ) : null}
         {gaps.length > 0 && !revised ? (
           <div
@@ -7444,7 +7480,10 @@ const METHODS_SHOWN = 8;
 function ScholarsRecords({
   records,
   concepts,
+  profileSlug,
 }: {
+  /** The trial count links to the list it counts, on the profile. */
+  profileSlug: string;
   records: BriefRecords;
   concepts: readonly MatchaConcept[];
 }) {
@@ -7510,9 +7549,25 @@ function ScholarsRecords({
           </div>
         ) : null}
         {records.trialCount > 0 ? (
-          <div>
-            {records.trialCount} clinical {records.trialCount === 1 ? "trial" : "trials"} on record
-          </div>
+          // Same label column as Funding and Appointments above. "Trials", not "Clinical trials":
+          // the label does not wrap and the longer one overruns its 92px column.
+          <dl
+            data-slot="matcha-records-trials"
+            className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 max-[480px]:grid-cols-1"
+          >
+            <dt className={`${BRIEF_CAP} pt-0.5`}>Trials</dt>
+            <dd>
+              <a
+                href={`${profilePath(encodeURIComponent(profileSlug))}#clinical-research`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-apollo-slate underline underline-offset-4"
+              >
+                {records.trialCount}
+              </a>{" "}
+              clinical {records.trialCount === 1 ? "trial" : "trials"}
+            </dd>
+          </dl>
         ) : null}
       </div>
     </details>

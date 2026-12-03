@@ -709,7 +709,7 @@ describe("laboratory partnership angle", () => {
     expect(methods).toBeGreaterThan(award);
     expect(papers).toBeGreaterThan(methods);
     expect(anglePart).toMatch(/Never base the angle on clinical-trial participation/);
-    expect(anglePart).toMatch(/only when the ASK itself asks for\s+trials or patient data/);
+    expect(anglePart).toMatch(/only when the REQUEST itself calls for\s+trials or patient data/);
     expect(anglePart).toMatch(/return `angle`\s+and `angleRole` as empty strings/);
     // No role example invites consulting, and no trial count is an allowed number.
     expect(anglePart).not.toMatch(/scientific consultant|Clinical-trial site lead|Five trials/i);
