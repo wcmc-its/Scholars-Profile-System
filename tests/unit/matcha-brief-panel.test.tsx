@@ -787,7 +787,8 @@ describe("purpose picker", () => {
     // Revised wording: one count (no "N → M" in the rail), and the request card's own verbs.
     screen.getByRole("button", { name: "Search again" });
     screen.getByRole("button", { name: "Edit request" });
-    screen.getByRole("heading", { name: "Show" });
+    screen.getByRole("heading", { name: "Filter" });
+    screen.getByRole("heading", { name: "Rank by" });
     expect(document.querySelector('[data-slot="matcha-facets"]')!.textContent).not.toMatch(/→/);
     // The key in its short form; the longer wording opens on click, not on hover alone.
     const head = document.querySelector('[data-slot="matcha-list-head"]') as HTMLElement;

@@ -199,6 +199,7 @@ import {
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
 import { RequestStrip } from "@/components/edit/matcha/request-strip";
+import { ResultsRail } from "@/components/edit/matcha/results-rail";
 import { requestExcerpt } from "@/lib/edit/matcha-excerpt";
 import { readOverviewStream } from "@/lib/edit/overview-stream";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
@@ -919,7 +920,7 @@ export function peopleSummary(shown: number, inScope: number, fullTimeOnly: bool
 const GRID_CELL = "flex w-[84px] shrink-0 items-center justify-center";
 
 /** The three marks differ in shape, not only in colour. */
-function ConceptMarkGlyph({ mark }: { mark: ConceptMark }) {
+export function ConceptMarkGlyph({ mark }: { mark: ConceptMark }) {
   if (mark === "records")
     return (
       <span className="flex size-4 items-center justify-center rounded-full bg-[var(--color-accent-slate)] text-white">
@@ -1243,6 +1244,9 @@ export function MatchaPanel({
   // opens exactly as the ranker sent it; moving this re-ranks the already-fetched candidates in the
   // browser, like the centrality slider — no re-query.
   const [recency, setRecency] = useState<RecencyMode>("recent");
+  // Revised rail: the Any / Prefer recent pair's last value, which "Published since: Any year"
+  // returns to. The year itself is the same `recency` state as the legacy Since mode.
+  const [recencyPair, setRecencyPair] = useState<"any" | "recent">("recent");
   const currentYear = useMemo(() => new Date().getUTCFullYear(), []);
   // D8 — cwids force-expanded to the detailed card while in Compact mode (a row click). Cleared on
   // each new search: a previous run's expansions do not carry to different people.
@@ -1646,7 +1650,14 @@ export function MatchaPanel({
    *  collapses: an already-read ask is still the officer's context, and hiding it was the gripe. */
   async function runSearch(
     text: string,
-    opts: { include?: readonly string[]; fresh?: boolean; purpose?: MatchaPurpose } = {},
+    opts: {
+      include?: readonly string[];
+      fresh?: boolean;
+      purpose?: MatchaPurpose;
+      /** Revised "Add a concept": the slider positions (by term) to carry onto the new concept
+       *  list, and to keep the ticked rows that are still in the new results. */
+      keepWeights?: ReadonlyMap<string, number>;
+    } = {},
   ) {
     if (pending || text.trim().length === 0) return;
     // A replay from Recent comes back under the purpose it was last viewed for, when this
@@ -1761,10 +1772,23 @@ export function MatchaPanel({
         setResearchSel(null); // ...except Research and person type, which return to their defaults
         setRoleSel(null);
         setExpanded(new Set()); // D8 — previous run's per-row expansions don't carry to new people
-        setShortlist(new Set()); // the shortlist is per-ask: last sponsor's picks are not this one's
+        const keepWeights = opts.keepWeights;
+        if (keepWeights) {
+          // Same request with one more concept: the ticks that still name someone stay.
+          const present = new Set((data.candidates ?? []).map((c) => c.cwid));
+          setShortlist((prev) => new Set([...prev].filter((cwid) => present.has(cwid))));
+        } else {
+          setShortlist(new Set()); // the shortlist is per-ask: last sponsor's picks are not this one's
+        }
         void loadHistory(); // the row the server just retained
         setCandidates(data.candidates ?? []);
-        setConcepts(data.concepts ?? []);
+        setConcepts(
+          keepWeights
+            ? (data.concepts ?? []).map((c) =>
+                keepWeights.has(c.term) ? { ...c, centrality: keepWeights.get(c.term)! } : c,
+              )
+            : (data.concepts ?? []),
+        );
         setEmerging(data.emergingWork);
         setCulled(data.culled ?? []); // #1780 Phase 2 — the latest tail (excludes anything now searched)
         // Reset the officer's include picks ONLY on a fresh search. An add re-run passes `include`,
@@ -1780,6 +1804,7 @@ export function MatchaPanel({
         setShowFullText(false); // D11 — new paste starts clamped
         setShowSource(false); // grant path — the source-text disclosure starts collapsed
         setRecency("recent"); // D3 — the dial is per-ask; a new sponsor starts at the ranker's default
+        setRecencyPair("recent");
         setRunId((n) => n + 1); // #1696 — a new run: every row's claimed-pmid set starts empty
         // #1654 — detected preferences arrive ACTIVE. The sponsor said it; the default is to
         // honour it. Deselecting is the officer's override, not their opt-in.
@@ -1814,7 +1839,11 @@ export function MatchaPanel({
     if (pending) return;
     const next = [...included, term];
     setIncluded(next);
-    void runSearch(matchedText, { include: next });
+    void runSearch(matchedText, {
+      include: next,
+      // Revised: the officer's slider positions and ticked rows survive the added concept.
+      ...(revised ? { keepWeights: new Map(concepts.map((c) => [c.term, c.centrality])) } : {}),
+    });
   }
 
   /** THE HINGE. A slider writes `centrality` here; the `ranked` memo below recomputes the
@@ -4149,6 +4178,52 @@ export function MatchaPanel({
                   border), and the inner groups drop their own boxes: `divide-y` draws a single
                   hairline between whichever groups actually render (adjacent-sibling, so a hidden
                   group leaves no orphan rule). `p-1.5` is the mockup's 6px rail inset. */}
+              {revised ? (
+                <ResultsRail
+                  concepts={concepts}
+                  allSliders={allSliders}
+                  onToggleAllSliders={() => setAllSliders((v) => !v)}
+                  onCentralityChange={setCentrality}
+                  recency={hasRecencyData ? recency : null}
+                  onRecency={(next) => {
+                    setRecencyPair(next);
+                    setRecency(next);
+                  }}
+                  onPublishedSince={(year) =>
+                    setRecency(year == null ? recencyPair : { since: year })
+                  }
+                  recencyYears={Array.from(
+                    { length: RECENCY_SINCE_SPAN },
+                    (_, i) => currentYear - i,
+                  )}
+                  culled={culledVisible}
+                  pending={pending}
+                  atCap={atCap}
+                  onAddCulled={addCulled}
+                  preferences={preferences}
+                  activePrefs={activePrefs}
+                  onTogglePref={(label) => setActivePrefs(toggled(activePrefs, label))}
+                  hasFilters={hasFilters}
+                  onClearFilters={clearFilters}
+                  roleFacet={roleFacet}
+                  roleSel={roleSelEffective}
+                  onToggleRole={(v) => setRoleSel(toggled(roleSelEffective, v))}
+                  researchCounts={researchCounts}
+                  researchSel={researchSelEffective}
+                  onToggleResearch={(k) =>
+                    setResearchSel(toggledResearch(researchSelEffective, k))
+                  }
+                  stageFacet={stageFacet}
+                  stageSel={stageSel}
+                  onToggleStage={(v) => setStageSel(toggled(stageSel, v))}
+                  deptFacet={deptFacet}
+                  deptSel={deptSel}
+                  onToggleDept={(v) => setDeptSel(toggled(deptSel, v))}
+                  ctlHolderCount={ctlHolderCount}
+                  ctlOnly={ctlOnly}
+                  onToggleCtl={() => setCtlOnly(!ctlOnly)}
+                />
+              ) : (
               <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80 lg:self-start">
                 {conceptPanels.concept.length > 0 ? (
                   <ConceptRail
@@ -4446,6 +4521,7 @@ export function MatchaPanel({
                   ) : null}
                 </div>
               </aside>
+              )}
 
               <main className="min-w-0 flex-1">
                 <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -5292,7 +5368,7 @@ function GrantResultCard({
 }
 
 /** The ⓘ beside a concept: where it came from in the request, and any merged forms. */
-function ConceptInfo({ c }: { c: MatchaConcept }) {
+export function ConceptInfo({ c }: { c: MatchaConcept }) {
   return (
     <>
                 {/* Warm-palette redesign — provenance `ⓘ` on EVERY concept/method, replacing the old
@@ -5525,7 +5601,7 @@ function ConceptRail({
  * will leave you with — not a number from a pool you cannot see. They move as sliders move,
  * which is correct: the ranking moved.
  */
-function FacetGroup({
+export function FacetGroup({
   label,
   options,
   selected,
@@ -5593,7 +5669,7 @@ const RESEARCH_FACET_TITLE = `Laboratory researcher and Clinical researcher come
  * parent. A child's accessible name carries its parent ("Laboratory researcher: Physician-scientist")
  * because "Physician-scientist" appears under both parents.
  */
-function ResearchFacetGroup({
+export function ResearchFacetGroup({
   counts,
   selected,
   onToggle,
