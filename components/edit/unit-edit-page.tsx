@@ -331,7 +331,7 @@ function crumbLabel(ctx: UnitEditContext): string {
  *  `/edit/units`). */
 function crumbHref(ctx: UnitEditContext, orgUnitsNavVisible: boolean): string | undefined {
   if (!orgUnitsNavVisible) return undefined;
-  return `/edit/units?kind=${ctx.unit.unitType}`;
+  return `/edit/units?kind=${ctx.unit.studentProgram ? "program" : ctx.unit.unitType}`;
 }
 
 /** The public path in front of the slug, for the Basics Profile URL field. */

@@ -37,13 +37,25 @@ export function ManageableUnitsIndex({
   canFindAnyUnit = isSuperuser,
 }: ManageableUnitsIndexProps) {
   const hasGrants = units.total > 0;
+  // Educational programs are stored as departments and divisions but listed in
+  // their own section: the parent programs first, then their programs.
+  const programs = [...units.departments, ...units.divisions].filter((u) => u.educational);
 
   return (
     <div className="flex flex-col gap-8" data-slot="manageable-units-index">
       {hasGrants ? (
         <>
-          <UnitGroup title="Departments" units={units.departments} showAddCenter={!isSuperuser} />
-          <UnitGroup title="Divisions" units={units.divisions} showAddCenter={false} />
+          <UnitGroup
+            title="Departments"
+            units={units.departments.filter((u) => !u.educational)}
+            showAddCenter={!isSuperuser}
+          />
+          <UnitGroup
+            title="Divisions"
+            units={units.divisions.filter((u) => !u.educational)}
+            showAddCenter={false}
+          />
+          <UnitGroup title="Educational programs" units={programs} showAddCenter={false} />
           <UnitGroup title="Centers" units={units.centers} showAddCenter={false} />
           <UnitGroup title="Cores" units={units.cores} showAddCenter={false} />
           <UnitGroup title="Institutions" units={units.institutions} showAddCenter={false} />
@@ -67,7 +79,10 @@ function UnitGroup({
 }) {
   if (units.length === 0) return null;
   return (
-    <section className="flex flex-col gap-2" data-testid={`units-group-${title.toLowerCase()}`}>
+    <section
+      className="flex flex-col gap-2"
+      data-testid={`units-group-${title.toLowerCase().replace(/ /g, "-")}`}
+    >
       <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">{title}</p>
       <ul className="flex flex-col gap-2">
         {units.map((unit) => (

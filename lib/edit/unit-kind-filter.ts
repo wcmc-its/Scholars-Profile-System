@@ -5,10 +5,24 @@
  */
 import type { ManageableUnits, UnitPageKind } from "@/lib/edit/manageable-units";
 
-const KINDS: ReadonlyArray<UnitPageKind> = ["department", "division", "center", "core"];
+/** A list section: a unit page kind, or "program" — the educational programs
+ *  (student program units), which are stored as departments and divisions but
+ *  listed apart from them. */
+export type UnitSectionKind = UnitPageKind | "program";
+
+const KINDS: ReadonlyArray<UnitSectionKind> = ["department", "division", "program", "center", "core"];
+
+/** The section a unit is listed under. */
+export function unitSectionKind<K extends string>(u: {
+  kind: K;
+  educational?: boolean;
+}): K | "program" {
+  return u.educational ? "program" : u.kind;
+}
 
 /** Lowercase plural for the "Showing centers" line. */
-export const UNIT_KIND_PLURAL_LOWER: Record<UnitPageKind, string> = {
+export const UNIT_KIND_PLURAL_LOWER: Record<UnitSectionKind, string> = {
+  program: "educational programs",
   department: "departments",
   division: "divisions",
   center: "centers",
@@ -17,20 +31,22 @@ export const UNIT_KIND_PLURAL_LOWER: Record<UnitPageKind, string> = {
 
 /** A `?kind=` value → a unit page kind; anything else (absent, repeated,
  *  unknown) → null, i.e. no filter. */
-export function parseUnitKindParam(value: string | string[] | undefined): UnitPageKind | null {
+export function parseUnitKindParam(value: string | string[] | undefined): UnitSectionKind | null {
   return typeof value === "string" && (KINDS as ReadonlyArray<string>).includes(value)
-    ? (value as UnitPageKind)
+    ? (value as UnitSectionKind)
     : null;
 }
 
 /** The actor's grants narrowed to one kind (every other group emptied). */
 export function filterManageableUnitsByKind(
   units: ManageableUnits,
-  kind: UnitPageKind,
+  kind: UnitSectionKind,
 ): ManageableUnits {
+  // An educational program stays in its storage group; only the section differs.
+  const inSection = (u: ManageableUnits["departments"][number]) => unitSectionKind(u) === kind;
   const keep = {
-    departments: kind === "department" ? units.departments : [],
-    divisions: kind === "division" ? units.divisions : [],
+    departments: units.departments.filter(inSection),
+    divisions: units.divisions.filter(inSection),
     centers: kind === "center" ? units.centers : [],
     cores: kind === "core" ? units.cores : [],
     institutions: [],

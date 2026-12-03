@@ -327,6 +327,8 @@ export type UnitDirectoryEntry = {
   description: string | null;
   slug: string;
   kindLabel: string;
+  /** An educational program or one of its programs: listed in its own section. */
+  educational?: boolean;
   /** Department-only browse bucket (clinical|basic|mixed|administrative); null otherwise. */
   category: string | null;
   /** Center-only presentation kind; null for departments + divisions. */
@@ -575,6 +577,7 @@ export async function loadAllUnitsDirectory(
         description: r.description,
         slug: r.slug,
         kindLabel: unitKindLabel("department", STUDENT_PROGRAM_DEPT_NAMES.has(r.name)),
+        educational: STUDENT_PROGRAM_DEPT_NAMES.has(r.name),
         category: r.category,
         centerType: null,
         leaderCwid: deptChair.get(r.code)?.cwid ?? null,
@@ -604,6 +607,7 @@ export async function loadAllUnitsDirectory(
           "division",
           STUDENT_PROGRAM_DEPT_NAMES.has(r.department?.name ?? ""),
         ),
+        educational: STUDENT_PROGRAM_DEPT_NAMES.has(r.department?.name ?? ""),
         category: null,
         centerType: null,
         leaderCwid: divChief.get(r.code)?.cwid ?? null,
