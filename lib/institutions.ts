@@ -7,7 +7,8 @@
  * code → name source. A `unit_admin(institution, <code>)` owner/curator
  * proxy-edits every scholar whose `Scholar.primaryOrgCode` matches
  * (lib/edit/unit-scholar-authz.ts) — the same bounded surface a department
- * owner gets. Superuser-granted on /edit/administrators.
+ * owner gets. Granted on the institution's page (/edit/institution/<code>) or
+ * on /edit/administrators.
  *
  * `WCMC` (the home institution) is deliberately absent: an admin over every
  * WCM scholar is `comms_steward`, not an institution grant.

@@ -199,7 +199,7 @@ describe("loadManageableUnits", () => {
     expect(r.total).toBe(1);
   });
 
-  it("resolves an institution grant from the static catalog (no table read) and links it to the Profiles roster; drops an unmapped code", async () => {
+  it("resolves an institution grant from the static catalog (no table read) and links it to its access page; drops an unmapped code", async () => {
     const { client, spies } = makeClient({
       grants: [
         { entityType: "institution", entityId: "HMC", role: "owner" },
@@ -213,7 +213,7 @@ describe("loadManageableUnits", () => {
         code: "HMC",
         name: "Hamad Medical Corporation",
         role: "owner",
-        href: "/edit/profiles",
+        href: "/edit/institution/HMC",
       },
     ]);
     expect(r.total).toBe(1);
@@ -670,8 +670,10 @@ describe("institutionDirectoryEntries", () => {
       kind: "institution",
       name: "Cayuga Medical Center of Ithaca",
       scholarCount: 0,
-      href: "/edit/profiles?unit=inst%3ACMCIthaca",
+      href: "/edit/institution/CMCIthaca",
     });
     expect(by.get("Cornell")?.name).toBe("Cornell University");
+    // The home institution is not grantable: it opens Profiles, not a page.
+    expect(by.get("WCMC")?.href).toBe("/edit/profiles?unit=inst%3AWCMC");
   });
 });

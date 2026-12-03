@@ -100,10 +100,9 @@ function isManageableKind(value: string): value is ManageableUnitKind {
 
 /** The unit's editor route. `code` is URL-encoded — LDAP N-codes are safe, but
  *  synthetic center codes are minted and should never break the path. An
- *  institution has no page; its admin works from the Profiles roster, which
- *  `loadDataQualityScope` already filters to their institution. */
+ *  institution's page holds its Access list and a link into the Profiles
+ *  roster, where its administrator works. */
 export function unitEditHref(kind: ManageableUnitKind, code: string): string {
-  if (kind === "institution") return "/edit/profiles";
   return `/edit/${kind}/${encodeURIComponent(code)}`;
 }
 
@@ -368,9 +367,9 @@ export type UnitDirectoryRow = Omit<UnitDirectoryEntry, "kind"> & {
  * Every institution as a directory row: the whole `INSTITUTIONS` catalog plus
  * the home institution, so one with no active scholars is still listed (it can
  * still be granted). An institution is an ED primary-organization code, not an
- * org unit: no page, description or leader, so the row opens the Profiles
- * roster filtered to it. `counts` is that roster's Institution facet
- * (`inst:<code>` → count), so the number is the number of rows the link opens.
+ * org unit: no description, leader or public page, so the row opens its
+ * access page (`/edit/institution/<code>`), which links on to the Profiles
+ * roster. `counts` is that roster's Institution facet (`inst:<code>` → count).
  */
 export function institutionDirectoryEntries(
   counts: ReadonlyArray<{ value: string; count: number }>,
@@ -399,7 +398,11 @@ export function institutionDirectoryEntries(
         parentDeptName: null,
         sortOrder: null,
         retired: false,
-        href: `/edit/profiles?unit=${encodeURIComponent(`inst:${code}`)}`,
+        // The home institution is not grantable, so it has no page of its own.
+        href:
+          code === HOME_INSTITUTION_CODE
+            ? `/edit/profiles?unit=${encodeURIComponent(`inst:${code}`)}`
+            : unitEditHref("institution", code),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
