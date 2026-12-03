@@ -518,6 +518,24 @@ describe("UnitEditPage — header, breadcrumb and nav", () => {
     expect(screen.queryByTestId("edit-reports-link")).toBeNull();
   });
 
+  it("ORCID coverage header link: this unit, every person type; only for a viewer who may open it", () => {
+    const { unmount } = render(<UnitEditPage ctx={ctx({})} />);
+    expect(screen.queryByTestId("edit-orcid-coverage-link")).toBeNull();
+    unmount();
+    const cases = [
+      ["department", "dept"],
+      ["division", "div"],
+      ["center", "center"],
+    ] as const;
+    for (const [unitType, prefix] of cases) {
+      const r = render(<UnitEditPage ctx={ctx({ unitType })} orcidCoverageVisible />);
+      const link = screen.getByTestId("edit-orcid-coverage-link");
+      expect(link.textContent).toContain("ORCID coverage");
+      expect(link.getAttribute("href")).toBe(`/edit/orcid-coverage?unit=${prefix}%3AN1280&nih=all`);
+      r.unmount();
+    }
+  });
+
   it("a department's Reports link carries its kind", () => {
     render(<UnitEditPage ctx={ctx({})} />);
     expect(screen.getByTestId("edit-reports-link").getAttribute("href")).toBe(

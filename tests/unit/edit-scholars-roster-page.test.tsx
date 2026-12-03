@@ -466,6 +466,26 @@ describe("ProfilesRoster — row name links to the editor", () => {
     );
   }
 
+  it("ORCID column: the iD in monospace with its confirmed state, or 'None on file'", async () => {
+    await renderRoster({ entries: [{ ...ROW, orcid: "0000-0002-1825-0097", orcidConfirmed: false }] });
+    const cell = screen.getByTestId(`roster-orcid-${ROW.cwid}`);
+    expect(cell.querySelector(".font-mono")?.textContent).toBe("0000-0002-1825-0097");
+    expect(cell.textContent).toContain("Not confirmed");
+  });
+
+  it("no iD: 'None on file'; under an ORCID filter the name opens Identifiers & profiles and paging keeps the filter", async () => {
+    await renderRoster({ total: 250, orcid: "missing", visibleOnly: true, includeStudents: true });
+    expect(screen.getByTestId(`roster-orcid-${ROW.cwid}`).textContent).toBe("None on file");
+    expect(screen.getByTestId(`roster-name-${ROW.cwid}`).getAttribute("href")).toBe(
+      `${ROW.editHref}?attr=identifiers-profiles`,
+    );
+    const next = screen.getByTestId("roster-next").getAttribute("href") ?? "";
+    expect(next).toContain("orcid=missing");
+    expect(next).toContain("visibility=visible");
+    expect(next).toContain("students=1");
+    expect(screen.getByTestId("profiles-export-link").getAttribute("href")).toContain("orcid=missing");
+  });
+
   it("renders the scholar name as a link to editHref (the name is the link text)", async () => {
     await renderRoster();
     const link = screen.getByTestId("roster-name-abc1001");

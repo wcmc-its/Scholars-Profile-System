@@ -95,6 +95,8 @@ export default async function EditScholarsPage({
         overviewAge: params.overviewAge,
         includeHidden: params.includeStudents,
         hiddenOnly: params.hiddenOnly,
+        visibleOnly: params.visibleOnly,
+        orcid: params.orcid,
         ranks: params.ranks,
         limit: PAGE_SIZE,
         offset: params.page * PAGE_SIZE,
@@ -162,6 +164,8 @@ export default async function EditScholarsPage({
         overviewAge={params.overviewAge}
         includeStudents={params.includeStudents}
         hiddenOnly={params.hiddenOnly}
+        visibleOnly={params.visibleOnly}
+        orcid={params.orcid}
         ranks={params.ranks}
         page={params.page}
         pageSize={PAGE_SIZE}

@@ -41,6 +41,15 @@ describe("canViewUsage", () => {
     }
   });
 
+  it("an institution grant qualifies only where asked for (ORCID coverage), never for Usage", async () => {
+    const c = () => client([{ cwid: "a", entityType: "institution" }]);
+    const viewer = { cwid: "a", isSuperuser: false };
+    expect(await canViewUsage(viewer, c(), { institution: true })).toBe(true);
+    expect(await canViewUsage(viewer, c())).toBe(false);
+    expect(await canViewUsage(viewer, c(), {})).toBe(false);
+    expect(await canViewUsage({ cwid: "b", isSuperuser: false }, c(), { institution: true })).toBe(false);
+  });
+
   it("an institution grant alone does NOT qualify; no grant does not qualify", async () => {
     expect(
       await canViewUsage(

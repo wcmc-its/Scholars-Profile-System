@@ -39,6 +39,16 @@ describe("InstitutionEditSections", () => {
     expect(screen.getByText("Pat Example")).toBeTruthy();
   });
 
+  it("links to ORCID coverage for the institution, for a viewer who may open it", () => {
+    const { unmount } = render(<InstitutionEditSections {...base} access={null} />);
+    expect(screen.queryByTestId("institution-orcid-coverage-link")).toBeNull();
+    unmount();
+    render(<InstitutionEditSections {...base} access={null} orcidCoverageVisible />);
+    expect(screen.getByTestId("institution-orcid-coverage-link").getAttribute("href")).toBe(
+      "/edit/orcid-coverage?unit=inst%3AHMC&nih=all",
+    );
+  });
+
   it("omits the Access section for a viewer who cannot manage access", () => {
     render(<InstitutionEditSections {...base} actorRole="curator" access={null} />);
     expect(screen.queryByText("Pat Example")).toBeNull();

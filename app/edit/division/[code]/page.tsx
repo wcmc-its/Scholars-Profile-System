@@ -94,6 +94,12 @@ export default async function EditDivisionPage({
     session.isObserver === true &&
     (await loadUnitEditContext("division", code, stripObserverView(session), db.read)) === null;
   return (
-    <UnitEditPage ctx={ctx} attr={attr} orgUnitsNavVisible={consoleTabs.units} readOnly={readOnly} />
+    <UnitEditPage
+      ctx={ctx}
+      attr={attr}
+      orgUnitsNavVisible={consoleTabs.units}
+      orcidCoverageVisible={consoleTabs.orcidCoverage}
+      readOnly={readOnly}
+    />
   );
 }

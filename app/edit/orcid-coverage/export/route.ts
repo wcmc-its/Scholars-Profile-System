@@ -11,19 +11,21 @@
  * column and the criteria block its date, otherwise neither; the filename
  * carries a short filter summary. Gate order mirrors `/edit/data-sharing/export`:
  * no session → 401 · not `canViewUsage` → 404 · else text/csv attachment.
+ * A unit admin's download is their own people only, as the page is
+ * (`loadOrcidCoverageScope`, applied in the loader).
  */
 import { NextResponse } from "next/server";
 
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
-import { canViewDashboard } from "@/lib/edit/dashboard-access";
+import { canViewDashboard, loadOrcidCoverageScope } from "@/lib/edit/dashboard-access";
 import { db } from "@/lib/db";
 import {
   loadOrcidCoverage,
   orcidCoverageCriteria,
   orcidCoverageExportCsv,
   orcidCoverageFilename,
-  parseOrcidCoverageParams,
+  parseScopedOrcidCoverageParams,
 } from "@/lib/edit/orcid-coverage";
 import { unitLabels } from "@/lib/edit/person-filter";
 
@@ -35,10 +37,12 @@ export async function GET(request: Request) {
   if (!(await canViewDashboard(session, "orcid-coverage")))
     return new NextResponse("Not found", { status: 404 });
 
-  const params = parseOrcidCoverageParams(new URL(request.url).searchParams);
+  const scope = await loadOrcidCoverageScope(session);
+  const params = parseScopedOrcidCoverageParams(new URL(request.url).searchParams, scope);
   const generatedAt = new Date();
   const [{ byDept, impact }, labels] = await Promise.all([
-    loadOrcidCoverage(db.read, params),
+    // Site-wide: the loader's own default, the call it always was.
+    loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope])),
     // Labels only prettify the criteria block + filename; a facet-load failure
     // falls back to raw unit values (as the page captions do), not a 500.
     params.units.length > 0
@@ -55,8 +59,13 @@ export async function GET(request: Request) {
   );
   const csv = orcidCoverageExportCsv(
     byDept,
-    orcidCoverageCriteria(params, generatedAt, labels, impact),
-    params.campus === "all",
+    [
+      ...orcidCoverageCriteria(params, generatedAt, labels, impact),
+      ...(scope.all ? [] : [["Scope", "Only the units you administer"] as [string, string]]),
+    ],
+    // Also when a unit brought Cornell Ithaca rows in: they are tagged, their
+    // eRA / NIH cells blank, and a shared department name stays two rows.
+    params.campus === "all" || byDept.some((r) => r.campus === "ithaca"),
     impact !== undefined,
   );
   return new NextResponse(csv, {

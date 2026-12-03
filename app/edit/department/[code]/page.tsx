@@ -104,6 +104,7 @@ export default async function EditDepartmentPage({
       ctx={ctx}
       attr={attr}
       orgUnitsNavVisible={consoleTabs.units}
+      orcidCoverageVisible={consoleTabs.orcidCoverage}
       readOnly={readOnly}
       viceChairs={viceChairs}
       methodServices={methodServices}

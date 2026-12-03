@@ -65,10 +65,25 @@ describe("buildDataQualityCsv", () => {
     );
     const lines = csv.trimEnd().split("\r\n");
     expect(lines[0]).toBe(
-      "rank,cwid,name,title,unit,person_type,leadership,visible,headshot,headshot_checked,has_overview,overview_updated,prominence",
+      "rank,cwid,name,title,unit,person_type,leadership,visible,headshot,headshot_checked,has_overview,overview_updated,orcid,orcid_confirmed,prominence",
     );
     // headshot_checked is the last definitive probe date (#2264), date-only.
-    expect(lines[1]).toContain(",Dean,yes,missing,2026-09-20,no,,10.57");
+    // No iD on file: both ORCID cells are empty.
+    expect(lines[1]).toContain(",Dean,yes,missing,2026-09-20,no,,,,10.57");
+    const orcidCells = (over: Partial<DataQualityEntry>) =>
+      buildDataQualityCsv([entry(over)], { includeProfileCols: true, includeCoi: false })
+        .trimEnd()
+        .split("\r\n")[1]
+        .split(",")
+        .slice(-3, -1);
+    expect(orcidCells({ orcid: "0000-0002-1825-0097", orcidConfirmed: true })).toEqual([
+      "0000-0002-1825-0097",
+      "yes",
+    ]);
+    expect(orcidCells({ orcid: "0000-0002-1825-0097", orcidConfirmed: false })).toEqual([
+      "0000-0002-1825-0097",
+      "no",
+    ]);
     // No COI columns anywhere in the row — not just absent from the header.
     expect(lines[0]).not.toContain("pending_coi");
     expect(lines[1]).not.toContain("pending_coi");
@@ -133,10 +148,10 @@ describe("buildDataQualityCsv", () => {
     );
     const lines = csv.trimEnd().split("\r\n");
     expect(lines[0]).toBe(
-      "rank,cwid,name,title,unit,person_type,leadership,visible,headshot,headshot_checked,has_overview,overview_updated,pending_coi_high,pending_coi_medium,prominence",
+      "rank,cwid,name,title,unit,person_type,leadership,visible,headshot,headshot_checked,has_overview,overview_updated,orcid,orcid_confirmed,pending_coi_high,pending_coi_medium,prominence",
     );
     // never probed → empty headshot_checked cell
-    expect(lines[1]).toContain(",no,unknown,,yes,imported,3,0,10.57");
+    expect(lines[1]).toContain(",no,unknown,,yes,imported,,,3,0,10.57");
   });
 
   it("renders a non-leader with an empty leadership cell", () => {

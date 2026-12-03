@@ -405,6 +405,45 @@ describe("loadDataQualityRoster — DB path (#2596)", () => {
     },
   );
 
+  it("the ORCID and visible-only filters are column predicates: DB-paged, same rows as the in-app path", async () => {
+    const { unscored, scored } = await scoredFixture();
+    const withIds = (db: Db): Db => ({
+      ...db,
+      scholars: db.scholars.map((s) => ({
+        ...s,
+        orcid: s.cwid === "f1" ? "0000-0002-1825-0097" : s.cwid === "f2" ? "0000-0001-5109-3700" : null,
+        orcidConfirmedAt: s.cwid === "f1" ? new Date("2026-11-01T00:00:00Z") : null,
+      })),
+    });
+    const run = async (opts: Partial<DataQualityOptions>) => {
+      const base: DataQualityOptions = { scope: { all: true }, limit: 200, ...opts };
+      const ref = await loadDataQualityRoster(base, asClient(fakeClient(withIds(unscored))));
+      const client = fakeClient(withIds(scored));
+      const got = await loadDataQualityRoster(base, asClient(client));
+      expect(client.grant.groupBy).not.toHaveBeenCalled(); // really the DB path
+      expect(got.total).toBe(ref.total);
+      expect(got.entries).toEqual(ref.entries);
+      return got;
+    };
+    const everyone = await run({});
+    expect(everyone.entries.find((e) => e.cwid === "f1")).toMatchObject({
+      orcid: "0000-0002-1825-0097",
+      orcidConfirmed: true,
+    });
+    const missing = await run({ orcid: "missing" });
+    expect(missing.total).toBe(everyone.total - 2);
+    expect(missing.entries.every((e) => e.orcid === null && e.orcidConfirmed === false)).toBe(true);
+    const unconfirmed = await run({ orcid: "unconfirmed" });
+    expect(unconfirmed.entries.map((e) => [e.cwid, e.orcid, e.orcidConfirmed])).toEqual([
+      ["f2", "0000-0001-5109-3700", false],
+    ]);
+    // `visibleOnly` drops the one suppressed profile (s6), nobody else.
+    const visible = await run({ visibleOnly: true });
+    expect(visible.total).toBe(everyone.total - 1);
+    expect(visible.entries.some((e) => e.cwid === "s6")).toBe(false);
+    expect((await run({ visibleOnly: true, orcid: "missing" })).total).toBe(everyone.total - 3);
+  });
+
   it("the reference really exercises the ties, blanks and overrides it claims to", async () => {
     const { unscored } = await scoredFixture();
     const ref = await loadDataQualityRoster(
