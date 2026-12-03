@@ -113,6 +113,7 @@ vi.mock("@/lib/edit/manageable-units", () => ({
     divisions: [],
     centers: [],
     cores: [],
+    institutions: [],
     total: 0,
   }),
   loadAllUnitsDirectory: async () => [],
