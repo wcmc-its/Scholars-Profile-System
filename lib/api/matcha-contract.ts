@@ -920,6 +920,21 @@ const EVIDENCE_COUNT_NOUNS: ReadonlyArray<[keyof MatchaEvidenceCounts, string, s
  * "Keyword mention only". `null` when the candidate carries neither field (a stored run from
  * before them, or nothing to say), so the row renders nothing rather than zeros.
  */
+/**
+ * What the row counts cover: the concepts with a subject heading (the counts are items tagged
+ * under them, fixed when the search ran). `null` when every one of them is weighted out, so the
+ * line would describe nothing on screen. `on` names one concept, or how many.
+ */
+export function evidenceCountsScope(
+  concepts: readonly MatchaConcept[],
+): { on: string; topics: string[] } | null {
+  const tagged = concepts.filter((c) => c.meshConfidence != null);
+  if (tagged.length > 0 && tagged.every((c) => conceptWeight(c) === 0)) return null;
+  const topics = tagged.map((c) => c.term);
+  const on = topics.length === 0 ? "" : topics.length === 1 ? topics[0]! : `${topics.length} topics`;
+  return { on, topics };
+}
+
 export function evidenceCountsLabel(candidate: MatchaCandidate): string | null {
   const counts = candidate.evidenceCounts;
   if (counts) {
