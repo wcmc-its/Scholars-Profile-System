@@ -11,6 +11,8 @@
  */
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import {
+  appendPersonTypes,
+  isDefaultPersonTypes,
   loadSelectedDivisionRosterCwids,
   parseReportPersonFilter,
   personFilterWhere,
@@ -46,6 +48,40 @@ export function parseNihBiosketchParams(
     q: one("q").slice(0, 100),
     show: (NIH_BIOSKETCH_SHOW as readonly string[]).includes(show) ? (show as NihBiosketchShow) : "all",
   };
+}
+
+/** The report's URL for these params: the default person types are left out
+ *  (a bare URL means them), every type is `type=any`. */
+export function nihBiosketchHref(basePath: string, p: Pick<NihBiosketchParams, "q" | "show" | "types" | "unitValues">): string {
+  const q = new URLSearchParams();
+  if (p.q) q.set("q", p.q);
+  if (p.show !== "all") q.set("show", p.show);
+  if (!isDefaultPersonTypes(p.types, p.unitValues)) appendPersonTypes(q, p.types);
+  for (const u of p.unitValues) q.append("unit", u);
+  const s = q.toString();
+  return s ? `${basePath}?${s}` : basePath;
+}
+
+/** The filter chips: one per filter that narrows the list. The default person
+ *  type (full-time faculty) has one too, removable to every type. */
+export function nihBiosketchChips(
+  p: NihBiosketchParams,
+  labels: { types: ReadonlyMap<string, string>; units: ReadonlyMap<string, string> },
+  basePath: string,
+): { group: string; value: string; removeHref: string | null }[] {
+  const href = (over: Partial<NihBiosketchParams>) => nihBiosketchHref(basePath, { ...p, ...over });
+  const out: { group: string; value: string; removeHref: string | null }[] = [];
+  if (p.q) out.push({ group: "Search", value: p.q, removeHref: href({ q: "" }) });
+  if (p.show !== "all") out.push({ group: "Show", value: NIH_BIOSKETCH_SHOW_LABEL[p.show], removeHref: href({ show: "all" }) });
+  if (p.types.length > 0)
+    out.push({ group: "Person type", value: p.types.map((t) => labels.types.get(t) ?? t).join("; "), removeHref: href({ types: [] }) });
+  if (p.unitValues.length > 0)
+    out.push({
+      group: p.unitValues.length === 1 ? "Org unit" : "Org units",
+      value: p.unitValues.map((u) => labels.units.get(u) ?? u).join("; "),
+      removeHref: href({ unitValues: [] }),
+    });
+  return out;
 }
 
 export type NihBiosketchRow = {

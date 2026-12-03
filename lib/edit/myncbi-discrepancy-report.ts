@@ -29,6 +29,8 @@
  */
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import {
+  appendPersonTypes,
+  isDefaultPersonTypes,
   loadSelectedDivisionRosterCwids,
   parseReportPersonFilter,
   personFilterWhere,
@@ -75,6 +77,45 @@ export function parseMyncbiDiscrepancyParams(
     q: one("q").slice(0, 100),
     show: (MYNCBI_DISCREPANCY_SHOW as readonly string[]).includes(show) ? (show as MyncbiDiscrepancyShow) : "missing",
   };
+}
+
+/** The report's URL for these params: the defaults (Missing from profile,
+ *  full-time faculty) are left out, since a bare URL means them; every person
+ *  type is `type=any`. */
+export function myncbiDiscrepancyHref(
+  basePath: string,
+  p: Pick<MyncbiDiscrepancyParams, "q" | "show" | "types" | "unitValues">,
+): string {
+  const q = new URLSearchParams();
+  if (p.q) q.set("q", p.q);
+  if (p.show !== "missing") q.set("show", p.show);
+  if (!isDefaultPersonTypes(p.types, p.unitValues)) appendPersonTypes(q, p.types);
+  for (const u of p.unitValues) q.append("unit", u);
+  const s = q.toString();
+  return s ? `${basePath}?${s}` : basePath;
+}
+
+/** The filter chips: one per filter that narrows the list. The defaults that
+ *  narrow (Missing from profile, full-time faculty) have one too, removable to
+ *  everyone with a bibliography and every person type. */
+export function myncbiDiscrepancyChips(
+  p: MyncbiDiscrepancyParams,
+  labels: { types: ReadonlyMap<string, string>; units: ReadonlyMap<string, string> },
+  basePath: string,
+): { group: string; value: string; removeHref: string | null }[] {
+  const href = (over: Partial<MyncbiDiscrepancyParams>) => myncbiDiscrepancyHref(basePath, { ...p, ...over });
+  const out: { group: string; value: string; removeHref: string | null }[] = [];
+  if (p.q) out.push({ group: "Search", value: p.q, removeHref: href({ q: "" }) });
+  if (p.show !== "all") out.push({ group: "Show", value: MYNCBI_DISCREPANCY_SHOW_LABEL[p.show], removeHref: href({ show: "all" }) });
+  if (p.types.length > 0)
+    out.push({ group: "Person type", value: p.types.map((t) => labels.types.get(t) ?? t).join("; "), removeHref: href({ types: [] }) });
+  if (p.unitValues.length > 0)
+    out.push({
+      group: p.unitValues.length === 1 ? "Org unit" : "Org units",
+      value: p.unitValues.map((u) => labels.units.get(u) ?? u).join("; "),
+      removeHref: href({ unitValues: [] }),
+    });
+  return out;
 }
 
 export type CitationItem = {

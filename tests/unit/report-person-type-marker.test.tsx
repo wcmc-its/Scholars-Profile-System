@@ -97,3 +97,63 @@ describe.each(Object.keys(REPORTS) as (keyof typeof REPORTS)[])("report %s: the 
     expect(new FormData(f).getAll("unit")).toEqual(["center:C7"]);
   });
 });
+
+/** The filter chips above the headline numbers (report 26's standard). */
+describe("reports 15 and 16: filter chips", () => {
+  const chips = async (n: keyof typeof REPORTS, searchParams: Record<string, string | string[]>) => {
+    const out = await REPORTS[n].body({ searchParams, basePath: "/edit/reports/x" } as never);
+    const testId = n === "15" ? "nih-biosketch-chips" : "myncbi-discrepancy-chips";
+    return render(<>{out.main}</>).queryByTestId(testId);
+  };
+  const items = (ul: HTMLElement) =>
+    [...ul.querySelectorAll("li")].map((li) => ({
+      text: li.textContent,
+      href: li.querySelector("a")?.getAttribute("href") ?? null,
+    }));
+
+  it("report 15, bare URL: only the default person type, removable to every type", async () => {
+    const ul = (await chips("15", {}))!;
+    expect(items(ul)).toEqual([{ text: "Person type:Full-time faculty", href: "/edit/reports/x?type=any" }]);
+  });
+
+  it("report 15: every filter is a chip; each × clears only its own filter", async () => {
+    const ul = (await chips("15", { q: "zz", show: "flagged", type: ["full_time_faculty", "postdoc"], unit: "center:C7" }))!;
+    expect(items(ul)).toEqual([
+      { text: "Search:zz", href: "/edit/reports/x?show=flagged&type=full_time_faculty&type=postdoc&unit=center%3AC7" },
+      { text: "Show:ORCID flagged", href: "/edit/reports/x?q=zz&type=full_time_faculty&type=postdoc&unit=center%3AC7" },
+      // A center alone defaults to every type, so its URL needs no `type`.
+      { text: "Person type:Full-time faculty; Postdoc", href: "/edit/reports/x?q=zz&show=flagged&unit=center%3AC7" },
+      { text: "Org unit:Sample Center", href: "/edit/reports/x?q=zz&show=flagged&type=full_time_faculty&type=postdoc" },
+    ]);
+  });
+
+  it("report 15: every person type and a center → no person type chip; the unit's × keeps every type", async () => {
+    const ul = (await chips("15", { unit: "center:C7" }))!;
+    expect(items(ul)).toEqual([{ text: "Org unit:Sample Center", href: "/edit/reports/x?type=any" }]);
+    cleanup();
+    expect(await chips("15", { type: "any" })).toBeNull();
+  });
+
+  it("report 16, bare URL: the narrowing defaults are chips, removable to everyone and every type", async () => {
+    const ul = (await chips("16", {}))!;
+    expect(items(ul)).toEqual([
+      { text: "Show:Missing from profile", href: "/edit/reports/x?show=all" },
+      { text: "Person type:Full-time faculty", href: "/edit/reports/x?type=any" },
+    ]);
+    // Every chip comes off: none is grey.
+    expect(ul.querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("report 16: Show = everyone and every type → no chips", async () => {
+    expect(await chips("16", { show: "all", type: "any" })).toBeNull();
+  });
+
+  it("report 16: a non-default show keeps the others on its own removal back to everyone", async () => {
+    const ul = (await chips("16", { show: "suspect", q: "zz" }))!;
+    expect(items(ul)).toEqual([
+      { text: "Search:zz", href: "/edit/reports/x?show=suspect" },
+      { text: "Show:List may be someone else's", href: "/edit/reports/x?q=zz&show=all" },
+      { text: "Person type:Full-time faculty", href: "/edit/reports/x?q=zz&show=suspect&type=any" },
+    ]);
+  });
+});

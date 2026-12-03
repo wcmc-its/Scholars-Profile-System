@@ -36,6 +36,25 @@ export function parseIdentityLinkParams(
   };
 }
 
+/** The filter chips: one per filter that narrows the list (none for "All pairs"). */
+export function identityLinkChips(
+  p: IdentityLinkParams,
+  basePath: string,
+): { group: string; value: string; removeHref: string | null }[] {
+  const href = (over: Partial<IdentityLinkParams>) => {
+    const n = { ...p, ...over };
+    const q = new URLSearchParams();
+    if (n.q) q.set("q", n.q);
+    if (n.band !== "all") q.set("band", n.band);
+    const s = q.toString();
+    return s ? `${basePath}?${s}` : basePath;
+  };
+  const out: { group: string; value: string; removeHref: string | null }[] = [];
+  if (p.q) out.push({ group: "Search", value: p.q, removeHref: href({ q: "" }) });
+  if (p.band !== "all") out.push({ group: "Evidence", value: IDENTITY_LINK_BAND_LABEL[p.band], removeHref: href({ band: "all" }) });
+  return out;
+}
+
 export type IdentityLinkSignals = {
   ed?: boolean;
   cornell?: boolean;
