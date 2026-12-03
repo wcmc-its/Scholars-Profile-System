@@ -874,6 +874,45 @@ describe("/edit/etl-status triage layout", () => {
     expect(shown().sort()).toEqual(["ClinicalCitations", "ClinicalTrials"]);
   });
 
+  it("narrows each picker's options to what the other picker leaves", async () => {
+    fixtures = allHealthy();
+    render(await Page({}));
+    const options = (testid: string) =>
+      within(screen.getByTestId(testid))
+        .getAllByRole("option")
+        .map((o) => (o as HTMLOptionElement).value);
+    const healthy = expectedSources();
+    const subjectsOf = (system: string) =>
+      Object.keys(SUBJECT_LABELS).filter((subject) =>
+        healthy.some((s) => sourceSystem(s) === system && sourceSubject(s) === subject),
+      );
+
+    // Unfiltered: every system and every subject in use.
+    expect(options("etl-status-system-filter")).toEqual(["all", "scholars", "reciter", "reciterai"]);
+
+    // ReCiter jobs feed only two subjects, so only those stay on offer, with counts.
+    fireEvent.change(screen.getByTestId("etl-status-system-filter"), {
+      target: { value: "reciter" },
+    });
+    expect(options("etl-status-subject-filter")).toEqual(["all", ...subjectsOf("reciter")]);
+    expect(subjectsOf("reciter")).toEqual(["people", "publications"]);
+    expect(screen.getByTestId("etl-status-subject-filter").textContent).toContain(
+      "People & identity (2)",
+    );
+
+    // And the reverse: no ReCiter or ReciterAI job feeds Mentoring.
+    fireEvent.change(screen.getByTestId("etl-status-system-filter"), { target: { value: "all" } });
+    fireEvent.change(screen.getByTestId("etl-status-subject-filter"), {
+      target: { value: "mentoring" },
+    });
+    expect(options("etl-status-system-filter")).toEqual(["all", "scholars"]);
+
+    // The text filter narrows both.
+    fireEvent.change(screen.getByTestId("etl-status-subject-filter"), { target: { value: "all" } });
+    fireEvent.change(screen.getByTestId("etl-status-filter"), { target: { value: "orcid" } });
+    expect(options("etl-status-system-filter")).toEqual(["all", "scholars"]);
+  });
+
   it("gives every tracked import a subject the filter lists", () => {
     for (const source of expectedSources()) {
       expect(sourceSubject(source), `${source} has no subject`).not.toBeNull();
