@@ -157,12 +157,18 @@ describe("report 8 body — rail and phone sheet", () => {
 });
 
 describe("report 8 body — results card", () => {
-  it("chips: the window is fixed; each filter's remove link drops only it and keeps f=1", async () => {
+  it("chips: a moved window comes off back to the default; each filter's remove link drops only it and keeps f=1", async () => {
     const { body } = await renderBody({ f: "1", type: "postdoc", unit: ["div:CARD"], jif: "5", from: "2024", to: "2025" });
     const chips = body.getByTestId("article-count-chips");
-    expect(within(chips).queryByRole("link", { name: /Remove Years/ })).toBeNull();
     expect(chips.textContent).toContain("Years:2024–2025");
-    const div = hrefOf(within(chips).getByRole("link", { name: "Remove Division: Cardiology (Medicine)" }));
+    const years = hrefOf(within(chips).getByRole("link", { name: "Remove Years: 2024–2025" }));
+    const thisYear = new Date().getFullYear();
+    expect([years.searchParams.get("from"), years.searchParams.get("to")]).toEqual([String(thisYear - 4), String(thisYear)]);
+    expect(years.searchParams.getAll("unit")).toEqual(["div:CARD"]);
+    expect(years.searchParams.get("jif")).toBe("5");
+    // The chips sit directly above the headline number.
+    expect(chips.compareDocumentPosition(body.getByTestId("report-stats")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const div = hrefOf(within(chips).getByRole("link", { name: "Remove Department / division: Cardiology (Medicine)" }));
     expect(div.pathname).toBe(BASE);
     expect(div.searchParams.getAll("unit")).toEqual([]);
     expect(div.searchParams.get("type")).toBe("postdoc");
@@ -172,7 +178,7 @@ describe("report 8 body — results card", () => {
     expect(jif.searchParams.getAll("unit")).toEqual(["div:CARD"]);
   });
 
-  it("a bare URL is full-time faculty, as a chip; every person type is the fixed 'All people and article types' chip; reset is disabled on a bare URL only", async () => {
+  it("a bare URL is full-time faculty, as a chip; every person type has no chip; the default window is grey; reset is disabled on a bare URL only", async () => {
     const bare = await renderBody({});
     const chips = bare.body.getByTestId("article-count-chips");
     expect(chips.textContent).toContain("Person type:full_time_faculty");
@@ -184,7 +190,12 @@ describe("report 8 body — results card", () => {
     expect(within(bare.body.getByTestId("article-count-rail-panel")).queryByRole("link", { name: "Reset to defaults" })).toBeNull();
     bare.unmount();
     const submitted = await renderBody({ f: "1", type: "any" });
-    expect(submitted.body.getByTestId("article-count-chips").textContent).toContain("Scholars:All people and article types");
+    const unset = submitted.body.getByTestId("article-count-chips");
+    expect(unset.textContent).not.toContain("All people and article types");
+    expect(unset.textContent).not.toContain("Person type");
+    // Only the window is left, and at its default it does not come off.
+    expect(unset.querySelectorAll("li")).toHaveLength(1);
+    expect(within(unset).queryByRole("link")).toBeNull();
     expect(
       within(submitted.body.getByTestId("article-count-rail-panel"))
         .getByRole("link", { name: "Reset to defaults" })
@@ -311,7 +322,7 @@ describe("report 8 body — unit default, date added, CWID list", () => {
     const bare = await renderBody({}, UNIT_ADMIN);
     expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["div:CARD"] }));
     const chip = within(bare.body.getByTestId("article-count-chips")).getByRole("link", {
-      name: "Remove Division: Cardiology (Medicine)",
+      name: "Remove Department / division: Cardiology (Medicine)",
     });
     // Removing the default keeps the marker, so it never comes back.
     expect(hrefOf(chip).searchParams.get("f")).toBe("1");
@@ -470,9 +481,10 @@ describe("report 8 body — translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE
     ]);
     expect(h.counts.mock.calls[0][0].stages).toEqual(["T0", "T3-4"]);
     expect(hrefOf(body.getByTestId("article-count-download")).searchParams.getAll("stage")).toEqual(["T0", "T3-4"]);
-    const chip = within(body.getByTestId("article-count-chips")).getByText("T0 · Basic research");
-    const remove = chip.closest("li, span, div")!.parentElement!.querySelector("a[href*='stage=']") as HTMLElement;
-    expect(remove).toBeTruthy();
+    // One chip names both stages; removing it drops them both.
+    within(body.getByTestId("article-count-chips")).getByText("T0 · Basic research; T3–4 · Practice and population health");
+    const remove = hrefOf(within(body.getByTestId("article-count-chips")).getByRole("link", { name: /^Remove Translational stage/ }));
+    expect(remove.searchParams.getAll("stage")).toEqual([]);
     expect(body.getByTestId("article-count-filters-sheet-trigger").textContent).toBe("Filters (2)");
   });
 

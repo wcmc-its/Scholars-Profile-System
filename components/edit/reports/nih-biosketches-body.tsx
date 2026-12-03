@@ -9,6 +9,7 @@
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { PersonFilterFacets } from "@/components/edit/reports/article-count-facets";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportLayout,
@@ -20,6 +21,7 @@ import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import {
   NIH_BIOSKETCH_LIST_CAP,
+  nihBiosketchChips,
   NIH_BIOSKETCH_SHOW,
   NIH_BIOSKETCH_SHOW_LABEL,
   loadNihBiosketchReport,
@@ -27,7 +29,7 @@ import {
   type NihBiosketchRow,
   type NihBiosketchScholar,
 } from "@/lib/edit/nih-biosketch-report";
-import { isDefaultPersonTypes, PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
+import { isDefaultPersonTypes, PERSON_TYPE_SENT, unitLabels } from "@/lib/edit/person-filter";
 import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
 
 const RADIO = "flex cursor-pointer items-center gap-2 text-sm";
@@ -132,6 +134,12 @@ export async function renderNihBiosketchesReport({
   const peopleDefault = isDefaultPersonTypes(p.types, p.unitValues) && p.unitValues.length === 0;
   const filtered = p.q !== "" || p.show !== "all" || !peopleDefault;
 
+  const chips = nihBiosketchChips(
+    p,
+    { types: new Map(facets.roleCategories.map((o) => [o.value, o.label])), units: unitLabels(facets) },
+    basePath,
+  );
+
   const rail = (
     <ReportRail
       resetHref={filtered ? basePath : null}
@@ -184,6 +192,12 @@ export async function renderNihBiosketchesReport({
     main: (
       <ReportLayout rail={rail}>
         <ReportCard>
+          {/* The filters, directly above the headline numbers. */}
+          {chips.length > 0 && (
+            <div className="mb-5">
+              <FilterChips chips={chips} testId="nih-biosketch-chips" />
+            </div>
+          )}
           <ReportStats
             stats={[
               { value: fmt(r.totals.scholars), label: "scholars" },

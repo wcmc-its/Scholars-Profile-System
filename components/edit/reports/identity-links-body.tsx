@@ -6,6 +6,7 @@
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportLayout,
@@ -18,6 +19,7 @@ import {
   IDENTITY_LINK_BANDS,
   IDENTITY_LINK_BAND_LABEL,
   IDENTITY_LINK_LIST_CAP,
+  identityLinkChips,
   loadIdentityLinkReport,
   parseIdentityLinkParams,
   type IdentityLinkRow,
@@ -107,6 +109,7 @@ export async function renderIdentityLinksReport({
   const p = parseIdentityLinkParams(searchParams);
   const r = await loadIdentityLinkReport(db.read, p);
   const filtered = p.q !== "" || p.band !== "all";
+  const chips = identityLinkChips(p, basePath);
   const bandSummary = p.band === "all" ? "All pairs" : IDENTITY_LINK_BAND_LABEL[p.band];
 
   const rail = (
@@ -152,6 +155,12 @@ export async function renderIdentityLinksReport({
     main: (
       <ReportLayout rail={rail}>
         <ReportCard>
+          {/* The filters, directly above the headline numbers. */}
+          {chips.length > 0 && (
+            <div className="mb-5">
+              <FilterChips chips={chips} testId="identity-link-chips" />
+            </div>
+          )}
           <ReportStats
             stats={[
               { value: fmt(r.total), label: "suggested pairs" },

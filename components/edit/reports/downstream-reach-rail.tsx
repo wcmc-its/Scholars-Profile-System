@@ -41,7 +41,7 @@ import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-
 import { RailOpenMemory, RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
+import { type FilterChip, RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   BASIS_LABEL,
@@ -86,9 +86,6 @@ export const REACH_PEOPLE_LOOKUP = "/api/edit/reports/downstream-reach/people";
 
 /** A label in running text: "Full-time faculty" → "full-time faculty", "MD students" kept. */
 const inline = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
-/** One value by name, several as the first and how many more: "Medicine and 2 more org units". */
-const several = (vs: readonly string[], [one, many]: readonly [string, string]) =>
-  vs.length === 1 ? vs[0] : `${vs[0]} and ${vs.length - 1} more ${vs.length === 2 ? one : many}`;
 /** One value by name, several by how many: "3 org units". */
 const count = (vs: readonly string[], many: string) =>
   vs.length === 1 ? vs[0] : `${vs.length} ${many}`;
@@ -112,88 +109,60 @@ const personLabel = (cwid: string, people: ReadonlyMap<string, string>) =>
   people.get(cwid) ?? `${UNKNOWN_PERSON} (${cwid})`;
 const typeLabel = (t: string) => formatRoleCategory(t) ?? t;
 
-export type ScopeItem = { text: string; title: string; removeHref?: string };
-
 /**
- * The scope line's items (spec F2): one per active filter, in plain words
- * ("Example Person · first or last author · full-time faculty · published
- * 2020 or later"). A checkbox group is named only when it is narrower than
- * every option (spec E2). A filter with several values is summarized ("3
- * people", "Medicine and 2 more org units"); its `title` has them all. The
- * filters the panel has no control for (a paper, a citing document) carry a
- * link that removes them.
+ * The filter chips above the headline (report header standard, as report 26):
+ * one per filter that narrows the papers, labelled ("Person type: Full-time
+ * faculty", "Published: 2020 or later"). A checkbox group is named only when
+ * it is narrower than every option (spec E2); several values of one filter
+ * share a chip, joined with "; ". Every chip carries the link that takes it
+ * off and keeps the rest: a default that narrows (full-time faculty, 2020 or
+ * later, stages T0 and T1) comes off to its explicit "every" value.
  */
 export function reachScopeItems(
   p: ReachParams,
   { units, people, areas }: ReachLabels,
   href: (q: string) => string,
-): ScopeItem[] {
-  const out: ScopeItem[] = [];
-  const add = (text: string, title: string, removeQuery?: string) =>
-    out.push({ text, title, ...(removeQuery ? { removeHref: href(removeQuery) } : {}) });
+): FilterChip[] {
+  const out: FilterChip[] = [];
+  const add = (group: string, value: string, over: Partial<ReachParams>, mono?: string) =>
+    out.push({ group, value, removeHref: href(reachQueryString(p, over)), ...(mono ? { mono } : {}) });
   const unit = (u: string) => units.get(u) ?? u;
   if (p.people.length > 0) {
-    const v = p.people.map((c) => personLabel(c, people));
-    add(peopleText(v), `People: ${v.join("; ")}`, reachQueryString(p, { people: [] }));
+    // A CWID is never the name: an unresolved one says so, its CWID after the names, in monospace.
+    add(
+      p.people.length === 1 ? "Person" : "People",
+      p.people.map((c) => people.get(c) ?? UNKNOWN_PERSON).join("; "),
+      { people: [] },
+      p.people.filter((c) => !people.has(c)).join("; "),
+    );
   }
   const pos = reachPos(p.positions);
-  if (pos !== "any") add(inline(AUTHOR_POSITION_LABEL[pos]), `Author position: ${AUTHOR_POSITION_LABEL[pos]}`);
-  if (p.types.length > 0) {
-    const v = p.types.map(typeLabel);
-    add(
-      v.length === 1 ? inline(v[0]) : `${v.length} person types`,
-      `Person types: ${v.join("; ")}`,
-      reachQueryString(p, { types: [] }),
-    );
-  }
-  if (p.units.length > 0) {
-    const v = p.units.map(unit);
-    add(several(v, ["org unit", "org units"]), `Org units: ${v.join("; ")}`, reachQueryString(p, { units: [] }));
-  }
-  if (p.insts.length > 0) {
-    const v = p.insts.map((i) => instLabel(i, units));
-    add(`primary affiliation ${several(v, ["institution", "institutions"])}`, `Primary affiliation: ${v.join("; ")}`, reachQueryString(p, { insts: [] }));
-  }
+  if (pos !== "any") add("Author position", AUTHOR_POSITION_LABEL[pos], { positions: [] });
+  if (p.types.length > 0) add("Person type", p.types.map(typeLabel).join("; "), { types: [] });
+  if (p.units.length > 0) add(p.units.length === 1 ? "Org unit" : "Org units", p.units.map(unit).join("; "), { units: [] });
+  if (p.insts.length > 0) add("Primary affiliation", p.insts.map((i) => instLabel(i, units)).join("; "), { insts: [] });
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
-  if (published) add(`published ${published}`, `Published: ${published}`);
-  if (p.stages.length > 0) {
-    add(
-      `stage ${p.stages.map((k) => (k === "none" ? "no stage" : k)).join(", ")}`,
-      `Stage of the cited paper: ${p.stages.map(stageKeyLabel).join("; ")}`,
-    );
-  }
+  if (published) add("Published", published, { from: null, to: null });
+  if (p.stages.length > 0) add("Stage", p.stages.map(stageKeyLabel).join("; "), { stages: [] });
   if (p.areas.length > 0) {
-    const v = p.areas.map((a) => areas.get(a) ?? a);
-    add(several(v, ["research area", "research areas"]), `Research areas: ${v.join("; ")}`, reachQueryString(p, { areas: [] }));
+    add(p.areas.length === 1 ? "Research area" : "Research areas", p.areas.map((a) => areas.get(a) ?? a).join("; "), { areas: [] });
   }
   if (p.ctypes.length > 0) {
     const v = REACH_TYPE_ORDER.filter((t) => p.ctypes.includes(t)).map((t) => REACH_TYPE_LABEL[t]);
-    add(`citing types: ${v.map(inline).join(", ")}`, `Citing types: ${v.join("; ")}`);
+    add(v.length === 1 ? "Citing type" : "Citing types", v.join("; "), { ctypes: [] });
   }
-  if (p.includeOwn) add("including the authors' own work", "Authors' own work: counted");
-  if (p.window !== null) {
-    add(`citations within ${p.window} years`, `Cited within ${p.window} years of publication`);
-  }
-  if (p.pmid)
-    add(`paper PMID ${p.pmid}`, `Paper: PMID ${p.pmid}`, reachQueryString(p, { pmid: null }));
+  if (p.includeOwn) add("Authors' own work", "Included", { includeOwn: false });
+  if (p.window !== null) add("Cited within", `${p.window} years of publication`, { window: null });
+  if (p.pmid) add("Paper", `PMID ${p.pmid}`, { pmid: null });
   for (const id of p.docs) {
     const ref = p.docRefs?.find((r) => r.id === id);
-    const title = ref ? htmlToPlainText(ref.title, 80) : "Unknown citing document";
-    add(
-      `cited by “${title}”`,
-      `Cited by: ${title}`,
-      reachQueryString(p, { docs: p.docs.filter((d) => d !== id) }),
-    );
+    add("Cited by", ref ? htmlToPlainText(ref.title, 80) : "Unknown citing document", { docs: p.docs.filter((d) => d !== id) });
   }
   // A part of the reach group (the headline's split line, Paul, 2026-11-30):
-  // the rail has no control for it, so the line removes it, back to the
+  // the rail has no control for it, so its chip removes it, back to the
   // whole group.
-  if (p.sub) {
-    const what = `papers ${reachSubLabel(p.sub, tickedTypes(p))}`;
-    add(what, `Showing: ${what}`, reachQueryString(p, { sub: null }));
-  }
-  if (p.showAll)
-    add("every paper in scope, cited or not", "Listing: every paper in scope");
+  if (p.sub) add("Showing", `Papers ${reachSubLabel(p.sub, tickedTypes(p))}`, { sub: null });
+  if (p.showAll) add("Listing", "Every paper in scope, cited or not", { showAll: false });
   return out;
 }
 

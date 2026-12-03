@@ -10,6 +10,7 @@
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { PersonFilterFacets } from "@/components/edit/reports/article-count-facets";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportLayout,
@@ -22,6 +23,7 @@ import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import {
   MYNCBI_DISCREPANCY_LIST_CAP,
+  myncbiDiscrepancyChips,
   MYNCBI_DISCREPANCY_SHOW,
   MYNCBI_DISCREPANCY_SHOW_LABEL,
   MYNCBI_EXTRA_TITLE_CAP,
@@ -33,7 +35,7 @@ import {
   type ReciterState,
 } from "@/lib/edit/myncbi-discrepancy-report";
 import { pmCurateHref, publicationManagerBaseUrl } from "@/lib/edit/orcid-queue";
-import { isDefaultPersonTypes, PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
+import { isDefaultPersonTypes, PERSON_TYPE_SENT, unitLabels } from "@/lib/edit/person-filter";
 import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
 
 const RADIO = "flex cursor-pointer items-center gap-2 text-sm";
@@ -166,6 +168,12 @@ export async function renderMyncbiDiscrepanciesReport({
   const filtered = p.q !== "" || p.show !== "missing" || !peopleDefault;
   const curateBase = publicationManagerBaseUrl();
 
+  const chips = myncbiDiscrepancyChips(
+    p,
+    { types: new Map(facets.roleCategories.map((o) => [o.value, o.label])), units: unitLabels(facets) },
+    basePath,
+  );
+
   const rail = (
     <ReportRail
       resetHref={filtered ? basePath : null}
@@ -223,6 +231,12 @@ export async function renderMyncbiDiscrepanciesReport({
     main: (
       <ReportLayout rail={rail}>
         <ReportCard>
+          {/* The filters, directly above the headline numbers. */}
+          {chips.length > 0 && (
+            <div className="mb-5">
+              <FilterChips chips={chips} testId="myncbi-discrepancy-chips" />
+            </div>
+          )}
           <ReportStats
             stats={[
               { value: fmt(r.totals.scholars), label: "bibliographies" },

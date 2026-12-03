@@ -139,8 +139,8 @@ function unitSection(v: string): "dept" | "center" | "inst" {
 }
 
 const UNIT_GROUP: Record<string, string> = {
-  dept: "Department",
-  div: "Division",
+  dept: "Department / division",
+  div: "Department / division",
   center: "Center",
   inst: "Institution",
 };
@@ -590,18 +590,21 @@ export async function renderArticleCountReport({
       }
     : null;
 
-  // Chips: the window (fixed), then every removable filter.
+  // Chips: the window, then every filter that narrows, one chip each (report 26's rules).
   const roleLabel = new Map(choices.facets.roleCategories.map((o) => [o.value, o.label]));
   const chips: FilterChip[] = [];
-  for (const t of params.types)
-    chips.push({ group: "Person type", value: roleLabel.get(t) ?? t, removeHref: href({ ...params, types: params.types.filter((x) => x !== t) }) });
-  for (const u of params.units) {
-    const kind = u.slice(0, u.indexOf(":"));
-    chips.push({
-      group: UNIT_GROUP[kind] ?? "Unit",
-      value: labels.get(u) ?? u,
-      removeHref: href({ ...params, units: params.units.filter((x) => x !== u) }),
-    });
+  if (params.types.length > 0)
+    chips.push({ group: "Person type", value: params.types.map((t) => roleLabel.get(t) ?? t).join("; "), removeHref: href({ ...params, types: [] }) });
+  const unitKind = (u: string) => (u.slice(0, u.indexOf(":")) in UNIT_GROUP ? u.slice(0, u.indexOf(":")) : "");
+  // One chip per rail section: departments and divisions share one.
+  for (const group of [...new Set(Object.values(UNIT_GROUP)), "Unit"]) {
+    const mine = params.units.filter((u) => (UNIT_GROUP[unitKind(u)] ?? "Unit") === group);
+    if (mine.length > 0)
+      chips.push({
+        group: mine.length === 1 || group.includes("/") ? group : `${group}s`,
+        value: mine.map((u) => labels.get(u) ?? u).join("; "),
+        removeHref: href({ ...params, units: params.units.filter((u) => !mine.includes(u)) }),
+      });
   }
   if (applied)
     chips.push({
@@ -609,25 +612,26 @@ export async function renderArticleCountReport({
       value: applied.found ? `${applied.count.toLocaleString()} ${applied.count === 1 ? "entry" : "entries"}` : "not found",
       removeHref: href({ ...params, list: null, listData: null }),
     });
-  for (const a of params.atypes)
-    chips.push({ group: "Article type", value: a, removeHref: href({ ...params, atypes: params.atypes.filter((x) => x !== a) }) });
-  for (const st of params.stages ?? [])
+  if (params.atypes.length > 0)
+    chips.push({ group: "Article type", value: params.atypes.join("; "), removeHref: href({ ...params, atypes: [] }) });
+  if (params.stages && params.stages.length > 0)
     chips.push({
       group: "Translational stage",
-      value: translationalStageDisplay(st),
-      removeHref: href({ ...params, stages: params.stages?.filter((x) => x !== st) }),
+      value: params.stages.map(translationalStageDisplay).join("; "),
+      removeHref: href({ ...params, stages: [] }),
     });
   if (params.jif > 0) chips.push({ group: "Impact Factor", value: `≥ ${params.jif}`, removeHref: href({ ...params, jif: 0 }) });
   if (params.pos !== "any")
     chips.push({ group: "Author", value: POSITION_LABEL[params.pos], removeHref: href({ ...params, pos: "any" }) });
-  const windowChip: FilterChip = params.added
-    ? { group: "Added to PubMed", value: articleCountWindowLabel(params), removeHref: null }
-    : { group: params.basis === "fy" ? "Fiscal years" : "Years", value: articleCountWindowLabel(params), removeHref: null };
-  const allChips: FilterChip[] = [
-    windowChip,
-    ...chips,
-    ...(chips.length === 0 ? [{ group: "Scholars", value: "All people and article types", removeHref: null }] : []),
-  ];
+  // The window always has a value: grey at the default, else it comes off back to the default.
+  const dw = parseArticleCountParams(new URLSearchParams());
+  const windowDefault = !params.added && params.basis === dw.basis && params.from === dw.from && params.to === dw.to;
+  const windowChip: FilterChip = {
+    group: params.added ? "Added to PubMed" : params.basis === "fy" ? "Fiscal years" : "Years",
+    value: articleCountWindowLabel(params),
+    removeHref: windowDefault ? null : href({ ...params, added: null, basis: dw.basis, from: dw.from, to: dw.to }),
+  };
+  const allChips: FilterChip[] = [windowChip, ...chips];
 
   const statLabel = params.added
     ? `distinct articles added to PubMed ${articleCountWindowLabel(params)}`
@@ -696,8 +700,8 @@ export async function renderArticleCountReport({
             </FiltersSheet>
           </div>
           <ReportCard>
-            <ReportStats stats={[{ value: total.toLocaleString(), label: statLabel }]} />
-            <div className="mt-5">
+            {/* The filters, directly above the headline number. */}
+            <div className="mb-5">
               <FilterChips chips={allChips} testId="article-count-chips" />
               {applied && params.types.length > 0 && (
                 // The list is narrowed by the person type, which nothing else says.
@@ -714,6 +718,7 @@ export async function renderArticleCountReport({
                 </p>
               )}
             </div>
+            <ReportStats stats={[{ value: total.toLocaleString(), label: statLabel }]} />
             <nav className="border-apollo-border mt-6 flex gap-7 border-b" aria-label="Report views">
               <Link
                 href={href(params, { tab: "year", year: null })}

@@ -28,6 +28,7 @@ import {
 } from "@/components/edit/reports/core-report-ui";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportDownload,
@@ -54,6 +55,7 @@ import {
 } from "@/lib/edit/core-users-contact";
 import {
   CLIENT_LABEL,
+  coreUsersChips,
   coreUsersExportAllowed,
   coreUsersOverCapMessage,
   coreUsersQuery,
@@ -133,8 +135,21 @@ export function CoreUsersView({
     `${basePath}?${coreQueryString(coreId, coreUsersQuery(params, view))}`;
   const { people, departments } = result;
   const maxDept = Math.max(1, ...departments.map((d) => d.people));
+  const labelOf = (opts: CoreUsersResult["typeOptions"], v: string) =>
+    opts.find((o) => o.value === v)?.label;
+  const chips = coreUsersChips(
+    params,
+    {
+      type: (t) => labelOf(result.typeOptions, t) ?? formatRoleCategory(t) ?? t,
+      unit: (u) => labelOf(result.deptOptions, u) ?? "A department with no users in these years",
+    },
+    (p) => `${basePath}?${coreQueryString(coreId, coreUsersQuery(p))}`,
+  );
   return (
     <div data-testid="core-users">
+      <div className="mb-4 empty:hidden">
+        <FilterChips chips={chips} testId="core-users-chips" />
+      </div>
       <ReportStats
         stats={[
           { value: people.length.toLocaleString(), label: "people" },

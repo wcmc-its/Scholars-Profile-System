@@ -19,6 +19,7 @@ import {
 } from "@/components/edit/reports/core-report-ui";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportDownload,
@@ -34,6 +35,7 @@ import {
   toSearchParams,
 } from "@/lib/edit/core-report-common";
 import {
+  coreGrantsChips,
   coreGrantsQuery,
   filterAwards,
   formatPeriod,
@@ -67,10 +69,17 @@ export function CoreGrantsView({
 }) {
   const href = (view: CoreGrantsParams["view"]) =>
     `${basePath}?${coreQueryString(coreId, coreGrantsQuery(params, view))}`;
+  const chips = coreGrantsChips(
+    params,
+    (p) => `${basePath}?${coreQueryString(coreId, coreGrantsQuery(p))}`,
+  );
   const { awards, byFunder } = result;
   const max = Math.max(1, ...byFunder.map((f) => f.grants));
   return (
     <div data-testid="core-grants">
+      <div className="mb-4 empty:hidden">
+        <FilterChips chips={chips} testId="core-grants-chips" />
+      </div>
       <ReportStats
         stats={[
           {

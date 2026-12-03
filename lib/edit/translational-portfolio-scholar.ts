@@ -63,12 +63,14 @@ import {
 import { resolveEditIdentity } from "@/lib/edit/request";
 import {
   COUNTING_RULE,
+  defaultYears,
   isTranslationalPortfolioReportEnabled,
   parsePortfolioParams,
   PORTFOLIO_ARTICLE_TYPES,
   PORTFOLIO_PAGE_SIZE,
   portfolioQueryString,
   type PortfolioParams,
+  type PortfolioScopeItem,
 } from "@/lib/edit/translational-portfolio-report";
 import { type UnitScholarLookup } from "@/lib/edit/unit-scholar-authz";
 import { isPubliclyDisplayed } from "@/lib/eligibility";
@@ -182,6 +184,34 @@ export function scholarPortfolioHref(cwid: string, report: PortfolioParams): str
 /** The report as it was when this scholar's page was opened. */
 export function reportHrefFor(reportBase: string, p: ScholarPortfolioParams): string {
   return `${reportBase}?${p.back}`;
+}
+
+/**
+ * The page's filter chips, as report 26's (`portfolioScopeItems`): the
+ * default years grey (narrowed years go back to them), the research areas,
+ * and first-or-senior authorship, the default that narrows, removable to
+ * every author position. The scholar is the page's header, not a chip; the
+ * stage key shows the stages.
+ */
+export function scholarPortfolioScopeItems(
+  p: ScholarPortfolioParams,
+  areaLabel: (id: string) => string,
+  href: (over: Partial<ScholarPortfolioParams>) => string,
+  now = new Date(),
+): PortfolioScopeItem[] {
+  const out: PortfolioScopeItem[] = [];
+  const d = defaultYears(now);
+  const years = p.from === p.to ? String(p.from) : p.to === d.to ? `${p.from} or later` : `${p.from} to ${p.to}`;
+  out.push({ group: "Published", value: years, removeHref: p.from === d.from && p.to === d.to ? null : href(d) });
+  if (p.areas.length > 0) {
+    out.push({
+      group: p.areas.length === 1 ? "Research area" : "Research areas",
+      value: p.areas.map(areaLabel).join("; "),
+      removeHref: href({ areas: [] }),
+    });
+  }
+  if (!p.middle) out.push({ group: "Authorship", value: "First or senior author", removeHref: href({ middle: true }) });
+  return out;
 }
 
 /** Report 26 with `?cwid=` (an old link, or the Bibliometrics tab's before

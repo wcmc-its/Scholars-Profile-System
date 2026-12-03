@@ -74,6 +74,7 @@ import {
   type DocLink,
   parsePolicyCitationParams,
   policyCitationChips,
+  citationActiveFilters,
   policyCitationQueryString,
   policyScopeSql,
   policyCitationLanding,
@@ -823,6 +824,33 @@ describe("access: open to every unit, landing on your own", () => {
     const criteria = describePolicyCitationCriteria(p, new Date(0), labels);
     expect(criteria.map(([k]) => k)).not.toContain("Access");
     expect(criteria.flat().join(" ")).not.toMatch(/Limited to the units you administer/);
+  });
+
+  it("chips: several values of one filter are one chip, joined with '; ', removing the whole filter", () => {
+    const p = { ...parse("basis=cy&type=full_time_faculty&type=postdoc&unit=dept:N1&unit=div:N2&level=guideline&level=review") };
+    const labels = new Map([
+      ["dept:N1", "Department of Examples"],
+      ["div:N2", "Division of Samples"],
+    ]);
+    const chips = policyCitationChips(p, labels);
+    expect(chips.filter((c) => c.group === "Person type")).toHaveLength(1);
+    expect(chips.find((c) => c.group === "Person type")?.removeQuery).toBe(
+      "type=any&unit=dept%3AN1&unit=div%3AN2&level=guideline&level=review&basis=cy",
+    );
+    expect(chips.find((c) => c.group === "Org unit")).toEqual({
+      group: "Org unit",
+      value: "Department of Examples; Division of Samples",
+      removeQuery: "type=full_time_faculty&type=postdoc&level=guideline&level=review&basis=cy",
+      n: 2,
+    });
+    // The phone's "Filters (N)" counts values, not chips: 2 types, 2 units, 2 document types.
+    expect(citationActiveFilters(chips, p)).toBe(6);
+    const levels = chips.filter((c) => c.group === "Citing document type");
+    expect(levels).toHaveLength(1);
+    expect(levels[0].value).toContain("; ");
+    expect(levels[0].removeQuery).not.toContain("level=");
+    // Every chip comes off; none says "selected" in place of the names.
+    expect(chips.every((c) => c.removeQuery !== null && !/selected/.test(c.value))).toBe(true);
   });
 
   it("wording: the chips and the sort say type and health authorities, never level", () => {

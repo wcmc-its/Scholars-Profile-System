@@ -290,7 +290,7 @@ describe("report 27 page", () => {
     expect(h.reach.mock.calls[0][1]).toEqual({ views: ["people"], limit: 50, offset: 100, docCites: true, tabCounts: true });
   });
 
-  it("the scope line: every active filter in one line, several values summarized; the definition is in About", async () => {
+  it("the filter chips: one labelled chip per active filter, several values in one, each removable; the definition is in About", async () => {
     const view = await page({
       unit: "dept:N1",
       area: "area_a",
@@ -301,26 +301,33 @@ describe("report 27 page", () => {
     });
     const line = view.getByTestId("downstream-reach-scope-line");
     const items = [...line.querySelectorAll("li")];
-    const text = items.map((i) => i.textContent!.replace(/^ · /, ""));
-    // Plain values, in the reference's order; several values summarized.
-    expect(text).toEqual([
-      "3 people",
-      "full-time faculty",
-      "Department of Examples",
-      "stage T2",
-      "Example area",
-      "including the authors' own work",
+    // Labelled, in the reference's order; several values of one filter in one chip.
+    expect(items.map((i) => i.textContent)).toEqual([
+      // A CWID is never in the value: the unresolved ones follow the names, in monospace.
+      "People:Example Person; Unknown person; Unknown personzzz9999; yyy8888",
+      "Person type:Full-time faculty",
+      "Org unit:Department of Examples",
+      "Stage:T2 · Clinical efficacy",
+      "Research area:Example area",
+      "Authors' own work:Included",
     ]);
-    // The summary's full values are its title.
-    expect(items[0].getAttribute("title")).toBe("People: Example Person; Unknown person (zzz9999); Unknown person (yyy8888)");
-    expect(items[3].getAttribute("title")).toBe("Stage of the cited paper: T2 · Clinical efficacy");
-    // A row of pills at the top of the body, never in the header, clamped to two rows.
+    // Each is white with a remove link that clears that filter alone; none is grey.
+    for (const i of items) {
+      expect(i.className).toContain("bg-apollo-surface ");
+      expect(i.className).not.toContain("bg-apollo-surface-2");
+    }
+    const removeOf = (name: string) => queryOf(within(line).getByRole("link", { name }).getAttribute("href"));
+    expect(removeOf("Remove Stage: T2 · Clinical efficacy").get("stage")).toBe("any");
+    expect(removeOf("Remove Stage: T2 · Clinical efficacy").get("unit")).toBe("dept:N1");
+    expect(removeOf("Remove Person type: Full-time faculty").get("type")).toBe("any");
+    expect(removeOf("Remove Org unit: Department of Examples").get("unit")).toBeNull();
+    expect(removeOf("Remove Org unit: Department of Examples").getAll("person")).toEqual(["abc1001", "zzz9999", "yyy8888"]);
+    // A row of chips at the top of the body, never in the header.
     expect(view.queryByTestId("downstream-reach-chips")).toBeNull();
     expect(within(view.getByTestId("subtitle")).queryByTestId("downstream-reach-scope-line")).toBeNull();
     expect(line.compareDocumentPosition(view.getByTestId("downstream-reach-headline")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const i of items) expect(i.className).toContain("rounded-full");
-    expect(line.querySelector("ul")!.className).toContain("flex-wrap");
-    expect(line.querySelector("ul")!.className).toContain("max-h-[60px]");
+    expect(line.className).toContain("flex-wrap");
     // The header's sentence is the static definition: no filter, no date.
     expect(line.textContent).not.toContain(REACH_DEFINITION);
     expect(view.getByTestId("subtitle").textContent).toBe(REACH_DEFINITION);
@@ -404,7 +411,7 @@ describe("report 27 page", () => {
     const view = await page({ win: "3", basis: "cy" });
     vi.useRealTimers();
     expect((view.getAllByTestId("downstream-reach-window")[0] as HTMLSelectElement).value).toBe("3");
-    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("citations within 3 years");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("Cited within:3 years of publication");
     const young = view.getByTestId("downstream-reach-young");
     expect(young.textContent).toBe("12 papers published after 2023 are not counted: too young for the 3-year window.");
     const p = paramsOf("win=3&basis=cy");
@@ -553,9 +560,9 @@ describe("report 27 page", () => {
     const p = paramsOf("grp=reach&sub=gtp&basis=cy");
     expect(p.sub).toBe("gtp");
     const items = [...view.getByTestId("downstream-reach-scope-line").querySelectorAll("li")];
-    expect(items.map((i) => i.textContent)).toContain(" · papers cited by guidelines and policy, registered trials or patents");
-    const item = items.find((i) => i.textContent!.includes("papers cited by guidelines and policy, registered trials or patents"))!;
-    const remove = within(item as HTMLElement).getByRole("link", { name: "Remove papers cited by guidelines and policy, registered trials or patents" });
+    expect(items.map((i) => i.textContent)).toContain("Showing:Papers cited by guidelines and policy, registered trials or patents");
+    const item = items.find((i) => i.textContent!.startsWith("Showing:"))!;
+    const remove = within(item as HTMLElement).getByRole("link", { name: "Remove Showing: Papers cited by guidelines and policy, registered trials or patents" });
     // Removing it keeps the whole reach group.
     expect(queryOf(remove.getAttribute("href")).get("sub")).toBeNull();
     expect(queryOf(remove.getAttribute("href")).get("grp")).toBe("reach");
@@ -1128,7 +1135,7 @@ describe("report 27 page", () => {
     expect(within(note).getByRole("link").textContent).toBe("Hide papers not cited downstream");
     expect(queryOf(within(note).getByRole("link").getAttribute("href")).get("show")).toBeNull();
     expect(view.getByTestId("downstream-reach-pager").textContent).toContain("1–50 of 4,210");
-    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("every paper in scope, cited or not");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("Listing:Every paper in scope, cited or not");
   });
 
   it("the Citing documents view (spec G1): rows grouped by type in the type order, each header's count its list", async () => {
@@ -1235,8 +1242,8 @@ describe("report 27 page", () => {
     expect(row.textContent).toContain("remove a “Cited by” filter to open them all");
     // Each filter is named in the scope line, with a link that removes it (the rail has no control for it).
     const line = view.getByTestId("downstream-reach-scope-line");
-    expect(line.textContent).toContain("cited by “Example guideline 11”");
-    const remove = within(line).getByRole("link", { name: "Remove cited by “Example guideline 11”" });
+    expect(line.textContent).toContain("Cited by:Example guideline 11");
+    const remove = within(line).getByRole("link", { name: "Remove Cited by: Example guideline 11" });
     expect(queryOf(remove.getAttribute("href")).getAll("doc")).toEqual(["12", "13", "14", "15"]);
   });
 
@@ -1552,7 +1559,7 @@ describe("report 27 page", () => {
     const view = await page({ own: "in", stage: "any", basis: "cy" });
     const rail = within(view.getAllByTestId("downstream-reach-rail")[0]);
     expect(rail.getByTestId<HTMLInputElement>("downstream-reach-own").checked).toBe(false);
-    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("including the authors' own work");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("Authors' own work:Included");
     // Every stage: report 9's "none checked = all", and the scope line names no stage.
     const stage = rail.getByTestId("downstream-reach-stage");
     expect([...stage.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].some((i) => i.checked)).toBe(false);
@@ -1561,11 +1568,12 @@ describe("report 27 page", () => {
     expect(view.getByTestId("downstream-reach-scope-line").textContent).not.toContain("Citing type");
   });
 
-  it("the scope line summarizes several org units, and names one person's position plainly", async () => {
+  it("the chips put several org units in one, and name one person's position", async () => {
     const view = await page({ unit: ["dept:N1", "dept:N2", "dept:N3"], person: "abc1001", pos: ["first", "last"] });
     const text = view.getByTestId("downstream-reach-scope-line").textContent!;
-    expect(text).toContain("Department of Examples and 2 more org units");
-    expect(text).toContain("Example Person · first or last author");
+    // One chip for the three (the fixture names only the first).
+    expect(text).toContain("Org units:Department of Examples; ");
+    expect(text).toContain("Person:Example PersonAuthor position:First or last author");
   });
 
   it("a unit is a filter like any other: named on the scope line, no pinned block, and Reset leaves it", async () => {
@@ -1806,13 +1814,13 @@ describe("report 27 page", () => {
     h.reach.mockResolvedValue(data({ pubs: [], people: [PERSON], peopleTotal: 1 }));
     h.pubs.mockResolvedValue([]);
     const view = await page({ view: "people" });
-    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("full-time faculty");
+    expect(view.getByTestId("downstream-reach-scope-line").textContent).toContain("Person type:Full-time faculty");
     // The row names the title and org unit, never the person type (the scope line and the hover card have it).
     expect(view.getByTestId("downstream-reach-person-sub").textContent).toBe("Professor of Examples · Department of Examples");
     expect(view.queryByRole("link", { name: "Reset to defaults" })).toBeNull();
     cleanup();
     const any = await page({ view: "people", type: "any", basis: "cy" });
-    expect(any.getByTestId("downstream-reach-scope-line").textContent).not.toContain("full-time faculty");
+    expect(any.getByTestId("downstream-reach-scope-line").textContent).not.toContain("Full-time faculty");
     expect(any.getAllByRole("link", { name: "Reset to defaults" }).length).toBeGreaterThan(0);
   });
 

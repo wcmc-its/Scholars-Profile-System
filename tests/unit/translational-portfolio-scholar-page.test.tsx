@@ -270,16 +270,51 @@ describe("the body", () => {
     expect(within(rows[1]).queryByTestId("paper-areas")).toBeNull();
   });
 
-  it("puts the scope line and About this page under the header, and no How to read this", async () => {
+  it("puts the filter chips and About this page under the header, and no How to read this", async () => {
     const c = await open();
-    expect(within(c).getByTestId("scholar-portfolio-scope-line").textContent).toBe(
-      "First or senior author · published 2021 to 2022 · all research areas",
-    );
+    const chips = [...within(c).getByTestId("scholar-portfolio-scope-line").querySelectorAll("li")];
+    expect(chips.map((li) => li.textContent)).toEqual(["Published:2021 to 2022", "Authorship:First or senior author"]);
     const about = within(c).getByTestId("scholar-portfolio-about");
     expect(about.textContent).toContain("not for comparing people");
     expect(about.textContent).toContain("No stage: No stage is shown when the model is unsure");
     expect(c.textContent).not.toContain("How to read this");
     expect(c.textContent).not.toContain("Stages assigned by ReCiterAI");
+  });
+
+  it("shows a chip per filter that narrows, each removing only its own filter", async () => {
+    const c = await open({ from: "2021", to: "2022", area: "area_a", stage: "T0" });
+    const line = within(c).getByTestId("scholar-portfolio-scope-line");
+    const chips = [...line.querySelectorAll("li")];
+    expect(chips.map((li) => li.textContent)).toEqual([
+      "Published:2021 to 2022",
+      "Research area:Example area",
+      "Authorship:First or senior author",
+    ]);
+    // No chip for the scholar: the header names them.
+    expect(line.textContent).not.toContain("abc1234");
+    const removed = (i: number) => {
+      const a = chips[i].querySelector("a");
+      return a ? new URLSearchParams(noR(a.getAttribute("href")).split("?")[1]) : null;
+    };
+    // Narrowed years go back to the default range; areas, authorship and the stage stay.
+    const years = removed(0)!;
+    expect(years.get("from")).toBe("2020");
+    expect(years.get("to")).toBe(String(new Date().getUTCFullYear()));
+    expect(years.getAll("area")).toEqual(["area_a"]);
+    expect(years.getAll("stage")).toEqual(["T0"]);
+    expect(removed(1)!.getAll("area")).toEqual([]);
+    expect(removed(1)!.get("from")).toBe("2021");
+    // The default authorship narrows, so it comes off to every author position.
+    expect(removed(2)!.get("authorship")).toBe("all");
+    expect(removed(2)!.getAll("area")).toEqual(["area_a"]);
+  });
+
+  it("greys the default years and drops the authorship chip at every author position", async () => {
+    const y = new Date().getUTCFullYear();
+    const c = await open({ from: "2020", to: String(y), authorship: "all" });
+    const chips = [...within(c).getByTestId("scholar-portfolio-scope-line").querySelectorAll("li")];
+    expect(chips.map((li) => li.textContent)).toEqual(["Published:2020 or later"]);
+    expect(chips[0].querySelector("a")).toBeNull();
   });
 
   it("takes several stages, No stage among them, and says how many papers the selection keeps", async () => {

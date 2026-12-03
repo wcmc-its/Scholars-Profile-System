@@ -171,6 +171,12 @@ describe("report 9 body", () => {
     expect(new URLSearchParams(remove.getAttribute("href")!.split("?")[1]).getAll("unit")).toEqual(
       [],
     );
+    // The chips sit directly above the headline numbers; years moved off this year come off.
+    expect(chips.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const years = within(chips).getByRole("link", { name: "Remove Years: 2025–2026" });
+    const yearsQs = new URLSearchParams(years.getAttribute("href")!.split("?")[1]);
+    expect([yearsQs.get("from"), yearsQs.get("to")]).toEqual([String(new Date().getFullYear()), String(new Date().getFullYear())]);
+    expect(yearsQs.getAll("unit")).toEqual(["dept:MED"]);
     expect(q.getAllByRole("link", { name: "Reset to defaults" })[0].getAttribute("href")).toBe(
       BASE,
     );

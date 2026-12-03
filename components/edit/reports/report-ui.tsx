@@ -169,8 +169,8 @@ export function ReportStats({
       <dl className="flex flex-wrap gap-x-10 gap-y-4">
         {stats.map((s) => (
           <div key={s.label} className="flex flex-col-reverse">
-            <dt className="text-muted-foreground text-sm">{s.label}</dt>
-            <dd className="text-[40px] leading-none font-bold tracking-[-0.02em] tabular-nums">{s.value}</dd>
+            <dt className="font-medium first-letter:uppercase">{s.label}</dt>
+            <dd className="text-[30px] leading-[1.2] font-semibold tracking-[-0.025em] tabular-nums">{s.value}</dd>
           </div>
         ))}
       </dl>

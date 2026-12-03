@@ -31,6 +31,7 @@ import {
   lastFirst,
   parsePubCitationParams,
   PUB_CITATION_COLUMNS,
+  pubCitationChips,
   type PubCitationParams,
   type PubCitationRow,
 } from "@/lib/edit/pub-citation-report";
@@ -72,6 +73,37 @@ describe("parsePubCitationParams", () => {
     expect(bad.membership).toBe("research");
     expect(bad.relevance).toBe("relevant");
     expect(bad.asOf).toBe("2026-10-29");
+  });
+});
+
+describe("pubCitationChips", () => {
+  const chips = (qs: string) => pubCitationChips(parsePubCitationParams(new URLSearchParams(qs), NOW), NOW);
+
+  it("the defaults: the period and date are grey; research members and relevant non-reviews narrow, so they show and come off to All", () => {
+    const c = chips("");
+    expect(c.map((x) => [x.group, x.value, x.removeQuery !== null])).toEqual([
+      ["Published", "Jan 1, 2026 to Oct 29, 2026", false],
+      ["Members as of", "Oct 29, 2026", false],
+      ["Membership type", "Research", true],
+      ["Publications", "Cancer-relevant, excluding reviews", true],
+    ]);
+    const off = new URLSearchParams(c[2].removeQuery!);
+    expect(off.get("membership")).toBe("all");
+    expect(off.get("relevance")).toBe("relevant");
+    expect(new URLSearchParams(c[3].removeQuery!).get("relevance")).toBe("all");
+  });
+
+  it("All gets no chip; a moved period or date comes off back to its default, keeping the rest", () => {
+    const c = chips("membership=all&relevance=all&start=2024-01-01&end=2024-12-31&asOf=2025-06-30");
+    expect(c.map((x) => x.group)).toEqual(["Published", "Members as of"]);
+    const period = new URLSearchParams(c[0].removeQuery!);
+    expect([period.get("start"), period.get("end"), period.get("asOf"), period.get("membership")]).toEqual([
+      "2026-01-01",
+      "2026-10-29",
+      "2025-06-30",
+      "all",
+    ]);
+    expect(new URLSearchParams(c[1].removeQuery!).get("asOf")).toBe("2026-10-29");
   });
 });
 

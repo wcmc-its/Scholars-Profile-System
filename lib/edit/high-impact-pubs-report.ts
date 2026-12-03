@@ -519,19 +519,28 @@ export type HighImpactChip = {
 };
 
 /**
- * The active filters as chips (the mockup's rules): years and — when every
- * family is on — journals always show, unremovable; each other facet shows
- * one chip per value up to three, else one "N selected" chip that clears it;
- * author position shows unless it is "Any". Removing a chip never yields a
- * bare URL (`from` / `to` / `pos` always ride along), so the awards defaults
- * never come back by surprise.
+ * The active filters as chips (report 26's rules): the years always show,
+ * removable back to this year once moved off it; every other facet shows only
+ * when it narrows (journals: not every family), as one chip naming every
+ * value, joined with "; ", that clears the facet; author position shows
+ * unless it is "Any". Removing a chip never yields a bare URL (`from` / `to` /
+ * `pos` always ride along), so the awards defaults never come back by surprise.
  */
 export function highImpactChips(
   p: HighImpactParams,
   unitLabel: ReadonlyMap<string, string> = new Map(),
 ): HighImpactChip[] {
   const qs = (next: Partial<HighImpactParams>) => highImpactQueryString({ ...p, ...next });
-  const chips: HighImpactChip[] = [{ group: "Years", value: yearRangeLabel(p), removeQuery: null }];
+  // The bare URL's years: this calendar year.
+  const year = new Date().getFullYear();
+  const yearsDefault = !p.added && p.basis === "cy" && p.from === year && p.to === year;
+  const chips: HighImpactChip[] = [
+    {
+      group: "Years",
+      value: yearRangeLabel(p),
+      removeQuery: yearsDefault ? null : qs({ basis: "cy", from: year, to: year, added: null }),
+    },
+  ];
   const facet = (
     group: string,
     values: readonly string[],
@@ -539,15 +548,10 @@ export function highImpactChips(
     without: (keep: (v: string) => boolean) => Partial<HighImpactParams>,
   ) => {
     if (values.length === 0) return;
-    if (values.length > 3) {
-      chips.push({ group, value: `${values.length} selected`, removeQuery: qs(without((v) => !values.includes(v))) });
-      return;
-    }
-    for (const v of values) chips.push({ group, value: label(v), removeQuery: qs(without((x) => x !== v)) });
+    chips.push({ group, value: values.map(label).join("; "), removeQuery: qs(without(() => false)) });
   };
-  if (p.journals.length === JOURNAL_FAMILIES.length) {
-    chips.push({ group: "Journals", value: `All ${JOURNAL_FAMILIES.length} top-tier families`, removeQuery: null });
-  } else {
+  // Every family is no filter, so no chip.
+  if (p.journals.length < JOURNAL_FAMILIES.length) {
     // An empty list means every family, so clearing is dropping them all.
     facet(
       "Journals",

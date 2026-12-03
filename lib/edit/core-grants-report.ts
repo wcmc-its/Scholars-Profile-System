@@ -27,6 +27,7 @@
  */
 import ExcelJS from "exceljs";
 
+import type { FilterChip } from "@/components/edit/reports/report-ui";
 import { db } from "@/lib/db";
 import { chunk, coreCriteriaHead, type CriteriaCore } from "@/lib/edit/core-report-common";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
@@ -70,6 +71,24 @@ export function coreGrantsQuery(
 
 export function isCoreGrantsDefault(p: CoreGrantsParams): boolean {
   return p.status === "active" && p.funders.length === 0 && p.mechs.length === 0;
+}
+
+/** The active filters as chips (report 26's standard). The default status
+ *  (active today) narrows, so it gets a chip that removes to "any time".
+ *  `href` renders params as the report's URL. */
+export function coreGrantsChips(
+  p: CoreGrantsParams,
+  href: (p: CoreGrantsParams) => string,
+): FilterChip[] {
+  const out: FilterChip[] = [];
+  const add = (group: string, value: string, over: Partial<CoreGrantsParams>) =>
+    out.push({ group, value, removeHref: href({ ...p, ...over }) });
+  if (p.status === "active") add("Status", STATUS_LABEL.active, { status: "any" });
+  if (p.funders.length > 0)
+    add(p.funders.length === 1 ? "Funder" : "Funders", p.funders.join("; "), { funders: [] });
+  if (p.mechs.length > 0)
+    add(p.mechs.length === 1 ? "Mechanism" : "Mechanisms", p.mechs.join("; "), { mechs: [] });
+  return out;
 }
 
 const AWARD_IC_SERIAL = /([A-Z]{2})\s*-?\s*0*(\d{5,6})/;

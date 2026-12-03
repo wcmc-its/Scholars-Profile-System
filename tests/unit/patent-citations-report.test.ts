@@ -646,6 +646,15 @@ describe("access: open to every unit, landing on your own", () => {
     expect((await json("list=invention-papers&inv=nope")).total).toBe(0);
   });
 
+  it("chips: two assignees are one chip, joined with '; ', removing both", () => {
+    const p = filtered("assignee=Example+Biotech&assignee=Sample+Pharma");
+    const chips = patentCitationChips(p).filter((c) => c.group === "Assignee");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].value).toBe("Example Biotech; Sample Pharma");
+    expect(new URLSearchParams(chips[0].removeQuery).getAll("assignee")).toEqual([]);
+    expect(new URLSearchParams(chips[0].removeQuery).getAll("unit")).toEqual(["div:N5"]);
+  });
+
   it("a unit is an ordinary chip that can be removed; there is no scope chip and no Access row", async () => {
     const p = filtered("cfrom=2015&cto=2020&assignee=Example+Biotech&where=front&from=2001");
     const chips = patentCitationChips(p, new Map([["div:N5", "Division of Examples"]]));

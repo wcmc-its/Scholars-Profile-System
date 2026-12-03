@@ -132,4 +132,15 @@ describe("report 22: cross-campus duplicates", () => {
     });
     expect((await identity()).asOf).toBeUndefined();
   });
+
+  it("no filter → no chips; each filter is a removable chip that clears only itself", async () => {
+    expect(render(<div>{(await identity()).main}</div>).queryByTestId("identity-link-chips")).toBeNull();
+    cleanup();
+    const ul = render(<div>{(await identity({ band: "strong", q: "zz" })).main}</div>).getByTestId("identity-link-chips");
+    const items = [...ul.querySelectorAll("li")].map((li) => [li.textContent, li.querySelector("a")?.getAttribute("href")]);
+    expect(items).toEqual([
+      ["Search:zz", "/edit/reports/identity-links?band=strong"],
+      ["Evidence:Strong: shared ORCID or email", "/edit/reports/identity-links?q=zz"],
+    ]);
+  });
 });
