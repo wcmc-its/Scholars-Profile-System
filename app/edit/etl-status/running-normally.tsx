@@ -126,13 +126,27 @@ export function RunningNormally({
   const [open, setOpen] = React.useState(true);
 
   const q = query.trim().toLowerCase();
-  const visible = rows.filter(
+  // Everything except the two pickers. Each picker then counts its options
+  // against the OTHER picker's choice, so picking ReCiter leaves only the
+  // subjects ReCiter jobs feed, and the reverse.
+  const base = rows.filter(
     (r) =>
       (origin === "all" || r.origin === origin) &&
-      (system === "all" || r.system === system) &&
-      (subject === "all" || r.subject === subject) &&
       (q === "" || `${r.label} ${r.source} ${r.description ?? ""}`.toLowerCase().includes(q)),
   );
+  const inSystem = base.filter((r) => system === "all" || r.system === system);
+  const inSubject = base.filter((r) => subject === "all" || r.subject === subject);
+  const visible = inSystem.filter((r) => subject === "all" || r.subject === subject);
+  const count = <T,>(list: NormalRow[], pick: (r: NormalRow) => T, value: T) =>
+    list.filter((r) => pick(r) === value).length;
+  // An option with nothing behind it is dropped, except the one already chosen:
+  // it has to stay listed so the picker can still show (and clear) it.
+  const systemOptions = (Object.keys(SYSTEM_LABELS) as EtlSourceSystem[])
+    .map((value) => ({ value, n: count(inSubject, (r) => r.system, value) }))
+    .filter((o) => o.n > 0 || o.value === system);
+  const subjectOptions = (Object.keys(SUBJECT_LABELS) as EtlSourceSubject[])
+    .map((value) => ({ value, n: count(inSystem, (r) => r.subject, value) }))
+    .filter((o) => o.n > 0 || o.value === subject);
   const groups = GROUPS.map((g) => ({
     ...g,
     rows: visible.filter((r) => r.group === g.key),
@@ -173,10 +187,10 @@ export function RunningNormally({
               className={selectClass}
               data-testid="etl-status-system-filter"
             >
-              <option value="all">All systems</option>
-              {Object.entries(SYSTEM_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
+              <option value="all">All systems ({inSubject.length})</option>
+              {systemOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {SYSTEM_LABELS[o.value]} ({o.n})
                 </option>
               ))}
             </select>
@@ -187,10 +201,10 @@ export function RunningNormally({
               className={selectClass}
               data-testid="etl-status-subject-filter"
             >
-              <option value="all">All subjects</option>
-              {Object.entries(SUBJECT_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
+              <option value="all">All subjects ({inSystem.length})</option>
+              {subjectOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {SUBJECT_LABELS[o.value]} ({o.n})
                 </option>
               ))}
             </select>
