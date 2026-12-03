@@ -31,6 +31,7 @@ import ExcelJS from "exceljs";
 
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
+import type { FilterChip } from "@/components/edit/reports/report-ui";
 import { db } from "@/lib/db";
 import {
   chunk,
@@ -121,6 +122,28 @@ export function isCoreUsersDefault(p: CoreUsersParams): boolean {
     p.from === null &&
     p.to === null
   );
+}
+
+/** The active filters as chips (report 26's standard). `label` names a
+ *  person-type / department value (the rail's option labels). */
+export function coreUsersChips(
+  p: CoreUsersParams,
+  label: { type: (t: string) => string; unit: (u: string) => string },
+  href: (p: CoreUsersParams) => string,
+): FilterChip[] {
+  const out: FilterChip[] = [];
+  const add = (group: string, value: string, over: Partial<CoreUsersParams>) =>
+    out.push({ group, value, removeHref: href({ ...p, ...over }) });
+  if (p.types.length > 0) add("Person type", p.types.map(label.type).join("; "), { types: [] });
+  if (p.units.length > 0)
+    add(p.units.length === 1 ? "Department" : "Departments", p.units.map(label.unit).join("; "), {
+      units: [],
+    });
+  if (p.client !== "any") add("Known client", CLIENT_LABEL[p.client], { client: "any" });
+  if (p.minPapers !== 0) add("Confirmed papers", MIN_PAPERS_LABEL[p.minPapers], { minPapers: 0 });
+  if (p.from !== null || p.to !== null)
+    add("Published", yearWindowLabel(p), { from: null, to: null });
+  return out;
 }
 
 /** One confirmed WCM authorship on one of the core's confirmed papers. */

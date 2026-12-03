@@ -23,6 +23,7 @@ import {
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportDownload,
@@ -40,6 +41,7 @@ import {
 } from "@/lib/edit/core-report-common";
 import {
   buildCoreOutput,
+  coreOutputChips,
   coreOutputQuery,
   EVIDENCE_LABEL,
   EVIDENCE_ORDER,
@@ -76,11 +78,19 @@ export function CoreOutputView({
 }) {
   const href = (view: CoreOutputParams["view"]) =>
     `${basePath}?${coreQueryString(coreId, coreOutputQuery(params, view))}`;
+  const chips = coreOutputChips(
+    params,
+    (p) => `${basePath}?${coreQueryString(coreId, coreOutputQuery(p))}`,
+    now,
+  );
   const thisYear = now.getUTCFullYear();
   const max = Math.max(1, ...result.years.map((y) => y.total));
   const basisText = params.basis === "added" ? "by year added to PubMed" : "calendar year";
   return (
     <div data-testid="core-output">
+      <div className="mb-4">
+        <FilterChips chips={chips} testId="core-output-chips" />
+      </div>
       <ReportStats
         stats={[
           {

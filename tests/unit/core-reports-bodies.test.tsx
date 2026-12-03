@@ -201,6 +201,66 @@ describe("report 11 — CoreUsersView", () => {
     );
   });
 
+  it("filter chips: one per narrowing filter, each removing only itself", () => {
+    const params = parseCoreUsersParams(
+      new URLSearchParams(
+        "type=full_time_faculty&unit=dept:MED&client=yes&minp=2&from=2022&view=departments",
+      ),
+    );
+    const { container } = render(
+      <CoreUsersView
+        coreId={CORE}
+        basePath={BASE}
+        params={params}
+        result={users(2)}
+        totalConfirmed={2}
+      />,
+    );
+    const items = within(within(container).getByTestId("core-users-chips")).getAllByRole(
+      "listitem",
+    );
+    expect(items.map((li) => li.textContent)).toEqual([
+      "Person type:Full-time faculty",
+      "Department:Medicine",
+      "Known client:Known clients",
+      "Confirmed papers:2+ papers",
+      "Published:2022 onward",
+    ]);
+    const removed = items.map((li) => {
+      const q = new URL(li.querySelector("a")!.getAttribute("href")!, "http://x").searchParams;
+      return ["type", "unit", "client", "minp", "from"].filter((k) => q.has(k)).join(",");
+    });
+    expect(removed).toEqual([
+      "unit,client,minp,from",
+      "type,client,minp,from",
+      "type,unit,minp,from",
+      "type,unit,client,from",
+      "type,unit,client,minp",
+    ]);
+    // The core and the tab stay addressed on every remove link.
+    for (const li of items) {
+      const q = new URL(li.querySelector("a")!.getAttribute("href")!, "http://x").searchParams;
+      expect([q.get("center"), q.get("kind"), q.get("view")]).toEqual([
+        CORE,
+        "core",
+        "departments",
+      ]);
+    }
+  });
+
+  it("filter chips: none when nothing narrows", () => {
+    const { container } = render(
+      <CoreUsersView
+        coreId={CORE}
+        basePath={BASE}
+        params={parseCoreUsersParams(new URLSearchParams())}
+        result={users(2)}
+        totalConfirmed={2}
+      />,
+    );
+    expect(within(container).queryByTestId("core-users-chips")).toBeNull();
+  });
+
   it("Departments tab shows the roll-up bars", () => {
     const { container } = render(
       <CoreUsersView
@@ -281,6 +341,38 @@ describe("report 12 — CoreOutputView", () => {
     expect(within(container).queryByTestId("core-output-download")).toBeNull();
   });
 
+  it("filter chips: the year window is grey at its default, removable back to it once narrowed", () => {
+    const BASE = "/edit/reports/core-output-over-time";
+    const at = (qs: string) =>
+      within(
+        within(
+          render(
+            <CoreOutputView
+              coreId={CORE}
+              basePath={BASE}
+              params={parseCoreOutputParams(new URLSearchParams(qs), NOW)}
+              result={result}
+              now={NOW}
+            />,
+          ).container,
+        ).getByTestId("core-output-chips"),
+      ).getAllByRole("listitem");
+    const dflt = at("");
+    expect(dflt.map((li) => li.textContent)).toEqual(["Published:2018 or later"]);
+    expect(dflt[0].querySelector("a")).toBeNull();
+    cleanup();
+    const narrowed = at("basis=added&from=2020&to=2024&evid=ack&evid=manual");
+    expect(narrowed.map((li) => li.textContent)).toEqual([
+      "Added to PubMed:2020 to 2024",
+      "Evidence:Acknowledgment; Manually added",
+    ]);
+    const hrefs = narrowed.map((li) => li.querySelector("a")!.getAttribute("href"));
+    expect(hrefs).toEqual([
+      `${BASE}?center=14&kind=core&basis=added&from=2018&to=2026&evid=ack&evid=manual`,
+      `${BASE}?center=14&kind=core&basis=added&from=2020&to=2024`,
+    ]);
+  });
+
   it("Publications tab lists the papers", () => {
     const { container } = render(
       <CoreOutputView
@@ -348,6 +440,38 @@ describe("report 13 — CoreGrantsView", () => {
     expect(view.getByTestId("core-grants-view-funders").getAttribute("href")).toBe(
       "/edit/reports/core-grants?center=14&kind=core&view=funders",
     );
+  });
+
+  it("filter chips: the default status narrows (removable to any time); funders join in one chip", () => {
+    const BASE = "/edit/reports/core-grants";
+    const chipsAt = (qs: string) => {
+      const params = parseCoreGrantsParams(new URLSearchParams(qs));
+      const { container } = render(
+        <CoreGrantsView
+          coreId={CORE}
+          basePath={BASE}
+          params={params}
+          result={filterAwards([award], params)}
+        />,
+      );
+      return within(container).queryByTestId("core-grants-chips");
+    };
+    const dflt = within(chipsAt("")!).getAllByRole("listitem");
+    expect(dflt.map((li) => li.textContent)).toEqual(["Status:Active today"]);
+    expect(dflt[0].querySelector("a")!.getAttribute("href")).toBe(
+      `${BASE}?center=14&kind=core&status=any`,
+    );
+    cleanup();
+    expect(chipsAt("status=any")).toBeNull();
+    cleanup();
+    const items = within(
+      chipsAt("status=any&funder=NIH&funder=NSF&mech=UL1&view=funders")!,
+    ).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(["Funders:NIH; NSF", "Mechanism:UL1"]);
+    expect(items.map((li) => li.querySelector("a")!.getAttribute("href"))).toEqual([
+      `${BASE}?center=14&kind=core&status=any&mech=UL1&view=funders`,
+      `${BASE}?center=14&kind=core&status=any&funder=NIH&funder=NSF&view=funders`,
+    ]);
   });
 
   it("below lg: stacked cards keep period, status and papers on screen", () => {

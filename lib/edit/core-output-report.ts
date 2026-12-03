@@ -37,6 +37,7 @@
  */
 import ExcelJS from "exceljs";
 
+import type { FilterChip } from "@/components/edit/reports/report-ui";
 import { db } from "@/lib/db";
 import {
   chunk,
@@ -112,6 +113,39 @@ export function isCoreOutputDefault(p: CoreOutputParams, now: Date = new Date())
     p.to === d.to &&
     p.evid.length === EVIDENCE_ORDER.length
   );
+}
+
+/** The active filters as chips (report 26's standard). The year window always
+ *  has a value: grey at the default, else removable back to the default; its
+ *  group names the year basis. All evidence checked = no chip. */
+export function coreOutputChips(
+  p: CoreOutputParams,
+  href: (p: CoreOutputParams) => string,
+  now: Date = new Date(),
+): FilterChip[] {
+  const d = parseCoreOutputParams(new URLSearchParams(), now);
+  const years =
+    p.from === p.to
+      ? String(p.from)
+      : p.to === d.to
+        ? `${p.from} or later`
+        : `${p.from} to ${p.to}`;
+  const out: FilterChip[] = [
+    {
+      group: p.basis === "added" ? "Added to PubMed" : "Published",
+      value: years,
+      removeHref:
+        p.from === d.from && p.to === d.to ? null : href({ ...p, from: d.from, to: d.to }),
+    },
+  ];
+  if (p.evid.length < EVIDENCE_ORDER.length) {
+    out.push({
+      group: "Evidence",
+      value: p.evid.map((e) => EVIDENCE_LABEL[e]).join("; "),
+      removeHref: href({ ...p, evid: [...EVIDENCE_ORDER] }),
+    });
+  }
+  return out;
 }
 
 /** The engine row's evidence, or null for a paper with no `publication_core`
