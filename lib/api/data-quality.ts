@@ -72,7 +72,7 @@ import {
   unitCodes,
   utcToday,
 } from "@/lib/edit/person-filter";
-import { institutionDisplayName } from "@/lib/institutions";
+import { institutionDisplayName, ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
 
 /** The Prisma surface this loader reads — a `db.read` client satisfies it. */
 export type DataQualityClient = Pick<
@@ -425,7 +425,22 @@ function buildWhere(
   filterRosterCwids: readonly string[] = [],
 ): Prisma.ScholarWhereInput {
   const and: Prisma.ScholarWhereInput[] = [];
-  const where: Prisma.ScholarWhereInput = { deletedAt: null, campus: "wcm" };
+  // WCM rows only, except when the request is about the Cornell University
+  // institution (the viewer's scope, or an `inst:` filter): that institution
+  // IS the Cornell Ithaca rows, so they are admitted, and only through it. A
+  // superuser's unfiltered roster stays WCM-only.
+  const asksForIthaca =
+    (opts.scope.all === false &&
+      (opts.scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE)) ||
+    (opts.unitValues ?? []).includes(`inst:${ITHACA_INSTITUTION_CODE}`);
+  const where: Prisma.ScholarWhereInput = asksForIthaca
+    ? { deletedAt: null }
+    : { deletedAt: null, campus: "wcm" };
+  if (asksForIthaca) {
+    and.push({
+      OR: [{ campus: "wcm" }, { campus: "ithaca", primaryOrgCode: ITHACA_INSTITUTION_CODE }],
+    });
+  }
 
   // Name / CWID free-text search (#3) — each whitespace token is its own AND
   // clause so it never clobbers the scope / unit / hidden-roles OR groups, and
@@ -1260,9 +1275,14 @@ export async function loadDataQualityFacets(
       }),
       client.scholar.groupBy({ by: ["deptCode"], where: ACTIVE_WHERE, _count: { _all: true } }),
       client.scholar.groupBy({ by: ["divCode"], where: ACTIVE_WHERE, _count: { _all: true } }),
+      // Cornell Ithaca rows are `external`, never `active`; they count toward
+      // their institution (Cornell University), which is how the roster lists them.
       client.scholar.groupBy({
         by: ["primaryOrgCode"],
-        where: ACTIVE_WHERE,
+        where: {
+          deletedAt: null,
+          OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
+        },
         _count: { _all: true },
       }),
       client.centerMembership.groupBy({

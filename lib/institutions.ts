@@ -58,6 +58,15 @@ export function institutionCodeForName(name: string): string | undefined {
   return Object.keys(INSTITUTIONS).find((k) => INSTITUTIONS[k] === name);
 }
 
+/**
+ * The institution every Cornell Ithaca scholar row belongs to (`campus =
+ * 'ithaca'`; `etl/ithaca-roster` writes it as their `primaryOrgCode`). They are
+ * not in ED, so no primary organization ever arrives for them; this is what
+ * puts them under the Cornell University institution's count, Profiles roster
+ * and administrators.
+ */
+export const ITHACA_INSTITUTION_CODE = "Cornell";
+
 /** ED `weillCornellEduPrimaryOrganization` code for the home institution. */
 export const HOME_INSTITUTION_CODE = "WCMC";
 

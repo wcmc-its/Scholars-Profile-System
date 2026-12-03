@@ -16,6 +16,7 @@
 import { db } from "@/lib/db";
 import { assertPruneVolume, assertSourceVolume } from "@/lib/etl-guard";
 import { withEtlRun } from "@/lib/etl-run";
+import { ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
 import { planRoster, toPeople, type IthacaPerson, type RosterRow } from "./plan";
 
@@ -26,6 +27,8 @@ const fields = (p: IthacaPerson) => ({
   primaryDepartment: p.primaryDepartment,
   primaryTitle: p.primaryTitle,
   email: p.email,
+  // Puts the person under the Cornell University institution (lib/institutions.ts).
+  primaryOrgCode: ITHACA_INSTITUTION_CODE,
 });
 
 async function main(): Promise<number> {
@@ -62,6 +65,7 @@ async function main(): Promise<number> {
       primaryDepartment: true,
       primaryTitle: true,
       email: true,
+      primaryOrgCode: true,
     },
   });
   const plan = planRoster(people, existing);

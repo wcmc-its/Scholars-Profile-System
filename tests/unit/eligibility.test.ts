@@ -290,3 +290,15 @@ describe("isEnrolledDoctoralStudent (#2599)", () => {
     }
   });
 });
+
+describe("isUnitAdminEditableHiddenRole", () => {
+  it("opens students and Cornell Ithaca scholars to their unit's administrator, nobody else hidden", async () => {
+    const { isUnitAdminEditableHiddenRole } = await import("@/lib/eligibility");
+    for (const role of ["doctoral_student", "doctoral_student_md", "ithaca_faculty", "ithaca_student_grad"]) {
+      expect(isUnitAdminEditableHiddenRole(role)).toBe(true);
+    }
+    for (const role of ["affiliate_alumni", "full_time_faculty", null, undefined]) {
+      expect(isUnitAdminEditableHiddenRole(role)).toBe(false);
+    }
+  });
+});

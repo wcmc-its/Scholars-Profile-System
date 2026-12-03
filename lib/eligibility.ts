@@ -233,6 +233,17 @@ export function isEnrolledDoctoralStudent(
  * Only the branch that produces the `false` moved. `tests/unit/eligibility.test.ts`
  * pins that equivalence directly.
  */
+/**
+ * Hidden identity classes whose records an org-unit administrator may open:
+ * doctoral students (their educational program's Owner or Curator maintains
+ * them) and Cornell Ithaca scholars (the Cornell University institution's).
+ * Neither has a public profile; the console record is where an ORCID iD is
+ * set. Every other hidden class (alumni) stays superuser-only.
+ */
+export function isUnitAdminEditableHiddenRole(role: string | null | undefined): boolean {
+  return !!role && (role.startsWith("doctoral_student") || role.startsWith("ithaca_"));
+}
+
 export function isPubliclyDisplayed(
   role: RoleCategory | string | null | undefined,
 ): boolean {

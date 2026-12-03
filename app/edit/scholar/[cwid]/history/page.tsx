@@ -25,7 +25,7 @@ import { isSystemActor } from "@/lib/api/edit-activity";
 import { loadScholarAuditHistory, SCHOLAR_AUDIT_WINDOW_DAYS } from "@/lib/api/scholar-audit";
 import { db } from "@/lib/db";
 import { resolvePersonNames } from "@/lib/edit/person-names";
-import { isPubliclyDisplayed } from "@/lib/eligibility";
+import { isPubliclyDisplayed, isUnitAdminEditableHiddenRole } from "@/lib/eligibility";
 import { resolveScholarEditAccess } from "@/lib/edit/scholar-edit-access";
 
 export const dynamic = "force-dynamic";
@@ -72,7 +72,11 @@ export default async function EditScholarHistoryPage({
   if (!scholar || scholar.deletedAt !== null) {
     notFound();
   }
-  if (!session.isSuperuser && !isPubliclyDisplayed(scholar.roleCategory)) {
+  if (
+    !session.isSuperuser &&
+    !isPubliclyDisplayed(scholar.roleCategory) &&
+    !(access.isUnitAdmin && isUnitAdminEditableHiddenRole(scholar.roleCategory))
+  ) {
     notFound();
   }
 

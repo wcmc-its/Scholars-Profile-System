@@ -259,12 +259,15 @@ describe("loadDataQualityFacets — hierarchy + counts", () => {
     ]);
   });
 
-  it("counts institutions over ACTIVE scholars, like departments", async () => {
+  it("counts institutions over active scholars plus Cornell Ithaca rows", async () => {
     const { client } = facetClient();
     await loadDataQualityFacets(client as never);
     expect(client.scholar.groupBy).toHaveBeenCalledWith({
       by: ["primaryOrgCode"],
-      where: { deletedAt: null, status: "active" },
+      where: {
+        deletedAt: null,
+        OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
+      },
       _count: { _all: true },
     });
   });
