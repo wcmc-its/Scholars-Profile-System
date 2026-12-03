@@ -27,6 +27,7 @@ const fields = (p: IthacaPerson) => ({
   primaryDepartment: p.primaryDepartment,
   primaryTitle: p.primaryTitle,
   email: p.email,
+  collegeCode: p.collegeCode,
   // Puts the person under the Cornell University institution (lib/institutions.ts).
   primaryOrgCode: ITHACA_INSTITUTION_CODE,
 });
@@ -39,10 +40,13 @@ async function main(): Promise<number> {
               c.is_active_employee, c.is_faculty, c.is_rte_faculty, c.is_postdoc,
               c.is_student_grad_all,
               h.primary_title AS hr_title, h.track_group AS hr_track,
-              d.display_name, d.given_name, d.surname
+              d.display_name, d.given_name, d.surname,
+              ic.primary_college
          FROM identity_cornell_current c
          LEFT JOIN identity_cornell_hr h ON h.netid = c.netid
          LEFT JOIN identity_cornell_directory d ON d.netid = c.netid
+         -- The view drops the college; the roster table underneath has it.
+         LEFT JOIN identity_cornell ic ON ic.netid = c.netid
         WHERE c.netid REGEXP '^[A-Za-z]+[0-9]+$'`,
     ),
   )) as RosterRow[];
@@ -65,6 +69,7 @@ async function main(): Promise<number> {
       primaryDepartment: true,
       primaryTitle: true,
       email: true,
+      collegeCode: true,
       primaryOrgCode: true,
     },
   });
