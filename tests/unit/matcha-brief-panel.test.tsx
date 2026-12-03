@@ -792,13 +792,20 @@ describe("purpose picker", () => {
     screen.getByRole("button", { name: "Edit request" });
     screen.getByRole("heading", { name: "Show" });
     expect(document.querySelector('[data-slot="matcha-facets"]')!.textContent).not.toMatch(/→/);
-    expect(document.querySelector('[data-slot="matcha-list-head"]')!.textContent).toContain(
-      "Keyword mention only",
-    );
+    // The key in its short form; the longer wording opens on click, not on hover alone.
+    const head = document.querySelector('[data-slot="matcha-list-head"]') as HTMLElement;
+    expect(head.textContent).toContain("Keyword only");
+    expect(head.textContent).not.toContain("Keyword mention only");
+    fireEvent.click(within(head).getByRole("button", { name: "Keyword only" }));
+    screen.getByText("Keyword mention only");
+    expect(head.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe("1 brief");
 
     // The request card: concept chips, the whole text in a box, and the one primary action.
     const card = document.querySelector('[data-slot="matcha-ask-card"]')!;
-    expect(card.querySelector('[data-slot="matcha-ask-concepts"]')!.textContent).toMatch(/^Matcha read \d+ concepts?:/);
+    // Concepts and approaches are two labelled groups, with no word count under the text.
+    expect(card.querySelector('[data-slot="matcha-ask-concepts"]')!.textContent).toMatch(/^Concepts/);
+    expect(card.textContent).not.toMatch(/· approach|\d+ words/);
+    expect(card.textContent).not.toContain("Generated title");
     expect(card.querySelector('[data-slot="matcha-ask-quote"]')!.className).toContain("overflow-y-auto");
     expect(within(card as HTMLElement).queryByRole("button", { name: /Show full text/ })).toBeNull();
     expect(within(card as HTMLElement).getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
@@ -817,6 +824,9 @@ describe("purpose picker", () => {
     expect(tiers()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
+    // Why there is no export is the purpose line's tip.
+    expect(screen.queryByText(/Results stay on screen under this purpose\./)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "About this purpose" }));
     screen.getByText(/Results stay on screen under this purpose\./);
     screen.getByText("Person 03"); // still listed: a purpose never removes anyone by rank
     await waitFor(() =>

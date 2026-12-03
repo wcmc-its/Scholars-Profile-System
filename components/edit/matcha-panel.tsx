@@ -80,6 +80,7 @@ import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { EvidenceLine } from "@/components/search/evidence-line";
 import type { ResultEvidence } from "@/lib/api/result-evidence";
 import { Button } from "@/components/ui/button";
+import { ClickTip, TIP_DOT, TIP_TEXT } from "@/components/ui/click-tip";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -804,6 +805,13 @@ export const CONCEPT_MARK_LABEL: Record<ConceptMark, string> = {
   // `ranked` (the person ranks under the concept but no evidence block was shipped) lands here
   // too: with nothing to show for it, it must not read as evidence.
   keyword: "Keyword mention only",
+  none: "None",
+};
+
+/** The key above the list. The longer wording is the tip on each. */
+const CONCEPT_MARK_SHORT: Record<ConceptMark, string> = {
+  records: "Records",
+  keyword: "Keyword only",
   none: "None",
 };
 
@@ -1894,26 +1902,39 @@ export function MatchaPanel({
   const askQuote = (
     <>
       {revised && concepts.length > 0 ? (
-        <div
-          data-slot="matcha-ask-concepts"
-          className="mt-3 flex flex-wrap items-center gap-1.5 text-xs"
-        >
-          <span className="text-muted-foreground">
-            Matcha read {concepts.length} concept{concepts.length === 1 ? "" : "s"}:
-          </span>
-          {concepts.map((c) => (
-            <span
-              key={c.term}
-              className={`rounded-full px-2 py-0.5 ${
-                c.kind === "method"
-                  ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
-                  : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
-              }`}
-            >
-              {c.term}
-              {c.kind === "method" ? " · approach" : ""}
-            </span>
-          ))}
+        <div data-slot="matcha-ask-concepts" className="mt-3 flex flex-col gap-1.5 text-xs">
+          {/* Two labelled groups: the two kinds must not differ by colour alone. */}
+          {(["concept", "method"] as const).map((kind) => {
+            const group = concepts.filter((c) => c.kind === kind);
+            return group.length === 0 ? null : (
+              <div key={kind} className="flex flex-wrap items-center gap-1.5">
+                <span className="text-muted-foreground">
+                  {kind === "method" ? (
+                    <ClickTip
+                      className={TIP_TEXT}
+                      text="An approach is a method or technique the request names, as opposed to a subject."
+                    >
+                      Approaches
+                    </ClickTip>
+                  ) : (
+                    "Concepts"
+                  )}
+                </span>
+                {group.map((c) => (
+                  <span
+                    key={c.term}
+                    className={`rounded-full px-2 py-0.5 ${
+                      kind === "method"
+                        ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
+                        : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
+                    }`}
+                  >
+                    {c.term}
+                  </span>
+                ))}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {/* The pasted request, read-only, each pulled-out term marked. `break-words` for the
@@ -1961,11 +1982,6 @@ export function MatchaPanel({
           ),
         )}
       </p>
-      {revised ? (
-        <p className="text-muted-foreground mt-1 text-[11px]">
-          {matchedText.trim().split(/\s+/).length} words
-        </p>
-      ) : null}
       {/* D11 — expand the clamped paste. */}
       {revised ? null : (
         <div className="mt-1.5 flex items-center gap-3.5">
@@ -2180,6 +2196,8 @@ export function MatchaPanel({
       ).map((c, i) => ({ c, rank: i + 1 })),
     [rankedInYear, revised, roleSelEffective],
   );
+  const briefCountLabel = `${briefMap.size} brief${briefMap.size === 1 ? "" : "s"}`;
+  const briefsStale = Boolean(briefsSavedAt && asOf && new Date(briefsSavedAt) < new Date(asOf));
   const fullTimeOnly = roleSelEffective.size === 1 && roleSelEffective.has(DEFAULT_PERSON_TYPE);
   const outOfScope = rankedInYear.length - rankedRows.length;
   // Revised: the default person type is a scope, not a filter; "include them" already says it.
@@ -3152,9 +3170,7 @@ export function MatchaPanel({
             >
               <span className="text-muted-foreground">
                 {revised
-                  ? `${collapsedWeak.length} weaker match${
-                      collapsedWeak.length === 1 ? " is" : "es are"
-                    } below this line and hidden`
+                  ? `${collapsedWeak.length} weaker match${collapsedWeak.length === 1 ? "" : "es"}`
                   : `${collapsedWeak.length} weaker match${
                       collapsedWeak.length === 1 ? "" : "es"
                     } — below ${Math.round(TIER_GOOD * 100)}% of the top result`}
@@ -3253,10 +3269,47 @@ export function MatchaPanel({
       </div>
     ) : null;
 
+  const titleRenamed = Boolean(titleOverride && titleOverride !== ask?.title);
+  const renameButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      aria-label="Rename this search"
+      onClick={() => {
+        setTitleDraft(titleOverride ?? ask?.title ?? "");
+        setRenameError(false);
+        setRenaming(true);
+      }}
+    >
+      Rename
+    </Button>
+  );
+  const asOfLabel = asOf
+    ? new Date(asOf).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : null;
+  const asOfEarlierDay =
+    asOf != null && new Date(asOf).toDateString() !== new Date().toDateString();
+  const searchAgainButton = (
+    <Button
+      type="button"
+      disabled={pending}
+      onClick={() => void runSearch(matchedText, { include: included, fresh: true })}
+      {...(revised
+        ? { variant: "outline" as const }
+        : {
+            className:
+              "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
+          })}
+    >
+      {pending ? <RankingLabel /> : revised ? "Search again" : "Re-run match"}
+    </Button>
+  );
+
   /** The purpose control with its description line: the same block under the request on the
    *  home page and on the results page. `action` is the one primary button beside it. Radios,
    *  so the arrow keys move between segments. One purpose means no control. */
-  const purposeBlock = (action: React.ReactNode, tail: React.ReactNode) =>
+  const purposeBlock = (action: React.ReactNode, tail: React.ReactNode, results = false) =>
     !grantPath && purposes && purposes.available.length > 1 ? (
       <fieldset
         data-slot="matcha-purpose"
@@ -3288,8 +3341,24 @@ export function MatchaPanel({
           {action}
         </div>
         <p role="status" className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
-          <b className="text-foreground font-semibold">{purposeCfg.lead}</b> {purposeCfg.blurb}
+          <b className="text-foreground font-semibold">{purposeCfg.lead}</b>
+          {/* Home page: the blurb is what the choice is made on. Results page: it is the tip. */}
+          {results ? null : ` ${purposeCfg.blurb}`}
           {tail}
+          {results ? (
+            <>
+              {" "}
+              <ClickTip
+                label="About this purpose"
+                className={`${TIP_DOT} align-middle`}
+                text={`${purposeCfg.blurb}${
+                  purposeCfg.outputs ? "" : " Results stay on screen under this purpose."
+                }`}
+              >
+                i
+              </ClickTip>
+            </>
+          ) : null}
         </p>
       </fieldset>
     ) : null;
@@ -3444,29 +3513,27 @@ export function MatchaPanel({
                         <h2 data-slot="matcha-ask" className="text-base font-medium">
                           {titleOverride ?? ask?.title}
                         </h2>
-                        <span
-                          data-slot="matcha-title-tag"
-                          className="text-muted-foreground text-xs"
-                        >
-                          {/* A title the server composed from the officer's requester is still
-                              the generated one, not a Rename. */}
-                          {titleOverride && titleOverride !== ask?.title
-                            ? "Renamed by you"
-                            : "Generated title"}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          aria-label="Rename this search"
-                          onClick={() => {
-                            setTitleDraft(titleOverride ?? ask?.title ?? "");
-                            setRenameError(false);
-                            setRenaming(true);
-                          }}
-                        >
-                          Rename
-                        </Button>
+                        {/* A title the server composed from the officer's requester is still
+                            the generated one, not a Rename. Revised: said on Rename's hover. */}
+                        {revised ? null : (
+                          <span
+                            data-slot="matcha-title-tag"
+                            className="text-muted-foreground text-xs"
+                          >
+                            {titleRenamed ? "Renamed by you" : "Generated title"}
+                          </span>
+                        )}
+                        {revised ? (
+                          <HoverTooltip
+                            text={
+                              titleRenamed ? "Renamed by you" : "Title generated from the request"
+                            }
+                          >
+                            {renameButton}
+                          </HoverTooltip>
+                        ) : (
+                          renameButton
+                        )}
                         {/* Who is asking — the model's guess, correctable. Same gate as Rename. */}
                         <div
                           data-slot="matcha-requester"
@@ -3549,18 +3616,15 @@ export function MatchaPanel({
                   ) : null}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                  {asOf ? (
-                    /* Served from a persisted earlier run — say so, next to the button that
-                       forces a fresh one. */
+                  {/* Served from a persisted earlier run — say so, next to the button that
+                      forces a fresh one. Revised: only when the run is from an earlier day, and
+                      the full sentence is on the button's hover. */}
+                  {asOfLabel && (!revised || asOfEarlierDay) ? (
                     <span
                       data-slot="matcha-as-of"
                       className="text-muted-foreground mr-1 text-[12px] whitespace-nowrap"
                     >
-                      Results from{" "}
-                      {new Date(asOf).toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                      })}
+                      {revised ? "From" : "Results from"} {asOfLabel}
                     </span>
                   ) : null}
                   {allowEditPaste ? (
@@ -3589,21 +3653,16 @@ export function MatchaPanel({
                     </>
                   ) : (
                     <>
-                      <Button
-                        type="button"
-                        disabled={pending}
-                        onClick={() =>
-                          void runSearch(matchedText, { include: included, fresh: true })
-                        }
-                        {...(revised
-                          ? { variant: "outline" as const }
-                          : {
-                              className:
-                                "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
-                            })}
-                      >
-                        {pending ? <RankingLabel /> : revised ? "Search again" : "Re-run match"}
-                      </Button>
+                      {revised && asOfLabel ? (
+                        <HoverTooltip
+                          wide
+                          text={`Results are from ${asOfLabel}. Searching again uses current records.`}
+                        >
+                          {searchAgainButton}
+                        </HoverTooltip>
+                      ) : (
+                        searchAgainButton
+                      )}
                       {recentButton}
                     </>
                   )}
@@ -3667,13 +3726,8 @@ export function MatchaPanel({
                 <>
                   {" "}
                   Same order under every purpose.
-                  {purposeCfg.outputs ? null : (
-                    <span data-slot="matcha-purpose-outputs">
-                      {" "}
-                      Results stay on screen under this purpose.
-                    </span>
-                  )}
                 </>,
+                true,
               )}
             </section>
           </div>
@@ -3966,8 +4020,9 @@ export function MatchaPanel({
                   <div data-slot="matcha-culled" className="p-3">
                     <h2 className="text-base font-semibold">Also detected</h2>
                     <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                      Read from the request but not searched. Add one to include it; this runs the
-                      search again.
+                      {revised
+                        ? "Not searched. Adding one searches again."
+                        : "Read from the request but not searched. Add one to include it; this runs the search again."}
                     </p>
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {culledVisible.map((c) => (
@@ -4149,8 +4204,12 @@ export function MatchaPanel({
                   </div>
                   {revised ? (
                     <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                      Hides people. Never reorders. Ticks within a group widen the list; ticks
-                      across groups narrow it.
+                      <ClickTip
+                        className={TIP_TEXT}
+                        text="Ticks within a group widen the list. Ticks across groups narrow it."
+                      >
+                        Hides people. Never reorders.
+                      </ClickTip>
                     </p>
                   ) : null}
                   {revised ? personTypeGroup : null}
@@ -4188,12 +4247,18 @@ export function MatchaPanel({
                       onToggle={(k) => setResearchSel(toggledResearch(researchSelEffective, k))}
                     />
                   ) : null}
+                  {/* Revised: one checkbox that says what it is needs no heading over it. */}
                   <FacetGroup
-                    label={revised ? "Licensed technology" : "CTL portfolio"}
+                    {...(revised
+                      ? {}
+                      : {
+                          label: "CTL portfolio",
+                          title:
+                            "Only researchers who already hold licensable technology in the CTL portfolio.",
+                        })}
                     options={[["Holds a licensed technology", ctlHolderCount]]}
                     selected={ctlOnly ? new Set(["Holds a licensed technology"]) : new Set()}
                     onToggle={() => setCtlOnly(!ctlOnly)}
-                    title="Only researchers who already hold licensable technology in the CTL portfolio."
                   />
 
                   {revised ? null : (
@@ -4780,29 +4845,51 @@ export function MatchaPanel({
                                     two, and the brief status also pushed the toolbar off the
                                     count's line. */}
                                 <div className="text-muted-foreground mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
-                                {briefsOn ? (
+                                {/* Nothing drafted, drafting or failed: nothing to say. */}
+                                {briefsOn &&
+                                briefMap.size + briefDrafting.size + briefFailedCount > 0 ? (
                                   <span data-slot="matcha-brief-toolbar">
-                                    <b className="text-foreground font-semibold">Briefs</b>{" "}
-                                    {briefMap.size} drafted
-                                    {briefsSavedAt ? ` ${formatBriefDate(briefsSavedAt, true)}` : ""}
+                                    {briefsSavedAt ? (
+                                      <ClickTip
+                                        className={TIP_TEXT}
+                                        text={`Drafted ${formatBriefDate(briefsSavedAt, true)}.${
+                                          briefsStale
+                                            ? " That is before these results, so records may have changed."
+                                            : ""
+                                        }`}
+                                      >
+                                        {briefCountLabel}
+                                        {/* Only when the brief predates these results. */}
+                                        {briefsStale ? (
+                                          <span className="text-apollo-amber"> ⚠</span>
+                                        ) : null}
+                                      </ClickTip>
+                                    ) : (
+                                      briefCountLabel
+                                    )}
                                     {briefDrafting.size > 0 ? ` · ${briefDrafting.size} drafting` : ""}
                                     {briefFailedCount > 0 ? ` · ${briefFailedCount} failed` : ""}
-                                    {/* Only when the brief predates these results. */}
-                                    {briefsSavedAt && asOf && new Date(briefsSavedAt) < new Date(asOf)
-                                      ? " · records may have changed"
-                                      : ""}
                                   </span>
                                 ) : null}
                                 {fullTimeOnly && outOfScope > 0 ? (
                                   <p>
-                                    {outOfScope} other {outOfScope === 1 ? "person" : "people"} also
-                                    match{outOfScope === 1 ? "es" : ""} (other person types):{" "}
+                                    <ClickTip
+                                      className={TIP_TEXT}
+                                      text={`Other person types: ${roleFacet
+                                        .filter(([l]) => l !== DEFAULT_PERSON_TYPE)
+                                        .map(([l, n]) => `${l} ${n}`)
+                                        .join(", ")}.`}
+                                    >
+                                      +{outOfScope} {outOfScope === 1 ? "other" : "others"}
+                                    </ClickTip>
+                                    {": "}
                                     <button
                                       type="button"
                                       onClick={() => setRoleSel(new Set())}
+                                      aria-label={`Include ${outOfScope} of other person types`}
                                       className="font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
                                     >
-                                      include them
+                                      include
                                     </button>
                                   </p>
                                 ) : null}
@@ -4811,10 +4898,15 @@ export function MatchaPanel({
                                   {(["records", "keyword", "none"] as const).map((m) => (
                                     <span key={m} className="flex items-center gap-1.5">
                                       <ConceptMarkGlyph mark={m} />
-                                      {CONCEPT_MARK_LABEL[m]}
+                                      {m === "none" ? (
+                                        CONCEPT_MARK_SHORT[m]
+                                      ) : (
+                                        <ClickTip className={TIP_TEXT} text={CONCEPT_MARK_LABEL[m]}>
+                                          {CONCEPT_MARK_SHORT[m]}
+                                        </ClickTip>
+                                      )}
                                     </span>
                                   ))}
-                                  <EvidenceCountsScopeNote concepts={concepts} />
                                 </p>
                                 {density === "compact" && gridConcepts.length > 0 ? (
                                   <div className="text-muted-foreground hidden items-end gap-2.5 px-2 pb-1.5 text-[11px] lg:flex">
@@ -4896,7 +4988,7 @@ export function MatchaPanel({
                     {excludedCount > 0 ? (
                       <details data-slot="matcha-no-evidence" className="text-muted-foreground mt-4 text-[11px]">
                         <summary className="cursor-pointer font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline">
-                          {excludedCount} with no evidence hidden
+                          {excludedCount} with no evidence{revised ? "" : " hidden"}
                         </summary>
                         <p className="mt-1">
                           Ranked on the request but with no publication, grant or trial to show.
@@ -5133,9 +5225,16 @@ function ConceptRail({
           slider is also more useful than describing a multiplicand nobody can edit. */}
       {revised && hideHint ? null : (
       <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-        {revised
-          ? `Changes the order. Drag to reweight a ${title === "Concepts" ? "concept" : "approach"}; no new search.`
-          : "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."}
+        {revised ? (
+          <ClickTip
+            className={TIP_TEXT}
+            text={`Drag to reweight ${title === "Concepts" ? "a concept" : "an approach"}. The order updates with no new search.`}
+          >
+            Changes the order.
+          </ClickTip>
+        ) : (
+          "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."
+        )}
       </p>
       )}
       <ul className="mt-3 space-y-3">
@@ -5153,17 +5252,28 @@ function ConceptRail({
                     fact and stops there; it deliberately does NOT say "so it counts for
                     more", which is what made the old badge misleading. */}
                 {rare.has(c.term) && c.corpusCoverage != null ? (
+                  revised ? (
+                    <ClickTip
+                      className="rounded-full bg-[var(--color-facet-method-fill)] px-1.5 py-0.5 text-xs whitespace-nowrap text-[var(--color-facet-method-count)]"
+                      text={`Few Weill Cornell papers cover this, compared with the rest of the request: ${oneInN(
+                        c.corpusCoverage,
+                      )}. It moves the ranking only slightly.`}
+                    >
+                      few papers
+                    </ClickTip>
+                  ) : (
                   <HoverTooltip
                     wide
-                    triggerClassName={revised ? undefined : "ml-1.5"}
+                    triggerClassName="ml-1.5"
                     text={`Scarce at Weill Cornell relative to the other concepts in this request — ${oneInN(
                       c.corpusCoverage,
                     )}.`}
                   >
                     <span className="rounded-full bg-[var(--color-facet-method-fill)] px-1.5 py-0.5 text-xs text-[var(--color-facet-method-count)] whitespace-nowrap">
-                      {revised ? "few papers at WCM" : "·rare"}
+                      ·rare
                     </span>
                   </HoverTooltip>
+                  )
                 ) : null}
                 {/* #1972 side-finding — the ranker already weights on MeSH resolution confidence
                     internally (a 10x difference between `exact` and `partial` in the fusion), but
@@ -5173,30 +5283,37 @@ function ConceptRail({
                     case either — that concept still searches on bare text, just without the MeSH
                     boost, and is not what this badge is warning about. */}
                 {c.meshConfidence === "partial" ? (
+                  revised ? (
+                    <ClickTip
+                      className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap"
+                      text="Only part of this wording matched a subject heading, so its matches are less certain."
+                    >
+                      weak match
+                    </ClickTip>
+                  ) : (
                   <HoverTooltip
                     wide
-                    triggerClassName={revised ? undefined : "ml-1.5"}
+                    triggerClassName="ml-1.5"
                     text="This concept only matched a MeSH term via a partial (word-window) resolution, not a verbatim one — the topical boost behind it is weaker and less certain."
                   >
                     <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap">
-                      {revised ? "weak match" : "·weak match"}
+                      ·weak match
                     </span>
                   </HoverTooltip>
+                  )
                 ) : null}
                 {/* Revised: no subject heading at all means the concept can only match by keyword,
                     so its column is a dashed ring for nearly everyone. Not the amber "weak match"
                     pill: half a request can lack a heading, and a warning on half the sliders
                     stops meaning anything. The key's own ring and words instead. */}
                 {revised && c.meshConfidence == null ? (
-                  <HoverTooltip
-                    wide
+                  <ClickTip
+                    className="text-muted-foreground flex items-center gap-1 text-[11px] whitespace-nowrap"
                     text="No subject heading matches this concept, so it can only match on keyword mentions. Its column shows a dashed ring for almost everyone; lower its weight if that does not help."
                   >
-                    <span className="text-muted-foreground flex items-center gap-1 text-[11px] whitespace-nowrap">
-                      <ConceptMarkGlyph mark="keyword" />
-                      keyword only
-                    </span>
-                  </HoverTooltip>
+                    <ConceptMarkGlyph mark="keyword" />
+                    keyword only
+                  </ClickTip>
                 ) : null}
                 </span>
                 {revised ? null : <ConceptInfo c={c} />}
@@ -5248,7 +5365,8 @@ function FacetGroup({
 }: {
   /** Unticked rows show "+N": the people ticking would add, not people now shown. */
   adds?: boolean;
-  label: string;
+  /** Absent for a single option that names itself. */
+  label?: string;
   options: readonly (readonly [string, number])[];
   selected: ReadonlySet<string>;
   onToggle: (value: string) => void;
@@ -5269,11 +5387,11 @@ function FacetGroup({
             {label}
           </h3>
         </HoverTooltip>
-      ) : (
+      ) : label ? (
         <h3 className="text-muted-foreground text-[11px] font-semibold tracking-[0.08em] uppercase">
           {label}
         </h3>
-      )}
+      ) : null}
       <ul className="mt-1.5 space-y-1">
         {options.map(([value, n]) => (
           <li key={value}>
@@ -5314,6 +5432,7 @@ function ResearchFacetGroup({
   selected: ReadonlySet<string>;
   onToggle: (key: string) => void;
 }) {
+  const revised = useContext(RevisedListContext);
   const row = (key: string, label: string, ariaLabel?: string) => (
     <label className="flex cursor-pointer items-center gap-2 text-sm">
       <input
@@ -5331,11 +5450,26 @@ function ResearchFacetGroup({
   );
   return (
     <div className="mt-3" data-slot="matcha-research-facet">
+      {revised ? (
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-muted-foreground text-[11px] font-semibold tracking-[0.08em] uppercase">
+            Researcher type
+          </h3>
+          <ClickTip
+            label="How researcher types are defined"
+            className={TIP_DOT}
+            text={RESEARCH_FACET_TITLE}
+          >
+            i
+          </ClickTip>
+        </div>
+      ) : (
       <HoverTooltip wide text={RESEARCH_FACET_TITLE}>
         <h3 className="text-muted-foreground decoration-muted-foreground/40 text-[11px] font-semibold tracking-[0.08em] uppercase underline decoration-dotted underline-offset-4">
           Researcher type
         </h3>
       </HoverTooltip>
+      )}
       <ul className="mt-1.5 space-y-1">
         {RESEARCH_PARENTS.map((p) => (
           <li key={p.key}>
@@ -5350,6 +5484,7 @@ function ResearchFacetGroup({
           </li>
         ))}
       </ul>
+      {revised ? null : (
       <a
         href={methodologyHref("researchType")}
         target="_blank"
@@ -5358,6 +5493,7 @@ function ResearchFacetGroup({
       >
         How research and researcher types are defined
       </a>
+      )}
     </div>
   );
 }
@@ -5756,30 +5892,23 @@ function EvidenceCountsLine({
   const label = evidenceCountsLabel(candidate);
   if (!label) return null;
   const counted = Object.values(candidate.evidenceCounts ?? {}).some((n) => (n ?? 0) > 0);
-  // Numbers only; what they count is said once above the list (`EvidenceCountsScopeNote`).
+  // Numbers only; what they count is the hover. Native `title`: this sits inside the row's one
+  // button, and opening the row shows the same concepts anyway.
   // Dropped when every counted concept is weighted out: they would describe nothing on screen.
   // ponytail: a label, not a recount; per-weight counts need per-concept item sets on the wire.
-  if (counted && !evidenceCountsScope(concepts)) return null;
+  const scope = evidenceCountsScope(concepts);
+  if (counted && !scope) return null;
   return (
     <span
       data-slot="matcha-evidence-counts"
+      title={
+        counted && scope && scope.topics.length > 0
+          ? `Items tagged under ${scope.topics.join(", ")}`
+          : undefined
+      }
       className="text-muted-foreground shrink-0 text-xs whitespace-nowrap tabular-nums"
     >
       {label}
-    </span>
-  );
-}
-
-/** Once, beside the key: what the row counts count. Same for every row, so not on each one. */
-function EvidenceCountsScopeNote({ concepts }: { concepts: readonly MatchaConcept[] }) {
-  const scope = evidenceCountsScope(concepts);
-  if (!scope || scope.topics.length === 0) return null;
-  const t = scope.topics;
-  const named =
-    t.length <= 2 ? t.join(" and ") : `${t.slice(0, 2).join(", ")} and ${t.length - 2} more`;
-  return (
-    <span data-slot="matcha-counts-scope" title={t.length > 2 ? t.join(", ") : undefined}>
-      Counts are items tagged under {named}
     </span>
   );
 }
@@ -6202,16 +6331,15 @@ function ProvenanceChip({ evidence }: { evidence: ResultEvidence }) {
     // Revised page: the grid's own glyph and words, no coloured pill.
     const gridMark: ConceptMark = provenance === "tagged" ? "records" : "keyword";
     return (
-      <HoverTooltip wide text={title} triggerClassName="shrink-0">
-        <span
-          data-slot="matcha-provenance-chip"
-          data-provenance={provenance}
-          className="text-muted-foreground inline-flex items-center gap-1 text-[11px]"
+      <span data-slot="matcha-provenance-chip" data-provenance={provenance} className="shrink-0">
+        <ClickTip
+          label={CONCEPT_MARK_LABEL[gridMark]}
+          className="inline-flex align-middle"
+          text={CONCEPT_MARK_LABEL[gridMark]}
         >
           <ConceptMarkGlyph mark={gridMark} />
-          {provenance === "tagged" ? "Scholars records" : "keyword mention"}
-        </span>
-      </HoverTooltip>
+        </ClickTip>
+      </span>
     );
   }
   return (
@@ -6568,9 +6696,12 @@ function ResearcherRow({
                     <span className="text-foreground text-sm font-semibold">{concept.term}</span>
                     <ProvenanceChip evidence={evidence.evidence} />
                   </span>
-                  <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-                    {revised ? "weight" : "ask"} {concept.centrality.toFixed(2)}
-                  </span>
+                  {/* Revised: the weight is in the rail, once. */}
+                  {revised ? null : (
+                    <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                      ask {concept.centrality.toFixed(2)}
+                    </span>
+                  )}
                 </div>
                 <EvidenceLine
                   evidence={evidence.evidence}
@@ -6628,7 +6759,6 @@ function ResearcherRow({
                   className="border-border flex items-baseline justify-between gap-2 border-t pt-2.5 text-sm"
                 >
                   {revised ? (
-                    // Same shape as a primary block: concept left, "weight" on the right.
                     <>
                       <span className="text-muted-foreground">
                         {concept.term}
@@ -6640,9 +6770,6 @@ function ResearcherRow({
                             {evidence.pubCount === 1 ? "" : "s"}
                           </span>
                         ) : null}
-                      </span>
-                      <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-                        weight {concept.centrality.toFixed(2)}
                       </span>
                     </>
                   ) : (
@@ -7034,6 +7161,17 @@ function briefMeta(brief: BriefWire): string {
   );
 }
 
+/** The revised card's one label. The date and what the fact-check removed are its tip. */
+function briefTip(brief: BriefWire): string {
+  const removed = brief.generated.removedCount;
+  return (
+    `Drafted ${formatBriefDate(brief.draftedAt)}.` +
+    (removed > 0 && brief.edited?.why === undefined
+      ? ` ${removed} unsupported statement${removed === 1 ? " was" : "s were"} removed.`
+      : "")
+  );
+}
+
 function CompactBriefLineView({ line }: { line: CompactBriefLine }) {
   if (line.kind === "drafting") {
     return <Skeleton data-slot="matcha-brief-line" className="mt-1 h-2.5 w-3/5" />;
@@ -7073,14 +7211,18 @@ function BriefSectionHeader({
   onEdit: () => void;
   onRevert: () => void;
 }) {
+  const revised = useContext(RevisedListContext);
   return (
     <div className="flex items-center gap-2">
       <span className="text-[13px] font-semibold">{label}</span>
-      <span
-        className={`text-[11.5px] ${edited ? "text-apollo-green-foreground" : "text-muted-foreground"}`}
-      >
-        {edited ? "Edited by you" : "Generated"}
-      </span>
+      {/* Revised: the card's one label already says it is an AI draft. */}
+      {revised && !edited ? null : (
+        <span
+          className={`text-[11.5px] ${edited ? "text-apollo-green-foreground" : "text-muted-foreground"}`}
+        >
+          {edited ? "Edited by you" : "Generated"}
+        </span>
+      )}
       <span className="flex-1" />
       {canEdit && edited && !editing ? (
         <Button
@@ -7426,7 +7568,8 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
   } else if (state.kind === "none") {
     body = (
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-[13px]">
-        <span>No brief yet.</span>
+        {/* Revised: the button says it. Kept for a reader who cannot draft, or the row is empty. */}
+        {revised && canEdit ? null : <span>No brief yet.</span>}
         {canEdit ? (
           <Button
             type="button"
@@ -7452,10 +7595,20 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
     body = (
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className={`${BRIEF_CAP} text-foreground`}>Brief</span>
-          <span className="text-muted-foreground text-xs" data-slot="matcha-brief-meta">
-            {briefMeta(b)}
-          </span>
+          {revised ? (
+            <span data-slot="matcha-brief-meta">
+              <ClickTip className={`${BRIEF_CAP} text-foreground ${TIP_TEXT}`} text={briefTip(b)}>
+                AI draft, fact-checked
+              </ClickTip>
+            </span>
+          ) : (
+            <>
+              <span className={`${BRIEF_CAP} text-foreground`}>Brief</span>
+              <span className="text-muted-foreground text-xs" data-slot="matcha-brief-meta">
+                {briefMeta(b)}
+              </span>
+            </>
+          )}
           <span className="flex-1" />
           {canEdit ? (
             <Button
@@ -7668,6 +7821,7 @@ function BriefPanel({ name, brief }: { name: string; brief: BriefRowProps }) {
  *  `briefExportFields`). Shared by everyone who opens the paste, which is what the label says. */
 function BriefNote({ name, brief }: { name: string; brief: BriefRowProps }) {
   const { state, canEdit, onPatch } = brief;
+  const revised = useContext(RevisedListContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -7730,18 +7884,23 @@ function BriefNote({ name, brief }: { name: string; brief: BriefRowProps }) {
           )}
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setDraft("");
-            setSaveError(false);
-            setEditing(true);
-          }}
-          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-[12.5px]"
-        >
-          <Lock className="size-[11px]" aria-hidden />
-          Add a note (never exported)
-        </button>
+        (() => {
+          const add = (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft("");
+                setSaveError(false);
+                setEditing(true);
+              }}
+              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-[12.5px]"
+            >
+              <Lock className="size-[11px]" aria-hidden />
+              {revised ? "Add a private note" : "Add a note (never exported)"}
+            </button>
+          );
+          return revised ? <HoverTooltip text="Never exported">{add}</HoverTooltip> : add;
+        })()
       )}
     </div>
   );
