@@ -176,23 +176,23 @@ export type SuperuserReportProps = AdminReportProps;
  *  disclosure — reports 3–7 have one, 1–2 none); `main` renders after the
  *  header. */
 export type ReportRender = {
+  /** The header's definition line: one static sentence on what the report
+   *  counts, never the filters. Omitted: the `report_meta` summary. */
   subtitle?: React.ReactNode;
-  /** The header's right-hand side (report 24's export button and its note).
-   *  Rendered only for a report whose def sets `headerAside`. */
+  /** The header's right-hand side: the download (`ReportDownload`). */
   aside?: React.ReactNode;
-  /** The ⋯ menu's own items under a compact header (report 27's export
-   *  sheets). Rendered only for a report whose def sets `compactHeader`. */
-  menu?: React.ReactNode;
-  /** Under a compact header: the title block in place of the report's name
-   *  and "Report N" (report 26's unit and research-area pages, spec M).
-   *  Omitted → the report's own title. */
-  heading?: React.ReactNode;
+  /** A drill-down page's own header (report 26's unit and research-area
+   *  pages): `title` replaces the report's name in the `<h1>`, the eyebrow
+   *  then names the report, and `below` sits under the definition. */
+  heading?: { title: React.ReactNode; below?: React.ReactNode };
   /** Beside the "All reports" link (reports 24 and 25 name each other). */
   related?: React.ReactNode;
-  /** Under a compact header whose def sets `bodyAbout`: the body's own
-   *  definitions, in the title row's About panel after the description
-   *  (report 27's one About, Paul, 2026-11-30). */
+  /** The body's own definitions, in the About drawer after the description
+   *  (`AboutEntries`). */
   about?: React.ReactNode;
+  /** When the data was last refreshed, shown as "Data as of ..." beside
+   *  "About this report": a date, not a sentence. */
+  asOf?: React.ReactNode;
   main: React.ReactNode;
 };
 
@@ -220,14 +220,6 @@ export type ReportDef =
        *  the access badge's rule line. Set together. */
       canView?: (session: EditSession) => Promise<boolean>;
       accessRule?: string;
-      /** The body renders `ReportRender.aside` into the header. */
-      headerAside?: boolean;
-      /** `ReportHeader`'s one-line title row, with `ReportRender.menu` in its
-       *  ⋯ menu (reports 26 and 27, 2026-11-29). */
-      compactHeader?: boolean;
-      /** With `compactHeader`: the title row's About also holds
-       *  `ReportRender.about` (report 27, 2026-11-30). */
-      bodyAbout?: boolean;
       /** A URL this report hands off to instead of rendering (report 26's
        *  `?cwid=` → the scholar's own page), or null. Asked before the gate:
        *  the target runs its own, and the URL only echoes the request. */
@@ -310,7 +302,6 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     gate: "admin",
     canView: canViewPolicyCitationsReport,
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
-    headerAside: true,
     landing: policyCitationLanding,
     render: renderPolicyCitationsReport,
   },
@@ -321,7 +312,6 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     gate: "admin",
     canView: canViewPatentCitationsReport,
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
-    headerAside: true,
     landing: patentCitationLanding,
     render: renderPatentCitationsReport,
   },
@@ -331,10 +321,6 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     n: "26",
     gate: "admin",
     canView: canViewTranslationalPortfolioReport,
-    headerAside: true,
-    // Report 27's one-line title row (revision spec J1): Download beside the
-    // ⋯ menu, which holds Visibility and Edit details.
-    compactHeader: true,
     redirectTo: portfolioCwidRedirect,
     landing: portfolioLanding,
     render: renderTranslationalPortfolioReport,
@@ -347,10 +333,6 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     gate: "admin",
     canView: canViewDownstreamReachReport,
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
-    headerAside: true,
-    compactHeader: true,
-    // One About (Paul, 2026-11-30): the method rides the title row's About.
-    bodyAbout: true,
     landing: reachLanding,
     render: renderDownstreamReachReport,
   },

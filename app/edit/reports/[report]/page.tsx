@@ -44,10 +44,9 @@
  * Order, unchanged from the seven pages: session → SSO redirect FIRST (before
  * any DB read) → number/slug resolution → the gate → the console tab counts
  * → `ConsoleShell` → "← All reports" → `ReportHeader` (eyebrow, h1, access
- * badge, "Edit details", the body's `subtitle`, the "About this report"
- * disclosure) → the body's `main`. `force-dynamic`, noindex, like every `/edit/*` console page.
- * A report whose def sets `compactHeader` (27) gets the header's one-line
- * title row instead, with the body's `menu` in its ⋯ menu.
+ * badge, "Edit details", the body's download, its `subtitle` definition and
+ * the "About this report" drawer: the same slots on every report) → the
+ * body's `main`. `force-dynamic`, noindex, like every `/edit/*` console page.
  *
  * A core (`kind=core`: reports 3, 6, 11, 12, 13) swaps "← All reports" for
  * `CoreReportsHeader` (mockup `Core pub review/Core Reports.dc.html`): "←
@@ -346,6 +345,14 @@ export default async function EditReportPage({
   // Keyed on the query so a filter change (same route, new params) shows the
   // skeleton again instead of leaving the old results up while it loads.
   const bodyKey = querySuffix(sp);
+  // A failed body leaves the header's own defaults; the body's boundary shows the error.
+  const headerParts = rendered.catch((): ReportRender => ({ main: null }));
+  /** One header slot of the body, streamed in; `empty` when the body has none. */
+  const part = (pick: (r: ReportRender) => ReactNode, fallback: ReactNode = null, empty: ReactNode = fallback) => (
+    <Suspense key={bodyKey} fallback={fallback}>
+      <HeaderPart rendered={headerParts} pick={pick} empty={empty} />
+    </Suspense>
+  );
   const body = (
     <>
       {coreHeader ?? (
@@ -363,35 +370,25 @@ export default async function EditReportPage({
         session={session}
         access={access}
         underCoreHeader={coreHeader !== null}
-        compact={def.gate === "admin" && def.compactHeader === true}
-        // A failed body leaves the report's own title; its boundary shows the error.
-        heading={def.gate === "admin" && def.compactHeader ? rendered.then((r) => r.heading).catch(() => undefined) : undefined}
-        headingKey={bodyKey}
-        about={
-          def.gate === "admin" && def.compactHeader && def.bodyAbout ? (
-            <Suspense key={bodyKey} fallback={null}>
-              <RenderedPart rendered={rendered} part="about" />
-            </Suspense>
-          ) : undefined
-        }
-        menu={
-          def.gate === "admin" && def.compactHeader ? (
-            <Suspense key={bodyKey} fallback={null}>
-              <RenderedPart rendered={rendered} part="menu" />
-            </Suspense>
-          ) : undefined
-        }
-        aside={
-          def.gate === "admin" && def.headerAside ? (
-            <Suspense key={bodyKey} fallback={null}>
-              <RenderedPart rendered={rendered} part="aside" />
-            </Suspense>
-          ) : undefined
-        }
+        // A drill-down page (report 26's unit and area pages) names itself in
+        // the h1 and its parent report in the eyebrow. The report's own title
+        // shows until the body arrives.
+        eyebrow={part((r) => r.heading && `${meta.name} · Report ${n}`, `Report ${n}`)}
+        title={part((r) => r.heading?.title, meta.name)}
+        below={part((r) => r.heading?.below)}
+        about={part((r) => r.about)}
+        aside={part((r) => r.aside)}
+        asOf={part(
+          (r) =>
+            r.asOf && (
+              <>
+                <span aria-hidden>·</span>
+                <span data-testid="report-header-as-of">Data as of {r.asOf}</span>
+              </>
+            ),
+        )}
       >
-        <Suspense key={bodyKey} fallback={<Skeleton className="h-4 w-96 max-w-full" />}>
-          <RenderedPart rendered={rendered} part="subtitle" />
-        </Suspense>
+        {part((r) => r.subtitle, <Skeleton className="h-4 w-96 max-w-full" />, meta.summary)}
       </ReportHeader>
       <Suspense key={bodyKey} fallback={<ReportBodySkeleton />}>
         <RenderedPart rendered={rendered} part="main" />
@@ -456,13 +453,26 @@ async function coreReportsHeader(
   );
 }
 
+/** One header slot of a body's `ReportRender`, once the body resolves. */
+async function HeaderPart({
+  rendered,
+  pick,
+  empty,
+}: {
+  rendered: Promise<ReportRender>;
+  pick: (r: ReportRender) => ReactNode;
+  empty: ReactNode;
+}) {
+  return pick(await rendered) || empty;
+}
+
 /** One half of a body's `ReportRender`, once the body resolves. */
 async function RenderedPart({
   rendered,
   part,
 }: {
   rendered: Promise<ReportRender>;
-  part: keyof ReportRender;
+  part: "related" | "main";
 }) {
   return (await rendered)[part] ?? null;
 }

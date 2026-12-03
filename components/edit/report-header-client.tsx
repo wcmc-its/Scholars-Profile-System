@@ -1,172 +1,52 @@
 "use client";
 
 /**
- * The client half of `ReportHeader`'s compact title row (`compact`, report 27
- * only, 2026-11-29): the "About" toggle beside "Report N", which shows and
- * hides the report's description under the subtitle, and the ⋯ menu at the
- * right, which holds the access badge, "Edit details" and whatever the body
- * adds (report 27's list of export sheets).
- *
- * The menu is a disclosure, not an ARIA menu: it holds a popover trigger, a
- * sheet trigger and plain text, which a `role="menu"` may not. Its panel stays
- * mounted while closed (`hidden`), so the details sheet it holds keeps its
- * state and stays open when the panel closes behind it. A press inside the
- * panel, or inside a popover or sheet opened from it (React events bubble out
- * of portals, DOM events do not), keeps it open; any other press closes it,
- * and so does focus moving anywhere else (Tab past its last item), by the same
- * test. Escape closes it from the trigger or the panel and returns focus to the
- * trigger; an Escape inside a popover or sheet opened from it closes only that.
- * The panel takes focus itself (`tabIndex={-1}`), so a click on its plain text
- * leaves focus in it and Escape still works.
- *
- * Without a script the ⋯ button does nothing, so it is hidden (`noscript:`)
- * and `fallback` (what of the panel needs no script: report 27's list of
- * export sheets) shows in a native `<details>` in its place, as it did before
- * the menu. `<noscript>` content is server HTML only: React does not render it
- * in the browser.
+ * The client half of `ReportHeader`: "About this report", a link under the
+ * definition line that opens a right-side drawer (report header standard,
+ * 2026-12-02). The drawer is not modal: there is no overlay, the report
+ * behind it stays usable (it is reference text read against the numbers), and
+ * a press on the page leaves it open. Escape or its × closes it and focus
+ * returns to the link. A link to `#about` anywhere on the page opens it.
  */
 import * as React from "react";
+import { Info } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
-type About = { open: boolean; toggle: () => void; id: string };
-const AboutContext = React.createContext<About | null>(null);
-
-/** Wraps the compact header: the toggle and the panel share its state. */
-export function ReportAbout({ children }: { children: React.ReactNode }) {
+export function ReportAboutSheet({ title, children }: { title: string; children: React.ReactNode }) {
   const [open, setOpen] = React.useState(false);
-  const id = React.useId();
-  const value = React.useMemo(() => ({ open, toggle: () => setOpen((v) => !v), id }), [open, id]);
-  return <AboutContext.Provider value={value}>{children}</AboutContext.Provider>;
-}
-
-/** "About": a text button that shows and hides the description. Without a
- *  script the description shows and the button does not (`noscript:`). */
-export function ReportAboutToggle() {
-  const about = React.useContext(AboutContext);
-  if (!about) return null;
-  return (
-    <button
-      type="button"
-      aria-expanded={about.open}
-      aria-controls={about.id}
-      onClick={about.toggle}
-      className="text-apollo-slate hover:underline noscript:hidden"
-      data-testid="report-about-toggle"
-    >
-      About
-    </button>
-  );
-}
-
-/** The description, hidden until "About" opens it. */
-export function ReportAboutPanel({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  const about = React.useContext(AboutContext);
-  return (
-    <div
-      id={about?.id}
-      className={cn(className, about?.open ? "block" : "hidden noscript:block")}
-      data-testid="report-description"
-    >
-      {children}
-    </div>
-  );
-}
-
-const TRIGGER =
-  "hover:bg-apollo-surface-2 border-apollo-border flex size-8 items-center justify-center rounded-md border text-lg leading-none";
-const PANEL =
-  "bg-background border-apollo-border absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2.5 rounded-md border p-3 text-left text-sm shadow-md";
-
-/** The ⋯ button and its panel. */
-export function ReportHeaderMenu({ children, fallback }: { children: React.ReactNode; fallback?: React.ReactNode }) {
-  const [open, setOpen] = React.useState(false);
-  const id = React.useId();
-  const trigger = React.useRef<HTMLButtonElement>(null);
-  const panel = React.useRef<HTMLDivElement>(null);
-  /** Set by a press or a focus anywhere in the menu's React tree, portals included. */
-  const inside = React.useRef(false);
-
   React.useEffect(() => {
-    if (!open) return;
-    inside.current = false;
-    // The document hears a press or a focus after React's root has, so
-    // `inside` is set by then.
-    const onOutside = () => {
-      const was = inside.current;
-      inside.current = false;
-      if (!was) setOpen(false);
+    const sync = () => {
+      if (window.location.hash === "#about") setOpen(true);
     };
-    document.addEventListener("pointerdown", onOutside);
-    document.addEventListener("focusin", onOutside);
-    return () => {
-      document.removeEventListener("pointerdown", onOutside);
-      document.removeEventListener("focusin", onOutside);
-    };
-  }, [open]);
-  const markInside = () => {
-    inside.current = true;
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "Escape" || !open) return;
-    const t = e.target as Node;
-    // An Escape from a popover or sheet opened here is theirs.
-    if (!(trigger.current?.contains(t) || panel.current?.contains(t))) return;
-    e.stopPropagation();
-    setOpen(false);
-    trigger.current?.focus();
-  };
-
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   return (
-    <div
-      className="relative"
-      onPointerDownCapture={markInside}
-      onFocusCapture={markInside}
-      onKeyDown={onKeyDown}
-      data-testid="report-header-menu"
-    >
-      <button
-        ref={trigger}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={id}
-        aria-label="More report actions"
-        onClick={() => setOpen((v) => !v)}
-        className={`${TRIGGER} noscript:hidden`}
-        data-testid="report-header-menu-trigger"
+    <Sheet open={open} onOpenChange={setOpen} modal={false}>
+      <SheetTrigger asChild>
+        <button
+          type="button"
+          className="text-apollo-slate inline-flex min-h-9 items-center gap-1.5 text-sm font-medium hover:underline print:hidden"
+          data-testid="report-about-toggle"
+        >
+          <Info className="size-[15px]" aria-hidden />
+          About this report
+        </button>
+      </SheetTrigger>
+      <SheetContent
+        className="gap-0 overflow-y-auto sm:max-w-[480px]"
+        aria-describedby={undefined}
+        onInteractOutside={(e) => e.preventDefault()}
+        data-testid="report-description"
       >
-        <span aria-hidden>⋯</span>
-      </button>
-      <div
-        ref={panel}
-        id={id}
-        role="dialog"
-        aria-label="Report actions"
-        tabIndex={-1}
-        hidden={!open}
-        className={`${PANEL} outline-none`}
-        data-testid="report-header-menu-panel"
-      >
-        {children}
-      </div>
-      {fallback && (
-        <noscript>
-          <details className="relative">
-            <summary className={`${TRIGGER} cursor-pointer list-none [&::-webkit-details-marker]:hidden`} aria-label="More report actions">
-              <span aria-hidden>⋯</span>
-            </summary>
-            <div className={PANEL}>{fallback}</div>
-          </details>
-        </noscript>
-      )}
-    </div>
+        <SheetHeader className="gap-1 p-6 pr-12">
+          <span className="text-muted-foreground text-xs font-medium tracking-[0.05em] uppercase">About this report</span>
+          <SheetTitle className="text-[22px] leading-[1.2] font-semibold">{title}</SheetTitle>
+        </SheetHeader>
+        <div className="flex flex-col gap-5 p-6 text-sm">{children}</div>
+      </SheetContent>
+    </Sheet>
   );
 }
