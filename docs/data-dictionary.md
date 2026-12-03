@@ -58,7 +58,7 @@ DB column name. FKs reference `scholar.cwid` (CWID-canonical). Soft delete is
 |---|---|---|
 | **`phd_mentor_relationship`** (`PhdMentorRelationship`) | Jenzabar | PhD thesis advisor↔advisee (ADVISOR_TYPE='MAJSP'). Truncate-and-rebuild; **no FK to Scholar** (mentees may be alumni). |
 | **`postdoc_mentor_relationship`** (`PostdocMentorRelationship`) | ED (SOR role records) | Postdoc↔reporting-manager edges, incl. expired; date-ranged chips. No FK to Scholar. |
-| **`student_phd_program`** (`StudentPhdProgram`) | ED | One PhD-program record per CWID (`program`, `programCode`, `expectedGradYear`, `status`, `exitReason`), expired rows included. `firstName` / `lastName` come from the `ou=people` entry (the role record has no name) and are null when `ou=people` no longer lists the CWID. |
+| **`student_phd_program`** (`StudentPhdProgram`) | ED | One PhD-program record per CWID (`program`, `programCode`, `expectedGradYear`, `status`, `exitReason`), expired rows included. `firstName` / `lastName` come from the `ou=people` entry (the role record has no name) and are null when `ou=people` no longer lists the CWID. They are filled only by a hand-run of `npm run etl:ed:student-programs`, which is in no scheduled state machine, and the name fill is not behind `ORCID_REGISTRY_KEEP`. A failed `ou=people` lookup keeps the names already stored. |
 
 ## 3. Publications
 

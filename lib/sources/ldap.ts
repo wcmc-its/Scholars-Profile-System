@@ -1038,6 +1038,20 @@ export function collapsePhdStudentProgramRecords(
   return byCwid;
 }
 
+/** Names to write on a `student_phd_program` rebuild. `lookedUp` is the
+ *  `ou=people` result, or null when that lookup failed; on failure every CWID
+ *  keeps the name already stored for it, so a failed lookup never erases
+ *  names. A lookup that succeeded is used as is. */
+export function studentNamesForRebuild(
+  lookedUp: Map<string, PersonLookup> | null,
+  stored: { cwid: string; firstName: string | null; lastName: string | null }[],
+): Map<string, PersonLookup> {
+  if (lookedUp) return lookedUp;
+  return new Map(
+    stored.map((r) => [r.cwid, { firstName: r.firstName, lastName: r.lastName }]),
+  );
+}
+
 function rankPhdRecord(r: EdPhdStudentProgramRecord): number {
   // Active rows beat expired (big offset so date never wins over status).
   const activeBoost = r.status === "student:active" ? 1e15 : 0;

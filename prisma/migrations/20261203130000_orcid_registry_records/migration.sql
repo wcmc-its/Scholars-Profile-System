@@ -38,8 +38,10 @@ CREATE TABLE `person_orcid_candidate` (
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- AlterTable: the student's name, from the ou=people entry (the ED student role
--- record carries none). Null until the next etl:ed:student-programs run, and
--- for anyone ou=people no longer lists.
+-- record carries none). Filled only by a hand-run of
+-- `npm run etl:ed:student-programs`, which is in no scheduled state machine;
+-- null until then, and for anyone ou=people no longer lists. The name fill is
+-- not behind ORCID_REGISTRY_KEEP.
 ALTER TABLE `student_phd_program`
     ADD COLUMN `first_name` VARCHAR(64) NULL,
     ADD COLUMN `last_name` VARCHAR(64) NULL;

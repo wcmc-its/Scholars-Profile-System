@@ -7,12 +7,14 @@
  * CWID (active beats expired; among ties, the most recent endDate wins)
  * and truncate-rebuilds `student_phd_program`. Each row also takes the
  * student's first and last name from their `ou=people` entry (null when
- * `ou=people` no longer lists them).
+ * `ou=people` no longer lists them; when the lookup itself fails, the names
+ * already stored are kept).
  *
  * Consumed by the mentoring chip subtitle in `lib/api/mentoring.ts` —
  * `programName` precedence is ED program → Jenzabar `major_desc` → null.
  *
- * Usage: `npm run etl:ed:student-programs`
+ * Usage: `npm run etl:ed:student-programs`. Run by hand: it is in no
+ * scheduled state machine (cdk/lib/etl-stack.ts).
  */
 import { db } from "../../lib/db";
 import { assertSourceVolume } from "../../lib/etl-guard";
@@ -21,6 +23,7 @@ import {
   fetchPersonNamesByCwid,
   fetchPhdStudentProgramRecords,
   openLdap,
+  studentNamesForRebuild,
   type PersonLookup,
 } from "@/lib/sources/ldap";
 
@@ -53,16 +56,25 @@ async function main() {
 
     // The role record carries no name; the person entry under ou=people does.
     // Read by etl/orcid-registry to name-match alumni who have no scholar row.
-    // A failed lookup leaves the names null rather than failing the import.
-    let names = new Map<string, PersonLookup>();
+    // A failed lookup keeps the names already stored (read here, before the
+    // rebuild below deletes them) rather than failing the import or erasing them.
+    let lookedUp: Map<string, PersonLookup> | null = null;
     try {
-      names = await fetchPersonNamesByCwid([...collapsed.keys()]);
+      lookedUp = await fetchPersonNamesByCwid([...collapsed.keys()]);
+      console.log(`Names found in ou=people for ${lookedUp.size} of ${collapsed.size} CWIDs.`);
     } catch (err) {
       console.warn(
-        `Student name lookup skipped: ${err instanceof Error ? err.message : String(err)}`,
+        `Student name lookup failed, keeping stored names: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    console.log(`Names found in ou=people for ${names.size} of ${collapsed.size} CWIDs.`);
+    const names = studentNamesForRebuild(
+      lookedUp,
+      lookedUp
+        ? []
+        : await db.write.studentPhdProgram.findMany({
+            select: { cwid: true, firstName: true, lastName: true },
+          }),
+    );
 
     const rows = [...collapsed.values()].map((r) => ({
       cwid: r.cwid,
