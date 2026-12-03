@@ -11,11 +11,13 @@ WITH open_pair AS (
   JOIN scholar s ON s.cwid = e.cwid AND s.status = 'active' AND s.deleted_at IS NULL AND s.campus = 'wcm'
   LEFT JOIN orcid_dismissal d ON d.cwid = e.cwid AND d.orcid = e.orcid
   WHERE d.cwid IS NULL
+    -- Rows scored for an iD on file (ORCID_EVIDENCE_ON_FILE) are never open candidates.
+    AND e.on_file = 0
     AND (s.orcid IS NULL OR s.orcid <> e.orcid)
     AND e.band IN ('email_verified','strong','shared_only','moderate','weak')
 ),
 per_scholar AS (SELECT cwid, COUNT(*) AS n_open FROM open_pair GROUP BY cwid),
-per_orcid   AS (SELECT orcid, COUNT(DISTINCT cwid) AS n_cwid FROM orcid_candidate_evidence GROUP BY orcid),
+per_orcid   AS (SELECT orcid, COUNT(DISTINCT cwid) AS n_cwid FROM orcid_candidate_evidence WHERE on_file = 0 GROUP BY orcid),
 held        AS (SELECT orcid, COUNT(*) AS n_held FROM scholar WHERE orcid IS NOT NULL GROUP BY orcid),
 rpm         AS (SELECT cwid, orcid, MAX(articles_rejected) AS max_rej,
                        -- Sources other than authorship_byline (an iD printed on publications

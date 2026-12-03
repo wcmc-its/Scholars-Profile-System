@@ -29,6 +29,10 @@
  * in the filter bar, and no Bulk review. A View-as session reads the queue with every
  * control off: the routes refuse impersonated decisions. `force-dynamic` +
  * `noindex` like every `/edit` page.
+ *
+ * With `ORCID_CONFIRMED_VIEW` on the client also offers a "Confirmed" mode (iDs
+ * already on file, for rechecking), which loads its own list from
+ * `GET /api/edit/orcid-queue/confirmed` when opened: nothing is loaded here.
  */
 import { notFound, redirect } from "next/navigation";
 
@@ -53,6 +57,7 @@ import {
   parseOrcidQueueFilter,
   publicationManagerBaseUrl,
 } from "@/lib/edit/orcid-queue";
+import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -172,6 +177,7 @@ export default async function OrcidQueuePage({
         basePath={BASE_PATH}
         readOnly={rawSession ? impersonationActive(rawSession, nowSeconds()) : false}
         pmBaseUrl={publicationManagerBaseUrl()}
+        confirmedView={isOrcidConfirmedViewEnabled()}
       />
     </ConsoleShell>
   );

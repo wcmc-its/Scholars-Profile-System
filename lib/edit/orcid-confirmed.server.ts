@@ -1,0 +1,656 @@
+/**
+ * ORCID queue, Confirmed view: the loaders `GET /api/edit/orcid-queue/confirmed`
+ * and `.../confirmed/scholar` read, and the two writes
+ * `POST /api/edit/orcid-queue/recheck` makes. Server-only; the client imports
+ * the pure sibling `orcid-confirmed.ts`. Every function takes the Prisma client
+ * (or the transaction client) as a parameter.
+ *
+ * WHO: the queue's own scope (`OrcidQueueScope`, `orcid-queue.server.ts`). A
+ * superuser sees every iD on file; an org-unit administrator the iDs of the
+ * people their units cover and nobody else's. The routes gate first; the
+ * loaders then return nothing outside the scope.
+ *
+ * WHAT IS READ. "Evidence now" is the on-file pair's `orcid_candidate_evidence`
+ * row: written with `on_file = true` by etl/orcid-evidence while
+ * `ORCID_EVIDENCE_ON_FILE` is on, or the candidate row a recent confirm was made
+ * from, until the next weekly run. No row = "Not scored yet". The reasons to
+ * recheck come from that row, the pair's live `orcid_candidate` rows, and other
+ * scholars' open evidence rows for the same iD: stored data only, never a call
+ * to ORCID (the card's name on the record is the one live read, as in the queue).
+ * How it was confirmed splits a queue confirm into one at a time and Bulk review
+ * from the confirm's audit row; "Evidence then" is read from the same row.
+ *
+ * WRITES. Still correct stamps `orcid_rechecked_at` / `_by`. Remove is the
+ * scholar editor's own Remove (`writeScholarOrcid`): the iD comes off file and
+ * gets an `orcid_dismissal` with reason `removed`. Both refuse an iD the person
+ * confirmed themselves (`isPersonConfirmedMethod`).
+ */
+import { appendAuditRow } from "@/lib/edit/audit";
+import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
+
+import {
+  howGroup,
+  isPersonConfirmedMethod,
+  ORCID_CONFIRMED_HOW_GROUPS,
+  recheckReasons,
+  type OrcidConfirmedCard,
+  type OrcidConfirmedCounts,
+  type OrcidConfirmedHow,
+  type OrcidConfirmedList,
+  type OrcidConfirmedListView,
+  type OrcidConfirmedRow,
+  type OrcidEvidenceThen,
+  type OrcidRecheckFacts,
+  type OrcidRecheckReasonDetail,
+} from "./orcid-confirmed";
+import {
+  EMPTY_ORCID_QUEUE_FILTER,
+  isOrcidCandidateSource,
+  isOrcidQueueBand,
+  ORCID_DISMISS_REASONS,
+  type OrcidCandidateSource,
+  type OrcidDismissReason,
+  type OrcidOnFileHow,
+} from "./orcid-queue";
+import {
+  asDetail,
+  asStrings,
+  evidenceQueueRow,
+  fetchOrcidName,
+  inQueuePopulation,
+  ON_FILE_HOWS,
+  OPEN_EVIDENCE,
+  ORCID_QUEUE_ALL,
+  OrcidQueueRefused,
+  publishedName,
+  QUEUE_SCHOLAR_WHERE,
+  SCHOLAR_SELECT,
+  scopedCwids,
+  viaAudit,
+  type OrcidQueueScope,
+  type WriteMeta,
+} from "./orcid-queue.server";
+import { writeScholarOrcid, OrcidWriteStale, type OrcidWriteResult } from "./orcid-write.server";
+
+type Client = Pick<
+  PrismaClient,
+  | "$queryRaw"
+  | "orcidCandidateEvidence"
+  | "orcidCandidate"
+  | "orcidDismissal"
+  | "publicationAuthor"
+  | "scholar"
+>;
+type Tx = Prisma.TransactionClient;
+
+const pairKey = (cwid: string, orcid: string) => `${cwid}|${orcid}`;
+
+/** Bands another scholar's open pair must reach to be a reason to recheck. */
+const STRONG_BANDS = ["strong", "email_verified"];
+
+/** A raw-query boolean: TINYINT comes back as a number, a JSON scalar as text. */
+const yes = (v: unknown) => v === true || v === 1 || v === BigInt(1) || v === "1" || v === "true";
+const num = (v: unknown) => {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+const asDate = (v: unknown): Date | null => {
+  if (v instanceof Date) return v;
+  if (typeof v !== "string" || !v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+type OnFileEvidence = {
+  band: string;
+  competitor: boolean;
+  nameAgrees: boolean;
+  nameOnly: boolean;
+  rpmRejected: number;
+  bylineContested: boolean;
+  changedAt: Date | null;
+  computedAt: Date | null;
+};
+
+/**
+ * The evidence row of every iD on file, keyed `cwid|orcid`, with only the
+ * scalars the list needs. One query: `evidence_detail` is the table's heaviest
+ * column and "All confirmed" is thousands of rows, so the four facts are
+ * extracted in SQL instead of loading the JSON.
+ */
+async function loadOnFileEvidence(client: Client): Promise<Map<string, OnFileEvidence>> {
+  const rows = await client.$queryRaw<Array<Record<string, unknown>>>`
+    SELECT e.cwid, e.orcid, e.band, e.competitor, e.name_agrees AS nameAgrees,
+           e.changed_at AS changedAt, e.computed_at AS computedAt,
+           JSON_UNQUOTE(JSON_EXTRACT(e.evidence_detail, '$.nameOnly'))        AS nameOnly,
+           JSON_UNQUOTE(JSON_EXTRACT(e.evidence_detail, '$.rpmRejected'))     AS rpmRejected,
+           JSON_UNQUOTE(JSON_EXTRACT(e.evidence_detail, '$.byline.rejected')) AS bylineRejected,
+           JSON_LENGTH(e.evidence_detail, '$.byline.otherHolders')            AS bylineHolders,
+           JSON_LENGTH(e.evidence_detail, '$.byline.otherIds')                AS bylineIds
+      FROM orcid_candidate_evidence e
+      JOIN scholar s ON s.cwid = e.cwid AND s.orcid = e.orcid
+     WHERE s.deleted_at IS NULL`;
+  return new Map(
+    rows.map((r) => [
+      pairKey(String(r.cwid), String(r.orcid)),
+      {
+        band: String(r.band),
+        competitor: yes(r.competitor),
+        nameAgrees: yes(r.nameAgrees),
+        nameOnly: yes(r.nameOnly),
+        rpmRejected: num(r.rpmRejected),
+        bylineContested:
+          num(r.bylineRejected) > 0 || num(r.bylineHolders) > 0 || num(r.bylineIds) > 0,
+        changedAt: asDate(r.changedAt),
+        computedAt: asDate(r.computedAt),
+      },
+    ]),
+  );
+}
+
+/**
+ * The queue confirms made in Bulk review (or by `etl:bulk-confirm-strong`), as
+ * `cwid|orcid`: `after_values.bulk` on the `orcid_librarian_confirm` audit row,
+ * or the script's request id. Never throws: when the audit table cannot be read
+ * (no SELECT grant for this role) the result is empty and every such confirm is
+ * listed under Librarian.
+ */
+async function loadBulkConfirmed(client: Client): Promise<Set<string>> {
+  try {
+    const rows = await client.$queryRaw<Array<{ cwid: string; orcid: string | null }>>`
+      SELECT target_entity_id AS cwid,
+             JSON_UNQUOTE(JSON_EXTRACT(after_values, '$.orcid')) AS orcid
+        FROM scholars_audit.manual_edit_audit
+       WHERE target_entity_type = 'scholar'
+         AND action = 'orcid_librarian_confirm'
+         AND (JSON_UNQUOTE(JSON_EXTRACT(after_values, '$.bulk')) = 'true'
+              OR request_id LIKE 'bulk-strong-%')`;
+    return new Set(rows.filter((r) => r.orcid).map((r) => pairKey(r.cwid, r.orcid!)));
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "orcid_confirmed_bulk_audit_failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return new Set();
+  }
+}
+
+function howOf(method: string | null, bulk: boolean): OrcidConfirmedHow {
+  if (method === null) return "identity";
+  if (method === "librarian") return bulk ? "bulk" : "librarian";
+  // An unknown method is read as the person's own: listed, and read-only.
+  return ON_FILE_HOWS.includes(method) ? (method as OrcidConfirmedHow) : "self";
+}
+
+/** A recheck stands for the iD it was made on: one stamped before the iD was
+ *  (re)confirmed is void, whatever the writers cleared. */
+function recheckStands(recheckedAt: Date | null, confirmedAt: Date | null): recheckedAt is Date {
+  return !!recheckedAt && (!confirmedAt || recheckedAt >= confirmedAt);
+}
+
+/** Other scholars' open Strong (or Email verified) pairs for iDs on file:
+ *  iD → the claimants, each with when their row's facts last changed. A
+ *  dismissed pair, or one of a scholar outside the queue's population, is not a
+ *  claim. */
+async function loadOtherStrong(
+  client: Client,
+  heldBy: ReadonlyMap<string, string>,
+  only?: string,
+): Promise<Map<string, Array<{ cwid: string; changedAt: Date | null }>>> {
+  const open = (
+    await client.orcidCandidateEvidence.findMany({
+      where: { ...OPEN_EVIDENCE, band: { in: STRONG_BANDS }, ...(only ? { orcid: only } : {}) },
+      select: { cwid: true, orcid: true, changedAt: true },
+    })
+  ).filter((r) => heldBy.has(r.orcid) && heldBy.get(r.orcid) !== r.cwid);
+  const out = new Map<string, Array<{ cwid: string; changedAt: Date | null }>>();
+  if (open.length === 0) return out;
+  const cwids = [...new Set(open.map((r) => r.cwid))];
+  const [dismissals, live] = await Promise.all([
+    client.orcidDismissal.findMany({
+      where: { cwid: { in: cwids } },
+      select: { cwid: true, orcid: true },
+    }),
+    client.scholar.findMany({
+      where: { cwid: { in: cwids }, ...QUEUE_SCHOLAR_WHERE },
+      select: { cwid: true },
+    }),
+  ]);
+  const dismissed = new Set(dismissals.map((d) => pairKey(d.cwid, d.orcid)));
+  const alive = new Set(live.map((s) => s.cwid));
+  for (const r of open) {
+    if (dismissed.has(pairKey(r.cwid, r.orcid)) || !alive.has(r.cwid)) continue;
+    out.set(r.orcid, [...(out.get(r.orcid) ?? []), { cwid: r.cwid, changedAt: r.changedAt }]);
+  }
+  return out;
+}
+
+const latest = (dates: Array<Date | null>): Date | null =>
+  dates.reduce<Date | null>((m, d) => (d && (!m || d > m) ? d : m), null);
+
+/**
+ * The Confirmed list: every scholar in the queue's population with an iD on
+ * file, inside `scope`. `view: "recheck"` returns only the rows worth
+ * rechecking (the default, a few hundred); `"all"` returns every row. The
+ * counts cover every iD on file in scope either way.
+ */
+export async function loadOrcidConfirmed(
+  client: Client,
+  scope: OrcidQueueScope = ORCID_QUEUE_ALL,
+  view: OrcidConfirmedListView = "recheck",
+): Promise<OrcidConfirmedList> {
+  const everyone = await client.scholar.findMany({
+    where: { orcid: { not: null }, ...QUEUE_SCHOLAR_WHERE },
+    select: {
+      cwid: true,
+      preferredName: true,
+      fullName: true,
+      postnominal: true,
+      roleCategory: true,
+      primaryDepartment: true,
+      orcid: true,
+      orcidConfirmMethod: true,
+      orcidConfirmedAt: true,
+      orcidRecheckedAt: true,
+    },
+  });
+  const reach = await scopedCwids(
+    client,
+    scope,
+    everyone.map((s) => s.cwid),
+  );
+  const scholars = everyone.filter((s) => !reach || reach.has(s.cwid));
+  const counts: OrcidConfirmedCounts = {
+    total: scholars.length,
+    worth: 0,
+    how: Object.fromEntries(ORCID_CONFIRMED_HOW_GROUPS.map((g) => [g, 0])) as Record<
+      (typeof ORCID_CONFIRMED_HOW_GROUPS)[number],
+      number
+    >,
+  };
+  if (scholars.length === 0) return { view, rows: [], counts };
+
+  const cwids = scholars.map((s) => s.cwid);
+  // iD → its holder among the scholars listed (one iD, one person).
+  const heldBy = new Map(scholars.map((s) => [s.orcid!, s.cwid]));
+  const [evidence, candidates, otherStrong, bulk] = await Promise.all([
+    loadOnFileEvidence(client),
+    client.orcidCandidate.findMany({
+      where: { cwid: { in: cwids } },
+      select: { cwid: true, orcid: true, source: true },
+    }),
+    loadOtherStrong(client, heldBy),
+    loadBulkConfirmed(client),
+  ]);
+  const sources = new Map<string, string[]>();
+  for (const c of candidates) {
+    const k = pairKey(c.cwid, c.orcid);
+    sources.set(k, [...(sources.get(k) ?? []), c.source]);
+  }
+
+  const rows: OrcidConfirmedRow[] = scholars.map((s) => {
+    const orcid = s.orcid!;
+    const k = pairKey(s.cwid, orcid);
+    const e = evidence.get(k);
+    const others = otherStrong.get(orcid) ?? [];
+    const reasons = recheckReasons({
+      band: e?.band ?? null,
+      competitor: e?.competitor ?? false,
+      nameOnly: e?.nameOnly ?? false,
+      rpmRejected: e?.rpmRejected ?? 0,
+      bylineContested: e?.bylineContested ?? false,
+      sources: sources.get(k) ?? [],
+      otherStrong: others.length > 0,
+    });
+    const how = howOf(s.orcidConfirmMethod, bulk.has(k));
+    const changed = latest([e?.changedAt ?? null, ...others.map((o) => o.changedAt)]);
+    const rechecked =
+      recheckStands(s.orcidRecheckedAt, s.orcidConfirmedAt) &&
+      !(changed && changed > s.orcidRecheckedAt);
+    const worth =
+      !isPersonConfirmedMethod(s.orcidConfirmMethod) && reasons.length > 0 && !rechecked;
+    counts.how[howGroup(how)] += 1;
+    if (worth) counts.worth += 1;
+    return {
+      cwid: s.cwid,
+      name: publishedName(s, s.cwid),
+      surname: (s.fullName ?? s.cwid).trim().split(/\s+/).pop()!.toLowerCase(),
+      department: s.primaryDepartment ?? null,
+      orcid,
+      how,
+      at: s.orcidConfirmedAt?.toISOString() ?? null,
+      band: e && isOrcidQueueBand(e.band) ? e.band : null,
+      competitor: e?.competitor ?? false,
+      nameAgrees: e?.nameAgrees ?? true,
+      reasons,
+      rechecked,
+      worth,
+    };
+  });
+  return { view, rows: view === "all" ? rows : rows.filter((r) => r.worth), counts };
+}
+
+type AuditRow = { action: string; after_values: unknown };
+
+/** JSON columns come back parsed (MySQL) or as text (MariaDB's JSON alias). */
+function asObject(v: unknown): Record<string, unknown> | null {
+  let x = v;
+  if (typeof x === "string") {
+    try {
+      x = JSON.parse(x);
+    } catch {
+      return null;
+    }
+  }
+  return x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
+}
+
+/**
+ * The decision that put `orcid` on file for `cwid`, from its audit row: whether
+ * it was a Bulk review confirm, and the evidence it was made on (`band` always
+ * on a queue confirm; `evidence` on decisions made since it was recorded).
+ * `then` is null when the row carries no band (the person's own confirm, the
+ * ETL's email confirm, an Identity value). Never throws: an unreadable audit
+ * table shows nothing.
+ */
+export async function loadConfirmDecision(
+  client: Pick<PrismaClient, "$queryRaw">,
+  cwid: string,
+  orcid: string,
+): Promise<{ bulk: boolean; then: OrcidEvidenceThen | null }> {
+  try {
+    const rows = await client.$queryRaw<AuditRow[]>`
+      SELECT action, after_values
+        FROM scholars_audit.manual_edit_audit
+       WHERE target_entity_type = 'scholar'
+         AND target_entity_id   = ${cwid}
+         AND action IN ('orcid_librarian_confirm', 'orcid_email_autoconfirm', 'orcid_set')
+       ORDER BY ts DESC, id DESC
+       LIMIT 50`;
+    for (const r of rows) {
+      const after = asObject(r.after_values);
+      if (!after || after.orcid !== orcid) continue;
+      const evidence = asObject(after.evidence);
+      const flag = (v: unknown) => (typeof v === "boolean" ? v : null);
+      return {
+        bulk: after.bulk === true,
+        then: isOrcidQueueBand(after.band)
+          ? {
+              band: after.band,
+              shared: typeof evidence?.shared === "number" ? evidence.shared : null,
+              nameAgrees: flag(evidence?.nameAgrees),
+              competitor: flag(evidence?.competitor),
+            }
+          : null,
+      };
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "orcid_confirmed_decision_audit_failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return { bulk: false, then: null };
+}
+
+/**
+ * One scholar's card in the Confirmed view, or null when they have no iD on
+ * file, are outside the queue's population, or are outside `scope` (the route
+ * has already answered 403 for that; this is the second check). The queue's own
+ * card shape with the iD on file as its one row, so the evidence renders with
+ * the queue's components; no row when the iD is not scored yet.
+ */
+export async function loadOrcidConfirmedCard(
+  client: Client,
+  cwid: string,
+  scope: OrcidQueueScope = ORCID_QUEUE_ALL,
+): Promise<OrcidConfirmedCard | null> {
+  if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
+  const me = await client.scholar.findUnique({
+    where: { cwid },
+    select: {
+      ...SCHOLAR_SELECT,
+      orcid: true,
+      orcidConfirmMethod: true,
+      orcidConfirmedAt: true,
+      orcidConfirmedBy: true,
+      orcidRecheckedAt: true,
+      orcidRecheckedBy: true,
+      status: true,
+      deletedAt: true,
+    },
+  });
+  if (!me || !me.orcid || !inQueuePopulation(me, EMPTY_ORCID_QUEUE_FILTER)) return null;
+  const orcid = me.orcid;
+  const [evidence, mine, candidates, dismissals, otherStrong, reciterTotal, orcidName, decision] =
+    await Promise.all([
+      client.orcidCandidateEvidence.findUnique({ where: { cwid_orcid: { cwid, orcid } } }),
+      client.orcidCandidateEvidence.findMany({
+        where: { ...OPEN_EVIDENCE, cwid },
+        select: { orcid: true },
+      }),
+      client.orcidCandidate.findMany({
+        where: { cwid, orcid },
+        select: { source: true, sourceDetail: true },
+      }),
+      client.orcidDismissal.findMany({ where: { cwid }, orderBy: { dismissedAt: "desc" } }),
+      loadOtherStrong(client, new Map([[orcid, cwid]]), orcid),
+      client.publicationAuthor.count({ where: { cwid, isConfirmed: true } }),
+      fetchOrcidName(orcid),
+      loadConfirmDecision(client, cwid, orcid),
+    ]);
+  const others = otherStrong.get(orcid) ?? [];
+  const detail = asDetail(evidence?.evidenceDetail);
+  const facts: OrcidRecheckFacts = {
+    band: evidence?.band ?? null,
+    competitor: evidence?.competitor ?? false,
+    nameOnly: detail?.nameOnly === true,
+    rpmRejected: detail?.rpmRejected ?? 0,
+    bylineContested:
+      !!detail?.byline &&
+      (detail.byline.rejected > 0 ||
+        detail.byline.otherHolders.length > 0 ||
+        detail.byline.otherIds.length > 0),
+    sources: candidates.map((c) => c.source),
+    otherStrong: others.length > 0,
+  };
+
+  // Everyone the card names: competitors, other claimants, who confirmed,
+  // who rechecked, who ruled an iD out.
+  const competitors = asStrings(evidence?.competitorCwids);
+  const people = new Set<string>([...competitors, ...others.map((o) => o.cwid)]);
+  const reach = await scopedCwids(client, scope, [...people]);
+  for (const by of [me.orcidConfirmedBy, me.orcidRecheckedBy])
+    if (by && by !== "ETL") people.add(by);
+  for (const d of dismissals) {
+    if (d.dismissedBy) people.add(d.dismissedBy);
+    if (d.otherCwid) people.add(d.otherCwid);
+  }
+  const named = new Map(
+    people.size === 0
+      ? []
+      : (
+          await client.scholar.findMany({
+            where: { cwid: { in: [...people] } },
+            select: SCHOLAR_SELECT,
+          })
+        ).map((s) => [s.cwid, s]),
+  );
+
+  const reasons: OrcidRecheckReasonDetail[] = recheckReasons(facts).map((code) =>
+    code === "other_strong"
+      ? {
+          code,
+          others: others.map((o) => ({
+            cwid: o.cwid,
+            name: publishedName(named.get(o.cwid), o.cwid),
+            department: named.get(o.cwid)?.primaryDepartment ?? null,
+            ...(reach && !reach.has(o.cwid) ? { outOfScope: true as const } : {}),
+          })),
+        }
+      : { code },
+  );
+  const how = howOf(me.orcidConfirmMethod, decision.bulk);
+  const by = me.orcidConfirmedBy ?? null;
+  const changed = latest([evidence?.changedAt ?? null, ...others.map((o) => o.changedAt)]);
+  const stands = recheckStands(me.orcidRecheckedAt, me.orcidConfirmedAt);
+  const dismissedIds = new Set(dismissals.map((d) => d.orcid));
+  const liveSources = [
+    ...new Set(candidates.map((c) => c.source).filter(isOrcidCandidateSource)),
+  ].sort() as OrcidCandidateSource[];
+  // No live candidate row: the sources recorded when the pair was scored.
+  const scoredSources = (detail?.sources ?? []).filter(isOrcidCandidateSource);
+
+  return {
+    card: {
+      cwid,
+      slug: me.slug ?? null,
+      name: publishedName(me, cwid),
+      scholarNames: [...new Set([me.fullName, me.preferredName].filter((n): n is string => !!n))],
+      title: me.primaryTitle ?? null,
+      department: me.primaryDepartment ?? null,
+      onFile: {
+        orcid,
+        how: (me.orcidConfirmMethod && ON_FILE_HOWS.includes(me.orcidConfirmMethod)
+          ? me.orcidConfirmMethod
+          : "identity") as OrcidOnFileHow,
+        at: me.orcidConfirmedAt?.toISOString() ?? null,
+        by,
+        byName: by && by !== "ETL" ? publishedName(named.get(by), by) : null,
+        name: orcidName,
+      },
+      reciterTotal,
+      candidates: evidence
+        ? [
+            evidenceQueueRow({
+              cwid,
+              orcid,
+              band: "weak",
+              state: "on_file",
+              onFile: orcid,
+              evidence,
+              named,
+              reach,
+              sources: liveSources.length > 0 ? liveSources : scoredSources,
+              sourceNote:
+                candidates.find((c) => c.source === "authorship_byline")?.sourceDetail ?? null,
+            }),
+          ]
+        : [],
+      ruledOut: dismissals.map((d) => ({
+        orcid: d.orcid,
+        reason: (ORCID_DISMISS_REASONS as readonly string[]).includes(d.reason ?? "")
+          ? (d.reason as OrcidDismissReason)
+          : null,
+        keptOrcid: d.keptOrcid,
+        otherCwid: d.otherCwid,
+        otherName: d.otherCwid ? publishedName(named.get(d.otherCwid), d.otherCwid) : null,
+        by: d.dismissedBy,
+        byName: d.dismissedBy ? publishedName(named.get(d.dismissedBy), d.dismissedBy) : null,
+        at: d.dismissedAt.toISOString(),
+      })),
+    },
+    how,
+    readOnly: isPersonConfirmedMethod(me.orcidConfirmMethod),
+    then: decision.then,
+    scoredAt: evidence?.computedAt?.toISOString() ?? null,
+    reasons,
+    rechecked: stands && !(changed && changed > me.orcidRecheckedAt!),
+    recheckedAt: stands ? me.orcidRecheckedAt!.toISOString() : null,
+    recheckedBy: stands ? (me.orcidRecheckedBy ?? null) : null,
+    recheckedByName:
+      stands && me.orcidRecheckedBy
+        ? publishedName(named.get(me.orcidRecheckedBy), me.orcidRecheckedBy)
+        : null,
+    openCandidates: mine.filter((r) => r.orcid !== orcid && !dismissedIds.has(r.orcid)).length,
+  };
+}
+
+type RecheckMeta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via">;
+
+/** The iD on file as the writer sees it; refuses a scholar that is gone, an iD
+ *  that is no longer the one on file, and an iD the person confirmed. */
+async function readRecheckable(tx: Tx, pair: { cwid: string; orcid: string }) {
+  const held = await tx.scholar.findUnique({
+    where: { cwid: pair.cwid },
+    select: { orcid: true, orcidConfirmMethod: true, orcidRecheckedAt: true },
+  });
+  if (!held) throw new OrcidQueueRefused(404, "scholar_not_found");
+  if (held.orcid !== pair.orcid) throw new OrcidQueueRefused(409, "state_changed");
+  if (isPersonConfirmedMethod(held.orcidConfirmMethod))
+    throw new OrcidQueueRefused(409, "confirmed_by_person");
+  const evidence = await tx.orcidCandidateEvidence.findUnique({
+    where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
+    select: { band: true },
+  });
+  return { held, band: evidence?.band ?? null };
+}
+
+/** "Still correct": stamp who rechecked the iD on file and when. Nothing else
+ *  changes. The row leaves "Worth rechecking" until its evidence changes. */
+export async function markStillCorrect(
+  tx: Tx,
+  pair: { cwid: string; orcid: string },
+  meta: RecheckMeta,
+): Promise<void> {
+  const { held, band } = await readRecheckable(tx, pair);
+  const { count } = await tx.scholar.updateMany({
+    where: { cwid: pair.cwid, orcid: pair.orcid },
+    data: { orcidRecheckedAt: meta.ts, orcidRecheckedBy: meta.actor },
+  });
+  if (count !== 1) throw new OrcidQueueRefused(409, "state_changed");
+  await appendAuditRow(tx, {
+    actorCwid: meta.actor,
+    impersonatedCwid: meta.impersonatedCwid,
+    targetEntityType: "scholar",
+    targetEntityId: pair.cwid,
+    action: "orcid_librarian_recheck",
+    fieldsChanged: null,
+    beforeValues: {
+      orcid: pair.orcid,
+      method: held.orcidConfirmMethod,
+      rechecked_at: held.orcidRecheckedAt?.toISOString() ?? null,
+    },
+    afterValues: {
+      orcid: pair.orcid,
+      method: held.orcidConfirmMethod,
+      band,
+      still_correct: true,
+      ...viaAudit(meta),
+    },
+    ts: meta.ts,
+    requestId: meta.requestId,
+  });
+}
+
+/** "Remove: not this person": the scholar editor's Remove, made from the
+ *  Confirmed view. The iD and its confirmation come off file and the pair gets a
+ *  dismissal with reason `removed`, so no source offers it again. Returns the
+ *  ORCID sign-in tokens to revoke after commit (none, in practice: a signed-in
+ *  iD is the person's own and refused above). */
+export async function removeOnFile(
+  tx: Tx,
+  pair: { cwid: string; orcid: string },
+  meta: RecheckMeta,
+): Promise<OrcidWriteResult> {
+  const { held, band } = await readRecheckable(tx, pair);
+  try {
+    return await writeScholarOrcid(tx, {
+      cwid: pair.cwid,
+      orcid: null,
+      actor: meta.actor,
+      impersonatedCwid: meta.impersonatedCwid,
+      requestId: meta.requestId,
+      via: meta.via ?? null,
+      expectHeld: pair.orcid,
+      audit: { recheck_remove: true, method: held.orcidConfirmMethod, band },
+    });
+  } catch (err) {
+    if (err instanceof OrcidWriteStale) throw new OrcidQueueRefused(409, "state_changed");
+    throw err;
+  }
+}

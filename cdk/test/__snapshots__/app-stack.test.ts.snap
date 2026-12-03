@@ -915,6 +915,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_CONFIRMED_VIEW",
+                "Value": "off",
+              },
+              {
                 "Name": "PUBLICATION_MANAGER_URL",
                 "Value": "https://reciter.weill.cornell.edu",
               },
@@ -6218,6 +6222,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_LIBRARIAN_QUEUE",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_CONFIRMED_VIEW",
                 "Value": "on",
               },
               {

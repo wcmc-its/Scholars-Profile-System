@@ -125,6 +125,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           orcidConfirmedAt: new Date(),
           orcidConfirmMethod: "authenticated",
           orcidConfirmedBy: scholar.cwid,
+          // A recheck vouched for the iD that was on file.
+          orcidRecheckedAt: null,
+          orcidRecheckedBy: null,
         },
       });
       await tx.orcidDismissal.deleteMany({ where: { cwid: scholar.cwid, orcid } });

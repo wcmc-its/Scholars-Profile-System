@@ -35,6 +35,8 @@ const h = vi.hoisted(() => {
       byline?: Record<string, unknown>;
       /** `evidence_detail.sources`: the pair's sources when it was scored. */
       scoredSources?: string[];
+      /** Scored as the iD on file (`ORCID_EVIDENCE_ON_FILE`): never a candidate. */
+      onFile?: boolean;
     }>,
     /** `orcid_candidate` pairs with articles_rejected > 0 (`cwid|orcid`). */
     rpmRejected: new Set<string>(),
@@ -74,13 +76,19 @@ const h = vi.hoisted(() => {
         const e = h.state.evidence.find(
           (r) => r.cwid === where.cwid_orcid.cwid && r.orcid === where.cwid_orcid.orcid,
         );
-        return e ? { band: e.band } : null;
+        return e ? { band: e.band, onFile: e.onFile ?? false } : null;
       }),
       findMany: vi.fn(
         async (args?: {
-          where?: { band?: string; cwid?: string | { in: string[] }; orcid?: { in: string[] } };
+          where?: {
+            band?: string;
+            cwid?: string | { in: string[] };
+            orcid?: { in: string[] };
+            onFile?: boolean;
+          };
         }) =>
           h.state.evidence
+            .filter((r) => args?.where?.onFile === undefined || (r.onFile ?? false) === args.where.onFile)
             .filter((r) => args?.where?.band === undefined || r.band === args.where.band)
             .filter((r) => {
               const c = args?.where?.cwid;
@@ -492,6 +500,9 @@ describe("decide", () => {
         orcid: ORCID,
         orcidConfirmMethod: "librarian",
         orcidConfirmedBy: "lib0001",
+        // A recheck vouches for one iD: a confirm (or Replace) clears it.
+        orcidRecheckedAt: null,
+        orcidRecheckedBy: null,
       }),
     });
     expect(tx.orcidDismissal.deleteMany).toHaveBeenCalledWith({
@@ -575,6 +586,8 @@ describe("decide", () => {
         orcidConfirmedAt: null,
         orcidConfirmMethod: null,
         orcidConfirmedBy: null,
+        orcidRecheckedAt: null,
+        orcidRecheckedBy: null,
       },
     });
     expect(h.state.dismissals.has(k("jd0001", ORCID))).toBe(true);
@@ -1249,7 +1262,12 @@ describe("undo", () => {
     );
     expect(res.status).toBe(200);
     expect((await res.json()).results).toEqual([{ cwid: "jd0001", ok: true }]);
-    expect(h.state.scholars.get("jd0001")).toMatchObject({ orcid: null, orcidConfirmMethod: null });
+    expect(h.state.scholars.get("jd0001")).toMatchObject({
+      orcid: null,
+      orcidConfirmMethod: null,
+      orcidRecheckedAt: null,
+      orcidRecheckedBy: null,
+    });
     expect(h.state.dismissals.size).toBe(0);
     expect(audits()).toEqual([
       expect.objectContaining({
@@ -1503,5 +1521,75 @@ describe("org-unit administrator: the scholars their units cover, and no one els
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe("impersonation_refused");
     expect(h.resolveUnit).not.toHaveBeenCalled();
+  });
+});
+
+describe("a row scored for the iD on file is never an open candidate", () => {
+  // ORCID_EVIDENCE_ON_FILE writes such rows for the Confirmed view. Here the iD
+  // has since come off file with no dismissal (the worst case): the stale row
+  // must still not be confirmable, shareable, or counted against anyone.
+  const BULK_RULE = { minShared: 5, maxOnlyOrcid: 1 };
+
+  it("confirm: 404 not_in_queue, as if there were no row", async () => {
+    h.state.evidence = [{ cwid: "jd0001", orcid: ORCID, band: "strong", onFile: true }];
+    const res = await decide(req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe("not_in_queue");
+    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("dismissOthers and a shared-iD decision refuse it as another scholar's candidate", async () => {
+    h.state.evidence = [
+      { cwid: "jd0001", orcid: ORCID, band: "strong" },
+      { cwid: "jd0001", orcid: OTHER, band: "strong", onFile: true },
+      { cwid: "zz0002", orcid: ORCID, band: "strong", onFile: true },
+    ];
+    h.state.scholars.set("zz0002", { orcid: null, orcidConfirmMethod: null });
+    const others = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "confirm", dismissOthers: [OTHER] }),
+    );
+    expect(others.status).toBe(404);
+    expect((await others.json()).error).toBe("other_not_in_queue");
+    const shared = await decide(
+      req({
+        cwid: "jd0001",
+        orcid: ORCID,
+        decision: "dismiss",
+        shared: { cwid: "zz0002", belongs: true },
+      }),
+    );
+    expect(shared.status).toBe(404);
+    expect((await shared.json()).error).toBe("other_not_in_queue");
+    expect(h.state.dismissals.size).toBe(0);
+  });
+
+  it("the bulk floor: not confirmable itself, and not a second claimant or a second open iD", async () => {
+    const one = async (cwid: string) => {
+      const res = await bulkConfirm(
+        req({ pairs: [{ cwid, orcid: ORCID }], rule: BULK_RULE, dryRun: true }),
+      );
+      return ((await res.json()) as { results: Array<{ ok: boolean; code?: string }> }).results[0]!;
+    };
+    h.state.evidence = [
+      { cwid: "jd0001", orcid: ORCID, band: "strong" },
+      // Another scholar's on-file row for the same iD, and jd0001's own for another iD.
+      { cwid: "zz0002", orcid: ORCID, band: "strong", onFile: true },
+      { cwid: "jd0001", orcid: OTHER, band: "strong", onFile: true },
+    ];
+    h.state.scholars.set("zz0002", { orcid: null, orcidConfirmMethod: null });
+    expect(await one("jd0001")).toMatchObject({ ok: true });
+    expect(await one("zz0002")).toMatchObject({ ok: false, code: "not_in_queue" });
+  });
+
+  it("every bulk-floor read of the evidence table asks for open candidates only", async () => {
+    tx.orcidCandidateEvidence.findMany.mockClear();
+    await bulkConfirm(
+      req({ pairs: [{ cwid: "jd0001", orcid: ORCID }], rule: BULK_RULE, dryRun: true }),
+    );
+    const wheres = tx.orcidCandidateEvidence.findMany.mock.calls.map(
+      (c) => (c[0] as { where?: { onFile?: boolean } } | undefined)?.where?.onFile,
+    );
+    expect(wheres.length).toBeGreaterThan(0);
+    expect(wheres.every((w) => w === false)).toBe(true);
   });
 });
