@@ -262,6 +262,8 @@ const DEPT_FACET_MAX = 12;
  *  9" meant 9 of the top 100, not 9 of the pool, and a CTL holder at rank 101 was unreachable
  *  by the one filter this console exists for. Facet over the pool; cap what you paint. */
 const RESULT_MAX = 100;
+/** Revised rail: sliders shown before "N more". */
+const RAIL_SLIDERS = 4;
 
 /** What the tool does (round-2 §3, user-authored 2026-07-17 — "people will not understand the full
  *  scope"). It names the input shapes and says the output is ranked people with openable evidence
@@ -1804,13 +1806,21 @@ export function MatchaPanel({
     [grantCandidates],
   );
 
-  const conceptPanels = useMemo(
-    () => ({
-      concept: concepts.filter((c) => c.kind === "concept"),
-      method: concepts.filter((c) => c.kind === "method"),
-    }),
-    [concepts],
-  );
+  // Revised: the rail shows the first RAIL_SLIDERS sliders (server order, most central first —
+  // never re-sorted on drag, so a slider cannot vanish while it is being moved); the rest sit
+  // behind "N more" so the Show filters stay near the top.
+  const revised = !grantPath && purposes != null && purposes.available.length > 1;
+  const [allSliders, setAllSliders] = useState(false);
+  const conceptPanels = useMemo(() => {
+    const shown =
+      revised && !allSliders ? new Set(concepts.slice(0, RAIL_SLIDERS).map((c) => c.term)) : null;
+    const keep = (c: MatchaConcept) => !shown || shown.has(c.term);
+    return {
+      concept: concepts.filter((c) => c.kind === "concept" && keep(c)),
+      method: concepts.filter((c) => c.kind === "method" && keep(c)),
+    };
+  }, [concepts, revised, allSliders]);
+  const hiddenSliders = revised ? Math.max(0, concepts.length - RAIL_SLIDERS) : 0;
 
   // Rarity is judged across the WHOLE ask, not per panel — a method is scarce relative to
   // the other concepts the sponsor named, not just to the other methods.
@@ -1870,7 +1880,6 @@ export function MatchaPanel({
     [concepts, preferences, activePrefs, titleSummary, requester],
   );
 
-  const revised = !grantPath && purposes != null && purposes.available.length > 1;
 
   // The committed request, with the pulled-out terms marked — the mockup's read-only ask quote.
   // `matchedText` (not `description`) so an in-progress textarea edit can't desync the marks.
@@ -3935,6 +3944,18 @@ export function MatchaPanel({
                     onCentralityChange={setCentrality}
                   />
                 ) : null}
+                {hiddenSliders > 0 ? (
+                  <div className="px-3 py-2">
+                    <button
+                      type="button"
+                      aria-expanded={allSliders}
+                      onClick={() => setAllSliders((v) => !v)}
+                      className="text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                    >
+                      {allSliders ? "Show fewer" : `${hiddenSliders} more`}
+                    </button>
+                  </div>
+                ) : null}
 
                 {/* #1780 Phase 2 — the extractor pulled these from the paste but the cut did NOT
                     search them. Click one to include it: unlike a slider, adding a term has to
@@ -4362,7 +4383,7 @@ export function MatchaPanel({
                         one has to say out loud that it is the wider list. An officer who ticks
                         three rows and presses a button still labelled "Export (400)" gets 400
                         rows — and would have no reason to look at the filename to find out. */}
-                    {briefsOn ? (
+                    {briefsOn && !revised ? (
                       <div
                         data-slot="matcha-brief-toolbar"
                         className="flex flex-wrap items-center gap-2"
@@ -4755,8 +4776,25 @@ export function MatchaPanel({
                             {explain}
                             {revised ? (
                               <div data-slot="matcha-list-head">
+                                {/* One line: the brief status, then the other person types. It was
+                                    two, and the brief status also pushed the toolbar off the
+                                    count's line. */}
+                                <div className="text-muted-foreground mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
+                                {briefsOn ? (
+                                  <span data-slot="matcha-brief-toolbar">
+                                    <b className="text-foreground font-semibold">Briefs</b>{" "}
+                                    {briefMap.size} drafted
+                                    {briefsSavedAt ? ` ${formatBriefDate(briefsSavedAt, true)}` : ""}
+                                    {briefDrafting.size > 0 ? ` · ${briefDrafting.size} drafting` : ""}
+                                    {briefFailedCount > 0 ? ` · ${briefFailedCount} failed` : ""}
+                                    {/* Only when the brief predates these results. */}
+                                    {briefsSavedAt && asOf && new Date(briefsSavedAt) < new Date(asOf)
+                                      ? " · records may have changed"
+                                      : ""}
+                                  </span>
+                                ) : null}
                                 {fullTimeOnly && outOfScope > 0 ? (
-                                  <p className="text-muted-foreground mb-2 text-xs">
+                                  <p>
                                     {outOfScope} other {outOfScope === 1 ? "person" : "people"} also
                                     match{outOfScope === 1 ? "es" : ""} (other person types):{" "}
                                     <button
@@ -4768,6 +4806,7 @@ export function MatchaPanel({
                                     </button>
                                   </p>
                                 ) : null}
+                                </div>
                                 <p className="text-muted-foreground mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
                                   {(["records", "keyword", "none"] as const).map((m) => (
                                     <span key={m} className="flex items-center gap-1.5">
@@ -4775,6 +4814,7 @@ export function MatchaPanel({
                                       {CONCEPT_MARK_LABEL[m]}
                                     </span>
                                   ))}
+                                  <EvidenceCountsScopeNote concepts={concepts} />
                                 </p>
                                 {density === "compact" && gridConcepts.length > 0 ? (
                                   <div className="text-muted-foreground hidden items-end gap-2.5 px-2 pb-1.5 text-[11px] lg:flex">
@@ -4789,7 +4829,7 @@ export function MatchaPanel({
                                           aria-pressed={conceptSel.has(c.term)}
                                           title={`Show only people with evidence for ${c.term}`}
                                           onClick={() => setConceptSel(toggled(conceptSel, c.term))}
-                                          className={`w-[84px] shrink-0 px-1 text-center text-[11px] leading-tight break-words hover:text-[var(--color-accent-slate)] ${
+                                          className={`w-[84px] shrink-0 px-0.5 text-center text-[11px] leading-tight hyphens-none hover:text-[var(--color-accent-slate)] ${
                                             conceptSel.has(c.term)
                                               ? "font-semibold text-[var(--color-accent-slate)]"
                                               : "text-muted-foreground"
@@ -5144,14 +5184,17 @@ function ConceptRail({
                   </HoverTooltip>
                 ) : null}
                 {/* Revised: no subject heading at all means the concept can only match by keyword,
-                    so its column is a dashed ring for nearly everyone. Same tag, its own reason. */}
+                    so its column is a dashed ring for nearly everyone. Not the amber "weak match"
+                    pill: half a request can lack a heading, and a warning on half the sliders
+                    stops meaning anything. The key's own ring and words instead. */}
                 {revised && c.meshConfidence == null ? (
                   <HoverTooltip
                     wide
                     text="No subject heading matches this concept, so it can only match on keyword mentions. Its column shows a dashed ring for almost everyone; lower its weight if that does not help."
                   >
-                    <span className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap">
-                      weak match
+                    <span className="text-muted-foreground flex items-center gap-1 text-[11px] whitespace-nowrap">
+                      <ConceptMarkGlyph mark="keyword" />
+                      keyword only
                     </span>
                   </HoverTooltip>
                 ) : null}
@@ -5713,29 +5756,30 @@ function EvidenceCountsLine({
   const label = evidenceCountsLabel(candidate);
   if (!label) return null;
   const counted = Object.values(candidate.evidenceCounts ?? {}).some((n) => (n ?? 0) > 0);
-  if (!counted)
-    return (
-      <span className="text-muted-foreground min-w-0 truncate text-xs">
-        {candidate.title ? "· " : ""}
-        {label}
-      </span>
-    );
-  // The counts are items tagged under the concepts that have a subject heading, fixed when the
-  // search ran. Name those concepts, so the line never reads as evidence for the columns shown;
-  // and drop it when every one of them is weighted out.
+  // Numbers only; what they count is said once above the list (`EvidenceCountsScopeNote`).
+  // Dropped when every counted concept is weighted out: they would describe nothing on screen.
   // ponytail: a label, not a recount; per-weight counts need per-concept item sets on the wire.
-  const scope = evidenceCountsScope(concepts);
-  if (!scope) return null;
-  const on = scope.on ? ` on ${scope.on}` : "";
+  if (counted && !evidenceCountsScope(concepts)) return null;
   return (
     <span
       data-slot="matcha-evidence-counts"
-      title={scope.topics.length > 1 ? `Tagged under ${scope.topics.join(", ")}` : undefined}
-      className="text-muted-foreground min-w-0 truncate text-xs tabular-nums"
+      className="text-muted-foreground shrink-0 text-xs whitespace-nowrap tabular-nums"
     >
-      {candidate.title ? "· " : ""}
       {label}
-      {on}
+    </span>
+  );
+}
+
+/** Once, beside the key: what the row counts count. Same for every row, so not on each one. */
+function EvidenceCountsScopeNote({ concepts }: { concepts: readonly MatchaConcept[] }) {
+  const scope = evidenceCountsScope(concepts);
+  if (!scope || scope.topics.length === 0) return null;
+  const t = scope.topics;
+  const named =
+    t.length <= 2 ? t.join(" and ") : `${t.slice(0, 2).join(", ")} and ${t.length - 2} more`;
+  return (
+    <span data-slot="matcha-counts-scope" title={t.length > 2 ? t.join(", ") : undefined}>
+      Counts are items tagged under {named}
     </span>
   );
 }
@@ -5952,10 +5996,13 @@ function CompactRow({
               preferredName={candidate.name}
               identityImageEndpoint={candidate.identityImageEndpoint ?? ""}
             />
-            {/* Line 1 is the full name alone and is never cut. Line 2 is the type badge, then
-                the title, which truncates with the whole title on hover. */}
+            {/* Line 1 is the full name, never cut, then the counts, never cut. Line 2 is the type
+                badge, then the title: the one thing allowed to truncate (whole title on hover). */}
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-sm font-medium">{candidate.name}</span>
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-sm font-medium">{candidate.name}</span>
+                <EvidenceCountsLine candidate={candidate} concepts={concepts} />
+              </span>
               <span className="flex min-w-0 items-center gap-1.5">
                 {candidate.measures?.researcherType &&
                 showsResearcherType(purposeCfg, candidate.measures.researcherType) ? (
@@ -5967,13 +6014,10 @@ function CompactRow({
                   </span>
                 ) : null}
                 {candidate.title ? (
-                  <span title={candidate.title} className="text-muted-foreground min-w-[10rem] truncate text-xs">
+                  <span title={candidate.title} className="text-muted-foreground truncate text-xs">
                     {candidate.title}
                   </span>
                 ) : null}
-                {/* The counts share the title line, so rows stay two lines tall. They give way
-                    before the title does (the title keeps 10rem). */}
-                <EvidenceCountsLine candidate={candidate} concepts={concepts} />
               </span>
               {/* Revised: no brief line on a closed row. It made drafted rows taller and read
                   as more important; the brief shows when the row opens. */}
@@ -6470,7 +6514,8 @@ function ResearcherRow({
           ) : null}
         </div>
         )}
-        {candidate.department ? (
+        {candidate.department &&
+        !(revised && candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())) ? (
           <div className="text-muted-foreground text-sm">{candidate.department}</div>
         ) : null}
         {brief ? <BriefPanel name={name} brief={brief} /> : null}
@@ -6569,6 +6614,13 @@ function ResearcherRow({
               // same big number everywhere). Absent for a countless kind ⇒ render no count, never the
               // total.
               const matched = evidenceMatchCount(evidence.evidence);
+              // Revised labels its count, so a keyword-mention count can show too ("mentioned in").
+              const ev = evidence.evidence;
+              const mentioned =
+                revised && matched == null && ev.kind === "publications" && ev.strength === "mention" &&
+                typeof ev.count === "number"
+                  ? ev.count
+                  : null;
               return (
                 <div
                   key={`${runId}:${concept.term}`}
@@ -6580,10 +6632,11 @@ function ResearcherRow({
                     <>
                       <span className="text-muted-foreground">
                         {concept.term}
-                        {matched != null ? (
+                        {matched != null || mentioned != null ? (
                           <span className="text-xs tabular-nums">
                             {" "}
-                            · tagged in {matched} of {evidence.pubCount} pub
+                            · {matched != null ? "tagged" : "mentioned"} in {matched ?? mentioned} of{" "}
+                            {evidence.pubCount} pub
                             {evidence.pubCount === 1 ? "" : "s"}
                           </span>
                         ) : null}
