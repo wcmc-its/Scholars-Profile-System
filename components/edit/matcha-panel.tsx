@@ -225,7 +225,7 @@ import {
   MATCHA_PURPOSE_ORDER,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
-import { markPaste, markedConceptCount, pluralTolerant } from "@/lib/matcha-paste-highlight";
+import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
 type Status =
@@ -279,8 +279,6 @@ const DEPT_FACET_MAX = 12;
  *  9" meant 9 of the top 100, not 9 of the pool, and a CTL holder at rank 101 was unreachable
  *  by the one filter this console exists for. Facet over the pool; cap what you paint. */
 const RESULT_MAX = 100;
-/** Revised rail: sliders shown before "N more". */
-const RAIL_SLIDERS = 4;
 
 /** What the tool does (round-2 §3, user-authored 2026-07-17 — "people will not understand the full
  *  scope"). It names the input shapes and says the output is ranked people with openable evidence
@@ -921,8 +919,6 @@ export function peopleSummary(shown: number, inScope: number, fullTimeOnly: bool
   return shown < inScope ? `${shown} shown of ${inScope} ${noun}` : `${inScope} ${noun}`;
 }
 
-const GRID_CELL = "flex w-[84px] shrink-0 items-center justify-center";
-
 /** The three marks differ in shape, not only in colour. */
 export function ConceptMarkGlyph({ mark }: { mark: ConceptMark }) {
   if (mark === "records")
@@ -942,76 +938,6 @@ export function ConceptMarkGlyph({ mark }: { mark: ConceptMark }) {
     <span aria-hidden className="text-muted-foreground text-xs">
       –
     </span>
-  );
-}
-
-/**
- * A row's concept columns: a mark for each of the highest-weighted concepts, all the same width,
- * and a count for the rest. Native `title`, not a tooltip: this sits inside the row's one button.
- */
-function ConceptGrid({
-  candidate,
-  concepts,
-}: {
-  candidate: MatchaCandidate;
-  concepts: readonly MatchaConcept[];
-}) {
-  const marks = conceptMarks(candidate, concepts);
-  if (marks.length === 0) return null;
-  const cols = gridColumnCount(marks.length);
-  const top = marks.slice(0, cols);
-  const rest = marks.slice(cols);
-  return (
-    <span data-slot="matcha-concept-grid" className="flex shrink-0 items-center">
-      {top.map(({ concept, mark }) => (
-        <span
-          key={concept.term}
-          data-term={concept.term}
-          data-mark={mark}
-          title={`${concept.term}: ${CONCEPT_MARK_LABEL[mark]}`}
-          className={GRID_CELL}
-        >
-          <ConceptMarkGlyph mark={mark} />
-          <span className="sr-only">
-            {concept.term}: {CONCEPT_MARK_LABEL[mark]}
-          </span>
-        </span>
-      ))}
-      {rest.length > 0 ? (
-        // ponytail: the names behind this count are in the title and in the expanded card; a
-        // click-to-open popover needs the row to stop being one button.
-        <span
-          data-slot="matcha-concept-others"
-          title={rest.map((r) => `${r.concept.term}: ${CONCEPT_MARK_LABEL[r.mark]}`).join("\n")}
-          className={`${GRID_CELL} text-muted-foreground text-xs tabular-nums`}
-        >
-          {rest.filter((r) => r.mark !== "none").length} of {rest.length}
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-/** Every concept with its mark, by name. The expanded card's version of the grid. */
-function ConceptMarkList({
-  candidate,
-  concepts,
-}: {
-  candidate: MatchaCandidate;
-  concepts: readonly MatchaConcept[];
-}) {
-  const marks = conceptMarks(candidate, concepts);
-  if (marks.length === 0) return null;
-  return (
-    <ul data-slot="matcha-concept-marks" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {marks.map(({ concept, mark }) => (
-        <li key={concept.term} data-mark={mark} className="flex items-center gap-1.5">
-          <ConceptMarkGlyph mark={mark} />
-          <span className={mark === "none" ? "text-muted-foreground" : ""}>{concept.term}</span>
-          <span className="sr-only">: {CONCEPT_MARK_LABEL[mark]}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -1978,21 +1904,18 @@ export function MatchaPanel({
     [grantCandidates],
   );
 
-  // Revised: the rail shows the first RAIL_SLIDERS sliders (server order, most central first —
-  // never re-sorted on drag, so a slider cannot vanish while it is being moved); the rest sit
-  // behind "N more" so the Show filters stay near the top.
+  // The revised results layout (request strip, rail, toolbar, compact list, detail panel): on
+  // wherever the purpose picker is. Its pieces live in `components/edit/matcha/`.
   const revised = !grantPath && purposes != null && purposes.available.length > 1;
+  // Revised rail: every slider shown, or only the first few.
   const [allSliders, setAllSliders] = useState(false);
-  const conceptPanels = useMemo(() => {
-    const shown =
-      revised && !allSliders ? new Set(concepts.slice(0, RAIL_SLIDERS).map((c) => c.term)) : null;
-    const keep = (c: MatchaConcept) => !shown || shown.has(c.term);
-    return {
-      concept: concepts.filter((c) => c.kind === "concept" && keep(c)),
-      method: concepts.filter((c) => c.kind === "method" && keep(c)),
-    };
-  }, [concepts, revised, allSliders]);
-  const hiddenSliders = revised ? Math.max(0, concepts.length - RAIL_SLIDERS) : 0;
+  const conceptPanels = useMemo(
+    () => ({
+      concept: concepts.filter((c) => c.kind === "concept"),
+      method: concepts.filter((c) => c.kind === "method"),
+    }),
+    [concepts],
+  );
 
   // Rarity is judged across the WHOLE ask, not per panel — a method is scarce relative to
   // the other concepts the sponsor named, not just to the other methods.
@@ -2068,57 +1991,14 @@ export function MatchaPanel({
   // "Show source text" disclosure (Matcha Redesign.dc.html). Extracted so the two cannot drift.
   const askQuote = (
     <>
-      {revised && concepts.length > 0 ? (
-        <div data-slot="matcha-ask-concepts" className="mt-3 flex flex-col gap-1.5 text-xs">
-          {/* Two labelled groups: the two kinds must not differ by colour alone. */}
-          {(["concept", "method"] as const).map((kind) => {
-            const group = concepts.filter((c) => c.kind === kind);
-            return group.length === 0 ? null : (
-              <div key={kind} className="flex flex-wrap items-center gap-1.5">
-                <span className="text-muted-foreground">
-                  {kind === "method" ? (
-                    <ClickTip
-                      className={TIP_TEXT}
-                      text="An approach is a method or technique the request names, as opposed to a subject."
-                    >
-                      Approaches
-                    </ClickTip>
-                  ) : (
-                    "Concepts"
-                  )}
-                </span>
-                {group.map((c) => (
-                  <span
-                    key={c.term}
-                    className={`rounded-full px-2 py-0.5 ${
-                      kind === "method"
-                        ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
-                        : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
-                    }`}
-                  >
-                    {c.term}
-                  </span>
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
       {/* The pasted request, read-only, each pulled-out term marked. `break-words` for the
           300-char Outlook SafeLinks URL that carries no break opportunity. D11 — clamped to
           ~4 lines until "Show full text". The marks are facet-blue: the highlights ARE the
           provenance ("what we read"), the one place this console reaches for that accent. */}
       <p
         data-slot="matcha-ask-quote"
-        // Revised card: the whole text in a box that scrolls past about eight lines. Focusable,
-        // so the keyboard can scroll it.
-        {...(revised ? { tabIndex: 0, role: "group", "aria-label": "Request text" } : {})}
         className={`text-muted-foreground mt-3 text-[13px] leading-[1.6] break-words whitespace-pre-wrap ${
-          revised
-            ? "border-border max-h-[13.5em] overflow-y-auto rounded-md border px-3 py-2"
-            : showFullText
-              ? ""
-              : "line-clamp-4"
+          showFullText ? "" : "line-clamp-4"
         }`}
       >
         {askSegments.map((s, i) =>
@@ -2144,21 +2024,10 @@ export function MatchaPanel({
                   {s.text}
                 </mark>
               );
-              if (!revised) {
-                return (
-                  <HoverTooltip key={i} text={s.term}>
-                    {mark}
-                  </HoverTooltip>
-                );
-              }
-              // Revised: a tip only where the words differ from the concept they were read as
-              // ("cancer" read as "neoplasms"). The same word needs no explaining.
-              return new RegExp(`^${pluralTolerant(s.term)}$`, "i").test(s.text) ? (
-                <span key={i}>{mark}</span>
-              ) : (
-                <ClickTip key={i} text={`Matched as ${s.term}`}>
+              return (
+                <HoverTooltip key={i} text={s.term}>
                   {mark}
-                </ClickTip>
+                </HoverTooltip>
               );
             })()
           ) : (
@@ -2167,18 +2036,16 @@ export function MatchaPanel({
         )}
       </p>
       {/* D11 — expand the clamped paste. */}
-      {revised ? null : (
-        <div className="mt-1.5 flex items-center gap-3.5">
-          <button
-            type="button"
-            onClick={() => setShowFullText((v) => !v)}
-            className="text-xs text-[var(--color-facet-topic-count)] underline-offset-4 hover:underline"
-          >
-            {showFullText ? "Show less" : "Show full text"}
-            <Caret dropdown open={showFullText} className="ml-0.5 inline-block align-[-2px]" />
-          </button>
-        </div>
-      )}
+      <div className="mt-1.5 flex items-center gap-3.5">
+        <button
+          type="button"
+          onClick={() => setShowFullText((v) => !v)}
+          className="text-xs text-[var(--color-facet-topic-count)] underline-offset-4 hover:underline"
+        >
+          {showFullText ? "Show less" : "Show full text"}
+          <Caret dropdown open={showFullText} className="ml-0.5 inline-block align-[-2px]" />
+        </button>
+      </div>
       {/* Honest lower bound: a concept goes unmarked when the matcher canonicalised it to a
           form not verbatim in the paste — never because it was ignored. Shown only when
           something is actually unmarked; sits at the card foot, ruled off, per the mockup.
@@ -2190,7 +2057,7 @@ export function MatchaPanel({
           pluripotent stem cell models" was unhighlighted; it was not a concept. Whether it
           SHOULD have been is extractor coverage, and is not this sentence's job — but the
           sentence must not imply the highlight is a complete account of the paste. */}
-      {concepts.length > 0 && askMarked < concepts.length && !revised ? (
+      {concepts.length > 0 && askMarked < concepts.length ? (
         <p className="text-muted-foreground border-border mt-3 border-t pt-2.5 text-[11px] leading-[1.5]">
           {askMarked} of {concepts.length} concepts are highlighted — a concept goes unmarked
           when the matcher wrote it in standard terms (an abbreviation expanded, a brand
@@ -2380,10 +2247,8 @@ export function MatchaPanel({
       ).map((c, i) => ({ c, rank: i + 1 })),
     [rankedInYear, revised, roleSelEffective],
   );
-  const briefCountLabel = `${briefMap.size} brief${briefMap.size === 1 ? "" : "s"}`;
   const briefsStale = Boolean(briefsSavedAt && asOf && new Date(briefsSavedAt) < new Date(asOf));
   const fullTimeOnly = roleSelEffective.size === 1 && roleSelEffective.has(DEFAULT_PERSON_TYPE);
-  const outOfScope = rankedInYear.length - rankedRows.length;
   // Revised: the default person type is a scope, not a filter; "include them" already says it.
   const shownChips =
     revised && fullTimeOnly
@@ -2395,7 +2260,6 @@ export function MatchaPanel({
       <FacetGroup
         label="Person type"
         options={roleFacet}
-        adds={revised}
         selected={roleSelEffective}
         onToggle={(v) => setRoleSel(toggled(roleSelEffective, v))}
         title="The Enterprise Directory's person type — faculty, postdoc, doctoral student, and so on."
@@ -2506,13 +2370,19 @@ export function MatchaPanel({
   // Never strand a collapse bar over an empty list. If nothing cleared the floor — a facet that
   // isolated only weak matches, or a weak top hit — there is no floor to draw, so show what we
   // have as flat cards. The bar appears only when there is genuinely a head above a tail.
-  const primaryRows = aboveFloor.length > 0 ? aboveFloor : belowFloor.slice(0, RESULT_MAX);
+  const primaryRows = useMemo(
+    () => (aboveFloor.length > 0 ? aboveFloor : belowFloor.slice(0, RESULT_MAX)),
+    [aboveFloor, belowFloor],
+  );
   /** The grid's columns: the same order `conceptCoverage` gives every row. */
   const gridConcepts = useMemo(
     () => concepts.filter((c) => conceptWeight(c) > 0).sort((a, b) => conceptWeight(b) - conceptWeight(a)),
     [concepts],
   );
-  const collapsedWeak = aboveFloor.length > 0 ? belowFloor : [];
+  const collapsedWeak = useMemo(
+    () => (aboveFloor.length > 0 ? belowFloor : []),
+    [aboveFloor, belowFloor],
+  );
 
   /** The shortlist AS ROWS, and the single source for both the bar's count and the file it
    *  downloads — so the count can never promise rows the export does not write.
@@ -3313,14 +3183,10 @@ export function MatchaPanel({
           <>
             <div className="my-4 flex items-center gap-3" aria-hidden="true">
               <div className="border-border h-0 flex-1 border-t border-dashed" />
-              {revised ? null : (
-                <>
-                  <span className="text-muted-foreground text-[11px] tracking-[0.04em]">
-                    RELEVANCE FLOOR
-                  </span>
-                  <div className="border-border h-0 flex-1 border-t border-dashed" />
-                </>
-              )}
+              <span className="text-muted-foreground text-[11px] tracking-[0.04em]">
+                RELEVANCE FLOOR
+              </span>
+              <div className="border-border h-0 flex-1 border-t border-dashed" />
             </div>
             <button
               type="button"
@@ -3329,11 +3195,9 @@ export function MatchaPanel({
               className="bg-muted/40 hover:bg-muted/60 flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors"
             >
               <span className="text-muted-foreground">
-                {revised
-                  ? `${collapsedWeak.length} weaker match${collapsedWeak.length === 1 ? "" : "es"}`
-                  : `${collapsedWeak.length} weaker match${
-                      collapsedWeak.length === 1 ? "" : "es"
-                    } — below ${Math.round(TIER_GOOD * 100)}% of the top result`}
+                {`${collapsedWeak.length} weaker match${
+                  collapsedWeak.length === 1 ? "" : "es"
+                } — below ${Math.round(TIER_GOOD * 100)}% of the top result`}
               </span>
               <span className="shrink-0 font-medium text-[var(--color-accent-slate)]">
                 {showWeak ? "Hide ↑" : "Show ↓"}
@@ -3672,10 +3536,10 @@ export function MatchaPanel({
       </Button>
     ) : null;
 
-  /** The purpose control with its description line: the same block under the request on the
-   *  home page and on the results page. `action` is the one primary button beside it. Radios,
-   *  so the arrow keys move between segments. One purpose means no control. */
-  const purposeBlock = (action: React.ReactNode, tail: React.ReactNode, results = false) =>
+  /** The purpose control with its description line, under the request on the home page (the
+   *  results page has the request strip's select). `action` is the one primary button beside
+   *  it. Radios, so the arrow keys move between segments. One purpose means no control. */
+  const purposeBlock = (action: React.ReactNode, tail: React.ReactNode) =>
     !grantPath && purposes && purposes.available.length > 1 ? (
       <fieldset
         data-slot="matcha-purpose"
@@ -3708,23 +3572,8 @@ export function MatchaPanel({
         </div>
         <p role="status" className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
           <b className="text-foreground font-semibold">{purposeCfg.lead}</b>
-          {/* Home page: the blurb is what the choice is made on. Results page: it is the tip. */}
-          {results ? null : ` ${purposeCfg.blurb}`}
+          {` ${purposeCfg.blurb}`}
           {tail}
-          {results ? (
-            <>
-              {" "}
-              <ClickTip
-                label="About this purpose"
-                className={`${TIP_DOT} align-middle`}
-                text={`${purposeCfg.blurb}${
-                  purposeCfg.outputs ? "" : " Results stay on screen under this purpose."
-                }`}
-              >
-                i
-              </ClickTip>
-            </>
-          ) : null}
         </p>
       </fieldset>
     ) : null;
@@ -3856,7 +3705,7 @@ export function MatchaPanel({
                     </span>
                   ) : (
                     <span className="text-muted-foreground block text-[11px] tracking-[0.05em] uppercase">
-                      {revised ? "Request" : "What we read from the ask"}
+                      What we read from the ask
                     </span>
                   )}
                   {grantPath ? (
@@ -3926,32 +3775,15 @@ export function MatchaPanel({
                           {titleOverride ?? ask?.title}
                         </h2>
                         {/* A title the server composed from the officer's requester is still
-                            the generated one, not a Rename. Revised: said on Rename's hover. */}
-                        {revised ? null : (
-                          <span
-                            data-slot="matcha-title-tag"
-                            className="text-muted-foreground text-xs"
-                          >
-                            {titleRenamed ? "Renamed by you" : "Generated title"}
-                          </span>
-                        )}
-                        {revised ? (
-                          <HoverTooltip
-                            text={
-                              titleRenamed ? "Renamed by you" : "Title generated from the request"
-                            }
-                          >
-                            {renameButton}
-                          </HoverTooltip>
-                        ) : (
-                          renameButton
-                        )}
+                            the generated one, not a Rename. */}
+                        <span data-slot="matcha-title-tag" className="text-muted-foreground text-xs">
+                          {titleRenamed ? "Renamed by you" : "Generated title"}
+                        </span>
+                        {renameButton}
                         {/* Who is asking — the model's guess, correctable. Same gate as Rename. */}
                         <div
                           data-slot="matcha-requester"
-                          className={`text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs ${
-                            revised ? "" : "w-full"
-                          }`}
+                          className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs w-full"
                         >
                           {editingRequester ? (
                             <>
@@ -4029,19 +3861,18 @@ export function MatchaPanel({
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {/* Served from a persisted earlier run — say so, next to the button that
-                      forces a fresh one. Revised: only when the run is from an earlier day, and
-                      the full sentence is on the button's hover. */}
-                  {asOfLabel && (!revised || asOfEarlierDay) ? (
+                      forces a fresh one. */}
+                  {asOfLabel ? (
                     <span
                       data-slot="matcha-as-of"
                       className="text-muted-foreground mr-1 text-[12px] whitespace-nowrap"
                     >
-                      {revised ? "From" : "Results from"} {asOfLabel}
+                      Results from {asOfLabel}
                     </span>
                   ) : null}
                   {allowEditPaste ? (
                     <Button type="button" variant="outline" onClick={() => setEditing(true)}>
-                      {revised ? "Edit request" : "Edit paste"}
+                      Edit paste
                     </Button>
                   ) : null}
                   {grantPath ? (
@@ -4065,16 +3896,7 @@ export function MatchaPanel({
                     </>
                   ) : (
                     <>
-                      {revised && asOfLabel ? (
-                        <HoverTooltip
-                          wide
-                          text={`Results are from ${asOfLabel}. Searching again uses current records.`}
-                        >
-                          {searchAgainButton}
-                        </HoverTooltip>
-                      ) : (
-                        searchAgainButton
-                      )}
+                      {searchAgainButton}
                       {recentButton}
                     </>
                   )}
@@ -4117,30 +3939,6 @@ export function MatchaPanel({
                 askQuote
               )}
 
-              {purposeBlock(
-                briefsOn && briefCanEdit && ranked.length > 0 ? (
-                  <Button
-                    type="button"
-                    variant="apollo"
-                    size="sm"
-                    className="ml-auto"
-                    disabled={briefTargets.length === 0}
-                    onClick={() => enqueueBriefs(briefTargets)}
-                  >
-                    {shortlistRows.length > 0
-                      ? `Draft briefs (${Math.min(
-                          shortlistRows.length,
-                          BRIEF_SHORTLIST_MAX,
-                        )} shortlisted)`
-                      : `Draft briefs (top ${BRIEF_TOP_N})`}
-                  </Button>
-                ) : null,
-                <>
-                  {" "}
-                  Same order under every purpose.
-                </>,
-                true,
-              )}
             </section>
           </div>
       ) : (
@@ -4449,24 +4247,11 @@ export function MatchaPanel({
                 ) : null}
                 {conceptPanels.method.length > 0 ? (
                   <ConceptRail
-                    title={revised ? "Approaches" : "Methods"}
-                    hideHint={conceptPanels.concept.length > 0}
+                    title="Methods"
                     concepts={conceptPanels.method}
                     rare={rare}
                     onCentralityChange={setCentrality}
                   />
-                ) : null}
-                {hiddenSliders > 0 ? (
-                  <div className="px-3 py-2">
-                    <button
-                      type="button"
-                      aria-expanded={allSliders}
-                      onClick={() => setAllSliders((v) => !v)}
-                      className="text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-                    >
-                      {allSliders ? "Show fewer" : `${hiddenSliders} more`}
-                    </button>
-                  </div>
                 ) : null}
 
                 {/* #1780 Phase 2 — the extractor pulled these from the paste but the cut did NOT
@@ -4478,9 +4263,7 @@ export function MatchaPanel({
                   <div data-slot="matcha-culled" className="p-3">
                     <h2 className="text-base font-semibold">Also detected</h2>
                     <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                      {revised
-                        ? "Not searched. Adding one searches again."
-                        : "Read from the request but not searched. Add one to include it; this runs the search again."}
+                      Read from the request but not searched. Add one to include it; this runs the search again.
                     </p>
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {culledVisible.map((c) => (
@@ -4653,25 +4436,11 @@ export function MatchaPanel({
                     measure, so they still disappear rather than lie. */}
                 <div data-slot="matcha-facets" className="p-3">
                   <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="text-base font-semibold">{revised ? "Show" : "Filter"}</h2>
-                    {revised ? null : (
-                      <span className="text-muted-foreground text-xs tabular-nums">
-                        {ranked.length} → {filtered.length}
-                      </span>
-                    )}
+                    <h2 className="text-base font-semibold">Filter</h2>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {ranked.length} → {filtered.length}
+                    </span>
                   </div>
-                  {revised ? (
-                    <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                      <ClickTip
-                        className={TIP_TEXT}
-                        text="Ticks within a group widen the list. Ticks across groups narrow it."
-                      >
-                        Hides people. Never reorders.
-                      </ClickTip>
-                    </p>
-                  ) : null}
-                  {revised ? personTypeGroup : null}
-
                   {deptFacet.length > 0 ? (
                     <FacetGroup
                       label="Department"
@@ -4680,7 +4449,7 @@ export function MatchaPanel({
                       onToggle={(v) => setDeptSel(toggled(deptSel, v))}
                     />
                   ) : null}
-                  {conceptFacet.length > 0 && !revised ? (
+                  {conceptFacet.length > 0 ? (
                     <FacetGroup
                       label="Matched concept"
                       options={conceptFacet}
@@ -4697,7 +4466,7 @@ export function MatchaPanel({
                       title="Years since terminal degree, bucketed — the same derivation the funding matcher ranks on."
                     />
                   ) : null}
-                  {revised ? null : personTypeGroup}
+                  {personTypeGroup}
                   {researchCounts ? (
                     <ResearchFacetGroup
                       counts={researchCounts}
@@ -4705,25 +4474,17 @@ export function MatchaPanel({
                       onToggle={(k) => setResearchSel(toggledResearch(researchSelEffective, k))}
                     />
                   ) : null}
-                  {/* Revised: one checkbox that says what it is needs no heading over it. */}
                   <FacetGroup
-                    {...(revised
-                      ? {}
-                      : {
-                          label: "CTL portfolio",
-                          title:
-                            "Only researchers who already hold licensable technology in the CTL portfolio.",
-                        })}
+                    label="CTL portfolio"
+                    title="Only researchers who already hold licensable technology in the CTL portfolio."
                     options={[["Holds a licensed technology", ctlHolderCount]]}
                     selected={ctlOnly ? new Set(["Holds a licensed technology"]) : new Set()}
                     onToggle={() => setCtlOnly(!ctlOnly)}
                   />
 
-                  {revised ? null : (
-                    <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-                      Any within a group · all across groups. Filtering keeps each row’s original rank.
-                    </p>
-                  )}
+                  <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+                    Any within a group · all across groups. Filtering keeps each row’s original rank.
+                  </p>
                   {hasFilters ? (
                     <button
                       type="button"
@@ -4828,14 +4589,12 @@ export function MatchaPanel({
                         it paints, with the gate's own count named beside it (see resultsSummary).
                         No gate ⇒ eligibleRows === filtered and the fourth argument is 0, so
                         `/edit/matcha` renders byte-identically. */}
-                    {revised
-                      ? peopleSummary(eligibleRows.length, rankedRows.length, fullTimeOnly)
-                      : resultsSummary(
-                          visible.length,
-                          eligibleRows.length,
-                          ranked.length,
-                          ineligibleRows.length,
-                        )}
+                    {resultsSummary(
+                      visible.length,
+                      eligibleRows.length,
+                      ranked.length,
+                      ineligibleRows.length,
+                    )}
                   </h2>
                   {/* gap-4 BETWEEN groups, tighter WITHIN: three adjacent pill groups with a
                       near-equal gap read as one long undifferentiated row (the D3 dial made it
@@ -4854,9 +4613,6 @@ export function MatchaPanel({
                         never hides it (D4). */}
                     {hasRecencyData ? (
                       <div role="group" aria-label="Recency" className="flex items-center gap-1">
-                        {revised ? (
-                          <span className="text-muted-foreground mr-1 text-xs">Recent work</span>
-                        ) : null}
                         {/* Grant path — the three modes ride ONE artboard segmented pill (the
                             year sub-control stays a detached select beside it); the email path
                             keeps its detached pills. Same buttons, same handlers, either way. */}
@@ -4960,9 +4716,6 @@ export function MatchaPanel({
                       aria-label="Sort researchers"
                       className={grantPath ? SEG_TRACK : "flex items-center"}
                     >
-                      {revised ? (
-                        <span className="text-muted-foreground mr-2 text-xs">Sort</span>
-                      ) : null}
                       {SORT_TABS.map((t, i) => (
                         <button
                           key={t.key}
@@ -4981,7 +4734,7 @@ export function MatchaPanel({
                                 }`
                           }
                         >
-                          {t.key === "fit" && revised && !purposeCfg.showFit ? "Rank" : t.label}
+                          {t.label}
                         </button>
                       ))}
                     </div>
@@ -4990,26 +4743,22 @@ export function MatchaPanel({
                         one has to say out loud that it is the wider list. An officer who ticks
                         three rows and presses a button still labelled "Export (400)" gets 400
                         rows — and would have no reason to look at the filename to find out. */}
-                    {briefsOn && !revised ? (
+                    {briefsOn ? (
                       <div
                         data-slot="matcha-brief-toolbar"
                         className="flex flex-wrap items-center gap-2"
                       >
                         <span className="text-muted-foreground text-[12.5px]">
                           <b className="text-foreground font-semibold">Briefs</b>{" "}
-                          {revised
-                            ? `${briefMap.size} drafted${
-                                briefsSavedAt ? ` ${formatBriefDate(briefsSavedAt, true)}` : ""
-                              }`
-                            : `${briefMap.size} drafted`}
+                          {`${briefMap.size} drafted`}
                           {briefDrafting.size > 0 ? ` · ${briefDrafting.size} drafting` : ""}
                           {briefFailedCount > 0 ? ` · ${briefFailedCount} failed` : ""}
                           {briefsSavedAt
-                            ? (revised ? "" : ` · drafted ${formatBriefDate(briefsSavedAt, true)}`) +
+                            ? ` · drafted ${formatBriefDate(briefsSavedAt, true)}` +
                               " · records may have changed"
                             : ""}
                         </span>
-                        {briefCanEdit && !revised ? (
+                        {briefCanEdit ? (
                           <Button
                             type="button"
                             variant="apollo"
@@ -5345,110 +5094,6 @@ export function MatchaPanel({
                         return (
                           <>
                             {explain}
-                            {revised ? (
-                              <div data-slot="matcha-list-head">
-                                {/* One line: the brief status, then the other person types. It was
-                                    two, and the brief status also pushed the toolbar off the
-                                    count's line. */}
-                                <div className="text-muted-foreground mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
-                                {/* Nothing drafted, drafting or failed: nothing to say. */}
-                                {briefsOn &&
-                                briefMap.size + briefDrafting.size + briefFailedCount > 0 ? (
-                                  <span data-slot="matcha-brief-toolbar">
-                                    {briefsSavedAt ? (
-                                      <ClickTip
-                                        className={TIP_TEXT}
-                                        text={`Drafted ${formatBriefDate(briefsSavedAt, true)}.${
-                                          briefsStale
-                                            ? " That is before these results, so records may have changed."
-                                            : ""
-                                        }`}
-                                      >
-                                        {briefCountLabel}
-                                        {/* Only when the brief predates these results. */}
-                                        {briefsStale ? (
-                                          <span className="text-apollo-amber"> ⚠</span>
-                                        ) : null}
-                                      </ClickTip>
-                                    ) : (
-                                      briefCountLabel
-                                    )}
-                                    {briefDrafting.size > 0 ? ` · ${briefDrafting.size} drafting` : ""}
-                                    {briefFailedCount > 0 ? ` · ${briefFailedCount} failed` : ""}
-                                  </span>
-                                ) : null}
-                                {fullTimeOnly && outOfScope > 0 ? (
-                                  <p>
-                                    <ClickTip
-                                      className={TIP_TEXT}
-                                      text={`Other person types: ${roleFacet
-                                        .filter(([l]) => l !== DEFAULT_PERSON_TYPE)
-                                        .map(([l, n]) => `${l} ${n}`)
-                                        .join(", ")}.`}
-                                    >
-                                      +{outOfScope} {outOfScope === 1 ? "other" : "others"}
-                                    </ClickTip>
-                                    {": "}
-                                    <button
-                                      type="button"
-                                      onClick={() => setRoleSel(new Set())}
-                                      aria-label={`Include ${outOfScope} of other person types`}
-                                      className="font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-                                    >
-                                      include
-                                    </button>
-                                  </p>
-                                ) : null}
-                                </div>
-                                <p className="text-muted-foreground mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                                  {(["records", "keyword", "none"] as const).map((m) => (
-                                    <span key={m} className="flex items-center gap-1.5">
-                                      <ConceptMarkGlyph mark={m} />
-                                      {m === "none" ? (
-                                        CONCEPT_MARK_SHORT[m]
-                                      ) : (
-                                        <ClickTip className={TIP_TEXT} text={CONCEPT_MARK_LABEL[m]}>
-                                          {CONCEPT_MARK_SHORT[m]}
-                                        </ClickTip>
-                                      )}
-                                    </span>
-                                  ))}
-                                </p>
-                                {density === "compact" && gridConcepts.length > 0 ? (
-                                  <div className="text-muted-foreground hidden items-end gap-2.5 px-2 pb-1.5 text-[11px] lg:flex">
-                                    <span className="w-3.5 shrink-0" aria-hidden="true" />
-                                    <span className="w-6 shrink-0 text-right">Rank</span>
-                                    <span className="flex-1">Person</span>
-                                    <span className="flex shrink-0 items-end">
-                                      {gridConcepts.slice(0, gridColumnCount(gridConcepts.length)).map((c) => (
-                                        <button
-                                          key={c.term}
-                                          type="button"
-                                          aria-pressed={conceptSel.has(c.term)}
-                                          title={`Show only people with evidence for ${c.term}`}
-                                          onClick={() => setConceptSel(toggled(conceptSel, c.term))}
-                                          className={`w-[84px] shrink-0 px-0.5 text-center text-[11px] leading-tight hyphens-none hover:text-[var(--color-accent-slate)] ${
-                                            conceptSel.has(c.term)
-                                              ? "font-semibold text-[var(--color-accent-slate)]"
-                                              : "text-muted-foreground"
-                                          }`}
-                                        >
-                                          {c.term}
-                                        </button>
-                                      ))}
-                                      {gridConcepts.length > gridColumnCount(gridConcepts.length) ? (
-                                        <span className="text-muted-foreground w-[84px] shrink-0 text-center text-[11px] leading-tight">
-                                          Others
-                                        </span>
-                                      ) : null}
-                                    </span>
-                                    <span className="shrink-0 text-xs opacity-0" aria-hidden="true">
-                                      ›
-                                    </span>
-                                  </div>
-                                ) : null}
-                              </div>
-                            ) : null}
                             {primaryList}
                             {weakFloorSection}
                             {eligFloorSection}
@@ -5494,7 +5139,7 @@ export function MatchaPanel({
                     {excludedCount > 0 ? (
                       <details data-slot="matcha-no-evidence" className="text-muted-foreground mt-4 text-[11px]">
                         <summary className="cursor-pointer font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline">
-                          {excludedCount} with no evidence{revised ? "" : " hidden"}
+                          {excludedCount} with no evidence hidden
                         </summary>
                         {noEvidenceBody}
                       </details>
@@ -5695,20 +5340,16 @@ export function ConceptInfo({ c }: { c: MatchaConcept }) {
  */
 function ConceptRail({
   title,
-  hideHint = false,
   concepts,
   rare,
   onCentralityChange,
 }: {
   title: string;
-  /** Revised: the Concepts rail above already carries the same sentence. */
-  hideHint?: boolean;
   concepts: MatchaConcept[];
   /** Terms to badge, computed once across the whole ask by `rareTerms`. */
   rare: ReadonlySet<string>;
   onCentralityChange: (term: string, centrality: number) => void;
 }) {
-  const revised = useContext(RevisedListContext);
   return (
     <div data-slot="matcha-concepts" className="p-3">
       <h2 className="text-base font-semibold">{title}</h2>
@@ -5716,45 +5357,21 @@ function ConceptRail({
           cover." That is now FALSE and must not ship: rarity is a bounded ±15% tiebreaker, and
           centrality is what drives the ranking (see the IDF-inversion finding). Describing the
           slider is also more useful than describing a multiplicand nobody can edit. */}
-      {revised && hideHint ? null : (
       <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-        {revised ? (
-          <ClickTip
-            className={TIP_TEXT}
-            text={`Drag to reweight ${title === "Concepts" ? "a concept" : "an approach"}. The order updates with no new search.`}
-          >
-            Changes the order.
-          </ClickTip>
-        ) : (
-          "How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search."
-        )}
+        How central each concept is to the ask. Drag to reweight — the ranking updates live, with no new search.
       </p>
-      )}
       <ul className="mt-3 space-y-3">
         {concepts.map((c) => (
           <li key={c.term} className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-2">
-              <span className={`min-w-0 ${revised && c.centrality === 0 ? "opacity-50" : ""}`}>
+              <span className="min-w-0 ">
                 <span className="text-sm font-medium">{c.term}</span>
-                {revised ? <ConceptInfo c={c} /> : null}
-                {/* Revised: tags always sit on their own line under the name, never beside it on
-                    one row and wrapped below on the next. */}
-                <span className={revised ? "mt-1 flex flex-wrap gap-1.5 empty:hidden" : "contents"}>
+                <span className="contents">
                 {/* Reads `corpusCoverage`, never `weightFactor` — the badge is a claim about
                     the LITERATURE, not about the ranking. The tooltip states the measured
                     fact and stops there; it deliberately does NOT say "so it counts for
                     more", which is what made the old badge misleading. */}
                 {rare.has(c.term) && c.corpusCoverage != null ? (
-                  revised ? (
-                    <ClickTip
-                      className="rounded-full bg-[var(--color-facet-method-fill)] px-1.5 py-0.5 text-xs whitespace-nowrap text-[var(--color-facet-method-count)]"
-                      text={`Few Weill Cornell papers cover this, compared with the rest of the request: ${oneInN(
-                        c.corpusCoverage,
-                      )}. It moves the ranking only slightly.`}
-                    >
-                      few papers
-                    </ClickTip>
-                  ) : (
                   <HoverTooltip
                     wide
                     triggerClassName="ml-1.5"
@@ -5766,7 +5383,6 @@ function ConceptRail({
                       ·rare
                     </span>
                   </HoverTooltip>
-                  )
                 ) : null}
                 {/* #1972 side-finding — the ranker already weights on MeSH resolution confidence
                     internally (a 10x difference between `exact` and `partial` in the fusion), but
@@ -5776,14 +5392,6 @@ function ConceptRail({
                     case either — that concept still searches on bare text, just without the MeSH
                     boost, and is not what this badge is warning about. */}
                 {c.meshConfidence === "partial" ? (
-                  revised ? (
-                    <ClickTip
-                      className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap"
-                      text="Only part of this wording matched a subject heading, so its matches are less certain."
-                    >
-                      weak match
-                    </ClickTip>
-                  ) : (
                   <HoverTooltip
                     wide
                     triggerClassName="ml-1.5"
@@ -5793,26 +5401,12 @@ function ConceptRail({
                       ·weak match
                     </span>
                   </HoverTooltip>
-                  )
-                ) : null}
-                {/* Revised: no subject heading at all means the concept can only match by keyword,
-                    so its column is a dashed ring for nearly everyone. Not the amber "weak match"
-                    pill: half a request can lack a heading, and a warning on half the sliders
-                    stops meaning anything. The key's own ring and words instead. */}
-                {revised && c.meshConfidence == null ? (
-                  <ClickTip
-                    className="text-muted-foreground flex items-center gap-1 text-[11px] whitespace-nowrap"
-                    text="No subject heading matches this concept, so it can only match on keyword mentions. Its column shows a dashed ring for almost everyone; lower its weight if that does not help."
-                  >
-                    <ConceptMarkGlyph mark="keyword" />
-                    keyword only
-                  </ClickTip>
                 ) : null}
                 </span>
-                {revised ? null : <ConceptInfo c={c} />}
+                <ConceptInfo c={c} />
               </span>
               <span className="text-muted-foreground shrink-0 font-mono text-xs tabular-nums">
-                {revised && c.centrality === 0 ? "not used" : c.centrality.toFixed(2)}
+                {c.centrality.toFixed(2)}
               </span>
             </div>
             <input
@@ -5823,11 +5417,7 @@ function ConceptRail({
               value={c.centrality}
               onChange={(e) => onCentralityChange(c.term, Number(e.target.value))}
               aria-label={`${c.term} centrality`}
-              className={`w-full ${
-                revised && title !== "Concepts"
-                  ? "accent-[var(--color-facet-method-count)]"
-                  : "accent-[var(--color-accent-slate)]"
-              }`}
+              className="w-full accent-[var(--color-accent-slate)]"
             />
           </li>
         ))}
@@ -6456,7 +6046,6 @@ function CompactRow({
   eligBadge?: EligBadge;
 }) {
   const purposeCfg = useContext(PurposeContext);
-  const revised = useContext(RevisedListContext);
   const coverage = conceptCoverage(candidate, concepts);
   // §5a — COUNT WHAT THE SCHOLAR RANKS UNDER, NOT WHAT WE CAN EVIDENCE.
   //
@@ -6610,43 +6199,6 @@ function CompactRow({
         <span className="text-muted-foreground w-6 shrink-0 text-right text-xs tabular-nums">
           {rank}
         </span>
-        {revised ? (
-          <>
-            <HeadshotAvatar
-              size="roster"
-              cwid={candidate.cwid}
-              preferredName={candidate.name}
-              identityImageEndpoint={candidate.identityImageEndpoint ?? ""}
-            />
-            {/* Line 1 is the full name, never cut, then the counts, never cut. Line 2 is the type
-                badge, then the title: the one thing allowed to truncate (whole title on hover). */}
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-sm font-medium">{candidate.name}</span>
-                <EvidenceCountsLine candidate={candidate} concepts={concepts} />
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5">
-                {candidate.measures?.researcherType &&
-                showsResearcherType(purposeCfg, candidate.measures.researcherType) ? (
-                  <span
-                    title={researcherTypeReason(candidate.measures)}
-                    className="bg-apollo-surface-2 text-foreground/80 shrink-0 rounded-full px-2 py-0.5 text-[11px]"
-                  >
-                    {RESEARCHER_TYPE_LABEL[candidate.measures.researcherType]}
-                  </span>
-                ) : null}
-                {candidate.title ? (
-                  <span title={candidate.title} className="text-muted-foreground truncate text-xs">
-                    {candidate.title}
-                  </span>
-                ) : null}
-              </span>
-              {/* Revised: no brief line on a closed row. It made drafted rows taller and read
-                  as more important; the brief shows when the row opens. */}
-            </span>
-            {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
-          </>
-        ) : (
           <>
           {briefLine ? (
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -6680,38 +6232,14 @@ function CompactRow({
             </span>
           ) : null}
           </>
-        )}
         {/* Short tier word here (mockup's dense list), not the detailed card's "Strong fit". */}
         {purposeCfg.showFit ? (
           <span
-            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${(revised ? TIER_CLASS_REVISED : TIER_CLASS)[tier]}`}
+            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${TIER_CLASS[tier]}`}
           >
             {tier}
           </span>
         ) : null}
-        {revised ? (
-          <>
-            {/* The latest year shows only when it is old. */}
-            {stale ? (
-              <span
-                data-slot="matcha-latest-year"
-                title={`Latest evidence predates ${staleYear}`}
-                className="text-muted-foreground shrink-0 text-[11px] tabular-nums"
-              >
-                latest {year}
-              </span>
-            ) : null}
-            <span className="hidden lg:contents">
-              <ConceptGrid candidate={candidate} concepts={concepts} />
-            </span>
-            <span
-              className="text-muted-foreground shrink-0 text-xs tabular-nums lg:hidden"
-              title={`Ranks under ${asksCovered} of the ${coverage.length} concepts in this request`}
-            >
-              {asksCovered} of {coverage.length}
-            </span>
-          </>
-        ) : (
           <>
           {briefsOn ? (
             // Phone (<480px, layout v3): the strip yields its width to the name + brief line.
@@ -6765,7 +6293,6 @@ function CompactRow({
             </span>
           )}
           </>
-        )}
         <span className="text-muted-foreground shrink-0 text-xs" aria-hidden="true">
           ›
         </span>
@@ -7230,7 +6757,6 @@ function ResearcherRow({
   /** Grant Matcha — inline eligibility pill. Absent ⇒ no pill (the `/edit/matcha` case). */
   eligBadge?: EligBadge;
 }) {
-  const revised = useContext(RevisedListContext);
   const purposeCfg = useContext(PurposeContext);
   const name = candidate.name;
   // Chips + tier are DERIVED, never wired — so both stay live under the sliders. The raw
@@ -7242,14 +6768,6 @@ function ResearcherRow({
   // strip's caption to a single muted line at the card's foot (mockup), where a gap belongs: after
   // the evidence, not ahead of it.
   const gaps = coverage.filter((c) => c.state === "none");
-  // Revised: the department rides the title line, and only when the title does not already name
-  // it ("Professor of Medicine" needs no "Medicine"). It never takes a line of its own.
-  const titleLine =
-    revised &&
-    candidate.department &&
-    !candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())
-      ? [candidate.title, candidate.department].filter(Boolean).join(" · ")
-      : candidate.title;
   const tier = candidateFitTier(candidate, topScore);
   const [rowRef, inView] = useInViewOnce<HTMLDivElement>();
 
@@ -7263,16 +6781,7 @@ function ResearcherRow({
       data-slot="matcha-row"
       className={`border-apollo-border bg-apollo-surface mb-4 flex gap-3 rounded-xl border p-5 shadow-[var(--apollo-shadow-card)] ${
         brief ? "max-[480px]:gap-2 max-[480px]:p-3.5" : ""
-      } ${
-        // Revised: evidence marks take the request's blue, not search's red tint, so one colour
-        // means "matches the request" everywhere on the page. Scoped here; public search keeps red.
-        // Translucent like search's tint (the topic border at 12% is the topic fill on white): a
-        // mark's padding overlaps its neighbour, and an opaque fill painted over the hyphen
-        // between two marks ("HER2-Low" read as "HER2 Low").
-        revised
-          ? "[&_mark]:bg-[color-mix(in_srgb,var(--color-facet-topic-border)_12%,transparent)]"
-          : ""
-      }`}
+      } `}
     >
       {/* Rank over checkbox, sharing the compact row's left margin so the tick column runs straight
           down the list whichever density you are in. Same markup as the compact row's — one
@@ -7311,57 +6820,6 @@ function ResearcherRow({
         />
       )}
       <div className="min-w-0 flex-1">
-        {revised && onCollapse ? (
-          // Opened from Compact: two lines (name and Contact; then badges and title), with the
-          // marks in their own column on the right so they sit under the column heads whatever
-          // the title length.
-          <div className="flex items-start gap-2.5">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <a
-                  href={profilePath(encodeURIComponent(candidate.profileSlug))}
-                  className="text-base font-semibold leading-snug text-foreground underline-offset-4 hover:underline"
-                >
-                  {name}
-                </a>
-                {brief?.onEmail && purposeCfg.outputs ? (
-                  <EmailPersonButton onEmail={brief.onEmail} />
-                ) : (
-                  <ContactButton cwid={candidate.cwid} />
-                )}
-              </div>
-              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                {purposeCfg.showFit ? (
-                  <span
-                    className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${TIER_CLASS_REVISED[tier]}`}
-                  >
-                    {TIER_LABEL[tier]}
-                  </span>
-                ) : null}
-                {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
-                <ResearcherTypePill measures={candidate.measures} />
-                {titleLine ? (
-                  <span className="text-muted-foreground text-sm">{titleLine}</span>
-                ) : null}
-              </div>
-            </div>
-            {/* -mr cancels the card's extra right inset (border + p-5) plus the narrower ↑ glyph;
-                measured on staging against the row's px-2. */}
-            <span className="flex shrink-0 items-center gap-2.5 lg:-mr-[19px]">
-              <span className="hidden lg:contents">
-                <ConceptGrid candidate={candidate} concepts={concepts} />
-              </span>
-              <button
-                type="button"
-                onClick={onCollapse}
-                aria-label={`Collapse ${name}`}
-                className="text-muted-foreground hover:text-foreground shrink-0 text-xs leading-none"
-              >
-                ↑
-              </button>
-            </span>
-          </div>
-        ) : (
         <div className="flex flex-wrap items-baseline gap-x-2">
           {/* `profilePath`, not a hand-built path — the export builds its URL column from
               the same helper, so the link and the export cannot drift apart. */}
@@ -7371,15 +6829,15 @@ function ResearcherRow({
           >
             {name}
           </a>
-          {titleLine ? (
-            <span className="text-muted-foreground text-sm">{titleLine}</span>
+          {candidate.title ? (
+            <span className="text-muted-foreground text-sm">{candidate.title}</span>
           ) : null}
           {/* The tier, and ONLY the tier. The mockup also draws a `.meter` bar whose width is
               fusedScore/topScore — that is the raw score rendered as a length, and the contract
               keeps that number out of the DOM. */}
           {purposeCfg.showFit ? (
             <span
-              className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${(revised ? TIER_CLASS_REVISED : TIER_CLASS)[tier]}`}
+              className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${TIER_CLASS[tier]}`}
             >
               {TIER_LABEL[tier]}
             </span>
@@ -7398,14 +6856,7 @@ function ResearcherRow({
               control on a card whose visible content is a single character, and "button" is not a
               thing an officer with 100 rows open can act on. */}
           {onCollapse ? (
-            // Revised + opened from Compact: the marks stay under their column heads. -mr cancels
-            // the card's extra right inset (border + p-5) plus the narrower ↑ glyph; measured on staging against the row's px-2.
             <span className="ml-auto flex items-center gap-2.5 lg:-mr-[19px]">
-              {revised ? (
-                <span className="hidden lg:contents">
-                  <ConceptGrid candidate={candidate} concepts={concepts} />
-                </span>
-              ) : null}
               <button
                 type="button"
                 onClick={onCollapse}
@@ -7417,18 +6868,11 @@ function ResearcherRow({
             </span>
           ) : null}
         </div>
-        )}
-        {candidate.department && !revised ? (
+        {candidate.department ? (
           <div className="text-muted-foreground text-sm">{candidate.department}</div>
         ) : null}
         {brief ? <BriefPanel name={name} brief={brief} /> : null}
-        {revised ? (
-          <span className={onCollapse ? "lg:hidden" : undefined}>
-            <ConceptMarkList candidate={candidate} concepts={concepts} />
-          </span>
-        ) : (
-          <CoverageStrip coverage={coverage} />
-        )}
+        <CoverageStrip coverage={coverage} />
         {/* The matched-concept CHIPS used to live here. Deleted: every concept they named is now
             named by something that also says something — the strip (with its weight), the block
             captions (with their evidence), and the coverage line (with the gaps). A row of pills
@@ -7455,10 +6899,7 @@ function ResearcherRow({
         {/* Gaps at the foot of the card (mockup): the sponsor asks this scholar answers with
             nothing. A single muted line, not a per-concept row — it is the last thing read, and it
             is context for the evidence above it, not a headline. */}
-        {revised && brief?.records && brief.state.kind !== "drafting" ? (
-          <ScholarsRecords records={brief.records} concepts={concepts} profileSlug={candidate.profileSlug} />
-        ) : null}
-        {gaps.length > 0 && !revised ? (
+        {gaps.length > 0 ? (
           <div
             data-slot="matcha-gaps"
             className="border-border mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t pt-2.5"
