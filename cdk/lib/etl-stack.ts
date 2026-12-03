@@ -1176,10 +1176,10 @@ export class EtlStack extends Stack {
       // rows point at one person (source authorship_byline), only when this is exactly
       // "on". WCM and Cornell Ithaca people alike. A lead for a librarian to check:
       // never strong on its own, never bulk-confirmed, never auto-confirmed. Off, the
-      // source reads empty and the delete pass removes its rows. On in staging; off in
-      // prod until the staging queue has been reviewed.
+      // source reads empty and the delete pass removes its rows. On in both envs since
+      // 2026-12-03, after the staging run and a review of the staging queue.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
-      ORCID_AUTHORSHIP_BYLINE: env === "prod" ? "off" : "on",
+      ORCID_AUTHORSHIP_BYLINE: "on",
       // Research security dashboard — etl:research-security copies reciterdb's
       // watch-list screen (sensitive, per-person) into research_security_* only
       // when this is exactly "on"; otherwise the step reads and writes nothing.
