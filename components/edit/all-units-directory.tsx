@@ -41,16 +41,18 @@ import Link from "next/link";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import type { UnitDirectoryEntry, UnitPageKind } from "@/lib/edit/manageable-units";
+import type { UnitDirectoryEntry } from "@/lib/edit/manageable-units";
+import { unitSectionKind, type UnitSectionKind } from "@/lib/edit/unit-kind-filter";
 import { cn } from "@/lib/utils";
 import { Caret } from "@/components/ui/caret";
 
 type SortKey = "name" | "scholars";
 type Gap = "any" | "desc" | "lead" | "both";
 
-const KIND_ORDER: ReadonlyArray<{ kind: UnitPageKind; title: string }> = [
+const KIND_ORDER: ReadonlyArray<{ kind: UnitSectionKind; title: string }> = [
   { kind: "department", title: "Departments" },
   { kind: "division", title: "Divisions" },
+  { kind: "program", title: "Educational programs" },
   { kind: "center", title: "Centers" },
   { kind: "core", title: "Cores" },
 ];
@@ -195,10 +197,10 @@ export function AllUnitsDirectory({
   }, [units, query, filters.types, filters.sources]);
 
   const gapped = base.filter(GAP_TEST[filters.gap]);
-  const list = gapped.filter((u) => !filters.kinds.size || filters.kinds.has(u.kind));
+  const list = gapped.filter((u) => !filters.kinds.size || filters.kinds.has(unitSectionKind(u)));
 
   const sections = KIND_ORDER.map(({ kind, title }) => {
-    const rows = list.filter((u) => u.kind === kind);
+    const rows = list.filter((u) => unitSectionKind(u) === kind);
     rows.sort(
       sort === "scholars"
         ? (a, b) => b.scholarCount - a.scholarCount || a.officialName.localeCompare(b.officialName)
@@ -226,7 +228,7 @@ export function AllUnitsDirectory({
       GAPS.map((g) => [g.key, base.filter(GAP_TEST[g.key]).length]),
     ) as Record<Gap, number>,
     kindCounts: Object.fromEntries(
-      KIND_ORDER.map((k) => [k.kind, gapped.filter((u) => u.kind === k.kind).length]),
+      KIND_ORDER.map((k) => [k.kind, gapped.filter((u) => unitSectionKind(u) === k.kind).length]),
     ),
     typeOptions: orderedOptions(
       units.map((u) => unitTypeLabel(u)).filter((t): t is string => !!t),
@@ -357,7 +359,7 @@ export function AllUnitsDirectory({
                       .filter(Boolean)
                       .join(" · ");
                     return (
-                      <tbody key={kind} data-testid={`all-units-group-${title.toLowerCase()}`}>
+                      <tbody key={kind} data-testid={`all-units-group-${title.toLowerCase().replace(/ /g, "-")}`}>
                         <tr>
                           <th
                             scope="colgroup"

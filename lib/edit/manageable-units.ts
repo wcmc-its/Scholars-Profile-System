@@ -23,6 +23,7 @@
  * so the unit tests can load it with a fake client — matching the convention in
  * `administrators.ts` / `impersonation-display.ts`.
  */
+import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { countActiveCenterMembersByCode } from "@/lib/api/center-member-count";
 import { EXTERNAL_LEADERS } from "@/lib/external-leaders";
@@ -58,6 +59,8 @@ export type ManageableUnit = {
   role: ManageableUnitRole;
   /** The unit's editor route, e.g. `/edit/division/N1234`. */
   href: string;
+  /** An educational program or one of its programs (`unitKindLabel`). */
+  educational?: boolean;
 };
 
 /** The actor's directly-granted units, grouped by kind (each group name-sorted). */
@@ -112,8 +115,13 @@ const KIND_LABEL: Record<ManageableUnitKind, string> = {
   institution: "Institution",
 };
 
-/** Display label for a unit kind ("Department" | "Division" | "Center"). */
-export function unitKindLabel(kind: ManageableUnitKind): string {
+/** Display label for a unit kind ("Department" | "Division" | "Center").
+ *  `educational`: a student program unit (lib/non-academic-units.ts) is an
+ *  educational program, not an academic department, and its sub-units are
+ *  programs, not divisions. */
+export function unitKindLabel(kind: ManageableUnitKind, educational = false): string {
+  if (educational && kind === "department") return "Educational program";
+  if (educational && kind === "division") return "Program";
   return KIND_LABEL[kind];
 }
 
@@ -188,7 +196,7 @@ export async function loadManageableUnits(
     codes.division.length
       ? db.division.findMany({
           where: { code: { in: codes.division } },
-          select: { code: true, name: true },
+          select: { code: true, name: true, department: { select: { name: true } } },
         })
       : Promise.resolve([]),
     codes.center.length
@@ -222,6 +230,12 @@ export async function loadManageableUnits(
     core: [],
     institution: [],
   };
+  const educational = new Set([
+    ...deptRows.filter((r) => STUDENT_PROGRAM_DEPT_NAMES.has(r.name)).map((r) => `department:${r.code}`),
+    ...divRows
+      .filter((r) => STUDENT_PROGRAM_DEPT_NAMES.has(r.department?.name ?? ""))
+      .map((r) => `division:${r.code}`),
+  ]);
   for (const u of best.values()) {
     const name = names[u.kind].get(u.code);
     if (name === undefined) continue; // grant points at a unit that no longer exists — skip
@@ -231,6 +245,7 @@ export async function loadManageableUnits(
       name,
       role: u.role,
       href: unitEditHref(u.kind, u.code),
+      ...(educational.has(`${u.kind}:${u.code}`) ? { educational: true } : {}),
     });
   }
   groups.department.sort(byName);
@@ -312,6 +327,8 @@ export type UnitDirectoryEntry = {
   description: string | null;
   slug: string;
   kindLabel: string;
+  /** An educational program or one of its programs: listed in its own section. */
+  educational?: boolean;
   /** Department-only browse bucket (clinical|basic|mixed|administrative); null otherwise. */
   category: string | null;
   /** Center-only presentation kind; null for departments + divisions. */
@@ -559,7 +576,8 @@ export async function loadAllUnitsDirectory(
         compactName: compactUnitName(r),
         description: r.description,
         slug: r.slug,
-        kindLabel: unitKindLabel("department"),
+        kindLabel: unitKindLabel("department", STUDENT_PROGRAM_DEPT_NAMES.has(r.name)),
+        educational: STUDENT_PROGRAM_DEPT_NAMES.has(r.name),
         category: r.category,
         centerType: null,
         leaderCwid: deptChair.get(r.code)?.cwid ?? null,
@@ -585,7 +603,11 @@ export async function loadAllUnitsDirectory(
         compactName: compactUnitName({ name: r.name }),
         description: r.description,
         slug: r.slug,
-        kindLabel: unitKindLabel("division"),
+        kindLabel: unitKindLabel(
+          "division",
+          STUDENT_PROGRAM_DEPT_NAMES.has(r.department?.name ?? ""),
+        ),
+        educational: STUDENT_PROGRAM_DEPT_NAMES.has(r.department?.name ?? ""),
         category: null,
         centerType: null,
         leaderCwid: divChief.get(r.code)?.cwid ?? null,

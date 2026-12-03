@@ -277,7 +277,7 @@ export function UnitBasicsSection({
         title="Basics"
         description={
           studentProgram
-            ? "Used in the console only. A student program unit has no public page."
+            ? "Used in the console only. An educational program has no public page."
             : `Shown on the ${kind}’s public page, in search and on browse.`
         }
       />
@@ -365,6 +365,7 @@ export function UnitBasicsSection({
           )}
         </div>
 
+        {!studentProgram && (
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex items-baseline justify-between gap-3">
             <label htmlFor="basics-slug" className="text-[13.5px] font-medium">
@@ -409,6 +410,7 @@ export function UnitBasicsSection({
             <FieldNote>Only a superuser can change the profile URL.</FieldNote>
           )}
         </div>
+        )}
 
         {isCenter && (
           <div className="flex min-w-0 flex-col gap-1.5">

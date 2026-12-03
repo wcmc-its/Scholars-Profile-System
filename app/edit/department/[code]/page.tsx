@@ -29,6 +29,7 @@ import { loadUnitEditContext } from "@/lib/api/unit-edit-context";
 import { loadUnitLeadershipRoles } from "@/lib/api/unit-leadership-roles";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
+import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { logEditDenial } from "@/lib/edit/authz";
 import { loadConsoleTabs } from "@/lib/edit/console-tabs.server";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
@@ -36,10 +37,15 @@ import { stripObserverView } from "@/lib/auth/observer-view";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Edit department",
-  robots: { index: false, follow: false },
-};
+/** An educational program (lib/non-academic-units.ts) is not a department. */
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const row = await db.read.department.findUnique({ where: { code }, select: { name: true } });
+  return {
+    title: STUDENT_PROGRAM_DEPT_NAMES.has(row?.name ?? "") ? "Edit educational program" : "Edit department",
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function EditDepartmentPage({
   params,

@@ -80,6 +80,10 @@ describe("unitEditHref / unitKindLabel", () => {
     expect(unitKindLabel("department")).toBe("Department");
     expect(unitKindLabel("division")).toBe("Division");
     expect(unitKindLabel("center")).toBe("Center");
+    // An educational program is not a department, nor its programs divisions.
+    expect(unitKindLabel("department", true)).toBe("Educational program");
+    expect(unitKindLabel("division", true)).toBe("Program");
+    expect(unitKindLabel("center", true)).toBe("Center");
     expect(unitKindLabel("core")).toBe("Core");
   });
 });
