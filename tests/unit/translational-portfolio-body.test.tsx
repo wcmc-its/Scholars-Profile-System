@@ -108,13 +108,15 @@ async function page(searchParams: AdminReportProps["searchParams"] = SP) {
   const out = await renderTranslationalPortfolioReport({ n: "26", session: SESSION, searchParams, basePath: BASE });
   return render(<>{out.main}</>);
 }
-/** The header's subtitle (the scope line and About) above the body. */
+/** The header's slots (the definition, About, the download) above the body. */
 async function pageWithHeader(searchParams: AdminReportProps["searchParams"] = SP) {
   const out = await renderTranslationalPortfolioReport({ n: "26", session: SESSION, searchParams, basePath: BASE });
   return render(
     <>
-      {out.subtitle}
-      {out.main}
+      <div data-testid="subtitle">{out.subtitle}</div>
+      <div data-testid="about">{out.about}</div>
+      <div data-testid="aside">{out.aside}</div>
+      <div data-testid="main">{out.main}</div>
     </>,
   );
 }
@@ -840,10 +842,23 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
         ? "All of WCM · full-time faculty · published 2020 · all research areas"
         : "All of WCM · full-time faculty · published 2020 or later · all research areas",
     );
-    const about = within(container).getByTestId("portfolio-about");
-    expect(about.tagName).toBe("DETAILS");
-    expect(about.hasAttribute("open")).toBe(false);
-    for (const term of ["What it shows", "Stage definitions", "Stages", "Clinical trials", "Grants", "Counting", "Research areas"]) {
+    // The header's definition is one static sentence: no filter, no year.
+    const subtitle = within(container).getByTestId("subtitle");
+    expect(subtitle.textContent).toBe(
+      "Where publications, clinical trials and grants sit between basic research and population health, and who does the work.",
+    );
+    // The filters are in the body, directly above the headline numbers; the download is the header's.
+    const main = within(container).getByTestId("main");
+    const line = within(main).getByTestId("portfolio-scope-line");
+    const tilesEl = within(main).getByTestId("portfolio-tiles");
+    expect(line.nextElementSibling).toBe(tilesEl);
+    expect(within(main).queryByTestId("portfolio-download")).toBeNull();
+    expect(within(within(container).getByTestId("aside")).getByTestId("portfolio-download")).toBeTruthy();
+    // Every definition is in the header's About drawer (`about`), not a disclosure in the page.
+    const about = within(within(container).getByTestId("about")).getByTestId("portfolio-about");
+    expect(about.tagName).toBe("DL");
+    expect(main.querySelector("details#about")).toBeNull();
+    for (const term of ["Scholar list", "Stage definitions", "Stages", "Clinical trials", "Grants", "Counting", "Research areas", "Units"]) {
       expect([...about.querySelectorAll("dt")].map((d) => d.textContent)).toContain(term);
     }
     expect(about.textContent).toContain("T0 Basic research: Lab work using cells, molecules or animal models.");
@@ -929,7 +944,8 @@ describe("report 26's page states (spec M)", () => {
     const out = await renderTranslationalPortfolioReport({ n: "26", session: SESSION, searchParams, basePath: BASE });
     return render(
       <>
-        <div data-testid="h">{out.heading}</div>
+        <h1 data-testid="t">{out.heading?.title}</h1>
+        <div data-testid="h">{out.heading?.below}</div>
         <div data-testid="r">{out.related}</div>
         {out.main}
       </>,
@@ -945,8 +961,10 @@ describe("report 26's page states (spec M)", () => {
     h.access.mockResolvedValue(new Set(["lead001"]));
     const c = await heading(SP);
     const head = within(c).getByTestId("portfolio-unit-heading");
-    expect(head.querySelector("h1")!.textContent).toBe("Department of Examples");
-    expect(head.textContent).toContain("Translational portfolio · Report 26");
+    // The name alone is the title: the header renders the h1 and the eyebrow naming the report.
+    expect(within(c).getByTestId("t").textContent).toBe("Department of Examples");
+    expect(head.querySelector("h1")).toBeNull();
+    expect(head.textContent).not.toContain("Report 26");
     expect(within(head).getByTestId("portfolio-unit-meta").textContent).toBe("Department · 38 scholars with 3 or more staged publications");
     const lead = within(head).getByTestId("portfolio-unit-leader");
     expect(lead.textContent).toContain("Chair");
@@ -993,11 +1011,18 @@ describe("report 26's page states (spec M)", () => {
     });
     const c = await heading({ area: "area_a", from: "2020", to: "2021" });
     const head = within(c).getByTestId("portfolio-area-heading");
-    expect(head.querySelector("h1")!.textContent).toBe("Example area");
+    expect(within(c).getByTestId("t").textContent).toBe("Example area");
+    expect(head.querySelector("h1")).toBeNull();
     expect(within(head).getByTestId("portfolio-area-meta").textContent).toBe(
       "Research area · 25 publications · 4 scholars with 3 or more staged publications · assigned by ReCiterAI",
     );
-    const chip = within(head).getByRole("link", { name: /Other area/ });
+    // The overlap chips are a card at the bottom of the main column, not in the header.
+    expect(within(head).queryByTestId("portfolio-area-overlap")).toBeNull();
+    const overlap = within(c).getByTestId("portfolio-area-overlap");
+    expect(overlap.tagName).toBe("SECTION");
+    expect(overlap.parentElement!.lastElementChild).toBe(overlap);
+    expect(overlap.textContent).toContain("Publications here are often also in");
+    const chip = within(overlap).getByRole("link", { name: /Other area/ });
     expect(chip.textContent).toBe("Other area 61%");
     expect(chip.getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&from=2020&to=2021&area=area_b`);
     expect(within(c).getByTestId("portfolio-breadcrumb").textContent).toContain("All of WCM›Research areas›Example area");
