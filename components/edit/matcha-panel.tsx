@@ -200,6 +200,8 @@ import {
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
 import { RequestStrip } from "@/components/edit/matcha/request-strip";
 import { ResultsRail } from "@/components/edit/matcha/results-rail";
+import { ResultsToolbar } from "@/components/edit/matcha/results-toolbar";
+import { SelectionBar } from "@/components/edit/matcha/selection-bar";
 import { requestExcerpt } from "@/lib/edit/matcha-excerpt";
 import { readOverviewStream } from "@/lib/edit/overview-stream";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
@@ -3442,6 +3444,150 @@ export function MatchaPanel({
     </Button>
   );
 
+  /** The dialogs the output actions open (individual email, BCC email, the report prompt). One
+   *  block, rendered beside whichever toolbar is on the page. */
+  const outputDialogs = (
+    <>
+                    {targetedPeople && submissionId ? (
+                      <TargetedEmailDialog
+                        submissionId={submissionId}
+                        people={targetedPeople}
+                        focus={contactFocus}
+                        requester={effectiveRequester ?? null}
+                        loadContacts={() => fetchContacts(targetedPeople.map((p) => p.cwid))}
+                        draftPitch={draftPitch}
+                        draftLines={draftLines}
+                        onClose={() => setTargetedPeople(null)}
+                      />
+                    ) : null}
+                    {emailDialog ? (
+                      <EmailSelectedDialog
+                        state={emailDialog}
+                        onChange={setEmailDialog}
+                        onClose={() => setEmailDialog(null)}
+                      />
+                    ) : null}
+                    {reportPrompt ? (
+                      <Dialog
+                        open
+                        onOpenChange={(open) => {
+                          if (!open) setReportPrompt(null);
+                        }}
+                      >
+                        <DialogContent data-slot="matcha-report-prompt">
+                          <DialogHeader>
+                            <DialogTitle className="leading-snug">
+                              {reportPromptTitle(reportPrompt)}
+                            </DialogTitle>
+                            <DialogDescription>
+                              {reportPrompt.outdated === 0
+                                ? 'Their sections will show records only (funding, appointments, key papers), with no "Why this PI" or discussion topics.'
+                                : reportPrompt.outdated === reportPrompt.missing.length
+                                  ? "Their sections will print without a partnership angle. Redrafting adds one and keeps your edits."
+                                  : 'Researchers with no brief show records only, with no "Why this PI" or discussion topics; older briefs print without a partnership angle.'}
+                            </DialogDescription>
+                          </DialogHeader>
+                          {!briefCanEdit ? (
+                            <p className="text-sm">Ask a Scholars admin to draft them.</p>
+                          ) : null}
+                          {reportPrompt.phase === "drafting" ? (
+                            <p className="text-sm" role="status">
+                              Drafting{" "}
+                              {Math.min(reportSettled.length + 1, reportPrompt.missing.length)} of{" "}
+                              {reportPrompt.missing.length}…
+                            </p>
+                          ) : null}
+                          {reportPrompt.phase === "done" && !reportPrompt.blocked ? (
+                            <p className="text-sm" role="status">
+                              The report opened in a new tab.
+                            </p>
+                          ) : null}
+                          {reportFailed.length > 0 && reportPrompt.phase !== "ask" ? (
+                            <p className="text-destructive text-sm">
+                              Could not draft: {reportFailed.map(nameOf).join(", ")}. They stay in
+                              the report
+                              {reportFailed.some((c) => briefMap.has(c))
+                                ? " as they were"
+                                : ", records only"}
+                              .
+                            </p>
+                          ) : null}
+                          <DialogFooter>
+                            {reportPrompt.phase === "ask" ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setReportPrompt(null)}
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={openReportAnyway}
+                                >
+                                  {reportPrompt.outdated === 0
+                                    ? "Open report without them"
+                                    : "Open report as is"}
+                                </Button>
+                                {briefCanEdit ? (
+                                  <Button
+                                    type="button"
+                                    variant="apollo"
+                                    size="sm"
+                                    onClick={draftThenReport}
+                                  >
+                                    {reportPrompt.outdated === reportPrompt.missing.length
+                                      ? "Redraft"
+                                      : "Draft"}{" "}
+                                    {reportPrompt.missing.length} brief
+                                    {reportPrompt.missing.length === 1 ? "" : "s"}, then open report
+                                  </Button>
+                                ) : null}
+                              </>
+                            ) : reportPrompt.phase === "done" ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setReportPrompt(null)}
+                                >
+                                  Close
+                                </Button>
+                                {reportPrompt.blocked && submissionId ? (
+                                  <Button asChild variant="apollo" size="sm">
+                                    <a
+                                      href={reportHref(submissionId, reportPrompt.cwids)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() => setReportPrompt(null)}
+                                    >
+                                      Open report
+                                    </a>
+                                  </Button>
+                                ) : null}
+                              </>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setReportPrompt(null)}
+                              >
+                                Cancel
+                              </Button>
+                            )}
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+                    ) : null}
+    </>
+  );
+
   /** Revised results: the page's one primary button. Ticked rows win, else the top of the view. */
   const draftBriefsButton =
     briefsOn && briefCanEdit && ranked.length > 0 ? (
@@ -4524,6 +4670,89 @@ export function MatchaPanel({
               )}
 
               <main className="min-w-0 flex-1">
+                {revised ? (
+                  <>
+                    <ResultsToolbar
+                      summary={peopleSummary(eligibleRows.length, rankedRows.length, fullTimeOnly)}
+                      chips={shownChips}
+                      sort={sort}
+                      onSort={setSort}
+                      fitLabel={purposeCfg.showFit ? "Fit" : "Rank"}
+                      exports={
+                        purposeCfg.outputs
+                          ? [
+                              ...(filtered.length > 0
+                                ? [
+                                    {
+                                      key: "xlsx",
+                                      label: `All ${filtered.length} shown (.xlsx)`,
+                                      onSelect: exportFiltered,
+                                    },
+                                  ]
+                                : []),
+                              ...(briefsOn && purposeCfg.angle && sheetRows.length > 0
+                                ? [
+                                    {
+                                      key: "sheet",
+                                      label: `Compact sheet (${sheetRows.length})`,
+                                      onSelect: () => void exportSheet(),
+                                    },
+                                  ]
+                                : []),
+                            ]
+                          : null
+                      }
+                      exportPending={exportState === "pending"}
+                      exportError={exportState === "error"}
+                      briefs={
+                        briefsOn
+                          ? {
+                              drafted: briefMap.size,
+                              draftedInTop: eligibleRows
+                                .slice(0, BRIEF_TOP_N)
+                                .filter(({ c }) => briefMap.has(c.cwid)).length,
+                              topN: BRIEF_TOP_N,
+                              drafting: briefDrafting.size,
+                              failed: briefFailedCount,
+                              tip: briefsSavedAt
+                                ? `Drafted ${formatBriefDate(briefsSavedAt, true)}.${
+                                    briefsStale
+                                      ? " That is before these results, so records may have changed."
+                                      : ""
+                                  }`
+                                : null,
+                              stale: briefsStale,
+                            }
+                          : null
+                      }
+                      draftButton={draftBriefsButton}
+                    />
+                    <SelectionBar
+                      count={shortlistRows.length}
+                      {...(contactOn && purposeCfg.outputs
+                        ? {
+                            email: {
+                              // Over the policy cap the server refuses; so does the page.
+                              refusal:
+                                shortlistRows.length > CONTACT_MAX
+                                  ? `Email addresses are available for ${CONTACT_MAX} or fewer people. Untick some rows.`
+                                  : null,
+                              bccPending: emailDialog?.kind === "loading",
+                              individuallyOpen: targetedPeople != null,
+                              onBcc: () => void openEmailDialog(),
+                              onIndividually: openTargetedDialog,
+                            },
+                          }
+                        : {})}
+                      {...(briefsOn && purposeCfg.outputs ? { onReport: openReport } : {})}
+                      {...(purposeCfg.outputs ? { onExport: exportShortlist } : {})}
+                      exportPending={exportState === "pending"}
+                      onClear={() => setShortlist(new Set())}
+                    />
+                    {outputDialogs}
+                  </>
+                ) : (
+                  <>
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   {/* Grant path — the artboard's 15px/600 header; the email path keeps 16px. */}
                   <h2 className={grantPath ? "text-[15px] font-semibold" : "text-base font-semibold"}>
@@ -4730,7 +4959,6 @@ export function MatchaPanel({
                         ) : null}
                       </div>
                     ) : null}
-                    {revised ? draftBriefsButton : null}
                     {purposeCfg.outputs ? (
                     <Button
                       type="button"
@@ -4834,143 +5062,7 @@ export function MatchaPanel({
                         </Button>
                       )
                     ) : null}
-                    {targetedPeople && submissionId ? (
-                      <TargetedEmailDialog
-                        submissionId={submissionId}
-                        people={targetedPeople}
-                        focus={contactFocus}
-                        requester={effectiveRequester ?? null}
-                        loadContacts={() => fetchContacts(targetedPeople.map((p) => p.cwid))}
-                        draftPitch={draftPitch}
-                        draftLines={draftLines}
-                        onClose={() => setTargetedPeople(null)}
-                      />
-                    ) : null}
-                    {emailDialog ? (
-                      <EmailSelectedDialog
-                        state={emailDialog}
-                        onChange={setEmailDialog}
-                        onClose={() => setEmailDialog(null)}
-                      />
-                    ) : null}
-                    {reportPrompt ? (
-                      <Dialog
-                        open
-                        onOpenChange={(open) => {
-                          if (!open) setReportPrompt(null);
-                        }}
-                      >
-                        <DialogContent data-slot="matcha-report-prompt">
-                          <DialogHeader>
-                            <DialogTitle className="leading-snug">
-                              {reportPromptTitle(reportPrompt)}
-                            </DialogTitle>
-                            <DialogDescription>
-                              {reportPrompt.outdated === 0
-                                ? 'Their sections will show records only (funding, appointments, key papers), with no "Why this PI" or discussion topics.'
-                                : reportPrompt.outdated === reportPrompt.missing.length
-                                  ? "Their sections will print without a partnership angle. Redrafting adds one and keeps your edits."
-                                  : 'Researchers with no brief show records only, with no "Why this PI" or discussion topics; older briefs print without a partnership angle.'}
-                            </DialogDescription>
-                          </DialogHeader>
-                          {!briefCanEdit ? (
-                            <p className="text-sm">Ask a Scholars admin to draft them.</p>
-                          ) : null}
-                          {reportPrompt.phase === "drafting" ? (
-                            <p className="text-sm" role="status">
-                              Drafting{" "}
-                              {Math.min(reportSettled.length + 1, reportPrompt.missing.length)} of{" "}
-                              {reportPrompt.missing.length}…
-                            </p>
-                          ) : null}
-                          {reportPrompt.phase === "done" && !reportPrompt.blocked ? (
-                            <p className="text-sm" role="status">
-                              The report opened in a new tab.
-                            </p>
-                          ) : null}
-                          {reportFailed.length > 0 && reportPrompt.phase !== "ask" ? (
-                            <p className="text-destructive text-sm">
-                              Could not draft: {reportFailed.map(nameOf).join(", ")}. They stay in
-                              the report
-                              {reportFailed.some((c) => briefMap.has(c))
-                                ? " as they were"
-                                : ", records only"}
-                              .
-                            </p>
-                          ) : null}
-                          <DialogFooter>
-                            {reportPrompt.phase === "ask" ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setReportPrompt(null)}
-                                >
-                                  Cancel
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={openReportAnyway}
-                                >
-                                  {reportPrompt.outdated === 0
-                                    ? "Open report without them"
-                                    : "Open report as is"}
-                                </Button>
-                                {briefCanEdit ? (
-                                  <Button
-                                    type="button"
-                                    variant="apollo"
-                                    size="sm"
-                                    onClick={draftThenReport}
-                                  >
-                                    {reportPrompt.outdated === reportPrompt.missing.length
-                                      ? "Redraft"
-                                      : "Draft"}{" "}
-                                    {reportPrompt.missing.length} brief
-                                    {reportPrompt.missing.length === 1 ? "" : "s"}, then open report
-                                  </Button>
-                                ) : null}
-                              </>
-                            ) : reportPrompt.phase === "done" ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setReportPrompt(null)}
-                                >
-                                  Close
-                                </Button>
-                                {reportPrompt.blocked && submissionId ? (
-                                  <Button asChild variant="apollo" size="sm">
-                                    <a
-                                      href={reportHref(submissionId, reportPrompt.cwids)}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={() => setReportPrompt(null)}
-                                    >
-                                      Open report
-                                    </a>
-                                  </Button>
-                                ) : null}
-                              </>
-                            ) : (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setReportPrompt(null)}
-                              >
-                                Cancel
-                              </Button>
-                            )}
-                          </DialogFooter>
-                        </DialogContent>
-                      </Dialog>
-                    ) : null}
+                    {outputDialogs}
                   </div>
                 </div>
 
@@ -5034,6 +5126,9 @@ export function MatchaPanel({
                     </Button>
                   </div>
                 ) : null}
+
+                  </>
+                )}
 
                 {visible.length === 0 && ineligibleRows.length === 0 ? (
                   /* Genuinely empty — the facets matched nobody and the gate hid nobody. The
