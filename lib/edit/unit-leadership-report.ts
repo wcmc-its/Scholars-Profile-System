@@ -9,7 +9,9 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import {
   LEADERSHIP_FUNCTIONS,
+  LEADERSHIP_FUNCTION_LABELS,
   LEADERSHIP_SITES,
+  LEADERSHIP_SITE_LABELS,
   isFullTimeFaculty,
   leadershipTierRank,
   parseFunctions,
@@ -48,6 +50,37 @@ export function parseViceChairReportParams(
         ? (site as ViceChairReportParams["site"])
         : "all",
   };
+}
+
+/** The report's URL under these params; `all` and an empty search are left out. */
+export function viceChairReportHref(basePath: string, p: ViceChairReportParams): string {
+  const q = new URLSearchParams();
+  if (p.q !== "") q.set("q", p.q);
+  if (p.area !== "all") q.set("area", p.area);
+  if (p.dept !== "all") q.set("dept", p.dept);
+  if (p.site !== "all") q.set("site", p.site);
+  const qs = q.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
+/**
+ * The filter chips, as report 26's: one per filter that narrows, each
+ * removable to the report with only that filter cleared. Nothing is set by
+ * default, so no chip is ever grey.
+ */
+export function viceChairScopeItems(
+  p: ViceChairReportParams,
+  departmentName: (code: string) => string,
+  basePath: string,
+): { group: string; value: string; removeHref: string }[] {
+  const out: { group: string; value: string; removeHref: string }[] = [];
+  const add = (group: string, value: string, over: Partial<ViceChairReportParams>) =>
+    out.push({ group, value, removeHref: viceChairReportHref(basePath, { ...p, ...over }) });
+  if (p.q !== "") add("Search", p.q, { q: "" });
+  if (p.area !== "all") add("Area", p.area === "general" ? "No area named" : LEADERSHIP_FUNCTION_LABELS[p.area], { area: "all" });
+  if (p.dept !== "all") add("Department", departmentName(p.dept), { dept: "all" });
+  if (p.site !== "all") add("Hospital site", p.site === "any" ? "Any hospital site" : LEADERSHIP_SITE_LABELS[p.site], { site: "all" });
+  return out;
 }
 
 export type ViceChairReportRow = {

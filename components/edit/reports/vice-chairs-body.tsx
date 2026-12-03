@@ -6,6 +6,7 @@
  */
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportLayout,
@@ -16,7 +17,11 @@ import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { db } from "@/lib/db";
 import type { ReportRender, SuperuserReportProps } from "@/lib/edit/report-registry";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
-import { loadViceChairReport, parseViceChairReportParams } from "@/lib/edit/unit-leadership-report";
+import {
+  loadViceChairReport,
+  parseViceChairReportParams,
+  viceChairScopeItems,
+} from "@/lib/edit/unit-leadership-report";
 import {
   LEADERSHIP_FUNCTIONS,
   LEADERSHIP_FUNCTION_LABELS,
@@ -53,6 +58,7 @@ export async function renderViceChairsReport({
   const areaSummary =
     p.area === "all" ? "Any area" : p.area === "general" ? "No area named" : LEADERSHIP_FUNCTION_LABELS[p.area];
   const deptSummary = r.departments.find((d) => d.code === p.dept)?.name ?? "All departments";
+  const chips = viceChairScopeItems(p, (c) => r.departments.find((d) => d.code === c)?.name ?? c, basePath);
   const siteSummary =
     p.site === "all" ? "Any" : p.site === "any" ? "Any hospital site" : LEADERSHIP_SITE_LABELS[p.site];
 
@@ -112,6 +118,11 @@ export async function renderViceChairsReport({
     main: (
       <ReportLayout rail={rail}>
         <ReportCard>
+          {chips.length > 0 && (
+            <div className="mb-5">
+              <FilterChips chips={chips} testId="vice-chair-chips" />
+            </div>
+          )}
           <ReportStats
             stats={[
               { value: r.total.toLocaleString("en-US"), label: "roles" },

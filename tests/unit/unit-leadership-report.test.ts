@@ -9,7 +9,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { loadViceChairReport, parseViceChairReportParams } from "@/lib/edit/unit-leadership-report";
+import {
+  loadViceChairReport,
+  parseViceChairReportParams,
+  viceChairScopeItems,
+} from "@/lib/edit/unit-leadership-report";
 
 const holder = (name: string, over: Record<string, unknown> = {}) => ({
   preferredName: name,
@@ -67,5 +71,40 @@ describe("loadViceChairReport", () => {
     [{ area: "nonsense", site: "nowhere" }, ["3", "2", "4", "1", "6"]],
   ])("filters %j", async (sp, ids) => {
     expect((await run(sp as Record<string, string>)).rows.map((x) => x.id)).toEqual(ids);
+  });
+});
+
+describe("viceChairScopeItems (filter chips)", () => {
+  const BASE = "/edit/reports/vice-chairs";
+  const names = (c: string) => ({ N1: "Medicine", N2: "Anesthesiology" })[c] ?? c;
+  const chips = (sp: Record<string, string>) => viceChairScopeItems(parseViceChairReportParams(sp), names, BASE);
+  const params = (href: string) => Object.fromEntries(new URLSearchParams(href.split("?")[1] ?? ""));
+
+  it("shows no chip when nothing narrows the list", () => {
+    expect(chips({})).toEqual([]);
+    expect(chips({ area: "all", dept: "all", site: "all", q: " " })).toEqual([]);
+  });
+
+  it("names each filter, and each chip's link clears only that filter", () => {
+    const c = chips({ q: "zoe", area: "research", dept: "N1", site: "nyp_queens" });
+    expect(c.map((x) => `${x.group}: ${x.value}`)).toEqual([
+      "Search: zoe",
+      "Area: Research",
+      "Department: Medicine",
+      "Hospital site: NewYork-Presbyterian Queens",
+    ]);
+    expect(c.map((x) => params(x.removeHref))).toEqual([
+      { area: "research", dept: "N1", site: "nyp_queens" },
+      { q: "zoe", dept: "N1", site: "nyp_queens" },
+      { q: "zoe", area: "research", site: "nyp_queens" },
+      { q: "zoe", area: "research", dept: "N1" },
+    ]);
+    // Every chip comes off: none is grey.
+    expect(c.every((x) => x.removeHref !== null)).toBe(true);
+  });
+
+  it("spells out the special values, and the last chip removed is the bare report", () => {
+    expect(chips({ area: "general" })).toEqual([{ group: "Area", value: "No area named", removeHref: BASE }]);
+    expect(chips({ site: "any" })).toEqual([{ group: "Hospital site", value: "Any hospital site", removeHref: BASE }]);
   });
 });

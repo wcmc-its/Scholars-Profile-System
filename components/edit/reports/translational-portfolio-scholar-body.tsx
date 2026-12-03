@@ -33,6 +33,7 @@ import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { RowCitations, type RowChip } from "@/components/edit/reports/downstream-reach-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
+  FilterChips,
   RailSection,
   ReportCard,
   ReportLayout,
@@ -87,6 +88,7 @@ import {
   SCHOLAR_PAGE_SIZE,
   scholarPortfolioPath,
   scholarPortfolioQueryString,
+  scholarPortfolioScopeItems,
   stageCountsOf,
   type AuthorRole,
   type PortfolioScholarHead,
@@ -466,15 +468,8 @@ export async function ScholarPortfolioBody({
             </FiltersSheet>
           </div>
 
-          {/* The scope line and the page's one About (spec K1). */}
+          {/* The page's one About (spec K1). */}
           <div className="-mt-2 flex flex-col">
-            <p className="text-muted-foreground m-0 text-sm" data-testid="scholar-portfolio-scope-line">
-              {[
-                authorship,
-                `published ${yearsLabel}`,
-                p.areas.length === 0 ? "all research areas" : p.areas.map((a) => areaLabel.get(a) ?? a).join(", "),
-              ].join(" · ")}
-            </p>
             <AboutDisclosure
               summary="About this page"
               testId="scholar-portfolio-about"
@@ -500,6 +495,12 @@ export async function ScholarPortfolioBody({
               ]}
             />
           </div>
+
+          {/* The filters, directly above the stage key's counts. */}
+          <FilterChips
+            chips={scholarPortfolioScopeItems(p, (a) => areaLabel.get(a) ?? data.areaLabels[a] ?? a, href)}
+            testId="scholar-portfolio-scope-line"
+          />
 
           {/* The stage key with counts and a strip of every paper (spec K2). */}
           {/* `contents`: the key sticks within the page column, not this section. */}
