@@ -4,15 +4,14 @@
  * Report 27's client half: a Publications row's title, which opens the
  * publication modal (`components/publication/publication-modal.tsx`, the one
  * the public pages use); its author list and its count chips (spec F3); a
- * People row's "Papers cited by" chips (spec G2, the `person-papers` route); the
- * header's scope line (spec F2); and the rail's checkbox groups that can
+ * People row's "Papers cited by" chips (spec G2, the `person-papers` route);
+ * and the rail's checkbox groups that can
  * never be left empty. The body mounts `PublicationModalProvider` around the
  * list. Nothing here reaches `@/lib/db`: a row's citing documents come from
  * the `paper-docs` route, which runs the report's own access checks.
  */
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { ScholarHoverCard, type ScholarCardFooter } from "@/components/edit/scholar-hover-card";
@@ -78,79 +77,6 @@ export function PaperTitle({ pmid, title }: { pmid: string; title: string }) {
 }
 
 const LINK = "text-apollo-slate hover:underline";
-
-/**
- * The scope line (spec F2; report header standard, 2026-12-02): every active
- * filter as a pill, in a wrapping row at the top of the body, above the
- * headline numbers. Never in the header: that holds the report's static
- * definition. Clamped to two rows of pills; "Show all filters" appears only
- * when the row overflows, and expands it. Each item's full values are its
- * `title`. The " · " between pills is for a screen reader and a copy, where
- * the pills would otherwise run together.
- */
-export function ScopeLine({
-  items,
-  testId,
-}: {
-  /** `removeHref`: a filter the rail has no control for, removed by this link. */
-  items: { text: string; title: string; removeHref?: string }[];
-  testId: string;
-}) {
-  const ref = useRef<HTMLUListElement>(null);
-  const [full, setFull] = useState(false);
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || full) return;
-    const measure = () => setOver(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [full, items]);
-  return (
-    <div data-testid={testId}>
-      {items.length === 0 ? (
-        <p className="text-muted-foreground m-0 text-[13px]" data-not-a-count>
-          No filters set
-        </p>
-      ) : (
-        <ul
-          ref={ref}
-          // Two rows of pills (25.5px each) and the gap between them.
-          className={cn("m-0 flex list-none flex-wrap gap-2 p-0", !full && "max-h-[60px] overflow-hidden")}
-          data-not-a-count
-        >
-          {items.map((i, n) => (
-            <li
-              key={n}
-              title={i.title}
-              className="bg-apollo-surface-2 border-apollo-border-strong inline-flex items-center gap-1.5 max-w-full rounded-full border px-2.5 py-0.5 text-[13px] leading-normal"
-            >
-              {n > 0 && <span className="sr-only"> · </span>}
-              <span className="truncate first-letter:uppercase">{i.text}</span>
-              {i.removeHref && (
-                <a
-                  href={i.removeHref}
-                  aria-label={`Remove ${i.text}`}
-                  className="text-muted-foreground hover:text-foreground -mr-1 inline-grid size-4 place-items-center rounded-full"
-                >
-                  <X size={12} aria-hidden />
-                </a>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {(over || full) && (
-        <button type="button" className={cn(LINK, "mt-1 text-[13px]")} aria-expanded={full} onClick={() => setFull(!full)}>
-          {full ? "Show less" : "Show all filters"}
-        </button>
-      )}
-    </div>
-  );
-}
 
 /** A row's authors as text (spec F3): up to three, then "+N", a button that
  *  shows the rest in place. Each name's full form is its `title`. */

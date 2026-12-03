@@ -100,7 +100,6 @@ import {
   PersonChips,
   ReachPersonName,
   RowCitations,
-  ScopeLine,
 } from "@/components/edit/reports/downstream-reach-client";
 import {
   DownstreamReachRail,
@@ -108,7 +107,7 @@ import {
   reachActiveFilters,
   reachScopeItems,
 } from "@/components/edit/reports/downstream-reach-rail";
-import { AboutEntries, ReportCard, ReportDownload, ReportLayout } from "@/components/edit/reports/report-ui";
+import { AboutEntries, FilterChips, ReportCard, ReportDownload, ReportLayout } from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
 import { StageTag } from "@/components/edit/reports/translational-portfolio-body";
@@ -228,8 +227,8 @@ const GROUP_FILL: Record<ReachGroup, string> = {
   none: "bg-apollo-surface-2 border border-apollo-border",
 };
 
-// The scope line and the panel share their words (`downstream-reach-rail.tsx`).
-export { reachScopeItems, type ScopeItem } from "@/components/edit/reports/downstream-reach-rail";
+// The filter chips and the panel share their words (`downstream-reach-rail.tsx`).
+export { reachScopeItems } from "@/components/edit/reports/downstream-reach-rail";
 
 /** The row's most notable citing document (spec C): its kind, then the
  *  registry id, phase and status, or the patent number, journal or issuing
@@ -1068,8 +1067,8 @@ export async function renderDownstreamReachReport({
               {rail}
             </FiltersSheet>
           </div>
-          {/* The scope line (spec F2): the one summary of the filters, which change in the rail. */}
-          <ScopeLine items={scope} testId={`${TEST}-scope-line`} />
+          {/* The filter chips (spec F2, report 26's standard): the filters that narrow, each removable. */}
+          <FilterChips chips={scope} testId={`${TEST}-scope-line`} />
           {/* The headline (spec F2): the first reach group's share, every number a link to its list.
               The baseline, too-young and by-year counts are of other selections than the page's:
               each opens its papers in the side panel, not by rewriting the page's filters. */}

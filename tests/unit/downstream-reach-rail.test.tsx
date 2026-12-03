@@ -127,7 +127,7 @@ function catchSubmit(view: ReturnType<typeof rail>) {
 }
 const scopeLine = (qs: string) =>
   reachScopeItems(params(qs), LABELS, (q) => `${BASE}?${q}`)
-    .map((i) => i.text)
+    .map((i) => `${i.group}: ${i.value}${i.mono ? ` ${i.mono}` : ""}`)
     .join(" · ");
 
 /** The values of a facet's ticked boxes or radios. */
@@ -226,7 +226,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
         papers: "Any author position · 2020 or later · stage T0, T1",
         citations: "All citing types · own work left out · any time",
       },
-      "full-time faculty · published 2020 or later · stage T0, T1",
+      "Person type: Full-time faculty · Published: 2020 or later · Stage: T0 · Basic research; T1 · Early clinical research",
     ],
     [
       "every person type (type=any)",
@@ -236,7 +236,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
         papers: "Any author position · 2020 or later · stage T0, T1",
         citations: "All citing types · own work left out · any time",
       },
-      "published 2020 or later · stage T0, T1",
+      "Published: 2020 or later · Stage: T0 · Basic research; T1 · Early clinical research",
     ],
     [
       "the Fei Wang set",
@@ -246,7 +246,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
         papers: "First or last author · 2020 or later · all stages",
         citations: "All citing types · own work left out · any time",
       },
-      "Example Person · first or last author · full-time faculty · published 2020 or later",
+      "Person: Example Person · Author position: First or last author · Person type: Full-time faculty · Published: 2020 or later",
     ],
     [
       "the Microbiome set",
@@ -256,7 +256,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
         papers: "Any author position · 2020 or later · stage T0, T1 · Example area",
         citations: "All citing types · own work left out · any time",
       },
-      "full-time faculty · published 2020 or later · stage T0, T1 · Example area",
+      "Person type: Full-time faculty · Published: 2020 or later · Stage: T0 · Basic research; T1 · Early clinical research · Research area: Example area",
     ],
     [
       "three people, three org units, two areas, an affiliation and narrowed citations",
@@ -267,8 +267,9 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
         papers: "Any author position · 2018 to 2022 · all stages · 2 research areas",
         citations: "2 citing types · own work included · within 5 years",
       },
-      "3 people · Department of Examples and 2 more org units · primary affiliation Second Institution · published 2018 to 2022" +
-        " · Example area and 1 more research area · citing types: registered trials, clinical studies · including the authors' own work · citations within 5 years",
+      "People: Example Person; Sample Person; Test Person · Org units: Department of Examples; Sample Division (Department of Examples); Example Center" +
+        " · Primary affiliation: Second Institution · Published: 2018 to 2022 · Research areas: Example area; Second area" +
+        " · Citing types: Registered trials; Clinical studies · Authors' own work: Included · Cited within: 5 years of publication",
     ],
     [
       "every option of every group ticked: no filter",
@@ -298,7 +299,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
   });
 
   it("an old single-area link and an old unit=inst: link still work", () => {
-    expect(scopeLine("type=any&area=area_c&stage=any&basis=cy")).toBe("Third area");
+    expect(scopeLine("type=any&area=area_c&stage=any&basis=cy")).toBe("Research area: Third area");
     const p = params("unit=inst:INST1&unit=dept:N2&stage=any&basis=cy");
     expect([p.units, p.insts]).toEqual([["dept:N2"], ["INST1"]]);
     const view = rail("unit=inst:INST1&unit=dept:N2&stage=any&basis=cy");
@@ -311,10 +312,7 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
 
   it("several primary affiliations: named in the scope line and the People summary", () => {
     const qs = "type=any&inst=INST1&inst=INST2&stage=any&basis=cy";
-    expect(scopeLine(qs)).toBe("primary affiliation Example Institution and 1 more institution");
-    expect(reachScopeItems(params(qs), LABELS, (q) => q)[0].title).toBe(
-      "Primary affiliation: Example Institution; Second Institution",
-    );
+    expect(scopeLine(qs)).toBe("Primary affiliation: Example Institution; Second Institution");
     expect(reachRailSummaries(params(qs), LABELS).people).toEqual({ summary: "2 institutions", changed: true });
     expect(reachRailSummaries(params("type=any&inst=INST2&stage=any&basis=cy"), LABELS).people.summary).toBe("Second Institution");
   });
@@ -334,7 +332,54 @@ describe("the section summaries and the scope line agree (spec E4, F2)", () => {
     expect(count("unit=dept:N1&unit=center:C1")).toBe(1);
     // The center's scope line names no person type.
     expect(scopeLine("unit=center:C1")).not.toContain("faculty");
-    expect(scopeLine("unit=dept:N1")).toContain("full-time faculty");
+    expect(scopeLine("unit=dept:N1")).toContain("Person type: Full-time faculty");
+  });
+
+  it("every chip is removable: its link clears that one filter and keeps the rest; a narrowing default comes off to its explicit 'every' value", () => {
+    const qs =
+      "type=full_time_faculty&person=abc1001&pos=first&unit=dept:N1&inst=INST2&from=2018&to=2022&stage=T0&stage=T1" +
+      "&area=area_a&ctype=trial&own=in&win=5&basis=cy";
+    const chips = reachScopeItems(params(qs), LABELS, (q) => `${BASE}?${q}`);
+    expect(chips.map((c) => c.group)).toEqual([
+      "Person",
+      "Author position",
+      "Person type",
+      "Org unit",
+      "Primary affiliation",
+      "Published",
+      "Stage",
+      "Research area",
+      "Citing type",
+      "Authors' own work",
+      "Cited within",
+    ]);
+    // None is grey: every value here can be absent.
+    for (const c of chips) expect(c.removeHref, c.group).not.toBeNull();
+    const after = (group: string) => params(new URL(chips.find((c) => c.group === group)!.removeHref!, "http://x").search.slice(1));
+    const before = params(qs);
+    const cleared: [string, Partial<typeof before>][] = [
+      ["Person", { people: [] }],
+      ["Author position", { positions: [] }],
+      ["Person type", { types: [] }],
+      ["Org unit", { units: [] }],
+      ["Primary affiliation", { insts: [] }],
+      ["Published", { from: null, to: null }],
+      ["Stage", { stages: [] }],
+      ["Research area", { areas: [] }],
+      ["Citing type", { ctypes: [] }],
+      ["Authors' own work", { includeOwn: false }],
+      ["Cited within", { window: null }],
+    ];
+    for (const [group, over] of cleared) expect(after(group), group).toEqual({ ...before, ...over });
+    // The defaults' chips come off to every type (`type=any`) and every stage (`stage=any`), not back to a bare URL.
+    const defaults = reachScopeItems(params(""), LABELS, (q) => q);
+    expect(new URLSearchParams(defaults.find((c) => c.group === "Person type")!.removeHref!).get("type")).toBe("any");
+    expect(new URLSearchParams(defaults.find((c) => c.group === "Stage")!.removeHref!).get("stage")).toBe("any");
+  });
+
+  it("an unresolved person: 'Unknown person', the CWID in the chip's mono field, never as the value", () => {
+    const [chip] = reachScopeItems(params("type=any&person=zzz9999&stage=any&basis=cy"), LABELS, (q) => q);
+    expect(chip).toMatchObject({ group: "Person", value: "Unknown person", mono: "zzz9999" });
   });
 });
 
