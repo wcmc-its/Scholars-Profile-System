@@ -68,7 +68,11 @@ export function CoverageFilterBar({
   initial,
   nihOptions,
   scoped = false,
+  hideType = false,
 }: {
+  /** No department table on the page (an educational program), so nothing for
+   *  the person-type filter to narrow. */
+  hideType?: boolean;
   facets: DataQualityFacets;
   /** Unit mode: `facets` are the viewer's own units, and there is no campus
    *  choice (the server ignores `campus` for them). */
@@ -150,7 +154,7 @@ export function CoverageFilterBar({
   ];
   // NIH awards and WCM org units do not exist for Cornell Ithaca people.
   const defs = scoped
-    ? allDefs.filter((d) => d.key !== "campus")
+    ? allDefs.filter((d) => d.key !== "campus" && !(hideType && d.key === "type"))
     : ithaca
       ? allDefs.filter((d) => d.key === "campus" || d.key === "type")
       : allDefs;

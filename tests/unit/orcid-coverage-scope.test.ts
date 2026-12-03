@@ -88,6 +88,18 @@ describe("loadOrcidCoverageScope", () => {
     h.grants = [grant("core", "7"), grant("center", "C1")];
     expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false, centerCodes: ["C1"] });
   });
+
+  it("fails closed: no people-scoped unit and no core grant is the empty scope, never site-wide", async () => {
+    expect(await loadOrcidCoverageScope(session())).toEqual({
+      all: false,
+      unitCodes: [],
+      centerCodes: [],
+      institutionCodes: [],
+    });
+    // Someone else's core grant changes nothing.
+    h.grants = [{ cwid: "zzz9999", entityType: "core", entityId: "7" }];
+    expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false });
+  });
 });
 
 describe("canViewDashboard — institution admins", () => {

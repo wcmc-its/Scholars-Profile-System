@@ -942,6 +942,54 @@ describe("/edit/orcid-coverage — unit mode", () => {
     expect(missing.textContent).toBe("1 without an iD");
   });
 
+  it("a unit that is not theirs: one line says so; none when every unit asked for is theirs", async () => {
+    const other = render(
+      await EditOrcidCoveragePage({ searchParams: sp({ unit: "inst:II1", nih: "all" }) }),
+    );
+    expect(other.getByTestId("orcid-coverage-dropped-unit").textContent).toBe(
+      "That unit is not one you administer, so this shows your own units.",
+    );
+    other.unmount();
+    const own = render(
+      await EditOrcidCoveragePage({ searchParams: sp({ unit: "dept:AA1", nih: "all" }) }),
+    );
+    expect(own.queryByTestId("orcid-coverage-dropped-unit")).toBeNull();
+  });
+
+  it("person types carry no headcount for a scoped viewer (the counts are site-wide)", async () => {
+    const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    fireEvent.click(within(getByTestId("orcid-coverage-filters")).getByTestId("orcid-coverage-filter-type"));
+    const options = [...document.body.querySelectorAll('[role="checkbox"]')].map((o) => o.textContent);
+    expect(options).toEqual(["Full-time faculty", "Postdoc"]);
+  });
+
+  it("Cornell Ithaca rows in the tables: no eRA / NIH columns when they are everyone, a Campus column when mixed", async () => {
+    const counts = { people: 2, orcid: 1, confirmed: 0, strong: 0, weak: 0, era: 0, both: 0 };
+    const nih = { nihPeople: 0, nihOrcid: 0, nihStrong: 0, nihPi: 0, nihPiEra: 0 };
+    const row = (campus: "wcm" | "ithaca", key: string) => ({ key, label: key, campus, ...counts, ...nih });
+    const data = (rows: ReturnType<typeof row>[]) => ({
+      params: { types: [], units: [], nih: "all" },
+      tiles: {},
+      sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryWeak: 0 },
+      byRole: rows,
+      byDept: rows,
+    });
+    const headers = (root: HTMLElement) =>
+      [...within(root).getByTestId("orcid-coverage-by-dept").querySelectorAll("thead th")].map(
+        (th) => th.textContent,
+      );
+    h.mockLoad.mockResolvedValue(data([row("ithaca", "Physics")]));
+    const cornell = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    expect(headers(cornell.container).join("|")).not.toMatch(/NIH|eRA|Campus/);
+    cornell.unmount();
+    h.mockLoad.mockResolvedValue(data([row("ithaca", "Physics"), row("wcm", "Physics")]));
+    const mixed = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    expect(headers(mixed.container)).toContain("Campus");
+    const body = within(mixed.container).getByTestId("orcid-coverage-by-dept").querySelectorAll("tbody tr");
+    expect(body).toHaveLength(2);
+    expect([...body].map((tr) => tr.textContent).join("|")).toMatch(/Cornell Ithaca.*—/);
+  });
+
   it("the filter bar offers only their units and no campus choice", async () => {
     const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
     const bar = within(getByTestId("orcid-coverage-filters"));
@@ -971,6 +1019,9 @@ describe("/edit/orcid-coverage — unit mode", () => {
     const program = render(await EditOrcidCoveragePage({ searchParams: sp() }));
     const page = within(program.getByTestId("orcid-coverage-page"));
     expect(page.queryByTestId("orcid-coverage-by-dept-section")).toBeNull();
+    // Nothing "by department" is left: no CSV link, and no person-type filter to narrow it.
+    expect(page.queryByTestId("orcid-coverage-download")).toBeNull();
+    expect(page.queryByTestId("orcid-coverage-filter-type")).toBeNull();
     expect(page.getByTestId("orcid-coverage-by-role")).toBeTruthy();
     expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain(
       "Every person type in your units: Program P (Graduate School).",
@@ -981,5 +1032,6 @@ describe("/edit/orcid-coverage — unit mode", () => {
     h.mockScope.mockResolvedValue(SCOPE);
     const dept = render(await EditOrcidCoveragePage({ searchParams: sp() }));
     expect(dept.getByTestId("orcid-coverage-by-dept-section")).toBeTruthy();
+    expect(dept.getByTestId("orcid-coverage-filter-type")).toBeTruthy();
   });
 });

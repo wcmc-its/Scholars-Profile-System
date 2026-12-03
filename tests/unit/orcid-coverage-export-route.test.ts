@@ -62,14 +62,17 @@ describe("GET /edit/orcid-coverage/export — unit labels", () => {
   it("campus=all leads the table with a Campus column; no campus and ithaca keep theirs", async () => {
     const row = { people: 1, orcid: 0, confirmed: 0, strong: 0, weak: 0, era: 0, both: 0 };
     const nih = { nihPeople: 0, nihOrcid: 0, nihStrong: 0, nihPi: 0, nihPiEra: 0 };
-    h.load.mockResolvedValue({
-      byDept: [{ key: "Physics", label: "Physics", campus: "ithaca", ...row, ...nih }],
-    });
+    // A one-campus fold does not tag its rows; only `campus=all` (or a unit that
+    // brought Cornell Ithaca rows in, below) does.
+    h.load.mockResolvedValue({ byDept: [{ key: "Physics", label: "Physics", ...row, ...nih }] });
     const table = async (qs: string) => (await (await GET(req(qs))).text()).split("\r\n\r\n")[1];
     const header = (await table("")).split("\r\n")[0];
     expect(header.startsWith("Department,People,")).toBe(true);
     expect((await table("?campus=ithaca")).split("\r\n")[0]).toBe(header);
     expect((await table("?campus=mars")).split("\r\n")[0]).toBe(header);
+    h.load.mockResolvedValue({
+      byDept: [{ key: "Physics", label: "Physics", campus: "ithaca", ...row, ...nih }],
+    });
     const both = (await table("?campus=all")).split("\r\n");
     expect(both[0]).toBe(`Campus,${header}`);
     expect(both[1]).toBe("Cornell Ithaca,Physics,1,0,0,0.0,0,0,,,,,,,,,");
@@ -130,6 +133,22 @@ describe("GET /edit/orcid-coverage/export — unit mode", () => {
     // With no unit in the URL the scope still reaches the loader.
     await GET(req(""));
     expect(h.load).toHaveBeenLastCalledWith({}, expect.objectContaining({ units: [] }), scope);
+  });
+
+  it("Cornell Ithaca rows a unit brought in: a Campus column, their eRA / NIH cells blank", async () => {
+    const row = { people: 1, orcid: 0, confirmed: 0, strong: 0, weak: 0, era: 0, both: 0 };
+    const nih = { nihPeople: 0, nihOrcid: 0, nihStrong: 0, nihPi: 0, nihPiEra: 0 };
+    h.load.mockResolvedValue({
+      byDept: [
+        { key: "Physics", label: "Physics", campus: "ithaca", ...row, ...nih },
+        { key: "Physics", label: "Physics", campus: "wcm", ...row, ...nih },
+      ],
+    });
+    h.facets.mockRejectedValue(new Error("unused"));
+    const table = (await (await GET(req("?unit=inst:Cornell"))).text()).split("\r\n\r\n")[1].split("\r\n");
+    expect(table[0].startsWith("Campus,Department,People,")).toBe(true);
+    expect(table[1]).toBe("Cornell Ithaca,Physics,1,0,0,0.0,0,0,,,,,,,,,");
+    expect(table[2]).toBe("Weill Cornell Medicine,Physics,1,0,0,0.0,0,0,0,0,1,0,0,0,0,0,0");
   });
 
   it("a site-wide viewer's call and CSV are what they were", async () => {

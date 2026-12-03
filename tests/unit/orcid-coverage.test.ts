@@ -1507,6 +1507,72 @@ describe("unit mode", () => {
     expect(plain.where(1)).toContain('"campus":"wcm"');
   });
 
+  it("a scope with nothing in it matches nobody: zero rows, never the site-wide page", async () => {
+    const scope = { all: false as const, unitCodes: [], centerCodes: [], institutionCodes: [] };
+    // Whatever the unit read's fake answers, its where must match no one.
+    const { client, where } = reads([], WCM_ROWS);
+    const r = await loadOrcidCoverage(client, parseScopedOrcidCoverageParams({}, scope), scope);
+    expect(where(1)).toContain('{"cwid":{"in":[]}}');
+    expect(r.tiles.overall.people).toBe(0);
+    expect(r.byRole).toEqual([]);
+    expect(r.byDept).toEqual([]);
+    expect(r.sources).toEqual({
+      rpmStrong: 0,
+      rpmWeak: 0,
+      registryEmail: 0,
+      registryWorks: 0,
+      registryCrossref: 0,
+      registryWeak: 0,
+    });
+  });
+
+  it("droppedUnit says a requested unit was not the viewer's; absent site-wide", () => {
+    expect(parseScopedOrcidCoverageParams({ unit: ["dept:AB1", "dept:ZZ9"] }, DEPT_ADMIN).droppedUnit).toBe(true);
+    expect(parseScopedOrcidCoverageParams({ unit: "dept:ZZ9" }, DEPT_ADMIN).droppedUnit).toBe(true);
+    expect(parseScopedOrcidCoverageParams({ unit: "dept:AB1" }, DEPT_ADMIN).droppedUnit).toBe(false);
+    expect(parseScopedOrcidCoverageParams({}, DEPT_ADMIN).droppedUnit).toBe(false);
+    expect(parseScopedOrcidCoverageParams({ unit: "dept:ZZ9" }, { all: true }).droppedUnit).toBeUndefined();
+  });
+
+  it("Cornell Ithaca rows beside WCM rows: tagged by campus, a shared department name stays two rows, eRA / NIH blank in the CSV", async () => {
+    const scope = { all: false as const, unitCodes: ["AB1"], centerCodes: [], institutionCodes: ["Cornell"] };
+    const rows: ScholarRow[] = [
+      { ...s("f1", "full_time_faculty", "Physics", true), campus: "wcm" },
+      { ...s("if1", "ithaca_faculty", "Physics", true), campus: "ithaca" },
+      { ...s("if2", "ithaca_faculty", "Physics"), campus: "ithaca" },
+    ];
+    const { client } = reads(["f1", "if1", "if2"], rows);
+    (client.orcidCandidate.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      cand("if2", "orcid_email", 0, 0, "iD-a"),
+    ]);
+    (client.personNihProfile.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { cwid: "f1" },
+      { cwid: "if1" },
+    ]);
+    const r = await loadOrcidCoverage(client, parseScopedOrcidCoverageParams({}, scope), scope);
+    expect(r.byDept.map((x) => [x.label, x.campus, x.people, x.era])).toEqual([
+      ["Physics", "ithaca", 2, 0],
+      ["Physics", "wcm", 1, 1],
+    ]);
+    expect(r.byRole.map((x) => [x.key, x.campus])).toEqual([
+      ["ithaca_faculty", "ithaca"],
+      ["full_time_faculty", "wcm"],
+    ]);
+    // Unit mode: the sources panel is about the scoped people, Ithaca rows included.
+    expect(r.sources.registryEmail).toBe(1);
+    const lines = orcidCoverageCsv(r.byDept, true).trimEnd().split("\r\n");
+    expect(lines[1]).toBe("Cornell Ithaca,Physics,2,1,0,50.0,1,0,,,,,,,,,");
+    expect(lines[2].startsWith("Weill Cornell Medicine,Physics,1,1,0,100.0,0,0,1,1,0,")).toBe(true);
+    // Site-wide, the same unit leaves the sources panel WCM's.
+    const site = reads(["if1", "if2"], rows);
+    (site.client.orcidCandidate.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      cand("if2", "orcid_email", 0, 0, "iD-a"),
+    ]);
+    const all = await loadOrcidCoverage(site.client, parseOrcidCoverageParams({ unit: "inst:Cornell" }));
+    expect(all.sources.registryEmail).toBe(0);
+    expect(all.byDept.map((x) => [x.label, x.campus, x.people])).toEqual([["Physics", "ithaca", 2]]);
+  });
+
   it("a Cornell University admin's scope reads the Ithaca rows with no unit in the URL", async () => {
     const scope = { all: false as const, unitCodes: [], centerCodes: [], institutionCodes: ["Cornell"] };
     const row: ScholarRow = { ...s("if1", "ithaca_student_grad", "Physics", true), campus: "ithaca" };

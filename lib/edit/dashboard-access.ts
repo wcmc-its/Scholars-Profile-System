@@ -279,11 +279,13 @@ export async function loadDashboardScope(
  * What a viewer who passed the ORCID coverage gate sees. Site-wide (`all`), as
  * before: a superuser, an observer, a content editor, a comms steward, an ad
  * hoc `dash:` grantee, and a core-only admin (a core has no people to scope
- * to). Anyone else is there as a department / division / center / institution
+ * to; checked positively, by a `core` grant). Anyone else is there as a department / division / center / institution
  * admin (owner or curator) and sees those units' people only: the scope the
  * Profiles roster gives them (`loadDataQualityScope`), so a count on that page
- * and its list in Profiles are about the same people. Resolved from the
- * session, never from a request parameter.
+ * and its list in Profiles are about the same people. A viewer with no
+ * people-scoped unit and no core grant gets the EMPTY scope, which matches
+ * nobody: never site-wide by default. Resolved from the session, never from a
+ * request parameter.
  */
 export async function loadOrcidCoverageScope(s: EditSession): Promise<DataQualityScope> {
   if (
@@ -296,7 +298,12 @@ export async function loadOrcidCoverageScope(s: EditSession): Promise<DataQualit
     return { all: true };
   }
   const scope = await loadDataQualityScope(s, db.read);
-  return isEmptyScope(scope) ? { all: true } : scope;
+  if (!isEmptyScope(scope)) return scope;
+  const core = await db.read.unitAdmin.findFirst({
+    where: { cwid: s.cwid, entityType: { in: ["core"] } },
+    select: { cwid: true },
+  });
+  return core !== null ? { all: true } : scope;
 }
 
 /**

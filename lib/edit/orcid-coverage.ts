@@ -247,7 +247,11 @@ export function unitInScope(value: string, scope: DataQualityScope): boolean {
 export function parseScopedOrcidCoverageParams(
   raw: Record<string, string | string[] | undefined> | URLSearchParams,
   scope: DataQualityScope,
-): OrcidCoverageParams & { ignoredLegacyDept: boolean } {
+): OrcidCoverageParams & {
+  ignoredLegacyDept: boolean;
+  /** Unit mode: a requested `unit` was not one of the viewer's and was dropped. */
+  droppedUnit?: boolean;
+} {
   if (scope.all) return parseOrcidCoverageParams(raw);
   const src = new URLSearchParams();
   for (const [k, v] of raw instanceof URLSearchParams ? raw : Object.entries(raw)) {
@@ -257,7 +261,8 @@ export function parseScopedOrcidCoverageParams(
   // `nih` present = not a bare visit, so no default person type.
   if (!src.has("nih")) src.set("nih", "all");
   const parsed = parseOrcidCoverageParams(src);
-  return { ...parsed, units: parsed.units.filter((u) => unitInScope(u, scope)) };
+  const units = parsed.units.filter((u) => unitInScope(u, scope));
+  return { ...parsed, units, droppedUnit: units.length < parsed.units.length };
 }
 
 /**
@@ -676,6 +681,9 @@ export function buildOrcidCoverage(
   unitMatch: ReadonlySet<string> | null = null,
   /** Open authorship rows per iD (`openAuthorshipImpact`); null = show nothing. */
   impact: OpenAuthorshipImpact | null = null,
+  /** Unit mode: `scholars` are already the viewer's people, so the sources
+   *  panel counts all of them, their Cornell Ithaca rows included. */
+  scoped = false,
 ): OrcidCoverage {
   const liveCandidates = withoutDismissed(candidates, dismissals);
   const tiers = orcidTiers(liveCandidates);
@@ -718,7 +726,10 @@ export function buildOrcidCoverage(
   const era = new Set(eraCwids);
   // A Cornell Ithaca row in a WCM fold is there through the unit selection alone
   // (`inst:Cornell`): it counts in the two tables, never in the eRA / NIH
-  // columns, the site-wide tiles or the sources panel.
+  // columns, the site-wide tiles or the site-wide sources panel. When any are
+  // present the table rows are tagged by campus, so a Cornell row's eRA / NIH
+  // cells read "not tracked" rather than zero and a department name the two
+  // campuses share stays two rows.
   const notIthaca = (s: ScholarRow) => s.campus !== "ithaca";
   const isNih = (s: ScholarRow) => notIthaca(s) && nihEnd.has(s.cwid);
   const isCurrent = (s: ScholarRow) => {
@@ -797,10 +808,11 @@ export function buildOrcidCoverage(
   /** One campus's tiles and tables. `tag` stamps `campus` on every row (`campus=all`). */
   const foldCampus = (campus: Campus, pop: ScholarRow[], tag: boolean) => {
     const wcm = campus === "wcm";
-    const group = (
+    const groupOne = (
       rows: ScholarRow[],
       key: (s: ScholarRow) => string | null,
       label: (k: string | null) => string,
+      rowCampus: Campus | null,
     ): CoverageRow[] => {
       const buckets = new Map<string | null, ScholarRow[]>();
       for (const s of rows) {
@@ -812,10 +824,23 @@ export function buildOrcidCoverage(
       return [...buckets].map(([k, b]) => ({
         key: k,
         label: label(k),
-        ...count(b, wcm),
-        ...(tag ? { campus } : {}),
+        ...count(b, rowCampus === null ? wcm : rowCampus === "wcm"),
+        ...(rowCampus === null ? {} : { campus: rowCampus }),
       }));
     };
+    // Cornell Ithaca rows inside the WCM fold: each campus groups on its own.
+    const mixed = wcm && !tag && pop.some((s) => !notIthaca(s));
+    const group = (
+      rows: ScholarRow[],
+      key: (s: ScholarRow) => string | null,
+      label: (k: string | null) => string,
+    ): CoverageRow[] =>
+      mixed
+        ? [
+            ...groupOne(rows.filter(notIthaca), key, label, "wcm"),
+            ...groupOne(rows.filter((s) => !notIthaca(s)), key, label, "ithaca"),
+          ]
+        : groupOne(rows, key, label, tag ? campus : null);
     const home = wcm ? pop.filter(notIthaca) : pop;
     const headline = home.filter(
       (s) => s.roleCategory === (wcm ? DEFAULT_ROLE : ITHACA_HEADLINE_ROLE),
@@ -855,7 +880,9 @@ export function buildOrcidCoverage(
   const sources = inferenceSourceCounts(
     liveCandidates,
     new Set(
-      (params.campus === undefined ? scholars.filter(notIthaca) : scholars).map((s) => s.cwid),
+      (params.campus === undefined && !scoped ? scholars.filter(notIthaca) : scholars).map(
+        (s) => s.cwid,
+      ),
     ),
   );
   const shown = (total: CoverageCounts & WaitingCounts) =>
@@ -1051,6 +1078,7 @@ export async function loadOrcidCoverage(
     dismissals,
     unitMatch,
     openAuthorshipImpact(openAuthorship.rows, now, openAuthorship.confirmed),
+    !scope.all,
   );
 }
 

@@ -224,6 +224,8 @@ function scopeFacets(f: DataQualityFacets, scope: DataQualityScope): DataQuality
   const mine = (o: { value: string }) => unitInScope(o.value, scope);
   return {
     ...f,
+    // The person types stay selectable, but their counts are site-wide: not shown.
+    roleCategories: f.roleCategories.map((o) => ({ ...o, count: -1 })),
     departments: [
       ...f.departments.filter(mine).map((d) => ({ ...d, divisions: d.divisions.filter(mine) })),
       ...f.departments
@@ -518,8 +520,11 @@ function Body({
   data,
   facets,
   ignoredLegacyDept,
+  droppedUnit = false,
   unitMode = null,
 }: {
+  /** Unit mode: a `unit` in the URL was not one of the viewer's. */
+  droppedUnit?: boolean;
   data: OrcidCoverage;
   /** null = the facet load failed: numbers render, the filter panel does not. */
   facets: DataQualityFacets | null;
@@ -561,6 +566,17 @@ function Body({
       ? ` Unit and NIH funding filters narrow ${CAMPUS_LABELS.wcm} only.`
       : "";
   const byPeople = ithaca || both || params.nih === "none";
+  // A unit brought Cornell Ithaca rows into the WCM view (`inst:Cornell`): all
+  // of them → no eRA / NIH columns; some → a Campus column, "—" in those cells.
+  const ithacaRows = data.byRole.filter((r) => r.campus === "ithaca").length;
+  const tableCampus =
+    ithaca || both
+      ? (params.campus as "ithaca" | "all")
+      : ithacaRows === 0
+        ? undefined
+        : ithacaRows === data.byRole.length
+          ? "ithaca"
+          : "all";
   const { impact } = data;
   return (
     <>
@@ -651,13 +667,19 @@ function Body({
           facets={facets}
           initial={params}
           nihOptions={NIH_FILTERS.map((value) => ({ value, label: NIH_FILTER_LABELS[value] }))}
-          {...(unitMode ? { scoped: true } : {})}
+          {...(unitMode ? { scoped: true, hideType: unitMode.programOnly } : {})}
         />
       )}
 
       {ignoredLegacyDept && (
         <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-legacy-dept">
           A department filter from an older link was ignored — pick it under Department.
+        </p>
+      )}
+
+      {droppedUnit && (
+        <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-dropped-unit">
+          That unit is not one you administer, so this shows your own units.
         </p>
       )}
 
@@ -677,7 +699,7 @@ function Body({
         deptScope={params.types.length === 0 ? "All person types" : `${RoleLabel} only`}
         downloadHref={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
         defaultSort={byPeople ? "people" : "nihNo"}
-        {...(ithaca || both ? { campus: params.campus as "ithaca" | "all" } : {})}
+        {...(tableCampus ? { campus: tableCampus } : {})}
         {...(both ? { campuses: data.campuses } : {})}
         {...(impact ? { waiting: true } : {})}
         {...(unitMode?.programOnly ? { hideDept: true } : {})}
@@ -721,7 +743,7 @@ export default async function EditOrcidCoveragePage({
 
   // Site-wide, or the viewer's own units: from the session, never the URL.
   const scope = await loadOrcidCoverageScope(session);
-  const { ignoredLegacyDept, ...params } = parseScopedOrcidCoverageParams(
+  const { ignoredLegacyDept, droppedUnit, ...params } = parseScopedOrcidCoverageParams(
     await searchParams,
     scope,
   );
@@ -795,6 +817,7 @@ export default async function EditOrcidCoveragePage({
             data={coverage}
             facets={facets}
             ignoredLegacyDept={ignoredLegacyDept}
+            droppedUnit={droppedUnit}
             unitMode={unitMode}
           />
         )}

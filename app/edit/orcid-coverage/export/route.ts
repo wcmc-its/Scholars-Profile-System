@@ -63,7 +63,9 @@ export async function GET(request: Request) {
       ...orcidCoverageCriteria(params, generatedAt, labels, impact),
       ...(scope.all ? [] : [["Scope", "Only the units you administer"] as [string, string]]),
     ],
-    params.campus === "all",
+    // Also when a unit brought Cornell Ithaca rows in: they are tagged, their
+    // eRA / NIH cells blank, and a shared department name stays two rows.
+    params.campus === "all" || byDept.some((r) => r.campus === "ithaca"),
     impact !== undefined,
   );
   return new NextResponse(csv, {
