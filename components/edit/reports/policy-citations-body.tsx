@@ -5,9 +5,10 @@
  * `AutoSubmitForm`, the active filters as chips, the results card. The rail's
  * Type and Issuing body checklists carry the paper counts. In the card, the
  * By publication / By citing document / By person tabs, each with its own
- * search or sort form and pages of `POLICY_PAGE_SIZE`. The export button
- * rides the report header (`aside`), the links to reports 25 and 27 the
- * back-link row (`related`).
+ * search or sort form and pages of `POLICY_PAGE_SIZE`. The header holds one
+ * static sentence on what the report counts (`subtitle`) and the download
+ * (`aside`); the filters are the chips above the tabs, never the header. The
+ * links to reports 25 and 27 ride the back-link row (`related`).
  *
  * Filters, search, sort, tab and page are the URL. The only client state is
  * which rows are open, to what, and "copied" (`policy-citations-client.tsx`);
@@ -20,7 +21,7 @@
  * (`/api/edit/reports/policy-citations`) takes the same query string.
  */
 import type { ReactNode } from "react";
-import { Download } from "lucide-react";
+import Link from "next/link";
 
 import { CountPanelProvider, PanelCount } from "@/components/edit/bibliometrics-count-panel";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
@@ -55,9 +56,14 @@ import {
   type DocSection,
 } from "@/components/edit/reports/policy-citations-client";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
-import { FilterChips, RailSection, ReportCard, ReportLayout } from "@/components/edit/reports/report-ui";
+import {
+  FilterChips,
+  RailSection,
+  ReportCard,
+  ReportDownload,
+  ReportLayout,
+} from "@/components/edit/reports/report-ui";
 import { PubTitle } from "@/components/publication/pub-html";
-import { Button } from "@/components/ui/button";
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { db } from "@/lib/db";
 import { bibliometricsHref, loadBibliometricsAccess } from "@/lib/edit/bibliometrics-access";
@@ -79,7 +85,6 @@ import {
   citationActiveFilters,
   DOC_PAPERS_SHOWN,
   DOC_SORT_LABEL,
-  fiscalLabel,
   groupEditions,
   howCited,
   isPolicyCitationDefault,
@@ -165,12 +170,26 @@ type RailProps = {
   /** Papers per issuing body, whichever bodies are ticked. */
   bodyPapers: BodyPapers[];
   resetHref: string | null;
+  /** Papers in scope once systematic reviews are counted too, and the URL
+   *  that ticks them; null while reviews are already included. */
+  withReviews: { papers: number; href: string } | null;
 };
 
 const RAIL_LEGEND = "mb-1.5 p-0 text-[13px] font-medium";
 const RAIL_LEGEND_NOTE = <span className="text-muted-foreground font-normal"> · papers cited</span>;
 
-function Rail({ basePath, params, facets, labels, people, names, levelPapers, bodyPapers, resetHref }: RailProps) {
+function Rail({
+  basePath,
+  params,
+  facets,
+  labels,
+  people,
+  names,
+  levelPapers,
+  bodyPapers,
+  resetHref,
+  withReviews,
+}: RailProps) {
   const papersOf = new Map(bodyPapers.map((b) => [b.body, b.papers]));
   // Every body, most papers first; one with none still lists, so it can be unticked.
   const bodies = BODIES.map((b) => ({ value: b, label: b, title: BODY_NAME[b], count: papersOf.get(b) ?? 0 })).sort(
@@ -207,6 +226,15 @@ function Rail({ basePath, params, facets, labels, people, names, levelPapers, bo
                 options={LEVELS.map((l) => ({ value: l, label: LEVEL_ONE[l], count: levelPapers[l] }))}
                 selected={params.levels}
               />
+              {withReviews && (
+                // Under the last option, Systematic review: what ticking it adds up to.
+                <p className="text-muted-foreground mt-1 text-xs" data-testid="policy-citations-with-reviews">
+                  <Link href={withReviews.href} className={LINK}>
+                    {withReviews.papers.toLocaleString()}
+                  </Link>{" "}
+                  papers when systematic reviews are included.
+                </p>
+              )}
               <p className="text-muted-foreground mt-1 text-xs">
                 Lists the papers, documents and people cited by these types of document. None checked = all.
               </p>
@@ -662,11 +690,9 @@ function PeopleTable({
   );
 }
 
-/** "a health authority, clinical guideline or consensus statement". */
-function levelPhrase(levels: readonly Level[]): string {
-  const names = levels.map((l) => LEVEL_ONE[l].toLowerCase());
-  return `a ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0]}`;
-}
+/** What the report counts, whatever the filters: the header's one sentence. */
+export const POLICY_CITATIONS_DEFINITION =
+  "Publications by active scholars that a health authority, clinical guideline, consensus statement or systematic review cites.";
 
 export async function renderPolicyCitationsReport({
   session,
@@ -740,6 +766,11 @@ export async function renderPolicyCitationsReport({
       levelPapers={data.levelPapers}
       bodyPapers={documents.bodyPapers}
       resetHref={resetHref}
+      withReviews={
+        listed.includes("review")
+          ? null
+          : { papers: data.withReviews, href: qs({ levels: [...listed, "review"] }) }
+      }
     />
   );
   const tab = (v: PolicyCitationParams["view"], label: string, count: number): StatTab => ({
@@ -766,7 +797,6 @@ export async function renderPolicyCitationsReport({
     />
   );
   const overCap = data.pubTotal > POLICY_LIST_CAP;
-  const published = yearSpan(params.from, params.to, fiscalLabel(params));
 
   return {
     // The who-filters both reports share ride along; report 25 keeps its own defaults for the rest.
@@ -785,35 +815,19 @@ export async function renderPolicyCitationsReport({
         {reach && <RelatedReport {...reach} also={patents !== null} testId="policy-citations-related-reach" />}
       </>
     ),
-    subtitle: (
-      <p className="text-muted-foreground text-sm" data-testid="policy-citations-subtitle">
-        Cited by {levelPhrase(listed)} · {published ? `published ${published}` : "published in any year"} ·{" "}
-        {params.units.length === 0 ? "all units" : params.units.map((u) => labels.get(u) ?? u).join("; ")}
-        {!listed.includes("review") && (
-          <span className="text-muted-foreground/80">
-            {" "}
-            · {data.withReviews.toLocaleString()} when systematic reviews are included
-          </span>
-        )}
-      </p>
-    ),
+    subtitle: <p data-testid="policy-citations-subtitle">{POLICY_CITATIONS_DEFINITION}</p>,
     aside: (
-      <>
-        <Button asChild variant="apollo" size="sm">
-          <a
-            href={`/api/edit/reports/policy-citations?${policyCitationQueryString(params, { q: "" })}`}
-            data-testid="policy-citations-download"
-          >
-            <Download className="size-4" aria-hidden />
-            Download spreadsheet
-          </a>
-        </Button>
-        <span className="text-muted-foreground text-xs" data-testid="policy-citations-download-note">
-          Publications, People, Citations and Criteria sheets
-          {overCap &&
-            ` · Publications lists the first ${POLICY_LIST_CAP.toLocaleString()} of ${data.pubTotal.toLocaleString()}`}
-        </span>
-      </>
+      <ReportDownload
+        href={`/api/edit/reports/policy-citations?${policyCitationQueryString(params, { q: "" })}`}
+        testId="policy-citations"
+        note={
+          <>
+            Publications, People, Citations and Criteria sheets
+            {overCap &&
+              ` · Publications lists the first ${POLICY_LIST_CAP.toLocaleString()} of ${data.pubTotal.toLocaleString()}`}
+          </>
+        }
+      />
     ),
     main: (
       // Any change to the URL closes an open list: it counted the old filters.

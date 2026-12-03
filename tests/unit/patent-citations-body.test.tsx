@@ -72,7 +72,7 @@ vi.mock("@/components/edit/scholar-hover-card", () => ({
 
 import type { ReactNode } from "react";
 
-import { renderPatentCitationsReport } from "@/components/edit/reports/patent-citations-body";
+import { PATENT_CITATIONS_DEFINITION, renderPatentCitationsReport } from "@/components/edit/reports/patent-citations-body";
 import type { ScholarCardFooter } from "@/components/edit/scholar-hover-card";
 import type {
   CitingInvention,
@@ -231,18 +231,20 @@ describe("report 25 page", () => {
     expect(h.citations).not.toHaveBeenCalled();
   });
 
-  it("header: the count and the active filters; the export beside it, with the sheets and what is cut", async () => {
+  it("header: one static sentence, whatever the filters; the download in it, with the sheets and what is cut", async () => {
     const v = await page();
-    expect(v.getByTestId("subtitle").textContent).toBe(
-      "Cited in a US patent · any publication year · all units",
-    );
+    expect(v.getByTestId("subtitle").textContent).toBe(PATENT_CITATIONS_DEFINITION);
+    expect(PATENT_CITATIONS_DEFINITION).not.toMatch(/\d/);
     expect(v.getByTestId("patent-citations-download-note").textContent).toBe(
       "Publications, Inventions, People and Criteria sheets · Publications lists the first 5,000 of 24,366 · Inventions lists the first 20,000 of 68,000",
     );
     expect(v.getByTestId("patent-citations-download").getAttribute("href")).toBe(
       "/api/edit/reports/patent-citations?type=full_time_faculty&basis=cy",
     );
-    expect(v.getByRole("link", { name: "Download spreadsheet" })).toBeTruthy();
+    // The download is the header's (`aside`), never the results card's.
+    expect(within(v.getByTestId("aside")).getByRole("link", { name: "Download .xlsx" })).toBe(
+      v.getByTestId("patent-citations-download"),
+    );
     cleanup();
 
     h.citations.mockResolvedValue(data({ pubTotal: 12, inventionTotal: 30 }));
@@ -255,9 +257,8 @@ describe("report 25 page", () => {
       where: "front",
       q: "sample",
     });
-    expect(narrowed.getByTestId("subtitle").textContent).toBe(
-      "Cited in a US patent · published 2001 or later · Department of Examples · patents granted or published 2015 or later · assignee Example Biotech, Inc. · cited on the front page",
-    );
+    // The filters are the chips below, never the header.
+    expect(narrowed.getByTestId("subtitle").textContent).toBe(PATENT_CITATIONS_DEFINITION);
     expect(narrowed.getByTestId("patent-citations-download-note").textContent).toBe(
       "Publications, Inventions, People and Criteria sheets",
     );

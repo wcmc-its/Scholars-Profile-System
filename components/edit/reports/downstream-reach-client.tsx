@@ -12,6 +12,7 @@
  */
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { X } from "lucide-react";
 
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
 import { ScholarHoverCard, type ScholarCardFooter } from "@/components/edit/scholar-hover-card";
@@ -79,9 +80,13 @@ export function PaperTitle({ pmid, title }: { pmid: string; title: string }) {
 const LINK = "text-apollo-slate hover:underline";
 
 /**
- * The header's scope line (spec F2): every active filter in one line of plain
- * text, clamped to two lines. "Show all filters" appears only when the line
- * overflows, and expands it. Each item's full values are its `title`.
+ * The scope line (spec F2; report header standard, 2026-12-02): every active
+ * filter as a pill, in a wrapping row at the top of the body, above the
+ * headline numbers. Never in the header: that holds the report's static
+ * definition. Clamped to two rows of pills; "Show all filters" appears only
+ * when the row overflows, and expands it. Each item's full values are its
+ * `title`. The " · " between pills is for a screen reader and a copy, where
+ * the pills would otherwise run together.
  */
 export function ScopeLine({
   items,
@@ -91,7 +96,7 @@ export function ScopeLine({
   items: { text: string; title: string; removeHref?: string }[];
   testId: string;
 }) {
-  const ref = useRef<HTMLParagraphElement>(null);
+  const ref = useRef<HTMLUListElement>(null);
   const [full, setFull] = useState(false);
   const [over, setOver] = useState(false);
   useEffect(() => {
@@ -106,28 +111,40 @@ export function ScopeLine({
   }, [full, items]);
   return (
     <div data-testid={testId}>
-      <p
-        ref={ref}
-        className={cn("text-muted-foreground m-0 text-sm", !full && "line-clamp-2")}
-        title={items.map((i) => i.title).join("\n")}
-        data-not-a-count
-      >
-        {items.length === 0
-          ? "No filters set"
-          : items.map((i, n) => (
-              <span key={n} title={i.title}>
-                {n > 0 && " · "}
-                {i.text}
-                {i.removeHref && (
-                  <a href={i.removeHref} className={cn(LINK, "ml-1")} aria-label={`Remove ${i.text}`}>
-                    ×
-                  </a>
-                )}
-              </span>
-            ))}
-      </p>
+      {items.length === 0 ? (
+        <p className="text-muted-foreground m-0 text-[13px]" data-not-a-count>
+          No filters set
+        </p>
+      ) : (
+        <ul
+          ref={ref}
+          // Two rows of pills (25.5px each) and the gap between them.
+          className={cn("m-0 flex list-none flex-wrap gap-2 p-0", !full && "max-h-[60px] overflow-hidden")}
+          data-not-a-count
+        >
+          {items.map((i, n) => (
+            <li
+              key={n}
+              title={i.title}
+              className="bg-apollo-surface-2 border-apollo-border-strong inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] leading-normal"
+            >
+              {n > 0 && <span className="sr-only"> · </span>}
+              <span>{i.text}</span>
+              {i.removeHref && (
+                <a
+                  href={i.removeHref}
+                  aria-label={`Remove ${i.text}`}
+                  className="text-muted-foreground hover:text-foreground -mr-1 inline-grid size-4 place-items-center rounded-full"
+                >
+                  <X size={12} aria-hidden />
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {(over || full) && (
-        <button type="button" className={cn(LINK, "text-[13px]")} aria-expanded={full} onClick={() => setFull(!full)}>
+        <button type="button" className={cn(LINK, "mt-1 text-[13px]")} aria-expanded={full} onClick={() => setFull(!full)}>
           {full ? "Show less" : "Show all filters"}
         </button>
       )}
