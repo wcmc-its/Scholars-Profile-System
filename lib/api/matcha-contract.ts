@@ -923,15 +923,16 @@ const EVIDENCE_COUNT_NOUNS: ReadonlyArray<[keyof MatchaEvidenceCounts, string, s
 /**
  * What the row counts cover: the concepts with a subject heading (the counts are items tagged
  * under them, fixed when the search ran). `null` when every one of them is weighted out, so the
- * line would describe nothing on screen. `on` names one concept, or how many.
+ * line would describe nothing on screen. `on` names the heaviest one, plus how many more.
  */
 export function evidenceCountsScope(
   concepts: readonly MatchaConcept[],
 ): { on: string; topics: string[] } | null {
   const tagged = concepts.filter((c) => c.meshConfidence != null);
   if (tagged.length > 0 && tagged.every((c) => conceptWeight(c) === 0)) return null;
-  const topics = tagged.map((c) => c.term);
-  const on = topics.length === 0 ? "" : topics.length === 1 ? topics[0]! : `${topics.length} topics`;
+  // Heaviest first, so the named one is the one that matters most right now.
+  const topics = [...tagged].sort((a, b) => conceptWeight(b) - conceptWeight(a)).map((c) => c.term);
+  const on = topics.length === 0 ? "" : topics.length === 1 ? topics[0]! : `${topics[0]} +${topics.length - 1}`;
   return { on, topics };
 }
 
