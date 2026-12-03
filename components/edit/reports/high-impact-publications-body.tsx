@@ -6,17 +6,16 @@
  * the Profiles roster's person type / department / center / institution
  * facets, article type, translational stage while
  * `SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET` is on, author position) in a plain GET `AutoSubmitForm`;
- * the headline numbers with the `.xlsx` button and its note; the active
+ * the headline numbers; the active
  * filters as chips; then the Scholars / Publications tabs
  * (`high-impact-results.tsx`, the client half). Below `lg` the rail moves
- * into `FiltersSheet`.
+ * into `FiltersSheet`. The `.xlsx` button and its note are the header's
+ * download (`ReportRender.aside`).
  *
  * Loaders, journal families, defaults, chips and the download note live in
  * `lib/edit/high-impact-pubs-report.ts`; the download route
  * (`/api/edit/reports/high-impact-publications`) takes the same query string.
  */
-import { Download } from "lucide-react";
-
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import {
@@ -26,14 +25,15 @@ import {
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import {
+  AboutEntries,
   FilterChips,
   RailSection,
   ReportCard,
   ReportLayout,
   ReportRail,
+  ReportDownload,
   ReportStats,
 } from "@/components/edit/reports/report-ui";
-import { Button } from "@/components/ui/button";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import { resolveSearchPubsTranslationalStageFacet } from "@/lib/api/search-flags";
 import {
@@ -62,7 +62,6 @@ import {
 } from "@/lib/edit/high-impact-pubs-report";
 import type { PersonReportProps, ReportRender } from "@/lib/edit/report-registry";
 import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translational-stage";
-import { cn } from "@/lib/utils";
 
 const SELECT =
   "border-apollo-border-strong bg-apollo-surface h-[34px] min-w-0 rounded-md border px-2 text-sm";
@@ -358,12 +357,23 @@ export async function renderHighImpactPublicationsReport({
   );
 
   return {
-    subtitle: (
-      <p className="text-muted-foreground text-sm">
-        Scholars who published in top-tier journals, with their article counts, author positions,
-        citations and journals. Opens on original research by full-time faculty as first or last
-        author this year.
-      </p>
+    subtitle:
+      "Scholars who published in top-tier journals, with their article counts, author positions, citations and journals.",
+    aside: (
+      <ReportDownload
+        href={`/api/edit/reports/high-impact-publications?${highImpactQueryString(params)}`}
+        note={note.text}
+        warn={note.withheld}
+        testId="high-impact"
+      />
+    ),
+    about: (
+      <AboutEntries
+        entries={[
+          ["Default view", "Opens on original research by full-time faculty as first or last author this year."],
+        ]}
+        testId="high-impact-about"
+      />
     ),
     main: (
       <ReportLayout rail={rail}>
@@ -382,28 +392,6 @@ export async function renderHighImpactPublicationsReport({
                 { value: totals.scholars.toLocaleString(), label: "scholars" },
                 { value: totals.articles.toLocaleString(), label: "distinct publications" },
               ]}
-              aside={
-                <div className="flex flex-col items-start gap-2">
-                  <Button asChild variant="apollo">
-                    <a
-                      href={`/api/edit/reports/high-impact-publications?${highImpactQueryString(params)}`}
-                      data-testid="high-impact-download"
-                    >
-                      <Download className="size-4" aria-hidden />
-                      Download .xlsx
-                    </a>
-                  </Button>
-                  <p
-                    className={cn(
-                      "text-[13px]",
-                      note.withheld ? "text-apollo-amber" : "text-muted-foreground",
-                    )}
-                    data-testid="high-impact-download-note"
-                  >
-                    {note.text}
-                  </p>
-                </div>
-              }
             />
             <div className="mt-5">
               <FilterChips

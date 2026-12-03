@@ -75,11 +75,17 @@ afterEach(() => {
 });
 
 async function renderBody(searchParams: Record<string, string | string[]>, session = SUPERUSER) {
-  const { main } = await renderArticleCountReport({ searchParams, basePath: BASE, session } as Parameters<
+  const out = await renderArticleCountReport({ searchParams, basePath: BASE, session } as Parameters<
     typeof renderArticleCountReport
   >[0]);
-  const r = render(<div data-testid="body">{main}</div>);
-  return { ...r, body: within(r.getByTestId("body")) };
+  // `aside` is the header's slot (the download); `main` is the page under the header.
+  const r = render(
+    <div data-testid="body">
+      <div data-testid="header-aside">{out.aside}</div>
+      <div data-testid="main">{out.main}</div>
+    </div>,
+  );
+  return { ...r, out, body: within(r.getByTestId("body")) };
 }
 
 const hrefOf = (el: HTMLElement) => new URL(el.getAttribute("href")!, "http://x");
@@ -257,6 +263,28 @@ describe("report 8 body — results card", () => {
     picked.unmount();
     const all = await renderBody({ f: "1", from: "2024", to: "2025", tab: "articles" });
     expect(all.body.getByTestId("article-count-download-note").textContent).not.toContain("every year in the window");
+  });
+
+  it("the download and its note are the header's aside, not in the results card; the subtitle is one static sentence", async () => {
+    const { body, out } = await renderBody({ f: "1", unit: "dept:MED", from: "2024", to: "2025" });
+    const aside = body.getByTestId("header-aside");
+    const dl = within(aside).getByTestId("article-count-download");
+    expect(dl.textContent).toBe("Download .xlsx");
+    expect(within(aside).getByTestId("article-count-download-note").className).toContain("text-muted-foreground");
+    const main = within(body.getByTestId("main"));
+    expect(main.queryByTestId("article-count-download")).toBeNull();
+    expect(main.queryByTestId("article-count-download-note")).toBeNull();
+    expect(main.getByTestId("report-stats").querySelector("a")).toBeNull();
+    // The filters stay in the body, as chips in the card.
+    expect(main.getByTestId("article-count-chips").textContent).toContain("Years:");
+    expect(typeof out.subtitle).toBe("string");
+    const other = await renderArticleCountReport({
+      searchParams: { f: "1", pos: "last", jif: "10" },
+      basePath: BASE,
+      session: SUPERUSER,
+    } as unknown as Parameters<typeof renderArticleCountReport>[0]);
+    expect(other.subtitle).toBe(out.subtitle);
+    expect(out.subtitle as string).not.toMatch(/\d/);
   });
 
   it("the download link carries the canonical query and the marker, never the view params", async () => {

@@ -147,12 +147,8 @@ export async function renderIdentityLinksReport({
   );
 
   return {
-    subtitle: (
-      <>
-        WCM scholars who probably also hold a Cornell Ithaca NetID, refreshed weekly
-        {r.computedAt ? `, last on ${day(r.computedAt)}` : ""}.
-      </>
-    ),
+    subtitle: <>WCM scholars who probably also hold a Cornell Ithaca NetID, refreshed weekly.</>,
+    asOf: r.computedAt ? day(r.computedAt) : undefined,
     main: (
       <ReportLayout rail={rail}>
         <ReportCard>

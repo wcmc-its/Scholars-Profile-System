@@ -122,15 +122,16 @@ vi.mock("@/components/edit/reports/policy-citations-body", () => ({
     main: <div data-testid="body-24" />,
   }),
 }));
-// Report 27's body hands back an Export button and its ⋯ menu items; its gate opens.
+// Report 27's body hands back a download, its own About content and a refresh
+// date, and no subtitle; its gate opens.
 vi.mock("@/lib/edit/downstream-reach-report", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/edit/downstream-reach-report")>()),
   canViewDownstreamReachReport: async () => true,
 }));
 vi.mock("@/components/edit/reports/downstream-reach-body", () => ({
   renderDownstreamReachReport: async () => ({
-    aside: <a href="/export">Export</a>,
-    menu: <span data-testid="menu-27">Export sheets</span>,
+    aside: <a href="/export" data-testid="download-27">Download .xlsx</a>,
+    asOf: "Nov 30, 2026",
     about: <div data-testid="downstream-reach-how-counted">How these numbers are counted</div>,
     main: <div data-testid="body-27" />,
   }),
@@ -468,8 +469,9 @@ describe("/edit/reports/[report] — the back link", () => {
   });
 });
 
-describe("/edit/reports/[report] — the compact header (report 27 only)", () => {
-  /** The props the page hands the (mocked) `ReportHeader`. */
+describe("/edit/reports/[report] — the header's slots", () => {
+  /** The props the page hands the (mocked) `ReportHeader`, each slot already
+   *  resolved (`resolveSuspense` walks element props). */
   function headerProps(tree: unknown): Record<string, unknown> {
     const walk = (node: unknown): Record<string, unknown> | null => {
       if (Array.isArray(node)) return node.map(walk).find(Boolean) ?? null;
@@ -480,21 +482,60 @@ describe("/edit/reports/[report] — the compact header (report 27 only)", () =>
     };
     return walk(tree)!;
   }
-
-  it("report 27 asks for the one-line title row and hands the header its ⋯ menu items; report 24 does not", async () => {
-    const p27 = headerProps(await page(REPORT_META_DEFAULTS["27"].slug, { unit: "dept:N1" }));
-    expect(p27.compact).toBe(true);
-    render((await resolveSuspense(p27.menu)) as React.ReactElement);
-    expect(screen.getByTestId("menu-27").textContent).toBe("Export sheets");
+  /** One slot, rendered on its own; its text. */
+  function slotText(slot: unknown): string {
     cleanup();
-    // One About (Paul, 2026-11-30): the body's counting rules reach the title row's About.
-    render((await resolveSuspense(p27.about)) as React.ReactElement);
+    return render(<>{slot as React.ReactNode}</>).container.textContent ?? "";
+  }
+
+  it("one layout for every report: the page hands the header no variant flag and no menu", async () => {
+    for (const key of ["24", "27"] as const) {
+      const props = headerProps(await page(REPORT_META_DEFAULTS[key].slug, { unit: "dept:N1" }));
+      expect(props.n).toBe(key);
+      expect("compact" in props).toBe(false);
+      expect("menu" in props).toBe(false);
+      expect(props.underCoreHeader).toBe(false);
+    }
+  });
+
+  it("the body's download, About content and refresh date reach the header; the date prints as 'Data as of'", async () => {
+    const p27 = headerProps(await page(REPORT_META_DEFAULTS["27"].slug, { unit: "dept:N1" }));
+    render(<>{p27.aside as React.ReactNode}</>);
+    expect(screen.getByTestId("download-27").getAttribute("href")).toBe("/export");
+    cleanup();
+    render(<>{p27.about as React.ReactNode}</>);
     expect(screen.getByTestId("downstream-reach-how-counted")).toBeTruthy();
     cleanup();
+    render(<>{p27.asOf as React.ReactNode}</>);
+    expect(screen.getByTestId("report-header-as-of").textContent).toBe("Data as of Nov 30, 2026");
+  });
+
+  it("a body without a slot leaves it empty: no download, no About content, no 'Data as of'", async () => {
     const p24 = headerProps(await page(REPORT_META_DEFAULTS["24"].slug, { unit: "dept:N1" }));
-    expect(p24.compact).toBe(false);
-    expect(p24.menu).toBeUndefined();
-    expect(p24.about).toBeUndefined();
+    expect(slotText(p24.aside)).toBe("");
+    expect(slotText(p24.about)).toBe("");
+    expect(slotText(p24.asOf)).toBe("");
+    expect(slotText(p24.below)).toBe("");
+  });
+
+  it("the definition is the body's subtitle; with none it falls back to the report_meta summary", async () => {
+    // Neither mocked body returns a subtitle.
+    for (const key of ["24", "27"] as const) {
+      const props = headerProps(await page(REPORT_META_DEFAULTS[key].slug, { unit: "dept:N1" }));
+      expect(slotText(props.children)).toBe(REPORT_META_DEFAULTS[key].summary);
+    }
+    // Report 7's real body returns its own sentence.
+    h.mockGetEditSession.mockResolvedValue(SUPERUSER);
+    const p7 = headerProps(await page("mentors-and-mentees"));
+    const own = slotText(p7.children);
+    expect(own).toContain("Publications each learner co-authored with one of their mentors");
+    expect(own).not.toBe(REPORT_META_DEFAULTS["7"].summary);
+  });
+
+  it("no drill-down heading → the eyebrow is 'Report N' and the title the report's name", async () => {
+    const p24 = headerProps(await page(REPORT_META_DEFAULTS["24"].slug, { unit: "dept:N1" }));
+    expect(slotText(p24.eyebrow)).toBe("Report 24");
+    expect(slotText(p24.title)).toBe(REPORT_META_DEFAULTS["24"].name);
   });
 });
 

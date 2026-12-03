@@ -7,7 +7,7 @@
  * type, Translational stage (while `SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET` is
  * on; then "By year" also splits each year by stage), Journal Impact Factor,
  * Author position. Beside it the results card:
- * the distinct-article total with the `.xlsx` link and its note, the active
+ * the distinct-article total, the active
  * filters as removable chips, and two tabs — "By year" (a bar per year, the
  * in-progress year badged YTD; a year opens the Articles tab narrowed to it)
  * and "Articles (N)" (citation rows, sort, "Show 25 more"; above
@@ -21,10 +21,11 @@
  * are view params: never filters, never in the download link. Every link the
  * body builds carries `f=1` (the submitted marker), so removing the last
  * filter never brings the unit default back; "Reset to defaults" is the bare
- * URL.
+ * URL. The `.xlsx` link and its note are the header's download
+ * (`ReportRender.aside`).
  */
 import Link from "next/link";
-import { Download, X } from "lucide-react";
+import { X } from "lucide-react";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
 import { FiltersSheet } from "@/components/edit/filters-sheet";
@@ -39,6 +40,7 @@ import {
   ReportCard,
   ReportLayout,
   ReportRail,
+  ReportDownload,
   ReportStats,
   type FilterChip,
 } from "@/components/edit/reports/report-ui";
@@ -667,11 +669,23 @@ export async function renderArticleCountReport({
     ) : null;
 
   return {
-    subtitle: (
-      <p className="text-muted-foreground text-sm">
-        Distinct articles per year for the scholars matching the filters. Each article counts once,
-        however many matching authors it has.
-      </p>
+    subtitle:
+      "Distinct articles per year for the scholars matching the filters, each article counted once however many matching authors it has.",
+    aside: (
+      <ReportDownload
+        href={`/api/edit/reports/article-count?${qs}&${ARTICLE_COUNT_SUBMITTED}=1`}
+        warn={downloadOver}
+        note={
+          <>
+            {downloadOver
+              ? `Includes the Criteria sheet. The article list is left out above ${ARTICLE_LIST_CAP.toLocaleString()} articles; narrow the filters to include it.`
+              : "Includes the Criteria sheet and the article list with matching scholars."}
+            {yearPick !== null &&
+              ` The download covers every year in the window, not just ${yearLabel(params, yearPick)}.`}
+          </>
+        }
+        testId="article-count"
+      />
     ),
     main: (
       <ReportLayout rail={<Rail {...railProps} />}>
@@ -682,32 +696,7 @@ export async function renderArticleCountReport({
             </FiltersSheet>
           </div>
           <ReportCard>
-            <ReportStats
-              stats={[{ value: total.toLocaleString(), label: statLabel }]}
-              aside={
-                <div className="flex flex-col items-start gap-2">
-                  <Button asChild variant="apollo">
-                    <a
-                      href={`/api/edit/reports/article-count?${qs}&${ARTICLE_COUNT_SUBMITTED}=1`}
-                      data-testid="article-count-download"
-                    >
-                      <Download className="size-4" aria-hidden />
-                      Download .xlsx
-                    </a>
-                  </Button>
-                  <p
-                    className={cn("text-[13px]", downloadOver ? "text-apollo-amber" : "text-muted-foreground")}
-                    data-testid="article-count-download-note"
-                  >
-                    {downloadOver
-                      ? `Includes the Criteria sheet. The article list is left out above ${ARTICLE_LIST_CAP.toLocaleString()} articles; narrow the filters to include it.`
-                      : "Includes the Criteria sheet and the article list with matching scholars."}
-                    {yearPick !== null &&
-                      ` The download covers every year in the window, not just ${yearLabel(params, yearPick)}.`}
-                  </p>
-                </div>
-              }
-            />
+            <ReportStats stats={[{ value: total.toLocaleString(), label: statLabel }]} />
             <div className="mt-5">
               <FilterChips chips={allChips} testId="article-count-chips" />
               {applied && params.types.length > 0 && (
