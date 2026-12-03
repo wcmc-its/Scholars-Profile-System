@@ -94,6 +94,7 @@ function mergeGrants(a: ConsoleGrants, b: ConsoleGrants): ConsoleGrants {
     reportableUnitCount: a.reportableUnitCount + b.reportableUnitCount,
     viewerCanViewUsage: a.viewerCanViewUsage || b.viewerCanViewUsage,
     viewerAdminsScopedUnit: a.viewerAdminsScopedUnit || b.viewerAdminsScopedUnit,
+    viewerAdminsPeopleUnit: a.viewerAdminsPeopleUnit || b.viewerAdminsPeopleUnit,
     reportAccessCount: a.reportAccessCount + b.reportAccessCount,
     dashboards: new Set([...a.dashboards, ...b.dashboards]),
   };

@@ -1,5 +1,5 @@
 /**
- * `POST /api/edit/orcid-queue/undo` — a librarian undoes their own recent
+ * `POST /api/edit/orcid-queue/undo` — a librarian or unit administrator undoes their own recent
  * decisions on the ORCID queue (`/edit/orcid-queue`): the toast's Undo after a
  * Confirm, Not this person or None of these, or after a bulk confirm.
  *
@@ -12,7 +12,8 @@
  * item (409 `state_changed` / `undo_expired`) does not block the rest.
  *
  * Gates as `decide`: the queue flag (404), the shared preamble, View as (403),
- * `isSuperuser` (403).
+ * then the scope: a superuser, or an org-unit administrator whose units cover
+ * EVERY scholar in `items` (403 `not_in_scope` for the whole request otherwise).
  */
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -20,7 +21,13 @@ import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { normalizeOrcid } from "@/lib/edit/orcid";
 import { isOrcidLibrarianQueueEnabled, ORCID_BULK_MAX } from "@/lib/edit/orcid-queue";
-import { OrcidQueueRefused, undoLibrarianDecision } from "@/lib/edit/orcid-queue.server";
+import {
+  OrcidQueueRefused,
+  orcidQueueScope,
+  queueWriteAccess,
+  scopedCwids,
+  undoLibrarianDecision,
+} from "@/lib/edit/orcid-queue.server";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import { reflectOverviewEdit } from "@/lib/edit/revalidation";
 
@@ -59,17 +66,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
   if (impersonatedCwid !== null) return editError(403, "impersonation_refused");
-  if (!session.isSuperuser) {
+  const items = parseItems(body.items);
+  // The REAL cwid: View as was refused above. One batch check for the list.
+  const scope = orcidQueueScope(session, realCwid);
+  const reach = items
+    ? await scopedCwids(
+        db.read,
+        scope,
+        items.map((i) => i.cwid),
+      )
+    : null;
+  if (!scope.all && (!items || !reach || items.some((i) => !reach.has(i.cwid)))) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "orcid-queue",
       path: PATH,
-      reason: "not_superuser",
+      reason: "not_in_scope",
     });
-    return editError(403, "not_superuser");
+    return editError(403, "not_in_scope");
   }
-
-  const items = parseItems(body.items);
   if (!items) return editError(400, "invalid_body", "items");
 
   const ts = new Date();
@@ -77,7 +92,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const results: Array<{ cwid: string; ok: boolean; code?: string }> = [];
   for (const item of items) {
     try {
-      await db.write.$transaction((tx) => undoLibrarianDecision(tx, item, meta));
+      // Per item, the write-path check again: it names the unit for the audit row.
+      const access = await queueWriteAccess(db.read, scope, item.cwid);
+      if (!access.ok) {
+        results.push({ cwid: item.cwid, ok: false, code: "not_in_scope" });
+        continue;
+      }
+      const itemMeta = access.via ? { ...meta, via: access.via } : meta;
+      await db.write.$transaction((tx) => undoLibrarianDecision(tx, item, itemMeta));
       results.push({ cwid: item.cwid, ok: true });
     } catch (err) {
       if (err instanceof OrcidQueueRefused) {

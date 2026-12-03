@@ -251,7 +251,8 @@ export function AdminSubnav({
   /** Show the "ORCID coverage" tab (`/edit/orcid-coverage`) — same audience
    *  and gate as `usageTab` (`canViewUsage`). Default `false`. */
   orcidCoverageTab?: boolean;
-  /** Show the "ORCID queue" tab (`/edit/orcid-queue`): superuser librarians with
+  /** Show the "ORCID queue" tab (`/edit/orcid-queue`): superuser librarians and
+   *  org-unit administrators (their own units' people) with
    *  `ORCID_LIBRARIAN_QUEUE` on (`TAB_PREDICATES.orcidQueue`). Default `false`. */
   orcidQueueTab?: boolean;
   /** Its pill: scholars with no decision yet. `null` shows the tab with no pill. */

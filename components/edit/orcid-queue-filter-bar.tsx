@@ -92,7 +92,7 @@ const SERVER_SCOPE = "Narrows the scholar list.";
 const DECISION_LABEL: Record<OrcidQueueDecisionFacet, string> = {
   open: "Unassigned",
   email: "Confirmed by email",
-  librarian: "Confirmed by a librarian",
+  librarian: "Confirmed by a librarian or unit administrator",
   staff: "Ruled out by staff",
   scholar: "Ruled out by the scholar",
 };
@@ -100,6 +100,7 @@ const DECISION_FACETS = Object.keys(DECISION_LABEL) as OrcidQueueDecisionFacet[]
 
 export function OrcidQueueFilterBar({
   facets,
+  scoped = false,
   filter,
   basePath,
   view,
@@ -109,6 +110,10 @@ export function OrcidQueueFilterBar({
   bulk = false,
   children,
 }: {
+  /** A unit administrator's queue: `facets` holds their own units only, which
+   *  may be educational programs or centers, so the unit facets are named for
+   *  that. */
+  scoped?: boolean;
   /** null = the facet load failed: only the source filter is offered. */
   facets: DataQualityFacets | null;
   filter: OrcidQueueFilter;
@@ -169,7 +174,7 @@ export function OrcidQueueFilterBar({
         ).length,
       })),
     ],
-    scope: "Unassigned: no decision yet. Staff: a librarian or proxy.",
+    scope: "Unassigned: no decision yet. Staff: a librarian, unit administrator or proxy.",
   };
   const serverDefs: FacetDef[] = [
     ...(facets
@@ -182,9 +187,11 @@ export function OrcidQueueFilterBar({
           },
           {
             key: "dept",
-            label: "Department",
-            options: deptOptions,
-            search: `Search ${deptOptions.length} departments and divisions`,
+            label: scoped ? "Unit" : "Department",
+            options: scoped ? [...deptOptions, ...facets.centers] : deptOptions,
+            search: scoped
+              ? "Search your units"
+              : `Search ${deptOptions.length} departments and divisions`,
             scope: SERVER_SCOPE,
           },
           {
@@ -194,7 +201,8 @@ export function OrcidQueueFilterBar({
             search: `Search ${facets.institutions.length} institutions`,
             scope: SERVER_SCOPE,
           },
-        ]
+          // A unit administrator with no unit of a kind has nothing to pick there.
+        ].filter((d) => !scoped || d.options.length > 0)
       : []),
     {
       key: "source",

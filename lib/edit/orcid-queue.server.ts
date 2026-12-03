@@ -3,12 +3,14 @@
  * and the writes the decide route makes (`app/api/edit/orcid-queue/*`).
  * Server-only: the client component imports the pure sibling
  * `orcid-queue.ts`. Every function takes the Prisma client (or the
- * transaction client) as a parameter and none checks authorization: the page
- * and routes gate first.
+ * transaction client) as a parameter. The page and routes gate first; the
+ * loaders then take the viewer's `OrcidQueueScope` and return nothing outside
+ * it, and the routes call `queueWriteAccess` / `scopedCwids` before any write.
  *
  * A confirm is the same write `POST /api/edit/orcid` makes (`scholar.orcid`,
  * `orcid_confirmed_at`, the pair's dismissal deleted) plus method `librarian`
- * and `orcid_confirmed_by` = the real librarian. A dismiss is an
+ * (a superuser) or `unit_admin` (an org-unit administrator, `meta.via`) and
+ * `orcid_confirmed_by` = the real person. A dismiss is an
  * `orcid_dismissal` row; on an iD the ETL email-confirmed it is also the Undo,
  * which clears `scholar.orcid` (the Remove write). Each runs inside the
  * caller's transaction with its audit row.
@@ -20,7 +22,21 @@
  */
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { appendAuditRow } from "@/lib/edit/audit";
-import { loadSelectedDivisionRosterCwids, personFilterWhere } from "@/lib/edit/person-filter";
+import {
+  decodeUnitValues,
+  isCurrentCenterMembership,
+  loadSelectedDivisionRosterCwids,
+  personFilterWhere,
+  unitCodes,
+  utcToday,
+} from "@/lib/edit/person-filter";
+import {
+  resolveEditableUnitViaUnitAdmin,
+  scholarsEditableViaUnitAdmin,
+  type EditableUnit,
+  type UnitScholarBatchLookup,
+  type UnitScholarLookup,
+} from "@/lib/edit/unit-scholar-authz";
 import { formatPublishedName } from "@/lib/postnominal";
 
 import {
@@ -66,9 +82,58 @@ type Client = Pick<
   | "orcidCandidate"
   | "division"
   | "divisionMembership"
+  | "centerMembership"
+  | "unitAdmin"
 >;
 type Tx = Prisma.TransactionClient;
 type ReadClient = Client | Tx;
+
+/**
+ * Whose scholars a viewer may see and decide. A superuser: all of them. Anyone
+ * else: the scholars `actor` reaches as Owner or Curator of one of their units
+ * (`lib/edit/unit-scholar-authz.ts`, the one definition of that reach), which
+ * is nobody for a viewer with no unit grant. `actor` on a read is the session's
+ * cwid; on a write it is the REAL cwid (the routes refuse View as first).
+ */
+export type OrcidQueueScope = { all: true } | { all: false; actor: string };
+
+export const ORCID_QUEUE_ALL: OrcidQueueScope = { all: true };
+
+export function orcidQueueScope(
+  session: { isSuperuser: boolean },
+  actor: string,
+): OrcidQueueScope {
+  return session.isSuperuser ? ORCID_QUEUE_ALL : { all: false, actor };
+}
+
+/** The scholars among `cwids` inside `scope`; null = no narrowing (a superuser). */
+export async function scopedCwids(
+  client: unknown,
+  scope: OrcidQueueScope,
+  cwids: readonly string[],
+): Promise<Set<string> | null> {
+  if (scope.all) return null;
+  return scholarsEditableViaUnitAdmin(scope.actor, cwids, client as UnitScholarBatchLookup);
+}
+
+/**
+ * May `scope` write to `cwid`? The write-path check: the forward resolver, so
+ * `via` is the unit that confers the authority (recorded on the audit row and
+ * as method `unit_admin`). A superuser passes with no `via`.
+ */
+export async function queueWriteAccess(
+  client: unknown,
+  scope: OrcidQueueScope,
+  cwid: string,
+): Promise<{ ok: true; via?: EditableUnit } | { ok: false }> {
+  if (scope.all) return { ok: true };
+  const via = await resolveEditableUnitViaUnitAdmin(
+    scope.actor,
+    cwid,
+    client as UnitScholarLookup,
+  );
+  return via ? { ok: true, via } : { ok: false };
+}
 
 /** A refused write: the route maps it to `editError(status, code)`. */
 export class OrcidQueueRefused extends Error {
@@ -170,7 +235,20 @@ async function matchPeople(
   if (filter.types.length === 0 && filter.units.length === 0) return null;
   if (cwids.length === 0) return new Set();
   const roster = await loadSelectedDivisionRosterCwids(client, filter.units);
-  const w = personFilterWhere({ types: filter.types, unitValues: filter.units }, [], roster);
+  const centers = unitCodes(decodeUnitValues(filter.units), "center");
+  const today = utcToday();
+  const members =
+    centers.length === 0
+      ? []
+      : (
+          await client.centerMembership.findMany({
+            where: { centerCode: { in: centers }, cwid: { in: cwids } },
+            select: { cwid: true, startDate: true, endDate: true, membershipRoleKey: true },
+          })
+        )
+          .filter((m) => isCurrentCenterMembership(m, today))
+          .map((m) => m.cwid);
+  const w = personFilterWhere({ types: filter.types, unitValues: filter.units }, members, roster);
   const rows = await client.scholar.findMany({
     where: {
       cwid: { in: cwids },
@@ -201,9 +279,11 @@ function inQueuePopulation(
   return filter.campuses.length === 0 || (filter.campuses as string[]).includes(s.campus);
 }
 
-/** `only`: one scholar's pairs (the card route), else every evidence row. */
+/** `only`: one scholar's pairs (the card route), else every evidence row.
+ *  `scope`: a pair of a scholar outside it is never open. */
 async function loadQueueState(
   client: ReadClient,
+  scope: OrcidQueueScope,
   filter: OrcidQueueFilter = EMPTY_ORCID_QUEUE_FILTER,
   only?: string,
 ): Promise<QueueState> {
@@ -222,7 +302,7 @@ async function loadQueueState(
     },
   });
   const cwids = [...new Set(all.map((r) => r.cwid))];
-  const [scholars, dismissals, candidates, people] = await Promise.all([
+  const [scholars, dismissals, candidates, people, reach] = await Promise.all([
     cwids.length === 0
       ? Promise.resolve([])
       : client.scholar.findMany({
@@ -242,9 +322,12 @@ async function loadQueueState(
           select: { cwid: true, orcid: true, source: true, sourceDetail: true },
         }),
     matchPeople(client, cwids, filter),
+    scopedCwids(client, scope, cwids),
   ]);
   const held = new Map(
-    scholars.filter((s) => inQueuePopulation(s, filter)).map((s) => [s.cwid, s.orcid]),
+    scholars
+      .filter((s) => inQueuePopulation(s, filter) && (!reach || reach.has(s.cwid)))
+      .map((s) => [s.cwid, s.orcid]),
   );
   const dismissed = new Set(dismissals.map((d) => pairKey(d.cwid, d.orcid)));
   const sources = new Map<string, OrcidCandidateSource[]>();
@@ -305,7 +388,21 @@ type WriteMeta = {
   otherCwid?: string;
   /** A bulk confirm: the rule the librarian set, recorded on each confirm. */
   bulkRule?: Record<string, number | boolean | string>;
+  /** The actor is an org-unit administrator, not a superuser: the unit that
+   *  gives them this scholar (`queueWriteAccess`). */
+  via?: EditableUnit;
+  /** `decideSharedId` only: the unit that gives them the OTHER scholar. */
+  viaOther?: EditableUnit;
 };
+
+/** The audit values that mark a unit administrator's write (as `/api/edit/orcid`). */
+const viaAudit = (meta: WriteMeta) =>
+  meta.via
+    ? { edited_via: "unit_admin", via_unit_type: meta.via.kind, via_unit_code: meta.via.code }
+    : {};
+
+/** `orcid_confirm_method` values a queue confirm writes; the actor's own can be undone. */
+const QUEUE_CONFIRM_METHODS = ["librarian", "unit_admin"];
 
 /** The `orcid_dismissal` who/why columns for a dismissal made with `meta`. */
 function dismissalWhy(meta: WriteMeta) {
@@ -321,7 +418,7 @@ function dismissalWhy(meta: WriteMeta) {
   return { reason: "not_this_person", keptOrcid: null, otherCwid: null };
 }
 
-/** Confirm one pair (method `librarian`). The pair must be in the evidence
+/** Confirm one pair (method `librarian`, or `unit_admin` with `meta.via`). The pair must be in the evidence
  *  table and not dismissed (a librarian never overrides the scholar's own
  *  Remove or an earlier Not this person). "On file" is `scholar.orcid` alone (an
  *  `rpm_admin` or `identity` iD is a candidate). An iD already on file is refused; a
@@ -373,12 +470,13 @@ export async function confirmPair(
   if (onFile !== null && !pair.replace) throw new OrcidQueueRefused(409, "on_file_differs");
   await assertOrcidFree(tx, pair.cwid, pair.orcid, meta.allowHolder);
   const replaced = held.orcid !== null && held.orcid !== pair.orcid ? [held.orcid] : [];
+  const method = meta.via ? "unit_admin" : "librarian";
   const { count } = await tx.scholar.updateMany({
     where: { cwid: pair.cwid, orcid: held.orcid },
     data: {
       orcid: pair.orcid,
       orcidConfirmedAt: meta.ts,
-      orcidConfirmMethod: "librarian",
+      orcidConfirmMethod: method,
       orcidConfirmedBy: meta.actor,
     },
   });
@@ -408,10 +506,11 @@ export async function confirmPair(
     beforeValues: { orcid: held.orcid ?? onFile, method: held.orcidConfirmMethod },
     afterValues: {
       orcid: pair.orcid,
-      method: "librarian",
+      method,
       band: evidence.band,
       ...(replaced.length > 0 ? { dismissed: replaced } : {}),
       ...(meta.bulkRule ? { bulk: true, bulk_rule: meta.bulkRule } : {}),
+      ...viaAudit(meta),
     },
     ts: meta.ts,
     requestId: meta.requestId,
@@ -470,6 +569,7 @@ export async function dismissPair(
       ...(meta.noneOfThese ? { none_of_these: true } : {}),
       ...(meta.retire && meta.alongside ? { duplicate_retired: true } : {}),
       ...(meta.otherCwid ? { belongs_to: meta.otherCwid } : {}),
+      ...viaAudit(meta),
     },
     ts: meta.ts,
     requestId: meta.requestId,
@@ -493,16 +593,18 @@ export async function decideSharedId(
     select: { band: true },
   });
   if (!theirs || other.cwid === pair.cwid) throw new OrcidQueueRefused(404, "other_not_in_queue");
+  // The other scholar's rows carry the unit that gives the actor THAT scholar.
+  const theirMeta = { ...meta, via: meta.viaOther };
   if (other.belongs) {
     // `pair.cwid` may hold the iD (an email auto-confirm); the dismiss below clears it.
     await confirmPair(
       tx,
       { cwid: other.cwid, orcid: pair.orcid },
-      { ...meta, allowHolder: pair.cwid },
+      { ...theirMeta, allowHolder: pair.cwid },
     );
     return dismissPair(tx, pair, { ...meta, otherCwid: other.cwid });
   }
-  await dismissPair(tx, { cwid: other.cwid, orcid: pair.orcid }, meta);
+  await dismissPair(tx, { cwid: other.cwid, orcid: pair.orcid }, theirMeta);
   return dismissPair(tx, pair, meta);
 }
 
@@ -702,8 +804,8 @@ export async function bulkConfirmableMany(
 
 /**
  * Undo the actor's own recent queue decision on one scholar, within
- * `ORCID_UNDO_WINDOW_MS`: clear the iD they confirmed (only a librarian
- * confirm by this actor, still on file) and delete the dismissals they wrote
+ * `ORCID_UNDO_WINDOW_MS`: clear the iD they confirmed (only a queue confirm,
+ * method `librarian` or `unit_admin`, by this actor, still on file) and delete the dismissals they wrote
  * (only rows by this actor). The scholar is back where they were: undecided,
  * in the queue. A Replace is not undoable here (the replaced iD would not come
  * back on file), and an email auto-confirm Undo is not either; the client
@@ -728,14 +830,19 @@ export async function undoLibrarianDecision(
   if (pair.confirmed) {
     if (
       scholar.orcid !== pair.confirmed ||
-      scholar.orcidConfirmMethod !== "librarian" ||
+      !QUEUE_CONFIRM_METHODS.includes(scholar.orcidConfirmMethod ?? "") ||
       scholar.orcidConfirmedBy !== meta.actor
     )
       throw new OrcidQueueRefused(409, "state_changed");
     if (!scholar.orcidConfirmedAt || scholar.orcidConfirmedAt < since)
       throw new OrcidQueueRefused(409, "undo_expired");
     const { count } = await tx.scholar.updateMany({
-      where: { cwid: pair.cwid, orcid: pair.confirmed, orcidConfirmMethod: "librarian" },
+      where: {
+        cwid: pair.cwid,
+        orcid: pair.confirmed,
+        orcidConfirmMethod: scholar.orcidConfirmMethod,
+        orcidConfirmedBy: meta.actor,
+      },
       data: {
         orcid: null,
         orcidConfirmedAt: null,
@@ -769,6 +876,7 @@ export async function undoLibrarianDecision(
       orcid: pair.confirmed ? null : scholar.orcid,
       ...(pair.confirmed ? { unconfirmed: pair.confirmed } : {}),
       ...(ids.length > 0 ? { undismissed: ids } : {}),
+      ...viaAudit(meta),
     },
     ts: meta.ts,
     requestId: meta.requestId,
@@ -961,12 +1069,24 @@ const loadAutoConfirmed = (client: ReadClient, cwid?: string) =>
 export async function loadOrcidQueue(
   client: Client,
   filter: OrcidQueueFilter = EMPTY_ORCID_QUEUE_FILTER,
-  { bylines = true }: { bylines?: boolean } = {},
+  {
+    bylines = true,
+    scope = ORCID_QUEUE_ALL,
+  }: { bylines?: boolean; scope?: OrcidQueueScope } = {},
 ): Promise<OrcidQueueData> {
-  const [st, autoConfirmed] = await Promise.all([
-    loadQueueState(client, filter),
+  const [st, allAutoConfirmed] = await Promise.all([
+    loadQueueState(client, scope, filter),
     loadAutoConfirmed(client),
   ]);
+  // Every scholar listed below comes from one of three sets, each cut to the
+  // scope: open pairs (`loadQueueState`), email-confirmed rows (here), and
+  // decided-only scholars (`outside`, further down).
+  const autoReach = await scopedCwids(
+    client,
+    scope,
+    allAutoConfirmed.map((a) => a.cwid),
+  );
+  const autoConfirmed = allAutoConfirmed.filter((a) => !autoReach || autoReach.has(a.cwid));
   const byCwid = pairsByScholar(
     st,
     autoConfirmed.filter((a) => !st.people || st.people.has(a.cwid)),
@@ -987,7 +1107,7 @@ export async function loadOrcidQueue(
     }),
     client.scholar.findMany({
       where: {
-        orcidConfirmMethod: "librarian",
+        orcidConfirmMethod: { in: QUEUE_CONFIRM_METHODS },
         orcid: { not: null },
         ...QUEUE_SCHOLAR_WHERE,
         ...(filter.campuses.length > 0 ? { campus: { in: filter.campuses } } : {}),
@@ -1030,9 +1150,9 @@ export async function loadOrcidQueue(
   // Decided-only scholars: active, in the person filter; a source filter keeps
   // none of them (they have no live candidate to match it).
   const outside = [...decided.keys()].filter((c) => !byCwid.has(c));
-  const [activeOutside, peopleOutside] =
+  const [activeOutside, peopleOutside, reachOutside] =
     outside.length === 0 || filter.sources.length > 0
-      ? [[], null]
+      ? [[], null, null]
       : await Promise.all([
           client.scholar.findMany({
             where: {
@@ -1043,11 +1163,13 @@ export async function loadOrcidQueue(
             select: { cwid: true },
           }),
           matchPeople(client, outside, filter),
+          scopedCwids(client, scope, outside),
         ]);
   const shown: Array<[string, CardPair[]]> = [
     ...inQueue,
     ...activeOutside
       .filter((s) => !peopleOutside || peopleOutside.has(s.cwid))
+      .filter((s) => !reachOutside || reachOutside.has(s.cwid))
       .map((s): [string, CardPair[]] => [s.cwid, []]),
   ];
   const shownCwids = shown.map(([c]) => c);
@@ -1096,7 +1218,7 @@ export async function loadOrcidQueue(
       decisions: decided.get(cwid) ?? null,
     };
   });
-  return { summaries, filter };
+  return { summaries, filter, ...(scope.all ? {} : { scoped: true as const }) };
 }
 
 /** The public name on an ORCID record (credit name, else given + family), or
@@ -1126,7 +1248,9 @@ export async function fetchOrcidName(orcid: string): Promise<string | null> {
 }
 
 /** Unassigned scholars (no decision yet), for the Queues menu pill. Memoized
- *  5 min like the Titles pill (a full queue load); null on failure, never throws. */
+ *  5 min like the Titles pill (a full queue load); null on failure, never throws.
+ *  🔴 The SITE-WIDE count in a module-global memo: only for a superuser's pill
+ *  (components/edit/console-shell.tsx). A unit administrator gets no pill. */
 const ORCID_PENDING_TTL_MS = 5 * 60 * 1000;
 let pendingMemo: { value: number; at: number } | null = null;
 let pendingInFlight: Promise<number> | null = null;
@@ -1157,6 +1281,7 @@ const ON_FILE_HOWS: readonly string[] = [
   "self",
   "proxy",
   "librarian",
+  "unit_admin",
   "email_verified",
   "authenticated",
 ];
@@ -1164,14 +1289,20 @@ const ON_FILE_HOWS: readonly string[] = [
 /**
  * v3: one scholar's card (every candidate iD, best first, with the ETL's
  * evidence, the iD on file and where it came from, and their publication
- * count), or null when the scholar has no open pair and no email-confirmed iD.
+ * count), or null when the scholar has no open pair and no email-confirmed iD,
+ * or is outside `scope` (the route has already refused that with a 403; this is
+ * the second check). For a unit administrator each competitor outside their
+ * units is flagged `outOfScope`: named, so the pair can be judged, and nothing
+ * can be decided for them.
  */
 export async function loadOrcidQueueCard(
   client: Client,
   cwid: string,
+  scope: OrcidQueueScope = ORCID_QUEUE_ALL,
 ): Promise<OrcidQueueCard | null> {
+  if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
   const [st, autoConfirmed] = await Promise.all([
-    loadQueueState(client, EMPTY_ORCID_QUEUE_FILTER, cwid),
+    loadQueueState(client, scope, EMPTY_ORCID_QUEUE_FILTER, cwid),
     loadAutoConfirmed(client, cwid),
   ]);
   const ps = pairsByScholar(st, autoConfirmed).get(cwid) ?? [];
@@ -1201,12 +1332,14 @@ export async function loadOrcidQueueCard(
   const decidedOnly =
     !!me &&
     inQueuePopulation(me, EMPTY_ORCID_QUEUE_FILTER) &&
-    (dismissals.length > 0 || (me.orcidConfirmMethod === "librarian" && !!me.orcid));
+    (dismissals.length > 0 ||
+      (QUEUE_CONFIRM_METHODS.includes(me.orcidConfirmMethod ?? "") && !!me.orcid));
   if (ps.length === 0 && !decidedOnly) return null;
   const detailBy = new Map(details.map((d) => [d.orcid, d]));
   const onFileOrcid = ps.find((p) => p.onFile)?.onFile ?? me?.orcid ?? null;
   const people = new Set<string>();
   for (const d of details) for (const c of asStrings(d.competitorCwids)) people.add(c);
+  const reach = await scopedCwids(client, scope, [...people]);
   if (me?.orcidConfirmedBy && me.orcidConfirmedBy !== "ETL") people.add(me.orcidConfirmedBy);
   for (const d of dismissals) {
     if (d.dismissedBy) people.add(d.dismissedBy);
@@ -1267,6 +1400,7 @@ export async function loadOrcidQueueCard(
         name: publishedName(named.get(c), c),
         shared: competitorShared.get(c)?.shared ?? null,
         reason: competitorShared.get(c)?.reason ?? null,
+        ...(reach && !reach.has(c) ? { outOfScope: true as const } : {}),
       })),
       competitorOrcids: asStrings(d?.competitorOrcids).map((o) => ({
         orcid: o,

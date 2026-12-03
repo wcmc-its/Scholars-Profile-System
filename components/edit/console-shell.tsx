@@ -94,7 +94,8 @@ export async function ConsoleShell({
   const [newsPill, clipsPill, orcidPill] = await Promise.all([
     tabs.news && isNewsQueueEnabled() ? countPendingNews(db.read, "newsroom") : null,
     tabs.news && isMediaHighlightsQueueEnabled() ? countPendingNews(db.read, "clips") : null,
-    tabs.orcidQueue ? countOrcidQueueUnassigned(db.read) : null,
+    // The memoized count is site-wide: a unit administrator's tab has no pill.
+    tabs.orcidQueue && session.isSuperuser ? countOrcidQueueUnassigned(db.read) : null,
   ]);
   return (
     <div className="bg-apollo-page min-h-screen">

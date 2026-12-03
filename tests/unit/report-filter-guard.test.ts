@@ -145,6 +145,10 @@ const WHO_FILTER_ALLOWLIST: Record<string, { hits: number; reason: string }> = {
     reason: "reports 1–6 index/liveness: per-unit program, collab, funding and active-member reads keyed on the report's OWN units, not a person filter",
   },
   // Not reports — scanned because every lib/edit + lib/api module is.
+  "lib/edit/orcid-queue.server.ts": {
+    hits: 1,
+    reason: "the center-membership read that resolves personFilterWhere's selected centers to current members (the queue's unit filter), as the Profiles roster does",
+  },
   "lib/edit/administrators.ts": {
     hits: 1,
     reason: "dept→division cascade: expands the admin's OWNED departments to their divisions, not a person filter",

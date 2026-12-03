@@ -214,6 +214,8 @@ export function OrcidQueue({
   pmBaseUrl?: string | null;
 }) {
   const { summaries, filter } = data;
+  /** A unit administrator: their own people, one at a time (no Bulk review). */
+  const scoped = data.scoped === true;
   const [view, setView] = useState<OrcidQueueClientFilter>({
     q: "",
     bands: [],
@@ -478,6 +480,7 @@ export function OrcidQueue({
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">{header}</div>
+        {scoped ? null : (
         <div
           role="tablist"
           aria-label="Review mode"
@@ -516,9 +519,11 @@ export function OrcidQueue({
             </button>
           ))}
         </div>
+        )}
       </div>
       <OrcidQueueFilterBar
         facets={facets}
+        scoped={scoped}
         filter={filter}
         basePath={basePath}
         view={shownView}
@@ -985,6 +990,7 @@ const ON_FILE_HOW: Record<OrcidOnFile["how"], string> = {
   self: "Confirmed by the scholar on their profile",
   proxy: "Confirmed by a proxy on the scholar's profile",
   librarian: "Confirmed by a librarian",
+  unit_admin: "Confirmed by a unit administrator",
   email_verified: "Confirmed automatically from a verified email",
   authenticated: "Self-claimed by the scholar through ORCID sign-in",
   identity: "From WCM Identity, not confirmed",
@@ -1783,8 +1789,13 @@ function CompetitorCallout({
               ? `Also a candidate for this iD · ${c.shared ?? "3+"} shared`
               : `Holds ${c.shared ?? "3+"} of this record's papers`
           }
+          note={
+            rule === 3 && onShared && c.outOfScope
+              ? "Outside your units. A librarian decides an iD shared with this person."
+              : undefined
+          }
           actions={
-            rule === 3 && onShared
+            rule === 3 && onShared && !c.outOfScope
               ? [
                   {
                     label: `Belongs to ${c.name}`,
@@ -1836,10 +1847,13 @@ function WhoRow({
   primary,
   meta,
   actions,
+  note,
 }: {
   primary: React.ReactNode;
   meta: string;
   actions: Array<{ label: string; onClick: () => void }>;
+  /** Why there are no actions, when that needs saying. */
+  note?: string;
 }) {
   return (
     <div className="border-apollo-amber-tint-border bg-apollo-surface flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border px-3 py-2">
@@ -1858,6 +1872,8 @@ function WhoRow({
             </button>
           ))}
         </span>
+      ) : note ? (
+        <span className="text-muted-foreground ml-auto text-[12.5px]">{note}</span>
       ) : null}
     </div>
   );

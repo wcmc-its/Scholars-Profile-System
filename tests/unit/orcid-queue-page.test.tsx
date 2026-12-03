@@ -32,6 +32,11 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   replace: vi.fn(),
   facets: vi.fn(),
+  /** `loadManageableUnits`: the viewer's own unit grants. */
+  units: vi.fn(),
+  /** The unit-authority resolvers (single, batch). */
+  resolveUnit: vi.fn(),
+  reachMany: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("__NOT_FOUND__");
   }),
@@ -52,6 +57,14 @@ vi.mock("@/lib/auth/effective-identity", () => ({
 }));
 vi.mock("@/lib/auth/session-server", () => ({ getSession: h.rawSession }));
 vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: h.facets }));
+vi.mock("@/lib/edit/manageable-units", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/manageable-units")>()),
+  loadManageableUnits: h.units,
+}));
+vi.mock("@/lib/edit/unit-scholar-authz", () => ({
+  resolveEditableUnitViaUnitAdmin: h.resolveUnit,
+  scholarsEditableViaUnitAdmin: h.reachMany,
+}));
 vi.mock("@/lib/edit/orcid-queue.server", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/orcid-queue.server")>()),
   loadOrcidQueue: h.load,
@@ -85,6 +98,7 @@ import {
   EMPTY_ORCID_QUEUE_FILTER,
   isOrcidQueueTabVisible,
   matchesQueueSearch,
+  narrowQueueFacets,
   orcidQueueFilterKey,
   orcidQueueHref,
   pairState,
@@ -104,6 +118,16 @@ const ORCID = "0000-0002-1825-0097";
 const OTHER = "0000-0000-0000-001X";
 const SUPER = { cwid: "lib0001", isSuperuser: true };
 const STEWARD = { cwid: "cs00001", isSuperuser: false, isCommsSteward: true };
+/** An org-unit administrator: no role flag, only `unit_admin` grants. */
+const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
+const NO_UNITS = { departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 };
+const unit = (kind: string, code: string, name: string) => ({
+  kind,
+  code,
+  name,
+  role: "curator",
+  href: `/edit/${kind}/${code}`,
+});
 
 const DETAIL: OrcidEvidenceDetail = {
   names: {
@@ -303,6 +327,9 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.load.mockResolvedValue(data());
   h.rawSession.mockResolvedValue({ cwid: "lib0001" });
+  h.units.mockResolvedValue(NO_UNITS);
+  h.resolveUnit.mockResolvedValue(null);
+  h.reachMany.mockResolvedValue(new Set());
   h.facets.mockResolvedValue({
     roleCategories: [],
     departments: [],
@@ -362,12 +389,69 @@ describe("page gate", () => {
       {},
       {
         types: ["faculty"],
-        units: ["div:CARD"],
+        units: ["center:X", "div:CARD"],
         sources: ["orcid_works"],
         campuses: [],
       },
+      { scope: { all: true } },
     );
     expect(h.shell).toHaveBeenCalledWith(expect.objectContaining({ active: "orcid-queue" }));
+    // A superuser's grants are never read, and the copy is unchanged.
+    expect(h.units).not.toHaveBeenCalled();
+    const queue = h.shell.mock.calls[0]![0].children as React.ReactElement<{
+      header: React.ReactNode;
+    }>;
+    render(<>{queue.props.header}</>);
+    expect(screen.getByText(/ORCID iDs that may belong to a scholar/)).toBeTruthy();
+  });
+
+  it("a unit administrator gets the same page cut to their units: scope, own units in the filter, neutral copy", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({
+      ...NO_UNITS,
+      departments: [unit("department", "MED", "Medicine")],
+      divisions: [unit("division", "NEPH", "Nephrology")],
+      total: 2,
+    });
+    const opt = (value: string) => ({ value, label: value, count: 1 });
+    h.facets.mockResolvedValue({
+      roleCategories: [],
+      departments: [
+        { ...opt("dept:MED"), divisions: [opt("div:CARD")] },
+        { ...opt("dept:SURG"), divisions: [opt("div:NEPH"), opt("div:VASC")] },
+      ],
+      centers: [opt("center:CTR1")],
+      institutions: [opt("inst:WCM")],
+    });
+    render(await OrcidQueuePage({}));
+    expect(h.units).toHaveBeenCalledWith("ua00001", {});
+    expect(h.load).toHaveBeenCalledWith({}, EMPTY_ORCID_QUEUE_FILTER, {
+      scope: { all: false, actor: "ua00001" },
+    });
+    const queue = h.shell.mock.calls[0]![0].children as React.ReactElement<{
+      header: React.ReactNode;
+      facets: unknown;
+    }>;
+    expect(queue.props.facets).toEqual({
+      roleCategories: [],
+      departments: [
+        { ...opt("dept:MED"), divisions: [opt("div:CARD")] },
+        { ...opt("div:NEPH"), divisions: [] },
+      ],
+      centers: [],
+      institutions: [],
+    });
+    render(<>{queue.props.header}</>);
+    expect(
+      screen.getByText(/ORCID iD recommendations for the people in your units/),
+    ).toBeTruthy();
+  });
+
+  it("a core-only administrator has no people to scope to: the 403 page", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({ ...NO_UNITS, cores: [unit("core", "C1", "A core")], total: 1 });
+    render(await OrcidQueuePage({}));
+    expect(h.load).not.toHaveBeenCalled();
   });
 
   it("the tab predicate is the page gate", () => {
@@ -381,6 +465,10 @@ describe("page gate", () => {
     } as never;
     expect(TAB_PREDICATES.orcidQueue(SUPER as never, g)).toBe(true);
     expect(TAB_PREDICATES.orcidQueue(STEWARD as never, g)).toBe(false);
+    const admin = { ...(g as object), viewerAdminsPeopleUnit: true } as never;
+    expect(TAB_PREDICATES.orcidQueue(UNIT_ADMIN as never, admin)).toBe(true);
+    expect(TAB_PREDICATES.orcidQueue(UNIT_ADMIN as never, g)).toBe(false);
+    expect(isOrcidQueueTabVisible(UNIT_ADMIN, true)).toBe(true);
     vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "off");
     expect(isOrcidQueueTabVisible(SUPER)).toBe(false);
   });
@@ -410,7 +498,24 @@ describe("scholar route", () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ cwid: "jd0001", reciterTotal: 20 });
-    expect(h.loadCard).toHaveBeenLastCalledWith({}, "jd0001");
+    expect(h.loadCard).toHaveBeenLastCalledWith({}, "jd0001", { all: true });
+    expect(h.resolveUnit).not.toHaveBeenCalled();
+  });
+
+  it("a unit administrator reads a scholar in their units, and gets 403 for anyone else", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.resolveUnit.mockImplementation(async (_actor: string, cwid: string) =>
+      cwid === "jd0001" ? { kind: "department", code: "MED" } : null,
+    );
+    h.loadCard.mockResolvedValue(CARD());
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(h.resolveUnit).toHaveBeenCalledWith("ua00001", "jd0001", {});
+    expect(h.loadCard).toHaveBeenLastCalledWith({}, "jd0001", { all: false, actor: "ua00001" });
+    h.loadCard.mockClear();
+    // Out of scope, unknown, or no cwid at all: the same 403, and no card read.
+    for (const q of ["?cwid=zz0002", "?cwid=nobody", ""]) expect((await get(q)).status).toBe(403);
+    expect(h.loadCard).not.toHaveBeenCalled();
   });
 });
 
@@ -436,6 +541,13 @@ describe("loaders", () => {
       rosters?: Record<string, string[]>;
       /** a00001's `evidence_detail`. */
       detail?: unknown;
+      /** Scholars with an iD a librarian or unit administrator confirmed. */
+      queueConfirmed?: Array<{ cwid: string; orcidConfirmedAt: Date }>;
+      /** a00001's competitor cwids. */
+      competitorCwids?: string[];
+      /** More scholars the ETL email-confirmed / with a dismissal and no open pair. */
+      autoConfirmedToo?: string[];
+      dismissedToo?: string[];
     } = {},
   ) => {
     const evidence = [
@@ -453,7 +565,7 @@ describe("loaders", () => {
       emailVerified: false,
       nameAgrees: true,
       competitor: false,
-      competitorCwids: [],
+      competitorCwids: e.cwid === "a00001" ? (opts.competitorCwids ?? []) : [],
       competitorOrcids: [],
       worksTotal: 5,
       newWorks: 1,
@@ -548,18 +660,23 @@ describe("loaders", () => {
         findMany: vi.fn(
           async (args: {
             where: {
-              orcidConfirmMethod?: string;
+              orcidConfirmMethod?: string | { in: string[] };
               cwid?: string | { in: string[] };
               roleCategory?: { in: string[] };
               AND?: Array<{ OR?: Array<Record<string, { in: string[] }>> }>;
             };
           }) => {
             const w = args.where;
-            if (w.orcidConfirmMethod === "librarian") return [];
+            // The queue-confirmed read (`{ in: ["librarian", "unit_admin"] }`).
+            if (typeof w.orcidConfirmMethod === "object")
+              return opts.queueConfirmed ?? [];
             if (w.orcidConfirmMethod)
               return typeof w.cwid === "string" && w.cwid !== "e00001"
                 ? []
-                : [{ cwid: "e00001", orcid: ORCID }];
+                : [
+                    { cwid: "e00001", orcid: ORCID },
+                    ...(opts.autoConfirmedToo ?? []).map((cwid) => ({ cwid, orcid: OTHER_2 })),
+                  ];
             const cwids = typeof w.cwid === "string" ? [w.cwid] : (w.cwid?.in ?? []);
             return cwids
               .filter((c) => !w.roleCategory || w.roleCategory.in.includes(roles[c] ?? "faculty"))
@@ -589,6 +706,15 @@ describe("loaders", () => {
               keptOrcid: ORCID,
               otherCwid: null,
             },
+            ...(opts.dismissedToo ?? []).map((cwid) => ({
+              cwid,
+              orcid: OTHER_2,
+              dismissedAt: new Date("2026-10-04T00:00:00Z"),
+              dismissedBy: "lib0001",
+              reason: "not_this_person",
+              keptOrcid: null,
+              otherCwid: null,
+            })),
           ].filter((d) =>
             !args.where
               ? true
@@ -608,6 +734,84 @@ describe("loaders", () => {
   };
 
   const cwidsOf = (q: OrcidQueueData) => q.summaries.map((s) => s.cwid).sort();
+
+  describe("a unit administrator's scope", () => {
+    const SCOPE = { all: false as const, actor: "ua00001" };
+    // Their units cover a (open pairs), b (decided only) and e (email-confirmed);
+    // c, d and f (open), g (decided only) and h (email-confirmed) are someone else's.
+    const others = { dismissedToo: ["g00001"], autoConfirmedToo: ["h00001"] };
+    const mine = ["a00001", "b00001", "e00001"];
+    beforeEach(() => {
+      h.reachMany.mockImplementation(
+        async (_actor: string, cwids: string[]) => new Set(cwids.filter((c) => mine.includes(c))),
+      );
+    });
+
+    it("the list holds only scholars in scope: open, email-confirmed and decided-only alike", async () => {
+      const { loadOrcidQueue } = await actual();
+      const q = await loadOrcidQueue(client(others), undefined, { scope: SCOPE });
+      expect(cwidsOf(q)).toEqual(mine);
+      expect(q.scoped).toBe(true);
+      for (const call of h.reachMany.mock.calls) expect(call[0]).toBe("ua00001");
+      // The same client, unscoped: everyone, and the scope is never asked.
+      h.reachMany.mockClear();
+      const all = await loadOrcidQueue(client(others));
+      expect(cwidsOf(all)).toEqual([
+        "a00001",
+        "b00001",
+        "c00001",
+        "d00001",
+        "e00001",
+        "f00001",
+        "g00001",
+        "h00001",
+      ]);
+      expect(all.scoped).toBeUndefined();
+      expect(h.reachMany).not.toHaveBeenCalled();
+    });
+
+    it("a filter for a unit they do not administer finds nobody outside the scope", async () => {
+      const { loadOrcidQueue } = await actual();
+      const q = await loadOrcidQueue(
+        client(),
+        { types: [], units: ["dept:SURG", "dept:PEDS"], sources: [], campuses: [] },
+        { scope: SCOPE },
+      );
+      expect(cwidsOf(q)).toEqual([]);
+    });
+
+    it("the card: in scope it loads; out of scope it is null; a competitor outside the scope is named and flagged", async () => {
+      const { loadOrcidQueueCard } = await actual();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(null, { status: 404 })),
+      );
+      expect(await loadOrcidQueueCard(client(), "d00001", SCOPE)).toBeNull();
+      // c00001 has an open pair and b00001 only a decision: neither card loads from
+      // outside the scope, though both do for a superuser.
+      h.reachMany.mockResolvedValueOnce(new Set());
+      expect(await loadOrcidQueueCard(client(), "b00001", SCOPE)).toBeNull();
+      expect(await loadOrcidQueueCard(client(), "b00001")).not.toBeNull();
+      expect(await loadOrcidQueueCard(client(), "c00001", SCOPE)).toBeNull();
+      expect(await loadOrcidQueueCard(client(), "c00001")).not.toBeNull();
+      const card = await loadOrcidQueueCard(
+        client({ competitorCwids: ["b00001", "d00001"] }),
+        "a00001",
+        SCOPE,
+      );
+      expect(card!.candidates[0]!.competitors).toEqual([
+        expect.objectContaining({ cwid: "b00001", name: "Pref b00001" }),
+        expect.objectContaining({ cwid: "d00001", name: "Pref d00001", outOfScope: true }),
+      ]);
+      expect(card!.candidates[0]!.competitors[0]).not.toHaveProperty("outOfScope");
+      // A superuser's card flags nobody.
+      const full = await loadOrcidQueueCard(
+        client({ competitorCwids: ["b00001", "d00001"] }),
+        "a00001",
+      );
+      expect(full!.candidates[0]!.competitors.some((c) => c.outOfScope)).toBe(false);
+    });
+  });
 
   it("one summary per scholar, candidates best first; a dismissed pair drops; conflicts and the ETL's iDs are flagged", async () => {
     const q = await (await actual()).loadOrcidQueue(client());
@@ -980,6 +1184,29 @@ describe("v3 pure rules", () => {
 });
 
 describe("filter and link helpers", () => {
+  it("the unit filter takes center: values; a unit administrator's facets are their own units", () => {
+    expect(parseOrcidQueueFilter({ unit: ["center:CTR1", "core:X", "dept:MED"] }).units).toEqual([
+      "center:CTR1",
+      "dept:MED",
+    ]);
+    const opt = (value: string) => ({ value, label: value, count: 1 });
+    const narrowed = narrowQueueFacets(
+      {
+        roleCategories: [opt("faculty")],
+        departments: [{ ...opt("dept:MED"), divisions: [opt("div:CARD")] }],
+        centers: [opt("center:CTR1"), opt("center:CTR2")],
+        institutions: [opt("inst:WCM"), opt("inst:HSS")],
+      },
+      { departments: [], divisions: [], centers: ["CTR2"], institutions: ["HSS"] },
+    );
+    expect(narrowed).toEqual({
+      roleCategories: [opt("faculty")],
+      departments: [],
+      centers: [opt("center:CTR2")],
+      institutions: [opt("inst:HSS")],
+    });
+  });
+
   it("the filter key is canonical and empty for no filter; the href carries no tab", () => {
     expect(orcidQueueFilterKey(EMPTY_ORCID_QUEUE_FILTER)).toBe("");
     expect(
@@ -1444,6 +1671,54 @@ describe("client", () => {
       dismissOthers: [OTHER],
       retireOthers: true,
     });
+  });
+
+  it("a unit administrator's queue: no Bulk review, and no decision for a competitor outside their units", async () => {
+    const shared: OrcidQueueRow = {
+      ...ROW,
+      competitor: true,
+      competitors: [
+        { cwid: "zz0009", name: "Zed Doe", shared: 5, reason: "same_id", outOfScope: true },
+        { cwid: "zz0010", name: "Yan Doe", shared: 4, reason: "same_id" },
+      ],
+    };
+    const card = CARD(
+      {
+        onFile: {
+          orcid: OTHER,
+          how: "unit_admin",
+          at: "2026-03-12T15:00:00Z",
+          by: "ua00001",
+          byName: "Una Admin",
+          name: null,
+        },
+      },
+      [shared],
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(card), { status: 200 })),
+    );
+    render(
+      <OrcidQueue
+        data={{ ...data([summaryOf(card)]), scoped: true }}
+        basePath="/edit/orcid-queue"
+        readOnly={false}
+      />,
+    );
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.queryByTestId("orcid-queue-mode")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-mode-bulk")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-on-file").textContent).toContain(
+      "Confirmed by a unit administrator (Una Admin ua00001)",
+    );
+    const callout = screen.getByTestId("orcid-queue-competitor");
+    // The outside person is named, with no action; the one in scope keeps both.
+    expect(callout.textContent).toContain("Zed Doe");
+    expect(within(callout).queryByText("Belongs to Zed Doe")).toBeNull();
+    expect(callout.textContent).toContain("Outside your units");
+    expect(within(callout).getByText("Belongs to Yan Doe")).toBeTruthy();
+    expect(within(callout).getAllByText("Not either")).toHaveLength(1);
   });
 
   it("v3 B2: an iD shared with another scholar offers Belongs to X and Not either", async () => {
@@ -2108,5 +2383,21 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
     expect((await screen.findByTestId("orcid-queue-status")).textContent).toContain(
       "Confirmed 100 iDs. Cornell Ithaca iDs stay in Scholars.",
     );
+  });
+});
+
+describe("ORCID queue under an observer's View as", () => {
+  it("never shows the tab through the person being viewed as", async () => {
+    const { isOrcidQueueTabVisible } = await import("@/lib/edit/orcid-queue");
+    const prev = process.env.ORCID_LIBRARIAN_QUEUE;
+    process.env.ORCID_LIBRARIAN_QUEUE = "on";
+    try {
+      expect(isOrcidQueueTabVisible({ isSuperuser: false }, true)).toBe(true);
+      expect(
+        isOrcidQueueTabVisible({ isSuperuser: false, sensitiveDashboardsBlocked: true }, true),
+      ).toBe(false);
+    } finally {
+      process.env.ORCID_LIBRARIAN_QUEUE = prev;
+    }
   });
 });

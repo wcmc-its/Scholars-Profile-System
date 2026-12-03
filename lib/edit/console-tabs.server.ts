@@ -53,7 +53,7 @@ import { isGrantMatchaEnabled } from "@/lib/edit/grant-recs";
 import { isOrgUnitRoleConsoleTabVisible } from "@/lib/edit/org-unit-role-flags";
 import { canReviewTitles } from "@/lib/edit/titles-queue";
 import { isGrantAttributionQueueTabVisible } from "@/lib/edit/grant-attribution-queue";
-import { isOrcidQueueTabVisible } from "@/lib/edit/orcid-queue";
+import { adminsPeopleUnit, isOrcidQueueTabVisible } from "@/lib/edit/orcid-queue";
 
 // ---------------------------------------------------------------------------
 // Tab ids — one per `AdminSubnavActive` entry in `admin-subnav.tsx`, minus
@@ -122,6 +122,10 @@ export interface ConsoleGrants {
    *  `loadManageableUnits`; the page gate's twin is `adminsScopedUnit`).
    *  Feeds `activity` (the unit-scoped view). */
   viewerAdminsScopedUnit: boolean;
+  /** Holds a department / division / center / institution grant, either role:
+   *  the units that cover PEOPLE (a core-only grant does not). Feeds
+   *  `orcidQueue` (the unit-scoped view). */
+  viewerAdminsPeopleUnit: boolean;
   /** Holds an institution grant, either role. Feeds `orcidCoverage` (scoped to
    *  that institution). */
   viewerAdminsInstitution?: boolean;
@@ -262,9 +266,10 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
   // content-editor readers).
   grantAttribution: (s) => isGrantAttributionQueueTabVisible(s),
 
-  // The ORCID librarian queue. Librarians are superusers (no new role); the
-  // page gate and this tab are the same function (flag + isSuperuser).
-  orcidQueue: (s) => isOrcidQueueTabVisible(s),
+  // The ORCID queue: superusers (librarians) see every scholar, an org-unit
+  // administrator the scholars their units cover. The page gate and this tab
+  // are the same function (flag + superuser or a people-unit grant).
+  orcidQueue: (s, g) => isOrcidQueueTabVisible(s, g.viewerAdminsPeopleUnit),
 };
 
 // ---------------------------------------------------------------------------
@@ -302,6 +307,7 @@ export const loadConsoleGrants = cache(
       viewerCanViewUsage: usage,
       viewerAdminsScopedUnit:
         units.departments.length + units.divisions.length + units.centers.length > 0,
+      viewerAdminsPeopleUnit: adminsPeopleUnit(units),
       viewerAdminsInstitution: units.institutions.length > 0,
       reportAccessCount: reportAccess ? 1 : 0,
       dashboards,

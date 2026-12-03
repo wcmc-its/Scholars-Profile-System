@@ -2,9 +2,11 @@
  * The ORCID librarian queue's decide route (`/api/edit/orcid-queue/decide`),
  * against the real `orcid-queue.server` writers over a fake Prisma client.
  *
- * Load-bearing: the flag 404s first; a non-superuser and any View-as session
- * are 403 with nothing written; a confirm is method `librarian` by the REAL
- * actor; a dismiss on an email auto-confirmed iD is the Undo; v3 "None of
+ * Load-bearing: the flag 404s first; a viewer with no unit authority and any
+ * View-as session are 403 with nothing written; a confirm is method `librarian`
+ * by the REAL actor; an org-unit administrator decides only scholars their
+ * units cover (method `unit_admin`, the unit on the audit row) and never Bulk
+ * review; a dismiss on an email auto-confirmed iD is the Undo; v3 "None of
  * these" dismisses every listed iD in one transaction and says so in the audit.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -298,6 +300,11 @@ const h = vi.hoisted(() => {
   };
   return {
     readEditRequest: vi.fn(),
+    /** `resolveEditableUnitViaUnitAdmin` / `scholarsEditableViaUnitAdmin`:
+     *  cwid → the unit that gives the unit administrator that scholar. */
+    reach: new Map<string, { kind: string; code: string }>(),
+    resolveUnit: vi.fn(),
+    reachMany: vi.fn(),
     appendAuditRow: vi.fn(),
     reflectOverviewEdit: vi.fn(),
     reflectVisibilityChange: vi.fn(),
@@ -315,6 +322,10 @@ vi.mock("@/lib/edit/request", async (importOriginal) => ({
   readEditRequest: h.readEditRequest,
 }));
 vi.mock("@/lib/edit/audit", () => ({ appendAuditRow: h.appendAuditRow }));
+vi.mock("@/lib/edit/unit-scholar-authz", () => ({
+  resolveEditableUnitViaUnitAdmin: h.resolveUnit,
+  scholarsEditableViaUnitAdmin: h.reachMany,
+}));
 vi.mock("@/lib/edit/revalidation", () => ({
   reflectOverviewEdit: h.reflectOverviewEdit,
   reflectVisibilityChange: h.reflectVisibilityChange,
@@ -358,15 +369,19 @@ import { POST as undo } from "@/app/api/edit/orcid-queue/undo/route";
 
 const SUPER = { cwid: "lib0001", isSuperuser: true };
 const STEWARD = { cwid: "cs00001", isSuperuser: false, isCommsSteward: true };
+/** An org-unit administrator: no role flag, only `unit_admin` grants (`h.reach`). */
+const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
+const DEPT = { kind: "department", code: "N1000" };
 
 function req(
   body: Record<string, unknown>,
   session: Record<string, unknown> = SUPER,
   impersonatedCwid: string | null = null,
 ) {
+  const realCwid = session === UNIT_ADMIN ? UNIT_ADMIN.cwid : "lib0001";
   h.readEditRequest.mockResolvedValue({
     ok: true,
-    ctx: { session, realCwid: "lib0001", impersonatedCwid, body, requestId: "req-1" },
+    ctx: { session, realCwid, impersonatedCwid, body, requestId: "req-1" },
   });
   return new Request("http://x/api/edit/orcid-queue", { method: "POST" }) as never;
 }
@@ -381,6 +396,14 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   process.env.ORCID_LIBRARIAN_QUEUE = "on";
+  h.reach = new Map();
+  h.resolveUnit.mockImplementation(async (actor: string, cwid: string) =>
+    actor === UNIT_ADMIN.cwid ? (h.reach.get(cwid) ?? null) : null,
+  );
+  h.reachMany.mockImplementation(
+    async (actor: string, cwids: string[]) =>
+      new Set(actor === UNIT_ADMIN.cwid ? cwids.filter((c) => h.reach.has(c)) : []),
+  );
   h.state.evidence = [{ cwid: "jd0001", orcid: ORCID, band: "strong" }];
   h.state.scholars = new Map([["jd0001", { orcid: null, orcidConfirmMethod: null }]]);
   h.state.dismissals = new Set();
@@ -427,11 +450,24 @@ describe("authz", () => {
     expect(h.readEditRequest).not.toHaveBeenCalled();
   });
 
-  it.each(calls)("%s 403s a non-superuser, nothing written", async (_n, route, body) => {
-    const res = await route(req(body, STEWARD));
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe("not_superuser");
-    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+  it.each(calls)(
+    "%s 403s a comms steward with no unit grant, nothing written",
+    async (name, route, body) => {
+      const res = await route(req(body, STEWARD));
+      expect(res.status).toBe(403);
+      // Bulk review is superuser-only; the other two ask the scope.
+      expect((await res.json()).error).toBe(
+        name === "bulk-confirm" ? "not_superuser" : "not_in_scope",
+      );
+      expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+      expect(h.appendAuditRow).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(calls)("%s never asks the unit scope for a superuser", async (_n, route, body) => {
+    await route(req(body));
+    expect(h.resolveUnit).not.toHaveBeenCalled();
+    expect(h.reachMany).not.toHaveBeenCalled();
   });
 
   it.each(calls)(
@@ -1289,5 +1325,183 @@ describe("undo", () => {
       { items: [{ cwid: "jd0001", confirmed: "nope" }] },
     ])
       expect((await undo(req(body))).status).toBe(400);
+  });
+});
+
+describe("org-unit administrator: the scholars their units cover, and no one else", () => {
+  beforeEach(() => {
+    h.reach.set("jd0001", DEPT);
+  });
+
+  it("confirm in scope: method unit_admin by the real actor, the unit on the audit row", async () => {
+    const res = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }, UNIT_ADMIN),
+    );
+    expect(res.status).toBe(200);
+    expect(h.resolveUnit).toHaveBeenCalledWith("ua00001", "jd0001", expect.anything());
+    expect(h.state.scholars.get("jd0001")).toMatchObject({
+      orcid: ORCID,
+      orcidConfirmMethod: "unit_admin",
+      orcidConfirmedBy: "ua00001",
+    });
+    expect(h.appendAuditRow.mock.calls[0]![1]).toMatchObject({
+      actorCwid: "ua00001",
+      action: "orcid_librarian_confirm",
+      afterValues: {
+        orcid: ORCID,
+        method: "unit_admin",
+        edited_via: "unit_admin",
+        via_unit_type: "department",
+        via_unit_code: "N1000",
+      },
+    });
+  });
+
+  it("dismiss in scope: a dismissal by the actor, the unit on the audit row", async () => {
+    const res = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "dismiss" }, UNIT_ADMIN),
+    );
+    expect(res.status).toBe(200);
+    expect(h.state.dismissals).toEqual(new Set([k("jd0001", ORCID)]));
+    expect(audits()).toEqual([
+      expect.objectContaining({
+        action: "orcid_librarian_dismiss",
+        afterValues: expect.objectContaining({
+          edited_via: "unit_admin",
+          via_unit_type: "department",
+          via_unit_code: "N1000",
+        }),
+      }),
+    ]);
+  });
+
+  it("undo in scope: their own unit_admin confirm comes off file, the unit on the audit row", async () => {
+    await decide(req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }, UNIT_ADMIN));
+    h.appendAuditRow.mockClear();
+    const res = await undo(req({ items: [{ cwid: "jd0001", confirmed: ORCID }] }, UNIT_ADMIN));
+    expect((await res.json()).results).toEqual([{ cwid: "jd0001", ok: true }]);
+    expect(h.reachMany).toHaveBeenCalledWith("ua00001", ["jd0001"], expect.anything());
+    expect(h.state.scholars.get("jd0001")).toMatchObject({ orcid: null, orcidConfirmMethod: null });
+    expect(audits()).toEqual([
+      expect.objectContaining({
+        action: "orcid_librarian_undo",
+        afterValues: expect.objectContaining({ unconfirmed: ORCID, edited_via: "unit_admin" }),
+      }),
+    ]);
+  });
+
+  it("undo never takes off a librarian's confirm, even on a scholar in scope", async () => {
+    h.state.scholars.set("jd0001", {
+      orcid: ORCID,
+      orcidConfirmMethod: "librarian",
+      orcidConfirmedBy: "lib0001",
+      orcidConfirmedAt: new Date(),
+    });
+    const res = await undo(req({ items: [{ cwid: "jd0001", confirmed: ORCID }] }, UNIT_ADMIN));
+    expect((await res.json()).results).toEqual([
+      { cwid: "jd0001", ok: false, code: "state_changed" },
+    ]);
+    expect(h.state.scholars.get("jd0001")!.orcid).toBe(ORCID);
+  });
+
+  it("a scholar outside their units: 403 on confirm, dismiss and undo, nothing written", async () => {
+    h.state.evidence.push({ cwid: "zz0002", orcid: OTHER, band: "strong" });
+    h.state.scholars.set("zz0002", { orcid: null, orcidConfirmMethod: null });
+    for (const decision of ["confirm", "dismiss"]) {
+      const res = await decide(req({ cwid: "zz0002", orcid: OTHER, decision }, UNIT_ADMIN));
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("not_in_scope");
+    }
+    // One out-of-scope scholar refuses the whole undo, the in-scope item included.
+    const res = await undo(
+      req(
+        {
+          items: [
+            { cwid: "jd0001", dismissed: [ORCID] },
+            { cwid: "zz0002", dismissed: [OTHER] },
+          ],
+        },
+        UNIT_ADMIN,
+      ),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("not_in_scope");
+    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+    expect(tx.orcidDismissal.upsert).not.toHaveBeenCalled();
+    expect(tx.orcidDismissal.deleteMany).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "a shared iD whose other scholar is outside their units is refused (belongs: %s)",
+    async (belongs) => {
+      h.state.evidence.push({ cwid: "zz0002", orcid: ORCID, band: "moderate" });
+      h.state.scholars.set("zz0002", { orcid: null, orcidConfirmMethod: null });
+      const res = await decide(
+        req(
+          { cwid: "jd0001", orcid: ORCID, decision: "dismiss", shared: { cwid: "zz0002", belongs } },
+          UNIT_ADMIN,
+        ),
+      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("other_not_in_scope");
+      expect(h.state.scholars.get("zz0002")!.orcid).toBeNull();
+      expect(h.state.dismissals.size).toBe(0);
+      expect(h.appendAuditRow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a shared iD with both scholars in scope: each row carries the unit that gives that scholar", async () => {
+    h.reach.set("zz0002", { kind: "division", code: "N2000" });
+    h.state.evidence.push({ cwid: "zz0002", orcid: ORCID, band: "moderate" });
+    h.state.scholars.set("zz0002", { orcid: null, orcidConfirmMethod: null });
+    const res = await decide(
+      req(
+        {
+          cwid: "jd0001",
+          orcid: ORCID,
+          decision: "dismiss",
+          shared: { cwid: "zz0002", belongs: true },
+        },
+        UNIT_ADMIN,
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.state.scholars.get("zz0002")).toMatchObject({
+      orcid: ORCID,
+      orcidConfirmMethod: "unit_admin",
+      orcidConfirmedBy: "ua00001",
+    });
+    expect(audits().map((a) => [a.action, a.afterValues.via_unit_code])).toEqual([
+      ["orcid_librarian_confirm", "N2000"],
+      ["orcid_librarian_dismiss", "N1000"],
+    ]);
+  });
+
+  it("Bulk review stays superuser-only: refused for a scholar in scope, dry run included", async () => {
+    for (const dryRun of [true, false]) {
+      const res = await bulkConfirm(
+        req(
+          {
+            pairs: [{ cwid: "jd0001", orcid: ORCID }],
+            rule: { minShared: 5, maxOnlyOrcid: 1 },
+            dryRun,
+          },
+          UNIT_ADMIN,
+        ),
+      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("not_superuser");
+    }
+    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("View as is refused before the scope is asked", async () => {
+    const res = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }, UNIT_ADMIN, "jd0001"),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("impersonation_refused");
+    expect(h.resolveUnit).not.toHaveBeenCalled();
   });
 });

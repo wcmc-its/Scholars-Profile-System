@@ -24,7 +24,12 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "This scholar no longer qualifies for bulk confirm. Review them one at a time.";
   if (code === "other_not_in_queue")
     return "One of this scholar's other iDs left the queue since the page loaded. Reload and try again.";
-  if (status === 403) return "Only a superuser, signed in as themselves, can decide this queue.";
+  if (code === "not_in_scope")
+    return "This person is outside the units you administer, so you can't decide their iD.";
+  if (code === "other_not_in_scope")
+    return "The other person is outside the units you administer, so this needs a librarian.";
+  if (status === 403)
+    return "Only a superuser or a unit administrator, signed in as themselves, can decide this queue.";
   return "We couldn't record that. Please try again.";
 }
 
