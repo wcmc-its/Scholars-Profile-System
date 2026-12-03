@@ -51,15 +51,27 @@ describe("portfolioScopeItems", () => {
   };
   const now = new Date("2026-11-29T12:00:00Z");
   const text = (qs: string) => portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now).map((i) => i.text).join(" · ");
+  it("gives a chip only to a filter that narrows, and a remove link to each one that can come off", () => {
+    const items = (qs: string) =>
+      portfolioScopeItems(parsePortfolioParams(new URLSearchParams(qs)), labels, now, (over) => JSON.stringify(over));
+    // The default years always have a value: a chip, no remove link.
+    expect(items("type=full_time_faculty&from=2020&to=2026")).toEqual([
+      { text: "Full-time faculty", title: "Person types: Full-time faculty", removeHref: '{"types":[]}' },
+      { text: "Published 2020 or later", title: "Published: 2020–2026" },
+    ]);
+    // Narrowed years go back to the default range; every person type has no chip.
+    const narrowed = items("type=any&unit=dept:N1&from=2023&to=2023");
+    expect(narrowed.map((i) => i.removeHref)).toEqual(['{"units":[]}', '{"from":2020,"to":2026}']);
+  });
 
   it("reads as the spec's line", () => {
-    expect(text("type=full_time_faculty&from=2020&to=2026")).toBe("All of WCM · full-time faculty · published 2020 or later · all research areas");
+    expect(text("type=full_time_faculty&from=2020&to=2026")).toBe("Full-time faculty · Published 2020 or later");
   });
   it("names one unit, summarizes several, and states a closed year range", () => {
-    expect(text("type=any&unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · published 2021 to 2023 · Example area");
-    expect(text("type=any&unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · published 2023 · all research areas");
+    expect(text("type=any&unit=dept:N1&from=2021&to=2023&area=area_a")).toBe("Medicine · Published 2021 to 2023 · Example area");
+    expect(text("type=any&unit=dept:N1&unit=dept:N2&from=2023&to=2023")).toBe("Medicine and 1 more org unit · Published 2023");
     // No `type` in the URL is full-time faculty, and the line says so.
-    expect(text("unit=dept:N1&from=2021&to=2023")).toBe("Medicine · full-time faculty · published 2021 to 2023 · all research areas");
+    expect(text("unit=dept:N1&from=2021&to=2023")).toBe("Medicine · Full-time faculty · Published 2021 to 2023");
   });
 });
 

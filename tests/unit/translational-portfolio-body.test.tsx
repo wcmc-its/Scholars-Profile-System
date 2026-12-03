@@ -494,7 +494,7 @@ describe("report 26's primary institution filter", () => {
     h.tile.mockResolvedValue(TILE);
     const { container } = await pageWithHeader({ ...SP, inst: ["HSS", "WCMC"] });
     const line = within(container).getByTestId("portfolio-scope-line");
-    expect(line.textContent).toContain("primary institution Hospital for Special Surgery and 1 more institution");
+    expect(line.textContent).toContain("Primary institution Hospital for Special Surgery and 1 more institution");
     expect(line.querySelector('[title="Primary institution: Hospital for Special Surgery; Weill Cornell Medicine"]')).not.toBeNull();
     expect(h.tile.mock.calls[0][0].insts).toEqual(["HSS", "WCMC"]);
   });
@@ -508,7 +508,7 @@ describe("report 26's person type filter", () => {
     const box = rail.querySelector<HTMLInputElement>('input[name="type"][value="full_time_faculty"]');
     expect(box?.checked).toBe(true);
     expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      "Department of Examples · full-time faculty · published 2020 to 2021 · all research areas",
+      "Department of Examples · Full-time faculty · Published 2020 to 2021",
     );
     expect(h.tile.mock.calls[0][0].types).toEqual(["full_time_faculty"]);
   });
@@ -520,7 +520,7 @@ describe("report 26's person type filter", () => {
     // Unticking every box then sends `type=`, which is every type, not the default again.
     expect(rail.querySelector<HTMLInputElement>('input[type="hidden"][name="type"]')?.value).toBe("");
     expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      "Department of Examples · full-time faculty · published 2020 to 2021 · all research areas",
+      "Department of Examples · Full-time faculty · Published 2020 to 2021",
     );
   });
   it("is everyone, and unticked, on type=any, which every link, the sort form and the download keep", async () => {
@@ -529,7 +529,7 @@ describe("report 26's person type filter", () => {
     expect(rail.textContent).toContain("Everyone");
     expect(rail.querySelector<HTMLInputElement>('input[type="checkbox"][name="type"]')?.checked).toBe(false);
     expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
-      "Department of Examples · published 2020 to 2021 · all research areas",
+      "Department of Examples · Published 2020 to 2021",
     );
     // Not the default: Clear all is offered, and goes back to full-time faculty.
     const clear = within(container).getAllByRole("link", { name: "Clear all" })[0].getAttribute("href")!;
@@ -839,8 +839,8 @@ describe("report 26's revision PR 1: header, About and the one stage key (spec J
     const year = new Date().getUTCFullYear();
     expect(within(container).getByTestId("portfolio-scope-line").textContent).toBe(
       year === 2020
-        ? "All of WCM · full-time faculty · published 2020 · all research areas"
-        : "All of WCM · full-time faculty · published 2020 or later · all research areas",
+        ? "Full-time faculty · Published 2020"
+        : "Full-time faculty · Published 2020 or later",
     );
     // The header's definition is one static sentence: no filter, no year.
     const subtitle = within(container).getByTestId("subtitle");

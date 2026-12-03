@@ -129,7 +129,7 @@ export function ScopeLine({
               className="bg-apollo-surface-2 border-apollo-border-strong inline-flex items-center gap-1.5 max-w-full rounded-full border px-2.5 py-0.5 text-[13px] leading-normal"
             >
               {n > 0 && <span className="sr-only"> · </span>}
-              <span className="truncate">{i.text}</span>
+              <span className="truncate first-letter:uppercase">{i.text}</span>
               {i.removeHref && (
                 <a
                   href={i.removeHref}

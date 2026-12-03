@@ -397,7 +397,7 @@ export async function renderTranslationalPortfolioReport({
   const defaults = defaultYears();
 
   // The scope line: the filters in plain words (they change in the rail).
-  const scope = portfolioScopeItems(p, { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel });
+  const scope = portfolioScopeItems(p, { units: choices.labels, areas: areaLabel, type: typeLabel, inst: instLabel }, undefined, href);
   const isDefault =
     p.units.length === 0 && isDefaultPersonTypes(p.types, p.units) && p.insts.length === 0 && p.areas.length === 0 && p.from === defaults.from && p.to === defaults.to;
   // Never the bare URL: that is a first visit, which lands a unit
@@ -420,9 +420,9 @@ export async function renderTranslationalPortfolioReport({
   const unitNames = (prefixes: string[]) =>
     p.units.filter((u) => prefixes.some((x) => u.startsWith(x))).map((u) => choices.labels.get(u) ?? u);
   const years = Array.from({ length: 40 }, (_, i) => new Date().getUTCFullYear() - i);
-  const peopleSummary = [unitName || "All of WCM", p.types.length > 0 ? summarize(p.types.map(typeLabel)) : null, p.insts.length > 0 ? instSummary : null]
-    .filter(Boolean)
-    .join(" · ");
+  const peopleSummary =
+    [unitName, p.types.length > 0 ? summarize(p.types.map(typeLabel)) : null, p.insts.length > 0 ? instSummary : null].filter(Boolean).join(" · ") ||
+    "Everyone";
   const papersSummary = `${rangeSummary} · ${p.areas.length === 0 ? "all research areas" : summarize(p.areas.map((a) => areaLabel.get(a) ?? a))}`;
   const rail = (
     <ReportRail
