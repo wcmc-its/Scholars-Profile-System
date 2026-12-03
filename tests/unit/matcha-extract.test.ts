@@ -250,6 +250,8 @@ describe("extractMatchaConcepts", () => {
     // A first word with a capital already in it is a deliberate casing.
     expect(await titleOf("mRNA vaccines for RSV")).toBe("mRNA vaccines for RSV");
     expect(await titleOf("HER2-low breast cancer")).toBe("HER2-low breast cancer");
+    expect(await titleOf("p53 signalling in glioma")).toBe("p53 signalling in glioma");
+    expect(await titleOf("α-synuclein aggregation")).toBe("α-synuclein aggregation");
   });
 
   it("drops a titleSummary that is absent or runs to prose (never becomes a header)", async () => {
