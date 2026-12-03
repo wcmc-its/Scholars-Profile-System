@@ -198,6 +198,7 @@ import {
   emailFocus,
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
+import { RequestStrip } from "@/components/edit/matcha/request-strip";
 import { requestExcerpt } from "@/lib/edit/matcha-excerpt";
 import { readOverviewStream } from "@/lib/edit/overview-stream";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
@@ -1588,6 +1589,46 @@ export function MatchaPanel({
       relabelHistory(sid, data.title ?? null);
     } catch {
       setRequesterError(true);
+    }
+  }
+
+  /** The revised strip's "Edit request": the requester first, then the title, because the
+   *  requester PATCH can rewrite the title. Only a field that changed is sent, so an untouched
+   *  title is never frozen as a rename. Never runs a search. */
+  async function saveRequestEdit(next: { title: string; requester: string }): Promise<boolean> {
+    const sid = submissionId;
+    if (!sid) return false;
+    const patch = async (body: Record<string, unknown>) => {
+      const r = await fetch("/api/edit/matcha", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ submissionId: sid, ...body }),
+      });
+      if (!r.ok) throw new Error(`patch ${r.status}`);
+      return (await r.json()) as {
+        title?: string | null;
+        titleOverride?: string | null;
+        requesterOverride?: string | null;
+      };
+    };
+    try {
+      const nextRequester = next.requester.trim();
+      if (nextRequester !== (effectiveRequester ?? "")) {
+        const data = await patch({ requester: nextRequester === requester ? "" : nextRequester });
+        setTitleOverride(data.titleOverride ?? null);
+        setRequesterOverride(data.requesterOverride ?? null);
+        relabelHistory(sid, data.title ?? null);
+      }
+      const nextTitle = next.title.trim();
+      if (nextTitle !== (titleOverride ?? ask?.title ?? "")) {
+        const data = await patch({ title: nextTitle === generatedAsk?.title ? "" : nextTitle });
+        setTitleOverride(data.titleOverride ?? null);
+        relabelHistory(sid, data.title ?? null);
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -3362,7 +3403,7 @@ export function MatchaPanel({
       disabled={pending}
       onClick={() => void runSearch(matchedText, { include: included, fresh: true })}
       {...(revised
-        ? { variant: "outline" as const }
+        ? { variant: "outline" as const, size: "sm" as const }
         : {
             className:
               "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
@@ -3371,6 +3412,22 @@ export function MatchaPanel({
       {pending ? <RankingLabel /> : revised ? "Search again" : "Re-run match"}
     </Button>
   );
+
+  /** Revised results: the page's one primary button. Ticked rows win, else the top of the view. */
+  const draftBriefsButton =
+    briefsOn && briefCanEdit && ranked.length > 0 ? (
+      <Button
+        type="button"
+        variant="apollo"
+        size="sm"
+        disabled={briefTargets.length === 0}
+        onClick={() => enqueueBriefs(briefTargets)}
+      >
+        {shortlistRows.length > 0
+          ? `Draft briefs (${Math.min(shortlistRows.length, BRIEF_SHORTLIST_MAX)} selected)`
+          : `Draft briefs (top ${BRIEF_TOP_N})`}
+      </Button>
+    ) : null;
 
   /** The purpose control with its description line: the same block under the request on the
    *  home page and on the results page. `action` is the one primary button beside it. Radios,
@@ -3483,7 +3540,53 @@ export function MatchaPanel({
         </>
       ) : null}
 
-      {showAskCard ? (
+      {showAskCard && revised ? (
+        <RequestStrip
+          // A new request starts with its original text closed.
+          key={matchedText}
+          requester={effectiveRequester}
+          title={titleOverride ?? ask?.title}
+          text={matchedText}
+          segments={askSegments}
+          purposes={purposes?.available ?? []}
+          purpose={purpose}
+          onPurpose={switchPurpose}
+          pending={pending}
+          {...(matchaBrief && submissionId ? { onSaveEdit: saveRequestEdit } : {})}
+          notice={
+            matchSignal.thin ? (
+              <div
+                role="status"
+                data-testid="matcha-thin-signal"
+                className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+              >
+                <span className="font-medium">Thin match.</span>{" "}
+                {THIN_SIGNAL_COPY[matchSignal.reason]}
+              </div>
+            ) : null
+          }
+          asOf={asOfEarlierDay ? asOfLabel : null}
+          searchAgain={
+            asOfLabel ? (
+              <HoverTooltip
+                wide
+                text={`Results are from ${asOfLabel}. Searching again uses current records.`}
+              >
+                {searchAgainButton}
+              </HoverTooltip>
+            ) : (
+              searchAgainButton
+            )
+          }
+          recent={
+            history.length > 0 ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDrawerOpen(true)}>
+                Recent searches ({history.length})
+              </Button>
+            ) : null
+          }
+        />
+      ) : showAskCard ? (
         /* The mockup's "THE ASK": once a search commits, the textarea is replaced by the request
            shown READ-ONLY with its pulled-out terms highlighted, titled by the extractor's essence
            handle, with Edit paste / Re-run. (Title stays the console's sans, not the mockup's
@@ -4551,6 +4654,7 @@ export function MatchaPanel({
                         ) : null}
                       </div>
                     ) : null}
+                    {revised ? draftBriefsButton : null}
                     {purposeCfg.outputs ? (
                     <Button
                       type="button"
