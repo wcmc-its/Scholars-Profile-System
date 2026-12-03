@@ -155,28 +155,46 @@ const repairStringifiedBody = (v: unknown): unknown => {
   return v;
 };
 
+/** The keys below are required-and-nullable so the model always writes them (#3421). A reply that
+ *  still leaves one out gets null here, before validation, rather than failing the extraction. */
+const fillNullableKeys = (v: unknown): unknown => {
+  if (typeof v !== "object" || v === null) return v;
+  const obj = v as Record<string, unknown>;
+  return {
+    titleSummary: null,
+    requester: null,
+    ...obj,
+    concepts: Array.isArray(obj.concepts)
+      ? obj.concepts.map((c) =>
+          c && typeof c === "object" ? { gloss: null, ...(c as object) } : c,
+        )
+      : obj.concepts,
+  };
+};
+
 const ConceptsSchema = z.preprocess(
-  repairStringifiedBody,
+  (v) => fillNullableKeys(repairStringifiedBody(v)),
   z.object({
     concepts: z.array(
       z.object({
         term: z.string(),
         kind: z.enum(["concept", "method"]),
         centrality: z.number(),
-        // `nullish`, like titleSummary: a concept that stands alone has no gloss, and a model that
-        // omits it must clean to undefined rather than fail the whole extraction. `sanitizeConcepts`
+        // Required but `nullable` (not `nullish`), like titleSummary: since the 11-14 AI SDK bump an
+        // optional key made Sonnet 5.5 return degenerate objects (#3421). A concept that stands
+        // alone sends null, which cleans to undefined. `sanitizeConcepts`
         // enforces the length cap and drops empties.
-        gloss: z.string().nullish(),
+        gloss: z.string().nullable(),
       }),
     ),
     /** A short search handle written in the SAME call as the concepts — the FOCUS of the
-     *  funder's ask, sentence case, no org prefix (the org rides in `requester`). `nullish` (not required) so a model
+     *  funder's ask, sentence case, no org prefix (the org rides in `requester`). `nullable` (required key, null allowed) so a model
      *  that omits it, or a description that names no concept, cleans to `undefined` rather than
      *  failing the whole extraction; `sanitizeTitleSummary` enforces the length/format contract. */
-    titleSummary: z.string().nullish(),
-    /** Who is asking, written in the same call. `nullish` for the same reason as `titleSummary`;
+    titleSummary: z.string().nullable(),
+    /** Who is asking, written in the same call. `nullable` for the same reason as `titleSummary`;
      *  `sanitizeRequester` enforces the length contract. */
-    requester: z.string().nullish(),
+    requester: z.string().nullable(),
   }),
 );
 
@@ -311,7 +329,10 @@ export function sanitizeConcepts(
   const out: ExtractedConcept[] = [];
   for (const c of raw) {
     const term = (c.term ?? "").trim();
-    if (term === "") continue;
+    // Under two characters is not a concept: a degenerate structured-output reply came back as a
+    // single concept "x" (2 of 6 local runs before the schema went `.nullable()`). Dropping it
+    // leaves an empty extraction, which the caller treats as a failure and does not cache.
+    if (term.length < 2) continue;
     const key = term.toLowerCase();
     if (seen.has(key)) continue;
     const n = Number(c.centrality);
@@ -394,8 +415,8 @@ export async function extractMatchaConcepts(paste: string): Promise<MatchaExtrac
   // temperature by id.
   const modelId = process.env.MATCHA_EXTRACT_MODEL ?? DEFAULT_EXTRACT_MODEL;
 
-  // Memoize the Bedrock call: extraction is a pure function of (trimmed paste, model id). Sonnet
-  // pins temp-0; even a non-pinned model's sampling is fine to REUSE within the TTL — it makes a
+  // Memoize the Bedrock call: extraction is a pure function of (trimmed paste, model id). Sonnet 5.5
+  // takes no temperature, so it samples; that sampling is fine to REUSE within the TTL — it makes a
   // paste's concepts stable across the #1780 Phase-2 add-a-term re-runs (the route re-runs the whole
   // engine per added chip), which is exactly the redundant Sonnet call this removes (no cheap Bedrock
   // model exists, and the route has no rate limit). Reuses the existing per-task cache (5-min fresh /
