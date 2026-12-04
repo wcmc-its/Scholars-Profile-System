@@ -242,6 +242,18 @@ No migration, no new flag. Changes Bulk review and the filter bar only; one-at-a
 - **Heading**: "Confirm Strong matches that meet the settings above"; it names Email verified only when the view has Cornell Ithaca scholars.
 - **Downstream** (guide text, "After a decision"). `etl/orcid-push` (the nightly step `OrcidPush`) makes WCM Identity match Scholars every night: newly confirmed iDs, replaced iDs and ruled-out iDs (cleared when Identity still holds exactly that iD), not just that day's confirmations. A confirmed iD then shows on the person's Manage Profile page in Publication Manager the next day, and ReCiter uses it the next time it scores that person's papers, usually within a day or two.
 
+## Queue component split into files (2026-12-03)
+
+No behavior change. `components/edit/orcid-queue.tsx` had grown to 2,436 lines; it now holds only the `OrcidQueue` component and `postDecision`, and the rest moved unchanged into `components/edit/orcid-queue/`:
+
+- `shared.tsx`: the class constants (`CARD`, `LINK`, `EYEBROW`, `CHIP`, `MONO`), `Kbd`, `tierTone`, `EvidenceMeter`, `isTypingTarget`, and the pure helpers over summaries and cards (`pairKey`, `openRows`, `decidedHere`, `isResolved`, `fmt`, `plural`, `dateTime`).
+- `scholar-list.tsx`: `ScholarList` and its memoized row.
+- `scholar-detail.tsx`: `ScholarDetail`, the iD on file, `DecisionBar`, `DecisionBlock`.
+- `candidate-row.tsx`: `CandidateRow`, the competitor callout, names and signals, `groupInstitutions`.
+- `publications.tsx`: `Publications`, the byline caveats, `PubItem`.
+
+Everything `orcid-queue.tsx` exported before is still exported from it (`OrcidQueue`, `EvidenceMeter`, `isTypingTarget`, `tierTone`, `groupInstitutions`, type `UndoItem`), so importers and tests are untouched. The only edits to moved code are the `export` keywords the new file boundaries need. As before, none of these files may import `@/lib/db` or `lib/edit/orcid-queue.server.ts`: they are all in the client bundle.
+
 ## Evidence snapshot on each decision (2026-12-03)
 
 `orcid_candidate_evidence` is full-replaced weekly and drops decided pairs, so until now the only evidence a decision left behind was `band` on its audit row. Each `orcid_librarian_confirm` and `orcid_librarian_dismiss` row now also carries `after_values.evidence`, the facts the pair was scored on when it was decided.

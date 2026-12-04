@@ -61,7 +61,16 @@
  * be unchecked, because an extractor that reads an ask the sponsor never made must not be able
  * to skew a ranking with no way for the officer to say so.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Check,
   Download,
@@ -189,6 +198,7 @@ import {
   emailFocus,
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
+import { requestExcerpt } from "@/lib/edit/matcha-excerpt";
 import { readOverviewStream } from "@/lib/edit/overview-stream";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
 import {
@@ -209,7 +219,7 @@ import {
   MATCHA_PURPOSE_ORDER,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
-import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
+import { markPaste, markedConceptCount, pluralTolerant } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
 type Status =
@@ -582,6 +592,47 @@ const PurposeContext = createContext<MatchaPurposeConfig>(MATCHA_PURPOSES[DEFAUL
 const RevisedListContext = createContext(false);
 
 /** How many saved searches the home page lists before "Show more". */
+/**
+ * The in-row confirm before a saved search is erased (never window.confirm): Cancel keeps the
+ * row, Delete erases. The server erases EVERY run of the paste in the viewer's scope, so a
+ * grouped row says so first.
+ */
+function ConfirmDeleteSearch({
+  title,
+  runs,
+  className = "",
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  runs: number;
+  className?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={`Confirm delete: ${title}`}
+      className={`bg-apollo-red-tint border-apollo-border flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 ${className}`}
+    >
+      <span className="text-[13.5px] leading-snug">
+        {runs > 1
+          ? `Delete all ${runs} runs of “${title}”, including the pasted text? This can't be undone.`
+          : `Delete “${title}” and its pasted text? This can't be undone.`}
+      </span>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" variant="destructive" size="sm" onClick={onConfirm}>
+          {runs > 1 ? "Delete all" : "Delete"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const HOME_ROWS = 6;
 const HOME_COLUMNS = "minmax(0,1fr) 190px 90px 96px 28px";
 
@@ -606,6 +657,7 @@ function RecentSearchesTable({
   const [purposeFilter, setPurposeFilter] = useState<MatchaPurpose | "all">("all");
   const [showEmpty, setShowEmpty] = useState(false);
   const [shown, setShown] = useState(HOME_ROWS);
+  const [confirmFor, setConfirmFor] = useState<string | null>(null);
   if (history.length === 0) return null;
   const mineCount = history.filter((h) => h.mine === true).length;
   const q = query.trim().toLowerCase();
@@ -706,10 +758,12 @@ function RecentSearchesTable({
             </p>
           ) : null}
           {rows.slice(0, shown).map((h) => (
+            <Fragment key={h.id}>
             <div
-              key={h.id}
               data-slot="matcha-home-row"
-              className="border-apollo-border hover:bg-apollo-rail grid min-h-14 items-center gap-3.5 border-b px-4 py-2 transition-colors"
+              className={`border-apollo-border hover:bg-apollo-rail grid min-h-14 items-center gap-3.5 px-4 py-2 transition-colors ${
+                confirmFor === h.id ? "" : "border-b"
+              }`}
               style={{ gridTemplateColumns: HOME_COLUMNS }}
             >
               <span className="flex min-w-0 flex-col gap-0.5">
@@ -722,7 +776,7 @@ function RecentSearchesTable({
                 </button>
                 <span className="text-muted-foreground truncate text-xs">
                   {scopeAll && whose === "everyone" ? `${h.submittedByName} · ` : ""}
-                  {h.description.trim().split("\n")[0]}
+                  {requestExcerpt(h.description)}
                 </span>
               </span>
               <span>
@@ -751,31 +805,32 @@ function RecentSearchesTable({
                 type="button"
                 aria-label={`Delete search: ${h.title ?? h.description.slice(0, 60)}`}
                 title="Delete: removes the saved text for good"
-                onClick={() => onDelete(h)}
+                aria-expanded={confirmFor === h.id}
+                onClick={() => setConfirmFor(h.id)}
                 className="text-muted-foreground hover:bg-apollo-red-tint hover:text-apollo-maroon rounded-md p-1.5 transition-colors"
               >
                 <Trash2 className="size-3.5" aria-hidden />
               </button>
             </div>
+            {/* Asked first, as the history drawer does: the delete is permanent, and for an
+                admin it erases every officer's runs of the request. */}
+            {confirmFor === h.id ? (
+              <div className="border-apollo-border border-b px-4 pb-3">
+                <ConfirmDeleteSearch
+                  title={h.title ?? "Untitled search"}
+                  runs={h.runCount ?? 1}
+                  onCancel={() => setConfirmFor(null)}
+                  onConfirm={() => {
+                    setConfirmFor(null);
+                    onDelete(h);
+                  }}
+                />
+              </div>
+            ) : null}
+            </Fragment>
           ))}
-          <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
-            <span>
-              {empty.length > 0 ? (
-                <>
-                  <button
-                    type="button"
-                    aria-expanded={showEmpty}
-                    onClick={() => setShowEmpty((v) => !v)}
-                    className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-                  >
-                    {empty.length} {empty.length === 1 ? "search" : "searches"} that found no one
-                  </button>{" "}
-                  {showEmpty
-                    ? empty.length === 1 ? "is shown." : "are shown."
-                    : empty.length === 1 ? "is hidden." : "are hidden."}
-                </>
-              ) : null}
-            </span>
+          {/* All on the left: the page's floating Feedback button sits over the bottom-right. */}
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 text-[13px]">
             <span className="flex items-center gap-3">
               Showing {Math.min(shown, rows.length)} of {rows.length}
               {rows.length > shown ? (
@@ -788,6 +843,21 @@ function RecentSearchesTable({
                 </button>
               ) : null}
             </span>
+            {empty.length > 0 ? (
+              <span>
+                <button
+                  type="button"
+                  aria-expanded={showEmpty}
+                  onClick={() => setShowEmpty((v) => !v)}
+                  className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                >
+                  {empty.length} {empty.length === 1 ? "search" : "searches"} that found no one
+                </button>{" "}
+                {showEmpty
+                  ? empty.length === 1 ? "is shown." : "are shown."
+                  : empty.length === 1 ? "is hidden." : "are hidden."}
+              </span>
+            ) : null}
           </div>
         </div>
       </div>
@@ -1891,7 +1961,10 @@ export function MatchaPanel({
 
   // The committed request, with the pulled-out terms marked — the mockup's read-only ask quote.
   // `matchedText` (not `description`) so an in-progress textarea edit can't desync the marks.
-  const askSegments = useMemo(() => markPaste(matchedText, concepts), [matchedText, concepts]);
+  const askSegments = useMemo(
+    () => markPaste(matchedText, concepts, effectiveRequester ? [effectiveRequester] : []),
+    [matchedText, concepts, effectiveRequester],
+  );
   const askMarked = useMemo(() => markedConceptCount(askSegments), [askSegments]);
   // Show the read-only ask once a search has committed and the officer is not editing the paste.
   const showAskCard = !editing && matchedText.length > 0;
@@ -1960,23 +2033,40 @@ export function MatchaPanel({
             // lines — it wraps as a unit. Accepted: a mark spans one canonicalised term (a
             // word or two), never the 300-char SafeLinks URL `break-words` above exists for.
             // If a long term ever wraps badly here, that is this trade, not a mystery.
-            <HoverTooltip key={i} text={s.term}>
-              {/* #1780 — method marks take the rail's purple (facet-method) token, concepts
-                  the blue (facet-topic) one, so the paste read-back matches the Concept/Method
-                  rail split. */}
-              <mark
-                data-slot="matcha-ask-mark"
-                data-term={s.term}
-                data-kind={s.kind}
-                className={`rounded-[3px] px-[3px] ${
-                  s.kind === "method"
-                    ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
-                    : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
-                }`}
-              >
-                {s.text}
-              </mark>
-            </HoverTooltip>
+            (() => {
+              // #1780 — method marks take the rail's purple (facet-method) token, concepts the
+              // blue (facet-topic) one, so the paste read-back matches the Concept/Method rail.
+              const mark = (
+                <mark
+                  data-slot="matcha-ask-mark"
+                  data-term={s.term}
+                  data-kind={s.kind}
+                  className={`rounded-[3px] px-[3px] ${
+                    s.kind === "method"
+                      ? "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]"
+                      : "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]"
+                  }`}
+                >
+                  {s.text}
+                </mark>
+              );
+              if (!revised) {
+                return (
+                  <HoverTooltip key={i} text={s.term}>
+                    {mark}
+                  </HoverTooltip>
+                );
+              }
+              // Revised: a tip only where the words differ from the concept they were read as
+              // ("cancer" read as "neoplasms"). The same word needs no explaining.
+              return new RegExp(`^${pluralTolerant(s.term)}$`, "i").test(s.text) ? (
+                <span key={i}>{mark}</span>
+              ) : (
+                <ClickTip key={i} text={`Matched as ${s.term}`}>
+                  {mark}
+                </ClickTip>
+              );
+            })()
           ) : (
             <span key={i}>{s.text}</span>
           ),
@@ -2925,39 +3015,15 @@ export function MatchaPanel({
                   </div>
                 ) : null}
                 {confirming ? (
-                  // In-row confirm (never window.confirm) — Cancel keeps the row, Delete erases.
-                  <div
-                    role="group"
-                    aria-label={`Confirm delete: ${title}`}
-                    className="bg-apollo-red-tint border-apollo-border flex flex-col gap-2.5 rounded-lg border px-3.5 py-3"
-                  >
-                    <span className="text-[13.5px] leading-snug">
-                      {runs > 1
-                        ? `Delete all ${runs} runs of “${title}”, including the pasted text? This can't be undone.`
-                        : `Delete “${title}” and its pasted text? This can't be undone.`}
-                    </span>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setRecentConfirmFor(null)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => {
-                          setRecentConfirmFor(null);
-                          void deleteSubmission(h.id);
-                        }}
-                      >
-                        {runs > 1 ? "Delete all" : "Delete"}
-                      </Button>
-                    </div>
-                  </div>
+                  <ConfirmDeleteSearch
+                    title={title}
+                    runs={runs}
+                    onCancel={() => setRecentConfirmFor(null)}
+                    onConfirm={() => {
+                      setRecentConfirmFor(null);
+                      void deleteSubmission(h.id);
+                    }}
+                  />
                 ) : null}
               </li>
             );
@@ -3980,7 +4046,7 @@ export function MatchaPanel({
                   border), and the inner groups drop their own boxes: `divide-y` draws a single
                   hairline between whichever groups actually render (adjacent-sibling, so a hidden
                   group leaves no orphan rule). `p-1.5` is the mockup's 6px rail inset. */}
-              <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80">
+              <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80 lg:self-start">
                 {conceptPanels.concept.length > 0 ? (
                   <ConceptRail
                     title="Concepts"
@@ -6414,6 +6480,14 @@ function ResearcherRow({
   // muting a concept drops it. This is what makes reweighting legible — an officer who zeroes the
   // concepts a #1 "ranks under, no evidence" would otherwise see nothing to zero (Safford, staging).
   const rankedNoEvidence = coverage.filter((c) => c.state === "ranked");
+  // Revised: the department rides the title line, and only when the title does not already name
+  // it ("Professor of Medicine" needs no "Medicine"). It never takes a line of its own.
+  const titleLine =
+    revised &&
+    candidate.department &&
+    !candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())
+      ? [candidate.title, candidate.department].filter(Boolean).join(" · ")
+      : candidate.title;
   const tier = candidateFitTier(candidate, topScore);
   const papers = candidate.evidence?.papers ?? [];
   const topics = candidate.evidence?.topics ?? [];
@@ -6495,7 +6569,12 @@ function ResearcherRow({
       } ${
         // Revised: evidence marks take the request's blue, not search's red tint, so one colour
         // means "matches the request" everywhere on the page. Scoped here; public search keeps red.
-        revised ? "[&_mark]:bg-[var(--color-facet-topic-fill)]" : ""
+        // Translucent like search's tint (the topic border at 12% is the topic fill on white): a
+        // mark's padding overlaps its neighbour, and an opaque fill painted over the hyphen
+        // between two marks ("HER2-Low" read as "HER2 Low").
+        revised
+          ? "[&_mark]:bg-[color-mix(in_srgb,var(--color-facet-topic-border)_12%,transparent)]"
+          : ""
       }`}
     >
       {/* Rank over checkbox, sharing the compact row's left margin so the tick column runs straight
@@ -6564,8 +6643,8 @@ function ResearcherRow({
                 ) : null}
                 {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
                 <ResearcherTypePill measures={candidate.measures} />
-                {candidate.title ? (
-                  <span className="text-muted-foreground text-sm">{candidate.title}</span>
+                {titleLine ? (
+                  <span className="text-muted-foreground text-sm">{titleLine}</span>
                 ) : null}
               </div>
             </div>
@@ -6595,8 +6674,8 @@ function ResearcherRow({
           >
             {name}
           </a>
-          {candidate.title ? (
-            <span className="text-muted-foreground text-sm">{candidate.title}</span>
+          {titleLine ? (
+            <span className="text-muted-foreground text-sm">{titleLine}</span>
           ) : null}
           {/* The tier, and ONLY the tier. The mockup also draws a `.meter` bar whose width is
               fusedScore/topScore — that is the raw score rendered as a length, and the contract
@@ -6642,8 +6721,7 @@ function ResearcherRow({
           ) : null}
         </div>
         )}
-        {candidate.department &&
-        !(revised && candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())) ? (
+        {candidate.department && !revised ? (
           <div className="text-muted-foreground text-sm">{candidate.department}</div>
         ) : null}
         {brief ? <BriefPanel name={name} brief={brief} /> : null}
@@ -6745,7 +6823,9 @@ function ResearcherRow({
               // same big number everywhere). Absent for a countless kind ⇒ render no count, never the
               // total.
               const matched = evidenceMatchCount(evidence.evidence);
-              // Revised labels its count, so a keyword-mention count can show too ("mentioned in").
+              // Revised labels its count, so a keyword-only count can show too. One form for every
+              // row at the foot: "concept · tagged in N of M pubs", "concept · keyword only in N of
+              // M pubs", or "concept · keyword only" when there is no count.
               const ev = evidence.evidence;
               const mentioned =
                 revised && matched == null && ev.kind === "publications" && ev.strength === "mention" &&
@@ -6765,7 +6845,7 @@ function ResearcherRow({
                         {matched != null || mentioned != null ? (
                           <span className="text-xs tabular-nums">
                             {" "}
-                            · {matched != null ? "tagged" : "mentioned"} in {matched ?? mentioned} of{" "}
+                            · {matched != null ? "tagged" : "keyword only"} in {matched ?? mentioned} of{" "}
                             {evidence.pubCount} pub
                             {evidence.pubCount === 1 ? "" : "s"}
                           </span>
@@ -6798,7 +6878,18 @@ function ResearcherRow({
             2026-07-17) has nothing to grab. Back as a SINGLE muted line, not per-concept rows, in the
             strip's own `ranked` colour: it names the drivers without masquerading as evidence, and
             fulfils the `asksCovered` tooltip's promise ("open the row to see which"). */}
-        {rankedNoEvidence.length > 0 ? (
+        {rankedNoEvidence.length > 0 && revised ? (
+          <div data-slot="matcha-ranked-no-evidence" className="mt-2.5 space-y-2.5">
+            {rankedNoEvidence.map((r) => (
+              <div
+                key={r.concept.term}
+                className="border-border text-muted-foreground border-t pt-2.5 text-sm"
+              >
+                {r.concept.term} <span className="text-xs">· keyword only</span>
+              </div>
+            ))}
+          </div>
+        ) : rankedNoEvidence.length > 0 ? (
           <div
             data-slot="matcha-ranked-no-evidence"
             className="border-border mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t pt-2.5"
@@ -6807,13 +6898,9 @@ function ResearcherRow({
               wide
               text="Drives this scholar's rank, but the match is keyword-level or capped below the evidence shown above — so there is no publication to display here. Reweighting these still moves the ranking."
             >
-              {revised ? (
-                <span className="text-muted-foreground text-xs">Keyword mention only:</span>
-              ) : (
-                <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
-                  Ranks here
-                </span>
-              )}
+              <span className="rounded bg-[var(--color-accent-slate)]/30 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-foreground">
+                Ranks here
+              </span>
             </HoverTooltip>
             <span className="text-muted-foreground text-xs">
               {rankedNoEvidence.map((r) => r.concept.term).join(" · ")}
@@ -6900,7 +6987,7 @@ function ResearcherRow({
             nothing. A single muted line, not a per-concept row — it is the last thing read, and it
             is context for the evidence above it, not a headline. */}
         {revised && brief?.records && brief.state.kind !== "drafting" ? (
-          <ScholarsRecords records={brief.records} concepts={concepts} />
+          <ScholarsRecords records={brief.records} concepts={concepts} profileSlug={candidate.profileSlug} />
         ) : null}
         {gaps.length > 0 && !revised ? (
           <div
@@ -7444,7 +7531,10 @@ const METHODS_SHOWN = 8;
 function ScholarsRecords({
   records,
   concepts,
+  profileSlug,
 }: {
+  /** The trial count links to the list it counts, on the profile. */
+  profileSlug: string;
   records: BriefRecords;
   concepts: readonly MatchaConcept[];
 }) {
@@ -7510,9 +7600,25 @@ function ScholarsRecords({
           </div>
         ) : null}
         {records.trialCount > 0 ? (
-          <div>
-            {records.trialCount} clinical {records.trialCount === 1 ? "trial" : "trials"} on record
-          </div>
+          // Same label column as Funding and Appointments above. "Trials", not "Clinical trials":
+          // the label does not wrap and the longer one overruns its 92px column.
+          <dl
+            data-slot="matcha-records-trials"
+            className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 max-[480px]:grid-cols-1"
+          >
+            <dt className={`${BRIEF_CAP} pt-0.5`}>Trials</dt>
+            <dd>
+              <a
+                href={`${profilePath(encodeURIComponent(profileSlug))}#clinical-research`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-apollo-slate underline underline-offset-4"
+              >
+                {records.trialCount}
+              </a>{" "}
+              clinical {records.trialCount === 1 ? "trial" : "trials"}
+            </dd>
+          </dl>
         ) : null}
       </div>
     </details>
