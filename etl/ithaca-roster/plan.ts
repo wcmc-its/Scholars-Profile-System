@@ -23,6 +23,8 @@ export type RosterRow = {
   display_name: string | null;
   given_name: string | null;
   surname: string | null;
+  // identity_cornell (the roster table under the view): Workday college code.
+  primary_college: string | null;
 };
 
 export type IthacaRole =
@@ -62,6 +64,7 @@ export type IthacaPerson = {
   primaryDepartment: string | null;
   primaryTitle: string | null;
   email: string | null;
+  collegeCode: string | null;
 };
 
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
@@ -92,6 +95,8 @@ export function toPeople(rows: RosterRow[]): { people: IthacaPerson[]; nameless:
       primaryTitle: cap(r.hr_title || r.primary_job_title, 255),
       // Cornell addresses only: a WCM address on an Ithaca row would collide with the WCM row's.
       email: email.endsWith("@cornell.edu") ? email : null,
+      // As the roster spells it ("CVM", "TECH"); the codes are not all colleges.
+      collegeCode: cap(r.primary_college, 16),
     });
   }
   return { people: [...people.values()], nameless };

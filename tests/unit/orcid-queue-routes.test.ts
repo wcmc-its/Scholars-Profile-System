@@ -31,6 +31,11 @@ const h = vi.hoisted(() => {
       reciterRead?: boolean;
       rejected?: number;
       competitorCwids?: string[];
+      /** Snapshot facts a decision copies to its audit row; defaults in `findUnique`. */
+      worksTotal?: number;
+      newWorks?: number;
+      historyMatch?: boolean;
+      emailVerified?: boolean;
       /** `evidence_detail.byline` (absent = an earlier run's row). */
       byline?: Record<string, unknown>;
       /** `evidence_detail.sources`: the pair's sources when it was scored. */
@@ -76,7 +81,21 @@ const h = vi.hoisted(() => {
         const e = h.state.evidence.find(
           (r) => r.cwid === where.cwid_orcid.cwid && r.orcid === where.cwid_orcid.orcid,
         );
-        return e ? { band: e.band, onFile: e.onFile ?? false } : null;
+        return e
+          ? {
+              band: e.band,
+              onFile: e.onFile ?? false,
+              shared: e.shared ?? 5,
+              worksTotal: e.worksTotal ?? 12,
+              newWorks: e.newWorks ?? 7,
+              nameAgrees: e.nameAgrees ?? true,
+              competitor: e.competitor ?? false,
+              instMatch: e.instMatch ?? true,
+              historyMatch: e.historyMatch ?? false,
+              emailVerified: e.emailVerified ?? false,
+              evidenceDetail: e.byline ? { byline: e.byline } : {},
+            }
+          : null;
       }),
       findMany: vi.fn(
         async (args?: {
@@ -143,13 +162,18 @@ const h = vi.hoisted(() => {
         async ({
           where,
         }: {
-          where: { cwid: { in: string[] }; orcid?: { in: string[] }; source?: string };
+          // `{ in }` for the batch reads; plain strings for a decision's source read.
+          where: {
+            cwid: string | { in: string[] };
+            orcid?: string | { in: string[] };
+            source?: string;
+          };
         }) =>
           [
             ...h.state.admins.map((a) => ({ ...a, source: "rpm_admin", articlesRejected: 0 })),
             ...h.state.sources.map((x) => ({ ...x, articlesRejected: 0 })),
             // bulkConfirmableMany reads rejected RPM pairs as rows.
-            ...(where.orcid
+            ...(typeof where.orcid === "object"
               ? [...h.state.rpmRejected].map((key) => ({
                   cwid: key.split("|")[0]!,
                   orcid: key.split("|")[1]!,
@@ -159,8 +183,13 @@ const h = vi.hoisted(() => {
               : []),
           ].filter(
             (a) =>
-              where.cwid.in.includes(a.cwid) &&
-              (!where.orcid || where.orcid.in.includes(a.orcid)) &&
+              (typeof where.cwid === "string"
+                ? where.cwid === a.cwid
+                : where.cwid.in.includes(a.cwid)) &&
+              (where.orcid === undefined ||
+                (typeof where.orcid === "string"
+                  ? where.orcid === a.orcid
+                  : where.orcid.in.includes(a.orcid))) &&
               (where.source === undefined || a.source === where.source),
           ),
       ),
@@ -516,6 +545,52 @@ describe("decide", () => {
     expect(h.reflectOverviewEdit).toHaveBeenCalledWith("jane-doe");
   });
 
+  it("confirm: the audit row keeps the evidence it was decided on, beside the band", async () => {
+    h.state.evidence = [
+      {
+        cwid: "jd0001",
+        orcid: ORCID,
+        band: "strong",
+        shared: 4,
+        worksTotal: 30,
+        newWorks: 26,
+        historyMatch: true,
+        byline: { papers: [{ pmid: 1 }], total: 2, rejected: 0, otherHolders: [], otherIds: [] },
+      },
+    ];
+    h.state.sources = [
+      { cwid: "jd0001", orcid: ORCID, source: "rpm_inferred" },
+      { cwid: "jd0001", orcid: ORCID, source: "authorship_byline" },
+      { cwid: "jd0001", orcid: OTHER, source: "web_page_seed" },
+    ];
+    await decide(req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }));
+    // toEqual: the snapshot is exactly these keys (no paper lists, names or emails).
+    expect(audits()[0]!.afterValues).toEqual({
+      orcid: ORCID,
+      method: "librarian",
+      band: "strong",
+      evidence: {
+        shared: 4,
+        worksTotal: 30,
+        newWorks: 26,
+        nameAgrees: true,
+        competitor: false,
+        instMatch: true,
+        historyMatch: true,
+        emailVerified: false,
+        sources: ["authorship_byline", "rpm_inferred"],
+        bylinePapers: 2,
+      },
+    });
+    // One evidence read and one source read: nothing else added to a confirm.
+    expect(tx.orcidCandidateEvidence.findUnique).toHaveBeenCalledTimes(1);
+    expect(tx.orcidCandidate.findMany).toHaveBeenCalledTimes(1);
+    expect(tx.orcidCandidate.findMany).toHaveBeenCalledWith({
+      where: { cwid: "jd0001", orcid: ORCID },
+      select: { source: true },
+    });
+  });
+
   it("confirm: a pair not in the evidence table is 404; a different iD on file is 409 unless replace", async () => {
     expect((await decide(req({ cwid: "jd0001", orcid: OTHER, decision: "confirm" }))).status).toBe(
       404,
@@ -572,6 +647,38 @@ describe("decide", () => {
         },
       }),
     );
+  });
+
+  it("dismiss: the audit row keeps the evidence too; no byline count on a row without byline detail", async () => {
+    h.state.evidence = [
+      { cwid: "jd0001", orcid: ORCID, band: "weak", shared: 0, nameAgrees: false, competitor: true },
+    ];
+    h.state.sources = [{ cwid: "jd0001", orcid: ORCID, source: "orcid_registry" }];
+    await decide(req({ cwid: "jd0001", orcid: ORCID, decision: "dismiss" }));
+    expect(audits()[0]!.afterValues).toEqual({
+      orcid: null,
+      dismissed: [ORCID],
+      band: "weak",
+      evidence: {
+        shared: 0,
+        worksTotal: 12,
+        newWorks: 7,
+        nameAgrees: false,
+        competitor: true,
+        instMatch: true,
+        historyMatch: false,
+        emailVerified: false,
+        sources: ["orcid_registry"],
+      },
+    });
+  });
+
+  it("dismiss with no evidence row: band null, no evidence key, no source read", async () => {
+    h.state.sources = [{ cwid: "jd0001", orcid: OTHER, source: "rpm_admin" }];
+    const res = await decide(req({ cwid: "jd0001", orcid: OTHER, decision: "dismiss" }));
+    expect(res.status).toBe(200);
+    expect(audits()[0]!.afterValues).toEqual({ orcid: null, dismissed: [OTHER], band: null });
+    expect(tx.orcidCandidate.findMany).not.toHaveBeenCalled();
   });
 
   it("dismiss on an email auto-confirmed iD is the Undo: clears scholar.orcid and dismisses", async () => {
@@ -1057,8 +1164,31 @@ describe("bulk-confirm", () => {
     expect(audits()).toHaveLength(1);
     expect(audits()[0]).toMatchObject({
       action: "orcid_librarian_confirm",
-      afterValues: { bulk: true, bulk_rule: RULE },
+      afterValues: {
+        bulk: true,
+        bulk_rule: RULE,
+        band: "strong",
+        evidence: {
+          shared: 5,
+          worksTotal: 12,
+          newWorks: 7,
+          nameAgrees: true,
+          competitor: false,
+          instMatch: true,
+          historyMatch: false,
+          emailVerified: false,
+          sources: [],
+        },
+      },
     });
+    // Per confirmed pair: the evidence read already there, and one source read.
+    // (The floor's own batch read is the call with `orcid: { in }`.)
+    expect(tx.orcidCandidateEvidence.findUnique).toHaveBeenCalledTimes(1);
+    expect(
+      tx.orcidCandidate.findMany.mock.calls.filter(
+        ([a]) => typeof (a as { where: { orcid?: unknown } }).where.orcid === "string",
+      ),
+    ).toHaveLength(1);
   });
 
   it("refuses a scholar with a second open iD, and an Ithaca pair neither Affiliation Manager nor a web page supplied", async () => {

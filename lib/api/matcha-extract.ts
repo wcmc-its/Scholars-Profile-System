@@ -34,6 +34,7 @@ import {
   bedrockCallOptions,
   modelAcceptsTemperature,
 } from "@/lib/llm/models";
+import { sentenceCase } from "@/lib/api/matcha-contract";
 import { cachedReasonAgg } from "@/lib/api/reason-agg-cache";
 
 /** One extracted concept: a canonical noun phrase, its funder-centrality in [0,1]
@@ -372,7 +373,8 @@ export function sanitizeGloss(raw: unknown): string | undefined {
 const MAX_TITLE_CHARS = 90;
 
 /** Clean the LLM's `titleSummary`: trim, collapse internal whitespace/newlines to single
- *  spaces, drop a trailing period. Reject an empty or over-long string → `undefined`, so the
+ *  spaces, drop a trailing period, capitalise the first letter (a first word with a capital
+ *  already in it, like "mRNA", is left alone). Reject an empty or over-long string → `undefined`, so the
  *  caller falls back to the derived concept-list title. Whitespace collapse is output HYGIENE
  *  on an already-LLM-written string (the same posture as `sanitizeConcepts` trimming terms) —
  *  it is not extracting the title with a regex. NEVER fabricates: absent stays absent. */
@@ -380,7 +382,8 @@ export function sanitizeTitleSummary(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const s = raw.replace(/\s+/g, " ").trim().replace(/\.$/, "").trim();
   if (s.length === 0 || s.length > MAX_TITLE_CHARS) return undefined;
-  return s;
+  // The model sometimes writes the handle all lowercase. First letter only; nothing is lowercased.
+  return sentenceCase(s);
 }
 
 /** A requester is an organization NAME. Anything longer is prose the model dumped in the field. */

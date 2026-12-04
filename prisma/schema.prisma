@@ -74,6 +74,10 @@ model Scholar {
   status                  String    @default("active") @db.VarChar(32) // 'active' | 'suppressed' | 'external' (Cornell Ithaca)
   // 'wcm' (ED owns the row) | 'ithaca' (etl/ithaca-roster owns it, status 'external').
   campus                  String    @default("wcm") @db.VarChar(16)
+  // Cornell's Workday college code for an Ithaca row ("CVM", "EN", "TECH" = Cornell
+  // Tech), as the roster spells it; etl/ithaca-roster writes it. Null on WCM rows and
+  // where the roster has none (emeriti).
+  collegeCode             String?   @map("college_code") @db.VarChar(16)
   // Phase 2: derived in ED ETL per design-spec-v1.7.1.md:352-356.
   // Drives the algorithmic-surface eligibility carve (lib/eligibility.ts).
   // Nullable so the additive migration applies cleanly to existing rows;

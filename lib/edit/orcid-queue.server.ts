@@ -471,6 +471,61 @@ export async function assertOrcidFree(
   throw new OrcidQueueRefused(409, linked > 0 ? "on_linked_record" : "held_by_other");
 }
 
+/** What a decision reads from `orcid_candidate_evidence`: the band and the scored facts. */
+const DECISION_EVIDENCE_SELECT = {
+  band: true,
+  shared: true,
+  worksTotal: true,
+  newWorks: true,
+  nameAgrees: true,
+  competitor: true,
+  instMatch: true,
+  historyMatch: true,
+  emailVerified: true,
+  evidenceDetail: true,
+} as const;
+type DecisionEvidence = {
+  band: string;
+  shared: number;
+  worksTotal: number;
+  newWorks: number;
+  nameAgrees: boolean;
+  competitor: boolean;
+  instMatch: boolean;
+  historyMatch: boolean;
+  emailVerified: boolean;
+  evidenceDetail: unknown;
+};
+
+/** The evidence a decision was made on, for its audit row (`after_values.evidence`).
+ *  The evidence table is full-replaced weekly and drops decided pairs, so this is
+ *  the only copy later tuning can read. Counts and flags only: no paper lists, no
+ *  names, no emails. `sources` is the pair's live `orcid_candidate` rows (one read).
+ *  `bylinePapers` is left out when the row has no stored byline detail. */
+async function evidenceSnapshot(
+  tx: Tx,
+  pair: { cwid: string; orcid: string },
+  e: DecisionEvidence,
+): Promise<Record<string, unknown>> {
+  const candidates = await tx.orcidCandidate.findMany({
+    where: { cwid: pair.cwid, orcid: pair.orcid },
+    select: { source: true },
+  });
+  const byline = asByline((e.evidenceDetail as { byline?: unknown } | null)?.byline);
+  return {
+    shared: e.shared,
+    worksTotal: e.worksTotal,
+    newWorks: e.newWorks,
+    nameAgrees: e.nameAgrees,
+    competitor: e.competitor,
+    instMatch: e.instMatch,
+    historyMatch: e.historyMatch,
+    emailVerified: e.emailVerified,
+    sources: [...new Set(candidates.map((c) => c.source))].sort(),
+    ...(byline ? { bylinePapers: bulkBylinePapers(byline) } : {}),
+  };
+}
+
 export async function confirmPair(
   tx: Tx,
   pair: { cwid: string; orcid: string; replace?: boolean },
@@ -479,7 +534,7 @@ export async function confirmPair(
   const evidence = openEvidence(
     await tx.orcidCandidateEvidence.findUnique({
       where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
-      select: { band: true, onFile: true },
+      select: { ...DECISION_EVIDENCE_SELECT, onFile: true },
     }),
   );
   if (!evidence) throw new OrcidQueueRefused(404, "not_in_queue");
@@ -529,6 +584,7 @@ export async function confirmPair(
       orcid: pair.orcid,
       method,
       band: evidence.band,
+      evidence: await evidenceSnapshot(tx, pair, evidence),
       ...(replaced.length > 0 ? { dismissed: replaced } : {}),
       ...(meta.bulkRule ? { bulk: true, bulk_rule: meta.bulkRule } : {}),
       ...viaAudit(meta),
@@ -567,7 +623,7 @@ export async function dismissPair(
   }
   const evidence = await tx.orcidCandidateEvidence.findUnique({
     where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
-    select: { band: true },
+    select: DECISION_EVIDENCE_SELECT,
   });
   await tx.orcidDismissal.upsert({
     where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
@@ -586,6 +642,7 @@ export async function dismissPair(
       orcid: undid ? null : held.orcid,
       dismissed: [pair.orcid],
       band: evidence?.band ?? null,
+      ...(evidence ? { evidence: await evidenceSnapshot(tx, pair, evidence) } : {}),
       ...(undid ? { undo_email_autoconfirm: true } : {}),
       ...(meta.alongside ? { with_confirm_of: meta.alongside } : {}),
       ...(meta.noneOfThese ? { none_of_these: true } : {}),
