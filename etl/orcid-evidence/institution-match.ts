@@ -48,6 +48,10 @@ export type OrcidAffiliation = {
   kind: "employment" | "education";
   start: number | null;
   end: number | null;
+  /** The entry's `role-title` and `department-name`, as the record spells them.
+   *  On an education entry the title is the degree. */
+  title?: string | null;
+  department?: string | null;
 };
 
 export type InstitutionPair = {

@@ -1150,6 +1150,21 @@ export class EtlStack extends Stack {
       // both envs since 2026-11-25, after a review of the staging run.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       ORCID_BYLINE_CROSSREF: "on",
+      // ORCID queue, scoring from the decisions made so far: three etl:orcid-evidence
+      // rules, each applied only when its flag is exactly "on". Off: the facts are
+      // still written (evidence_detail nameOnly, rpmRejected, titles), the card shows
+      // them, and the run logs the band moves the rule would make. None raises a band.
+      // Off in both envs until a staging run's logged moves are reviewed.
+      // Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      // A pair found by the ORCID name search alone, with fewer than 3 shared papers,
+      // no uncontested byline paper and no verified email, is Weak.
+      ORCID_NAME_ONLY_CAP: env === "prod" ? "off" : "off",
+      // A paper ReCiter rejected in Publication Manager's inference for the pair keeps
+      // the iD out of Strong and Shared papers only.
+      ORCID_RPM_REJECTED_CONTESTS: env === "prod" ? "off" : "off",
+      // A Cornell employment entry whose title and department equal ours, on a record
+      // whose name agrees, exempts a pair from the name-only cap. Its only effect.
+      ORCID_TITLE_SIGNAL: env === "prod" ? "off" : "off",
       // Ithaca ORCID plan, step 1 — etl:ithaca-roster writes Cornell Ithaca scholar
       // rows only when this is exactly "on"; otherwise it logs the counts it would
       // write. On in both envs since 2026-11-19: the prod dry run matched the

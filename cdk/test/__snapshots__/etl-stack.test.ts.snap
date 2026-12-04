@@ -2284,6 +2284,18 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -3149,6 +3161,18 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -3951,6 +3975,18 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -4682,6 +4718,18 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_BYLINE_CROSSREF",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -5854,6 +5902,18 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               {
                 "Name": "ORCID_BYLINE_CROSSREF",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -15681,6 +15741,18 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -16546,6 +16618,18 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -17348,6 +17432,18 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -18079,6 +18175,18 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_BYLINE_CROSSREF",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -19251,6 +19359,18 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_BYLINE_CROSSREF",
                 "Value": "on",
+              },
+              {
+                "Name": "ORCID_NAME_ONLY_CAP",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_RPM_REJECTED_CONTESTS",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
               },
               {
                 "Name": "ITHACA_ROSTER",

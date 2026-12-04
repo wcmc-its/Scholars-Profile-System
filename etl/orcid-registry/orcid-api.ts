@@ -71,6 +71,9 @@ type AffiliationGroups = {
         string,
         {
           organization: AffiliationOrg | null;
+          /** Plain strings on the summary (not `{ value }`), null when unset. */
+          "role-title"?: string | null;
+          "department-name"?: string | null;
           "start-date"?: OrcidDate;
           "end-date"?: OrcidDate;
         } | null
