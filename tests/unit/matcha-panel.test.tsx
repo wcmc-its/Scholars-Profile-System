@@ -3361,6 +3361,53 @@ describe("MatchaPanel", () => {
     expect(rankCalls(fetchMock)).toBe(0);
   });
 
+  it("revised home table: Delete asks in the row first; Cancel keeps it, Delete erases via the server", async () => {
+    const fetchMock = stubFetch({
+      concepts: CONCEPTS,
+      candidates: THREE,
+      submissions: [
+        {
+          id: "s1",
+          description: "Subject: Sponsor ask\n\nHi team,\n\nWe fund cardiac fibrosis work.",
+          title: "cardiac fibrosis",
+          engine: "spine",
+          candidateCount: 12,
+          submittedByName: "Dana Ellis",
+          createdAt: "2026-07-13T10:00:00.000Z",
+        },
+      ],
+    });
+    render(<MatchaPanel purposes={{ available: ["general", "industry"], opensOn: "industry" }} />);
+    const table = await screen.findByRole("region", { name: "Recent searches" });
+    // The excerpt is the body's first line, not the mail header or the greeting.
+    expect(within(table).getByText("We fund cardiac fibrosis work.")).toBeTruthy();
+    const deletes = () =>
+      fetchMock.mock.calls.filter(
+        (c) => (c[1] as { method?: string } | undefined)?.method === "DELETE",
+      );
+
+    fireEvent.click(within(table).getByRole("button", { name: /Delete search: cardiac fibrosis/ }));
+    const confirm = within(table).getByRole("group", { name: "Confirm delete: cardiac fibrosis" });
+    expect(within(confirm).getByText(/and its pasted text\? This can't be undone\./)).toBeTruthy();
+    expect(deletes()).toHaveLength(0);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(within(table).queryByRole("group", { name: /Confirm delete/ })).toBeNull();
+    expect(within(table).getByText("cardiac fibrosis")).toBeTruthy();
+    expect(deletes()).toHaveLength(0);
+
+    fireEvent.click(within(table).getByRole("button", { name: /Delete search: cardiac fibrosis/ }));
+    fireEvent.click(
+      within(within(table).getByRole("group", { name: /Confirm delete/ })).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(JSON.parse(String((deletes()[0][1] as { body: string }).body))).toEqual({
+      submissionId: "s1",
+    });
+    await waitFor(() => expect(screen.queryByText("cardiac fibrosis")).toBeNull());
+  });
+
   it("a row click POSTs the row's OWN description — the replay path, verified end to end", async () => {
     const fetchMock = stubFetch({
       concepts: CONCEPTS,

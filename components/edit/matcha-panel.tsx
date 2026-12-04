@@ -61,7 +61,16 @@
  * be unchecked, because an extractor that reads an ask the sponsor never made must not be able
  * to skew a ranking with no way for the officer to say so.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Check,
   Download,
@@ -189,6 +198,7 @@ import {
   emailFocus,
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
+import { requestExcerpt } from "@/lib/edit/matcha-excerpt";
 import { readOverviewStream } from "@/lib/edit/overview-stream";
 import type { EligibilityRequirements } from "@/lib/funding/screening";
 import {
@@ -582,6 +592,47 @@ const PurposeContext = createContext<MatchaPurposeConfig>(MATCHA_PURPOSES[DEFAUL
 const RevisedListContext = createContext(false);
 
 /** How many saved searches the home page lists before "Show more". */
+/**
+ * The in-row confirm before a saved search is erased (never window.confirm): Cancel keeps the
+ * row, Delete erases. The server erases EVERY run of the paste in the viewer's scope, so a
+ * grouped row says so first.
+ */
+function ConfirmDeleteSearch({
+  title,
+  runs,
+  className = "",
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  runs: number;
+  className?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={`Confirm delete: ${title}`}
+      className={`bg-apollo-red-tint border-apollo-border flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 ${className}`}
+    >
+      <span className="text-[13.5px] leading-snug">
+        {runs > 1
+          ? `Delete all ${runs} runs of “${title}”, including the pasted text? This can't be undone.`
+          : `Delete “${title}” and its pasted text? This can't be undone.`}
+      </span>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" variant="destructive" size="sm" onClick={onConfirm}>
+          {runs > 1 ? "Delete all" : "Delete"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const HOME_ROWS = 6;
 const HOME_COLUMNS = "minmax(0,1fr) 190px 90px 96px 28px";
 
@@ -606,6 +657,7 @@ function RecentSearchesTable({
   const [purposeFilter, setPurposeFilter] = useState<MatchaPurpose | "all">("all");
   const [showEmpty, setShowEmpty] = useState(false);
   const [shown, setShown] = useState(HOME_ROWS);
+  const [confirmFor, setConfirmFor] = useState<string | null>(null);
   if (history.length === 0) return null;
   const mineCount = history.filter((h) => h.mine === true).length;
   const q = query.trim().toLowerCase();
@@ -706,10 +758,12 @@ function RecentSearchesTable({
             </p>
           ) : null}
           {rows.slice(0, shown).map((h) => (
+            <Fragment key={h.id}>
             <div
-              key={h.id}
               data-slot="matcha-home-row"
-              className="border-apollo-border hover:bg-apollo-rail grid min-h-14 items-center gap-3.5 border-b px-4 py-2 transition-colors"
+              className={`border-apollo-border hover:bg-apollo-rail grid min-h-14 items-center gap-3.5 px-4 py-2 transition-colors ${
+                confirmFor === h.id ? "" : "border-b"
+              }`}
               style={{ gridTemplateColumns: HOME_COLUMNS }}
             >
               <span className="flex min-w-0 flex-col gap-0.5">
@@ -722,7 +776,7 @@ function RecentSearchesTable({
                 </button>
                 <span className="text-muted-foreground truncate text-xs">
                   {scopeAll && whose === "everyone" ? `${h.submittedByName} · ` : ""}
-                  {h.description.trim().split("\n")[0]}
+                  {requestExcerpt(h.description)}
                 </span>
               </span>
               <span>
@@ -751,31 +805,32 @@ function RecentSearchesTable({
                 type="button"
                 aria-label={`Delete search: ${h.title ?? h.description.slice(0, 60)}`}
                 title="Delete: removes the saved text for good"
-                onClick={() => onDelete(h)}
+                aria-expanded={confirmFor === h.id}
+                onClick={() => setConfirmFor(h.id)}
                 className="text-muted-foreground hover:bg-apollo-red-tint hover:text-apollo-maroon rounded-md p-1.5 transition-colors"
               >
                 <Trash2 className="size-3.5" aria-hidden />
               </button>
             </div>
+            {/* Asked first, as the history drawer does: the delete is permanent, and for an
+                admin it erases every officer's runs of the request. */}
+            {confirmFor === h.id ? (
+              <div className="border-apollo-border border-b px-4 pb-3">
+                <ConfirmDeleteSearch
+                  title={h.title ?? "Untitled search"}
+                  runs={h.runCount ?? 1}
+                  onCancel={() => setConfirmFor(null)}
+                  onConfirm={() => {
+                    setConfirmFor(null);
+                    onDelete(h);
+                  }}
+                />
+              </div>
+            ) : null}
+            </Fragment>
           ))}
-          <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
-            <span>
-              {empty.length > 0 ? (
-                <>
-                  <button
-                    type="button"
-                    aria-expanded={showEmpty}
-                    onClick={() => setShowEmpty((v) => !v)}
-                    className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-                  >
-                    {empty.length} {empty.length === 1 ? "search" : "searches"} that found no one
-                  </button>{" "}
-                  {showEmpty
-                    ? empty.length === 1 ? "is shown." : "are shown."
-                    : empty.length === 1 ? "is hidden." : "are hidden."}
-                </>
-              ) : null}
-            </span>
+          {/* All on the left: the page's floating Feedback button sits over the bottom-right. */}
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 text-[13px]">
             <span className="flex items-center gap-3">
               Showing {Math.min(shown, rows.length)} of {rows.length}
               {rows.length > shown ? (
@@ -788,6 +843,21 @@ function RecentSearchesTable({
                 </button>
               ) : null}
             </span>
+            {empty.length > 0 ? (
+              <span>
+                <button
+                  type="button"
+                  aria-expanded={showEmpty}
+                  onClick={() => setShowEmpty((v) => !v)}
+                  className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                >
+                  {empty.length} {empty.length === 1 ? "search" : "searches"} that found no one
+                </button>{" "}
+                {showEmpty
+                  ? empty.length === 1 ? "is shown." : "are shown."
+                  : empty.length === 1 ? "is hidden." : "are hidden."}
+              </span>
+            ) : null}
           </div>
         </div>
       </div>
@@ -2945,39 +3015,15 @@ export function MatchaPanel({
                   </div>
                 ) : null}
                 {confirming ? (
-                  // In-row confirm (never window.confirm) — Cancel keeps the row, Delete erases.
-                  <div
-                    role="group"
-                    aria-label={`Confirm delete: ${title}`}
-                    className="bg-apollo-red-tint border-apollo-border flex flex-col gap-2.5 rounded-lg border px-3.5 py-3"
-                  >
-                    <span className="text-[13.5px] leading-snug">
-                      {runs > 1
-                        ? `Delete all ${runs} runs of “${title}”, including the pasted text? This can't be undone.`
-                        : `Delete “${title}” and its pasted text? This can't be undone.`}
-                    </span>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setRecentConfirmFor(null)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => {
-                          setRecentConfirmFor(null);
-                          void deleteSubmission(h.id);
-                        }}
-                      >
-                        {runs > 1 ? "Delete all" : "Delete"}
-                      </Button>
-                    </div>
-                  </div>
+                  <ConfirmDeleteSearch
+                    title={title}
+                    runs={runs}
+                    onCancel={() => setRecentConfirmFor(null)}
+                    onConfirm={() => {
+                      setRecentConfirmFor(null);
+                      void deleteSubmission(h.id);
+                    }}
+                  />
                 ) : null}
               </li>
             );
@@ -6523,7 +6569,12 @@ function ResearcherRow({
       } ${
         // Revised: evidence marks take the request's blue, not search's red tint, so one colour
         // means "matches the request" everywhere on the page. Scoped here; public search keeps red.
-        revised ? "[&_mark]:bg-[var(--color-facet-topic-fill)]" : ""
+        // Translucent like search's tint (the topic border at 12% is the topic fill on white): a
+        // mark's padding overlaps its neighbour, and an opaque fill painted over the hyphen
+        // between two marks ("HER2-Low" read as "HER2 Low").
+        revised
+          ? "[&_mark]:bg-[color-mix(in_srgb,var(--color-facet-topic-border)_12%,transparent)]"
+          : ""
       }`}
     >
       {/* Rank over checkbox, sharing the compact row's left margin so the tick column runs straight
