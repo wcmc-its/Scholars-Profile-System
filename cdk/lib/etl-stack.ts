@@ -1209,6 +1209,19 @@ export class EtlStack extends Stack {
       // Stored for reporting; nothing reads the two tables yet. Staging first.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       ORCID_REGISTRY_KEEP: env === "prod" ? "off" : "on",
+      // ORCID registry sweep, DOI search step: for active WCM scholars with no iD and
+      // no suggestion from any source, etl:orcid-registry searches pub.orcid.org for
+      // records that list the scholar's own DOIs and writes orcid_candidate source
+      // orcid_doi_search (name agrees, 3+ of their papers on the record, one iD per
+      // scholar and one scholar per iD), only when this is exactly "on". Off, the step
+      // makes no request and leaves that source's rows alone. An ORCID outage skips
+      // the step and keeps the last run's rows; it never fails the sweep. Staging first.
+      // Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      ORCID_DOI_SEARCH: env === "prod" ? "off" : "on",
+      // Scholars searched per run (one search request each, plus one works read per
+      // name-agreeing record). The rest are reached on later runs, least recently
+      // searched first.
+      ORCID_DOI_SEARCH_MAX: "1500",
       // Research security dashboard — etl:research-security copies reciterdb's
       // watch-list screen (sensitive, per-person) into research_security_* only
       // when this is exactly "on"; otherwise the step reads and writes nothing.

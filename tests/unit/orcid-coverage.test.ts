@@ -710,16 +710,18 @@ describe("inferenceSourceCounts", () => {
       row("a4", "orcid_name"), // a4 already strong in the registry → not weak
       row("a8", "orcid_crossref", 4), // registry strong (Crossref)
       row("a8", "orcid_name"), // a8 strong via Crossref → not weak
+      row("a9", "orcid_doi_search", 3), // registry strong (found by the person's DOIs)
       row("a7", "rpm_admin"), // typed in by an admin: not an inference
       row("gone", "orcid_email"), // not in the active population
     ];
-    const population = new Set(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]);
+    const population = new Set(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]);
     expect(inferenceSourceCounts(candidates, population)).toEqual({
       rpmStrong: 1,
       rpmWeak: 2,
       registryEmail: 1,
       registryWorks: 1,
       registryCrossref: 1,
+      registryDoiSearch: 1,
       registryWeak: 2,
     });
   });
@@ -1522,6 +1524,7 @@ describe("unit mode", () => {
       registryEmail: 0,
       registryWorks: 0,
       registryCrossref: 0,
+      registryDoiSearch: 0,
       registryWeak: 0,
     });
   });

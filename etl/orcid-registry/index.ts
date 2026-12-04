@@ -28,6 +28,14 @@
  *                      distinct papers, and no other scholar winning the same iD →
  *                      a row; `articles_accepted` is that paper count. Independent
  *                      of what the ORCID record itself lists.
+ *   - `orcid_doi_search` — ORCID_DOI_SEARCH only (see ./doi-search): for active scholars
+ *                      with no iD on file and no candidate from ANY source after the
+ *                      steps above, the registry is searched for records that list the
+ *                      scholar's own DOIs. A record whose name agrees (full given name
+ *                      included) and that lists ≥3 of their papers, the only such iD
+ *                      for the scholar and won by nobody else → a row;
+ *                      `articles_accepted` is the paper count. A capped number of
+ *                      people per run, least recently searched first.
  *   - `orcid_name`   — every other name match (0–2 shared papers, initial-only
  *                      name agreement, or an ambiguous overlap). The shared
  *                      count is stored so the dashboard can see near-misses.
@@ -42,8 +50,8 @@
  * `source_updated_at` is the record's works `last-modified-date`. Same mirror
  * contract as `etl/orcid-candidates` — full replace per run for OUR source
  * values only, refuse to write an empty set, only cwids in `scholar`. Within
- * this mirror one row per (cwid, orcid), orcid_email > orcid_works >
- * orcid_name; the table key is (cwid, orcid, source), so an `rpm_*` row for the
+ * this mirror one row per (cwid, orcid), in ORCID_SOURCES order (orcid_email first,
+ * orcid_name last); the table key is (cwid, orcid, source), so an `rpm_*` row for the
  * same person and iD sits beside ours — that is the "two sources agree" case
  * the dashboard grades strong. Never writes `scholar.orcid`; read by
  * `/edit/orcid-coverage` only.
@@ -57,6 +65,9 @@
  * family — HTTPS to ORCID + Aurora only). Env: `ORCID_CLIENT_ID` /
  * `ORCID_CLIENT_SECRET` (optional; the deployed task has neither today and runs
  * anonymously — see scripts/release/flag-parity-allowlist.txt),
+ * `ORCID_DOI_SEARCH=on` (the orcid_doi_search step; anything else and it makes no
+ * request and its rows are left alone), `ORCID_DOI_SEARCH_MAX=<n>` (scholars searched
+ * per run, default 1500),
  * `ORCID_REGISTRY_KEEP=on` (also keep every swept record in `orcid_registry_record`
  * and name-match the ones with no live scholar row to alumni → `person_orcid_candidate`;
  * see ./alumni — anything else and the run is exactly the sweep above),
@@ -90,7 +101,13 @@ const WORKS_FAIL_FLOOR = 2;
 /** Most recent DOIs looked up per scholar: publisher iD deposits are dense after
  *  ~2016 and sparse before, so older papers cost requests for little. */
 const CROSSREF_DOIS_PER_SCHOLAR = 20;
-export const ORCID_SOURCES = ["orcid_email", "orcid_works", "orcid_crossref", "orcid_name"] as const;
+export const ORCID_SOURCES = [
+  "orcid_email",
+  "orcid_works",
+  "orcid_crossref",
+  "orcid_doi_search",
+  "orcid_name",
+] as const;
 export type OrcidSource = (typeof ORCID_SOURCES)[number];
 
 export type SourceRow = {
@@ -149,6 +166,7 @@ type ScholarRow = {
   orcid: string | null;
   status: string;
   deletedAt: Date | null;
+  roleCategory: string | null;
 };
 
 /** lower(trim(email)) → cwid, only for emails held by exactly one scholar. Pure. */
@@ -438,6 +456,13 @@ export function mergeForScholars(
   return { keep: [...byKey.values()], noScholar };
 }
 
+/** The sources this run's delete pass may remove stale rows for. orcid_doi_search is
+ *  the sweep's only when its step produced a row set this run: off, or skipped on an
+ *  ORCID outage, its rows from earlier runs stay as they are. Pure. */
+export function ownedSources(doiSearchRan: boolean): OrcidSource[] {
+  return ORCID_SOURCES.filter((s) => s !== "orcid_doi_search" || doiSearchRan);
+}
+
 const chunk = <T>(xs: T[], n: number): T[][] =>
   Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
@@ -523,6 +548,7 @@ async function main(): Promise<number> {
       orcid: true,
       status: true,
       deletedAt: true,
+      roleCategory: true,
     },
   });
   const byCwid = new Map(scholars.map((s) => [s.cwid, s]));
@@ -630,6 +656,14 @@ async function main(): Promise<number> {
   );
   rows.push(...crossrefRows);
 
+  // 4c. ORCID_DOI_SEARCH: scholars still without an iD or any suggestion, searched for
+  //     in the registry by their own DOIs (./doi-search). Off, or skipped on an ORCID
+  //     outage, it returns `ran: false` and no rows, and the delete pass below leaves
+  //     the orcid_doi_search rows of earlier runs alone. It never throws.
+  const { runDoiSearch, recordDoiSearched } = await import("./doi-search");
+  const doiSearch = await runDoiSearch({ scholars, rows });
+  rows.push(...doiSearch.rows);
+
   // 5. One row per (cwid, orcid), our sources only, known scholars only.
   const { keep, noScholar } = mergeForScholars(rows, new Set(byCwid.keys()));
   const bySource = keep.reduce<Record<string, number>>(
@@ -667,6 +701,10 @@ async function main(): Promise<number> {
     console.table(table("orcid_works", 20));
     console.log("orcid_crossref sample:");
     console.table(table("orcid_crossref", 20));
+    if (doiSearch.ran) {
+      console.log("orcid_doi_search sample:");
+      console.table(table("orcid_doi_search", 20));
+    }
     console.log("orcid_email sample:");
     console.table(table("orcid_email", 10));
     // The weak tier is where a loose name hit lands — the near-misses (2 shared) and
@@ -698,10 +736,14 @@ async function main(): Promise<number> {
       ),
     );
   }
+  // A step that did not run owns nothing this time: its rows are not in `keep`, so
+  // deleting on its behalf would wipe what the last good run found.
+  const owned = ownedSources(doiSearch.ran);
   const { count: removed } = await db.write.orcidCandidate.deleteMany({
-    where: { source: { in: [...ORCID_SOURCES] }, syncedAt: { lt: now } },
+    where: { source: { in: owned }, syncedAt: { lt: now } },
   });
   console.log(`orcid_candidate (registry) mirrored: ${keep.length} rows, ${removed} stale rows removed.`);
+  await recordDoiSearched(doiSearch);
   await keepRegistry();
   return keep.length;
 }
