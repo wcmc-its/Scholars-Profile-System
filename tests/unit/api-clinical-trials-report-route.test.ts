@@ -91,10 +91,12 @@ describe("GET /api/edit/reports/clinical-trials — gate", () => {
     expect((await GET(req(""))).status).toBe(400);
   });
 
-  it("404 for a center report 5 does not serve (no CenterProgram taxonomy)", async () => {
+  it("serves a center with no CenterProgram taxonomy (report 5 is a general report)", async () => {
     h.programFind.mockResolvedValue(null);
-    expect((await GET(req("center=CC"))).status).toBe(404);
-    h.programFind.mockResolvedValue({ centerCode: "CC" });
+    expect((await GET(req("center=CC"))).status).toBe(200);
+  });
+
+  it("404 for a center that does not exist", async () => {
     h.centerFind.mockResolvedValue(null);
     expect((await GET(req("center=CC"))).status).toBe(404);
     expect(h.load).not.toHaveBeenCalled();

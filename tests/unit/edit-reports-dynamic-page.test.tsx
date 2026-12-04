@@ -58,6 +58,9 @@ vi.mock("@/lib/db", () => ({
   db: { read: { reportMeta: { findMany: h.mockReportMetaFindMany } }, write: {} },
 }));
 vi.mock("@/lib/edit/cancer-center-reports", () => ({
+  PROGRAM_TAXONOMY_REPORTS: [1, 2, 17, 18, 19, 20],
+  // Every report: no unit in these fixtures is narrowed by the taxonomy gate.
+  reportNumbersForUnit: () => [1, 2, 3, 4, 5, 6, 11, 12, 13, 17, 18, 19, 20, 21],
   loadReportsContext: h.mockLoadReportsContext,
   resolveNumberedReportCenterCode: h.mockResolveNumbered,
   // The core header (`?kind=core`) lists the viewer's cores.
@@ -386,6 +389,7 @@ describe("/edit/reports/[report] — the unit gate's kinds", () => {
     expect(h.mockResolveNumbered).toHaveBeenCalledWith(OWNER, expect.anything(), "X", {
       allowedKinds: ["center"],
       requestedKind: undefined,
+      allowProgramless: true,
     });
     expect(h.mockLoadReportsContext).toHaveBeenCalledWith(
       "meyer",
@@ -402,9 +406,20 @@ describe("/edit/reports/[report] — the unit gate's kinds", () => {
     expect(h.mockResolveNumbered).toHaveBeenCalledWith(OWNER, expect.anything(), "14", {
       allowedKinds: ["center", "department", "division", "core"],
       requestedKind: "core",
+      allowProgramless: true,
     });
     expect(h.mockLoadReportsContext).toHaveBeenCalledWith("14", OWNER, expect.anything(), "core");
     expect(h.mockLoadPubsReport).toHaveBeenCalledWith("core", "14", { stage: false });
+  });
+
+  it("a taxonomy report (2, NCI Table 2a) keeps the CenterProgram gate: allowProgramless false", async () => {
+    await page("nci-table-2a", { center: "X" });
+    expect(h.mockResolveNumbered).toHaveBeenCalledWith(
+      OWNER,
+      expect.anything(),
+      "X",
+      expect.objectContaining({ allowProgramless: false }),
+    );
   });
 
   it("a denied actor gets the 403 page with the unit popover never rendered, and no loader runs", async () => {

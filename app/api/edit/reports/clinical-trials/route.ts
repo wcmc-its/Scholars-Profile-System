@@ -6,9 +6,9 @@
  *
  * Unit-gated like the report page, unlike the other `/api/edit/reports/*`
  * routes (person- or admin-gated):
- *   - the center must be one report 5 serves: a `center` with a
- *     `CenterProgram` taxonomy (`resolveReportsCenterCode`'s rule; report 5
- *     is center-only in `REPORT_NUMBERS_BY_KIND`);
+ *   - the center must exist (report 5 is center-only in
+ *     `REPORT_NUMBERS_BY_KIND`, and a general report, so a center with no
+ *     program taxonomy is served too);
  *   - `authorizeUnitReportView`: superuser, comms_steward, or the center's
  *     Owner/Curator, or with `LEADER_REPORT_ACCESS` on a leader of the center
  *     (a denial is logged);
@@ -45,11 +45,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const code = sp.get("center");
   if (!code) return editError(400, "missing_center", "center");
 
-  const [center, program] = await Promise.all([
-    db.read.center.findUnique({ where: { code }, select: { code: true } }),
-    db.read.centerProgram.findFirst({ where: { centerCode: code }, select: { centerCode: true } }),
-  ]);
-  if (!center || !program) return editError(404, "unit_not_found", "center");
+  const center = await db.read.center.findUnique({ where: { code }, select: { code: true } });
+  if (!center) return editError(404, "unit_not_found", "center");
 
   // Report data: the unit's editors, or (LEADER_REPORT_ACCESS) its leaders.
   const authz = await authorizeUnitReportView(session, { kind: "center", code: center.code }, db.read);

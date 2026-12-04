@@ -89,6 +89,7 @@ import { db } from "@/lib/db";
 import {
   loadReportableUnitsForActor,
   loadReportsContext,
+  PROGRAM_TAXONOMY_REPORTS,
   REPORT_NUMBERS_BY_KIND,
   resolveNumberedReportCenterCode,
   type ReportableUnitKind,
@@ -246,6 +247,8 @@ export default async function EditReportPage({
       : await resolveNumberedReportCenterCode(session, db.read, center, {
           allowedKinds,
           requestedKind,
+          // A general report also serves a center with no program taxonomy.
+          allowProgramless: !(PROGRAM_TAXONOMY_REPORTS as readonly number[]).includes(Number(n)),
         });
     const ctx = allCores
       ? ALL_CORES_CONTEXT

@@ -37,6 +37,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: mockGetEditSession }));
 vi.mock("@/lib/edit/cancer-center-reports", () => ({
+  PROGRAM_TAXONOMY_REPORTS: [1, 2, 17, 18, 19, 20],
+  // Every report: no unit in these fixtures is narrowed by the taxonomy gate.
+  reportNumbersForUnit: () => [1, 2, 3, 4, 5, 6, 11, 12, 13, 17, 18, 19, 20, 21],
   loadReportableUnitsForActor: mockLoadReportableUnits,
   loadReportLiveness: mockLoadReportLiveness,
   loadReportsContext: mockLoadReportsContext,
@@ -81,7 +84,13 @@ vi.mock("@/lib/edit/policy-citations-report", () => ({
   POLICY_CITATIONS_ACCESS_RULE: "",
 }));
 vi.mock("@/lib/db", () => ({
-  db: { read: { reportMeta: { findMany: vi.fn().mockResolvedValue([]) } }, write: {} },
+  db: {
+    read: {
+      reportMeta: { findMany: vi.fn().mockResolvedValue([]) },
+      centerProgram: { findFirst: vi.fn().mockResolvedValue({ centerCode: "meyer" }) },
+    },
+    write: {},
+  },
 }));
 
 import EditReportsIndexPage from "@/app/edit/reports/page";
