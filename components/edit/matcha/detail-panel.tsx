@@ -1,0 +1,260 @@
+"use client";
+
+/**
+ * The detail panel on the revised Matcha results page: one person at a time. At `lg` and up it
+ * sits beside the list, sticky, with its own scroll; below that it opens in a sheet from the
+ * right, and focus returns to the person's row when it closes.
+ *
+ * The content is keyed by person and run, so lazily fetched evidence, the paper de-dup and the
+ * brief editors never carry from one person to the next.
+ */
+import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { ExternalLink, X } from "lucide-react";
+
+import {
+  BriefNote,
+  BriefPanel,
+  ContactButton,
+  EmailPersonButton,
+  EvidenceBlocks,
+  EvidenceCountsLine,
+  EvidenceExtras,
+  PurposeContext,
+  ScholarsRecords,
+  TIER_LABEL,
+  candidateTitleLine,
+  showsResearcherType,
+  type BriefRowProps,
+} from "@/components/edit/matcha-panel";
+import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  RESEARCHER_TYPE_LABEL,
+  candidateFitTier,
+  latestEvidenceYear,
+  type MatchaCandidate,
+  type MatchaConcept,
+  type MatchaEmergingItem,
+} from "@/lib/api/matcha-contract";
+import { profilePath } from "@/lib/profile-url";
+
+const CAP = "text-muted-foreground text-[11px] font-semibold tracking-[0.08em] uppercase";
+const LG = "(min-width: 1024px)";
+
+/** True at `lg` and up, and wherever the question cannot be asked. */
+function useIsWide(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof window.matchMedia !== "function") return () => {};
+      const mq = window.matchMedia(LG);
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    },
+    () => (typeof window.matchMedia === "function" ? window.matchMedia(LG).matches : true),
+    () => true,
+  );
+}
+
+type DetailProps = {
+  candidate: MatchaCandidate;
+  /** The rank among everyone in scope: "rank 5 of 156 full-time faculty". */
+  rankText: string;
+  concepts: readonly MatchaConcept[];
+  topScore: number;
+  runId: number;
+  /** Absent: briefs are off for this search, so no brief, records or note. */
+  brief?: BriefRowProps;
+  /** This person's conference abstracts and preprints that match the request. */
+  emergingItems?: MatchaEmergingItem[];
+  /** Asks to close; the panel owner may ask about unsaved edits first. */
+  onClose: () => void;
+  /** Told when a brief or note editor holds unsaved text. */
+  onDirtyChange: (dirty: boolean) => void;
+};
+
+function DetailContent({
+  candidate,
+  rankText,
+  concepts,
+  topScore,
+  runId,
+  brief,
+  emergingItems,
+  onClose,
+  onDirtyChange,
+  closeButton,
+}: DetailProps & {
+  /** False in the sheet, which draws its own close button. */
+  closeButton: boolean;
+}) {
+  const purposeCfg = useContext(PurposeContext);
+  const [briefDirty, setBriefDirty] = useState(false);
+  const [noteDirty, setNoteDirty] = useState(false);
+  const dirty = briefDirty || noteDirty;
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+  // Closing or moving to another person drops the editors with this content.
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+
+  const name = candidate.name;
+  const type = candidate.measures?.researcherType;
+  const titleLine = candidateTitleLine(candidate);
+  // The year of the person's latest matching work, when the results carry one.
+  const latestYear = latestEvidenceYear(candidate);
+  const facts = [
+    type && showsResearcherType(purposeCfg, type) ? RESEARCHER_TYPE_LABEL[type] : null,
+    purposeCfg.showFit ? TIER_LABEL[candidateFitTier(candidate, topScore)] : null,
+    rankText,
+    latestYear != null ? `latest ${latestYear}` : null,
+  ].filter(Boolean);
+
+  return (
+    <div data-slot="matcha-detail" className="flex flex-col gap-3.5">
+      <div className="flex items-start gap-3">
+        <HeadshotAvatar
+          size="md"
+          cwid={candidate.cwid}
+          preferredName={name}
+          identityImageEndpoint={candidate.identityImageEndpoint ?? ""}
+        />
+        <div className="min-w-0 grow">
+          <h2 className="text-[17px] leading-tight font-semibold">{name}</h2>
+          {titleLine ? <p className="text-muted-foreground mt-0.5 text-[13px]">{titleLine}</p> : null}
+          <p data-slot="matcha-detail-facts" className="text-muted-foreground mt-0.5 text-xs">
+            {facts.join(" · ")}
+          </p>
+        </div>
+        {closeButton ? (
+          <button
+            type="button"
+            aria-label="Close details"
+            onClick={onClose}
+            className="text-muted-foreground hover:text-foreground shrink-0 rounded-sm p-1"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {/* One or the other, by role and purpose; either way the address is fetched on click. */}
+        {brief?.onEmail && purposeCfg.outputs ? (
+          <EmailPersonButton onEmail={brief.onEmail} />
+        ) : (
+          <ContactButton cwid={candidate.cwid} />
+        )}
+        <Button asChild variant="ghost" size="sm">
+          <a
+            href={profilePath(encodeURIComponent(candidate.profileSlug))}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open profile
+            <ExternalLink className="size-3.5" aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        </Button>
+      </div>
+
+      {brief ? (
+        brief.state.kind === "none" && brief.canEdit ? (
+          <div
+            data-slot="matcha-brief-empty"
+            className="border-apollo-border-strong flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-[13px]"
+          >
+            <span className="text-muted-foreground">Brief · not drafted yet</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label={`Draft brief for ${name}`}
+              onClick={brief.onDraft}
+            >
+              Draft brief
+            </Button>
+          </div>
+        ) : (
+          <BriefPanel name={name} brief={brief} onDirtyChange={setBriefDirty} />
+        )
+      ) : null}
+
+      <section
+        aria-label="Evidence by concept"
+        // Evidence marks take the request's blue, translucent so a mark's padding cannot paint
+        // over the hyphen between two marks.
+        className="[&_mark]:bg-[color-mix(in_srgb,var(--color-facet-topic-border)_12%,transparent)]"
+      >
+        <h3 className={CAP}>Evidence by concept</h3>
+        <div className="mt-1">
+          <EvidenceCountsLine candidate={candidate} concepts={concepts} />
+        </div>
+        <EvidenceBlocks candidate={candidate} concepts={concepts} runId={runId} inView />
+        <EvidenceExtras candidate={candidate} emergingItems={emergingItems} />
+      </section>
+
+      {brief?.records && brief.state.kind !== "drafting" ? (
+        <ScholarsRecords
+          records={brief.records}
+          concepts={concepts}
+          profileSlug={candidate.profileSlug}
+        />
+      ) : null}
+
+      {brief ? <BriefNote name={name} brief={brief} onDirtyChange={setNoteDirty} /> : null}
+    </div>
+  );
+}
+
+export function DetailPanel(props: DetailProps) {
+  const wide = useIsWide();
+  const { candidate, runId, onClose } = props;
+  const focusRow = useCallback(() => {
+    [...document.querySelectorAll<HTMLElement>("[data-detail-row]")]
+      .find((el) => el.dataset.detailRow === candidate.cwid)
+      ?.focus();
+  }, [candidate.cwid]);
+  const key = `${candidate.cwid}:${runId}`;
+
+  if (wide) {
+    return (
+      <aside
+        aria-label={`Details for ${candidate.name}`}
+        data-slot="matcha-detail-panel"
+        className="border-apollo-border bg-apollo-surface sticky top-[4.5rem] max-h-[calc(100vh-5.5rem)] w-[380px] shrink-0 overflow-y-auto rounded-xl border p-4"
+      >
+        <DetailContent
+          key={key}
+          {...props}
+          closeButton
+          onClose={() => {
+            focusRow();
+            onClose();
+          }}
+        />
+      </aside>
+    );
+  }
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        data-slot="matcha-detail-panel"
+        aria-describedby={undefined}
+        className="overflow-y-auto p-4 pt-10"
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          focusRow();
+        }}
+      >
+        <SheetTitle className="sr-only">Details for {candidate.name}</SheetTitle>
+        <DetailContent key={key} {...props} closeButton={false} />
+      </SheetContent>
+    </Sheet>
+  );
+}
