@@ -3494,7 +3494,12 @@ export function MatchaPanel({
         guardUnsaved(() => void runSearch(matchedText, { include: included, fresh: true }))
       }
       {...(revised
-        ? { variant: "outline" as const, size: "sm" as const }
+        ? // The lesser action beside Edit request: a text button, read with its date.
+          {
+            variant: "link" as const,
+            size: "sm" as const,
+            className: "h-8 px-0 text-[13px] text-[var(--color-accent-slate)]",
+          }
         : {
             className:
               "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
@@ -3784,6 +3789,19 @@ export function MatchaPanel({
         {!showAskCard && recentButton && !revised ? (
           <div className="ml-auto">{recentButton}</div>
         ) : null}
+        {/* Revised results: it leads to other searches, so it sits on the title row, not in the
+            request strip. */}
+        {showAskCard && revised && history.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            onClick={() => setDrawerOpen(true)}
+          >
+            Recent searches ({history.length})
+          </Button>
+        ) : null}
       </div>
 
       {/* Matcha Empty State — the artboard's maroon title rule + subtitle. Idle-only (the same
@@ -3858,13 +3876,6 @@ export function MatchaPanel({
             ) : (
               searchAgainButton
             )
-          }
-          recent={
-            history.length > 0 ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setDrawerOpen(true)}>
-                Recent searches ({history.length})
-              </Button>
-            ) : null
           }
         />
       ) : showAskCard ? (

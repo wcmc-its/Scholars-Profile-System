@@ -57,7 +57,6 @@ export function RequestStrip({
   notice,
   asOf,
   searchAgain,
-  recent,
 }: {
   /** Who is asking, when known. */
   requester: string | undefined;
@@ -89,7 +88,6 @@ export function RequestStrip({
   /** "From Oct 3": the results come from an earlier day. */
   asOf?: string | null;
   searchAgain: React.ReactNode;
-  recent: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -138,65 +136,39 @@ export function RequestStrip({
       data-slot="matcha-request-strip"
       className="border-apollo-border bg-apollo-surface mb-4 rounded-xl border px-[18px] py-3.5 shadow-[var(--apollo-shadow-card)]"
     >
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <span className={CAP}>Request</span>
-            {requester ? (
-              <span data-slot="matcha-requester" className="text-muted-foreground text-xs">
-                Requester: <span className="text-foreground font-medium">{requester}</span>
-              </span>
-            ) : null}
-            {purposes.length > 1 ? (
-              <label className="ml-2 inline-flex items-center gap-1.5">
-                <span className={CAP}>Purpose</span>
-                <select
-                  data-slot="matcha-purpose"
-                  value={purpose}
-                  disabled={pending}
-                  onChange={(e) => onPurpose(e.target.value as MatchaPurpose)}
-                  className="border-apollo-border-strong bg-apollo-surface rounded-lg border py-[3px] pr-1.5 pl-2 text-[13px]"
-                >
-                  {purposes.map((p) => (
-                    <option key={p} value={p}>
-                      {MATCHA_PURPOSES[p].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-          </div>
-          {title ? (
-            <h2 data-slot="matcha-ask" className="text-lg leading-snug font-semibold">
-              {topicTitle(title, requester)}
-            </h2>
-          ) : null}
-          <div className="flex min-w-0 items-baseline gap-2.5">
-            <p
-              data-slot="matcha-request-excerpt"
-              className="text-muted-foreground min-w-0 truncate text-[13px]"
-            >
-              {requestExcerpt(text)}
-            </p>
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-              className="shrink-0 text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-            >
-              {open ? "Hide original text" : "Show original text"}
-              <Caret dropdown open={open} className="ml-0.5 inline-block align-[-2px]" />
-            </button>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {asOf ? (
-            <span
-              data-slot="matcha-as-of"
-              className="text-muted-foreground text-[12px] whitespace-nowrap"
-            >
-              From {asOf}
+      {/* First line: what this is on the left, what can be done to it on the right. When the
+          line is too narrow the right-hand group drops beneath the left as one unit; its own
+          pairs (label + select, date + Refresh) never split. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex items-center gap-x-2.5">
+          <span className={CAP}>Request</span>
+          {requester ? (
+            <span data-slot="matcha-requester" className="text-muted-foreground text-xs">
+              Requester: <span className="text-foreground font-medium">{requester}</span>
             </span>
+          ) : null}
+        </div>
+        <div
+          data-slot="matcha-request-actions"
+          className="flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-1.5"
+        >
+          {purposes.length > 1 ? (
+            <label className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className={CAP}>Purpose</span>
+              <select
+                data-slot="matcha-purpose"
+                value={purpose}
+                disabled={pending}
+                onChange={(e) => onPurpose(e.target.value as MatchaPurpose)}
+                className="border-apollo-border-strong bg-apollo-surface h-8 rounded-lg border pr-1.5 pl-2 text-[13px]"
+              >
+                {purposes.map((p) => (
+                  <option key={p} value={p}>
+                    {MATCHA_PURPOSES[p].label}
+                  </option>
+                ))}
+              </select>
+            </label>
           ) : null}
           {onSaveEdit || onSearchText ? (
             <Button
@@ -215,9 +187,37 @@ export function RequestStrip({
               Edit request
             </Button>
           ) : null}
-          {searchAgain}
-          {recent}
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            {asOf ? (
+              <span data-slot="matcha-as-of" className="text-muted-foreground text-[13px]">
+                Results from {asOf} <span aria-hidden="true">·</span>
+              </span>
+            ) : null}
+            {searchAgain}
+          </span>
         </div>
+      </div>
+      {title ? (
+        <h2 data-slot="matcha-ask" className="mt-1.5 text-lg leading-snug font-semibold">
+          {topicTitle(title, requester)}
+        </h2>
+      ) : null}
+      <div className="mt-1 flex min-w-0 items-baseline gap-2.5">
+        <p
+          data-slot="matcha-request-excerpt"
+          className="text-muted-foreground max-w-[900px] min-w-0 truncate text-[13px]"
+        >
+          {requestExcerpt(text)}
+        </p>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="shrink-0 text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+        >
+          {open ? "Hide original text" : "Show original text"}
+          <Caret dropdown open={open} className="ml-0.5 inline-block align-[-2px]" />
+        </button>
       </div>
 
       {notice}

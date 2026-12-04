@@ -225,6 +225,10 @@ describe("Matcha revised results page", () => {
     const strip = slot("matcha-request-strip")!;
     // Stored as "Northlake Bio — immune metabolism partners"; the requester has its own line.
     expect(slot("matcha-ask", strip)!.textContent).toBe("immune metabolism partners");
+    // The controls sit in one right-hand group; Recent searches is not in the strip.
+    const actions = slot("matcha-request-actions", strip)!;
+    expect(within(actions).getByRole("button", { name: "Edit request" })).not.toBeNull();
+    expect(within(strip).queryByRole("button", { name: /^Recent searches/ })).toBeNull();
 
     fireEvent.click(within(strip).getByRole("button", { name: "Show original text" }));
     expect(within(strip).queryByRole("button", { name: /Edit text/ })).toBeNull();
