@@ -229,6 +229,18 @@ import {
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
+/** What a people search answered, for a caller that acts on the search it just ran. */
+type SearchAnswer = {
+  /** Null when the search could not be stored. */
+  submissionId: string | null;
+  concepts: MatchaConcept[];
+  preferences: MatchaPreference[];
+  titleSummary: string | undefined;
+  requester: string | undefined;
+  titleOverride: string | null;
+  requesterOverride: string | null;
+};
+
 type Status =
   | { kind: "idle" }
   | { kind: "loading" }
@@ -1202,8 +1214,13 @@ export function MatchaPanel({
   /** What the officer was doing when asked about unsaved edits: opening another person (or
    *  closing), or something that replaces the results. */
   const [discardPrompt, setDiscardPrompt] = useState<
-    { next: string | null } | { action: () => void } | null
+    { next: string | null } | { action: () => void; onKeep?: () => void } | null
   >(null);
+  /** "Keep editing": the prompt goes and whoever asked is told nothing was discarded. */
+  function keepEditing() {
+    if (discardPrompt && "action" in discardPrompt) discardPrompt.onKeep?.();
+    setDiscardPrompt(null);
+  }
   /** Runs `action` now, or after the officer agrees to discard the open person's unsaved edits.
    *  Only the revised detail panel ever reports unsaved edits. */
   function guardUnsaved(action: () => void) {
@@ -1244,6 +1261,9 @@ export function MatchaPanel({
   const [editingRequester, setEditingRequester] = useState(false);
   const [requesterDraft, setRequesterDraft] = useState("");
   const [requesterError, setRequesterError] = useState(false);
+  // Revised "Edit request": the search with the new text ran, but the title or requester typed
+  // with it could not be saved onto it.
+  const [requestEditFailed, setRequestEditFailed] = useState(false);
   /** When the server answered from a persisted earlier run: that run's ISO timestamp. Undefined
    *  ⇒ computed for this request. Labels the results; Re-run forces a fresh computation. */
   const [asOf, setAsOf] = useState<string | undefined>(undefined);
@@ -1559,14 +1579,25 @@ export function MatchaPanel({
     }
   }
 
-  /** The revised strip's "Edit request": the requester first, then the title, because the
-   *  requester PATCH can rewrite the title. `next.title` is the topic as the strip shows it,
-   *  without the "<requester> — " lead, so a new requester never leaves the old one's name in the
-   *  stored title. Only what changed is sent, so an untouched title is never frozen as a rename.
-   *  Never runs a search. */
-  async function saveRequestEdit(next: { title: string; requester: string }): Promise<boolean> {
-    const sid = submissionId;
-    if (!sid) return false;
+  /** Saves an "Edit request" title and requester onto the search `at` describes: the requester
+   *  first, then the title, because the requester PATCH can rewrite the title. `next.title` is
+   *  the topic as the strip shows it, without the "<requester> — " lead, so a new requester never
+   *  leaves the old one's name in the stored title. A field left out is left alone, and only what
+   *  changed is sent, so an untouched title is never frozen as a rename. Never runs a search. */
+  async function applyRequestEdit(
+    at: {
+      sid: string;
+      /** The requester read from the request, and the one in force (the officer's, else that). */
+      requester: string | undefined;
+      effectiveRequester: string | undefined;
+      /** The title in force: the rename, else the generated one. */
+      storedTitle: string;
+      /** The generated title under a given requester: what shows when there is no rename. */
+      generatedFor: (requester: string) => string;
+    },
+    next: { title?: string; requester?: string },
+  ): Promise<boolean> {
+    const { sid, requester, effectiveRequester, storedTitle } = at;
     const patch = async (body: Record<string, unknown>) => {
       const r = await fetch("/api/edit/matcha", {
         method: "PATCH",
@@ -1582,19 +1613,12 @@ export function MatchaPanel({
       };
     };
     try {
-      const nextRequester = next.requester.trim();
-      const storedTitle = titleOverride ?? ask?.title ?? "";
+      const nextRequester =
+        next.requester === undefined ? (effectiveRequester ?? "") : next.requester.trim();
       const hadLead = topicTitle(storedTitle, effectiveRequester) !== storedTitle;
       // Who is asking once this saves: an emptied field returns to the one read from the request.
       const requesterAfter = nextRequester || requester || "";
-      // The generated title under that requester: what shows when there is no rename.
-      const generatedAfter =
-        askTitleFrom(
-          concepts,
-          preferences.filter((p) => activePrefs.has(p.label)),
-          titleSummary,
-          requesterAfter,
-        )?.title ?? "";
+      const generatedAfter = at.generatedFor(requesterAfter);
       // The title as it stands after each PATCH, from the response and not from this render.
       let titleNow = storedTitle;
       if (nextRequester !== (effectiveRequester ?? "")) {
@@ -1604,8 +1628,8 @@ export function MatchaPanel({
         relabelHistory(sid, data.title ?? null);
         titleNow = data.titleOverride ?? generatedAfter;
       }
-      const nextTopic = next.title.trim();
-      if (nextTopic !== topicTitle(titleNow, requesterAfter)) {
+      const nextTopic = next.title?.trim();
+      if (nextTopic !== undefined && nextTopic !== topicTitle(titleNow, requesterAfter)) {
         const full =
           nextTopic && hadLead && requesterAfter
             ? `${requesterAfter}${TITLE_ORG_JOIN}${nextTopic}`
@@ -1618,6 +1642,69 @@ export function MatchaPanel({
     } catch {
       return false;
     }
+  }
+
+  /** The revised strip's "Edit request" with the text left as it was: the title and requester of
+   *  the search on screen. */
+  async function saveRequestEdit(next: { title: string; requester: string }): Promise<boolean> {
+    if (!submissionId) return false;
+    return applyRequestEdit(
+      {
+        sid: submissionId,
+        requester,
+        effectiveRequester,
+        storedTitle: titleOverride ?? ask?.title ?? "",
+        generatedFor: (r) =>
+          askTitleFrom(
+            concepts,
+            preferences.filter((p) => activePrefs.has(p.label)),
+            titleSummary,
+            r,
+          )?.title ?? "",
+      },
+      next,
+    );
+  }
+
+  /** The revised strip's "Edit request" with the text changed: the same search the request box
+   *  runs, asked about unsaved brief edits first. A title or requester the officer also changed
+   *  is then saved onto the search that comes back, with no second search. Resolves true once the
+   *  search starts, false when the officer chose to keep their unsaved edits. */
+  function searchEditedRequest(next: {
+    text: string;
+    title?: string;
+    requester?: string;
+  }): Promise<boolean> {
+    return new Promise((resolve) => {
+      const go = () => {
+        resolve(true);
+        setDescription(next.text);
+        void runSearch(next.text).then(async (answer) => {
+          if (next.title === undefined && next.requester === undefined) return;
+          if (!answer?.submissionId) {
+            // The search failed (its own message shows), or it was not stored: nothing to save to.
+            if (answer) setRequestEditFailed(true);
+            return;
+          }
+          const inForce = answer.requesterOverride ?? answer.requester;
+          const generatedFor = (r: string | undefined) =>
+            askTitleFrom(answer.concepts, answer.preferences, answer.titleSummary, r)?.title ?? "";
+          const ok = await applyRequestEdit(
+            {
+              sid: answer.submissionId,
+              requester: answer.requester,
+              effectiveRequester: inForce,
+              storedTitle: answer.titleOverride ?? generatedFor(inForce),
+              generatedFor,
+            },
+            next,
+          );
+          if (!ok) setRequestEditFailed(true);
+        });
+      };
+      if (detailDirtyRef.current) setDiscardPrompt({ action: go, onKeep: () => resolve(false) });
+      else go();
+    });
   }
 
   function clearFilters() {
@@ -1642,13 +1729,14 @@ export function MatchaPanel({
        *  list, and to keep the ticked rows that are still in the new results. */
       keepWeights?: ReadonlyMap<string, number>;
     } = {},
-  ) {
-    if (pending || text.trim().length === 0) return;
+  ): Promise<SearchAnswer | null> {
+    if (pending || text.trim().length === 0) return null;
     // A replay from Recent comes back under the purpose it was last viewed for, when this
     // sign-in may still use it.
     const runPurpose =
       opts.purpose && purposes?.available.includes(opts.purpose) ? opts.purpose : purpose;
     if (runPurpose !== purpose) setPurpose(runPurpose);
+    setRequestEditFailed(false);
     setDetailCwid(null);
     setDiscardPrompt(null);
     setStatus({ kind: "loading" });
@@ -1742,7 +1830,7 @@ export function MatchaPanel({
             startBriefsFor(null);
           }
           setStatus({ kind: "ok" });
-          return;
+          return null;
         }
         // Typed as the CONTRACT's response, not an anonymous shape. The contract's headline
         // promise is that a drift between ranker and panel is a compile error; an inline
@@ -1803,7 +1891,15 @@ export function MatchaPanel({
           startBriefsFor(data.submissionId ?? null);
         }
         setStatus({ kind: "ok" });
-        return;
+        return {
+          submissionId: data.submissionId ?? null,
+          concepts: data.concepts ?? [],
+          preferences: prefs,
+          titleSummary: data.titleSummary,
+          requester: data.requester,
+          titleOverride: data.titleOverride ?? null,
+          requesterOverride: data.requesterOverride ?? null,
+        };
       }
       setStatus({
         kind: "error",
@@ -1815,6 +1911,7 @@ export function MatchaPanel({
     } catch {
       setStatus({ kind: "error", message: `Couldn't rank ${targetNoun}. Please try again.` });
     }
+    return null;
   }
 
   /** #1780 Phase 2 — the officer clicks a culled chip to add it. Unlike a slider, adding a term
@@ -2498,35 +2595,46 @@ export function MatchaPanel({
   /** Who "Report (PDF)" covers: the shortlist when anything is ticked (briefed or not — the
    *  prompt below says who lacks one), else every PI in the current view that HAS a brief.
    *  Capped at `REPORT_MAX`, in the view's rank order. */
+  /** Every PI in the current view that has a brief: the report with nothing ticked, and the
+   *  revised Export menu's "everyone with a brief" whatever is ticked. */
+  const briefedReportCwids = useMemo(
+    () =>
+      briefsOn
+        ? eligibleRows
+            .filter(({ c }) => briefMap.has(c.cwid))
+            .slice(0, REPORT_MAX)
+            .map(({ c }) => c.cwid)
+        : [],
+    [briefsOn, eligibleRows, briefMap],
+  );
   const reportCwids = useMemo(() => {
     if (!briefsOn) return [];
-    const rows =
-      shortlistRows.length > 0
-        ? shortlistRows
-        : eligibleRows.filter(({ c }) => briefMap.has(c.cwid));
-    return rows.slice(0, REPORT_MAX).map(({ c }) => c.cwid);
-  }, [briefsOn, shortlistRows, eligibleRows, briefMap]);
+    return shortlistRows.length > 0
+      ? shortlistRows.slice(0, REPORT_MAX).map(({ c }) => c.cwid)
+      : briefedReportCwids;
+  }, [briefsOn, shortlistRows, briefedReportCwids]);
 
   /** "Report (PDF)": straight to the new tab when every selected PI has a brief (synchronously,
    *  inside the click, so no popup blocker objects); otherwise the in-page prompt first. */
-  function openReport() {
-    if (!submissionId || reportCwids.length === 0) return;
+  function openReport(everyoneBriefed = false) {
+    const cwids = everyoneBriefed ? briefedReportCwids : reportCwids;
+    if (!submissionId || cwids.length === 0) return;
     // A brief drafted before partnership angles counts as missing: drafting it again (POST always
     // redrafts) adds the angle. A brief whose draft found no laboratory angle (`NO_LAB_ANGLE`) is
     // current: redrafting it would not add one.
-    const missing = reportCwids.filter((c) => {
+    const missing = cwids.filter((c) => {
       const b = briefMap.get(c);
       return !b || !briefAngle(b);
     });
     if (missing.length === 0) {
-      window.open(reportHref(submissionId, reportCwids), "_blank", "noopener");
+      window.open(reportHref(submissionId, cwids), "_blank", "noopener");
       return;
     }
     setReportPrompt({
-      cwids: reportCwids,
+      cwids,
       missing,
       outdated: missing.filter((c) => briefMap.has(c)).length,
-      noun: shortlistRows.length > 0 ? "shortlisted" : "selected",
+      noun: !everyoneBriefed && shortlistRows.length > 0 ? "shortlisted" : "selected",
       phase: "ask",
       blocked: false,
     });
@@ -3396,14 +3504,9 @@ export function MatchaPanel({
     else setDetailCwid(next);
   }
   const briefedCwids = useMemo(() => new Set(briefMap.keys()), [briefMap]);
-  /** What "#" counts. The rank is among the people in scope (the ticked person types) and is not
-   *  recounted when another filter hides someone, so it is "among people shown" only when no
-   *  other filter is on. */
+  /** The list numbers its rows by position among those shown; the detail panel gives the rank
+   *  among everyone in scope (the ticked person types), which no other filter recounts. */
   const rankNoun = fullTimeOnly ? "full-time faculty" : "people";
-  const rankAmongShown = eligibleRows.length === rankedRows.length;
-  const rankNote = rankAmongShown
-    ? "# is rank among people shown"
-    : `# is rank among all ${rankedRows.length} ${rankNoun}, before other filters`;
 
   /** What the no-evidence fold opens to, under either layout. */
   const noEvidenceBody = (
@@ -3696,20 +3799,28 @@ export function MatchaPanel({
           onPurpose={switchPurpose}
           pending={pending}
           {...(matchaBrief && submissionId ? { onSaveEdit: saveRequestEdit } : {})}
-          // Back to the request box with this text in it, to change it and search again. The
-          // results and any open person stay until that search runs.
-          onEditText={() => setEditing(true)}
+          // A changed text searches again from the same dialog. The results and any open person
+          // stay until that search runs.
+          onSearchText={searchEditedRequest}
           notice={
-            matchSignal.thin ? (
-              <div
-                role="status"
-                data-testid="matcha-thin-signal"
-                className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
-              >
-                <span className="font-medium">Thin match.</span>{" "}
-                {THIN_SIGNAL_COPY[matchSignal.reason]}
-              </div>
-            ) : null
+            <>
+              {requestEditFailed ? (
+                <p role="alert" data-slot="matcha-request-edit-failed" className="text-destructive mt-2 text-xs">
+                  The search ran with the new text, but the title and requester changes
+                  couldn&apos;t be saved. Use Edit request to try again.
+                </p>
+              ) : null}
+              {matchSignal.thin ? (
+                <div
+                  role="status"
+                  data-testid="matcha-thin-signal"
+                  className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                >
+                  <span className="font-medium">Thin match.</span>{" "}
+                  {THIN_SIGNAL_COPY[matchSignal.reason]}
+                </div>
+              ) : null}
+            </>
           }
           asOf={asOfEarlierDay ? asOfLabel : null}
           searchAgain={
@@ -4584,6 +4695,16 @@ export function MatchaPanel({
                                     },
                                   ]
                                 : []),
+                              // The whole-list report; the selection bar has the ticked rows'.
+                              ...(briefedReportCwids.length > 0
+                                ? [
+                                    {
+                                      key: "report",
+                                      label: "Report (PDF): everyone with a brief",
+                                      onSelect: () => openReport(true),
+                                    },
+                                  ]
+                                : []),
                             ]
                           : null
                       }
@@ -4629,7 +4750,7 @@ export function MatchaPanel({
                             },
                           }
                         : {})}
-                      {...(briefsOn && purposeCfg.outputs ? { onReport: openReport } : {})}
+                      {...(briefsOn && purposeCfg.outputs ? { onReport: () => openReport() } : {})}
                       {...(purposeCfg.outputs ? { onExport: exportShortlist } : {})}
                       exportPending={exportState === "pending"}
                       onClear={() => setShortlist(new Set())}
@@ -4867,7 +4988,7 @@ export function MatchaPanel({
                     {/* Matcha Phase 4 — the printable report. Same flag as the briefs. */}
                     {briefsOn && purposeCfg.outputs ? (
                       reportCwids.length > 0 ? (
-                        <Button type="button" variant="outline" size="sm" onClick={openReport}>
+                        <Button type="button" variant="outline" size="sm" onClick={() => openReport()}>
                           <FileText className="size-3.5" />
                           Report (PDF)
                         </Button>
@@ -5012,7 +5133,6 @@ export function MatchaPanel({
                       gridConcepts={gridConcepts}
                       topScore={topScore}
                       showRank={sort !== "name"}
-                      rankNote={rankNote}
                       conceptSel={conceptSel}
                       onToggleConcept={(term) => setConceptSel(toggled(conceptSel, term))}
                       ticked={shortlist}
@@ -5046,9 +5166,7 @@ export function MatchaPanel({
                         rankText={
                           !detailRow
                             ? "not in the list shown"
-                            : rankAmongShown
-                              ? `rank ${detailRow.rank} of ${eligibleRows.length} shown`
-                              : `rank ${detailRow.rank} of ${rankedRows.length} ${rankNoun}`
+                            : `rank ${detailRow.rank} of ${rankedRows.length} ${rankNoun}`
                         }
                         concepts={concepts}
                         topScore={topScore}
@@ -5063,7 +5181,7 @@ export function MatchaPanel({
                       <Dialog
                         open
                         onOpenChange={(open) => {
-                          if (!open) setDiscardPrompt(null);
+                          if (!open) keepEditing();
                         }}
                       >
                         <DialogContent data-slot="matcha-discard-prompt">
@@ -5079,7 +5197,7 @@ export function MatchaPanel({
                               type="button"
                               variant="ghost"
                               size="sm"
-                              onClick={() => setDiscardPrompt(null)}
+                              onClick={keepEditing}
                             >
                               Keep editing
                             </Button>

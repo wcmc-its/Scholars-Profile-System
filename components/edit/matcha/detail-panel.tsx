@@ -32,6 +32,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   RESEARCHER_TYPE_LABEL,
   candidateFitTier,
+  latestEvidenceYear,
   type MatchaCandidate,
   type MatchaConcept,
   type MatchaEmergingItem,
@@ -57,7 +58,7 @@ function useIsWide(): boolean {
 
 type DetailProps = {
   candidate: MatchaCandidate;
-  /** "rank 3 of 78 shown". */
+  /** The rank among everyone in scope: "rank 5 of 156 full-time faculty". */
   rankText: string;
   concepts: readonly MatchaConcept[];
   topScore: number;
@@ -100,10 +101,13 @@ function DetailContent({
   const name = candidate.name;
   const type = candidate.measures?.researcherType;
   const titleLine = candidateTitleLine(candidate);
+  // The year of the person's latest matching work, when the results carry one.
+  const latestYear = latestEvidenceYear(candidate);
   const facts = [
     type && showsResearcherType(purposeCfg, type) ? RESEARCHER_TYPE_LABEL[type] : null,
     purposeCfg.showFit ? TIER_LABEL[candidateFitTier(candidate, topScore)] : null,
     rankText,
+    latestYear != null ? `latest ${latestYear}` : null,
   ].filter(Boolean);
 
   return (

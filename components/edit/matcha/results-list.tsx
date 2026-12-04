@@ -34,6 +34,7 @@ import {
   type MatchaConcept,
 } from "@/lib/api/matcha-contract";
 
+/** `rank` is the rank among everyone in scope; the list numbers its rows by position. */
 export type ListRow = { c: MatchaCandidate; rank: number };
 
 /** The concept columns show at `lg` and up; the count stands in below that. */
@@ -110,6 +111,7 @@ function Fold({
 
 function Row({
   row,
+  position,
   concepts,
   topScore,
   showRank,
@@ -121,6 +123,9 @@ function Row({
   onOpen,
 }: {
   row: ListRow;
+  /** Where the row sits among the rows shown, from 1. `row.rank` is the rank among everyone in
+   *  scope, which the detail panel shows. */
+  position: number;
   concepts: readonly MatchaConcept[];
   topScore: number;
   showRank: boolean;
@@ -134,7 +139,7 @@ function Row({
   onOpen: () => void;
 }) {
   const purposeCfg = useContext(PurposeContext);
-  const { c, rank } = row;
+  const { c } = row;
   const tier = candidateFitTier(c, topScore);
   const titleLine = candidateTitleLine(c);
   const type = c.measures?.researcherType;
@@ -169,7 +174,7 @@ function Row({
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
       >
         <span className={`${COL_RANK} text-muted-foreground text-right text-xs tabular-nums`}>
-          {showRank ? rank : null}
+          {showRank ? position : null}
         </span>
         <HeadshotAvatar
           size="roster"
@@ -273,7 +278,6 @@ export function ResultsList({
   gridConcepts,
   topScore,
   showRank,
-  rankNote,
   conceptSel,
   onToggleConcept,
   ticked,
@@ -296,8 +300,6 @@ export function ResultsList({
   topScore: number;
   /** False when sorted by name: a rank beside an A to Z list would read as the order. */
   showRank: boolean;
-  /** What "#" counts, for the legend. */
-  rankNote: string;
   conceptSel: ReadonlySet<string>;
   onToggleConcept: (term: string) => void;
   ticked: ReadonlySet<string>;
@@ -332,10 +334,12 @@ export function ResultsList({
     purposeCfg.showFit,
   );
   const others = gridConcepts.length - cols;
-  const row = (r: ListRow) => (
+  // Numbered by position among the rows shown, so the numbers never skip under a filter.
+  const row = (r: ListRow, position: number) => (
     <Row
       key={r.c.cwid}
       row={r}
+      position={position}
       concepts={concepts}
       topScore={topScore}
       showRank={showRank}
@@ -396,7 +400,7 @@ export function ResultsList({
           No researchers match the selected filters.
         </p>
       ) : (
-        <ul>{rows.map(row)}</ul>
+        <ul>{rows.map((r, i) => row(r, i + 1))}</ul>
       )}
 
       <div
@@ -421,7 +425,7 @@ export function ResultsList({
             Brief drafted
           </span>
         ) : null}
-        {showRank ? <span className="grow text-right">{rankNote}</span> : null}
+        {showRank ? <span className="grow text-right"># is rank among people shown</span> : null}
       </div>
 
       {weakRows.length > 0 ? (
@@ -432,7 +436,10 @@ export function ResultsList({
           open={showWeak}
           onToggle={() => setShowWeak((v) => !v)}
         >
-          <ul className="border-apollo-border border-t">{weakRows.map(row)}</ul>
+          <ul className="border-apollo-border border-t">
+            {/* The fold carries on from the last row above it. */}
+            {weakRows.map((r, i) => row(r, rows.length + i + 1))}
+          </ul>
         </Fold>
       ) : null}
       {emerging ? (

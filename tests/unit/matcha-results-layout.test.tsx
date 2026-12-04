@@ -75,6 +75,8 @@ function stub(
     years?: Record<string, number>;
     /** People ranked far down both concepts, so they fall under the weaker-matches fold. */
     weak?: readonly string[];
+    /** Department by cwid; everyone else is in Medicine. */
+    departments?: Record<string, string>;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -111,6 +113,7 @@ function stub(
         candidates: pool(opts.n ?? 12).map((c) => ({
           ...c,
           ...(opts.years?.[c.cwid] ? { mostRecentYear: opts.years[c.cwid] } : {}),
+          ...(opts.departments?.[c.cwid] ? { department: opts.departments[c.cwid] } : {}),
           ...(opts.weak?.includes(c.cwid)
             ? { contributions: c.contributions.map((x) => ({ ...x, rank: 500 })) }
             : {}),
@@ -204,7 +207,7 @@ describe("Matcha revised results page", () => {
     expect(slot("matcha-ask")!.textContent).toBe("immune metabolism partners");
   });
 
-  it("shows the topic as the title, and Edit text reopens the request box", async () => {
+  it("shows the topic as the title, and the original text has no edit link of its own", async () => {
     stub();
     await open();
     const strip = slot("matcha-request-strip")!;
@@ -212,8 +215,130 @@ describe("Matcha revised results page", () => {
     expect(slot("matcha-ask", strip)!.textContent).toBe("immune metabolism partners");
 
     fireEvent.click(within(strip).getByRole("button", { name: "Show original text" }));
-    fireEvent.click(within(strip).getByRole("button", { name: "Edit text" }));
-    expect((screen.getByLabelText("Request") as HTMLTextAreaElement).value).toBe(REQUEST);
+    expect(within(strip).queryByRole("button", { name: /Edit text/ })).toBeNull();
+  });
+
+  it("Edit request holds the text too, and an unchanged text saves without searching", async () => {
+    const calls = stub();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const dialog = slot("matcha-request-edit", document.body)!;
+    const text = within(dialog).getByLabelText(/^Text/) as HTMLTextAreaElement;
+    expect(text.value).toBe(REQUEST);
+    expect(dialog.textContent).toContain("Changing the text runs the search again.");
+    within(dialog).getByRole("button", { name: "Save" });
+
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), {
+      target: { value: "Metabolism partners" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(slot("matcha-request-edit", document.body)).toBeNull());
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { submissionId: "sub-1", title: "Northlake Bio — Metabolism partners" },
+    ]);
+    expect(searches(calls)).toHaveLength(1);
+  });
+
+  it("Edit request with a changed text searches again, once, and saves nothing else", async () => {
+    const calls = stub();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const dialog = slot("matcha-request-edit", document.body)!;
+    const next = `${REQUEST} Also ferroptosis.`;
+    fireEvent.change(within(dialog).getByLabelText(/^Text/), { target: { value: next } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and search again" }));
+
+    await waitFor(() => expect(searches(calls)).toHaveLength(2));
+    expect(searches(calls)[1].body).toMatchObject({ description: next });
+    await waitFor(() => expect(slot("matcha-request-edit", document.body)).toBeNull());
+    await screen.findByRole("button", { name: /Open details for ?Person 01/ });
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Show original text" }));
+    expect(slot("matcha-ask-quote")!.textContent).toContain("Also ferroptosis.");
+  });
+
+  it("Edit request with a changed text keeps a title and requester typed with it", async () => {
+    const calls = stub();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const dialog = slot("matcha-request-edit", document.body)!;
+    const next = `${REQUEST} Also ferroptosis.`;
+    fireEvent.change(within(dialog).getByLabelText("Requester"), {
+      target: { value: "Harbor Row Labs" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), {
+      target: { value: "Metabolism partners" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Text/), { target: { value: next } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and search again" }));
+
+    // After the search, on the search that came back; never a second search.
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+        { submissionId: "sub-1", requester: "Harbor Row Labs" },
+        { submissionId: "sub-1", title: "Harbor Row Labs — Metabolism partners" },
+      ]),
+    );
+    expect(searches(calls)).toHaveLength(2);
+    const order = calls
+      .filter((c) => c.url === "/api/edit/matcha" && c.method !== "GET")
+      .map((c) => c.method);
+    expect(order).toEqual(["POST", "POST", "PATCH", "PATCH"]);
+    await waitFor(() => expect(slot("matcha-ask")!.textContent).toBe("Metabolism partners"));
+    expect(slot("matcha-requester")!.textContent).toContain("Harbor Row Labs");
+  });
+
+  it("Edit request asks before a changed text discards an unsaved note", async () => {
+    const calls = stub({ saved: [savedBrief("p1", "First note.")] });
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const panel = slot("matcha-detail-panel")!;
+    fireEvent.click(within(panel).getByRole("button", { name: /Edit.*note/i }));
+    fireEvent.change(within(panel).getByRole("textbox"), { target: { value: "Changed." } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const next = `${REQUEST} Also ferroptosis.`;
+    const textField = () =>
+      within(slot("matcha-request-edit", document.body)!).getByLabelText(
+        /^Text/,
+      ) as HTMLTextAreaElement;
+    fireEvent.change(textField(), { target: { value: next } });
+    fireEvent.click(
+      within(slot("matcha-request-edit", document.body)!).getByRole("button", {
+        name: "Save and search again",
+      }),
+    );
+    fireEvent.click(
+      within(slot("matcha-discard-prompt", document.body)!).getByRole("button", {
+        name: "Keep editing",
+      }),
+    );
+    // Nothing ran, and what was typed is still in the dialog.
+    expect(searches(calls)).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        (
+          within(slot("matcha-request-edit", document.body)!).getByRole("button", {
+            name: "Save and search again",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+    expect(textField().value).toBe(next);
+
+    fireEvent.click(
+      within(slot("matcha-request-edit", document.body)!).getByRole("button", {
+        name: "Save and search again",
+      }),
+    );
+    fireEvent.click(
+      within(slot("matcha-discard-prompt", document.body)!).getByRole("button", {
+        name: "Discard edits",
+      }),
+    );
+    await waitFor(() => expect(searches(calls)).toHaveLength(2));
+    expect(searches(calls)[1].body).toMatchObject({ description: next });
   });
 
   it("opens a person's details from the row and marks that row", async () => {
@@ -225,7 +350,7 @@ describe("Matcha revised results page", () => {
 
     const panel = slot("matcha-detail-panel")!;
     within(panel).getByRole("heading", { name: "Person 02" });
-    expect(slot("matcha-detail-facts", panel)!.textContent).toContain("rank 2 of 12 shown");
+    expect(slot("matcha-detail-facts", panel)!.textContent).toContain("rank 2 of 12 people");
     const link = within(panel).getByRole("link", { name: /Open profile/ });
     expect(link.getAttribute("target")).toBe("_blank");
     expect(row.closest("li")!.getAttribute("data-selected")).toBe("true");
@@ -255,6 +380,45 @@ describe("Matcha revised results page", () => {
 
     fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
     expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+  });
+
+  it("the Export menu reports on everyone with a brief, with nothing ticked", async () => {
+    stub({ saved: [savedBrief("p1"), savedBrief("p3")] });
+    const opened = vi.fn();
+    vi.stubGlobal("open", opened);
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const menu = slot("matcha-export-menu", document.body)!;
+    fireEvent.click(
+      within(menu).getByRole("button", { name: "Report (PDF): everyone with a brief" }),
+    );
+    expect(opened).toHaveBeenCalledTimes(1);
+    const href = decodeURIComponent(String(opened.mock.calls[0][0]));
+    expect(href).toContain("sub-1");
+    expect(href).toMatch(/p1.*p3/);
+    expect(href).not.toContain("p2");
+
+    // Ticked rows do not narrow it: the selection bar has its own report for those.
+    fireEvent.click(screen.getByLabelText("Select Person 02"));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(
+      within(slot("matcha-export-menu", document.body)!).getByRole("button", {
+        name: "Report (PDF): everyone with a brief",
+      }),
+    );
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(decodeURIComponent(String(opened.mock.calls[1][0]))).not.toContain("p2");
+  });
+
+  it("leaves the whole-list report off the Export menu while no brief exists", async () => {
+    stub();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const menu = slot("matcha-export-menu", document.body)!;
+    expect(within(menu).queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
   });
 
   it("offers no export menu, email or report under General", async () => {
@@ -408,10 +572,18 @@ describe("Matcha revised results page", () => {
     await open();
     await waitFor(() =>
       expect(slot("matcha-brief-toolbar")!.textContent).toContain(
-        "Briefs: 2 of top 10 drafted · 1 more",
+        "Briefs: 2 of top 10 drafted, 1 below top 10",
       ),
     );
     expect(screen.getAllByRole("img", { name: "Brief drafted" })).toHaveLength(3);
+    cleanup();
+
+    // Nothing below the top 10: no suffix.
+    stub({ saved: [savedBrief("p1"), savedBrief("p3")] });
+    await open();
+    await waitFor(() =>
+      expect(slot("matcha-brief-toolbar")!.textContent).toBe("Briefs: 2 of top 10 drafted"),
+    );
   });
 
   it("hides the rank numbers when the list is sorted by name", async () => {
@@ -423,12 +595,53 @@ describe("Matcha revised results page", () => {
       );
     expect(ranks().slice(0, 3)).toEqual(["1", "2", "3"]);
     expect(slot("matcha-list-head")!.textContent).toContain("#");
-    expect(slot("matcha-list-legend")!.textContent).toMatch(/# is rank among/);
+    expect(slot("matcha-list-legend")!.textContent).toContain("# is rank among people shown");
 
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
     expect(ranks().every((r) => r === null)).toBe(true);
     expect(slot("matcha-list-head")!.textContent).not.toContain("#");
     expect(slot("matcha-list-legend")!.textContent).not.toMatch(/rank among/);
+    // The panel still gives the rank among everyone in scope.
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
+    expect(slot("matcha-detail-facts")!.textContent).toContain("rank 5 of 12 people");
+  });
+
+  it("numbers the rows shown 1, 2, 3 under a filter, through the fold, and the panel keeps the true rank", async () => {
+    stub({
+      departments: { p2: "Surgery", p5: "Surgery", p9: "Surgery", p12: "Surgery" },
+      weak: ["p12"],
+    });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^Department/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Surgery/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Weaker matches/ }));
+
+    const rows = [...document.querySelectorAll('li[data-slot="matcha-compact-row"]')];
+    // The number, the avatar's initials, then the name.
+    expect(
+      rows.map((li) => li.textContent!.match(/^(\d+)\S*?Open details for (Person \d+)/)!.slice(1)),
+    ).toEqual([
+      ["1", "Person 02"],
+      ["2", "Person 05"],
+      ["3", "Person 09"],
+      ["4", "Person 12"],
+    ]);
+    expect(slot("matcha-list-legend")!.textContent).toContain("# is rank among people shown");
+    expect(slot("matcha-list-legend")!.textContent).not.toContain("before other filters");
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
+    expect(slot("matcha-detail-facts")!.textContent).toContain("rank 5 of 12 people");
+  });
+
+  it("shows the latest matching-work year in the panel header, never on the rows", async () => {
+    stub({ years: { p1: 2019 } });
+    await open();
+    expect(slot("matcha-list")!.textContent).not.toMatch(/latest \d{4}/i);
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    expect(slot("matcha-detail-facts")!.textContent).toMatch(/rank \d+ of 12 people · latest 2019$/);
+    // Unknown year: nothing is said.
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    expect(slot("matcha-detail-facts")!.textContent).not.toContain("latest");
   });
 
   it("adding a concept keeps the slider positions and the ticks that survive", async () => {

@@ -5,7 +5,8 @@
  * request, and the original text behind a disclosure. Collapsed by default so the results start
  * in the first viewport.
  *
- * "Edit request" edits the title and the requester only. It never runs a search.
+ * "Edit request" is the one place to change the request: its title, its requester and its text.
+ * Only a changed text runs the search again.
  */
 import { useState } from "react";
 
@@ -21,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { requestExcerpt } from "@/lib/edit/matcha-excerpt";
 import { MATCHA_PURPOSES, type MatchaPurpose } from "@/lib/edit/matcha-purposes";
 import { pluralTolerant, type PasteSegment } from "@/lib/matcha-paste-highlight";
@@ -49,7 +51,7 @@ export function RequestStrip({
   onPurpose,
   pending,
   onSaveEdit,
-  onEditText,
+  onSearchText,
   notice,
   asOf,
   searchAgain,
@@ -68,11 +70,14 @@ export function RequestStrip({
   purpose: MatchaPurpose;
   onPurpose: (next: MatchaPurpose) => void;
   pending: boolean;
-  /** Saves the title and requester. `title` is the topic as shown here, without the requester
-   *  in front. Absent: this search cannot be edited, so no button. */
+  /** Saves the title and requester when the text was left alone. `title` is the topic as shown
+   *  here, without the requester in front. Absent: this search has no title or requester to
+   *  edit, so the dialog offers the text only. */
   onSaveEdit?: (next: { title: string; requester: string }) => Promise<boolean>;
-  /** Puts the request back in the request box, to change the text and search again. */
-  onEditText?: () => void;
+  /** Searches again with a changed text. `title` and `requester` are present only when the
+   *  officer changed them in the same dialog. Resolves true once the search starts, false when
+   *  the officer backed out to keep unsaved edits elsewhere on the page. */
+  onSearchText?: (next: { text: string; title?: string; requester?: string }) => Promise<boolean>;
   /** A caution about the request (a thin match), shown under the excerpt. */
   notice?: React.ReactNode;
   /** "From Oct 3": the results come from an earlier day. */
@@ -84,14 +89,33 @@ export function RequestStrip({
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [requesterDraft, setRequesterDraft] = useState("");
+  const [textDraft, setTextDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  // The topic only, as the strip shows it: saving puts the requester back in front.
+  const topic = topicTitle(title ?? "", requester);
+  const textChanged = Boolean(onSearchText) && textDraft.trim() !== text.trim();
 
   async function save() {
-    if (!onSaveEdit) return;
     setSaving(true);
     setSaveError(false);
-    const ok = await onSaveEdit({ title: titleDraft, requester: requesterDraft });
+    if (textChanged && onSearchText) {
+      // Only what the officer changed here travels with the new search; the rest is read from
+      // the new text.
+      const started = await onSearchText({
+        text: textDraft,
+        ...(onSaveEdit && titleDraft.trim() !== topic ? { title: titleDraft } : {}),
+        ...(onSaveEdit && requesterDraft.trim() !== (requester ?? "")
+          ? { requester: requesterDraft }
+          : {}),
+      });
+      setSaving(false);
+      if (started) setEditing(false);
+      return;
+    }
+    const ok = onSaveEdit
+      ? await onSaveEdit({ title: titleDraft, requester: requesterDraft })
+      : true;
     setSaving(false);
     if (ok) setEditing(false);
     else setSaveError(true);
@@ -163,15 +187,15 @@ export function RequestStrip({
               From {asOf}
             </span>
           ) : null}
-          {onSaveEdit ? (
+          {onSaveEdit || onSearchText ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => {
-                // The topic only, as the strip shows it: saving puts the requester back in front.
-                setTitleDraft(topicTitle(title ?? "", requester));
+                setTitleDraft(topic);
                 setRequesterDraft(requester ?? "");
+                setTextDraft(text);
                 setSaveError(false);
                 setEditing(true);
               }}
@@ -189,18 +213,7 @@ export function RequestStrip({
       {open ? (
         <div className="mt-3">
           <div role="group" aria-label="Original text" data-slot="matcha-request-original">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className={CAP}>Original text</span>
-              {onEditText ? (
-                <button
-                  type="button"
-                  onClick={onEditText}
-                  className="text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-                >
-                  Edit text
-                </button>
-              ) : null}
-            </div>
+            <span className={CAP}>Original text</span>
             <p
               data-slot="matcha-ask-quote"
               // Focusable, so the keyboard can scroll it.
@@ -261,7 +274,9 @@ export function RequestStrip({
             <DialogHeader>
               <DialogTitle>Edit request</DialogTitle>
               <DialogDescription>
-                Changes the title and requester shown for this search. It does not search again.
+                {onSaveEdit
+                  ? "The title, requester and text of this request."
+                  : "The text of this request."}
               </DialogDescription>
             </DialogHeader>
             <form
@@ -271,28 +286,46 @@ export function RequestStrip({
                 void save();
               }}
             >
-              <label className="flex flex-col gap-1 text-[13px] font-medium">
-                Requester
-                <Input
-                  value={requesterDraft}
-                  maxLength={120}
-                  placeholder="Organization asking"
-                  onChange={(e) => setRequesterDraft(e.target.value)}
-                  className="bg-apollo-surface font-normal"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-[13px] font-medium">
-                Title
-                <Input
-                  value={titleDraft}
-                  maxLength={120}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  className="bg-apollo-surface font-normal"
-                />
-                <span className="text-muted-foreground text-xs font-normal">
-                  Leave the title as it is and a generated title follows the requester.
-                </span>
-              </label>
+              {onSaveEdit ? (
+                <>
+                  <label className="flex flex-col gap-1 text-[13px] font-medium">
+                    Requester
+                    <Input
+                      value={requesterDraft}
+                      maxLength={120}
+                      placeholder="Organization asking"
+                      onChange={(e) => setRequesterDraft(e.target.value)}
+                      className="bg-apollo-surface font-normal"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[13px] font-medium">
+                    Title
+                    <Input
+                      value={titleDraft}
+                      maxLength={120}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      className="bg-apollo-surface font-normal"
+                    />
+                    <span className="text-muted-foreground text-xs font-normal">
+                      Leave the title as it is and a generated title follows the requester.
+                    </span>
+                  </label>
+                </>
+              ) : null}
+              {onSearchText ? (
+                <label className="flex flex-col gap-1 text-[13px] font-medium">
+                  Text
+                  <Textarea
+                    value={textDraft}
+                    rows={6}
+                    onChange={(e) => setTextDraft(e.target.value)}
+                    className="bg-apollo-surface max-h-[40vh] font-normal"
+                  />
+                  <span className="text-muted-foreground text-xs font-normal">
+                    Changing the text runs the search again.
+                  </span>
+                </label>
+              ) : null}
               {saveError ? (
                 <p role="alert" className="text-destructive text-xs">
                   Couldn&apos;t save. Please try again.
@@ -308,8 +341,13 @@ export function RequestStrip({
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="outline" size="sm" disabled={saving}>
-                  Save
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving || pending || (Boolean(onSearchText) && !textDraft.trim())}
+                >
+                  {textChanged ? "Save and search again" : "Save"}
                 </Button>
               </DialogFooter>
             </form>

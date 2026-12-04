@@ -62,7 +62,7 @@ export function ResultsToolbar({
       ? "Briefs: none drafted"
       : `Briefs: ${briefs.draftedInTop} of top ${briefs.topN} drafted${
           briefs.drafted > briefs.draftedInTop
-            ? ` · ${briefs.drafted - briefs.draftedInTop} more`
+            ? `, ${briefs.drafted - briefs.draftedInTop} below top ${briefs.topN}`
             : ""
         }`
     : "";
