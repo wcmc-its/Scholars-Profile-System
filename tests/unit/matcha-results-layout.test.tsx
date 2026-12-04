@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { MatchaPanel } from "@/components/edit/matcha-panel";
+import { fittingColumns } from "@/components/edit/matcha/results-list";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 
 const concept = (term: string, centrality: number): MatchaConcept => ({
@@ -66,7 +67,16 @@ type Call = { url: string; method: string; body: Record<string, unknown> | null 
 const PURPOSES = { available: ["general", "industry"], opensOn: "industry" } as const;
 const REQUEST = "Northlake Bio wants Immuno-oncology and cancer metabolism partners.";
 
-function stub(opts: { saved?: ReturnType<typeof savedBrief>[]; n?: number } = {}) {
+function stub(
+  opts: {
+    saved?: ReturnType<typeof savedBrief>[];
+    n?: number;
+    /** Last publication year by cwid; absent for everyone else. */
+    years?: Record<string, number>;
+    /** People ranked far down both concepts, so they fall under the weaker-matches fold. */
+    weak?: readonly string[];
+  } = {},
+) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -98,7 +108,13 @@ function stub(opts: { saved?: ReturnType<typeof savedBrief>[]; n?: number } = {}
       return json({
         ok: true,
         concepts: [...CONCEPTS, ...include.map((t) => concept(t, 0.5))],
-        candidates: pool(opts.n ?? 12),
+        candidates: pool(opts.n ?? 12).map((c) => ({
+          ...c,
+          ...(opts.years?.[c.cwid] ? { mostRecentYear: opts.years[c.cwid] } : {}),
+          ...(opts.weak?.includes(c.cwid)
+            ? { contributions: c.contributions.map((x) => ({ ...x, rank: 500 })) }
+            : {}),
+        })),
         submissionId: "sub-1",
         titleOverride: null,
         titleSummary: "immune metabolism partners",
@@ -114,7 +130,7 @@ async function open(purposes: { available: readonly string[]; opensOn: string } 
   render(<MatchaPanel matchaBrief purposes={purposes as never} />);
   fireEvent.change(screen.getByLabelText("Request"), { target: { value: REQUEST } });
   fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
-  await screen.findByRole("button", { name: "Open details for Person 01" });
+  await screen.findByRole("button", { name: /Open details for ?Person 01/ });
 }
 const slot = (name: string, root: ParentNode = document) =>
   root.querySelector<HTMLElement>(`[data-slot="${name}"]`);
@@ -150,29 +166,61 @@ describe("Matcha revised results page", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
     const dialog = slot("matcha-request-edit", document.body)!;
+    // The title field holds the topic only, as the strip shows it.
+    const title = within(dialog).getByLabelText(/^Title/) as HTMLInputElement;
+    expect(title.value).toBe("immune metabolism partners");
     fireEvent.change(within(dialog).getByLabelText("Requester"), {
       target: { value: "Harbor Row Labs" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/^Title/), {
-      target: { value: "Metabolism partners" },
-    });
+    fireEvent.change(title, { target: { value: "Metabolism partners" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(slot("matcha-request-edit", document.body)).toBeNull());
     const patches = calls.filter((c) => c.method === "PATCH");
+    // The stored title leads with the new requester, never the old one.
     expect(patches.map((c) => c.body)).toEqual([
       { submissionId: "sub-1", requester: "Harbor Row Labs" },
-      { submissionId: "sub-1", title: "Metabolism partners" },
+      { submissionId: "sub-1", title: "Harbor Row Labs — Metabolism partners" },
     ]);
     expect(searches(calls)).toHaveLength(1);
     expect(slot("matcha-requester")!.textContent).toContain("Harbor Row Labs");
+    expect(slot("matcha-ask")!.textContent).toBe("Metabolism partners");
+  });
+
+  it("Edit request with only a new requester leaves the title alone", async () => {
+    const calls = stub();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const dialog = slot("matcha-request-edit", document.body)!;
+    fireEvent.change(within(dialog).getByLabelText("Requester"), {
+      target: { value: "Harbor Row Labs" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(slot("matcha-request-edit", document.body)).toBeNull());
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { submissionId: "sub-1", requester: "Harbor Row Labs" },
+    ]);
+    expect(slot("matcha-ask")!.textContent).toBe("immune metabolism partners");
+  });
+
+  it("shows the topic as the title, and Edit text reopens the request box", async () => {
+    stub();
+    await open();
+    const strip = slot("matcha-request-strip")!;
+    // Stored as "Northlake Bio — immune metabolism partners"; the requester has its own line.
+    expect(slot("matcha-ask", strip)!.textContent).toBe("immune metabolism partners");
+
+    fireEvent.click(within(strip).getByRole("button", { name: "Show original text" }));
+    fireEvent.click(within(strip).getByRole("button", { name: "Edit text" }));
+    expect((screen.getByLabelText("Request") as HTMLTextAreaElement).value).toBe(REQUEST);
   });
 
   it("opens a person's details from the row and marks that row", async () => {
     stub();
     await open();
     expect(slot("matcha-detail-panel")).toBeNull();
-    const row = screen.getByRole("button", { name: "Open details for Person 02" });
+    const row = screen.getByRole("button", { name: /Open details for ?Person 02/ });
     fireEvent.click(row);
 
     const panel = slot("matcha-detail-panel")!;
@@ -185,7 +233,7 @@ describe("Matcha revised results page", () => {
     expect(document.querySelectorAll('li[data-selected="true"]')).toHaveLength(1);
 
     // One person at a time: another row replaces the content; Close empties the panel.
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 03" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 03/ }));
     within(slot("matcha-detail-panel")!).getByRole("heading", { name: "Person 03" });
     expect(row.closest("li")!.getAttribute("data-selected")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close details" }));
@@ -217,8 +265,136 @@ describe("Matcha revised results page", () => {
 
     const bar = screen.getByRole("region", { name: "Selection" });
     expect(bar.textContent).toContain("1 selected");
-    expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Clear"]);
+    expect(
+      within(bar)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Clear"]);
     expect(screen.queryByRole("button", { name: /Email|Report|Export/ })).toBeNull();
+  });
+
+  it("offers email, the report and the export for ticked rows under Industry", async () => {
+    stub();
+    await open();
+    fireEvent.click(screen.getByLabelText("Select Person 01"));
+    const bar = screen.getByRole("region", { name: "Selection" });
+    await within(bar).findByRole("button", { name: "Email (BCC)" });
+    expect(
+      within(bar)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([
+      "Email (BCC)",
+      "Email individually",
+      "Report (PDF)",
+      "Export selected (1)",
+      "Clear",
+    ]);
+    expect(
+      (within(bar).getByRole("button", { name: "Email (BCC)" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it("refuses email for more than 50 ticked people, and fetches no address", async () => {
+    const calls = stub({ n: 51 });
+    await open();
+    const weak = screen.queryByRole("button", { name: /Weaker matches/ });
+    if (weak) fireEvent.click(weak);
+    for (let i = 1; i <= 51; i++) {
+      fireEvent.click(screen.getByLabelText(`Select Person ${String(i).padStart(2, "0")}`));
+    }
+    const bar = screen.getByRole("region", { name: "Selection" });
+    expect(bar.textContent).toContain("51 selected");
+    const bcc = (await within(bar).findByRole("button", {
+      name: "Email (BCC)",
+    })) as HTMLButtonElement;
+    const each = within(bar).getByRole("button", {
+      name: "Email individually",
+    }) as HTMLButtonElement;
+    expect(bcc.disabled).toBe(true);
+    expect(each.disabled).toBe(true);
+    expect(bar.textContent).toContain("Email addresses are available for 50 or fewer people.");
+    fireEvent.click(bcc);
+    fireEvent.click(each);
+    expect(calls.filter((c) => c.url.startsWith("/api/edit/matcha/contacts"))).toHaveLength(0);
+
+    // One fewer is allowed again.
+    fireEvent.click(screen.getByLabelText("Select Person 51"));
+    expect(bcc.disabled).toBe(false);
+    expect(bar.textContent).not.toContain("or fewer people");
+  });
+
+  it("Published since hides people with nothing since that year, and Any year restores them", async () => {
+    const thisYear = new Date().getUTCFullYear();
+    stub({ years: { p1: thisYear, p2: 2001, p3: thisYear } });
+    await open();
+    const since = slot("matcha-published-since") as HTMLSelectElement;
+    expect(since.value).toBe("");
+    const year = [...since.options].map((o) => o.value).find((v) => v !== "")!;
+
+    fireEvent.change(since, { target: { value: year } });
+    expect(screen.queryByRole("button", { name: /Open details for ?Person 02/ })).toBeNull();
+    screen.getByRole("button", { name: /Open details for ?Person 01/ });
+    expect(slot("matcha-list")!.textContent).toContain(`1 hidden · no publication since ${year}`);
+
+    fireEvent.change(since, { target: { value: "" } });
+    screen.getByRole("button", { name: /Open details for ?Person 02/ });
+    expect(slot("matcha-list")!.textContent).not.toContain("no publication since");
+  });
+
+  it("drafts a brief for the open person from the detail panel", async () => {
+    const calls = stub({ saved: [savedBrief("p1")] });
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    const panel = slot("matcha-detail-panel")!;
+    expect(slot("matcha-brief-empty", panel)!.textContent).toContain("Brief · not drafted yet");
+    fireEvent.click(within(panel).getByRole("button", { name: "Draft brief for Person 02" }));
+
+    await waitFor(() =>
+      expect(
+        calls
+          .filter((c) => c.url === "/api/edit/matcha/brief" && c.method === "POST")
+          .map((c) => c.body),
+      ).toEqual([{ submissionId: "sub-1", cwids: ["p2"] }]),
+    );
+  });
+
+  it("opens a person from the weaker-matches fold in the detail panel", async () => {
+    stub({ weak: ["p12"] });
+    await open();
+    const fold = screen.getByRole("button", { name: /Weaker matches/ });
+    expect(fold.textContent).toBe("Weaker matches1");
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /Open details for ?Person 12/ })).toBeNull();
+    fireEvent.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 12/ }));
+    within(slot("matcha-detail-panel")!).getByRole("heading", { name: "Person 12" });
+  });
+
+  it("names the row by its content, so the brief and fit are read out", async () => {
+    stub({ saved: [savedBrief("p1")] });
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    const row = screen.getByRole("button", { name: /Open details for ?Person 01/ });
+    expect(row.getAttribute("aria-label")).toBeNull();
+    screen.getByRole("button", { name: /Open details for ?Person 01.*Brief drafted.*strong/i });
+    expect(
+      screen.queryByRole("button", { name: /Open details for ?Person 02.*Brief drafted/ }),
+    ).toBeNull();
+  });
+
+  it("shows as many concept columns as the list has room for", () => {
+    // Unmeasured: every column.
+    expect(fittingColumns(4, 6, null, true)).toBe(4);
+    expect(fittingColumns(4, 6, 900, true)).toBe(4);
+    // Beside the open detail panel at the widest page, and on a 1280px window.
+    expect(fittingColumns(4, 6, 586, true)).toBe(2);
+    expect(fittingColumns(4, 6, 498, true)).toBe(1);
+    expect(fittingColumns(4, 6, 300, true)).toBe(0);
+    // No "+N more" column to make room for when every concept has its own.
+    expect(fittingColumns(2, 2, 530, true)).toBe(2);
   });
 
   it("says where the briefs stand, with none and with some", async () => {
@@ -242,8 +418,8 @@ describe("Matcha revised results page", () => {
     stub();
     await open();
     const ranks = () =>
-      [...document.querySelectorAll('li[data-slot="matcha-compact-row"]')].map((li) =>
-        li.textContent!.match(/^\d+/)?.[0] ?? null,
+      [...document.querySelectorAll('li[data-slot="matcha-compact-row"]')].map(
+        (li) => li.textContent!.match(/^\d+/)?.[0] ?? null,
       );
     expect(ranks().slice(0, 3)).toEqual(["1", "2", "3"]);
     expect(slot("matcha-list-head")!.textContent).toContain("#");
@@ -278,13 +454,13 @@ describe("Matcha revised results page", () => {
     await open();
     await screen.findAllByRole("img", { name: "Brief drafted" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 01" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const withNote = slot("matcha-detail-panel")!;
     expect(withNote.textContent).toContain("Shared note");
     expect(withNote.textContent).toContain("Visible to anyone who opens this search");
     expect(withNote.textContent).not.toMatch(/private/i);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 02" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     const noNote = slot("matcha-detail-panel")!;
     within(noNote).getByRole("button", { name: /Add a shared note/ });
     expect(noNote.textContent).not.toMatch(/private/i);
@@ -294,22 +470,84 @@ describe("Matcha revised results page", () => {
     stub({ saved: [savedBrief("p1", "First note.")] });
     await open();
     await screen.findAllByRole("img", { name: "Brief drafted" });
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 01" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const panel = slot("matcha-detail-panel")!;
     fireEvent.click(within(panel).getByRole("button", { name: /Edit.*note/i }));
     fireEvent.change(within(panel).getByRole("textbox"), { target: { value: "Changed." } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 02" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     const prompt = slot("matcha-discard-prompt", document.body)!;
     fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
     within(slot("matcha-detail-panel")!).getByRole("heading", { name: "Person 01" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 02" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     fireEvent.click(
       within(slot("matcha-discard-prompt", document.body)!).getByRole("button", {
         name: "Discard edits",
       }),
     );
     within(slot("matcha-detail-panel")!).getByRole("heading", { name: "Person 02" });
+  });
+
+  it("asks before a new search discards an unsaved note", async () => {
+    const calls = stub({ saved: [savedBrief("p1", "First note.")] });
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const panel = slot("matcha-detail-panel")!;
+    fireEvent.click(within(panel).getByRole("button", { name: /Edit.*note/i }));
+    fireEvent.change(within(panel).getByRole("textbox"), { target: { value: "Changed." } });
+
+    // Search again and Add a concept both replace the results.
+    fireEvent.click(screen.getByRole("button", { name: "Search again" }));
+    fireEvent.click(
+      within(slot("matcha-discard-prompt", document.body)!).getByRole("button", {
+        name: "Keep editing",
+      }),
+    );
+    expect(searches(calls)).toHaveLength(1);
+    expect(
+      (within(slot("matcha-detail-panel")!).getByRole("textbox") as HTMLTextAreaElement).value,
+    ).toBe("Changed.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Ferroptosis to the search" }));
+    expect(searches(calls)).toHaveLength(1);
+    fireEvent.click(
+      within(slot("matcha-discard-prompt", document.body)!).getByRole("button", {
+        name: "Discard edits",
+      }),
+    );
+    await waitFor(() => expect(searches(calls)).toHaveLength(2));
+    expect(searches(calls)[1].body).toMatchObject({ include: ["Ferroptosis"] });
+  });
+
+  it("keeps the panel open while a person with an unsaved note is filtered out of the list", async () => {
+    const thisYear = new Date().getUTCFullYear();
+    stub({
+      saved: [savedBrief("p2", "First note.")],
+      years: { p1: thisYear, p2: 2001, p3: thisYear },
+    });
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    fireEvent.click(
+      within(slot("matcha-detail-panel")!).getByRole("button", { name: /Edit.*note/i }),
+    );
+    fireEvent.change(within(slot("matcha-detail-panel")!).getByRole("textbox"), {
+      target: { value: "Changed." },
+    });
+
+    const since = slot("matcha-published-since") as HTMLSelectElement;
+    const year = [...since.options].map((o) => o.value).find((v) => v !== "")!;
+    fireEvent.change(since, { target: { value: year } });
+    expect(screen.queryByRole("button", { name: /Open details for ?Person 02/ })).toBeNull();
+    const held = slot("matcha-detail-panel")!;
+    within(held).getByRole("heading", { name: "Person 02" });
+    expect(slot("matcha-detail-facts", held)!.textContent).toContain("not in the list shown");
+    expect((within(held).getByRole("textbox") as HTMLTextAreaElement).value).toBe("Changed.");
+
+    // Dropping the edit lets the panel close, as it does for anyone who leaves the list.
+    fireEvent.click(within(held).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(slot("matcha-detail-panel")).toBeNull());
   });
 });

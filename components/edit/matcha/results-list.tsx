@@ -6,10 +6,11 @@
  * with no evidence) after the rows. A row opens the person in the detail panel; nothing expands
  * in place.
  *
- * The concept columns show only where the list is wide enough for them (and never below `lg`),
- * because the list is not wrapped in a horizontal scroll container.
+ * The list is not wrapped in a horizontal scroll container, so it shows as many concept columns
+ * as fit its width (fewer while the detail panel is open beside it) and none below `lg`. The
+ * columns that do not fit are counted in the "+N more" column with the rest.
  */
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ChevronRight, FileText } from "lucide-react";
 
 import {
@@ -35,9 +36,9 @@ import {
 
 export type ListRow = { c: MatchaCandidate; rank: number };
 
-/** Shown where the list is wide enough for the concept columns; the count stands in elsewhere. */
-const WIDE = "hidden lg:@[720px]:flex";
-const NARROW = "lg:@[720px]:hidden";
+/** The concept columns show at `lg` and up; the count stands in below that. */
+const WIDE = "hidden lg:flex";
+const NARROW = "lg:hidden";
 
 const COL_RANK = "w-6 shrink-0";
 const COL_AVATAR = "w-8 shrink-0";
@@ -45,6 +46,29 @@ const COL_FIT = "w-14 shrink-0";
 const COL_CONCEPT = "w-[72px] shrink-0";
 const COL_OTHERS = "w-11 shrink-0";
 const COL_CHEVRON = "w-3.5 shrink-0";
+
+/** What a row takes before any concept column, in px: its padding, the checkbox, rank, avatar,
+ *  150 for the name, the chevron and the gaps between them. The fit pill adds its own. */
+const ROW_BASE_PX = 298;
+const FIT_PX = 64;
+/** One concept column with its gap, and the "+N more" column with its gap. */
+const CONCEPT_PX = 80;
+const OTHERS_PX = 52;
+
+/** How many of the `want` concept columns fit in a list `width` px wide. An unmeasured list
+ *  (before the first layout) keeps them all. */
+export function fittingColumns(
+  want: number,
+  total: number,
+  width: number | null,
+  showFit: boolean,
+): number {
+  if (!width) return want;
+  const room = width - ROW_BASE_PX - (showFit ? FIT_PX : 0);
+  let k = want;
+  while (k > 0 && k * CONCEPT_PX + (total > k ? OTHERS_PX : 0) > room) k--;
+  return k;
+}
 
 /** One disclosure style for every fold under the rows: chevron, label, count. */
 function Fold({
@@ -89,6 +113,7 @@ function Row({
   concepts,
   topScore,
   showRank,
+  maxCols,
   ticked,
   onTick,
   briefed,
@@ -99,6 +124,8 @@ function Row({
   concepts: readonly MatchaConcept[];
   topScore: number;
   showRank: boolean;
+  /** The concept columns the list has room for. */
+  maxCols: number;
   ticked: boolean;
   onTick: () => void;
   briefed: boolean;
@@ -112,7 +139,7 @@ function Row({
   const titleLine = candidateTitleLine(c);
   const type = c.measures?.researcherType;
   const marks = conceptMarks(c, concepts);
-  const cols = gridColumnCount(marks.length);
+  const cols = Math.min(maxCols, gridColumnCount(marks.length));
   const top = marks.slice(0, cols);
   const rest = marks.slice(cols);
   const restHit = rest.filter((r) => r.mark !== "none").length;
@@ -136,7 +163,7 @@ function Row({
       <button
         type="button"
         data-detail-row={c.cwid}
-        aria-label={`Open details for ${c.name}`}
+        // Named by its content, so the rank, brief, fit and concept marks are all read out.
         aria-current={open ? "true" : undefined}
         onClick={onOpen}
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
@@ -154,6 +181,7 @@ function Row({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
             <span title={c.name} className="truncate text-[13px] font-medium">
+              <span className="sr-only">Open details for </span>
               {c.name}
             </span>
             {briefed ? (
@@ -192,34 +220,41 @@ function Row({
         ) : null}
         {marks.length > 0 ? (
           <>
-            <span data-slot="matcha-concept-grid" className={`${WIDE} shrink-0 items-center gap-2`}>
-              {top.map(({ concept, mark }) => (
-                <span
-                  key={concept.term}
-                  data-term={concept.term}
-                  data-mark={mark}
-                  title={`${concept.term}: ${CONCEPT_MARK_LABEL[mark]}`}
-                  className={`${COL_CONCEPT} flex items-center justify-center`}
-                >
-                  <ConceptMarkGlyph mark={mark} />
-                  <span className="sr-only">
-                    {concept.term}: {CONCEPT_MARK_LABEL[mark]}
+            {cols > 0 ? (
+              <span
+                data-slot="matcha-concept-grid"
+                className={`${WIDE} shrink-0 items-center gap-2`}
+              >
+                {top.map(({ concept, mark }) => (
+                  <span
+                    key={concept.term}
+                    data-term={concept.term}
+                    data-mark={mark}
+                    title={`${concept.term}: ${CONCEPT_MARK_LABEL[mark]}`}
+                    className={`${COL_CONCEPT} flex items-center justify-center`}
+                  >
+                    <ConceptMarkGlyph mark={mark} />
+                    <span className="sr-only">
+                      {concept.term}: {CONCEPT_MARK_LABEL[mark]}
+                    </span>
                   </span>
-                </span>
-              ))}
-              {rest.length > 0 ? (
-                <span
-                  data-slot="matcha-concept-others"
-                  title={rest.map((r) => `${r.concept.term}: ${CONCEPT_MARK_LABEL[r.mark]}`).join("\n")}
-                  className={`${COL_OTHERS} text-muted-foreground text-center text-xs tabular-nums`}
-                >
-                  {restHit > 0 ? `${restHit}/${rest.length}` : "–"}
-                </span>
-              ) : null}
-            </span>
+                ))}
+                {rest.length > 0 ? (
+                  <span
+                    data-slot="matcha-concept-others"
+                    title={rest
+                      .map((r) => `${r.concept.term}: ${CONCEPT_MARK_LABEL[r.mark]}`)
+                      .join("\n")}
+                    className={`${COL_OTHERS} text-muted-foreground text-center text-xs tabular-nums`}
+                  >
+                    {restHit > 0 ? `${restHit}/${rest.length}` : "–"}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
             <span
               title={`Ranks under ${covered} of the ${marks.length} concepts in this request`}
-              className={`${NARROW} text-muted-foreground shrink-0 text-xs tabular-nums`}
+              className={`${cols > 0 ? NARROW : ""} text-muted-foreground shrink-0 text-xs tabular-nums`}
             >
               {covered} of {marks.length}
             </span>
@@ -280,7 +315,22 @@ export function ResultsList({
   const [showWeak, setShowWeak] = useState(false);
   const [showEmerging, setShowEmerging] = useState(false);
   const [showNoEvidence, setShowNoEvidence] = useState(false);
-  const cols = gridColumnCount(gridConcepts.length);
+  // The list's own width: it narrows when the detail panel opens beside it.
+  const listRef = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const cols = fittingColumns(
+    gridColumnCount(gridConcepts.length),
+    gridConcepts.length,
+    width,
+    purposeCfg.showFit,
+  );
   const others = gridConcepts.length - cols;
   const row = (r: ListRow) => (
     <Row
@@ -289,6 +339,7 @@ export function ResultsList({
       concepts={concepts}
       topScore={topScore}
       showRank={showRank}
+      maxCols={cols}
       ticked={ticked.has(r.c.cwid)}
       onTick={() => onTick(r.c.cwid)}
       briefed={briefed?.has(r.c.cwid) ?? false}
@@ -298,9 +349,10 @@ export function ResultsList({
   );
   return (
     <section
+      ref={listRef}
       aria-label="Ranked people"
       data-slot="matcha-list"
-      className="border-apollo-border bg-apollo-surface @container min-w-0 flex-1 rounded-xl border"
+      className="border-apollo-border bg-apollo-surface min-w-0 flex-1 rounded-xl border"
     >
       {/* Sticks under the console bar while the list scrolls. */}
       <div
@@ -313,7 +365,7 @@ export function ResultsList({
           <span className={COL_AVATAR} aria-hidden="true" />
           <span className="min-w-0 flex-1">Person</span>
           {purposeCfg.showFit ? <span className={`${COL_FIT} text-center`}>Fit</span> : null}
-          {gridConcepts.length > 0 ? (
+          {gridConcepts.length > 0 && cols > 0 ? (
             <span className={`${WIDE} shrink-0 items-end gap-2`}>
               {gridConcepts.slice(0, cols).map((c) => (
                 <button
@@ -405,9 +457,7 @@ export function ResultsList({
           <div className="text-muted-foreground px-3 pb-3 text-[11px]">{noEvidence.body}</div>
         </Fold>
       ) : null}
-      {footNote ? (
-        <div className="border-apollo-border border-t px-3 py-2">{footNote}</div>
-      ) : null}
+      {footNote ? <div className="border-apollo-border border-t px-3 py-2">{footNote}</div> : null}
     </section>
   );
 }

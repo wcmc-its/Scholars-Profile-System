@@ -49,6 +49,7 @@ export function RequestStrip({
   onPurpose,
   pending,
   onSaveEdit,
+  onEditText,
   notice,
   asOf,
   searchAgain,
@@ -67,8 +68,11 @@ export function RequestStrip({
   purpose: MatchaPurpose;
   onPurpose: (next: MatchaPurpose) => void;
   pending: boolean;
-  /** Saves the title and requester. Absent: this search cannot be edited, so no button. */
+  /** Saves the title and requester. `title` is the topic as shown here, without the requester
+   *  in front. Absent: this search cannot be edited, so no button. */
   onSaveEdit?: (next: { title: string; requester: string }) => Promise<boolean>;
+  /** Puts the request back in the request box, to change the text and search again. */
+  onEditText?: () => void;
   /** A caution about the request (a thin match), shown under the excerpt. */
   notice?: React.ReactNode;
   /** "From Oct 3": the results come from an earlier day. */
@@ -165,7 +169,8 @@ export function RequestStrip({
               variant="outline"
               size="sm"
               onClick={() => {
-                setTitleDraft(title ?? "");
+                // The topic only, as the strip shows it: saving puts the requester back in front.
+                setTitleDraft(topicTitle(title ?? "", requester));
                 setRequesterDraft(requester ?? "");
                 setSaveError(false);
                 setEditing(true);
@@ -184,7 +189,18 @@ export function RequestStrip({
       {open ? (
         <div className="mt-3">
           <div role="group" aria-label="Original text" data-slot="matcha-request-original">
-            <span className={CAP}>Original text</span>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={CAP}>Original text</span>
+              {onEditText ? (
+                <button
+                  type="button"
+                  onClick={onEditText}
+                  className="text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                >
+                  Edit text
+                </button>
+              ) : null}
+            </div>
             <p
               data-slot="matcha-ask-quote"
               // Focusable, so the keyboard can scroll it.

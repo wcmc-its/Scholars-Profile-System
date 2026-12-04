@@ -853,7 +853,7 @@ describe("purpose picker", () => {
     await searchWith(BOTH);
     // Nothing expands in the list; the records are in the person's detail panel.
     expect(document.querySelector('[data-slot="matcha-records"]')).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open details for Person 01" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const panel = document.querySelector('[data-slot="matcha-detail-panel"]')!;
     const rec = panel.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
     expect(rec.open).toBe(false);

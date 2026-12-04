@@ -131,6 +131,7 @@ import {
   TIER_GOOD,
   rerankCandidates,
   askTitleFrom,
+  TITLE_ORG_JOIN,
   type ConceptCoverage,
   type CulledConcept,
   type RecencyMode,
@@ -199,7 +200,7 @@ import {
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
 import { DetailPanel } from "@/components/edit/matcha/detail-panel";
-import { RequestStrip } from "@/components/edit/matcha/request-strip";
+import { RequestStrip, topicTitle } from "@/components/edit/matcha/request-strip";
 import { ResultsList } from "@/components/edit/matcha/results-list";
 import { ResultsRail } from "@/components/edit/matcha/results-rail";
 import { ResultsToolbar } from "@/components/edit/matcha/results-toolbar";
@@ -1190,11 +1191,25 @@ export function MatchaPanel({
   // person leaving the list, and by the panel's close button.
   const [detailCwid, setDetailCwid] = useState<string | null>(null);
   // The open person's brief or note has unsaved edits; moving on asks before discarding them.
+  // The ref is for handlers, which must read it without waiting for a render; the state keeps
+  // the panel open when the person leaves the list mid-edit.
   const detailDirtyRef = useRef(false);
+  const [detailDirty, setDetailDirty] = useState(false);
   const onDetailDirty = useCallback((dirty: boolean) => {
     detailDirtyRef.current = dirty;
+    setDetailDirty(dirty);
   }, []);
-  const [discardPrompt, setDiscardPrompt] = useState<{ next: string | null } | null>(null);
+  /** What the officer was doing when asked about unsaved edits: opening another person (or
+   *  closing), or something that replaces the results. */
+  const [discardPrompt, setDiscardPrompt] = useState<
+    { next: string | null } | { action: () => void } | null
+  >(null);
+  /** Runs `action` now, or after the officer agrees to discard the open person's unsaved edits.
+   *  Only the revised detail panel ever reports unsaved edits. */
+  function guardUnsaved(action: () => void) {
+    if (detailDirtyRef.current) setDiscardPrompt({ action });
+    else action();
+  }
   const currentYear = useMemo(() => new Date().getUTCFullYear(), []);
   // D8 — cwids force-expanded to the detailed card while in Compact mode (a row click). Cleared on
   // each new search: a previous run's expansions do not carry to different people.
@@ -1545,8 +1560,10 @@ export function MatchaPanel({
   }
 
   /** The revised strip's "Edit request": the requester first, then the title, because the
-   *  requester PATCH can rewrite the title. Only a field that changed is sent, so an untouched
-   *  title is never frozen as a rename. Never runs a search. */
+   *  requester PATCH can rewrite the title. `next.title` is the topic as the strip shows it,
+   *  without the "<requester> — " lead, so a new requester never leaves the old one's name in the
+   *  stored title. Only what changed is sent, so an untouched title is never frozen as a rename.
+   *  Never runs a search. */
   async function saveRequestEdit(next: { title: string; requester: string }): Promise<boolean> {
     const sid = submissionId;
     if (!sid) return false;
@@ -1566,15 +1583,34 @@ export function MatchaPanel({
     };
     try {
       const nextRequester = next.requester.trim();
+      const storedTitle = titleOverride ?? ask?.title ?? "";
+      const hadLead = topicTitle(storedTitle, effectiveRequester) !== storedTitle;
+      // Who is asking once this saves: an emptied field returns to the one read from the request.
+      const requesterAfter = nextRequester || requester || "";
+      // The generated title under that requester: what shows when there is no rename.
+      const generatedAfter =
+        askTitleFrom(
+          concepts,
+          preferences.filter((p) => activePrefs.has(p.label)),
+          titleSummary,
+          requesterAfter,
+        )?.title ?? "";
+      // The title as it stands after each PATCH, from the response and not from this render.
+      let titleNow = storedTitle;
       if (nextRequester !== (effectiveRequester ?? "")) {
         const data = await patch({ requester: nextRequester === requester ? "" : nextRequester });
         setTitleOverride(data.titleOverride ?? null);
         setRequesterOverride(data.requesterOverride ?? null);
         relabelHistory(sid, data.title ?? null);
+        titleNow = data.titleOverride ?? generatedAfter;
       }
-      const nextTitle = next.title.trim();
-      if (nextTitle !== (titleOverride ?? ask?.title ?? "")) {
-        const data = await patch({ title: nextTitle === generatedAsk?.title ? "" : nextTitle });
+      const nextTopic = next.title.trim();
+      if (nextTopic !== topicTitle(titleNow, requesterAfter)) {
+        const full =
+          nextTopic && hadLead && requesterAfter
+            ? `${requesterAfter}${TITLE_ORG_JOIN}${nextTopic}`
+            : nextTopic;
+        const data = await patch({ title: full === generatedAfter ? "" : full });
         setTitleOverride(data.titleOverride ?? null);
         relabelHistory(sid, data.title ?? null);
       }
@@ -1787,12 +1823,14 @@ export function MatchaPanel({
    *  does not displace an existing concept. */
   function addCulled(term: string) {
     if (pending) return;
-    const next = [...included, term];
-    setIncluded(next);
-    void runSearch(matchedText, {
-      include: next,
-      // Revised: the officer's slider positions and ticked rows survive the added concept.
-      ...(revised ? { keepWeights: new Map(concepts.map((c) => [c.term, c.centrality])) } : {}),
+    guardUnsaved(() => {
+      const next = [...included, term];
+      setIncluded(next);
+      void runSearch(matchedText, {
+        include: next,
+        // Revised: the officer's slider positions and ticked rows survive the added concept.
+        ...(revised ? { keepWeights: new Map(concepts.map((c) => [c.term, c.centrality])) } : {}),
+      });
     });
   }
 
@@ -2752,9 +2790,11 @@ export function MatchaPanel({
    *  served from the stored run when one exists; Run again forces a fresh computation. Either way
    *  the drawer closes so the results are visible (D10 — the ask opens Full). */
   function replayRecent(h: Submission, opts: { fresh?: boolean } = {}) {
-    closeRecentDrawer();
-    setDescription(h.description);
-    void runSearch(h.description, { purpose: h.purpose, ...(opts.fresh ? { fresh: true } : {}) });
+    guardUnsaved(() => {
+      closeRecentDrawer();
+      setDescription(h.description);
+      void runSearch(h.description, { purpose: h.purpose, ...(opts.fresh ? { fresh: true } : {}) });
+    });
   }
 
   /** Switch purpose on the open search: filters return to the new purpose's defaults and the
@@ -2777,10 +2817,12 @@ export function MatchaPanel({
 
   /** Edit ask and re-run — the paste goes back in the textarea, on the idle view, unrun. */
   function editRecent(h: Submission) {
-    closeRecentDrawer();
-    setDescription(h.description);
-    setEditing(true);
-    setStatus({ kind: "idle" });
+    guardUnsaved(() => {
+      closeRecentDrawer();
+      setDescription(h.description);
+      setEditing(true);
+      setStatus({ kind: "idle" });
+    });
   }
 
   const recentButton =
@@ -3318,7 +3360,9 @@ export function MatchaPanel({
     <Button
       type="button"
       disabled={pending}
-      onClick={() => void runSearch(matchedText, { include: included, fresh: true })}
+      onClick={() =>
+        guardUnsaved(() => void runSearch(matchedText, { include: included, fresh: true }))
+      }
       {...(revised
         ? { variant: "outline" as const, size: "sm" as const }
         : {
@@ -3335,9 +3379,16 @@ export function MatchaPanel({
   const listRows = useMemo(() => [...primaryRows, ...collapsedWeak], [primaryRows, collapsedWeak]);
   /** The open person's row; undefined once they leave the list, which closes the panel. */
   const detailRow = detailCwid ? listRows.find(({ c }) => c.cwid === detailCwid) : undefined;
+  /** The open person after a filter, sort or purpose change took them out of the list while
+   *  their brief or note has unsaved edits: the panel stays until the edit is saved or dropped. */
+  const detailHeld =
+    detailCwid && !detailRow && detailDirty
+      ? candidates.find((c) => c.cwid === detailCwid)
+      : undefined;
+  const detailCandidate = detailRow?.c ?? detailHeld;
   useEffect(() => {
-    if (detailCwid && !detailRow) setDetailCwid(null);
-  }, [detailCwid, detailRow]);
+    if (detailCwid && !detailRow && !detailDirty) setDetailCwid(null);
+  }, [detailCwid, detailRow, detailDirty]);
   /** Open another person, or close (null). Unsaved brief or note edits are asked about first. */
   function requestDetail(next: string | null) {
     if (next === detailCwid) return;
@@ -3645,6 +3696,9 @@ export function MatchaPanel({
           onPurpose={switchPurpose}
           pending={pending}
           {...(matchaBrief && submissionId ? { onSaveEdit: saveRequestEdit } : {})}
+          // Back to the request box with this text in it, to change it and search again. The
+          // results and any open person stay until that search runs.
+          onEditText={() => setEditing(true)}
           notice={
             matchSignal.thin ? (
               <div
@@ -3946,7 +4000,7 @@ export function MatchaPanel({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void runSearch(description);
+            guardUnsaved(() => void runSearch(description));
           }}
           className="mb-4"
         >
@@ -4015,7 +4069,7 @@ export function MatchaPanel({
                 // Ctrl or Cmd plus Enter runs the search, like the button.
                 if (revised && e.key === "Enter" && (e.metaKey || e.ctrlKey) && description.trim()) {
                   e.preventDefault();
-                  void runSearch(description);
+                  guardUnsaved(() => void runSearch(description));
                 }
               }}
               placeholder={
@@ -4089,10 +4143,12 @@ export function MatchaPanel({
           <RecentSearchesTable
             history={history}
             scopeAll={historyScope === "all"}
-            onOpen={(h) => {
-              setDescription(h.description);
-              void runSearch(h.description, { purpose: h.purpose });
-            }}
+            onOpen={(h) =>
+              guardUnsaved(() => {
+                setDescription(h.description);
+                void runSearch(h.description, { purpose: h.purpose });
+              })
+            }
             onDelete={(h) => void deleteSubmission(h.id)}
           />
         ) : (
@@ -4984,19 +5040,21 @@ export function MatchaPanel({
                         ) : null
                       }
                     />
-                    {detailRow ? (
+                    {detailCandidate ? (
                       <DetailPanel
-                        candidate={detailRow.c}
+                        candidate={detailCandidate}
                         rankText={
-                          rankAmongShown
-                            ? `rank ${detailRow.rank} of ${eligibleRows.length} shown`
-                            : `rank ${detailRow.rank} of ${rankedRows.length} ${rankNoun}`
+                          !detailRow
+                            ? "not in the list shown"
+                            : rankAmongShown
+                              ? `rank ${detailRow.rank} of ${eligibleRows.length} shown`
+                              : `rank ${detailRow.rank} of ${rankedRows.length} ${rankNoun}`
                         }
                         concepts={concepts}
                         topScore={topScore}
                         runId={runId}
-                        {...(briefsOn ? { brief: briefPropsFor(detailRow.c.cwid) } : {})}
-                        emergingItems={emerging?.byCwid[detailRow.c.cwid]}
+                        {...(briefsOn ? { brief: briefPropsFor(detailCandidate.cwid) } : {})}
+                        emergingItems={emerging?.byCwid[detailCandidate.cwid]}
                         onClose={() => requestDetail(null)}
                         onDirtyChange={onDetailDirty}
                       />
@@ -5012,8 +5070,8 @@ export function MatchaPanel({
                           <DialogHeader>
                             <DialogTitle className="leading-snug">Discard unsaved edits?</DialogTitle>
                             <DialogDescription>
-                              Your edits for {detailRow?.c.name ?? "this person"} have not been
-                              saved.
+                              Your edits for {detailCandidate?.name ?? "this person"} have not
+                              been saved.
                             </DialogDescription>
                           </DialogHeader>
                           <DialogFooter>
@@ -5030,9 +5088,10 @@ export function MatchaPanel({
                               variant="outline"
                               size="sm"
                               onClick={() => {
-                                detailDirtyRef.current = false;
-                                setDetailCwid(discardPrompt.next);
+                                onDetailDirty(false);
                                 setDiscardPrompt(null);
+                                if ("next" in discardPrompt) setDetailCwid(discardPrompt.next);
+                                else discardPrompt.action();
                               }}
                             >
                               Discard edits
