@@ -1214,9 +1214,9 @@ export function MatchaPanel({
   // opens exactly as the ranker sent it; moving this re-ranks the already-fetched candidates in the
   // browser, like the centrality slider — no re-query.
   const [recency, setRecency] = useState<RecencyMode>("recent");
-  // Revised rail: the Any / Prefer recent pair's last value, which "Published since: Any year"
-  // returns to. The year itself is the same `recency` state as the legacy Since mode.
-  const [recencyPair, setRecencyPair] = useState<"any" | "recent">("recent");
+  // Revised rail: only "Published since" moves this (a year, or back to the default). The
+  // Any / Prefer recent pair was removed: it weighs a person's latest paper on any subject,
+  // which is this year for most people, so it barely moved the order.
   // Revised list: the one person open in the detail panel. Cleared by a new search, by the
   // person leaving the list, and by the panel's close button.
   const [detailCwid, setDetailCwid] = useState<string | null>(null);
@@ -1901,7 +1901,6 @@ export function MatchaPanel({
         setShowFullText(false); // D11 — new paste starts clamped
         setShowSource(false); // grant path — the source-text disclosure starts collapsed
         setRecency("recent"); // D3 — the dial is per-ask; a new sponsor starts at the ranker's default
-        setRecencyPair("recent");
         setRunId((n) => n + 1); // #1696 — a new run: every row's claimed-pmid set starts empty
         // #1654 — detected preferences arrive ACTIVE. The sponsor said it; the default is to
         // honour it. Deselecting is the officer's override, not their opt-in.
@@ -4389,12 +4388,8 @@ export function MatchaPanel({
                   onToggleAllSliders={() => setAllSliders((v) => !v)}
                   onCentralityChange={setCentrality}
                   recency={hasRecencyData ? recency : null}
-                  onRecency={(next) => {
-                    setRecencyPair(next);
-                    setRecency(next);
-                  }}
                   onPublishedSince={(year) =>
-                    setRecency(year == null ? recencyPair : { since: year })
+                    setRecency(year == null ? "recent" : { since: year })
                   }
                   recencyYears={Array.from(
                     { length: RECENCY_SINCE_SPAN },

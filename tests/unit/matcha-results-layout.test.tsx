@@ -924,3 +924,16 @@ describe("Matcha results page, round 2", () => {
     expect(columnLabel("Immuno-oncology")).toBe("Immuno-oncology");
   });
 });
+
+describe("Matcha rail recency", () => {
+  it("offers Published since and no Recent work toggle", async () => {
+    stub({ years: { p1: 2026, p2: 2012 } });
+    await open();
+    expect(document.querySelector('[role="group"][aria-label="Recent work"]')).toBeNull();
+    const since = slot("matcha-published-since") as HTMLSelectElement;
+    fireEvent.change(since, { target: { value: "2020" } });
+    expect(screen.queryByRole("button", { name: /Open details for ?Person 02/ })).toBeNull();
+    fireEvent.change(since, { target: { value: "" } });
+    screen.getByRole("button", { name: /Open details for ?Person 02/ });
+  });
+});
