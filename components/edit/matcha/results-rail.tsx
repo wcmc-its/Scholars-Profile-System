@@ -90,7 +90,6 @@ export function ResultsRail({
   onToggleAllSliders,
   onCentralityChange,
   recency,
-  onRecency,
   onPublishedSince,
   recencyYears,
   culled,
@@ -125,9 +124,7 @@ export function ResultsRail({
   onCentralityChange: (term: string, centrality: number) => void;
   /** The recency state, or null when the results carry no years (no control then). */
   recency: RecencyMode | null;
-  /** The Any / Prefer recent pair. */
-  onRecency: (next: "any" | "recent") => void;
-  /** A year hides people with nothing published since; null returns to the pair's value. */
+  /** A year hides people with nothing published since; null returns to the default ranking. */
   onPublishedSince: (year: number | null) => void;
   /** The years "Published since" offers, newest first. */
   recencyYears: readonly number[];
@@ -227,42 +224,6 @@ export function ResultsRail({
               ? "Show fewer"
               : `${hidden} more concept${hidden === 1 ? "" : "s"}, weighted lower`}
           </button>
-        ) : null}
-        {recency != null ? (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium">Recent work</span>
-            <div
-              role="group"
-              aria-label="Recent work"
-              className="border-border bg-apollo-surface inline-flex self-start rounded-md border p-0.5 text-xs"
-            >
-              {(
-                [
-                  ["any", "Any"],
-                  ["recent", "Prefer recent"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={recency === key}
-                  onClick={() => onRecency(key)}
-                  className={`rounded px-2.5 py-1 transition-colors ${
-                    recency === key
-                      ? "bg-[var(--color-accent-slate)] font-medium text-white"
-                      : "text-foreground/80 hover:text-foreground"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {since != null ? (
-              <span className="text-muted-foreground text-xs">
-                Set by Published since {since}, under Filter.
-              </span>
-            ) : null}
-          </div>
         ) : null}
         {preferences.length > 0 ? (
           <div data-slot="matcha-preferences" className="flex flex-col gap-1.5">
