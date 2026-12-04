@@ -102,41 +102,6 @@ export const pubCitationQueryString = (p: PubCitationParams) =>
     relevance: p.relevance,
   }).toString();
 
-const chipDate = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-
-/** The active filters as chips (report 26's rules). The period and the
- *  membership date always have a value: grey at the default, else removable
- *  back to it. Membership type and relevance chip only when not "All", and
- *  come off to "All" (the defaults narrow, so they show). `removeQuery` is
- *  the filter query without the chip; null = not removable. */
-export function pubCitationChips(
-  p: PubCitationParams,
-  now = new Date(),
-): { group: string; value: string; removeQuery: string | null }[] {
-  const d = parsePubCitationParams(new URLSearchParams(), now);
-  const qs = (over: Partial<PubCitationParams>) => pubCitationQueryString({ ...p, ...over });
-  const chips: { group: string; value: string; removeQuery: string | null }[] = [
-    {
-      group: "Published",
-      value: p.start === p.end ? chipDate(p.start) : `${chipDate(p.start)} to ${chipDate(p.end)}`,
-      removeQuery: p.start === d.start && p.end === d.end ? null : qs({ start: d.start, end: d.end }),
-    },
-    { group: "Members as of", value: chipDate(p.asOf), removeQuery: p.asOf === d.asOf ? null : qs({ asOf: d.asOf }) },
-  ];
-  if (p.membership !== "all") {
-    chips.push({
-      group: "Membership type",
-      value: p.membership === "research" ? "Research" : "Clinical",
-      removeQuery: qs({ membership: "all" }),
-    });
-  }
-  if (p.relevance !== "all") {
-    chips.push({ group: "Publications", value: PUB_CITATION_RELEVANCE_LABELS[p.relevance], removeQuery: qs({ relevance: "all" }) });
-  }
-  return chips;
-}
-
 /** "Given Middle Surname" → "Surname, Given Middle". A one-word name is left alone. */
 export function lastFirst(fullName: string): string {
   const words = fullName.trim().split(/\s+/).filter(Boolean);
