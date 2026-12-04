@@ -785,7 +785,7 @@ describe("purpose picker", () => {
     expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
 
     // Revised wording: one count (no "N → M" in the rail), and the request card's own verbs.
-    screen.getByRole("button", { name: "Search again" });
+    screen.getByRole("button", { name: "Refresh" });
     screen.getByRole("button", { name: "Edit request" });
     screen.getByRole("heading", { name: "Filter" });
     screen.getByRole("heading", { name: "Rank by" });
@@ -798,7 +798,7 @@ describe("purpose picker", () => {
     fireEvent.click(within(legend).getByRole("button", { name: "Keyword only" }));
     screen.getByText("Keyword mention only");
     expect(document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe(
-      "Briefs: 1 of top 10 drafted",
+      "Briefs: 1 of 10",
     );
 
     // The request strip: no concept chips, the original text closed, and no draft button.
@@ -927,9 +927,9 @@ describe("revised list helpers", () => {
 
   it("writes one count line", () => {
     expect(peopleSummary(87, 87, true)).toBe("87 full-time faculty");
-    expect(peopleSummary(24, 87, true)).toBe("24 shown of 87 full-time faculty");
+    expect(peopleSummary(24, 87, true)).toBe("24 of 87 full-time faculty");
     expect(peopleSummary(1, 1, false)).toBe("1 person");
-    expect(peopleSummary(90, 167, false)).toBe("90 shown of 167 people");
+    expect(peopleSummary(90, 167, false)).toBe("90 of 167 people");
   });
 });
 

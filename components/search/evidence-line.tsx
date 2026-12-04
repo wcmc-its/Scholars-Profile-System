@@ -315,7 +315,7 @@ const ROLE_LABEL: Record<AuthorRole, string> = {
  *  A second, mode-derived cutoff lives at `matcha-contract.ts` `staleBefore` (half-life 8); the two
  *  are knowingly independent because they answer different questions. Do not reconcile them here
  *  without scoping the blast radius across both consumers. */
-const STALE_AFTER_YEARS = 10;
+export const STALE_AFTER_YEARS = 10;
 
 function isStaleYear(year: number | null | undefined): boolean {
   return year != null && new Date().getFullYear() - year >= STALE_AFTER_YEARS;

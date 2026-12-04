@@ -26,6 +26,7 @@ import {
   showsResearcherType,
   type BriefRowProps,
 } from "@/components/edit/matcha-panel";
+import { STALE_AFTER_YEARS } from "@/components/search/evidence-line";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -187,9 +188,14 @@ function DetailContent({
       >
         <h3 className={CAP}>Evidence by concept</h3>
         <div className="mt-1">
-          <EvidenceCountsLine candidate={candidate} concepts={concepts} />
+          <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
         </div>
         <EvidenceBlocks candidate={candidate} concepts={concepts} runId={runId} inView />
+        {/* The one colour here with no other explanation. */}
+        <p data-slot="matcha-year-legend" className="text-muted-foreground mt-2 text-[11px]">
+          <span className="text-[var(--color-facet-position-count)]">Amber year</span>:{" "}
+          {STALE_AFTER_YEARS} or more years old
+        </p>
         <EvidenceExtras candidate={candidate} emergingItems={emergingItems} />
       </section>
 

@@ -188,6 +188,7 @@ import {
   reporterUrl,
   splitMethods,
   UNSOURCED_LABEL,
+  type BriefSource,
   type BriefRecords,
   type BriefWire,
 } from "@/lib/edit/matcha-brief-types";
@@ -929,7 +930,24 @@ export function conceptMarks(
  *  types; `shown` is what the other filters leave. */
 export function peopleSummary(shown: number, inScope: number, fullTimeOnly: boolean): string {
   const noun = fullTimeOnly ? "full-time faculty" : inScope === 1 ? "person" : "people";
-  return shown < inScope ? `${shown} shown of ${inScope} ${noun}` : `${inScope} ${noun}`;
+  return shown < inScope ? `${shown} of ${inScope} ${noun}` : `${inScope} ${noun}`;
+}
+
+/** The detail panel's rank. With a filter on it gives both: where the person stands among the
+ *  rows shown (the row's own number) and among everyone in scope. `numbered` is false under the
+ *  A to Z sort, where rows carry no number. */
+export function detailRankText(
+  position: number | null,
+  shown: number,
+  rank: number | null,
+  inScope: number,
+  noun: string,
+  numbered: boolean,
+): string {
+  if (position == null || rank == null) return "not in the list shown";
+  return numbered && shown < inScope
+    ? `${position} of ${shown} shown · ${rank} of all ${inScope} ${noun}`
+    : `rank ${rank} of ${inScope} ${noun}`;
 }
 
 /** The three marks differ in shape, not only in colour. */
@@ -3483,7 +3501,7 @@ export function MatchaPanel({
               "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
           })}
     >
-      {pending ? <RankingLabel /> : revised ? "Search again" : "Re-run match"}
+      {pending ? <RankingLabel /> : revised ? "Refresh" : "Re-run match"}
     </Button>
   );
 
@@ -3797,6 +3815,8 @@ export function MatchaPanel({
           key={matchedText}
           requester={effectiveRequester}
           title={titleOverride ?? ask?.title}
+          titleEdited={titleRenamed}
+          requesterEdited={requesterOverride != null}
           text={matchedText}
           segments={askSegments}
           purposes={purposes?.available ?? []}
@@ -3832,7 +3852,7 @@ export function MatchaPanel({
             asOfLabel ? (
               <HoverTooltip
                 wide
-                text={`Results are from ${asOfLabel}. Searching again uses current records.`}
+                text={`Results are from ${asOfLabel}. Refresh runs the same search on current records.`}
               >
                 {searchAgainButton}
               </HoverTooltip>
@@ -5174,9 +5194,14 @@ export function MatchaPanel({
                       <DetailPanel
                         candidate={detailCandidate}
                         rankText={
-                          !detailRow
-                            ? "not in the list shown"
-                            : `rank ${detailRow.rank} of ${rankedRows.length} ${rankNoun}`
+                          detailRankText(
+                            detailRow ? listRows.indexOf(detailRow) + 1 : null,
+                            listRows.length,
+                            detailRow?.rank ?? null,
+                            rankedRows.length,
+                            rankNoun,
+                            sort !== "name",
+                          )
                         }
                         concepts={concepts}
                         topScore={topScore}
@@ -6155,12 +6180,19 @@ function CoverageStrip({ coverage, inline = false }: { coverage: ConceptCoverage
 export function EvidenceCountsLine({
   candidate,
   concepts,
+  labelled = false,
 }: {
   candidate: MatchaCandidate;
   concepts: readonly MatchaConcept[];
+  /** The detail panel: "Matching: 10 grants · 68 publications". */
+  labelled?: boolean;
 }) {
-  const label = evidenceCountsLabel(candidate);
-  if (!label) return null;
+  const raw = evidenceCountsLabel(candidate);
+  if (!raw) return null;
+  const label =
+    labelled && candidate.evidenceCounts && !/^Keyword/.test(raw)
+      ? `Matching: ${raw.replace(/\bpub(s?)\b/, "publication$1")}`
+      : raw;
   const counted = Object.values(candidate.evidenceCounts ?? {}).some((n) => (n ?? 0) > 0);
   // Numbers only; what they count is the hover. Native `title`: this sits inside the row's one
   // button, and opening the row shows the same concepts anyway.
@@ -7428,7 +7460,7 @@ function BriefSectionHeader({
           Revert
         </Button>
       ) : null}
-      {canEdit && !editing ? (
+      {canEdit && !editing && !revised ? (
         <Button
           type="button"
           variant="ghost"
@@ -7463,8 +7495,9 @@ function BriefEditor({
   saving: boolean;
   error: boolean;
   onChange: (v: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
+  /** Absent together: one of several editors under the card's single Save. */
+  onSave?: () => void;
+  onCancel?: () => void;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -7480,16 +7513,61 @@ function BriefEditor({
       {error ? (
         <div className="text-destructive text-xs">Couldn&apos;t save. Please try again.</div>
       ) : null}
-      <div className="flex gap-1.5">
-        <Button type="button" variant="apollo" size="xs" disabled={saving} onClick={onSave}>
-          Save
-        </Button>
-        <Button type="button" variant="ghost" size="xs" disabled={saving} onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+      {onSave && onCancel ? (
+        <div className="flex gap-1.5">
+          <Button type="button" variant="apollo" size="xs" disabled={saving} onClick={onSave}>
+            Save
+          </Button>
+          <Button type="button" variant="ghost" size="xs" disabled={saving} onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** The revised card's line under a discussion topic: "Based on 1 grant (R37, through 2028) and
+ *  2 publications, 2021, 2023". Each grant and each year links to its record; no titles. */
+function TopicBasis({ sources }: { sources: readonly BriefSource[] }) {
+  if (sources.length === 0) return <>{UNSOURCED_LABEL}</>;
+  const link = (s: BriefSource, text: string, key: number) => {
+    const url = briefSourceUrl(s);
+    return url ? (
+      <a key={key} href={url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
+        {text}
+      </a>
+    ) : (
+      <span key={key}>{text}</span>
+    );
+  };
+  const between = (nodes: React.ReactNode[], sep: string) =>
+    nodes.flatMap((n, i) => (i > 0 ? [sep, n] : [n]));
+  const grants = sources.flatMap((s) => (s.kind === "grant" ? [s] : []));
+  const pubs = sources.flatMap((s) => (s.kind === "pub" ? [s] : []));
+  const parts: React.ReactNode[] = [];
+  if (grants.length > 0) {
+    parts.push(
+      <span key="g">
+        {grants.length} {grants.length === 1 ? "grant" : "grants"} (
+        {between(grants.map((s, i) => link(s, `${s.mechanism ?? s.funder}, through ${s.endYear}`, i)), "; ")})
+      </span>,
+    );
+  }
+  if (pubs.length > 0) {
+    const dated = pubs.filter((s) => s.year != null);
+    parts.push(
+      <span key="p">
+        {pubs.length} {pubs.length === 1 ? "publication" : "publications"}
+        {dated.length > 0 ? ", " : ""}
+        {between(
+          dated.map((s, i) => link(s, String(s.year), i)),
+          ", ",
+        )}
+      </span>,
+    );
+  }
+  return <>Based on {between(parts, " and ")}</>;
 }
 
 function BriefRecordsBlock({
@@ -7745,7 +7823,11 @@ export function BriefPanel({
   const purposeCfg = useContext(PurposeContext);
   const revised = useContext(RevisedListContext);
   const { state, records, canEdit, onDraft, onPatch } = brief;
-  const [editing, setEditing] = useState<null | "why" | "angle" | "topics">(null);
+  const [editing, setEditing] = useState<null | "why" | "angle" | "topics" | "all">(null);
+  // The revised card's one Edit opens every section at once (`editing === "all"`).
+  const emptyAll = { why: "", angle: "", role: "", topics: "" };
+  const [all, setAll] = useState(emptyAll);
+  const [allOpened, setAllOpened] = useState(emptyAll);
   const [draft, setDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
   // What the open editor started from, so an untouched editor does not count as unsaved.
@@ -7753,8 +7835,28 @@ export function BriefPanel({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const dirty =
-    editing !== null &&
-    (draft !== opened.draft || (editing === "angle" && roleDraft !== opened.role));
+    editing === "all"
+      ? (Object.keys(all) as (keyof typeof all)[]).some((k) => all[k] !== allOpened[k])
+      : editing !== null &&
+        (draft !== opened.draft || (editing === "angle" && roleDraft !== opened.role));
+
+  /** Saves only the sections whose text changed, so an untouched one is not marked edited. */
+  function saveAll() {
+    const patch: BriefPatch = {};
+    if (all.why !== allOpened.why) patch.why = all.why.trim() ? all.why : null;
+    if (all.angle !== allOpened.angle || all.role !== allOpened.role) {
+      patch.angle = all.angle.trim() ? all.angle : null;
+      patch.angleRole = all.role.trim();
+    }
+    if (all.topics !== allOpened.topics) {
+      patch.topics = all.topics
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+    }
+    if (Object.keys(patch).length === 0) setEditing(null);
+    else void save(patch);
+  }
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -7839,6 +7941,29 @@ export function BriefPanel({
             </>
           )}
           <span className="flex-1" />
+          {canEdit && revised && editing === null ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label={`Edit brief for ${name}`}
+              onClick={() => {
+                const start = {
+                  why,
+                  // The "no laboratory angle" sentence is an empty state, not text to edit.
+                  angle: hasAngle(angle) ? angle : "",
+                  role,
+                  topics: topics.map((t) => t.text).join("\n"),
+                };
+                setAll(start);
+                setAllOpened(start);
+                setSaveError(false);
+                setEditing("all");
+              }}
+            >
+              Edit
+            </Button>
+          ) : null}
           {canEdit ? (
             <Button
               type="button"
@@ -7867,7 +7992,16 @@ export function BriefPanel({
             }}
             onRevert={() => void save({ why: null })}
           />
-          {editing === "why" ? (
+          {editing === "all" ? (
+            <BriefEditor
+              value={all.why}
+              rows={4}
+              label={`${purposeCfg.whyLabel} for ${name}`}
+              saving={saving}
+              error={false}
+              onChange={(v) => setAll((a) => ({ ...a, why: v }))}
+            />
+          ) : editing === "why" ? (
             <BriefEditor
               value={draft}
               rows={4}
@@ -7901,7 +8035,26 @@ export function BriefPanel({
             }}
             onRevert={() => void save({ angle: null, angleRole: null })}
           />
-          {editing === "angle" ? (
+          {editing === "all" ? (
+            <div className="flex flex-col gap-1.5">
+              <Input
+                value={all.role}
+                maxLength={MAX_ANGLE_ROLE_CHARS}
+                aria-label={`Partnership role for ${name}`}
+                placeholder="Role, e.g. Disease-model validation partner"
+                onChange={(e) => setAll((a) => ({ ...a, role: e.target.value }))}
+                className="bg-apollo-surface h-8 text-[14px] font-semibold"
+              />
+              <BriefEditor
+                value={all.angle}
+                rows={3}
+                label={`Partnership angle for ${name}`}
+                saving={saving}
+                error={false}
+                onChange={(v) => setAll((a) => ({ ...a, angle: v }))}
+              />
+            </div>
+          ) : editing === "angle" ? (
             <div className="flex flex-col gap-1.5">
               <Input
                 value={roleDraft}
@@ -7970,7 +8123,17 @@ export function BriefPanel({
             }}
             onRevert={() => void save({ topics: null })}
           />
-          {editing === "topics" ? (
+          {editing === "all" ? (
+            <BriefEditor
+              value={all.topics}
+              rows={3}
+              label={`Discussion topics for ${name}`}
+              hint="One topic per line. A line you change loses its source."
+              saving={saving}
+              error={false}
+              onChange={(v) => setAll((a) => ({ ...a, topics: v }))}
+            />
+          ) : editing === "topics" ? (
             <BriefEditor
               value={draft}
               rows={3}
@@ -7991,7 +8154,16 @@ export function BriefPanel({
             />
           ) : (
             <ul className="flex list-disc flex-col gap-[3px] pl-[18px] text-[14px]">
-              {topics.map((t, i) => (
+              {topics.map((t, i) =>
+                revised ? (
+                  // The topic on its own line, what it rests on beneath it.
+                  <li key={`${i}:${t.text}`}>
+                    {t.text}
+                    <span data-slot="matcha-topic-basis" className="text-muted-foreground block text-xs">
+                      <TopicBasis sources={t.sources} />
+                    </span>
+                  </li>
+                ) : (
                 <li key={`${i}:${t.text}`}>
                   {t.text}{" "}
                   <span className="text-muted-foreground text-xs">
@@ -8021,10 +8193,33 @@ export function BriefPanel({
                       : UNSOURCED_LABEL}
                   </span>
                 </li>
-              ))}
+                ),
+              )}
             </ul>
           )}
         </div>
+
+        {editing === "all" ? (
+          <div className="flex flex-col gap-1.5">
+            {saveError ? (
+              <div className="text-destructive text-xs">Couldn&apos;t save. Please try again.</div>
+            ) : null}
+            <div className="flex gap-1.5">
+              <Button type="button" variant="apollo" size="xs" disabled={saving} onClick={saveAll}>
+                Save
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={saving}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Revised card: the records sit after the evidence, not inside the write-up. */}
         {revised ? null : (
