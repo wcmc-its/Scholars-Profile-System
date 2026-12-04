@@ -23,11 +23,21 @@ export const TIP_DOT =
 
 export function ClickTip({
   text,
+  body,
+  card = false,
+  side = "top",
+  sideOffset,
   label,
   className,
   children,
 }: {
   text: string;
+  /** Richer content in place of `text` on screen; `text` stays the trigger's description. */
+  body?: React.ReactNode;
+  /** A light card (surface, border, shadow) in place of the dark tip, for longer content. */
+  card?: boolean;
+  side?: "top" | "right" | "bottom" | "left";
+  sideOffset?: number;
   /** Accessible name, for a trigger with no words of its own (an icon, a glyph). */
   label?: string;
   className?: string;
@@ -61,16 +71,29 @@ export function ClickTip({
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
-          side="top"
-          sideOffset={6}
+          side={side}
+          sideOffset={sideOffset ?? (card ? 10 : 6)}
           collisionPadding={8}
           // Focus stays on the trigger both ways; handing it back on close would reopen the tip.
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          className="pointer-events-none z-50 w-max max-w-[320px] rounded bg-zinc-900 px-2.5 py-1 text-[11px] leading-snug font-medium whitespace-normal text-white shadow outline-none"
+          className={
+            card
+              ? "border-apollo-border-strong bg-apollo-surface text-foreground pointer-events-none z-50 w-[340px] max-w-[calc(100vw-16px)] rounded-[10px] border px-3.5 py-3 text-[13px] leading-normal whitespace-normal shadow-[0_8px_24px_rgba(42,36,33,0.16)] outline-none"
+              : "pointer-events-none z-50 w-max max-w-[320px] rounded bg-zinc-900 px-2.5 py-1 text-[11px] leading-snug font-medium whitespace-normal text-white shadow outline-none"
+          }
         >
-          <span id={id}>{text}</span>
-          <PopoverPrimitive.Arrow className="fill-zinc-900" />
+          {body ? (
+            <>
+              <span id={id} className="sr-only">
+                {text}
+              </span>
+              {body}
+            </>
+          ) : (
+            <span id={id}>{text}</span>
+          )}
+          {card ? null : <PopoverPrimitive.Arrow className="fill-zinc-900" />}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

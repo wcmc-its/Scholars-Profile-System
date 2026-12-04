@@ -4395,6 +4395,7 @@ export function MatchaPanel({
               {revised ? (
                 <ResultsRail
                   concepts={concepts}
+                  askSegments={askSegments}
                   allSliders={allSliders}
                   onToggleAllSliders={() => setAllSliders((v) => !v)}
                   onCentralityChange={setCentrality}
@@ -6012,14 +6013,10 @@ export function ContactButton({ cwid }: { cwid: string }) {
           })
           .catch(() => setState("none"));
       }}
-      className={
-        revised
-          ? // An action, not a label: slate text, so it cannot read as another type badge.
-            "shrink-0 text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline disabled:opacity-50"
-          : "border-border text-foreground/80 shrink-0 rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-[var(--color-accent-slate)] disabled:opacity-50"
-      }
+      // Revised: the same "Email" button under every purpose, whichever route finds the address.
+      className="border-border text-foreground/80 shrink-0 rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-[var(--color-accent-slate)] disabled:opacity-50"
     >
-      {state === "loading" ? "Resolving…" : "Contact"}
+      {state === "loading" ? "Resolving…" : revised ? "Email" : "Contact"}
     </button>
   );
 }
@@ -6610,7 +6607,10 @@ export function EvidenceBlocks({
   concepts,
   runId,
   inView,
+  onShown,
 }: {
+  /** Told which papers and grants the blocks show, so the records below can leave them out. */
+  onShown?: (shown: { pmids: string[]; grantTitles: string[] }) => void;
   candidate: MatchaCandidate;
   concepts: readonly MatchaConcept[];
   /** #1696 — the current ranking run. See `claimedPmids` below: a card can OUTLIVE a run. */
@@ -6746,6 +6746,8 @@ export function EvidenceBlocks({
                   // label needs per-mark attribution — a separate highlight field on the contract.
                   // Re-decide at the staging flip, once the §1 gate reports a non-zero population.
                   artifactLead
+                  pmidLinks={revised}
+                  onShown={onShown}
                   autoResolve={inView && i <= resolvedCount}
                   onResolved={() => setResolvedCount((n) => Math.max(n, i + 1))}
                 />
@@ -7580,10 +7582,7 @@ function BriefRecordsBlock({
   records,
   dataSourceNames = [],
   pills = [],
-  bare = false,
 }: {
-  /** Inside `ScholarsRecords`, which draws the rule and the label itself. */
-  bare?: boolean;
   records: BriefRecords | undefined;
   /** The brief's `dataSources`: when non-empty, the methods list splits into two groups. */
   dataSourceNames?: readonly string[];
@@ -7623,14 +7622,12 @@ function BriefRecordsBlock({
   return (
     <div
       data-slot="matcha-brief-records"
-      className={bare ? "flex flex-col gap-2" : "border-apollo-border-strong flex flex-col gap-2 border-t pt-2.5"}
+      className="border-apollo-border-strong flex flex-col gap-2 border-t pt-2.5"
     >
-      {bare ? null : (
-        <div className="text-muted-foreground flex items-center gap-1.5 text-[11.5px]">
-          <Lock className="size-2.5" aria-hidden />
-          From Scholars records, not generated
-        </div>
-      )}
+      <div className="text-muted-foreground flex items-center gap-1.5 text-[11.5px]">
+        <Lock className="size-2.5" aria-hidden />
+        From Scholars records, not generated
+      </div>
       <dl className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] max-[480px]:grid-cols-1 max-[480px]:gap-y-0.5">
         <dt className={capClass}>Funding</dt>
         <dd className="flex flex-col gap-0.5">
@@ -7656,7 +7653,7 @@ function BriefRecordsBlock({
               ))
             : none}
         </dd>
-        <dt className={capClass}>{bare ? "Technologies" : "Translation"}</dt>
+        <dt className={capClass}>Translation</dt>
         <dd className="flex flex-col gap-0.5">
           {translation.length > 0
             ? translation.map((t, i) => (
@@ -7707,111 +7704,6 @@ function BriefRecordsBlock({
         ) : null}
       </dl>
     </div>
-  );
-}
-
-/** How many methods show before the fold. */
-const METHODS_SHOWN = 8;
-
-/**
- * The revised card's records: one closed line naming each kind with its count, opening to the
- * same facts the brief panel used to carry. Methods come straight from the records with their
- * paper counts, most used first, the long tail behind one line.
- */
-export function ScholarsRecords({
-  records,
-  concepts,
-  profileSlug,
-}: {
-  /** The trial count links to the list it counts, on the profile. */
-  profileSlug: string;
-  records: BriefRecords;
-  concepts: readonly MatchaConcept[];
-}) {
-  // Methods that match the request come first, then the rest, most used first. Paper counts
-  // alone cannot order them: often every method appears in one paper.
-  const asked = concepts.flatMap((c) => [c.term, ...c.members]).map(normalizeMethodName);
-  const onRequest = (name: string) => {
-    const n = normalizeMethodName(name);
-    return asked.some((a) => a.length > 2 && (n.includes(a) || a.includes(n)));
-  };
-  const methods = dedupeMethods(records.methods)
-    .map((m, i) => ({ m, i, hit: onRequest(m.name) }))
-    .sort((a, b) => Number(b.hit) - Number(a.hit) || a.i - b.i)
-    .map(({ m }) => m);
-  const appointments = new Set(records.secondaryAppointments.map((a) => a.organization)).size +
-    records.centers.length;
-  const kinds = [
-    ["Funding", records.funding.length],
-    ["Technologies", records.translation.length],
-    ["Appointments", appointments],
-    ["Methods and tools", methods.length],
-    ["Clinical trials", records.trialCount],
-  ] as const;
-  if (kinds.every(([, n]) => n === 0)) return null;
-  const rest = methods.slice(METHODS_SHOWN);
-  return (
-    <details data-slot="matcha-records" className="border-apollo-border mt-3 border-t pt-2.5">
-      <summary className="cursor-pointer text-[13px] select-none">
-        <span className="font-semibold">Other relevant activity</span>{" "}
-        <span className="text-muted-foreground">
-          {kinds
-            .filter(([, n]) => n > 0)
-            .map(([label, n]) => `${label} ${n}`)
-            .join(" · ")}
-        </span>
-      </summary>
-      <div className="mt-2 flex flex-col gap-2 text-[13px]">
-        <div className="text-muted-foreground flex items-center gap-1.5 text-[11.5px]">
-          <Lock className="size-2.5" aria-hidden />
-          Sourced from WCM. Not AI-drafted.
-        </div>
-        <BriefRecordsBlock records={{ ...records, methods: [], trialCount: 0 }} bare />
-        {methods.length > 0 ? (
-          // ponytail: counts are papers only; grants and trials per method are not in the
-          // records yet. Add them here when the brief records carry them.
-          <div data-slot="matcha-records-methods" className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
-            <div className={`${BRIEF_CAP} col-span-full`}>Methods and tools</div>
-            {methods.slice(0, METHODS_SHOWN).map((m) => (
-              <div key={m.name}>{methodLabel(m)}</div>
-            ))}
-            {rest.length > 0 ? (
-              <details className="col-span-full">
-                <summary className="text-apollo-slate cursor-pointer">
-                  Show {rest.length} more
-                </summary>
-                <div className="mt-0.5 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
-                  {rest.map((m) => (
-                    <div key={m.name}>{methodLabel(m)}</div>
-                  ))}
-                </div>
-              </details>
-            ) : null}
-          </div>
-        ) : null}
-        {records.trialCount > 0 ? (
-          // Same label column as Funding and Appointments above. "Trials", not "Clinical trials":
-          // the label does not wrap and the longer one overruns its 92px column.
-          <dl
-            data-slot="matcha-records-trials"
-            className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 max-[480px]:grid-cols-1"
-          >
-            <dt className={`${BRIEF_CAP} pt-0.5`}>Trials</dt>
-            <dd>
-              <a
-                href={`${profilePath(encodeURIComponent(profileSlug))}#clinical-research`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-apollo-slate underline underline-offset-4"
-              >
-                {records.trialCount}
-              </a>{" "}
-              clinical {records.trialCount === 1 ? "trial" : "trials"}
-            </dd>
-          </dl>
-        ) : null}
-      </div>
-    </details>
   );
 }
 
