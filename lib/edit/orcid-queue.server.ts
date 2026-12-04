@@ -58,6 +58,7 @@ import {
   type OrcidBylineContests,
   type OrcidBylineDetail,
   type OrcidEvidenceDetail,
+  type OrcidTitleDetail,
   type OrcidOnFile,
   type OrcidOnFileHow,
   ORCID_DISMISS_REASONS,
@@ -998,6 +999,28 @@ function asDetail(v: unknown): OrcidEvidenceDetail | null {
     sources: Array.isArray(d.sources) ? d.sources : [],
     worksDropped: typeof d.worksDropped === "number" ? d.worksDropped : 0,
     ...(asWorkStatus(d.workStatus) ? { workStatus: asWorkStatus(d.workStatus)! } : {}),
+    ...(typeof d.nameOnly === "boolean" ? { nameOnly: d.nameOnly } : {}),
+    ...(typeof d.rpmRejected === "number" && Number.isFinite(d.rpmRejected) && d.rpmRejected >= 0
+      ? { rpmRejected: d.rpmRejected }
+      : {}),
+    ...(asTitles(d.titles) ? { titles: asTitles(d.titles)! } : {}),
+  };
+}
+
+/** `evidence_detail.titles`, or null on an earlier run's row. */
+function asTitles(v: unknown): OrcidTitleDetail | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const t = v as { orcid?: Record<string, unknown>; ours?: Record<string, unknown>; result?: unknown };
+  if (!t.orcid || typeof t.orcid !== "object" || !t.ours || typeof t.ours !== "object") return null;
+  const str = (x: unknown) => (typeof x === "string" && x.trim() ? x : null);
+  return {
+    orcid: {
+      title: str(t.orcid.title),
+      department: str(t.orcid.department),
+      organization: str(t.orcid.organization),
+    },
+    ours: { title: str(t.ours.title), department: str(t.ours.department) },
+    result: t.result === "title_dept" || t.result === "title" ? t.result : null,
   };
 }
 

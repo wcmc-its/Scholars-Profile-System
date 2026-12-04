@@ -265,3 +265,38 @@ Everything `orcid-queue.tsx` exported before is still exported from it (`OrcidQu
 - **Cost**: the evidence read each decision already made now selects the scored columns and `evidence_detail`, plus one `orcid_candidate` read by primary-key prefix. A 100-pair bulk confirm adds 100 small reads; the dry run adds none.
 - **Not changed**: no migration and no new audit action (`after_values` is JSON, and `computeRowHash` hashes whatever it holds). `band` stays where it was. Undo, self-service `orcid_set` and the email auto-confirm rows carry no snapshot. Rows written before this change have none.
 - **Readers**: nothing displays the key. The activity feed and the profile history show only the keys named in `fields_changed` (`orcid`); the two ORCID backfill scripts read `orcid`, `dismissed`, `with_confirm_of` and `none_of_these`.
+
+## Scoring from feedback (2026-12-03)
+
+Three rules in `etl/orcid-evidence`, drawn from the decisions made in the queue so far. Each has its own flag, read as exactly "on", wired in `cdk/lib/etl-stack.ts` and off in both envs. With a flag off the run still writes the facts to `evidence_detail`, the card shows them, and the run logs the band moves the rule would make (`nameOnlyCapShift`, `rpmRejectedShift`, `titleSignalShift`), as the history and byline terms did before their switch. None of the rules raises a band. Bulk confirm and the server floor are unchanged.
+
+### Rules
+
+- **Name-only cap** (`ORCID_NAME_ONLY_CAP`): a pair whose only candidate source is `orcid_name`, with fewer than 3 shared papers, no uncontested byline paper and no verified email, is Weak. The byline count is the one `bandOf` already reads, so it is 0 while `ORCID_BYLINE_BAND` is off.
+- **ReCiter-rejected contest** (`ORCID_RPM_REJECTED_CONTESTS`): when the pair's `rpm_inferred` row in `orcid_candidate` has `articles_rejected` above 0, the iD is contested. It cannot be Strong or Shared papers only and falls through to the Moderate and Weak rules, the same idea as a rejected byline paper. It gets no Ithaca-source lift to Strong either. A verified email still wins. A rejection recorded against a deprecated iD carries to the primary iD the pair moves to.
+- **Title signal** (`ORCID_TITLE_SIGNAL`): the run now keeps `role-title` and `department-name` from each employment and education entry on the affiliation. For employment entries that pass the inst_match test (the name says Cornell, or the entry carries the WCM ROR id) it compares them with `scholar.primary_title` and `scholar.primary_department`, the title and department the card shows. Result: `title_dept` (title and department equal ours on one entry), `title` (the title alone), or null. Its only effect on the band: with the flag on and the names agreeing, `title_dept` exempts a pair from the name-only cap. `title` alone exempts nothing, and nothing is promoted.
+
+### Title comparison
+
+`etl/orcid-evidence/title-match.ts`. Both sides are normalized (accents folded, lowercased, "&" read as "and", punctuation to spaces, whitespace collapsed) and compared for exact equality. Nothing fuzzy: "Professor" is not "Professor of Medicine", and "Department of Medicine" is not "Medicine". Two empty values never match. A department match without a title match is nothing.
+
+### evidence_detail
+
+Three new keys, all optional in `OrcidEvidenceDetail` because rows from earlier runs lack them:
+
+- `nameOnly`: the pair's only source is `orcid_name`.
+- `rpmRejected`: the `rpm_inferred` row's `articles_rejected`, 0 when there is none.
+- `titles`: `{ orcid: { title, department, organization }, ours: { title, department }, result }` for the best Cornell employment entry (a `title_dept` entry, else a `title` one, else the first with a title). Absent when no such entry carries a title or department. `result` is the comparison alone; the names-agree condition is applied where the band is computed.
+
+### Queue page
+
+In the opened candidate's Name and Signals card (`components/edit/orcid-queue/candidate-row.tsx`):
+
+- A "Title on ORCID" signal, shown only when the compared entry has a title: the verdict ("Title and department match", "Title matches", "No match"), then the ORCID title and department and ours on two lines. When the titles match but the names differ it adds "Not counted: the names differ."
+- "Found by name search only", in amber, when `nameOnly` and the band is Weak or Moderate.
+- "ReCiter rejected N papers that carry this iD for this person", in amber, when `rpmRejected` is above 0. N links to the scholar's Publication Manager page when its URL is configured.
+
+### Deviations (deliberate)
+
+- The title signal's logged moves are computed with the name-only cap on for both sides, since without the cap the signal moves nothing.
+- `historyBandShift`, `bylineBandShift` and `bylineCrossrefShift` take the new flags, so their logged moves stay exact once a new rule is on.

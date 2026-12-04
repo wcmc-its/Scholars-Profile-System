@@ -48,6 +48,22 @@
  *                        `inst_match` alone, and the run logs how many rows the
  *                        history term would move (spec Phasing step 2: persist
  *                        history_match, compare band counts, then switch).
+ *   - feedback rules   — three rules from the decisions made in the queue so
+ *                        far (spec, "Scoring from feedback"), each behind its
+ *                        own flag, exactly "on". Off: the facts are still
+ *                        written to `evidence_detail` (`nameOnly`,
+ *                        `rpmRejected`, `titles`) and the run logs the band
+ *                        moves the rule would make. None of them raises a band.
+ *                        `ORCID_NAME_ONLY_CAP`: a pair found by the ORCID name
+ *                        search alone, with fewer than 3 shared papers, no
+ *                        uncontested byline paper and no verified email, is
+ *                        Weak. `ORCID_RPM_REJECTED_CONTESTS`: a pair whose
+ *                        `rpm_inferred` candidate row has a rejected paper is
+ *                        never Strong or Shared papers only.
+ *                        `ORCID_TITLE_SIGNAL`: a Cornell employment entry whose
+ *                        title AND department equal ours (`title-match.ts`),
+ *                        on a record whose name agrees, exempts the pair from
+ *                        the name-only cap; that is its only effect.
  *
  * Works (v2 item 3): every record's works go through `filterPublicationWorks`
  * (`work-filter.ts`) first — figures, data sets, posters and the like are
@@ -91,7 +107,8 @@
  * Aurora, reciterdb, plus the Identity table Scan on the shared task role).
  * Env: `ORCID_CLIENT_ID` / `ORCID_CLIENT_SECRET` (optional, anonymous otherwise),
  * `ORCID_EMAIL_AUTOCONFIRM`, `ORCID_HISTORY_BAND`, `ORCID_BYLINE_BAND`,
- * `ORCID_BYLINE_CROSSREF`, `SCHOLARS_IDENTITY_TABLE` + AWS region (the Identity
+ * `ORCID_BYLINE_CROSSREF`, `ORCID_NAME_ONLY_CAP`, `ORCID_RPM_REJECTED_CONTESTS`,
+ * `ORCID_TITLE_SIGNAL`, `SCHOLARS_IDENTITY_TABLE` + AWS region (the Identity
  * Scan, as etl/identity; a failed Scan logs and the run goes on without that
  * source — a missing source can only lower a band, never raise one),
  * `NCBI_API_KEY` (optional, raises the NCBI rate limit), `SCHOLARS_RECITERDB_*`
@@ -126,6 +143,7 @@ import {
 import {
   bylineBandPapers,
   isAuthorshipBylineOnly,
+  isNameOnly,
   type OrcidBylineDetail,
   type OrcidEvidenceDetail,
   type OrcidInstitutionPair,
@@ -153,6 +171,7 @@ import {
   type OrcidAffiliation,
 } from "./institution-match";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
+import { titleDetailOf } from "./title-match";
 import { filterPublicationWorks } from "./work-filter";
 
 const BATCH = 500;
@@ -200,20 +219,32 @@ export type BandInput = {
   /** Accepted papers that print the iD on the scholar's byline (`bylineBandPapers`:
    *  0 when contested). Absent = 0. */
   byline?: number;
+  /** The name-only cap is in force for the pair: its only candidate source is
+   *  the ORCID name search, and no title-and-department match exempts it
+   *  (`feedbackTerms`). Absent = false. */
+  nameOnly?: boolean;
+  /** ReCiter rejected a paper that carries the iD for this person
+   *  (`feedbackTerms`). Absent = false. */
+  rpmContested?: boolean;
 };
 
 /** The queue band, first match wins. The institutional condition is
  *  `instMatch OR historyMatch` (v2, decided 2026-10-25), in Strong and in
  *  Moderate's two-of-three alike. Byline papers need the name to agree and no
- *  competitor: two or more are Strong on their own, one is Moderate. Pure. */
+ *  competitor: two or more are Strong on their own, one is Moderate. A
+ *  name-only pair (`nameOnly`) with fewer than `MIN_SHARED` shared papers, no
+ *  byline paper and no verified email is Weak. A pair ReCiter contests
+ *  (`rpmContested`) is never Strong or Shared papers only. Pure. */
 export function bandOf(e: BandInput): Band {
   const papers = e.shared >= MIN_SHARED;
   const inst = e.instMatch || e.historyMatch === true;
   if (e.emailVerified && !e.competitor) return "email_verified";
+  if (e.nameOnly === true && !e.emailVerified && !papers && (e.byline ?? 0) === 0) return "weak";
+  const clean = e.rpmContested !== true;
   const byline = !e.competitor && e.nameAgrees ? (e.byline ?? 0) : 0;
-  if (inst && papers && !e.competitor && e.nameAgrees) return "strong";
-  if (byline >= MIN_BYLINE_STRONG) return "strong";
-  if (papers && !e.competitor && e.nameAgrees) return "shared_only";
+  if (clean && inst && papers && !e.competitor && e.nameAgrees) return "strong";
+  if (clean && byline >= MIN_BYLINE_STRONG) return "strong";
+  if (clean && papers && !e.competitor && e.nameAgrees) return "shared_only";
   if ([inst, papers, !e.competitor].filter(Boolean).length >= 2) return "moderate";
   return byline >= 1 ? "moderate" : "weak";
 }
@@ -308,6 +339,8 @@ export function recordFacts(orcid: string, rec: RecordResponse): RecordFacts {
             kind,
             start: yearOf(s["start-date"]),
             end: yearOf(s["end-date"]),
+            title: s["role-title"]?.trim() || null,
+            department: s["department-name"]?.trim() || null,
           });
         }
       }
@@ -765,7 +798,69 @@ export type EvidenceRow = {
   recordModifiedAt: Date | null;
 };
 
-type EvidenceScholar = NamedScholar & { email: string | null };
+type EvidenceScholar = NamedScholar & {
+  email: string | null;
+  /** `scholar.primary_title` / `primary_department`, what the queue card shows.
+   *  Absent = not known: no title match. */
+  primaryTitle?: string | null;
+  primaryDepartment?: string | null;
+};
+
+/** Which optional band terms are switched on. Absent = off. */
+export type BandFlags = {
+  /** `ORCID_HISTORY_BAND` */
+  historyBand?: boolean;
+  /** `ORCID_BYLINE_BAND` */
+  bylineBand?: boolean;
+  /** `ORCID_NAME_ONLY_CAP` */
+  nameOnlyCap?: boolean;
+  /** `ORCID_RPM_REJECTED_CONTESTS` */
+  rpmRejectedContests?: boolean;
+  /** `ORCID_TITLE_SIGNAL` */
+  titleSignal?: boolean;
+};
+
+type BandRow = Pick<
+  EvidenceRow,
+  | "emailVerified"
+  | "instMatch"
+  | "historyMatch"
+  | "shared"
+  | "competitor"
+  | "nameAgrees"
+  | "evidenceDetail"
+>;
+
+/** The feedback rules' inputs to `bandOf`, from the facts the row stores and the
+ *  flags. The title signal counts only when the names agree, and only to exempt
+ *  a pair from the name-only cap. Pure. */
+export function feedbackTerms(
+  r: Pick<BandRow, "nameAgrees" | "evidenceDetail">,
+  flags: BandFlags,
+): Required<Pick<BandInput, "nameOnly" | "rpmContested">> {
+  const d = r.evidenceDetail;
+  const exempt = flags.titleSignal === true && r.nameAgrees && d.titles?.result === "title_dept";
+  return {
+    nameOnly: flags.nameOnlyCap === true && d.nameOnly === true && !exempt,
+    rpmContested: flags.rpmRejectedContests === true && (d.rpmRejected ?? 0) > 0,
+  };
+}
+
+/** A row's band under the given flags. `bylinePapers` overrides the row's own
+ *  count (and the byline flag), for the shift helpers. A pair ReCiter contests
+ *  gets no Ithaca-source lift either. Pure. */
+export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Band {
+  const terms = feedbackTerms(r, flags);
+  const band = bandOf({
+    ...r,
+    historyMatch: flags.historyBand === true && r.historyMatch,
+    byline:
+      bylinePapers ??
+      (flags.bylineBand === true ? bylineBandPapers(r.evidenceDetail.byline) : 0),
+    ...terms,
+  });
+  return terms.rpmContested ? band : affiliationManagerBand(band, r, r.evidenceDetail.sources);
+}
 
 /** Every evidence row for a population, from the fetched facts and the scholars'
  *  work indexes. `pairs` is every non-dismissed (cwid, orcid) of an active scholar
@@ -809,6 +904,14 @@ export function assembleEvidence(args: {
   /** Let Crossref's rows count and contest like PubMed's (`ORCID_BYLINE_CROSSREF`).
    *  Absent = false: its papers are listed, the rest is PubMed's alone. */
   bylineCrossref?: boolean;
+  /** `cwid|orcid` → the pair's `rpm_inferred` candidate row's `articles_rejected`
+   *  (pairs with none may be left out). Absent = not read: 0 everywhere. */
+  rpmRejected?: ReadonlyMap<string, number>;
+  /** The three feedback rules (`ORCID_NAME_ONLY_CAP`, `ORCID_RPM_REJECTED_CONTESTS`,
+   *  `ORCID_TITLE_SIGNAL`). Absent = false: the facts are stored, the band ignores them. */
+  nameOnlyCap?: boolean;
+  rpmRejectedContests?: boolean;
+  titleSignal?: boolean;
 }): EvidenceRow[] {
   const key = (cwid: string, orcid: string) => `${cwid}|${orcid}`;
   // A coauthor's iD gets no row and is no rule-2 competitor. On-file iDs stay, and
@@ -939,53 +1042,57 @@ export function assembleEvidence(args: {
         .slice(0, SHARED_DETAIL_CAP)
         .map((x) => ({ ...barePaper(x.pmid), sources: x.sources })),
     };
+    const sources = [...(args.sources?.get(key(p.cwid, p.orcid)) ?? [])].sort();
+    // The title signal reads Cornell employment entries only (the inst_match test).
+    const titles = titleDetailOf(
+      f.orgs.filter(
+        (o) => o.kind === "employment" && instMatchFacts({ emails: [], orgs: [o] }).pairs.length > 0,
+      ),
+      { title: s.primaryTitle ?? null, department: s.primaryDepartment ?? null },
+    );
+    const evidenceDetail: OrcidEvidenceDetail = {
+      names: {
+        orcid: {
+          credit: f.credit ?? null,
+          given: f.given,
+          family: f.family,
+          other: f.otherNames ?? [],
+        },
+        givenAgrees,
+        surnameRule: rule,
+      },
+      institutions: [...inst.pairs, ...history],
+      institutionEmail: inst.email,
+      email,
+      shared: sharedPmids.slice(0, SHARED_DETAIL_CAP).map(barePaper),
+      ...(byline ? { byline } : {}),
+      competitors: comp.detail,
+      sources,
+      worksDropped: f.worksDropped ?? 0,
+      workStatus: {
+        counts: nw.counts,
+        unknown: nw.unknown,
+        reciterRead: args.reciter !== undefined,
+        acceptedInReciter,
+        resolvedByDoi: f.works.filter((w) => w.resolvedBy === "doi").length,
+        resolvedByTitle: f.works.filter((w) => w.resolvedBy === "title").length,
+        pubmedUnknown: f.works.filter((w) => w.pubmedUnknown).length,
+      },
+      nameOnly: isNameOnly(sources),
+      rpmRejected: args.rpmRejected?.get(key(p.cwid, p.orcid)) ?? 0,
+      ...(titles ? { titles } : {}),
+    };
     rows.push({
       cwid: p.cwid,
       orcid: p.orcid,
-      band: affiliationManagerBand(
-        bandOf({
-          ...e,
-          historyMatch: args.historyBand === true && e.historyMatch,
-          byline: args.bylineBand === true ? bylineBandPapers(byline ?? undefined) : 0,
-        }),
-        e,
-        args.sources?.get(key(p.cwid, p.orcid)),
-      ),
+      band: rowBand({ ...e, evidenceDetail }, args),
       ...e,
       competitorCwids: comp.cwids,
       competitorOrcids: comp.orcids,
       worksTotal: nw.total,
       newWorks: nw.count,
       newWorksSample: nw.sample,
-      evidenceDetail: {
-        names: {
-          orcid: {
-            credit: f.credit ?? null,
-            given: f.given,
-            family: f.family,
-            other: f.otherNames ?? [],
-          },
-          givenAgrees,
-          surnameRule: rule,
-        },
-        institutions: [...inst.pairs, ...history],
-        institutionEmail: inst.email,
-        email,
-        shared: sharedPmids.slice(0, SHARED_DETAIL_CAP).map(barePaper),
-        ...(byline ? { byline } : {}),
-        competitors: comp.detail,
-        sources: [...(args.sources?.get(key(p.cwid, p.orcid)) ?? [])].sort(),
-        worksDropped: f.worksDropped ?? 0,
-        workStatus: {
-          counts: nw.counts,
-          unknown: nw.unknown,
-          reciterRead: args.reciter !== undefined,
-          acceptedInReciter,
-          resolvedByDoi: f.works.filter((w) => w.resolvedBy === "doi").length,
-          resolvedByTitle: f.works.filter((w) => w.resolvedBy === "title").length,
-          pubmedUnknown: f.works.filter((w) => w.pubmedUnknown).length,
-        },
-      },
+      evidenceDetail,
       recordModifiedAt: f.modifiedAt,
     });
   }
@@ -1154,12 +1261,14 @@ export function isHistoryBandEnabled(): boolean {
 export function historyBandShift(
   rows: readonly EvidenceRow[],
   bylineBand = false,
+  flags: BandFlags = {},
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const r of rows) {
     const byline = bylineBand ? bylineBandPapers(r.evidenceDetail.byline) : 0;
-    const off = bandOf({ ...r, historyMatch: false, byline });
-    const on = bandOf({ ...r, historyMatch: r.historyMatch, byline });
+    const terms = feedbackTerms(r, flags);
+    const off = bandOf({ ...r, historyMatch: false, byline, ...terms });
+    const on = bandOf({ ...r, historyMatch: r.historyMatch, byline, ...terms });
     if (off !== on) out[`${off}->${on}`] = (out[`${off}->${on}`] ?? 0) + 1;
   }
   return out;
@@ -1175,24 +1284,92 @@ export function isBylineCrossrefEnabled(): boolean {
   return process.env.ORCID_BYLINE_CROSSREF === "on";
 }
 
-/** The row's band with this many byline papers. Pure. */
-const bandWithByline = (r: EvidenceRow, historyBand: boolean, byline: number) =>
-  affiliationManagerBand(
-    bandOf({ ...r, historyMatch: historyBand && r.historyMatch, byline }),
-    r,
-    r.evidenceDetail.sources,
+/** `ORCID_NAME_ONLY_CAP`: exactly "on" caps a name-search-only pair at Weak. */
+export function isNameOnlyCapEnabled(): boolean {
+  return process.env.ORCID_NAME_ONLY_CAP === "on";
+}
+
+/** `ORCID_RPM_REJECTED_CONTESTS`: exactly "on" lets a ReCiter-rejected paper
+ *  contest the iD. */
+export function isRpmRejectedContestsEnabled(): boolean {
+  return process.env.ORCID_RPM_REJECTED_CONTESTS === "on";
+}
+
+/** `ORCID_TITLE_SIGNAL`: exactly "on" lets a title-and-department match exempt a
+ *  pair from the name-only cap. */
+export function isTitleSignalEnabled(): boolean {
+  return process.env.ORCID_TITLE_SIGNAL === "on";
+}
+
+const bandMoves = (rows: readonly EvidenceRow[], off: BandFlags, on: BandFlags) => {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const a = rowBand(r, off);
+    const b = rowBand(r, on);
+    if (a !== b) out[`${a}->${b}`] = (out[`${a}->${b}`] ?? 0) + 1;
+  }
+  return out;
+};
+
+/** Rows whose band the name-only cap would change, by band after → count, whatever
+ *  its flag; `flags` is every other term as the run has it. Pure. */
+export function nameOnlyCapShift(
+  rows: readonly EvidenceRow[],
+  flags: BandFlags = {},
+): Record<string, number> {
+  return bandMoves(rows, { ...flags, nameOnlyCap: false }, { ...flags, nameOnlyCap: true });
+}
+
+/** Rows whose band a ReCiter-rejected paper would change, as `nameOnlyCapShift`. Pure. */
+export function rpmRejectedShift(
+  rows: readonly EvidenceRow[],
+  flags: BandFlags = {},
+): Record<string, number> {
+  return bandMoves(
+    rows,
+    { ...flags, rpmRejectedContests: false },
+    { ...flags, rpmRejectedContests: true },
   );
+}
+
+/** Rows whose band the title signal would change. It only ever exempts a pair
+ *  from the name-only cap, so both sides are computed WITH the cap on: these are
+ *  the pairs the cap would hold at Weak and the title would release. Pure. */
+export function titleSignalShift(
+  rows: readonly EvidenceRow[],
+  flags: BandFlags = {},
+): Record<string, number> {
+  return bandMoves(
+    rows,
+    { ...flags, nameOnlyCap: true, titleSignal: false },
+    { ...flags, nameOnlyCap: true, titleSignal: true },
+  );
+}
+
+/** The row's band with this many byline papers. Pure. */
+const bandWithByline = (
+  r: EvidenceRow,
+  historyBand: boolean,
+  byline: number,
+  flags: BandFlags = {},
+) => rowBand(r, { ...flags, historyBand }, byline);
 
 /** Rows whose band the byline papers would change, by band after → count, whatever
  *  the flag. For the before/after comparison ahead of the switch. Pure. */
 export function bylineBandShift(
   rows: readonly EvidenceRow[],
   historyBand: boolean,
+  flags: BandFlags = {},
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const r of rows) {
-    const off = bandWithByline(r, historyBand, 0);
-    const on = bandWithByline(r, historyBand, bylineBandPapers(r.evidenceDetail.byline));
+    const off = bandWithByline(r, historyBand, 0, flags);
+    const on = bandWithByline(
+      r,
+      historyBand,
+      bylineBandPapers(r.evidenceDetail.byline),
+      flags,
+    );
     if (off !== on) out[`${off}->${on}`] = (out[`${off}->${on}`] ?? 0) + 1;
   }
   return out;
@@ -1207,13 +1384,14 @@ export function bylineCrossrefShift(
     bylinesWithCrossref: BylineIndex;
   },
   historyBand: boolean,
+  flags: BandFlags = {},
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const r of rows) {
     const bandIn = (index: BylineIndex) => {
       const f = bylineFactsOf(index, r.cwid, r.orcid, args.heldBy?.get(r.orcid));
       const papers = bylineBandPapers({ ...f, total: f.papers.length });
-      return bandWithByline(r, historyBand, papers);
+      return bandWithByline(r, historyBand, papers, flags);
     };
     const off = bandIn(args.bylines);
     const on = bandIn(args.bylinesWithCrossref);
@@ -1527,6 +1705,8 @@ async function main(): Promise<number> {
       status: true,
       deletedAt: true,
       campus: true,
+      primaryTitle: true,
+      primaryDepartment: true,
     },
   });
   // WCM: active scholars. Cornell Ithaca rows join the scored population with
@@ -1548,11 +1728,15 @@ async function main(): Promise<number> {
   const seen = new Set<string>();
   const pairs: Array<{ cwid: string; orcid: string }> = [];
   const sources = new Map<string, string[]>();
+  // `cwid|orcid` → papers carrying the iD that ReCiter rejected for the person.
+  const rpmRejected = new Map<string, number>();
   for (const c of await db.write.orcidCandidate.findMany({
-    select: { cwid: true, orcid: true, source: true },
+    select: { cwid: true, orcid: true, source: true, articlesRejected: true },
   })) {
     const k = `${c.cwid}|${c.orcid}`;
     if (dismissed.has(k) || !byCwid.has(c.cwid)) continue;
+    if (c.source === "rpm_inferred" && c.articlesRejected > 0)
+      rpmRejected.set(k, c.articlesRejected);
     if (!(sources.get(k) ?? []).includes(c.source))
       sources.set(k, [...(sources.get(k) ?? []), c.source]);
     if (seen.has(k)) continue;
@@ -1604,6 +1788,13 @@ async function main(): Promise<number> {
   if (deprecated.size > 0) {
     const sub = substituteDeprecated(pairs, deprecated, dismissed, sources);
     pairs.splice(0, pairs.length, ...sub.pairs);
+    // A rejection recorded against a merged iD contests the primary it moved to.
+    for (const [k, n] of [...rpmRejected]) {
+      const [cwid, orcid] = k.split("|") as [string, string];
+      const primary = deprecated.get(orcid);
+      if (primary)
+        rpmRejected.set(`${cwid}|${primary}`, Math.max(n, rpmRejected.get(`${cwid}|${primary}`) ?? 0));
+    }
     // Primaries this run has not fetched yet (they were not candidates themselves).
     await fetchAll([...new Set(pairs.map((p) => p.orcid))]);
     console.log(
@@ -1702,6 +1893,13 @@ async function main(): Promise<number> {
       : undefined;
   const heldBy = heldByOrcid(scholars, deprecated);
 
+  const flags: BandFlags = {
+    historyBand: isHistoryBandEnabled(),
+    bylineBand: isBylineBandEnabled(),
+    nameOnlyCap: isNameOnlyCapEnabled(),
+    rpmRejectedContests: isRpmRejectedContestsEnabled(),
+    titleSignal: isTitleSignalEnabled(),
+  };
   const scored = assembleEvidence({
     pairs,
     onFile,
@@ -1711,14 +1909,14 @@ async function main(): Promise<number> {
     active,
     history,
     sources,
-    historyBand: isHistoryBandEnabled(),
     titles,
     reciter: reciter ?? undefined,
     bylines,
     bylinesWithCrossref,
     heldBy,
-    bylineBand: isBylineBandEnabled(),
     bylineCrossref: isBylineCrossrefEnabled(),
+    rpmRejected,
+    ...flags,
   });
   const statusTotals: Record<string, number> = {};
   for (const r of scored) {
@@ -1760,16 +1958,27 @@ async function main(): Promise<number> {
     `${rows.length} evidence rows ${JSON.stringify(byBand)}; ${rows.filter((r) => r.historyMatch).length} with history_match (${rows.filter((r) => r.historyMatch && !r.instMatch).length} without inst_match); ${failed} record-fetch failures`,
   );
   console.log(
-    `history band term ${isHistoryBandEnabled() ? "ON" : "off (ORCID_HISTORY_BAND)"}; band moves it makes: ${JSON.stringify(historyBandShift(rows, isBylineBandEnabled()))}`,
+    `history band term ${isHistoryBandEnabled() ? "ON" : "off (ORCID_HISTORY_BAND)"}; band moves it makes: ${JSON.stringify(historyBandShift(rows, isBylineBandEnabled(), flags))}`,
   );
   const withByline = rows.filter((r) => (r.evidenceDetail.byline?.total ?? 0) > 0);
   console.log(
-    `byline papers: ${withByline.length} rows with at least one (${withByline.filter((r) => bylineBandPapers(r.evidenceDetail.byline) === 0).length} contested); byline band term ${isBylineBandEnabled() ? "ON" : "off (ORCID_BYLINE_BAND)"}; band moves it makes: ${JSON.stringify(bylineBandShift(rows, isHistoryBandEnabled()))}`,
+    `byline papers: ${withByline.length} rows with at least one (${withByline.filter((r) => bylineBandPapers(r.evidenceDetail.byline) === 0).length} contested); byline band term ${isBylineBandEnabled() ? "ON" : "off (ORCID_BYLINE_BAND)"}; band moves it makes: ${JSON.stringify(bylineBandShift(rows, isHistoryBandEnabled(), flags))}`,
   );
   if (bylines && bylinesWithCrossref)
     console.log(
-      `Crossref bylines ${isBylineCrossrefEnabled() ? "ON" : "off (ORCID_BYLINE_CROSSREF)"}; band moves they make beyond PubMed's: ${JSON.stringify(bylineCrossrefShift(rows, { bylines, bylinesWithCrossref, heldBy }, isHistoryBandEnabled()))}`,
+      `Crossref bylines ${isBylineCrossrefEnabled() ? "ON" : "off (ORCID_BYLINE_CROSSREF)"}; band moves they make beyond PubMed's: ${JSON.stringify(bylineCrossrefShift(rows, { bylines, bylinesWithCrossref, heldBy }, isHistoryBandEnabled(), flags))}`,
     );
+  console.log(
+    `name-only cap ${flags.nameOnlyCap ? "ON" : "off (ORCID_NAME_ONLY_CAP)"}: ${rows.filter((r) => r.evidenceDetail.nameOnly).length} rows found by name search only; band moves it makes: ${JSON.stringify(nameOnlyCapShift(rows, flags))}`,
+  );
+  console.log(
+    `ReCiter-rejected contest ${flags.rpmRejectedContests ? "ON" : "off (ORCID_RPM_REJECTED_CONTESTS)"}: ${rows.filter((r) => (r.evidenceDetail.rpmRejected ?? 0) > 0).length} rows with a rejected paper; band moves it makes: ${JSON.stringify(rpmRejectedShift(rows, flags))}`,
+  );
+  const titled = (result: "title_dept" | "title") =>
+    rows.filter((r) => r.nameAgrees && r.evidenceDetail.titles?.result === result).length;
+  console.log(
+    `title signal ${flags.titleSignal ? "ON" : "off (ORCID_TITLE_SIGNAL)"}: ${rows.filter((r) => r.evidenceDetail.titles).length} rows with a title or department on a Cornell employment entry; names agree and title + department match ${titled("title_dept")}, title only ${titled("title")}; band moves it makes with the name-only cap on: ${JSON.stringify(titleSignalShift(rows, flags))}`,
+  );
   if (rows.length === 0) throw new Error("0 evidence rows — refusing to mirror an empty set");
 
   // `held` spans every live row, so an iD confirmed on a Cornell Ithaca row blocks a
