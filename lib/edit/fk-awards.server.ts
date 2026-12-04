@@ -1,6 +1,6 @@
 /**
  * Report 21 loader: every F or K grant row, the center's research memberships
- * and programs, the four mentor tables for the award holders, and the names
+ * (every non-invited member for a center without programs) and programs, the four mentor tables for the award holders, and the names
  * of everyone involved, handed to `computeFkAwards`. The caller has passed
  * the unit gate. Server-only (reads `@/lib/db`).
  */
@@ -11,11 +11,12 @@ import {
   type FkAwardsParams,
   type FkMentorLink,
 } from "@/lib/edit/fk-awards";
+import { INVITED_ROLE_KEY } from "@/lib/org-unit-roles";
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
 export async function loadFkAwards(centerCode: string, params: FkAwardsParams): Promise<FkAwards> {
-  const [grants, memberships, programs] = await Promise.all([
+  const [grants, allMemberships, programs] = await Promise.all([
     db.read.grant.findMany({
       where: { OR: [{ mechanism: { startsWith: "F" } }, { mechanism: { startsWith: "K" } }] },
       select: {
@@ -30,11 +31,28 @@ export async function loadFkAwards(centerCode: string, params: FkAwardsParams): 
       },
     }),
     db.read.centerMembership.findMany({
-      where: { centerCode, membershipType: "research" },
-      select: { cwid: true, programCode: true, startDate: true, endDate: true },
+      where: { centerCode },
+      select: {
+        cwid: true,
+        programCode: true,
+        startDate: true,
+        endDate: true,
+        membershipType: true,
+        membershipRoleKey: true,
+      },
     }),
     db.read.centerProgram.findMany({ where: { centerCode }, select: { code: true, label: true } }),
   ]);
+  // A center with programs (the Cancer Center) counts its research members.
+  // A program-less center (Parker, the Hub) types no rows, so every member but
+  // an invitee counts.
+  const memberships = allMemberships
+    .filter((m) =>
+      programs.length > 0
+        ? m.membershipType === "research"
+        : m.membershipRoleKey !== INVITED_ROLE_KEY,
+    )
+    .map(({ cwid, programCode, startDate, endDate }) => ({ cwid, programCode, startDate, endDate }));
   const holders = [...new Set(grants.map((g) => g.cwid))];
   const [phd, postdoc, aoc, frt] = await Promise.all([
     db.read.phdMentorRelationship.findMany({

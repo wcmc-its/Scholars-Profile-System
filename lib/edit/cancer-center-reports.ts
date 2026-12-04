@@ -604,10 +604,11 @@ export const REPORT_CATALOG_SIZE = REPORT_NUMBERS_BY_KIND.center.length;
 
 /** Center reports that need the Cancer Center's program taxonomy and its
  *  Cancer-Center-only data (1 membership optimizer, 2 NCI Table 2A, 17-20
- *  cancer relevance family + shared resources, 21 F and K awards). A center
- *  without `CenterProgram` rows gets the rest: 3 Publications, 4 Grants,
- *  5 Clinical trials, 6 NIH-funded pubs. */
-export const PROGRAM_TAXONOMY_REPORTS: readonly ReportNumber[] = [1, 2, 17, 18, 19, 20, 21];
+ *  cancer relevance family + shared resources). A center without
+ *  `CenterProgram` rows gets the rest: 3 Publications, 4 Grants,
+ *  5 Clinical trials, 6 NIH-funded pubs, 21 F and K awards (its loader reads
+ *  every member of a program-less center, `loadFkAwards`). */
+export const PROGRAM_TAXONOMY_REPORTS: readonly ReportNumber[] = [1, 2, 17, 18, 19, 20];
 
 /** The numbered reports one unit gets: its kind's list, minus the taxonomy
  *  reports for a center that has no program taxonomy. */

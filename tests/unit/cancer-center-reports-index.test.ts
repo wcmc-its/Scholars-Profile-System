@@ -98,7 +98,7 @@ describe("loadReportableUnitsForActor", () => {
   });
 
   it("reportNumbersForUnit: a program-less center gets only the general reports", () => {
-    expect(reportNumbersForUnit("center", false)).toEqual([3, 4, 5, 6]);
+    expect(reportNumbersForUnit("center", false)).toEqual([3, 4, 5, 6, 21]);
     expect(reportNumbersForUnit("center")).toEqual(REPORT_NUMBERS_BY_KIND.center);
     // hasPrograms only narrows centers.
     expect(reportNumbersForUnit("department", false)).toEqual(REPORT_NUMBERS_BY_KIND.department);
