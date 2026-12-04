@@ -105,6 +105,22 @@ describe("ProfilesFilters — auto-apply", () => {
     expect(lastUrl()).toContain("unit=inst%3AHSS");
   });
 
+  it("the Cornell college select shows only when colleges are offered, and navigates with ?college=", () => {
+    const { unmount } = renderFilters();
+    expect(screen.queryByLabelText("Cornell college")).toBeNull();
+    unmount();
+    renderFilters({
+      facets: { ...facets, colleges: [{ value: "CVM", label: "College of Veterinary Medicine", count: 615 }] },
+    });
+    const select = screen.getByLabelText("Cornell college") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Any",
+      "College of Veterinary Medicine (615)",
+    ]);
+    fireEvent.change(select, { target: { value: "CVM" } });
+    expect(lastUrl()).toContain("college=CVM");
+  });
+
   it("the ORCID iD select navigates with ?orcid=, and an arriving filter survives another change", () => {
     const { unmount } = renderFilters();
     const select = screen.getByLabelText("ORCID iD") as HTMLSelectElement;

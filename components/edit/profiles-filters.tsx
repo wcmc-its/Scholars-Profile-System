@@ -61,6 +61,8 @@ export type ProfilesFiltersProps = {
   visibleOnly?: boolean;
   /** No iD on file / an iD on file that is not confirmed (`?orcid=`). */
   orcid?: OrcidFilter;
+  /** Cornell college code (`?college=`). */
+  college?: string;
   /** Currently-applied ranks (`?rank=`). */
   ranks: RankFilter[];
 };
@@ -76,6 +78,8 @@ type FilterState = {
   /** `hidden` = only suppressed profiles, `visible` = none of them. */
   visibility: "all" | "hidden" | "visible";
   orcid: OrcidFilter | "all";
+  /** "" = any college. */
+  college: string;
 };
 
 function hrefFor(s: FilterState): string {
@@ -89,6 +93,7 @@ function hrefFor(s: FilterState): string {
   if (s.students) p.set("students", "1");
   if (s.visibility !== "all") p.set("visibility", s.visibility);
   if (s.orcid !== "all") p.set("orcid", s.orcid);
+  if (s.college) p.set("college", s.college);
   // No `page` → any filter change resets to the first page.
   const qs = p.toString();
   return qs ? `${BASE}?${qs}` : BASE;
@@ -105,6 +110,7 @@ export function ProfilesFilters({
   hiddenOnly,
   visibleOnly = false,
   orcid,
+  college,
   ranks,
 }: ProfilesFiltersProps) {
   const router = useRouter();
@@ -123,6 +129,7 @@ export function ProfilesFilters({
     hiddenOnly ? "hidden" : visibleOnly ? "visible" : "all",
   );
   const [orcidVal, setOrcidVal] = useState<FilterState["orcid"]>(orcid ?? "all");
+  const [collegeVal, setCollegeVal] = useState(college ?? "");
 
   // The search box lives above the table; `q` arrives fresh on every soft nav.
   const current = (): FilterState => ({
@@ -135,6 +142,7 @@ export function ProfilesFilters({
     students,
     visibility,
     orcid: orcidVal,
+    college: collegeVal,
   });
 
   const apply = (over: Partial<FilterState>) => {
@@ -173,6 +181,7 @@ export function ProfilesFilters({
     setStudents(false);
     setVisibility("all");
     setOrcidVal("all");
+    setCollegeVal("");
     startTransition(() => router.replace(BASE, { scroll: false }));
   };
 
@@ -285,6 +294,31 @@ export function ProfilesFilters({
           <option value="unconfirmed">On file, not confirmed</option>
         </select>
       </div>
+
+      {(facets.colleges?.length ?? 0) > 0 && (
+        <div className="mb-4 flex flex-col gap-1">
+          <label htmlFor={`${id}-college`} className="text-apollo-ink-2 text-xs">
+            Cornell college
+          </label>
+          <select
+            id={`${id}-college`}
+            value={collegeVal}
+            onChange={(e) => {
+              setCollegeVal(e.target.value);
+              apply({ college: e.target.value });
+            }}
+            className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+            data-testid="profiles-college-filter"
+          >
+            <option value="">Any</option>
+            {(facets.colleges ?? []).map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label} ({c.count.toLocaleString("en-US")})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <RosterFacet
         title="Person type"

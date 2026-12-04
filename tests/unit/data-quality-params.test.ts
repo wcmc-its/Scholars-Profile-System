@@ -42,6 +42,13 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
     });
   });
 
+  it("college: a bare code passes through, anything else is no filter", () => {
+    expect(parseDataQualityParams({ college: "CVM" }).college).toBe("CVM");
+    expect(parseDataQualityParams(new URLSearchParams("college=TECH")).college).toBe("TECH");
+    expect(parseDataQualityParams({ college: "CVM' OR 1" }).college).toBeUndefined();
+    expect(parseDataQualityParams({}).college).toBeUndefined();
+  });
+
   it("orcid: missing / unconfirmed, anything else no filter; visibility: hidden or visible", () => {
     expect(parseDataQualityParams({ orcid: "missing" }).orcid).toBe("missing");
     expect(parseDataQualityParams(new URLSearchParams("orcid=unconfirmed")).orcid).toBe("unconfirmed");

@@ -67,6 +67,35 @@ export function institutionCodeForName(name: string): string | undefined {
  */
 export const ITHACA_INSTITUTION_CODE = "Cornell";
 
+/**
+ * Names for the Workday college codes on Cornell Ithaca scholar rows
+ * (`Scholar.collegeCode`, written by `etl/ithaca-roster`). Colleges and schools
+ * only, plus Cornell Tech (a campus, which the roster codes like a college).
+ * The roster also uses codes for non-academic units (the library, the research
+ * division, vice-provost offices); those have no entry and show as the bare code.
+ */
+export const CORNELL_COLLEGES: Readonly<Record<string, string>> = {
+  CALS: "College of Agriculture and Life Sciences",
+  CAS: "College of Arts and Sciences",
+  EN: "College of Engineering",
+  CVM: "College of Veterinary Medicine",
+  CHE: "College of Human Ecology",
+  ILR: "School of Industrial and Labor Relations",
+  AAP: "College of Architecture, Art, and Planning",
+  BCIS: "College of Computing and Information Science",
+  JCB: "Johnson College of Business",
+  SHA: "School of Hotel Administration",
+  AEM: "Dyson School of Applied Economics and Management",
+  BPP: "Brooks School of Public Policy",
+  LAW: "Law School",
+  TECH: "Cornell Tech",
+};
+
+/** Name for a college code; the bare code when the map has none. */
+export function cornellCollegeName(code: string): string {
+  return CORNELL_COLLEGES[code] ?? code;
+}
+
 /** ED `weillCornellEduPrimaryOrganization` code for the home institution. */
 export const HOME_INSTITUTION_CODE = "WCMC";
 

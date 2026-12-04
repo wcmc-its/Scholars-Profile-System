@@ -9,7 +9,7 @@
  * stubbed `db.read`), mirroring the `/edit/scholar/[cwid]` page test.
  */
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const {
   mockGetEditSession,
@@ -471,6 +471,21 @@ describe("ProfilesRoster — row name links to the editor", () => {
     const cell = screen.getByTestId(`roster-orcid-${ROW.cwid}`);
     expect(cell.querySelector(".font-mono")?.textContent).toBe("0000-0002-1825-0097");
     expect(cell.textContent).toContain("Not confirmed");
+  });
+
+  it("Cornell college column: only when colleges are offered; the name, or the bare code, and paging keeps the filter", async () => {
+    await renderRoster();
+    expect(screen.queryByTestId(`roster-college-${ROW.cwid}`)).toBeNull();
+    cleanup();
+    const colleges = [{ value: "CVM", label: "College of Veterinary Medicine", count: 615 }];
+    const facets = { roleCategories: [], departments: [], centers: [], institutions: [], colleges };
+    await renderRoster({ facets, total: 250, college: "CVM", entries: [{ ...ROW, collegeCode: "CVM" }] });
+    expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("College of Veterinary Medicine");
+    expect(screen.getByTestId("roster-next").getAttribute("href")).toContain("college=CVM");
+    expect(screen.getByTestId("profiles-export-link").getAttribute("href")).toContain("college=CVM");
+    cleanup();
+    await renderRoster({ facets, entries: [{ ...ROW, collegeCode: "LIBR" }] });
+    expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("LIBR");
   });
 
   it("no iD: 'None on file'; under an ORCID filter the name opens Identifiers & profiles and paging keeps the filter", async () => {

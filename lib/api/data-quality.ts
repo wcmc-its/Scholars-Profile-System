@@ -72,7 +72,7 @@ import {
   unitCodes,
   utcToday,
 } from "@/lib/edit/person-filter";
-import { institutionDisplayName, ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
+import { cornellCollegeName, institutionDisplayName, ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
 
 /** The Prisma surface this loader reads — a `db.read` client satisfies it. */
 export type DataQualityClient = Pick<
@@ -208,6 +208,8 @@ export type DataQualityEntry = {
   orcid?: string | null;
   /** The person confirmed that iD in Scholars (`orcidConfirmedAt`). Profiles-only. */
   orcidConfirmed?: boolean;
+  /** Cornell college code of a Cornell Ithaca row (`scholar.collegeCode`), or null. Profiles-only. */
+  collegeCode?: string | null;
   /** Deep link into the scholar's edit surface (the edit page enforces authz). */
   editHref: string;
 };
@@ -245,6 +247,9 @@ export type DataQualityOptions = {
   visibleOnly?: boolean;
   /** ORCID filter (`OrcidFilter`). Profiles-only. */
   orcid?: OrcidFilter;
+  /** Cornell college code (`scholar.collegeCode`). Only Cornell Ithaca rows have
+   *  one, so it matches nothing unless those rows are admitted (`asksForIthaca`). */
+  college?: string;
   /** Rank multi-select (ORed); see `RANK_WHERE`. Empty = no filter. */
   ranks?: readonly RankFilter[];
   /** Page size (default 50, capped at 200). */
@@ -501,6 +506,7 @@ function buildWhere(
     where.orcid = { not: null };
     where.orcidConfirmedAt = null;
   }
+  if (opts.college) where.collegeCode = opts.college;
   if (opts.ranks && opts.ranks.length > 0) and.push({ OR: opts.ranks.map((r) => RANK_WHERE[r]) });
 
   if (opts.scope.all === false) {
@@ -711,6 +717,7 @@ type EntryRow = {
   headshotCheckedAt: Date | null;
   orcid?: string | null;
   orcidConfirmedAt?: Date | null;
+  collegeCode?: string | null;
   department: { name: string } | null;
   division: { name: string } | null;
 };
@@ -745,6 +752,7 @@ function toEntry(s: EntryRow, d: EntryDerived, now: number): DataQualityEntry {
     prominence: d.prominence,
     orcid: s.orcid ?? null,
     orcidConfirmed: Boolean(s.orcid) && s.orcidConfirmedAt != null,
+    collegeCode: s.collegeCode ?? null,
     editHref: `/edit/scholar/${encodeURIComponent(s.cwid)}`,
   };
 }
@@ -782,6 +790,7 @@ const ENTRY_SELECT = {
   headshotCheckedAt: true,
   orcid: true,
   orcidConfirmedAt: true,
+  collegeCode: true,
   department: { select: { name: true } },
   division: { select: { name: true } },
 } as const;
@@ -1217,6 +1226,8 @@ export type ParsedDataQualityParams = {
   visibleOnly: boolean;
   /** Profiles roster: `?orcid=missing|unconfirmed`; anything else = no filter. */
   orcid?: OrcidFilter;
+  /** Profiles roster: `?college=<code>`, a Cornell college code. */
+  college?: string;
   ranks: RankFilter[];
   page: number;
 };
@@ -1253,6 +1264,7 @@ export function parseDataQualityParams(
     hiddenOnly: first("visibility") === "hidden",
     visibleOnly: first("visibility") === "visible",
     orcid: ORCID_FILTERS.find((o) => o === first("orcid")),
+    college: /^[A-Za-z0-9]{1,16}$/.test(first("college") ?? "") ? first("college") : undefined,
     ranks: RANK_FILTERS.filter((r) => valuesOf("rank").includes(r)),
     page: Math.max(Number.parseInt(first("page") ?? "0", 10) || 0, 0),
   };
@@ -1278,6 +1290,10 @@ export type DataQualityFacets = {
    *  label `institutionDisplayName`). No null bucket: a scholar with no
    *  `primaryOrgCode` (pre-backfill rows) is simply not selectable here. */
   institutions: DataQualityFacetOption[];
+  /** Cornell college codes on Cornell Ithaca rows (value = the code, label
+   *  `cornellCollegeName`), largest first. A page offers these only where it
+   *  admits those rows (`asksForIthaca`). */
+  colleges?: DataQualityFacetOption[];
   /** Rank (value = `RankFilter`), highest first, zero-count ranks dropped. */
   ranks?: DataQualityFacetOption[];
 };
@@ -1309,7 +1325,7 @@ export async function loadDataQualityFacets(
 ): Promise<DataQualityFacets> {
   // Same UTC calendar day as the filter (isCurrentCenterMembership), so option counts match results.
   const today = new Date(utcToday());
-  const [deptRows, divRows, ctrRows, roleAgg, deptAgg, divAgg, instAgg, ctrAgg] =
+  const [deptRows, divRows, ctrRows, roleAgg, deptAgg, divAgg, instAgg, collegeAgg, ctrAgg] =
     await Promise.all([
       client.department.findMany({ select: { code: true, name: true }, orderBy: { name: "asc" } }),
       client.division.findMany({
@@ -1334,6 +1350,11 @@ export async function loadDataQualityFacets(
           deletedAt: null,
           OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
         },
+        _count: { _all: true },
+      }),
+      client.scholar.groupBy({
+        by: ["collegeCode"],
+        where: { deletedAt: null, campus: "ithaca", status: "external", collegeCode: { not: null } },
         _count: { _all: true },
       }),
       client.centerMembership.groupBy({
@@ -1430,5 +1451,13 @@ export async function loadDataQualityFacets(
     count: rankCounts[i],
   })).filter((r) => r.count > 0);
 
-  return { roleCategories, departments, centers, institutions, ranks };
+  const colleges: DataQualityFacetOption[] = collegeAgg
+    .flatMap((r) =>
+      r.collegeCode
+        ? [{ value: r.collegeCode, label: cornellCollegeName(r.collegeCode), count: r._count._all }]
+        : [],
+    )
+    .sort(byCountDesc);
+
+  return { roleCategories, departments, centers, institutions, colleges, ranks };
 }
