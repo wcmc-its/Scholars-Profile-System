@@ -1022,15 +1022,11 @@ describe("report 26's page states (spec M)", () => {
     });
     h.access.mockResolvedValue(new Set(["lead001"]));
     const c = await heading(SP);
-    const head = within(c).getByTestId("portfolio-unit-heading");
     // The name alone is the title: the header renders the h1 and the eyebrow naming the report.
     expect(within(c).getByTestId("t").textContent).toBe("Department of Examples");
-    expect(head.querySelector("h1")).toBeNull();
-    expect(head.textContent).not.toContain("Report 26");
-    expect(within(head).getByTestId("portfolio-unit-meta").textContent).toBe("Department · 38 scholars with 3 or more staged publications");
-    const lead = within(head).getByTestId("portfolio-unit-leader");
-    expect(lead.textContent).toContain("Chair");
-    expect(within(lead).getByRole("link", { name: "Example Chair" }).getAttribute("href")).toMatch(/^\/edit\/scholar\/lead001\/translational-portfolio\?/);
+    // Nothing under the definition unless the unit is small: no kind, scholar count or leader line.
+    expect(within(c).queryByTestId("portfolio-unit-heading")).toBeNull();
+    expect(c.textContent).not.toContain("Example Chair");
     const crumb = within(c).getByTestId("portfolio-breadcrumb");
     expect(within(crumb).getByRole("link", { name: "All of WCM" }).getAttribute("href")).toBe(`${BASE}?type=full_time_faculty&from=2020&to=2021`);
     expect(crumb.querySelector('[aria-current="page"]')!.textContent).toBe("Department of Examples");
@@ -1078,14 +1074,10 @@ describe("report 26's page states (spec M)", () => {
       page: { state: { kind: "area", area: "area_a" }, reference: REF, leader: null, scholarCount: 4, overlap: [{ id: "area_b", label: "Other area", share: 61 }] },
     });
     const c = await heading({ area: "area_a", from: "2020", to: "2021" });
-    const head = within(c).getByTestId("portfolio-area-heading");
     expect(within(c).getByTestId("t").textContent).toBe("Example area");
-    expect(head.querySelector("h1")).toBeNull();
-    expect(within(head).getByTestId("portfolio-area-meta").textContent).toBe(
-      "Research area · 25 publications · 4 scholars with 3 or more staged publications · assigned by ReCiterAI",
-    );
+    // Under the definition: only the small-area warning (20 staged here), no count or source line.
+    expect(within(c).getByTestId("portfolio-area-heading").textContent).toMatch(/^Fewer than \d+ staged publications; shares are unstable\.$/);
     // The overlap chips are a card at the bottom of the main column, not in the header.
-    expect(within(head).queryByTestId("portfolio-area-overlap")).toBeNull();
     const overlap = within(c).getByTestId("portfolio-area-overlap");
     expect(overlap.tagName).toBe("SECTION");
     expect(overlap.parentElement!.lastElementChild).toBe(overlap);

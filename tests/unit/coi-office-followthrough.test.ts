@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  followThroughFromSql,
   followThroughOrderSql,
   followThroughWhereSql,
   loadCoiFollowThrough,
@@ -39,6 +40,17 @@ describe("definitions", () => {
     // A "will disclose" response is a response: the scholar is not ignoring it,
     // and nothing counts it as done either.
     expect(w.sql).not.toContain("acknowledged");
+  });
+
+  it("reads candidates first; Reopened through (opened_at, first_seen_at) alone", () => {
+    for (const list of ["ignored", "disclosed"] as const) {
+      const f = followThroughFromSql(list).sql;
+      expect(f).toContain("FROM coi_gap_candidate c STRAIGHT_JOIN scholar s ON s.cwid = c.cwid");
+      expect(f).not.toContain("FORCE INDEX");
+    }
+    expect(followThroughFromSql("reopened").sql).toMatch(
+      /FROM coi_gap_candidate c FORCE INDEX \(coi_gap_candidate_opened_at_first_seen_at_idx\)\s+STRAIGHT_JOIN scholar s ON s\.cwid = c\.cwid/,
+    );
   });
 
   it("Ignored: the threshold moves the cutoff", () => {
@@ -162,9 +174,8 @@ describe("loadCoiFollowThrough", () => {
     expect(r.ignored.rows[0].hasDisclosures).toBe(true);
 
     const ignoredPage = calls.find((c) => c.sql.includes("ORDER BY g.openSince ASC"))!;
-    expect(ignoredPage.sql).toContain(
-      "GROUP BY c.cwid, COALESCE(c.canonical_entity, c.normalized_entity)",
-    );
+    expect(ignoredPage.sql).toContain("GROUP BY c.cwid, c.company_key");
+    expect(ignoredPage.sql).toContain("FROM coi_gap_candidate c STRAIGHT_JOIN scholar s");
     expect(ignoredPage.sql).toContain("LIMIT ? OFFSET ?");
     expect(ignoredPage.values.slice(-2)).toEqual([25, 50]);
     expect(ignoredPage.values).toContainEqual(new Date(NOW.getTime() - 180 * DAY));

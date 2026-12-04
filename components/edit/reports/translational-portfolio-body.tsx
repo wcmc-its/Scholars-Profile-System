@@ -379,8 +379,7 @@ export async function renderTranslationalPortfolioReport({
   // A scholar's own page, under this page's filters; offered only for the
   // scholars this viewer may open it for (one batched check; the page re-checks).
   const personHref = (cwid: string) => scholarPortfolioHref(cwid, p);
-  const leader = data.page.leader;
-  const canOpen = await loadBibliometricsAccess([...data.scholars.rows.map((s) => s.cwid), ...(leader ? [leader.cwid] : [])]);
+  const canOpen = await loadBibliometricsAccess(data.scholars.rows.map((s) => s.cwid));
   const hasSel = p.stages.length > 0;
   /** Spec L's switch: a grant in scope has a stage. */
   const grantStaged = stagedTotal(data.grantStages.all) > 0;
@@ -936,8 +935,6 @@ export async function renderTranslationalPortfolioReport({
         )}
       </nav>
     ) : undefined;
-  const nScholars = data.page.scholarCount;
-  const scholarsLine = `${nScholars.toLocaleString()} scholar${nScholars === 1 ? "" : "s"} with ${MIN_SCHOLAR_ACTIVITIES} or more staged publications`;
   const caution = small && (
     <p className="m-0 text-[13px] text-[#8a5a00] dark:text-[#e3b866]" data-testid="portfolio-small-unit">
       Fewer than {MIN_STABLE_STAGED} staged publications; shares are unstable.
@@ -949,50 +946,12 @@ export async function renderTranslationalPortfolioReport({
     st.kind === "unit"
       ? {
           title: (choices.labels.get(st.unit) ?? st.unit).replace(parentDept ? ` (${parentDept.label})` : "", ""),
-          below: (
-            <div className="mt-2 flex min-w-0 flex-col gap-1" data-testid="portfolio-unit-heading">
-              <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px]">
-                <span data-testid="portfolio-unit-meta">
-                  {[
-                    st.type === "dept" ? "Department" : st.type === "div" ? `Division${parentDept ? ` of ${parentDept.label}` : ""}` : "Center",
-                    ...(st.type === "dept"
-                      ? (() => {
-                          const n = choices.facets.departments.find((d) => d.value === st.unit)?.divisions.length ?? 0;
-                          return n > 0 ? [`${n} division${n === 1 ? "" : "s"}`] : [];
-                        })()
-                      : []),
-                    scholarsLine,
-                  ].join(" · ")}
-                </span>
-                {leader && (
-                  <span className="text-foreground inline-flex items-center gap-2" data-testid="portfolio-unit-leader">
-                    {leader.label}
-                    <HeadshotAvatar cwid={leader.cwid} preferredName={leader.name} size="sm" className="size-7" />
-                    {canOpen.has(leader.cwid) ? (
-                      <Link href={personHref(leader.cwid)} className={LINK}>
-                        {leader.name}
-                      </Link>
-                    ) : (
-                      <span>{leader.name}</span>
-                    )}
-                  </span>
-                )}
-              </span>
-              {caution}
-            </div>
-          ),
+          below: caution ? <div className="mt-2" data-testid="portfolio-unit-heading">{caution}</div> : undefined,
         }
       : st.kind === "area"
         ? {
             title: areaLabel.get(st.area) ?? st.area,
-            below: (
-              <div className="mt-2 flex min-w-0 flex-col gap-1" data-testid="portfolio-area-heading">
-                <span className="text-muted-foreground text-[13.5px]" data-testid="portfolio-area-meta">
-                  Research area · {countsTotal(data.all).toLocaleString()} publications · {scholarsLine} · assigned by ReCiterAI
-                </span>
-                {caution}
-              </div>
-            ),
+            below: caution ? <div className="mt-2" data-testid="portfolio-area-heading">{caution}</div> : undefined,
           }
         : undefined;
 

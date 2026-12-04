@@ -67,6 +67,22 @@ export function followThroughWhereSql(
       AND c.opened_at > c.first_seen_at + INTERVAL ${REOPEN_MIN_GAP_HOURS} HOUR`;
 }
 
+/**
+ * One list's candidate rows joined to their scholar, candidates first
+ * (`STRAIGHT_JOIN`): every list's rows are narrowed on `c` by an index, and
+ * MySQL, underestimating the in-scope scholars, would otherwise start from
+ * them and read every scholar's rows. Reopened has no indexable column test
+ * (`opened_at` against `first_seen_at`), so it reads `(opened_at,
+ * first_seen_at)` alone and only the rows passing the test (forced: MySQL
+ * would read every row, ~1.4 s per read on staging). Exported for tests.
+ */
+export function followThroughFromSql(list: FollowThroughList): Prisma.Sql {
+  return list === "reopened"
+    ? Prisma.sql`FROM coi_gap_candidate c FORCE INDEX (coi_gap_candidate_opened_at_first_seen_at_idx)
+      STRAIGHT_JOIN scholar s ON s.cwid = c.cwid`
+    : Prisma.sql`FROM coi_gap_candidate c STRAIGHT_JOIN scholar s ON s.cwid = c.cwid`;
+}
+
 /** Each list's order over the grouped table `g`; ties by scholar, company. */
 const LIST_ORDER: Record<FollowThroughList, string> = {
   // Longest ignored first.
@@ -172,10 +188,11 @@ export async function loadCoiFollowThrough(
   const sections = await Promise.all(
     FOLLOW_THROUGH_LISTS.map(async (list) => {
       const where = followThroughWhereSql(list, params.days, now);
+      const from = followThroughFromSql(list);
       const [count] = await client.$queryRaw<{ pairs: unknown; papers: unknown }[]>(Prisma.sql`
         SELECT COUNT(*) AS pairs, SUM(t.n) AS papers FROM (
           SELECT COUNT(*) AS n
-          FROM coi_gap_candidate c JOIN scholar s ON s.cwid = c.cwid
+          ${from}
           ${where}
           GROUP BY c.cwid, ${COMPANY_KEY_SQL}
         ) t`);
@@ -200,8 +217,7 @@ export async function loadCoiFollowThrough(
             MAX(c.last_seen_at) AS lastSeen,
             MIN(c.first_seen_at) AS firstSeen,
             MAX(c.opened_at) AS reopenedAt
-          FROM coi_gap_candidate c
-          JOIN scholar s ON s.cwid = c.cwid
+          ${from}
           LEFT JOIN department d ON d.code = s.dept_code
           LEFT JOIN division dv ON dv.code = s.div_code
           ${where}
