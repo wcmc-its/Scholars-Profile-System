@@ -1299,13 +1299,31 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
       expect(
         titleResultOf({ title: "Professor of Clinical Medicine (Interim)", department: null }, ours),
       ).toBeNull();
-      // The department alone is nothing, and "Department of X" is not "X".
+      // The department alone is nothing.
       expect(titleResultOf({ title: null, department: ours.department }, ours)).toBeNull();
+      // A leading unit word on the department is dropped, on either side.
       expect(
         titleResultOf(
           { title: ours.title, department: "Department of Medicine and Public Health" },
           ours,
         ),
+      ).toBe("title_dept");
+      expect(
+        titleResultOf(
+          { title: ours.title, department: "Medicine" },
+          { title: ours.title, department: "Division of Medicine" },
+        ),
+      ).toBe("title_dept");
+      expect(
+        titleResultOf({ title: ours.title, department: "Department of Surgery" }, ours),
+      ).toBe("title");
+      // Only the department: a title keeps every word.
+      expect(
+        titleResultOf({ title: "Division of Clinical Medicine", department: null }, { title: "Clinical Medicine", department: null }),
+      ).toBeNull();
+      // A bare unit word is not an empty match.
+      expect(
+        titleResultOf({ title: ours.title, department: "Department of" }, { title: ours.title, department: "Division of" }),
       ).toBe("title");
       // Two empty values never match.
       expect(titleResultOf({ title: null, department: null }, { title: null, department: null })).toBeNull();

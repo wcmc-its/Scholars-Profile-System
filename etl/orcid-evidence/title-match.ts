@@ -5,8 +5,10 @@
  *
  * Comparison is exact equality after a conservative normalization: accents
  * folded, lowercased, "&" read as "and", punctuation to spaces, whitespace
- * collapsed. Nothing fuzzy: "Professor of Medicine" is not "Professor", and
- * "Department of Medicine" is not "Medicine".
+ * collapsed. Nothing fuzzy: "Professor of Medicine" is not "Professor". For the
+ * department only, a leading unit word is dropped from both sides, so
+ * "Department of Medicine" is "Medicine" (staging, 2026-12-04: 90 of 2,418
+ * Cornell entries matched on title and department without this).
  *
  * Pure; no I/O.
  */
@@ -28,6 +30,16 @@ const same = (a: string | null | undefined, b: string | null | undefined) => {
   return x !== "" && x === normalizeTitleText(b);
 };
 
+/** A department without its leading unit word ("Department of", "Division of",
+ *  "Dept of", "Section of"), on both sides. Titles never pass through this. */
+const unitName = (v: string | null | undefined) =>
+  normalizeTitleText(v).replace(/^(the )?(department|dept|division|section) of /, "");
+
+const sameUnit = (a: string | null | undefined, b: string | null | undefined) => {
+  const x = unitName(a);
+  return x !== "" && x === unitName(b);
+};
+
 export type TitleEntry = {
   title?: string | null;
   department?: string | null;
@@ -41,7 +53,7 @@ export function titleResultOf(
   ours: { title: string | null; department: string | null },
 ): OrcidTitleResult | null {
   if (!same(entry.title, ours.title)) return null;
-  return same(entry.department, ours.department) ? "title_dept" : "title";
+  return sameUnit(entry.department, ours.department) ? "title_dept" : "title";
 }
 
 const RANK: Record<OrcidTitleResult, number> = { title_dept: 2, title: 1 };
