@@ -13,6 +13,10 @@ import { createPmidResolver, type FetchFn } from "@/etl/orcid-evidence/pubmed-re
 
 import {
   assembleEvidence,
+  changedAtFor,
+  isEvidenceOnFileEnabled,
+  onFileOnlyPairs,
+  recheckSignature,
   autoConfirmStep,
   bandOf,
   buildHistory,
@@ -687,6 +691,8 @@ describe("email auto-confirm", () => {
         orcidConfirmedAt: now,
         orcidConfirmMethod: "email_verified",
         orcidConfirmedBy: "ETL",
+        orcidRecheckedAt: null,
+        orcidRecheckedBy: null,
       },
     });
     const args = h.executeRaw.mock.calls[0] as unknown[];
@@ -1516,5 +1522,137 @@ describe("scoring from feedback: name-only cap, ReCiter-rejected contest, title 
         else process.env[name] = prev;
       }
     }
+  });
+});
+
+describe("ORCID_EVIDENCE_ON_FILE: the iD on file is scored like a candidate", () => {
+  const f = recordFacts(ORCID, record());
+  const JOHN: Person = {
+    cwid: "jd0002",
+    fullName: "Jane Doe",
+    preferredName: "Jane Doe",
+    email: null,
+  };
+  // Both scholars hold the record's three papers, so each is a rule-3 rival to the other.
+  const works = indexScholarWorks([
+    ...JANE_PAPERS,
+    ...JANE_PAPERS.map((p) => ({ ...p, cwid: "jd0002" })),
+  ]);
+  const args = {
+    pairs: [
+      { cwid: "jd0001", orcid: ORCID },
+      { cwid: "jd0002", orcid: ORCID },
+    ],
+    onFile: new Set([`jd0001|${ORCID}`]),
+    facts: new Map([[ORCID, f]]),
+    scholars: new Map([
+      ["jd0001", JANE],
+      ["jd0002", JOHN],
+    ]),
+    works,
+    active: [JANE, JOHN],
+  };
+
+  it("the flag is exactly \"on\"", () => {
+    const prev = process.env.ORCID_EVIDENCE_ON_FILE;
+    try {
+      delete process.env.ORCID_EVIDENCE_ON_FILE;
+      expect(isEvidenceOnFileEnabled()).toBe(false);
+      process.env.ORCID_EVIDENCE_ON_FILE = "true";
+      expect(isEvidenceOnFileEnabled()).toBe(false);
+      process.env.ORCID_EVIDENCE_ON_FILE = "on";
+      expect(isEvidenceOnFileEnabled()).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.ORCID_EVIDENCE_ON_FILE;
+      else process.env.ORCID_EVIDENCE_ON_FILE = prev;
+    }
+  });
+
+  it("off: the on-file pair gets no row, and no row carries onFile", () => {
+    const rows = assembleEvidence(args);
+    expect(rows.map((r) => r.cwid)).toEqual(["jd0002"]);
+    expect(rows.some((r) => "onFile" in r)).toBe(false);
+  });
+
+  it("on: it gets a row with the same facts and band as a candidate, flagged onFile; the candidate rows are unchanged", () => {
+    const off = assembleEvidence(args);
+    const on = assembleEvidence({ ...args, scoreOnFile: true });
+    expect(on.filter((r) => !r.onFile)).toEqual(off);
+    const held = on.find((r) => r.onFile)!;
+    // What the same pair scores as a plain candidate.
+    const asCandidate = assembleEvidence({ ...args, onFile: new Set<string>() }).find(
+      (r) => r.cwid === "jd0001",
+    )!;
+    expect(held).toEqual({ ...asCandidate, onFile: true });
+    expect(held.band).toBe(asCandidate.band);
+  });
+
+  it("an on-file pair no candidate row names is scored against its rivals but is no rival itself", () => {
+    // Today (flag off) jd0001's on-file iD is not in the run at all when no
+    // candidate row names it: jd0002's row must come out exactly as it does then.
+    const without = assembleEvidence({ ...args, pairs: [args.pairs[1]!], onFile: new Set() });
+    const withIt = assembleEvidence({
+      ...args,
+      scoreOnFile: true,
+      onFileOnly: new Set([`jd0001|${ORCID}`]),
+    });
+    expect(withIt.filter((r) => !r.onFile)).toEqual(without);
+    expect(without[0]!.competitor).toBe(false);
+    // The on-file row itself does see the other claimant.
+    const held = withIt.find((r) => r.onFile)!;
+    expect(held.cwid).toBe("jd0001");
+    expect(held.competitor).toBe(true);
+    expect(held.competitorCwids).toEqual(["jd0002"]);
+  });
+
+  it("onFileOnlyPairs: the iDs on file no candidate names, never a dismissed one", () => {
+    expect(
+      onFileOnlyPairs(
+        [
+          { cwid: "a", orcid: ORCID },
+          { cwid: "b", orcid: ORCID_2 },
+          { cwid: "c", orcid: null },
+          { cwid: "d", orcid: ORCID_2 },
+        ],
+        new Set([`a|${ORCID}`]),
+        new Set([`d|${ORCID_2}`]),
+      ),
+    ).toEqual([{ cwid: "b", orcid: ORCID_2 }]);
+  });
+
+  it("changed_at moves only when the facts a recheck reads do", () => {
+    const [row] = assembleEvidence({ ...args, scoreOnFile: true }).filter((r) => r.onFile);
+    const then = new Date("2026-11-01T00:00:00Z");
+    const now = new Date("2026-12-01T00:00:00Z");
+    const prev = { ...row!, changedAt: then };
+    const key = `jd0001|${ORCID}`;
+    expect(changedAtFor([row!], [prev], now).get(key)).toEqual(then);
+    // A new row, a row the earlier run never stamped, a band move, a new competitor.
+    expect(changedAtFor([row!], [], now).get(key)).toEqual(now);
+    expect(changedAtFor([row!], [{ ...prev, changedAt: null }], now).get(key)).toEqual(now);
+    expect(changedAtFor([row!], [{ ...prev, band: "weak" }], now).get(key)).toEqual(now);
+    expect(changedAtFor([row!], [{ ...prev, competitor: !row!.competitor }], now).get(key)).toEqual(
+      now,
+    );
+    // The paper list changing without any of those does not.
+    expect(
+      changedAtFor(
+        [row!],
+        [{ ...prev, evidenceDetail: { ...row!.evidenceDetail, shared: [] } }],
+        now,
+      ).get(key),
+    ).toEqual(then);
+    expect(recheckSignature(row!)).not.toBe(
+      recheckSignature({
+        ...row!,
+        evidenceDetail: { ...row!.evidenceDetail, rpmRejected: 2 },
+      }),
+    );
+  });
+
+  it("planAutoConfirm never takes an on-file row's place: main() hands it candidate rows only", () => {
+    const on = assembleEvidence({ ...args, scoreOnFile: true });
+    const candidates = on.filter((r) => !r.onFile);
+    expect(candidates.every((r) => r.cwid !== "jd0001")).toBe(true);
   });
 });

@@ -8,7 +8,7 @@ import { useState } from "react";
 import { ChevronDown, Download, FileText } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { ClickTip, TIP_TEXT } from "@/components/ui/click-tip";
+import { ClickTip } from "@/components/ui/click-tip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export type FilterChip = { key: string; label: string; onRemove: () => void };
@@ -43,7 +43,7 @@ export function ResultsToolbar({
   briefs,
   draftButton,
 }: {
-  /** The count heading ("78 shown of 156 full-time faculty"). */
+  /** The count heading ("78 of 156 full-time faculty"). */
   summary: string;
   chips: readonly FilterChip[];
   sort: "fit" | "name";
@@ -62,10 +62,8 @@ export function ResultsToolbar({
   const briefText = briefs
     ? briefs.drafted === 0
       ? "Briefs: none drafted"
-      : `Briefs: ${briefs.draftedInTop} of top ${briefs.topN} drafted${
-          briefs.draftedBelowTop > 0
-            ? `, ${briefs.draftedBelowTop} below top ${briefs.topN}`
-            : ""
+      : `Briefs: ${briefs.draftedInTop} of ${briefs.topN}${
+          briefs.draftedBelowTop > 0 ? `, ${briefs.draftedBelowTop} below` : ""
         }`
     : "";
   return (
@@ -93,6 +91,12 @@ export function ResultsToolbar({
           </ul>
         ) : null}
       </div>
+      {/* One right-aligned group that wraps as a unit: the count and chips take their own line
+          above it when space is short, and the brief status never parts from the Draft button. */}
+      <div
+        data-slot="matcha-toolbar-actions"
+        className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2.5"
+      >
       <div role="group" aria-label="Sort researchers" className="flex items-center">
         <span className="text-muted-foreground mr-2 text-xs">Sort</span>
         {(
@@ -152,11 +156,12 @@ export function ResultsToolbar({
           Export failed. Try again.
         </span>
       ) : null}
+      <div className="flex items-center gap-x-4">
       {briefs ? (
         <span
           role="status"
           data-slot="matcha-brief-toolbar"
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-[5px] text-[13px] font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-[5px] text-[13px] font-medium whitespace-nowrap ${
             briefs.drafted === 0
               ? "border-apollo-border bg-apollo-surface-2 text-muted-foreground"
               : "border-[var(--apollo-slate-tint-border)] bg-[var(--apollo-slate-tint)] text-[var(--apollo-slate)]"
@@ -164,7 +169,7 @@ export function ResultsToolbar({
         >
           <FileText className="size-3.5 shrink-0" aria-hidden />
           {briefs.tip ? (
-            <ClickTip className={TIP_TEXT} text={briefs.tip}>
+            <ClickTip text={briefs.tip}>
               {briefText}
               {/* Only when the briefs predate these results. */}
               {briefs.stale ? <span className="text-apollo-amber"> ⚠</span> : null}
@@ -177,6 +182,8 @@ export function ResultsToolbar({
         </span>
       ) : null}
       {draftButton}
+      </div>
+      </div>
     </div>
   );
 }

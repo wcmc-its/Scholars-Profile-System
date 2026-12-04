@@ -44,6 +44,8 @@ export function topicTitle(title: string, requester: string | undefined): string
 export function RequestStrip({
   requester,
   title,
+  titleEdited = false,
+  requesterEdited = false,
   text,
   segments,
   purposes,
@@ -61,6 +63,10 @@ export function RequestStrip({
   requester: string | undefined;
   /** The stored title (the officer's rename, else the generated one). */
   title: string | undefined;
+  /** The title, or the requester, is one a person typed (a stored override), not one read from
+   *  the text. Such a field is kept when the text changes; the rest is read from the new text. */
+  titleEdited?: boolean;
+  requesterEdited?: boolean;
   /** The request as it was searched. */
   text: string;
   /** `text` with the searched concepts marked (`markPaste`). */
@@ -92,6 +98,8 @@ export function RequestStrip({
   const [textDraft, setTextDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  // "Reset title from text": drop the typed title and take the generated one.
+  const [resetTitle, setResetTitle] = useState(false);
   // The topic only, as the strip shows it: saving puts the requester back in front.
   const topic = topicTitle(title ?? "", requester);
   const textChanged = Boolean(onSearchText) && textDraft.trim() !== text.trim();
@@ -100,12 +108,14 @@ export function RequestStrip({
     setSaving(true);
     setSaveError(false);
     if (textChanged && onSearchText) {
-      // Only what the officer changed here travels with the new search; the rest is read from
-      // the new text.
+      // What a person typed, here or earlier, travels with the new search; a field nobody
+      // edited is read from the new text.
       const started = await onSearchText({
         text: textDraft,
-        ...(onSaveEdit && titleDraft.trim() !== topic ? { title: titleDraft } : {}),
-        ...(onSaveEdit && requesterDraft.trim() !== (requester ?? "")
+        ...(onSaveEdit && !resetTitle && (titleEdited || titleDraft.trim() !== topic)
+          ? { title: titleDraft }
+          : {}),
+        ...(onSaveEdit && (requesterEdited || requesterDraft.trim() !== (requester ?? ""))
           ? { requester: requesterDraft }
           : {}),
       });
@@ -113,8 +123,9 @@ export function RequestStrip({
       if (started) setEditing(false);
       return;
     }
+    // An emptied title returns to the generated one.
     const ok = onSaveEdit
-      ? await onSaveEdit({ title: titleDraft, requester: requesterDraft })
+      ? await onSaveEdit({ title: resetTitle ? "" : titleDraft, requester: requesterDraft })
       : true;
     setSaving(false);
     if (ok) setEditing(false);
@@ -130,7 +141,7 @@ export function RequestStrip({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <span className={CAP}>Matcha request</span>
+            <span className={CAP}>Request</span>
             {requester ? (
               <span data-slot="matcha-requester" className="text-muted-foreground text-xs">
                 Requester: <span className="text-foreground font-medium">{requester}</span>
@@ -197,6 +208,7 @@ export function RequestStrip({
                 setRequesterDraft(requester ?? "");
                 setTextDraft(text);
                 setSaveError(false);
+                setResetTitle(false);
                 setEditing(true);
               }}
             >
@@ -301,15 +313,29 @@ export function RequestStrip({
                   <label className="flex flex-col gap-1 text-[13px] font-medium">
                     Title
                     <Input
-                      value={titleDraft}
+                      value={resetTitle ? "" : titleDraft}
                       maxLength={120}
+                      disabled={resetTitle}
+                      placeholder={resetTitle ? "Generated from the text when saved" : undefined}
                       onChange={(e) => setTitleDraft(e.target.value)}
                       className="bg-apollo-surface font-normal"
                     />
                     <span className="text-muted-foreground text-xs font-normal">
-                      Leave the title as it is and a generated title follows the requester.
+                      {titleEdited
+                        ? "A title you typed is kept when the text changes."
+                        : "Leave the title as it is and a generated title follows the requester."}
                     </span>
                   </label>
+                  {titleEdited ? (
+                    <button
+                      type="button"
+                      data-slot="matcha-reset-title"
+                      onClick={() => setResetTitle((v) => !v)}
+                      className="-mt-2 self-start text-xs font-medium text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                    >
+                      {resetTitle ? "Keep my title" : "Reset title from text"}
+                    </button>
+                  ) : null}
                 </>
               ) : null}
               {onSearchText ? (

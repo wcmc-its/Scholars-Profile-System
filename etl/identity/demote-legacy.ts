@@ -75,7 +75,13 @@ async function main(): Promise<void> {
       // Optimistic: only if the row is still the same unconfirmed value.
       const { count } = await tx.scholar.updateMany({
         where: { cwid: r.cwid, orcid: r.orcid, orcidConfirmedAt: null },
-        data: { orcid: null, orcidConfirmMethod: null, orcidConfirmedBy: null },
+        data: {
+          orcid: null,
+          orcidConfirmMethod: null,
+          orcidConfirmedBy: null,
+          orcidRecheckedAt: null,
+          orcidRecheckedBy: null,
+        },
       });
       if (count !== 1) return;
       await tx.orcidCandidate.upsert({

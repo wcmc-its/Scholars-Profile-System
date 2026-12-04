@@ -7,7 +7,11 @@
  * for an active scholar, minus pairs in `orcid_dismissal`, minus pairs already
  * on file in `scholar.orcid` (an `rpm_admin` or `identity` iD is a candidate like
  * any other: Scholars is the authority). Each iD's public `/record` is fetched
- * ONCE and shared by every scholar it is a candidate for. Per pair:
+ * ONCE and shared by every scholar it is a candidate for. With
+ * `ORCID_EVIDENCE_ON_FILE` exactly "on", each scholar's iD on file is scored as
+ * well (same facts, same band) and written with `on_file = true`, for the queue's
+ * Confirmed view; those rows are left out of every count, log and check below, of
+ * `orcid_pair_seen` and of the auto-confirm. Per pair:
  *
  *   - `email_verified` — a public email on the record with `verified: true`
  *                        equals the scholar's `email` (case-insensitive).
@@ -796,6 +800,9 @@ export type EvidenceRow = {
    *  `withSharedPaperDetail` fills in title, year and journal. */
   evidenceDetail: OrcidEvidenceDetail;
   recordModifiedAt: Date | null;
+  /** The pair is the iD on file (`scoreOnFile`): evidence for the Confirmed view,
+   *  never an open candidate. Absent on every candidate row. */
+  onFile?: true;
 };
 
 type EvidenceScholar = NamedScholar & {
@@ -865,7 +872,8 @@ export function rowBand(r: BandRow, flags: BandFlags, bylinePapers?: number): Ba
 /** Every evidence row for a population, from the fetched facts and the scholars'
  *  work indexes. `pairs` is every non-dismissed (cwid, orcid) of an active scholar
  *  (on-file ones included: they still compete); `onFile` the pairs left out of
- *  the output. A pair whose record could not be fetched gets no row, and makes
+ *  the output, or with `scoreOnFile` scored like any other and flagged `onFile`.
+ *  A pair whose record could not be fetched gets no row, and makes
  *  the scholar's other pairs competitors (rule 2 cannot be ruled out). Rule 3
  *  needs no such guard: every holder of an iD is scored from the same record.
  *  Pure. */
@@ -912,6 +920,14 @@ export function assembleEvidence(args: {
   nameOnlyCap?: boolean;
   rpmRejectedContests?: boolean;
   titleSignal?: boolean;
+  /** `ORCID_EVIDENCE_ON_FILE`: also score the `onFile` pairs, with the same facts
+   *  and band as a candidate, each flagged `onFile`. Absent = false: no row. */
+  scoreOnFile?: boolean;
+  /** With `scoreOnFile`: the `onFile` pairs no `orcid_candidate` row names, added to
+   *  `pairs` only to be scored. They are scored against the scholar's candidates and
+   *  the iD's other claimants, but are not a rival to anyone else's pair, so every
+   *  candidate row comes out as it would without them. */
+  onFileOnly?: ReadonlySet<string>;
 }): EvidenceRow[] {
   const key = (cwid: string, orcid: string) => `${cwid}|${orcid}`;
   // A coauthor's iD gets no row and is no rule-2 competitor. On-file iDs stay, and
@@ -965,6 +981,7 @@ export function assembleEvidence(args: {
   const byCwid = new Map<string, string[]>();
   const byOrcid = new Map<string, string[]>();
   for (const p of pairs) {
+    if (args.onFileOnly?.has(key(p.cwid, p.orcid))) continue;
     byCwid.set(p.cwid, [...(byCwid.get(p.cwid) ?? []), p.orcid]);
     byOrcid.set(p.orcid, [...(byOrcid.get(p.orcid) ?? []), p.cwid]);
   }
@@ -972,7 +989,8 @@ export function assembleEvidence(args: {
 
   const rows: EvidenceRow[] = [];
   for (const p of pairs) {
-    if (args.onFile.has(key(p.cwid, p.orcid))) continue;
+    const isOnFile = args.onFile.has(key(p.cwid, p.orcid));
+    if (isOnFile && args.scoreOnFile !== true) continue;
     const record = args.facts.get(p.orcid);
     const s = args.scholars.get(p.cwid);
     if (!record || !s) continue;
@@ -1094,9 +1112,86 @@ export function assembleEvidence(args: {
       newWorksSample: nw.sample,
       evidenceDetail,
       recordModifiedAt: f.modifiedAt,
+      ...(isOnFile ? { onFile: true as const } : {}),
     });
   }
   return rows;
+}
+
+/** `ORCID_EVIDENCE_ON_FILE`: exactly "on" also scores each scholar's iD on file. */
+export function isEvidenceOnFileEnabled(): boolean {
+  return process.env.ORCID_EVIDENCE_ON_FILE === "on";
+}
+
+/** The (cwid, iD on file) pairs of the scored population that no candidate row
+ *  names: the ones `ORCID_EVIDENCE_ON_FILE` adds to the run. A dismissed pair is
+ *  left out (the iD should not be on file at all). Pure. */
+export function onFileOnlyPairs(
+  scholars: Iterable<{ cwid: string; orcid: string | null }>,
+  candidates: ReadonlySet<string>,
+  dismissed: ReadonlySet<string>,
+): Array<{ cwid: string; orcid: string }> {
+  const out: Array<{ cwid: string; orcid: string }> = [];
+  for (const s of scholars) {
+    if (!s.orcid) continue;
+    const k = `${s.cwid}|${s.orcid}`;
+    if (candidates.has(k) || dismissed.has(k)) continue;
+    out.push({ cwid: s.cwid, orcid: s.orcid });
+  }
+  return out;
+}
+
+/** The facts a recheck reads, as one string: the band, and what the Confirmed
+ *  view's reasons are computed from. Two runs with the same signature give a
+ *  reviewer nothing new to look at. Pure. */
+export function recheckSignature(r: {
+  band: string;
+  competitor: boolean;
+  nameAgrees: boolean;
+  evidenceDetail: unknown;
+}): string {
+  const d = (r.evidenceDetail ?? {}) as {
+    nameOnly?: unknown;
+    sources?: unknown;
+    rpmRejected?: unknown;
+    byline?: { rejected?: unknown; otherHolders?: unknown; otherIds?: unknown } | null;
+  };
+  const some = (v: unknown) => Array.isArray(v) && v.length > 0;
+  return JSON.stringify([
+    r.band,
+    r.competitor,
+    r.nameAgrees,
+    d.nameOnly === true,
+    some(d.sources),
+    Number(d.rpmRejected ?? 0) > 0,
+    Number(d.byline?.rejected ?? 0) > 0 || some(d.byline?.otherHolders) || some(d.byline?.otherIds),
+  ]);
+}
+
+/** `cwid|orcid` → the row's `changed_at`: the previous run's when that run wrote
+ *  one and the signature is the same, else `now`. Pure. */
+export function changedAtFor(
+  rows: readonly EvidenceRow[],
+  previous: ReadonlyArray<{
+    cwid: string;
+    orcid: string;
+    band: string;
+    competitor: boolean;
+    nameAgrees: boolean;
+    evidenceDetail: unknown;
+    changedAt: Date | null;
+  }>,
+  now: Date,
+): Map<string, Date> {
+  const before = new Map(previous.map((p) => [`${p.cwid}|${p.orcid}`, p]));
+  return new Map(
+    rows.map((r) => {
+      const k = `${r.cwid}|${r.orcid}`;
+      const p = before.get(k);
+      const same = !!p?.changedAt && recheckSignature(p) === recheckSignature(r);
+      return [k, same ? p.changedAt! : now];
+    }),
+  );
 }
 
 const barePaper = (pmid: string): OrcidSharedPaper => ({
@@ -1430,6 +1525,8 @@ export async function applyAutoConfirm(
           orcidConfirmedAt: now,
           orcidConfirmMethod: "email_verified",
           orcidConfirmedBy: ETL_ACTOR,
+          orcidRecheckedAt: null,
+          orcidRecheckedBy: null,
         },
       });
       if (count !== 1) return false;
@@ -1743,7 +1840,14 @@ async function main(): Promise<number> {
     seen.add(k);
     pairs.push({ cwid: c.cwid, orcid: c.orcid });
   }
-  let ids = [...new Set(pairs.map((p) => p.orcid))];
+  // 1b. ORCID_EVIDENCE_ON_FILE: each scholar's iD on file is scored too. The ones
+  //     no candidate row names join after the deprecated pass below (a merged iD
+  //     on file is not scored, and never becomes a suggestion from this).
+  const scoreOnFile = isEvidenceOnFileEnabled();
+  const onFileExtra = scoreOnFile ? onFileOnlyPairs(byCwid.values(), seen, dismissed) : [];
+  if (pairs.length === 0)
+    throw new Error("0 candidate iDs — orcid_candidate is empty; refusing to mirror");
+  let ids = [...new Set([...pairs, ...onFileExtra].map((p) => p.orcid))];
   if (maxRecords > 0 && ids.length > maxRecords) {
     console.log(
       `ORCID_EVIDENCE_MAX_RECORDS=${maxRecords}: truncating ${ids.length} iDs (dry run forced)`,
@@ -1751,8 +1855,6 @@ async function main(): Promise<number> {
     ids = ids.slice(0, maxRecords);
   }
   console.log(`${pairs.length} candidate pairs, ${ids.length} distinct iDs`);
-  if (ids.length === 0)
-    throw new Error("0 candidate iDs — orcid_candidate is empty; refusing to mirror");
 
   // 2. One /record per iD.
   const facts = new Map<string, ReturnType<typeof recordFacts>>();
@@ -1801,10 +1903,20 @@ async function main(): Promise<number> {
       `${deprecated.size} deprecated iDs: ${sub.replaced} pairs moved to the primary iD, ${sub.dropped} dropped (${[...deprecated].map(([d, p]) => `${d}->${p ?? "none"}`).join(", ")})`,
     );
   }
+  const havePair = new Set(pairs.map((p) => `${p.cwid}|${p.orcid}`));
+  const onFileOnly = new Set<string>();
+  for (const p of onFileExtra) {
+    const k = `${p.cwid}|${p.orcid}`;
+    if (deprecated.has(p.orcid) || havePair.has(k)) continue;
+    pairs.push(p);
+    onFileOnly.add(k);
+  }
   const onFile = new Set(
     pairs.filter((p) => byCwid.get(p.cwid)!.orcid === p.orcid).map((p) => `${p.cwid}|${p.orcid}`),
   );
-  console.log(`${onFile.size} pairs already on file`);
+  console.log(
+    `${onFile.size} pairs already on file${scoreOnFile ? ` (ORCID_EVIDENCE_ON_FILE on: scored, ${onFileOnly.size} of them named by no candidate row)` : ""}`,
+  );
   const maxFailed = Math.max(RECORD_FAIL_FLOOR, Math.ceil(RECORD_FAIL_SHARE * ids.length));
   if (failed > maxFailed) {
     throw new Error(
@@ -1917,9 +2029,12 @@ async function main(): Promise<number> {
     bylineCrossref: isBylineCrossrefEnabled(),
     rpmRejected,
     ...flags,
+    scoreOnFile,
+    onFileOnly,
   });
   const statusTotals: Record<string, number> = {};
   for (const r of scored) {
+    if (r.onFile) continue;
     const ws = r.evidenceDetail.workStatus!;
     for (const [k, n] of Object.entries(ws.counts)) statusTotals[k] = (statusTotals[k] ?? 0) + n;
     statusTotals.unknown = (statusTotals.unknown ?? 0) + ws.unknown;
@@ -1949,7 +2064,16 @@ async function main(): Promise<number> {
     }))
       papers.set(p.pmid, { doi: p.doi, title: p.title, year: p.year, journal: p.journal });
   }
-  const rows = withSharedPaperDetail(scored, papers);
+  // `rows`: the open candidates, which every check, log and the auto-confirm below
+  // read. `allRows` adds the iDs on file (ORCID_EVIDENCE_ON_FILE) and is what is written.
+  const allRows = withSharedPaperDetail(scored, papers);
+  const rows = allRows.filter((r) => !r.onFile);
+  if (scoreOnFile) {
+    const held = allRows.filter((r) => r.onFile);
+    console.log(
+      `iDs on file scored: ${held.length} ${JSON.stringify(held.reduce<Record<string, number>>((m, r) => ((m[r.band] = (m[r.band] ?? 0) + 1), m), {}))}`,
+    );
+  }
   const byBand = rows.reduce<Record<string, number>>(
     (m, r) => ((m[r.band] = (m[r.band] ?? 0) + 1), m),
     {},
@@ -1998,10 +2122,33 @@ async function main(): Promise<number> {
 
   // 6. Mirror: upsert everything, then delete what this run did not compute.
   const now = new Date();
-  for (const batch of chunk(rows, BATCH)) {
+  // `changed_at` is written only with the flag on: off, the column is left as it is.
+  const changedAt = scoreOnFile
+    ? changedAtFor(
+        allRows,
+        await db.write.orcidCandidateEvidence.findMany({
+          select: {
+            cwid: true,
+            orcid: true,
+            band: true,
+            competitor: true,
+            nameAgrees: true,
+            evidenceDetail: true,
+            changedAt: true,
+          },
+        }),
+        now,
+      )
+    : null;
+  for (const batch of chunk(allRows, BATCH)) {
     await db.write.$transaction(
       batch.map((r) => {
-        const data = { ...r, computedAt: now };
+        const data = {
+          ...r,
+          onFile: r.onFile === true,
+          computedAt: now,
+          ...(changedAt ? { changedAt: changedAt.get(`${r.cwid}|${r.orcid}`) ?? now } : {}),
+        };
         return db.write.orcidCandidateEvidence.upsert({
           where: { cwid_orcid: { cwid: r.cwid, orcid: r.orcid } },
           create: data,
@@ -2020,7 +2167,7 @@ async function main(): Promise<number> {
   });
   console.log(`orcid_pair_seen: ${firstSeen} new pairs.`);
   console.log(
-    `orcid_candidate_evidence mirrored: ${rows.length} rows, ${removed} stale rows removed.`,
+    `orcid_candidate_evidence mirrored: ${allRows.length} rows, ${removed} stale rows removed.`,
   );
 
   // 7. Email auto-confirm, after the evidence write.

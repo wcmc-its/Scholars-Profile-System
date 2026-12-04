@@ -24,6 +24,8 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "This scholar no longer qualifies for bulk confirm. Review them one at a time.";
   if (code === "other_not_in_queue")
     return "One of this scholar's other iDs left the queue since the page loaded. Reload and try again.";
+  if (code === "confirmed_by_person")
+    return "The person confirmed this iD themselves, so it can't be changed here.";
   if (code === "not_in_scope")
     return "This person is outside the units you administer, so you can't decide their iD.";
   if (code === "other_not_in_scope")

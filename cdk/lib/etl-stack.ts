@@ -1165,6 +1165,15 @@ export class EtlStack extends Stack {
       // A Cornell employment entry whose title and department equal ours, on a record
       // whose name agrees, exempts a pair from the name-only cap. Its only effect.
       ORCID_TITLE_SIGNAL: env === "prod" ? "off" : "off",
+      // ORCID queue, Confirmed view: etl:orcid-evidence also scores each scholar's iD
+      // on file (same facts and band as a candidate) only when this is exactly "on",
+      // writing those rows with on_file = true. Every reader of open candidates
+      // filters them out, and the run keeps them out of its own counts, logs,
+      // orcid_pair_seen and the email auto-confirm. Off: no such row is written and
+      // the run is what it was. On costs one ORCID /record fetch per iD on file that
+      // no candidate row names. Staging first; prod stays off until a staging run
+      // has been looked at. Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      ORCID_EVIDENCE_ON_FILE: env === "prod" ? "off" : "on",
       // Ithaca ORCID plan, step 1 — etl:ithaca-roster writes Cornell Ithaca scholar
       // rows only when this is exactly "on"; otherwise it logs the counts it would
       // write. On in both envs since 2026-11-19: the prod dry run matched the

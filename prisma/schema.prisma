@@ -163,6 +163,12 @@ model Scholar {
   /// The real actor's cwid for `self` / `proxy` / `librarian` (never an
   /// impersonation target); `"ETL"` for `email_verified`.
   orcidConfirmedBy        String?   @map("orcid_confirmed_by") @db.VarChar(32)
+  /// When a librarian or unit administrator last looked at the iD on file again
+  /// and marked it "Still correct" (`/edit/orcid-queue`, Confirmed view), and who.
+  /// Both are cleared whenever `orcid` changes or is removed: a recheck vouches
+  /// for one iD only.
+  orcidRecheckedAt        DateTime? @map("orcid_rechecked_at")
+  orcidRecheckedBy        String?   @map("orcid_rechecked_by") @db.VarChar(32)
   /// Issue #742 v3.1 C3 — ReciterAI FACULTY# rollup metrics (DynamoDB), for the
   /// overview generator's faculty-scale framing. Nullable so the additive
   /// migration applies cleanly; backfilled by etl/dynamodb on next run.
@@ -1324,7 +1330,8 @@ model OrcidAuthentication {
 /// (`/edit/orcid-queue`). Written by etl/orcid-evidence (weekly, after
 /// etl:orcid-registry) from one `/record` fetch per iD; full replace per run.
 /// One row per (cwid, orcid) across every `orcid_candidate` source, minus
-/// dismissed pairs and pairs already on file. Never read by the public profile.
+/// dismissed pairs and pairs already on file. With `ORCID_EVIDENCE_ON_FILE` on,
+/// also one row per iD on file, flagged `on_file`. Never read by the public profile.
 model OrcidCandidateEvidence {
   cwid             String    @db.VarChar(32)
   scholar          Scholar   @relation(fields: [cwid], references: [cwid], onDelete: Cascade)
@@ -1356,6 +1363,14 @@ model OrcidCandidateEvidence {
   evidenceDetail   Json?     @map("evidence_detail")
   recordModifiedAt DateTime? @map("record_modified_at")
   computedAt       DateTime  @map("computed_at")
+  /// The pair was the iD on file when it was scored (`ORCID_EVIDENCE_ON_FILE`).
+  /// Such a row is evidence for the Confirmed view only: every reader of open
+  /// candidates filters on `false`, so it is never offered, counted or confirmed.
+  onFile           Boolean   @default(false) @map("on_file")
+  /// When the facts a recheck reads last differed from the run before
+  /// (`recheckSignature`, etl/orcid-evidence). Written only while
+  /// `ORCID_EVIDENCE_ON_FILE` is on; NULL before that.
+  changedAt        DateTime? @map("changed_at")
 
   @@id([cwid, orcid])
   @@index([band])

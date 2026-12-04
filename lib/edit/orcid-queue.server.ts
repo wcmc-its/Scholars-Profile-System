@@ -152,7 +152,8 @@ export class OrcidQueueRefused extends Error {
       | "held_by_other"
       | "on_linked_record"
       | "not_bulk_eligible"
-      | "undo_expired",
+      | "undo_expired"
+      | "confirmed_by_person",
     /** `not_bulk_eligible` only: the first floor check that failed. */
     readonly blocker?: OrcidBulkBlocker,
   ) {
@@ -161,6 +162,18 @@ export class OrcidQueueRefused extends Error {
 }
 
 const pairKey = (cwid: string, orcid: string) => `${cwid}|${orcid}`;
+
+/**
+ * The evidence rows that are open candidates. A row scored for the iD on file
+ * (`on_file`, written by etl/orcid-evidence with `ORCID_EVIDENCE_ON_FILE` on) is
+ * evidence for the Confirmed view only (`orcid-confirmed.server.ts`): every
+ * queue read filters with this, and every single-row read treats such a row as
+ * absent (`openEvidence`), so it is never listed, counted, confirmed or ruled
+ * out as a candidate, even after the iD it was scored for has left the file.
+ */
+export const OPEN_EVIDENCE = { onFile: false } as const;
+const openEvidence = <T extends { onFile?: boolean }>(row: T | null): T | null =>
+  row && row.onFile !== true ? row : null;
 
 /** One scholar's on-file state read on the writer: `scholar.orcid` and every
  *  iD they dismissed. */
@@ -178,7 +191,7 @@ async function readOnFile(tx: Tx, cwid: string) {
   return { held, dismissed };
 }
 
-function asWorks(v: unknown): OrcidQueueWork[] {
+export function asWorks(v: unknown): OrcidQueueWork[] {
   if (!Array.isArray(v)) return [];
   return v
     .filter((w): w is Record<string, unknown> => !!w && typeof w === "object")
@@ -194,7 +207,7 @@ function asWorks(v: unknown): OrcidQueueWork[] {
     }));
 }
 
-const asStrings = (v: unknown): string[] =>
+export const asStrings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 /** An open pair: a candidate of an active scholar, not dismissed, not on file. */
@@ -271,7 +284,7 @@ export const QUEUE_SCHOLAR_WHERE = {
   OR: [{ status: "active" }, { status: "external", campus: "ithaca" }],
 } satisfies Prisma.ScholarWhereInput;
 
-function inQueuePopulation(
+export function inQueuePopulation(
   s: { status: string; campus: string; deletedAt: Date | null },
   filter: OrcidQueueFilter,
 ): boolean {
@@ -289,7 +302,7 @@ async function loadQueueState(
   only?: string,
 ): Promise<QueueState> {
   const all = await client.orcidCandidateEvidence.findMany({
-    ...(only ? { where: { cwid: only } } : {}),
+    where: { ...OPEN_EVIDENCE, ...(only ? { cwid: only } : {}) },
     select: {
       cwid: true,
       orcid: true,
@@ -373,7 +386,7 @@ function pairInFilter(st: QueueState, cwid: string, orcid: string): boolean {
   return mine.some((x) => st.filter.sources.includes(x));
 }
 
-type WriteMeta = {
+export type WriteMeta = {
   actor: string;
   impersonatedCwid: string | null;
   requestId: string | null;
@@ -397,10 +410,14 @@ type WriteMeta = {
 };
 
 /** The audit values that mark a unit administrator's write (as `/api/edit/orcid`). */
-const viaAudit = (meta: WriteMeta) =>
+export const viaAudit = (meta: Pick<WriteMeta, "via">) =>
   meta.via
     ? { edited_via: "unit_admin", via_unit_type: meta.via.kind, via_unit_code: meta.via.code }
     : {};
+
+/** A recheck vouches for one iD: every write that changes or removes
+ *  `scholar.orcid` clears who rechecked it and when. */
+export const RECHECK_CLEARED = { orcidRecheckedAt: null, orcidRecheckedBy: null } as const;
 
 /** `orcid_confirm_method` values a queue confirm writes; the actor's own can be undone. */
 const QUEUE_CONFIRM_METHODS = ["librarian", "unit_admin"];
@@ -514,10 +531,12 @@ export async function confirmPair(
   pair: { cwid: string; orcid: string; replace?: boolean },
   meta: WriteMeta & { allowHolder?: string },
 ): Promise<void> {
-  const evidence = await tx.orcidCandidateEvidence.findUnique({
-    where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
-    select: DECISION_EVIDENCE_SELECT,
-  });
+  const evidence = openEvidence(
+    await tx.orcidCandidateEvidence.findUnique({
+      where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
+      select: { ...DECISION_EVIDENCE_SELECT, onFile: true },
+    }),
+  );
   if (!evidence) throw new OrcidQueueRefused(404, "not_in_queue");
   const { held, dismissed } = await readOnFile(tx, pair.cwid);
   const onFile = held.orcid;
@@ -534,6 +553,7 @@ export async function confirmPair(
       orcidConfirmedAt: meta.ts,
       orcidConfirmMethod: method,
       orcidConfirmedBy: meta.actor,
+      ...RECHECK_CLEARED,
     },
   });
   if (count !== 1) throw new OrcidQueueRefused(409, "state_changed");
@@ -595,6 +615,7 @@ export async function dismissPair(
         orcidConfirmedAt: null,
         orcidConfirmMethod: null,
         orcidConfirmedBy: null,
+        ...RECHECK_CLEARED,
       },
     });
     if (count !== 1) throw new OrcidQueueRefused(409, "state_changed");
@@ -646,10 +667,12 @@ export async function decideSharedId(
   other: { cwid: string; belongs: boolean },
   meta: WriteMeta,
 ): Promise<{ undid: boolean }> {
-  const theirs = await tx.orcidCandidateEvidence.findUnique({
-    where: { cwid_orcid: { cwid: other.cwid, orcid: pair.orcid } },
-    select: { band: true },
-  });
+  const theirs = openEvidence(
+    await tx.orcidCandidateEvidence.findUnique({
+      where: { cwid_orcid: { cwid: other.cwid, orcid: pair.orcid } },
+      select: { band: true, onFile: true },
+    }),
+  );
   if (!theirs || other.cwid === pair.cwid) throw new OrcidQueueRefused(404, "other_not_in_queue");
   // The other scholar's rows carry the unit that gives the actor THAT scholar.
   const theirMeta = { ...meta, via: meta.viaOther };
@@ -681,10 +704,12 @@ export async function dismissOthers(
 ): Promise<string[]> {
   const done: string[] = [];
   for (const orcid of [...new Set(others)].filter((o) => o !== decided)) {
-    const evidence = await tx.orcidCandidateEvidence.findUnique({
-      where: { cwid_orcid: { cwid, orcid } },
-      select: { band: true },
-    });
+    const evidence = openEvidence(
+      await tx.orcidCandidateEvidence.findUnique({
+        where: { cwid_orcid: { cwid, orcid } },
+        select: { band: true, onFile: true },
+      }),
+    );
     if (!evidence) throw new OrcidQueueRefused(404, "other_not_in_queue");
     await dismissPair(
       tx,
@@ -742,7 +767,7 @@ export async function bulkConfirmableMany(
   const orcids = [...new Set(pairs.map((p) => p.orcid))];
   const [evidence, scholars, dismissals, sameOrcid, holders, candidates] = await Promise.all([
     tx.orcidCandidateEvidence.findMany({
-      where: { cwid: { in: cwids } },
+      where: { ...OPEN_EVIDENCE, cwid: { in: cwids } },
       select: {
         cwid: true,
         orcid: true,
@@ -765,7 +790,7 @@ export async function bulkConfirmableMany(
       select: { cwid: true, orcid: true },
     }),
     tx.orcidCandidateEvidence.findMany({
-      where: { orcid: { in: orcids } },
+      where: { ...OPEN_EVIDENCE, orcid: { in: orcids } },
       select: { cwid: true, orcid: true },
     }),
     tx.scholar.findMany({ where: { orcid: { in: orcids } }, select: { orcid: true } }),
@@ -906,6 +931,7 @@ export async function undoLibrarianDecision(
         orcidConfirmedAt: null,
         orcidConfirmMethod: null,
         orcidConfirmedBy: null,
+        ...RECHECK_CLEARED,
       },
     });
     if (count !== 1) throw new OrcidQueueRefused(409, "state_changed");
@@ -958,7 +984,7 @@ export async function bulkPairFacts(
   if (pairs.length === 0) return out;
   const [rows, authors] = await Promise.all([
     client.orcidCandidateEvidence.findMany({
-      where: { OR: pairs.map((p) => ({ cwid: p.cwid, orcid: p.orcid })) },
+      where: { ...OPEN_EVIDENCE, OR: pairs.map((p) => ({ cwid: p.cwid, orcid: p.orcid })) },
       select: { cwid: true, orcid: true, evidenceDetail: true },
     }),
     client.publicationAuthor.groupBy({
@@ -981,7 +1007,7 @@ export async function bulkPairFacts(
 }
 
 /** The ETL's `evidence_detail`, or null (a v1 row, or a shape we do not know). */
-function asDetail(v: unknown): OrcidEvidenceDetail | null {
+export function asDetail(v: unknown): OrcidEvidenceDetail | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const d = v as Partial<OrcidEvidenceDetail>;
   if (!d.names || !Array.isArray(d.institutions) || !Array.isArray(d.shared)) return null;
@@ -1076,7 +1102,7 @@ type ScholarRow = {
   primaryDepartment: string | null;
 };
 
-const SCHOLAR_SELECT = {
+export const SCHOLAR_SELECT = {
   cwid: true,
   slug: true,
   preferredName: true,
@@ -1088,7 +1114,10 @@ const SCHOLAR_SELECT = {
   campus: true,
 } as const;
 
-const publishedName = (s: ScholarRow | undefined, cwid: string) =>
+export const publishedName = (
+  s: Pick<ScholarRow, "preferredName" | "fullName" | "postnominal" | "roleCategory"> | undefined,
+  cwid: string,
+) =>
   formatPublishedName(
     s?.preferredName ?? s?.fullName ?? cwid,
     s?.postnominal ?? null,
@@ -1196,7 +1225,7 @@ export async function loadOrcidQueue(
     }),
     strongCwids.length > 0
       ? client.orcidCandidateEvidence.findMany({
-          where: { band: "strong", cwid: { in: strongCwids } },
+          where: { ...OPEN_EVIDENCE, band: "strong", cwid: { in: strongCwids } },
           select: { cwid: true, orcid: true, evidenceDetail: true },
         })
       : [],
@@ -1357,7 +1386,7 @@ export async function countOrcidQueueUnassigned(client: Client): Promise<number 
   }
 }
 
-const ON_FILE_HOWS: readonly string[] = [
+export const ON_FILE_HOWS: readonly string[] = [
   "self",
   "proxy",
   "librarian",
@@ -1365,6 +1394,84 @@ const ON_FILE_HOWS: readonly string[] = [
   "email_verified",
   "authenticated",
 ];
+
+/** The stored evidence columns a card row is built from. */
+type EvidenceForRow = {
+  band: string;
+  instMatch: boolean;
+  historyMatch: boolean;
+  emailVerified: boolean;
+  nameAgrees: boolean;
+  shared: number;
+  competitor: boolean;
+  competitorCwids: unknown;
+  competitorOrcids: unknown;
+  worksTotal: number;
+  newWorks: number;
+  newWorksSample: unknown;
+  evidenceDetail: unknown;
+};
+
+/** One iD on a scholar's card, from its evidence row (absent = an email
+ *  auto-confirmed iD the ETL has since stopped scoring). `named`: the people the
+ *  row names, already loaded. `reach`: the viewer's scope over them (null = all).
+ *  Shared by the queue's card and the Confirmed view's. */
+export function evidenceQueueRow(a: {
+  cwid: string;
+  orcid: string;
+  /** The band when there is no evidence row. */
+  band: OrcidQueueBand;
+  state: OrcidQueueRow["state"];
+  onFile: string | null;
+  evidence: EvidenceForRow | undefined;
+  named: ReadonlyMap<string, ScholarRow>;
+  reach: ReadonlySet<string> | null;
+  sources: OrcidCandidateSource[];
+  sourceNote: string | null;
+}): OrcidQueueRow {
+  const d = a.evidence;
+  const detail = asDetail(d?.evidenceDetail);
+  const band = d?.band ?? a.band;
+  const competitorShared = new Map(
+    (detail?.competitors.cwids ?? []).map((c) => [c.cwid, c] as const),
+  );
+  const orcidShared = new Map(
+    (detail?.competitors.orcids ?? []).map((o) => [o.orcid, o.shared] as const),
+  );
+  return {
+    cwid: a.cwid,
+    orcid: a.orcid,
+    band: (ORCID_QUEUE_BANDS as readonly string[]).includes(band)
+      ? (band as OrcidQueueBand)
+      : "weak",
+    state: a.state,
+    instMatch: d?.instMatch ?? false,
+    historyMatch: d?.historyMatch ?? false,
+    emailVerified: d?.emailVerified ?? a.state === "auto_confirmed",
+    nameAgrees: d?.nameAgrees ?? false,
+    shared: d?.shared ?? 0,
+    competitor: d?.competitor ?? false,
+    competitors: asStrings(d?.competitorCwids).map((c) => ({
+      cwid: c,
+      name: publishedName(a.named.get(c), c),
+      shared: competitorShared.get(c)?.shared ?? null,
+      reason: competitorShared.get(c)?.reason ?? null,
+      ...(a.reach && !a.reach.has(c) ? { outOfScope: true as const } : {}),
+    })),
+    competitorOrcids: asStrings(d?.competitorOrcids).map((o) => ({
+      orcid: o,
+      shared: orcidShared.get(o) ?? null,
+    })),
+    worksTotal: d?.worksTotal ?? 0,
+    newWorks: d?.newWorks ?? 0,
+    newWorksSample: asWorks(d?.newWorksSample),
+    sources: a.sources,
+    sourceNote: a.sourceNote,
+    detail,
+    onFileOrcid: a.state === "queue" ? null : a.onFile,
+    autoConfirmed: a.state === "auto_confirmed",
+  };
+}
 
 /**
  * v3: one scholar's card (every candidate iD, best first, with the ETL's
@@ -1389,7 +1496,7 @@ export async function loadOrcidQueueCard(
 
   const onFileGuess = ps.find((p) => p.onFile)?.onFile ?? null;
   const [details, me, reciterTotal, onFileName, dismissals] = await Promise.all([
-    client.orcidCandidateEvidence.findMany({ where: { cwid } }),
+    client.orcidCandidateEvidence.findMany({ where: { ...OPEN_EVIDENCE, cwid } }),
     client.scholar.findUnique({
       where: { cwid },
       select: {
@@ -1452,50 +1559,20 @@ export async function loadOrcidQueueCard(
     };
   }
 
-  const candidates: OrcidQueueRow[] = ps.map((p) => {
-    const d = detailBy.get(p.orcid);
-    const detail = asDetail(d?.evidenceDetail);
-    const band = d?.band ?? p.band;
-    const competitorShared = new Map(
-      (detail?.competitors.cwids ?? []).map((c) => [c.cwid, c] as const),
-    );
-    const orcidShared = new Map(
-      (detail?.competitors.orcids ?? []).map((o) => [o.orcid, o.shared] as const),
-    );
-    return {
+  const candidates: OrcidQueueRow[] = ps.map((p) =>
+    evidenceQueueRow({
       cwid,
       orcid: p.orcid,
-      band: (ORCID_QUEUE_BANDS as readonly string[]).includes(band)
-        ? (band as OrcidQueueBand)
-        : "weak",
+      band: p.band,
       state: p.state,
-      instMatch: d?.instMatch ?? false,
-      historyMatch: d?.historyMatch ?? false,
-      emailVerified: d?.emailVerified ?? p.state === "auto_confirmed",
-      nameAgrees: d?.nameAgrees ?? false,
-      shared: d?.shared ?? 0,
-      competitor: d?.competitor ?? false,
-      competitors: asStrings(d?.competitorCwids).map((c) => ({
-        cwid: c,
-        name: publishedName(named.get(c), c),
-        shared: competitorShared.get(c)?.shared ?? null,
-        reason: competitorShared.get(c)?.reason ?? null,
-        ...(reach && !reach.has(c) ? { outOfScope: true as const } : {}),
-      })),
-      competitorOrcids: asStrings(d?.competitorOrcids).map((o) => ({
-        orcid: o,
-        shared: orcidShared.get(o) ?? null,
-      })),
-      worksTotal: d?.worksTotal ?? 0,
-      newWorks: d?.newWorks ?? 0,
-      newWorksSample: asWorks(d?.newWorksSample),
+      onFile: p.onFile,
+      evidence: detailBy.get(p.orcid),
+      named,
+      reach,
       sources: st.sources.get(pairKey(cwid, p.orcid)) ?? [],
       sourceNote: st.notes.get(pairKey(cwid, p.orcid)) ?? null,
-      detail,
-      onFileOrcid: p.state === "queue" ? null : p.onFile,
-      autoConfirmed: p.state === "auto_confirmed",
-    };
-  });
+    }),
+  );
 
   return {
     cwid,

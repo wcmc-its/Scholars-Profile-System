@@ -316,6 +316,72 @@ One migration (`20261203130000_orcid_registry_records`), one ETL flag. Nothing i
 - **Never**: writes `scholar.orcid` or `orcid_candidate`, stores an email address, deletes a registry record.
 - **Not done**: the queue's alumni rows and a place to store a confirmed alumni iD; evidence from the record's affiliations, years or works; the iDs printed on publications waiting for review; a directory lookup by name for alumni who are in none of the four tables.
 
+## Confirmed view: rechecking iDs on file (2026-12-03)
+
+A third mode in the queue, "Confirmed", lists the iDs already on file so the weak ones can be rechecked. Two flags, each read as exactly "on": the app flag `ORCID_CONFIRMED_VIEW` (`cdk/lib/app-stack.ts`) shows the mode and opens its routes, and the ETL flag `ORCID_EVIDENCE_ON_FILE` (`cdk/lib/etl-stack.ts`) makes the weekly evidence run score the iD on file. Both are on in staging and off in prod. With the ETL flag off the mode still works; every iD reads "Not scored yet".
+
+### Scoring the iD on file
+
+`etl/orcid-evidence` skipped any pair already on file. With the flag on it scores that pair with the same facts and band rules as a candidate and writes the row with `on_file = 1`.
+
+- An on-file iD that no `orcid_candidate` row names is fetched and scored too (`onFileOnlyPairs`). It is scored against its rivals but is not counted as a rival to them, so every candidate row comes out exactly as it does with the flag off.
+- A deprecated on-file iD is not scored.
+- The run's logs, band counts, `pair_seen` rows and the email auto-confirm read candidate rows only.
+- `changed_at` is set when a row is new or when the facts a recheck reads have moved (`recheckSignature`: band, competitor, name agreement, name-only, ReCiter-rejected count, byline contest). It is written only with the flag on.
+
+### on_file rows are never open candidates
+
+A row can outlive the iD it was scored for (the iD is removed mid-week), so readers do not compare against `scholar.orcid`; they filter on the column. `OPEN_EVIDENCE = { onFile: false }` in `lib/edit/orcid-queue.server.ts` is on every list read: `loadQueueState`, `dismissOthers`, both reads in `bulkConfirmableMany`, `bulkPairFacts`, the Strong read in `loadOrcidQueue`, and the card's detail read. The single-row reads in `confirmPair` and `decideSharedId` treat an on-file row as absent. `etl/bulk-confirm-strong/sql/orcid.sql` filters `on_file = 0` in both places it reads the table. `dismissPair` reads the band for its audit row only and is unfiltered. The coverage page and the campaign read `orcid_candidate`, not this table.
+
+### Recheck state
+
+`scholar.orcid_rechecked_at` and `orcid_rechecked_by`. A recheck vouches for one iD, so every writer of `scholar.orcid` clears both: `confirmPair`, the dismiss undo and `undoLibrarianDecision` (`RECHECK_CLEARED`), `/api/edit/orcid` and the ORCID sign-in callback, the ETL's email auto-confirm, and `etl/identity/demote-legacy`.
+
+An iD counts as rechecked when the stamp is not older than its confirmation and no `changed_at` (its own row's, or that of another person's Strong row for the same iD) is later than the stamp.
+
+### Reasons to recheck
+
+From stored data only (`recheckReasons`, `lib/edit/orcid-confirmed.ts`):
+
+- Contested: the row has a competitor, a contested byline, or ReCiter-rejected papers.
+- Another person is an open Strong candidate for the same iD.
+- The evidence is now Weak.
+- Found by the ORCID name search only.
+- No `orcid_candidate` row supports it any more.
+
+"Worth rechecking" is an iD with at least one reason, not rechecked, and not confirmed by the person.
+
+### Loaders and routes
+
+`lib/edit/orcid-confirmed.server.ts`, scoped by the queue's `OrcidQueueScope` (a unit administrator sees their own people, counts included).
+
+- `GET /api/edit/orcid-queue/confirmed?view=recheck|all`: the list. The default is Worth rechecking; All confirmed is fetched only when asked for. The evidence columns are read with one raw query that extracts the few JSON facts needed, so the heavy `evidence_detail` is not loaded for thousands of rows.
+- `GET /api/edit/orcid-queue/confirmed/scholar?cwid=`: the card. It reuses the queue card and its evidence row, and adds how the iD was confirmed, the evidence then, the reasons with the other person named, and the recheck.
+- `POST /api/edit/orcid-queue/recheck` with `{ cwid, orcid, action }`: gated like `decide` (both flags, the shared edit preamble, View as refused, the scope).
+
+"Evidence then" comes from the confirm's audit row: its `band`, and `evidence.shared`, `nameAgrees` and `competitor` when the row kept them. Nothing is shown when the row has no band. Bulk review is told apart from a one-at-a-time confirm by the same audit row; if the audit table cannot be read, those rows read as Librarian.
+
+### Actions
+
+- Still correct: stamps who and when, and writes an audit row with the new action `orcid_librarian_recheck` (registered in `lib/edit/audit.ts` and both action ENUM lists in `scripts/sql/audit-log.sql`).
+- Remove: takes the iD off file and writes the `removed` dismissal, through `writeScholarOrcid` (`lib/edit/orcid-write.server.ts`), which is the `/api/edit/orcid` transaction moved into a shared function. It audits as `orcid_set` with `recheck_remove: true`.
+- Both are refused with 409 `confirmed_by_person` when the iD was confirmed by the person (on their profile, by a proxy, or by signing in to ORCID). The card says why and shows no controls.
+
+### Page
+
+`components/edit/orcid-queue/confirmed.tsx`. Left list and right detail, as in One at a time.
+
+- Filters: search by name, CWID or iD; Worth rechecking or All confirmed; How confirmed; Evidence now; Rechecked. A line of counts by how each iD was confirmed, each of which opens that filter over All confirmed.
+- Sort: Weakest evidence first (default), Recently confirmed, Department then name, Name.
+- Keys: C for Still correct, X for Remove (asked twice, Esc cancels), J and K to move.
+- A unit administrator gets One at a time and Confirmed, without Bulk review.
+
+### Left out (deliberate)
+
+- Belongs to the other person, and Replace. `dismissPair` refuses an iD on file unless it was an email auto-confirm, so both need new write paths. The card links to the other person, and to this person's other open iDs, in One at a time, where Replace already exists.
+- Undo. The queue's undo cannot restore a removed iD or clear a recheck stamp. Remove asks twice instead; the iD can be put back on the profile.
+- The mockup's Confirmed by, Person type and Unit filters, and the unit's name beside "Unit administrator".
+
 ## ORCID search by the scholar's own DOIs (2026-12-03)
 
 A new step of `etl:orcid-registry`, after Crossref (`etl/orcid-registry/doi-search.ts`). One migration (`20261203140000_orcid_doi_searched`), one ETL flag. It writes `orcid_candidate` rows with source `orcid_doi_search`, which reach the queue like any other source.

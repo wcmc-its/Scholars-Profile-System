@@ -257,6 +257,9 @@ describe("GET /api/edit/orcid/callback", () => {
         orcid: ID,
         orcidConfirmMethod: "authenticated",
         orcidConfirmedBy: "self01",
+        // The sign-in replaces whatever was on file: any recheck of it is cleared.
+        orcidRecheckedAt: null,
+        orcidRecheckedBy: null,
       }),
     });
     expect(mockTxDismissalDeleteMany).toHaveBeenCalledWith({

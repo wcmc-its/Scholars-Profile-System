@@ -1986,6 +1986,17 @@ export class AppStack extends Stack {
         // reviewed 2026-10-24. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_LIBRARIAN_QUEUE: "on",
+        // ORCID queue, Confirmed view -- a third mode on /edit/orcid-queue for
+        // rechecking iDs already on file, with GET /api/edit/orcid-queue/confirmed,
+        // .../confirmed/scholar and POST .../recheck (Still correct, Remove).
+        // isOrcidConfirmedViewEnabled() reads === "on" (lib/edit/orcid-confirmed.ts);
+        // off => the mode is not offered and the three routes 404. It needs
+        // ORCID_LIBRARIAN_QUEUE on, and reads the on-file evidence rows that
+        // etl:orcid-evidence writes with ORCID_EVIDENCE_ON_FILE (cdk/lib/etl-stack.ts);
+        // without them every iD shows "Not scored yet". Staging first; prod stays
+        // off until the staging view is reviewed. Takes effect ONLY on a manual
+        // `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_CONFIRMED_VIEW: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue v2.1 -- the Publication Manager base the queue's "Review in
         // Publication Manager" (/curate/<uid>) and "Add in Publication Manager"
         // (/curate/<uid>?add=external&doi=<doi>, PM #1047) links use.

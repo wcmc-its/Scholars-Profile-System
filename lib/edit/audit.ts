@@ -346,6 +346,14 @@ export type AuditAction =
    *  `{ orcid, unconfirmed?, undismissed? }`. ENUM extended in
    *  scripts/sql/audit-log.sql. */
   | "orcid_librarian_undo"
+  /** ORCID queue, Confirmed view (`POST /api/edit/orcid-queue/recheck`): a
+   *  librarian or unit administrator looked at the iD on file again and marked it
+   *  "Still correct". Stamps `scholar.orcid_rechecked_at` / `_by`; the iD is not
+   *  changed. `targetEntityType='scholar'`, `targetEntityId` the cwid;
+   *  before/after carry `{ orcid, method, band, rechecked_at / still_correct }`.
+   *  (Remove from that view is the editor's own Remove: an `orcid_set` row with
+   *  `removed` and `recheck_remove`.) ENUM extended in scripts/sql/audit-log.sql. */
+  | "orcid_librarian_recheck"
   /** A scholar / curator added or removed a scholar-entered postgraduate
    *  training row on /edit (`/api/edit/training`). `targetEntityType='training'`,
    *  `targetEntityId` the row `externalId`. ENUM extended in

@@ -511,8 +511,9 @@ export type OrcidQueueRow = {
   orcid: string;
   band: OrcidQueueBand;
   /** queue = nothing on file; conflict = a DIFFERENT iD is on file (Replace);
-   *  auto_confirmed = the iD the ETL email-confirmed (Undo). */
-  state: "queue" | "conflict" | "auto_confirmed";
+   *  auto_confirmed = the iD the ETL email-confirmed (Undo); on_file = the iD on
+   *  file as the Confirmed view shows it (never in the queue's own cards). */
+  state: "queue" | "conflict" | "auto_confirmed" | "on_file";
   instMatch: boolean;
   historyMatch: boolean;
   emailVerified: boolean;

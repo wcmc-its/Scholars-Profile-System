@@ -2296,6 +2296,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -3181,6 +3185,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -4003,6 +4011,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "off",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -4753,6 +4765,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "off",
               },
               {
@@ -5945,6 +5961,10 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_TITLE_SIGNAL",
+                "Value": "off",
+              },
+              {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
                 "Value": "off",
               },
               {
@@ -15793,6 +15813,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "on",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -16678,6 +16702,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "on",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -17500,6 +17528,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "on",
+              },
+              {
                 "Name": "ITHACA_ROSTER",
                 "Value": "on",
               },
@@ -18251,6 +18283,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_TITLE_SIGNAL",
                 "Value": "off",
+              },
+              {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -19443,6 +19479,10 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               {
                 "Name": "ORCID_TITLE_SIGNAL",
                 "Value": "off",
+              },
+              {
+                "Name": "ORCID_EVIDENCE_ON_FILE",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",

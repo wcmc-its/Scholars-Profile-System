@@ -11,7 +11,7 @@
  * columns that do not fit are counted in the "+N more" column with the rest.
  */
 import { useContext, useEffect, useRef, useState } from "react";
-import { ChevronRight, FileText } from "lucide-react";
+import { ChevronRight, FileText, TriangleAlert } from "lucide-react";
 
 import {
   CONCEPT_MARK_LABEL,
@@ -33,6 +33,31 @@ import {
   type MatchaCandidate,
   type MatchaConcept,
 } from "@/lib/api/matcha-contract";
+
+export const WEAK_MATCH_LABEL = "Weak concept match";
+const WEAK_MATCH_TIP =
+  "Only part of this wording matched a subject heading, so its matches are less certain.";
+
+/** The small amber triangle after a concept whose wording only partly matched a subject heading.
+ *  `tip` off inside a button (the column header), where the legend explains it instead. */
+export function WeakMatchMark({ tip = true }: { tip?: boolean }) {
+  const glyph = (
+    <TriangleAlert
+      role="img"
+      aria-label={WEAK_MATCH_LABEL}
+      data-slot="matcha-weak-match"
+      className="text-apollo-amber inline-block size-3 align-[-1px]"
+    />
+  );
+  return tip ? <ClickTip text={WEAK_MATCH_TIP}>{glyph}</ClickTip> : glyph;
+}
+
+/** A column header: the concept without any qualifier after a comma ("drug resistance, neoplasm"
+ *  heads its column as "drug resistance"). The full term is the header's tooltip.
+ *  ponytail: a display cut; a `shortLabel` from the request decomposition would replace it. */
+export function columnLabel(term: string): string {
+  return term.split(",")[0].trim() || term;
+}
 
 /** `rank` is the rank among everyone in scope; the list numbers its rows by position. */
 export type ListRow = { c: MatchaCandidate; rank: number };
@@ -120,6 +145,7 @@ function Row({
   onTick,
   briefed,
   open,
+  panelOpen,
   onOpen,
 }: {
   row: ListRow;
@@ -136,13 +162,18 @@ function Row({
   briefed: boolean;
   /** This person is the one in the detail panel. */
   open: boolean;
+  /** The detail panel is open beside the list, so the row has no room for a title. */
+  panelOpen: boolean;
   onOpen: () => void;
 }) {
   const purposeCfg = useContext(PurposeContext);
   const { c } = row;
   const tier = candidateFitTier(c, topScore);
-  const titleLine = candidateTitleLine(c);
   const type = c.measures?.researcherType;
+  const typeShown = Boolean(type && c.measures && showsResearcherType(purposeCfg, type));
+  // Beside the open panel the subtitle is the researcher type alone; the title would truncate to
+  // a few characters. A person with no type shown keeps the title.
+  const titleLine = panelOpen && typeShown ? null : candidateTitleLine(c);
   const marks = conceptMarks(c, concepts);
   const cols = Math.min(maxCols, gridColumnCount(marks.length));
   const top = marks.slice(0, cols);
@@ -348,6 +379,7 @@ export function ResultsList({
       onTick={() => onTick(r.c.cwid)}
       briefed={briefed?.has(r.c.cwid) ?? false}
       open={detailCwid === r.c.cwid}
+      panelOpen={detailCwid != null}
       onOpen={() => onOpen(r.c.cwid)}
     />
   );
@@ -379,11 +411,18 @@ export function ResultsList({
                   aria-label={`Show only people with evidence for ${c.term}`}
                   title={c.term}
                   onClick={() => onToggleConcept(c.term)}
-                  className={`${COL_CONCEPT} text-center text-[11px] leading-tight hyphens-none hover:text-[var(--color-accent-slate)] ${
+                  className={`${COL_CONCEPT} text-center text-[11px] leading-tight break-words hyphens-none hover:text-[var(--color-accent-slate)] ${
                     conceptSel.has(c.term) ? "font-semibold text-[var(--color-accent-slate)]" : ""
                   }`}
                 >
-                  <span className="line-clamp-2">{c.term}</span>
+                  {/* Wraps to as many lines as it needs; never cut with an ellipsis. */}
+                  {columnLabel(c.term)}
+                  {c.meshConfidence === "partial" ? (
+                    <>
+                      {" "}
+                      <WeakMatchMark tip={false} />
+                    </>
+                  ) : null}
                 </button>
               ))}
               {others > 0 ? (
@@ -419,6 +458,14 @@ export function ResultsList({
             )}
           </span>
         ))}
+        {concepts.some((c) => c.meshConfidence === "partial") ? (
+          <span className="flex items-center gap-1.5">
+            <TriangleAlert aria-hidden className="text-apollo-amber size-3" />
+            <ClickTip className={TIP_TEXT} text={WEAK_MATCH_TIP}>
+              {WEAK_MATCH_LABEL}
+            </ClickTip>
+          </span>
+        ) : null}
         {briefed ? (
           <span className="flex items-center gap-1.5">
             <FileText aria-hidden className="size-[13px] text-[var(--apollo-slate)]" />

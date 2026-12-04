@@ -1,0 +1,1302 @@
+/**
+ * The ORCID queue's Confirmed view: iDs already on file, for rechecking.
+ *
+ *   - Pure rules: the reasons to recheck, the read-only rule, filter, sort.
+ *   - Loaders (real, over a fake Prisma client): the scope (a superuser sees
+ *     everyone, a unit administrator only their people), each reason, the
+ *     default list (worth rechecking only), Bulk review read from the audit row,
+ *     a recheck that the evidence has since overtaken, the card.
+ *   - Routes: the flags, the session, View as, the scope; Still correct stamps
+ *     and audits; Remove clears the iD and writes the `removed` dismissal; an iD
+ *     the person confirmed is refused on the server for both.
+ *   - Client: the third mode, its default list, the card, C and X (X asks
+ *     twice), the read-only card, and a How confirmed count that opens its rows.
+ *
+ * Every person, CWID and iD here is invented.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+const ID_A = "0000-0002-1825-0097";
+const ID_C = "0000-0001-5109-3700";
+const ID_D = "0000-0002-9079-593X";
+const ID_E = "0000-0003-1415-9269";
+const ID_F = "0000-0002-1694-233X";
+const ID_G = "0000-0001-2345-6789";
+const ID_H = "0000-0002-7183-4569";
+const ID_I = "0000-0003-0000-0011";
+const ID_J = "0000-0002-0000-0014";
+
+type Scholar = {
+  orcid: string | null;
+  orcidConfirmMethod: string | null;
+  orcidConfirmedAt: Date | null;
+  orcidConfirmedBy: string | null;
+  orcidRecheckedAt: Date | null;
+  orcidRecheckedBy: string | null;
+  fullName: string;
+  primaryDepartment: string | null;
+  status?: string;
+  campus?: string;
+  deletedAt?: Date | null;
+};
+type Evidence = {
+  cwid: string;
+  orcid: string;
+  band: string;
+  competitor?: boolean;
+  nameAgrees?: boolean;
+  onFile?: boolean;
+  changedAt?: Date | null;
+  computedAt?: Date;
+  detail?: Record<string, unknown>;
+};
+
+const h = vi.hoisted(() => {
+  const state = {
+    scholars: new Map<string, unknown>(),
+    evidence: [] as unknown[],
+    candidates: [] as Array<{ cwid: string; orcid: string; source: string }>,
+    dismissals: [] as Array<Record<string, unknown>>,
+    audit: [] as Array<{ cwid: string; action: string; after_values: Record<string, unknown> }>,
+    /** The audit table cannot be read (no SELECT grant). */
+    auditFails: false,
+  };
+  return {
+    state,
+    session: vi.fn(),
+    units: vi.fn(),
+    readEditRequest: vi.fn(),
+    appendAuditRow: vi.fn(),
+    resolveUnit: vi.fn(),
+    reachMany: vi.fn(),
+    reflect: vi.fn(),
+    revoke: vi.fn(),
+    replace: vi.fn(),
+  };
+});
+
+const scholars = () => h.state.scholars as Map<string, Scholar>;
+const evidence = () => h.state.evidence as Evidence[];
+
+/** A Prisma stand-in over `h.state`, enough for the loaders and the writes. */
+function fakeClient() {
+  const row = (cwid: string, s: Scholar) => ({
+    cwid,
+    slug: cwid,
+    preferredName: s.fullName,
+    postnominal: null,
+    roleCategory: "faculty",
+    primaryTitle: "Professor",
+    status: "active",
+    campus: "wcm",
+    deletedAt: null,
+    ...s,
+  });
+  const live = (s: Scholar) =>
+    !s.deletedAt &&
+    ((s.status ?? "active") === "active" || (s.status === "external" && s.campus === "ithaca"));
+  const full = (e: Evidence) => ({
+    cwid: e.cwid,
+    orcid: e.orcid,
+    band: e.band,
+    instMatch: true,
+    historyMatch: false,
+    emailVerified: false,
+    nameAgrees: e.nameAgrees ?? true,
+    shared: 2,
+    competitor: e.competitor ?? false,
+    competitorCwids: [],
+    competitorOrcids: [],
+    worksTotal: 6,
+    newWorks: 4,
+    newWorksSample: [],
+    onFile: e.onFile ?? false,
+    changedAt: e.changedAt ?? null,
+    computedAt: e.computedAt ?? new Date("2026-11-30T08:00:00Z"),
+    evidenceDetail: {
+      names: {
+        orcid: { credit: null, given: "Dana", family: "Kimura", other: [] },
+        givenAgrees: true,
+        surnameRule: "same",
+      },
+      institutions: [],
+      shared: [],
+      competitors: { cwids: [], orcids: [] },
+      sources: [],
+      ...(e.detail ?? {}),
+    },
+  });
+  return {
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join("?");
+      if (sql.includes("FROM orcid_candidate_evidence")) {
+        return evidence()
+          .filter((e) => scholars().get(e.cwid)?.orcid === e.orcid)
+          .map((e) => {
+            const d = full(e).evidenceDetail as Record<string, unknown>;
+            const b = d.byline as Record<string, unknown> | undefined;
+            return {
+              cwid: e.cwid,
+              orcid: e.orcid,
+              band: e.band,
+              // As the driver returns them: TINYINT as a number, JSON scalars as text.
+              competitor: e.competitor ? 1 : 0,
+              nameAgrees: (e.nameAgrees ?? true) ? 1 : 0,
+              changedAt: e.changedAt ?? null,
+              computedAt: e.computedAt ?? new Date("2026-11-30T08:00:00Z"),
+              nameOnly: d.nameOnly === undefined ? null : String(d.nameOnly),
+              rpmRejected: d.rpmRejected === undefined ? null : String(d.rpmRejected),
+              bylineRejected: b?.rejected === undefined ? null : String(b.rejected),
+              bylineHolders: Array.isArray(b?.otherHolders) ? b.otherHolders.length : null,
+              bylineIds: Array.isArray(b?.otherIds) ? b.otherIds.length : null,
+            };
+          });
+      }
+      if (h.state.auditFails) throw new Error("SELECT command denied");
+      if (sql.includes("'$.bulk'"))
+        return h.state.audit
+          .filter((a) => a.action === "orcid_librarian_confirm" && a.after_values.bulk === true)
+          .map((a) => ({ cwid: a.cwid, orcid: a.after_values.orcid as string }));
+      return h.state.audit
+        .filter((a) => a.cwid === values[0])
+        .map((a) => ({ action: a.action, after_values: a.after_values }));
+    }),
+    scholar: {
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { cwid?: { in: string[] }; orcid?: { not: null }; deletedAt?: null };
+        }) =>
+          [...scholars()]
+            .filter(([c]) => !where.cwid || where.cwid.in.includes(c))
+            .filter(([, s]) => !where.orcid || s.orcid !== null)
+            // `QUEUE_SCHOLAR_WHERE` is spread in whenever the population matters.
+            .filter(([, s]) => !("deletedAt" in where) || live(s))
+            .map(([c, s]) => row(c, s)),
+      ),
+      findUnique: vi.fn(async ({ where }: { where: { cwid: string } }) => {
+        const s = scholars().get(where.cwid);
+        return s ? row(where.cwid, s) : null;
+      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { cwid: string; orcid: string | null; orcidConfirmMethod?: string | null };
+          data: Partial<Scholar>;
+        }) => {
+          const s = scholars().get(where.cwid);
+          if (!s || s.orcid !== where.orcid) return { count: 0 };
+          if ("orcidConfirmMethod" in where && s.orcidConfirmMethod !== where.orcidConfirmMethod)
+            return { count: 0 };
+          Object.assign(s, data);
+          return { count: 1 };
+        },
+      ),
+    },
+    orcidCandidateEvidence: {
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { onFile?: boolean; cwid?: string; orcid?: string; band?: { in: string[] } };
+        }) =>
+          evidence()
+            .filter((e) => where.onFile === undefined || (e.onFile ?? false) === where.onFile)
+            .filter((e) => !where.cwid || e.cwid === where.cwid)
+            .filter((e) => !where.orcid || e.orcid === where.orcid)
+            .filter((e) => !where.band || where.band.in.includes(e.band))
+            .map(full),
+      ),
+      findUnique: vi.fn(
+        async ({ where }: { where: { cwid_orcid: { cwid: string; orcid: string } } }) => {
+          const e = evidence().find(
+            (x) => x.cwid === where.cwid_orcid.cwid && x.orcid === where.cwid_orcid.orcid,
+          );
+          return e ? full(e) : null;
+        },
+      ),
+    },
+    orcidCandidate: {
+      findMany: vi.fn(
+        async ({ where }: { where: { cwid: string | { in: string[] }; orcid?: string } }) =>
+          h.state.candidates
+            .filter((c) =>
+              typeof where.cwid === "string" ? c.cwid === where.cwid : where.cwid.in.includes(c.cwid),
+            )
+            .filter((c) => !where.orcid || c.orcid === where.orcid)
+            .map((c) => ({ ...c, sourceDetail: null })),
+      ),
+    },
+    orcidDismissal: {
+      findMany: vi.fn(async ({ where }: { where: { cwid: string | { in: string[] } } }) =>
+        h.state.dismissals.filter((d) =>
+          typeof where.cwid === "string"
+            ? d.cwid === where.cwid
+            : where.cwid.in.includes(d.cwid as string),
+        ),
+      ),
+      upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => {
+        h.state.dismissals.push({
+          keptOrcid: null,
+          otherCwid: null,
+          dismissedAt: new Date("2026-12-03T15:00:00Z"),
+          ...create,
+        });
+        return create;
+      }),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
+    orcidAuthentication: {
+      findMany: vi.fn(async () => []),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
+    publicationAuthor: { count: vi.fn(async () => 212) },
+  };
+}
+
+const client = vi.hoisted(() => ({ current: null as unknown }));
+/** The fake, as its mocks (assertions). */
+const fake = () => client.current as ReturnType<typeof fakeClient>;
+/** The fake, as the loaders' client. */
+const db = () => client.current as never;
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    get read() {
+      return client.current;
+    },
+    write: {
+      $transaction: async (fn: (tx: unknown) => unknown) => fn(client.current),
+    },
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: h.replace, refresh: vi.fn() }) }));
+vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
+vi.mock("@/lib/edit/manageable-units", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/manageable-units")>()),
+  loadManageableUnits: h.units,
+}));
+vi.mock("@/lib/edit/request", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/request")>()),
+  readEditRequest: h.readEditRequest,
+}));
+vi.mock("@/lib/edit/audit", () => ({ appendAuditRow: h.appendAuditRow }));
+vi.mock("@/lib/edit/unit-scholar-authz", () => ({
+  resolveEditableUnitViaUnitAdmin: h.resolveUnit,
+  scholarsEditableViaUnitAdmin: h.reachMany,
+}));
+vi.mock("@/lib/edit/revalidation", () => ({ reflectOverviewEdit: h.reflect }));
+vi.mock("@/lib/edit/orcid-connect", () => ({ revokeStoredTokens: h.revoke }));
+
+import { GET as listRoute } from "@/app/api/edit/orcid-queue/confirmed/route";
+import { GET as cardRoute } from "@/app/api/edit/orcid-queue/confirmed/scholar/route";
+import { POST as recheck } from "@/app/api/edit/orcid-queue/recheck/route";
+import { OrcidQueue } from "@/components/edit/orcid-queue";
+import {
+  compareConfirmed,
+  EMPTY_ORCID_CONFIRMED_FILTER,
+  isPersonConfirmedMethod,
+  matchesConfirmedFilter,
+  recheckReasons,
+  type OrcidConfirmedCard,
+  type OrcidConfirmedList,
+  type OrcidRecheckFacts,
+} from "@/lib/edit/orcid-confirmed";
+import { loadOrcidConfirmed, loadOrcidConfirmedCard } from "@/lib/edit/orcid-confirmed.server";
+import { EMPTY_ORCID_QUEUE_FILTER } from "@/lib/edit/orcid-queue";
+
+const SUPER = { cwid: "lib0001", isSuperuser: true };
+const STEWARD = { cwid: "cs00001", isSuperuser: false, isCommsSteward: true };
+const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
+const DEPT = { kind: "department", code: "N1000" };
+const NO_UNITS = { departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 };
+/** The scholars the unit administrator's department covers. */
+const REACH = ["aa0001", "dd0004", "ee0005"];
+
+const person = (fullName: string, over: Partial<Scholar> = {}): Scholar => ({
+  orcid: null,
+  orcidConfirmMethod: null,
+  orcidConfirmedAt: null,
+  orcidConfirmedBy: null,
+  orcidRecheckedAt: null,
+  orcidRecheckedBy: null,
+  fullName,
+  primaryDepartment: "Surgery",
+  ...over,
+});
+const confirmed = (
+  fullName: string,
+  orcid: string,
+  method: string | null,
+  at: string | null,
+  over: Partial<Scholar> = {},
+) =>
+  person(fullName, {
+    orcid,
+    orcidConfirmMethod: method,
+    orcidConfirmedAt: at ? new Date(at) : null,
+    orcidConfirmedBy: method === "email_verified" ? "ETL" : method ? "lib0001" : null,
+    ...over,
+  });
+
+function seed() {
+  h.state.scholars = new Map<string, Scholar>([
+    ["lib0001", person("Rosa Delgado", { primaryDepartment: "Library" })],
+    // Librarian, one at a time: now Conflicting, a rejected paper, no source left,
+    // and another person is a strong match for the same iD.
+    ["aa0001", confirmed("Daniel Kimura", ID_A, "librarian", "2026-11-04T15:00:00Z")],
+    ["bb0002", person("Dana Kimura", { primaryDepartment: "Neuroscience" })],
+    // Bulk review: thin evidence, found by the name search only.
+    ["cc0003", confirmed("Jia Zhou", ID_C, "librarian", "2026-11-26T15:00:00Z")],
+    // Unit administrator: Moderate, a real source. Nothing to recheck.
+    ["dd0004", confirmed("Marisol Reyes", ID_D, "unit_admin", "2026-12-02T15:00:00Z")],
+    // The person's own confirm, weak now: listed under All, never worth rechecking.
+    ["ee0005", confirmed("Thomas Brandt", ID_E, "self", "2026-10-29T15:00:00Z")],
+    // The ETL's email confirm, not scored yet.
+    ["ff0006", confirmed("Ana Lima", ID_F, "email_verified", "2026-10-20T15:00:00Z")],
+    // Rechecked after the evidence last changed: no longer worth rechecking.
+    [
+      "gg0007",
+      confirmed("Omar Haddad", ID_G, "librarian", "2026-10-01T15:00:00Z", {
+        orcidRecheckedAt: new Date("2026-11-20T15:00:00Z"),
+        orcidRecheckedBy: "lib0001",
+      }),
+    ],
+    // Rechecked, but the evidence changed after that: worth rechecking again.
+    [
+      "hh0008",
+      confirmed("Lena Fischer", ID_H, "librarian", "2026-10-01T15:00:00Z", {
+        orcidRecheckedAt: new Date("2026-11-01T15:00:00Z"),
+        orcidRecheckedBy: "lib0001",
+      }),
+    ],
+    // WCM Identity's value, never confirmed in Scholars.
+    ["ii0009", confirmed("Iris Novak", ID_I, null, null)],
+    // Signed in to ORCID.
+    ["jj0010", confirmed("Jun Park", ID_J, "authenticated", "2026-11-11T15:00:00Z")],
+    // An iD on file for someone who has left: not in the queue's population.
+    ["kk0011", confirmed("Karl Olsen", "0000-0002-0000-0030", "librarian", null, { deletedAt: new Date() })],
+  ]);
+  const changed = new Date("2026-11-10T08:00:00Z");
+  h.state.evidence = [
+    {
+      cwid: "aa0001",
+      orcid: ID_A,
+      band: "weak",
+      competitor: true,
+      onFile: true,
+      changedAt: changed,
+      detail: { rpmRejected: 6 },
+    },
+    // Dana Kimura's open Strong pair for the iD Daniel holds.
+    { cwid: "bb0002", orcid: ID_A, band: "strong", changedAt: changed },
+    { cwid: "cc0003", orcid: ID_C, band: "weak", onFile: true, changedAt: changed, detail: { nameOnly: true } },
+    { cwid: "dd0004", orcid: ID_D, band: "moderate", onFile: true, changedAt: changed },
+    { cwid: "ee0005", orcid: ID_E, band: "weak", onFile: true, changedAt: changed },
+    { cwid: "gg0007", orcid: ID_G, band: "weak", onFile: true, changedAt: changed },
+    { cwid: "hh0008", orcid: ID_H, band: "weak", onFile: true, changedAt: changed },
+    { cwid: "ii0009", orcid: ID_I, band: "weak", nameAgrees: false, onFile: true, changedAt: changed },
+    {
+      cwid: "jj0010",
+      orcid: ID_J,
+      band: "strong",
+      onFile: true,
+      changedAt: changed,
+      detail: { byline: { papers: [], total: 2, rejected: 0, otherHolders: ["zz0099"], otherIds: [] } },
+    },
+  ] satisfies Evidence[];
+  h.state.candidates = [
+    { cwid: "cc0003", orcid: ID_C, source: "orcid_name" },
+    { cwid: "dd0004", orcid: ID_D, source: "orcid_works" },
+    { cwid: "ee0005", orcid: ID_E, source: "rpm_inferred" },
+    { cwid: "ff0006", orcid: ID_F, source: "orcid_email" },
+    { cwid: "gg0007", orcid: ID_G, source: "rpm_inferred" },
+    { cwid: "hh0008", orcid: ID_H, source: "rpm_inferred" },
+    { cwid: "ii0009", orcid: ID_I, source: "identity" },
+    { cwid: "jj0010", orcid: ID_J, source: "rpm_inferred" },
+    { cwid: "bb0002", orcid: ID_A, source: "orcid_works" },
+  ];
+  h.state.dismissals = [];
+  h.state.audit = [
+    {
+      cwid: "aa0001",
+      action: "orcid_librarian_confirm",
+      after_values: {
+        orcid: ID_A,
+        method: "librarian",
+        band: "shared_only",
+        evidence: { shared: 4, nameAgrees: true, competitor: false },
+      },
+    },
+    {
+      cwid: "cc0003",
+      action: "orcid_librarian_confirm",
+      after_values: { orcid: ID_C, method: "librarian", band: "strong", bulk: true },
+    },
+    // An earlier confirm of a different iD for the same person: not this decision.
+    {
+      cwid: "cc0003",
+      action: "orcid_librarian_confirm",
+      after_values: { orcid: ID_J, method: "librarian", band: "weak" },
+    },
+  ];
+  h.state.auditFails = false;
+}
+
+const byCwid = (l: OrcidConfirmedList) => new Map(l.rows.map((r) => [r.cwid, r]));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
+  vi.stubEnv("ORCID_CONFIRMED_VIEW", "on");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  seed();
+  client.current = fakeClient();
+  // The card's one live read (the name on the ORCID record): not public here.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+  h.session.mockResolvedValue(SUPER);
+  h.units.mockResolvedValue(NO_UNITS);
+  h.resolveUnit.mockImplementation(async (actor: string, cwid: string) =>
+    actor === UNIT_ADMIN.cwid && REACH.includes(cwid) ? DEPT : null,
+  );
+  h.reachMany.mockImplementation(
+    async (actor: string, cwids: string[]) =>
+      new Set(actor === UNIT_ADMIN.cwid ? cwids.filter((c) => REACH.includes(c)) : []),
+  );
+});
+
+describe("pure rules", () => {
+  const facts: OrcidRecheckFacts = {
+    band: "strong",
+    competitor: false,
+    nameOnly: false,
+    rpmRejected: 0,
+    bylineContested: false,
+    sources: ["orcid_works"],
+    otherStrong: false,
+  };
+
+  it("no reason when the evidence holds", () => {
+    expect(recheckReasons(facts)).toEqual([]);
+    // Not scored yet, with a live source: nothing says it is wrong.
+    expect(recheckReasons({ ...facts, band: null })).toEqual([]);
+  });
+
+  it("each reason, from stored facts only", () => {
+    expect(recheckReasons({ ...facts, band: "weak" })).toEqual(["weak"]);
+    expect(recheckReasons({ ...facts, competitor: true })).toEqual(["contested"]);
+    expect(recheckReasons({ ...facts, bylineContested: true })).toEqual(["contested"]);
+    expect(recheckReasons({ ...facts, rpmRejected: 1 })).toEqual(["contested"]);
+    expect(recheckReasons({ ...facts, otherStrong: true })).toEqual(["other_strong"]);
+    expect(recheckReasons({ ...facts, sources: ["orcid_name"] })).toEqual(["name_only"]);
+    expect(recheckReasons({ ...facts, sources: ["orcid_name", "identity"] })).toEqual([]);
+    expect(recheckReasons({ ...facts, sources: [] })).toEqual(["no_candidate"]);
+    // Scored as name-only, and even the name search no longer returns it.
+    expect(recheckReasons({ ...facts, sources: [], nameOnly: true })).toEqual([
+      "name_only",
+      "no_candidate",
+    ]);
+  });
+
+  it("an iD the person vouched for is read-only; staff, ETL and Identity values are not", () => {
+    for (const m of ["self", "proxy", "authenticated", "something_new"])
+      expect(isPersonConfirmedMethod(m)).toBe(true);
+    for (const m of ["librarian", "unit_admin", "email_verified", null])
+      expect(isPersonConfirmedMethod(m)).toBe(false);
+  });
+
+  it("filter and sort", async () => {
+    const { rows } = await loadOrcidConfirmed(db(), { all: true }, "all");
+    const pick = (f: Partial<typeof EMPTY_ORCID_CONFIRMED_FILTER>) =>
+      rows
+        .filter((r) => matchesConfirmedFilter(r, { ...EMPTY_ORCID_CONFIRMED_FILTER, ...f }))
+        .map((r) => r.cwid)
+        .sort();
+    expect(pick({ hows: ["person"] })).toEqual(["ee0005"]);
+    expect(pick({ hows: ["bulk", "identity"] })).toEqual(["cc0003", "ii0009"]);
+    expect(pick({ evidence: ["none"] })).toEqual(["ff0006"]);
+    expect(pick({ evidence: ["moderate", "strong"] })).toEqual(["dd0004", "jj0010"]);
+    expect(pick({ rechecked: "yes" })).toEqual(["gg0007"]);
+    expect(pick({ q: "kimura" })).toEqual(["aa0001"]);
+    expect(pick({ q: "DD0004" })).toEqual(["dd0004"]);
+    expect(pick({ q: ID_C.replace(/-/g, "") })).toEqual(["cc0003"]);
+
+    const order = (sort: Parameters<typeof compareConfirmed>[0]) =>
+      [...rows].sort(compareConfirmed(sort)).map((r) => r.cwid);
+    // Conflicting first (most reasons first), Thin evidence, up the bands; not scored last.
+    expect(order("weakest")).toEqual([
+      "aa0001",
+      "ii0009",
+      "cc0003",
+      "ee0005",
+      "hh0008",
+      "gg0007",
+      "dd0004",
+      "jj0010",
+      "ff0006",
+    ]);
+    expect(order("recent").slice(0, 2)).toEqual(["dd0004", "cc0003"]);
+    expect(order("recent").at(-1)).toBe("ii0009");
+    expect(order("name").slice(0, 3)).toEqual(["ee0005", "hh0008", "gg0007"]);
+  });
+});
+
+describe("loadOrcidConfirmed", () => {
+  it("a superuser: every live scholar with an iD on file, how each was confirmed, and its reasons", async () => {
+    const all = await loadOrcidConfirmed(db(), { all: true }, "all");
+    const rows = byCwid(all);
+    // The departed scholar and the two with no iD are not listed.
+    expect([...rows.keys()].sort()).toEqual([
+      "aa0001",
+      "cc0003",
+      "dd0004",
+      "ee0005",
+      "ff0006",
+      "gg0007",
+      "hh0008",
+      "ii0009",
+      "jj0010",
+    ]);
+    expect(rows.get("aa0001")).toMatchObject({
+      name: "Daniel Kimura",
+      orcid: ID_A,
+      how: "librarian",
+      band: "weak",
+      competitor: true,
+      reasons: ["contested", "other_strong", "weak", "no_candidate"],
+      rechecked: false,
+      worth: true,
+    });
+    // Bulk review is read from the confirm's audit row.
+    expect(rows.get("cc0003")).toMatchObject({ how: "bulk", reasons: ["weak", "name_only"] });
+    expect(rows.get("dd0004")).toMatchObject({ how: "unit_admin", band: "moderate", reasons: [], worth: false });
+    expect(rows.get("ff0006")).toMatchObject({ how: "email_verified", band: null, reasons: [], worth: false });
+    expect(rows.get("ii0009")).toMatchObject({ how: "identity", at: null, worth: true });
+    // A byline that prints the iD on someone else's papers contests a Strong iD.
+    expect(rows.get("jj0010")).toMatchObject({ how: "authenticated", reasons: ["contested"] });
+    expect(all.counts).toEqual({
+      total: 9,
+      worth: 4,
+      how: {
+        person: 1,
+        authenticated: 1,
+        librarian: 3,
+        bulk: 1,
+        unit_admin: 1,
+        email_verified: 1,
+        identity: 1,
+      },
+    });
+  });
+
+  it("the default list is the rows worth rechecking, with the counts still over everyone", async () => {
+    const list = await loadOrcidConfirmed(db(), { all: true });
+    expect(list.view).toBe("recheck");
+    expect(list.rows.map((r) => r.cwid).sort()).toEqual(["aa0001", "cc0003", "hh0008", "ii0009"]);
+    expect(list.rows.every((r) => r.worth)).toBe(true);
+    expect(list.counts.total).toBe(9);
+  });
+
+  it("an iD the person confirmed is never worth rechecking, whatever the evidence", async () => {
+    const rows = byCwid(await loadOrcidConfirmed(db(), { all: true }, "all"));
+    expect(rows.get("ee0005")).toMatchObject({ how: "self", band: "weak", worth: false });
+    expect(rows.get("ee0005")!.reasons).toContain("weak");
+    expect(rows.get("jj0010")!.worth).toBe(false);
+  });
+
+  it("Still correct holds until the evidence changes again", async () => {
+    const rows = byCwid(await loadOrcidConfirmed(db(), { all: true }, "all"));
+    // Rechecked 11-20, evidence last changed 11-10.
+    expect(rows.get("gg0007")).toMatchObject({ rechecked: true, worth: false });
+    // Rechecked 11-01, evidence changed 11-10.
+    expect(rows.get("hh0008")).toMatchObject({ rechecked: false, worth: true });
+    // Another person's Strong pair changing counts as a change too.
+    scholars().get("aa0001")!.orcidRecheckedAt = new Date("2026-11-20T15:00:00Z");
+    expect(byCwid(await loadOrcidConfirmed(db(), { all: true }, "all")).get("aa0001")!.rechecked).toBe(true);
+    (evidence().find((e) => e.cwid === "bb0002") as Evidence).changedAt = new Date("2026-11-27T08:00:00Z");
+    expect(byCwid(await loadOrcidConfirmed(db(), { all: true }, "all")).get("aa0001")!.rechecked).toBe(false);
+  });
+
+  it("a recheck stamped before the iD was confirmed does not stand", async () => {
+    Object.assign(scholars().get("gg0007")!, { orcidConfirmedAt: new Date("2026-11-25T15:00:00Z") });
+    const rows = byCwid(await loadOrcidConfirmed(db(), { all: true }, "all"));
+    expect(rows.get("gg0007")!.rechecked).toBe(false);
+  });
+
+  it("another person's pair is a reason only while it is open: not once dismissed, not below Strong", async () => {
+    h.state.dismissals = [{ cwid: "bb0002", orcid: ID_A }];
+    expect(byCwid(await loadOrcidConfirmed(db(), { all: true }, "all")).get("aa0001")!.reasons).not.toContain(
+      "other_strong",
+    );
+    h.state.dismissals = [];
+    (evidence().find((e) => e.cwid === "bb0002") as Evidence).band = "moderate";
+    expect(byCwid(await loadOrcidConfirmed(db(), { all: true }, "all")).get("aa0001")!.reasons).not.toContain(
+      "other_strong",
+    );
+  });
+
+  it("an unreadable audit table folds Bulk review into Librarian; the list still loads", async () => {
+    h.state.auditFails = true;
+    const all = await loadOrcidConfirmed(db(), { all: true }, "all");
+    expect(byCwid(all).get("cc0003")!.how).toBe("librarian");
+    expect(all.counts.how).toMatchObject({ librarian: 4, bulk: 0 });
+  });
+
+  it("a unit administrator: only the people their units cover, counts included", async () => {
+    const scope = { all: false as const, actor: UNIT_ADMIN.cwid };
+    const all = await loadOrcidConfirmed(db(), scope, "all");
+    expect(all.rows.map((r) => r.cwid).sort()).toEqual(["aa0001", "dd0004", "ee0005"]);
+    expect(all.counts).toMatchObject({ total: 3, worth: 1 });
+    expect((await loadOrcidConfirmed(db(), scope)).rows.map((r) => r.cwid)).toEqual(["aa0001"]);
+    // A viewer with no unit grant sees nobody.
+    const none = await loadOrcidConfirmed(db(), { all: false, actor: STEWARD.cwid }, "all");
+    expect(none.rows).toEqual([]);
+    expect(none.counts.total).toBe(0);
+  });
+});
+
+describe("loadOrcidConfirmedCard", () => {
+  it("the iD on file as the card's one row, who confirmed it, evidence then and now, and the reasons with names", async () => {
+    const c = (await loadOrcidConfirmedCard(db(), "aa0001", { all: true }))!;
+    expect(c).toMatchObject({
+      how: "librarian",
+      readOnly: false,
+      then: { band: "shared_only", shared: 4, nameAgrees: true, competitor: false },
+      scoredAt: "2026-11-30T08:00:00.000Z",
+      rechecked: false,
+      recheckedAt: null,
+      openCandidates: 0,
+    });
+    expect(c.card).toMatchObject({
+      cwid: "aa0001",
+      name: "Daniel Kimura",
+      reciterTotal: 212,
+      onFile: { orcid: ID_A, how: "librarian", by: "lib0001", byName: "Rosa Delgado" },
+    });
+    expect(c.card.candidates).toHaveLength(1);
+    expect(c.card.candidates[0]).toMatchObject({
+      orcid: ID_A,
+      state: "on_file",
+      band: "weak",
+      competitor: true,
+      autoConfirmed: false,
+    });
+    expect(c.reasons).toEqual([
+      { code: "contested" },
+      {
+        code: "other_strong",
+        others: [{ cwid: "bb0002", name: "Dana Kimura", department: "Neuroscience" }],
+      },
+      { code: "weak" },
+      { code: "no_candidate" },
+    ]);
+  });
+
+  it("Bulk review and no evidence kept: `then` carries the band alone; nothing when the row has none", async () => {
+    const bulk = (await loadOrcidConfirmedCard(db(), "cc0003", { all: true }))!;
+    expect(bulk.how).toBe("bulk");
+    expect(bulk.then).toEqual({ band: "strong", shared: null, nameAgrees: null, competitor: null });
+    // The ETL's email confirm and the person's own confirm keep no band.
+    expect((await loadOrcidConfirmedCard(db(), "ff0006", { all: true }))!.then).toBeNull();
+    expect((await loadOrcidConfirmedCard(db(), "ee0005", { all: true }))!.then).toBeNull();
+  });
+
+  it("not scored yet: no row, no reasons from evidence", async () => {
+    const c = (await loadOrcidConfirmedCard(db(), "ff0006", { all: true }))!;
+    expect(c.card.candidates).toEqual([]);
+    expect(c.scoredAt).toBeNull();
+    expect(c.reasons).toEqual([]);
+    expect(c.card.onFile).toMatchObject({ how: "email_verified", by: "ETL", byName: null });
+  });
+
+  it("read-only for the person's own confirm; the recheck and who made it; other open iDs counted", async () => {
+    expect((await loadOrcidConfirmedCard(db(), "ee0005", { all: true }))!.readOnly).toBe(true);
+    expect((await loadOrcidConfirmedCard(db(), "jj0010", { all: true }))!.readOnly).toBe(true);
+    const g = (await loadOrcidConfirmedCard(db(), "gg0007", { all: true }))!;
+    expect(g).toMatchObject({
+      rechecked: true,
+      recheckedAt: "2026-11-20T15:00:00.000Z",
+      recheckedBy: "lib0001",
+      recheckedByName: "Rosa Delgado",
+    });
+    // Two more iDs in the evidence table for gg0007: one open, one ruled out.
+    evidence().push({ cwid: "gg0007", orcid: ID_J, band: "moderate" }, { cwid: "gg0007", orcid: ID_I, band: "weak" });
+    h.state.dismissals = [{ cwid: "gg0007", orcid: ID_I, dismissedAt: new Date(), dismissedBy: null }];
+    expect((await loadOrcidConfirmedCard(db(), "gg0007", { all: true }))!.openCandidates).toBe(1);
+  });
+
+  it("null for a scholar with no iD on file, one who has left, and one outside a unit administrator's scope", async () => {
+    expect(await loadOrcidConfirmedCard(db(), "bb0002", { all: true })).toBeNull();
+    expect(await loadOrcidConfirmedCard(db(), "kk0011", { all: true })).toBeNull();
+    const scope = { all: false as const, actor: UNIT_ADMIN.cwid };
+    expect(await loadOrcidConfirmedCard(db(), "cc0003", scope)).toBeNull();
+    const mine = (await loadOrcidConfirmedCard(db(), "aa0001", scope))!;
+    // The other claimant is outside their units: named, and flagged.
+    expect(mine.reasons.find((r) => r.code === "other_strong")!.others).toEqual([
+      { cwid: "bb0002", name: "Dana Kimura", department: "Neuroscience", outOfScope: true },
+    ]);
+  });
+});
+
+function post(
+  body: Record<string, unknown>,
+  session: Record<string, unknown> = SUPER,
+  impersonatedCwid: string | null = null,
+) {
+  h.readEditRequest.mockResolvedValue({
+    ok: true,
+    ctx: {
+      session,
+      realCwid: session.cwid as string,
+      impersonatedCwid,
+      body,
+      requestId: "req-1",
+    },
+  });
+  return new Request("http://x/api/edit/orcid-queue/recheck", { method: "POST" }) as never;
+}
+const get = (path: string) =>
+  ({ nextUrl: new URL(`http://x${path}`) }) as unknown as Parameters<typeof listRoute>[0];
+const audits = () =>
+  h.appendAuditRow.mock.calls.map(
+    (c) =>
+      c[1] as {
+        action: string;
+        actorCwid: string;
+        targetEntityId: string;
+        beforeValues: Record<string, unknown>;
+        afterValues: Record<string, unknown>;
+      },
+  );
+
+describe("POST /api/edit/orcid-queue/recheck", () => {
+  const STILL = { cwid: "aa0001", orcid: ID_A, action: "still_correct" };
+  const REMOVE = { cwid: "aa0001", orcid: ID_A, action: "remove" };
+
+  it.each([["ORCID_LIBRARIAN_QUEUE"], ["ORCID_CONFIRMED_VIEW"]])(
+    "404 with %s off, before the preamble",
+    async (flag) => {
+      vi.stubEnv(flag, "off");
+      for (const body of [STILL, REMOVE]) expect((await recheck(post(body))).status).toBe(404);
+      expect(h.readEditRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["still_correct", STILL],
+    ["remove", REMOVE],
+  ])("%s: View as is refused, nothing written", async (_n, body) => {
+    const res = await recheck(post(body, SUPER, "aa0001"));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("impersonation_refused");
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["still_correct", STILL],
+    ["remove", REMOVE],
+  ])("%s: a viewer with no unit grant is 403 not_in_scope, nothing written", async (_n, body) => {
+    const res = await recheck(post(body, STEWARD));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("not_in_scope");
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it("400 on a bad iD or action, before any write", async () => {
+    expect((await recheck(post({ ...STILL, orcid: "0000-0002-1825-0090" }))).status).toBe(400);
+    expect((await recheck(post({ ...STILL, action: "replace" }))).status).toBe(400);
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("Still correct: stamps who and when, leaves the iD alone, audits orcid_librarian_recheck", async () => {
+    const res = await recheck(post(STILL));
+    expect(res.status).toBe(200);
+    expect(fake().scholar.updateMany).toHaveBeenCalledTimes(1);
+    expect(fake().scholar.updateMany).toHaveBeenCalledWith({
+      where: { cwid: "aa0001", orcid: ID_A },
+      data: { orcidRecheckedAt: expect.any(Date), orcidRecheckedBy: "lib0001" },
+    });
+    expect(scholars().get("aa0001")).toMatchObject({ orcid: ID_A, orcidConfirmMethod: "librarian" });
+    expect(audits()).toEqual([
+      expect.objectContaining({
+        action: "orcid_librarian_recheck",
+        actorCwid: "lib0001",
+        targetEntityId: "aa0001",
+        beforeValues: { orcid: ID_A, method: "librarian", rechecked_at: null },
+        afterValues: { orcid: ID_A, method: "librarian", band: "weak", still_correct: true },
+      }),
+    ]);
+    expect(h.state.dismissals).toEqual([]);
+    // The profile shows the same iD: nothing to re-reflect.
+    expect(h.reflect).not.toHaveBeenCalled();
+    // It has left Worth rechecking.
+    expect((await loadOrcidConfirmed(db(), { all: true })).rows.map((r) => r.cwid)).not.toContain("aa0001");
+  });
+
+  it("Remove: the iD and its confirmation come off file, the pair is dismissed as removed, one orcid_set audit row", async () => {
+    scholars().get("aa0001")!.orcidRecheckedAt = new Date("2026-11-20T15:00:00Z");
+    scholars().get("aa0001")!.orcidRecheckedBy = "lib0001";
+    const res = await recheck(post(REMOVE));
+    expect(res.status).toBe(200);
+    expect(scholars().get("aa0001")).toMatchObject({
+      orcid: null,
+      orcidConfirmedAt: null,
+      orcidConfirmMethod: null,
+      orcidConfirmedBy: null,
+      // The recheck vouched for the iD that is gone.
+      orcidRecheckedAt: null,
+      orcidRecheckedBy: null,
+    });
+    expect(fake().orcidDismissal.upsert).toHaveBeenCalledWith({
+      where: { cwid_orcid: { cwid: "aa0001", orcid: ID_A } },
+      create: { cwid: "aa0001", orcid: ID_A, dismissedBy: "lib0001", reason: "removed" },
+      update: {},
+    });
+    expect(audits()).toEqual([
+      expect.objectContaining({
+        action: "orcid_set",
+        actorCwid: "lib0001",
+        beforeValues: { orcid: ID_A },
+        afterValues: {
+          orcid: null,
+          removed: true,
+          dismissed: [ID_A],
+          recheck_remove: true,
+          method: "librarian",
+          band: "weak",
+        },
+      }),
+    ]);
+    expect(h.reflect).toHaveBeenCalledWith("aa0001");
+  });
+
+  it.each([
+    ["an email auto-confirm", "ff0006", ID_F],
+    ["an unconfirmed Identity value", "ii0009", ID_I],
+    ["a unit administrator's confirm", "dd0004", ID_D],
+  ])("Remove is allowed on %s", async (_n, cwid, orcid) => {
+    expect((await recheck(post({ cwid, orcid, action: "remove" }))).status).toBe(200);
+    expect(scholars().get(cwid)!.orcid).toBeNull();
+  });
+
+  it.each([
+    ["self", "ee0005", ID_E],
+    ["authenticated", "jj0010", ID_J],
+    ["proxy", "ee0005", ID_E],
+  ])(
+    "an iD confirmed by the person (%s) is read-only: 409 for Still correct and Remove, nothing written",
+    async (method, cwid, orcid) => {
+      scholars().get(cwid)!.orcidConfirmMethod = method;
+      for (const action of ["still_correct", "remove"]) {
+        const res = await recheck(post({ cwid, orcid, action }));
+        expect(res.status).toBe(409);
+        expect((await res.json()).error).toBe("confirmed_by_person");
+      }
+      expect(scholars().get(cwid)).toMatchObject({ orcid, orcidRecheckedAt: null });
+      expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+      expect(fake().orcidDismissal.upsert).not.toHaveBeenCalled();
+      expect(h.appendAuditRow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("409 state_changed when a different iD is on file by now; 404 for a scholar that is gone", async () => {
+    for (const action of ["still_correct", "remove"]) {
+      const res = await recheck(post({ cwid: "aa0001", orcid: ID_C, action }));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe("state_changed");
+    }
+    expect(scholars().get("aa0001")!.orcid).toBe(ID_A);
+    const gone = await recheck(post({ cwid: "zz9999", orcid: ID_A, action: "remove" }));
+    expect(gone.status).toBe(404);
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it("Remove: the person confirming the same iD between the read and the write wins (409, nothing removed)", async () => {
+    // The self-confirm commits after `readRecheckable` and `writeScholarOrcid`
+    // have both read the row, and before the UPDATE.
+    const real = fake().scholar.updateMany.getMockImplementation()!;
+    fake().scholar.updateMany.mockImplementationOnce(async (args) => {
+      Object.assign(scholars().get("aa0001")!, {
+        orcidConfirmMethod: "self",
+        orcidConfirmedBy: "aa0001",
+      });
+      return real(args);
+    });
+    const res = await recheck(post(REMOVE));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("state_changed");
+    expect(fake().scholar.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { cwid: "aa0001", orcid: ID_A, orcidConfirmMethod: "librarian" },
+      }),
+    );
+    expect(scholars().get("aa0001")).toMatchObject({ orcid: ID_A, orcidConfirmMethod: "self" });
+    expect(fake().orcidDismissal.upsert).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it("Remove on an Identity value nobody confirmed asks for a NULL method, and removes it", async () => {
+    expect((await recheck(post({ cwid: "ii0009", orcid: ID_I, action: "remove" }))).status).toBe(200);
+    expect(fake().scholar.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { cwid: "ii0009", orcid: ID_I, orcidConfirmMethod: null },
+      }),
+    );
+  });
+
+  it("a unit administrator: their own people only, the unit on the audit row", async () => {
+    const out = await recheck(post({ cwid: "cc0003", orcid: ID_C, action: "remove" }, UNIT_ADMIN));
+    expect(out.status).toBe(403);
+    expect(scholars().get("cc0003")!.orcid).toBe(ID_C);
+
+    expect((await recheck(post(STILL, UNIT_ADMIN))).status).toBe(200);
+    expect(scholars().get("aa0001")!.orcidRecheckedBy).toBe("ua00001");
+    expect(audits().at(-1)!.afterValues).toMatchObject({
+      edited_via: "unit_admin",
+      via_unit_type: "department",
+      via_unit_code: "N1000",
+    });
+    expect((await recheck(post(REMOVE, UNIT_ADMIN))).status).toBe(200);
+    expect(audits().at(-1)).toMatchObject({
+      action: "orcid_set",
+      actorCwid: "ua00001",
+      afterValues: { removed: true, edited_via: "unit_admin", via_unit_code: "N1000" },
+    });
+  });
+});
+
+describe("GET /api/edit/orcid-queue/confirmed and .../confirmed/scholar", () => {
+  it.each([["ORCID_LIBRARIAN_QUEUE"], ["ORCID_CONFIRMED_VIEW"]])(
+    "404 with %s off, before the session is read",
+    async (flag) => {
+      vi.stubEnv(flag, "off");
+      expect((await listRoute(get("/c"))).status).toBe(404);
+      expect((await cardRoute(get("/c?cwid=aa0001"))).status).toBe(404);
+      expect(h.session).not.toHaveBeenCalled();
+    },
+  );
+
+  it("401 without a session", async () => {
+    h.session.mockResolvedValue(null);
+    expect((await listRoute(get("/c"))).status).toBe(401);
+    expect((await cardRoute(get("/c?cwid=aa0001"))).status).toBe(401);
+  });
+
+  it("403 for a viewer with no unit grant, and under an observer's View as", async () => {
+    h.session.mockResolvedValue(STEWARD);
+    expect((await listRoute(get("/c"))).status).toBe(403);
+    expect((await cardRoute(get("/c?cwid=aa0001"))).status).toBe(403);
+    h.session.mockResolvedValue({ ...SUPER, sensitiveDashboardsBlocked: true });
+    expect((await listRoute(get("/c"))).status).toBe(403);
+    expect((await cardRoute(get("/c?cwid=aa0001"))).status).toBe(403);
+  });
+
+  it("the list defaults to Worth rechecking and returns everyone only for view=all", async () => {
+    const worth = (await (await listRoute(get("/c"))).json()) as OrcidConfirmedList;
+    expect(worth.view).toBe("recheck");
+    expect(worth.rows).toHaveLength(4);
+    const junk = (await (await listRoute(get("/c?view=everything"))).json()) as OrcidConfirmedList;
+    expect(junk.view).toBe("recheck");
+    const all = (await (await listRoute(get("/c?view=all"))).json()) as OrcidConfirmedList;
+    expect(all.rows).toHaveLength(9);
+    expect(h.units).not.toHaveBeenCalled();
+  });
+
+  it("a unit administrator gets their own people; a card outside their units is 403", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({ ...NO_UNITS, departments: [{ code: "N1000" }], total: 1 });
+    const all = (await (await listRoute(get("/c?view=all"))).json()) as OrcidConfirmedList;
+    expect(all.rows.map((r) => r.cwid).sort()).toEqual(["aa0001", "dd0004", "ee0005"]);
+    expect((await cardRoute(get("/c?cwid=aa0001"))).status).toBe(200);
+    expect((await cardRoute(get("/c?cwid=cc0003"))).status).toBe(403);
+  });
+
+  it("the card: 400 without a cwid, 404 when the scholar has no iD on file", async () => {
+    expect((await cardRoute(get("/c"))).status).toBe(400);
+    expect((await cardRoute(get("/c?cwid=bb0002"))).status).toBe(404);
+    const res = await cardRoute(get("/c?cwid=aa0001"));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as OrcidConfirmedCard).card.cwid).toBe("aa0001");
+  });
+});
+
+describe("client: the Confirmed mode", () => {
+  type FetchCall = [string, RequestInit | undefined];
+
+  /** Renders the queue; GETs are answered by the real loaders, POSTs succeed. */
+  async function mount(opts: { confirmedView?: boolean; readOnly?: boolean; scoped?: boolean } = {}) {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/edit/orcid-queue/confirmed")
+        return Response.json(
+          await loadOrcidConfirmed(
+            db(),
+            { all: true },
+            u.searchParams.get("view") === "all" ? "all" : "recheck",
+          ),
+        );
+      if (u.pathname === "/api/edit/orcid-queue/confirmed/scholar") {
+        const c = await loadOrcidConfirmedCard(db(), u.searchParams.get("cwid")!, { all: true });
+        return c ? Response.json(c) : new Response(null, { status: 404 });
+      }
+      return new Response(null, { status: 404 });
+    });
+    // `fetchOrcidName` (server) and the page (client) share the global here.
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <OrcidQueue
+        data={{
+          summaries: [],
+          filter: EMPTY_ORCID_QUEUE_FILTER,
+          ...(opts.scoped ? { scoped: true as const } : {}),
+        }}
+        basePath="/edit/orcid-queue"
+        readOnly={opts.readOnly ?? false}
+        confirmedView={opts.confirmedView ?? true}
+      />,
+    );
+    const calls = () => fetchMock.mock.calls as unknown as FetchCall[];
+    return {
+      gets: () => calls().filter(([, i]) => i?.method !== "POST").map(([u]) => u),
+      posts: () =>
+        calls()
+          .filter(([, i]) => i?.method === "POST")
+          .map(([u, i]) => [u, JSON.parse(i!.body as string)] as [string, Record<string, unknown>]),
+    };
+  }
+  const open = async () => {
+    fireEvent.click(screen.getByTestId("orcid-queue-mode-confirmed"));
+    await screen.findByTestId("orcid-confirmed-card-aa0001");
+  };
+  const press = (key: string) =>
+    act(() => {
+      fireEvent.keyDown(window, { key });
+    });
+
+  it("is not offered with the flag off, and nothing is fetched for it", async () => {
+    const m = await mount({ confirmedView: false });
+    expect(screen.queryByTestId("orcid-queue-mode-confirmed")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-mode-bulk")).toBeTruthy();
+    expect(m.gets()).toEqual([]);
+  });
+
+  it("is the third mode beside One at a time and Bulk review, and loads only when opened", async () => {
+    const m = await mount();
+    const tabs = within(screen.getByTestId("orcid-queue-mode")).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["One at a time", "Bulk review", "Confirmed"]);
+    expect(m.gets()).toEqual([]);
+    await open();
+    expect(m.gets()[0]).toBe("/api/edit/orcid-queue/confirmed?view=recheck");
+    // The queue's own filter bar gives way to the Confirmed one.
+    expect(screen.queryByTestId("orcid-queue-filters")).toBeNull();
+    expect(screen.getByTestId("orcid-confirmed-filters")).toBeTruthy();
+    // The tab carries the Worth rechecking count once it is known.
+    expect(screen.getByTestId("orcid-queue-confirmed-count").textContent).toBe("4");
+  });
+
+  it("a unit administrator gets One at a time and Confirmed, no Bulk review", async () => {
+    await mount({ scoped: true });
+    const tabs = within(screen.getByTestId("orcid-queue-mode")).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["One at a time", "Confirmed"]);
+  });
+
+  it("lists Worth rechecking, weakest first, each row with its evidence now, reasons and how it was confirmed", async () => {
+    await mount();
+    await open();
+    expect(screen.getByTestId("orcid-confirmed-count").textContent).toBe("4 confirmed iDs in this view");
+    const items = within(screen.getByTestId("orcid-confirmed-list")).getAllByRole("option");
+    expect(items.map((i) => i.getAttribute("data-testid"))).toEqual([
+      "orcid-confirmed-item-aa0001",
+      "orcid-confirmed-item-ii0009",
+      "orcid-confirmed-item-cc0003",
+      "orcid-confirmed-item-hh0008",
+    ]);
+    expect(items[0]!.textContent).toContain("Daniel Kimura");
+    expect(items[0]!.textContent).toContain("aa0001");
+    expect(items[0]!.textContent).toContain("Conflicting now");
+    expect(items[0]!.textContent).toContain("4 reasons to recheck");
+    expect(items[0]!.textContent).toContain("Librarian · Nov 4, 2026");
+    expect(items[2]!.textContent).toContain("Thin evidence now");
+    expect(items[2]!.textContent).toContain("Bulk review");
+    // The CWID is monospace.
+    expect(within(items[0]!).getByText("aa0001").className).toContain("font-mono");
+    expect(screen.getByTestId("orcid-confirmed-show-recheck").textContent).toBe("Worth rechecking4");
+    expect(screen.getByTestId("orcid-confirmed-show-all").textContent).toBe("All confirmed9");
+  });
+
+  it("the card: the iD on file, who confirmed it, evidence then and now, the reasons, then the queue's evidence row", async () => {
+    await mount();
+    await open();
+    const card = screen.getByTestId("orcid-confirmed-card-aa0001");
+    const facts = within(card).getByTestId("orcid-confirmed-facts");
+    expect(within(facts).getByText(ID_A).getAttribute("href")).toBe(`https://orcid.org/${ID_A}`);
+    expect(within(card).getByTestId("orcid-confirmed-how").textContent).toBe(
+      "By Rosa Delgado lib0001, librarian, one at a time on Nov 4, 2026",
+    );
+    expect(within(card).getByText("lib0001").className).toContain("font-mono");
+    expect(within(card).getByTestId("orcid-confirmed-then").textContent).toBe(
+      "Shared papers· with shared works, name agreed, no competitor",
+    );
+    expect(within(card).getByTestId("orcid-confirmed-now").textContent).toContain("Conflicting");
+    expect(within(card).getByTestId("orcid-confirmed-now").textContent).toContain("scored Nov 30, 2026");
+    const reasons = within(card).getByTestId("orcid-confirmed-reasons").textContent!;
+    expect(reasons).toContain("Another scholar or iD competes for the papers on this record.");
+    expect(reasons).toContain("ReCiter rejected papers that carry this iD for this person.");
+    expect(reasons).toContain("Another person, Dana Kimura bb0002 (Neuroscience), is a strong match for this iD.");
+    expect(reasons).toContain("The evidence is now Conflicting.");
+    expect(reasons).toContain("No source suggests this iD for this person any more.");
+    // The publication count opens the list it counts.
+    expect(within(card).getByTestId("orcid-confirmed-publications").textContent).toBe("212 publications");
+    expect(within(card).getByTestId("orcid-confirmed-publications").getAttribute("href")).toBe("/aa0001");
+    // The queue's own evidence row, for the iD on file, with nothing to decide in it.
+    expect(within(card).getByTestId(`orcid-queue-row-aa0001-${ID_A}`)).toBeTruthy();
+    expect(within(card).queryByTestId("orcid-queue-undo")).toBeNull();
+    expect(within(card).getByTestId("orcid-confirmed-still").textContent).toBe("Still correct C");
+    expect(within(card).getByTestId("orcid-confirmed-remove").textContent).toBe(
+      "Remove: not this person X",
+    );
+  });
+
+  it("a confirmer or rechecker with no scholar row is their CWID once, in mono", async () => {
+    Object.assign(scholars().get("aa0001")!, {
+      orcidConfirmedBy: "xx0404",
+      // After the confirm, before the evidence changed: still worth rechecking.
+      orcidRecheckedAt: new Date("2026-11-05T15:00:00Z"),
+      orcidRecheckedBy: "xx0404",
+    });
+    await mount();
+    await open();
+    const card = screen.getByTestId("orcid-confirmed-card-aa0001");
+    const how = within(card).getByTestId("orcid-confirmed-how");
+    expect(how.textContent).toBe("By xx0404, librarian, one at a time on Nov 4, 2026");
+    expect(within(how).getByText("xx0404").className).toContain("font-mono");
+    const rechecked = within(card).getByTestId("orcid-confirmed-rechecked");
+    expect(rechecked.textContent).toContain("Marked still correct by xx0404 on ");
+    expect(within(rechecked).getByText("xx0404").className).toContain("font-mono");
+  });
+
+  it("C marks the iD still correct and moves on; J and K move through the list", async () => {
+    const m = await mount();
+    await open();
+    press("c");
+    await waitFor(() =>
+      expect(m.posts()).toEqual([
+        ["/api/edit/orcid-queue/recheck", { cwid: "aa0001", orcid: ID_A, action: "still_correct" }],
+      ]),
+    );
+    expect(await screen.findByTestId("orcid-confirmed-card-ii0009")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("orcid-confirmed-item-aa0001")).getByTestId("orcid-confirmed-item-outcome")
+        .textContent,
+    ).toContain("Still correct");
+    expect(screen.getByTestId("orcid-queue-status").textContent).toContain("Marked still correct");
+    press("j");
+    expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+    press("k");
+    expect(await screen.findByTestId("orcid-confirmed-card-ii0009")).toBeTruthy();
+  });
+
+  it("X asks before it removes: the first press arms it, Esc backs out, the second press removes", async () => {
+    const m = await mount();
+    await open();
+    press("x");
+    expect(screen.getByTestId("orcid-confirmed-decision-bar").textContent).toContain(
+      `Take ${ID_A} off file? This can’t be undone here.`,
+    );
+    expect(m.posts()).toEqual([]);
+    press("Escape");
+    expect(screen.getByTestId("orcid-confirmed-still")).toBeTruthy();
+    press("x");
+    press("x");
+    await waitFor(() =>
+      expect(m.posts()).toEqual([
+        ["/api/edit/orcid-queue/recheck", { cwid: "aa0001", orcid: ID_A, action: "remove" }],
+      ]),
+    );
+    expect(await screen.findByTestId("orcid-confirmed-card-ii0009")).toBeTruthy();
+    expect(screen.getByTestId("orcid-confirmed-item-aa0001").textContent).toContain("Removed");
+    // No undo is offered for it.
+    expect(within(screen.getByTestId("orcid-queue-status")).queryByText("Undo")).toBeNull();
+  });
+
+  it("a How confirmed count opens that filter over every iD on file; the person's own iD is read-only", async () => {
+    const m = await mount();
+    await open();
+    expect(screen.getByTestId("orcid-confirmed-how-counts").textContent).toBe(
+      "Every iD on file, by how it was confirmed:By the person 1· Signed in to ORCID 1· Librarian 3· Bulk review 1· Unit administrator 1· Verified email 1· WCM Identity, never confirmed 1",
+    );
+    fireEvent.click(screen.getByTestId("orcid-confirmed-how-person"));
+    const card = await screen.findByTestId("orcid-confirmed-card-ee0005");
+    expect(m.gets()).toContain("/api/edit/orcid-queue/confirmed?view=all");
+    expect(screen.getByTestId("orcid-confirmed-count").textContent).toBe("1 confirmed iD in this view");
+    expect(within(card).getByTestId("orcid-confirmed-how").textContent).toBe(
+      "By the person, on their profile on Oct 29, 2026",
+    );
+    expect(within(card).getByTestId("orcid-confirmed-read-only").textContent).toContain(
+      "The person confirmed this iD on their own profile, so it can’t be changed here.",
+    );
+    expect(within(card).queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+    // The shortcuts do nothing on it either.
+    press("c");
+    press("x");
+    press("x");
+    expect(m.posts()).toEqual([]);
+  });
+
+  it("All confirmed is fetched only when asked for; an iD not scored yet says so", async () => {
+    const m = await mount();
+    await open();
+    expect(m.gets().filter((u) => u.includes("view=all"))).toEqual([]);
+    fireEvent.click(screen.getByTestId("orcid-confirmed-show-all"));
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-confirmed-count").textContent).toBe("9 confirmed iDs in this view"),
+    );
+    expect(m.gets().filter((u) => u.includes("view=all"))).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("orcid-confirmed-item-ff0006"));
+    const card = await screen.findByTestId("orcid-confirmed-card-ff0006");
+    expect(within(card).getByTestId("orcid-confirmed-now").textContent).toContain("Not scored yet");
+    expect(within(card).getByTestId("orcid-confirmed-how").textContent).toBe(
+      "Automatically, from a verified email on the ORCID record on Oct 20, 2026",
+    );
+    expect(within(card).queryByTestId("orcid-confirmed-reasons")).toBeNull();
+    expect(within(card).queryByTestId("orcid-confirmed-then")).toBeNull();
+  });
+
+  it("search narrows the list by name, CWID or iD", async () => {
+    await mount();
+    await open();
+    fireEvent.change(screen.getByTestId("orcid-confirmed-search"), {
+      target: { value: ID_C.replace(/-/g, "") },
+    });
+    expect(screen.getByTestId("orcid-confirmed-count").textContent).toBe("1 confirmed iD in this view");
+    expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+  });
+
+  it("View as: the card reads, with no decision bar and no shortcuts", async () => {
+    const m = await mount({ readOnly: true });
+    await open();
+    expect(screen.queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+    press("c");
+    press("x");
+    press("x");
+    expect(m.posts()).toEqual([]);
+  });
+
+  it("another person who is a strong match opens in One at a time", async () => {
+    await mount();
+    await open();
+    fireEvent.click(screen.getByTestId("orcid-confirmed-open-bb0002"));
+    expect(screen.getByTestId("orcid-queue-mode-one").getAttribute("aria-selected")).toBe("true");
+    expect((screen.getByTestId("orcid-queue-search") as HTMLInputElement).value).toBe("bb0002");
+  });
+});
