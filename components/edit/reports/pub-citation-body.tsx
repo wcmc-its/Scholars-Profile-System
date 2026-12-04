@@ -9,14 +9,13 @@
  * show the same rows in the same seven columns. The answers come from report
  * 17 (`center_publication_relevance`).
  */
-import { FilterChips, ReportCard, ReportDownload, ReportStats } from "@/components/edit/reports/report-ui";
+import { ReportCard, ReportDownload, ReportStats } from "@/components/edit/reports/report-ui";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
-import { nci2aHref, nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
+import { nci2aUnitQuery } from "@/lib/edit/nci-2a-report";
 import {
   parsePubCitationParams,
   PUB_CITATION_COLUMNS,
   PUB_CITATION_RELEVANCE_LABELS,
-  pubCitationChips,
   pubCitationQueryString,
 } from "@/lib/edit/pub-citation-report";
 import { loadPubCitationReport } from "@/lib/edit/pub-citation-report.server";
@@ -105,17 +104,6 @@ export async function renderPubCitationReport({
               Apply
             </button>
           </form>
-          {/* The filters, directly above the headline numbers. */}
-          <div className="mt-6">
-            <FilterChips
-              chips={pubCitationChips(params).map((c) => ({
-                group: c.group,
-                value: c.value,
-                removeHref: c.removeQuery === null ? null : nci2aHref(basePath, unitQuery, c.removeQuery),
-              }))}
-              testId="pub-citation-chips"
-            />
-          </div>
           <div className="mt-5">
             <ReportStats
               stats={[
