@@ -25,6 +25,10 @@
  * stays in the list until you move on. Decisions are not re-read after the
  * write (the replica may lag); they show in place. Imports only the pure
  * `@/lib/edit/orcid-queue`.
+ *
+ * A third mode, "Confirmed" (`confirmedView`, flag `ORCID_CONFIRMED_VIEW`), lists
+ * the iDs already on file for rechecking: `orcid-queue/confirmed.tsx`, which
+ * loads its own list and has its own filters.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -49,6 +53,7 @@ import {
   plural,
   type UndoItem,
 } from "@/components/edit/orcid-queue/shared";
+import { OrcidConfirmedView } from "@/components/edit/orcid-queue/confirmed";
 import { ScholarDetail } from "@/components/edit/orcid-queue/scholar-detail";
 import { ScholarList } from "@/components/edit/orcid-queue/scholar-list";
 import { ReadOnlyNote, VIEW_AS_READ_ONLY } from "@/components/edit/queue-help";
@@ -89,7 +94,10 @@ export function OrcidQueue({
   facets = null,
   pmBaseUrl = null,
   header = null,
+  confirmedView = false,
 }: {
+  /** `ORCID_CONFIRMED_VIEW` is on: offer the Confirmed mode. */
+  confirmedView?: boolean;
   /** The page's title block, set beside the mode toggle. */
   header?: React.ReactNode;
   data: OrcidQueueData;
@@ -123,7 +131,22 @@ export function OrcidQueue({
   /** The last decision's undo, while its toast is up. */
   const [undo, setUndo] = useState<{ items: UndoItem[]; select?: string } | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const [mode, setMode] = useState<"one" | "bulk">("one");
+  const [mode, setMode] = useState<"one" | "bulk" | "confirmed">("one");
+  /** The Confirmed view stays mounted once opened, so its list and place survive
+   *  a look at another mode. */
+  const [confirmedOpened, setConfirmedOpened] = useState(false);
+  /** Its Worth rechecking count, once it has asked the server. */
+  const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
+  const confirmedToast = useCallback((text: string) => {
+    setUndo(null);
+    setToast(text);
+  }, []);
+  const openInQueue = useCallback((cwid: string) => {
+    setMode("one");
+    setView({ q: cwid, bands: [], decision: null, errorsOnly: false });
+    setSel(null);
+    setSticky(null);
+  }, []);
   /** Bulk review's match count, once it has asked the server. */
   const [bulkCount, setBulkCount] = useState<number | null>(null);
   const [bulkRule, setBulkRule] = useState<OrcidBulkRule>(ORCID_BULK_RULE_DEFAULT);
@@ -369,7 +392,7 @@ export function OrcidQueue({
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">{header}</div>
-        {scoped ? null : (
+        {scoped && !confirmedView ? null : (
         <div
           role="tablist"
           aria-label="Review mode"
@@ -379,15 +402,20 @@ export function OrcidQueue({
           {(
             [
               ["one", "One at a time"],
-              ["bulk", "Bulk review"],
-            ] as const
+              // A unit administrator has no Bulk review.
+              ...(scoped ? [] : ([["bulk", "Bulk review"]] as const)),
+              ...(confirmedView ? ([["confirmed", "Confirmed"]] as const) : []),
+            ] as ReadonlyArray<readonly ["one" | "bulk" | "confirmed", string]>
           ).map(([k, label]) => (
             <button
               key={k}
               type="button"
               role="tab"
               aria-selected={mode === k}
-              onClick={() => setMode(k)}
+              onClick={() => {
+                setMode(k);
+                if (k === "confirmed") setConfirmedOpened(true);
+              }}
               className={cn(
                 "rounded-[7px] px-3.5 py-1.5 text-[13px]",
                 mode === k
@@ -405,11 +433,21 @@ export function OrcidQueue({
                   {fmt(bulkCount)}
                 </span>
               ) : null}
+              {k === "confirmed" && confirmedCount !== null ? (
+                <span
+                  className="text-muted-foreground ml-1.5 tabular-nums"
+                  title="Worth rechecking"
+                  data-testid="orcid-queue-confirmed-count"
+                >
+                  {fmt(confirmedCount)}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
         )}
       </div>
+      {mode === "confirmed" ? null : (
       <OrcidQueueFilterBar
         facets={facets}
         scoped={scoped}
@@ -439,6 +477,7 @@ export function OrcidQueue({
           />
         ) : null}
       </OrcidQueueFilterBar>
+      )}
 
       {readOnly ? (
         <ReadOnlyNote testId="orcid-queue-read-only-note">{VIEW_AS_READ_ONLY}</ReadOnlyNote>
@@ -496,10 +535,24 @@ export function OrcidQueue({
         />
       ) : null}
 
+      {confirmedView && confirmedOpened ? (
+        <div className={cn(mode !== "confirmed" && "hidden")}>
+          <OrcidConfirmedView
+            active={mode === "confirmed"}
+            canDecide={canDecide}
+            pmBaseUrl={pmBaseUrl}
+            onError={setError}
+            onToast={confirmedToast}
+            onCount={setConfirmedCount}
+            onOpenInQueue={openInQueue}
+          />
+        </div>
+      ) : null}
+
       <div
         className={cn(
           "grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]",
-          mode === "bulk" && "hidden",
+          mode !== "one" && "hidden",
         )}
       >
         <ScholarList
@@ -515,7 +568,8 @@ export function OrcidQueue({
           className={cn(CARD, "min-w-0 scroll-mt-[72px]")}
           data-testid="orcid-queue-detail"
         >
-          {!current ? (
+          {/* Not mounted in Confirmed: its C / X / N shortcuts would decide a hidden card. */}
+          {mode === "confirmed" ? null : !current ? (
             <p
               className="text-muted-foreground m-0 p-8 text-center text-[14px]"
               data-testid="orcid-queue-empty"

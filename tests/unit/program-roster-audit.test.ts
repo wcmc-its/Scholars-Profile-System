@@ -16,7 +16,9 @@ describe("program roster audit", () => {
     const actions = enums.filter((e) => e.includes("'field_override'"));
     const targets = enums.filter((e) => e.includes("'publication'"));
     expect([actions.length, targets.length]).toEqual([2, 2]);
-    for (const e of actions) expect(e).toMatch(/'roster_program_change','roster_entry_change'\)$/);
+    // Later actions are appended after these (ENUM ordinals are kept), so they
+    // need not be last.
+    for (const e of actions) expect(e).toMatch(/'roster_program_change','roster_entry_change'[,)]/);
     for (const e of targets) expect(e).toMatch(/'roster_program','roster_entry'\)$/);
   });
 

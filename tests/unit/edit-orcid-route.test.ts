@@ -211,6 +211,9 @@ describe("POST /api/edit/orcid", () => {
       orcid: ID,
       orcidConfirmMethod: "self",
       orcidConfirmedBy: "self01",
+      // Setting an iD clears any recheck of the one it replaces.
+      orcidRecheckedAt: null,
+      orcidRecheckedBy: null,
     });
   });
 
@@ -236,6 +239,9 @@ describe("POST /api/edit/orcid", () => {
         orcidConfirmedAt: null,
         orcidConfirmMethod: null,
         orcidConfirmedBy: null,
+        // A recheck vouched for the iD that was on file.
+        orcidRecheckedAt: null,
+        orcidRecheckedBy: null,
       },
     });
     expect(mockTxCandidateDeleteMany).not.toHaveBeenCalled();
@@ -351,6 +357,9 @@ describe("POST /api/edit/orcid", () => {
         orcidConfirmedAt: null,
         orcidConfirmMethod: null,
         orcidConfirmedBy: null,
+        // A recheck vouched for the iD that was on file.
+        orcidRecheckedAt: null,
+        orcidRecheckedBy: null,
       },
     });
     expect(mockTxDismissalUpsert).not.toHaveBeenCalled();

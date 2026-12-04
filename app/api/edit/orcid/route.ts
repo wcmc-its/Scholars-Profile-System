@@ -40,12 +40,12 @@
 import { type NextRequest, type NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
-import { appendAuditRow } from "@/lib/edit/audit";
 import { logEditDenial } from "@/lib/edit/authz";
 import { isCwid } from "@/lib/cwid";
 import { normalizeOrcid } from "@/lib/edit/orcid";
 import { revokeStoredTokens } from "@/lib/edit/orcid-connect";
 import { isOrcidSuggestionEnabled } from "@/lib/edit/orcid-suggestion-flag";
+import { writeScholarOrcid } from "@/lib/edit/orcid-write.server";
 import { authorizeOverviewWrite } from "@/lib/edit/overview-authz";
 import { type ProxyLookup } from "@/lib/edit/proxy-authz";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
@@ -109,84 +109,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   // --- scholar.orcid + dismissal + the B03 audit row, one transaction ---
+  // The write itself is `writeScholarOrcid`, shared with the ORCID queue's
+  // Confirmed view (Remove).
   let dropped: { accessTokenEnc: string; sandbox: boolean }[] = [];
   try {
     await db.write.$transaction(async (tx) => {
-      // `held` is re-read on the writer: the `db.read` lookup above can lag
-      // (Aurora reader) behind a confirm made a moment ago, and would dismiss
-      // the wrong iD — or none.
-      const held =
-        (await tx.scholar.findUnique({ where: { cwid: scholar.cwid }, select: { orcid: true } }))
-          ?.orcid ?? null;
-      await tx.scholar.update({
-        where: { cwid: scholar.cwid },
-        data:
-          orcid === null
-            ? { orcid, orcidConfirmedAt: null, orcidConfirmMethod: null, orcidConfirmedBy: null }
-            : {
-                orcid,
-                orcidConfirmedAt: new Date(),
-                orcidConfirmMethod: realCwid === scholar.cwid ? "self" : "proxy",
-                orcidConfirmedBy: realCwid,
-              },
-      });
-      const toDismiss = new Set(dismiss);
-      if (orcid === null) {
-        if (held !== null) toDismiss.add(held);
-      } else {
-        await tx.orcidDismissal.deleteMany({ where: { cwid: scholar.cwid, orcid } });
-      }
-      // An ORCID sign-in (#3115) vouches only for the iD it returned; Remove or a
-      // change to a different iD drops it, token included.
-      const authWhere = {
-        cwid: scholar.cwid,
-        ...(orcid === null ? {} : { orcid: { not: orcid } }),
-      };
-      dropped = await tx.orcidAuthentication.findMany({
-        where: authWhere,
-        select: { accessTokenEnc: true, sandbox: true },
-      });
-      await tx.orcidAuthentication.deleteMany({ where: authWhere });
-      for (const d of toDismiss) {
-        await tx.orcidDismissal.upsert({
-          where: { cwid_orcid: { cwid: scholar.cwid, orcid: d } },
-          create: {
-            cwid: scholar.cwid,
-            orcid: d,
-            dismissedBy: realCwid,
-            reason: orcid === null && d === held ? "removed" : "not_this_person",
-          },
-          update: {},
-        });
-      }
-      // ponytail: a remove audits as `orcid_set` → null (+ `removed: true`)
-      // rather than a new action — a new AuditAction needs the TS union AND
-      // four SQL ENUM sites.
-      await appendAuditRow(tx, {
-        actorCwid: realCwid,
-        impersonatedCwid,
-        targetEntityType: "scholar",
-        targetEntityId: scholar.cwid,
-        action: "orcid_set",
-        fieldsChanged: ["orcid"],
-        beforeValues: { orcid: held },
-        afterValues: {
+      dropped = (
+        await writeScholarOrcid(tx, {
+          cwid: scholar.cwid,
           orcid,
-          // "Not me" on a bare suggestion clears nothing: only a held iD is "removed".
-          ...(orcid === null && held !== null ? { removed: true } : {}),
-          ...(toDismiss.size > 0 ? { dismissed: [...toDismiss] } : {}),
-          ...(confirmedSuggestion === true ? { confirmed_suggestion: true } : {}),
-          ...(authz.viaUnitAdminUnit
-            ? {
-                edited_via: "unit_admin",
-                via_unit_type: authz.viaUnitAdminUnit.kind,
-                via_unit_code: authz.viaUnitAdminUnit.code,
-              }
-            : {}),
-        },
-        ts: new Date(),
-        requestId,
-      });
+          dismiss,
+          actor: realCwid,
+          impersonatedCwid,
+          requestId,
+          confirmedSuggestion: confirmedSuggestion === true,
+          via: authz.viaUnitAdminUnit ?? null,
+        })
+      ).dropped;
     });
   } catch (err) {
     logEditFailure(PATH, err);
