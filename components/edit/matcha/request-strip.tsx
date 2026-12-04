@@ -160,7 +160,7 @@ export function RequestStrip({
                 value={purpose}
                 disabled={pending}
                 onChange={(e) => onPurpose(e.target.value as MatchaPurpose)}
-                className="border-apollo-border-strong bg-apollo-surface rounded-lg border py-[3px] pr-1.5 pl-2 text-[13px]"
+                className="border-apollo-border-strong bg-apollo-surface h-8 rounded-lg border pr-1.5 pl-2 text-[13px]"
               >
                 {purposes.map((p) => (
                   <option key={p} value={p}>
@@ -187,10 +187,10 @@ export function RequestStrip({
               Edit request
             </Button>
           ) : null}
-          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             {asOf ? (
-              <span data-slot="matcha-as-of" className="text-muted-foreground text-[12px]">
-                From {asOf}
+              <span data-slot="matcha-as-of" className="text-muted-foreground text-[13px]">
+                Results from {asOf} <span aria-hidden="true">·</span>
               </span>
             ) : null}
             {searchAgain}
@@ -205,7 +205,7 @@ export function RequestStrip({
       <div className="mt-1 flex min-w-0 items-baseline gap-2.5">
         <p
           data-slot="matcha-request-excerpt"
-          className="text-muted-foreground min-w-0 truncate text-[13px]"
+          className="text-muted-foreground max-w-[900px] min-w-0 truncate text-[13px]"
         >
           {requestExcerpt(text)}
         </p>

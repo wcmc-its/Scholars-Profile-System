@@ -3494,7 +3494,12 @@ export function MatchaPanel({
         guardUnsaved(() => void runSearch(matchedText, { include: included, fresh: true }))
       }
       {...(revised
-        ? { variant: "outline" as const, size: "sm" as const }
+        ? // The lesser action beside Edit request: a text button, read with its date.
+          {
+            variant: "link" as const,
+            size: "sm" as const,
+            className: "h-8 px-0 text-[13px] text-[var(--color-accent-slate)]",
+          }
         : {
             className:
               "bg-[var(--color-accent-slate)] text-white hover:bg-[var(--color-accent-slate)]/90",
