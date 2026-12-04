@@ -3784,6 +3784,19 @@ export function MatchaPanel({
         {!showAskCard && recentButton && !revised ? (
           <div className="ml-auto">{recentButton}</div>
         ) : null}
+        {/* Revised results: it leads to other searches, so it sits on the title row, not in the
+            request strip. */}
+        {showAskCard && revised && history.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            onClick={() => setDrawerOpen(true)}
+          >
+            Recent searches ({history.length})
+          </Button>
+        ) : null}
       </div>
 
       {/* Matcha Empty State — the artboard's maroon title rule + subtitle. Idle-only (the same
@@ -3858,13 +3871,6 @@ export function MatchaPanel({
             ) : (
               searchAgainButton
             )
-          }
-          recent={
-            history.length > 0 ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setDrawerOpen(true)}>
-                Recent searches ({history.length})
-              </Button>
-            ) : null
           }
         />
       ) : showAskCard ? (
