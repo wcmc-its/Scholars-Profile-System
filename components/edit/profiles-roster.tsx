@@ -43,6 +43,7 @@ import type {
   OverviewAgeFilter,
   RankFilter,
 } from "@/lib/api/data-quality";
+import { cornellCollegeName } from "@/lib/institutions";
 
 export type ProfilesRosterProps = {
   entries: ReadonlyArray<DataQualityEntry>;
@@ -64,6 +65,8 @@ export type ProfilesRosterProps = {
   visibleOnly?: boolean;
   /** `?orcid=`: no iD on file, or an iD on file that is not confirmed. */
   orcid?: OrcidFilter;
+  /** `?college=`: a Cornell college code. */
+  college?: string;
   ranks: RankFilter[];
   page: number;
   pageSize: number;
@@ -87,6 +90,7 @@ type FilterState = {
   hiddenOnly: boolean;
   visibleOnly: boolean;
   orcid: OrcidFilter | undefined;
+  college: string | undefined;
   ranks: RankFilter[];
 };
 
@@ -103,6 +107,7 @@ function filterParams(f: FilterState): URLSearchParams {
   if (f.hiddenOnly) p.set("visibility", "hidden");
   else if (f.visibleOnly) p.set("visibility", "visible");
   if (f.orcid) p.set("orcid", f.orcid);
+  if (f.college) p.set("college", f.college);
   return p;
 }
 
@@ -156,6 +161,7 @@ export function ProfilesRoster({
   hiddenOnly,
   visibleOnly = false,
   orcid,
+  college,
   ranks,
   page,
   pageSize,
@@ -173,6 +179,7 @@ export function ProfilesRoster({
     hiddenOnly,
     visibleOnly,
     orcid,
+    college,
     ranks,
   };
   const start = total === 0 ? 0 : page * pageSize + 1;
@@ -190,6 +197,7 @@ export function ProfilesRoster({
     hiddenOnly,
     visibleOnly,
     orcid,
+    college,
     ranks,
   };
   // Rail filters only (search sits above the table); the default "hide students"
@@ -202,7 +210,10 @@ export function ProfilesRoster({
     (overviewAge !== "all" ? 1 : 0) +
     (includeStudents ? 1 : 0) +
     (hiddenOnly || visibleOnly ? 1 : 0) +
-    (orcid ? 1 : 0);
+    (orcid ? 1 : 0) +
+    (college ? 1 : 0);
+  // Only a list that includes Cornell Ithaca people has colleges to show.
+  const showCollege = (facets.colleges?.length ?? 0) > 0;
   const gapHref = (g: DataQualityGapFilter) => pageHref({ ...filters, gap: g }, 0);
 
   return (
@@ -261,6 +272,7 @@ export function ProfilesRoster({
                 <tr>
                   <th className="px-3 py-2">Scholar</th>
                   <th className="px-3 py-2">Person type</th>
+                  {showCollege && <th className="px-3 py-2">Cornell college</th>}
                   <th className="px-3 py-2 text-center">Overview</th>
                   <th className="px-3 py-2">Overview updated</th>
                   <th className="px-3 py-2">ORCID iD</th>
@@ -272,7 +284,7 @@ export function ProfilesRoster({
               <tbody className="text-apollo-ink">
                 {entries.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-muted-foreground px-3 py-6 text-center">
+                    <td colSpan={showCollege ? 7 : 6} className="text-muted-foreground px-3 py-6 text-center">
                       No profiles match your search.
                     </td>
                   </tr>
@@ -293,6 +305,11 @@ export function ProfilesRoster({
                         />
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">{formatRoleCategory(e.roleCategory) ?? "—"}</td>
+                      {showCollege && (
+                        <td className="px-3 py-2" data-testid={`roster-college-${e.cwid}`}>
+                          {e.collegeCode ? cornellCollegeName(e.collegeCode) : "—"}
+                        </td>
+                      )}
                       <td className="px-3 py-2 text-center">{e.hasOverview ? <Yes /> : <Gap />}</td>
                       <td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap">
                         {overviewUpdated(e)}

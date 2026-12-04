@@ -29,6 +29,7 @@ import { ConsoleShell } from "@/components/edit/console-shell";
 import { ForbiddenEditPage } from "@/components/edit/forbidden-edit-page";
 import { ProfilesRoster } from "@/components/edit/profiles-roster";
 import {
+  asksForIthaca,
   loadDataQualityFacets,
   loadDataQualityRoster,
   parseDataQualityParams,
@@ -97,6 +98,7 @@ export default async function EditScholarsPage({
         hiddenOnly: params.hiddenOnly,
         visibleOnly: params.visibleOnly,
         orcid: params.orcid,
+        college: params.college,
         ranks: params.ranks,
         limit: PAGE_SIZE,
         offset: params.page * PAGE_SIZE,
@@ -115,7 +117,10 @@ export default async function EditScholarsPage({
   // department survives the filter too — dropping it would drop their division
   // along with it.
   const codeOf = (value: string) => value.slice(value.indexOf(":") + 1);
-  const facets =
+  // Colleges belong to Cornell Ithaca rows, which the roster lists only through
+  // the Cornell University institution; anywhere else the filter would match nothing.
+  const colleges = asksForIthaca(scope, params.unitValues) ? allFacets.colleges : [];
+  const scopedFacets =
     scope.all === false
       ? {
           ...allFacets,
@@ -131,6 +136,7 @@ export default async function EditScholarsPage({
           ),
         }
       : allFacets;
+  const facets = { ...scopedFacets, colleges };
 
   // The "URL requests" admin tab + pending-count pill (#497 PR-3c); `null` when
   // the slug-request feature is off, which hides the tab.
@@ -166,6 +172,7 @@ export default async function EditScholarsPage({
         hiddenOnly={params.hiddenOnly}
         visibleOnly={params.visibleOnly}
         orcid={params.orcid}
+        college={params.college}
         ranks={params.ranks}
         page={params.page}
         pageSize={PAGE_SIZE}

@@ -6,7 +6,7 @@
  * Same gates, scope, and filters as the page (the query, not the UI, is the
  * boundary), but unpaginated — the full prominence-sorted set capped at
  * DATA_QUALITY_EXPORT_CAP. Filters arrive as query params (type / dept / gap /
- * overviewAge / hidden / visibility / orcid), matching the roster's GET form. `force-dynamic`,
+ * overviewAge / hidden / visibility / orcid / college), matching the roster's GET form. `force-dynamic`,
  * no-store.
  *
  * COI never appears here — it's superuser-only and lives on its own export
@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
       hiddenOnly: params.hiddenOnly,
       visibleOnly: params.visibleOnly,
       orcid: params.orcid,
+      college: params.college,
       ranks: params.ranks,
     },
     db.read,
