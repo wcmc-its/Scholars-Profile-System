@@ -125,8 +125,7 @@ describe("loadAllCoiCompanies", () => {
   it("within it: every company, detail read for all of them", async () => {
     const { client, calls } = fakeClient((sql) => {
       if (sql.includes("FROM coi_activity")) return [];
-      if (sql.includes("GROUP BY COALESCE(c.canonical_entity, c.normalized_entity), c.entity"))
-        return [];
+      if (sql.includes("GROUP BY c.company_key, c.entity")) return [];
       if (sql.includes("c.tier = 'Medium' AND")) return [];
       return [agg("alpha"), agg("beta"), agg("gamma")];
     });

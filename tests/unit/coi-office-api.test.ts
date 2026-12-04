@@ -383,7 +383,7 @@ describe("loadCoiOverview", () => {
     );
     // Pairs come from the High rows alone, distinct company key per scholar.
     expect(open).toMatch(
-      /COUNT\(DISTINCT COALESCE\(c\.canonical_entity, c\.normalized_entity\)\) AS pairs\s+FROM coi_gap_candidate c\s+WHERE c\.status = 'new' AND c\.tier = 'High'/,
+      /COUNT\(DISTINCT c\.company_key\) AS pairs\s+FROM coi_gap_candidate c\s+WHERE c\.status = 'new' AND c\.tier = 'High'/,
     );
     // No disclosures on file = no coi_activity row for the scholar at all.
     expect(open).toContain(
@@ -395,6 +395,9 @@ describe("loadCoiOverview", () => {
     // ...and STRAIGHT_JOIN keeps that order: candidates first, then scholar.
     expect(dept).toMatch(/SELECT STRAIGHT_JOIN[\s\S]*?FROM coi_gap_candidate c\s+JOIN scholar s/);
     expect(dept).not.toMatch(/FROM scholar s/);
+    // The outcome read starts from the closed candidate rows too.
+    const outcomes = calls.find((c) => c.sql.includes("WHERE c.status <> 'new'"))!.sql;
+    expect(outcomes).toContain("FROM coi_gap_candidate c STRAIGHT_JOIN scholar s");
   });
 });
 
@@ -598,9 +601,9 @@ describe("loadCoiSuggestions", () => {
     expect([...disc.values].sort()).toEqual(["zz0001", "zz0002"]);
 
     const grouped = calls.find((c) => c.sql.includes("SELECT g.* FROM ("))!;
-    expect(grouped.sql).toContain(
-      "GROUP BY c.cwid, COALESCE(c.canonical_entity, c.normalized_entity)",
-    );
+    expect(grouped.sql).toContain("GROUP BY c.cwid, c.company_key");
+    // No company filter: MySQL picks the join order.
+    expect(grouped.sql).toContain("FROM coi_gap_candidate c\n  JOIN scholar s");
     expect(grouped.sql).toMatch(/LIMIT \? OFFSET \?/);
     expect(grouped.values.slice(-2)).toEqual([50, 50]);
     const detail = calls.at(-1)!;
@@ -659,14 +662,19 @@ describe("loadCoiSuggestions", () => {
     );
     expect(g.daysOpen).toBe(40);
 
-    // The papers read matches papers to page keys in SQL (column collation)
-    // and says which page group each paper belongs to.
+    // The papers read matches papers to page keys in SQL (column collation):
+    // a join to the page's key list, which says which page group each paper
+    // belongs to. No per-key OR / CASE over every paper.
     const detail = calls.at(-1)!;
-    expect(detail.sql).toContain("AS page_idx");
-    expect(detail.sql).toContain(
-      "c.cwid = ? AND COALESCE(c.canonical_entity, c.normalized_entity) = ?",
+    expect(detail.sql).toContain("m.idx AS page_idx");
+    expect(detail.sql).toContain("SELECT ? AS cwid, ? AS k, ? AS idx");
+    expect(detail.sql).toMatch(
+      /JOIN \(SELECT \? AS cwid[\s\S]*\) m\s+ON c\.cwid = m\.cwid COLLATE utf8mb4_unicode_ci\s+AND c\.company_key = m\.k COLLATE utf8mb4_unicode_ci/,
     );
-    expect(detail.values).toEqual(expect.arrayContaining(["zz0001", "Examplecorp"]));
+    expect(detail.sql).not.toContain("CASE WHEN c.cwid");
+    // The page's scholars, repeated as a range hint on c.
+    expect(detail.sql).toMatch(/AND c\.cwid IN \(\?\)\s*$/);
+    expect(detail.values.slice(0, 3)).toEqual(["zz0001", "Examplecorp", 0]);
   });
 
   it("buildSuggestionGroups groups by the SQL page key over the exact strings", () => {

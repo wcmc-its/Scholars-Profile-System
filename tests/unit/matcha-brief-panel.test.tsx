@@ -776,58 +776,56 @@ describe("purpose picker", () => {
     const { calls } = stub({ candidates: pool(3), saved: [brief("p1")] });
     await searchWith(BOTH);
     expect(searchPost(calls).body).toMatchObject({ purpose: "industry" });
-    expect(
-      (screen.getByRole("radio", { name: "Industry research partnership" }) as HTMLInputElement).checked,
-    ).toBe(true);
+    const picker = screen.getByLabelText("Purpose") as HTMLSelectElement;
+    expect(picker.value).toBe("industry");
     expect(tiers().length).toBeGreaterThan(0);
 
-    // The picker sits in the request card, and Industry offers the outputs that leave the page.
-    expect(
-      screen.getByRole("radio", { name: "General expertise" }).closest('[data-slot="matcha-ask-card"]'),
-    ).not.toBeNull();
+    // The picker sits in the request strip, and Industry offers the outputs that leave the page.
+    expect(picker.closest('[data-slot="matcha-request-strip"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
 
     // Revised wording: one count (no "N → M" in the rail), and the request card's own verbs.
     screen.getByRole("button", { name: "Search again" });
     screen.getByRole("button", { name: "Edit request" });
-    screen.getByRole("heading", { name: "Show" });
+    screen.getByRole("heading", { name: "Filter" });
+    screen.getByRole("heading", { name: "Rank by" });
     expect(document.querySelector('[data-slot="matcha-facets"]')!.textContent).not.toMatch(/→/);
-    // The key in its short form; the longer wording opens on click, not on hover alone.
-    const head = document.querySelector('[data-slot="matcha-list-head"]') as HTMLElement;
-    expect(head.textContent).toContain("Keyword only");
-    expect(head.textContent).not.toContain("Keyword mention only");
-    fireEvent.click(within(head).getByRole("button", { name: "Keyword only" }));
+    // The key sits at the foot of the list in its short form; the longer wording opens on
+    // click, not on hover alone.
+    const legend = document.querySelector('[data-slot="matcha-list-legend"]') as HTMLElement;
+    expect(legend.textContent).toContain("Keyword only");
+    expect(legend.textContent).not.toContain("Keyword mention only");
+    fireEvent.click(within(legend).getByRole("button", { name: "Keyword only" }));
     screen.getByText("Keyword mention only");
-    expect(head.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe("1 brief");
+    expect(document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe(
+      "Briefs: 1 of top 10 drafted",
+    );
 
-    // The request card: concept chips, the whole text in a box, and the one primary action.
-    const card = document.querySelector('[data-slot="matcha-ask-card"]')!;
-    // Concepts and approaches are two labelled groups, with no word count under the text.
-    expect(card.querySelector('[data-slot="matcha-ask-concepts"]')!.textContent).toMatch(/^Concepts/);
-    expect(card.textContent).not.toMatch(/· approach|\d+ words/);
-    expect(card.textContent).not.toContain("Generated title");
-    expect(card.querySelector('[data-slot="matcha-ask-quote"]')!.className).toContain("overflow-y-auto");
-    expect(within(card as HTMLElement).queryByRole("button", { name: /Show full text/ })).toBeNull();
-    expect(within(card as HTMLElement).getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
+    // The request strip: no concept chips, the original text closed, and no draft button.
+    const strip = document.querySelector('[data-slot="matcha-request-strip"]')!;
+    expect(document.querySelector('[data-slot="matcha-ask-card"]')).toBeNull();
+    expect(strip.querySelector('[data-slot="matcha-ask-concepts"]')).toBeNull();
+    expect(strip.textContent).not.toContain("Generated title");
+    expect(strip.querySelector('[data-slot="matcha-ask-quote"]')).toBeNull();
+    expect(within(strip as HTMLElement).queryByRole("button", { name: /^Draft briefs/ })).toBeNull();
     expect(screen.getAllByRole("button", { name: /^Draft briefs/ })).toHaveLength(1);
 
-    // A row's person cell: the full name on its own line, the title beneath with a hover title.
+    // A row's person cell: the name on its own line, the title beneath (with the department
+    // the title does not already name), each with the whole text on hover.
     const row = document.querySelector('[data-slot="matcha-compact-row"]')!;
-    expect(within(row as HTMLElement).getByText("Person 01").className).not.toContain("truncate");
-    expect(within(row as HTMLElement).getByText("Professor").getAttribute("title")).toBe("Professor");
+    expect(within(row as HTMLElement).getByText("Person 01").getAttribute("title")).toBe("Person 01");
+    expect(
+      within(row as HTMLElement).getByText("Professor · Medicine").getAttribute("title"),
+    ).toBe("Professor · Medicine");
 
     // The revised list rides with the picker: a concept grid, and no weight-proportional meter.
     expect(document.querySelector('[data-slot="matcha-concept-grid"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="matcha-coverage"]')).toBeNull();
 
-    fireEvent.click(screen.getByRole("radio", { name: "General expertise" }));
+    fireEvent.change(picker, { target: { value: "general" } });
     expect(tiers()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
-    // Why there is no export is the purpose line's tip.
-    expect(screen.queryByText(/Results stay on screen under this purpose\./)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "About this purpose" }));
-    screen.getByText(/Results stay on screen under this purpose\./);
     screen.getByText("Person 03"); // still listed: a purpose never removes anyone by rank
     await waitFor(() =>
       expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
@@ -837,8 +835,7 @@ describe("purpose picker", () => {
     );
   });
 
-  it("puts the Scholars records after the write-up, closed, with methods by paper count", async () => {
-    window.localStorage.setItem("sponsor-match-density", "detailed");
+  it("puts the records after the write-up in the detail panel, closed, with methods by paper count", async () => {
     const methods = [
       ...Array.from({ length: 10 }, (_, i) => ({
         name: `Method ${String(i + 1).padStart(2, "0")}`,
@@ -854,10 +851,14 @@ describe("purpose picker", () => {
       records: { ...EMPTY_RECORDS, methods, trialCount: 2 },
     });
     await searchWith(BOTH);
-    const rec = document.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
+    // Nothing expands in the list; the records are in the person's detail panel.
+    expect(document.querySelector('[data-slot="matcha-records"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const panel = document.querySelector('[data-slot="matcha-detail-panel"]')!;
+    const rec = panel.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
     expect(rec.open).toBe(false);
     expect(rec.querySelector("summary")!.textContent).toBe(
-      "Scholars records Methods and tools 11 · Clinical trials 2",
+      "Other relevant activity Methods and tools 11 · Clinical trials 2",
     );
     // Outside the tinted write-up, which no longer carries its own records block.
     expect(rec.closest('[data-slot="matcha-brief"]')).toBeNull();
