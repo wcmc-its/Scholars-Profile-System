@@ -1161,9 +1161,10 @@ export function stripOrgPrefix(title: string): string {
 
 /** Capitalise the first letter only — never lowercases anything. A first word that already
  *  has a capital in it (mRNA, siRNA, iPSC) is a deliberate casing and is left alone. */
-function sentenceCase(s: string): string {
+export function sentenceCase(s: string): string {
   const first = s.split(/[\s,]/, 1)[0] ?? "";
-  if (s.length === 0 || /[A-Z]/.test(first)) return s;
+  // A digit or a non-Latin first letter marks a symbol (p53, α-synuclein): leave it too.
+  if (!/^[a-z]/.test(s) || /[A-Z0-9]/.test(first)) return s;
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 

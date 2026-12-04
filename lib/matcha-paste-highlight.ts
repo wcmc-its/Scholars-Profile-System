@@ -55,6 +55,11 @@ export function pluralTolerant(needle: string): string {
   return escapeRegExp(stem) + "(?:['’]s|e?s)?";
 }
 
+/** A URL, a www. host, an email address, or a bare host on a common ending.
+ *  ponytail: a short list of endings, not a TLD table. Add one when a real request needs it. */
+const ADDRESS =
+  /(?:https?:\/\/|www\.)\S+|\S+@\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:org|com|edu|gov|net|io)\b\S*/gi;
+
 /**
  * Split `paste` into segments, marking every literal occurrence of any concept member.
  *
@@ -64,9 +69,25 @@ export function pluralTolerant(needle: string): string {
  * officer reads their sponsor's words back, not a normalised copy.
  *
  * A term may occur many times; every occurrence is marked.
+ *
+ * Never marked: text inside a web or email address, and text inside one of the `skip` names (the
+ * requester's own name). "cancer" in a web address or in "Northlake Cancer Society" is not the
+ * request's subject.
  */
-export function markPaste(paste: string, concepts: readonly MatchaConcept[]): PasteSegment[] {
+export function markPaste(
+  paste: string,
+  concepts: readonly MatchaConcept[],
+  skip: readonly string[] = [],
+): PasteSegment[] {
   if (paste.length === 0) return [];
+
+  const offLimits: { start: number; end: number }[] = [];
+  const names = skip.map((n) => n.trim()).filter((n) => n.length > 1).map(escapeRegExp);
+  for (const re of [ADDRESS, ...(names.length > 0 ? [new RegExp(names.join("|"), "gi")] : [])]) {
+    for (const m of paste.matchAll(re)) {
+      offLimits.push({ start: m.index, end: m.index + m[0].length });
+    }
+  }
 
   // Every phrasing that merged into a cluster is a candidate needle, plus the representative
   // term itself. Deduped case-insensitively; a member that duplicates another is not two hits.
@@ -111,6 +132,7 @@ export function markPaste(paste: string, concepts: readonly MatchaConcept[]): Pa
       if (isWordChar(paste[at - 1]) || isWordChar(paste[end])) continue;
       // First (longest) claim wins; a shorter needle nested in a claimed span is dropped.
       if (claimed.some((c) => at < c.end && end > c.start)) continue;
+      if (offLimits.some((z) => at < z.end && end > z.start)) continue;
 
       claimed.push({ start: at, end, term });
     }

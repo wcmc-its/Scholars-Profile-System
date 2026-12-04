@@ -254,6 +254,18 @@ No behavior change. `components/edit/orcid-queue.tsx` had grown to 2,436 lines; 
 
 Everything `orcid-queue.tsx` exported before is still exported from it (`OrcidQueue`, `EvidenceMeter`, `isTypingTarget`, `tierTone`, `groupInstitutions`, type `UndoItem`), so importers and tests are untouched. The only edits to moved code are the `export` keywords the new file boundaries need. As before, none of these files may import `@/lib/db` or `lib/edit/orcid-queue.server.ts`: they are all in the client bundle.
 
+## Evidence snapshot on each decision (2026-12-03)
+
+`orcid_candidate_evidence` is full-replaced weekly and drops decided pairs, so until now the only evidence a decision left behind was `band` on its audit row. Each `orcid_librarian_confirm` and `orcid_librarian_dismiss` row now also carries `after_values.evidence`, the facts the pair was scored on when it was decided.
+
+- **Keys**: `shared`, `worksTotal`, `newWorks`, `nameAgrees`, `competitor`, `instMatch`, `historyMatch`, `emailVerified` (the evidence row's columns), `sources` (the pair's `orcid_candidate.source` values, read live in the decision's transaction, distinct and sorted; `[]` when the nightly mirror has withdrawn the pair), and `bylinePapers` (`bulkBylinePapers` of the stored `evidence_detail.byline`).
+- **Left out**: `bylinePapers` when the row has no byline detail (an earlier run's row), and the whole `evidence` key when the pair has no evidence row (a dismissal allows that; `band` is then `null` as before).
+- **Counts and flags only**: no paper lists, names, emails or competitor CWIDs.
+- **Every path**: single confirm and dismiss, the other iDs dismissed with a decision, "None of these", a shared iD's two rows and Bulk review all write through `confirmPair` / `dismissPair` (`evidenceSnapshot` in `lib/edit/orcid-queue.server.ts`).
+- **Cost**: the evidence read each decision already made now selects the scored columns and `evidence_detail`, plus one `orcid_candidate` read by primary-key prefix. A 100-pair bulk confirm adds 100 small reads; the dry run adds none.
+- **Not changed**: no migration and no new audit action (`after_values` is JSON, and `computeRowHash` hashes whatever it holds). `band` stays where it was. Undo, self-service `orcid_set` and the email auto-confirm rows carry no snapshot. Rows written before this change have none.
+- **Readers**: nothing displays the key. The activity feed and the profile history show only the keys named in `fields_changed` (`orcid`); the two ORCID backfill scripts read `orcid`, `dismissed`, `with_confirm_of` and `none_of_these`.
+
 ## Scoring from feedback (2026-12-03)
 
 Three rules in `etl/orcid-evidence`, drawn from the decisions made in the queue so far. Each has its own flag, read as exactly "on", wired in `cdk/lib/etl-stack.ts` and off in both envs. With a flag off the run still writes the facts to `evidence_detail`, the card shows them, and the run logs the band moves the rule would make (`nameOnlyCapShift`, `rpmRejectedShift`, `titleSignalShift`), as the history and byline terms did before their switch. None of the rules raises a band. Bulk confirm and the server floor are unchanged.
