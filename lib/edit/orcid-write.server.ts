@@ -54,6 +54,11 @@ export async function writeScholarOrcid(
     /** Remove only: write only if this is still the iD on file
      *  (`OrcidWriteStale` otherwise). Absent = whatever is on file. */
     expectHeld?: string;
+    /** With `expectHeld`: write only if the iD is also still confirmed this way
+     *  (null = an Identity value nobody confirmed). The reader may have seen the
+     *  row before the person confirmed the same iD themselves; the UPDATE's own
+     *  WHERE is what refuses that (`OrcidWriteStale`). */
+    expectMethod?: string | null;
     /** Extra `after_values` keys for the audit row. */
     audit?: Record<string, unknown>;
   },
@@ -84,7 +89,12 @@ export async function writeScholarOrcid(
   if (args.expectHeld !== undefined) {
     if (held !== args.expectHeld) throw new OrcidWriteStale();
     const { count } = await tx.scholar.updateMany({
-      where: { cwid, orcid: args.expectHeld },
+      where: {
+        cwid,
+        orcid: args.expectHeld,
+        // Prisma writes `equals: null` as IS NULL, so a null method matches.
+        ...(args.expectMethod !== undefined ? { orcidConfirmMethod: args.expectMethod } : {}),
+      },
       data,
     });
     if (count !== 1) throw new OrcidWriteStale();

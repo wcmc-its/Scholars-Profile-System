@@ -647,6 +647,8 @@ export async function removeOnFile(
       requestId: meta.requestId,
       via: meta.via ?? null,
       expectHeld: pair.orcid,
+      // A confirm by the person landing after the read above must win.
+      expectMethod: held.orcidConfirmMethod,
       audit: { recheck_remove: true, method: held.orcidConfirmMethod, band },
     });
   } catch (err) {

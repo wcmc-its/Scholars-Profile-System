@@ -185,11 +185,13 @@ function fakeClient() {
           where,
           data,
         }: {
-          where: { cwid: string; orcid: string | null };
+          where: { cwid: string; orcid: string | null; orcidConfirmMethod?: string | null };
           data: Partial<Scholar>;
         }) => {
           const s = scholars().get(where.cwid);
           if (!s || s.orcid !== where.orcid) return { count: 0 };
+          if ("orcidConfirmMethod" in where && s.orcidConfirmMethod !== where.orcidConfirmMethod)
+            return { count: 0 };
           Object.assign(s, data);
           return { count: 1 };
         },
@@ -918,6 +920,39 @@ describe("POST /api/edit/orcid-queue/recheck", () => {
     expect(h.appendAuditRow).not.toHaveBeenCalled();
   });
 
+  it("Remove: the person confirming the same iD between the read and the write wins (409, nothing removed)", async () => {
+    // The self-confirm commits after `readRecheckable` and `writeScholarOrcid`
+    // have both read the row, and before the UPDATE.
+    const real = fake().scholar.updateMany.getMockImplementation()!;
+    fake().scholar.updateMany.mockImplementationOnce(async (args) => {
+      Object.assign(scholars().get("aa0001")!, {
+        orcidConfirmMethod: "self",
+        orcidConfirmedBy: "aa0001",
+      });
+      return real(args);
+    });
+    const res = await recheck(post(REMOVE));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("state_changed");
+    expect(fake().scholar.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { cwid: "aa0001", orcid: ID_A, orcidConfirmMethod: "librarian" },
+      }),
+    );
+    expect(scholars().get("aa0001")).toMatchObject({ orcid: ID_A, orcidConfirmMethod: "self" });
+    expect(fake().orcidDismissal.upsert).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it("Remove on an Identity value nobody confirmed asks for a NULL method, and removes it", async () => {
+    expect((await recheck(post({ cwid: "ii0009", orcid: ID_I, action: "remove" }))).status).toBe(200);
+    expect(fake().scholar.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { cwid: "ii0009", orcid: ID_I, orcidConfirmMethod: null },
+      }),
+    );
+  });
+
   it("a unit administrator: their own people only, the unit on the audit row", async () => {
     const out = await recheck(post({ cwid: "cc0003", orcid: ID_C, action: "remove" }, UNIT_ADMIN));
     expect(out.status).toBe(403);
@@ -1130,6 +1165,24 @@ describe("client: the Confirmed mode", () => {
     expect(within(card).getByTestId("orcid-confirmed-remove").textContent).toBe(
       "Remove: not this person X",
     );
+  });
+
+  it("a confirmer or rechecker with no scholar row is their CWID once, in mono", async () => {
+    Object.assign(scholars().get("aa0001")!, {
+      orcidConfirmedBy: "xx0404",
+      // After the confirm, before the evidence changed: still worth rechecking.
+      orcidRecheckedAt: new Date("2026-11-05T15:00:00Z"),
+      orcidRecheckedBy: "xx0404",
+    });
+    await mount();
+    await open();
+    const card = screen.getByTestId("orcid-confirmed-card-aa0001");
+    const how = within(card).getByTestId("orcid-confirmed-how");
+    expect(how.textContent).toBe("By xx0404, librarian, one at a time on Nov 4, 2026");
+    expect(within(how).getByText("xx0404").className).toContain("font-mono");
+    const rechecked = within(card).getByTestId("orcid-confirmed-rechecked");
+    expect(rechecked.textContent).toContain("Marked still correct by xx0404 on ");
+    expect(within(rechecked).getByText("xx0404").className).toContain("font-mono");
   });
 
   it("C marks the iD still correct and moves on; J and K move through the list", async () => {

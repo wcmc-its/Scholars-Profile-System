@@ -732,6 +732,18 @@ const ConfirmedListRow = memo(function ConfirmedListRow({
   );
 });
 
+/** A person the card names: name then CWID, or the CWID once when no name
+ *  resolved (the loader falls back to the CWID for someone with no scholar row). */
+function person(name: string, cwid: string | null): React.ReactNode {
+  return name === cwid ? (
+    <span className={MONO}>{cwid}</span>
+  ) : (
+    <>
+      {name} <span className={MONO}>{cwid}</span>
+    </>
+  );
+}
+
 /** Who confirmed the iD on file, and how, as one sentence. */
 function confirmedLine(c: OrcidConfirmedCard): React.ReactNode {
   const f = c.card.onFile;
@@ -739,7 +751,7 @@ function confirmedLine(c: OrcidConfirmedCard): React.ReactNode {
   const who = (role: string, anon: string) =>
     f?.byName ? (
       <>
-        By {f.byName} <span className={MONO}>{f.by}</span>, {role}
+        By {person(f.byName, f.by)}, {role}
         {on}
       </>
     ) : (
@@ -958,7 +970,7 @@ function ConfirmedDetail({
                 {data.recheckedByName ? (
                   <>
                     {" "}
-                    by {data.recheckedByName} <span className={MONO}>{data.recheckedBy}</span>
+                    by {person(data.recheckedByName, data.recheckedBy)}
                   </>
                 ) : null}{" "}
                 on {dateTime(data.recheckedAt)}
