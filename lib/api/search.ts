@@ -562,6 +562,33 @@ export function taggedCountFromDoc(
 }
 
 /**
+ * Concept-depth re-order (`SEARCH_CONCEPT_DEPTH`). BM25 length normalization lets
+ * one mention in a short profile outrank sustained tagged work; nothing in the
+ * score measures how much of a scholar's output is ON the concept. This re-sorts
+ * the retrieved page by `_score × (1 + α·ln(1 + tagged))`, where `tagged` is the
+ * people-doc's own `meshSubtreeCounts[ui]`. Stable: ties keep retrieval order.
+ * Pure — unit-tested directly.
+ *
+ * ponytail: re-orders only WITHIN the retrieved page (the field is mapped
+ * `enabled:false`, so OpenSearch can't score on it). Fine for the spine, which
+ * fetches its whole 100-deep pool in one page; a paged caller would get a
+ * per-page re-order. Upgrade path: index a numeric per-concept field and move
+ * the factor into the function_score.
+ */
+export function reorderByConceptDepth<
+  T extends { _score?: number | null; _source: { meshSubtreeCounts?: Record<string, number> } },
+>(hits: T[], resolvedConceptUi: string, alpha: number): T[] {
+  if (!(alpha > 0) || resolvedConceptUi.length === 0) return hits;
+  const depth = (h: T) =>
+    (h._score ?? 0) *
+    (1 + alpha * Math.log1p(taggedCountFromDoc(h._source.meshSubtreeCounts, resolvedConceptUi)));
+  return hits
+    .map((h, i) => ({ h, i, d: depth(h) }))
+    .sort((a, b) => b.d - a.d || a.i - b.i)
+    .map((x) => x.h);
+}
+
+/**
  * The scholar's METHOD-INDEXED publication count — the honest denominator for a
  * method evidence line, folded per cwid from `ScholarFamily` rows.
  *
@@ -2098,6 +2125,12 @@ async function searchPeopleCore(opts: {
    */
   rescoreWindow?: number;
   /**
+   * Concept-depth re-order — see `reorderByConceptDepth`. Applied only on the topic
+   * shape, relevance sort, with a resolved `meshDescriptorUi`. Resolved AT THE CALLER
+   * (like `pubCountDampen`); absent ⇒ no re-order, no extra `_source` field.
+   */
+  conceptDepth?: { alpha: number };
+  /**
    * Overrides the module-private `PAGE_SIZE` (20) for THIS call's `from`/`size`, the
    * `rescore.window_size` floor, and the result's reported `pageSize`. The Matcha spine passes
    * `TERM_DEPTH` to retrieve a cluster's whole pool in ONE request instead of ≤5 paged calls — a
@@ -2140,6 +2173,11 @@ async function searchPeopleCore(opts: {
   const resolvedConceptUi = opts.meshDescriptorUi ?? "";
   const reasonFromDoc =
     opts.reasonFromDoc === true && resolvedConceptUi.length > 0;
+  // Concept-depth re-order: only where a tagged count can exist and order is by relevance.
+  const conceptDepthAlpha =
+    opts.shape === "topic" && sort === "relevance" && resolvedConceptUi.length > 0
+      ? (opts.conceptDepth?.alpha ?? 0)
+      : 0;
 
   // #824 / #1056 / #1366 — the ResultEvidence model: every hit carries the
   // counted, STACKED `evidenceLines` (method / topic / pub / clinical / areas,
@@ -3583,7 +3621,9 @@ async function searchPeopleCore(opts: {
       // paint (`skipReasonAgg`) the field is unused, so it's not shipped; the off
       // path keeps today's `_source` shape. The count is then an O(1) `_source`
       // lookup instead of a publications-index agg.
-      ...(reasonFromDoc && opts.skipReasonAgg !== true ? ["meshSubtreeCounts"] : []),
+      ...((reasonFromDoc && opts.skipReasonAgg !== true) || conceptDepthAlpha > 0
+        ? ["meshSubtreeCounts"]
+        : []),
       // #1366 — the precomputed method-family reason-line count, requested only
       // when this call builds the reason lines (`!skipReasonAgg`). An O(1)
       // `_source` lookup (no agg). The research-area sibling (`areaCounts`) is no
@@ -4691,7 +4731,7 @@ async function searchPeopleCore(opts: {
       : new Map<string, { count: number; taggedCount: number; indexedCount: number }>();
 
   return {
-    hits: r.hits.hits.map((h) => {
+    hits: reorderByConceptDepth(r.hits.hits, resolvedConceptUi, conceptDepthAlpha).map((h) => {
       const hl = h.highlight;
       // `prov` feeds the per-row evidence (`buildHitEvidenceInput`, concept
       // fallback); it is not surfaced as a hit field of its own.

@@ -12,7 +12,7 @@ import { cachedReasonAgg } from "@/lib/api/reason-agg-cache";
 import { extractMatchaConcepts, type MatchaExtraction } from "@/lib/api/matcha-extract";
 import { normalizeDescription } from "@/lib/api/matcha";
 import { PINNED_MODEL } from "./spine-eval-extract";
-import { glossArmEnv } from "./spine-eval-arm";
+import { depthArmEnv, glossArmEnv } from "./spine-eval-arm";
 
 // A term no extractor would ever emit — if we get it back, the value came from OUR seed and
 // nothing else. Bedrock is never reached, so this also passes with no AWS credentials.
@@ -48,6 +48,11 @@ async function main() {
   assert.deepEqual(glossArmEnv("gloss-0.5"), { MATCHA_GLOSS_RERANK: "on", MATCHA_GLOSS_RERANK_LAMBDA: "0.5" });
   assert.deepEqual(glossArmEnv("gloss-1.0"), { MATCHA_GLOSS_RERANK: "on", MATCHA_GLOSS_RERANK_LAMBDA: "1.0" });
   console.log("✓ arm→env: base leaves the rescore off; gloss-<λ> turns it on at λ");
+  assert.deepEqual(depthArmEnv("base"), {}, "base arm must leave the depth re-order off");
+  assert.deepEqual(depthArmEnv("gloss-0.5"), {});
+  assert.deepEqual(depthArmEnv("depth-1.0"), { SEARCH_CONCEPT_DEPTH: "on", SEARCH_CONCEPT_DEPTH_ALPHA: "1.0" });
+  assert.deepEqual(glossArmEnv("depth-1.0"), {});
+  console.log("✓ arm→env: depth-<α> turns the concept-depth re-order on at α, and only that");
 
   console.log("\nALL SELF-CHECKS PASSED — safe to dispatch");
 }

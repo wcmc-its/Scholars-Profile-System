@@ -2709,6 +2709,15 @@ export class AppStack extends Stack {
         //   (SEARCH_PEOPLE_FACULTY_PROMINENCE=on) via a `?flags=` census diff before this
         //   flip, not staging's own (faculty-off) read -- see ADR-011 revision 5.
         SEARCH_PEOPLE_PUBCOUNT_DAMPEN: "capped",
+        // SEARCH_CONCEPT_DEPTH -- re-order a topic query's retrieved people page by
+        // `_score x (1 + alpha * ln(1 + tagged))`, tagged = the doc's own
+        // meshSubtreeCounts[concept]. Fixes one mention in a short profile outranking
+        // sustained tagged work (BM25 length normalization). A RANKING change, so
+        // eval-gated: OFF in both envs until the sponsor-gold depth-<alpha> sweep clears
+        // the nDCG@20 gate. Read by the Matcha spine only for now; /search needs its own eval.
+        SEARCH_CONCEPT_DEPTH: "off",
+        // alpha; inert while the flag is off, so a plain literal is fine.
+        SEARCH_CONCEPT_DEPTH_ALPHA: "1",
         // People-tab "concepts" hint -- replace the sparse self-reported
         // research-areas hint on the scholar row's identity line with the
         // scholar's top MeSH descriptor labels (topMeshTerms). Only the no-match

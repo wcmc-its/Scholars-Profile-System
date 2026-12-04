@@ -18,3 +18,12 @@ export function glossArmEnv(
   if (m) return { MATCHA_GLOSS_RERANK: "on", MATCHA_GLOSS_RERANK_LAMBDA: m[1] };
   return {}; // base — or any non-gloss arm — leaves the rescore off
 }
+
+// Arm → env for the SEARCH_CONCEPT_DEPTH α-sweep (`depth-0.5` / `depth-1.0` / `depth-2.0`). Same
+// contract as above: any non-depth arm leaves the re-order off.
+export function depthArmEnv(
+  arm: string,
+): { SEARCH_CONCEPT_DEPTH?: string; SEARCH_CONCEPT_DEPTH_ALPHA?: string } {
+  const m = /^depth-([0-9]*\.?[0-9]+)$/.exec(arm);
+  return m ? { SEARCH_CONCEPT_DEPTH: "on", SEARCH_CONCEPT_DEPTH_ALPHA: m[1] } : {};
+}

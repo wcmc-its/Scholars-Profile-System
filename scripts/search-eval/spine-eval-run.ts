@@ -32,7 +32,7 @@ import { rankResearchersForDescriptionSpine } from "@/lib/api/matcha-spine-run";
 import { fetchKeyPaper } from "@/lib/api/search";
 import { normalizeDescription } from "@/lib/api/matcha";
 import type { MatchaExtraction } from "@/lib/api/matcha-extract";
-import { glossArmEnv } from "./spine-eval-arm";
+import { depthArmEnv, glossArmEnv } from "./spine-eval-arm";
 
 /** The arm to run: `base` (rescore off, the ablation) or `gloss-<λ>`. Echoed into the artifact AND
  *  mapped to the gloss-rescore env below — one arm per process (the memo cache has no clear). */
@@ -63,6 +63,11 @@ async function main() {
   } else {
     delete process.env.MATCHA_GLOSS_RERANK;
   }
+  // Same for the concept-depth arm: explicit unset so an inherited flag can't leak into `base`.
+  delete process.env.SEARCH_CONCEPT_DEPTH;
+  delete process.env.SEARCH_CONCEPT_DEPTH_ALPHA;
+  Object.assign(process.env, depthArmEnv(ARM));
+  console.error(`SEARCH_CONCEPT_DEPTH=${process.env.SEARCH_CONCEPT_DEPTH ?? "(off)"} α=${process.env.SEARCH_CONCEPT_DEPTH_ALPHA ?? "-"}`);
   console.error(`arm=${ARM} MATCHA_GLOSS_RERANK=${process.env.MATCHA_GLOSS_RERANK ?? "(off)"} λ=${process.env.MATCHA_GLOSS_RERANK_LAMBDA ?? "-"}`);
 
   // MATCHA_GLOSS_INWORDS — default ON so every arm emits the "in their words" evidence the §1
