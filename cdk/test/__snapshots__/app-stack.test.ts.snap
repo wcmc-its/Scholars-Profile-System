@@ -1272,6 +1272,14 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "capped",
               },
               {
+                "Name": "SEARCH_CONCEPT_DEPTH",
+                "Value": "off",
+              },
+              {
+                "Name": "SEARCH_CONCEPT_DEPTH_ALPHA",
+                "Value": "1",
+              },
+              {
                 "Name": "SEARCH_PEOPLE_CONCEPT_HINT",
                 "Value": "on",
               },
@@ -6580,6 +6588,14 @@ exports[`AppStack staging matches the snapshot 1`] = `
               {
                 "Name": "SEARCH_PEOPLE_PUBCOUNT_DAMPEN",
                 "Value": "capped",
+              },
+              {
+                "Name": "SEARCH_CONCEPT_DEPTH",
+                "Value": "off",
+              },
+              {
+                "Name": "SEARCH_CONCEPT_DEPTH_ALPHA",
+                "Value": "1",
               },
               {
                 "Name": "SEARCH_PEOPLE_CONCEPT_HINT",

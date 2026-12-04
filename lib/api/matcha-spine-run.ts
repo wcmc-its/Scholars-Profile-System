@@ -415,6 +415,8 @@ async function retrieveCluster(
   // on a multi-shard index — λ changes which docs each shard surfaces (churn = ungraded deep tail).
   rescoreQuery?: string,
   rescoreWeight?: number,
+  // SEARCH_CONCEPT_DEPTH — α for searchPeople's concept-depth re-order; 0 ⇒ option not passed.
+  conceptDepthAlpha = 0,
 ): Promise<{ ranked: string[]; hits: PeopleHit[] }> {
   // ONE request for the whole TERM_DEPTH pool (was a 5-page loop) — a perf simplification with
   // BYTE-IDENTICAL output (the 2026-07-22 eval proved single-request == paged, byte-for-byte).
@@ -521,6 +523,7 @@ async function retrieveCluster(
     ...(rescoreQuery
       ? { rescoreQuery, rescoreWeight, rescoreWindow: TERM_DEPTH }
       : {}),
+    ...(conceptDepthAlpha > 0 ? { conceptDepth: { alpha: conceptDepthAlpha } } : {}),
   });
   // size == TERM_DEPTH caps the response, so slice is a defensive no-op.
   const ranked = result.hits.map((h) => h.cwid).slice(0, TERM_DEPTH);
@@ -764,6 +767,15 @@ export async function rankResearchersForDescriptionSpine(
     const parsed = Number.parseFloat(process.env.MATCHA_GLOSS_RERANK_LAMBDA ?? "");
     return Number.isFinite(parsed) ? Math.max(0, parsed) : 0.5;
   })();
+  // SEARCH_CONCEPT_DEPTH — re-order each cluster's pool by on-concept depth (tagged-pub count), so
+  // one mention in a short profile stops outranking sustained tagged work. A ranking change ⇒
+  // eval-gated; off everywhere at merge. A search flag, not a Matcha one: the lever lives in
+  // `searchPeople`, the spine only turns it on first. α is read from env so an eval arm sets it.
+  const conceptDepthAlpha = (() => {
+    if (process.env.SEARCH_CONCEPT_DEPTH !== "on") return 0;
+    const parsed = Number.parseFloat(process.env.SEARCH_CONCEPT_DEPTH_ALPHA ?? "");
+    return Number.isFinite(parsed) ? Math.max(0, parsed) : 1;
+  })();
   for (const cluster of clusters) {
     // MAX member coverage ≈ the broadest merged synonym = a lower bound on the cluster's true
     // union corpus coverage (the exact union-coverage is an ETL upgrade). Display-only: 0 here
@@ -858,6 +870,7 @@ export async function rankResearchersForDescriptionSpine(
       // (see `clusterGlossTerms` above for the INWORDS half — it rides keyPaper, not this call)
       glossRerankOn && clusterGloss ? clusterGloss : undefined,
       glossRerankLambda,
+      conceptDepthAlpha,
     );
     for (const h of hits) if (!hitByCwid.has(h.cwid)) hitByCwid.set(h.cwid, h);
     // #1689 — evidence is CONCEPT-SCOPED, so it is stored per (concept, cwid) and read back

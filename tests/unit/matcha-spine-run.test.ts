@@ -852,6 +852,30 @@ describe("rankResearchersForDescriptionSpine", () => {
     }
   });
 
+  it("passes conceptDepth to searchPeople only when SEARCH_CONCEPT_DEPTH is on", async () => {
+    mockTopicFindMany.mockResolvedValue([{ label: "cancer" }]);
+    mockSubtopicFindMany.mockResolvedValue([]);
+    mockMatchQueryToTaxonomy.mockResolvedValue(meshRes("D_CANCER", ["D_CANCER"]));
+    mockSearchPeople.mockResolvedValue(people(["x"]));
+    try {
+      // Off ⇒ the key is ABSENT, not `undefined`/alpha 0: the off-path args stay identical.
+      delete process.env.SEARCH_CONCEPT_DEPTH;
+      await rankResearchersForDescriptionSpine("cancer work");
+      expect(mockSearchPeople.mock.calls.length).toBeGreaterThan(0);
+      for (const [args] of mockSearchPeople.mock.calls) expect("conceptDepth" in args).toBe(false);
+
+      mockSearchPeople.mockClear();
+      process.env.SEARCH_CONCEPT_DEPTH = "on";
+      process.env.SEARCH_CONCEPT_DEPTH_ALPHA = "0.5";
+      await rankResearchersForDescriptionSpine("cancer work on");
+      expect(mockSearchPeople.mock.calls.length).toBeGreaterThan(0);
+      for (const [args] of mockSearchPeople.mock.calls) expect(args.conceptDepth).toEqual({ alpha: 0.5 });
+    } finally {
+      delete process.env.SEARCH_CONCEPT_DEPTH;
+      delete process.env.SEARCH_CONCEPT_DEPTH_ALPHA;
+    }
+  });
+
 
   // ── Measures producer (#1654) ──────────────────────────────────────────────
   it("hydrates career stage + clinician from Scholar; a cwid with no row carries NO measures", async () => {
