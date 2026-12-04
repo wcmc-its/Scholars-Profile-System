@@ -343,7 +343,36 @@ export type OrcidEvidenceDetail = {
   /** v2.1: the new works by ReCiter status, and how the PMIDs were found.
    *  Absent on rows an earlier run wrote. */
   workStatus?: OrcidWorkStatusDetail;
+  /** The pair's only candidate source is the ORCID name search (`isNameOnly`).
+   *  Absent on rows an earlier run wrote. */
+  nameOnly?: boolean;
+  /** Papers carrying this iD that ReCiter rejected for the scholar: the
+   *  `rpm_inferred` candidate row's `articles_rejected`. Absent on rows an
+   *  earlier run wrote. */
+  rpmRejected?: number;
+  /** The title and department on a Cornell employment entry of the record,
+   *  beside ours. Absent when no such entry carries either, and on rows an
+   *  earlier run wrote. */
+  titles?: OrcidTitleDetail;
 };
+
+/** `title_dept`: one employment entry's title AND department equal ours.
+ *  `title`: an entry's title equals ours. Exact after normalization
+ *  (etl/orcid-evidence/title-match.ts); the names are not part of it. */
+export type OrcidTitleResult = "title_dept" | "title";
+
+export type OrcidTitleDetail = {
+  /** The entry compared: the one that matched best, else the first with a title. */
+  orcid: { title: string | null; department: string | null; organization: string | null };
+  /** `scholar.primary_title` and `scholar.primary_department` at scoring time. */
+  ours: { title: string | null; department: string | null };
+  result: OrcidTitleResult | null;
+};
+
+/** The pair was found by the ORCID name search and nothing else. Pure. */
+export function isNameOnly(sources: readonly string[]): boolean {
+  return sources.length > 0 && sources.every((s) => s === "orcid_name");
+}
 
 export type OrcidWorkStatusDetail = {
   /** New works (not in the scholar's publications) per status; `accepted`
