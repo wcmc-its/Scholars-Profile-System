@@ -1123,9 +1123,62 @@ model StudentPhdProgram {
   exitReason       String?   @map("exit_reason") @db.VarChar(128)
   startDate        DateTime? @map("start_date")
   endDate          DateTime? @map("end_date")
+  /// The student's name from the `ou=people` entry (the role record carries
+  /// none). Null when `ou=people` no longer lists the CWID. Read by
+  /// etl/orcid-registry to name-match alumni who have no scholar row.
+  /// Filled only by a hand-run of `npm run etl:ed:student-programs` (in no
+  /// scheduled state machine); not behind ORCID_REGISTRY_KEEP.
+  firstName        String?   @map("first_name") @db.VarChar(64)
+  lastName         String?   @map("last_name") @db.VarChar(64)
   lastRefreshedAt  DateTime  @default(now()) @map("last_refreshed_at")
 
   @@map("student_phd_program")
+}
+
+/// One row per ORCID record the weekly registry sweep (etl/orcid-registry) has
+/// seen naming the institution, matched to a scholar or not. Upserted per run
+/// and never deleted: a record that stops naming the institution keeps its row
+/// and `lastSeenAt` stops moving. Names and institution names are as
+/// expanded-search returns them. No email address is stored, only whether the
+/// record shows one publicly. Written only when ORCID_REGISTRY_KEEP is on.
+model OrcidRegistryRecord {
+  orcid            String   @id @db.VarChar(19)
+  givenNames       String?  @map("given_names") @db.VarChar(255)
+  familyNames      String?  @map("family_names") @db.VarChar(255)
+  creditName       String?  @map("credit_name") @db.VarChar(255)
+  otherNames       Json     @map("other_names")
+  institutionNames Json     @map("institution_names")
+  hasPublicEmail   Boolean  @default(false) @map("has_public_email")
+  firstSeenAt      DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt       DateTime @default(now()) @map("last_seen_at")
+
+  @@index([lastSeenAt])
+  @@map("orcid_registry_record")
+}
+
+/// An iD suggestion for a person with NO active scholar row (an alumnus, a
+/// former scholar), whom `orcid_candidate` (FK to scholar) cannot hold. No FK:
+/// the CWID comes from the mentoring and student-program tables. Full replace
+/// per run per `source`. Reporting only; never shown on a public page, and
+/// nothing here writes `scholar.orcid` or `orcid_candidate`.
+model PersonOrcidCandidate {
+  cwid         String   @db.VarChar(32)
+  orcid        String   @db.VarChar(19)
+  /// phd_alumnus | postdoc_alumnus | md_alumnus | former_scholar
+  personKind   String   @map("person_kind") @db.VarChar(32)
+  /// registry_name: a swept registry record whose name matches this one person.
+  source       String   @db.VarChar(32)
+  /// full: a whole given name in common. initial: initials only.
+  givenAgrees  String   @map("given_agrees") @db.VarChar(16)
+  /// Co-publications on file with one mentor (`mentee_copublication`), the
+  /// largest count across the person's mentors. 0 when none.
+  mentorCopubs Int      @default(0) @map("mentor_copubs")
+  computedAt   DateTime @default(now()) @map("computed_at")
+
+  @@id([cwid, orcid])
+  @@index([orcid])
+  @@index([source])
+  @@map("person_orcid_candidate")
 }
 
 /// Issue #90 — mapping from a WCM scholar to their NIH RePORTER PI

@@ -57,6 +57,9 @@
  * family — HTTPS to ORCID + Aurora only). Env: `ORCID_CLIENT_ID` /
  * `ORCID_CLIENT_SECRET` (optional; the deployed task has neither today and runs
  * anonymously — see scripts/release/flag-parity-allowlist.txt),
+ * `ORCID_REGISTRY_KEEP=on` (also keep every swept record in `orcid_registry_record`
+ * and name-match the ones with no live scholar row to alumni → `person_orcid_candidate`;
+ * see ./alumni — anything else and the run is exactly the sweep above),
  * `ORCID_REGISTRY_DRY_RUN=1`, `ORCID_REGISTRY_MAX_RECORDS=<n>` (local smoke:
  * truncates the deduped union and FORCES a dry run — a truncated set must never
  * reach the write path, where the delete pass would remove every other row).
@@ -638,6 +641,14 @@ async function main(): Promise<number> {
   );
   if (keep.length === 0) throw new Error("0 rows to write — refusing to mirror an empty match set");
 
+  // 6. ORCID_REGISTRY_KEEP: keep every swept record and name-match the ones with no
+  //    live scholar row to alumni (./alumni). Off (anything but "on"): reads and writes
+  //    nothing. Runs after the orcid_candidate mirror; on a dry run it only logs.
+  const keepRegistry = async () => {
+    const { runRegistryKeep } = await import("./alumni");
+    await runRegistryKeep({ records, emailRows, nameMatched, scholars, dryRun });
+  };
+
   if (dryRun) {
     const regName = new Map(records.map((r) => [r["orcid-id"], candidateNames(r).join(" / ")]));
     const table = (source: OrcidSource, n: number) =>
@@ -662,6 +673,7 @@ async function main(): Promise<number> {
     // the initial-only matches are the rows an eyeball has to be able to see.
     console.log("orcid_name sample (shared desc):");
     console.table(table("orcid_name", 20));
+    await keepRegistry();
     return keep.length;
   }
 
@@ -690,6 +702,7 @@ async function main(): Promise<number> {
     where: { source: { in: [...ORCID_SOURCES] }, syncedAt: { lt: now } },
   });
   console.log(`orcid_candidate (registry) mirrored: ${keep.length} rows, ${removed} stale rows removed.`);
+  await keepRegistry();
   return keep.length;
 }
 
