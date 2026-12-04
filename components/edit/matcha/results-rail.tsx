@@ -10,12 +10,8 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 
-import {
-  ConceptInfo,
-  ConceptMarkGlyph,
-  FacetGroup,
-  ResearchFacetGroup,
-} from "@/components/edit/matcha-panel";
+import { ConceptInfo, FacetGroup, ResearchFacetGroup } from "@/components/edit/matcha-panel";
+import { WeakMatchMark } from "@/components/edit/matcha/results-list";
 import { ClickTip } from "@/components/ui/click-tip";
 import type {
   CulledConcept,
@@ -185,26 +181,15 @@ export function ResultsRail({
               <div className="flex items-baseline justify-between gap-2">
                 <span className={`min-w-0 ${c.centrality === 0 ? "opacity-50" : ""}`}>
                   <span className="text-[13px] font-medium">{c.term}</span>
+                  {/* A concept with no subject heading carries no label here: the dashed ring in
+                      its column and the legend say it. */}
+                  {c.meshConfidence === "partial" ? (
+                    <>
+                      {" "}
+                      <WeakMatchMark />
+                    </>
+                  ) : null}
                   <ConceptInfo c={c} />
-                  <span className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
-                    {c.meshConfidence === "partial" ? (
-                      <ClickTip
-                        className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap"
-                        text="Only part of this wording matched a subject heading, so its matches are less certain."
-                      >
-                        weak match
-                      </ClickTip>
-                    ) : null}
-                    {c.meshConfidence == null ? (
-                      <ClickTip
-                        className="text-muted-foreground flex items-center gap-1 text-[11px] whitespace-nowrap"
-                        text="No subject heading matches this concept, so it can only match on keyword mentions. Its column shows a dashed ring for almost everyone; lower its weight if that does not help."
-                      >
-                        <ConceptMarkGlyph mark="keyword" />
-                        keyword only
-                      </ClickTip>
-                    ) : null}
-                  </span>
                 </span>
                 {c.centrality === 0 ? (
                   <span className="text-muted-foreground shrink-0 text-xs">not used</span>

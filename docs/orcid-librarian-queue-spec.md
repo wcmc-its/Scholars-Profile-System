@@ -301,6 +301,21 @@ In the opened candidate's Name and Signals card (`components/edit/orcid-queue/ca
 - The title signal's logged moves are computed with the name-only cap on for both sides, since without the cap the signal moves nothing.
 - `historyBandShift`, `bylineBandShift` and `bylineCrossrefShift` take the new flags, so their logged moves stay exact once a new rule is on.
 
+## Kept registry records and alumni matches (2026-12-03)
+
+One migration (`20261203130000_orcid_registry_records`), one ETL flag. Nothing in the queue reads any of this yet; the queue's alumni rows are a later PR.
+
+- **Flag**: `ORCID_REGISTRY_KEEP`, exactly "on" (cdk etl-stack: on in staging, off in prod). Off, `etl:orcid-registry` reads and writes exactly what it did before. A dry run logs the counts and writes nothing.
+- **`orcid_registry_record`**: one row per iD the weekly sweep returns, whether or not it matched a scholar. Names, other names and institution names as expanded-search returns them, `has_public_email` (the address is not stored), `first_seen_at`, `last_seen_at`. Upsert only. A record that stops naming the institution keeps its row and `last_seen_at` stops moving.
+- **`person_orcid_candidate`**: suggestions for people with no active scholar row, whom `orcid_candidate` (FK to `scholar`) cannot hold. Key (`cwid`, `orcid`); `person_kind`, `source` (`registry_name`), `given_agrees` (`full` / `initial`), `mentor_copubs`, `computed_at`. Full replace per run for the source. An empty set is not written over rows from an earlier run (the run fails instead, as the sweep's own mirror does).
+- **Which records** (`recordsWithoutLiveScholar`): those the sweep tied to no live scholar row, by email or by name, and that no live scholar has on file. Live = not soft-deleted.
+- **Who they are matched to** (`buildAlumni`): CWIDs with no live scholar row in `phd_mentor_relationship` and `student_phd_program` (`phd_alumnus`), `postdoc_mentor_relationship` (`postdoc_alumnus`) and `aoc_mentee` (`md_alumnus`). Someone in several tables takes the first of those kinds. A row with no surname cannot be matched and is counted in the log.
+- **The rule** (`matchPeople`): the sweep's own name match, unchanged (`fold`, `lastNameKey`, `namesMatch`). A pair is kept only when the record fits exactly one alumnus. A record that fits several is dropped and counted. A record that fits no alumnus is tried the same way against soft-deleted WCM scholar rows (`former_scholar`). `given_agrees` is `full` when `givenNamesAgree` holds, otherwise `initial` (an initial, or a short form such as Ben / Benjamin).
+- **`mentor_copubs`**: the person's largest `mentee_copublication.copub_count` with any one mentor; 0 when none. No works are fetched from ORCID for these records.
+- **`student_phd_program.first_name` / `last_name`**: `etl:ed:student-programs` now reads each student's name from their `ou=people` entry (`fetchPersonNamesByCwid`), because the student role record has none. Null when `ou=people` no longer lists the CWID. When the lookup fails the import still completes and each CWID keeps the name already stored. The names are filled only by a hand-run of `npm run etl:ed:student-programs`: it is in no scheduled state machine, so the columns stay null in an environment until someone runs it there. The name fill is not behind `ORCID_REGISTRY_KEEP`.
+- **Never**: writes `scholar.orcid` or `orcid_candidate`, stores an email address, deletes a registry record.
+- **Not done**: the queue's alumni rows and a place to store a confirmed alumni iD; evidence from the record's affiliations, years or works; the iDs printed on publications waiting for review; a directory lookup by name for alumni who are in none of the four tables.
+
 ## Confirmed view: rechecking iDs on file (2026-12-03)
 
 A third mode in the queue, "Confirmed", lists the iDs already on file so the weak ones can be rechecked. Two flags, each read as exactly "on": the app flag `ORCID_CONFIRMED_VIEW` (`cdk/lib/app-stack.ts`) shows the mode and opens its routes, and the ETL flag `ORCID_EVIDENCE_ON_FILE` (`cdk/lib/etl-stack.ts`) makes the weekly evidence run score the iD on file. Both are on in staging and off in prod. With the ETL flag off the mode still works; every iD reads "Not scored yet".

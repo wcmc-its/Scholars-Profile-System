@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   collapsePhdStudentProgramRecords,
+  studentNamesForRebuild,
   type EdPhdStudentProgramRecord,
 } from "@/lib/sources/ldap";
 
@@ -67,5 +68,23 @@ describe("collapsePhdStudentProgramRecords (issue #195)", () => {
       record({ startDate: null, endDate: null, status: null }),
     ]);
     expect(collapsed.size).toBe(1);
+  });
+});
+
+describe("studentNamesForRebuild", () => {
+  const stored = [
+    { cwid: "aaa1001", firstName: "Ada", lastName: "Stored" },
+    { cwid: "bbb1002", firstName: null, lastName: null },
+  ];
+
+  it("keeps the stored names when the ou=people lookup failed", () => {
+    const names = studentNamesForRebuild(null, stored);
+    expect(names.get("aaa1001")).toEqual({ firstName: "Ada", lastName: "Stored" });
+    expect(names.get("bbb1002")).toEqual({ firstName: null, lastName: null });
+  });
+
+  it("uses the lookup as is when it succeeded", () => {
+    const lookedUp = new Map([["aaa1001", { firstName: "Ada", lastName: "Fresh" }]]);
+    expect(studentNamesForRebuild(lookedUp, stored)).toBe(lookedUp);
   });
 });
