@@ -77,9 +77,18 @@ function stub(
     weak?: readonly string[];
     /** Department by cwid; everyone else is in Medicine. */
     departments?: Record<string, string>;
+    /** Role category by cwid; absent for everyone else. */
+    roles?: Record<string, string>;
+    /** Each search is stored under its own id (sub-1, sub-2, ...) instead of always sub-1. */
+    idPerSearch?: boolean;
+    /** Holds every PATCH reply until the returned `release()` is called. */
+    holdPatch?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
+  let searchCount = 0;
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
@@ -98,6 +107,7 @@ function stub(
       }
       if (method === "GET") return json({ ok: true, submissions: [], scope: "own" });
       if (method === "PATCH") {
+        if (opts.holdPatch) await held;
         return json({
           ok: true,
           title: "saved",
@@ -107,6 +117,7 @@ function stub(
       }
       // The search. A re-run that includes a concept comes back with it, at the default weights.
       const include = (body?.include as string[] | undefined) ?? [];
+      searchCount += 1;
       return json({
         ok: true,
         concepts: [...CONCEPTS, ...include.map((t) => concept(t, 0.5))],
@@ -114,11 +125,12 @@ function stub(
           ...c,
           ...(opts.years?.[c.cwid] ? { mostRecentYear: opts.years[c.cwid] } : {}),
           ...(opts.departments?.[c.cwid] ? { department: opts.departments[c.cwid] } : {}),
+          ...(opts.roles?.[c.cwid] ? { measures: { roleCategory: opts.roles[c.cwid] } } : {}),
           ...(opts.weak?.includes(c.cwid)
             ? { contributions: c.contributions.map((x) => ({ ...x, rank: 500 })) }
             : {}),
         })),
-        submissionId: "sub-1",
+        submissionId: opts.idPerSearch ? `sub-${searchCount}` : "sub-1",
         titleOverride: null,
         titleSummary: "immune metabolism partners",
         requester: "Northlake Bio",
@@ -126,7 +138,7 @@ function stub(
       });
     }),
   );
-  return calls;
+  return Object.assign(calls, { release: () => release() });
 }
 
 async function open(purposes: { available: readonly string[]; opensOn: string } = PURPOSES) {
@@ -258,7 +270,7 @@ describe("Matcha revised results page", () => {
   });
 
   it("Edit request with a changed text keeps a title and requester typed with it", async () => {
-    const calls = stub();
+    const calls = stub({ idPerSearch: true });
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
     const dialog = slot("matcha-request-edit", document.body)!;
@@ -275,8 +287,8 @@ describe("Matcha revised results page", () => {
     // After the search, on the search that came back; never a second search.
     await waitFor(() =>
       expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
-        { submissionId: "sub-1", requester: "Harbor Row Labs" },
-        { submissionId: "sub-1", title: "Harbor Row Labs — Metabolism partners" },
+        { submissionId: "sub-2", requester: "Harbor Row Labs" },
+        { submissionId: "sub-2", title: "Harbor Row Labs — Metabolism partners" },
       ]),
     );
     expect(searches(calls)).toHaveLength(2);
@@ -286,6 +298,38 @@ describe("Matcha revised results page", () => {
     expect(order).toEqual(["POST", "POST", "PATCH", "PATCH"]);
     await waitFor(() => expect(slot("matcha-ask")!.textContent).toBe("Metabolism partners"));
     expect(slot("matcha-requester")!.textContent).toContain("Harbor Row Labs");
+  });
+
+  it("a title saved after the screen moved to another search is not written onto it", async () => {
+    const calls = stub({ idPerSearch: true, holdPatch: true });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const dialog = slot("matcha-request-edit", document.body)!;
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), {
+      target: { value: "Metabolism partners" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Text/), {
+      target: { value: `${REQUEST} Also ferroptosis.` },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and search again" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+
+    // A third search lands while the title PATCH for the second is still out.
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    const again = slot("matcha-request-edit", document.body)!;
+    fireEvent.change(within(again).getByLabelText(/^Text/), {
+      target: { value: `${REQUEST} Also autophagy.` },
+    });
+    fireEvent.click(within(again).getByRole("button", { name: "Save and search again" }));
+    await waitFor(() => expect(searches(calls)).toHaveLength(3));
+    await screen.findByRole("button", { name: /Open details for ?Person 01/ });
+
+    calls.release();
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ submissionId: "sub-2" });
+    // The strip keeps the third search's own generated title.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(slot("matcha-ask")!.textContent).not.toBe("Metabolism partners");
   });
 
   it("Edit request asks before a changed text discards an unsaved note", async () => {
@@ -586,6 +630,24 @@ describe("Matcha revised results page", () => {
     );
   });
 
+  it("counts briefs below the top 10 among the people shown, not ones a filter hides", async () => {
+    stub({
+      saved: [savedBrief("p1"), savedBrief("p3"), savedBrief("p12")],
+      departments: { p2: "Surgery", p5: "Surgery" },
+    });
+    await open();
+    await waitFor(() =>
+      expect(slot("matcha-brief-toolbar")!.textContent).toContain(
+        "Briefs: 2 of top 10 drafted, 1 below top 10",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Department/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Surgery/ }));
+    // Nobody shown has a brief, so none is said to sit below the top 10.
+    expect(slot("matcha-brief-toolbar")!.textContent).toBe("Briefs: 0 of top 10 drafted");
+    expect(screen.queryByRole("img", { name: "Brief drafted" })).toBeNull();
+  });
+
   it("hides the rank numbers when the list is sorted by name", async () => {
     stub();
     await open();
@@ -631,6 +693,23 @@ describe("Matcha revised results page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
     expect(slot("matcha-detail-facts")!.textContent).toContain("rank 5 of 12 people");
+  });
+
+  it("gives the true rank among full-time faculty under the default scope, with a filter on", async () => {
+    const roles: Record<string, string> = {};
+    for (let i = 1; i <= 12; i++) roles[`p${i}`] = "full_time_faculty";
+    roles.p3 = "postdoc";
+    roles.p7 = "postdoc";
+    stub({ roles, departments: { p2: "Surgery", p5: "Surgery", p9: "Surgery" } });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^Department/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Surgery/ }));
+
+    const rows = [...document.querySelectorAll('li[data-slot="matcha-compact-row"]')];
+    expect(rows.map((li) => li.textContent!.match(/^\d+/)?.[0])).toEqual(["1", "2", "3"]);
+    // Person 05 is second shown, and fourth of the ten full-time faculty (Person 03 is not one).
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
+    expect(slot("matcha-detail-facts")!.textContent).toContain("rank 4 of 10 full-time faculty");
   });
 
   it("shows the latest matching-work year in the panel header, never on the rows", async () => {

@@ -20,6 +20,8 @@ export type BriefStatus = {
   drafted: number;
   /** How many of the top `topN` people shown have one. */
   draftedInTop: number;
+  /** How many of the people shown below the top `topN` have one. */
+  draftedBelowTop: number;
   topN: number;
   drafting: number;
   failed: number;
@@ -61,8 +63,8 @@ export function ResultsToolbar({
     ? briefs.drafted === 0
       ? "Briefs: none drafted"
       : `Briefs: ${briefs.draftedInTop} of top ${briefs.topN} drafted${
-          briefs.drafted > briefs.draftedInTop
-            ? `, ${briefs.drafted - briefs.draftedInTop} below top ${briefs.topN}`
+          briefs.draftedBelowTop > 0
+            ? `, ${briefs.draftedBelowTop} below top ${briefs.topN}`
             : ""
         }`
     : "";

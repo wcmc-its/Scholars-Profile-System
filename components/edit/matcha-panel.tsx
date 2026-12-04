@@ -1612,6 +1612,9 @@ export function MatchaPanel({
         requesterOverride?: string | null;
       };
     };
+    // A reply that lands after another search has taken the screen still relabels its own
+    // entry under Recent, but never writes its title or requester onto the newer search.
+    const live = () => briefSubRef.current === sid;
     try {
       const nextRequester =
         next.requester === undefined ? (effectiveRequester ?? "") : next.requester.trim();
@@ -1623,8 +1626,10 @@ export function MatchaPanel({
       let titleNow = storedTitle;
       if (nextRequester !== (effectiveRequester ?? "")) {
         const data = await patch({ requester: nextRequester === requester ? "" : nextRequester });
-        setTitleOverride(data.titleOverride ?? null);
-        setRequesterOverride(data.requesterOverride ?? null);
+        if (live()) {
+          setTitleOverride(data.titleOverride ?? null);
+          setRequesterOverride(data.requesterOverride ?? null);
+        }
         relabelHistory(sid, data.title ?? null);
         titleNow = data.titleOverride ?? generatedAfter;
       }
@@ -1635,7 +1640,7 @@ export function MatchaPanel({
             ? `${requesterAfter}${TITLE_ORG_JOIN}${nextTopic}`
             : nextTopic;
         const data = await patch({ title: full === generatedAfter ? "" : full });
-        setTitleOverride(data.titleOverride ?? null);
+        if (live()) setTitleOverride(data.titleOverride ?? null);
         relabelHistory(sid, data.title ?? null);
       }
       return true;
@@ -1699,7 +1704,7 @@ export function MatchaPanel({
             },
             next,
           );
-          if (!ok) setRequestEditFailed(true);
+          if (!ok && briefSubRef.current === answer.submissionId) setRequestEditFailed(true);
         });
       };
       if (detailDirtyRef.current) setDiscardPrompt({ action: go, onKeep: () => resolve(false) });
@@ -4716,6 +4721,11 @@ export function MatchaPanel({
                               drafted: briefMap.size,
                               draftedInTop: eligibleRows
                                 .slice(0, BRIEF_TOP_N)
+                                .filter(({ c }) => briefMap.has(c.cwid)).length,
+                              // Counted from the people shown, so a brief a filter hides is
+                              // never reported as sitting below the top of this list.
+                              draftedBelowTop: eligibleRows
+                                .slice(BRIEF_TOP_N)
                                 .filter(({ c }) => briefMap.has(c.cwid)).length,
                               topN: BRIEF_TOP_N,
                               drafting: briefDrafting.size,
