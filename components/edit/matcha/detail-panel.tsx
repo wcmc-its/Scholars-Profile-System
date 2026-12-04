@@ -20,12 +20,12 @@ import {
   EvidenceCountsLine,
   EvidenceExtras,
   PurposeContext,
-  ScholarsRecords,
   TIER_LABEL,
   candidateTitleLine,
   showsResearcherType,
   type BriefRowProps,
 } from "@/components/edit/matcha-panel";
+import { OtherActivity, type ShownEvidence } from "@/components/edit/matcha/other-activity";
 import { STALE_AFTER_YEARS } from "@/components/search/evidence-line";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
@@ -92,6 +92,17 @@ function DetailContent({
   const purposeCfg = useContext(PurposeContext);
   const [briefDirty, setBriefDirty] = useState(false);
   const [noteDirty, setNoteDirty] = useState(false);
+  // What "Evidence by concept" shows, so "Other relevant activity" can leave it out.
+  const [shown, setShown] = useState<ShownEvidence>({ pmids: new Set(), grantTitles: new Set() });
+  const onShown = useCallback((next: { pmids: string[]; grantTitles: string[] }) => {
+    setShown((prev) => {
+      const pmids = new Set([...prev.pmids, ...next.pmids]);
+      const grantTitles = new Set([...prev.grantTitles, ...next.grantTitles]);
+      return pmids.size === prev.pmids.size && grantTitles.size === prev.grantTitles.size
+        ? prev
+        : { pmids, grantTitles };
+    });
+  }, []);
   const dirty = briefDirty || noteDirty;
   useEffect(() => {
     onDirtyChange(dirty);
@@ -190,7 +201,13 @@ function DetailContent({
         <div className="mt-1">
           <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
         </div>
-        <EvidenceBlocks candidate={candidate} concepts={concepts} runId={runId} inView />
+        <EvidenceBlocks
+          candidate={candidate}
+          concepts={concepts}
+          runId={runId}
+          inView
+          onShown={onShown}
+        />
         {/* The one colour here with no other explanation. */}
         <p data-slot="matcha-year-legend" className="text-muted-foreground mt-2 text-[11px]">
           <span className="text-[var(--color-facet-position-count)]">Amber year</span>:{" "}
@@ -200,10 +217,11 @@ function DetailContent({
       </section>
 
       {brief?.records && brief.state.kind !== "drafting" ? (
-        <ScholarsRecords
+        <OtherActivity
           records={brief.records}
           concepts={concepts}
-          profileSlug={candidate.profileSlug}
+          candidate={candidate}
+          shown={shown}
         />
       ) : null}
 

@@ -10,15 +10,16 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 
-import { ConceptInfo, FacetGroup, ResearchFacetGroup } from "@/components/edit/matcha-panel";
+import { FacetGroup, ResearchFacetGroup } from "@/components/edit/matcha-panel";
 import { WeakMatchMark } from "@/components/edit/matcha/results-list";
-import { ClickTip } from "@/components/ui/click-tip";
+import { ClickTip, TIP_DOT } from "@/components/ui/click-tip";
 import type {
   CulledConcept,
   MatchaConcept,
   MatchaPreference,
   RecencyMode,
 } from "@/lib/api/matcha-contract";
+import type { PasteSegment } from "@/lib/matcha-paste-highlight";
 
 /** Sliders shown before "N more concepts, weighted lower". */
 const RAIL_SLIDERS = 4;
@@ -40,6 +41,158 @@ const THIN_RANGE =
   "[&::-moz-range-thumb]:size-[13px] [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[var(--range-thumb)]";
 
 type FacetOptions = readonly (readonly [string, number])[];
+
+/** Context kept either side of a concept's words in the request, at most. */
+const SPAN_CONTEXT = 90;
+
+/**
+ * The request's own words around the first place `term` was marked: the sentence (or line) it
+ * sits in, cut to `SPAN_CONTEXT` characters either side. Null when the request never names it.
+ */
+export function requestSpan(
+  segments: readonly PasteSegment[],
+  term: string,
+): { before: string; words: string; after: string } | null {
+  let at = -1;
+  let offset = 0;
+  for (const s of segments) {
+    if (s.term === term) {
+      at = offset;
+      break;
+    }
+    offset += s.text.length;
+  }
+  if (at < 0) return null;
+  const text = segments.map((s) => s.text).join("");
+  const words = segments.find((s) => s.term === term)!.text;
+  const end = at + words.length;
+  // Back to the previous sentence end or line break; forward to the next, keeping its stop.
+  let start = Math.max(
+    text.lastIndexOf("\n", at - 1),
+    ...[". ", "! ", "? "].map((p) => {
+      const i = text.lastIndexOf(p, at - 1);
+      return i < 0 ? -1 : i + 1;
+    }),
+  ) + 1;
+  const stops = ["\n", ". ", "! ", "? "]
+    .map((p) => text.indexOf(p, end))
+    .filter((i) => i >= 0)
+    .map((i) => (text[i] === "\n" ? i : i + 1));
+  let stop = stops.length > 0 ? Math.min(...stops) : text.length;
+  let lead = "";
+  let tail = "";
+  if (at - start > SPAN_CONTEXT) {
+    start = text.indexOf(" ", at - SPAN_CONTEXT) + 1;
+    lead = "…";
+  }
+  if (stop - end > SPAN_CONTEXT) {
+    stop = text.lastIndexOf(" ", end + SPAN_CONTEXT);
+    tail = "…";
+  }
+  return {
+    before: lead + text.slice(start, at).trimStart(),
+    words,
+    after: text.slice(end, stop).trimEnd() + tail,
+  };
+}
+
+const SPAN_MARK = {
+  concept: "bg-[var(--color-facet-topic-fill)] text-[var(--color-facet-topic-text)]",
+  method: "bg-[var(--color-facet-method-fill)] text-[var(--color-facet-method-text)]",
+} as const;
+
+/**
+ * The (i) beside a concept: the request's words it came from, then the extractor's reading of
+ * it. Opens on hover, focus and tap, beside the rail, so it never covers the other sliders.
+ *
+ * The extractor returns one string per concept (`gloss`, its own words for what the request
+ * means by it), so that string is the "Why"; the "From the request" span is cut from the
+ * request itself, never from the extractor.
+ */
+function ConceptSource({ c, segments }: { c: MatchaConcept; segments: readonly PasteSegment[] }) {
+  // Clear the rail: open past its right edge on a wide screen, below the (i) on a narrow one.
+  const [place, setPlace] = useState<{ side: "right" | "bottom"; offset: number }>({
+    side: "right",
+    offset: 10,
+  });
+  const measure = (el: HTMLElement) => {
+    const rail = el.closest<HTMLElement>("[data-slot=matcha-rail]");
+    if (!rail || window.innerWidth < 1024) {
+      setPlace({ side: "bottom", offset: 6 });
+      return;
+    }
+    const gap = rail.getBoundingClientRect().right - el.getBoundingClientRect().right;
+    setPlace({ side: "right", offset: Math.max(10, Math.round(gap + 12)) });
+  };
+  const span = requestSpan(segments, c.term);
+  const text = [
+    span ? `From the request: ${span.before}${span.words}${span.after}` : null,
+    c.gloss ? `Why this concept: ${c.gloss}` : null,
+  ]
+    .filter(Boolean)
+    .join(" ") || "Detected in the request.";
+  const CAP_TIP = "text-muted-foreground block text-[11px] font-semibold tracking-[0.06em] uppercase";
+  return (
+    <span
+      className="ml-1.5 inline-flex align-middle"
+      onPointerEnter={(e) => measure(e.currentTarget)}
+      onFocusCapture={(e) => measure(e.currentTarget)}
+    >
+      <ClickTip
+        card
+        side={place.side}
+        sideOffset={place.offset}
+        label={`Where ${c.term} came from`}
+        className={TIP_DOT}
+        text={text}
+        body={
+          <span data-slot="matcha-concept-source" className="flex flex-col gap-2.5">
+            {span ? (
+              <span className="flex flex-col gap-0.5">
+                <span className={CAP_TIP}>From the request</span>
+                <span className="block">
+                  {span.before}
+                  <mark
+                    className={`rounded-[3px] px-[3px] ${SPAN_MARK[c.kind === "method" ? "method" : "concept"]}`}
+                  >
+                    {span.words}
+                  </mark>
+                  {span.after}
+                </span>
+              </span>
+            ) : null}
+            {c.gloss ? (
+              <span className="flex flex-col gap-0.5">
+                <span className={CAP_TIP}>Why this concept</span>
+                <span className="text-muted-foreground block">{c.gloss}</span>
+              </span>
+            ) : null}
+            {!span && !c.gloss ? (
+              <span className="text-muted-foreground block">Detected in the request.</span>
+            ) : null}
+            {c.members.length > 1 ? (
+              <span className="flex flex-col gap-1">
+                <span className={CAP_TIP}>One slider, merged forms</span>
+                <span className="flex flex-wrap gap-1">
+                  {c.members.map((m) => (
+                    <span
+                      key={m}
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] ${SPAN_MARK[c.kind === "method" ? "method" : "concept"]}`}
+                    >
+                      {m}
+                    </span>
+                  ))}
+                </span>
+              </span>
+            ) : null}
+          </span>
+        }
+      >
+        i
+      </ClickTip>
+    </span>
+  );
+}
 
 /** A filter group that stays closed until asked for, its row showing what is ticked. */
 function FacetDisclosure({
@@ -116,9 +269,12 @@ export function ResultsRail({
   ctlHolderCount,
   ctlOnly,
   onToggleCtl,
+  askSegments,
 }: {
   /** Every searched concept, in the server's order (most central first). */
   concepts: readonly MatchaConcept[];
+  /** The request with the searched concepts marked, for each concept's (i). */
+  askSegments: readonly PasteSegment[];
   allSliders: boolean;
   onToggleAllSliders: () => void;
   onCentralityChange: (term: string, centrality: number) => void;
@@ -186,7 +342,7 @@ export function ResultsRail({
                       <WeakMatchMark />
                     </>
                   ) : null}
-                  <ConceptInfo c={c} />
+                  <ConceptSource c={c} segments={askSegments} />
                 </span>
                 {c.centrality === 0 ? (
                   <span className="text-muted-foreground shrink-0 text-xs">not used</span>

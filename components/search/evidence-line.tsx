@@ -244,7 +244,9 @@ function ArtifactLead({
   expanded,
   onToggle,
   panelId,
+  pmidLinks,
 }: {
+  pmidLinks: boolean;
   papers: EvidencePub[];
   grants: EvidenceGrant[];
   trials: EvidenceTrial[];
@@ -267,8 +269,10 @@ function ArtifactLead({
       {trials.map((t) => (
         <TrialRow key={t.trialId} trial={t} />
       ))}
-      {leadPub ? <ArtifactRow pub={leadPub} /> : null}
-      {expanded ? restPubs.map((p) => <ArtifactRow key={p.pmid} pub={p} />) : null}
+      {leadPub ? <ArtifactRow pub={leadPub} pmidLink={pmidLinks} /> : null}
+      {expanded
+        ? restPubs.map((p) => <ArtifactRow key={p.pmid} pub={p} pmidLink={pmidLinks} />)
+        : null}
       {restPubs.length > 0 ? (
         <button
           type="button"
@@ -321,7 +325,24 @@ function isStaleYear(year: number | null | undefined): boolean {
   return year != null && new Date().getFullYear() - year >= STALE_AFTER_YEARS;
 }
 
-function ArtifactRow({ pub }: { pub: EvidencePub }) {
+/** The PMID as an outbound link, pinned to the end of a publication's meta line. */
+export function PubmedLink({ pmid }: { pmid: string }) {
+  return (
+    <a
+      href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`PubMed record ${pmid}, opens in a new tab`}
+      title={`PubMed record ${pmid}`}
+      data-slot="pubmed-link"
+      className="shrink-0 whitespace-nowrap text-[var(--color-accent-slate)] tabular-nums underline-offset-4 hover:underline"
+    >
+      {pmid} <span aria-hidden>↗</span>
+    </a>
+  );
+}
+
+function ArtifactRow({ pub, pmidLink = false }: { pub: EvidencePub; pmidLink?: boolean }) {
   return (
     <div className="mt-1.5 flex gap-2.5">
       {/* PUB, and only PUB. A GRANT badge needs the funding route, which is uncached and heavy
@@ -351,8 +372,11 @@ function ArtifactRow({ pub }: { pub: EvidencePub }) {
             "text-foreground text-sm leading-snug underline-offset-4 hover:underline",
           )}
         />
-        {pub.journal || pub.year != null || pub.role ? (
-          <div className="text-muted-foreground mt-0.5 text-xs">
+        {pub.journal || pub.year != null || pub.role || pmidLink ? (
+          <div
+            className={`text-muted-foreground mt-0.5 text-xs ${pmidLink ? "flex items-baseline gap-2" : ""}`}
+          >
+            <span className={pmidLink ? "min-w-0 grow" : undefined}>
             {[
               pub.journal ? <PubJournal key="j" className="not-italic" value={pub.journal} /> : null,
               // A stale year takes the warning tone; a current one stays grey. Same fact the line
@@ -374,6 +398,8 @@ function ArtifactRow({ pub }: { pub: EvidencePub }) {
               .map((part, i) => (
                 <span key={i}>{part}</span>
               ))}
+            </span>
+            {pmidLink ? <PubmedLink pmid={pub.pmid} /> : null}
           </div>
         ) : null}
       </div>
@@ -398,7 +424,14 @@ export function EvidenceLine({
   autoResolve = false,
   artifactLead = false,
   onResolved,
+  pmidLinks = false,
+  onShown,
 }: {
+  /** Artifact lead only: end each paper's meta line with its PMID, linked to PubMed. */
+  pmidLinks?: boolean;
+  /** Artifact lead only: told which papers and grants this line shows, as they resolve, so a
+   *  caller can leave them out of a list further down. */
+  onShown?: (shown: { pmids: string[]; grantTitles: string[] }) => void;
   evidence: ResultEvidenceT;
   cwid: string;
   slug: string;
@@ -694,6 +727,16 @@ export function EvidenceLine({
     ensureGrants,
   ]);
 
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+  useEffect(() => {
+    if (!artifactLead || (repPapers.length === 0 && grants.length === 0)) return;
+    onShownRef.current?.({
+      pmids: repPapers.map((p) => p.pmid),
+      grantTitles: grants.map((g) => g.title),
+    });
+  }, [artifactLead, repPapers, grants]);
+
   const profileHref = `${profilePath(slug)}#publications`;
   const exemplarFallback =
     evidence.kind === "method"
@@ -738,6 +781,7 @@ export function EvidenceLine({
   if (artifactLead) {
     return (
       <ArtifactLead
+        pmidLinks={pmidLinks}
         papers={repPapers}
         grants={grants}
         trials={trials}

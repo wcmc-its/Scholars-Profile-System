@@ -835,15 +835,16 @@ describe("purpose picker", () => {
     );
   });
 
-  it("puts the records after the write-up in the detail panel, closed, with methods by paper count", async () => {
+  it("puts the records after the write-up in the detail panel, closed, in one layout per section", async () => {
     const methods = [
       ...Array.from({ length: 10 }, (_, i) => ({
         name: `Method ${String(i + 1).padStart(2, "0")}`,
         category: null,
         papers: 20 - i,
       })),
-      // Fewest papers, but it matches a concept in the request, so it leads.
+      // One paper: behind the collapsed line, not a chip.
       { name: `${CONCEPTS[0].term} assay`, category: null, papers: 1 },
+      { name: "Other single", category: null, papers: 1 },
     ];
     stub({
       candidates: pool(2),
@@ -855,18 +856,29 @@ describe("purpose picker", () => {
     expect(document.querySelector('[data-slot="matcha-records"]')).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const panel = document.querySelector('[data-slot="matcha-detail-panel"]')!;
-    const rec = panel.querySelector<HTMLDetailsElement>('[data-slot="matcha-records"]')!;
-    expect(rec.open).toBe(false);
-    expect(rec.querySelector("summary")!.textContent).toBe(
-      "Other relevant activity Methods and tools 11 · Clinical trials 2",
-    );
+    const rec = panel.querySelector<HTMLElement>('[data-slot="matcha-records"]')!;
+    const toggle = within(rec).getByRole("button", { name: /Other relevant activity/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // Counts show while closed only.
+    expect(toggle.textContent).toContain("Methods and tools 12 · Clinical trials 2");
     // Outside the tinted write-up, which no longer carries its own records block.
     expect(rec.closest('[data-slot="matcha-brief"]')).toBeNull();
     expect(document.querySelector('[data-slot="matcha-brief"] [data-slot="matcha-brief-records"]')).toBeNull();
-    const list = rec.querySelector('[data-slot="matcha-records-methods"]')!;
-    expect(list.textContent).toContain("Method 01 · 20 papers");
-    expect(list.children[1].textContent).toBe(`${CONCEPTS[0].term} assay · 1 paper`);
-    expect(list.querySelector("details summary")!.textContent).toBe("Show 3 more");
+
+    fireEvent.click(toggle);
+    expect(toggle.textContent).not.toContain("Methods and tools 12");
+    expect(rec.textContent).toContain("Sourced from WCM. Not AI-drafted.");
+    const chips = rec.querySelectorAll("li");
+    expect(chips).toHaveLength(10);
+    expect(chips[0].textContent).toBe("Method 0120 papers");
+    expect(rec.textContent).toContain("10 with 2 or more papers");
+    // The whole phrase is the link.
+    expect(within(rec).getByRole("link", { name: "2 clinical trials" })).toBeTruthy();
+    const more = within(rec).getByRole("button", { name: "2 more with 1 paper" });
+    fireEvent.click(more);
+    // Request-matching first, then the rest; names only, mid-dot separated.
+    expect(rec.textContent).toContain(`${CONCEPTS[0].term} assay · Other single`);
+    expect(rec.textContent).toContain("No funding, appointments or technologies on record.");
   });
 
   it("has a revised home page: Request, a disabled Find researchers, and Clear", () => {

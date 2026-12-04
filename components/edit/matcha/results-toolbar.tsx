@@ -168,15 +168,17 @@ export function ResultsToolbar({
           }`}
         >
           <FileText className="size-3.5 shrink-0" aria-hidden />
-          {briefs.tip ? (
-            <ClickTip text={briefs.tip}>
-              {briefText}
-              {/* Only when the briefs predate these results. */}
-              {briefs.stale ? <span className="text-apollo-amber"> ⚠</span> : null}
+          {briefs.tip ? <ClickTip text={briefs.tip}>{briefText}</ClickTip> : briefText}
+          {/* Only when the briefs predate these results: its own tip says so. */}
+          {briefs.stale ? (
+            <ClickTip
+              label="Briefs are older than these results"
+              text="These briefs were drafted before these results, so the records behind them may have changed. Redraft a brief to update it."
+              className="text-apollo-amber"
+            >
+              <span aria-hidden>⚠</span>
             </ClickTip>
-          ) : (
-            briefText
-          )}
+          ) : null}
           {briefs.drafting > 0 ? ` · ${briefs.drafting} drafting` : ""}
           {briefs.failed > 0 ? ` · ${briefs.failed} failed` : ""}
         </span>
