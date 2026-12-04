@@ -4237,12 +4237,20 @@ model CoiGapCandidate {
   /// disclosed it), false when it closed for another reason (statement or
   /// authorship gone). Null while open and cleared on reopen.
   resolvedByDisclosure Boolean? @map("resolved_by_disclosure")
+  /// COI office dashboard — the company key, `COALESCE(canonical_entity,
+  /// normalized_entity)`, as a VIRTUAL generated column so it can be indexed. See
+  /// migration coi_gap_candidate_company_key. @ignore keeps it out of the Prisma
+  /// client: application code must never write a generated column. Read only by
+  /// the raw COI office queries (`COMPANY_KEY_SQL`, lib/api/coi-office.ts).
+  companyKey String? @map("company_key") @ignore @db.VarChar(512)
 
   @@unique([cwid, pmid, normalizedEntity], name: "cwid_pmid_entity")
   @@index([cwid, status])
   @@index([status, tier])
   @@index([canonicalEntity])
   @@index([status, openedAt])
+  @@index([companyKey, status, tier, cwid])
+  @@index([openedAt, firstSeenAt])
   @@map("coi_gap_candidate")
 }
 
