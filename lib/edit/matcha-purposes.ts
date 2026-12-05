@@ -10,13 +10,14 @@
  * nobody picks a role.
  */
 import type { ResearcherType } from "@/lib/api/matcha-contract";
+import type { MatchaFactFilter } from "@/lib/edit/matcha-person-facts";
 
-export type MatchaPurpose = "industry" | "general";
+export type MatchaPurpose = "industry" | "general" | "donor";
 
 /** How a brief is written. A purpose names its style; briefs are stored per style
  *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
  *  the other style's write-ups. */
-export type MatchaBriefStyle = "industry";
+export type MatchaBriefStyle = "industry" | "donor";
 
 export type MatchaPurposeConfig = {
   label: string;
@@ -24,9 +25,15 @@ export type MatchaPurposeConfig = {
   lead: string;
   /** The rest of that line: who is shown and how they are described. */
   blurb: string;
-  /** Offer the outputs that leave the page (export, report, email). False keeps results on
-   *  screen, and the page says so. */
+  /** Offer the outputs that leave the page (the report, and those named below). False keeps
+   *  results on screen, and the page says so. */
   outputs: boolean;
+  /** With `outputs`: the spreadsheet downloads (the list and the compact sheet). */
+  download: boolean;
+  /** With `outputs`: emailing the selected people. */
+  email: boolean;
+  /** With `outputs`: copy names, title lines and write-ups to the clipboard as plain text. */
+  copyList: boolean;
   /** Start with only laboratory researchers shown (changeable in the filters). */
   defaultLaboratoryOnly: boolean;
   /** Show the fit label ("Strong fit") and fold weak fits under a divider. */
@@ -41,6 +48,13 @@ export type MatchaPurposeConfig = {
   whyLabel: string;
   /** The style its briefs are written and stored in. */
   briefStyle: MatchaBriefStyle;
+  /** Load the per-person facts (`lib/edit/matcha-person-facts.ts`) and show them on the row
+   *  and in the detail panel, as facts, never as a fit. */
+  personFacts: boolean;
+  /** The rail's "For this purpose" filters, all off by default. */
+  factFilters: readonly MatchaFactFilter[];
+  /** The report's layout: the industry scouting report, or one briefing page per person. */
+  report: "scouting" | "briefing";
 };
 
 export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
@@ -49,18 +63,27 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     lead: "For a company's research interests.",
     blurb: "Shows laboratory researchers, adds a fit label and writes a bench partnership angle.",
     outputs: true,
+    download: true,
+    email: true,
+    copyList: false,
     defaultLaboratoryOnly: true,
     showFit: true,
     allTypeLabels: true,
     angle: true,
     whyLabel: "Why this PI",
     briefStyle: "industry",
+    personFacts: false,
+    factFilters: [],
+    report: "scouting",
   },
   general: {
     label: "General expertise",
     lead: "For finding who works on a topic.",
     blurb: "Shows all full-time faculty, described neutrally, with no fit label.",
     outputs: false,
+    download: false,
+    email: false,
+    copyList: false,
     defaultLaboratoryOnly: false,
     showFit: false,
     allTypeLabels: false,
@@ -68,11 +91,33 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle.
     briefStyle: "industry",
+    personFacts: false,
+    factFilters: [],
+    report: "scouting",
+  },
+  donor: {
+    label: "Donor interest",
+    lead: "For matching a donor's interest to faculty.",
+    blurb: "Shows all full-time faculty, clinicians included, with a plain-language summary.",
+    // Briefing pages and the copy list; never the sheet or email under this purpose.
+    outputs: true,
+    download: false,
+    email: false,
+    copyList: true,
+    defaultLaboratoryOnly: false,
+    showFit: false,
+    allTypeLabels: false,
+    angle: false,
+    whyLabel: "What they do, in plain language",
+    briefStyle: "donor",
+    personFacts: true,
+    factFilters: ["leadership", "patients"],
+    report: "briefing",
   },
 };
 
 /** Tab order, the same for everyone. */
-export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = ["general", "industry"];
+export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = ["general", "industry", "donor"];
 
 /** What every search was before purposes existed, and what a stored row with no purpose means. */
 export const DEFAULT_MATCHA_PURPOSE: MatchaPurpose = "industry";

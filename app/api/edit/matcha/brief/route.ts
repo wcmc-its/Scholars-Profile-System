@@ -1,7 +1,7 @@
 /**
  * `/api/edit/matcha/brief` — Matcha Phase 3 per-PI briefs (`lib/api/matcha-brief.ts`).
  *
- * GET `?submissionId=` → `{ briefs, records }` for the search's paste. Read gate = the Matcha
+ * GET `?submissionId=` → `{ briefs, records, canEdit, style }` for the search's paste. Read gate = the Matcha
  *   history gate (superuser / developer / observer / Communications), scoped like Recent.
  * POST `{ submissionId, cwids[] }` → draft (or redraft) briefs, max 20. Superuser / developer /
  *   Communications ONLY (`canDraft`): it spends Bedrock and writes rows, so an observer — who
@@ -45,6 +45,8 @@ import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import type { EditSession } from "@/lib/auth/superuser";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { briefStyle, canOpenMatcha } from "@/lib/edit/matcha-purposes";
+import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
 import { MAX_ANGLE_ROLE_CHARS } from "@/lib/edit/matcha-brief-types";
 import { logEditDenial } from "@/lib/edit/authz";
 import {
@@ -72,12 +74,13 @@ function enabled(): boolean {
 const canWriteBriefs = canWriteMatchaBriefs;
 
 /** The clicked submission (in the caller's scope) → its paste hash, display title and the
- *  brief style of its purpose. */
+ *  brief style of its purpose. Read on the WRITER: a purpose switch is PATCHed just before the
+ *  panel reloads its briefs, and a lagging replica would still name the old style. */
 async function resolveSubmission(
   submissionId: string,
   session: Pick<EditSession, "cwid" | "isSuperuser" | "isDeveloper">,
 ) {
-  const sub = await db.read.sponsorMatchSubmission.findUnique({
+  const sub = await db.write.sponsorMatchSubmission.findUnique({
     where: { id: submissionId, ...matchaSubmissionScope(session) },
     select: { descriptionHash: true, title: true, titleOverride: true, purpose: true },
   });
@@ -153,6 +156,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       briefs: rows.map((r) => toWire(r, records.get(r.cwid))),
       records: recordsObject(records),
       canEdit: canWriteBriefs(session),
+      // The panel drops a reply whose style is not the one it is showing.
+      style: sub.style,
     });
   } catch (err) {
     logEditFailure(`${PATH}#get`, err);
@@ -213,6 +218,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let sub: Awaited<ReturnType<typeof resolveSubmission>>;
   let stored: StoredResult | null;
   let records: Map<string, BriefRecords>;
+  // Donor style only: the leadership titles and honors its summary may state.
+  let personFacts = new Map<string, MatchaPersonFacts>();
   try {
     sub = await resolveSubmission(submissionId, session);
     if (!sub) return editError(404, "not_found");
@@ -222,7 +229,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!wanted.every((c) => stored!.candidates.some((k) => k.cwid === c))) {
       return editError(400, "cwid_not_in_results", "cwids");
     }
-    records = await loadBriefRecords(wanted);
+    [records, personFacts] = await Promise.all([
+      loadBriefRecords(wanted),
+      sub.style === "donor" ? loadMatchaPersonFacts(wanted) : Promise.resolve(personFacts),
+    ]);
   } catch (err) {
     logEditFailure(`${PATH}#resolve`, err);
     return editError(500, "briefs_unavailable");
@@ -249,6 +259,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         concepts: answer.concepts,
         candidate: byCwid.get(cwid)!,
         records: records.get(cwid)!,
+        style,
+        personFacts: personFacts.get(cwid),
       });
     } catch (err) {
       logEditFailure(`${PATH}#generate`, err);

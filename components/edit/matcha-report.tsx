@@ -13,6 +13,10 @@
  *  - Good and weak fit: a compact card (two Why sentences, one topic, one technology line, two
  *    papers, a one-line funding summary). Two per printed page.
  *
+ * Donor interest prints the briefing layout instead (`report.layout`): one page per person with
+ * the plain-language summary, leadership, honors, whether they see patients, funding, centers and
+ * key papers. No fit, coverage table, technology box or angle.
+ *
  * Print: US Letter, a running footer ("Matcha scouting report · Weill Cornell Medicine" left,
  * "Page X of Y" right) as page-margin boxes, no card chrome, a 2px rule between investigators,
  * each tier on a new page. Name and sponsor clean-ups are display-only
@@ -46,6 +50,7 @@ import {
   sponsorShort,
   titleWithoutRequester,
 } from "@/lib/edit/matcha-report-format";
+import { honorText } from "@/lib/edit/matcha-person-facts";
 import { MatchaPrintButton } from "@/components/edit/matcha-print-button";
 import { PubTitle } from "@/components/publication/pub-html";
 
@@ -55,6 +60,10 @@ export const NO_FUNDING = "None on record in Scholars.";
 export const NO_ACTIVE_FUNDING = "No active funding on record";
 /** The running footer's left text (a page-margin box in print). */
 export const RUNNING_FOOTER = "Matcha scouting report · Weill Cornell Medicine";
+/** The briefing layout's running footer. */
+export const BRIEFING_FOOTER = "Matcha briefing pages · Weill Cornell Medicine";
+/** Honors listed on a briefing page before "+N more on Scholars profile". */
+export const BRIEFING_MAX_HONORS = 5;
 
 const FIT_LABEL: Record<MatchaFitTier, string> = {
   strong: "Strong fit",
@@ -113,6 +122,14 @@ export function reportSubtitle(n: number): string {
   );
 }
 
+/** "Three Weill Cornell faculty members whose work relates to …", for the briefing layout. */
+export function briefingSubtitle(n: number): string {
+  return (
+    `${capitalize(numberWord(n))} Weill Cornell faculty ${plural(n, "member", "members")} whose ` +
+    "work relates to this interest, one page each, with a plain-language summary of their work."
+  );
+}
+
 /** A CSS string literal (for an `@page` margin box): quotes and backslashes escaped. */
 function cssString(s: string): string {
   return `"${s
@@ -132,7 +149,10 @@ export function runningHeaderTitle(title: string, requester: string | null): str
  * requester) so Chrome prints them in place of its own date / URL header.
  */
 export function printCss(
-  header: { title: string; requester: string | null } = { title: "", requester: null },
+  header: { title: string; requester: string | null; footer?: string } = {
+    title: "",
+    requester: null,
+  },
 ): string {
   const marginType = `
     font-family: Inter, Helvetica, Arial, sans-serif;
@@ -149,7 +169,7 @@ export function printCss(
     content: ${cssString(header.requester?.trim() ? `Prepared for ${header.requester.trim()}` : "")};${marginType}
   }
   @bottom-left {
-    content: ${cssString(RUNNING_FOOTER)};
+    content: ${cssString(header.footer ?? RUNNING_FOOTER)};
     font-family: Inter, Helvetica, Arial, sans-serif;
     font-size: 8pt;
     color: #555;
@@ -190,6 +210,7 @@ export function printCss(
   }
   [data-report-pi] + [data-report-pi] { border-top: 2px solid #1a1a1a !important; }
   [data-report-pi="strong"] + [data-report-pi="strong"] { break-before: page; page-break-before: always; }
+  [data-report-pi="briefing"] + [data-report-pi="briefing"] { break-before: page; page-break-before: always; }
   [data-report-pi="strong"] { gap: 12px !important; padding-top: 12px !important; padding-bottom: 0 !important; }
   [data-report-pi="strong"] [data-report-section] { gap: 4px !important; }
   [data-report-pi="strong"] [data-report-papers] { row-gap: 6px !important; }
@@ -1153,6 +1174,111 @@ function CompactProfile({ pi }: { pi: ReportPi }) {
   );
 }
 
+/** One person on the briefing layout (Donor interest): one printed page each. */
+function BriefingPage({ pi }: { pi: ReportPi }) {
+  const titleLine = [pi.title, pi.department].filter(Boolean).join(" · ");
+  const f = pi.facts;
+  const leadership = f
+    ? [
+        ...f.leadershipTitles,
+        ...(f.namedProfessorship && f.namedProfessorship !== pi.title
+          ? [f.namedProfessorship]
+          : []),
+      ]
+    : [];
+  const honors = f?.honors ?? [];
+  const metaLine = [
+    ...(f?.seesPatients ? ["Sees patients"] : []),
+    ...pi.centers,
+    ...(pi.funding.length === 0 ? [NO_ACTIVE_FUNDING] : []),
+  ].join(" · ");
+  return (
+    <article
+      id={`pi-${pi.rank}`}
+      data-report-pi="briefing"
+      data-report-cwid={pi.cwid}
+      aria-label={`${pi.rank}. ${reportName(pi.name)}`}
+      className={`${cardChrome} flex flex-col gap-5 px-5 py-6 sm:px-7`}
+    >
+      <header data-report-profile-header className="flex items-start gap-3 sm:gap-4">
+        <div className="text-apollo-maroon w-7 flex-none font-serif text-[28px] leading-none">
+          {pi.rank}
+        </div>
+        <Avatar pi={pi} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h3 className="m-0 font-serif text-[24px] leading-[1.2] font-normal">
+            <ExtLink
+              href={pi.profileUrl}
+              className="hover:text-apollo-maroon text-inherit no-underline hover:underline"
+            >
+              {reportName(pi.name)}
+              <span className="text-apollo-slate text-[0.7em]"> ↗</span>
+            </ExtLink>
+          </h3>
+          {titleLine ? (
+            <div className="text-[13px] text-[var(--evidence-body)]">{titleLine}</div>
+          ) : null}
+          {metaLine ? (
+            <div data-report-meta className="text-[12px] text-[var(--evidence-faint)]">
+              {metaLine}
+            </div>
+          ) : null}
+        </div>
+      </header>
+
+      <div data-report-section className="flex max-w-[820px] flex-col gap-1.5">
+        <SectionLabel>What they do, in plain language</SectionLabel>
+        {pi.brief?.why.trim() ? (
+          <p data-report-why className="m-0 text-[15px] leading-[1.6] text-pretty">
+            {pi.brief.why}
+          </p>
+        ) : (
+          <p className="m-0 text-[15px] text-[var(--evidence-faint)] italic" data-report-no-brief>
+            {NO_BRIEF}
+          </p>
+        )}
+      </div>
+
+      {leadership.length > 0 ? (
+        <div data-report-section data-report-leadership className="flex flex-col gap-1.5">
+          <SectionLabel>Leadership</SectionLabel>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[14px]">
+            {leadership.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {honors.length > 0 ? (
+        <div data-report-section data-report-honors className="flex flex-col gap-1.5">
+          <SectionLabel>Honors · {honors.length}</SectionLabel>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[14px]">
+            {honors.slice(0, BRIEFING_MAX_HONORS).map((h, i) => (
+              <li key={i}>{honorText(h)}</li>
+            ))}
+          </ul>
+          {honors.length > BRIEFING_MAX_HONORS ? (
+            <ExtLink
+              href={pi.profileUrl}
+              className="text-apollo-slate hover:text-apollo-maroon w-fit text-[12px] font-semibold hover:underline"
+            >
+              +{honors.length - BRIEFING_MAX_HONORS} more on Scholars profile ↗
+            </ExtLink>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pi.funding.length > 0 ? <FundingList pi={pi} /> : null}
+
+      <div data-report-section className="flex flex-col gap-2">
+        <SectionLabel>Key papers</SectionLabel>
+        <PaperGrid papers={pi.keyPapers} />
+      </div>
+    </article>
+  );
+}
+
 const TIER_SUB: Record<MatchaFitTier, string> = {
   strong: "Full profiles, in rank order.",
   good: "Short profiles. Full publication and funding detail is on each Scholars profile.",
@@ -1191,6 +1317,7 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 export function MatchaReportView({ report }: { report: MatchaReport }) {
   const footer = reportFooterText(report.generatedAt);
   const nTerms = report.searchTerms.length;
+  const briefing = report.layout === "briefing";
   return (
     <main
       data-matcha-report
@@ -1198,7 +1325,11 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
     >
       <style
         dangerouslySetInnerHTML={{
-          __html: printCss({ title: report.title, requester: report.requester }),
+          __html: printCss({
+            title: report.title,
+            requester: report.requester,
+            ...(briefing ? { footer: BRIEFING_FOOTER } : {}),
+          }),
         }}
       />
       <div data-report-bar className="border-apollo-border border-b bg-white">
@@ -1206,7 +1337,8 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
           {/* eslint-disable-next-line @next/next/no-img-element -- inline SVG; must print. */}
           <img src={WCM_LOGO_SRC} alt="Weill Cornell Medicine" className="h-7 w-auto" />
           <div className="text-[var(--evidence-faint)]">
-            Investigator scouting report · {reportDate(report.generatedAt)}
+            {briefing ? "Faculty briefing pages" : "Investigator scouting report"} ·{" "}
+            {reportDate(report.generatedAt)}
           </div>
         </div>
       </div>
@@ -1225,7 +1357,7 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
 
         <header data-report-cover className="flex flex-col gap-5">
           <div className="text-apollo-maroon text-[12px] font-semibold tracking-[0.08em] uppercase">
-            Matcha scouting report
+            {briefing ? "Matcha briefing pages" : "Matcha scouting report"}
           </div>
           <h1
             data-report-title
@@ -1234,7 +1366,7 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
             {titleWithoutRequester(report.title, report.requester)}
           </h1>
           <p className="m-0 max-w-[720px] text-[16px] leading-[1.55] text-pretty text-[var(--evidence-body)]">
-            {reportSubtitle(report.pis.length)}
+            {briefing ? briefingSubtitle(report.pis.length) : reportSubtitle(report.pis.length)}
           </p>
           <div className="border-apollo-border-strong flex flex-col gap-4 border-t pt-4 text-[14px]">
             <div className="flex flex-wrap gap-x-10 gap-y-3">
@@ -1274,19 +1406,29 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
           </div>
         </header>
 
-        <div className="flex flex-col gap-4">
-          <StatLine report={report} />
-          <Gaps report={report} />
-        </div>
+        {briefing ? null : (
+          <>
+            <div className="flex flex-col gap-4">
+              <StatLine report={report} />
+              <Gaps report={report} />
+            </div>
 
-        <Coverage report={report} />
+            <Coverage report={report} />
+          </>
+        )}
 
-        {report.pis.length > 0 ? (
+        {report.pis.length === 0 ? (
+          <p className="text-[var(--evidence-faint)]">No researchers selected.</p>
+        ) : briefing ? (
+          <section data-report-briefing className="flex flex-col gap-5">
+            {report.pis.map((pi) => (
+              <BriefingPage key={pi.cwid} pi={pi} />
+            ))}
+          </section>
+        ) : (
           TIER_ORDER.map((fit) => (
             <Tier key={fit} fit={fit} pis={report.pis.filter((pi) => pi.fit === fit)} />
           ))
-        ) : (
-          <p className="text-[var(--evidence-faint)]">No researchers selected.</p>
         )}
 
         <footer

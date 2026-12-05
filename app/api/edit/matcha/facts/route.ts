@@ -1,0 +1,61 @@
+/**
+ * POST /api/edit/matcha/facts `{ cwids[] }` → `{ facts: { [cwid]: MatchaPersonFacts } }`: the
+ * per-person facts a purpose shows beside the ranked people (`lib/api/matcha-person-facts.ts`),
+ * read live for the people on screen. Read-only: no audit row.
+ *
+ * 404 unless `MATCHA` and `MATCHA_PURPOSES` are on (only a purpose asks for facts). Gate = the
+ * Matcha gate (`canUseMatchaForWrite`, which asks the directory for the observer the write
+ * preamble strips). A POST because the people shown can run to hundreds of cwids, too long for a
+ * query string. Every fact is one the public profile shows.
+ */
+import { NextResponse, type NextRequest } from "next/server";
+
+import { isMatchaEnabled } from "@/lib/api/matcha";
+import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
+import { logEditDenial } from "@/lib/edit/authz";
+import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
+import { isMatchaPurposesEnabled } from "@/lib/edit/matcha-purposes";
+import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
+
+export const dynamic = "force-dynamic";
+
+const PATH = "/api/edit/matcha/facts";
+
+/** Above any run's candidate pool (15 terms × 100 deep), far below abuse. */
+const MAX_FACT_CWIDS = 2000;
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!(isMatchaEnabled() && isMatchaPurposesEnabled())) {
+    return new NextResponse(null, { status: 404 });
+  }
+  const req = await readEditRequest(request);
+  if (!req.ok) return req.response;
+  const { session, realCwid, body } = req.ctx;
+
+  if (!(await canUseMatchaForWrite(session))) {
+    logEditDenial({
+      actorCwid: realCwid,
+      targetCwid: "sponsor-match",
+      path: PATH,
+      reason: "not_developer_post",
+    });
+    return editError(403, "not_developer_post");
+  }
+
+  const { cwids } = body;
+  if (
+    !Array.isArray(cwids) ||
+    cwids.length > MAX_FACT_CWIDS ||
+    !cwids.every((c) => typeof c === "string" && c.length > 0 && c.length <= 32)
+  ) {
+    return editError(400, "invalid_cwids", "cwids");
+  }
+
+  try {
+    const facts = await loadMatchaPersonFacts(cwids as string[]);
+    return editOk({ facts: Object.fromEntries(facts) });
+  } catch (err) {
+    logEditFailure(PATH, err);
+    return editError(500, "facts_unavailable");
+  }
+}

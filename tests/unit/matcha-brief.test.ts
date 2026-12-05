@@ -71,6 +71,9 @@ import {
   BRIEF_MAX_TOPICS,
   BRIEF_REVISE_SYSTEM_PROMPT,
   BRIEF_SYSTEM_PROMPT,
+  DONOR_BRIEF_REVISE_SYSTEM_PROMPT,
+  DONOR_BRIEF_SYSTEM_PROMPT,
+  dropGiftSentences,
   dropMetaSentences,
   briefFacts,
   briefMatchedConcepts,
@@ -987,5 +990,94 @@ describe("generateBrief", () => {
       generateBrief({ cwid: "zzz", askTitle: null, concepts: CONCEPTS, candidate, records }),
     ).rejects.toThrow();
     expect(mockGenerateObject).not.toHaveBeenCalled();
+  });
+});
+
+describe("generateBrief, donor style", () => {
+  const personFacts = {
+    leadershipTitles: ["Chief, Division of Example Medicine"],
+    namedProfessorship: null,
+    honors: [{ name: "Fellow", organization: "Example Society of Medicine", year: 2024 }],
+    seesPatients: true,
+  };
+  beforeEach(() => {
+    mockAssemble.mockResolvedValue(facts);
+    mockVerify.mockResolvedValue([{ span: "Leads a clinical trial.", category: "c", reason: "r" }]);
+    mockRevise.mockResolvedValue(
+      "Studies how blood vessels become inflamed. A gift could speed this work.",
+    );
+    mockGenerateObject.mockResolvedValue({
+      object: {
+        why: "Studies how blood vessels become inflamed. Leads a clinical trial.",
+        angle: "Could validate candidates in mouse models.",
+        angleRole: "Animal-model validation partner",
+        methodPills: [{ label: "Mouse models", kind: "method", from: ["Mouse models"] }],
+        topics: [
+          { concept: "vascular inflammation", text: "how blood vessels heal", sources: ["P1"] },
+        ],
+      },
+    });
+  });
+
+  it("uses the donor prompts, hands over leadership and honors, and writes no angle", async () => {
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "donor",
+      personFacts,
+    });
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(call.system).toBe(DONOR_BRIEF_SYSTEM_PROMPT);
+    const researcher = call.messages[1].content as string;
+    expect(researcher).toContain("LEADERSHIP_AND_HONORS");
+    expect(researcher).toContain("Chief, Division of Example Medicine");
+    expect(researcher).toContain("Fellow, Example Society of Medicine, 2024");
+    // The fact-check allows the titles and honors, and refuses any gift use.
+    const extra = mockVerify.mock.calls[0][2].extraReference as string;
+    expect(extra).toContain("- Chief, Division of Example Medicine");
+    expect(extra).toMatch(/what a gift, donation or philanthropy could fund/);
+    // The methods and trials the model was handed are on the reference too; the partner role is not.
+    expect(extra).toContain("METHODS AND TOOLS ON RECORD");
+    expect(extra).toContain("CLINICAL TRIALS ON RECORD: 3.");
+    expect(extra).toContain("Saying the researcher has run or is on clinical trials is allowed.");
+    expect(extra).not.toMatch(/role the researcher could play/);
+    for (const c of mockRevise.mock.calls)
+      expect(c[2].system).toBe(DONOR_BRIEF_REVISE_SYSTEM_PROMPT);
+    // No angle, role or pills, whatever the model returned; a gift sentence never survives.
+    expect(generated.angle).toBe("");
+    expect(generated.angleRole).toBeUndefined();
+    expect(generated.methodPills).toBeUndefined();
+    expect(generated.why).toBe("Studies how blood vessels become inflamed.");
+    expect(generated.topics.map((t) => t.text)).toEqual(["how blood vessels heal"]);
+  });
+
+  it("bans gift uses and partnerships in the draft prompt and the reviser", () => {
+    expect(DONOR_BRIEF_SYSTEM_PROMPT).toMatch(/Never\s+say what a gift, donation or philanthropy/);
+    expect(DONOR_BRIEF_SYSTEM_PROMPT).toMatch(/never propose a partnership/);
+    expect(DONOR_BRIEF_REVISE_SYSTEM_PROMPT).toMatch(/Never add what a gift/);
+  });
+
+  it("drops only the sentences that talk about giving", () => {
+    expect(dropGiftSentences("Treats heart failure. Donors could expand it. Leads a clinic.")).toBe(
+      "Treats heart failure. Leads a clinic.",
+    );
+    expect(dropGiftSentences("Treats heart failure.")).toBe("Treats heart failure.");
+    expect(dropGiftSentences("Runs a lab. Philanthropic support would grow it.")).toBe(
+      "Runs a lab.",
+    );
+    expect(dropGiftSentences("Runs a lab. Donor funding lets it hire.")).toBe("Runs a lab.");
+  });
+
+  it("keeps clinical uses of donor and donation", () => {
+    for (const text of [
+      "Studies outcomes in living kidney donors.",
+      "Measures donor-specific antibodies after transplant.",
+      "Leads the egg donation program. Studies how donor livers recover.",
+      "Compares GIFT with in vitro fertilization.",
+    ])
+      expect(dropGiftSentences(text)).toBe(text);
   });
 });

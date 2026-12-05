@@ -29,6 +29,7 @@ const {
   mockLoadRecords,
   mockDirectory,
   mockThemes,
+  mockLoadFacts,
 } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
   mockSubFindUnique: vi.fn(),
@@ -40,6 +41,7 @@ const {
   mockLoadRecords: vi.fn(),
   mockDirectory: vi.fn(),
   mockThemes: vi.fn(),
+  mockLoadFacts: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -71,6 +73,8 @@ vi.mock("@/lib/api/matcha-brief", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/matcha-brief")>()),
   loadBriefRecords: mockLoadRecords,
 }));
+
+vi.mock("@/lib/api/matcha-person-facts", () => ({ loadMatchaPersonFacts: mockLoadFacts }));
 
 import MatchaReportPage from "@/app/edit/matcha/report/page";
 import { printCss, themeColWidth } from "@/components/edit/matcha-report";
@@ -128,6 +132,8 @@ function setup(opts: {
   records?: Record<string, Partial<BriefRecords>>;
   /** Fused scores by cwid (default 10, 9, 8, …: every PI strong). */
   scores?: Record<string, number>;
+  /** The search's stored purpose (default none: Industry). */
+  purpose?: string;
   scholars?: Record<
     string,
     { preferredName?: string; postnominal?: string | null; hasHeadshot?: boolean | null }
@@ -140,6 +146,7 @@ function setup(opts: {
     title: "widget · generated",
     titleOverride: "Industry ask: wave 1",
     requesterOverride: opts.requesterOverride ?? null,
+    purpose: opts.purpose ?? null,
   });
   mockSubFindMany.mockImplementation(async (args: { select: Record<string, boolean> }) =>
     args.select.resultKey
@@ -271,6 +278,50 @@ describe("Matcha report page", () => {
     setup({ candidates: ["a"], briefs: [brief("a")] });
     await renderPage({ submissionId: "s1", cwids: "a" });
     expect(mockBriefFindMany.mock.calls[0][0].where.style).toBe("industry");
+  });
+
+  it("prints Donor interest as one briefing page per person, with facts and no fit", async () => {
+    setup({ candidates: ["a", "b"], briefs: [brief("a")], purpose: "donor" });
+    mockLoadFacts.mockResolvedValue(
+      new Map([
+        [
+          "a",
+          {
+            leadershipTitles: ["Chief, Example Division"],
+            namedProfessorship: null,
+            honors: [
+              { name: "Fellow", organization: "Example Society", year: 2025 },
+              { name: "Member", organization: "Example Academy", year: 2019 },
+            ],
+            seesPatients: true,
+          },
+        ],
+      ]),
+    );
+    const html = await renderPage({ submissionId: "s1", cwids: "a,b" });
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a", "b"]);
+    expect(mockBriefFindMany.mock.calls[0][0].where.style).toBe("donor");
+    expect((html.match(/<article[^>]*data-report-pi="briefing"/g) ?? []).length).toBe(2);
+    expect(html).toContain("Matcha briefing pages");
+    expect(html).toContain("What they do, in plain language");
+    expect(html).toContain("Generated why for a.");
+    expect(html).toContain("Chief, Example Division");
+    expect(html).toContain("Honors · 2");
+    expect(html).toContain("Fellow, Example Society, 2025");
+    expect(html).toContain("Sees patients");
+    expect(html).toContain("Award for a");
+    // b has no brief and no facts: the page says so and lists nothing it does not know.
+    expect(html).toContain("No brief drafted.");
+    // No fit, coverage table, technology or angle.
+    const body = html.split("</style>")[1];
+    expect(body).not.toMatch(/Strong fit|Coverage and fit|data-report-coverage|data-report-angle/);
+    expect(html).toContain("Matcha briefing pages · Weill Cornell Medicine");
+  });
+
+  it("reads no person facts for the scouting report", async () => {
+    setup({ candidates: ["a"], briefs: [brief("a")] });
+    await renderPage({ submissionId: "s1", cwids: "a" });
+    expect(mockLoadFacts).not.toHaveBeenCalled();
   });
 
   it("ignores cwids not in the stored result and caps at 50", async () => {

@@ -222,11 +222,17 @@ import {
   DEFAULT_MATCHA_PURPOSE,
   MATCHA_PURPOSES,
   POSITIVE_RESEARCHER_TYPES,
+  type MatchaBriefStyle,
   type MatchaPurpose,
   type MatchaPurposeAccess,
   MATCHA_PURPOSE_ORDER,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
+import {
+  MATCHA_FACT_FILTERS,
+  type MatchaFactFilter,
+  type MatchaPersonFacts,
+} from "@/lib/edit/matcha-person-facts";
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 
@@ -438,7 +444,7 @@ const RECENCY_SINCE_SPAN = 15;
  *  per search would be unreadable. */
 const CAREER_STAGE_ORDER: readonly CareerStage[] = ["grad", "postdoc", "early", "mid", "senior"];
 
-function toggled(set: ReadonlySet<string>, value: string): Set<string> {
+function toggled<T extends string>(set: ReadonlySet<T>, value: T): Set<T> {
   const next = new Set(set);
   if (next.has(value)) next.delete(value);
   else next.add(value);
@@ -974,6 +980,21 @@ export function ConceptMarkGlyph({ mark }: { mark: ConceptMark }) {
 
 /** The revised title line: the department rides the title, and only when the title does not
  *  already name it ("Professor of Medicine" needs no "Medicine"). */
+/** The copy list (`purposeCfg.copyList`): per person the name, the title line and the write-up,
+ *  as plain text, a blank line between people. A missing line is left out. */
+export function copyListText(
+  people: readonly { name: string; titleLine?: string | null; summary?: string | null }[],
+): string {
+  return people
+    .map((p) =>
+      [p.name, p.titleLine, p.summary]
+        .map((l) => l?.trim())
+        .filter(Boolean)
+        .join("\n"),
+    )
+    .join("\n\n");
+}
+
 export function candidateTitleLine(candidate: MatchaCandidate): string | null | undefined {
   return candidate.department &&
     !candidate.title?.toLowerCase().includes(candidate.department.toLowerCase())
@@ -1181,6 +1202,9 @@ export function MatchaPanel({
   const [deptSel, setDeptSel] = useState<ReadonlySet<string>>(new Set());
   const [conceptSel, setConceptSel] = useState<ReadonlySet<string>>(new Set());
   const [ctlOnly, setCtlOnly] = useState(false);
+  // "For this purpose" (`purposeCfg.factFilters`), off by default. They read the per-person
+  // facts, hide people and never re-rank.
+  const [factSel, setFactSel] = useState<ReadonlySet<MatchaFactFilter>>(new Set());
   // #1654 — selection is keyed by the DISPLAY label (what FacetGroup renders and toggles),
   // so the filter compares labels too. One vocabulary, no id↔label map to drift.
   const [stageSel, setStageSel] = useState<ReadonlySet<string>>(new Set());
@@ -1189,6 +1213,8 @@ export function MatchaPanel({
   const [researchSel, setResearchSel] = useState<ReadonlySet<string> | null>(null);
   // The .xlsx export is a server round trip; say so when it fails rather than download nothing.
   const [exportState, setExportState] = useState<"idle" | "pending" | "error">("idle");
+  // What the last "Copy list" did, said once under the toolbar.
+  const [copyNote, setCopyNote] = useState<string | null>(null);
   // Grant Matcha — the officer owns the predicate. The hard career-stage axis defaults ON (it IS
   // the opportunity's own rule); unchecking RELAXES it, interleaving the dropped people back into
   // the ranking by fit, badged — a client-side toggle over already-fetched candidates, never a
@@ -1331,7 +1357,12 @@ export function MatchaPanel({
   const [targetedPeople, setTargetedPeople] = useState<TargetedPerson[] | null>(null);
   // The submission a draft belongs to — a result landing after a new search is dropped.
   const briefSubRef = useRef<string | null>(null);
-  const briefQueueRef = useRef<{ cwid: string; sid: string }[]>([]);
+  // The style the loaded briefs are written in (the search's purpose names it). A reply for
+  // another style, such as a draft started before a purpose switch, is dropped the same way.
+  const briefStyleRef = useRef<MatchaBriefStyle>(purposeCfg.briefStyle);
+  const briefLive = (sid: string, style: MatchaBriefStyle) =>
+    briefSubRef.current === sid && briefStyleRef.current === style;
+  const briefQueueRef = useRef<{ cwid: string; sid: string; style: MatchaBriefStyle }[]>([]);
   const briefActiveRef = useRef(0);
   const briefInflightRef = useRef<Set<string>>(new Set());
   const pending = status.kind === "loading";
@@ -1348,6 +1379,36 @@ export function MatchaPanel({
   // same fact rather than a second flag that could drift from it. `/edit/matcha` passes no
   // `eligibility` and must render exactly as before.
   const grantPath = eligibility != null;
+
+  // The per-person facts of the run on screen (`purposeCfg.personFacts`), read live and tagged
+  // with the run they belong to, so a newer run never shows an older one's.
+  const [personFactsRun, setPersonFactsRun] = useState<{
+    run: number;
+    facts: ReadonlyMap<string, MatchaPersonFacts>;
+  } | null>(null);
+  const factsRequestedRef = useRef(-1);
+  const wantFacts = purposeCfg.personFacts && !grantPath && target === "people";
+  useEffect(() => {
+    if (!wantFacts || candidates.length === 0 || factsRequestedRef.current === runId) return;
+    factsRequestedRef.current = runId;
+    const run = runId;
+    void (async () => {
+      try {
+        const r = await fetch("/api/edit/matcha/facts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ cwids: candidates.map((c) => c.cwid) }),
+        });
+        if (!r.ok) return;
+        const data = (await r.json()) as { facts?: Record<string, MatchaPersonFacts> };
+        setPersonFactsRun({ run, facts: new Map(Object.entries(data.facts ?? {})) });
+      } catch {
+        /* an add-on: without facts the rows show none, and a facts filter matches no one */
+      }
+    })();
+  }, [wantFacts, candidates, runId]);
+  const personFacts = personFactsRun?.run === runId ? personFactsRun.facts : null;
 
   // #6d — the retained searches, from the SERVER. This REPLACES the old localStorage history
   // outright rather than sitting beside it: the server list does everything the private one did
@@ -1403,8 +1464,13 @@ export function MatchaPanel({
   /** A new run: forget the last run's briefs and drafts, then (flag on) load the paste's saved
    *  briefs — a replay from Recent shows them with no click. Briefs are keyed on the PASTE, so
    *  a fresh paste simply comes back empty. */
-  function startBriefsFor(sid: string | null) {
+  function startBriefsFor(
+    sid: string | null,
+    style: MatchaBriefStyle = purposeCfg.briefStyle,
+    load = true,
+  ) {
     briefSubRef.current = sid;
+    briefStyleRef.current = style;
     briefQueueRef.current = [];
     setBriefMap(new Map());
     setBriefRecords({});
@@ -1414,21 +1480,24 @@ export function MatchaPanel({
     setBriefsSavedAt(null);
     setReportPrompt(null);
     setRenaming(false);
-    if (matchaBrief && sid) void loadBriefs(sid);
+    if (matchaBrief && sid && load) void loadBriefs(sid);
   }
 
   async function loadBriefs(sid: string) {
+    const style = briefStyleRef.current;
     try {
       const r = await fetch(`/api/edit/matcha/brief?submissionId=${encodeURIComponent(sid)}`, {
         credentials: "same-origin",
       });
-      if (!r.ok || briefSubRef.current !== sid) return;
+      if (!r.ok || !briefLive(sid, style)) return;
       const data = (await r.json()) as {
         briefs?: BriefWire[];
         records?: Record<string, BriefRecords>;
         canEdit?: boolean;
+        style?: MatchaBriefStyle;
       };
-      if (briefSubRef.current !== sid) return;
+      // A reply in another style (the server had not yet seen a purpose switch) shows nothing.
+      if (!briefLive(sid, style) || (data.style !== undefined && data.style !== style)) return;
       const list = data.briefs ?? [];
       // Merge, never replace: a draft the officer started before this GET returned must survive it.
       setBriefMap((prev) => {
@@ -1456,7 +1525,8 @@ export function MatchaPanel({
     if (fresh.length === 0) return;
     setBriefDrafting((prev) => new Set([...prev, ...fresh]));
     setBriefFailed((prev) => new Set([...prev].filter((c) => !fresh.includes(c))));
-    briefQueueRef.current.push(...fresh.map((cwid) => ({ cwid, sid })));
+    const style = briefStyleRef.current;
+    briefQueueRef.current.push(...fresh.map((cwid) => ({ cwid, sid, style })));
     pumpBriefs();
   }
 
@@ -1473,7 +1543,15 @@ export function MatchaPanel({
     }
   }
 
-  async function draftOneBrief({ cwid, sid }: { cwid: string; sid: string }) {
+  async function draftOneBrief({
+    cwid,
+    sid,
+    style,
+  }: {
+    cwid: string;
+    sid: string;
+    style: MatchaBriefStyle;
+  }) {
     let ok = false;
     try {
       const r = await fetch("/api/edit/matcha/brief", {
@@ -1486,7 +1564,7 @@ export function MatchaPanel({
         // NDJSON (`editOkStream`): progress lines, padded heartbeats, then one result line. The
         // overview generator's reader skips blanks and returns the result line.
         const result = await readOverviewStream(r, () => {});
-        if (result?.ok && briefSubRef.current === sid) {
+        if (result?.ok && briefLive(sid, style)) {
           const brief = (result.briefs as BriefWire[] | undefined)?.find((b) => b.cwid === cwid);
           const records = (result.records as Record<string, BriefRecords> | undefined)?.[cwid];
           if (brief) {
@@ -1499,7 +1577,7 @@ export function MatchaPanel({
     } catch {
       /* reported as failed below */
     }
-    if (briefSubRef.current !== sid) return;
+    if (!briefLive(sid, style)) return;
     setBriefDrafting((prev) => {
       const next = new Set(prev);
       next.delete(cwid);
@@ -1511,6 +1589,7 @@ export function MatchaPanel({
   async function patchBrief(cwid: string, patch: BriefPatch): Promise<boolean> {
     const sid = submissionId;
     if (!sid) return false;
+    const style = briefStyleRef.current;
     try {
       const r = await fetch("/api/edit/matcha/brief", {
         method: "PATCH",
@@ -1520,7 +1599,7 @@ export function MatchaPanel({
       });
       if (!r.ok) return false;
       const data = (await r.json()) as { brief?: BriefWire };
-      if (!data.brief || briefSubRef.current !== sid) return false;
+      if (!data.brief || !briefLive(sid, style)) return false;
       const brief = data.brief;
       setBriefMap((prev) => new Map(prev).set(cwid, brief));
       return true;
@@ -1737,6 +1816,7 @@ export function MatchaPanel({
     setDeptSel(new Set());
     setConceptSel(new Set());
     setCtlOnly(false);
+    setFactSel(new Set());
     setStageSel(new Set());
     setResearchSel(new Set());
     setRoleSel(new Set());
@@ -1872,6 +1952,7 @@ export function MatchaPanel({
         setResearchSel(null); // ...except Research and person type, which return to their defaults
         setRoleSel(null);
         setExpanded(new Set()); // D8 — previous run's per-row expansions don't carry to new people
+        setCopyNote(null);
         const keepWeights = opts.keepWeights;
         if (keepWeights) {
           // Same request with one more concept: the ticks that still name someone stay.
@@ -1913,7 +1994,7 @@ export function MatchaPanel({
         if (matchaBrief) {
           setSubmissionId(data.submissionId ?? null);
           setTitleOverride(data.titleOverride ?? null);
-          startBriefsFor(data.submissionId ?? null);
+          startBriefsFor(data.submissionId ?? null, MATCHA_PURPOSES[runPurpose].briefStyle);
         }
         setStatus({ kind: "ok" });
         return {
@@ -2293,6 +2374,18 @@ export function MatchaPanel({
     () => facetPool.filter((c) => c.technologyCount > 0).length,
     [facetPool],
   );
+  // The "For this purpose" rows, by label (what the facet toggles), with their counts.
+  const factFacet = useMemo(
+    () =>
+      purposeCfg.factFilters.map((k) => {
+        const n = facetPool.filter((c) => {
+          const f = personFacts?.get(c.cwid);
+          return f != null && MATCHA_FACT_FILTERS[k].test(f);
+        }).length;
+        return [MATCHA_FACT_FILTERS[k].label, n] as const;
+      }),
+    [purposeCfg, facetPool, personFacts],
+  );
 
   // #1654 — the mockup's two remaining groups, now that `measures` has a producer. Both
   // count only rows that actually CARRY the measure: a candidate with no Scholar row is
@@ -2346,6 +2439,7 @@ export function MatchaPanel({
     deptSel.size > 0 ||
     conceptSel.size > 0 ||
     ctlOnly ||
+    factSel.size > 0 ||
     stageSel.size > 0 ||
     researchSelEffective.size > 0 ||
     roleSelEffective.size > 0;
@@ -2382,6 +2476,11 @@ export function MatchaPanel({
     ...(ctlOnly
       ? [{ key: "ctl", label: "Holds a licensed technology", onRemove: () => setCtlOnly(false) }]
       : []),
+    ...[...factSel].map((k) => ({
+      key: `fact:${k}`,
+      label: MATCHA_FACT_FILTERS[k].label,
+      onRemove: () => setFactSel(toggled(factSel, k)),
+    })),
   ];
 
   // Live rank travels with the row, so a filtered view still reads "this person is #7 overall",
@@ -2435,6 +2534,11 @@ export function MatchaPanel({
           (deptSel.size === 0 || (c.department != null && deptSel.has(c.department))) &&
           (conceptSel.size === 0 || c.contributions.some((x) => conceptSel.has(x.term))) &&
           (!ctlOnly || c.technologyCount > 0) &&
+          // A person whose facts have not loaded fails a facts filter, like a missing measure.
+          [...factSel].every((k) => {
+            const f = personFacts?.get(c.cwid);
+            return f != null && MATCHA_FACT_FILTERS[k].test(f);
+          }) &&
           // A row with no measure fails a measure filter — it cannot be shown to satisfy a
           // constraint we have no evidence it meets.
           (stageSel.size === 0 ||
@@ -2450,6 +2554,8 @@ export function MatchaPanel({
       deptSel,
       conceptSel,
       ctlOnly,
+      factSel,
+      personFacts,
       stageSel,
       researchSelEffective,
       roleSelEffective,
@@ -2649,7 +2755,7 @@ export function MatchaPanel({
     // current: redrafting it would not add one.
     const missing = cwids.filter((c) => {
       const b = briefMap.get(c);
-      return !b || !briefAngle(b);
+      return !b || (purposeCfg.angle && !briefAngle(b));
     });
     if (missing.length === 0) {
       window.open(reportHref(submissionId, cwids), "_blank", "noopener");
@@ -2909,6 +3015,24 @@ export function MatchaPanel({
     void exportXlsx(shortlistRows, true);
   }
 
+  /** "Copy list": names, title lines and write-ups of `rows`, as plain text. */
+  async function copyList(rows: readonly { c: MatchaCandidate }[]) {
+    const text = copyListText(
+      rows.map(({ c }) => {
+        const b = briefMap.get(c.cwid);
+        return { name: c.name, titleLine: candidateTitleLine(c), summary: b ? briefWhy(b) : null };
+      }),
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyNote(
+        `Copied ${rows.length} ${rows.length === 1 ? "person" : "people"} to the clipboard.`,
+      );
+    } catch {
+      setCopyNote("Couldn't copy to the clipboard.");
+    }
+  }
+
   // #6d retained searches — the "Recent searches" drawer (Matcha.dc.html). ONE controlled shadcn
   // Sheet (no hand-rolled overlay/focus-trap), opened from a "Recent searches (N)" button on every
   // path: the page header while idle, the read-only ask card once a search has committed (grant
@@ -2936,17 +3060,32 @@ export function MatchaPanel({
    *  Saved on the search (fire-and-forget: a failed save costs only the remembered tab). */
   function switchPurpose(next: MatchaPurpose) {
     if (next === purpose) return;
-    setPurpose(next);
-    setResearchSel(null);
-    setRoleSel(null);
-    if (submissionId) {
+    const style = MATCHA_PURPOSES[next].briefStyle;
+    // Another brief style shows other write-ups: the open editors go with the current ones.
+    const restyle = matchaBrief && submissionId != null && style !== briefStyleRef.current;
+    const go = () => {
+      setPurpose(next);
+      setResearchSel(null);
+      setRoleSel(null);
+      setFactSel(new Set());
+      if (!submissionId) return;
+      const sid = submissionId;
+      // The briefs of the new style load once the saved purpose names it (the brief route reads
+      // the style from it); until then the list shows none and nothing can be drafted.
+      if (restyle) startBriefsFor(sid, style, false);
       void fetch("/api/edit/matcha", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ submissionId, purpose: next }),
-      }).catch(() => undefined);
-    }
+        body: JSON.stringify({ submissionId: sid, purpose: next }),
+      })
+        .then((r) => {
+          if (restyle && r.ok && briefLive(sid, style)) void loadBriefs(sid);
+        })
+        .catch(() => undefined);
+    };
+    if (restyle) guardUnsaved(go);
+    else go();
   }
 
   /** Edit ask and re-run — the paste goes back in the textarea, on the idle view, unrun. */
@@ -4437,6 +4576,14 @@ export function MatchaPanel({
                   ctlHolderCount={ctlHolderCount}
                   ctlOnly={ctlOnly}
                   onToggleCtl={() => setCtlOnly(!ctlOnly)}
+                  factFacet={factFacet}
+                  factSel={new Set([...factSel].map((k) => MATCHA_FACT_FILTERS[k].label))}
+                  onToggleFact={(label) => {
+                    const k = purposeCfg.factFilters.find(
+                      (f) => MATCHA_FACT_FILTERS[f].label === label,
+                    );
+                    if (k) setFactSel(toggled(factSel, k));
+                  }}
                 />
               ) : (
               <aside className="w-full shrink-0 divide-y divide-apollo-border rounded-xl border border-apollo-rail-border bg-apollo-rail p-1.5 lg:w-80 lg:self-start">
@@ -4713,7 +4860,7 @@ export function MatchaPanel({
                       exports={
                         purposeCfg.outputs
                           ? [
-                              ...(canDownload && filtered.length > 0
+                              ...(canDownload && purposeCfg.download && filtered.length > 0
                                 ? [
                                     {
                                       key: "xlsx",
@@ -4723,6 +4870,7 @@ export function MatchaPanel({
                                   ]
                                 : []),
                               ...(canDownload &&
+                              purposeCfg.download &&
                               briefsOn &&
                               purposeCfg.angle &&
                               sheetRows.length > 0
@@ -4739,8 +4887,20 @@ export function MatchaPanel({
                                 ? [
                                     {
                                       key: "report",
-                                      label: "Report (PDF): everyone with a brief",
+                                      label:
+                                        purposeCfg.report === "briefing"
+                                          ? "Briefing pages: everyone with a write-up"
+                                          : "Report (PDF): everyone with a brief",
                                       onSelect: () => openReport(true),
+                                    },
+                                  ]
+                                : []),
+                              ...(purposeCfg.copyList && filtered.length > 0
+                                ? [
+                                    {
+                                      key: "copy",
+                                      label: `Copy list: all ${filtered.length} shown`,
+                                      onSelect: () => void copyList(filtered),
                                     },
                                   ]
                                 : []),
@@ -4779,7 +4939,7 @@ export function MatchaPanel({
                     />
                     <SelectionBar
                       count={shortlistRows.length}
-                      {...(contactOn && purposeCfg.outputs
+                      {...(contactOn && purposeCfg.outputs && purposeCfg.email
                         ? {
                             email: {
                               // Over the policy cap the server refuses; so does the page.
@@ -4795,10 +4955,25 @@ export function MatchaPanel({
                           }
                         : {})}
                       {...(briefsOn && purposeCfg.outputs ? { onReport: () => openReport() } : {})}
-                      {...(purposeCfg.outputs && canDownload ? { onExport: exportShortlist } : {})}
+                      {...(purposeCfg.report === "briefing" ? { reportLabel: "Briefing pages" } : {})}
+                      {...(purposeCfg.outputs && purposeCfg.download && canDownload
+                        ? { onExport: exportShortlist }
+                        : {})}
+                      {...(purposeCfg.outputs && purposeCfg.copyList
+                        ? { onCopy: () => void copyList(shortlistRows) }
+                        : {})}
                       exportPending={exportState === "pending"}
                       onClear={() => setShortlist(new Set())}
                     />
+                    {copyNote ? (
+                      <p
+                        role="status"
+                        data-slot="matcha-copy-note"
+                        className="text-muted-foreground -mt-1 mb-3 text-xs"
+                      >
+                        {copyNote}
+                      </p>
+                    ) : null}
                     {outputDialogs}
                   </>
                 ) : (
@@ -5182,6 +5357,7 @@ export function MatchaPanel({
                       ticked={shortlist}
                       onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
                       briefed={briefsOn ? briefedCwids : null}
+                      facts={purposeCfg.personFacts ? personFacts : null}
                       detailCwid={detailRow?.c.cwid ?? null}
                       onOpen={requestDetail}
                       emerging={
@@ -5222,6 +5398,9 @@ export function MatchaPanel({
                         runId={runId}
                         {...(briefsOn ? { brief: briefPropsFor(detailCandidate.cwid) } : {})}
                         emergingItems={emerging?.byCwid[detailCandidate.cwid]}
+                        {...(purposeCfg.personFacts
+                          ? { facts: personFacts?.get(detailCandidate.cwid) ?? null }
+                          : {})}
                         onClose={() => requestDetail(null)}
                         onDirtyChange={onDetailDirty}
                       />

@@ -38,9 +38,12 @@ import {
   type MatchaConcept,
   type MatchaEmergingItem,
 } from "@/lib/api/matcha-contract";
+import { honorText, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
 
 const CAP = "text-muted-foreground text-[11px] font-semibold tracking-[0.08em] uppercase";
+/** Honors listed before "N more on the profile". */
+const HONORS_SHOWN = 3;
 const LG = "(min-width: 1024px)";
 
 /** True at `lg` and up, and wherever the question cannot be asked. */
@@ -68,6 +71,9 @@ type DetailProps = {
   brief?: BriefRowProps;
   /** This person's conference abstracts and preprints that match the request. */
   emergingItems?: MatchaEmergingItem[];
+  /** The purpose's per-person facts (leadership, honors, sees patients). Absent: the purpose
+   *  shows none; null: not loaded (yet). */
+  facts?: MatchaPersonFacts | null;
   /** Asks to close; the panel owner may ask about unsaved edits first. */
   onClose: () => void;
   /** Told when a brief or note editor holds unsaved text. */
@@ -82,6 +88,7 @@ function DetailContent({
   runId,
   brief,
   emergingItems,
+  facts: personFacts,
   onClose,
   onDirtyChange,
   closeButton,
@@ -120,7 +127,21 @@ function DetailContent({
     purposeCfg.showFit ? TIER_LABEL[candidateFitTier(candidate, topScore)] : null,
     rankText,
     latestYear != null ? `latest ${latestYear}` : null,
+    personFacts?.seesPatients ? "sees patients" : null,
   ].filter(Boolean);
+  const leadership = personFacts
+    ? [
+        ...personFacts.leadershipTitles,
+        ...(personFacts.namedProfessorship
+          ? [
+              personFacts.namedProfessorship === candidate.title
+                ? "Named professorship"
+                : personFacts.namedProfessorship,
+            ]
+          : []),
+      ]
+    : [];
+  const honors = personFacts?.honors ?? [];
 
   return (
     <div data-slot="matcha-detail" className="flex flex-col gap-3.5">
@@ -151,7 +172,7 @@ function DetailContent({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {/* One or the other, by role and purpose; either way the address is fetched on click. */}
-        {brief?.onEmail && purposeCfg.outputs ? (
+        {brief?.onEmail && purposeCfg.outputs && purposeCfg.email ? (
           <EmailPersonButton onEmail={brief.onEmail} />
         ) : (
           <ContactButton cwid={candidate.cwid} />
@@ -168,6 +189,40 @@ function DetailContent({
           </a>
         </Button>
       </div>
+
+      {leadership.length > 0 || honors.length > 0 ? (
+        <section
+          data-slot="matcha-detail-person-facts"
+          aria-label="Leadership and honors"
+          className="flex flex-col gap-2 text-[13px]"
+        >
+          {leadership.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Leadership</h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {leadership.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {honors.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Honors · {honors.length}</h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {honors.slice(0, HONORS_SHOWN).map((h, i) => (
+                  <li key={i}>{honorText(h)}</li>
+                ))}
+              </ul>
+              {honors.length > HONORS_SHOWN ? (
+                <p className="text-muted-foreground mt-0.5 text-xs">
+                  {honors.length - HONORS_SHOWN} more on the profile
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {brief ? (
         brief.state.kind === "none" && brief.canEdit ? (

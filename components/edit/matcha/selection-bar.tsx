@@ -5,7 +5,7 @@
  * ticked. Each action is handed in only when its own gate passes, so a purpose that keeps
  * results on screen shows the count and Clear and nothing else.
  */
-import { Download, FileText, Mail } from "lucide-react";
+import { Copy, Download, FileText, Mail } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -13,7 +13,9 @@ export function SelectionBar({
   count,
   email,
   onReport,
+  reportLabel = "Report (PDF)",
   onExport,
+  onCopy,
   exportPending,
   onClear,
 }: {
@@ -28,7 +30,11 @@ export function SelectionBar({
     onIndividually: () => void;
   };
   onReport?: () => void;
+  /** "Briefing pages" under a purpose that prints one page per person. */
+  reportLabel?: string;
   onExport?: () => void;
+  /** "Copy list": the ticked people as plain text. */
+  onCopy?: () => void;
   exportPending: boolean;
   onClear: () => void;
 }) {
@@ -73,7 +79,13 @@ export function SelectionBar({
       {onReport ? (
         <Button type="button" variant="outline" size="sm" onClick={onReport}>
           <FileText className="size-3.5" />
-          Report (PDF)
+          {reportLabel}
+        </Button>
+      ) : null}
+      {onCopy ? (
+        <Button type="button" variant="outline" size="sm" onClick={onCopy}>
+          <Copy className="size-3.5" />
+          Copy list
         </Button>
       ) : null}
       {onExport ? (
