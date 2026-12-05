@@ -1,7 +1,9 @@
 /**
  * The two ORCID coverage tables — "By person type" and "By department" — with
  * the Summary / All columns switch they share, the department filter, click-to-
- * sort headers and the top-15 fold.
+ * sort headers and the top-15 fold, and the two downloads beside the department
+ * table: its aggregate CSV and the per-person one (`peopleHref`, or `peopleCapNote`
+ * in its place when the population is over the cap).
  *
  * A client island for that view state only. The rows are the server's
  * `CoverageRow`s (aggregates, never a person), already filtered by the page's
@@ -443,6 +445,8 @@ export function CoverageTables({
   deptCaption,
   deptScope,
   downloadHref,
+  peopleHref,
+  peopleCapNote,
   defaultSort,
   campus,
   campuses,
@@ -461,6 +465,10 @@ export function CoverageTables({
   /** "Full-time faculty only" — which person types the department table counts. */
   deptScope: string;
   downloadHref: string;
+  /** The per-person CSV (same filters as the page). */
+  peopleHref: string;
+  /** Set when the people CSV would exceed its cap: shown instead of the button. */
+  peopleCapNote?: string;
   /** The column the loader's order corresponds to (descending). */
   defaultSort: "nihNo" | "people";
   /** Absent = WCM. `ithaca` drops the WCM-only columns; `all` = both campuses. */
@@ -470,6 +478,22 @@ export function CoverageTables({
   /** The rows carry fresh open-authorship counts: show that column. */
   waiting?: boolean;
 }) {
+  // One row per person the department table counts. Over the cap the sentence
+  // replaces the button: never a truncated file.
+  const peopleDownload = peopleCapNote ? (
+    <span className="text-muted-foreground text-[13px]" data-testid="orcid-coverage-people-cap">
+      {peopleCapNote}
+    </span>
+  ) : (
+    <Link
+      href={peopleHref}
+      className="text-apollo-slate inline-flex items-center gap-1.5 text-[13px] hover:underline"
+      data-testid="orcid-coverage-download-people"
+    >
+      <Download className="size-[13px]" aria-hidden="true" />
+      Download people (CSV)
+    </Link>
+  );
   const [colset, setColset] = React.useState<ColSet>("summary");
   const [sort, setSort] = React.useState<{ key: ColKey; dir: 1 | -1 }>({
     key: defaultSort,
@@ -602,7 +626,9 @@ export function CoverageTables({
         ) : null}
       </section>
 
-      {hideDept ? null : (
+      {hideDept ? (
+        <div className="flex justify-end">{peopleDownload}</div>
+      ) : (
       <section className="flex flex-col gap-3" data-testid="orcid-coverage-by-dept-section">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
           <h2 className="m-0 text-lg font-semibold">By department</h2>
@@ -615,6 +641,7 @@ export function CoverageTables({
             <Download className="size-[13px]" aria-hidden="true" />
             Download CSV
           </Link>
+          {peopleDownload}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <Input

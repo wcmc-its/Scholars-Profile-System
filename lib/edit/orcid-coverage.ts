@@ -1,7 +1,7 @@
 /**
  * `/edit/orcid-coverage` — ORCID iD and eRA-profile coverage by person type
- * and by department, over active scholars. Aggregates only; never a per-person
- * list (`SCHOLAR_EXPORT_CAP` in `lib/api/export-scholars.ts` is policy).
+ * and by department, over active scholars. This module's tables are aggregates;
+ * the per-person CSV lives in `lib/edit/orcid-coverage-people.ts` (see below).
  *
  * Definitions, because the copy on the page repeats them:
  *  - "Asserted ORCID" = `scholar.orcid` is set (confirmed in Scholars, or an
@@ -121,6 +121,12 @@
  * people the Profiles roster lists for them. The scope is applied to the rows
  * BEFORE the fold, so every number on the page and in the CSV (tiles, tables,
  * the sources panel) is about those people; `unit` then narrows within them.
+ *
+ * People CSV (`/edit/orcid-coverage/export/people`, `lib/edit/orcid-coverage-people.ts`):
+ * one row per person the department table counts (`OrcidCoverage.people`, taken from
+ * the same fold), so its row count equals the table's people total for the same URL.
+ * This module still only aggregates; the per-person rows are built there, capped at
+ * `DATA_QUALITY_EXPORT_CAP` (the Profiles export's cap), and carry no email.
  *
  * Six flat reads + one pure fold (`buildOrcidCoverage`), so the fold is
  * testable on a fixture with no DB. ~11k scholar rows; no cache.
@@ -576,6 +582,9 @@ export type OrcidCoverage = {
   /** Filtered by `type` + `unit` + `nih`; NIH-funded-without-ORCID desc (the action list).
    *  `campus=all`: both campuses' departments, people desc. */
   byDept: CoverageRow[];
+  /** The people the department table counts (its rows' `people` sum to this
+   *  length): the same predicate, so the people CSV and the page cannot drift. */
+  people: ScholarRow[];
   /** `campus=all` only: WCM then Cornell Ithaca. */
   campuses?: CampusCoverage[];
   /** Present only when open-row counts are fresh enough to show: the person-type
@@ -870,10 +879,12 @@ export function buildOrcidCoverage(
         b.people - a.people ||
         a.label.localeCompare(b.label),
     );
+    // The department table's population, kept whole: the people CSV lists exactly these.
+    const deptPeople = filtered.filter(
+      (s) => types.size === 0 || (s.roleCategory !== null && types.has(s.roleCategory)),
+    );
     const byDept = group(
-      filtered.filter(
-        (s) => types.size === 0 || (s.roleCategory !== null && types.has(s.roleCategory)),
-      ),
+      deptPeople,
       (s) => s.primaryDepartment,
       (k) => k ?? "No department",
     ).sort(
@@ -888,6 +899,7 @@ export function buildOrcidCoverage(
       },
       total: count(filtered, wcm),
       filtered,
+      deptPeople,
       byRole,
       byDept,
     };
@@ -940,6 +952,7 @@ export function buildOrcidCoverage(
             a.label.localeCompare(b.label) ||
             Number(a.campus === "ithaca") - Number(b.campus === "ithaca"),
         ),
+      people: parts.flatMap((p) => p.deptPeople),
       campuses: parts.map(({ campus, label, tiles, total }) => ({ campus, label, tiles, total })),
       sources,
       // Counted over both campuses at once, not summed: an iD held on both counts once.
@@ -953,6 +966,7 @@ export function buildOrcidCoverage(
     tiles: one.tiles,
     byRole: one.byRole,
     byDept: one.byDept,
+    people: one.deptPeople,
     sources,
     ...shown(one.total),
   };
