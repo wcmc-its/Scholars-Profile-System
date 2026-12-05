@@ -19,9 +19,11 @@
  * recomputes. The bar wraps on phones, so there is no separate sheet.
  * Queue links (flag on + the viewer can open `/edit/orcid-queue`, the queue
  * page's own gate): a plain "Review suggested iDs" link under the intro for any
- * such viewer, and in unit mode a fourth tile counting the people with a
- * suggestion waiting (`countOrcidQueueWaiting`, the queue's own predicate), both
- * carrying the page's `type` / `unit` filters (`orcidQueueFilterFromCoverage`).
+ * such viewer, carrying the page's `type` / `unit` filters
+ * (`orcidQueueFilterFromCoverage`), and in unit mode a fourth tile counting the
+ * people with a suggestion waiting (`countOrcidQueueWaiting`, the queue's own
+ * predicate). Like its neighbours the tile counts every person type in the
+ * selected units and is left out under an NIH filter.
  * The count loads on its own: a failure logs and drops the tile, nothing else.
  * Coverage and facets load independently: no coverage → the "temporarily
  * unavailable" notice; no facets → the numbers still render (the URL's
@@ -824,11 +826,17 @@ export default async function EditOrcidCoveragePage({
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const queueFilter = orcidQueueFilterFromCoverage(params, !scope.all);
+  // The unit tiles count every person type and say nothing under an NIH filter
+  // (as `orcidCoverageRosterHref`), so the waiting tile does the same.
+  const tileFilter =
+    !scope.all && params.nih === "all"
+      ? orcidQueueFilterFromCoverage({ ...params, types: [] }, true)
+      : null;
   const [coverageR, facetsR, queueR] = await Promise.allSettled([
     // Site-wide: the loader's own default, the call it always was.
     loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope])),
     loadDataQualityFacets(db.read, { ithacaRoles: true }),
-    queueAccess(session, scope.all ? null : queueFilter),
+    queueAccess(session, tileFilter),
   ]);
   const logFailure = (event: string, err: unknown) =>
     console.error(
@@ -845,7 +853,9 @@ export default async function EditOrcidCoveragePage({
   const queue = queueR.status === "fulfilled" ? queueR.value : null;
   const queueHref = orcidQueueHref("/edit/orcid-queue", queueFilter);
   const queueWaiting =
-    queue && queue.count !== null ? { count: queue.count, href: queueHref } : null;
+    queue && queue.count !== null && tileFilter
+      ? { count: queue.count, href: orcidQueueHref("/edit/orcid-queue", tileFilter) }
+      : null;
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;

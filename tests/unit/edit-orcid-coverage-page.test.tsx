@@ -1087,6 +1087,22 @@ describe("/edit/orcid-coverage — links to the ORCID queue", () => {
     );
   });
 
+  it("the tile counts every person type, like its neighbours, and is left out under an NIH filter", async () => {
+    let page = await unitPage({ unit: "dept:AA1", type: "postdoc", nih: "all" });
+    expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe(
+      "/edit/orcid-queue?unit=dept%3AAA1",
+    );
+    expect(h.mockCount.mock.calls[0]![1].types).toEqual([]);
+    // The plain link still carries the person type.
+    expect(page.getByTestId("orcid-coverage-queue-link").getAttribute("href")).toContain("type=postdoc");
+    cleanup();
+    h.mockCount.mockClear();
+    page = await unitPage({ unit: "dept:AA1", nih: "ever" });
+    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
+    expect(page.getByTestId("orcid-coverage-queue-link")).toBeTruthy();
+    expect(h.mockCount).not.toHaveBeenCalled();
+  });
+
   it("a unit outside the viewer's scope is dropped before the link and the count", async () => {
     const page = await unitPage({ unit: "inst:II1", nih: "all" });
     expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe("/edit/orcid-queue");
