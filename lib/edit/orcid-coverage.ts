@@ -128,6 +128,14 @@
  * This module still only aggregates; the per-person rows are built there, capped at
  * `DATA_QUALITY_EXPORT_CAP` (the Profiles export's cap), and carry no email.
  *
+ * Unit lens (`orcidUnitLens`, unit mode only): the department table becomes a
+ * breakdown by the kind of unit on screen (divisions of one department, a
+ * program's class years, a center's programs, Cornell Ithaca's colleges), with
+ * "Without an iD" and "Suggested iD waiting" per row. The loader reads only what
+ * the lens in use groups on and hands the fold a key per person and the queue's
+ * open suggestions (`OrcidLensInput`); site-wide reads and folds nothing new.
+ * "Suggested iD waiting" is `isSuggestionWaiting`, the people CSV's own rule.
+ *
  * Six flat reads + one pure fold (`buildOrcidCoverage`), so the fold is
  * testable on a fixture with no DB. ~11k scholar rows; no cache.
  */
@@ -140,13 +148,19 @@ import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { toCsv } from "@/lib/csv";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import type { OrcidQueueFilter } from "@/lib/edit/orcid-queue";
+import { loadBestOpenSuggestions } from "@/lib/edit/orcid-queue.server";
 import {
+  decodeUnitValues,
+  isCurrentCenterMembership,
   parsePersonFilter,
   parseUnitValue,
   personFilterCriteria,
+  unitCodes,
+  utcToday,
 } from "@/lib/edit/person-filter";
-import { ITHACA_ROLES } from "@/lib/eligibility";
+import { ITHACA_ROLES, isEnrolledDoctoralStudent } from "@/lib/eligibility";
 import { PI_ROLES } from "@/lib/funding-roles";
+import { ITHACA_INSTITUTION_CODE, cornellCollegeName } from "@/lib/institutions";
 import { formatRoleCategory } from "@/lib/role-display";
 
 export const NIH_FILTERS = ["all", "ever", "current", "none"] as const;
@@ -360,6 +374,12 @@ export type ScholarRow = {
   orcid: string | null;
   /** Set when the person confirmed `orcid` in `/edit`; null for an Identity value. */
   orcidConfirmedAt: Date | null;
+  /** Read only for a unit lens (`isSuggestionWaiting`). */
+  orcidConfirmMethod?: string | null;
+  /** Read only for the division lens. */
+  divCode?: string | null;
+  /** Read only for the college lens. */
+  collegeCode?: string | null;
   /** `scholar.campus`. Read only for `campus=all`, where the fold splits on it
    *  (`ithaca` vs everything else); a one-campus fold takes it from the params. */
   campus?: string;
@@ -394,6 +414,118 @@ export function withoutDismissed<T extends { cwid: string; orcid: string }>(
   const dismissed = new Set(dismissals.map((d) => key(d.cwid, d.orcid)));
   return rows.filter((r) => !dismissed.has(key(r.cwid, r.orcid)));
 }
+/** The breakdown a unit administrator's department table becomes, from the
+ *  units on screen (`orcidUnitLens`). `role` = no breakdown table at all. */
+export type OrcidUnitLens = "division" | "department" | "program" | "center" | "college" | "role";
+
+/**
+ * The lens for the units on screen (the `unit` selection, else every unit the
+ * viewer administers). `programs` = the educational-program `unit` values;
+ * `deptOfDivision` = each `div:` value's `dept:` value. Every unit a program →
+ * `program`; every unit a center → `center`; every unit Cornell Ithaca (the
+ * institution `asksForIthaca` admits) → `college`; every unit another
+ * institution → `role`; one department, alone or with its own divisions →
+ * `division`; anything else (nothing on screen included) → `department`. Pure.
+ */
+export function orcidUnitLens(
+  shown: readonly string[],
+  programs: ReadonlySet<string>,
+  deptOfDivision: ReadonlyMap<string, string>,
+): OrcidUnitLens {
+  const every = (p: (u: string) => boolean) => shown.length > 0 && shown.every(p);
+  if (every((u) => programs.has(u))) return "program";
+  if (every((u) => u.startsWith("center:"))) return "center";
+  if (every((u) => u === `inst:${ITHACA_INSTITUTION_CODE}`)) return "college";
+  if (every((u) => u.startsWith("inst:"))) return "role";
+  const depts = shown.filter((u) => u.startsWith("dept:"));
+  if (depts.length === 1 && every((u) => u === depts[0] || deptOfDivision.get(u) === depts[0]))
+    return "division";
+  return "department";
+}
+
+/** What the fold needs for a unit lens with a breakdown table. */
+export type OrcidLensInput = {
+  kind: Exclude<OrcidUnitLens, "role">;
+  /** The breakdown row label per cwid; absent = the lens's empty-key row. Unused by
+   *  `department`, which groups on `primaryDepartment` as site-wide does. */
+  keyOf: ReadonlyMap<string, string>;
+  /** cwids with an open suggestion in the ORCID queue (`loadBestOpenSuggestions`). */
+  suggestions: ReadonlySet<string>;
+};
+
+/** Each lens's row for people with no key. */
+export const LENS_EMPTY_LABEL: Record<OrcidLensInput["kind"], string> = {
+  division: "Department level (no division)",
+  department: "No department",
+  program: "No class year",
+  center: "No program",
+  college: "No college on file",
+};
+
+/** Whether the ORCID queue lists this person's open suggestion to review: they have
+ *  one (`hasSuggestion`, from `loadBestOpenSuggestions`), and their iD is not one
+ *  confirmed by a verified email (outside the queue's "To review"). `orcid` is the
+ *  asserted iD (null when dismissed); a held iD with a competing suggestion still
+ *  counts. THE rule for the people CSV's Suggested iD and the unit table's
+ *  "Suggested iD waiting", so the two cannot disagree. Pure. */
+export function isSuggestionWaiting(
+  p: { orcid: string | null; orcidConfirmedAt: Date | null; orcidConfirmMethod: string | null },
+  hasSuggestion: boolean,
+): boolean {
+  const emailConfirmed =
+    p.orcid !== null && p.orcidConfirmedAt !== null && p.orcidConfirmMethod === "email_verified";
+  return hasSuggestion && !emailConfirmed;
+}
+
+/** The college lens's "No iD" columns, by Cornell Ithaca role (grad students: none). */
+const ITHACA_NO_ID_COLUMN: Record<string, keyof IthacaNoId> = {
+  ithaca_faculty: "faculty",
+  ithaca_rte_faculty: "faculty",
+  ithaca_postdoc: "postdoc",
+  ithaca_researcher: "staff",
+  ithaca_emeritus: "emeritus",
+};
+/** Dyson and the Hotel School count under the SC Johnson College of Business. */
+const COLLEGE_FOLD: Record<string, string> = { AEM: "JCB", SHA: "JCB" };
+
+/** The centers a center lens and the people CSV read memberships in: the `unit`
+ *  filter's centers, else a scoped viewer's own. */
+export function lensCenterCodes(units: readonly string[], scope: DataQualityScope): string[] {
+  const picked = unitCodes(decodeUnitValues([...units]), "center");
+  return picked.length > 0 ? picked : scope.all ? [] : scope.centerCodes;
+}
+
+/** Each person's current membership (`isCurrentCenterMembership`) in `centers`, the
+ *  first by center code; `cwids` narrows the read. One pick for the people CSV's
+ *  center columns and the center lens's rows. No read for no center. */
+export async function loadCurrentCenterMemberships(
+  db: Pick<PrismaClient, "centerMembership">,
+  centers: readonly string[],
+  cwids?: readonly string[],
+): Promise<Map<string, { programCode: string | null; membershipType: string | null }>> {
+  const out = new Map<string, { programCode: string | null; membershipType: string | null }>();
+  if (centers.length === 0) return out;
+  const members = await db.centerMembership.findMany({
+    where: { centerCode: { in: [...centers] }, ...(cwids ? { cwid: { in: [...cwids] } } : {}) },
+    select: {
+      centerCode: true,
+      cwid: true,
+      programCode: true,
+      membershipType: true,
+      startDate: true,
+      endDate: true,
+      membershipRoleKey: true,
+    },
+    orderBy: { centerCode: "asc" },
+  });
+  const today = utcToday();
+  for (const m of members) {
+    if (out.has(m.cwid) || !isCurrentCenterMembership(m, today)) continue;
+    out.set(m.cwid, { programCode: m.programCode, membershipType: m.membershipType });
+  }
+  return out;
+}
+
 /** Support for an inference to count as strong: 3+ accepted articles carrying the
  *  ORCID (RPM), or 3+ shared works in the ORCID registry (`orcid_works`), or a
  *  public WCM email on the registry record (`orcid_email` — no count needed). */
@@ -573,8 +705,19 @@ export type WaitingCounts = {
   /** …and how many of these people have at least one such row. */
   waitingPeople?: number;
 };
+export type IthacaNoId = { faculty: number; postdoc: number; staff: number; emeritus: number };
+/** Set on rows and totals only when the fold was given a unit lens. */
+export type LensCounts = {
+  /** People with a suggested iD waiting (`isSuggestionWaiting`). */
+  suggested?: number;
+  /** …of whom NIH-funded without an iD. */
+  nihNoSuggested?: number;
+  /** College lens: people without an iD by Cornell Ithaca role. */
+  ithacaNoId?: IthacaNoId;
+};
 export type CoverageRow = CoverageCounts &
-  WaitingCounts & {
+  WaitingCounts &
+  LensCounts & {
     key: string | null;
     label: string;
     /** Set on every row of a `campus=all` fold, and only there. */
@@ -611,6 +754,8 @@ export type OrcidCoverage = {
   /** The people the department table counts (its rows' `people` sum to this
    *  length): the same predicate, so the people CSV and the page cannot drift. */
   people: ScholarRow[];
+  /** Unit lens only: the breakdown table's total row (`people` = `people.length`). */
+  byDeptTotal?: CoverageRow;
   /** `campus=all` only: WCM then Cornell Ithaca. */
   campuses?: CampusCoverage[];
   /** Present only when open-row counts are fresh enough to show: the person-type
@@ -734,6 +879,8 @@ export function buildOrcidCoverage(
   /** Unit mode: `scholars` are already the viewer's people, so the sources
    *  panel counts all of them, their Cornell Ithaca rows included. */
   scoped = false,
+  /** Unit lens: `byDept` groups on it and every row gains `LensCounts`; null = as site-wide. */
+  lens: OrcidLensInput | null = null,
 ): OrcidCoverage {
   const liveCandidates = withoutDismissed(candidates, dismissals);
   const tiers = orcidTiers(liveCandidates);
@@ -797,9 +944,15 @@ export function buildOrcidCoverage(
 
   // `wcmFacts` = count the eRA and NIH columns; false for Cornell Ithaca rows, where
   // nothing feeds them (a cwid string shared with an old WCM grant must not either).
-  const count = (rows: ScholarRow[], wcmFacts = true): CoverageCounts & WaitingCounts => {
+  const count = (
+    rows: ScholarRow[],
+    wcmFacts = true,
+  ): CoverageCounts & WaitingCounts & LensCounts => {
     let waitingRows = 0;
     let waitingPeople = 0;
+    let suggested = 0;
+    let nihNoSuggested = 0;
+    const ithacaNoId: IthacaNoId = { faculty: 0, postdoc: 0, staff: 0, emeritus: 0 };
     // Rows, not (person, row) pairs: an iD two of these people hold counts once.
     const counted = new Set<string>();
     const c = {
@@ -846,8 +999,27 @@ export function buildOrcidCoverage(
           if (e) c.nihPiEra++;
         }
       }
+      if (lens !== null) {
+        const held = {
+          orcid: o ? s.orcid : null,
+          orcidConfirmedAt: s.orcidConfirmedAt,
+          orcidConfirmMethod: s.orcidConfirmMethod ?? null,
+        };
+        if (isSuggestionWaiting(held, lens.suggestions.has(s.cwid))) {
+          suggested++;
+          if (!o && wcmFacts && isNih(s)) nihNoSuggested++;
+        }
+        const col = o ? undefined : ITHACA_NO_ID_COLUMN[s.roleCategory ?? ""];
+        if (col) ithacaNoId[col]++;
+      }
     }
-    return impact === null ? c : { ...c, waitingRows, waitingPeople };
+    return {
+      ...c,
+      ...(impact === null ? {} : { waitingRows, waitingPeople }),
+      ...(lens === null
+        ? {}
+        : { suggested, nihNoSuggested, ...(lens.kind === "college" ? { ithacaNoId } : {}) }),
+    };
   };
   const types = new Set(params.types);
   const ithacaRank = (key: string | null) => {
@@ -909,13 +1081,26 @@ export function buildOrcidCoverage(
     const deptPeople = filtered.filter(
       (s) => types.size === 0 || (s.roleCategory !== null && types.has(s.roleCategory)),
     );
+    const kind = lens?.kind ?? "department";
+    const without = (r: CoverageRow) => r.people - r.orcid;
     const byDept = group(
       deptPeople,
-      (s) => s.primaryDepartment,
-      (k) => k ?? "No department",
+      lens === null || kind === "department"
+        ? (s) => s.primaryDepartment
+        : (s) => lens.keyOf.get(s.cwid) ?? null,
+      (k) => k ?? LENS_EMPTY_LABEL[kind],
     ).sort(
-      (a, b) =>
-        nihNoOrcid(b) - nihNoOrcid(a) || b.people - a.people || a.label.localeCompare(b.label),
+      kind === "program"
+        ? // Class year, earliest first; no class year last.
+          (a, b) =>
+            Number(a.key === null) - Number(b.key === null) || a.label.localeCompare(b.label)
+        : kind === "center" || kind === "college"
+          ? (a, b) =>
+              without(b) - without(a) || b.people - a.people || a.label.localeCompare(b.label)
+          : (a, b) =>
+              nihNoOrcid(b) - nihNoOrcid(a) ||
+              b.people - a.people ||
+              a.label.localeCompare(b.label),
     );
     return {
       tiles: {
@@ -928,6 +1113,8 @@ export function buildOrcidCoverage(
       deptPeople,
       byRole,
       byDept,
+      byDeptTotal:
+        lens === null ? undefined : { key: null, label: "Total", ...count(deptPeople, wcm) },
     };
   };
   const sources = inferenceSourceCounts(
@@ -993,6 +1180,7 @@ export function buildOrcidCoverage(
     byRole: one.byRole,
     byDept: one.byDept,
     people: one.deptPeople,
+    ...(one.byDeptTotal ? { byDeptTotal: one.byDeptTotal } : {}),
     sources,
     ...shown(one.total),
   };
@@ -1009,6 +1197,12 @@ export type OrcidCoverageClient = Pick<
   | "division"
   | "divisionMembership"
   | "centerMembership"
+  // The unit lens's reads: program class years and the ORCID queue's open suggestions.
+  | "studentPhdProgram"
+  | "orcidCandidateEvidence"
+  | "orcidPairSeen"
+  | "publicationAuthor"
+  | "unitAdmin"
 >;
 
 /** The open-row counts, and every iD confirmed in Scholars (any campus, any
@@ -1045,11 +1239,15 @@ export async function loadOrcidCoverage(
   params: OrcidCoverageParams,
   /** Unit mode: only the people the Profiles roster lists for this scope. */
   scope: DataQualityScope = { all: true },
+  /** Unit mode: the page's lens (`orcidUnitLens`). Ignored site-wide and for `role`. */
+  lens?: OrcidUnitLens,
 ): Promise<OrcidCoverage> {
   // The WCM view reads Cornell Ithaca rows only when the unit selection (or the
   // viewer's scope) is the Cornell University institution, and marks them.
   const ithacaUnit = params.campus === undefined && asksForIthaca(scope, params.units);
-  const [allScholars, nih, era, candidates, dismissals, unitRows, openAuthorship] = await Promise.all([
+  // Unit lens inputs: unit mode only, and only what the lens in use groups on.
+  const kind = !scope.all && lens !== undefined && lens !== "role" ? lens : null;
+  const [allScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads] = await Promise.all([
     // Same population the Identity ETL writes to (`etl/identity/index.ts`),
     // narrowed to status=active like every other console aggregate.
     db.scholar.findMany({
@@ -1072,6 +1270,9 @@ export async function loadOrcidCoverage(
         orcidConfirmedAt: true,
         // Only the two-campus fold splits on it; the one-campus reads are unchanged.
         ...(params.campus === "all" || ithacaUnit ? { campus: true } : {}),
+        ...(kind === null ? {} : { orcidConfirmMethod: true }),
+        ...(kind === "division" ? { divCode: true } : {}),
+        ...(kind === "college" ? { collegeCode: true } : {}),
       },
     }),
     db.grant.groupBy({
@@ -1103,6 +1304,21 @@ export async function loadOrcidCoverage(
         )
       : Promise.resolve(null),
     readOpenAuthorship(db),
+    kind === null
+      ? null
+      : Promise.all([
+          loadBestOpenSuggestions(db),
+          kind === "division" ? db.division.findMany({ select: { code: true, name: true } }) : [],
+          kind === "program"
+            ? db.studentPhdProgram.findMany({
+                where: { status: "student:active" },
+                select: { cwid: true, expectedGradYear: true },
+              })
+            : [],
+          kind === "center"
+            ? loadCurrentCenterMemberships(db, lensCenterCodes(params.units, scope))
+            : new Map<string, { programCode: string | null }>(),
+        ]),
   ]);
   const unitMatch = unitRows === null ? null : new Set(unitRows.map((r) => r.cwid));
   // Unit mode: nothing outside the scope reaches the fold, so no tile, table or
@@ -1123,6 +1339,35 @@ export async function loadOrcidCoverage(
     if ((PI_ROLES as readonly string[]).includes(r.role)) cur.pi = true;
     byCwid.set(r.cwid, cur);
   }
+  let lensInput: OrcidLensInput | null = null;
+  if (kind !== null && lensReads !== null) {
+    const [suggestions, divisions, students, centers] = lensReads;
+    const divName = new Map(divisions.map((d) => [d.code, d.name]));
+    const gradYear = new Map(students.map((p) => [p.cwid, p.expectedGradYear]));
+    const keyOf = new Map<string, string>();
+    for (const s of scholars) {
+      const year = gradYear.get(s.cwid);
+      const k =
+        kind === "division"
+          ? s.divCode
+            ? (divName.get(s.divCode) ?? s.divCode)
+            : null
+          : kind === "college"
+            ? s.collegeCode
+              ? cornellCollegeName(COLLEGE_FOLD[s.collegeCode] ?? s.collegeCode)
+              : null
+            : kind === "program"
+              ? // The people CSV's rule: an active program row, enrolled doctoral students only.
+                isEnrolledDoctoralStudent(s.roleCategory) && year != null
+                ? String(year)
+                : null
+              : kind === "center"
+                ? (centers.get(s.cwid)?.programCode ?? null)
+                : null;
+      if (k !== null) keyOf.set(s.cwid, k);
+    }
+    lensInput = { kind, keyOf, suggestions: new Set(suggestions.keys()) };
+  }
   return buildOrcidCoverage(
     scholars,
     [...byCwid.values()],
@@ -1134,6 +1379,7 @@ export async function loadOrcidCoverage(
     unitMatch,
     openAuthorshipImpact(openAuthorship.rows, now, openAuthorship.confirmed),
     !scope.all,
+    lensInput,
   );
 }
 

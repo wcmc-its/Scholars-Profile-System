@@ -6,11 +6,16 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+const q = vi.hoisted(() => ({ best: vi.fn(async () => new Map()) }));
+vi.mock("@/lib/edit/orcid-queue.server", () => ({ loadBestOpenSuggestions: q.best }));
+
 import {
   orcidCoverageHrefFromQueue,
   buildOrcidCoverage,
   inferenceSourceCounts,
+  isSuggestionWaiting,
   loadOrcidCoverage,
+  orcidUnitLens,
   openAuthorshipImpact,
   CSV_WAITING_HEADER,
   OPEN_AUTHORSHIP_MAX_AGE_HOURS,
@@ -33,6 +38,7 @@ import {
   withoutDismissed,
   type CandidateRow,
   type OrcidCoverageClient,
+  type OrcidLensInput,
   type ScholarRow,
 } from "@/lib/edit/orcid-coverage";
 import { orcidQueueFilterFromCoverage, orcidQueueHref, parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
@@ -1636,5 +1642,294 @@ describe("queue <-> coverage links", () => {
     expect(orcidCoverageHrefFromQueue({ ...f, campuses: [] }, all)).toContain("campus=all");
     expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["wcm", "ithaca"] }, all)).toContain("campus=all");
     expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["ithaca"] }, SCOPE)).not.toContain("campus");
+  });
+});
+
+describe("unit lens", () => {
+  const PROGRAMS = new Set(["dept:GS1", "div:GS2"]);
+  const DEPT_OF = new Map([
+    ["div:AA2", "dept:AA1"],
+    ["div:BB2", "dept:BB1"],
+    ["div:GS2", "dept:GS1"],
+  ]);
+
+  it("orcidUnitLens: the kind of every unit on screen picks the breakdown", () => {
+    const lens = (shown: string[]) => orcidUnitLens(shown, PROGRAMS, DEPT_OF);
+    expect(lens(["div:GS2"])).toBe("program");
+    expect(lens(["dept:GS1", "div:GS2"])).toBe("program");
+    expect(lens(["center:CC1"])).toBe("center");
+    expect(lens(["center:CC1", "center:CC2"])).toBe("center");
+    expect(lens(["inst:Cornell"])).toBe("college");
+    expect(lens(["inst:II1"])).toBe("role");
+    expect(lens(["inst:Cornell", "inst:II1"])).toBe("role");
+    expect(lens(["dept:AA1"])).toBe("division");
+    expect(lens(["dept:AA1", "div:AA2"])).toBe("division");
+    // Mixed, or not one department: today's department table.
+    expect(lens(["dept:AA1", "div:BB2"])).toBe("department");
+    expect(lens(["dept:AA1", "dept:BB1"])).toBe("department");
+    expect(lens(["div:AA2"])).toBe("department");
+    expect(lens(["dept:AA1", "center:CC1"])).toBe("department");
+    expect(lens(["center:CC1", "inst:Cornell"])).toBe("department");
+    expect(lens([])).toBe("department");
+  });
+
+  it("isSuggestionWaiting: a suggestion the queue lists, except beside an email-confirmed iD", () => {
+    const at = new Date("2026-01-01T00:00:00Z");
+    const p = (orcid: string | null, confirmedAt: Date | null, method: string | null) => ({
+      orcid,
+      orcidConfirmedAt: confirmedAt,
+      orcidConfirmMethod: method,
+    });
+    expect(isSuggestionWaiting(p(null, null, null), true)).toBe(true);
+    expect(isSuggestionWaiting(p(null, null, null), false)).toBe(false);
+    expect(isSuggestionWaiting(p("iD-a", null, null), true)).toBe(true);
+    expect(isSuggestionWaiting(p("iD-a", at, "librarian"), true)).toBe(true);
+    expect(isSuggestionWaiting(p("iD-a", at, "email_verified"), true)).toBe(false);
+    // Dismissed (orcid null): the method left on the row no longer matters.
+    expect(isSuggestionWaiting(p(null, at, "email_verified"), true)).toBe(true);
+  });
+
+  const at = new Date("2026-09-20T00:00:00Z");
+  const row = (cwid: string, role: string, over: Partial<ScholarRow> = {}): ScholarRow => ({
+    cwid,
+    roleCategory: role,
+    primaryDepartment: "Dept A",
+    orcid: null,
+    orcidConfirmedAt: null,
+    orcidConfirmMethod: null,
+    ...over,
+  });
+  const ALL_TYPES = parseOrcidCoverageParams({ nih: "all" });
+  const fold = (rows: ScholarRow[], lens: OrcidLensInput | null, nih: string[] = []) =>
+    buildOrcidCoverage(
+      rows,
+      nih.map((cwid) => ({ cwid, latestEnd: null, pi: false })),
+      [],
+      ALL_TYPES,
+      TODAY,
+      [],
+      [],
+      null,
+      null,
+      true,
+      lens,
+    );
+  const ROWS = [
+    row("abc0001", "full_time_faculty", { orcid: "iD-1", orcidConfirmedAt: at }),
+    row("abc0002", "full_time_faculty"),
+    row("abc0003", "postdoc", { primaryDepartment: "Dept B" }),
+    row("abc0004", "full_time_faculty", { orcid: "iD-4", orcidConfirmedAt: at, orcidConfirmMethod: "email_verified" }),
+  ];
+  const SUGGESTED = new Set(["abc0002", "abc0003", "abc0004"]);
+
+  it("division: rows by division, the department-level row for no division, NIH outreach order, waiting counts", () => {
+    const r = fold(
+      ROWS,
+      {
+        kind: "division",
+        keyOf: new Map([
+          ["abc0001", "Div X"],
+          ["abc0003", "Div Y"],
+          ["abc0004", "Div Y"],
+        ]),
+        suggestions: SUGGESTED,
+      },
+      ["abc0002", "abc0003"],
+    );
+    expect(r.byDept.map((x) => [x.label, x.key, x.people, x.suggested, x.nihNoSuggested])).toEqual([
+      ["Div Y", "Div Y", 2, 1, 1],
+      ["Department level (no division)", null, 1, 1, 1],
+      ["Div X", "Div X", 1, 0, 0],
+    ]);
+    expect(r.byDeptTotal).toMatchObject({ key: null, people: 4, orcid: 2, suggested: 2, nihNoSuggested: 2 });
+    expect(r.byDeptTotal?.ithacaNoId).toBeUndefined();
+    // The people CSV still lists exactly the table's people.
+    expect(r.people.length).toBe(r.byDept.reduce((n, x) => n + x.people, 0));
+  });
+
+  it("department: groups on primary department as site-wide, plus the lens counts", () => {
+    const r = fold(ROWS, { kind: "department", keyOf: new Map(), suggestions: SUGGESTED });
+    expect(r.byDept.map((x) => [x.label, x.people, x.suggested])).toEqual([
+      ["Dept A", 3, 1],
+      ["Dept B", 1, 1],
+    ]);
+  });
+
+  it("program: class years earliest first, no class year last", () => {
+    const r = fold(ROWS, {
+      kind: "program",
+      keyOf: new Map([
+        ["abc0001", "2031"],
+        ["abc0002", "2028"],
+        ["abc0004", "2031"],
+      ]),
+      suggestions: SUGGESTED,
+    });
+    expect(r.byDept.map((x) => [x.label, x.people, x.orcid - x.confirmed])).toEqual([
+      ["2028", 1, 0],
+      ["2031", 2, 0],
+      ["No class year", 1, 0],
+    ]);
+  });
+
+  it("center: programs by people without an iD, desc; no program for the rest", () => {
+    const r = fold(ROWS, {
+      kind: "center",
+      keyOf: new Map([
+        ["abc0001", "P1"],
+        ["abc0004", "P1"],
+      ]),
+      suggestions: SUGGESTED,
+    });
+    expect(r.byDept.map((x) => [x.label, x.people - x.orcid])).toEqual([
+      ["No program", 2],
+      ["P1", 0],
+    ]);
+  });
+
+  it("college: colleges by people without an iD, and the four role columns add up to it", () => {
+    const ith = (cwid: string, role: string, orcid = false): ScholarRow => ({
+      ...row(cwid, role, { orcid: orcid ? `iD-${cwid}` : null }),
+      campus: "ithaca",
+    });
+    const rows = [
+      ith("ab1", "ithaca_faculty"),
+      ith("ab2", "ithaca_rte_faculty"),
+      ith("ab3", "ithaca_postdoc"),
+      ith("ab4", "ithaca_researcher", true),
+      ith("ab5", "ithaca_emeritus"),
+      ith("ab6", "ithaca_researcher"),
+    ];
+    const r = fold(rows, {
+      kind: "college",
+      keyOf: new Map([
+        ["ab1", "College A"],
+        ["ab2", "College A"],
+        ["ab3", "College B"],
+        ["ab4", "College B"],
+        ["ab5", "College B"],
+      ]),
+      suggestions: new Set(),
+    });
+    // A tie on people without an iD: more people first.
+    expect(r.byDept.map((x) => [x.label, x.campus, x.people - x.orcid, x.ithacaNoId])).toEqual([
+      ["College B", "ithaca", 2, { faculty: 0, postdoc: 1, staff: 0, emeritus: 1 }],
+      ["College A", "ithaca", 2, { faculty: 2, postdoc: 0, staff: 0, emeritus: 0 }],
+      ["No college on file", "ithaca", 1, { faculty: 0, postdoc: 0, staff: 1, emeritus: 0 }],
+    ]);
+    for (const x of r.byDept) {
+      const n = x.ithacaNoId!;
+      expect(n.faculty + n.postdoc + n.staff + n.emeritus).toBe(x.people - x.orcid);
+    }
+  });
+
+  it("no lens: rows carry no lens counts and there is no total row (site-wide unchanged)", () => {
+    const r = fold(ROWS, null);
+    expect(r.byDeptTotal).toBeUndefined();
+    expect("byDeptTotal" in r).toBe(false);
+    for (const x of [...r.byDept, ...r.byRole]) {
+      expect(x.suggested).toBeUndefined();
+      expect(x.nihNoSuggested).toBeUndefined();
+    }
+  });
+
+  const client = (rows: ScholarRow[]) => {
+    const scholarFind = vi.fn(async (args: { select: Record<string, unknown> }) =>
+      Object.keys(args.select).length === 1 ? rows.map((r) => ({ cwid: r.cwid })) : rows,
+    );
+    const fake = {
+      scholar: { findMany: scholarFind },
+      grant: { groupBy: vi.fn().mockResolvedValue([]) },
+      personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
+      orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
+      orcidOpenAuthorship: { findMany: vi.fn().mockResolvedValue([]) },
+      divisionMembership: { findMany: vi.fn().mockResolvedValue([]) },
+      centerMembership: {
+        findMany: vi.fn().mockResolvedValue([
+          { centerCode: "CC1", cwid: "abc0001", programCode: "P1", membershipType: "research", startDate: null, endDate: null, membershipRoleKey: null },
+          { centerCode: "CC1", cwid: "abc0002", programCode: "P2", membershipType: "research", startDate: null, endDate: new Date("2000-01-01"), membershipRoleKey: null },
+        ]),
+      },
+      division: { findMany: vi.fn().mockResolvedValue([{ code: "DX", name: "Div X" }]) },
+      studentPhdProgram: {
+        findMany: vi.fn().mockResolvedValue([
+          { cwid: "abc0003", expectedGradYear: 2030 },
+          // A faculty member's leftover program row: not a student, no class year.
+          { cwid: "abc0001", expectedGradYear: 2015 },
+        ]),
+      },
+    };
+    return { db: fake as unknown as OrcidCoverageClient, fake, scholarFind };
+  };
+  const LROWS = [
+    row("abc0001", "full_time_faculty", { divCode: "DX", collegeCode: null }),
+    row("abc0002", "full_time_faculty", { divCode: null }),
+    row("abc0003", "doctoral_student"),
+  ];
+  const SCOPE = { all: false as const, unitCodes: ["AA1"], centerCodes: ["CC1"], institutionCodes: [] };
+
+  it("loader: no lens reads site-wide or for the role lens; each lens reads only what it groups on", async () => {
+    q.best.mockClear();
+    const site = client(LROWS);
+    await loadOrcidCoverage(site.db, ALL_TYPES, { all: true }, "division");
+    expect(q.best).not.toHaveBeenCalled();
+    expect(site.fake.division.findMany).not.toHaveBeenCalled();
+    expect(site.scholarFind.mock.calls[0][0].select).not.toHaveProperty("orcidConfirmMethod");
+
+    const role = client(LROWS);
+    const r0 = await loadOrcidCoverage(role.db, ALL_TYPES, SCOPE, "role");
+    expect(q.best).not.toHaveBeenCalled();
+    expect(r0.byDeptTotal).toBeUndefined();
+
+    q.best.mockResolvedValue(new Map([["abc0002", { orcid: "iD-x", band: "strong" }]]));
+    const div = client(LROWS);
+    const r = await loadOrcidCoverage(div.db, ALL_TYPES, SCOPE, "division");
+    expect(div.scholarFind.mock.calls[0][0].select).toMatchObject({ orcidConfirmMethod: true, divCode: true });
+    expect(div.scholarFind.mock.calls[0][0].select).not.toHaveProperty("collegeCode");
+    expect(div.fake.studentPhdProgram.findMany).not.toHaveBeenCalled();
+    // The scope's own center read (the roster rule) runs; the lens's program read does not.
+    const memberReads = div.fake.centerMembership.findMany.mock.calls as unknown as [{ select: object }][];
+    expect(memberReads.some(([a]) => "programCode" in a.select)).toBe(false);
+    expect(r.byDept.map((x) => [x.label, x.people, x.suggested])).toEqual([
+      ["Department level (no division)", 2, 1],
+      ["Div X", 1, 0],
+    ]);
+
+    const prog = client(LROWS);
+    const p = await loadOrcidCoverage(prog.db, ALL_TYPES, SCOPE, "program");
+    expect(prog.fake.studentPhdProgram.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "student:active" } }),
+    );
+    expect(prog.fake.division.findMany).not.toHaveBeenCalled();
+    expect(p.byDept.map((x) => [x.label, x.people])).toEqual([
+      ["2030", 1],
+      ["No class year", 2],
+    ]);
+
+    const ctr = client(LROWS);
+    const c = await loadOrcidCoverage(ctr.db, ALL_TYPES, SCOPE, "center");
+    expect(ctr.fake.centerMembership.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { centerCode: { in: ["CC1"] } } }),
+    );
+    // abc0002's membership has ended: no program.
+    expect(c.byDept.map((x) => [x.label, x.people])).toEqual([
+      ["No program", 2],
+      ["P1", 1],
+    ]);
+
+    const col = client([
+      { ...row("ab1", "ithaca_faculty", { collegeCode: "AEM" }), campus: "ithaca" },
+      { ...row("ab2", "ithaca_faculty", { collegeCode: "JCB" }), campus: "ithaca" },
+      { ...row("ab3", "ithaca_faculty", { collegeCode: "EN" }), campus: "ithaca" },
+    ]);
+    const cornell = { all: false as const, unitCodes: [], centerCodes: [], institutionCodes: ["Cornell"] };
+    const k = await loadOrcidCoverage(col.db, ALL_TYPES, cornell, "college");
+    expect(col.scholarFind.mock.calls[0][0].select).toMatchObject({ collegeCode: true });
+    // Dyson folds into the SC Johnson College of Business.
+    expect(k.byDept.map((x) => [x.label, x.people])).toEqual([
+      ["Johnson College of Business", 2],
+      ["College of Engineering", 1],
+    ]);
   });
 });

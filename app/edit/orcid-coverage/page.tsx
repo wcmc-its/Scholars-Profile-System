@@ -43,6 +43,13 @@
  * ETL step if one is ever wanted). The only bars are proportions of the
  * current counts.
  *
+ * Unit lens (`orcidUnitLens`, unit mode only): the department table becomes a
+ * breakdown by the kind of unit on screen (divisions, class years, center
+ * programs, Cornell Ithaca colleges; none for another institution), with its
+ * own intro, default sort, definitions and "Suggested iD waiting" column. The
+ * lens is read from the facets before coverage loads (a facet failure =
+ * `department`, today's table). Site-wide renders exactly as before.
+ *
  * Client islands: `QueueIntro` (the "How we count" toggle), `./filter-bar`,
  * and `./coverage-tables` (Summary / All columns, department filter, sort and
  * the top-15 fold). Every number is computed here on the server.
@@ -90,9 +97,12 @@ import {
   loadOrcidCoverage,
   orcidCoverageQuery,
   orcidCoverageRosterHref,
+  orcidUnitLens,
   parseScopedOrcidCoverageParams,
   pct,
   unitInScope,
+  type OrcidCoverageParams,
+  type OrcidUnitLens,
 } from "@/lib/edit/orcid-coverage";
 import { orcidPeopleCapSentence } from "@/lib/edit/orcid-coverage-people";
 import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
@@ -292,6 +302,30 @@ function programUnitValues(f: DataQualityFacets): Set<string> {
   );
 }
 
+/** The units on screen: the selection, else every unit the (scoped) facets offer. */
+function shownUnits(params: OrcidCoverageParams, facets: DataQualityFacets | null): string[] {
+  return params.units.length > 0 || !facets
+    ? params.units
+    : [
+        ...facets.departments.flatMap((d) => [d, ...d.divisions]),
+        ...facets.centers,
+        ...facets.institutions,
+      ].map((o) => o.value);
+}
+
+/** Unit mode's lens, from the full facets (program names, each division's department). */
+function unitLensOf(
+  params: OrcidCoverageParams,
+  all: DataQualityFacets,
+  scope: DataQualityScope,
+): OrcidUnitLens {
+  return orcidUnitLens(
+    shownUnits(params, scopeFacets(all, scope)),
+    programUnitValues(all),
+    new Map(all.departments.flatMap((d) => d.divisions.map((v) => [v.value, d.value] as const))),
+  );
+}
+
 /** How much curator review work is waiting on ORCID confirmations: open authorship
  *  rows carrying an iD the counted people have not yet confirmed. Unlike the
  *  headline tiles it follows the filters (the person-type table's population). */
@@ -361,7 +395,7 @@ function WcmTiles({ tiles }: { tiles: CoverageTiles }) {
   );
 }
 
-function Definitions({ waiting }: { waiting: boolean }) {
+function Definitions({ waiting, lens = null }: { waiting: boolean; lens?: OrcidUnitLens | null }) {
   return (
     <div className={cn(cardClass, "grid gap-x-8 gap-y-4 px-[22px] py-[18px] md:grid-cols-2")}>
       <Definition term="Asserted" swatch="bg-apollo-slate">
@@ -390,15 +424,34 @@ function Definitions({ waiting }: { waiting: boolean }) {
         article at the person&rsquo;s own byline, none rejected, no competing iD. The person
         confirming it is the safeguard.
       </Definition>
-      <Definition term="eRA account">
-        Inferred from NIH RePORTER, where every listed PI necessarily holds one. RePORTER lists PIs
-        only, so a Co-I or key person on someone else&rsquo;s award has an account we can&rsquo;t
-        see. &ldquo;NIH PI, no eRA&rdquo; is a miss in our resolver, not in their account.
-      </Definition>
-      <Definition term="NIH-funded">
-        Any NIH award on file for the person, whatever its dates. People add or confirm their iD
-        in Scholars, under Identifiers &amp; profiles.
-      </Definition>
+      {lens === "college" ? null : (
+        <>
+          <Definition term="eRA account">
+            Inferred from NIH RePORTER, where every listed PI necessarily holds one. RePORTER lists
+            PIs only, so a Co-I or key person on someone else&rsquo;s award has an account we
+            can&rsquo;t see. &ldquo;NIH PI, no eRA&rdquo; is a miss in our resolver, not in their
+            account.
+          </Definition>
+          <Definition term="NIH-funded">
+            Any NIH award on file for the person, whatever its dates. People add or confirm their iD
+            in Scholars, under Identifiers &amp; profiles.
+          </Definition>
+        </>
+      )}
+      {lens === null ? null : (
+        <Definition term="Suggested iD waiting">
+          The ORCID queue holds a suggested iD for the person to confirm or dismiss, including a
+          different iD for someone who already has one on file. Same count as the queue.
+        </Definition>
+      )}
+      {lens === "program" ? (
+        <Definition term="Class of">
+          The student&rsquo;s expected graduation year in the program.
+        </Definition>
+      ) : null}
+      {lens === "college" ? (
+        <Definition term="College">The college on the person&rsquo;s Cornell record.</Definition>
+      ) : null}
       {waiting ? (
         <Definition term="Open authorship rows waiting">
           Publications from Scopus or OpenAlex that are still awaiting review in Publication
@@ -574,7 +627,10 @@ function Body({
   droppedUnit = false,
   unitMode = null,
   queueWaiting = null,
+  queueHref = null,
 }: {
+  /** The ORCID queue under the page's filters; null = the viewer cannot open it. */
+  queueHref?: string | null;
   /** Unit mode: the queue's waiting count and its link, null when not shown. */
   queueWaiting?: { count: number; href: string } | null;
   /** Unit mode: a `unit` in the URL was not one of the viewer's. */
@@ -584,8 +640,9 @@ function Body({
   facets: DataQualityFacets | null;
   ignoredLegacyDept: boolean;
   /** Set for a scoped viewer (`facets` are then their own units). `programOnly`:
-   *  everything shown is an educational program, so no department table. */
-  unitMode?: { programOnly: boolean } | null;
+   *  everything shown is an educational program, so no person-type filter.
+   *  `lens`: the department table's breakdown (`orcidUnitLens`). */
+  unitMode?: { programOnly: boolean; lens: OrcidUnitLens } | null;
 }) {
   const { params, tiles } = data;
   const ithaca = params.campus === "ithaca";
@@ -632,6 +689,25 @@ function Body({
           ? "ithaca"
           : "all";
   const { impact } = data;
+  const lens = unitMode?.lens;
+  const deptCaption =
+    lens === "program"
+      ? `${RoleLabel}${unitText}${nihLabel}, by class year, earliest first.`
+      : lens === "center" || lens === "college"
+        ? `${RoleLabel}${unitText}${nihLabel}, sorted by people without an ORCID iD.`
+        : `${RoleLabel}${unitText}${nihLabel}, ${
+            byPeople
+              ? "sorted by people."
+              : "sorted by NIH-funded people without an asserted ORCID iD: the outreach list."
+          }${wcmOnlyNote}`;
+  const defaultSort =
+    lens === "program"
+      ? "name"
+      : lens === "center" || lens === "college"
+        ? "without"
+        : byPeople
+          ? "people"
+          : "nihNo";
   return (
     <>
       {both && data.campuses ? (
@@ -722,7 +798,9 @@ function Body({
           facets={facets}
           initial={params}
           nihOptions={NIH_FILTERS.map((value) => ({ value, label: NIH_FILTER_LABELS[value] }))}
-          {...(unitMode ? { scoped: true, hideType: unitMode.programOnly } : {})}
+          {...(unitMode
+            ? { scoped: true, hideType: unitMode.programOnly, hideNih: lens === "college" }
+            : {})}
         />
       )}
 
@@ -746,22 +824,32 @@ function Body({
             ? `Every person type${unitText}${nihLabel}, by campus.${wcmOnlyNote}`
             : `Every person type${unitText}${nihLabel}.`
         }
-        deptCaption={`${RoleLabel}${unitText}${nihLabel}, ${
-          byPeople
-            ? "sorted by people."
-            : "sorted by NIH-funded people without an asserted ORCID iD: the outreach list."
-        }${wcmOnlyNote}`}
+        deptCaption={deptCaption}
         deptScope={params.types.length === 0 ? "All person types" : `${RoleLabel} only`}
         downloadHref={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
         peopleHref={`/edit/orcid-coverage/export/people${orcidCoverageQuery(params)}`}
         {...(data.people.length > DATA_QUALITY_EXPORT_CAP
           ? { peopleCapNote: orcidPeopleCapSentence() }
           : {})}
-        defaultSort={byPeople ? "people" : "nihNo"}
+        defaultSort={defaultSort}
         {...(tableCampus ? { campus: tableCampus } : {})}
         {...(both ? { campuses: data.campuses } : {})}
         {...(impact ? { waiting: true } : {})}
-        {...(unitMode?.programOnly ? { hideDept: true } : {})}
+        {...(lens === "role" ? { hideDept: true } : {})}
+        {...(lens === "college" ? { hideRole: true } : {})}
+        {...(lens && lens !== "role"
+          ? {
+              lens,
+              ...(data.byDeptTotal ? { lensTotal: data.byDeptTotal } : {}),
+              totalHrefs: {
+                // The roster lists every person type: only equal when none is picked.
+                without:
+                  params.types.length === 0 ? orcidCoverageRosterHref(params, "missing") : null,
+                // The queue has no NIH filter.
+                suggested: params.nih === "all" ? queueHref : null,
+              },
+            }
+          : {})}
       />
     </>
   );
@@ -837,6 +925,15 @@ export default async function EditOrcidCoveragePage({
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const queueFilter = orcidQueueFilterFromCoverage(params, !scope.all);
+  const facetsP = loadDataQualityFacets(db.read, { ithacaRoles: true });
+  // Unit mode: the lens decides what coverage reads, so it comes from the facets
+  // first. A facet failure leaves today's department table.
+  const lensP: Promise<OrcidUnitLens | null> = scope.all
+    ? Promise.resolve(null)
+    : facetsP.then(
+        (f) => unitLensOf(params, f, scope),
+        () => "department" as const,
+      );
   // The unit tiles count every person type and say nothing under an NIH filter
   // (as `orcidCoverageRosterHref`), so the waiting tile does the same.
   const tileFilter =
@@ -845,10 +942,13 @@ export default async function EditOrcidCoveragePage({
       : null;
   const [coverageR, facetsR, queueR] = await Promise.allSettled([
     // Site-wide: the loader's own default, the call it always was.
-    loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope])),
-    loadDataQualityFacets(db.read, { ithacaRoles: true }),
+    scope.all
+      ? loadOrcidCoverage(db.read, params)
+      : lensP.then((lens) => loadOrcidCoverage(db.read, params, scope, lens ?? undefined)),
+    facetsP,
     queueAccess(session, tileFilter),
   ]);
+  const lens = await lensP;
   const logFailure = (event: string, err: unknown) =>
     console.error(
       JSON.stringify({
@@ -870,17 +970,7 @@ export default async function EditOrcidCoveragePage({
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
-  // The units on screen: the selection, else every unit the viewer administers.
-  const shownUnits =
-    params.units.length > 0 || !facets
-      ? params.units
-      : [...facets.departments.flatMap((d) => [d, ...d.divisions]), ...facets.centers, ...facets.institutions].map(
-          (o) => o.value,
-        );
-  const programs = allFacets ? programUnitValues(allFacets) : new Set<string>();
-  const unitMode = scope.all
-    ? null
-    : { programOnly: shownUnits.length > 0 && shownUnits.every((u) => programs.has(u)) };
+  const unitMode = scope.all || lens === null ? null : { programOnly: lens === "program", lens };
 
   return (
     <ConsoleShell
@@ -900,14 +990,27 @@ export default async function EditOrcidCoveragePage({
             hideLabel="Hide how we count"
             toggleTestId="orcid-coverage-how-we-count"
             intro={
-              <>
-                How many people have an ORCID iD on file, and how many more we can infer. NIH
-                requires an ORCID iD linked to eRA Commons for every SciENcv biosketch, so
-                NIH-funded people without one are the outreach list.
-              </>
+              lens === "program" ? (
+                <>
+                  How many students have an ORCID iD on file, and how many more we can match. NIH
+                  requires an ORCID iD for anyone appointed on a training, fellowship or
+                  career-development award (NOT-OD-19-109), so students without one are your list.
+                </>
+              ) : lens === "center" || lens === "college" || lens === "role" ? (
+                <>
+                  How many people have an ORCID iD on file, and how many more we can match.
+                  {lens === "college" ? " College by college." : null}
+                </>
+              ) : (
+                <>
+                  How many people have an ORCID iD on file, and how many more we can infer. NIH
+                  requires an ORCID iD linked to eRA Commons for every SciENcv biosketch, so
+                  NIH-funded people without one are the outreach list.
+                </>
+              )
             }
           >
-            <Definitions waiting={coverage?.impact !== undefined} />
+            <Definitions waiting={coverage?.impact !== undefined} lens={lens} />
           </QueueIntro>
           {queue ? (
             <Link
@@ -932,6 +1035,7 @@ export default async function EditOrcidCoveragePage({
             droppedUnit={droppedUnit}
             unitMode={unitMode}
             queueWaiting={queueWaiting}
+            queueHref={queue ? queueHref : null}
           />
         )}
       </div>

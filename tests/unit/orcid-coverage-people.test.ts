@@ -229,6 +229,56 @@ describe("the CSV's people are the department table's people", () => {
   });
 });
 
+describe("Suggested iD waiting = the CSV's rows with a Suggested iD", () => {
+  it("one rule: the unit table's total equals the people CSV's count for the same people", () => {
+    const at = new Date("2026-01-01");
+    const people: Array<[Partial<PersonScholar>, boolean, boolean]> = [
+      // [scholar, has an open suggestion, iD dismissed]
+      [{ cwid: "abc0001" }, true, false],
+      [{ cwid: "abc0002" }, false, false],
+      [{ cwid: "abc0003", orcid: ID }, true, false],
+      [{ cwid: "abc0004", orcid: ID, orcidConfirmedAt: at, orcidConfirmMethod: "librarian" }, true, false],
+      [{ cwid: "abc0005", orcid: ID, orcidConfirmedAt: at, orcidConfirmMethod: "email_verified" }, true, false],
+      [{ cwid: "abc0006", orcid: OTHER, orcidConfirmedAt: at, orcidConfirmMethod: "email_verified" }, true, true],
+    ];
+    const csvCount = people.filter(
+      ([sc, sug, dismissed]) =>
+        row(sc, { dismissedOrcid: dismissed, ...(sug ? { suggestion: { orcid: OTHER, band: "strong" } } : {}) })
+          .suggested !== "",
+    ).length;
+    const c = buildOrcidCoverage(
+      people.map(([sc]) => {
+        const p = scholar(sc);
+        return {
+          cwid: p.cwid,
+          roleCategory: p.roleCategory,
+          primaryDepartment: p.primaryDepartment,
+          orcid: p.orcid,
+          orcidConfirmedAt: p.orcidConfirmedAt,
+          orcidConfirmMethod: p.orcidConfirmMethod,
+        };
+      }),
+      [],
+      [],
+      parseOrcidCoverageParams(new URLSearchParams("nih=all")),
+      new Date("2026-12-04"),
+      [],
+      people.flatMap(([sc, , dismissed]) => (dismissed ? [{ cwid: sc.cwid!, orcid: sc.orcid! }] : [])),
+      null,
+      null,
+      true,
+      {
+        kind: "department",
+        keyOf: new Map(),
+        suggestions: new Set(people.flatMap(([sc, sug]) => (sug ? [sc.cwid!] : []))),
+      },
+    );
+    expect(csvCount).toBe(4);
+    expect(c.byDeptTotal?.suggested).toBe(csvCount);
+    expect(c.people.length).toBe(people.length);
+  });
+});
+
 describe("cap sentence", () => {
   it("names the limit", () => {
     expect(orcidPeopleCapSentence(5000)).toBe("Narrow the filters (limit 5000 people)");
