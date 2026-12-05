@@ -51,6 +51,7 @@ import { errorMessage, postBatch } from "@/components/edit/orcid-queue-api";
 import { OrcidBulkReview, OrcidBulkRuleControls } from "@/components/edit/orcid-queue-bulk";
 import {
   CARD,
+  CompareView,
   decidedHere,
   type DecideOpts,
   fmt,
@@ -111,7 +112,11 @@ export function OrcidQueue({
   confirmedView = false,
   notInScholars = null,
   tabs = false,
+  compare = false,
 }: {
+  /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
+   *  card for a scholar with one candidate iD and none on file. */
+  compare?: boolean;
   /** `ORCID_IDS_TABS` is on: three tabs in place of the Review mode toggle. */
   tabs?: boolean;
   /** `ORCID_NOT_IN_SCHOLARS_VIEW` is on and the viewer is unscoped: offer the
@@ -431,6 +436,7 @@ export function OrcidQueue({
   );
 
   return (
+    <CompareView.Provider value={compare}>
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       {tabs ? (
         <>
@@ -775,6 +781,7 @@ export function OrcidQueue({
         />
       ) : null}
     </div>
+    </CompareView.Provider>
   );
 }
 

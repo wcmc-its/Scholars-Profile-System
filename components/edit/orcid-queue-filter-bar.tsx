@@ -15,6 +15,11 @@
  * (`matchesQueueView`); the Confidence and Decision counts follow the faceting
  * rule (every other browser filter applied, not the facet's own).
  *
+ * Under `ORCID_COMPARE_VIEW` the Confidence options are the four-label scale:
+ * one option per label, each covering the stored bands that read that way
+ * (Strong: email verified and strong; Moderate: shared papers and moderate).
+ * The filter still holds stored bands.
+ *
  * Bulk review (`bulk`) hides Confidence and Decision (it works on unassigned
  * Strong matches only) and puts its rule controls (`children`) in the same row.
  */
@@ -23,11 +28,12 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 
 import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
+import { useCompareView } from "@/components/edit/orcid-queue/shared";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   EMPTY_ORCID_QUEUE_FILTER,
-  isOrcidQueueBand,
   ORCID_CANDIDATE_SOURCES,
+  ORCID_EVIDENCE_LABEL,
   ORCID_QUEUE_BAND_LABEL,
   ORCID_QUEUE_BANDS,
   ORCID_QUEUE_CAMPUS_LABEL,
@@ -130,6 +136,23 @@ export function OrcidQueueFilterBar({
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const compare = useCompareView();
+  // One Confidence option per label, over the stored bands that read that way:
+  // one band each today, two for Strong and for Moderate on the four-label
+  // scale. An option's value is its first band.
+  const bandGroups: Array<{ label: string; bands: OrcidQueueBand[] }> = [];
+  for (const b of ORCID_QUEUE_BANDS) {
+    const label = (compare ? ORCID_EVIDENCE_LABEL : ORCID_QUEUE_BAND_LABEL)[b];
+    const g = bandGroups.find((x) => x.label === label);
+    if (g) g.bands.push(b);
+    else bandGroups.push({ label, bands: [b] });
+  }
+  const bandsOn = bandGroups
+    .filter((g) => g.bands.every((b) => view.bands.includes(b)))
+    // In the order they were picked into `view.bands`, as before.
+    .sort((a, b) => view.bands.indexOf(a.bands[0]!) - view.bands.indexOf(b.bands[0]!));
+  const withoutGroup = (g: { bands: OrcidQueueBand[] }) =>
+    view.bands.filter((b) => !g.bands.includes(b));
   const [sel, setSel] = React.useState<OrcidQueueFilter>(filter);
   const [, startTransition] = React.useTransition();
 
@@ -152,10 +175,11 @@ export function OrcidQueueFilterBar({
   const confidence: FacetDef = {
     key: "conf",
     label: "Confidence",
-    options: ORCID_QUEUE_BANDS.map((b) => ({
-      value: b,
-      label: ORCID_QUEUE_BAND_LABEL[b],
-      count: forBands.filter((s) => s.candidates[0]?.band === b).length,
+    options: bandGroups.map((g) => ({
+      value: g.bands[0]!,
+      label: g.label,
+      count: forBands.filter((s) => s.candidates[0] && g.bands.includes(s.candidates[0].band))
+        .length,
     })),
     scope: "The scholar's best iD.",
   };
@@ -275,11 +299,11 @@ export function OrcidQueueFilterBar({
           },
         ]
       : []),
-    ...view.bands.map((b) => ({
-      key: `conf:${b}`,
+    ...bandsOn.map((g) => ({
+      key: `conf:${g.bands[0]}`,
       label: "Confidence",
-      value: ORCID_QUEUE_BAND_LABEL[b],
-      clear: () => onView({ ...view, bands: view.bands.filter((x) => x !== b) }),
+      value: g.label,
+      clear: () => onView({ ...view, bands: withoutGroup(g) }),
     })),
     ...(view.errorsOnly
       ? [
@@ -324,10 +348,17 @@ export function OrcidQueueFilterBar({
           <>
             <FacetPopover
               def={confidence}
-              selected={view.bands}
-              onToggle={(v) =>
-                isOrcidQueueBand(v) && onView({ ...view, bands: flip(view.bands, v) })
-              }
+              selected={bandsOn.map((g) => g.bands[0]!)}
+              onToggle={(v) => {
+                const g = bandGroups.find((x) => x.bands[0] === v);
+                if (!g) return;
+                onView({
+                  ...view,
+                  bands: bandsOn.includes(g)
+                    ? withoutGroup(g)
+                    : [...withoutGroup(g), ...g.bands].sort(),
+                });
+              }}
               onClear={() => onView({ ...view, bands: [] })}
               valueLabel={(v) => labelOf(confidence, v)}
               testIdPrefix="orcid-queue-filter"

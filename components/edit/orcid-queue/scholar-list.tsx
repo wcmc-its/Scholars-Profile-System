@@ -6,7 +6,6 @@ import { memo, useState } from "react";
 
 import {
   CARD,
-  CHIP,
   decidedHere,
   fmt,
   isResolved,
@@ -14,13 +13,12 @@ import {
   type Outcome,
   pairKey,
   plural,
-  tierTone,
+  TierChip,
 } from "@/components/edit/orcid-queue/shared";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   ORCID_QUEUE_SORT_LABEL,
   ORCID_QUEUE_SORTS,
-  tierLabel,
   weakKind,
   type OrcidQueueSort,
   type OrcidQueueSummary,
@@ -213,7 +211,7 @@ const ScholarListRow = memo(function ScholarListRow({
               )}
             </span>
           ) : best ? (
-            <span className={cn(CHIP, "shrink-0 border", tierTone(best))}>{tierLabel(best)}</span>
+            <TierChip of={best} className="shrink-0" />
           ) : null}
         </span>
         <span className="text-muted-foreground truncate text-[12.5px]">

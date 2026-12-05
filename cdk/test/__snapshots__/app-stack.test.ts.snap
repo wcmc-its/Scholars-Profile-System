@@ -923,6 +923,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_COMPARE_VIEW",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_NOT_IN_SCHOLARS_VIEW",
                 "Value": "off",
               },
@@ -6246,6 +6250,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_IDS_TABS",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_COMPARE_VIEW",
                 "Value": "on",
               },
               {

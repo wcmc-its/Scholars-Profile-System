@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  CHIP,
   dateTime,
   type DecideOpts,
   EvidenceMeter,
@@ -21,7 +20,8 @@ import {
   type Outcome,
   pairKey,
   plural,
-  tierTone,
+  TierChip,
+  useCompareView,
 } from "@/components/edit/orcid-queue/shared";
 import { CandidateRow, foundBy, GRID } from "@/components/edit/orcid-queue/candidate-row";
 import { Button } from "@/components/ui/button";
@@ -90,6 +90,7 @@ export function ScholarDetail({
   ) => Promise<boolean>;
   onNext: () => void;
 }) {
+  const compare = useCompareView();
   const outcomeOf = (r: OrcidQueueRow) => outcomes[pairKey(r.cwid, r.orcid)];
   const rows = card.candidates;
   const open = openRows(card, outcomes);
@@ -249,7 +250,7 @@ export function ScholarDetail({
                 {decided ? "Match evidence before review" : "Match evidence"}
               </span>
               <EvidenceMeter band={best.band} competitor={best.competitor} />
-              <span className={cn(CHIP, "border", tierTone(best))}>{tierLabel(best)}</span>
+              <TierChip of={best} reason />
             </span>
             <span className="text-[#3a3532]">
               {ranked.length > 1 ? `Best of ${ranked.length} iDs: ` : "From its one iD: "}
@@ -277,7 +278,9 @@ export function ScholarDetail({
             ) : null}
             {runner ? (
               <span className="text-muted-foreground text-[12.5px]">
-                Next best is {ORCID_QUEUE_BAND_LABEL[runner.band]} ({fmt(runner.shared)} of{" "}
+                Next best is{" "}
+                {compare ? tierLabel(runner, true) : ORCID_QUEUE_BAND_LABEL[runner.band]} (
+                {fmt(runner.shared)} of{" "}
                 {fmt(runner.worksTotal)} ORCID works in ReCiter, name{" "}
                 {runner.nameAgrees ? "agrees" : "differs"}).
               </span>

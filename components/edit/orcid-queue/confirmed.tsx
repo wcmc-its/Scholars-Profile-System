@@ -37,7 +37,8 @@ import {
   LINK,
   MONO,
   plural,
-  tierTone,
+  TierChip,
+  useCompareView,
 } from "@/components/edit/orcid-queue/shared";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -65,8 +66,8 @@ import {
   type OrcidRecheckReasonDetail,
 } from "@/lib/edit/orcid-confirmed";
 import {
+  bandLabel,
   isOrcidQueueBand,
-  ORCID_QUEUE_BAND_LABEL,
   ORCID_QUEUE_BANDS,
   pmCurateHref,
   tierLabel,
@@ -89,10 +90,14 @@ const AMBER_CHIP = "border-apollo-amber-tint-border bg-apollo-amber-tint text-ap
 const dateOnly = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
-/** "Moderate now", "Thin evidence now", or "Not scored yet". */
-const evidenceNow = (r: Pick<OrcidConfirmedRow, "band" | "competitor" | "nameAgrees">) =>
+/** "Moderate now", "Thin evidence now", or "Not scored yet". `compare`: the
+ *  four-label scale (`ORCID_COMPARE_VIEW`). */
+const evidenceNow = (
+  r: Pick<OrcidConfirmedRow, "band" | "competitor" | "nameAgrees">,
+  compare: boolean,
+) =>
   r.band
-    ? `${tierLabel({ band: r.band, competitor: r.competitor, nameAgrees: r.nameAgrees })} now`
+    ? `${tierLabel({ band: r.band, competitor: r.competitor, nameAgrees: r.nameAgrees }, compare)} now`
     : ORCID_CONFIRMED_NOT_SCORED;
 
 async function postRecheck(
@@ -141,6 +146,7 @@ export function OrcidConfirmedView({
   const [lists, setLists] = useState<
     Partial<Record<OrcidConfirmedListView, OrcidConfirmedList | "error">>
   >({});
+  const compare = useCompareView();
   const [filter, setFilter] = useState<OrcidConfirmedFilter>(EMPTY_ORCID_CONFIRMED_FILTER);
   const [sort, setSort] = useState<OrcidConfirmedSort>("weakest");
   const [sel, setSel] = useState<string | null>(null);
@@ -319,7 +325,7 @@ export function OrcidConfirmedView({
     label: "Evidence now",
     options: [...ORCID_QUEUE_BANDS, "none" as const].map((b) => ({
       value: b,
-      label: b === "none" ? ORCID_CONFIRMED_NOT_SCORED : ORCID_QUEUE_BAND_LABEL[b],
+      label: b === "none" ? ORCID_CONFIRMED_NOT_SCORED : bandLabel(b, compare),
       count: rows.filter(
         (r) => matchesConfirmedFilter(r, filter, "evidence") && (r.band ?? "none") === b,
       ).length,
@@ -417,7 +423,7 @@ export function OrcidConfirmedView({
             }
             onClear={() => setView({ ...filter, evidence: [] })}
             valueLabel={(v) =>
-              isOrcidQueueBand(v) ? ORCID_QUEUE_BAND_LABEL[v] : ORCID_CONFIRMED_NOT_SCORED
+              isOrcidQueueBand(v) ? bandLabel(v, compare) : ORCID_CONFIRMED_NOT_SCORED
             }
             testIdPrefix="orcid-confirmed-filter"
           />
@@ -669,6 +675,7 @@ const ConfirmedListRow = memo(function ConfirmedListRow({
   outcome: Outcome | null;
   onSelect: (cwid: string) => void;
 }) {
+  const compare = useCompareView();
   return (
     <button
       type="button"
@@ -713,7 +720,7 @@ const ConfirmedListRow = memo(function ConfirmedListRow({
         ) : (
           <>
             {r.band ? <EvidenceMeter band={r.band} competitor={r.competitor} /> : null}
-            <span>{evidenceNow(r)}</span>
+            <span>{evidenceNow(r, compare)}</span>
             {r.reasons.length > 0 ? (
               <span
                 className={cn(CHIP, "border", r.reasons.length > 1 ? CORAL_CHIP : AMBER_CHIP)}
@@ -792,11 +799,12 @@ function reasonLines(
   r: OrcidRecheckReasonDetail,
   row: OrcidQueueRow | undefined,
   onOpenInQueue: (cwid: string) => void,
+  compare: boolean,
 ): React.ReactNode[] {
   if (r.code === "name_only") return ["It was found by the ORCID name search and nothing else."];
   if (r.code === "no_candidate") return ["No source suggests this iD for this person any more."];
   if (r.code === "weak")
-    return [`The evidence is now ${row ? tierLabel(row) : "Weak"}.`];
+    return [`The evidence is now ${row ? tierLabel(row, compare) : bandLabel("weak", compare)}.`];
   if (r.code === "other_strong")
     return (r.others ?? []).map((o) => (
       <>
@@ -864,7 +872,8 @@ function ConfirmedDetail({
   const scored = card.candidates[0];
   const pm = pmCurateHref(pmBaseUrl, card.cwid);
   const pubsHref = pm ?? (card.slug ? profilePath(card.slug) : null);
-  const reasons = data.reasons.flatMap((r) => reasonLines(r, scored, onOpenInQueue));
+  const compare = useCompareView();
+  const reasons = data.reasons.flatMap((r) => reasonLines(r, scored, onOpenInQueue, compare));
   return (
     <div className="flex flex-col" data-testid={`orcid-confirmed-card-${card.cwid}`}>
       <div className="flex flex-col gap-3 px-7 pt-6 pb-5">
@@ -940,7 +949,7 @@ function ConfirmedDetail({
               <dt className="text-muted-foreground">Evidence then</dt>
               <dd className="m-0 flex flex-wrap items-center gap-2" data-testid="orcid-confirmed-then">
                 <EvidenceMeter band={data.then.band} competitor={data.then.competitor === true} />
-                {ORCID_QUEUE_BAND_LABEL[data.then.band]}
+                {bandLabel(data.then.band, compare)}
                 {thenFacts(data.then) ? (
                   <span className="text-muted-foreground">· {thenFacts(data.then)}</span>
                 ) : null}
@@ -952,7 +961,7 @@ function ConfirmedDetail({
             {scored ? (
               <>
                 <EvidenceMeter band={scored.band} competitor={scored.competitor} />
-                <span className={cn(CHIP, "border", tierTone(scored))}>{tierLabel(scored)}</span>
+                <TierChip of={scored} reason />
                 {data.scoredAt ? (
                   <span className="text-muted-foreground">· scored {dateOnly(data.scoredAt)}</span>
                 ) : null}

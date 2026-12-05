@@ -4,10 +4,14 @@
  * Shared by the ORCID queue files: class constants, the shortcut hint, the
  * tier tone, the evidence meter, and the pure helpers over summaries and cards.
  */
+import { createContext, useContext } from "react";
+
 import {
+  bandLabel,
   bandLevel,
   COMPETITOR_CAP_LEVEL,
-  ORCID_QUEUE_BAND_LABEL,
+  ORCID_EVIDENCE_REASON,
+  tierLabel,
   weakKind,
   type OrcidQueueBand,
   type OrcidQueueCard,
@@ -75,6 +79,40 @@ export function tierTone(c: { band: OrcidQueueBand; competitor: boolean; nameAgr
   return "border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate";
 }
 
+/** `ORCID_COMPARE_VIEW` is on (the page's `compare` prop): the four-label
+ *  evidence scale. A context, so every chip, meter and sentence under the queue
+ *  reads the one value; false wherever nothing provides it. */
+export const CompareView = createContext(false);
+export const useCompareView = () => useContext(CompareView);
+
+/** The tier chip. Under `ORCID_COMPARE_VIEW` a Strong or Moderate that got there
+ *  another way carries its reason: as the chip's tooltip, or with `reason` as
+ *  words beside it. */
+export function TierChip({
+  of: c,
+  reason = false,
+  className,
+}: {
+  of: { band: OrcidQueueBand; competitor: boolean; nameAgrees: boolean };
+  reason?: boolean;
+  className?: string;
+}) {
+  const compare = useCompareView();
+  const why = compare ? ORCID_EVIDENCE_REASON[c.band] : undefined;
+  return (
+    <>
+      <span className={cn(CHIP, "border", tierTone(c), className)} title={why}>
+        {tierLabel(c, compare)}
+      </span>
+      {reason && why ? (
+        <span className="text-muted-foreground text-[12.5px]" data-testid="orcid-queue-tier-reason">
+          {why}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** A decision's extras: the other iDs it also rules out (v2), as "None of
  *  these" (v3) or as the scholar's own retired duplicates (v3 B2), or (v3 B2)
  *  an iD shared with another scholar: confirm it for them, or for neither. */
@@ -129,11 +167,12 @@ export function EvidenceMeter({
   className?: string;
 }) {
   const n = bandLevel(band);
+  const compare = useCompareView();
   return (
     <span
       className={cn("inline-flex gap-[2px]", className)}
       role="img"
-      aria-label={`${ORCID_QUEUE_BAND_LABEL[band]}, ${n} of 5${competitor ? ", capped by a competitor" : ""}`}
+      aria-label={`${bandLabel(band, compare)}, ${n} of 5${competitor ? ", capped by a competitor" : ""}`}
       data-testid="orcid-queue-meter"
     >
       {[1, 2, 3, 4, 5].map((i) => (
