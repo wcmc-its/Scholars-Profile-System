@@ -141,6 +141,18 @@ export function parseIsoDate(v: string | null): string {
 export const cycleDate = (cycle: string) =>
   parseIsoDate(cycle.match(/\d{4}-\d{2}-\d{2}$/)?.[0] ?? null) || null;
 
+/** Cycle order: by the date the name ends in, then by name. Not a plain string
+ *  sort, which puts every `osra-…` cycle after every `infoed-…` one. */
+export const compareCycles = (a: string, b: string) =>
+  (cycleDate(a) ?? "").localeCompare(cycleDate(b) ?? "") || a.localeCompare(b);
+
+/** The latest of `cycles` under `compareCycles`; null for none. */
+export const latestCycleOf = (cycles: Iterable<string>): string | null => {
+  let best: string | null = null;
+  for (const c of cycles) if (best === null || compareCycles(c, best) > 0) best = c;
+  return best;
+};
+
 /** The project period covers `asOf` ("" = no narrowing). ISO strings compare as dates. */
 export const activeOn = (
   a: Pick<Nci2aAward, "projectStartDate" | "projectEndDate">,

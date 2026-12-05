@@ -6,7 +6,8 @@
  * `canEditUnit` gate. Server-only (reads `@/lib/db`).
  *
  * `cycle` omitted → the most recent cycle this center has rows for
- * (`reportingCycle` is `osra-YYYY-MM-DD`, so `desc` is chronological).
+ * (by the date in the cycle name, `latestCycleOf`: `osra-…` and `infoed-…`
+ * cycles don't sort chronologically as strings).
  *
  * Two joins happen at READ time, not import time, so a later ETL run shows up
  * without a re-import:
@@ -23,7 +24,7 @@
  */
 import { normalizeAwardNumber } from "@/lib/award-number";
 import { db } from "@/lib/db";
-import type { Nci2aAllocation, Nci2aAward, Nci2aData } from "@/lib/edit/nci-2a-report";
+import { latestCycleOf, type Nci2aAllocation, type Nci2aAward, type Nci2aData } from "@/lib/edit/nci-2a-report";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -31,7 +32,7 @@ export async function loadNci2aReport(
   centerCode: string,
   requestedCycle?: string | null,
 ): Promise<Nci2aData> {
-  const [programs, latestCycle, grants] = await Promise.all([
+  const [programs, cycles, grants] = await Promise.all([
     db.read.centerProgram.findMany({
       where: { centerCode },
       orderBy: { sortOrder: "asc" },
@@ -39,9 +40,9 @@ export async function loadNci2aReport(
     }),
     requestedCycle
       ? Promise.resolve(null)
-      : db.read.cancerCenterFundingAward.findFirst({
+      : db.read.cancerCenterFundingAward.findMany({
           where: { centerCode },
-          orderBy: { reportingCycle: "desc" },
+          distinct: ["reportingCycle"],
           select: { reportingCycle: true },
         }),
     db.read.grant.findMany({
@@ -62,7 +63,7 @@ export async function loadNci2aReport(
   for (const [key, ids] of applIdsSeen)
     if (ids.size === 1) applIdByAwardNumber.set(key, [...ids][0]);
 
-  const cycle = requestedCycle || latestCycle?.reportingCycle || null;
+  const cycle = requestedCycle || latestCycleOf((cycles ?? []).map((c) => c.reportingCycle).filter(Boolean));
   if (!cycle) return { cycle: null, programs, awards: [] };
 
   const awards = await db.read.cancerCenterFundingAward.findMany({
