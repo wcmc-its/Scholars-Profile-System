@@ -122,6 +122,35 @@ export function Nci2aDownloadButton({
 type Save = (awardId: string, value: number) => Promise<boolean>;
 type SaveNote = (awardId: string, note: string | null) => Promise<boolean>;
 type SaveSlots = (awardId: string, slots: number | null) => Promise<boolean>;
+type SaveNce = (awardId: string, isNce: boolean) => Promise<boolean>;
+
+/** The no-cost-extension flag: a checkbox, or plain "NCE" text for a reader. */
+function NceField({ award, save, readOnly }: { award: Nci2aAward; save: SaveNce; readOnly: boolean }) {
+  // The value this row saved, shown until the (possibly lagging) replica has it.
+  const [saved, setSaved] = React.useState<boolean | undefined>(undefined);
+  const [busy, setBusy] = React.useState(false);
+  if (saved !== undefined && saved === award.isNce) setSaved(undefined);
+  const current = saved ?? award.isNce;
+  if (readOnly) return current ? <span className="ml-2 font-semibold">NCE</span> : null;
+  return (
+    <label className="ml-2 inline-flex items-center gap-1">
+      <input
+        type="checkbox"
+        checked={current}
+        disabled={busy}
+        aria-label={`No-cost extension, ${award.projectNumber}`}
+        onChange={async (e) => {
+          const next = e.currentTarget.checked;
+          setBusy(true);
+          if (await save(award.id, next)) setSaved(next);
+          setBusy(false);
+        }}
+        data-testid="nci-2a-nce"
+      />
+      NCE
+    </label>
+  );
+}
 
 /** A training award's trainee slots. Leaving the field saves; Esc undoes; a
  *  value that isn't a whole number in range reverts, never saves. */
@@ -478,6 +507,7 @@ function Nci2aRow({
   save,
   saveNote,
   saveSlots,
+  saveNce,
   rosterHref,
   readOnly,
 }: {
@@ -485,6 +515,7 @@ function Nci2aRow({
   save: Save;
   saveNote: SaveNote;
   saveSlots: SaveSlots;
+  saveNce: SaveNce;
   rosterHref: string | null;
   readOnly: boolean;
 }) {
@@ -534,6 +565,7 @@ function Nci2aRow({
           </div>
           <div className="text-muted-foreground mt-0.5 text-xs tabular-nums">
             {a.projectStartDate} – {a.projectEndDate}
+            <NceField award={a} save={saveNce} readOnly={readOnly} />
           </div>
           {isTrainingAward(a) && (
             <TraineeSlotsField award={a} save={saveSlots} readOnly={readOnly} />
@@ -726,6 +758,7 @@ export function Nci2aTable({
   const saveNote: SaveNote = (awardId, note) => patchField(awardId, { reviewerNote: note }, "note");
   const saveSlots: SaveSlots = (awardId, slots) =>
     patchField(awardId, { traineeSlots: slots }, "trainee-slots value");
+  const saveNce: SaveNce = (awardId, isNce) => patchField(awardId, { isNce }, "NCE flag");
 
   const sortHeader = (k: Nci2aSortKey, label: string) => (
     <Link
@@ -826,6 +859,7 @@ export function Nci2aTable({
                   save={save}
                   saveNote={saveNote}
                   saveSlots={saveSlots}
+                  saveNce={saveNce}
                   rosterHref={rosterHref}
                   readOnly={readOnly}
                 />
