@@ -310,6 +310,7 @@ function Fold({
 export function CompareCard({
   card,
   outcomes,
+  retiredPairs,
   canDecide,
   busy,
   pmBaseUrl,
@@ -320,6 +321,8 @@ export function CompareCard({
 }: {
   card: OrcidQueueCard;
   outcomes: Record<string, Outcome>;
+  /** The pairs a confirm on this page retired as the scholar's duplicate records. */
+  retiredPairs: ReadonlySet<string>;
   canDecide: boolean;
   busy: boolean;
   pmBaseUrl: string | null;
@@ -363,6 +366,8 @@ export function CompareCard({
   const [originOpen, setOriginOpen] = useState(false);
   const [showWeak, setShowWeak] = useState(false);
   const [alsoReject, setAlsoReject] = useState(true);
+  /** The other candidates are the scholar's own duplicate records. */
+  const [retire, setRetire] = useState(false);
   /** The list a legend chip (or a count in the compare) opened, and whose. */
   const [listed, setListed] = useState<{ k: ListKey; w: Which } | null>(null);
   /** A count in the compare opens its list and goes to it: the list is far
@@ -396,8 +401,12 @@ export function CompareCard({
   const others = open.filter((o) => o.orcid !== r.orcid);
   /** One decision takes at most this many other iDs; it is never split. */
   const tooMany = others.length > ORCID_DISMISS_OTHERS_MAX;
+  const rejectOthers = alsoReject && !tooMany;
   const confirm = () =>
-    void onDecide(r, "confirm", { others: alsoReject && !tooMany ? others : [] });
+    void onDecide(r, "confirm", {
+      others: rejectOthers ? others : [],
+      retire: rejectOthers && retire,
+    });
   const dismiss = () => void onDecide(r, "dismiss");
   const none =
     open.length > 1
@@ -452,8 +461,11 @@ export function CompareCard({
   const heldCell = (cell: (x: OrcidQueueRow) => React.ReactNode) =>
     held ? (heldRow ? cell(heldRow) : NOT_SCORED) : undefined;
 
-  const nameCell = (x: OrcidQueueRow) => {
+  /** `fallback`: the name ORCID gave when the card loaded, for a row whose
+   *  evidence stores none. */
+  const nameCell = (x: OrcidQueueRow, fallback?: string | null) => {
     const n = orcidDisplayName(x);
+    const main = n.main ?? fallback;
     const verdict = nameVerdict(x);
     return (
       <Fact
@@ -469,7 +481,7 @@ export function CompareCard({
           </>
         }
       >
-        <span className="text-foreground">{n.main ?? "Name not public"}</span>
+        <span className="text-foreground">{main ?? "Name not public"}</span>
       </Fact>
     );
   };
@@ -732,7 +744,10 @@ export function CompareCard({
     .filter(([, n]) => n > 0)
     .map(([label, n]) => `${fmt(n)} ${label}`)
     .join(", ");
-  const rejected = rows.filter((x) => outcomeOf(x) === "dismissed").length;
+  const isRetired = (x: OrcidQueueRow) =>
+    !!confirmedRow && outcomeOf(x) === "dismissed" && retiredPairs.has(pairKey(x.cwid, x.orcid));
+  const retired = rows.filter(isRetired).length;
+  const rejected = rows.filter((x) => outcomeOf(x) === "dismissed").length - retired;
 
   /** One iD's works: the bar, its legend chips, and the lists they open. */
   const pubs = (x: OrcidQueueRow, w: Which) => {
@@ -988,7 +1003,9 @@ export function CompareCard({
                         ? x.state === "conflict"
                           ? "Replaced the iD on file"
                           : "Confirmed"
-                        : "Not this person"}
+                        : isRetired(x)
+                          ? "Retired: duplicate record"
+                          : "Not this person"}
                     </span>
                   ) : comparing ? (
                     <span
@@ -1060,6 +1077,9 @@ export function CompareCard({
                 {confirmedRow.state === "conflict" ? "Replaced with " : "Confirmed "}
                 <span className={MONO}>{confirmedRow.orcid}</span>
                 {ithaca ? ". Stays in Scholars." : ". Reaches WCM Identity overnight."}
+                {retired > 0
+                  ? ` ${plural(retired, "other candidate")} retired as ${retired === 1 ? "a duplicate record" : "duplicate records"} of this scholar.`
+                  : ""}
                 {rejected > 0
                   ? ` ${plural(rejected, "other candidate")} marked Not this person.`
                   : ""}
@@ -1119,9 +1139,23 @@ export function CompareCard({
               />
               Reject the other{" "}
               {others.length === 1 ? "candidate" : `${fmt(others.length)} candidates`}
-              {tooMany
-                ? ` (more than ${ORCID_DISMISS_OTHERS_MAX} cannot be rejected in one step: use Not this person on each)`
-                : ""}
+              {tooMany ? (
+                ` (more than ${ORCID_DISMISS_OTHERS_MAX} cannot be rejected in one step: use Not this person on each)`
+              ) : (
+                // The existing choice: the others are someone else's, or the
+                // scholar's own duplicate records.
+                <select
+                  value={retire ? "retire" : "not_me"}
+                  onChange={(e) => setRetire(e.target.value === "retire")}
+                  disabled={!alsoReject}
+                  className="border-apollo-border rounded border bg-transparent px-1 py-0.5 text-[13px]"
+                  data-testid="orcid-queue-others-as"
+                  aria-label={`Reject the other ${others.length === 1 ? "candidate" : "candidates"} as`}
+                >
+                  <option value="not_me">as not this person</option>
+                  <option value="retire">as duplicate records of this scholar</option>
+                </select>
+              )}
             </label>
           ) : null}
           <Button
@@ -1231,6 +1265,10 @@ export function CompareCard({
               ) : (
                 <span className={SUB}>Not scored yet by the weekly evidence run</span>
               )}
+              {/* Always in view: a replace takes this iD off file. */}
+              <span className={SUB} data-testid="orcid-compare-onfile-how">
+                {onFileProvenance(held)}
+              </span>
             </span>
           ) : null}
           <span role="columnheader" className={cn(CELL, "flex flex-col gap-1.5 py-3")}>
@@ -1286,7 +1324,7 @@ export function CompareCard({
                 </span>
               </Fact>
             ) : (
-              heldCell(nameCell)
+              heldCell((x) => nameCell(x, held?.name))
             )
           }
           theirs={nameCell(r)}
@@ -1405,15 +1443,13 @@ export function CompareCard({
               </span>
             ) : null}
             <Scored of={facts?.ids[r.orcid]} />
-            {held ? (
+            {heldRow && heldRow.sources.length > 0 ? (
               <span data-testid="orcid-compare-origin-onfile">
                 <span className="text-muted-foreground">On file </span>
-                <span className={MONO}>{held.orcid}</span>
+                <span className={MONO}>{held!.orcid}</span>
                 {" · "}
-                {onFileProvenance(held)}
-                {heldRow && heldRow.sources.length > 0
-                  ? `. Found by ${heldRow.sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ")}`
-                  : ""}
+                <span className="text-muted-foreground">Found by </span>
+                {heldRow.sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ")}
               </span>
             ) : null}
             {heldRow ? <Scored of={facts?.ids[heldRow.orcid]} /> : null}

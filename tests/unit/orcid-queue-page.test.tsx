@@ -1429,6 +1429,8 @@ describe("loaders", () => {
       firstQueuedAt: null,
       scoredAt: "2026-11-29T00:00:00.000Z",
     });
+    // The iD on file is not in the queue: its (never deleted) first-seen row is not read.
+    expect(asked.seen).toMatchObject({ where: { cwid: "c00001", orcid: { in: [ORCID] } } });
     // A superuser's card flags no competitor of the iD on file.
     expect(scored.onFileRow!.competitors.map((c) => [c.cwid, c.outOfScope])).toEqual([
       ["a00001", undefined],

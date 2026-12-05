@@ -545,7 +545,8 @@ With the flag off, every scholar gets `ScholarDetail`, and the card route loads 
 - **Field / keywords, Publishing years of a record, Degrees on a record**: not stored for any iD (see above).
 - **"N of the other M came out after it last changed"**: not computed anywhere.
 - **Click a row, or arrow keys, to change the compared candidate**: the Compare button does it. The Identity button and its key belong to the identity drawer, a later part.
-- **"retired: duplicate records of this scholar"** (the old bar's choice for the other iDs, `retireOthers`): not on the mockup's bar and not on this card. With the flag on, the other iDs can only be rejected as "Another iD confirmed". Open question for the owner.
+- **"retired: duplicate records of this scholar"** (the old bar's choice for the other iDs, `retireOthers`): not on the mockup's bar. Kept, so the write stays reachable from To review: a select beside "Reject the other N candidates" ("as not this person" / "as duplicate records of this scholar"), off when the box is unticked. Afterwards the card says "retired as a duplicate record" for those iDs. Open question for the owner: keep it on the bar, or move it.
+- **How the iD on file got there** (confirmed by whom and when, or self-claimed through ORCID sign-in): in the on-file column header, always in view above the replace, not inside "Where it came from". That fold keeps the sources the on-file iD was found by, and its last scored date; an iD on file has no "In the queue since".
 - **A competitor callout for the iD on file**: the callout is shown for the compared candidate only. The on-file meter still shows a competitor's cap.
 
 ### Left out (deliberate)

@@ -1231,8 +1231,12 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(heads()).toHaveLength(4);
     for (const row of within(compare).getAllByRole("row")) expect(row.children).toHaveLength(4);
     const onFile = screen.getByTestId("orcid-compare-onfile-head");
-    expect(onFile.textContent).toBe(
-      `On fileM Quill · ${FILED} ↗Not scored yet by the weekly evidence run`,
+    expect(onFile.textContent).toContain(
+      `On fileM Quill · ${FILED} ↗Not scored yet by the weekly evidence runConfirmed by a librarian (Lee Librarian lb0009) on Mar 2, 2026`,
+    );
+    // How the iD got on file is always in view, above the replace.
+    expect(screen.getByTestId("orcid-compare-onfile-how").querySelectorAll(".font-mono")).toHaveLength(
+      1,
     );
     expect(onFile.querySelector("a")!.getAttribute("href")).toBe(`https://orcid.org/${FILED}`);
     // Not scored: every on-file cell says so in place; nothing is invented.
@@ -1249,14 +1253,9 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(context.textContent).toBe(
       "Context3 fields, not scored. Open because a different iD is on file",
     );
-    // How the iD got on file is in Where it came from.
+    // Not scored: no stored sources, so Where it came from has no on-file line.
     fireEvent.click(screen.getByTestId("orcid-compare-origin"));
-    expect(screen.getByTestId("orcid-compare-origin-onfile").textContent).toContain(
-      `On file ${FILED} · Confirmed by a librarian (Lee Librarian lb0009) on Mar 2, 2026`,
-    );
-    expect(
-      screen.getByTestId("orcid-compare-origin-onfile").querySelectorAll(".font-mono"),
-    ).toHaveLength(2);
+    expect(screen.queryByTestId("orcid-compare-origin-onfile")).toBeNull();
     // The existing replace wording and write; a replace cannot be undone here.
     expect(screen.getByTestId("orcid-queue-confirm").textContent).toBe("Replace with this iDC");
     expect(screen.queryByTestId("orcid-queue-also-dismiss")).toBeNull();
@@ -1289,7 +1288,7 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     mount([HELD({ onFileRow: FILED_ROW })]);
     await ready();
     const onFile = screen.getByTestId("orcid-compare-onfile-head");
-    expect(onFile.textContent).toBe(`On fileM Quill · ${FILED} ↗Thin`);
+    expect(onFile.textContent).toContain(`On fileM Quill · ${FILED} ↗ThinConfirmed by a librarian (Lee Librarian lb0009) on Mar 2, 2026`);
     expect(cells("orcid-compare-row-name")[1]).toBe("M QuillSame surname, full given name");
     expect(cells("orcid-compare-row-institutions")[1]).toBe(
       "No matching institution on the record",
@@ -1339,6 +1338,50 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(screen.queryByTestId("orcid-compare-list-accepted-onfile")).toBeNull();
   });
 
+  it("a scored iD on file whose evidence stores no name: the name ORCID gave, in the header and the Name row", async () => {
+    mount([
+      HELD({
+        onFile: { ...ON_FILE, name: "Hal Held" },
+        onFileRow: { ...FILED_ROW, detail: null },
+      }),
+    ]);
+    await ready();
+    expect(screen.getByTestId("orcid-compare-onfile-head").textContent).toContain("Hal Held");
+    expect(cells("orcid-compare-row-name")[1]).toBe("Hal HeldSame surname, full given name");
+    // The on-file iD is not in the queue: scored date only, and where it was found.
+    fireEvent.click(screen.getByTestId("orcid-compare-origin"));
+    expect(screen.getByTestId("orcid-compare-origin-onfile").textContent).toMatch(
+      new RegExp(`^On file ${FILED} · Found by `),
+    );
+  });
+
+  it("the other candidates can be rejected as the scholar's duplicate records, as on today's card", async () => {
+    const { posts } = mount([TWO()]);
+    await ready();
+    const as = screen.getByTestId("orcid-queue-others-as") as HTMLSelectElement;
+    expect(as.value).toBe("not_me");
+    expect(screen.getByTestId("orcid-queue-also-dismiss").parentElement!.textContent).toBe(
+      "Reject the other candidateas not this personas duplicate records of this scholar",
+    );
+    fireEvent.change(as, { target: { value: "retire" } });
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({
+      cwid: "mq0001",
+      orcid: ORCID,
+      decision: "confirm",
+      dismissOthers: [OTHER],
+      retireOthers: true,
+    });
+    expect((await screen.findByTestId("orcid-queue-resolved")).textContent).toBe(
+      `Confirmed ${ORCID}. Reaches WCM Identity overnight. 1 other candidate retired as a duplicate record of this scholar.`,
+    );
+    expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Retired: duplicate record");
+    expect(screen.getByTestId("orcid-queue-status").textContent).toContain(
+      "The other iD is retired as duplicate records.",
+    );
+  });
+
   it("weaker candidates wait behind Show N weaker; with nothing Moderate or better, all are listed", async () => {
     const allWeak = CARD({ cwid: "wk0008", name: "Wes Weak", facts: facts(THIN, AWAY) }, WEAK);
     mount([FOUR(), allWeak]);
@@ -1356,7 +1399,7 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(more.getAttribute("aria-expanded")).toBe("false");
     // The folded ones are still among "the other 3".
     expect(screen.getByTestId("orcid-queue-also-dismiss").parentElement!.textContent).toBe(
-      "Reject the other 3 candidates",
+      "Reject the other 3 candidatesas not this personas duplicate records of this scholar",
     );
     fireEvent.click(more);
     expect(listed()).toEqual([ORCID, OTHER, THIN, AWAY]);
@@ -1522,7 +1565,7 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     );
     expect(screen.getByTestId("orcid-queue-target").textContent).toBe(ORCID);
     expect(screen.getByTestId("orcid-queue-also-dismiss").parentElement!.textContent).toBe(
-      "Reject the other 2 candidates",
+      "Reject the other 2 candidatesas not this personas duplicate records of this scholar",
     );
   });
 

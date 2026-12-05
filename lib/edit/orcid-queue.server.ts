@@ -1544,7 +1544,13 @@ export function evidenceQueueRow(a: {
 async function loadCompareFacts(
   client: CompareClient,
   cwid: string,
-  ids: Array<{ orcid: string; computedAt: Date | null; sharedPmids: string[] | null }>,
+  ids: Array<{
+    orcid: string;
+    computedAt: Date | null;
+    sharedPmids: string[] | null;
+    /** The iD on file: not in the queue, so it gets no queued date. */
+    onFile?: boolean;
+  }>,
 ): Promise<OrcidCompareFacts> {
   const pmids = [...new Set(ids.flatMap((i) => i.sharedPmids ?? []))];
   const [first, allEducation, external, years, seen, hides, confirmedRows] = await Promise.all([
@@ -1569,7 +1575,9 @@ async function loadCompareFacts(
       _max: { year: true },
     }),
     client.orcidPairSeen.findMany({
-      where: { cwid, orcid: { in: ids.map((i) => i.orcid) } },
+      // `orcid_pair_seen` rows are never deleted: an iD on file that was once a
+      // candidate still has one.
+      where: { cwid, orcid: { in: ids.filter((i) => !i.onFile).map((i) => i.orcid) } },
       select: { orcid: true, firstQueuedAt: true },
     }),
     // Only a "true" row hides, as on the profile.
@@ -1782,6 +1790,7 @@ export async function loadOrcidQueueCard(
           const stored = r.detail?.shared;
           return {
             orcid: r.orcid,
+            ...(r === onFileRow ? { onFile: true } : {}),
             computedAt:
               (r === onFileRow ? onFileEvidence : detailBy.get(r.orcid))?.computedAt ?? null,
             sharedPmids: stored && stored.length === r.shared ? stored.map((p) => p.pmid) : null,

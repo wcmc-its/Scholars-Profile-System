@@ -157,6 +157,8 @@ export function OrcidQueue({
   /** The scholar just decided: kept in the list until you move on. */
   const [sticky, setSticky] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  /** The dismissed pairs a confirm retired as the scholar's duplicate records. */
+  const [retiredPairs, setRetiredPairs] = useState<ReadonlySet<string>>(new Set());
   const [cards, setCards] = useState<Record<string, OrcidQueueCard | "error" | "gone">>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -314,6 +316,14 @@ export function OrcidQueue({
         return false;
       }
       const undone = decision === "dismiss" && row.autoConfirmed;
+      // How the others were ruled out, for the compare card's wording.
+      setRetiredPairs((s) => {
+        const next = new Set(s);
+        for (const x of others)
+          if (opts.retire) next.add(pairKey(x.cwid, x.orcid));
+          else next.delete(pairKey(x.cwid, x.orcid));
+        return next;
+      });
       setOutcomes((o) => ({
         ...o,
         [pairKey(row.cwid, row.orcid)]: undone
@@ -763,6 +773,7 @@ export function OrcidQueue({
               key={card.cwid}
               card={card}
               outcomes={outcomes}
+              retiredPairs={retiredPairs}
               canDecide={canDecide}
               busy={busy}
               pmBaseUrl={pmBaseUrl}
