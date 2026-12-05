@@ -673,7 +673,41 @@ export type OrcidQueueCard = {
   candidates: OrcidQueueRow[];
   /** v3 B1: iDs already ruled out for this scholar, newest first. */
   ruledOut: OrcidRuledOut[];
+  /** `ORCID_COMPARE_VIEW`, and only on a card `isOneCandidateCard` takes. */
+  facts?: OrcidCompareFacts;
 };
+
+/** `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the
+ *  compare card's "What we know" column. From Scholars' own tables. */
+export type OrcidCompareFacts = {
+  /** The year of the earliest appointment on the profile; null = none has a
+   *  start date. */
+  since: number | null;
+  /** Where they were before: degree institutions and external appointments,
+   *  distinct. The two Scholars tables the evidence run reads for a history
+   *  match; ReCiter Identity's institutions are not here. */
+  earlier: string[];
+  degrees: Array<{ degree: string; institution: string; year: number | null }>;
+  /** First and last year of the confirmed publications; null = none has one. */
+  pubYears: [number, number] | null;
+  /** ISO: when the pair entered the queue, and when it was last scored. */
+  firstQueuedAt: string | null;
+  scoredAt: string | null;
+};
+
+/** The compare card's case: exactly one candidate iD, still open, and no iD on
+ *  file. Every other scholar keeps today's card. Pure over the card as loaded:
+ *  a decision made on the page does not change it. */
+export function isOneCandidateCard(
+  card: Pick<OrcidQueueCard, "onFile"> & {
+    candidates: Array<Pick<OrcidQueueRow, "state" | "autoConfirmed">>;
+  },
+): boolean {
+  const [only, ...rest] = card.candidates;
+  return (
+    !!only && rest.length === 0 && only.state === "queue" && !only.autoConfirmed && !card.onFile
+  );
+}
 
 /** v3: one candidate in the scholar list, enough to score, sort and search. */
 export type OrcidQueueSummaryCandidate = {

@@ -11,13 +11,17 @@
  * page is read-only then, and the decide route refuses its writes. 404 when the
  * scholar has nothing in the queue (decided since the list loaded, or the ETL
  * dropped the pair). The cwid is not shape-checked: Cornell NetIDs come later.
+ *
+ * With `ORCID_COMPARE_VIEW` on, a card with one candidate iD and none on file
+ * also carries `facts`: the scholar's own profile data (first appointment year,
+ * degrees, earlier institutions, publishing years) for the compare card.
  */
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
-import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
+import { isOrcidCompareViewEnabled, isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
 import {
   loadOrcidQueueCard,
   orcidQueueScope,
@@ -51,7 +55,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
   if (cwid.length === 0 || cwid.length > 32) return new NextResponse(null, { status: 400 });
 
-  const card = await loadOrcidQueueCard(db.read, cwid, scope);
+  // `ORCID_COMPARE_VIEW`: the compare card's facts ride along, after the same
+  // scope check.
+  const card = isOrcidCompareViewEnabled()
+    ? await loadOrcidQueueCard(db.read, cwid, scope, { compare: true })
+    : await loadOrcidQueueCard(db.read, cwid, scope);
   if (!card) return new NextResponse(null, { status: 404 });
   return NextResponse.json(card, { headers: { "cache-control": "private, no-store" } });
 }

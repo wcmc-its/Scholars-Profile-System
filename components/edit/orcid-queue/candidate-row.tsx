@@ -56,7 +56,7 @@ export function foundBy(r: OrcidQueueRow): string {
   return sources[0] ? ORCID_SOURCE_LABEL[sources[0]] : "Unknown";
 }
 
-function nameVerdict(r: OrcidQueueRow): string {
+export function nameVerdict(r: OrcidQueueRow): string {
   const d = r.detail;
   if (r.nameAgrees)
     return `same ${d?.names.surnameRule ? ORCID_SURNAME_RULE_LABEL[d.names.surnameRule].replace(/^same /, "") : "surname"}, full given name`;
@@ -68,7 +68,7 @@ function nameVerdict(r: OrcidQueueRow): string {
       : "surname";
 }
 
-function orcidDisplayName(r: OrcidQueueRow): { main: string | null; aka: string[] } {
+export function orcidDisplayName(r: OrcidQueueRow): { main: string | null; aka: string[] } {
   const n = r.detail?.names.orcid;
   if (!n) return { main: null, aka: [] };
   const full = [n.given, n.family].filter(Boolean).join(" ") || null;
@@ -329,7 +329,7 @@ const RULES: Record<1 | 2 | 3, { title: string; text: string }> = {
   },
 };
 
-function CompetitorCallout({
+export function CompetitorCallout({
   card,
   row: r,
   onOpen,
@@ -513,13 +513,13 @@ export function groupInstitutions(pairs: OrcidInstitutionPair[]) {
   return groups;
 }
 
-const TITLE_VERDICT = {
+export const TITLE_VERDICT = {
   title_dept: "Title and department match",
   title: "Title matches",
   none: "No match",
 } as const;
 
-const titleLine = (t: { title: string | null; department: string | null }) =>
+export const titleLine = (t: { title: string | null; department: string | null }) =>
   [t.title, t.department].filter(Boolean).join(", ") || "None on file";
 
 function NameAndSignals({

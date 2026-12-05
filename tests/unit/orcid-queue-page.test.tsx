@@ -596,6 +596,23 @@ describe("scholar route", () => {
     for (const q of ["?cwid=zz0002", "?cwid=nobody", ""]) expect((await get(q)).status).toBe(403);
     expect(h.loadCard).not.toHaveBeenCalled();
   });
+
+  it("ORCID_COMPARE_VIEW: the card is asked for with the compare facts, under the same scope", async () => {
+    vi.stubEnv("ORCID_COMPARE_VIEW", "on");
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.resolveUnit.mockImplementation(async (_actor: string, cwid: string) =>
+      cwid === "jd0001" ? { kind: "department", code: "MED" } : null,
+    );
+    h.loadCard.mockResolvedValue(CARD());
+    expect((await get()).status).toBe(200);
+    expect(h.loadCard).toHaveBeenLastCalledWith(
+      {},
+      "jd0001",
+      { all: false, actor: "ua00001" },
+      { compare: true },
+    );
+    expect((await get("?cwid=zz0002")).status).toBe(403);
+  });
 });
 
 describe("loaders", () => {
@@ -1180,6 +1197,70 @@ describe("loaders", () => {
         at: "2026-10-03T00:00:00.000Z",
       },
     ]);
+  });
+
+  it("ORCID_COMPARE_VIEW: a one-candidate card carries what Scholars holds about the scholar; no other card does", async () => {
+    const { loadOrcidQueueCard } = await actual();
+    const asked: Record<string, unknown> = {};
+    const withFacts = () =>
+      ({
+        ...(client() as object),
+        appointment: {
+          findFirst: vi.fn(async (a: unknown) => {
+            asked.appointment = a;
+            return { startDate: new Date("2019-07-01T00:00:00Z") };
+          }),
+        },
+        education: {
+          findMany: vi.fn(async () => [
+            { degree: "MD", institution: "Example State University", year: 2008 },
+            { degree: "PhD", institution: "Example Medical College", year: 2012 },
+          ]),
+        },
+        profileAppointment: {
+          findMany: vi.fn(async (a: unknown) => {
+            asked.external = a;
+            return [{ organization: "Example State University" }, { organization: "Example Clinic" }];
+          }),
+        },
+        publication: {
+          aggregate: vi.fn(async (a: unknown) => {
+            asked.years = a;
+            return { _min: { year: 2009 }, _max: { year: 2026 } };
+          }),
+        },
+        orcidPairSeen: {
+          findUnique: vi.fn(async () => ({ firstQueuedAt: new Date("2026-09-01T00:00:00Z") })),
+        },
+      }) as never;
+    // d00001: one open candidate, nothing on file.
+    const card = (await loadOrcidQueueCard(withFacts(), "d00001", undefined, { compare: true }))!;
+    expect(card.candidates).toHaveLength(1);
+    expect(card.facts).toEqual({
+      since: 2019,
+      earlier: ["Example State University", "Example Medical College", "Example Clinic"],
+      degrees: [
+        { degree: "MD", institution: "Example State University", year: 2008 },
+        { degree: "PhD", institution: "Example Medical College", year: 2012 },
+      ],
+      pubYears: [2009, 2026],
+      firstQueuedAt: "2026-09-01T00:00:00.000Z",
+      scoredAt: null,
+    });
+    // About this scholar only, and only what their profile shows.
+    expect(asked.appointment).toMatchObject({ where: { cwid: "d00001", showOnProfile: true } });
+    expect(asked.external).toMatchObject({
+      where: { cwid: "d00001", category: "EXTERNAL", showOnProfile: true },
+    });
+    expect(asked.years).toMatchObject({
+      where: { authors: { some: { cwid: "d00001", isConfirmed: true } } },
+    });
+    // Two candidates (a00001), an iD on file (c00001), or the flag off: no facts, no read.
+    expect((await loadOrcidQueueCard(withFacts(), "a00001", undefined, { compare: true }))!.facts)
+      .toBeUndefined();
+    expect((await loadOrcidQueueCard(withFacts(), "c00001", undefined, { compare: true }))!.facts)
+      .toBeUndefined();
+    expect((await loadOrcidQueueCard(client(), "d00001"))!.facts).toBeUndefined();
   });
 
   it("the card is null for a scholar with nothing in the queue and no decision", async () => {

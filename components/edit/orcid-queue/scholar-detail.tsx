@@ -64,6 +64,43 @@ function onFileProvenance(f: OrcidOnFile): React.ReactNode {
   );
 }
 
+/** The iDs already ruled out for the scholar: which, why, who and when. */
+export function RuledOut({ card, className }: { card: OrcidQueueCard; className?: string }) {
+  return card.ruledOut.length > 0 ? (
+    <div
+      className={cn("text-muted-foreground flex flex-col gap-0.5 text-[12.5px]", className)}
+      data-testid="orcid-queue-ruled-out"
+    >
+      <span className={EYEBROW}>Ruled out</span>
+      {card.ruledOut.map((d) => (
+        <span key={d.orcid}>
+          <span className={MONO}>{d.orcid}</span> ·{" "}
+          {d.reason ? ORCID_DISMISS_REASON_LABEL[d.reason] : "Ruled out"}
+          {d.keptOrcid ? (
+            <>
+              {" "}
+              (<span className={MONO}>{d.keptOrcid}</span>)
+            </>
+          ) : null}
+          {d.otherCwid ? (
+            <>
+              {" "}
+              ({d.otherName} <span className={MONO}>{d.otherCwid}</span>)
+            </>
+          ) : null}
+          {d.by ? (
+            <>
+              {" "}
+              by {d.byName} <span className={MONO}>{d.by}</span>
+            </>
+          ) : null}{" "}
+          on {dateTime(d.at)}
+        </span>
+      ))}
+    </div>
+  ) : null;
+}
+
 export function ScholarDetail({
   card,
   outcomes,
@@ -186,39 +223,7 @@ export function ScholarDetail({
           </span>
         </div>
       ) : null}
-      {card.ruledOut.length > 0 ? (
-        <div
-          className="text-muted-foreground mt-2 flex flex-col gap-0.5 text-[12.5px]"
-          data-testid="orcid-queue-ruled-out"
-        >
-          <span className={EYEBROW}>Ruled out</span>
-          {card.ruledOut.map((d) => (
-            <span key={d.orcid}>
-              <span className={MONO}>{d.orcid}</span> ·{" "}
-              {d.reason ? ORCID_DISMISS_REASON_LABEL[d.reason] : "Ruled out"}
-              {d.keptOrcid ? (
-                <>
-                  {" "}
-                  (<span className={MONO}>{d.keptOrcid}</span>)
-                </>
-              ) : null}
-              {d.otherCwid ? (
-                <>
-                  {" "}
-                  ({d.otherName} <span className={MONO}>{d.otherCwid}</span>)
-                </>
-              ) : null}
-              {d.by ? (
-                <>
-                  {" "}
-                  by {d.byName} <span className={MONO}>{d.by}</span>
-                </>
-              ) : null}{" "}
-              on {dateTime(d.at)}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <RuledOut card={card} className="mt-2" />
     </div>
   );
   // v3 B2: a decided scholar with nothing left open: who they are, what is on

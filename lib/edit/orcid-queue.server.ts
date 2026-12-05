@@ -57,6 +57,8 @@ import {
   type OrcidBulkRule,
   type OrcidBylineContests,
   type OrcidBylineDetail,
+  isOneCandidateCard,
+  type OrcidCompareFacts,
   type OrcidEvidenceDetail,
   type OrcidTitleDetail,
   type OrcidOnFile,
@@ -85,6 +87,11 @@ type Client = Pick<
   | "divisionMembership"
   | "centerMembership"
   | "unitAdmin"
+>;
+/** The tables behind the compare card's facts (`loadCompareFacts`). */
+type CompareClient = Pick<
+  PrismaClient,
+  "appointment" | "education" | "profileAppointment" | "publication" | "orcidPairSeen"
 >;
 type Tx = Prisma.TransactionClient;
 type ReadClient = Client | Tx;
@@ -1514,6 +1521,55 @@ export function evidenceQueueRow(a: {
 }
 
 /**
+ * `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the compare
+ * card's "What we know" column. Scholars' own tables only, about this scholar
+ * only, and only what their profile already shows (hidden appointments are
+ * left out). The caller has already checked the scope.
+ */
+async function loadCompareFacts(
+  client: CompareClient,
+  cwid: string,
+  orcid: string,
+  computedAt: Date | null,
+): Promise<OrcidCompareFacts> {
+  const [first, education, external, years, seen] = await Promise.all([
+    client.appointment.findFirst({
+      where: { cwid, showOnProfile: true, startDate: { not: null } },
+      orderBy: { startDate: "asc" },
+      select: { startDate: true },
+    }),
+    client.education.findMany({
+      where: { cwid },
+      orderBy: [{ year: "asc" }, { degree: "asc" }],
+      select: { degree: true, institution: true, year: true },
+    }),
+    client.profileAppointment.findMany({
+      where: { cwid, category: "EXTERNAL", showOnProfile: true },
+      orderBy: { sortOrder: "asc" },
+      select: { organization: true },
+    }),
+    client.publication.aggregate({
+      where: { authors: { some: { cwid, isConfirmed: true } } },
+      _min: { year: true },
+      _max: { year: true },
+    }),
+    client.orcidPairSeen.findUnique({ where: { cwid_orcid: { cwid, orcid } } }),
+  ]);
+  const min = years._min.year;
+  const max = years._max.year;
+  return {
+    since: first?.startDate?.getUTCFullYear() ?? null,
+    earlier: [
+      ...new Set([...education.map((e) => e.institution), ...external.map((a) => a.organization)]),
+    ],
+    degrees: education,
+    pubYears: min !== null && max !== null ? [min, max] : null,
+    firstQueuedAt: seen?.firstQueuedAt.toISOString() ?? null,
+    scoredAt: computedAt?.toISOString() ?? null,
+  };
+}
+
+/**
  * v3: one scholar's card (every candidate iD, best first, with the ETL's
  * evidence, the iD on file and where it came from, and their publication
  * count), or null when the scholar has no open pair and no email-confirmed iD,
@@ -1523,9 +1579,12 @@ export function evidenceQueueRow(a: {
  * can be decided for them.
  */
 export async function loadOrcidQueueCard(
-  client: Client,
+  client: Client & CompareClient,
   cwid: string,
   scope: OrcidQueueScope = ORCID_QUEUE_ALL,
+  /** `compare` (`ORCID_COMPARE_VIEW`): also load `facts` for a card the compare
+   *  view takes (`isOneCandidateCard`). */
+  opts: { compare?: boolean } = {},
 ): Promise<OrcidQueueCard | null> {
   if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
   const [st, autoConfirmed] = await Promise.all([
@@ -1614,7 +1673,14 @@ export async function loadOrcidQueueCard(
     }),
   );
 
+  const evidence = candidates[0] ? detailBy.get(candidates[0].orcid) : undefined;
+  const facts =
+    opts.compare && isOneCandidateCard({ candidates, onFile })
+      ? await loadCompareFacts(client, cwid, candidates[0]!.orcid, evidence?.computedAt ?? null)
+      : undefined;
+
   return {
+    ...(facts ? { facts } : {}),
     cwid,
     slug: me?.slug ?? null,
     name: publishedName(me ?? undefined, cwid),
