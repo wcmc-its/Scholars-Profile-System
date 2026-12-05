@@ -26,6 +26,7 @@ const {
   mockBriefFindUnique,
   mockBriefUpdate,
   mockBriefUpsert,
+  mockLoadFacts,
 } = vi.hoisted(() => ({
   mockReadEditRequest: vi.fn(),
   mockGetSession: vi.fn(),
@@ -39,17 +40,20 @@ const {
   mockBriefFindUnique: vi.fn(),
   mockBriefUpdate: vi.fn(),
   mockBriefUpsert: vi.fn(),
+  mockLoadFacts: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => {
   const write = {
+    // The submission (so the brief style) is read on the writer, where a purpose switch lands.
+    sponsorMatchSubmission: { findUnique: mockSubFindUnique },
     matchaBrief: { update: mockBriefUpdate, upsert: mockBriefUpsert, findUnique: mockBriefFindUnique },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(write),
   };
   return {
     db: {
       read: {
-        sponsorMatchSubmission: { findUnique: mockSubFindUnique, findMany: mockSubFindMany },
+        sponsorMatchSubmission: { findMany: mockSubFindMany },
         matchaBrief: { findMany: mockBriefFindMany },
       },
       write,
@@ -68,6 +72,8 @@ vi.mock("@/lib/api/matcha-brief", async (importOriginal) => ({
   generateBrief: mockGenerateBrief,
   loadBriefRecords: mockLoadRecords,
 }));
+
+vi.mock("@/lib/api/matcha-person-facts", () => ({ loadMatchaPersonFacts: mockLoadFacts }));
 
 import { GET, PATCH, POST } from "@/app/api/edit/matcha/brief/route";
 import { Prisma } from "@/lib/generated/prisma/client";
@@ -352,7 +358,7 @@ describe("External Affairs Communications and brief style", () => {
     });
     mockGetSession.mockResolvedValue(devSession);
     mockBriefFindMany.mockResolvedValue([]);
-    await get();
+    expect((await (await get()).json()).style).toBe("industry");
     expect(mockBriefFindMany.mock.calls[0][0].where).toEqual({ descriptionHash: "h1", style: "industry" });
 
     await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
@@ -363,6 +369,33 @@ describe("External Affairs Communications and brief style", () => {
     await PATCH(req(devSession, { submissionId: "s1", cwid: "a", note: "n" }));
     expect(mockBriefFindUnique.mock.calls[0][0].where).toEqual({
       descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "a", style: "industry" },
+    });
+    // The industry style never reads the donor's facts.
+    expect(mockLoadFacts).not.toHaveBeenCalled();
+  });
+
+  it("drafts a Donor interest brief in the donor style, with the person's facts", async () => {
+    const facts = {
+      leadershipTitles: ["Chief, Example Division"],
+      namedProfessorship: null,
+      honors: [],
+      seesPatients: true,
+    };
+    mockLoadFacts.mockResolvedValue(new Map([["a", facts]]));
+    mockSubFindUnique.mockResolvedValue({
+      descriptionHash: "h1",
+      title: "t",
+      titleOverride: null,
+      purpose: "donor",
+    });
+    await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a"]);
+    expect(mockGenerateBrief.mock.calls[0][0]).toMatchObject({
+      style: "donor",
+      personFacts: facts,
+    });
+    expect(mockBriefUpsert.mock.calls[0][0].where).toEqual({
+      descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "a", style: "donor" },
     });
   });
 });

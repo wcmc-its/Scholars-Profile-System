@@ -21,6 +21,7 @@ import {
 } from "@/components/edit/matcha-panel";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import { NO_LAB_ANGLE, type BriefRecords, type BriefWire } from "@/lib/edit/matcha-brief-types";
+import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 
 const CONCEPTS: MatchaConcept[] = [
   {
@@ -123,23 +124,33 @@ function stub(opts: {
   patch?: Record<string, unknown>;
   /** Records the GET returns for every saved brief (default: empty). */
   records?: BriefRecords;
+  /** The saved briefs by the search's purpose as last PATCHed (default: `saved`). */
+  savedFor?: (purpose: string | null) => BriefWire[];
+  /** The per-person facts route's answer. */
+  facts?: Record<string, MatchaPersonFacts>;
+  /** The style the brief GET names, by the search's purpose as last PATCHed (default: none). */
+  styleFor?: (purpose: string | null) => string;
 }) {
   const calls: Call[] = [];
+  let purposeNow: string | null = null;
   const held: (() => void)[] = [];
   const fetchMock = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
     calls.push({ url, method, body: init?.body ? JSON.parse(init.body) : null });
+    if (url === "/api/edit/matcha/facts") {
+      return { ok: true, json: async () => ({ ok: true, facts: opts.facts ?? {} }) };
+    }
     if (url.startsWith("/api/edit/matcha/brief")) {
       if (method === "GET") {
+        const saved = opts.savedFor?.(purposeNow) ?? opts.saved ?? [];
         return {
           ok: true,
           json: async () => ({
             ok: true,
-            briefs: opts.saved ?? [],
-            records: Object.fromEntries(
-              (opts.saved ?? []).map((b) => [b.cwid, opts.records ?? EMPTY_RECORDS]),
-            ),
+            briefs: saved,
+            records: Object.fromEntries(saved.map((b) => [b.cwid, opts.records ?? EMPTY_RECORDS])),
             canEdit: opts.canEdit ?? true,
+            ...(opts.styleFor ? { style: opts.styleFor(purposeNow) } : {}),
           }),
         };
       }
@@ -170,6 +181,8 @@ function stub(opts: {
       return { ok: true, json: async () => ({ ok: true, submissions: [], scope: "own" }) };
     }
     if (method === "PATCH") {
+      const purpose = (JSON.parse(init!.body!) as { purpose?: string }).purpose;
+      if (purpose) purposeNow = purpose;
       return { ok: true, json: async () => ({ ok: true, ...(opts.patch ?? {}) }) };
     }
     return {
@@ -902,6 +915,157 @@ describe("purpose picker", () => {
     expect(find.disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(box.value).toBe("");
+  });
+});
+
+describe("Donor interest", () => {
+  const ALL = {
+    available: ["general", "industry", "donor"] as ("general" | "industry" | "donor")[],
+    opensOn: "industry" as const,
+    canDownload: true,
+    canEmail: true,
+    canReport: true,
+    canDraft: true,
+  };
+  const FACTS: Record<string, MatchaPersonFacts> = {
+    p1: {
+      leadershipTitles: ["Chief, Example Division"],
+      namedProfessorship: null,
+      honors: [{ name: "Fellow", organization: "Example Society", year: 2025 }],
+      seesPatients: false,
+    },
+    p2: { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: true },
+    p3: {
+      leadershipTitles: [],
+      namedProfessorship: "Jane Roe Professor of Example",
+      honors: [],
+      seesPatients: true,
+    },
+  };
+  const donorBrief = (cwid: string) =>
+    brief(cwid, {
+      generated: { why: `Plain summary for ${cwid}.`, topics: [], removedCount: 0 },
+    });
+  const rowNames = () =>
+    [...document.querySelectorAll('[data-slot="matcha-compact-row"]')].map((r) =>
+      r.querySelector("[title]")!.getAttribute("title"),
+    );
+
+  async function searchAndSwitch(over: Partial<Parameters<typeof stub>[0]> = {}) {
+    const stubbed = stub({
+      candidates: pool(3),
+      facts: FACTS,
+      savedFor: (p) => (p === "donor" ? [donorBrief("p2")] : [brief("p1")]),
+      ...over,
+    });
+    render(<MatchaPanel matchaBrief purposes={ALL} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: "donor" } });
+    return stubbed;
+  }
+
+  it("reloads the briefs in the donor style once the switch is saved", async () => {
+    const { calls } = await searchAndSwitch();
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.startsWith("/api/edit/matcha/brief?") && c.method === "GET"),
+      ).toHaveLength(2),
+    );
+    const patchAt = calls.findIndex((c) => c.method === "PATCH");
+    const getAt = calls.findLastIndex((c) => c.url.startsWith("/api/edit/matcha/brief?"));
+    expect(getAt).toBeGreaterThan(patchAt);
+    // The industry write-up is gone from the list; the donor one shows, under its own heading.
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe(
+        "Briefs: 1 of 10",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    await screen.findByText("Plain summary for p2.");
+    screen.getAllByText("What they do, in plain language");
+  });
+
+  it("shows nothing when the brief GET still answers in the old style", async () => {
+    // A lagging server: the switch is saved, but the GET still reads the industry purpose.
+    const { calls } = await searchAndSwitch({
+      savedFor: () => [brief("p1")],
+      styleFor: () => "industry",
+    });
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.startsWith("/api/edit/matcha/brief?") && c.method === "GET"),
+      ).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe(
+        "Briefs: none drafted",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    expect(screen.queryByText("Generated why for p1. Second sentence.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Draft briefs/ })).toBeNull();
+  });
+
+  it("loads the facts live, flags rows with them, and filters without re-ranking", async () => {
+    const { calls } = await searchAndSwitch();
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === "/api/edit/matcha/facts")?.body).toEqual({
+        cwids: ["p1", "p2", "p3"],
+      }),
+    );
+    await screen.findByText("Chief, Example Division");
+    screen.getByText("Fellow, Example Society, 2025");
+    screen.getByText("Named professorship");
+    expect(rowNames()).toEqual(["Person 01", "Person 02", "Person 03"]);
+
+    const group = document.querySelector<HTMLElement>('[data-slot="matcha-purpose-filters"]')!;
+    const leader = within(group).getByRole("checkbox", { name: /Has a leadership role/ });
+    const patients = within(group).getByRole("checkbox", { name: /Sees patients/ });
+    expect((leader as HTMLInputElement).checked).toBe(false);
+    expect((patients as HTMLInputElement).checked).toBe(false);
+    expect(group.textContent).toContain("Has a leadership role2");
+
+    fireEvent.click(leader);
+    expect(rowNames()).toEqual(["Person 01", "Person 03"]);
+    fireEvent.click(patients);
+    expect(rowNames()).toEqual(["Person 03"]);
+    // A chip names each filter, and Clear drops them.
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(rowNames()).toEqual(["Person 01", "Person 02", "Person 03"]);
+
+    // The detail panel shows the facts as facts.
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const facts = document.querySelector<HTMLElement>('[data-slot="matcha-detail-person-facts"]')!;
+    expect(facts.textContent).toContain("Chief, Example Division");
+    expect(facts.textContent).toContain("Honors · 1");
+  });
+
+  it("offers briefing pages and the copy list, never the sheet or email", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await searchAndSwitch();
+    await screen.findByText("Chief, Example Division");
+    fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
+    const menu = document.querySelector<HTMLElement>('[data-slot="matcha-export-menu"]')!;
+    expect(menu.textContent).not.toMatch(/xlsx|Compact sheet/);
+    fireEvent.click(within(menu).getByRole("button", { name: "Copy list: all 3 shown" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0][0]).toBe(
+      [
+        "Person 01\nProfessor · Medicine",
+        "Person 02\nProfessor · Medicine\nPlain summary for p2.",
+        "Person 03\nProfessor · Surgery",
+      ].join("\n\n"),
+    );
+    screen.getByText("Copied 3 people to the clipboard.");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Person 01" }));
+    const bar = document.querySelector<HTMLElement>('[data-slot="matcha-shortlist"]')!;
+    within(bar).getByRole("button", { name: "Briefing pages" });
+    within(bar).getByRole("button", { name: "Copy list" });
+    expect(within(bar).queryByRole("button", { name: /Email|Export/ })).toBeNull();
   });
 });
 

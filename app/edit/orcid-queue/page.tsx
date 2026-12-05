@@ -36,7 +36,7 @@
  *
  * With `ORCID_NOT_IN_SCHOLARS_VIEW` on an unscoped viewer (never a unit
  * administrator) is also offered the read-only "Not in Scholars" mode: only its
- * row count is read here; the rows load from
+ * people count is read here; the rows load from
  * `GET /api/edit/orcid-queue/not-in-scholars` when the mode is opened.
  *
  * With `ORCID_IDS_TABS` on the page is titled "ORCID iDs" and the client groups
@@ -139,9 +139,12 @@ export default async function OrcidQueuePage({
       );
       return null;
     }),
-    // Not in Scholars' row count. Unscoped viewers only: these people are in no unit.
+    // Not in Scholars' people count (a person may have several iDs), the view's
+    // "of M". Unscoped viewers only: these people are in no unit.
     isOrcidNotInScholarsViewEnabled() && scope.all
-      ? db.read.personOrcidCandidate.count()
+      ? db.read.personOrcidCandidate
+          .findMany({ distinct: ["cwid"], select: { cwid: true } })
+          .then((r) => r.length)
       : Promise.resolve(null),
   ]);
   // A unit administrator filters by their own units only.

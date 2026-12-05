@@ -40,7 +40,9 @@ import {
   type Coverage,
   type ReportTheme,
 } from "@/lib/edit/matcha-report-coverage";
-import { briefStyle } from "@/lib/edit/matcha-purposes";
+import { MATCHA_PURPOSES, briefStyle, toMatchaPurpose } from "@/lib/edit/matcha-purposes";
+import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
 import { headshotUrl } from "@/lib/headshot";
 import { profilePath } from "@/lib/profile-url";
 import { siteBaseUrl } from "@/lib/site-url";
@@ -87,6 +89,9 @@ export type ReportPi = {
   trialCount: number;
   fit: MatchaFitTier;
   keyPapers: ReportPaper[];
+  /** Briefing layout only (`loadMatchaPersonFacts`): leadership, honors, sees patients. Null under
+   *  the scouting layout, and for a person with no Scholar row. */
+  facts: MatchaPersonFacts | null;
   /** Edited text when present, else generated. Null = no brief drafted for this PI. */
   brief: {
     why: string;
@@ -103,6 +108,9 @@ export type ReportPi = {
 };
 
 export type MatchaReport = {
+  /** The search's purpose decides it: the industry scouting report, or one briefing page per
+   *  person (Donor interest). */
+  layout: "scouting" | "briefing";
   title: string;
   generatedAt: Date;
   officer: { name: string; email: string | null; dept: string | null };
@@ -286,7 +294,8 @@ export async function loadMatchaReport(
   const cwids = requested.filter((c) => byCwid.has(c)).slice(0, MATCHA_REPORT_CAP);
   const topScore = stored.candidates.reduce((m, c) => Math.max(m, c.fusedScore), 0);
 
-  const [briefRows, records, scholars, officer, themes] = await Promise.all([
+  const layout = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)].report;
+  const [briefRows, records, scholars, officer, themes, personFacts] = await Promise.all([
     cwids.length
       ? db.read.matchaBrief.findMany({
           where: {
@@ -317,6 +326,7 @@ export async function loadMatchaReport(
     loadOfficerContact(session.cwid),
     // Never throws: null hides the coverage section for this view.
     cwids.length ? loadReportThemes(sub.descriptionHash, stored.concepts ?? []) : Promise.resolve(null),
+    layout === "briefing" ? loadMatchaPersonFacts(cwids) : Promise.resolve(null),
   ]);
   const briefBy = new Map(briefRows.map((b) => [b.cwid, b]));
   const scholarBy = new Map(scholars.map((s) => [s.cwid, s]));
@@ -376,6 +386,7 @@ export async function loadMatchaReport(
       trialCount: rec.trialCount,
       fit: candidateFitTier(c, topScore),
       keyPapers: papersFrom(brief?.topics ?? [], c),
+      facts: personFacts?.get(cwid) ?? null,
       brief,
     };
   });
@@ -415,6 +426,7 @@ export async function loadMatchaReport(
     : null;
 
   return {
+    layout,
     title: sub.titleOverride ?? sub.title ?? "Untitled search",
     generatedAt: new Date(),
     officer,

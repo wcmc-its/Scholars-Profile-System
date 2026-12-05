@@ -33,6 +33,7 @@ import {
   type MatchaCandidate,
   type MatchaConcept,
 } from "@/lib/api/matcha-contract";
+import { honorFlag, leadershipFlag, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 
 export const WEAK_MATCH_LABEL = "Weak concept match";
 const WEAK_MATCH_TIP =
@@ -144,6 +145,7 @@ function Row({
   ticked,
   onTick,
   briefed,
+  facts,
   open,
   panelOpen,
   onOpen,
@@ -160,6 +162,8 @@ function Row({
   ticked: boolean;
   onTick: () => void;
   briefed: boolean;
+  /** The purpose's per-person facts for this person, shown as flags; absent shows none. */
+  facts?: MatchaPersonFacts;
   /** This person is the one in the detail panel. */
   open: boolean;
   /** The detail panel is open beside the list, so the row has no room for a title. */
@@ -180,6 +184,10 @@ function Row({
   const rest = marks.slice(cols);
   const restHit = rest.filter((r) => r.mark !== "none").length;
   const covered = marks.filter((m) => m.mark !== "none").length;
+  // Facts, not a ranking: the first leadership title and the newest honor, each cut to fit.
+  const flags = facts
+    ? [leadershipFlag(facts), honorFlag(facts)].filter((f): f is string => f != null)
+    : [];
   return (
     <li
       data-slot="matcha-compact-row"
@@ -228,6 +236,16 @@ function Row({
                 className="size-[13px] shrink-0 text-[var(--apollo-slate)]"
               />
             ) : null}
+            {flags.map((f) => (
+              <span
+                key={f}
+                title={f}
+                data-slot="matcha-row-flag"
+                className="border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate max-w-[14rem] min-w-0 shrink truncate rounded-full border px-2 py-px text-[11px]"
+              >
+                {f}
+              </span>
+            ))}
           </span>
           <span className="flex min-w-0 items-center gap-1.5">
             {type && c.measures && showsResearcherType(purposeCfg, type) ? (
@@ -314,6 +332,7 @@ export function ResultsList({
   ticked,
   onTick,
   briefed,
+  facts = null,
   detailCwid,
   onOpen,
   emerging,
@@ -337,6 +356,8 @@ export function ResultsList({
   onTick: (cwid: string) => void;
   /** The people with a drafted brief; null when briefs are off. */
   briefed: ReadonlySet<string> | null;
+  /** The purpose's per-person facts, shown as flags on each row; null shows none. */
+  facts?: ReadonlyMap<string, MatchaPersonFacts> | null;
   detailCwid: string | null;
   onOpen: (cwid: string) => void;
   emerging: { count: number; body: React.ReactNode } | null;
@@ -378,6 +399,7 @@ export function ResultsList({
       ticked={ticked.has(r.c.cwid)}
       onTick={() => onTick(r.c.cwid)}
       briefed={briefed?.has(r.c.cwid) ?? false}
+      {...(facts?.has(r.c.cwid) ? { facts: facts.get(r.c.cwid) } : {})}
       open={detailCwid === r.c.cwid}
       panelOpen={detailCwid != null}
       onOpen={() => onOpen(r.c.cwid)}

@@ -269,6 +269,9 @@ export function ResultsRail({
   ctlHolderCount,
   ctlOnly,
   onToggleCtl,
+  factFacet = [],
+  factSel = new Set(),
+  onToggleFact = () => {},
   askSegments,
 }: {
   /** Every searched concept, in the server's order (most central first). */
@@ -312,6 +315,10 @@ export function ResultsRail({
   ctlHolderCount: number;
   ctlOnly: boolean;
   onToggleCtl: () => void;
+  /** "For this purpose": the purpose's facts filters by label, with counts. Empty: no group. */
+  factFacet?: FacetOptions;
+  factSel?: ReadonlySet<string>;
+  onToggleFact?: (label: string) => void;
 }) {
   const [otherTypes, setOtherTypes] = useState(false);
   // Server order, never re-sorted on drag, so a slider cannot move while it is being dragged.
@@ -503,6 +510,16 @@ export function ResultsRail({
               counts={researchCounts}
               selected={researchSel}
               onToggle={onToggleResearch}
+            />
+          </div>
+        ) : null}
+        {factFacet.length > 0 ? (
+          <div data-slot="matcha-purpose-filters" className="-mt-1">
+            <FacetGroup
+              label="For this purpose"
+              options={factFacet}
+              selected={factSel}
+              onToggle={onToggleFact}
             />
           </div>
         ) : null}
