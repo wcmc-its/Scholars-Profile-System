@@ -420,3 +420,21 @@ A fourth mode in the queue, "Not in Scholars", lists every `person_orcid_candida
 - The Program and Decision filters, the text filter, and the "fit more than one person" line (those records are counted in the ETL log and not stored).
 - A postnominal on an alum's name, a gendered "alumna / alumnus", and the "short form" tag: none of the three is held. `given_agrees` is `full` or `initial` only.
 - Unit scoping. A unit administrator's view of their own alumni is not designed.
+
+## Three tabs: To review, On file, Not in Scholars (2026-12-04)
+
+The four peer modes of the Review mode toggle are regrouped into three tabs. Layout only: no view, route, query or permission changes.
+
+- **Flag**: `ORCID_IDS_TABS`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod; `isOrcidIdsTabsEnabled()` in `lib/edit/orcid-queue.ts`). Off, the page is as before: the title "ORCID queue" and the four-way toggle.
+- **Title**: "ORCID iDs", on the page and in the browser tab. The URL stays `/edit/orcid-queue`, and the Console's own link to the page keeps its label.
+- **To review**: One at a time and Bulk review, as a two-way toggle inside the tab. Coming back to the tab reopens the one last used. Its count is the scholars with an iD still undecided, from the summaries the page already loads, so it follows the URL's person type, unit and source filter and drops as scholars are decided.
+- **On file**: the Confirmed view. The tab is offered only with `ORCID_CONFIRMED_VIEW`. Its second list reads "All on file"; nothing else in the view is renamed. The view still loads its list only when opened, so the tab shows "N to recheck" only after that. No count query was added to the page for it. The tab carries no total of iDs on file, unlike the mockup: the tab opens Worth rechecking, so a total there would not open the list it counts. The total is on "All on file" inside the view, which does.
+- **Not in Scholars**: unchanged, with the row count the page already reads. Offered only with `ORCID_NOT_IN_SCHOLARS_VIEW` and only to an unscoped viewer.
+- **A unit administrator** keeps what they had: To review (one at a time, no toggle) and On file where its flag is on. With neither other view offered there is one view and no tab row.
+
+### Left out (deliberate)
+
+- The "Look up anyone, or paste an ORCID iD" box, the compare view, the identity drawer, the new filter row and the renamed evidence scale in the mockups.
+- "How this works" stays the link under the title, not at the end of the tab row.
+- The review toggle sits on its own line above the filter bar, not inside it.
+- Arrow-key movement between tabs: the toggle the tabs replace had none.

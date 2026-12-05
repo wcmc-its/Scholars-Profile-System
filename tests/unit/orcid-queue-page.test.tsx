@@ -21,7 +21,7 @@
  * Fixture people and iDs are invented.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -86,7 +86,7 @@ vi.mock("@/lib/edit/slug-request", () => ({
   countPendingSlugRequests: vi.fn(),
 }));
 
-import OrcidQueuePage from "@/app/edit/orcid-queue/page";
+import OrcidQueuePage, { generateMetadata } from "@/app/edit/orcid-queue/page";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
 import { GET as scholarRoute } from "@/app/api/edit/orcid-queue/scholar/route";
 import { TAB_PREDICATES } from "@/lib/edit/console-tabs.server";
@@ -292,7 +292,12 @@ type FetchCall = [string, RequestInit | undefined];
 /** Renders the queue over `cards`: GET serves the card, POST succeeds. */
 function mount(
   cards: OrcidQueueCard[],
-  opts: { readOnly?: boolean; pmBaseUrl?: string | null; summaries?: OrcidQueueSummary[] } = {},
+  opts: {
+    readOnly?: boolean;
+    pmBaseUrl?: string | null;
+    summaries?: OrcidQueueSummary[];
+    tabs?: boolean;
+  } = {},
 ) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -309,6 +314,8 @@ function mount(
       basePath="/edit/orcid-queue"
       readOnly={opts.readOnly ?? false}
       pmBaseUrl={opts.pmBaseUrl ?? null}
+      tabs={opts.tabs ?? false}
+      confirmedView={opts.tabs ?? false}
     />,
   );
   const posts = () =>
@@ -445,6 +452,41 @@ describe("page gate", () => {
     expect(
       screen.getByText(/ORCID iD recommendations for the people in your units/),
     ).toBeTruthy();
+  });
+
+  it("ORCID_IDS_TABS: the page is titled ORCID iDs and the client is told to draw tabs; off, neither", async () => {
+    const page = async () => {
+      h.shell.mockClear();
+      render(await OrcidQueuePage({}));
+      const queue = h.shell.mock.calls[0]![0].children as React.ReactElement<{
+        header: React.ReactNode;
+        tabs: boolean;
+      }>;
+      const { container, unmount } = render(<>{queue.props.header}</>);
+      const title = container.querySelector("h1")!.textContent;
+      unmount();
+      return [title, queue.props.tabs];
+    };
+    h.session.mockResolvedValue(SUPER);
+    expect(await page()).toEqual(["ORCID queue", false]);
+    expect(generateMetadata().title).toBe("ORCID queue — Scholars Console");
+    // Exactly "on".
+    vi.stubEnv("ORCID_IDS_TABS", "true");
+    expect(await page()).toEqual(["ORCID queue", false]);
+    vi.stubEnv("ORCID_IDS_TABS", "on");
+    expect(await page()).toEqual(["ORCID iDs", true]);
+    expect(generateMetadata().title).toBe("ORCID iDs — Scholars Console");
+    // A unit administrator gets the same title and tabs over their own scope.
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({
+      ...NO_UNITS,
+      departments: [unit("department", "MED", "Medicine")],
+      total: 1,
+    });
+    expect(await page()).toEqual(["ORCID iDs", true]);
+    expect(h.load).toHaveBeenLastCalledWith({}, EMPTY_ORCID_QUEUE_FILTER, {
+      scope: { all: false, actor: "ua00001" },
+    });
   });
 
   it("a core-only administrator has no people to scope to: the 403 page", async () => {
@@ -1322,6 +1364,18 @@ describe("client", () => {
     { cwid: "js0002", slug: "john-smith", name: "John Smith, PhD", department: "Surgery" },
     [{ ...ROW, cwid: "js0002", band: "moderate", orcid: "0000-0001-5109-3700" }],
   );
+
+  it("ORCID_IDS_TABS: To review counts the scholars still undecided, and drops as they are decided", async () => {
+    const { posts } = mount([JOHN, CARD()], { tabs: true });
+    expect(screen.getByTestId("orcid-queue-review-count").textContent).toBe("2");
+    expect(screen.getByTestId("orcid-queue-count").textContent).toBe("2 left");
+    const card = await screen.findByTestId("orcid-queue-card-jd0001");
+    fireEvent.click(within(card).getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-queue-review-count").textContent).toBe("1"),
+    );
+  });
 
   it("lists every scholar strongest first and loads the first one's card", async () => {
     mount([JOHN, CARD()]);
