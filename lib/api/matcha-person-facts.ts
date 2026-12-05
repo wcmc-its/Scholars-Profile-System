@@ -16,6 +16,9 @@
  * papers (`coi_gap_candidate` with `status='new' AND tier='High'`, the data-quality predicate),
  * each as its paper and verbatim sentence.
  *
+ * Industry (`set: "industry"`) adds the same disclosures on file and the translational record
+ * (`lib/api/matcha-translational-record.ts`).
+ *
  * Server-only.
  */
 import { db } from "@/lib/db";
@@ -29,6 +32,7 @@ import type {
   MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { formatPublishedName } from "@/lib/postnominal";
+import { loadTranslationalRecords } from "@/lib/api/matcha-translational-record";
 import { LEADERSHIP_ENTITY_TYPE, viceChairTitleLine } from "@/lib/api/unit-leadership-roles";
 import {
   CENTER_ENTITY_TYPE,
@@ -61,17 +65,33 @@ function byYearDesc(a: MatchaHonorFact, b: MatchaHonorFact): number {
 
 export async function loadMatchaPersonFacts(
   cwids: readonly string[],
-  opts: { set?: MatchaFactSet | null } = {},
+  opts: {
+    set?: MatchaFactSet | null;
+    /** Industry: the search's on-topic MeSH descriptor UIs; absent or empty = unknown. */
+    descriptorUis?: readonly string[];
+    /** Industry: also list the papers each cited-papers count counts. */
+    listPapers?: boolean;
+  } = {},
 ): Promise<Map<string, MatchaPersonFacts>> {
   const out = new Map<string, MatchaPersonFacts>();
   const ids = [...new Set(cwids)];
   if (ids.length === 0) return out;
   const client = db.read;
   const press = opts.set === "press";
+  const industry = opts.set === "industry";
   const conflictsOn = press && isCoiOfficeItemLevelEnabled();
 
-  const [scholars, assignments, viceChairs, honors, quoted, disclosures, conflicts, newsHidden] =
-    await Promise.all([
+  const [
+    scholars,
+    assignments,
+    viceChairs,
+    honors,
+    quoted,
+    disclosures,
+    conflicts,
+    newsHidden,
+    translational,
+  ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
         select: {
@@ -124,7 +144,7 @@ export async function loadMatchaPersonFacts(
             _count: { _all: true },
           })
         : Promise.resolve([]),
-      press
+      press || industry
         ? client.coiActivity.findMany({
             where: { cwid: { in: ids } },
             select: { cwid: true, entity: true, activityGroup: true },
@@ -149,6 +169,7 @@ export async function loadMatchaPersonFacts(
             select: { entityId: true },
           })
         : Promise.resolve([]),
+      industry ? loadTranslationalRecords(ids, opts.descriptorUis, opts.listPapers) : Promise.resolve(null),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -270,6 +291,12 @@ export async function loadMatchaPersonFacts(
             ...(conflictsOn
               ? { inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy) }
               : {}),
+          }
+        : {}),
+      ...(industry
+        ? {
+            disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []),
+            translational: translational?.get(s.cwid),
           }
         : {}),
     });

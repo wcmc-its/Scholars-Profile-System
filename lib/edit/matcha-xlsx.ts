@@ -24,6 +24,7 @@ import {
   buildMatchaSheetRows,
   MATCHA_LONG_TEXT_HEADERS,
   MATCHA_SHEET_COLUMNS,
+  MATCHA_SHEET_RECORD_COLUMN,
   type MatchaExportOpts,
   type MatchaExportRow,
   type MatchaExportTable,
@@ -76,11 +77,18 @@ export async function buildMatchaSheetWorkbook(
   rows: readonly MatchaSheetRow[],
   generatedAt: Date,
 ): Promise<Buffer> {
-  return tableWorkbook(buildMatchaSheetRows(rows), generatedAt, {
+  const table = buildMatchaSheetRows(rows);
+  const withRecord = table.header.length > MATCHA_SHEET_COLUMNS.length;
+  return tableWorkbook(table, generatedAt, {
     linkHeader: "Researcher",
     urls: rows.map((r) => r.profileUrl),
-    about: MATCHA_SHEET_ABOUT_ROWS,
-    fixedWidths: MATCHA_SHEET_COLUMNS.map(([, w]) => w),
+    about: withRecord
+      ? [...MATCHA_SHEET_ABOUT_ROWS, MATCHA_SHEET_RECORD_ABOUT_ROW]
+      : MATCHA_SHEET_ABOUT_ROWS,
+    fixedWidths: [
+      ...MATCHA_SHEET_COLUMNS.map(([, w]) => w),
+      ...(withRecord ? [MATCHA_SHEET_RECORD_COLUMN[1]] : []),
+    ],
     freezeFirstColumn: true,
   });
 }
@@ -183,6 +191,11 @@ export const MATCHA_ABOUT_ROWS: readonly (readonly [string, string])[] = [
   ["Fit", `How close this person is to the best match in this search, not an absolute score. Strong fit is at least ${pct(TIER_STRONG)} of the top score and Good fit at least ${pct(TIER_GOOD)}; below that is Weak fit. Strong fit also needs a research award as PI or a CTL technology; without either it reads Good fit.`],
   ["Laboratory or clinical researcher", `Laboratory researcher and Clinical researcher: at least ${RESEARCH_TYPE_MIN_PUBS} first or last author research articles of that kind in the last ${RESEARCH_TYPE_YEARS} years, as classified by NIH iCite. A person can show both. Blank means the papers do not show it yet, not that the person does no research.`],
   ["Researcher type", "One type per person, from whether they are a laboratory or clinical researcher, whether they hold a medical degree, and whether they lead a research award: Physician-scientist, Basic scientist, Clinical or population researcher, Funded investigator, Clinician, Trainee, Research staff or Unclassified."],
+];
+
+const MATCHA_SHEET_RECORD_ABOUT_ROW: readonly [string, string] = [
+  MATCHA_SHEET_RECORD_COLUMN[0],
+  "The researcher's papers that patents cite, with the years those papers were published. Older papers have had longer to be cited, so do not compare researchers on this count. Blank means none on this topic or none on record yet, not a weaker match.",
 ];
 
 /** The compact sheet's notes: the shared Fit and Researcher type rows, plus its own columns. */

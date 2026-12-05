@@ -105,6 +105,8 @@ function stub(
           records: Object.fromEntries(saved.map((b) => [b.cwid, RECORDS])),
         });
       }
+      // The Industry facts (the translational record): none for these people.
+      if (url === "/api/edit/matcha/facts") return json({ ok: true, facts: {} });
       if (method === "GET") return json({ ok: true, submissions: [], scope: "own" });
       if (method === "PATCH") {
         if (opts.holdPatch) await held;

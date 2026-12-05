@@ -74,6 +74,7 @@ const SheetRowSchema = z.object({
   angle: text(20_000),
   emergingWork: text(20_000),
   needToVerify: text(20_000),
+  translationalRecord: text(500).optional(),
 });
 
 const SheetBodySchema = z.object({

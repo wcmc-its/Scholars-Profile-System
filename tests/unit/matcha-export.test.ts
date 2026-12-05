@@ -246,6 +246,19 @@ describe("compact sheet", () => {
       "Need to verify",
     ]);
     expect(t.body[0][5]).toBe("");
+    expect(t.body[0]).toHaveLength(8);
+    // A ninth column only when the rows carry the Industry record; blank stays blank.
+    const row = { name: "", profileUrl: "", fit: "", researcherType: "", title: "", angle: "", emergingWork: "", needToVerify: "" };
+    const withRecord = buildMatchaSheetRows([
+      { ...row, translationalRecord: "3 papers (2011 to 2017) cited by patents, on this topic" },
+      { ...row, translationalRecord: "" },
+    ]);
+    expect(withRecord.header).toHaveLength(9);
+    expect(withRecord.header[8]).toBe("Translational record");
+    expect(withRecord.body.map((r) => r[8])).toEqual([
+      "3 papers (2011 to 2017) cited by patents, on this topic",
+      "",
+    ]);
     expect(name("Acme", true, new Date("2026-11-13T12:00:00Z"), true)).toBe(
       "matcha-acme-shortlist-sheet-2026-11-13.xlsx",
     );

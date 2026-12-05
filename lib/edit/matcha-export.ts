@@ -199,6 +199,10 @@ export type MatchaSheetRow = {
   angle: string;
   emergingWork: string;
   needToVerify: string;
+  /** The Industry row flag's text ("3 papers on this topic cited by patents (2011 to 2017)"),
+   *  blank when the person has none. Absent: the facts were not loaded, and the sheet has no
+   *  such column. */
+  translationalRecord?: string;
 };
 
 /** Headers and fixed widths (characters). "Next step" is a blank column for the officer. */
@@ -212,6 +216,8 @@ export const MATCHA_SHEET_COLUMNS: readonly (readonly [string, number])[] = [
   ["Emerging work", 42],
   ["Need to verify", 40],
 ];
+/** The last column, only on a sheet whose rows carry `translationalRecord`. */
+export const MATCHA_SHEET_RECORD_COLUMN: readonly [string, number] = ["Translational record", 36];
 
 /** The brief's two sheet cells. The angle carries its bold role as a lead ("Role. Sentence").
  *  "Need to verify" lists the statements the fact-check removed, one per line; a brief drafted
@@ -241,8 +247,12 @@ export function sheetEmergingWork(items: readonly MatchaEmergingItem[] | undefin
 }
 
 export function buildMatchaSheetRows(rows: readonly MatchaSheetRow[]): MatchaExportTable {
+  const withRecord = rows.some((r) => r.translationalRecord !== undefined);
   return {
-    header: MATCHA_SHEET_COLUMNS.map(([h]) => h),
+    header: [
+      ...MATCHA_SHEET_COLUMNS.map(([h]) => h),
+      ...(withRecord ? [MATCHA_SHEET_RECORD_COLUMN[0]] : []),
+    ],
     body: rows.map((r) => [
       r.name,
       r.fit,
@@ -252,6 +262,7 @@ export function buildMatchaSheetRows(rows: readonly MatchaSheetRow[]): MatchaExp
       "",
       r.emergingWork,
       r.needToVerify,
+      ...(withRecord ? [r.translationalRecord ?? ""] : []),
     ]),
   };
 }

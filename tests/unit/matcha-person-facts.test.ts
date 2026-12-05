@@ -10,8 +10,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, read } = vi.hoisted(() => ({
+const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, read } = vi.hoisted(() => ({
   mockReadEditRequest: vi.fn(),
+  mockRecords: vi.fn(),
   mockLogEditDenial: vi.fn(),
   mockIsObserver: vi.fn(),
   read: {
@@ -38,6 +39,8 @@ vi.mock("@/lib/edit/request", async (importOriginal) => ({
 }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: mockLogEditDenial }));
 vi.mock("@/lib/auth/observer", () => ({ isObserver: mockIsObserver }));
+// The translational record has its own suite (`matcha-translational-record.test.ts`).
+vi.mock("@/lib/api/matcha-translational-record", () => ({ loadTranslationalRecords: mockRecords }));
 
 import { POST } from "@/app/api/edit/matcha/facts/route";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
@@ -342,6 +345,34 @@ describe("loadMatchaPersonFacts", () => {
     expect(facts.get("bbb2002")!.inferredConflicts).toEqual([]);
   });
 
+  it("Industry: disclosures on file and the translational record, and no Press facts", async () => {
+    const record = { technologies: [], industryTrials: [], industryAgreements: [] };
+    mockRecords.mockResolvedValue(new Map([["aaa1001", record]]));
+    const out = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], {
+      set: "industry",
+      descriptorUis: ["D000001"],
+    });
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(
+      ["aaa1001", "bbb2002"],
+      ["D000001"],
+      undefined,
+    );
+    expect(read.coiActivity.findMany).toHaveBeenCalledOnce();
+    expect(read.newsMention.groupBy).not.toHaveBeenCalled();
+    const a = out.get("aaa1001")!;
+    expect(a.translational).toBe(record);
+    expect(a.disclosures!.length).toBeGreaterThan(0);
+    expect(a.timesQuoted).toBeUndefined();
+    expect(a.publishedName).toBeUndefined();
+    expect(out.get("bbb2002")!.translational).toBeUndefined();
+  });
+
+  it("reads no translational record for Donor or Press", async () => {
+    await loadMatchaPersonFacts(["aaa1001"]);
+    await loadMatchaPersonFacts(["aaa1001"], { set: "press", descriptorUis: ["D000001"] });
+    expect(mockRecords).not.toHaveBeenCalled();
+  });
+
   it("leaves Vice Chairs out while their flag is off, and reads nothing for no cwids", async () => {
     vi.stubEnv("UNIT_LEADERSHIP_ROLES", "off");
     const facts = await loadMatchaPersonFacts(["bbb2002"]);
@@ -368,6 +399,7 @@ describe("POST /api/edit/matcha/facts", () => {
     vi.stubEnv("MATCHA", "on");
     vi.stubEnv("MATCHA_PURPOSES", "on");
     mockIsObserver.mockResolvedValue(false);
+    mockRecords.mockResolvedValue(new Map());
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -404,8 +436,53 @@ describe("POST /api/edit/matcha/facts", () => {
     const body = (await res.json()) as { facts: Record<string, MatchaPersonFacts> };
     expect(Object.keys(body.facts).sort()).toEqual(["aaa1001", "bbb2002"]);
     expect(body.facts.aaa1001.seesPatients).toBe(true);
-    // No purpose: the Donor set, with no Press facts.
+    // No purpose reads as Industry: the translational record, on topic unknown, no Press facts.
     expect(body.facts.aaa1001.timesQuoted).toBeUndefined();
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001", "bbb2002"], [], false);
+  });
+
+  it("checks descriptorUis, and passes them to the Industry record only", async () => {
+    const cwids = ["aaa1001"];
+    for (const descriptorUis of [
+      "D000001",
+      [1],
+      [""],
+      ["D".repeat(17)],
+      Array(5001).fill("D000001"),
+    ]) {
+      const res = await POST(req(dev, { cwids, purpose: "industry", descriptorUis }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_descriptor_uis" });
+    }
+    expect(mockRecords).not.toHaveBeenCalled();
+
+    const ok = await POST(
+      req(dev, { cwids, purpose: "industry", descriptorUis: ["D000001", "D000002"] }),
+    );
+    expect(ok.status).toBe(200);
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(cwids, ["D000001", "D000002"], false);
+
+    // Another purpose: accepted, never read.
+    mockRecords.mockClear();
+    expect(
+      (await POST(req(dev, { cwids, purpose: "donor", descriptorUis: ["D000001"] }))).status,
+    ).toBe(200);
+    expect(mockRecords).not.toHaveBeenCalled();
+  });
+
+  it("lists the cited papers for one person only, when asked", async () => {
+    for (const body of [
+      { cwids: ["aaa1001"], papers: "yes" },
+      { cwids: ["aaa1001", "bbb2002"], papers: true },
+    ]) {
+      const res = await POST(req(dev, { purpose: "industry", ...body }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_papers" });
+    }
+    expect(mockRecords).not.toHaveBeenCalled();
+    const ok = await POST(req(dev, { cwids: ["aaa1001"], purpose: "industry", papers: true }));
+    expect(ok.status).toBe(200);
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001"], [], true);
   });
 
   it("loads the Press set for the Press purpose", async () => {

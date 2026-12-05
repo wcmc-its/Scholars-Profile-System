@@ -908,6 +908,13 @@ export function buildPublicationDoc(
     // authors' own (`publication.clinical_cite_count`, etl:clinical-citations).
     // Only cited pubs write it, so a `range` or `exists` filter finds them.
     ...(p.clinicalCiteCount > 0 ? { clinicalCiteCount: p.clinicalCiteCount } : {}),
+    // OMIT-on-empty integers, the same contract: patent families, trials and
+    // guidelines citing the paper (`publication.patent_family_count`,
+    // `trial_count`, `guideline_count`). Matcha's translational record counts
+    // the PAPERS that carry one (`lib/api/matcha-translational-record.ts`).
+    ...(p.patentFamilyCount > 0 ? { patentFamilyCount: p.patentFamilyCount } : {}),
+    ...(p.trialCount > 0 ? { trialCount: p.trialCount } : {}),
+    ...(p.guidelineCount > 0 ? { guidelineCount: p.guidelineCount } : {}),
     dateAddedToEntrez: p.dateAddedToEntrez,
     doi: p.doi,
     pmcid: p.pmcid,

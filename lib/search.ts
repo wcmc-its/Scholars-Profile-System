@@ -487,6 +487,11 @@ export const publicationsIndexMapping = {
       // Clinical articles (iCite's flag) citing the paper, less the authors'
       // own. OMITTED on docs with none. Nothing queries it yet.
       clinicalCiteCount: { type: "integer" },
+      // Patent families, trials and guidelines citing the paper. OMITTED on
+      // docs with none. Read by Matcha's translational record, never by ranking.
+      patentFamilyCount: { type: "integer" },
+      trialCount: { type: "integer" },
+      guidelineCount: { type: "integer" },
       dateAddedToEntrez: { type: "date" },
       doi: { type: "keyword" },
       pmcid: { type: "keyword" },

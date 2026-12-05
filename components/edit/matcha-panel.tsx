@@ -232,6 +232,7 @@ import {
   MATCHA_FACT_FILTERS,
   type MatchaFactFilter,
   type MatchaPersonFacts,
+  translationalFlag,
 } from "@/lib/edit/matcha-person-facts";
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
 import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
@@ -1400,8 +1401,27 @@ export function MatchaPanel({
     facts: ReadonlyMap<string, MatchaPersonFacts>;
   } | null>(null);
   const factsRequestedRef = useRef("");
-  const factSet = !grantPath && target === "people" ? purposeCfg.personFacts : null;
+  // The Industry set (the translational record) only while purposes are on: with them off the
+  // facts route is dark and the page is Matcha as it was.
+  const factSet =
+    !grantPath &&
+    target === "people" &&
+    (purposeCfg.personFacts !== "industry" || (purposes?.available.length ?? 0) > 1)
+      ? purposeCfg.personFacts
+      : null;
   const factsKey = `${runId}:${factSet}`;
+  // Industry: the run's on-topic descriptors, for the translational record's on-topic counts.
+  // None (keyword-only concepts, an older stored run) = unknown.
+  const factDescriptorUis = useMemo(
+    () => [
+      ...new Set(
+        candidates.flatMap((c) =>
+          (c.searchEvidence ?? []).flatMap((e) => e.keyPaper.descriptorUis),
+        ),
+      ),
+    ],
+    [candidates],
+  );
   useEffect(() => {
     if (!factSet || candidates.length === 0 || factsRequestedRef.current === factsKey) return;
     factsRequestedRef.current = factsKey;
@@ -1412,7 +1432,11 @@ export function MatchaPanel({
           method: "POST",
           headers: { "content-type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ cwids: candidates.map((c) => c.cwid), purpose }),
+          body: JSON.stringify({
+            cwids: candidates.map((c) => c.cwid),
+            purpose,
+            ...(factSet === "industry" ? { descriptorUis: factDescriptorUis } : {}),
+          }),
         });
         if (!r.ok) return;
         const data = (await r.json()) as { facts?: Record<string, MatchaPersonFacts> };
@@ -1421,7 +1445,7 @@ export function MatchaPanel({
         /* an add-on: without facts the rows show none, and a facts filter matches no one */
       }
     })();
-  }, [factSet, factsKey, candidates, purpose]);
+  }, [factSet, factsKey, candidates, purpose, factDescriptorUis]);
   const personFacts = personFactsRun?.key === factsKey ? personFactsRun.facts : null;
 
   // #6d — the retained searches, from the SERVER. This REPLACES the old localStorage history
@@ -3030,6 +3054,10 @@ export function MatchaPanel({
         : "",
       title: [c.title, c.department].filter(Boolean).join("\n"),
       ...sheetBriefFields(briefMap.get(c.cwid)!),
+      // The row flag's text, once the Industry facts are loaded (blank: nothing to show).
+      ...(factSet === "industry" && personFacts
+        ? { translationalRecord: translationalFlag(personFacts.get(c.cwid)) ?? "" }
+        : {}),
       // Blank = emerging work was not computed for this run; computed-and-empty says so.
       emergingWork: emerging
         ? sheetEmergingWork(emerging.byCwid[c.cwid]) || "None found in the last 2 years."
@@ -3721,6 +3749,41 @@ export function MatchaPanel({
       ? candidates.find((c) => c.cwid === detailCwid)
       : undefined;
   const detailCandidate = detailRow?.c ?? detailHeld;
+  // Industry: the open person's facts again, this time with the papers each cited-papers count
+  // counts. The run's facts carry counts and years only (the lists are too large for a whole
+  // pool); these replace them in the detail panel once they arrive.
+  const [detailFacts, setDetailFacts] = useState<{ key: string; facts: MatchaPersonFacts } | null>(
+    null,
+  );
+  const detailFactsCwid = factSet === "industry" ? (detailCandidate?.cwid ?? null) : null;
+  const detailFactsKey = `${factsKey}:${detailFactsCwid}`;
+  useEffect(() => {
+    if (!detailFactsCwid) return;
+    const key = detailFactsKey;
+    void (async () => {
+      try {
+        const r = await fetch("/api/edit/matcha/facts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            cwids: [detailFactsCwid],
+            purpose,
+            descriptorUis: factDescriptorUis,
+            papers: true,
+          }),
+        });
+        if (!r.ok) return;
+        const data = (await r.json()) as { facts?: Record<string, MatchaPersonFacts> };
+        const facts = data.facts?.[detailFactsCwid];
+        if (facts) setDetailFacts({ key, facts });
+      } catch {
+        /* the counts stay; reopening the person asks again */
+      }
+    })();
+    // `purpose` and the descriptors are fixed by `factsKey` (the run and its fact set).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailFactsKey]);
   useEffect(() => {
     if (detailCwid && !detailRow && !detailDirty) setDetailCwid(null);
   }, [detailCwid, detailRow, detailDirty]);
@@ -5420,7 +5483,7 @@ export function MatchaPanel({
                       ticked={shortlist}
                       onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
                       briefed={briefsOn ? briefedCwids : null}
-                      facts={purposeCfg.personFacts ? personFacts : null}
+                      facts={factSet ? personFacts : null}
                       detailCwid={detailRow?.c.cwid ?? null}
                       onOpen={requestDetail}
                       emerging={
@@ -5461,8 +5524,13 @@ export function MatchaPanel({
                         runId={runId}
                         {...(briefsOn ? { brief: briefPropsFor(detailCandidate.cwid) } : {})}
                         emergingItems={emerging?.byCwid[detailCandidate.cwid]}
-                        {...(purposeCfg.personFacts
-                          ? { facts: personFacts?.get(detailCandidate.cwid) ?? null }
+                        {...(factSet
+                          ? {
+                              facts:
+                                (detailFacts?.key === detailFactsKey
+                                  ? detailFacts.facts
+                                  : personFacts?.get(detailCandidate.cwid)) ?? null,
+                            }
                           : {})}
                         onClose={() => requestDetail(null)}
                         onDirtyChange={onDetailDirty}

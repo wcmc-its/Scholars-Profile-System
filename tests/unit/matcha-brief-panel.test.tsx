@@ -140,7 +140,14 @@ function stub(opts: {
     const method = init?.method ?? "GET";
     calls.push({ url, method, body: init?.body ? JSON.parse(init.body) : null });
     if (url === "/api/edit/matcha/facts") {
-      return { ok: true, json: async () => ({ ok: true, facts: opts.facts ?? {} }) };
+      // Like the route: the cited-paper lists only when `papers` is asked.
+      const listed = calls.at(-1)!.body?.papers === true;
+      const facts = JSON.parse(
+        JSON.stringify(opts.facts ?? {}, (k, v) =>
+          k === "papers" && Array.isArray(v) && !listed ? undefined : v,
+        ),
+      );
+      return { ok: true, json: async () => ({ ok: true, facts }) };
     }
     if (url.startsWith("/api/edit/matcha/brief")) {
       if (method === "GET") {
@@ -1016,7 +1023,9 @@ describe("Donor interest", () => {
   it("loads the facts live, flags rows with them, and filters without re-ranking", async () => {
     const { calls } = await searchAndSwitch();
     await waitFor(() =>
-      expect(calls.find((c) => c.url === "/api/edit/matcha/facts")?.body).toEqual({
+      expect(
+        calls.find((c) => c.url === "/api/edit/matcha/facts" && c.body?.purpose === "donor")?.body,
+      ).toEqual({
         cwids: ["p1", "p2", "p3"],
         purpose: "donor",
       }),
@@ -1072,6 +1081,147 @@ describe("Donor interest", () => {
     within(bar).getByRole("button", { name: "Briefing pages" });
     within(bar).getByRole("button", { name: "Copy list" });
     expect(within(bar).queryByRole("button", { name: /Email|Export/ })).toBeNull();
+  });
+});
+
+describe("Industry translational record", () => {
+  const ALL = {
+    available: ["general", "industry", "donor"] as ("general" | "industry" | "donor")[],
+    opensOn: "industry" as const,
+    canDownload: true,
+    canEmail: true,
+    canReport: true,
+    canDraft: true,
+  };
+  const base = { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: false };
+  const empty = { technologies: [], industryTrials: [], industryAgreements: [] };
+  const FACTS: Record<string, MatchaPersonFacts> = {
+    p1: {
+      ...base,
+      disclosures: [{ group: "Ownership", entities: ["Sample Devices"] }],
+      translational: {
+        onTopic: {
+          patents: {
+            count: 1,
+            fromYear: 2015,
+            toYear: 2015,
+            papers: [{ pmid: "4242", title: "An example paper", year: 2015 }],
+          },
+        },
+        career: {
+          patents: {
+            count: 2,
+            fromYear: 2011,
+            toYear: 2015,
+            papers: [
+              { pmid: "4242", title: "An example paper", year: 2015 },
+              { pmid: "4141", title: "An earlier paper", year: 2011 },
+            ],
+          },
+        },
+        technologies: [
+          { title: "An example assay", url: "https://example.org/t/1", patentStatus: "Issued" },
+        ],
+        industryTrials: [{ title: "An example device trial", nctNumber: "NCT00000001" }],
+        industryAgreements: [
+          {
+            title: "An example research agreement",
+            funder: "Sample Devices",
+            role: "PI",
+            startYear: 2023,
+            endYear: 2026,
+          },
+        ],
+      },
+    },
+    // Known, and nothing: no flag, no section, no "none".
+    p2: { ...base, disclosures: [], translational: { ...empty, career: {}, onTopic: {} } },
+  };
+  const flags = () =>
+    [...document.querySelectorAll('[data-slot="matcha-row-flag"]')].map((f) => f.textContent);
+
+  // The file's own `search()` renders the panel with purposes off.
+  const legacySearch = search;
+  async function searchIndustry() {
+    const stubbed = stub({ candidates: pool(3), facts: FACTS, saved: [brief("p1")] });
+    render(<MatchaPanel matchaBrief purposes={ALL} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    return stubbed;
+  }
+
+  it("posts the run's descriptors, flags the row, and opens each count's papers", async () => {
+    const { calls } = await searchIndustry();
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === "/api/edit/matcha/facts")?.body).toEqual({
+        cwids: ["p1", "p2", "p3"],
+        purpose: "industry",
+        descriptorUis: ["D_x"],
+      }),
+    );
+    // Count and years first: the flag pill cuts long text off at the end.
+    await screen.findByText("1 paper (2015) cited by patents, on this topic", {
+      selector: '[data-slot="matcha-row-flag"]',
+    });
+    // One flag in all: the people with nothing carry no line, and the order is the ranking's.
+    expect(flags()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const section = document.querySelector<HTMLElement>(
+      '[data-slot="matcha-detail-translational"]',
+    )!;
+    const counts = [
+      ...section.querySelectorAll('[data-slot="matcha-detail-cited-papers"] > summary'),
+    ].map((el) => el.textContent);
+    // On topic first, the whole career second; no trials line (there are none).
+    expect(counts).toEqual([
+      "1 paper on this topic cited by patents (2015)",
+      "2 papers cited by patents (2011 to 2015)",
+    ]);
+    expect(section.textContent).not.toContain("cited by trials");
+    // The run's facts carry no lists: the open person is asked for again, with them.
+    expect(section.textContent).toContain("Loading the papers");
+    await waitFor(() => expect(section.textContent).not.toContain("Loading the papers"));
+    expect(calls.filter((c) => c.url === "/api/edit/matcha/facts").map((c) => c.body)).toEqual([
+      { cwids: ["p1", "p2", "p3"], purpose: "industry", descriptorUis: ["D_x"] },
+      { cwids: ["p1"], purpose: "industry", descriptorUis: ["D_x"], papers: true },
+    ]);
+    const links = [...section.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual([
+      "https://pubmed.ncbi.nlm.nih.gov/4242/",
+      "https://pubmed.ncbi.nlm.nih.gov/4242/",
+      "https://pubmed.ncbi.nlm.nih.gov/4141/",
+      "https://example.org/t/1",
+      "https://clinicaltrials.gov/study/NCT00000001",
+    ]);
+    expect(section.textContent).toContain("Technologies on file · 1");
+    expect(section.textContent).toContain("Open industry-sponsored trials led · 1");
+    expect(section.textContent).toContain("Industry agreements · 1");
+    expect(section.textContent).toContain("Sample Devices · PI · 2023 to 2026");
+    expect(section.textContent).toContain("Company relationships on file");
+    expect(section.textContent).toContain("Ownership: Sample Devices");
+    // Never Press's disclosures block under Industry.
+    expect(document.querySelector('[data-slot="matcha-detail-disclosures"]')).toBeNull();
+  });
+
+  it("shows no section, zero or 'none' for a person with nothing", async () => {
+    await searchIndustry();
+    await screen.findByText("1 paper (2015) cited by patents, on this topic");
+    for (const who of ["Person 02", "Person 03"]) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`Open details for ?${who}`) }));
+      const detail = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
+      expect(detail.querySelector('[data-slot="matcha-detail-translational"]')).toBeNull();
+      expect(detail.textContent).not.toMatch(/None on file|cited by|0 papers/);
+    }
+  });
+
+  it("asks for no facts while purposes are off", async () => {
+    const { calls } = stub({ candidates: pool(3), facts: FACTS, saved: [brief("p1")] });
+    await legacySearch();
+    await screen.findByText("Generated why for p1.");
+    expect(calls.some((c) => c.url === "/api/edit/matcha/facts")).toBe(false);
+    expect(flags()).toHaveLength(0);
   });
 });
 
