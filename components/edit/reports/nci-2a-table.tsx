@@ -532,6 +532,9 @@ function Nci2aRow({
           >
             {a.projectTitle}
           </div>
+          <div className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+            {a.projectStartDate} – {a.projectEndDate}
+          </div>
           {isTrainingAward(a) && (
             <TraineeSlotsField award={a} save={saveSlots} readOnly={readOnly} />
           )}
