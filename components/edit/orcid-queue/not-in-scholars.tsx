@@ -19,8 +19,8 @@ import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
   compareNotInScholars,
   matchesNotInScholarsFilter,
+  notInScholarsWhoLine,
   ORCID_PERSON_KIND_GROUP_LABEL,
-  ORCID_PERSON_KIND_LABEL,
   ORCID_PERSON_KINDS,
   type OrcidGivenAgrees,
   type OrcidNotInScholarsList,
@@ -46,16 +46,6 @@ const GIVEN_TAG: Record<OrcidGivenAgrees, { label: string; tone: string }> = {
 /** How many iDs fit one person, and which of them a later row is. */
 const COUNT_WORD = ["", "", "Two", "Three", "Four", "Five", "Six"];
 const ORDINAL = ["", "second", "third", "fourth", "fifth", "sixth"];
-
-/** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018". */
-const whoLine = (r: OrcidNotInScholarsRow) =>
-  [
-    ORCID_PERSON_KIND_LABEL[r.kind] ?? r.kind,
-    r.program,
-    r.year === null ? null : r.kind === "md_alumnus" ? `Class of ${r.year}` : String(r.year),
-  ]
-    .filter(Boolean)
-    .join(" · ");
 
 function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
   if (r.copubs === 0) return <span className="text-muted-foreground">None</span>;
@@ -113,11 +103,26 @@ function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
   );
 }
 
-export function OrcidNotInScholarsView() {
+export function OrcidNotInScholarsView({
+  focus = null,
+}: {
+  /** The look-up (`ORCID_LOOKUP`) asks for one person: show only their rows,
+   *  under no other filter. A new object on every ask. */
+  focus?: { cwid: string } | null;
+} = {}) {
   const [list, setList] = useState<OrcidNotInScholarsList | "error" | null>(null);
   const [kind, setKind] = useState<OrcidPersonKind | null>(null);
   // Null is "Any". Initial-only matches start hidden.
   const [given, setGiven] = useState<OrcidGivenAgrees | null>("full");
+  /** The one person shown; null = everyone. */
+  const [person, setPerson] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setKind(null);
+    // An initial-only match would otherwise open to an empty table.
+    setGiven(null);
+    setPerson(focus.cwid);
+  }, [focus]);
 
   useEffect(() => {
     let live = true;
@@ -143,11 +148,12 @@ export function OrcidNotInScholarsView() {
   const groups = useMemo(() => {
     const m = new Map<string, OrcidNotInScholarsRow[]>();
     for (const r of rows
+      .filter((r) => !person || r.cwid === person)
       .filter((r) => matchesNotInScholarsFilter(r, { kind, given }))
       .sort(compareNotInScholars))
       m.set(r.cwid, [...(m.get(r.cwid) ?? []), r]);
     return [...m.values()];
-  }, [rows, kind, given]);
+  }, [rows, kind, given, person]);
   /** People the Given name filter lets through, for one Who pill or for all. */
   const people = (k: OrcidPersonKind | null) =>
     new Set(
@@ -207,6 +213,22 @@ export function OrcidNotInScholarsView() {
         <span className="flex-1" />
         <span className="text-muted-foreground text-[13px]">Sort: most papers with a mentor</span>
       </div>
+
+      {person ? (
+        <p className="m-0 text-[13px]" data-testid="orcid-nis-person">
+          Showing {rows.find((r) => r.cwid === person)?.name ?? "one person"}{" "}
+          <span className={cn(MONO, "text-muted-foreground")}>{person}</span>
+          {" · "}
+          <button
+            type="button"
+            onClick={() => setPerson(null)}
+            className={LINK}
+            data-testid="orcid-nis-person-clear"
+          >
+            Show everyone
+          </button>
+        </p>
+      ) : null}
 
       <div className={cn(CARD, "overflow-x-auto")}>
         <table className="w-full border-collapse text-[13px]" aria-label="People not in Scholars">
@@ -272,7 +294,7 @@ export function OrcidNotInScholarsView() {
                                   {r.cwid}
                                 </span>
                               </span>
-                              <span className="text-muted-foreground block text-[12px]">{whoLine(r)}</span>
+                              <span className="text-muted-foreground block text-[12px]">{notInScholarsWhoLine(r)}</span>
                             </>
                           ) : (
                             <span className="text-muted-foreground text-[12px]">

@@ -71,6 +71,16 @@ export type OrcidNotInScholarsRow = {
   papers: OrcidMentorPaper[];
 };
 
+/** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018". */
+export const notInScholarsWhoLine = (r: Pick<OrcidNotInScholarsRow, "kind" | "program" | "year">) =>
+  [
+    ORCID_PERSON_KIND_LABEL[r.kind] ?? r.kind,
+    r.program,
+    r.year === null ? null : r.kind === "md_alumnus" ? `Class of ${r.year}` : String(r.year),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 export type OrcidNotInScholarsList = { rows: OrcidNotInScholarsRow[] };
 
 export type OrcidNotInScholarsFilter = {

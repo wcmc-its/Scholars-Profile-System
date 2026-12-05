@@ -43,7 +43,15 @@
  * (Strong, Moderate, Thin, Conflicting) and shows `orcid-queue/compare-card.tsx`
  * in the right panel for every scholar with an iD to decide (`isCompareCard`):
  * one candidate or several, with or without a different iD on file.
+ *
+ * `lookup` (flag `ORCID_LOOKUP`, tabs only) adds a look-up box beside the title:
+ * Enter there, or in a tab's own search box, shows `orcid-queue/lookup.tsx` in
+ * place of the tab body, under a fourth tab "Look up: <text>". Esc, the tab's ×
+ * or any other tab closes it and the tab underneath is as it was left. The text
+ * is local state, like every search box here (only the server filter is in the
+ * URL).
  */
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DecisionStatusBar } from "@/components/edit/news-review-shared";
@@ -70,6 +78,7 @@ import {
 } from "@/components/edit/orcid-queue/shared";
 import { CompareCard } from "@/components/edit/orcid-queue/compare-card";
 import { OrcidConfirmedView } from "@/components/edit/orcid-queue/confirmed";
+import { OrcidLookupPanel } from "@/components/edit/orcid-queue/lookup";
 import { OrcidNotInScholarsView } from "@/components/edit/orcid-queue/not-in-scholars";
 import { ScholarDetail } from "@/components/edit/orcid-queue/scholar-detail";
 import { ScholarList } from "@/components/edit/orcid-queue/scholar-list";
@@ -78,6 +87,7 @@ import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   compareSummaries,
   isCompareCard,
+  isEmptyOrcidQueueFilter,
   ORCID_BULK_MAX,
   ORCID_BULK_RULE_DEFAULT,
   type OrcidQueueCard,
@@ -86,6 +96,7 @@ import {
   type OrcidQueueSort,
   type OrcidBulkRule,
 } from "@/lib/edit/orcid-queue";
+import { ORCID_LOOKUP_MAX, ORCID_LOOKUP_MIN } from "@/lib/edit/orcid-lookup";
 import { cn } from "@/lib/utils";
 
 async function postDecision(
@@ -120,7 +131,10 @@ export function OrcidQueue({
   notInScholars = null,
   tabs = false,
   compare = false,
+  lookup: lookupOn = false,
 }: {
+  /** `ORCID_LOOKUP` is on (with `tabs`): the look-up box and its panel. */
+  lookup?: boolean;
   /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
    *  card for a scholar with an iD to decide. */
   compare?: boolean;
@@ -187,6 +201,50 @@ export function OrcidQueue({
     setSel(null);
     setSticky(null);
   }, []);
+  const router = useRouter();
+  /** The look-up box's text, and the text being looked up (null = closed). */
+  const [lookupText, setLookupText] = useState("");
+  const [lookup, setLookup] = useState<string | null>(null);
+  const looking = lookup !== null;
+  const runLookup = useCallback((raw: string) => {
+    const text = raw.trim().slice(0, ORCID_LOOKUP_MAX);
+    if (text.length < ORCID_LOOKUP_MIN) return;
+    setLookupText(text);
+    setLookup(text);
+  }, []);
+  /** The person a look-up row asked the On file or Not in Scholars tab to show. */
+  const [confirmedFocus, setConfirmedFocus] = useState<{ cwid: string } | null>(null);
+  const [nisFocus, setNisFocus] = useState<{ cwid: string } | null>(null);
+  const openFromLookup = (dest: "review" | "onfile" | "nis", cwid: string) => {
+    setLookup(null);
+    if (dest === "onfile") {
+      setConfirmedFocus({ cwid });
+      setConfirmedOpened(true);
+      setMode("confirmed");
+    } else if (dest === "nis") {
+      setNisFocus({ cwid });
+      setNisOpened(true);
+      setMode("nis");
+    } else {
+      // The list is as old as the page and cut by the URL's filter: re-read it,
+      // unfiltered, when the person is not in it.
+      if (!summaries.some((s) => s.cwid === cwid)) {
+        if (isEmptyOrcidQueueFilter(filter)) router.refresh();
+        else router.replace(basePath);
+      }
+      openInQueue(cwid);
+      // The search is a substring match: open this person, not the first hit.
+      setSel(cwid);
+    }
+  };
+  useEffect(() => {
+    if (!looking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLookup(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [looking]);
   /** Bulk review's match count, once it has asked the server. */
   const [bulkCount, setBulkCount] = useState<number | null>(null);
   const [bulkRule, setBulkRule] = useState<OrcidBulkRule>(ORCID_BULK_RULE_DEFAULT);
@@ -237,6 +295,8 @@ export function OrcidQueue({
   const undoRef = useRef<(() => Promise<void>) | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const lookingRef = useRef(looking);
+  lookingRef.current = looking;
   const listRef = useRef(list);
   listRef.current = list;
   const currentRef = useRef(current);
@@ -248,7 +308,7 @@ export function OrcidQueue({
         if (undoRef.current) void undoRef.current();
         return;
       }
-      if (modeRef.current !== "one") return;
+      if (modeRef.current !== "one" || lookingRef.current) return;
       if (e.key !== "j" && e.key !== "k") return;
       const l = listRef.current;
       if (l.length === 0) return;
@@ -457,8 +517,43 @@ export function OrcidQueue({
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       {tabs ? (
         <>
-          {header}
-          {confirmedView || notInScholars !== null ? (
+          {lookupOn ? (
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">{header}</div>
+              <form
+                role="search"
+                className="flex shrink-0 items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runLookup(lookupText);
+                }}
+              >
+                <input
+                  type="search"
+                  value={lookupText}
+                  onChange={(e) => setLookupText(e.target.value)}
+                  maxLength={ORCID_LOOKUP_MAX}
+                  placeholder="Name, CWID, iD or orcid.org link"
+                  aria-label="Look up a person or an ORCID iD in every tab"
+                  className="border-apollo-border-strong bg-apollo-surface h-[34px] w-[280px] rounded-lg border px-2.5 text-[13.5px] outline-none"
+                  data-testid="orcid-lookup-box"
+                />
+                <button
+                  type="submit"
+                  className="border-apollo-border-strong bg-apollo-surface h-[34px] rounded-lg border px-3 text-[13.5px] whitespace-nowrap"
+                  data-testid="orcid-lookup-submit"
+                >
+                  Look up
+                </button>
+                {looking ? (
+                  <span className="text-muted-foreground text-[12.5px]">Esc to close</span>
+                ) : null}
+              </form>
+            </div>
+          ) : (
+            header
+          )}
+          {confirmedView || notInScholars !== null || looking ? (
             <div
               role="tablist"
               aria-label="Which iDs"
@@ -472,7 +567,7 @@ export function OrcidQueue({
                   ...(notInScholars !== null ? ([["nis", "Not in Scholars"]] as const) : []),
                 ] as ReadonlyArray<readonly ["review" | "confirmed" | "nis", string]>
               ).map(([k, label]) => {
-                const selected = k === "review" ? !ownList(mode) : mode === k;
+                const selected = !looking && (k === "review" ? !ownList(mode) : mode === k);
                 return (
                   <button
                     key={k}
@@ -480,6 +575,7 @@ export function OrcidQueue({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => {
+                      setLookup(null);
                       if (k !== "review") setMode(k);
                       else if (ownList(mode)) setMode(reviewMode.current);
                       if (k === "confirmed") setConfirmedOpened(true);
@@ -509,10 +605,29 @@ export function OrcidQueue({
                   </button>
                 );
               })}
+              {looking ? (
+                <span
+                  role="tab"
+                  aria-selected
+                  className="inline-flex items-center gap-[7px] px-0.5 py-2.5 text-[14px] font-semibold shadow-[inset_0_-2px_0_var(--apollo-maroon)]"
+                  data-testid="orcid-queue-tab-lookup"
+                >
+                  Look up: {lookup}
+                  <button
+                    type="button"
+                    onClick={() => setLookup(null)}
+                    aria-label="Close the look-up"
+                    className="text-muted-foreground px-1 font-normal"
+                    data-testid="orcid-lookup-close"
+                  >
+                    ×
+                  </button>
+                </span>
+              ) : null}
             </div>
           ) : null}
           {/* A unit administrator has no Bulk review, so no toggle. */}
-          {scoped || ownList(mode) ? null : (
+          {scoped || ownList(mode) || looking ? null : (
             <div
               role="group"
               aria-label="Review mode"
@@ -619,8 +734,9 @@ export function OrcidQueue({
         )}
       </div>
       )}
-      {ownList(mode) ? null : (
+      {ownList(mode) || looking ? null : (
       <OrcidQueueFilterBar
+        onLookup={lookupOn ? runLookup : undefined}
         facets={facets}
         scoped={scoped}
         filter={filter}
@@ -668,7 +784,12 @@ export function OrcidQueue({
         </div>
       ) : null}
 
+      {looking ? (
+        <OrcidLookupPanel q={lookup} scoped={scoped} onOpen={openFromLookup} />
+      ) : null}
+
       {mode === "bulk" ? (
+        <div className={cn(looking && "hidden")}>
         <OrcidBulkReview
           list={list}
           rule={bulkRule}
@@ -705,12 +826,15 @@ export function OrcidQueue({
           onError={setError}
           onCount={setBulkCount}
         />
+        </div>
       ) : null}
 
       {confirmedView && confirmedOpened ? (
-        <div className={cn(mode !== "confirmed" && "hidden")}>
+        <div className={cn((mode !== "confirmed" || looking) && "hidden")}>
           <OrcidConfirmedView
-            active={mode === "confirmed"}
+            active={mode === "confirmed" && !looking}
+            focus={confirmedFocus}
+            onLookup={lookupOn ? runLookup : undefined}
             canDecide={canDecide}
             pmBaseUrl={pmBaseUrl}
             onError={setError}
@@ -723,15 +847,15 @@ export function OrcidQueue({
       ) : null}
 
       {notInScholars !== null && nisOpened ? (
-        <div className={cn(mode !== "nis" && "hidden")}>
-          <OrcidNotInScholarsView />
+        <div className={cn((mode !== "nis" || looking) && "hidden")}>
+          <OrcidNotInScholarsView focus={nisFocus} />
         </div>
       ) : null}
 
       <div
         className={cn(
           "grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]",
-          mode !== "one" && "hidden",
+          (mode !== "one" || looking) && "hidden",
         )}
       >
         <ScholarList
@@ -747,8 +871,9 @@ export function OrcidQueue({
           className={cn(CARD, "min-w-0 scroll-mt-[72px]")}
           data-testid="orcid-queue-detail"
         >
-          {/* Not mounted in Confirmed: its C / X / N shortcuts would decide a hidden card. */}
-          {ownList(mode) ? null : !current ? (
+          {/* Not mounted in Confirmed or under the look-up: its C / X / N shortcuts
+              would decide a hidden card. */}
+          {ownList(mode) || looking ? null : !current ? (
             <p
               className="text-muted-foreground m-0 p-8 text-center text-[14px]"
               data-testid="orcid-queue-empty"

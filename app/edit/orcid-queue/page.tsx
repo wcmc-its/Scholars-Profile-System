@@ -46,6 +46,9 @@
  * With `ORCID_IDS_TABS` on the page is titled "ORCID iDs" and the client groups
  * the same modes into three tabs (To review, On file, Not in Scholars). Nothing
  * else is read here and no view changes.
+ *
+ * With `ORCID_LOOKUP` on as well, the client gets a look-up box beside the title
+ * (`GET /api/edit/orcid-queue/lookup`); nothing more is read here.
  */
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -76,6 +79,7 @@ import {
   publicationManagerBaseUrl,
 } from "@/lib/edit/orcid-queue";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
+import { isOrcidLookupEnabled } from "@/lib/edit/orcid-lookup";
 import { isOrcidNotInScholarsViewEnabled } from "@/lib/edit/orcid-not-in-scholars";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
@@ -241,6 +245,7 @@ export default async function OrcidQueuePage({
         confirmedView={isOrcidConfirmedViewEnabled()}
         tabs={isOrcidIdsTabsEnabled()}
         compare={isOrcidCompareViewEnabled()}
+        lookup={isOrcidIdsTabsEnabled() && isOrcidLookupEnabled()}
         notInScholars={notInScholars}
       />
     </ConsoleShell>

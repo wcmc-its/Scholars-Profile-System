@@ -84,8 +84,14 @@ type PaperRow = {
   journal: unknown;
 };
 
-export async function loadOrcidNotInScholars(client: Client): Promise<OrcidNotInScholarsList> {
+/** `orcid`: only the pairs of that iD. `light`: skip the papers-with-a-mentor
+ *  reads (the look-up shows none of them). Both default to the whole list. */
+export async function loadOrcidNotInScholars(
+  client: Client,
+  { orcid, light = false }: { orcid?: string; light?: boolean } = {},
+): Promise<OrcidNotInScholarsList> {
   const pairs = await client.personOrcidCandidate.findMany({
+    ...(orcid ? { where: { orcid } } : {}),
     select: { cwid: true, orcid: true, personKind: true, givenAgrees: true, mentorCopubs: true },
   });
   if (pairs.length === 0) return { rows: [] };
@@ -141,10 +147,12 @@ export async function loadOrcidNotInScholars(client: Client): Promise<OrcidNotIn
         ...mentorName,
       },
     }),
-    client.menteeCopublication.findMany({
-      where: { ...mentee, count: { gt: 0 } },
-      select: { mentorCwid: true, menteeCwid: true, count: true, preview: true },
-    }),
+    light
+      ? []
+      : client.menteeCopublication.findMany({
+          where: { ...mentee, count: { gt: 0 } },
+          select: { mentorCwid: true, menteeCwid: true, count: true, preview: true },
+        }),
   ]);
 
   // The mentor each person shares the most papers with (ties: by CWID).

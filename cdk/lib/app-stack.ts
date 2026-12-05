@@ -2015,6 +2015,16 @@ export class AppStack extends Stack {
         // prod stays off until the staging page is reviewed.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_COMPARE_VIEW: envConfig.envName === "staging" ? "on" : "off",
+        // ORCID iDs page, look-up -- with ORCID_IDS_TABS on, adds a look-up box to
+        // /edit/orcid-queue and GET /api/edit/orcid-queue/lookup: a name, CWID or
+        // ORCID iD is found across the page's tabs, and each result opens the tab
+        // where that person is handled. isOrcidLookupEnabled() reads === "on"
+        // (lib/edit/orcid-lookup.ts); off => no box and the route 404s. READ-ONLY,
+        // from stored data: no call to ORCID, no write route, no migration; scoped
+        // like the queue; at most 25 people per group and no download. Staging
+        // first; prod stays off until the staging page is reviewed.
+        // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_LOOKUP: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue, Not in Scholars view -- a fourth, READ-ONLY queue mode listing
         // the registry records name-matched to one former trainee or former scholar
         // with no Scholars profile (person_orcid_candidate), with
