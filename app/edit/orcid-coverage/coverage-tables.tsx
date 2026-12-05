@@ -656,7 +656,19 @@ export function CoverageTables({
     ...(campus === "ithaca" ? set.filter((c) => !WCM_ONLY.has(c.key)) : set),
     ...(waiting ? [WAITING_COL] : []),
   ];
-  const cols = forCampus(colset === "summary" ? SUMMARY_COLS : ALL_COLS);
+  const nihParen = lens === "division" || lens === "department" ? "waiting" : "strong";
+  // Both tables pass `nihParen`, so both carry the tip that matches it.
+  const cols = forCampus(colset === "summary" ? SUMMARY_COLS : ALL_COLS).map((c) =>
+    c.key === "nihNo" && nihParen === "waiting"
+      ? {
+          ...c,
+          tip: (c.tip ?? "").replace(
+            /In parentheses:.*$/,
+            "In parentheses: how many of them have a suggested iD waiting",
+          ),
+        }
+      : c,
+  );
   const at = cols.findIndex((c) => c.key === "pct") + 1;
   const lensCols = lens
     ? [
@@ -665,20 +677,7 @@ export function CoverageTables({
         ...(lens === "college" ? COLLEGE_COLS : []),
       ]
     : [];
-  const nihParen = lens === "division" || lens === "department" ? "waiting" : "strong";
-  const tableCols = lens
-    ? [
-        ...cols.slice(0, at),
-        ...lensCols,
-        ...cols
-          .slice(at)
-          .map((c) =>
-            c.key === "nihNo" && nihParen === "waiting"
-              ? { ...c, tip: "In parentheses: how many of them have a suggested iD waiting" }
-              : c,
-          ),
-      ]
-    : cols;
+  const tableCols = lens ? [...cols.slice(0, at), ...lensCols, ...cols.slice(at)] : cols;
   const deptCols = campus === "all" ? [tableCols[0], CAMPUS_COL, ...tableCols.slice(1)] : tableCols;
   const text = lens ? LENS_TEXT[lens] : LENS_TEXT.department;
   const allCount = forCampus(ALL_COLS).length - 1;

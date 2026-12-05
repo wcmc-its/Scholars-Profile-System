@@ -477,7 +477,8 @@ export function isSuggestionWaiting(
   return hasSuggestion && !emailConfirmed;
 }
 
-/** The college lens's "No iD" columns, by Cornell Ithaca role (grad students: none). */
+/** The college lens's "No iD" columns, by Cornell Ithaca role (grad students are
+ *  outside that lens's population, so the four add up to Without an iD). */
 const ITHACA_NO_ID_COLUMN: Record<string, keyof IthacaNoId> = {
   ithaca_faculty: "faculty",
   ithaca_rte_faculty: "faculty",
@@ -865,7 +866,7 @@ const addCounts = (
 });
 
 export function buildOrcidCoverage(
-  scholars: ScholarRow[],
+  allScholars: ScholarRow[],
   nih: NihRow[],
   eraCwids: Iterable<string>,
   params: OrcidCoverageParams,
@@ -882,6 +883,12 @@ export function buildOrcidCoverage(
   /** Unit lens: `byDept` groups on it and every row gains `LensCounts`; null = as site-wide. */
   lens: OrcidLensInput | null = null,
 ): OrcidCoverage {
+  // Cornell Ithaca grad students stay out of the college lens's population for now
+  // (plan decision 7): its "No iD" columns have no grad-student column.
+  const scholars =
+    lens?.kind === "college"
+      ? allScholars.filter((s) => s.roleCategory !== "ithaca_student_grad")
+      : allScholars;
   const liveCandidates = withoutDismissed(candidates, dismissals);
   const tiers = orcidTiers(liveCandidates);
   // `scholar.orcid` counts unless the person dismissed that very iD.

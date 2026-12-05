@@ -1799,12 +1799,15 @@ describe("unit lens", () => {
       ith("ab4", "ithaca_researcher", true),
       ith("ab5", "ithaca_emeritus"),
       ith("ab6", "ithaca_researcher"),
+      // Grad students stay out of the college lens's population (no column for them).
+      ith("ab7", "ithaca_student_grad"),
     ];
     const r = fold(rows, {
       kind: "college",
       keyOf: new Map([
         ["ab1", "College A"],
         ["ab2", "College A"],
+        ["ab7", "College A"],
         ["ab3", "College B"],
         ["ab4", "College B"],
         ["ab5", "College B"],
@@ -1817,10 +1820,11 @@ describe("unit lens", () => {
       ["College A", "ithaca", 2, { faculty: 2, postdoc: 0, staff: 0, emeritus: 0 }],
       ["No college on file", "ithaca", 1, { faculty: 0, postdoc: 0, staff: 1, emeritus: 0 }],
     ]);
-    for (const x of r.byDept) {
+    for (const x of [...r.byDept, r.byDeptTotal!]) {
       const n = x.ithacaNoId!;
       expect(n.faculty + n.postdoc + n.staff + n.emeritus).toBe(x.people - x.orcid);
     }
+    expect(r.people.map((s) => s.cwid)).not.toContain("ab7");
   });
 
   it("no lens: rows carry no lens counts and there is no total row (site-wide unchanged)", () => {

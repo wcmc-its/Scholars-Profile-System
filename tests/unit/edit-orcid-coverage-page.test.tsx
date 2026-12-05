@@ -1306,6 +1306,15 @@ describe("/edit/orcid-coverage — unit lens", () => {
     expect(page.getByTestId("orcid-coverage-dept-filter").getAttribute("placeholder")).toBe("Filter divisions…");
     expect(getComputedText(page)).toContain("NIH-funded people without one are the outreach list.");
     expect(getComputedText(page)).toContain("Same count as the queue.");
+    // Both tables show "(n waiting)", so both NIH-funded, no ORCID tips say so.
+    for (const id of ["orcid-coverage-by-dept", "orcid-coverage-by-role"]) {
+      const th = [...page.getByTestId(id).querySelectorAll("th[title]")].find((t) =>
+        t.textContent?.includes("NIH-funded, no ORCID"),
+      );
+      expect(th?.getAttribute("title")).toBe(
+        "The outreach list. In parentheses: how many of them have a suggested iD waiting",
+      );
+    }
   });
 
   it("the total's Suggested iD waiting opens the queue under the page's filters when the viewer can open it", async () => {
