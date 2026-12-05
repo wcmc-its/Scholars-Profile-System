@@ -79,13 +79,26 @@ export function onTopicCountQuery(
                 },
               }
             : {}),
+          // Pubs: the newest on-topic paper's year, on the same buckets (no extra round trip).
+          ...(type === "pubs" ? { aggs: { latestYear: { max: { field: "year" } } } } : {}),
         },
       },
     },
   };
 }
 
-type Bucket = { key: string; doc_count: number; distinct?: { value: number } };
+type Bucket = {
+  key: string;
+  doc_count: number;
+  distinct?: { value: number };
+  latestYear?: { value: number | null };
+};
+
+/** Per type, the cwids with at least one on-topic item, or `null` when the type's query failed
+ *  (unknown). `latestYear`: per cwid, the year of the newest on-topic pub (absent = unknown). */
+export type OnTopicCounts = Record<EvidenceCountType, Map<string, number> | null> & {
+  latestYear?: Map<string, number>;
+};
 
 /**
  * On-topic item counts per cwid, per type, for the pool. A type maps to `null` when its query
@@ -95,7 +108,8 @@ export async function loadOnTopicEvidenceCounts(
   uis: readonly string[],
   cwids: readonly string[],
   search: SearchFn = (req) => searchClient().search(req),
-): Promise<Record<EvidenceCountType, Map<string, number> | null>> {
+): Promise<OnTopicCounts> {
+  const latestYear = new Map<string, number>();
   const results = await Promise.all(
     TYPES.map(async (type) => {
       if (uis.length === 0 || cwids.length === 0) return [type, new Map()] as const;
@@ -108,6 +122,10 @@ export async function loadOnTopicEvidenceCounts(
         for (const b of buckets) {
           const n = source(type).distinct ? (b.distinct?.value ?? 0) : b.doc_count;
           if (n > 0) counts.set(b.key, n);
+          const year = b.latestYear?.value;
+          if (type === "pubs" && n > 0 && typeof year === "number" && Number.isFinite(year)) {
+            latestYear.set(b.key, Math.round(year));
+          }
         }
         return [type, counts] as const;
       } catch (err) {
@@ -118,28 +136,36 @@ export async function loadOnTopicEvidenceCounts(
       }
     }),
   );
-  return Object.fromEntries(results) as Record<EvidenceCountType, Map<string, number> | null>;
+  return { ...(Object.fromEntries(results) as OnTopicCounts), latestYear };
 }
 
 /**
  * The wire fields for one candidate.
  *  - `evidenceCounts` when any KNOWN type has items; zero types are omitted.
+ *  - `latestOnTopicYear` with them, when the newest on-topic pub's year is known.
  *  - `keywordMentionOnly` when every type is known and zero, no concept matched them by a
  *    structured signal, and at least one matched by keyword.
  *  - Neither otherwise (absent renders nothing).
  */
 export function evidenceCountFields(
   cwid: string,
-  counts: Record<EvidenceCountType, Map<string, number> | null>,
+  counts: OnTopicCounts,
   contributions: readonly MatchaContribution[],
-): { evidenceCounts?: MatchaEvidenceCounts; keywordMentionOnly?: true } {
+): {
+  evidenceCounts?: MatchaEvidenceCounts;
+  keywordMentionOnly?: true;
+  latestOnTopicYear?: number;
+} {
   const out: MatchaEvidenceCounts = {};
-  for (const type of Object.keys(counts) as EvidenceCountType[]) {
+  for (const type of TYPES) {
     const n = counts[type]?.get(cwid);
     if (n) out[type] = n;
   }
-  if (Object.keys(out).length > 0) return { evidenceCounts: out };
-  const allKnown = Object.values(counts).every((m) => m != null);
+  const year = counts.latestYear?.get(cwid);
+  if (Object.keys(out).length > 0) {
+    return { evidenceCounts: out, ...(year != null ? { latestOnTopicYear: year } : {}) };
+  }
+  const allKnown = TYPES.every((t) => counts[t] != null);
   const keywordOnly =
     allKnown &&
     contributions.some((c) => c.match === "keyword") &&

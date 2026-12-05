@@ -268,7 +268,8 @@ export function curatedMethodPills(
 
 /**
  * The report, or null when the submission is not in the caller's scope (or has no stored
- * answer to check the selection against). Caller enforces the flag and the read gate.
+ * answer to check the selection against, or its purpose has no report). Caller enforces the
+ * flag and the read gate.
  */
 export async function loadMatchaReport(
   session: Pick<EditSession, "cwid" | "isSuperuser" | "isDeveloper">,
@@ -295,6 +296,8 @@ export async function loadMatchaReport(
   const topScore = stored.candidates.reduce((m, c) => Math.max(m, c.fusedScore), 0);
 
   const layout = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)].report;
+  // A purpose with no report (Press comment) has no report page either.
+  if (!layout) return null;
   const [briefRows, records, scholars, officer, themes, personFacts] = await Promise.all([
     cwids.length
       ? db.read.matchaBrief.findMany({

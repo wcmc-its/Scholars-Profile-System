@@ -73,6 +73,8 @@ import {
   BRIEF_SYSTEM_PROMPT,
   DONOR_BRIEF_REVISE_SYSTEM_PROMPT,
   DONOR_BRIEF_SYSTEM_PROMPT,
+  PRESS_BRIEF_REVISE_SYSTEM_PROMPT,
+  PRESS_BRIEF_SYSTEM_PROMPT,
   dropGiftSentences,
   dropMetaSentences,
   briefFacts,
@@ -990,6 +992,59 @@ describe("generateBrief", () => {
       generateBrief({ cwid: "zzz", askTitle: null, concepts: CONCEPTS, candidate, records }),
     ).rejects.toThrow();
     expect(mockGenerateObject).not.toHaveBeenCalled();
+  });
+});
+
+describe("generateBrief, press style", () => {
+  beforeEach(() => {
+    mockAssemble.mockResolvedValue(facts);
+    mockVerify.mockResolvedValue([
+      { span: "They think the policy is wrong.", category: "c", reason: "r" },
+    ]);
+    mockRevise.mockResolvedValue("Can speak to how blood vessels become inflamed.");
+    mockGenerateObject.mockResolvedValue({
+      object: {
+        why: "Can speak to how blood vessels become inflamed. They think the policy is wrong.",
+        angle: "Could validate candidates in mouse models.",
+        angleRole: "Animal-model validation partner",
+        methodPills: [{ label: "Mouse models", kind: "method", from: ["Mouse models"] }],
+        topics: [
+          { concept: "vascular inflammation", text: "how blood vessels heal", sources: ["P1"] },
+        ],
+      },
+    });
+  });
+
+  it("uses the press prompts, hands over no leadership, and writes no angle", async () => {
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "press",
+    });
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(call.system).toBe(PRESS_BRIEF_SYSTEM_PROMPT);
+    expect(call.messages[1].content as string).not.toContain("LEADERSHIP_AND_HONORS");
+    // The fact-check refuses an opinion put in their mouth; no gift or partner-role rules.
+    const extra = mockVerify.mock.calls[0][2].extraReference as string;
+    expect(extra).toMatch(/what the person thinks, believes, would say or recommends/);
+    expect(extra).toContain("what the news topic is about");
+    expect(extra).toContain("CLINICAL TRIALS ON RECORD: 3.");
+    expect(extra).not.toMatch(/gift|role the researcher could play|LEADERSHIP/);
+    for (const c of mockRevise.mock.calls)
+      expect(c[2].system).toBe(PRESS_BRIEF_REVISE_SYSTEM_PROMPT);
+    expect(generated.angle).toBe("");
+    expect(generated.angleRole).toBeUndefined();
+    expect(generated.methodPills).toBeUndefined();
+    expect(generated.why).toBe("Can speak to how blood vessels become inflamed.");
+  });
+
+  it("bans opinions in the draft prompt and the reviser", () => {
+    expect(PRESS_BRIEF_SYSTEM_PROMPT).toMatch(/Never say what the person\s+thinks, believes/);
+    expect(PRESS_BRIEF_SYSTEM_PROMPT).toMatch(/never state a view, prediction or\s+opinion/);
+    expect(PRESS_BRIEF_REVISE_SYSTEM_PROMPT).toMatch(/Never add what the person thinks/);
   });
 });
 

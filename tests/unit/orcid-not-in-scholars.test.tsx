@@ -5,8 +5,10 @@
  *   - Loader (real, over a fake Prisma client): who each person is by kind, the
  *     mentor they share the most papers with and those papers, the record.
  *   - Route: the two flags, the session, superusers only.
- *   - Client: the mode and its count, the rows, the Who and Given name filters,
- *     CWIDs in monospace, the iD's arrow link, nothing to decide.
+ *   - Client: the mode and its count, the rows, the Who and Given name filters
+ *     (initial-only matches hidden until asked for), one person's several iDs
+ *     grouped under a heading, the Evidence column, CWIDs in monospace, the iD's
+ *     arrow link, nothing to decide.
  *
  * Every person, CWID and iD here is invented.
  */
@@ -18,6 +20,7 @@ const ID_2 = "0000-0000-0000-0514";
 const ID_3 = "0000-0000-0000-0663";
 const ID_4 = "0000-0000-0000-0790";
 const ID_5 = "0000-0000-0000-0329";
+const ID_6 = "0000-0000-0000-0704";
 
 const h = vi.hoisted(() => ({ session: vi.fn(), units: vi.fn(), client: { current: null as unknown } }));
 
@@ -291,6 +294,12 @@ describe("client: the Not in Scholars mode", () => {
     return fetchMock;
   }
   const rows = () => screen.getAllByTestId("orcid-nis-row");
+  /** Mounts the view (initial-only matches hidden), then sets Given name to Any. */
+  async function renderAll() {
+    render(<OrcidNotInScholarsView />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "" } });
+  }
 
   function mountQueue(notInScholars: number | null, scoped = false) {
     render(
@@ -314,7 +323,7 @@ describe("client: the Not in Scholars mode", () => {
     expect(screen.getByTestId("orcid-queue-mode-bulk")).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("orcid-queue-mode-nis"));
-    await waitFor(() => expect(rows()).toHaveLength(5));
+    await waitFor(() => expect(rows()).toHaveLength(2));
     expect(fetchMock).toHaveBeenCalledWith("/api/edit/orcid-queue/not-in-scholars");
   });
 
@@ -326,8 +335,7 @@ describe("client: the Not in Scholars mode", () => {
 
   it("lists every row, most papers with a mentor first, CWIDs in monospace", async () => {
     await stubFetch();
-    render(<OrcidNotInScholarsView />);
-    await waitFor(() => expect(rows()).toHaveLength(5));
+    await renderAll();
     expect(rows().map((r) => r.querySelector("td")!.textContent)).toEqual([
       "Mira Solberg mso2031PhD alum · Neuroscience · 2019",
       "Tobias Everhart tev2014Postdoc alum · Immunology · 2021",
@@ -337,13 +345,12 @@ describe("client: the Not in Scholars mode", () => {
     ]);
     for (const cwid of ["mso2031", "tev2014", "gwh4055", "ytn9017", "bra2009"])
       expect(screen.getByText(cwid).className).toContain("font-mono");
-    expect(screen.getByTestId("orcid-nis-status").textContent).toContain("5 of 5 shown");
+    expect(screen.getByTestId("orcid-nis-status").textContent).toContain("5 people of 5 shown");
   });
 
   it("the count opens the papers; the iD has an arrow link and no Open record text", async () => {
     await stubFetch();
-    render(<OrcidNotInScholarsView />);
-    await waitFor(() => expect(rows()).toHaveLength(5));
+    await renderAll();
     const first = within(rows()[0]);
     const papers = within(first.getByTestId("orcid-nis-papers"));
     expect(papers.getByText("7")).toBeTruthy();
@@ -364,11 +371,35 @@ describe("client: the Not in Scholars mode", () => {
     expect(screen.queryByText(/Open record/i)).toBeNull();
   });
 
-  it("filters by who and by given name; the pills carry their counts", async () => {
+  it("hides initial-only matches until asked; the footer counts them and Show them lists them", async () => {
     await stubFetch();
     render(<OrcidNotInScholarsView />);
-    await waitFor(() => expect(rows()).toHaveLength(5));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const given = screen.getByTestId("orcid-nis-given") as HTMLSelectElement;
+    expect(given.value).toBe("full");
+    expect([...given.options].map((o) => o.textContent)).toEqual(["Full name", "Initial only", "Any"]);
+    expect(rows().map((r) => within(r).getByText(/^[a-z]{3}\d{4}$/).textContent)).toEqual([
+      "mso2031",
+      "gwh4055",
+    ]);
+    // The pills count what the Given name filter shows.
+    expect(screen.getByTestId("orcid-nis-who-all").textContent).toContain("Everyone2");
+    expect(screen.getByTestId("orcid-nis-who-phd_alumnus").textContent).toContain("PhD alumni1");
+    expect(screen.getByTestId("orcid-nis-who-former_scholar").textContent).toContain("Former scholars0");
+    expect(screen.getByTestId("orcid-nis-status").textContent).toBe(
+      "2 people of 5 shown · 3 initial-only matches are hidden. Show them",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Show them" }));
+    expect(given.value).toBe("");
+    expect(rows()).toHaveLength(5);
     expect(screen.getByTestId("orcid-nis-who-all").textContent).toContain("Everyone5");
+    expect(screen.getByTestId("orcid-nis-status").textContent).toBe("5 people of 5 shown");
+  });
+
+  it("filters by who and by given name; the pills carry their counts", async () => {
+    await stubFetch();
+    await renderAll();
     expect(screen.getByTestId("orcid-nis-who-phd_alumnus").textContent).toContain("PhD alumni2");
     expect(screen.getByTestId("orcid-nis-who-former_scholar").textContent).toContain("Former scholars1");
 
@@ -381,18 +412,91 @@ describe("client: the Not in Scholars mode", () => {
 
     fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "initial" } });
     expect(rows()).toHaveLength(1);
-    expect(screen.getByTestId("orcid-nis-status").textContent).toContain("1 of 5 shown");
+    expect(screen.getByTestId("orcid-nis-who-phd_alumnus").textContent).toContain("PhD alumni1");
+    expect(screen.getByTestId("orcid-nis-status").textContent).toBe("1 person of 5 shown");
 
     fireEvent.click(screen.getByTestId("orcid-nis-who-all"));
     expect(rows()).toHaveLength(3);
+
+    // With a Who pill on, the footer counts only that pill's hidden matches.
+    fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "full" } });
+    fireEvent.click(screen.getByTestId("orcid-nis-who-phd_alumnus"));
+    expect(screen.getByTestId("orcid-nis-status").textContent).toBe(
+      "1 person of 5 shown · 1 initial-only match is hidden. Show them",
+    );
+  });
+
+  describe("one person with two iDs", () => {
+    /** Greta Whitlow gets a second, initial-only iD. */
+    async function stubTwoIds() {
+      const list = await load();
+      const greta = list.rows.find((r) => r.cwid === "gwh4055")!;
+      list.rows.unshift({ ...greta, orcid: ID_6, orcidName: "G. Whitlow", givenAgrees: "initial" });
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json(list)));
+    }
+    const HEADING =
+      "Two iDs fit Greta Whitlow. They compete, so neither can be confirmed until one is ruled out.";
+
+    it("groups the rows under one heading; the later row does not repeat the name", async () => {
+      await stubTwoIds();
+      await renderAll();
+      expect(screen.getAllByTestId("orcid-nis-group").map((g) => g.textContent)).toEqual([HEADING]);
+      // On its own the second iD would sort below Bram Aldana: it stays with its person.
+      const body = [...screen.getByRole("table").querySelectorAll("tbody tr")];
+      expect(body.map((r) => r.querySelector("td")!.textContent)).toEqual([
+        "Mira Solberg mso2031PhD alum · Neuroscience · 2019",
+        "Tobias Everhart tev2014Postdoc alum · Immunology · 2021",
+        HEADING,
+        "Greta Whitlow gwh4055MD alum · Class of 2018",
+        "Same person, second iD",
+        "Bram Aldana bra2009PhD alum · Pharmacology · 2016",
+        "Yuki Tanabe, MD ytn9017Former scholar · Medicine",
+      ]);
+      expect(within(body[3] as HTMLElement).getByText(ID_3)).toBeTruthy();
+      expect(within(body[4] as HTMLElement).getByText(ID_6)).toBeTruthy();
+      // Two iDs, one person.
+      expect(screen.getByTestId("orcid-nis-status").textContent).toBe("5 people of 5 shown");
+      expect(screen.getByTestId("orcid-nis-who-md_alumnus").textContent).toContain("MD alumni1");
+      expect(document.body.textContent).not.toMatch(/conflict/i);
+    });
+
+    it("keeps the heading when a filter leaves one of the rows", async () => {
+      await stubTwoIds();
+      render(<OrcidNotInScholarsView />);
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      expect(screen.getByTestId("orcid-nis-group").textContent).toBe(HEADING);
+      expect(screen.queryByText(/Same person/)).toBeNull();
+      expect(screen.getByTestId("orcid-nis-status").textContent).toContain(
+        "4 initial-only matches are hidden.",
+      );
+      // The other way round: the one row left still carries the name and CWID.
+      fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "initial" } });
+      expect(screen.getByTestId("orcid-nis-group").textContent).toBe(HEADING);
+      const left = rows().find((r) => r.textContent?.includes(ID_6))!;
+      expect(within(left).getByText("gwh4055").className).toContain("font-mono");
+    });
+  });
+
+  it("every row's Evidence reads Name only: no rating and no link to read the record", async () => {
+    await stubFetch();
+    await renderAll();
+    expect(
+      [...screen.getByRole("table").querySelectorAll("thead th")].map((th) => th.textContent),
+    ).toEqual(["Person", "Papers with a mentor", "ORCID record", "Institutions on the record", "Evidence"]);
+    for (const r of rows())
+      expect(r.querySelector("td:last-child")!.textContent).toBe(
+        "Name onlyNot rated until its works are read.",
+      );
+    expect(screen.queryByText(/Read the record/i)).toBeNull();
+    expect(screen.queryByText(/^(Strong|Moderate|Thin)$/)).toBeNull();
+    expect(screen.queryByRole("meter")).toBeNull();
   });
 
   it("a record with no kept name gets no match tag; more than 3 institutions fold away", async () => {
     const list = await load();
     list.rows[0] = { ...list.rows[0], institutions: ["A Univ", "B Univ", "C Univ", "D Univ", "E Univ"] };
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(list)));
-    render(<OrcidNotInScholarsView />);
-    await waitFor(() => expect(rows()).toHaveLength(5));
+    await renderAll();
     const unnamed = rows().find((r) => r.textContent?.includes("ytn9017"))!;
     expect(unnamed.textContent).toContain("No name on the record");
     expect(unnamed.textContent).not.toMatch(/initial only|full name/);
@@ -402,8 +506,7 @@ describe("client: the Not in Scholars mode", () => {
 
   it("is read-only: a note says so and there is nothing to decide or select", async () => {
     await stubFetch();
-    render(<OrcidNotInScholarsView />);
-    await waitFor(() => expect(rows()).toHaveLength(5));
+    await renderAll();
     expect(screen.getByTestId("orcid-nis-read-only").textContent).toMatch(/read-only for now/);
     expect(screen.queryByRole("button", { name: /confirm|not them/i })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();

@@ -12,11 +12,11 @@ import {
 } from "@/lib/api/matcha-contract";
 import { FUNDING_INDEX, PUBLICATIONS_INDEX, TRIALS_INDEX } from "@/lib/search";
 
-type Doc = Record<string, string | string[] | null>;
+type Doc = Record<string, string | string[] | number | null>;
 
 /** A tiny in-memory stand-in for the count query: `bool.filter` of `terms` clauses, then a
- *  `terms` agg on the cwid field (with `include`) and an optional `cardinality` sub-agg. Enough
- *  to show what one document matching two concepts does to the count. */
+ *  `terms` agg on the cwid field (with `include`) and an optional `cardinality` or `max` sub-agg.
+ *  Enough to show what one document matching two concepts does to the count. */
 function fakeSearch(docsByIndex: Record<string, Doc[]>) {
   return async ({ index, body }: { index: string; body: object }) => {
     const b = body as {
@@ -24,11 +24,15 @@ function fakeSearch(docsByIndex: Record<string, Doc[]>) {
       aggs: {
         byCwid: {
           terms: { field: string; include: string[] };
-          aggs?: { distinct: { cardinality: { field: string } } };
+          aggs?: {
+            distinct?: { cardinality: { field: string } };
+            latestYear?: { max: { field: string } };
+          };
         };
       };
     };
-    const values = (d: Doc, f: string) => [d[f]].flat().filter((v): v is string => v != null);
+    const values = (d: Doc, f: string) =>
+      [d[f]].flat().filter((v): v is string => typeof v === "string");
     const hits = (docsByIndex[index] ?? []).filter((d) =>
       b.query.bool.filter.every(({ terms }) => {
         const [field, wanted] = Object.entries(terms)[0];
@@ -39,7 +43,11 @@ function fakeSearch(docsByIndex: Record<string, Doc[]>) {
     const buckets = agg.terms.include.flatMap((cwid) => {
       const mine = hits.filter((d) => values(d, agg.terms.field).includes(cwid));
       if (mine.length === 0) return [];
-      const distinctField = agg.aggs?.distinct.cardinality.field;
+      const distinctField = agg.aggs?.distinct?.cardinality.field;
+      const maxField = agg.aggs?.latestYear?.max.field;
+      const nums = maxField
+        ? mine.map((d) => d[maxField]).filter((v): v is number => typeof v === "number")
+        : [];
       return [
         {
           key: cwid,
@@ -47,6 +55,7 @@ function fakeSearch(docsByIndex: Record<string, Doc[]>) {
           ...(distinctField
             ? { distinct: { value: new Set(mine.flatMap((d) => values(d, distinctField))).size } }
             : {}),
+          ...(maxField ? { latestYear: { value: nums.length ? Math.max(...nums) : null } } : {}),
         },
       ];
     });
@@ -96,6 +105,27 @@ describe("on-topic evidence counts", () => {
     expect(uis).toEqual(["D001", "D002"]);
     expect(evidenceCountFields("aaa0001", counts, [])).toEqual({
       evidenceCounts: { pubs: 2, grants: 1, trials: 1 },
+    });
+    expect(evidenceCountFields("bbb0002", counts, [])).toEqual({ evidenceCounts: { pubs: 1 } });
+  });
+
+  it("carries the newest on-topic pub's year, and none when it is unknown", async () => {
+    const counts = await loadOnTopicEvidenceCounts(
+      uis,
+      ["aaa0001", "bbb0002"],
+      fakeSearch({
+        [PUBLICATIONS_INDEX]: [
+          { pmid: "1", meshDescriptorUi: ["D001"], wcmAuthorCwids: ["aaa0001"], year: 2019 },
+          { pmid: "2", meshDescriptorUi: ["D002"], wcmAuthorCwids: ["aaa0001"], year: 2024 },
+          // Newer, but off topic: not the on-topic year.
+          { pmid: "3", meshDescriptorUi: ["D999"], wcmAuthorCwids: ["aaa0001"], year: 2026 },
+          { pmid: "4", meshDescriptorUi: ["D001"], wcmAuthorCwids: ["bbb0002"], year: null },
+        ],
+      }),
+    );
+    expect(evidenceCountFields("aaa0001", counts, [])).toEqual({
+      evidenceCounts: { pubs: 2 },
+      latestOnTopicYear: 2024,
     });
     expect(evidenceCountFields("bbb0002", counts, [])).toEqual({ evidenceCounts: { pubs: 1 } });
   });

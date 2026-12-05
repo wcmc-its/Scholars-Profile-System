@@ -1997,6 +1997,15 @@ export class AppStack extends Stack {
         // off until the staging view is reviewed. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_CONFIRMED_VIEW: envConfig.envName === "staging" ? "on" : "off",
+        // ORCID queue, three tabs -- titles /edit/orcid-queue "ORCID iDs" and groups
+        // its modes into To review (One at a time, Bulk review), On file (the
+        // Confirmed view) and Not in Scholars. isOrcidIdsTabsEnabled() reads === "on"
+        // (lib/edit/orcid-queue.ts); off => today's four-way Review mode toggle.
+        // Layout only: each tab still needs its own view's flag and permission
+        // (ORCID_CONFIRMED_VIEW, ORCID_NOT_IN_SCHOLARS_VIEW), and no route or query
+        // changes. Staging first; prod stays off until the staging page is reviewed.
+        // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_IDS_TABS: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue, Not in Scholars view -- a fourth, READ-ONLY queue mode listing
         // the registry records name-matched to one former trainee or former scholar
         // with no Scholars profile (person_orcid_candidate), with

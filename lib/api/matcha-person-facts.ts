@@ -9,11 +9,26 @@
  * are titles, all four unit kinds) and Vice Chair roles (`UnitLeadershipRole`, behind its flag);
  * honors that are published and shown on the profile; `hasClinicalProfile`.
  *
- * Server-only. Press comment adds disclosures, inferred conflicts and times quoted here.
+ * Press comment (`set: "press"`) adds, for the same people: the name with degrees; times quoted
+ * (outside press clips, published and shown on the profile, lead copies only); disclosures on
+ * file (`coi_activity`, public on the profile, grouped as the profile groups them); and, only
+ * while `COI_OFFICE_ITEM_LEVEL` is on, the open High-tier possible conflicts inferred from their
+ * papers (`coi_gap_candidate` with `status='new' AND tier='High'`, the data-quality predicate),
+ * each as its paper and verbatim sentence.
+ *
+ * Server-only.
  */
 import { db } from "@/lib/db";
+import { isCoiOfficeItemLevelEnabled } from "@/lib/auth/coi-office";
+import { groupCoiDisclosures } from "@/lib/coi-groups";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
-import type { MatchaHonorFact, MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import type {
+  MatchaFactSet,
+  MatchaHonorFact,
+  MatchaInferredConflict,
+  MatchaPersonFacts,
+} from "@/lib/edit/matcha-person-facts";
+import { formatPublishedName } from "@/lib/postnominal";
 import { LEADERSHIP_ENTITY_TYPE, viceChairTitleLine } from "@/lib/api/unit-leadership-roles";
 import {
   CENTER_ENTITY_TYPE,
@@ -46,50 +61,104 @@ function byYearDesc(a: MatchaHonorFact, b: MatchaHonorFact): number {
 
 export async function loadMatchaPersonFacts(
   cwids: readonly string[],
+  opts: { set?: MatchaFactSet | null } = {},
 ): Promise<Map<string, MatchaPersonFacts>> {
   const out = new Map<string, MatchaPersonFacts>();
   const ids = [...new Set(cwids)];
   if (ids.length === 0) return out;
   const client = db.read;
+  const press = opts.set === "press";
+  const conflictsOn = press && isCoiOfficeItemLevelEnabled();
 
-  const [scholars, assignments, viceChairs, honors] = await Promise.all([
-    client.scholar.findMany({
-      where: { cwid: { in: ids } },
-      select: {
-        cwid: true,
-        primaryTitle: true,
-        workingTitle: true,
-        edPrimaryTitle: true,
-        hasClinicalProfile: true,
-      },
-    }),
-    client.orgUnitRoleAssignment.findMany({
-      where: {
-        cwid: { in: ids },
-        entityType: { in: UNIT_ORDER },
-        role: { roleGroup: "leadership", profileTitle: true },
-      },
-      select: {
-        cwid: true,
-        entityType: true,
-        entityId: true,
-        interim: true,
-        role: { select: { label: true } },
-      },
-      orderBy: [{ sortOrder: "asc" }, { entityId: "asc" }],
-    }),
-    isUnitLeadershipEnabled()
-      ? client.unitLeadershipRole.findMany({
-          where: { cwid: { in: ids }, entityType: LEADERSHIP_ENTITY_TYPE, showOnProfile: true },
-          select: { cwid: true, entityId: true, displayTitle: true, tier: true },
-        })
-      : Promise.resolve([]),
-    client.honor.findMany({
-      where: { cwid: { in: ids }, status: "published", showOnProfile: true },
-      select: { cwid: true, name: true, organization: true, year: true },
-      orderBy: [{ year: "desc" }, { name: "asc" }],
-    }),
-  ]);
+  const [scholars, assignments, viceChairs, honors, quoted, disclosures, conflicts, newsHidden] =
+    await Promise.all([
+      client.scholar.findMany({
+        where: { cwid: { in: ids } },
+        select: {
+          cwid: true,
+          preferredName: true,
+          postnominal: true,
+          roleCategory: true,
+          primaryTitle: true,
+          workingTitle: true,
+          edPrimaryTitle: true,
+          hasClinicalProfile: true,
+        },
+      }),
+      client.orgUnitRoleAssignment.findMany({
+        where: {
+          cwid: { in: ids },
+          entityType: { in: UNIT_ORDER },
+          role: { roleGroup: "leadership", profileTitle: true },
+        },
+        select: {
+          cwid: true,
+          entityType: true,
+          entityId: true,
+          interim: true,
+          role: { select: { label: true } },
+        },
+        orderBy: [{ sortOrder: "asc" }, { entityId: "asc" }],
+      }),
+      isUnitLeadershipEnabled()
+        ? client.unitLeadershipRole.findMany({
+            where: { cwid: { in: ids }, entityType: LEADERSHIP_ENTITY_TYPE, showOnProfile: true },
+            select: { cwid: true, entityId: true, displayTitle: true, tier: true },
+          })
+        : Promise.resolve([]),
+      client.honor.findMany({
+        where: { cwid: { in: ids }, status: "published", showOnProfile: true },
+        select: { cwid: true, name: true, organization: true, year: true },
+        orderBy: [{ year: "desc" }, { name: "asc" }],
+      }),
+      press
+        ? client.newsMention.groupBy({
+            by: ["cwid"],
+            where: {
+              cwid: { in: ids },
+              outlet: { not: null },
+              status: "published",
+              showOnProfile: true,
+              duplicateOf: null,
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      press
+        ? client.coiActivity.findMany({
+            where: { cwid: { in: ids } },
+            select: { cwid: true, entity: true, activityGroup: true },
+          })
+        : Promise.resolve([]),
+      conflictsOn
+        ? client.coiGapCandidate.findMany({
+            where: { cwid: { in: ids }, status: "new", tier: "High" },
+            select: { cwid: true, pmid: true, sourceSentence: true },
+            orderBy: [{ pmid: "asc" }, { id: "asc" }],
+          })
+        : Promise.resolve([]),
+      // A scholar who hid their news section on the profile (`hideNews`) is not counted as quoted.
+      press
+        ? client.fieldOverride.findMany({
+            where: {
+              entityType: "scholar",
+              entityId: { in: ids },
+              fieldName: "hideNews",
+              value: "true",
+            },
+            select: { entityId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+  // The inferred conflicts' papers, for the title and year beside each PMID.
+  const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
+  const papers = conflictPmids.length
+    ? await client.publication.findMany({
+        where: { pmid: { in: conflictPmids } },
+        select: { pmid: true, title: true, year: true },
+      })
+    : [];
+  const paperBy = new Map(papers.map((p) => [p.pmid, p]));
 
   // Unit names, one batched read per kind; the assignment carries only the unit's code.
   const codes = (kind: string) => [
@@ -148,6 +217,12 @@ export async function loadMatchaPersonFacts(
   const assignmentsBy = groupByCwid(assignments);
   const viceBy = groupByCwid(viceChairs);
   const honorsBy = groupByCwid(honors);
+  const hidesNews = new Set(newsHidden.map((r) => r.entityId));
+  const quotedBy = new Map(
+    quoted.filter((q) => !hidesNews.has(q.cwid)).map((q) => [q.cwid, q._count._all]),
+  );
+  const disclosuresBy = groupByCwid(disclosures);
+  const conflictsBy = groupByCwid(conflicts);
   for (const s of scholars) {
     const mine = assignmentsBy.get(s.cwid) ?? [];
     const line = (kind: string) =>
@@ -187,7 +262,40 @@ export async function loadMatchaPersonFacts(
         .map((h) => ({ name: h.name, organization: h.organization, year: h.year }))
         .sort(byYearDesc),
       seesPatients: s.hasClinicalProfile,
+      ...(press
+        ? {
+            publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),
+            timesQuoted: quotedBy.get(s.cwid) ?? 0,
+            disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []),
+            ...(conflictsOn
+              ? { inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy) }
+              : {}),
+          }
+        : {}),
     });
   }
   return out;
+}
+
+/** One item per paper and sentence (two companies named in one sentence read as one item),
+ *  newest paper first. */
+function inferredConflicts(
+  rows: readonly { pmid: string; sourceSentence: string }[],
+  paperBy: ReadonlyMap<string, { title: string; year: number | null }>,
+): MatchaInferredConflict[] {
+  const seen = new Set<string>();
+  const out: MatchaInferredConflict[] = [];
+  for (const r of rows) {
+    const key = `${r.pmid}|${r.sourceSentence}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const paper = paperBy.get(r.pmid);
+    out.push({
+      pmid: r.pmid,
+      title: paper?.title ?? null,
+      year: paper?.year ?? null,
+      sourceSentence: r.sourceSentence,
+    });
+  }
+  return out.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
 }

@@ -904,6 +904,13 @@ export type MatchaCandidate = {
    * including on stored runs from before the field.
    */
   keywordMentionOnly?: true;
+  /**
+   * The year of the scholar's newest on-topic paper: the max `year` among the pubs counted in
+   * `evidenceCounts.pubs` (tagged under the request's subject-heading concepts). Read-only,
+   * never a ranking input; Press comment filters and flags on it. ABSENT when unknown (no tagged
+   * concept matched their papers, the query failed, or a stored run from before the field).
+   */
+  latestOnTopicYear?: number;
 };
 
 /** Distinct on-topic items per type. A key is present only when its count is at least 1. */

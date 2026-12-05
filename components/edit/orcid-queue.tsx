@@ -33,6 +33,11 @@
  * A fourth, "Not in Scholars" (`notInScholars`, flag `ORCID_NOT_IN_SCHOLARS_VIEW`,
  * never for a unit administrator), is a read-only table of records matched to
  * people with no Scholars profile: `orcid-queue/not-in-scholars.tsx`.
+ *
+ * `tabs` (flag `ORCID_IDS_TABS`) groups the same four modes into three tabs:
+ * To review (One at a time and Bulk review, a toggle inside the tab), On file
+ * (the Confirmed mode) and Not in Scholars. Layout only: every mode is offered
+ * to exactly the viewers it is offered to without it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -105,7 +110,10 @@ export function OrcidQueue({
   header = null,
   confirmedView = false,
   notInScholars = null,
+  tabs = false,
 }: {
+  /** `ORCID_IDS_TABS` is on: three tabs in place of the Review mode toggle. */
+  tabs?: boolean;
   /** `ORCID_NOT_IN_SCHOLARS_VIEW` is on and the viewer is unscoped: offer the
    *  read-only Not in Scholars mode, with this many rows. null = no mode. */
   notInScholars?: number | null;
@@ -152,11 +160,14 @@ export function OrcidQueue({
   const [confirmedOpened, setConfirmedOpened] = useState(false);
   /** Its Worth rechecking count, once it has asked the server. */
   const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
+  /** The To review tab reopens on the mode it was last on. */
+  const reviewMode = useRef<"one" | "bulk">("one");
   const confirmedToast = useCallback((text: string) => {
     setUndo(null);
     setToast(text);
   }, []);
   const openInQueue = useCallback((cwid: string) => {
+    reviewMode.current = "one";
     setMode("one");
     setView({ q: cwid, bands: [], decision: null, errorsOnly: false });
     setSel(null);
@@ -396,6 +407,16 @@ export function OrcidQueue({
   }, [undo, undoing, canDecide]);
   undoRef.current = undo ? runUndo : null;
 
+  /** The To review tab's count: scholars with an iD still undecided, which is
+   *  what the tab opens on (Decision: Unassigned). From the loaded summaries. */
+  const toReview = useMemo(
+    () =>
+      tabs
+        ? summaries.filter((s) => s.candidates.length > 0 && !isResolved(s, outcomes)).length
+        : 0,
+    [tabs, summaries, outcomes],
+  );
+
   const moveNext = () => {
     const i = list.findIndex((s) => s.cwid === current?.cwid);
     const next = list[i + 1];
@@ -403,8 +424,110 @@ export function OrcidQueue({
     else setSticky(null);
   };
 
+  const tabCount = (n: number, testId: string) => (
+    <span className="text-muted-foreground font-normal tabular-nums" data-testid={testId}>
+      {fmt(n)}
+    </span>
+  );
+
   return (
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
+      {tabs ? (
+        <>
+          {header}
+          {confirmedView || notInScholars !== null ? (
+            <div
+              role="tablist"
+              aria-label="Which iDs"
+              className="border-apollo-border-strong flex flex-wrap gap-x-[26px] border-b"
+              data-testid="orcid-queue-tabs"
+            >
+              {(
+                [
+                  ["review", "To review"],
+                  ...(confirmedView ? ([["confirmed", "On file"]] as const) : []),
+                  ...(notInScholars !== null ? ([["nis", "Not in Scholars"]] as const) : []),
+                ] as ReadonlyArray<readonly ["review" | "confirmed" | "nis", string]>
+              ).map(([k, label]) => {
+                const selected = k === "review" ? !ownList(mode) : mode === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      if (k !== "review") setMode(k);
+                      else if (ownList(mode)) setMode(reviewMode.current);
+                      if (k === "confirmed") setConfirmedOpened(true);
+                      if (k === "nis") setNisOpened(true);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-[7px] px-0.5 py-2.5 text-[14px]",
+                      selected
+                        ? "font-semibold shadow-[inset_0_-2px_0_var(--apollo-maroon)]"
+                        : "text-muted-foreground",
+                    )}
+                    data-testid={`orcid-queue-tab-${k}`}
+                  >
+                    {label}
+                    {k === "review" ? tabCount(toReview, "orcid-queue-review-count") : null}
+                    {k === "confirmed" && confirmedCount !== null ? (
+                      <span
+                        className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-2 py-1 text-[11px] leading-none font-medium whitespace-nowrap"
+                        data-testid="orcid-queue-confirmed-count"
+                      >
+                        {fmt(confirmedCount)} to recheck
+                      </span>
+                    ) : null}
+                    {k === "nis" && notInScholars !== null
+                      ? tabCount(notInScholars, "orcid-queue-nis-count")
+                      : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {/* A unit administrator has no Bulk review, so no toggle. */}
+          {scoped || ownList(mode) ? null : (
+            <div
+              role="group"
+              aria-label="Review mode"
+              className="border-apollo-border-strong bg-apollo-rail flex w-max gap-0.5 rounded-[10px] border p-[3px]"
+              data-testid="orcid-queue-mode"
+            >
+              {(["one", "bulk"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={mode === k}
+                  onClick={() => {
+                    reviewMode.current = k;
+                    setMode(k);
+                  }}
+                  className={cn(
+                    "rounded-[7px] px-3 py-1.5 text-[13px]",
+                    mode === k
+                      ? "bg-apollo-surface font-medium shadow-[0_1px_2px_rgba(42,36,33,0.12)]"
+                      : "text-muted-foreground",
+                  )}
+                  data-testid={`orcid-queue-mode-${k}`}
+                >
+                  {k === "one" ? "One at a time" : "Bulk review"}
+                  {k === "bulk" && bulkCount !== null ? (
+                    <span
+                      className="text-muted-foreground ml-1.5 tabular-nums"
+                      data-testid="orcid-queue-bulk-count"
+                    >
+                      {fmt(bulkCount)}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">{header}</div>
         {scoped && !confirmedView && notInScholars === null ? null : (
@@ -472,6 +595,7 @@ export function OrcidQueue({
         </div>
         )}
       </div>
+      )}
       {ownList(mode) ? null : (
       <OrcidQueueFilterBar
         facets={facets}
@@ -569,6 +693,7 @@ export function OrcidQueue({
             onError={setError}
             onToast={confirmedToast}
             onCount={setConfirmedCount}
+            onFile={tabs}
             onOpenInQueue={openInQueue}
           />
         </div>

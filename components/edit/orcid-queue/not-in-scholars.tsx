@@ -6,10 +6,12 @@
  * profile. A read-only table: nothing here can be confirmed or ruled out yet.
  *
  * Every row loads once (`GET /api/edit/orcid-queue/not-in-scholars`, a few
- * hundred); the Who and Given name filters and the sort (most papers with a
- * mentor first) run here. Imports only the pure `@/lib/edit/orcid-not-in-scholars`.
+ * hundred); the Who and Given name filters, the sort (most papers with a mentor
+ * first) and the grouping of one person's several iDs run here. Initial-only
+ * matches are hidden until asked for. Imports only the pure
+ * `@/lib/edit/orcid-not-in-scholars`.
  */
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO } from "@/components/edit/orcid-queue/shared";
 import { PubTitle } from "@/components/publication/pub-html";
@@ -40,6 +42,10 @@ const GIVEN_TAG: Record<OrcidGivenAgrees, { label: string; tone: string }> = {
     tone: "border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber",
   },
 };
+
+/** How many iDs fit one person, and which of them a later row is. */
+const COUNT_WORD = ["", "", "Two", "Three", "Four", "Five", "Six"];
+const ORDINAL = ["", "second", "third", "fourth", "fifth", "sixth"];
 
 /** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018". */
 const whoLine = (r: OrcidNotInScholarsRow) =>
@@ -110,7 +116,8 @@ function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
 export function OrcidNotInScholarsView() {
   const [list, setList] = useState<OrcidNotInScholarsList | "error" | null>(null);
   const [kind, setKind] = useState<OrcidPersonKind | null>(null);
-  const [given, setGiven] = useState<OrcidGivenAgrees | null>(null);
+  // Null is "Any". Initial-only matches start hidden.
+  const [given, setGiven] = useState<OrcidGivenAgrees | null>("full");
 
   useEffect(() => {
     let live = true;
@@ -126,11 +133,32 @@ export function OrcidNotInScholarsView() {
   }, []);
 
   const rows = useMemo(() => (list && list !== "error" ? list.rows : []), [list]);
-  const shown = useMemo(
-    () =>
-      rows.filter((r) => matchesNotInScholarsFilter(r, { kind, given })).sort(compareNotInScholars),
-    [rows, kind, given],
-  );
+  /** How many iDs each person has in the whole list, whatever the filters show. */
+  const idsOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows) m.set(r.cwid, (m.get(r.cwid) ?? 0) + 1);
+    return m;
+  }, [rows]);
+  /** One entry per person, in the order of their best row; their rows stay together. */
+  const groups = useMemo(() => {
+    const m = new Map<string, OrcidNotInScholarsRow[]>();
+    for (const r of rows
+      .filter((r) => matchesNotInScholarsFilter(r, { kind, given }))
+      .sort(compareNotInScholars))
+      m.set(r.cwid, [...(m.get(r.cwid) ?? []), r]);
+    return [...m.values()];
+  }, [rows, kind, given]);
+  /** People the Given name filter lets through, for one Who pill or for all. */
+  const people = (k: OrcidPersonKind | null) =>
+    new Set(
+      rows
+        .filter((r) => matchesNotInScholarsFilter(r, { kind: k, given }))
+        .map((r) => r.cwid),
+    ).size;
+  const hiddenInitial =
+    given === "full"
+      ? rows.filter((r) => matchesNotInScholarsFilter(r, { kind, given: "initial" })).length
+      : 0;
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="orcid-nis">
@@ -158,7 +186,7 @@ export function OrcidNotInScholarsView() {
           >
             {k ? ORCID_PERSON_KIND_GROUP_LABEL[k] : "Everyone"}
             <span className="text-muted-foreground font-normal tabular-nums">
-              {fmt(k ? rows.filter((r) => r.kind === k).length : rows.length)}
+              {fmt(people(k))}
             </span>
           </button>
         ))}
@@ -171,9 +199,9 @@ export function OrcidNotInScholarsView() {
             className="border-apollo-border-strong bg-apollo-surface rounded-lg border px-2 py-1 text-[13px]"
             data-testid="orcid-nis-given"
           >
-            <option value="">Any</option>
             <option value="full">Full name</option>
             <option value="initial">Initial only</option>
+            <option value="">Any</option>
           </select>
         </label>
         <span className="flex-1" />
@@ -184,87 +212,136 @@ export function OrcidNotInScholarsView() {
         <table className="w-full border-collapse text-[13px]" aria-label="People not in Scholars">
           <thead className="bg-apollo-rail">
             <tr>
-              <th scope="col" className={cn(TH, "w-[27%]")}>
+              <th scope="col" className={cn(TH, "w-[23%]")}>
                 Person
               </th>
-              <th scope="col" className={cn(TH, "w-[25%]")}>
+              <th scope="col" className={cn(TH, "w-[20%]")}>
                 Papers with a mentor
               </th>
-              <th scope="col" className={cn(TH, "w-[24%]")}>
+              <th scope="col" className={cn(TH, "w-[21%]")}>
                 ORCID record
               </th>
               <th scope="col" className={TH}>
                 Institutions on the record
               </th>
+              <th scope="col" className={cn(TH, "w-[17%]")}>
+                Evidence
+              </th>
             </tr>
           </thead>
           <tbody>
-            {shown.map((r) => (
-              <tr
-                key={`${r.cwid}|${r.orcid}`}
-                className="border-apollo-border border-t"
-                data-testid="orcid-nis-row"
-              >
-                <td className={TD}>
-                  <span className="block text-[14px]">
-                    {r.name ?? <span className="text-muted-foreground">Name not on file</span>}{" "}
-                    <span className={cn(MONO, "text-muted-foreground text-[11.5px]")}>
-                      {r.cwid}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground block text-[12px]">{whoLine(r)}</span>
-                </td>
-                <td className={TD}>
-                  <MentorPapers r={r} />
-                </td>
-                <td className={TD}>
-                  <span className="block whitespace-nowrap">
-                    <span className={cn(MONO, "text-[12.5px]")}>{r.orcid}</span>{" "}
-                    <a
-                      href={`${ORCID_URL_PREFIX}${r.orcid}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={LINK}
-                      aria-label={`ORCID record ${r.orcid} (opens in a new tab)`}
+            {groups.map((g) => {
+              const ids = idsOf.get(g[0].cwid) ?? 1;
+              return (
+                <Fragment key={g[0].cwid}>
+                  {ids > 1 ? (
+                    <tr
+                      className="border-apollo-amber-tint-border bg-apollo-amber-tint border-t"
+                      data-testid="orcid-nis-group"
                     >
-                      ↗
-                    </a>
-                  </span>
-                  <span className="block text-[12px]">
-                    {r.orcidName ? (
-                      <>
-                        {r.orcidName}{" "}
-                        <span
-                          className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}
-                        >
-                          {GIVEN_TAG[r.givenAgrees].label}
-                        </span>
-                      </>
-                    ) : (
-                      // No kept name to show, so no tag about how it matched either.
-                      <span className="text-muted-foreground">No name on the record</span>
-                    )}
-                  </span>
-                </td>
-                <td className={cn(TD, "text-[12.5px]")}>
-                  {r.institutions.length > 0 ? (
-                    <>
-                      {r.institutions.slice(0, 3).join("; ")}
-                      {r.institutions.length > 3 ? (
-                        <details className="mt-0.5">
-                          <summary className={cn(LINK, "cursor-pointer")}>
-                            {fmt(r.institutions.length - 3)} more
-                          </summary>
-                          {r.institutions.slice(3).join("; ")}
-                        </details>
-                      ) : null}
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">None listed</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+                      <td colSpan={5} className="px-4 py-1.5">
+                        <span className="font-semibold">
+                          {COUNT_WORD[ids] ?? fmt(ids)} iDs fit{" "}
+                          {g[0].name ?? (
+                            <>
+                              <span className={MONO}>{g[0].cwid}</span> (no name on file)
+                            </>
+                          )}
+                          .
+                        </span>{" "}
+                        They compete, so {ids === 2 ? "neither" : "none"} can be confirmed until
+                        one is ruled out.
+                      </td>
+                    </tr>
+                  ) : null}
+                  {g.map((r, i) => (
+                      <tr
+                        key={r.orcid}
+                        className={cn(
+                          "border-apollo-border border-t",
+                          ids > 1 && "bg-apollo-amber-tint/40",
+                        )}
+                        data-testid="orcid-nis-row"
+                      >
+                        <td className={TD}>
+                          {i === 0 ? (
+                            <>
+                              <span className="block text-[14px]">
+                                {r.name ?? <span className="text-muted-foreground">Name not on file</span>}{" "}
+                                <span className={cn(MONO, "text-muted-foreground text-[11.5px]")}>
+                                  {r.cwid}
+                                </span>
+                              </span>
+                              <span className="text-muted-foreground block text-[12px]">{whoLine(r)}</span>
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground text-[12px]">
+                              Same person, {ORDINAL[i] ?? "another"} iD
+                            </span>
+                          )}
+                        </td>
+                        <td className={TD}>
+                          <MentorPapers r={r} />
+                        </td>
+                        <td className={TD}>
+                          <span className="block whitespace-nowrap">
+                            <span className={cn(MONO, "text-[12.5px]")}>{r.orcid}</span>{" "}
+                            <a
+                              href={`${ORCID_URL_PREFIX}${r.orcid}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={LINK}
+                              aria-label={`ORCID record ${r.orcid} (opens in a new tab)`}
+                            >
+                              ↗
+                            </a>
+                          </span>
+                          <span className="block text-[12px]">
+                            {r.orcidName ? (
+                              <>
+                                {r.orcidName}{" "}
+                                <span
+                                  className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}
+                                >
+                                  {GIVEN_TAG[r.givenAgrees].label}
+                                </span>
+                              </>
+                            ) : (
+                              // No kept name to show, so no tag about how it matched either.
+                              <span className="text-muted-foreground">No name on the record</span>
+                            )}
+                          </span>
+                        </td>
+                        <td className={cn(TD, "text-[12.5px]")}>
+                          {r.institutions.length > 0 ? (
+                            <>
+                              {r.institutions.slice(0, 3).join("; ")}
+                              {r.institutions.length > 3 ? (
+                                <details className="mt-0.5">
+                                  <summary className={cn(LINK, "cursor-pointer")}>
+                                    {fmt(r.institutions.length - 3)} more
+                                  </summary>
+                                  {r.institutions.slice(3).join("; ")}
+                                </details>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">None listed</span>
+                          )}
+                        </td>
+                        <td className={TD}>
+                          <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border text-[11px]")}>
+                            Name only
+                          </span>
+                          <span className="text-muted-foreground mt-0.5 block text-[12px]">
+                            Not rated until its works are read.
+                          </span>
+                        </td>
+                      </tr>
+                  ))}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
         <div
@@ -278,7 +355,29 @@ export function OrcidNotInScholarsView() {
               ? "We couldn't load this list. Reload the page to try again."
               : rows.length === 0
                 ? "No records yet. The weekly registry sweep fills this list."
-                : `${fmt(shown.length)} of ${fmt(rows.length)} shown`}
+                : (
+                    <>
+                      {fmt(groups.length)} {groups.length === 1 ? "person" : "people"} of{" "}
+                      {fmt(idsOf.size)} shown
+                      {hiddenInitial > 0 ? (
+                        <>
+                          {" · "}
+                          {fmt(hiddenInitial)}{" "}
+                          {hiddenInitial === 1
+                            ? "initial-only match is hidden."
+                            : "initial-only matches are hidden."}{" "}
+                          <button
+                            type="button"
+                            onClick={() => setGiven(null)}
+                            className={LINK}
+                            data-testid="orcid-nis-show-initial"
+                          >
+                            Show them
+                          </button>
+                        </>
+                      ) : null}
+                    </>
+                  )}
         </div>
       </div>
     </div>
