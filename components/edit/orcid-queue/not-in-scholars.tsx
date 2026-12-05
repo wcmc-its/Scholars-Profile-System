@@ -231,17 +231,34 @@ export function OrcidNotInScholarsView() {
                     </a>
                   </span>
                   <span className="block text-[12px]">
-                    {r.orcidName ?? (
+                    {r.orcidName ? (
+                      <>
+                        {r.orcidName}{" "}
+                        <span
+                          className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}
+                        >
+                          {GIVEN_TAG[r.givenAgrees].label}
+                        </span>
+                      </>
+                    ) : (
+                      // No kept name to show, so no tag about how it matched either.
                       <span className="text-muted-foreground">No name on the record</span>
-                    )}{" "}
-                    <span className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}>
-                      {GIVEN_TAG[r.givenAgrees].label}
-                    </span>
+                    )}
                   </span>
                 </td>
                 <td className={cn(TD, "text-[12.5px]")}>
                   {r.institutions.length > 0 ? (
-                    r.institutions.join("; ")
+                    <>
+                      {r.institutions.slice(0, 3).join("; ")}
+                      {r.institutions.length > 3 ? (
+                        <details className="mt-0.5">
+                          <summary className={cn(LINK, "cursor-pointer")}>
+                            {fmt(r.institutions.length - 3)} more
+                          </summary>
+                          {r.institutions.slice(3).join("; ")}
+                        </details>
+                      ) : null}
+                    </>
                   ) : (
                     <span className="text-muted-foreground">None listed</span>
                   )}

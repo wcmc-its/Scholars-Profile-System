@@ -387,6 +387,19 @@ describe("client: the Not in Scholars mode", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("a record with no kept name gets no match tag; more than 3 institutions fold away", async () => {
+    const list = await load();
+    list.rows[0] = { ...list.rows[0], institutions: ["A Univ", "B Univ", "C Univ", "D Univ", "E Univ"] };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(list)));
+    render(<OrcidNotInScholarsView />);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    const unnamed = rows().find((r) => r.textContent?.includes("ytn9017"))!;
+    expect(unnamed.textContent).toContain("No name on the record");
+    expect(unnamed.textContent).not.toMatch(/initial only|full name/);
+    const folded = rows().find((r) => r.textContent?.includes("A Univ"))!;
+    expect(folded.querySelector("details summary")?.textContent).toBe("2 more");
+  });
+
   it("is read-only: a note says so and there is nothing to decide or select", async () => {
     await stubFetch();
     render(<OrcidNotInScholarsView />);
