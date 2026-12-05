@@ -34,18 +34,14 @@
  */
 import { DATA_QUALITY_EXPORT_CAP } from "@/lib/api/data-quality";
 import { toCsv, type CsvCell } from "@/lib/csv";
-import type { PrismaClient } from "@/lib/generated/prisma/client";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { isEnrolledDoctoralStudent, isPubliclyDisplayed } from "@/lib/eligibility";
-import { cornellCollegeName } from "@/lib/institutions";
-import {
-  decodeUnitValues,
-  isCurrentCenterMembership,
-  unitCodes,
-  utcToday,
-} from "@/lib/edit/person-filter";
 import {
   CAMPUS_LABELS,
+  lensCollegeName,
+  isSuggestionWaiting,
+  lensCenterCodes,
+  loadCurrentCenterMemberships,
   withoutDismissed,
   type OrcidCoverageParams,
   type OrcidCoverageClient,
@@ -147,9 +143,11 @@ export function buildOrcidPersonRow(
   const status = orcidPersonStatus(orcid, s.orcidConfirmedAt, f.suggestion !== undefined);
   // Any pair the queue still lists for review, also beside a held iD (a competing
   // iD), so the rows with a Suggested iD are the queue's "To review" people. An
-  // email-confirmed iD sits outside "To review", as on the queue's tile.
-  const emailConfirmed = status === "Confirmed here" && s.orcidConfirmMethod === "email_verified";
-  const waiting = emailConfirmed ? undefined : f.suggestion;
+  // email-confirmed iD sits outside "To review", as on the queue's tile. The unit
+  // table's "Suggested iD waiting" counts the same rule.
+  const waiting = isSuggestionWaiting({ ...s, orcid }, f.suggestion !== undefined)
+    ? f.suggestion
+    : undefined;
   return {
     name: s.preferredName,
     cwid: s.cwid,
@@ -167,7 +165,7 @@ export function buildOrcidPersonRow(
         : "",
     nih: ithaca ? "" : f.nih ? "yes" : "no",
     campus: CAMPUS_LABELS[ithaca ? "ithaca" : "wcm"],
-    college: ithaca && s.collegeCode ? cornellCollegeName(s.collegeCode) : "",
+    college: ithaca && s.collegeCode ? lensCollegeName(s.collegeCode) : "",
     centerProgram: f.center?.programCode ?? "",
     membershipType: f.center?.membershipType
       ? f.center.membershipType[0].toUpperCase() + f.center.membershipType.slice(1)
@@ -223,32 +221,20 @@ export function orcidPeopleCsv(rows: readonly OrcidPersonRow[], campusColumn = f
   );
 }
 
-type PeopleClient = OrcidCoverageClient &
-  Pick<
-    PrismaClient,
-    | "studentPhdProgram"
-    | "orcidCandidateEvidence"
-    | "orcidPairSeen"
-    | "publicationAuthor"
-    | "unitAdmin"
-  >;
-
 /**
  * The rows for `cwids` (`OrcidCoverage.people`, already scoped and filtered by the
  * loader). Reads only what those people need; `params` / `scope` pick the center
  * whose membership columns apply.
  */
 export async function loadOrcidPeopleRows(
-  db: PeopleClient,
+  db: OrcidCoverageClient,
   cwids: readonly string[],
   params: Pick<OrcidCoverageParams, "units">,
   scope: DataQualityScope,
 ): Promise<OrcidPersonRow[]> {
   if (cwids.length === 0) return [];
   const list = [...cwids];
-  const filterCenters = unitCodes(decodeUnitValues(params.units), "center");
-  const centers = filterCenters.length > 0 ? filterCenters : scope.all ? [] : scope.centerCodes;
-  const [scholars, dismissals, nih, members, students, suggestions] = await Promise.all([
+  const [scholars, dismissals, nih, center, students, suggestions] = await Promise.all([
     db.scholar.findMany({
       where: { cwid: { in: list } },
       select: {
@@ -268,21 +254,7 @@ export async function loadOrcidPeopleRows(
     }),
     db.orcidDismissal.findMany({ where: { cwid: { in: list } }, select: { cwid: true, orcid: true } }),
     db.grant.groupBy({ by: ["cwid"], where: { cwid: { in: list }, nihIc: { not: null } } }),
-    centers.length === 0
-      ? Promise.resolve([])
-      : db.centerMembership.findMany({
-          where: { centerCode: { in: centers }, cwid: { in: list } },
-          select: {
-            centerCode: true,
-            cwid: true,
-            programCode: true,
-            membershipType: true,
-            startDate: true,
-            endDate: true,
-            membershipRoleKey: true,
-          },
-          orderBy: { centerCode: "asc" },
-        }),
+    loadCurrentCenterMemberships(db, lensCenterCodes(params.units, scope), list),
     db.studentPhdProgram.findMany({
       // Active rows only: expired / graduated rows linger for alumni who may now be
       // faculty or postdocs, and those must not get Program / Graduation year values.
@@ -298,12 +270,6 @@ export async function loadOrcidPeopleRows(
     ).map((s) => s.cwid),
   );
   const nihCwids = new Set(nih.map((g) => g.cwid));
-  const today = utcToday();
-  const center = new Map<string, { programCode: string | null; membershipType: string | null }>();
-  for (const m of members) {
-    if (center.has(m.cwid) || !isCurrentCenterMembership(m, today)) continue;
-    center.set(m.cwid, { programCode: m.programCode, membershipType: m.membershipType });
-  }
   const student = new Map(
     students.map((p) => [p.cwid, { program: p.program, gradYear: p.expectedGradYear }]),
   );

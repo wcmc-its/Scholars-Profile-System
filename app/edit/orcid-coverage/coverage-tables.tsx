@@ -19,6 +19,14 @@
  *
  * `waiting` (the server has fresh open-authorship counts) appends one column to
  * both tables on every campus; absent, the tables are exactly as before.
+ *
+ * `lens` (unit mode, `orcidUnitLens`): the department table becomes the lens's
+ * breakdown (title, first header, filter), gains "Without an iD" and "Suggested
+ * iD waiting" (program: "On file, not confirmed"; college: no iD by Cornell
+ * Ithaca role) and a total row, and its aggregate CSV link goes unless the lens
+ * is `department` (the export groups by department). Division / department: the
+ * NIH-funded-without-iD parenthetical counts suggestions waiting, not strong
+ * inferences. Absent (site-wide), nothing here changes.
  */
 "use client";
 
@@ -32,7 +40,7 @@ import { Input } from "@/components/ui/input";
 // client bundle. The four one-line derivations it exports are mirrored below
 // (tests/unit/edit-orcid-coverage-page.test.tsx renders these cells against
 // the real `buildOrcidCoverage`, so a drift shows up there).
-import type { CampusCoverage, CoverageRow } from "@/lib/edit/orcid-coverage";
+import type { CampusCoverage, CoverageRow, OrcidUnitLens } from "@/lib/edit/orcid-coverage";
 import { cn } from "@/lib/utils";
 
 /** `DEFAULT_ROLE` in lib/edit/orcid-coverage. */
@@ -64,7 +72,14 @@ type ColKey =
   | "nihNo"
   | "pi"
   | "piNoEra"
-  | "waiting";
+  | "waiting"
+  | "without"
+  | "suggested"
+  | "unconfirmed"
+  | "noIdFaculty"
+  | "noIdPostdoc"
+  | "noIdStaff"
+  | "noIdEmeritus";
 
 type Col = { key: ColKey; label: string; tip?: string; width: string };
 
@@ -78,6 +93,64 @@ const WAITING_COL: Col = {
   tip: "Open authorship rows carrying an ORCID iD these people have not yet confirmed",
   width: "w-[104px]",
 };
+
+/** The unit lens's breakdown: section title, first header, filter noun, total label. */
+type LensKind = Exclude<OrcidUnitLens, "role">;
+const LENS_TEXT: Record<LensKind, { title: string; header: string; noun: string; total: string }> =
+  {
+    division: {
+      title: "By division",
+      header: "Division",
+      noun: "divisions",
+      total: "All divisions",
+    },
+    department: {
+      title: "By department",
+      header: "Department",
+      noun: "departments",
+      total: "All departments",
+    },
+    program: {
+      title: "By graduation year",
+      header: "Class of",
+      noun: "classes",
+      total: "All classes",
+    },
+    center: { title: "By program", header: "Program", noun: "programs", total: "All programs" },
+    college: { title: "By college", header: "College", noun: "colleges", total: "All colleges" },
+  };
+
+/** Inserted after the share column of the unit lens's table. */
+const LENS_COLS: Col[] = [
+  {
+    key: "without",
+    label: "Without an iD",
+    tip: "People with no ORCID iD on file",
+    width: "w-[90px]",
+  },
+  {
+    key: "suggested",
+    label: "Suggested iD waiting",
+    tip: "People with a suggested iD to confirm or dismiss in the ORCID queue",
+    width: "w-[100px]",
+  },
+];
+const PROGRAM_COLS: Col[] = [
+  { key: "unconfirmed", label: "On file, not confirmed", width: "w-[100px]" },
+];
+const COLLEGE_COLS: Col[] = (
+  [
+    ["noIdFaculty", "faculty"],
+    ["noIdPostdoc", "postdocs"],
+    ["noIdStaff", "staff"],
+    ["noIdEmeritus", "emeriti"],
+  ] as const
+).map(([key, who]) => ({
+  key,
+  label: `No iD: ${who}`,
+  tip: "Without an iD, by Cornell Ithaca role. The four add up to Without an iD.",
+  width: "w-[84px]",
+}));
 
 /** Columns fed by WCM-only data (eRA accounts, NIH awards): absent from the
  *  Cornell Ithaca view, "—" on a Cornell Ithaca row of the two-campus view. */
@@ -181,6 +254,20 @@ function value(r: CoverageRow, key: Exclude<ColKey, "name" | "campus">): number 
       return piNoEra(r);
     case "waiting":
       return r.waitingRows ?? 0;
+    case "without":
+      return r.people - r.orcid;
+    case "suggested":
+      return r.suggested ?? 0;
+    case "unconfirmed":
+      return r.orcid - r.confirmed;
+    case "noIdFaculty":
+      return r.ithacaNoId?.faculty ?? 0;
+    case "noIdPostdoc":
+      return r.ithacaNoId?.postdoc ?? 0;
+    case "noIdStaff":
+      return r.ithacaNoId?.staff ?? 0;
+    case "noIdEmeritus":
+      return r.ithacaNoId?.emeritus ?? 0;
   }
 }
 
@@ -211,7 +298,21 @@ function CoverageBar({ r }: { r: CoverageRow }) {
   );
 }
 
-function Cell({ r, col, isName }: { r: CoverageRow; col: Col; isName: boolean }) {
+function Cell({
+  r,
+  col,
+  isName,
+  nihParen = "strong",
+  href,
+}: {
+  r: CoverageRow;
+  col: Col;
+  isName: boolean;
+  /** The NIH-funded-without-iD parenthetical: strong inferences, or suggestions waiting. */
+  nihParen?: "strong" | "waiting";
+  /** The list this count opens (the total row's). */
+  href?: string;
+}) {
   if (isName) return <td className="py-2.5 pr-3 pl-[18px] font-medium break-words">{r.label}</td>;
   if (col.key === "campus")
     return <td className="px-3 py-2.5 whitespace-nowrap">{campusLabel(r)}</td>;
@@ -245,7 +346,13 @@ function Cell({ r, col, isName }: { r: CoverageRow; col: Col; isName: boolean })
     return (
       <td className={cn(base, "font-semibold")}>
         {nihNoOrcid(r).toLocaleString()}
-        <span className="text-muted-foreground font-normal"> ({r.nihStrong.toLocaleString()})</span>
+        {nihParen === "waiting" ? (
+          <span className="text-muted-foreground font-normal">
+            {` (${(r.nihNoSuggested ?? 0).toLocaleString()} waiting)`}
+          </span>
+        ) : (
+          <span className="text-muted-foreground font-normal"> ({r.nihStrong.toLocaleString()})</span>
+        )}
       </td>
     );
   }
@@ -267,7 +374,13 @@ function Cell({ r, col, isName }: { r: CoverageRow; col: Col; isName: boolean })
           : undefined
       }
     >
-      {v.toLocaleString()}
+      {href === undefined ? (
+        v.toLocaleString()
+      ) : (
+        <Link href={href} className="text-apollo-slate hover:underline">
+          {v.toLocaleString()}
+        </Link>
+      )}
     </td>
   );
 }
@@ -290,7 +403,15 @@ function Table({
   sort,
   onSort,
   empty,
+  nihParen,
+  total,
+  totalHrefs,
 }: {
+  nihParen?: "strong" | "waiting";
+  /** A total row under the rows, in a footer. */
+  total?: CoverageRow;
+  /** The lists the total row's counts open. */
+  totalHrefs?: Partial<Record<ColKey, string>>;
   cols: Col[];
   minWidth: string;
   firstHeader: string;
@@ -407,13 +528,29 @@ function Table({
                 )}
               >
                 {cols.map((col, ci) => (
-                  <Cell key={col.key} r={r} col={col} isName={ci === 0} />
+                  <Cell key={col.key} r={r} col={col} isName={ci === 0} nihParen={nihParen} />
                 ))}
               </tr>
             ))
           )}
         </tbody>
       )}
+      {total ? (
+        <tfoot className="bg-apollo-surface-2 border-apollo-border-strong border-t font-semibold">
+          <tr data-testid={`${testId}-total`}>
+            {cols.map((col, ci) => (
+              <Cell
+                key={col.key}
+                r={total}
+                col={col}
+                isName={ci === 0}
+                nihParen={nihParen}
+                href={totalHrefs?.[col.key]}
+              />
+            ))}
+          </tr>
+        </tfoot>
+      ) : null}
     </table>
   );
 }
@@ -452,7 +589,21 @@ export function CoverageTables({
   campuses,
   waiting = false,
   hideDept = false,
+  hideRole = false,
+  lens,
+  lensTotal,
+  totalHrefs,
 }: {
+  /** No person-type table (the college lens: its columns already split by role). */
+  hideRole?: boolean;
+  /** Unit mode: the department table is this lens's breakdown. */
+  lens?: LensKind;
+  /** The breakdown's total row (`OrcidCoverage.byDeptTotal`). */
+  lensTotal?: CoverageRow;
+  /** The lists the total row's "Without an iD" and "Suggested iD waiting" open; per-row
+   *  counts stay plain: a row's group (a division by `div_code`, a class year, a center
+   *  program, a college) is not a filter the Profiles roster or the queue can express. */
+  totalHrefs?: { without: string | null; suggested: string | null };
   /** No department table: the people shown are an educational program's
    *  students, and a program is not a department. */
   hideDept?: boolean;
@@ -469,8 +620,8 @@ export function CoverageTables({
   peopleHref: string;
   /** Set when the people CSV would exceed its cap: shown instead of the button. */
   peopleCapNote?: string;
-  /** The column the loader's order corresponds to (descending). */
-  defaultSort: "nihNo" | "people";
+  /** The column the loader's order corresponds to (descending; `name` ascending). */
+  defaultSort: "nihNo" | "people" | "without" | "name";
   /** Absent = WCM. `ithaca` drops the WCM-only columns; `all` = both campuses. */
   campus?: "ithaca" | "all";
   /** `campus = "all"`: each campus's label and person-type subtotal. */
@@ -497,7 +648,7 @@ export function CoverageTables({
   const [colset, setColset] = React.useState<ColSet>("summary");
   const [sort, setSort] = React.useState<{ key: ColKey; dir: 1 | -1 }>({
     key: defaultSort,
-    dir: -1,
+    dir: defaultSort === "name" ? 1 : -1,
   });
   const [query, setQuery] = React.useState("");
   const [showAll, setShowAll] = React.useState(false);
@@ -505,12 +656,40 @@ export function CoverageTables({
     ...(campus === "ithaca" ? set.filter((c) => !WCM_ONLY.has(c.key)) : set),
     ...(waiting ? [WAITING_COL] : []),
   ];
-  const cols = forCampus(colset === "summary" ? SUMMARY_COLS : ALL_COLS);
-  const deptCols = campus === "all" ? [cols[0], CAMPUS_COL, ...cols.slice(1)] : cols;
+  const nihParen = lens === "division" || lens === "department" ? "waiting" : "strong";
+  // Both tables pass `nihParen`, so both carry the tip that matches it.
+  const cols = forCampus(colset === "summary" ? SUMMARY_COLS : ALL_COLS).map((c) =>
+    c.key === "nihNo" && nihParen === "waiting"
+      ? {
+          ...c,
+          tip: (c.tip ?? "").replace(
+            /In parentheses:.*$/,
+            "In parentheses: how many of them have a suggested iD waiting",
+          ),
+        }
+      : c,
+  );
+  const at = cols.findIndex((c) => c.key === "pct") + 1;
+  const lensCols = lens
+    ? [
+        ...LENS_COLS,
+        ...(lens === "program" ? PROGRAM_COLS : []),
+        ...(lens === "college" ? COLLEGE_COLS : []),
+      ]
+    : [];
+  const tableCols = lens ? [...cols.slice(0, at), ...lensCols, ...cols.slice(at)] : cols;
+  const deptCols = campus === "all" ? [tableCols[0], CAMPUS_COL, ...tableCols.slice(1)] : tableCols;
+  const text = lens ? LENS_TEXT[lens] : LENS_TEXT.department;
   const allCount = forCampus(ALL_COLS).length - 1;
   const w = waiting ? 1 : 0;
   const minWidth = MIN_WIDTH[campus === "ithaca" ? "ithaca" : "wcm"][colset][w];
-  const deptMinWidth = campus === "all" ? MIN_WIDTH.bothDept[colset][w] : minWidth;
+  const deptMinWidth = lens
+    ? colset === "summary"
+      ? "min-w-[1040px]"
+      : "min-w-[1500px]"
+    : campus === "all"
+      ? MIN_WIDTH.bothDept[colset][w]
+      : minWidth;
 
   // Full-time faculty first: it is the population the tiles and the default
   // department filter are about.
@@ -549,47 +728,73 @@ export function CoverageTables({
         : { key, dir: key === "name" || key === "campus" ? 1 : -1 },
     );
 
+  const columnsSwitch = (
+    <div className="flex items-center gap-2 sm:ml-auto">
+      <span className="text-muted-foreground text-[13px]" id="orcid-coverage-columns-label">
+        Columns
+      </span>
+      <div
+        role="radiogroup"
+        aria-labelledby="orcid-coverage-columns-label"
+        className="border-apollo-border bg-apollo-surface-2 inline-flex rounded-lg border p-[3px]"
+        data-testid="orcid-coverage-columns"
+      >
+        {(
+          [
+            ["summary", "Summary"],
+            ["all", `All ${allCount}`],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={colset === k}
+            onClick={() => setColset(k)}
+            data-testid={`orcid-coverage-columns-${k}`}
+            className={cn(
+              "rounded-md px-[11px] py-1 text-[13px] whitespace-nowrap",
+              colset === k
+                ? "bg-apollo-surface text-foreground shadow-xs"
+                : "text-muted-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  const legend =
+    colset === "summary" ? (
+      <ul
+        className="text-muted-foreground m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[12.5px]"
+        data-testid="orcid-coverage-legend"
+      >
+        {(
+          [
+            ["bg-apollo-slate", "Asserted"],
+            ["bg-apollo-slate/45", "Inferred, strong"],
+            ["bg-apollo-slate/20", "Inferred, weak"],
+            ["bg-apollo-surface-2 border border-apollo-border", "Neither"],
+          ] as const
+        ).map(([swatch, label]) => (
+          <li key={label} className="inline-flex items-center gap-1.5">
+            <span className={cn("size-2.5 rounded-[3px]", swatch)} aria-hidden="true" />
+            {label}
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
   return (
     <>
+      {hideRole ? null : (
       <section className="flex flex-col gap-3" data-testid="orcid-coverage-by-role-section">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
           <h2 className="m-0 text-lg font-semibold">By person type</h2>
           <span className="text-muted-foreground text-[13px]">{roleCaption}</span>
-          <div className="flex items-center gap-2 sm:ml-auto">
-            <span className="text-muted-foreground text-[13px]" id="orcid-coverage-columns-label">
-              Columns
-            </span>
-            <div
-              role="radiogroup"
-              aria-labelledby="orcid-coverage-columns-label"
-              className="border-apollo-border bg-apollo-surface-2 inline-flex rounded-lg border p-[3px]"
-              data-testid="orcid-coverage-columns"
-            >
-              {(
-                [
-                  ["summary", "Summary"],
-                  ["all", `All ${allCount}`],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={colset === k}
-                  onClick={() => setColset(k)}
-                  data-testid={`orcid-coverage-columns-${k}`}
-                  className={cn(
-                    "rounded-md px-[11px] py-1 text-[13px] whitespace-nowrap",
-                    colset === k
-                      ? "bg-apollo-surface text-foreground shadow-xs"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {columnsSwitch}
         </div>
         <div className="border-apollo-border-strong bg-apollo-surface overflow-x-auto rounded-[13px] border">
           <Table
@@ -602,45 +807,34 @@ export function CoverageTables({
             testId="orcid-coverage-by-role"
             highlight={(r) => r.key === FULL_TIME_ROLE}
             empty="No one matches these filters."
+            nihParen={nihParen}
           />
         </div>
-        {colset === "summary" ? (
-          <ul
-            className="text-muted-foreground m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[12.5px]"
-            data-testid="orcid-coverage-legend"
-          >
-            {(
-              [
-                ["bg-apollo-slate", "Asserted"],
-                ["bg-apollo-slate/45", "Inferred, strong"],
-                ["bg-apollo-slate/20", "Inferred, weak"],
-                ["bg-apollo-surface-2 border border-apollo-border", "Neither"],
-              ] as const
-            ).map(([swatch, label]) => (
-              <li key={label} className="inline-flex items-center gap-1.5">
-                <span className={cn("size-2.5 rounded-[3px]", swatch)} aria-hidden="true" />
-                {label}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {legend}
       </section>
+      )}
 
       {hideDept ? (
         <div className="flex justify-end">{peopleDownload}</div>
       ) : (
       <section className="flex flex-col gap-3" data-testid="orcid-coverage-by-dept-section">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-          <h2 className="m-0 text-lg font-semibold">By department</h2>
+          <h2 className="m-0 text-lg font-semibold">{text.title}</h2>
           <span className="text-muted-foreground text-[13px]">{deptCaption}</span>
-          <Link
-            href={downloadHref}
-            className="text-apollo-slate inline-flex items-center gap-1.5 text-[13px] hover:underline sm:ml-auto"
-            data-testid="orcid-coverage-download"
-          >
-            <Download className="size-[13px]" aria-hidden="true" />
-            Download CSV
-          </Link>
+          {lens === undefined || lens === "department" ? (
+            <Link
+              href={downloadHref}
+              className="text-apollo-slate inline-flex items-center gap-1.5 text-[13px] hover:underline sm:ml-auto"
+              data-testid="orcid-coverage-download"
+            >
+              <Download className="size-[13px]" aria-hidden="true" />
+              Download CSV
+            </Link>
+          ) : hideRole ? (
+            columnsSwitch
+          ) : (
+            <span className="sm:ml-auto" />
+          )}
           {peopleDownload}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -648,8 +842,8 @@ export function CoverageTables({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter departments…"
-            aria-label="Filter departments"
+            placeholder={`Filter ${text.noun}…`}
+            aria-label={`Filter ${text.noun}`}
             className="border-apollo-border-strong h-[34px] w-[220px] text-[13.5px] md:text-[13.5px]"
             data-testid="orcid-coverage-dept-filter"
           />
@@ -660,15 +854,25 @@ export function CoverageTables({
             <Table
               cols={deptCols}
               minWidth={deptMinWidth}
-              firstHeader="Department"
+              firstHeader={text.header}
               caption={deptCaption}
               rows={deptRows}
               testId="orcid-coverage-by-dept"
               sort={sort}
               onSort={onSort}
               empty={
-                byDept.length === 0 ? "No one matches these filters." : "No departments match."
+                byDept.length === 0 ? "No one matches these filters." : `No ${text.noun} match.`
               }
+              nihParen={nihParen}
+              {...(lens && lensTotal
+                ? {
+                    total: { ...lensTotal, label: text.total },
+                    totalHrefs: {
+                      ...(totalHrefs?.without ? { without: totalHrefs.without } : {}),
+                      ...(totalHrefs?.suggested ? { suggested: totalHrefs.suggested } : {}),
+                    },
+                  }
+                : {})}
             />
           </div>
           {q === "" && sorted.length > TOP_DEPTS ? (
@@ -682,6 +886,7 @@ export function CoverageTables({
             </button>
           ) : null}
         </div>
+        {hideRole ? legend : null}
       </section>
       )}
     </>

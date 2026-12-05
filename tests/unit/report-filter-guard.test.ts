@@ -149,9 +149,9 @@ const WHO_FILTER_ALLOWLIST: Record<string, { hits: number; reason: string }> = {
     hits: 1,
     reason: "the center-membership read that resolves personFilterWhere's selected centers to current members (the queue's unit filter), as the Profiles roster does",
   },
-  "lib/edit/orcid-coverage-people.ts": {
+  "lib/edit/orcid-coverage.ts": {
     hits: 1,
-    reason: "people CSV lens columns: reads center program / membership type for people the coverage loader already selected (cwid IN the row set), not a person filter",
+    reason: "loadCurrentCenterMemberships: center program / membership type for the people CSV's lens columns and the center lens's rows, over people the coverage loader already selected, not a person filter",
   },
   "lib/edit/administrators.ts": {
     hits: 1,

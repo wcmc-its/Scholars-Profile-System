@@ -69,7 +69,10 @@ export function CoverageFilterBar({
   nihOptions,
   scoped = false,
   hideType = false,
+  hideNih = false,
 }: {
+  /** Unit mode, Cornell Ithaca colleges: no NIH data, so no NIH filter. */
+  hideNih?: boolean;
   /** No department table on the page (an educational program), so nothing for
    *  the person-type filter to narrow. */
   hideType?: boolean;
@@ -154,7 +157,10 @@ export function CoverageFilterBar({
   ];
   // NIH awards and WCM org units do not exist for Cornell Ithaca people.
   const defs = scoped
-    ? allDefs.filter((d) => d.key !== "campus" && !(hideType && d.key === "type"))
+    ? allDefs.filter(
+        (d) =>
+          d.key !== "campus" && !(hideType && d.key === "type") && !(hideNih && d.key === "nih"),
+      )
     : ithaca
       ? allDefs.filter((d) => d.key === "campus" || d.key === "type")
       : allDefs;

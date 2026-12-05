@@ -139,6 +139,9 @@ describe("buildOrcidPersonRow", () => {
       college: "College of Arts and Sciences",
     });
     expect(row({ ...ith, collegeCode: "ZZZ" }).college).toBe("ZZZ");
+    // Dyson and the Hotel School read as Johnson, as in the college table.
+    expect(row({ ...ith, collegeCode: "AEM" }).college).toBe(row({ ...ith, collegeCode: "JCB" }).college);
+    expect(row({ ...ith, collegeCode: "SHA" }).college).toBe(row({ ...ith, collegeCode: "JCB" }).college);
     expect(row({ collegeCode: "CAS" }).college).toBe("");
   });
 });
@@ -226,6 +229,56 @@ describe("the CSV's people are the department table's people", () => {
     const params = parseOrcidCoverageParams(new URLSearchParams("nih=ever&type=full_time_faculty"));
     const c = buildOrcidCoverage(pop, nih, [], params, new Date("2026-12-04"));
     expect(c.people.map((p) => p.cwid)).toEqual(["a1"]);
+  });
+});
+
+describe("Suggested iD waiting = the CSV's rows with a Suggested iD", () => {
+  it("one rule: the unit table's total equals the people CSV's count for the same people", () => {
+    const at = new Date("2026-01-01");
+    const people: Array<[Partial<PersonScholar>, boolean, boolean]> = [
+      // [scholar, has an open suggestion, iD dismissed]
+      [{ cwid: "abc0001" }, true, false],
+      [{ cwid: "abc0002" }, false, false],
+      [{ cwid: "abc0003", orcid: ID }, true, false],
+      [{ cwid: "abc0004", orcid: ID, orcidConfirmedAt: at, orcidConfirmMethod: "librarian" }, true, false],
+      [{ cwid: "abc0005", orcid: ID, orcidConfirmedAt: at, orcidConfirmMethod: "email_verified" }, true, false],
+      [{ cwid: "abc0006", orcid: OTHER, orcidConfirmedAt: at, orcidConfirmMethod: "email_verified" }, true, true],
+    ];
+    const csvCount = people.filter(
+      ([sc, sug, dismissed]) =>
+        row(sc, { dismissedOrcid: dismissed, ...(sug ? { suggestion: { orcid: OTHER, band: "strong" } } : {}) })
+          .suggested !== "",
+    ).length;
+    const c = buildOrcidCoverage(
+      people.map(([sc]) => {
+        const p = scholar(sc);
+        return {
+          cwid: p.cwid,
+          roleCategory: p.roleCategory,
+          primaryDepartment: p.primaryDepartment,
+          orcid: p.orcid,
+          orcidConfirmedAt: p.orcidConfirmedAt,
+          orcidConfirmMethod: p.orcidConfirmMethod,
+        };
+      }),
+      [],
+      [],
+      parseOrcidCoverageParams(new URLSearchParams("nih=all")),
+      new Date("2026-12-04"),
+      [],
+      people.flatMap(([sc, , dismissed]) => (dismissed ? [{ cwid: sc.cwid!, orcid: sc.orcid! }] : [])),
+      null,
+      null,
+      true,
+      {
+        kind: "department",
+        keyOf: new Map(),
+        suggestions: new Set(people.flatMap(([sc, sug]) => (sug ? [sc.cwid!] : []))),
+      },
+    );
+    expect(csvCount).toBe(4);
+    expect(c.byDeptTotal?.suggested).toBe(csvCount);
+    expect(c.people.length).toBe(people.length);
   });
 });
 
