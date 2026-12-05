@@ -15,7 +15,7 @@
  *    because the console re-ranks client-side over the already-fetched candidates.
  * Mocks db + relevanceScoresForQuery — never live OpenSearch/MySQL.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
 const {
@@ -40,10 +40,12 @@ const {
   mockSubmissionCount,
   mockSubmissionUpdateMany,
   mockBriefDeleteMany,
+  mockBriefGroupBy,
 } = vi.hoisted(() => ({
   mockSubmissionCount: vi.fn(),
   mockSubmissionUpdateMany: vi.fn(),
   mockBriefDeleteMany: vi.fn(),
+  mockBriefGroupBy: vi.fn(),
   mockRelevanceScoresForQuery: vi.fn(),
   mockPublicationTopicFindMany: vi.fn(),
   mockScholarFindMany: vi.fn(),
@@ -97,6 +99,7 @@ vi.mock("@/lib/db", () => {
           findUnique: mockSubmissionFindUnique,
           findFirst: mockSubmissionFindFirst,
         },
+        matchaBrief: { groupBy: mockBriefGroupBy },
       },
       write,
     },
@@ -167,6 +170,7 @@ beforeEach(() => {
   mockSubmissionCount.mockResolvedValue(0);
   mockSubmissionUpdateMany.mockResolvedValue({ count: 1 });
   mockBriefDeleteMany.mockResolvedValue({ count: 0 });
+  mockBriefGroupBy.mockResolvedValue([]);
 });
 
 describe("rankResearchersForDescription (engine)", () => {
@@ -762,6 +766,73 @@ describe("POST /api/edit/matcha (route)", () => {
   });
 
   // ── Retention (#6d) ───────────────────────────────────────────────────────
+  describe("purposes and External Affairs Communications", () => {
+    // A Communications grant only: no development role, not an observer.
+    const commsSession = { cwid: "com1", isSuperuser: false, isDeveloper: false, isCommunications: true };
+    const commsCtx = { ...developerCtx, session: commsSession, effective: commsSession, realCwid: "com1" };
+
+    afterEach(() => {
+      delete process.env.MATCHA_PURPOSES;
+    });
+
+    it("admits Communications only while MATCHA_PURPOSES is on, own rows only", async () => {
+      process.env.MATCHA_PURPOSES = "on";
+      expect((await POST(postRequest(commsCtx, { description: "x" }))).status).toBe(200);
+      expect(mockIsObserver).not.toHaveBeenCalled();
+      mockGetEffectiveEditSession.mockResolvedValue(commsSession);
+      mockSubmissionFindMany.mockResolvedValue([]);
+      const listed = await GET();
+      expect(listed.status).toBe(200);
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "com1" });
+      expect(await listed.json()).toMatchObject({ scope: "own" });
+
+      process.env.MATCHA_PURPOSES = "off";
+      expect((await POST(postRequest(commsCtx, { description: "x" }))).status).toBe(403);
+      expect((await GET()).status).toBe(403);
+      expect((await PATCH(postRequest(commsCtx, { submissionId: "s1", title: "y" }))).status).toBe(403);
+      expect((await DELETE(postRequest(commsCtx, { submissionId: "s1" }))).status).toBe(403);
+    });
+
+    it("POST refuses a purpose the sign-in may not use (invalid_purpose), never swapping it", async () => {
+      process.env.MATCHA_PURPOSES = "off";
+      const general = await POST(postRequest(developerCtx, { description: "x", purpose: "general" }));
+      expect(general.status).toBe(400);
+      expect(await general.json()).toEqual({ ok: false, error: "invalid_purpose", field: "purpose" });
+
+      process.env.MATCHA_PURPOSES = "on";
+      const unknown = await POST(postRequest(developerCtx, { description: "x", purpose: "toString" }));
+      expect(unknown.status).toBe(400);
+      expect(mockSubmissionCreate).not.toHaveBeenCalled();
+
+      expect((await POST(postRequest(developerCtx, { description: "x", purpose: "general" }))).status).toBe(200);
+      expect(mockSubmissionCreate.mock.calls[0][0].data.purpose).toBe("general");
+    });
+
+    it("GET counts only the briefs written in the style of each search's purpose", async () => {
+      mockGetEffectiveEditSession.mockResolvedValue({ cwid: "dev1", isSuperuser: false, isDeveloper: true });
+      mockSubmissionFindMany.mockResolvedValue([
+        { id: "r1", descriptionHash: "h1", purpose: "general", submittedBy: "dev1" },
+        { id: "r2", descriptionHash: "h2", purpose: null, submittedBy: "dev1" },
+      ]);
+      mockBriefGroupBy.mockResolvedValue([
+        { descriptionHash: "h1", style: "industry", _count: { _all: 3 } },
+        { descriptionHash: "h1", style: "other", _count: { _all: 9 } },
+        { descriptionHash: "h2", style: "other", _count: { _all: 4 } },
+      ]);
+      const body = await (await GET()).json();
+      expect(mockBriefGroupBy.mock.calls[0][0].by).toEqual(["descriptionHash", "style"]);
+      expect(body.submissions.map((r: { briefCount: number }) => r.briefCount)).toEqual([3, 0]);
+    });
+
+    it("PATCH refuses an unknown purpose (invalid_purpose) before touching a row", async () => {
+      process.env.MATCHA_PURPOSES = "on";
+      const resp = await PATCH(postRequest(developerCtx, { submissionId: "s1", purpose: "toString" }));
+      expect(resp.status).toBe(400);
+      expect(await resp.json()).toMatchObject({ error: "invalid_purpose" });
+      expect(mockSubmissionUpdateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Matcha Phase 3: submissionId, Rename, briefs on DELETE", () => {
     it("POST returns the retained row's id (briefs and Rename key off it)", async () => {
       const resp = await POST(postRequest(developerCtx, { description: "x" }));

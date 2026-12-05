@@ -177,6 +177,7 @@ export function AdminSubnav({
   coresTab = false,
   slugsTab = false,
   viewerCanUseMatcha = false,
+  matchaTab = false,
 }: {
   active: AdminSubnavActive;
   pendingSlugRequests: number | null;
@@ -301,6 +302,10 @@ export function AdminSubnav({
    *  viewer who is NOT a superuser. Superusers already get them via
    *  `superuserSurfaces`. Default `false`. */
   viewerCanUseMatcha?: boolean;
+  /** Show the Matcha tab alone (`TAB_PREDICATES.matcha`): it also admits External Affairs
+   *  Communications while MATCHA_PURPOSES is on, who get neither Grant Matcha nor Fundable
+   *  work. Default `false`. */
+  matchaTab?: boolean;
 }) {
   /**
    * Visibility is computed BEFORE grouping. A group may render only if at least
@@ -489,7 +494,7 @@ export function AdminSubnav({
       // CTL sponsor match — `viewerCanUseMatcha` admits a development-role or
       // observer viewer; dark while SPONSOR_MATCH is off.
       {
-        show: (superuserSurfaces || viewerCanUseMatcha) && isMatchaEnabled(),
+        show: (superuserSurfaces || viewerCanUseMatcha || matchaTab) && isMatchaEnabled(),
         id: "matcha",
         href: "/edit/matcha",
         label: "Matcha: Open search",

@@ -28,6 +28,7 @@ import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
 import { isDataSharingViewer } from "@/lib/auth/data-sharing-viewer";
+import { isCommunications } from "@/lib/auth/communications";
 import { isDeveloper } from "@/lib/auth/development";
 import { isHonorsCurator } from "@/lib/auth/honors-curator";
 import { isObserver } from "@/lib/auth/observer";
@@ -60,6 +61,14 @@ export interface EditSession {
    * ever read a session from those.
    */
   isDeveloper?: boolean;
+  /**
+   * Live External Affairs Communications verdict (`lib/auth/communications.ts`):
+   * a registry grant with the Communications function, never the steward
+   * allowlist or group, and never set synthetically for an observer or content
+   * editor. Opens Matcha only while `MATCHA_PURPOSES` is on
+   * (`lib/edit/matcha-purposes.ts`). OPTIONAL like `isDeveloper`.
+   */
+  isCommunications?: boolean;
   /**
    * Live `honors_curator` verdict (#1762); a superuser is a superset of this.
    * Gates ONLY the honors approval queue (`/edit/honors-queue` and its decision
@@ -205,10 +214,11 @@ export async function getEditSession(): Promise<EditSession | null> {
   // #1514 — independent LDAPS group checks; resolve concurrently so the
   // wall-clock cost is one directory round-trip, not one each. All are
   // fail-closed and never throw, so Promise.all cannot reject.
-  const [su, cs, dev, hc, dsv, obs, ce, cd, rsv, pre, coi] = await Promise.all([
+  const [su, cs, dev, comm, hc, dsv, obs, ce, cd, rsv, pre, coi] = await Promise.all([
     isSuperuser(session.cwid),
     isCommsSteward(session.cwid),
     isDeveloper(session.cwid),
+    isCommunications(session.cwid),
     isHonorsCurator(session.cwid),
     isDataSharingViewer(session.cwid),
     isObserver(session.cwid),
@@ -227,6 +237,7 @@ export async function getEditSession(): Promise<EditSession | null> {
         isSuperuser: su,
         isCommsSteward: cs,
         isDeveloper: dev,
+        isCommunications: comm,
         isHonorsCurator: hc,
         isDataSharingViewer: dsv,
         isResearchSecurityViewer: rsv,

@@ -1,14 +1,16 @@
 /**
  * `/api/edit/matcha/brief` — the trust boundary and gates:
  *  - 404 unless BOTH `MATCHA` and `MATCHA_BRIEF` are on;
- *  - POST/PATCH are superuser/developer only — an observer (who may run searches) gets 403;
+ *  - POST/PATCH are superuser/developer/Communications only (`canDraft`) — an observer (who may
+ *    run searches) gets 403;
+ *  - briefs are read and written under the style of the clicked search's purpose;
  *  - POST caps at 20 cwids, refuses a cwid absent from the SAVED result, and re-derives the ask
  *    and evidence from the saved search (client-sent evidence is ignored);
  *  - a model failure marks that PI failed and writes no row for it; audit only when drafted;
  *  - a redraft keeps the officer's edits and note;
  *  - PATCH keeps sources only on an unchanged topic, and null reverts.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
 const {
@@ -272,7 +274,9 @@ describe("POST (draft)", () => {
   it("a redraft replaces only `generated` — edits and note survive", async () => {
     await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
     const { update, where } = mockBriefUpsert.mock.calls[0][0];
-    expect(where).toEqual({ descriptionHash_cwid: { descriptionHash: "h1", cwid: "a" } });
+    expect(where).toEqual({
+      descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "a", style: "industry" },
+    });
     expect(Object.keys(update).sort()).toEqual(["createdAt", "createdBy", "generated", "model"]);
   });
 });
@@ -300,6 +304,66 @@ describe("GET", () => {
     expect(again.briefs[0].generated.topics[0].sources).toEqual([pubSrc]);
     expect(body.canEdit).toBe(false); // an observer reads, never drafts or edits
     expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs1" });
+  });
+});
+
+describe("External Affairs Communications and brief style", () => {
+  const comms = { cwid: "com1", isSuperuser: false, isDeveloper: false, isCommunications: true };
+  const get = () => GET({ nextUrl: new URL("http://x/?submissionId=s1") } as unknown as NextRequest);
+
+  afterEach(() => {
+    delete process.env.MATCHA_PURPOSES;
+  });
+
+  it("lets Communications read, draft and edit while MATCHA_PURPOSES is on, own searches only", async () => {
+    process.env.MATCHA_PURPOSES = "on";
+    mockGetSession.mockResolvedValue(comms);
+    mockBriefFindMany.mockResolvedValue([]);
+    const read = await get();
+    expect(read.status).toBe(200);
+    expect((await read.json()).canEdit).toBe(true);
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "com1" });
+
+    const drafted = await POST(req(comms, { submissionId: "s1", cwids: ["a"] }));
+    expect(drafted.status).toBe(200);
+    await readStream(drafted);
+    expect(mockBriefUpsert).toHaveBeenCalledTimes(1);
+
+    mockBriefFindUnique.mockResolvedValue(row("a"));
+    mockBriefUpdate.mockResolvedValue(row("a"));
+    expect((await PATCH(req(comms, { submissionId: "s1", cwid: "a", note: "n" }))).status).toBe(200);
+  });
+
+  it("refuses Communications everything while MATCHA_PURPOSES is off", async () => {
+    process.env.MATCHA_PURPOSES = "off";
+    mockGetSession.mockResolvedValue(comms);
+    expect((await get()).status).toBe(403);
+    expect((await POST(req(comms, { submissionId: "s1", cwids: ["a"] }))).status).toBe(403);
+    expect((await PATCH(req(comms, { submissionId: "s1", cwid: "a", note: "n" }))).status).toBe(403);
+    expect(mockGenerateBrief).not.toHaveBeenCalled();
+  });
+
+  it("reads, drafts and edits under the style of the search's purpose", async () => {
+    mockSubFindUnique.mockResolvedValue({
+      descriptionHash: "h1",
+      title: "t",
+      titleOverride: null,
+      purpose: "general",
+    });
+    mockGetSession.mockResolvedValue(devSession);
+    mockBriefFindMany.mockResolvedValue([]);
+    await get();
+    expect(mockBriefFindMany.mock.calls[0][0].where).toEqual({ descriptionHash: "h1", style: "industry" });
+
+    await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
+    expect(mockBriefUpsert.mock.calls[0][0].create).toMatchObject({ cwid: "a", style: "industry" });
+
+    mockBriefFindUnique.mockResolvedValue(row("a"));
+    mockBriefUpdate.mockResolvedValue(row("a"));
+    await PATCH(req(devSession, { submissionId: "s1", cwid: "a", note: "n" }));
+    expect(mockBriefFindUnique.mock.calls[0][0].where).toEqual({
+      descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "a", style: "industry" },
+    });
   });
 });
 

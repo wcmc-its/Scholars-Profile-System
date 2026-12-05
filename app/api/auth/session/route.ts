@@ -6,6 +6,8 @@ import { isObserver } from "@/lib/auth/observer";
 import { isSuperuser } from "@/lib/auth/superuser";
 import { isDeveloper } from "@/lib/auth/development";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
+import { isCommunications } from "@/lib/auth/communications";
+import { isMatchaPurposesEnabled } from "@/lib/edit/matcha-purposes";
 import { buildConsoleLinks, type ConsoleLink } from "@/lib/auth/console-links";
 import { impersonationActive } from "@/lib/auth/effective-identity";
 import { resolveGlobalRole, type GlobalRole } from "@/lib/auth/global-roles";
@@ -151,6 +153,12 @@ export async function GET(): Promise<NextResponse> {
           .catch(() => null)
       )?.displayName ?? (await directoryName(session.cwid));
 
+  // External Affairs Communications opens Matcha only while MATCHA_PURPOSES is on (no registry
+  // read otherwise). Started first so it runs alongside the lookups below.
+  const communicationsP = isMatchaPurposesEnabled()
+    ? isCommunications(session.cwid)
+    : Promise.resolve(false);
+
   // Every role verdict, against the REAL cwid, resolved CONCURRENTLY. Each is a
   // fresh LDAPS connect + bind + search + compare (~230 ms, `lib/auth/ldap-group.ts`)
   // and React `cache()` does not dedupe inside a route handler, so awaiting them
@@ -192,6 +200,7 @@ export async function GET(): Promise<NextResponse> {
         .then((rows) => rows.map((r) => ({ cwid: r.cwid, name: r.preferredName })))
         .catch(() => []),
     ]);
+  const communicationsRaw = await communicationsP;
 
   // GrantRecs Phase 4 — the top-nav "Researchers for funding" link is gated to the
   // same audience as the tool: a superuser OR a development-role member.
@@ -232,6 +241,7 @@ export async function GET(): Promise<NextResponse> {
       isCommsSteward: commsSteward,
       managesUnits,
       isDeveloper: developer,
+      isCommunications: communicationsRaw,
       proxyFor,
     });
   }

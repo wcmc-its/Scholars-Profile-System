@@ -36,6 +36,7 @@ import {
   type UngroundedSpan,
 } from "@/lib/edit/overview-generator";
 import { fundingRoleLabel, isPiRole } from "@/lib/funding-roles";
+import { isMatchaPurposesEnabled, matchaPurposesFor } from "@/lib/edit/matcha-purposes";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import {
   evidenceMatchCount,
@@ -62,12 +63,20 @@ export function isMatchaBriefEnabled(): boolean {
   return process.env.MATCHA_BRIEF === "on";
 }
 
-/** Drafting/editing briefs and resolving contact addresses: superuser or developer only, never an
- *  observer (who may run searches but must not spend Bedrock, write rows or pull addresses). */
+/** Drafting and editing briefs (`canDraft`): superuser, developer or External Affairs
+ *  Communications, never an observer (who may run searches but must not spend Bedrock or write
+ *  rows). Contact addresses are a separate permission (`canEmail`). */
 export function canWriteMatchaBriefs(
-  session: Pick<EditSession, "isSuperuser" | "isDeveloper">,
+  session: Pick<EditSession, "isSuperuser" | "isDeveloper" | "isCommunications">,
 ): boolean {
-  return session.isSuperuser || session.isDeveloper === true;
+  return matchaPurposesFor(session, isMatchaPurposesEnabled()).canDraft;
+}
+
+/** Resolving contact addresses and drafting outreach (`canEmail`): superuser or developer only. */
+export function canEmailFromMatcha(
+  session: Pick<EditSession, "isSuperuser" | "isDeveloper" | "isCommunications">,
+): boolean {
+  return matchaPurposesFor(session, isMatchaPurposesEnabled()).canEmail;
 }
 
 /**

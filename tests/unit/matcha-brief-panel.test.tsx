@@ -745,7 +745,14 @@ describe("Matcha requester (who is asking)", () => {
 });
 
 describe("purpose picker", () => {
-  const BOTH = { available: ["general", "industry"] as ("general" | "industry")[], opensOn: "industry" as const };
+  const BOTH = {
+    available: ["general", "industry"] as ("general" | "industry")[],
+    opensOn: "industry" as const,
+    canDownload: true,
+    canEmail: true,
+    canReport: true,
+    canDraft: true,
+  };
   const tiers = () => screen.queryAllByText(/^(strong|good|weak)$/i);
 
   async function searchWith(purposes?: typeof BOTH) {

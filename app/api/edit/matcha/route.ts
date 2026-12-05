@@ -128,6 +128,8 @@ import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
 import {
+  briefStyle,
+  canOpenMatcha,
   isMatchaPurpose,
   isMatchaPurposesEnabled,
   matchaPurposesFor,
@@ -641,7 +643,7 @@ const submissionScope = matchaSubmissionScope;
 export async function GET(): Promise<NextResponse> {
   if (!isMatchaEnabled()) return new NextResponse(null, { status: 404 });
   const session = await getEffectiveEditSession();
-  if (!session || !(session.isSuperuser || session.isDeveloper || session.isObserver)) {
+  if (!session || !canOpenMatcha(session)) {
     return new NextResponse(null, { status: 403 });
   }
   try {
@@ -683,16 +685,17 @@ export async function GET(): Promise<NextResponse> {
     // handful of distinct actors), not the 500 scanned.
     const shipped = Array.from(newestPerPaste.values()).slice(0, SUBMISSION_LIST_MAX);
     const nameByCwid = await submitterNames(shipped.map((row) => row.submittedBy));
-    // Briefs drafted per request, for the home page's list. Fail-soft: a failed count reads as
-    // none, it does not take the list down.
-    const briefCountByHash = new Map<string, number>(
+    // Briefs drafted per request in the style of its purpose, for the home page's list.
+    // Fail-soft: a failed count reads as none, it does not take the list down.
+    const briefKey = (hash: string, style: string) => `${hash}:${style}`;
+    const briefCountByKey = new Map<string, number>(
       await (async () => {
         const g = await db.read.matchaBrief.groupBy({
-          by: ["descriptionHash"],
+          by: ["descriptionHash", "style"],
           where: { descriptionHash: { in: shipped.map((row) => row.descriptionHash) } },
           _count: { _all: true },
         });
-        return g.map((r) => [r.descriptionHash, r._count._all] as const);
+        return g.map((r) => [briefKey(r.descriptionHash, r.style), r._count._all] as const);
       })().catch((err: unknown) => {
         logEditFailure(`${PATH}#briefCounts`, err);
         return [];
@@ -719,7 +722,7 @@ export async function GET(): Promise<NextResponse> {
       // Derived from the hash server-side; the hash itself never ships.
       runCount: runCountByHash.get(row.descriptionHash) ?? 1,
       mine: viewerRanHash.has(row.descriptionHash),
-      briefCount: briefCountByHash.get(row.descriptionHash) ?? 0,
+      briefCount: briefCountByKey.get(briefKey(row.descriptionHash, briefStyle(row.purpose))) ?? 0,
     }));
 
     // `Recent (N)` counts `submissions`, which is post-scope, post-dedup and post-cap — so N is

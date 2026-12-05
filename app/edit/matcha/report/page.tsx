@@ -2,8 +2,9 @@
  * `/edit/matcha/report?submissionId=…&cwids=a,b,c` — Matcha Phase 4, the printable scouting report.
  *
  * `notFound()` unless BOTH `MATCHA` and `MATCHA_BRIEF` are on (never reveal a dark surface). Gate =
- * the Matcha read gate (superuser / developer / observer), scoped like Recent: a non-privileged
- * officer can open only a search they ran. Read-only, so observers may open it, and no audit row.
+ * the sign-in's report permission (`matchaPurposesFor(...).canReport`: superuser / developer /
+ * observer / Communications), scoped like Recent: a non-privileged officer can open only a search
+ * they ran. Read-only, so observers may open it, and no audit row.
  *
  * The selection is checked against the SAVED result: an unknown cwid is ignored, and at most
  * `MATCHA_REPORT_CAP` PIs render. Rendered standalone (no console chrome) so it prints clean.
@@ -18,6 +19,7 @@ import { isMatchaBriefEnabled } from "@/lib/api/matcha-brief";
 import { loadMatchaReport, parseReportCwids } from "@/lib/api/matcha-report";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { logEditDenial } from "@/lib/edit/authz";
+import { isMatchaPurposesEnabled, matchaPurposesFor } from "@/lib/edit/matcha-purposes";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +44,7 @@ export default async function MatchaReportPage({ searchParams }: { searchParams:
     const back = `/edit/matcha/report?submissionId=${encodeURIComponent(submissionId)}&cwids=${encodeURIComponent(cwidsRaw)}`;
     redirect(`/api/auth/saml/login?return=${encodeURIComponent(back)}`);
   }
-  if (!(session.isSuperuser || session.isDeveloper || session.isObserver)) {
+  if (!matchaPurposesFor(session, isMatchaPurposesEnabled()).canReport) {
     logEditDenial({
       actorCwid: session.cwid,
       targetCwid: "sponsor-match",

@@ -3377,7 +3377,18 @@ describe("MatchaPanel", () => {
         },
       ],
     });
-    render(<MatchaPanel purposes={{ available: ["general", "industry"], opensOn: "industry" }} />);
+    render(
+      <MatchaPanel
+        purposes={{
+          available: ["general", "industry"],
+          opensOn: "industry",
+          canDownload: true,
+          canEmail: true,
+          canReport: true,
+          canDraft: true,
+        }}
+      />,
+    );
     const table = await screen.findByRole("region", { name: "Recent searches" });
     // The excerpt is the body's first line, not the mail header or the greeting.
     expect(within(table).getByText("We fund cardiac fibrosis work.")).toBeTruthy();

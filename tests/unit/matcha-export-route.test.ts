@@ -1,12 +1,13 @@
 /**
  * `POST /api/edit/matcha/export`, the Matcha .xlsx download:
  *  - 404 unless `MATCHA` is on;
- *  - the Matcha write gate (superuser, developer or observer); anyone else gets 403, logged;
+ *  - the download permission (superuser, developer or observer; never Communications alone);
+ *    anyone else gets 403, logged;
  *  - the body is checked at the trust boundary: a bad shape or too many rows is a 400;
  *  - the read cap is raised past the shared 64 KB for this route only;
  *  - a good body comes back as an attachment named `matcha-<title>-<date>.xlsx`.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
 const { mockReadEditRequest, mockLogEditDenial, mockIsObserver } = vi.hoisted(() => ({
@@ -73,6 +74,26 @@ describe("POST /api/edit/matcha/export", () => {
     mockIsObserver.mockResolvedValue(true);
     const res = await POST(req({ cwid: "obs1", isSuperuser: false, isDeveloper: false }, { rows: [ROW] }));
     expect(res.status).toBe(200);
+  });
+
+  describe("External Affairs Communications", () => {
+    const comms = { cwid: "com1", isSuperuser: false, isDeveloper: false, isCommunications: true };
+    afterEach(() => {
+      delete process.env.MATCHA_PURPOSES;
+    });
+
+    it("refuses Communications a download, logged, even with Matcha open to them", async () => {
+      process.env.MATCHA_PURPOSES = "on";
+      const res = await POST(req(comms, { rows: [ROW] }));
+      expect(res.status).toBe(403);
+      expect(mockLogEditDenial).toHaveBeenCalledOnce();
+    });
+
+    it("gives the union: Communications who is also an observer may download", async () => {
+      process.env.MATCHA_PURPOSES = "on";
+      mockIsObserver.mockResolvedValue(true);
+      expect((await POST(req(comms, { rows: [ROW] }))).status).toBe(200);
+    });
   });
 
   it("raises the body cap for this route", async () => {

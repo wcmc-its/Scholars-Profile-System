@@ -2,8 +2,8 @@
  * POST /api/edit/matcha/export: the Matcha researcher list as an `.xlsx`.
  *
  * The panel posts the rows it shows (its own re-ranked, filtered list; a server re-run would
- * only know the default ranking) and gets the workbook back. Same gate as `POST
- * /api/edit/matcha`: `MATCHA` on, `readEditRequest`, then `canUseMatchaForWrite`.
+ * only know the default ranking) and gets the workbook back. `MATCHA` on, `readEditRequest`,
+ * then the sign-in's download permission (`matchaAccessForWrite(...).canDownload`).
  *
  * The body is untrusted: size capped at the read, shape checked here (row count, field types,
  * string lengths), unknown keys dropped. The workbook writes no formulas and links only
@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { logEditDenial } from "@/lib/edit/authz";
-import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
+import { matchaAccessForWrite } from "@/lib/edit/matcha-access";
 import { matchaExportFilename } from "@/lib/edit/matcha-export";
 import { buildMatchaSheetWorkbook, buildMatchaWorkbook } from "@/lib/edit/matcha-xlsx";
 import { editError, logEditFailure, readEditRequest } from "@/lib/edit/request";
@@ -100,7 +100,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, body } = req.ctx;
 
-  if (!(await canUseMatchaForWrite(session))) {
+  // The download permission (`canDownload`): superuser, developer or observer; never
+  // Communications, who may open Matcha but not take a sheet away.
+  if (!(await matchaAccessForWrite(session)).canDownload) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "sponsor-match",

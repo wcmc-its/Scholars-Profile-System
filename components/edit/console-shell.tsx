@@ -140,6 +140,7 @@ export async function ConsoleShell({
             activityTab={tabs.activity}
             etlStatusTab={tabs.etlStatus}
             viewerCanUseMatcha={session.isDeveloper === true || session.isObserver === true}
+            matchaTab={tabs.matcha}
           />
         </ConsoleTopBar>
       </div>

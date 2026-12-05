@@ -1,7 +1,7 @@
 /**
  * `/api/edit/matcha/contacts` — the Matcha contact address lookup:
  *  - 404 unless BOTH `MATCHA` and `MATCHA_BRIEF` are on;
- *  - superuser/developer only (the brief-drafting gate) — an observer gets 403;
+ *  - superuser/developer only (`canEmail`) — an observer or Communications gets 403;
  *  - a cwid absent from the SAVED result is refused (400), as the brief POST does;
  *  - more than 50 people is refused with 400, never truncated;
  *  - people without an address come back as `missing`, never silently dropped.
@@ -122,6 +122,23 @@ describe("POST /api/edit/matcha/contacts", () => {
       expect.objectContaining({ actorCwid: "obs1", reason: "not_developer_contact" }),
     );
     expect(mockScholarFindMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses Communications (403): they may draft write-ups but not pull addresses", async () => {
+    process.env.MATCHA_PURPOSES = "on";
+    try {
+      const comms = {
+        cwid: "com1",
+        isSuperuser: false,
+        isDeveloper: false,
+        isCommunications: true,
+      };
+      const r = await POST(req(comms, { submissionId: "s1", cwids: ["a"] }));
+      expect(r.status).toBe(403);
+      expect(mockScholarFindMany).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.MATCHA_PURPOSES;
+    }
   });
 
   it("lets a superuser through", async () => {

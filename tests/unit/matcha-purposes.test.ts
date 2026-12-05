@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  admitsMatchaCommunications,
+  briefStyle,
+  canOpenMatcha,
   MATCHA_PURPOSES,
   matchaPurposesFor,
   POSITIVE_RESEARCHER_TYPES,
@@ -9,10 +12,47 @@ import {
 
 describe("matcha purposes", () => {
   it("is Industry only while the flag is off", () => {
-    expect(matchaPurposesFor({ isSuperuser: true }, false)).toEqual({
+    expect(matchaPurposesFor({ isSuperuser: true }, false)).toMatchObject({
       available: ["industry"],
       opensOn: "industry",
     });
+  });
+
+  it("gives each sign-in its permissions, the union over the roles held", () => {
+    const perms = (s: Parameters<typeof matchaPurposesFor>[0]) => {
+      const { canDownload, canEmail, canReport, canDraft } = matchaPurposesFor(s, true);
+      return [canDownload, canEmail, canReport, canDraft];
+    };
+    expect(perms({ isSuperuser: true })).toEqual([true, true, true, true]);
+    expect(perms({ isSuperuser: false, isDeveloper: true })).toEqual([true, true, true, true]);
+    expect(perms({ isSuperuser: false, isObserver: true })).toEqual([true, false, true, false]);
+    expect(perms({ isSuperuser: false, isCommunications: true })).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(perms({ isSuperuser: false, isObserver: true, isCommunications: true })).toEqual([
+      true,
+      false,
+      true,
+      true,
+    ]);
+    expect(perms({ isSuperuser: false })).toEqual([false, false, false, false]);
+    // Communications opens on General until it has a purpose of its own.
+    expect(matchaPurposesFor({ isSuperuser: false, isCommunications: true }, true).opensOn).toBe(
+      "general",
+    );
+  });
+
+  it("gives Communications nothing while the flag is off", () => {
+    const comms = matchaPurposesFor({ isSuperuser: false, isCommunications: true }, false);
+    expect([comms.canDownload, comms.canEmail, comms.canReport, comms.canDraft]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("gives every sign-in every purpose, and sets only the opening tab by sign-in", () => {
@@ -23,6 +63,12 @@ describe("matcha purposes", () => {
     expect(dev.available).toEqual(su.available);
     expect(observer.available).toEqual(su.available);
     expect([su.opensOn, dev.opensOn, observer.opensOn]).toEqual(["general", "industry", "general"]);
+  });
+
+  it("writes briefs for every purpose in the industry style for now", () => {
+    expect(briefStyle(null)).toBe("industry");
+    expect(briefStyle("industry")).toBe("industry");
+    expect(briefStyle("general")).toBe("industry");
   });
 
   it("reads a missing or unknown stored purpose as Industry", () => {
@@ -41,5 +87,27 @@ describe("matcha purposes", () => {
     ]);
     expect(POSITIVE_RESEARCHER_TYPES.has("unclassified")).toBe(false);
     expect(POSITIVE_RESEARCHER_TYPES.has("basic_scientist")).toBe(true);
+  });
+});
+
+describe("Matcha admission", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("admits Communications only while MATCHA_PURPOSES is on", () => {
+    const comms = { isSuperuser: false, isCommunications: true };
+    vi.stubEnv("MATCHA_PURPOSES", "on");
+    expect(admitsMatchaCommunications(comms)).toBe(true);
+    expect(canOpenMatcha(comms)).toBe(true);
+    vi.stubEnv("MATCHA_PURPOSES", "off");
+    expect(admitsMatchaCommunications(comms)).toBe(false);
+    expect(canOpenMatcha(comms)).toBe(false);
+  });
+
+  it("admits superuser, developer and observer whatever the flag", () => {
+    vi.stubEnv("MATCHA_PURPOSES", "off");
+    expect(canOpenMatcha({ isSuperuser: true })).toBe(true);
+    expect(canOpenMatcha({ isSuperuser: false, isDeveloper: true })).toBe(true);
+    expect(canOpenMatcha({ isSuperuser: false, isObserver: true })).toBe(true);
+    expect(canOpenMatcha({ isSuperuser: false })).toBe(false);
   });
 });
