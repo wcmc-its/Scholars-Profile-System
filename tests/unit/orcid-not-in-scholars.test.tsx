@@ -387,7 +387,7 @@ describe("client: the Not in Scholars mode", () => {
     expect(screen.getByTestId("orcid-nis-who-phd_alumnus").textContent).toContain("PhD alumni1");
     expect(screen.getByTestId("orcid-nis-who-former_scholar").textContent).toContain("Former scholars0");
     expect(screen.getByTestId("orcid-nis-status").textContent).toBe(
-      "2 people of 2 shown · 3 initial-only matches are hidden. Show them",
+      "2 people of 5 shown · 3 initial-only matches are hidden. Show them",
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
@@ -413,7 +413,7 @@ describe("client: the Not in Scholars mode", () => {
     fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "initial" } });
     expect(rows()).toHaveLength(1);
     expect(screen.getByTestId("orcid-nis-who-phd_alumnus").textContent).toContain("PhD alumni1");
-    expect(screen.getByTestId("orcid-nis-status").textContent).toBe("1 person of 3 shown");
+    expect(screen.getByTestId("orcid-nis-status").textContent).toBe("1 person of 5 shown");
 
     fireEvent.click(screen.getByTestId("orcid-nis-who-all"));
     expect(rows()).toHaveLength(3);
@@ -422,7 +422,7 @@ describe("client: the Not in Scholars mode", () => {
     fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "full" } });
     fireEvent.click(screen.getByTestId("orcid-nis-who-phd_alumnus"));
     expect(screen.getByTestId("orcid-nis-status").textContent).toBe(
-      "1 person of 2 shown · 1 initial-only match is hidden. Show them",
+      "1 person of 5 shown · 1 initial-only match is hidden. Show them",
     );
   });
 

@@ -358,7 +358,7 @@ export function OrcidNotInScholarsView() {
                 : (
                     <>
                       {fmt(groups.length)} {groups.length === 1 ? "person" : "people"} of{" "}
-                      {fmt(people(null))} shown
+                      {fmt(idsOf.size)} shown
                       {hiddenInitial > 0 ? (
                         <>
                           {" · "}
