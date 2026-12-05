@@ -122,6 +122,10 @@ export type ImportRow = {
   /** No-cost extension, from InfoEd's "Extension Without Funds" period. Set on
    *  create only; absent in an OSRA file (read as false). */
   isNce?: boolean;
+  /** The contact PI's CWID straight from InfoEd. When present it wins over the
+   *  award-number match, which misses once a new budget year renumbers the
+   *  award (-03 -> -04) before SPS's Grant rows catch up. Absent in an OSRA file. */
+  piCwid?: string | null;
 };
 
 export type ImportOptions = {
@@ -324,6 +328,14 @@ export function buildMembershipIndex(memberships: { cwid: string; programCode: s
   return index;
 }
 
+/** The row's cwid: InfoEd's PI CWID when the row has one, else its award
+ *  number's unique `Grant` match (never an ambiguous one). */
+export function resolveCwid(row: ImportRow, awardIndex: Map<string, string | "ambiguous">): string | null {
+  if (row.piCwid) return row.piCwid;
+  const matched = awardIndex.get(normalizeAwardNumber(row.sourceAwardNumber));
+  return matched && matched !== "ambiguous" ? matched : null;
+}
+
 /** Every cwid with ANY Meyer `CenterMembership` row, program-assigned or not.
  *  This is the "is a member" test `--members-only` scopes against — separate
  *  from `buildMembershipIndex` because membership and program-assignment are
@@ -345,8 +357,7 @@ export function filterMembersOnly(
   const kept: ImportRow[] = [];
   let skipped = 0;
   for (const row of rows) {
-    const matched = awardIndex.get(normalizeAwardNumber(row.sourceAwardNumber));
-    const grantCwid = matched && matched !== "ambiguous" ? matched : null;
+    const grantCwid = resolveCwid(row, awardIndex);
     if (grantCwid && memberCwids.has(grantCwid)) {
       kept.push(row);
     } else {
@@ -480,8 +491,7 @@ export async function planRow(
   membershipIndex: Map<string, string>,
   textIndex: Map<string, { abstract: string | null; phrText: string | null }> = new Map(),
 ): Promise<RowPlan> {
-  const matched = awardIndex.get(normalizeAwardNumber(row.sourceAwardNumber));
-  const grantCwid = matched && matched !== "ambiguous" ? matched : null;
+  const grantCwid = resolveCwid(row, awardIndex);
   const membershipProgram = grantCwid ? (membershipIndex.get(grantCwid) ?? null) : null;
   const text =
     textIndex.get(normalizeAwardNumber(row.sourceAwardNumber)) ??

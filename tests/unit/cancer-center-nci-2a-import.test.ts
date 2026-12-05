@@ -224,6 +224,13 @@ describe("filterMembersOnly", () => {
     expect(skipped).toBe(0);
   });
 
+  it("prefers InfoEd's PI CWID over the award-number match (a renumbered award still resolves)", () => {
+    const { kept } = filterMembersOnly([{ ...ROW, sourceAwardNumber: "5 R01 CA059736-02", piCwid: "abc1234" }], new Map(), memberSet);
+    expect(kept).toHaveLength(1);
+    const wrongMatch = new Map([["5 R01 CA059736-01", "abc1234"]]);
+    expect(filterMembersOnly([{ ...ROW, piCwid: "notamember" }], wrongMatch, memberSet).kept).toEqual([]);
+  });
+
   it("skips a row whose resolved cwid resolves but isn't a member", () => {
     const awardIndex = new Map([["5 R01 CA059736-01", "notamember"]]);
     const { kept, skipped } = filterMembersOnly([ROW], awardIndex, memberSet);

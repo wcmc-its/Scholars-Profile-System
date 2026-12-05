@@ -10,8 +10,11 @@
  * from `osra-2026-07-14` matches on `institutionNumber`. This never touches the
  * `pgm_type` INNER JOIN in `etl/infoed` (#2174).
  *
- * WHICH AWARDS (MCC, 12-05): `Project Status = 'Active Award'`, not an outgoing
- * subaward, not a contract without funding, not "No Funding". One row per
+ * WHICH AWARDS (MCC, 12-05): `Project Status = 'Active Award'`, not a contract
+ * without funding, Funding Source not "No Funding" or "Internal" (institutional
+ * money such as CTSC cost share is not external research funding). (Submission Status "Outgoing Subaward" is a
+ * workflow step on PRIME awards, 29 of them in OSRA's 07-14 active list, so it
+ * is not filtered.) One row per
  * submission: its latest budget period starting on or before the as-of date.
  * InfoEd leaves hundreds of long-ended projects at "Active Award" (680 on
  * 12-05, back to 2021), so a project that ended more than 90 days before the
@@ -56,6 +59,7 @@ export type InfoedAwardRecord = {
   origSponsor: string | null;
   piLast: string | null;
   piFirst: string | null;
+  piCwid: string | null;
 };
 
 /** `asOf` is YYYY-MM-DD, checked by the caller and passed as a parameter. */
@@ -66,7 +70,7 @@ SELECT s.[Institution Number] AS inst,
        s.[Award Project Period Start] AS projectStart, s.[Award Project Period End] AS projectEnd,
        a.[Type] AS periodType, a.[Directs Less Subawards] AS directs,
        RTRIM(sp.spon_name) AS sponsor, RTRIM(osp.spon_name) AS origSponsor,
-       pi.lname AS piLast, pi.fname AS piFirst
+       pi.lname AS piLast, pi.fname AS piFirst, pi.employer_id AS piCwid
 FROM ${DM}.[PT Submissions] AS s
 CROSS APPLY (
   SELECT TOP 1 a.[Award Number], a.[Type], a.[Directs Less Subawards]
@@ -83,16 +87,15 @@ OUTER APPLY (
 LEFT JOIN ${PROP}.sponspas AS sp ON sp.inst_code = p.inst_code AND sp.spon_code = p.spon_code
 LEFT JOIN ${PROP}.sponspas AS osp ON osp.inst_code = p.inst_code AND osp.spon_code = p.orig_spon
 OUTER APPLY (
-  SELECT TOP 1 f.lname, f.fname
+  SELECT TOP 1 f.lname, f.fname, f.employer_id
   FROM ${PROP}.proppds AS pers
   JOIN ${PROP}.faculty AS f ON f.unique_id = pers.unique_id AND f.inst_code = pers.inst_code
   WHERE pers.prop_no = p.prop_no AND pers.inst_code = p.inst_code AND pers.first_pd = '1'
 ) AS pi
 WHERE s.[Project Status] = 'Active Award'
   AND s.[Award Project Period End] >= DATEADD(day, -90, CAST(@asOf AS date))
-  AND ISNULL(s.[Submission Status], '') <> 'Outgoing Subaward'
   AND ISNULL(s.[Program Type], '') <> 'Contract without funding'
-  AND ISNULL(s.[Funding Source], '') <> 'No Funding'`;
+  AND ISNULL(s.[Funding Source], '') NOT IN ('No Funding', 'Internal')`;
 
 const NIH_SPONSOR =
   /^(National Institutes of Health(?!, Clinical Center)|Fogarty International|National (Cancer|Eye) Institute|National Heart, Lung|National Human Genome|National Library of Medicine|National Center for (Advancing Translational|Complementary)|National Inst(itute)? (of|on|for) (?!Standards|Food|Occupational))/i;
@@ -133,6 +136,7 @@ export function toImportRow(r: InfoedAwardRecord, cycle: string): ImportRow | nu
     nihAward: isNihSponsorName(origSponsor ?? sponsor),
     originatingSponsor: origSponsor ?? sponsor,
     isNce,
+    piCwid: r.piCwid?.trim() || null,
   };
 }
 

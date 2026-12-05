@@ -15,6 +15,7 @@ const REC: InfoedAwardRecord = {
   origSponsor: "National Institute of General Medical Sciences",
   piLast: "Doe",
   piFirst: "Jane",
+  piCwid: " abc1234 ",
 };
 
 describe("toImportRow", () => {
@@ -34,6 +35,7 @@ describe("toImportRow", () => {
       nihAward: true,
       originatingSponsor: "National Institute of General Medical Sciences",
       isNce: false,
+      piCwid: "abc1234",
     });
   });
 
