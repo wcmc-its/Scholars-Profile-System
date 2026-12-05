@@ -1140,6 +1140,8 @@ describe("Industry translational record", () => {
   const flags = () =>
     [...document.querySelectorAll('[data-slot="matcha-row-flag"]')].map((f) => f.textContent);
 
+  // One set, sent once, which every person in the pool matched on.
+  const ON_TOPIC = { sets: [["D_x"]], byCwid: { p1: [0], p2: [0], p3: [0] } };
   // The file's own `search()` renders the panel with purposes off.
   const legacySearch = search;
   async function searchIndustry() {
@@ -1151,13 +1153,13 @@ describe("Industry translational record", () => {
     return stubbed;
   }
 
-  it("posts the run's descriptors, flags the row, and opens each count's papers", async () => {
+  it("posts each person's own descriptors, flags the row, and opens each count's papers", async () => {
     const { calls } = await searchIndustry();
     await waitFor(() =>
       expect(calls.find((c) => c.url === "/api/edit/matcha/facts")?.body).toEqual({
         cwids: ["p1", "p2", "p3"],
         purpose: "industry",
-        descriptorUis: ["D_x"],
+        onTopic: ON_TOPIC,
       }),
     );
     // Count and years first: the flag pill cuts long text off at the end.
@@ -1184,8 +1186,8 @@ describe("Industry translational record", () => {
     expect(section.textContent).toContain("Loading the papers");
     await waitFor(() => expect(section.textContent).not.toContain("Loading the papers"));
     expect(calls.filter((c) => c.url === "/api/edit/matcha/facts").map((c) => c.body)).toEqual([
-      { cwids: ["p1", "p2", "p3"], purpose: "industry", descriptorUis: ["D_x"] },
-      { cwids: ["p1"], purpose: "industry", descriptorUis: ["D_x"], papers: true },
+      { cwids: ["p1", "p2", "p3"], purpose: "industry", onTopic: ON_TOPIC },
+      { cwids: ["p1"], purpose: "industry", onTopic: ON_TOPIC, papers: true },
     ]);
     const links = [...section.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toEqual([

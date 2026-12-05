@@ -350,11 +350,11 @@ describe("loadMatchaPersonFacts", () => {
     mockRecords.mockResolvedValue(new Map([["aaa1001", record]]));
     const out = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], {
       set: "industry",
-      descriptorUis: ["D000001"],
+      descriptorUisByCwid: new Map([["aaa1001", ["D000001"]]]),
     });
     expect(mockRecords).toHaveBeenCalledExactlyOnceWith(
       ["aaa1001", "bbb2002"],
-      ["D000001"],
+      new Map([["aaa1001", ["D000001"]]]),
       undefined,
     );
     expect(read.coiActivity.findMany).toHaveBeenCalledOnce();
@@ -369,7 +369,10 @@ describe("loadMatchaPersonFacts", () => {
 
   it("reads no translational record for Donor or Press", async () => {
     await loadMatchaPersonFacts(["aaa1001"]);
-    await loadMatchaPersonFacts(["aaa1001"], { set: "press", descriptorUis: ["D000001"] });
+    await loadMatchaPersonFacts(["aaa1001"], {
+      set: "press",
+      descriptorUisByCwid: new Map([["aaa1001", ["D000001"]]]),
+    });
     expect(mockRecords).not.toHaveBeenCalled();
   });
 
@@ -438,35 +441,48 @@ describe("POST /api/edit/matcha/facts", () => {
     expect(body.facts.aaa1001.seesPatients).toBe(true);
     // No purpose reads as Industry: the translational record, on topic unknown, no Press facts.
     expect(body.facts.aaa1001.timesQuoted).toBeUndefined();
-    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001", "bbb2002"], [], false);
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001", "bbb2002"], new Map(), false);
   });
 
-  it("checks descriptorUis, and passes them to the Industry record only", async () => {
-    const cwids = ["aaa1001"];
-    for (const descriptorUis of [
+  it("checks onTopic, and passes each person's own sets to the Industry record only", async () => {
+    const cwids = ["aaa1001", "bbb2002"];
+    for (const onTopic of [
       "D000001",
-      [1],
-      [""],
-      ["D".repeat(17)],
-      Array(5001).fill("D000001"),
+      { sets: "D000001", byCwid: {} },
+      { sets: [[1]], byCwid: {} },
+      { sets: [[""]], byCwid: {} },
+      { sets: [["D".repeat(17)]], byCwid: {} },
+      { sets: [Array(5001).fill("D000001")], byCwid: {} },
+      { sets: Array(51).fill(["D000001"]), byCwid: {} },
+      { sets: [["D000001"]], byCwid: [] },
+      { sets: [["D000001"]], byCwid: { aaa1001: [1] } },
+      { sets: [["D000001"]], byCwid: { aaa1001: [0.5] } },
     ]) {
-      const res = await POST(req(dev, { cwids, purpose: "industry", descriptorUis }));
+      const res = await POST(req(dev, { cwids, purpose: "industry", onTopic }));
       expect(res.status).toBe(400);
-      expect(await res.json()).toMatchObject({ error: "invalid_descriptor_uis" });
+      expect(await res.json()).toMatchObject({ error: "invalid_on_topic" });
     }
     expect(mockRecords).not.toHaveBeenCalled();
 
-    const ok = await POST(
-      req(dev, { cwids, purpose: "industry", descriptorUis: ["D000001", "D000002"] }),
-    );
+    // A broad concept another person matched on never reaches aaa1001's set.
+    const onTopic = {
+      sets: [["D000001", "D000002"], ["D015415", "D000943"], ["D000002"]],
+      byCwid: { aaa1001: [0, 2], bbb2002: [1] },
+    };
+    const ok = await POST(req(dev, { cwids, purpose: "industry", onTopic }));
     expect(ok.status).toBe(200);
-    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(cwids, ["D000001", "D000002"], false);
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(
+      cwids,
+      new Map([
+        ["aaa1001", ["D000001", "D000002"]],
+        ["bbb2002", ["D015415", "D000943"]],
+      ]),
+      false,
+    );
 
     // Another purpose: accepted, never read.
     mockRecords.mockClear();
-    expect(
-      (await POST(req(dev, { cwids, purpose: "donor", descriptorUis: ["D000001"] }))).status,
-    ).toBe(200);
+    expect((await POST(req(dev, { cwids, purpose: "donor", onTopic }))).status).toBe(200);
     expect(mockRecords).not.toHaveBeenCalled();
   });
 
@@ -482,7 +498,7 @@ describe("POST /api/edit/matcha/facts", () => {
     expect(mockRecords).not.toHaveBeenCalled();
     const ok = await POST(req(dev, { cwids: ["aaa1001"], purpose: "industry", papers: true }));
     expect(ok.status).toBe(200);
-    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001"], [], true);
+    expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001"], new Map(), true);
   });
 
   it("loads the Press set for the Press purpose", async () => {

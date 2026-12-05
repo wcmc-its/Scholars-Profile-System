@@ -347,6 +347,11 @@ describe("loadCitedPapers", () => {
   });
 });
 
+const BOTH_D1 = new Map([
+  ["aaa1001", ["D000001"]],
+  ["bbb2002", ["D000001"]],
+]);
+
 describe("loadTranslationalRecords", () => {
   const trial = (over: object = {}) => ({
     title: "An example device trial",
@@ -408,7 +413,7 @@ describe("loadTranslationalRecords", () => {
   });
 
   it("reads each table once for everyone, with the approved definitions in the queries", async () => {
-    await loadTranslationalRecords(["aaa1001", "bbb2002", "aaa1001"], ["D000001"]);
+    await loadTranslationalRecords(["aaa1001", "bbb2002", "aaa1001"], BOTH_D1);
     expect(mockSearch).toHaveBeenCalledOnce();
     expect(mockSearch.mock.calls[0][1]).toEqual(TRANSPORT_OPTS);
     for (const m of [read.scholarTechnology, read.personClinicalTrial, read.grant, read.fieldOverride]) {
@@ -426,7 +431,7 @@ describe("loadTranslationalRecords", () => {
   });
 
   it("builds each record, leaving out hidden sections and suppressed grants", async () => {
-    const out = await loadTranslationalRecords(["aaa1001", "bbb2002"], ["D000001"]);
+    const out = await loadTranslationalRecords(["aaa1001", "bbb2002"], BOTH_D1);
     const a = out.get("aaa1001")!;
     expect(a.career!.patents!.count).toBe(2);
     expect(a.onTopic!.patents!.count).toBe(1);
@@ -454,6 +459,28 @@ describe("loadTranslationalRecords", () => {
     });
   });
 
+  it("counts each person on topic under their own descriptors only, one query per set", async () => {
+    const own = new Map([
+      ["aaa1001", ["D000002", "D000001"]],
+      ["bbb2002", ["D015415"]],
+      ["ccc3003", ["D000001", "D000002"]],
+    ]);
+    const out = await loadTranslationalRecords(["aaa1001", "bbb2002", "ccc3003", "ddd4004"], own);
+    const queries = mockSearch.mock.calls.map(([q]) => q);
+    // aaa1001 and ccc3003 share a set (order does not matter); ddd4004 has none.
+    expect(queries).toHaveLength(3);
+    expect(queries).toContainEqual(
+      citedPapersQuery(["aaa1001", "ccc3003"], ["D000001", "D000002"]),
+    );
+    expect(queries).toContainEqual(citedPapersQuery(["bbb2002"], ["D015415"]));
+    expect(queries).toContainEqual(citedPapersQuery(["ddd4004"], []));
+    // A bucket answered for someone outside the query's group is never taken.
+    expect(out.get("aaa1001")!.onTopic!.patents!.count).toBe(1);
+    expect(out.get("bbb2002")!.onTopic).toEqual({});
+    expect(Object.hasOwn(out.get("ddd4004")!, "onTopic")).toBe(false);
+    expect(out.get("ddd4004")!.career).toEqual({});
+  });
+
   it("no descriptors: on topic is absent (unknown), the career stays", async () => {
     const a = (await loadTranslationalRecords(["aaa1001"])).get("aaa1001")!;
     expect(Object.hasOwn(a, "onTopic")).toBe(false);
@@ -463,7 +490,7 @@ describe("loadTranslationalRecords", () => {
   it("index down: both are absent (unknown), and the database facts still load", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     mockSearch.mockRejectedValue(new Error("index down"));
-    const a = (await loadTranslationalRecords(["aaa1001"], ["D000001"])).get("aaa1001")!;
+    const a = (await loadTranslationalRecords(["aaa1001"], BOTH_D1)).get("aaa1001")!;
     warn.mockRestore();
     expect(Object.hasOwn(a, "career")).toBe(false);
     expect(Object.hasOwn(a, "onTopic")).toBe(false);
