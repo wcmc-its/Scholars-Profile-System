@@ -70,7 +70,7 @@ export async function loadMatchaPersonFacts(
   const press = opts.set === "press";
   const conflictsOn = press && isCoiOfficeItemLevelEnabled();
 
-  const [scholars, assignments, viceChairs, honors, quoted, disclosures, conflicts] =
+  const [scholars, assignments, viceChairs, honors, quoted, disclosures, conflicts, newsHidden] =
     await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -135,6 +135,18 @@ export async function loadMatchaPersonFacts(
             where: { cwid: { in: ids }, status: "new", tier: "High" },
             select: { cwid: true, pmid: true, sourceSentence: true },
             orderBy: [{ pmid: "asc" }, { id: "asc" }],
+          })
+        : Promise.resolve([]),
+      // A scholar who hid their news section on the profile (`hideNews`) is not counted as quoted.
+      press
+        ? client.fieldOverride.findMany({
+            where: {
+              entityType: "scholar",
+              entityId: { in: ids },
+              fieldName: "hideNews",
+              value: "true",
+            },
+            select: { entityId: true },
           })
         : Promise.resolve([]),
     ]);
@@ -205,7 +217,10 @@ export async function loadMatchaPersonFacts(
   const assignmentsBy = groupByCwid(assignments);
   const viceBy = groupByCwid(viceChairs);
   const honorsBy = groupByCwid(honors);
-  const quotedBy = new Map(quoted.map((q) => [q.cwid, q._count._all]));
+  const hidesNews = new Set(newsHidden.map((r) => r.entityId));
+  const quotedBy = new Map(
+    quoted.filter((q) => !hidesNews.has(q.cwid)).map((q) => [q.cwid, q._count._all]),
+  );
   const disclosuresBy = groupByCwid(disclosures);
   const conflictsBy = groupByCwid(conflicts);
   for (const s of scholars) {

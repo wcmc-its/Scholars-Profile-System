@@ -502,7 +502,7 @@ export const PRESS_BRIEF_SYSTEM_PROMPT = [
   "`why`: 2-3 sentences, at most 70 words, in plain words a non-scientist understands: say a",
   "technical term only when it is needed, and then say what it means. Say which parts of the",
   "request's topic the person can speak to, and the work of their own that gives them standing",
-  "to: what they study, the patients they treat, the trials they run. Never say what the person",
+  "to: what they study and the trials they run. Never say what the person",
   "thinks, believes, would say, argues or recommends, and never state a view, prediction or",
   "opinion on the news itself. Never call them an expert, a leading voice or an authority. No",
   "PMIDs, award numbers, dollar amounts or source keys. No superlatives. Do not use gendered",

@@ -27,6 +27,7 @@ const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, read } = vi.hois
     coiActivity: { findMany: vi.fn() },
     coiGapCandidate: { findMany: vi.fn() },
     publication: { findMany: vi.fn() },
+    fieldOverride: { findMany: vi.fn() },
   },
 }));
 
@@ -211,6 +212,7 @@ function seed() {
     },
   ]);
   read.newsMention.groupBy.mockResolvedValue([{ cwid: "aaa1001", _count: { _all: 2 } }]);
+  read.fieldOverride.findMany.mockResolvedValue([]);
   read.coiActivity.findMany.mockResolvedValue([
     { cwid: "aaa1001", entity: "Example Pharma ", activityGroup: "Speaker/Lecturer" },
     { cwid: "aaa1001", entity: "Example Pharma", activityGroup: "Speaker/Lecturer" },
@@ -278,6 +280,16 @@ describe("loadMatchaPersonFacts", () => {
     expect(a.timesQuoted).toBeUndefined();
     expect(a.disclosures).toBeUndefined();
     expect(a.publishedName).toBeUndefined();
+  });
+
+  it("Press: a scholar who hid their news section is not counted as quoted", async () => {
+    read.fieldOverride.findMany.mockResolvedValue([{ entityId: "aaa1001" }]);
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    expect(read.fieldOverride.findMany.mock.calls[0][0].where).toMatchObject({
+      fieldName: "hideNews",
+      value: "true",
+    });
+    expect(facts.get("aaa1001")!.timesQuoted).toBe(0);
   });
 
   it("Press: times quoted, grouped disclosures, the name with degrees; no inferred conflicts while the item-level switch is off", async () => {
