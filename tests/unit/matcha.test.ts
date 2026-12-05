@@ -793,6 +793,18 @@ describe("POST /api/edit/matcha (route)", () => {
       expect((await DELETE(postRequest(commsCtx, { submissionId: "s1" }))).status).toBe(403);
     });
 
+    it("refuses Grant Matcha and eligibility signals to a Communications-only sign-in", async () => {
+      process.env.MATCHA_PURPOSES = "on";
+      for (const extra of [{ target: "grants" }, { eligibilitySignals: true }]) {
+        const resp = await POST(postRequest(commsCtx, { description: "x", ...extra }));
+        expect(resp.status).toBe(403);
+        expect(await resp.json()).toEqual({ ok: false, error: "not_grant_matcha_post", field: "target" });
+      }
+      expect(mockSubmissionCreate).not.toHaveBeenCalled();
+      // A plain people search is still theirs.
+      expect((await POST(postRequest(commsCtx, { description: "x" }))).status).toBe(200);
+    });
+
     it("POST refuses a purpose the sign-in may not use (invalid_purpose), never swapping it", async () => {
       process.env.MATCHA_PURPOSES = "off";
       const general = await POST(postRequest(developerCtx, { description: "x", purpose: "general" }));
