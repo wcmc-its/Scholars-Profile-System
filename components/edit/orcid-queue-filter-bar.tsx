@@ -115,7 +115,10 @@ export function OrcidQueueFilterBar({
   isOpen = isUnassigned,
   bulk = false,
   children,
+  onLookup,
 }: {
+  /** `ORCID_LOOKUP`: Enter in the search box looks the text up in every tab. */
+  onLookup?: (text: string) => void;
   /** A unit administrator's queue: `facets` holds their own units only, which
    *  may be educational programs or centers, so the unit facets are named for
    *  that. */
@@ -338,6 +341,7 @@ export function OrcidQueueFilterBar({
             type="search"
             value={view.q}
             onChange={(e) => onView({ ...view, q: e.target.value })}
+            onKeyDown={onLookup ? (e) => e.key === "Enter" && onLookup(view.q) : undefined}
             placeholder="Name, CWID or ORCID iD"
             aria-label="Search by name, CWID or ORCID iD"
             className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none"

@@ -553,3 +553,60 @@ With the flag off, every scholar gets `ScholarDetail`, and the card route loads 
 
 - The look-up box, the identity drawer, the new filter row and "Move to another scholar".
 - Any change to On file, Not in Scholars or Bulk review beyond the labels.
+
+## Look-up from the search box (2026-12-05)
+
+Step 3, first part: find one person, or one ORCID iD, across the page's three tabs. Read-only. Nothing is fetched from ORCID, nothing is written, and there is no migration.
+
+- **Flag**: `ORCID_LOOKUP`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod; `isOrcidLookupEnabled()` in `lib/edit/orcid-lookup.ts`). It has effect only with `ORCID_IDS_TABS` on: the page passes `lookup` to the client only when both are. Off, the page and every search box are as before and the route returns 404.
+- **Files**: `lib/edit/orcid-lookup.ts` (pure, client-bundled: the flag, `parseLookupQuery`, the response types), `lib/edit/orcid-lookup.server.ts` (`loadOrcidLookup`), `app/api/edit/orcid-queue/lookup/route.ts`, `components/edit/orcid-queue/lookup.tsx` (the panel), mounted by `components/edit/orcid-queue.tsx`. Tests: `tests/unit/orcid-lookup.test.tsx`.
+
+### Page
+
+- **The box** sits to the right of the title: "Name, CWID, iD or orcid.org link", with a "Look up" button. Enter or the button looks the text up (an iD, or 2 to 100 characters of name or CWID counted after `%`, `_` and `\` are dropped, so "%%" or "a%" is not looked up). With the flag on, Enter in a tab's own search box (To review, On file) does the same with that box's text; typing there still filters only that tab's list. Not in Scholars has no search box of its own.
+- **The panel** takes the place of the tab body, under a fourth tab "Look up: <text> ×". The filter bar, the review toggle and the tab's lists are hidden, and the To review card is not mounted, so no shortcut can decide a hidden card. Esc, the ×, or choosing another tab closes it; the tab underneath keeps its filters, search text and selection.
+- **Focus and announcement**: opening the panel, Esc and the × put focus in the look-up box (the box that had it, or the ×, leaves the page with what it sat in); opening a person puts it on the tab they are opened in. One `role="status"` line stays mounted in the panel and changes from "Looking up…" to the count (or to "Nothing is stored about this iD."), so the answer is announced.
+- **The text is local state.** The page keeps only the server filter (`type`, `unit`, `source`, `campus`) in the URL; every search box is local state, so the look-up is too. There is no `?lookup=`.
+- **Name or CWID**: "N people match <text> · Everyone, in any tab", then "In Scholars · n" and "Not in Scholars · n". Each row has the resolved name ("Name not on file" when no table names the person, never the CWID), the department or the kind of person, the CWID in monospace, a status line and one action.
+- **An iD** (bare, dashed, or an orcid.org link): the iD, the name on the stored registry record, and four lists: On file for, Candidate for (with the evidence label), Ruled out for (the reason, who and when where stored), and Fits, not in Scholars. Several people with the same open iD "compete" for it. When every list is empty: "Nothing is stored about this iD."
+- **Cap**: 25 people per group, cut on the server. A capped group says "Showing 25 of N. Narrow the search." The headings and the "N people match" line carry the true totals. There is no download.
+
+### Status lines and where each row goes
+
+| Person | Status | Action |
+| --- | --- | --- |
+| Open candidates, no iD on file | "N candidates to review"; "N name-only candidates" when every one was found by the name search alone | Open in To review |
+| Open candidates and an iD on file | "iD on file · N competing iDs to review" | Open in To review |
+| iD on file, nothing open | "iD on file, confirmed by the person" / "by a proxy for the person" (`proxy`: entered by someone acting for the scholar) / "by a librarian" / "by a unit administrator" / "from a verified email" / "from WCM Identity, not confirmed" | Open in On file |
+| No iD on file, nothing open, an iD ruled out | "No iD on file · N iDs ruled out" | Open in To review (the queue lists them under Decision: Any) |
+| No iD on file, nothing open, nothing ruled out | "No iD on file · not in the queue" | None: "Nothing to review yet. Searching ORCID for this person comes in a later step." |
+| Not in Scholars | "N name-only candidates" | Open in Not in Scholars |
+
+- **To review**: `openInQueue` (the same call On file's "open in the queue" link makes) with that person selected. When the person is not in the loaded list (it is as old as the page, and cut by the URL's filter), the page re-reads the list first, without the filter; the filter bar is given the empty filter at once, so it does not show the dropped one as picked or put it back in the URL.
+- **On file**: the view takes a `focus` prop: it switches to "All on file", clears its filters, searches the CWID and selects the person. If the loaded "All on file" list does not hold the person (it was read before the iD was confirmed), the list and that person's card are read again. When `ORCID_CONFIRMED_VIEW` is off there is no tab to open, so the row has no action.
+- **Not in Scholars**: the view takes a `focus` prop: it shows only that person's rows, with Given name set to Any (an initial-only match would otherwise open to an empty table), under a line "Showing <name> <CWID> · Show everyone".
+
+### Route and scope
+
+- `GET /api/edit/orcid-queue/lookup?q=`. Gates in order: `ORCID_LIBRARIAN_QUEUE`, `ORCID_IDS_TABS` and `ORCID_LOOKUP` (404), a session (401), `isOrcidQueueTabVisible` with the viewer's unit grants (403, logged as `not_in_scope_get`), then `q` (400 when over 100 characters, or not an iD and under 2 characters once the wildcards are dropped: `isLookupQuery`). Reads `db.read`. `cache-control: private, no-store`. A View-as session may read, as on the other GETs.
+- **Scope** is `orcidQueueScope` + `scopedCwids`, the queue's own rule, applied in the loader before anything is counted or capped. A unit administrator gets only the people in their units, and the totals are theirs. People outside are left out of the response, not greyed.
+- **Not in Scholars** is read only for an unscoped viewer with `ORCID_NOT_IN_SCHOLARS_VIEW` on. Otherwise the response's `notInScholars` / `fitsNotInScholars` is null and the alumni tables are not read.
+- **An iD and a unit administrator**: an iD on file for, open for or ruled out for someone outside their units produces no line, and the record's name is withheld when no line is shown, so the answer is the same as for an iD nothing is stored about ("Nothing is stored about this iD for the people in your units.").
+- **Open candidates** come from `loadQueueState` (now exported, and accepting a list of CWIDs), so "open" means what the card means: an evidence row that is not `on_file`, in a queue band, not dismissed, of a scholar in the queue's population and in scope.
+- **People in Scholars** are searched in the population the To review and On file tabs list (`QUEUE_SCHOLAR_WHERE`) with `buildScholarNameClauses` (every word must match the name or the CWID). People not in Scholars are the Not in Scholars list (`loadOrcidNotInScholars`, now with `orcid` and `light` options), filtered in memory by the same rule.
+- **An iD held by a scholar in no tab** (for example a suppressed profile) is shown to an unscoped viewer under On file for, with no action: a confirm of that iD for someone else would be refused as held by another. A unit administrator gets no line for such a scholar, on file or ruled out, even one whose department is in their units: the other queue routes show them only the queue's population (`inQueuePopulation`).
+
+### Limits
+
+- `scholar.preferred_name` and `full_name` have no index, so a name look-up scans the table. It runs on Enter, not per keystroke, and needs 2 characters.
+- `orcid_dismissal` has no index on `orcid` (its key leads with `cwid`), so "Ruled out for" scans it. The table is small. An index needs a migration, which this part does not have.
+- A suppressed or soft-deleted scholar with no Not in Scholars row is in no tab and matches no name look-up.
+- The look-up reads the replica; the tabs were loaded earlier. A person decided a moment ago can still read "1 candidate to review" until the replica catches up.
+- "Belongs to another scholar" does not name the other scholar in the look-up: they may be outside the viewer's units.
+
+### Left out (deliberate)
+
+- Any live call to ORCID; the "ORCID records that could be her" table; "Check a specific iD against her"; Confirm, Not this person and Send to the queue from the look-up; the person card on the right of the mockup; the identity drawer. These are the later step. Each row's one action sits where the card would be.
+- The "N people · Esc to close" count inside the box: the box says "Esc to close"; the count is the panel's first line, above the list it counts.
+- "How this works" at the end of the tab row: it stays the link under the title.
+- The mockup's "PhD alumna, Neuroscience 2019": the row uses the Not in Scholars tab's own line ("PhD alum · Neuroscience · 2019").

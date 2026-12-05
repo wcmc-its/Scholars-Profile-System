@@ -126,7 +126,14 @@ export function OrcidConfirmedView({
   onCount,
   onOpenInQueue,
   onFile = false,
+  focus = null,
+  onLookup,
 }: {
+  /** The look-up (`ORCID_LOOKUP`) asks for one person: show them in the full
+   *  list, under no other filter. A new object on every ask. */
+  focus?: { cwid: string } | null;
+  /** `ORCID_LOOKUP`: Enter in the search box looks the text up in every tab. */
+  onLookup?: (text: string) => void;
   /** `ORCID_IDS_TABS`: the view sits under the "On file" tab, so its second
    *  list reads "All on file". */
   onFile?: boolean;
@@ -155,6 +162,22 @@ export function OrcidConfirmedView({
   const [busy, setBusy] = useState(false);
   /** Remove was asked for once: the next ask does it. */
   const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!focus) return;
+    // An iD the person confirmed is never in Worth rechecking.
+    setShow("all");
+    setFilter({ ...EMPTY_ORCID_CONFIRMED_FILTER, q: focus.cwid });
+    setSel(focus.cwid);
+    setArmed(false);
+    // The look-up read the database just now; the list here may be older (an iD
+    // confirmed since). Read it again unless it already holds the person.
+    setLists((l) =>
+      l.all && l.all !== "error" && l.all.rows.some((r) => r.cwid === focus.cwid)
+        ? l
+        : { ...l, all: undefined },
+    );
+    setCards((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== focus.cwid)));
+  }, [focus]);
 
   // The list for the view shown, fetched once each.
   const loaded = lists[show];
@@ -362,6 +385,7 @@ export function OrcidConfirmedView({
               type="search"
               value={filter.q}
               onChange={(e) => setView({ ...filter, q: e.target.value })}
+              onKeyDown={onLookup ? (e) => e.key === "Enter" && onLookup(filter.q) : undefined}
               placeholder="Name, CWID or ORCID iD"
               aria-label="Search by name, CWID or ORCID iD"
               className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none"
