@@ -101,6 +101,7 @@ export async function loadOrcidNotInScholars(client: Client): Promise<OrcidNotIn
         givenNames: true,
         familyNames: true,
         creditName: true,
+        otherNames: true,
         institutionNames: true,
       },
     }),
@@ -262,7 +263,12 @@ export async function loadOrcidNotInScholars(client: Client): Promise<OrcidNotIn
       year: who.year,
       orcid: pair.orcid,
       orcidName: record
-        ? (record.creditName?.trim() || full(record.givenNames, record.familyNames))
+        ? record.creditName?.trim() ||
+          full(record.givenNames, record.familyNames) ||
+          record.givenNames?.trim() ||
+          // Some records carry their name only under "also known as".
+          asArray(record.otherNames).find((x): x is string => typeof x === "string" && !!x.trim()) ||
+          null
         : null,
       givenAgrees: pair.givenAgrees === "full" ? "full" : "initial",
       institutions: asArray(record?.institutionNames).filter(
