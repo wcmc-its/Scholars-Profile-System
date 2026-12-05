@@ -6,6 +6,7 @@ import { RepresentativePapers, type ExemplarFetchStatus } from "@/components/sea
 import { ResultEvidence } from "@/components/search/result-evidence";
 import { DESCENDANT_SEPARATOR } from "@/lib/search/descendant-summary";
 import { highlightedTitleHtml } from "@/lib/search/highlight-title";
+import { nihReporterProjectUrl } from "@/lib/nih-reporter";
 import { profilePath } from "@/lib/profile-url";
 import { sanitizePubmedHtml } from "@/lib/utils";
 import { grantRoleShortLabel } from "@/lib/funding-roles";
@@ -189,8 +190,24 @@ function GrantRow({ grant }: { grant: EvidenceGrant }) {
   ) : (
     [grant.startYear, grant.endYear].filter(Boolean).join("–") || null
   );
+  const reporterUrl = grant.applId ? nihReporterProjectUrl(grant.applId) : null;
   const parts = [
-    grant.projectId || null,
+    grant.projectId ? (
+      reporterUrl ? (
+        <a
+          key="id"
+          href={reporterUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`NIH RePORTER project ${grant.projectId}, opens in a new tab`}
+          className="text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+        >
+          {grant.projectId} <span aria-hidden>↗</span>
+        </a>
+      ) : (
+        grant.projectId
+      )
+    ) : null,
     grant.sponsor || null,
     // Is this scholar the PI? is the first question asked of a grant, so the role carries weight
     // rather than the muted tone the rest of the line takes.
@@ -208,7 +225,13 @@ function GrantRow({ grant }: { grant: EvidenceGrant }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-foreground text-sm leading-snug">
-          <PubTitle value={grant.titleHighlight ?? grant.title} />
+          {reporterUrl ? (
+            <a href={reporterUrl} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:underline">
+              <PubTitle value={grant.titleHighlight ?? grant.title} />
+            </a>
+          ) : (
+            <PubTitle value={grant.titleHighlight ?? grant.title} />
+          )}
         </div>
         {parts.length > 0 ? (
           <div className="text-muted-foreground mt-0.5 text-xs">
@@ -369,7 +392,7 @@ function ArtifactRow({ pub, pmidLink = false }: { pub: EvidencePub; pmidLink?: b
           rel="noopener noreferrer"
           {...pubTitleProps(
             pub.titleHtml ? highlightedTitleHtml(pub.titleHtml) : sanitizePubmedHtml(pub.title),
-            "text-foreground text-sm leading-snug underline-offset-4 hover:underline",
+            "text-foreground block text-sm leading-snug underline-offset-4 hover:underline",
           )}
         />
         {pub.journal || pub.year != null || pub.role || pmidLink ? (
