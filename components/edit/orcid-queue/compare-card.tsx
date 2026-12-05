@@ -1127,6 +1127,33 @@ export function CompareCard({
             {r.state === "conflict" ? "Replace with this iD" : "Confirm"}
             <Kbd tone="dark">C</Kbd>
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={dismiss}
+            className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+            data-testid="orcid-queue-dismiss"
+          >
+            Not this person <Kbd>X</Kbd>
+          </Button>
+          <span className="flex-1" />
+          {none ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={none}
+              className="text-[13px]"
+              data-testid="orcid-queue-none"
+            >
+              None of these <Kbd>N</Kbd>
+            </Button>
+          ) : null}
+          {/* Line two: what happens to the other candidates, then the key hint. */}
+          {single ? null : <span className="h-0 basis-full" />}
           {others.length > 0 ? (
             <label className="text-muted-foreground flex items-center gap-2 text-[13px]">
               <input
@@ -1158,35 +1185,10 @@ export function CompareCard({
               )}
             </label>
           ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={dismiss}
-            className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-            data-testid="orcid-queue-dismiss"
-          >
-            Not this person <Kbd>X</Kbd>
-          </Button>
-          <span className="flex-1" />
-          {none ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={none}
-              className="text-[13px]"
-              data-testid="orcid-queue-none"
-            >
-              None of these <Kbd>N</Kbd>
-            </Button>
-          ) : null}
           {single ? (
             <span className={SUB}>Moves to the next scholar · J / K to move · Z to undo</span>
           ) : (
-            <span className={cn(SUB, "basis-full")} data-testid="orcid-compare-bar-hint">
+            <span className={cn(SUB, "ml-auto")} data-testid="orcid-compare-bar-hint">
               C and X act on the candidate being compared · J / K to move · Z to undo
               {r.state === "conflict"
                 ? ". A replace, and any rejections made with it, cannot be undone with Z."
@@ -1246,7 +1248,7 @@ export function CompareCard({
                 <span className={heldName ? undefined : "text-muted-foreground font-normal"}>
                   {heldName ?? "Name not public"}
                 </span>{" "}
-                · <span className={cn(MONO, "font-normal")}>{held.orcid}</span>{" "}
+                · <span className={cn(MONO, "font-normal whitespace-nowrap")}>{held.orcid}</span>{" "}
                 <a
                   href={`${ORCID_URL_PREFIX}${held.orcid}`}
                   target="_blank"
@@ -1281,7 +1283,7 @@ export function CompareCard({
               <span className={name.main ? undefined : "text-muted-foreground font-normal"}>
                 {name.main ?? "Name not public"}
               </span>{" "}
-              · <span className={cn(MONO, "font-normal")}>{r.orcid}</span>{" "}
+              · <span className={cn(MONO, "font-normal whitespace-nowrap")}>{r.orcid}</span>{" "}
               <a
                 href={`${ORCID_URL_PREFIX}${r.orcid}`}
                 target="_blank"
