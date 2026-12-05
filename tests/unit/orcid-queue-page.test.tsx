@@ -884,6 +884,16 @@ describe("loaders", () => {
     );
   });
 
+  it("countOrcidQueueWaiting skips an email-confirmed scholar who has a competing candidate", async () => {
+    const { loadOrcidQueue, countOrcidQueueWaiting } = await actual();
+    const c = client({ autoConfirmedToo: ["c00001"] });
+    const full = await loadOrcidQueue(c);
+    const unassigned = full.summaries.filter((s) => !s.autoConfirmed && s.candidates.length > 0);
+    expect(full.summaries.find((s) => s.cwid === "c00001")).toMatchObject({ autoConfirmed: true });
+    expect(unassigned.length).toBe(3);
+    expect(await countOrcidQueueWaiting(c, EMPTY_ORCID_QUEUE_FILTER, { all: true })).toBe(3);
+  });
+
   it("an rpm_admin iD is a candidate, not on file: that scholar's other candidate is not a conflict", async () => {
     const q = await (
       await actual()
