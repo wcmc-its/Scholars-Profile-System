@@ -66,6 +66,14 @@ import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
 
 const COLS = "grid grid-cols-[124px_minmax(0,1fr)_minmax(0,1fr)]";
+/** The same unit once a leading "Department of" (or Division, Section) is dropped. */
+const unit = (v: string | null | undefined) =>
+  (v ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^(the )?(department|dept\.?|division|section) of /, "");
+const sameUnit = (a: string | null | undefined, b: string | null | undefined) =>
+  unit(a) !== "" && unit(a) === unit(b);
 const CELL = "border-apollo-border min-w-0 border-l px-3.5 py-[9px]";
 const SUB = "text-muted-foreground text-[12.5px]";
 /** A fact the weekly evidence run does not keep: never "the record has none". */
@@ -373,7 +381,11 @@ export function CompareCard({
                   sub={
                     <>
                       {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
-                      {TITLE_VERDICT[titles.result ?? "none"]}
+                      {titles.result === null
+                        ? sameUnit(titles.orcid.department, card.department)
+                          ? "Same department. Not counted: the title does not match"
+                          : "Title and department do not match ours"
+                        : TITLE_VERDICT[titles.result]}
                       {titles.result !== null && !r.nameAgrees
                         ? ". Not counted: the names differ"
                         : ""}
@@ -561,10 +573,17 @@ export function CompareCard({
       <div
         role="table"
         aria-label="The scholar and the candidate iD, side by side"
-        className="border-apollo-border-strong overflow-hidden rounded-[10px] border"
+        className="border-apollo-border-strong overflow-clip rounded-[10px] border"
         data-testid="orcid-compare"
       >
-        <div role="row" className={cn(COLS, "bg-apollo-surface-2")}>
+        {/* Pinned under the decision bar, so the two sides stay named while scrolling. */}
+        <div
+          role="row"
+          className={cn(
+            COLS,
+            "bg-apollo-surface-2 border-apollo-border-strong sticky top-[116px] z-[5] border-b",
+          )}
+        >
           <span role="columnheader">
             <span className="sr-only">Fact</span>
           </span>
@@ -821,7 +840,9 @@ export function CompareCard({
           <Fold
             title="Context"
             note={`${plural(context.length, "field")}, not scored${
-              strong ? ". Closed because the match is Strong with no competitor" : ""
+              strong && !contextOpen
+                ? ". Closed because the match is Strong with no competitor"
+                : ""
             }`}
             open={contextOpen}
             onToggle={() => setContextOpen(!contextOpen)}
