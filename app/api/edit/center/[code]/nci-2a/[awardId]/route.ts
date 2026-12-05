@@ -6,12 +6,13 @@
  * `/edit/reports/2` panel's write path. `[code]` is the raw `Center.code`,
  * matching `/edit/center/[code]/page.tsx`.
  *
- * Body (at least one of the four):
+ * Body (at least one of the five):
  *   cancerRelevantPercent: number in [0, 100]
  *   reviewerNote: string (trimmed, at most NCI2A_NOTE_MAX chars) or null;
  *     blank clears it. A note never changes any `source`.
  *   traineeSlots: integer in [0, NCI2A_TRAINEE_SLOTS_MAX] or null (clears);
  *     a training award's slots for the CSV's "T" section. No `source` either.
+ *   isNce: boolean — the award is in a no-cost extension. No `source`.
  *   allocations: [{ programCode: string | null, programPercent: number }]
  *     — programPercent MUST sum to 100 (±0.01 for rounding); a programCode
  *       MUST be null or one of this center's live `CenterProgram` codes —
@@ -96,9 +97,12 @@ export async function PATCH(
   const wantsAllocations = "allocations" in body;
   const wantsNote = "reviewerNote" in body;
   const wantsSlots = "traineeSlots" in body;
-  if (!wantsPercent && !wantsAllocations && !wantsNote && !wantsSlots) {
-    return editError(400, "invalid_value", "cancerRelevantPercent|allocations|reviewerNote|traineeSlots");
+  const wantsNce = "isNce" in body;
+  if (!wantsPercent && !wantsAllocations && !wantsNote && !wantsSlots && !wantsNce) {
+    return editError(400, "invalid_value", "cancerRelevantPercent|allocations|reviewerNote|traineeSlots|isNce");
   }
+  if (wantsNce && typeof body.isNce !== "boolean") return editError(400, "invalid_value", "isNce");
+  const isNce = body.isNce === true;
 
   let traineeSlots: number | null = null;
   if (wantsSlots) {
@@ -174,6 +178,11 @@ export async function PATCH(
     after.traineeSlots = traineeSlots;
     fieldsChanged.push("traineeSlots");
   }
+  if (wantsNce) {
+    before.isNce = existing.isNce;
+    after.isNce = isNce;
+    fieldsChanged.push("isNce");
+  }
 
   try {
     await db.write.$transaction(async (tx) => {
@@ -185,6 +194,7 @@ export async function PATCH(
             : {}),
           ...(wantsNote ? { reviewerNote } : {}),
           ...(wantsSlots ? { traineeSlots } : {}),
+          ...(wantsNce ? { isNce } : {}),
           ...(wantsAllocations
             ? {
                 allocations: {

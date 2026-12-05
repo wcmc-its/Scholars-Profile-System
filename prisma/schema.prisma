@@ -3429,6 +3429,10 @@ model CancerCenterFundingAward {
   /// takes it from the Graduate School or the Postdoc Office and a reviewer
   /// enters it on `/edit/reports`. The import never writes it. NULL = not entered.
   traineeSlots                Int?      @map("trainee_slots")
+  /// The award is in a no-cost extension (DT2A: listed at $0 with "(NCE)").
+  /// Seeded from MCC's EVAL export (`#NCE` on the sponsor number), toggled by a
+  /// reviewer on `/edit/reports`. The import never writes it.
+  isNce                       Boolean   @default(false) @map("is_nce")
   /// DT2A rule #4 (CCSG Data Guide p.7): "Only grant and contracts from NCI,
   /// NIH, or organizations listed in [the closed allowlist] are considered
   /// peer-reviewed." Fully deterministic — no Bedrock call, no `source`

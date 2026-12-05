@@ -133,6 +133,7 @@ export async function loadNci2aReport(
       cancerRelevantRationale: a.cancerRelevantRationale,
       reviewerNote: a.reviewerNote,
       traineeSlots: a.traineeSlots,
+      isNce: a.isNce,
       cancerRelevantAnnualProjectDc: relevantRaw != null ? round2(relevantRaw) : null,
       isPeerReviewed: a.isPeerReviewed,
       grantCwid: a.grantCwid,

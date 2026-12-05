@@ -52,6 +52,8 @@ export type Nci2aAward = {
   reviewerNote: string | null;
   /** Reviewer-entered trainee slots on a training award; null = not entered. */
   traineeSlots: number | null;
+  /** In a no-cost extension (EVAL `#NCE` seed or a reviewer's toggle). */
+  isNce: boolean;
   cancerRelevantAnnualProjectDc: number | null;
   isPeerReviewed: boolean;
   grantCwid: string | null;
