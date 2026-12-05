@@ -45,13 +45,15 @@ const {
 
 vi.mock("@/lib/db", () => {
   const write = {
+    // The submission (so the brief style) is read on the writer, where a purpose switch lands.
+    sponsorMatchSubmission: { findUnique: mockSubFindUnique },
     matchaBrief: { update: mockBriefUpdate, upsert: mockBriefUpsert, findUnique: mockBriefFindUnique },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(write),
   };
   return {
     db: {
       read: {
-        sponsorMatchSubmission: { findUnique: mockSubFindUnique, findMany: mockSubFindMany },
+        sponsorMatchSubmission: { findMany: mockSubFindMany },
         matchaBrief: { findMany: mockBriefFindMany },
       },
       write,
@@ -356,7 +358,7 @@ describe("External Affairs Communications and brief style", () => {
     });
     mockGetSession.mockResolvedValue(devSession);
     mockBriefFindMany.mockResolvedValue([]);
-    await get();
+    expect((await (await get()).json()).style).toBe("industry");
     expect(mockBriefFindMany.mock.calls[0][0].where).toEqual({ descriptionHash: "h1", style: "industry" });
 
     await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));

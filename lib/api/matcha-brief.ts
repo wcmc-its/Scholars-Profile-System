@@ -481,14 +481,23 @@ export const DONOR_BRIEF_REVISE_SYSTEM_PROMPT = [
   "enable, and never add a partnership, collaboration or opportunity.",
 ].join("\n");
 
+/** Words that only ever mean giving ("GIFT" in capitals is a fertility procedure, so kept). */
+const GIFT_WORD = /\b(?:[Gg]ifts?|[Pp]hilanthrop\w*)\b/;
+/** "Donor" and "donation" are everyday clinical words (living kidney donors, egg donation,
+ *  donor-specific antibodies): they mark giving only next to a funding phrase. */
+const DONOR_WORD = /\b(?:donors?|donations?|donat(?:e|ed|ing))\b/i;
+const GIVING_CUE =
+  /\b(?:could|would|might)\s+(?:help\s+)?(?:fund|support|enable|accelerate|expand|speed|advance|grow|sustain|make\s+possible)\b|\b(?:donors?|donations?)'?\s+(?:support|funding|dollars|money)\b/i;
+
 /** A sentence that talks about giving: never kept in a donor summary, whatever the model and the
  *  reviser returned (the summary describes the person's work, never what a gift could do). */
-const GIFT_SENTENCE = /\b(?:gifts?|donors?|donations?|donat(?:e|ed|ing)|philanthrop\w*)\b/i;
+const isGiftSentence = (s: string) =>
+  GIFT_WORD.test(s) || (DONOR_WORD.test(s) && GIVING_CUE.test(s));
 
-/** Drop every sentence of `text` that matches `GIFT_SENTENCE`. */
+/** Drop every sentence of `text` that talks about giving (`isGiftSentence`). */
 export function dropGiftSentences(text: string): string {
   const sentences = text.split(/(?<=[.!?])\s+/);
-  const kept = sentences.filter((s) => !GIFT_SENTENCE.test(s));
+  const kept = sentences.filter((s) => !isGiftSentence(s));
   return kept.length === sentences.length ? text : kept.join(" ");
 }
 
@@ -863,8 +872,28 @@ export type BriefInput = {
   personFacts?: MatchaPersonFacts;
 };
 
+/** The fact-check reference lines for the methods and clinical trials the model was handed
+ *  (`METHODS_AND_TOOLS`, `CLINICAL_TRIALS_ON_RECORD`), so a true claim resting on them stands. */
+function recordsReference(
+  records: Pick<BriefRecords, "methods" | "trialCount">,
+  methodsHeading: string,
+): string[] {
+  return [
+    methodsHeading,
+    ...(records.methods.length > 0
+      ? records.methods.map((m) => `- ${m.name}${m.category ? ` [${m.category}]` : ""}`)
+      : ["- (none)"]),
+    "",
+    `CLINICAL TRIALS ON RECORD: ${records.trialCount}. ALLOWED NUMBERS include this count.`,
+    records.trialCount > 0
+      ? "Saying the researcher has run or is on clinical trials is allowed."
+      : "Any claim that the researcher runs or works on clinical trials is unsupported.",
+  ];
+}
+
 /** The donor style's fact-check reference: the request's concepts, the person's matched ones,
- *  and their leadership titles and honors. Never a claim about what a gift could do. */
+ *  their methods and trials on record, and their leadership titles and honors. Never a claim
+ *  about what a gift could do. */
 function donorReference(
   input: BriefInput,
   matched: readonly BriefMatchedConcept[],
@@ -880,6 +909,11 @@ function donorReference(
     "",
     "LEADERSHIP TITLES AND HONORS ON RECORD (stating these as facts is allowed):",
     ...(leadership.length > 0 ? leadership.map((l) => `- ${l}`) : ["- (none)"]),
+    "",
+    ...recordsReference(
+      input.records,
+      "METHODS AND TOOLS ON RECORD (named in the person's papers; naming these is allowed):",
+    ),
     "",
     "Any statement of what a gift, donation or philanthropy could fund, support or enable is",
     "unsupported, and so is any partnership, collaboration or opportunity.",
@@ -944,16 +978,11 @@ export async function generateBrief(
     "is allowed ONLY for these (any other concept is unsupported):",
     ...matched.map((m) => `- ${m.term}`),
     "",
-    "METHODS AND TOOLS ON RECORD (named in the researcher's papers; naming these, and a role",
-    "resting on them, is allowed):",
-    ...(input.records.methods.length > 0
-      ? input.records.methods.map((m) => `- ${m.name}${m.category ? ` [${m.category}]` : ""}`)
-      : ["- (none)"]),
-    "",
-    `CLINICAL TRIALS ON RECORD: ${input.records.trialCount}. ALLOWED NUMBERS include this count.`,
-    input.records.trialCount > 0
-      ? "Saying the researcher has run or is on clinical trials is allowed."
-      : "Any claim that the researcher runs or works on clinical trials is unsupported.",
+    ...recordsReference(
+      input.records,
+      "METHODS AND TOOLS ON RECORD (named in the researcher's papers; naming these, and a role\n" +
+        "resting on them, is allowed):",
+    ),
     "A role the researcher could play for the partner (validation partner, disease-model",
     "collaborator and the like) is not itself a specific claim; check only the specifics it rests",
     "on. A consulting, advisory or biomarker role resting on clinical trials is unsupported.",

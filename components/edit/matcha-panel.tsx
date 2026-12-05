@@ -1494,8 +1494,10 @@ export function MatchaPanel({
         briefs?: BriefWire[];
         records?: Record<string, BriefRecords>;
         canEdit?: boolean;
+        style?: MatchaBriefStyle;
       };
-      if (!briefLive(sid, style)) return;
+      // A reply in another style (the server had not yet seen a purpose switch) shows nothing.
+      if (!briefLive(sid, style) || (data.style !== undefined && data.style !== style)) return;
       const list = data.briefs ?? [];
       // Merge, never replace: a draft the officer started before this GET returned must survive it.
       setBriefMap((prev) => {

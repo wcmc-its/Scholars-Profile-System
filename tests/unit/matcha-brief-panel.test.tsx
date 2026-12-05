@@ -128,6 +128,8 @@ function stub(opts: {
   savedFor?: (purpose: string | null) => BriefWire[];
   /** The per-person facts route's answer. */
   facts?: Record<string, MatchaPersonFacts>;
+  /** The style the brief GET names, by the search's purpose as last PATCHed (default: none). */
+  styleFor?: (purpose: string | null) => string;
 }) {
   const calls: Call[] = [];
   let purposeNow: string | null = null;
@@ -148,6 +150,7 @@ function stub(opts: {
             briefs: saved,
             records: Object.fromEntries(saved.map((b) => [b.cwid, opts.records ?? EMPTY_RECORDS])),
             canEdit: opts.canEdit ?? true,
+            ...(opts.styleFor ? { style: opts.styleFor(purposeNow) } : {}),
           }),
         };
       }
@@ -948,11 +951,12 @@ describe("Donor interest", () => {
       r.querySelector("[title]")!.getAttribute("title"),
     );
 
-  async function searchAndSwitch() {
+  async function searchAndSwitch(over: Partial<Parameters<typeof stub>[0]> = {}) {
     const stubbed = stub({
       candidates: pool(3),
       facts: FACTS,
       savedFor: (p) => (p === "donor" ? [donorBrief("p2")] : [brief("p1")]),
+      ...over,
     });
     render(<MatchaPanel matchaBrief purposes={ALL} />);
     fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
@@ -981,6 +985,27 @@ describe("Donor interest", () => {
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     await screen.findByText("Plain summary for p2.");
     screen.getAllByText("What they do, in plain language");
+  });
+
+  it("shows nothing when the brief GET still answers in the old style", async () => {
+    // A lagging server: the switch is saved, but the GET still reads the industry purpose.
+    const { calls } = await searchAndSwitch({
+      savedFor: () => [brief("p1")],
+      styleFor: () => "industry",
+    });
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.startsWith("/api/edit/matcha/brief?") && c.method === "GET"),
+      ).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="matcha-brief-toolbar"]')!.textContent).toBe(
+        "Briefs: none drafted",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    expect(screen.queryByText("Generated why for p1. Second sentence.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Draft briefs/ })).toBeNull();
   });
 
   it("loads the facts live, flags rows with them, and filters without re-ranking", async () => {

@@ -1039,7 +1039,11 @@ describe("generateBrief, donor style", () => {
     const extra = mockVerify.mock.calls[0][2].extraReference as string;
     expect(extra).toContain("- Chief, Division of Example Medicine");
     expect(extra).toMatch(/what a gift, donation or philanthropy could fund/);
-    expect(extra).not.toContain("METHODS AND TOOLS ON RECORD");
+    // The methods and trials the model was handed are on the reference too; the partner role is not.
+    expect(extra).toContain("METHODS AND TOOLS ON RECORD");
+    expect(extra).toContain("CLINICAL TRIALS ON RECORD: 3.");
+    expect(extra).toContain("Saying the researcher has run or is on clinical trials is allowed.");
+    expect(extra).not.toMatch(/role the researcher could play/);
     for (const c of mockRevise.mock.calls)
       expect(c[2].system).toBe(DONOR_BRIEF_REVISE_SYSTEM_PROMPT);
     // No angle, role or pills, whatever the model returned; a gift sentence never survives.
@@ -1061,5 +1065,19 @@ describe("generateBrief, donor style", () => {
       "Treats heart failure. Leads a clinic.",
     );
     expect(dropGiftSentences("Treats heart failure.")).toBe("Treats heart failure.");
+    expect(dropGiftSentences("Runs a lab. Philanthropic support would grow it.")).toBe(
+      "Runs a lab.",
+    );
+    expect(dropGiftSentences("Runs a lab. Donor funding lets it hire.")).toBe("Runs a lab.");
+  });
+
+  it("keeps clinical uses of donor and donation", () => {
+    for (const text of [
+      "Studies outcomes in living kidney donors.",
+      "Measures donor-specific antibodies after transplant.",
+      "Leads the egg donation program. Studies how donor livers recover.",
+      "Compares GIFT with in vitro fertilization.",
+    ])
+      expect(dropGiftSentences(text)).toBe(text);
   });
 });

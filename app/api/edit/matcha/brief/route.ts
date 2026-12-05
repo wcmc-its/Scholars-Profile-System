@@ -1,7 +1,7 @@
 /**
  * `/api/edit/matcha/brief` — Matcha Phase 3 per-PI briefs (`lib/api/matcha-brief.ts`).
  *
- * GET `?submissionId=` → `{ briefs, records }` for the search's paste. Read gate = the Matcha
+ * GET `?submissionId=` → `{ briefs, records, canEdit, style }` for the search's paste. Read gate = the Matcha
  *   history gate (superuser / developer / observer / Communications), scoped like Recent.
  * POST `{ submissionId, cwids[] }` → draft (or redraft) briefs, max 20. Superuser / developer /
  *   Communications ONLY (`canDraft`): it spends Bedrock and writes rows, so an observer — who
@@ -74,12 +74,13 @@ function enabled(): boolean {
 const canWriteBriefs = canWriteMatchaBriefs;
 
 /** The clicked submission (in the caller's scope) → its paste hash, display title and the
- *  brief style of its purpose. */
+ *  brief style of its purpose. Read on the WRITER: a purpose switch is PATCHed just before the
+ *  panel reloads its briefs, and a lagging replica would still name the old style. */
 async function resolveSubmission(
   submissionId: string,
   session: Pick<EditSession, "cwid" | "isSuperuser" | "isDeveloper">,
 ) {
-  const sub = await db.read.sponsorMatchSubmission.findUnique({
+  const sub = await db.write.sponsorMatchSubmission.findUnique({
     where: { id: submissionId, ...matchaSubmissionScope(session) },
     select: { descriptionHash: true, title: true, titleOverride: true, purpose: true },
   });
@@ -155,6 +156,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       briefs: rows.map((r) => toWire(r, records.get(r.cwid))),
       records: recordsObject(records),
       canEdit: canWriteBriefs(session),
+      // The panel drops a reply whose style is not the one it is showing.
+      style: sub.style,
     });
   } catch (err) {
     logEditFailure(`${PATH}#get`, err);
