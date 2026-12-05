@@ -2715,8 +2715,9 @@ export class AppStack extends Stack {
         // sustained tagged work (BM25 length normalization). A RANKING change, so
         // eval-gated: OFF in both envs until the sponsor-gold depth-<alpha> sweep clears
         // the nDCG@20 gate. Read by the Matcha spine only for now; /search needs its own eval.
-        SEARCH_CONCEPT_DEPTH: "off",
-        // alpha; inert while the flag is off, so a plain literal is fine.
+        // Staging ON: alpha 1.0 cleared the gate against the union-judged sponsor gold
+        // (+0.042 nDCG@20, 95% CI [+0.037, +0.047], 10 draws). Prod stays off pending sign-off.
+        SEARCH_CONCEPT_DEPTH: envConfig.envName === "staging" ? "on" : "off",
         SEARCH_CONCEPT_DEPTH_ALPHA: "1",
         // People-tab "concepts" hint -- replace the sparse self-reported
         // research-areas hint on the scholar row's identity line with the
