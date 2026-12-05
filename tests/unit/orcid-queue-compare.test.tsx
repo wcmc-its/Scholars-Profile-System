@@ -648,6 +648,12 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     );
     expect(screen.queryByTestId("orcid-compare-row-title")).toBeNull();
     fireEvent.click(toggle);
+    // Once open, the header no longer says why it was closed.
+    expect(toggle.textContent).toBe("Context3 fields, not scored");
+    // The two sides stay named while scrolling: the header row is pinned.
+    expect(
+      screen.getByTestId("orcid-compare").querySelector('[role="row"]')?.className,
+    ).toContain("sticky");
     expect(cells("orcid-compare-row-title")).toEqual([
       "Professor of MedicineMedicine",
       "Professor of Medicine, MedicineExample Medical College. Title and department match",

@@ -490,7 +490,8 @@ const SOURCE_SIDE: Record<OrcidInstitutionPair["ours"]["source"], string> = {
 };
 
 const years = (start: number | null, end: number | null) =>
-  start || end ? ` ${start ?? "?"}–${end ?? "present"}` : "";
+  // No start year on the record: "until 1997", never "?–1997".
+  start ? ` ${start}–${end ?? "present"}` : end ? ` until ${end}` : "";
 
 /** One line per ORCID affiliation, with every record of ours it matched under
  *  it: the same institution matched against WCM, education and ReCiter
