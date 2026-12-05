@@ -178,7 +178,10 @@ export async function loadOrcidNotInScholars(client: Client): Promise<OrcidNotIn
                  JSON_UNQUOTE(JSON_EXTRACT(pub, '$.title'))   AS title,
                  JSON_UNQUOTE(JSON_EXTRACT(pub, '$.journal')) AS journal
             FROM mentee_copublication_pub
-           WHERE mentee_cwid IN (${Prisma.join([...best.values()].map((c) => c.menteeCwid))})
+           WHERE (mentor_cwid, mentee_cwid) IN (${Prisma.join(
+             // Only the shown pairs: the table's keys all lead with the mentor.
+             [...best.values()].map((c) => Prisma.sql`(${c.mentorCwid}, ${c.menteeCwid})`),
+           )})
            ORDER BY pub_year DESC, pmid DESC`,
   ]);
 

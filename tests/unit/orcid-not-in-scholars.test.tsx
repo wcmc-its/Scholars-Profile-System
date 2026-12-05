@@ -195,6 +195,15 @@ describe("loadOrcidNotInScholars", () => {
     });
   });
 
+  it("asks for papers by (mentor, mentee) pair, the only way the table is indexed", async () => {
+    const client = fakeClient();
+    await loadOrcidNotInScholars(client as never);
+    const [, pairs] = client.$queryRaw.mock.calls[0] as unknown as [unknown, { sql: string; values: unknown[] }];
+    expect(pairs.sql).toMatch(/^\(\?,\s*\?\)(,\(\?,\s*\?\))*$/);
+    expect(pairs.values).toEqual(expect.arrayContaining(["lha0001", "mso2031", "sba0002", "tev2014"]));
+    expect(pairs.values).not.toContain("zzz0009");
+  });
+
   it("a postdoc alum: the mentor's department, the end year, the roster's mentor name, the preview", async () => {
     const row = (await load()).rows.find((r) => r.cwid === "tev2014")!;
     expect(row).toMatchObject({
