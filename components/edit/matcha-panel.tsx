@@ -1357,6 +1357,10 @@ export function MatchaPanel({
   // `${submissionId}|${style}` once that search's saved briefs in that style are on screen: the
   // signal `autoDraft` waits for, so it never redrafts a write-up that was already saved.
   const [briefsLoadedKey, setBriefsLoadedKey] = useState<string | null>(null);
+  // `${submissionId}|${style}` set by a search that just finished under an `autoDraft` purpose:
+  // the only thing that lets `autoDraft` fire. A purpose switch or an "Open results" replay never
+  // arms it, so neither spends a draft without a click.
+  const autoDraftArmedRef = useRef<string | null>(null);
   // Matcha Phase 4 — the missing-brief prompt in front of "Report (PDF)". Null = closed.
   const [reportPrompt, setReportPrompt] = useState<ReportPrompt | null>(null);
   // Matcha contact — the "Email selected (BCC)" dialog. Null = closed.
@@ -1489,6 +1493,7 @@ export function MatchaPanel({
     setBriefCanEdit(false);
     setBriefsSavedAt(null);
     setBriefsLoadedKey(null);
+    autoDraftArmedRef.current = null;
     setReportPrompt(null);
     setRenaming(false);
     if (matchaBrief && sid && load) void loadBriefs(sid);
@@ -2008,6 +2013,15 @@ export function MatchaPanel({
           setSubmissionId(data.submissionId ?? null);
           setTitleOverride(data.titleOverride ?? null);
           startBriefsFor(data.submissionId ?? null, MATCHA_PURPOSES[runPurpose].briefStyle);
+          // A search that finished (new, or run again) drafts its top write-ups; opening a saved
+          // one from Recent (`purpose` given, not `fresh`) does not.
+          if (
+            data.submissionId &&
+            MATCHA_PURPOSES[runPurpose].autoDraft &&
+            (!opts.purpose || opts.fresh)
+          ) {
+            autoDraftArmedRef.current = `${data.submissionId}|${MATCHA_PURPOSES[runPurpose].briefStyle}`;
+          }
         }
         setStatus({ kind: "ok" });
         return {
@@ -2713,15 +2727,15 @@ export function MatchaPanel({
       .filter(lacks);
   }, [shortlistRows, eligibleRows, briefMap, briefDrafting, purposeCfg]);
 
-  // `autoDraft` (Press comment): once a search's results and saved write-ups are on screen, draft
-  // the top `BRIEF_TOP_N` shown that have none, once per search and style, for a sign-in that may
-  // draft. Never on a click, so never twice for the same search.
-  const autoDraftedRef = useRef("");
+  // `autoDraft` (Press comment): once a search that just finished has its results and saved
+  // write-ups on screen, draft the top `BRIEF_TOP_N` shown that have none, for a sign-in that may
+  // draft. Only a finished search arms it (`autoDraftArmedRef`), and firing disarms it, so a
+  // purpose switch or a replay shows "Draft more" and drafts nothing until clicked.
   useEffect(() => {
     if (!purposeCfg.autoDraft || !briefsOn || !briefCanEdit || eligibleRows.length === 0) return;
     const key = `${submissionId}|${purposeCfg.briefStyle}`;
-    if (briefsLoadedKey !== key || autoDraftedRef.current === key) return;
-    autoDraftedRef.current = key;
+    if (briefsLoadedKey !== key || autoDraftArmedRef.current !== key) return;
+    autoDraftArmedRef.current = null;
     enqueueBriefs(
       eligibleRows
         .slice(0, BRIEF_TOP_N)

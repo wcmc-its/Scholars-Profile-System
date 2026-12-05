@@ -130,6 +130,8 @@ function stub(opts: {
   facts?: Record<string, MatchaPersonFacts>;
   /** The style the brief GET names, by the search's purpose as last PATCHed (default: none). */
   styleFor?: (purpose: string | null) => string;
+  /** The retained searches the Recent list GET returns (default: none). */
+  history?: Record<string, unknown>[];
 }) {
   const calls: Call[] = [];
   let purposeNow: string | null = null;
@@ -178,7 +180,10 @@ function stub(opts: {
       }
     }
     if (method === "GET") {
-      return { ok: true, json: async () => ({ ok: true, submissions: [], scope: "own" }) };
+      return {
+        ok: true,
+        json: async () => ({ ok: true, submissions: opts.history ?? [], scope: "own" }),
+      };
     }
     if (method === "PATCH") {
       const purpose = (JSON.parse(init!.body!) as { purpose?: string }).purpose;
@@ -1183,6 +1188,49 @@ describe("Press comment", () => {
         .slice(9)
         .map((c) => (c.body as { cwids: string[] }).cwids[0]),
     ).toEqual(["p12", "p13", "p14"]);
+  });
+
+  it("drafts nothing on a switch to Press from an open search, only Draft more", async () => {
+    const { calls } = stub({ candidates: candidates(), facts: FACTS, saved: [pressBrief("p2")] });
+    render(<MatchaPanel matchaBrief purposes={{ ...PRESS, opensOn: "industry" }} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heat waves" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: "press" } });
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.startsWith("/api/edit/matcha/brief?") && c.method === "GET"),
+      ).toHaveLength(2),
+    );
+    await screen.findByRole("button", { name: "Draft more" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(briefPosts(calls)).toHaveLength(0);
+  });
+
+  it("drafts nothing when a saved Press search is opened from Recent", async () => {
+    const { calls } = stub({
+      candidates: candidates(),
+      facts: FACTS,
+      saved: [pressBrief("p2")],
+      history: [
+        {
+          id: "sub-1",
+          description: "heat waves",
+          title: "Heat waves",
+          engine: "spine",
+          candidateCount: 14,
+          submittedByName: "Officer One",
+          createdAt: "2026-11-01T00:00:00.000Z",
+          purpose: "press",
+        },
+      ],
+    });
+    render(<MatchaPanel matchaBrief purposes={PRESS} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Heat waves" }));
+    await screen.findByText("Person 01");
+    await screen.findByRole("button", { name: "Draft more" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(briefPosts(calls)).toHaveLength(0);
   });
 
   it("offers the copy list only, with the name as published", async () => {
