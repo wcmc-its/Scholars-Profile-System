@@ -102,7 +102,7 @@ const INFERENCE = {
   cancerRelevantInferredAt: new Date("2026-10-19T00:00:00Z"),
 };
 
-const RUN: ImportOptions = { dryRun: false, limit: null, concurrency: 5, file: "x", membersOnly: false };
+const RUN: ImportOptions = { dryRun: false, limit: null, concurrency: 5, file: "x", fromInfoed: null, membersOnly: false };
 const DRY: ImportOptions = { ...RUN, dryRun: true };
 
 function emptyCounts(): ApplyCounts {
@@ -123,12 +123,18 @@ beforeEach(() => {
 });
 
 describe("parseArgs", () => {
-  it("requires --file", () => {
+  it("requires exactly one of --file and --from-infoed", () => {
     expect(() => parseArgs([])).toThrow(/--file/);
+    expect(() => parseArgs(["--file=x.json", "--from-infoed"])).toThrow(/exactly one/);
+  });
+  it("parses --from-infoed with and without a date", () => {
+    expect(parseArgs(["--from-infoed=2026-12-05"])).toMatchObject({ file: null, fromInfoed: "2026-12-05" });
+    expect(parseArgs(["--from-infoed"]).fromInfoed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(() => parseArgs(["--from-infoed=12/05/2026"])).toThrow(/YYYY-MM-DD/);
   });
   it("parses --dry-run, --limit, --concurrency", () => {
     const opts = parseArgs(["--file=x.json", "--dry-run", "--limit=10", "--concurrency=3"]);
-    expect(opts).toEqual({ dryRun: true, limit: 10, concurrency: 3, file: "x.json", membersOnly: false });
+    expect(opts).toEqual({ dryRun: true, limit: 10, concurrency: 3, file: "x.json", fromInfoed: null, membersOnly: false });
   });
   it("defaults concurrency to 5, membersOnly to false, and rejects a non-positive limit", () => {
     expect(parseArgs(["--file=x.json"]).concurrency).toBe(5);
@@ -521,6 +527,17 @@ describe("applyPlan", () => {
     expect(counts.membershipResolved).toBe(1);
     const data = (created[0] as { data: Record<string, unknown> }).data;
     expect(data.isPeerReviewed).toBe(true);
+    expect(data.isNce).toBe(false);
+  });
+
+  it("sets isNce from the row on create, never on update (a reviewer's toggle stands)", async () => {
+    const nce = { ...PLAN, row: { ...PLAN.row, isNce: true } };
+    const fresh = makeDb({});
+    await applyPlan(fresh.db, nce, RUN, emptyCounts());
+    expect((fresh.created[0] as { data: Record<string, unknown> }).data.isNce).toBe(true);
+    const existing = makeDb({ "12345": { id: "award-1", cancerRelevantPercentSource: "llm", allocations: [{ source: "llm" }] } });
+    await applyPlan(existing.db, nce, RUN, emptyCounts());
+    expect(existing.updated[0].data).not.toHaveProperty("isNce");
   });
 
   it("always overwrites isPeerReviewed on update, even when the percent is human-sourced -- it's not an overridable judgment column", async () => {

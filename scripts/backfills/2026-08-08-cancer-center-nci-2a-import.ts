@@ -69,7 +69,11 @@
  * order of magnitude.
  *
  * Flags:
- *   --file=<path>         REQUIRED — the import JSON (see SOURCE FILE above).
+ *   --file=<path>         the import JSON (see SOURCE FILE above), OR
+ *   --from-infoed[=YYYY-MM-DD]  build cycle `infoed-<date>` (default today, UTC) straight
+ *                          from InfoEd (`2026-12-05-nci-2a-infoed-rows.ts`). Needs the
+ *                          InfoEd creds, so it runs on the `sps-etl-sources-<env>` task family.
+ *                          A new row's `isNce` comes from InfoEd; an existing row's is kept.
  *   --dry-run              report what would happen; write nothing.
  *   --limit=<n>            cap the number of rows processed (sampling / smoke test).
  *   --concurrency=<n>      parallel Bedrock calls (default 5).
@@ -82,7 +86,7 @@
  *                          small `--limit` run samples real member rows.
  *
  * Run: npx tsx scripts/backfills/2026-08-08-cancer-center-nci-2a-import.ts \
- *        --file=/path/to/nci-table-2a-import.json [--dry-run] [--limit=N] [--members-only]
+ *        (--file=/path/to/nci-table-2a-import.json | --from-infoed[=YYYY-MM-DD]) [--dry-run] [--limit=N] [--members-only]
  */
 import "dotenv/config";
 import { readFileSync } from "node:fs";
@@ -115,13 +119,18 @@ export type ImportRow = {
    *  (an NCI prime makes the row `rule:nci`). Absent in a file built before
    *  build-2a-skeleton.py carried it; read as no prime. */
   originatingSponsor?: string | null;
+  /** No-cost extension, from InfoEd's "Extension Without Funds" period. Set on
+   *  create only; absent in an OSRA file (read as false). */
+  isNce?: boolean;
 };
 
 export type ImportOptions = {
   dryRun: boolean;
   limit: number | null;
   concurrency: number;
-  file: string;
+  file: string | null;
+  /** As-of date (YYYY-MM-DD) for `--from-infoed`, else null. */
+  fromInfoed: string | null;
   membersOnly: boolean;
 };
 
@@ -205,10 +214,19 @@ export function parseArgs(argv: string[]): ImportOptions {
   const dryRun = argv.includes("--dry-run");
 
   const fileArg = argv.find((a) => a.startsWith("--file="));
-  if (!fileArg) {
-    throw new Error("--file=<path to nci-table-2a-import.json> is required (no default — real award data lives outside the repo).");
+  const file = fileArg ? fileArg.slice("--file=".length) : null;
+  const infoedArg = argv.find((a) => a === "--from-infoed" || a.startsWith("--from-infoed="));
+  const fromInfoed = infoedArg
+    ? infoedArg.includes("=")
+      ? infoedArg.slice("--from-infoed=".length)
+      : new Date().toISOString().slice(0, 10)
+    : null;
+  if ((file == null) === (fromInfoed == null)) {
+    throw new Error("Pass exactly one of --file=<path to nci-table-2a-import.json> or --from-infoed[=YYYY-MM-DD].");
   }
-  const file = fileArg.slice("--file=".length);
+  if (fromInfoed != null && !/^\d{4}-\d{2}-\d{2}$/.test(fromInfoed)) {
+    throw new Error(`--from-infoed date must be YYYY-MM-DD, got "${fromInfoed}"`);
+  }
 
   const limitArg = argv.find((a) => a.startsWith("--limit="));
   let limit: number | null = null;
@@ -228,7 +246,7 @@ export function parseArgs(argv: string[]): ImportOptions {
 
   const membersOnly = argv.includes("--members-only");
 
-  return { dryRun, limit, concurrency, file, membersOnly };
+  return { dryRun, limit, concurrency, file, fromInfoed, membersOnly };
 }
 
 // Re-exported (not redefined) so this script's own call sites below keep
@@ -602,6 +620,7 @@ export async function applyPlan(
           reportingCycle: row.reportingCycle,
           institutionNumber: row.institutionNumber,
           ...awardScalars,
+          isNce: row.isNce ?? false,
           ...percentData,
           ...noteData,
           allocations: {
@@ -668,10 +687,12 @@ const main = async () => {
   const opts = parseArgs(process.argv.slice(2));
   log(
     `NCI Table 2A import${opts.dryRun ? " [DRY RUN — no writes]" : ""}${opts.membersOnly ? " [members-only]" : ""}` +
-      `${opts.limit != null ? ` [limit=${opts.limit}]` : ""} [concurrency=${opts.concurrency}]\n  source: ${opts.file}`,
+      `${opts.limit != null ? ` [limit=${opts.limit}]` : ""} [concurrency=${opts.concurrency}]\n  source: ${opts.file ?? `InfoEd as of ${opts.fromInfoed}`}`,
   );
 
-  const allRows = loadImportRows(opts.file);
+  const allRows = opts.file
+    ? loadImportRows(opts.file)
+    : await (await import("./2026-12-05-nci-2a-infoed-rows")).loadInfoedRows(opts.fromInfoed!);
   log(`Loaded ${allRows.length} row(s).`);
 
   // Imported lazily so the structural Nci2aImportDb type stays the contract and
