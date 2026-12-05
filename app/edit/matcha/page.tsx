@@ -21,11 +21,8 @@ import { MatchaPanel } from "@/components/edit/matcha-panel";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { isMatchaBriefEnabled } from "@/lib/api/matcha-brief";
-import {
-  canOpenMatcha,
-  isMatchaPurposesEnabled,
-  matchaPurposesFor,
-} from "@/lib/edit/matcha-purposes";
+import { matchaAccessFor } from "@/lib/edit/matcha-access";
+import { canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import { logEditDenial } from "@/lib/edit/authz";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
@@ -76,11 +73,9 @@ export default async function MatchaPage() {
       pendingSlugRequests={pendingSlugRequests}
       pendingHonors={pendingHonors}
     >
-      {/* MATCHA_BRIEF — per-PI briefs + search Rename; the brief route re-checks the flag. */}
-      <MatchaPanel
-        matchaBrief={isMatchaBriefEnabled()}
-        purposes={matchaPurposesFor(session, isMatchaPurposesEnabled())}
-      />
+      {/* MATCHA_BRIEF — per-PI briefs + search Rename; the brief route re-checks the flag.
+          `matchaAccessFor` = the export route's verdict (observer asked of the directory). */}
+      <MatchaPanel matchaBrief={isMatchaBriefEnabled()} purposes={await matchaAccessFor(session)} />
     </ConsoleShell>
   );
 }

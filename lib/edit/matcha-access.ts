@@ -24,12 +24,12 @@ export async function canUseMatchaForWrite(session: EditSession): Promise<boolea
   );
 }
 
-/** `matchaPurposesFor` for a write session, with the stripped observer verdict asked of the
- *  directory again (only when it could add anything). */
-export async function matchaAccessForWrite(session: EditSession): Promise<MatchaPurposeAccess> {
+/** `matchaPurposesFor` with the observer verdict asked of the directory (only when it could add
+ *  anything), so the page and the write routes agree. A write session has it stripped; a read
+ *  session never carries it for a sign-in that is also a comms steward (`withObserverView` leaves
+ *  a real steward untouched), which every Communications grant holder is. */
+export async function matchaAccessFor(session: EditSession): Promise<MatchaPurposeAccess> {
   const privileged = session.isSuperuser || session.isDeveloper === true;
-  return matchaPurposesFor(
-    { ...session, isObserver: !privileged && (await isObserver(session.cwid)) },
-    isMatchaPurposesEnabled(),
-  );
+  const observer = !privileged && (session.isObserver === true || (await isObserver(session.cwid)));
+  return matchaPurposesFor({ ...session, isObserver: observer }, isMatchaPurposesEnabled());
 }

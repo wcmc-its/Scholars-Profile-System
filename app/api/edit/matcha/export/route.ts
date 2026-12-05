@@ -3,7 +3,7 @@
  *
  * The panel posts the rows it shows (its own re-ranked, filtered list; a server re-run would
  * only know the default ranking) and gets the workbook back. `MATCHA` on, `readEditRequest`,
- * then the sign-in's download permission (`matchaAccessForWrite(...).canDownload`).
+ * then the sign-in's download permission (`matchaAccessFor(...).canDownload`).
  *
  * The body is untrusted: size capped at the read, shape checked here (row count, field types,
  * string lengths), unknown keys dropped. The workbook writes no formulas and links only
@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { logEditDenial } from "@/lib/edit/authz";
-import { matchaAccessForWrite } from "@/lib/edit/matcha-access";
+import { matchaAccessFor } from "@/lib/edit/matcha-access";
 import { matchaExportFilename } from "@/lib/edit/matcha-export";
 import { buildMatchaSheetWorkbook, buildMatchaWorkbook } from "@/lib/edit/matcha-xlsx";
 import { editError, logEditFailure, readEditRequest } from "@/lib/edit/request";
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   // The download permission (`canDownload`): superuser, developer or observer; never
   // Communications, who may open Matcha but not take a sheet away.
-  if (!(await matchaAccessForWrite(session)).canDownload) {
+  if (!(await matchaAccessFor(session)).canDownload) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "sponsor-match",
