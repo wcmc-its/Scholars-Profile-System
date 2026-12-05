@@ -1145,6 +1145,9 @@ export function MatchaPanel({
     purposes?.opensOn ?? DEFAULT_MATCHA_PURPOSE,
   );
   const purposeCfg = MATCHA_PURPOSES[purpose];
+  // Sign-in permissions (the server refuses the same); absent `purposes` is Matcha as it was.
+  const canDownload = purposes?.canDownload ?? true;
+  const canEmail = purposes?.canEmail ?? true;
   const [description, setDescription] = useState(initialDescription ?? "");
   // Grant Matcha — which corpus this ask searches. "grants" POSTs `{ target: "grants" }` and
   // renders GrantCandidate cards; "people" is the original sponsor→researcher path. Toggle is only
@@ -2678,8 +2681,9 @@ export function MatchaPanel({
   }
 
   // ── Matcha contact ──
-  // Drafters only (the contacts route uses the brief-drafting gate; observers never see these).
-  const contactOn = briefsOn && briefCanEdit;
+  // Drafters with the email permission only (the contacts route checks `canEmail`; observers and
+  // Communications never see these).
+  const contactOn = briefsOn && briefCanEdit && canEmail;
   /** The search's focus for the outreach text: the title without its "{requester} — " prefix and
    *  without the preference suffix ("· Early career" describes the sponsor's ask, not the topic). */
   const contactFocus = titleOverride
@@ -4709,7 +4713,7 @@ export function MatchaPanel({
                       exports={
                         purposeCfg.outputs
                           ? [
-                              ...(filtered.length > 0
+                              ...(canDownload && filtered.length > 0
                                 ? [
                                     {
                                       key: "xlsx",
@@ -4718,7 +4722,10 @@ export function MatchaPanel({
                                     },
                                   ]
                                 : []),
-                              ...(briefsOn && purposeCfg.angle && sheetRows.length > 0
+                              ...(canDownload &&
+                              briefsOn &&
+                              purposeCfg.angle &&
+                              sheetRows.length > 0
                                 ? [
                                     {
                                       key: "sheet",
@@ -4788,7 +4795,7 @@ export function MatchaPanel({
                           }
                         : {})}
                       {...(briefsOn && purposeCfg.outputs ? { onReport: () => openReport() } : {})}
-                      {...(purposeCfg.outputs ? { onExport: exportShortlist } : {})}
+                      {...(purposeCfg.outputs && canDownload ? { onExport: exportShortlist } : {})}
                       exportPending={exportState === "pending"}
                       onClear={() => setShortlist(new Set())}
                     />

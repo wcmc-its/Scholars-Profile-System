@@ -103,6 +103,18 @@ describe("buildConsoleLinks", () => {
     ).toEqual(["manage-profiles", "matcha"]);
   });
 
+  it("Communications (not a superuser) → 'Matcha' after their steward console row", () => {
+    expect(
+      buildConsoleLinks({
+        isSuperuser: false,
+        isCommsSteward: true,
+        managesUnits: false,
+        isDeveloper: false,
+        isCommunications: true,
+      }).map((l) => l.id),
+    ).toEqual(["manage-profiles", "matcha"]);
+  });
+
   it("superuser who is also a developer → still only 'Admin console'", () => {
     expect(
       buildConsoleLinks({ isSuperuser: true, isCommsSteward: false, managesUnits: false, isDeveloper: true }).map(

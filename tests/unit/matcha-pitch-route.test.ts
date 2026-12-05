@@ -1,7 +1,7 @@
 /**
  * `/api/edit/matcha/pitch` — the targeted-message pitch:
  *  - 404 unless BOTH `MATCHA` and `MATCHA_BRIEF` are on;
- *  - superuser/developer only (the brief-drafting gate) — an observer gets 403, no Bedrock;
+ *  - superuser/developer only (`canEmail`) — an observer or Communications gets 403, no Bedrock;
  *  - the submission must be in the caller's scope;
  *  - the ask is re-read from the SAVED search, the officer's requester correction winning;
  *  - the post-check strips email addresses, phone numbers and URLs and caps the length.
@@ -139,6 +139,22 @@ describe("POST /api/edit/matcha/pitch", () => {
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
+  it("refuses Communications (403) and never calls the model", async () => {
+    process.env.MATCHA_PURPOSES = "on";
+    try {
+      const comms = {
+        cwid: "com1",
+        isSuperuser: false,
+        isDeveloper: false,
+        isCommunications: true,
+      };
+      expect((await POST(req(comms, { submissionId: "s1" }))).status).toBe(403);
+      expect(mockGenerate).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.MATCHA_PURPOSES;
+    }
+  });
+
   it("400s on a missing submissionId", async () => {
     expect((await POST(req(devSession, {}))).status).toBe(400);
   });
@@ -207,7 +223,7 @@ describe("POST /api/edit/matcha/pitch", () => {
       idea: "GLP-1 response in feeding studies.",
     });
     expect(mockBriefFindUnique.mock.calls[0][0].where).toEqual({
-      descriptionHash_cwid: { descriptionHash: "h1", cwid: "aaa1001" },
+      descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "aaa1001", style: "industry" },
     });
     const prompt = mockGenerate.mock.calls[0][0].messages[0].content as string;
     expect(prompt).toContain("Role: Feeding-study lead");

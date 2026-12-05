@@ -478,6 +478,21 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
     expect(screen.queryByTestId("admin-tab-slugs")).toBeNull();
   });
 
+  it("matchaTab (Communications) shows Matcha alone, never Grant Matcha", () => {
+    bothFlagsOn();
+    render(
+      <AdminSubnav
+        active="matcha"
+        pendingSlugRequests={null}
+        pendingHonors={null}
+        superuserSurfaces={false}
+        matchaTab
+      />,
+    );
+    expect(screen.getByTestId("admin-tab-matcha")).toBeTruthy();
+    expect(screen.queryByTestId("admin-tab-grant-matcha")).toBeNull();
+  });
+
   it("hides the tab from a non-superuser, non-developer even with both flags on", () => {
     bothFlagsOn();
     render(

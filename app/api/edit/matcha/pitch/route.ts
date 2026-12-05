@@ -8,8 +8,8 @@
  *   bullets and "One idea to discuss" sentence, rewritten in the second person from their SAVED
  *   brief (`generateEmailLines`). 404 when the paste has no brief for them.
  *
- * Gate: exactly the brief-drafting gate (superuser / developer; an observer gets 403 — it spends
- * Bedrock) behind the same `MATCHA` + `MATCHA_BRIEF` flags (404 when off). The submission must be
+ * Gate: the email permission (`canEmail`: superuser / developer; an observer or Communications
+ * sign-in gets 403) behind the same `MATCHA` + `MATCHA_BRIEF` flags (404 when off). The submission must be
  * in the caller's scope (`matchaSubmissionScope`), as the contacts route.
  *
  * The ask is re-read from the SAVED search: the paste (`description`), the stored concepts and the
@@ -24,7 +24,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import {
-  canWriteMatchaBriefs,
+  canEmailFromMatcha,
   isMatchaBriefEnabled,
   loadBriefRecords,
   loadStoredResult,
@@ -40,6 +40,7 @@ import {
   type BriefGenerated,
 } from "@/lib/edit/matcha-brief-types";
 import { logEditDenial } from "@/lib/edit/authz";
+import { briefStyle } from "@/lib/edit/matcha-purposes";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, body } = req.ctx;
 
-  if (!canWriteMatchaBriefs(session)) {
+  if (!canEmailFromMatcha(session)) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "sponsor-match",
@@ -74,14 +75,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const sub = await db.read.sponsorMatchSubmission.findUnique({
       where: { id: submissionId, ...matchaSubmissionScope(session) },
-      select: { description: true, descriptionHash: true, requesterOverride: true },
+      select: { description: true, descriptionHash: true, requesterOverride: true, purpose: true },
     });
     if (!sub) return editError(404, "not_found");
     if (typeof cwid === "string") {
-      // Briefs are keyed on the paste, so only a researcher this search drafted a brief for
-      // has one: this cannot read anyone else's.
+      // Briefs are keyed on the paste and the style of its purpose, so only a researcher this
+      // search drafted a brief for has one: this cannot read anyone else's.
       const brief = await db.read.matchaBrief.findUnique({
-        where: { descriptionHash_cwid: { descriptionHash: sub.descriptionHash, cwid } },
+        where: {
+          descriptionHash_cwid_style: {
+            descriptionHash: sub.descriptionHash,
+            cwid,
+            style: briefStyle(sub.purpose),
+          },
+        },
         select: { generated: true, edited: true },
       });
       if (!brief) return editError(404, "no_brief");

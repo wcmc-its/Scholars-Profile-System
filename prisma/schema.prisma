@@ -5623,8 +5623,11 @@ model MatchaBrief {
   createdBy       String   @map("created_by") @db.VarChar(32)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
+  /// `MatchaBriefStyle` (`lib/edit/matcha-purposes.ts`): how the brief is written, named by the
+  /// search's purpose. One brief per (paste, person, style).
+  style           String   @default("industry") @db.VarChar(16)
 
-  @@unique([descriptionHash, cwid])
+  @@unique([descriptionHash, cwid, style])
   @@map("matcha_brief")
 }
 

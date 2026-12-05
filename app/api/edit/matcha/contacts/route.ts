@@ -5,8 +5,8 @@
  * POST `{ submissionId, cwids[] }` → `{ contacts: [{ cwid, name, email }], missing: [{ cwid, name }],
  *   officer: { name, email } }`. Called on click only, so addresses never sit in the page.
  *
- * Gate: exactly the brief-drafting gate (superuser / developer; an observer gets 403) behind the
- * same `MATCHA` + `MATCHA_BRIEF` flags (404 when off).
+ * Gate: the email permission (`canEmail`: superuser / developer; an observer or Communications
+ * sign-in gets 403) behind the same `MATCHA` + `MATCHA_BRIEF` flags (404 when off).
  *
  * TRUST BOUNDARY, as the brief POST: the client names a submission (in the caller's scope) and
  * PIs; a cwid absent from that search's SAVED result is refused (400), so this cannot be used as a
@@ -25,7 +25,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import {
-  canWriteMatchaBriefs,
+  canEmailFromMatcha,
   isMatchaBriefEnabled,
   loadStoredResult,
   matchaSubmissionScope,
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, body } = req.ctx;
 
-  if (!canWriteMatchaBriefs(session)) {
+  if (!canEmailFromMatcha(session)) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "sponsor-match",

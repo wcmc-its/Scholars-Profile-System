@@ -40,6 +40,7 @@ import {
   type Coverage,
   type ReportTheme,
 } from "@/lib/edit/matcha-report-coverage";
+import { briefStyle } from "@/lib/edit/matcha-purposes";
 import { headshotUrl } from "@/lib/headshot";
 import { profilePath } from "@/lib/profile-url";
 import { siteBaseUrl } from "@/lib/site-url";
@@ -269,7 +270,13 @@ export async function loadMatchaReport(
   const sub = await db.read.sponsorMatchSubmission.findUnique({
     where: { id: submissionId, ...matchaSubmissionScope(session) },
     // NEVER `description`: the raw paste is not part of the report.
-    select: { descriptionHash: true, title: true, titleOverride: true, requesterOverride: true },
+    select: {
+      descriptionHash: true,
+      title: true,
+      titleOverride: true,
+      requesterOverride: true,
+      purpose: true,
+    },
   });
   if (!sub) return null;
   const stored = await loadStoredResult(sub.descriptionHash, requested);
@@ -282,7 +289,11 @@ export async function loadMatchaReport(
   const [briefRows, records, scholars, officer, themes] = await Promise.all([
     cwids.length
       ? db.read.matchaBrief.findMany({
-          where: { descriptionHash: sub.descriptionHash, cwid: { in: cwids } },
+          where: {
+            descriptionHash: sub.descriptionHash,
+            cwid: { in: cwids },
+            style: briefStyle(sub.purpose),
+          },
           // NEVER `note`: the report is the external copy.
           select: { cwid: true, generated: true, edited: true, createdAt: true },
         })

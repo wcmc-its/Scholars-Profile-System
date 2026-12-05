@@ -28,6 +28,7 @@ import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
 import { isDataSharingViewer } from "@/lib/auth/data-sharing-viewer";
+import { isCommunications } from "@/lib/auth/communications";
 import { isDeveloper } from "@/lib/auth/development";
 import { isHonorsCurator } from "@/lib/auth/honors-curator";
 import { isObserver } from "@/lib/auth/observer";
@@ -96,10 +97,11 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
   const borrowedByNonSuperuser = cwid !== session.cwid && !(await isSuperuser(session.cwid));
   // #1514 — same concurrent resolve as getEditSession: independent fail-closed
   // checks, one directory round-trip of wall-clock instead of five.
-  const [su, cs, dev, hc, dsv, obs, ce, cd, rsv, pre, coi] = await Promise.all([
+  const [su, cs, dev, comm, hc, dsv, obs, ce, cd, rsv, pre, coi] = await Promise.all([
     isSuperuser(cwid),
     isCommsSteward(cwid),
     isDeveloper(cwid),
+    isCommunications(cwid),
     isHonorsCurator(cwid),
     isDataSharingViewer(cwid),
     isObserver(cwid),
@@ -119,6 +121,7 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
         isSuperuser: su,
         isCommsSteward: cs,
         isDeveloper: dev,
+        isCommunications: comm,
         isHonorsCurator: hc,
         isDataSharingViewer: dsv,
         // The research security dashboard is sensitive: under "View as", the

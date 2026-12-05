@@ -255,6 +255,24 @@ describe("Matcha report page", () => {
     expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs" });
   });
 
+  it("lets Communications open briefing pages only while MATCHA_PURPOSES is on", async () => {
+    setup({ candidates: ["a"], briefs: [brief("a")] });
+    const comms = { cwid: "com1", isSuperuser: false, isDeveloper: false, isCommunications: true };
+    mockGetSession.mockResolvedValue(comms);
+    vi.stubEnv("MATCHA_PURPOSES", "off");
+    expect(await renderPage({ submissionId: "s1", cwids: "a" })).toContain("__FORBIDDEN__");
+
+    vi.stubEnv("MATCHA_PURPOSES", "on");
+    expect(await renderPage({ submissionId: "s1", cwids: "a" })).toContain("Generated why for a.");
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "com1" });
+  });
+
+  it("reads only the briefs written in the style of the search's purpose", async () => {
+    setup({ candidates: ["a"], briefs: [brief("a")] });
+    await renderPage({ submissionId: "s1", cwids: "a" });
+    expect(mockBriefFindMany.mock.calls[0][0].where.style).toBe("industry");
+  });
+
   it("ignores cwids not in the stored result and caps at 50", async () => {
     const known = Array.from({ length: 60 }, (_, i) => `k${i + 1}`);
     setup({ candidates: known });

@@ -48,6 +48,7 @@ import { registryDashboards } from "@/lib/auth/functional-role-authz";
 import { hasAnyReportAccess } from "@/lib/edit/report-access";
 import { isCorePagesEnabled } from "@/lib/profile/cores-flags";
 import { isMatchaEnabled } from "@/lib/api/matcha";
+import { canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import { isFundableWorkEnabled } from "@/lib/fundable-work";
 import { isGrantMatchaEnabled } from "@/lib/edit/grant-recs";
 import { isOrgUnitRoleConsoleTabVisible } from "@/lib/edit/org-unit-role-flags";
@@ -241,7 +242,9 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
 
   // Gap 1b: developers get these from the `/edit` landing page too, because
   // visibility no longer depends on which page you're standing on.
-  matcha: (s) => (s.isSuperuser || s.isDeveloper === true || s.isObserver === true) && isMatchaEnabled(),
+  // External Affairs Communications too, while MATCHA_PURPOSES is on (`canOpenMatcha`); not
+  // Grant Matcha or Fundable work below.
+  matcha: (s) => canOpenMatcha(s) && isMatchaEnabled(),
   // GRANT_MATCHA depends on MATCHA (the Matcha spine is what it seeds), so the
   // tab needs BOTH flags — mirroring the page's own `notFound()` gate
   // (`app/edit/grant-matcha/page.tsx`). Same audience as `matcha`.

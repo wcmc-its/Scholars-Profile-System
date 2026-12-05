@@ -76,6 +76,9 @@ export type ConsoleLinkVerdicts = {
   managesUnits: boolean;
   /** `isDeveloper(cwid)` — gated by its own `DEVELOPMENT_ENABLED` kill switch. */
   isDeveloper: boolean;
+  /** External Affairs Communications admitted to Matcha (`admitsMatchaCommunications`: the
+   *  grant AND `MATCHA_PURPOSES` on, both resolved by the caller). Optional — absent is false. */
+  isCommunications?: boolean;
   /** Scholars this viewer serves as an assigned proxy (`scholar_proxy`, #779),
    *  live (non-deleted) rows only. Optional — absent/empty means not a proxy. */
   proxyFor?: { cwid: string; name: string }[];
@@ -123,7 +126,7 @@ export function buildConsoleLinks(v: ConsoleLinkVerdicts): ConsoleLink[] {
     }
   }
 
-  if (v.isDeveloper && !v.isSuperuser) {
+  if ((v.isDeveloper || v.isCommunications === true) && !v.isSuperuser) {
     links.push({ id: "matcha", label: "Matcha: Open search", href: "/edit/matcha" });
   }
 

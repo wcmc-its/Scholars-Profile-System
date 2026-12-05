@@ -19,6 +19,7 @@ import { isSuperuser, type EditSession } from "@/lib/auth/superuser";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isHonorsCurator } from "@/lib/auth/honors-curator";
 import { isDeveloper } from "@/lib/auth/development";
+import { isCommunications } from "@/lib/auth/communications";
 import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
 import { isObserver } from "@/lib/auth/observer";
@@ -368,6 +369,8 @@ export default async function EditSelfPage({
     // The EFFECTIVE viewer's Cores director verdict (Owner of every core):
     // drives the Cores tab and the unit counts the console strip reads.
     coreDirector,
+    // External Affairs Communications: the Matcha tab while MATCHA_PURPOSES is on.
+    communications,
   ] = await Promise.all([
     isSuperuser(editCwid).catch(() => false),
     slugRequestEnabled ? loadLatestSlugRequest(editCwid, db.read) : Promise.resolve(null),
@@ -386,6 +389,7 @@ export default async function EditSelfPage({
     isObserver(editCwid).catch(() => false),
     isContentEditor(editCwid).catch(() => false),
     isCoreDirector(editCwid),
+    isCommunications(editCwid),
   ]);
 
   const manageableUnits = [
@@ -432,6 +436,7 @@ export default async function EditSelfPage({
         isCommsSteward: commsSteward,
         isHonorsCurator: honorsCurator,
         isDeveloper: developer,
+        isCommunications: communications,
         isCoreDirector: coreDirector,
       },
       contentEditor,
@@ -494,6 +499,7 @@ export default async function EditSelfPage({
             coresTab={tabs.cores}
             slugsTab={tabs.slugs}
             viewerCanUseMatcha={developer || effectiveSession.isObserver === true}
+            matchaTab={tabs.matcha}
           />
         ) : undefined
       }

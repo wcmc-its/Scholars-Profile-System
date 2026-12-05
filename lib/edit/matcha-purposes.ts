@@ -13,6 +13,11 @@ import type { ResearcherType } from "@/lib/api/matcha-contract";
 
 export type MatchaPurpose = "industry" | "general";
 
+/** How a brief is written. A purpose names its style; briefs are stored per style
+ *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
+ *  the other style's write-ups. */
+export type MatchaBriefStyle = "industry";
+
 export type MatchaPurposeConfig = {
   label: string;
   /** Who the purpose is for: the bold lead-in of the line under the picker. */
@@ -34,6 +39,8 @@ export type MatchaPurposeConfig = {
   angle: boolean;
   /** The heading over the brief's first paragraph. */
   whyLabel: string;
+  /** The style its briefs are written and stored in. */
+  briefStyle: MatchaBriefStyle;
 };
 
 export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
@@ -47,6 +54,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     allTypeLabels: true,
     angle: true,
     whyLabel: "Why this PI",
+    briefStyle: "industry",
   },
   general: {
     label: "General expertise",
@@ -58,6 +66,8 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     allTypeLabels: false,
     angle: false,
     whyLabel: "Why this person",
+    // Its write-up is the industry `why`, shown without the angle.
+    briefStyle: "industry",
   },
 };
 
@@ -83,31 +93,88 @@ export function toMatchaPurpose(v: unknown): MatchaPurpose {
   return isMatchaPurpose(v) ? v : DEFAULT_MATCHA_PURPOSE;
 }
 
+/** The brief style for a stored or posted purpose (null and unknown values read as Industry). */
+export function briefStyle(purpose: unknown): MatchaBriefStyle {
+  return MATCHA_PURPOSES[toMatchaPurpose(purpose)].briefStyle;
+}
+
 /** Dark by default; staging on first (`cdk/lib/app-stack.ts`). Server-side only: the page passes
  *  the verdict to the panel, and the data route re-checks it. */
 export function isMatchaPurposesEnabled(): boolean {
   return process.env.MATCHA_PURPOSES === "on";
 }
 
+/** The sign-in facts Matcha access reads. `isObserver` is only true on a READ session; a write
+ *  route's session has it stripped (`lib/edit/matcha-access.ts` asks the directory instead). */
+export type MatchaSignIn = {
+  isSuperuser: boolean;
+  isDeveloper?: boolean;
+  isObserver?: boolean;
+  /** An External Affairs grant with the Communications function (`lib/auth/communications.ts`). */
+  isCommunications?: boolean;
+};
+
+/** External Affairs Communications is admitted to Matcha only while purposes are on. */
+export function admitsMatchaCommunications(
+  session: MatchaSignIn,
+  enabled: boolean = isMatchaPurposesEnabled(),
+): boolean {
+  return enabled && session.isCommunications === true;
+}
+
+/** Whether a READ session may open Matcha (the page, the report, the data and brief GETs, the
+ *  nav). Write routes use `canUseMatchaForWrite`, which re-asks the directory for the observer. */
+export function canOpenMatcha(session: MatchaSignIn): boolean {
+  return (
+    session.isSuperuser ||
+    session.isDeveloper === true ||
+    session.isObserver === true ||
+    admitsMatchaCommunications(session)
+  );
+}
+
 export type MatchaPurposeAccess = {
   /** In tab order. One entry means no picker. */
   available: MatchaPurpose[];
   opensOn: MatchaPurpose;
+  /** Sign-in permissions, the union over the roles held. The server enforces each one (export,
+   *  contacts and pitch, report page, brief POST/PATCH); the purpose's own `outputs` setting
+   *  still decides what each tab offers. */
+  canDownload: boolean;
+  canEmail: boolean;
+  canReport: boolean;
+  canDraft: boolean;
 };
 
 /**
- * The purposes a sign-in may use and the one it opens on. Flag off: Industry only, which is
- * Matcha as it was. Flag on: everyone with Matcha gets every purpose; the development role (how
- * technology licensing staff are admitted today) opens on Industry, superusers and observers on
- * General. This is the one place a narrower sign-in would be added.
+ * The purposes a sign-in may use, the one it opens on, and what it may take away. Flag off:
+ * Industry only, which is Matcha as it was, and Communications holds nothing. Flag on: everyone
+ * with Matcha gets every purpose; the development role (how technology licensing staff are
+ * admitted today) opens on Industry, everyone else on General.
+ *
+ * | Sign-in        | Download | Email | Report | Draft |
+ * | Superuser      | yes      | yes   | yes    | yes   |
+ * | Development    | yes      | yes   | yes    | yes   |
+ * | Observer       | yes      | no    | yes    | no    |
+ * | Communications | no       | no    | yes    | yes   |
  */
-export function matchaPurposesFor(
-  session: { isSuperuser: boolean; isDeveloper?: boolean },
-  enabled: boolean,
-): MatchaPurposeAccess {
-  if (!enabled) return { available: [DEFAULT_MATCHA_PURPOSE], opensOn: DEFAULT_MATCHA_PURPOSE };
+export function matchaPurposesFor(session: MatchaSignIn, enabled: boolean): MatchaPurposeAccess {
+  const su = session.isSuperuser;
+  const dev = session.isDeveloper === true;
+  const obs = session.isObserver === true;
+  const comms = admitsMatchaCommunications(session, enabled);
+  const permissions = {
+    canDownload: su || dev || obs,
+    canEmail: su || dev,
+    canReport: su || dev || obs || comms,
+    canDraft: su || dev || comms,
+  };
+  if (!enabled) {
+    return { available: [DEFAULT_MATCHA_PURPOSE], opensOn: DEFAULT_MATCHA_PURPOSE, ...permissions };
+  }
   return {
     available: [...MATCHA_PURPOSE_ORDER],
-    opensOn: session.isDeveloper === true && !session.isSuperuser ? "industry" : "general",
+    opensOn: dev && !su ? "industry" : "general",
+    ...permissions,
   };
 }

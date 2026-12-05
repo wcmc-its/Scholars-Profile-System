@@ -2,9 +2,10 @@
  * `/api/edit/matcha/brief` — Matcha Phase 3 per-PI briefs (`lib/api/matcha-brief.ts`).
  *
  * GET `?submissionId=` → `{ briefs, records }` for the search's paste. Read gate = the Matcha
- *   history gate (superuser / developer / observer), scoped like Recent.
- * POST `{ submissionId, cwids[] }` → draft (or redraft) briefs, max 20. Superuser / developer
- *   ONLY: it spends Bedrock and writes rows, so an observer — who may run searches — may not.
+ *   history gate (superuser / developer / observer / Communications), scoped like Recent.
+ * POST `{ submissionId, cwids[] }` → draft (or redraft) briefs, max 20. Superuser / developer /
+ *   Communications ONLY (`canDraft`): it spends Bedrock and writes rows, so an observer — who
+ *   may run searches — may not.
  * PATCH `{ submissionId, cwid, why?, angle?, angleRole?, topics?, note? }` → the officer's edits. Same gate as
  *   POST.
  *
@@ -14,8 +15,10 @@
  * its sources only when its text is unchanged from the generated one, so a client cannot attach
  * a source to a claim the model never grounded.
  *
- * Briefs are keyed on the PASTE (`descriptionHash`), so every run and every officer of the same
- * paste shares them. A redraft replaces `generated` and keeps `edited` and `note`.
+ * Briefs are keyed on the PASTE (`descriptionHash`) and the brief STYLE of the clicked search's
+ * purpose (`briefStyle`), so every run and every officer of the same paste shares them, and a
+ * write-up in one style never shows under, or overwrites, another. A redraft replaces
+ * `generated` and keeps `edited` and `note`.
  */
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -41,6 +44,7 @@ import {
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import type { EditSession } from "@/lib/auth/superuser";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { briefStyle, canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import { MAX_ANGLE_ROLE_CHARS } from "@/lib/edit/matcha-brief-types";
 import { logEditDenial } from "@/lib/edit/authz";
 import {
@@ -64,18 +68,20 @@ function enabled(): boolean {
   return isMatchaEnabled() && isMatchaBriefEnabled();
 }
 
-/** Drafting and editing spend Bedrock / write rows: superuser or developer only, never observer. */
+/** Drafting and editing spend Bedrock / write rows (`canDraft`), never observer. */
 const canWriteBriefs = canWriteMatchaBriefs;
 
-/** The clicked submission (in the caller's scope) → its paste hash and display title. */
+/** The clicked submission (in the caller's scope) → its paste hash, display title and the
+ *  brief style of its purpose. */
 async function resolveSubmission(
   submissionId: string,
   session: Pick<EditSession, "cwid" | "isSuperuser" | "isDeveloper">,
 ) {
-  return db.read.sponsorMatchSubmission.findUnique({
+  const sub = await db.read.sponsorMatchSubmission.findUnique({
     where: { id: submissionId, ...matchaSubmissionScope(session) },
-    select: { descriptionHash: true, title: true, titleOverride: true },
+    select: { descriptionHash: true, title: true, titleOverride: true, purpose: true },
   });
+  return sub ? { ...sub, style: briefStyle(sub.purpose) } : null;
 }
 
 type BriefRow = {
@@ -126,7 +132,7 @@ function recordsObject(map: Map<string, BriefRecords>): Record<string, BriefReco
 export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!enabled()) return new NextResponse(null, { status: 404 });
   const session = await getEffectiveEditSession();
-  if (!session || !(session.isSuperuser || session.isDeveloper || session.isObserver)) {
+  if (!session || !canOpenMatcha(session)) {
     return new NextResponse(null, { status: 403 });
   }
   const submissionId = request.nextUrl.searchParams.get("submissionId") ?? "";
@@ -137,7 +143,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const sub = await resolveSubmission(submissionId, session);
     if (!sub) return editError(404, "not_found");
     const rows = await db.read.matchaBrief.findMany({
-      where: { descriptionHash: sub.descriptionHash },
+      where: { descriptionHash: sub.descriptionHash, style: sub.style },
       select: BRIEF_SELECT,
     });
     const records = await loadBriefRecords(rows.map((r) => r.cwid));
@@ -224,6 +230,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const answer = stored;
   const byCwid = new Map(answer.candidates.map((c) => [c.cwid, c]));
   const hash = sub.descriptionHash;
+  const style = sub.style;
   // The GENERATED title, never the officer's Rename: the prompt must not carry free text a
   // (possibly different, possibly observer) officer typed, and two officers' renames of the same
   // paste must not draft different briefs.
@@ -251,10 +258,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const row = await db.write.$transaction(async (tx) => {
         // A redraft replaces only `generated`; the officer's edits and note survive it.
         const written = await tx.matchaBrief.upsert({
-          where: { descriptionHash_cwid: { descriptionHash: hash, cwid } },
+          where: { descriptionHash_cwid_style: { descriptionHash: hash, cwid, style } },
           create: {
             descriptionHash: hash,
             cwid,
+            style,
             generated: drafted.generated,
             model: drafted.model,
             createdBy: session.cwid,
@@ -378,7 +386,9 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   try {
     const sub = await resolveSubmission(submissionId, session);
     if (!sub) return editError(404, "not_found");
-    const key = { descriptionHash_cwid: { descriptionHash: sub.descriptionHash, cwid } };
+    const key = {
+      descriptionHash_cwid_style: { descriptionHash: sub.descriptionHash, cwid, style: sub.style },
+    };
     // Read-modify-write of `edited` on the WRITER, in one transaction: a replica read could miss a
     // just-drafted row (false 404) or a just-saved edit (the next save would overwrite it).
     const row = await db.write.$transaction(async (tx) => {
