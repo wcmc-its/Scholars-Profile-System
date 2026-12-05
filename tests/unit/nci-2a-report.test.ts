@@ -18,6 +18,7 @@ import {
   nci2aHref,
   nci2aUnitQuery,
   nci2aWriteLanded,
+  cycleDate,
   nci2aChips,
   nci2aCsv,
   nci2aDownloadNote,
@@ -150,6 +151,7 @@ describe("params", () => {
       program: "",
       peer: "",
       q: "",
+      asOf: "",
       sort: "pi",
       dir: "asc",
     });
@@ -159,7 +161,7 @@ describe("params", () => {
 
   it("round-trips, leaving defaults out", () => {
     expect(nci2aQueryString(params())).toBe("");
-    const p = params("status=needs&program=CB&peer=yes&q=lung&sort=rel&dir=asc");
+    const p = params("status=needs&program=CB&peer=yes&q=lung&asOf=2026-06-30&sort=rel&dir=asc");
     expect(parseNci2aParams(new URLSearchParams(nci2aQueryString(p)))).toEqual(p);
   });
 
@@ -411,7 +413,7 @@ describe("a filtered download says so", () => {
   it("any filter, status included, marks the file and the note", () => {
     expect(nci2aFiltered(parseNci2aParams(new URLSearchParams()))).toBe(false);
     expect(nci2aFiltered(parseNci2aParams(new URLSearchParams("sort=dc&dir=asc")))).toBe(false);
-    for (const q of ["status=needs", "program=CB", "peer=no", "q=lung"])
+    for (const q of ["status=needs", "program=CB", "peer=no", "q=lung", "asOf=2026-01-01"])
       expect(nci2aFiltered(parseNci2aParams(new URLSearchParams(q)))).toBe(true);
     expect(nci2aCsvFilename("osra-2026-07-14", false)).toBe("nci-table-2a-osra-2026-07-14.csv");
     expect(nci2aCsvFilename("osra-2026-07-14", true)).toBe(
@@ -454,5 +456,28 @@ describe("report 2 summary", () => {
   it("no longer offers program allocation (Program is read-only)", () => {
     expect(REPORT_META_DEFAULTS["2"].summary).not.toMatch(/allocation/i);
     expect(REPORT_META_DEFAULTS["2"].summary).toContain("center membership");
+  });
+});
+
+describe("active on a date", () => {
+  it("parses only real calendar dates", () => {
+    expect(params("asOf=2026-02-30").asOf).toBe("");
+    expect(params("asOf=12/31/2026").asOf).toBe("");
+    expect(params("asOf=2026-12-31").asOf).toBe("2026-12-31");
+    expect(cycleDate("osra-2026-07-14")).toBe("2026-07-14");
+    expect(cycleDate("manual")).toBeNull();
+  });
+
+  it("keeps rows whose project period covers the day, both ends inclusive", () => {
+    const a = award({ id: "1", projectStartDate: "2024-01-01", projectEndDate: "2026-06-30" });
+    const b = award({ id: "2", projectStartDate: "2026-07-01", projectEndDate: "2028-12-31" });
+    const ids = (q: string) => filterNci2a([a, b], params(q)).rows.map((r) => r.id);
+    expect(ids("")).toEqual(["1", "2"]);
+    expect(ids("asOf=2026-06-30")).toEqual(["1"]);
+    expect(ids("asOf=2026-07-01")).toEqual(["2"]);
+    expect(ids("asOf=2023-12-31")).toEqual([]);
+    expect(nci2aChips(params("asOf=2026-07-01"), [])).toEqual([
+      { group: "Active on", value: "2026-07-01", removeQuery: "" },
+    ]);
   });
 });

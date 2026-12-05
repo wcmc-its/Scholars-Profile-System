@@ -236,6 +236,7 @@ describe("report 2 body", () => {
       dir: "asc",
       program: "CB",
       peer: "",
+      asOf: "",
     });
     const sfd = new FormData(q.getByTestId("nci-2a-search") as HTMLFormElement);
     expect(Object.fromEntries(sfd)).toEqual({

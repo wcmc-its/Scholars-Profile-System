@@ -120,9 +120,30 @@ export type Nci2aParams = {
   program: string;
   peer: Nci2aPeerFilter;
   q: string;
+  /** "" = every row in the cycle; else YYYY-MM-DD, keeping rows whose project
+   *  period covers that day (start ≤ date ≤ end). It can only narrow the
+   *  cycle's snapshot: awards that ended before the import aren't in it. */
+  asOf: string;
   sort: Nci2aSortKey;
   dir: "asc" | "desc";
 };
+
+/** A real calendar date in YYYY-MM-DD, else "". */
+export function parseIsoDate(v: string | null): string {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return "";
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : "";
+}
+
+/** `osra-2026-07-14` → `2026-07-14`; null when the cycle name carries no date. */
+export const cycleDate = (cycle: string) =>
+  parseIsoDate(cycle.match(/\d{4}-\d{2}-\d{2}$/)?.[0] ?? null) || null;
+
+/** The project period covers `asOf` ("" = no narrowing). ISO strings compare as dates. */
+export const activeOn = (
+  a: Pick<Nci2aAward, "projectStartDate" | "projectEndDate">,
+  asOf: string,
+) => !asOf || (a.projectStartDate <= asOf && asOf <= a.projectEndDate);
 
 export const NCI2A_UNASSIGNED = "none";
 const SORT_KEYS: Nci2aSortKey[] = ["pi", "dc", "pct", "rel"];
@@ -140,6 +161,7 @@ export function parseNci2aParams(sp: URLSearchParams): Nci2aParams {
     program: (sp.get("program") ?? "").trim().slice(0, 32),
     peer: peer === "yes" || peer === "no" ? peer : "",
     q: (sp.get("q") ?? "").trim().slice(0, 200),
+    asOf: parseIsoDate(sp.get("asOf")),
     sort: s,
     dir: dir === "asc" || dir === "desc" ? dir : firstDir(s),
   };
@@ -153,6 +175,7 @@ export function nci2aQueryString(p: Nci2aParams, over: Partial<Nci2aParams> = {}
   if (m.program) out.set("program", m.program);
   if (m.peer) out.set("peer", m.peer);
   if (m.q) out.set("q", m.q);
+  if (m.asOf) out.set("asOf", m.asOf);
   if (m.sort !== "pi" || m.dir !== firstDir(m.sort)) {
     out.set("sort", m.sort);
     out.set("dir", m.dir);
@@ -178,7 +201,7 @@ export const nci2aHref = (basePath: string, unitQuery: string, q: string) =>
 
 /** Any filter, status included, narrows the rows (and so the CSV). */
 export const nci2aFiltered = (p: Nci2aParams) =>
-  p.status !== "all" || p.program !== "" || p.peer !== "" || p.q !== "";
+  p.status !== "all" || p.program !== "" || p.peer !== "" || p.q !== "" || p.asOf !== "";
 
 /** The column header's link: the same column flips direction; a new one starts at its first. */
 export function sortQuery(p: Nci2aParams, k: Nci2aSortKey): string {
@@ -220,7 +243,8 @@ export function filterNci2a(awards: ReadonlyArray<Nci2aAward>, p: Nci2aParams) {
     (a) =>
       matchesProgram(a, p.program) &&
       (p.peer === "" || (p.peer === "yes") === a.isPeerReviewed) &&
-      matchesQuery(a, p.q),
+      matchesQuery(a, p.q) &&
+      activeOn(a, p.asOf),
   );
   const needs = base.filter(needsReview).length;
   const byStatus =
@@ -371,6 +395,12 @@ export function nci2aChips(p: Nci2aParams, programs: ReadonlyArray<Nci2aProgram>
     });
   }
   if (p.q) chips.push({ group: "Search", value: p.q, removeQuery: nci2aQueryString(p, { q: "" }) });
+  if (p.asOf)
+    chips.push({
+      group: "Active on",
+      value: p.asOf,
+      removeQuery: nci2aQueryString(p, { asOf: "" }),
+    });
   return chips;
 }
 

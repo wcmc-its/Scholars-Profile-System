@@ -29,6 +29,7 @@ import {
 } from "@/components/edit/reports/report-ui";
 import { Progress } from "@/components/ui/progress";
 import {
+  cycleDate,
   filterNci2a,
   NCI2A_UNASSIGNED,
   nci2aCsvFilename,
@@ -102,7 +103,9 @@ function QueryAndAssumptions({ cycle }: { cycle: string }) {
           "Rows",
           <>
             Every funded project in this center&apos;s latest OSRA import ({cycle}). Figures are
-            annual direct costs.
+            annual direct costs. &ldquo;Active on&rdquo; keeps the projects whose start and end
+            dates cover that day; it can only narrow this import, so a project that had already
+            ended when the import was taken is not in it.
           </>,
         ],
         [
@@ -191,7 +194,9 @@ export async function renderNciTable2aReport({
   const filtered = nci2aFiltered(params);
   const note = nci2aDownloadNote(cycle, stats, filtered);
   const chips = nci2aChips(params, data.programs);
-  const narrowed = params.program !== "" || params.peer !== "" || params.q !== "";
+  const narrowed =
+    params.program !== "" || params.peer !== "" || params.q !== "" || params.asOf !== "";
+  const pulled = cycleDate(cycle);
   const sortHrefs = Object.fromEntries(
     (["pi", "dc", "pct", "rel"] as Nci2aSortKey[]).map((k) => [k, href(sortQuery(params, k))]),
   ) as Record<Nci2aSortKey, string>;
@@ -221,6 +226,10 @@ export async function renderNciTable2aReport({
     about: <QueryAndAssumptions cycle={cycle} />,
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
+        <p className="text-muted-foreground -mb-2 text-sm" data-testid="nci-2a-cycle-date">
+          {pulled ? `OSRA active awards as of ${pulled}` : `Import cycle ${cycle}`}
+          {params.asOf ? `, narrowed to those active on ${params.asOf}` : ""}.
+        </p>
         <ReportCard className="grid gap-x-10 gap-y-7 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2.5" data-testid="nci-2a-progress">
             <div className="flex flex-wrap items-baseline gap-2">
@@ -291,7 +300,7 @@ export async function renderNciTable2aReport({
                 className="group flex flex-wrap items-center gap-3"
                 data-testid="nci-2a-filters"
               >
-                <Carry unitQuery={unitQuery} params={params} omit={["program", "peer"]} />
+                <Carry unitQuery={unitQuery} params={params} omit={["program", "peer", "asOf"]} />
                 <select
                   name="program"
                   defaultValue={params.program}
@@ -317,6 +326,16 @@ export async function renderNciTable2aReport({
                   <option value="yes">Peer-reviewed only</option>
                   <option value="no">Not peer-reviewed only</option>
                 </select>
+                <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
+                  Active on
+                  <input
+                    type="date"
+                    name="asOf"
+                    defaultValue={params.asOf}
+                    className={SELECT}
+                    data-testid="nci-2a-as-of"
+                  />
+                </label>
                 <button
                   type="submit"
                   className="border-foreground/40 hover:bg-apollo-surface-2 rounded border px-3 py-1.5 text-sm group-data-[hydrated=true]:hidden"
