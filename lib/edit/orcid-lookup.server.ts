@@ -6,6 +6,9 @@
  * SCOPE. Every list of scholars is cut with `scopedCwids` (the queue's own
  * rule) BEFORE it is counted or capped, so a unit administrator's totals are
  * their own and a person outside their units is in no field of the response.
+ * For a unit administrator the iD look-up also keeps to the queue's population
+ * (`inQueuePopulation`), as the On file and To review routes do; only an
+ * unscoped viewer is told of a holder whose profile is not active.
  * People not in Scholars are read only when `opts.nis` is set (an unscoped
  * viewer with the tab's flag on); otherwise the key is null.
  *
@@ -72,6 +75,8 @@ const pairKey = (cwid: string, orcid: string) => `${cwid}|${orcid}`;
 /** How the iD on file got there, in the status line's words. */
 function howOnFile(method: string | null): string {
   if (method === null) return "from WCM Identity, not confirmed";
+  // Entered by someone acting for the scholar: the On file card says the same.
+  if (method === "proxy") return "confirmed by a proxy for the person";
   if (!ORCID_RECHECK_METHODS.includes(method)) return "confirmed by the person";
   return method === "librarian"
     ? "confirmed by a librarian"
@@ -238,8 +243,13 @@ async function lookupId(
     sub: s.primaryDepartment,
   });
 
+  // A unit administrator is shown the people the tabs list and no one else: a
+  // scholar in their unit whose profile is not active is in no queue route.
+  const shown = (s: Parameters<typeof listed>[0] & { cwid: string }) =>
+    inScope(s.cwid) && (scope.all || listed(s));
+
   const onFileFor = holders
-    .filter((h) => inScope(h.cwid))
+    .filter(shown)
     .map((h): OrcidLookupPerson => {
       const how = `On file, ${howOnFile(h.orcidConfirmMethod)}${
         h.orcidConfirmedAt ? ` · ${day(h.orcidConfirmedAt)}` : ""
@@ -269,7 +279,7 @@ async function lookupId(
 
   const ruledOutFor = dismissals.flatMap((d): OrcidLookupId["ruledOutFor"] => {
     const s = scholarOf.get(d.cwid);
-    if (!s || s.deletedAt || !inScope(d.cwid)) return [];
+    if (!s || s.deletedAt || !shown(s)) return [];
     const who = d.dismissedBy ? scholarOf.get(d.dismissedBy) : undefined;
     return [
       {
@@ -323,7 +333,7 @@ async function lookupId(
   };
 }
 
-/** `q`: the trimmed text, already length-checked by the route. */
+/** `q`: the trimmed text, already checked by the route (`isLookupQuery`). */
 export async function loadOrcidLookup(
   client: Client,
   scope: OrcidQueueScope,

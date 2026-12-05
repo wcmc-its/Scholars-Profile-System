@@ -7,8 +7,8 @@
  * Gates, in order: `ORCID_LIBRARIAN_QUEUE`, `ORCID_IDS_TABS` and `ORCID_LOOKUP`
  * (404 when any is off), a session (401), then who may open the queue at all
  * (403): a superuser, or an Owner / Curator of a department, division, center
- * or institution, exactly the page's own predicate. `q` must be 2 to 100
- * characters (400). The result is cut to the viewer's scope (`OrcidQueueScope`)
+ * or institution, exactly the page's own predicate. `q` must be an iD, or 2 to
+ * 100 characters once the `LIKE` wildcards are dropped (400). The result is cut to the viewer's scope (`OrcidQueueScope`)
  * in the loader; people not in Scholars are read for an unscoped viewer only. At
  * most 25 people per group are returned. A View-as session may read.
  */
@@ -19,7 +19,7 @@ import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
-import { isOrcidLookupEnabled, ORCID_LOOKUP_MAX, ORCID_LOOKUP_MIN } from "@/lib/edit/orcid-lookup";
+import { isLookupQuery, isOrcidLookupEnabled, ORCID_LOOKUP_MAX } from "@/lib/edit/orcid-lookup";
 import { loadOrcidLookup } from "@/lib/edit/orcid-lookup.server";
 import { isOrcidNotInScholarsViewEnabled } from "@/lib/edit/orcid-not-in-scholars";
 import {
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return new NextResponse(null, { status: 403 });
   }
   const q = (request.nextUrl.searchParams.get("q") ?? "").trim();
-  if (q.length < ORCID_LOOKUP_MIN || q.length > ORCID_LOOKUP_MAX)
+  if (q.length > ORCID_LOOKUP_MAX || !isLookupQuery(q))
     return NextResponse.json({ error: "invalid_query" }, { status: 400 });
   const scope = orcidQueueScope(session, session.cwid);
   const result = await loadOrcidLookup(db.read, scope, q, {

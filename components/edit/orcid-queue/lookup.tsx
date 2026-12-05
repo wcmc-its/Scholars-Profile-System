@@ -245,11 +245,29 @@ export function OrcidLookupPanel({
     };
   }, [q]);
   const r = state?.q === q ? state.r : null;
+  // What a screen reader hears when the answer lands: the count, not the rows.
+  const stored = (r: OrcidLookupId) =>
+    r.onFileFor.length + r.candidateFor.length + r.ruledOutFor.length +
+    (r.fitsNotInScholars?.length ?? 0);
+  const heard =
+    r === null
+      ? "Looking up…"
+      : r === "error"
+        ? ""
+        : r.kind === "people"
+          ? `${fmt(r.total)} ${r.total === 1 ? "person matches" : "people match"} ${r.q}`
+          : stored(r) === 0
+            ? `Nothing is stored about this iD${scoped ? " for the people in your units" : ""}.`
+            : `${fmt(stored(r))} ${stored(r) === 1 ? "line" : "lines"} stored about iD ${r.orcid}`;
 
   return (
     <div className={cn(CARD, "max-w-[820px]")} role="tabpanel" data-testid="orcid-lookup">
+      {/* Always mounted, so the change of text is announced. */}
+      <p className="sr-only" role="status" data-testid="orcid-lookup-heard">
+        {heard}
+      </p>
       {r === null ? (
-        <p className="text-muted-foreground m-0 p-6 text-[14px]" role="status">
+        <p className="text-muted-foreground m-0 p-6 text-[14px]" aria-hidden>
           Looking up…
         </p>
       ) : r === "error" ? (

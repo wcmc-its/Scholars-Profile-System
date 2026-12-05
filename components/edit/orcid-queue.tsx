@@ -86,17 +86,19 @@ import { ReadOnlyNote, VIEW_AS_READ_ONLY } from "@/components/edit/queue-help";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   compareSummaries,
+  EMPTY_ORCID_QUEUE_FILTER,
   isCompareCard,
   isEmptyOrcidQueueFilter,
   ORCID_BULK_MAX,
   ORCID_BULK_RULE_DEFAULT,
   type OrcidQueueCard,
   type OrcidQueueData,
+  type OrcidQueueFilter,
   type OrcidQueueRow,
   type OrcidQueueSort,
   type OrcidBulkRule,
 } from "@/lib/edit/orcid-queue";
-import { ORCID_LOOKUP_MAX, ORCID_LOOKUP_MIN } from "@/lib/edit/orcid-lookup";
+import { isLookupQuery, ORCID_LOOKUP_MAX } from "@/lib/edit/orcid-lookup";
 import { cn } from "@/lib/utils";
 
 async function postDecision(
@@ -206,17 +208,32 @@ export function OrcidQueue({
   const [lookupText, setLookupText] = useState("");
   const [lookup, setLookup] = useState<string | null>(null);
   const looking = lookup !== null;
+  // Focus: the panel replaces the tab body, so the box that had focus (a tab's
+  // own search box) or the × can leave the page. Opening and closing put focus
+  // in the look-up box; opening a person puts it on the tab they are in.
+  const lookupBox = useRef<HTMLInputElement>(null);
+  const tabButtons = useRef<Partial<Record<"review" | "confirmed" | "nis", HTMLButtonElement | null>>>({});
   const runLookup = useCallback((raw: string) => {
     const text = raw.trim().slice(0, ORCID_LOOKUP_MAX);
-    if (text.length < ORCID_LOOKUP_MIN) return;
+    if (!isLookupQuery(text)) return;
     setLookupText(text);
     setLookup(text);
+    lookupBox.current?.focus();
   }, []);
+  const closeLookup = useCallback(() => {
+    setLookup(null);
+    lookupBox.current?.focus();
+  }, []);
+  /** The server filter a look-up row dropped from the URL (see `openFromLookup`). */
+  const [dropped, setDropped] = useState<OrcidQueueFilter | null>(null);
   /** The person a look-up row asked the On file or Not in Scholars tab to show. */
   const [confirmedFocus, setConfirmedFocus] = useState<{ cwid: string } | null>(null);
   const [nisFocus, setNisFocus] = useState<{ cwid: string } | null>(null);
   const openFromLookup = (dest: "review" | "onfile" | "nis", cwid: string) => {
     setLookup(null);
+    (
+      tabButtons.current[dest === "onfile" ? "confirmed" : dest] ?? lookupBox.current
+    )?.focus();
     if (dest === "onfile") {
       setConfirmedFocus({ cwid });
       setConfirmedOpened(true);
@@ -230,7 +247,12 @@ export function OrcidQueue({
       // unfiltered, when the person is not in it.
       if (!summaries.some((s) => s.cwid === cwid)) {
         if (isEmptyOrcidQueueFilter(filter)) router.refresh();
-        else router.replace(basePath);
+        else {
+          // The filter bar mounts again now, before the unfiltered page
+          // arrives, and keeps the filter it mounts with: give it the empty one.
+          setDropped(filter);
+          router.replace(basePath);
+        }
       }
       openInQueue(cwid);
       // The search is a substring match: open this person, not the first hit.
@@ -240,11 +262,11 @@ export function OrcidQueue({
   useEffect(() => {
     if (!looking) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLookup(null);
+      if (e.key === "Escape") closeLookup();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [looking]);
+  }, [looking, closeLookup]);
   /** Bulk review's match count, once it has asked the server. */
   const [bulkCount, setBulkCount] = useState<number | null>(null);
   const [bulkRule, setBulkRule] = useState<OrcidBulkRule>(ORCID_BULK_RULE_DEFAULT);
@@ -529,6 +551,7 @@ export function OrcidQueue({
                 }}
               >
                 <input
+                  ref={lookupBox}
                   type="search"
                   value={lookupText}
                   onChange={(e) => setLookupText(e.target.value)}
@@ -571,6 +594,9 @@ export function OrcidQueue({
                 return (
                   <button
                     key={k}
+                    ref={(el) => {
+                      tabButtons.current[k] = el;
+                    }}
                     type="button"
                     role="tab"
                     aria-selected={selected}
@@ -615,7 +641,7 @@ export function OrcidQueue({
                   Look up: {lookup}
                   <button
                     type="button"
-                    onClick={() => setLookup(null)}
+                    onClick={closeLookup}
                     aria-label="Close the look-up"
                     className="text-muted-foreground px-1 font-normal"
                     data-testid="orcid-lookup-close"
@@ -739,7 +765,7 @@ export function OrcidQueue({
         onLookup={lookupOn ? runLookup : undefined}
         facets={facets}
         scoped={scoped}
-        filter={filter}
+        filter={dropped === filter ? EMPTY_ORCID_QUEUE_FILTER : filter}
         basePath={basePath}
         view={shownView}
         onView={(v) => {

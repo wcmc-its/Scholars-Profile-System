@@ -284,6 +284,14 @@ describe("GET /api/edit/orcid-queue/lookup: gates", () => {
     expect((await get("x".repeat(101))).status).toBe(400);
   });
 
+  it("400 for text that is under 2 characters once the wildcards are dropped", async () => {
+    for (const q of ["%%", "__", "\\\\", "a%", " _ % "]) expect((await get(q)).status).toBe(400);
+    // Never a match-everyone read.
+    expect((h.client.current as ReturnType<typeof fakeClient>).scholar.findMany).not.toHaveBeenCalled();
+    // An iD is its own kind of query, whatever surrounds it.
+    expect((await get(`%${ID_UNKNOWN}`)).status).toBe(200);
+  });
+
   it("is never cached", async () => {
     expect((await get("okafor")).headers.get("cache-control")).toBe("private, no-store");
   });
@@ -345,7 +353,10 @@ describe("look-up by name or CWID", () => {
       ]);
       return (await people("yarrow")).inScholars.rows[0]!.status;
     };
-    expect(await one("proxy")).toBe("iD on file, confirmed by the person");
+    expect(await one("self")).toBe("iD on file, confirmed by the person");
+    expect(await one("authenticated")).toBe("iD on file, confirmed by the person");
+    // Entered by someone acting for the scholar: not the person's own word.
+    expect(await one("proxy")).toBe("iD on file, confirmed by a proxy for the person");
     expect(await one("librarian")).toBe("iD on file, confirmed by a librarian");
     expect(await one("unit_admin")).toBe("iD on file, confirmed by a unit administrator");
     expect(await one("email_verified")).toBe("iD on file, confirmed from a verified email");
@@ -477,6 +488,29 @@ describe("look-up by iD", () => {
     expect(r.onFileFor[0]!.status).toContain("in no tab");
   });
 
+  it("a unit administrator is not told of a non-active scholar in their units", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue(ONE_DEPT);
+    // Their unit reaches everyone here, the suppressed scholar included.
+    h.reachMany.mockImplementation(async (_a: string, cwids: readonly string[]) => new Set(cwids));
+    const c = fakeClient();
+    c.orcidDismissal = table([
+      { cwid: "sok3005", orcid: ID_OUT, dismissedAt: new Date("2026-06-02T15:00:00Z"), dismissedBy: "lha0001", reason: "not_this_person" },
+    ]);
+    h.client.current = c;
+    for (const id of [ID_HIDDEN, ID_OUT]) {
+      const res = await get(id);
+      const text = await res.clone().text();
+      const r = (await res.json()) as OrcidLookupId;
+      expect(r.onFileFor).toEqual([]);
+      expect(r.ruledOutFor).toEqual([]);
+      expect(text).not.toContain("sok3005");
+      expect(text).not.toContain("Sola");
+    }
+    // An active holder in their units is still shown.
+    expect((await byId(ID_ONFILE)).onFileFor.map((p) => p.cwid)).toEqual(["cho2077"]);
+  });
+
   it("nothing stored: every list is empty", async () => {
     expect(await byId(ID_UNKNOWN)).toEqual({
       kind: "orcid",
@@ -554,7 +588,7 @@ describe("the page", () => {
   };
 
   /** Answers each of the page's reads; `lookup` is what the look-up route returns. */
-  function stubFetch(lookup: unknown = PEOPLE) {
+  function stubFetch(lookup: unknown = PEOPLE, onFileEmpty: () => boolean = () => false) {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.startsWith("/api/edit/orcid-queue/lookup")) return Response.json(lookup);
       if (url.startsWith("/api/edit/orcid-queue/confirmed?"))
@@ -565,7 +599,7 @@ describe("the page", () => {
             worth: 0,
             how: { person: 1, authenticated: 0, librarian: 0, bulk: 0, unit_admin: 0, email_verified: 0, identity: 0 },
           },
-          rows: [
+          rows: onFileEmpty() ? [] : [
             {
               cwid: "cho2077",
               name: "Chidi Okafor",
@@ -598,12 +632,17 @@ describe("the page", () => {
   const lookups = (f: ReturnType<typeof stubFetch>) =>
     f.mock.calls.map(([u]) => u).filter((u) => u.startsWith("/api/edit/orcid-queue/lookup"));
 
-  function mount({ lookup = true, summaries = [] as OrcidQueueSummary[], scoped = false } = {}) {
+  function mount({
+    lookup = true,
+    summaries = [] as OrcidQueueSummary[],
+    scoped = false,
+    filter = EMPTY_ORCID_QUEUE_FILTER,
+  } = {}) {
     render(
       <OrcidQueue
         data={{
           summaries,
-          filter: EMPTY_ORCID_QUEUE_FILTER,
+          filter,
           ...(scoped ? { scoped: true as const } : {}),
         }}
         basePath="/edit/orcid-queue"
@@ -722,6 +761,94 @@ describe("the page", () => {
     expect((screen.getByTestId("orcid-queue-search") as HTMLInputElement).value).toBe("eok3001");
   });
 
+  it("To review: drops the URL's filter, and the filter bar drops it too", async () => {
+    stubFetch();
+    mount({ filter: { ...EMPTY_ORCID_QUEUE_FILTER, sources: ["orcid_works"] } });
+    const removable = () =>
+      within(screen.getByTestId("orcid-queue-filter-chips"))
+        .getAllByRole("button", { name: /^Remove / })
+        .map((b) => b.getAttribute("aria-label"));
+    const before = removable();
+    expect(before).toHaveLength(1);
+    await lookUp("okafor");
+    fireEvent.click(within(screen.getByTestId("orcid-lookup-person-eok3001")).getByRole("button"));
+    expect(h.router.replace).toHaveBeenCalledWith("/edit/orcid-queue");
+    expect(h.router.refresh).not.toHaveBeenCalled();
+    // Only the search for the person is left: the old filter is not shown as
+    // picked, so the next facet choice cannot put it back in the URL.
+    const after = removable();
+    expect(after).toHaveLength(1);
+    expect(after).not.toEqual(before);
+    expect(after[0]).toContain("eok3001");
+  });
+
+  it("On file: reads the list again when it was loaded before the person was on file", async () => {
+    let empty = true;
+    const f = stubFetch(PEOPLE, () => empty);
+    mount();
+    fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+    fireEvent.click(await screen.findByTestId("orcid-confirmed-show-all"));
+    const reads = () =>
+      f.mock.calls.filter(([u]) => u === "/api/edit/orcid-queue/confirmed?view=all").length;
+    await waitFor(() => expect(reads()).toBe(1));
+    expect(screen.queryByTestId("orcid-confirmed-item-cho2077")).toBeNull();
+    // Confirmed since.
+    empty = false;
+    await lookUp("okafor");
+    fireEvent.click(within(screen.getByTestId("orcid-lookup-person-cho2077")).getByRole("button"));
+    expect(await screen.findByTestId("orcid-confirmed-item-cho2077")).toBeTruthy();
+    expect(reads()).toBe(2);
+  });
+
+  it("On file: does not read the list again when it already holds the person", async () => {
+    const f = stubFetch();
+    mount();
+    fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+    fireEvent.click(await screen.findByTestId("orcid-confirmed-show-all"));
+    expect(await screen.findByTestId("orcid-confirmed-item-cho2077")).toBeTruthy();
+    await lookUp("okafor");
+    fireEvent.click(within(screen.getByTestId("orcid-lookup-person-cho2077")).getByRole("button"));
+    expect(await screen.findByTestId("orcid-confirmed-item-cho2077")).toBeTruthy();
+    expect(
+      f.mock.calls.filter(([u]) => u === "/api/edit/orcid-queue/confirmed?view=all"),
+    ).toHaveLength(1);
+  });
+
+  it("the answer is announced, and focus never falls off the page", async () => {
+    stubFetch();
+    mount({ summaries: [SUMMARY] });
+    const lookupBox = screen.getByTestId("orcid-lookup-box");
+    // Enter in the tab's own box: that box leaves the page with the tab body.
+    const box = screen.getByTestId("orcid-queue-search");
+    box.focus();
+    fireEvent.change(box, { target: { value: "okafor" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    const heard = screen.getByTestId("orcid-lookup-heard");
+    expect(heard.getAttribute("role")).toBe("status");
+    expect(heard.textContent).toBe("Looking up…");
+    expect(document.activeElement).toBe(lookupBox);
+    // The same element, so the new text is announced.
+    await waitFor(() => expect(heard.textContent).toBe("4 people match okafor"));
+    expect(screen.getByTestId("orcid-lookup-heard")).toBe(heard);
+    // The × leaves the page with the panel.
+    screen.getByTestId("orcid-lookup-close").focus();
+    fireEvent.click(screen.getByTestId("orcid-lookup-close"));
+    expect(document.activeElement).toBe(lookupBox);
+    // Opening a person: the tab they are in.
+    await lookUp("okafor");
+    const open = within(screen.getByTestId("orcid-lookup-person-eok3001")).getByRole("button");
+    open.focus();
+    fireEvent.click(open);
+    expect(document.activeElement).toBe(screen.getByTestId("orcid-queue-tab-review"));
+  });
+
+  it("an iD with nothing stored is announced", async () => {
+    stubFetch({ kind: "orcid", orcid: ID_UNKNOWN, recordName: null, onFileFor: [], candidateFor: [], ruledOutFor: [], fitsNotInScholars: [] });
+    mount();
+    await lookUp(ID_UNKNOWN);
+    expect(screen.getByTestId("orcid-lookup-heard").textContent).toBe("Nothing is stored about this iD.");
+  });
+
   it("On file: opens the full list on that person", async () => {
     const f = stubFetch();
     mount();
@@ -834,6 +961,17 @@ describe("the page", () => {
     mount();
     fireEvent.change(screen.getByTestId("orcid-lookup-box"), { target: { value: " o " } });
     fireEvent.click(screen.getByTestId("orcid-lookup-submit"));
+    expect(screen.queryByTestId("orcid-lookup")).toBeNull();
+    expect(lookups(f)).toEqual([]);
+  });
+
+  it("wildcards alone, or one letter and a wildcard, are not looked up", () => {
+    const f = stubFetch();
+    mount();
+    for (const text of ["%%", "__", "a%"]) {
+      fireEvent.change(screen.getByTestId("orcid-lookup-box"), { target: { value: text } });
+      fireEvent.click(screen.getByTestId("orcid-lookup-submit"));
+    }
     expect(screen.queryByTestId("orcid-lookup")).toBeNull();
     expect(lookups(f)).toEqual([]);
   });

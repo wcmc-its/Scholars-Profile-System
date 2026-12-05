@@ -36,6 +36,16 @@ export function parseLookupQuery(raw: string): OrcidLookupQuery {
 }
 
 /**
+ * The text can be looked up: an iD, or 2 characters or more of name or CWID
+ * once the wildcards are dropped. The route and the page both ask this, so
+ * "%%" or "a%" is refused instead of matching everyone. Pure.
+ */
+export function isLookupQuery(raw: string): boolean {
+  const p = parseLookupQuery(raw);
+  return p.kind === "orcid" || p.text.length >= ORCID_LOOKUP_MIN;
+}
+
+/**
  * Where a person is handled today: the To review tab (their card), the On file
  * tab, or the Not in Scholars tab. `none`: no iD on file and not in the queue,
  * so there is nowhere to send them yet. null: the tab that would hold them is

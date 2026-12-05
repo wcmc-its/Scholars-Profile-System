@@ -169,6 +169,14 @@ export function OrcidConfirmedView({
     setFilter({ ...EMPTY_ORCID_CONFIRMED_FILTER, q: focus.cwid });
     setSel(focus.cwid);
     setArmed(false);
+    // The look-up read the database just now; the list here may be older (an iD
+    // confirmed since). Read it again unless it already holds the person.
+    setLists((l) =>
+      l.all && l.all !== "error" && l.all.rows.some((r) => r.cwid === focus.cwid)
+        ? l
+        : { ...l, all: undefined },
+    );
+    setCards((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== focus.cwid)));
   }, [focus]);
 
   // The list for the view shown, fetched once each.
