@@ -1,0 +1,97 @@
+/**
+ * ORCID queue, Not in Scholars view (`/edit/orcid-queue`, mode "Not in
+ * Scholars"): the registry records name-matched to one former trainee or former
+ * scholar who has no Scholars profile (`person_orcid_candidate`). Read-only: the
+ * flag, the row type and the pure filter and sort.
+ *
+ * 🔴 CLIENT-BUNDLED: `components/edit/orcid-queue/not-in-scholars.tsx` imports
+ * this at runtime. Never import `@/lib/db` or anything that builds a Prisma
+ * client here. The loader is in `orcid-not-in-scholars.server.ts`.
+ */
+
+/** `ORCID_NOT_IN_SCHOLARS_VIEW`: exactly "on" shows the mode and opens its route. */
+export function isOrcidNotInScholarsViewEnabled(): boolean {
+  return process.env.ORCID_NOT_IN_SCHOLARS_VIEW === "on";
+}
+
+/** `person_orcid_candidate.person_kind`, in the order the Who filter lists them. */
+export const ORCID_PERSON_KINDS = [
+  "phd_alumnus",
+  "postdoc_alumnus",
+  "md_alumnus",
+  "former_scholar",
+] as const;
+export type OrcidPersonKind = (typeof ORCID_PERSON_KINDS)[number];
+
+/** The Who filter's pills. */
+export const ORCID_PERSON_KIND_GROUP_LABEL: Record<OrcidPersonKind, string> = {
+  phd_alumnus: "PhD alumni",
+  postdoc_alumnus: "Postdoc alumni",
+  md_alumnus: "MD alumni",
+  former_scholar: "Former scholars",
+};
+
+/** One person's kind, on their row. */
+export const ORCID_PERSON_KIND_LABEL: Record<OrcidPersonKind, string> = {
+  phd_alumnus: "PhD alum",
+  postdoc_alumnus: "Postdoc alum",
+  md_alumnus: "MD alum",
+  former_scholar: "Former scholar",
+};
+
+export type OrcidGivenAgrees = "full" | "initial";
+
+export type OrcidMentorPaper = {
+  /** The SPS publication key: digits for PubMed, `SCOPUS:…` otherwise. */
+  pmid: string;
+  title: string;
+  journal: string | null;
+  year: number | null;
+};
+
+export type OrcidNotInScholarsRow = {
+  cwid: string;
+  /** The person's name as our tables hold it; null when none does. */
+  name: string | null;
+  kind: OrcidPersonKind;
+  /** PhD program, a postdoc's department, a former scholar's department. */
+  program: string | null;
+  /** Conferral, graduation or end year. */
+  year: number | null;
+  orcid: string;
+  /** The name on the ORCID record, as the registry sweep kept it. */
+  orcidName: string | null;
+  givenAgrees: OrcidGivenAgrees;
+  institutions: string[];
+  /** Papers on file with the one mentor they share the most with. */
+  copubs: number;
+  mentor: { cwid: string; name: string | null } | null;
+  /** Those papers, newest first: all of them when the full list is on file,
+   *  else the most recent few, else none. */
+  papers: OrcidMentorPaper[];
+};
+
+export type OrcidNotInScholarsList = { rows: OrcidNotInScholarsRow[] };
+
+export type OrcidNotInScholarsFilter = {
+  kind: OrcidPersonKind | null;
+  given: OrcidGivenAgrees | null;
+};
+
+export function matchesNotInScholarsFilter(
+  r: Pick<OrcidNotInScholarsRow, "kind" | "givenAgrees">,
+  f: OrcidNotInScholarsFilter,
+): boolean {
+  return (!f.kind || r.kind === f.kind) && (!f.given || r.givenAgrees === f.given);
+}
+
+/** Most papers with a mentor first, then a full given name, then by name. */
+export function compareNotInScholars(a: OrcidNotInScholarsRow, b: OrcidNotInScholarsRow): number {
+  return (
+    b.copubs - a.copubs ||
+    Number(b.givenAgrees === "full") - Number(a.givenAgrees === "full") ||
+    (a.name ?? "￿").localeCompare(b.name ?? "￿") ||
+    a.cwid.localeCompare(b.cwid) ||
+    a.orcid.localeCompare(b.orcid)
+  );
+}

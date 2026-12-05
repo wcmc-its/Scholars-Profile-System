@@ -174,6 +174,11 @@ describe("name match", () => {
     expect(givenNameKeys("Mary J. Smith")).toEqual(new Set(["mary", "maryj"]));
     expect(givenNameKeys("J. A. Smith")).toEqual(new Set());
     expect(givenNameKeys("Smith")).toEqual(new Set());
+    // Given name = surname: the repeated word still counts as a given name.
+    expect(givenNameKeys("Omar Omar")).toEqual(new Set(["omar"]));
+    expect(
+      givenNamesAgree(["Omar Omar"], { cwid: "x1", fullName: "Omar Ali Omar", preferredName: "Omar Omar" }),
+    ).toBe(true);
   });
 
   it("givenNamesAgree: a full given name in common, via any record name and either scholar name; an initial is not enough", () => {
