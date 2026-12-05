@@ -38,7 +38,13 @@ import {
   type MatchaConcept,
   type MatchaEmergingItem,
 } from "@/lib/api/matcha-contract";
-import { honorText, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import { pubmedUrl } from "@/lib/edit/coi-office-params";
+import {
+  honorText,
+  onTopicYearText,
+  quotedText,
+  type MatchaPersonFacts,
+} from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
 
 const CAP = "text-muted-foreground text-[11px] font-semibold tracking-[0.08em] uppercase";
@@ -120,28 +126,37 @@ function DetailContent({
   const name = candidate.name;
   const type = candidate.measures?.researcherType;
   const titleLine = candidateTitleLine(candidate);
-  // The year of the person's latest matching work, when the results carry one.
+  // The year of the person's latest matching work, when the results carry one. Press reads the
+  // newest paper on THIS topic instead (the other is their latest paper on any subject).
   const latestYear = latestEvidenceYear(candidate);
+  const press = purposeCfg.personFacts === "press";
+  const donor = purposeCfg.personFacts === "donor";
   const facts = [
     type && showsResearcherType(purposeCfg, type) ? RESEARCHER_TYPE_LABEL[type] : null,
     purposeCfg.showFit ? TIER_LABEL[candidateFitTier(candidate, topScore)] : null,
     rankText,
-    latestYear != null ? `latest ${latestYear}` : null,
-    personFacts?.seesPatients ? "sees patients" : null,
+    press ? onTopicYearText(candidate) : latestYear != null ? `latest ${latestYear}` : null,
+    press ? quotedText(personFacts) : null,
+    donor && personFacts?.seesPatients ? "sees patients" : null,
   ].filter(Boolean);
-  const leadership = personFacts
-    ? [
-        ...personFacts.leadershipTitles,
-        ...(personFacts.namedProfessorship
-          ? [
-              personFacts.namedProfessorship === candidate.title
-                ? "Named professorship"
-                : personFacts.namedProfessorship,
-            ]
-          : []),
-      ]
-    : [];
-  const honors = personFacts?.honors ?? [];
+  const leadership =
+    donor && personFacts
+      ? [
+          ...personFacts.leadershipTitles,
+          ...(personFacts.namedProfessorship
+            ? [
+                personFacts.namedProfessorship === candidate.title
+                  ? "Named professorship"
+                  : personFacts.namedProfessorship,
+              ]
+            : []),
+        ]
+      : [];
+  const honors = donor ? (personFacts?.honors ?? []) : [];
+  // Press: disclosures on file (absent until the facts load) and possible conflicts inferred from
+  // their papers (absent while the COI item-level switch is off).
+  const disclosures = press ? personFacts?.disclosures : undefined;
+  const inferred = press ? (personFacts?.inferredConflicts ?? []) : [];
 
   return (
     <div data-slot="matcha-detail" className="flex flex-col gap-3.5">
@@ -220,6 +235,71 @@ function DetailContent({
                 </p>
               ) : null}
             </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {disclosures ? (
+        <section
+          data-slot="matcha-detail-disclosures"
+          aria-label="Disclosures"
+          className="flex flex-col gap-2 text-[13px]"
+        >
+          <div>
+            <h3 className={CAP}>Disclosures on file</h3>
+            {disclosures.length > 0 ? (
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {disclosures.map(({ group, entities }) => (
+                  <li key={group}>
+                    <span className="text-muted-foreground">{group}:</span> {entities.join(" · ")}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground mt-1">None on file</p>
+            )}
+          </div>
+          {inferred.length > 0 ? (
+            <details data-slot="matcha-detail-inferred" className="text-muted-foreground">
+              <summary className="cursor-pointer text-xs">
+                {inferred.length} possible {inferred.length === 1 ? "conflict" : "conflicts"}{" "}
+                inferred from their papers
+              </summary>
+              {/* The COI office's rendering rule: the paper and its sentence, verbatim, so the
+                  reader judges it. No tier, status or verdict. */}
+              <ol className="mt-2 flex flex-col gap-3">
+                {inferred.map((e, i) => (
+                  <li key={`${e.pmid}:${i}`}>
+                    <div>
+                      <a
+                        href={pubmedUrl(e.pmid)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-apollo-slate font-mono hover:underline"
+                      >
+                        PMID {e.pmid}
+                      </a>
+                      {e.title ? (
+                        <>
+                          {" · "}
+                          <span className="text-foreground font-medium">{e.title}</span>
+                        </>
+                      ) : null}
+                      {e.year != null ? (
+                        <span className="tabular-nums">{` · ${e.year}`}</span>
+                      ) : null}
+                    </div>
+                    <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic">
+                      {e.sourceSentence}
+                    </blockquote>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-2 text-xs">
+                Inferred automatically from the disclosure statements in their papers. Not
+                confirmed, and it may be wrong.
+              </p>
+            </details>
           ) : null}
         </section>
       ) : null}

@@ -33,7 +33,7 @@ import {
   type MatchaCandidate,
   type MatchaConcept,
 } from "@/lib/api/matcha-contract";
-import { honorFlag, leadershipFlag, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import { personFlags, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 
 export const WEAK_MATCH_LABEL = "Weak concept match";
 const WEAK_MATCH_TIP =
@@ -184,10 +184,9 @@ function Row({
   const rest = marks.slice(cols);
   const restHit = rest.filter((r) => r.mark !== "none").length;
   const covered = marks.filter((m) => m.mark !== "none").length;
-  // Facts, not a ranking: the first leadership title and the newest honor, each cut to fit.
-  const flags = facts
-    ? [leadershipFlag(facts), honorFlag(facts)].filter((f): f is string => f != null)
-    : [];
+  // Facts, not a ranking, each cut to fit: Donor, the first leadership title and the newest
+  // honor; Press, the newest on-topic year and the times quoted.
+  const flags = personFlags(purposeCfg.personFacts, facts, c);
   return (
     <li
       data-slot="matcha-compact-row"

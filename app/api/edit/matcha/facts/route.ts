@@ -1,12 +1,15 @@
 /**
- * POST /api/edit/matcha/facts `{ cwids[] }` → `{ facts: { [cwid]: MatchaPersonFacts } }`: the
- * per-person facts a purpose shows beside the ranked people (`lib/api/matcha-person-facts.ts`),
- * read live for the people on screen. Read-only: no audit row.
+ * POST /api/edit/matcha/facts `{ cwids[], purpose? }`
+ *   → `{ facts: { [cwid]: MatchaPersonFacts } }`: the per-person facts a purpose shows beside the
+ * ranked people (`lib/api/matcha-person-facts.ts`), read live for the people on screen. The
+ * purpose names the fact set (absent or unknown: the Donor set, which every set includes).
+ * Read-only: no audit row.
  *
  * 404 unless `MATCHA` and `MATCHA_PURPOSES` are on (only a purpose asks for facts). Gate = the
  * Matcha gate (`canUseMatchaForWrite`, which asks the directory for the observer the write
  * preamble strips). A POST because the people shown can run to hundreds of cwids, too long for a
- * query string. Every fact is one the public profile shows.
+ * query string. Every fact is one the public profile shows, except Press comment's possible
+ * conflicts inferred from papers, which the loader adds only while `COI_OFFICE_ITEM_LEVEL` is on.
  */
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -14,7 +17,11 @@ import { isMatchaEnabled } from "@/lib/api/matcha";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
 import { logEditDenial } from "@/lib/edit/authz";
 import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
-import { isMatchaPurposesEnabled } from "@/lib/edit/matcha-purposes";
+import {
+  MATCHA_PURPOSES,
+  isMatchaPurposesEnabled,
+  toMatchaPurpose,
+} from "@/lib/edit/matcha-purposes";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +49,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(403, "not_developer_post");
   }
 
-  const { cwids } = body;
+  const { cwids, purpose } = body;
   if (
     !Array.isArray(cwids) ||
     cwids.length > MAX_FACT_CWIDS ||
@@ -52,7 +59,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const facts = await loadMatchaPersonFacts(cwids as string[]);
+    const facts = await loadMatchaPersonFacts(cwids as string[], {
+      set: MATCHA_PURPOSES[toMatchaPurpose(purpose)].personFacts,
+    });
     return editOk({ facts: Object.fromEntries(facts) });
   } catch (err) {
     logEditFailure(PATH, err);

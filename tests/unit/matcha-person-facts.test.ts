@@ -1,5 +1,5 @@
 /**
- * Matcha per-person facts (Donor interest):
+ * Matcha per-person facts (Donor interest, Press comment):
  *  - the display strings and filters (`lib/edit/matcha-person-facts.ts`);
  *  - the batched loader reads the profile's facts with the profile's rules, one query per table
  *    over every cwid (`lib/api/matcha-person-facts.ts`);
@@ -23,6 +23,11 @@ const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, read } = vi.hois
     division: { findMany: vi.fn() },
     center: { findMany: vi.fn() },
     centerProgram: { findMany: vi.fn() },
+    newsMention: { groupBy: vi.fn() },
+    coiActivity: { findMany: vi.fn() },
+    coiGapCandidate: { findMany: vi.fn() },
+    publication: { findMany: vi.fn() },
+    fieldOverride: { findMany: vi.fn() },
   },
 }));
 
@@ -42,6 +47,8 @@ import {
   honorFlag,
   honorText,
   leadershipFlag,
+  onTopicSinceYear,
+  personFlags,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 
@@ -82,10 +89,52 @@ describe("person facts display", () => {
 
   it("filters on a leadership role (named professorship included) and on seeing patients", () => {
     expect(hasLeadershipRole({ ...none, namedProfessorship: "X Professor" })).toBe(true);
-    expect(MATCHA_FACT_FILTERS.leadership.test(none)).toBe(false);
-    expect(MATCHA_FACT_FILTERS.patients.test({ ...none, seesPatients: true })).toBe(true);
+    expect(MATCHA_FACT_FILTERS.leadership.test(none, {})).toBe(false);
+    expect(MATCHA_FACT_FILTERS.patients.test({ ...none, seesPatients: true }, {})).toBe(true);
+    // Facts not loaded fail a facts filter.
+    expect(MATCHA_FACT_FILTERS.patients.test(null, {})).toBe(false);
     expect(MATCHA_FACT_FILTERS.leadership.label).toBe("Has a leadership role");
     expect(MATCHA_FACT_FILTERS.patients.label).toBe("Sees patients");
+  });
+
+  it("Press: keeps people who published on the topic in the last five years, or whose year is unknown", () => {
+    const since = onTopicSinceYear();
+    expect(since).toBe(new Date().getFullYear() - 4);
+    expect(onTopicSinceYear(new Date("2026-12-04T12:00:00Z"))).toBe(2022);
+    const recent = MATCHA_FACT_FILTERS.onTopicRecent;
+    expect(recent.label).toBe(`Published on this since ${since}`);
+    expect(recent.test(null, { latestOnTopicYear: since })).toBe(true);
+    expect(recent.test(null, { latestOnTopicYear: since - 1 })).toBe(false);
+    // No year (keyword-only concepts, a stored run from before the field) is unknown: kept.
+    expect(recent.test(null, {})).toBe(true);
+    const quoted = MATCHA_FACT_FILTERS.quoted;
+    expect(quoted.label).toBe("Quoted in the press before");
+    expect(quoted.test({ ...none, timesQuoted: 2 }, {})).toBe(true);
+    expect(quoted.test({ ...none, timesQuoted: 0 }, {})).toBe(false);
+    expect(quoted.test(null, {})).toBe(false);
+  });
+
+  it("flags by purpose: Donor leadership and honors, Press the on-topic year and times quoted", () => {
+    const f: MatchaPersonFacts = {
+      ...none,
+      leadershipTitles: ["Chair, Department of Example"],
+      timesQuoted: 3,
+    };
+    expect(personFlags("donor", f, { latestOnTopicYear: 2024 })).toEqual([
+      "Chair, Department of Example",
+    ]);
+    expect(personFlags("press", f, { latestOnTopicYear: 2024 })).toEqual([
+      "Published on this in 2024",
+      "Quoted 3 times since Sep 2026",
+    ]);
+    expect(personFlags("press", { ...none, timesQuoted: 1 }, {})).toEqual([
+      "Quoted 1 time since Sep 2026",
+    ]);
+    // The on-topic year needs no facts; nothing for a purpose without a fact set.
+    expect(personFlags("press", undefined, { latestOnTopicYear: 2023 })).toEqual([
+      "Published on this in 2023",
+    ]);
+    expect(personFlags(null, f, { latestOnTopicYear: 2024 })).toEqual([]);
   });
 });
 
@@ -93,6 +142,9 @@ function seed() {
   read.scholar.findMany.mockResolvedValue([
     {
       cwid: "aaa1001",
+      preferredName: "Ann Example",
+      postnominal: "Doctor of Medicine",
+      roleCategory: "full_time_faculty",
       primaryTitle: "Professor of Example Medicine",
       workingTitle: null,
       edPrimaryTitle: null,
@@ -100,6 +152,9 @@ function seed() {
     },
     {
       cwid: "bbb2002",
+      preferredName: "Bo Sample",
+      postnominal: null,
+      roleCategory: "full_time_faculty",
       primaryTitle: "Jane Doe Professor of Example Biology",
       workingTitle: null,
       edPrimaryTitle: null,
@@ -156,6 +211,22 @@ function seed() {
       center: { name: "Example Center", officialName: null },
     },
   ]);
+  read.newsMention.groupBy.mockResolvedValue([{ cwid: "aaa1001", _count: { _all: 2 } }]);
+  read.fieldOverride.findMany.mockResolvedValue([]);
+  read.coiActivity.findMany.mockResolvedValue([
+    { cwid: "aaa1001", entity: "Example Pharma ", activityGroup: "Speaker/Lecturer" },
+    { cwid: "aaa1001", entity: "Example Pharma", activityGroup: "Speaker/Lecturer" },
+    { cwid: "aaa1001", entity: "Sample Devices", activityGroup: "Ownership" },
+  ]);
+  read.coiGapCandidate.findMany.mockResolvedValue([
+    { cwid: "aaa1001", pmid: "100", sourceSentence: "A.E. consults for Example Bio." },
+    { cwid: "aaa1001", pmid: "100", sourceSentence: "A.E. consults for Example Bio." },
+    { cwid: "aaa1001", pmid: "200", sourceSentence: "A.E. holds stock in Sample Co." },
+  ]);
+  read.publication.findMany.mockResolvedValue([
+    { pmid: "100", title: "An example paper", year: 2021 },
+    { pmid: "200", title: "A later paper", year: 2024 },
+  ]);
 }
 
 describe("loadMatchaPersonFacts", () => {
@@ -198,6 +269,77 @@ describe("loadMatchaPersonFacts", () => {
     expect(b.namedProfessorship).toBe("Jane Doe Professor of Example Biology");
     expect(b.honors).toEqual([]);
     expect(b.seesPatients).toBe(false);
+  });
+
+  it("reads no Press facts unless asked for the Press set", async () => {
+    const facts = await loadMatchaPersonFacts(["aaa1001"], { set: "donor" });
+    expect(read.newsMention.groupBy).not.toHaveBeenCalled();
+    expect(read.coiActivity.findMany).not.toHaveBeenCalled();
+    expect(read.coiGapCandidate.findMany).not.toHaveBeenCalled();
+    const a = facts.get("aaa1001")!;
+    expect(a.timesQuoted).toBeUndefined();
+    expect(a.disclosures).toBeUndefined();
+    expect(a.publishedName).toBeUndefined();
+  });
+
+  it("Press: a scholar who hid their news section is not counted as quoted", async () => {
+    read.fieldOverride.findMany.mockResolvedValue([{ entityId: "aaa1001" }]);
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    expect(read.fieldOverride.findMany.mock.calls[0][0].where).toMatchObject({
+      fieldName: "hideNews",
+      value: "true",
+    });
+    expect(facts.get("aaa1001")!.timesQuoted).toBe(0);
+  });
+
+  it("Press: times quoted, grouped disclosures, the name with degrees; no inferred conflicts while the item-level switch is off", async () => {
+    vi.stubEnv("COI_OFFICE_ITEM_LEVEL", "off");
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    // Outside press clips only, published, shown on the profile, lead copies only.
+    expect(read.newsMention.groupBy.mock.calls[0][0].where).toEqual({
+      cwid: { in: ["aaa1001", "bbb2002"] },
+      outlet: { not: null },
+      status: "published",
+      showOnProfile: true,
+      duplicateOf: null,
+    });
+    expect(read.coiGapCandidate.findMany).not.toHaveBeenCalled();
+    const a = facts.get("aaa1001")!;
+    expect(a.publishedName).toBe("Ann Example, MD");
+    expect(a.timesQuoted).toBe(2);
+    expect(a.disclosures).toEqual([
+      { group: "Ownership", entities: ["Sample Devices"] },
+      { group: "Speaker/Lecturer", entities: ["Example Pharma"] },
+    ]);
+    expect(a.inferredConflicts).toBeUndefined();
+    const b = facts.get("bbb2002")!;
+    expect(b.timesQuoted).toBe(0);
+    expect(b.disclosures).toEqual([]);
+  });
+
+  it("Press, item-level switch on: open High-tier inferred conflicts, one per paper and sentence, newest first", async () => {
+    vi.stubEnv("COI_OFFICE_ITEM_LEVEL", "on");
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    expect(read.coiGapCandidate.findMany.mock.calls[0][0].where).toEqual({
+      cwid: { in: ["aaa1001", "bbb2002"] },
+      status: "new",
+      tier: "High",
+    });
+    expect(facts.get("aaa1001")!.inferredConflicts).toEqual([
+      {
+        pmid: "200",
+        title: "A later paper",
+        year: 2024,
+        sourceSentence: "A.E. holds stock in Sample Co.",
+      },
+      {
+        pmid: "100",
+        title: "An example paper",
+        year: 2021,
+        sourceSentence: "A.E. consults for Example Bio.",
+      },
+    ]);
+    expect(facts.get("bbb2002")!.inferredConflicts).toEqual([]);
   });
 
   it("leaves Vice Chairs out while their flag is off, and reads nothing for no cwids", async () => {
@@ -262,5 +404,15 @@ describe("POST /api/edit/matcha/facts", () => {
     const body = (await res.json()) as { facts: Record<string, MatchaPersonFacts> };
     expect(Object.keys(body.facts).sort()).toEqual(["aaa1001", "bbb2002"]);
     expect(body.facts.aaa1001.seesPatients).toBe(true);
+    // No purpose: the Donor set, with no Press facts.
+    expect(body.facts.aaa1001.timesQuoted).toBeUndefined();
+  });
+
+  it("loads the Press set for the Press purpose", async () => {
+    const res = await POST(req(dev, { cwids: ["aaa1001"], purpose: "press" }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { facts: Record<string, MatchaPersonFacts> };
+    expect(body.facts.aaa1001.timesQuoted).toBe(2);
+    expect(read.newsMention.groupBy).toHaveBeenCalledOnce();
   });
 });
