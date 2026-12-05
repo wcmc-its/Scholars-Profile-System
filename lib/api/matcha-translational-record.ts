@@ -233,18 +233,51 @@ function pushTo<T>(map: Map<string, T[]>, cwid: string, item: T): void {
   else map.set(cwid, [item]);
 }
 
+/** Cited papers for people whose on-topic sets differ: one query per distinct set. A cwid whose
+ *  query failed is absent from `known` (unknown, not zero). */
+async function loadCitedPapersPerPerson(
+  ids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]>,
+  listPapers: boolean,
+): Promise<{ papers: CitedPapersByCwid; known: Set<string> }> {
+  const groups = new Map<string, { uis: readonly string[]; cwids: string[] }>();
+  for (const cwid of ids) {
+    const uis = [...new Set(uisByCwid.get(cwid) ?? [])].sort();
+    const key = uis.join(",");
+    const g = groups.get(key) ?? { uis, cwids: [] };
+    g.cwids.push(cwid);
+    groups.set(key, g);
+  }
+  const papers: CitedPapersByCwid = new Map();
+  const known = new Set<string>();
+  await Promise.all(
+    [...groups.values()].map(async (g) => {
+      const got = await loadCitedPapers(g.cwids, g.uis, listPapers);
+      if (!got) return;
+      for (const c of g.cwids) {
+        known.add(c);
+        const v = got.get(c);
+        if (v) papers.set(c, v);
+      }
+    }),
+  );
+  return { papers, known };
+}
+
 /** The translational record of each of `cwids` (every one gets a record; an empty record shows
- *  nothing). `descriptorUis`: the search's on-topic MeSH descriptor UIs, empty when unknown.
- *  `listPapers`: also the papers each count counts. */
+ *  nothing). `uisByCwid`: each person's own on-topic MeSH descriptor UIs (the concepts that
+ *  person matched on, never the whole run's: one broad concept would make anyone's unrelated
+ *  papers "on topic"); absent or empty = on topic unknown. `listPapers`: also the papers each
+ *  count counts. */
 export async function loadTranslationalRecords(
   cwids: readonly string[],
-  descriptorUis: readonly string[] = [],
+  uisByCwid: ReadonlyMap<string, readonly string[]> = new Map(),
   listPapers = false,
 ): Promise<Map<string, MatchaTranslationalRecord>> {
   const ids = [...new Set(cwids)];
   const client = db.read;
-  const [papers, technologies, trials, agreements, hidden] = await Promise.all([
-    loadCitedPapers(ids, descriptorUis, listPapers),
+  const [{ papers, known }, technologies, trials, agreements, hidden] = await Promise.all([
+    loadCitedPapersPerPerson(ids, uisByCwid, listPapers),
     client.scholarTechnology.findMany({
       where: { cwid: { in: ids } },
       select: { cwid: true, title: true, url: true, patentStatus: true },
@@ -332,13 +365,13 @@ export async function loadTranslationalRecords(
 
   const out = new Map<string, MatchaTranslationalRecord>();
   for (const cwid of ids) {
-    const mine = papers?.get(cwid);
+    const mine = papers.get(cwid);
     out.set(cwid, {
       // Known and empty (`{}`) when the index answered and the person has none.
-      ...(papers
+      ...(known.has(cwid)
         ? {
             career: mine?.career ?? {},
-            ...(descriptorUis.length > 0 ? { onTopic: mine?.onTopic ?? {} } : {}),
+            ...((uisByCwid.get(cwid)?.length ?? 0) > 0 ? { onTopic: mine?.onTopic ?? {} } : {}),
           }
         : {}),
       technologies: techBy.get(cwid) ?? [],

@@ -67,8 +67,8 @@ export async function loadMatchaPersonFacts(
   cwids: readonly string[],
   opts: {
     set?: MatchaFactSet | null;
-    /** Industry: the search's on-topic MeSH descriptor UIs; absent or empty = unknown. */
-    descriptorUis?: readonly string[];
+    /** Industry: each person's own on-topic MeSH descriptor UIs; absent or empty = unknown. */
+    descriptorUisByCwid?: ReadonlyMap<string, readonly string[]>;
     /** Industry: also list the papers each cited-papers count counts. */
     listPapers?: boolean;
   } = {},
@@ -169,7 +169,7 @@ export async function loadMatchaPersonFacts(
             select: { entityId: true },
           })
         : Promise.resolve([]),
-      industry ? loadTranslationalRecords(ids, opts.descriptorUis, opts.listPapers) : Promise.resolve(null),
+      industry ? loadTranslationalRecords(ids, opts.descriptorUisByCwid, opts.listPapers) : Promise.resolve(null),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];

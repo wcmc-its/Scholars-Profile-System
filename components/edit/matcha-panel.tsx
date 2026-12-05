@@ -1410,18 +1410,25 @@ export function MatchaPanel({
       ? purposeCfg.personFacts
       : null;
   const factsKey = `${runId}:${factSet}`;
-  // Industry: the run's on-topic descriptors, for the translational record's on-topic counts.
+  // Industry: each person's on-topic descriptors, for the translational record's on-topic
+  // counts: only the concepts THAT person matched on, never the run's union (MeSH Biomarkers
+  // alone carries every CD antigen, which made colitis papers "on topic" for liver fibrosis).
   // None (keyword-only concepts, an older stored run) = unknown.
-  const factDescriptorUis = useMemo(
-    () => [
-      ...new Set(
-        candidates.flatMap((c) =>
-          (c.searchEvidence ?? []).flatMap((e) => e.keyPaper.descriptorUis),
-        ),
-      ),
-    ],
-    [candidates],
-  );
+  const factOnTopic = useMemo(() => {
+    const sets: string[][] = [];
+    const seen = new Map<string, number>();
+    const byCwid: Record<string, number[]> = {};
+    for (const c of candidates) {
+      for (const e of c.searchEvidence ?? []) {
+        const uis = e.keyPaper.descriptorUis;
+        if (uis.length === 0) continue;
+        const key = uis.join(",");
+        if (!seen.has(key)) seen.set(key, sets.push(uis) - 1);
+        (byCwid[c.cwid] ??= []).push(seen.get(key)!);
+      }
+    }
+    return { sets, byCwid };
+  }, [candidates]);
   useEffect(() => {
     if (!factSet || candidates.length === 0 || factsRequestedRef.current === factsKey) return;
     factsRequestedRef.current = factsKey;
@@ -1435,7 +1442,7 @@ export function MatchaPanel({
           body: JSON.stringify({
             cwids: candidates.map((c) => c.cwid),
             purpose,
-            ...(factSet === "industry" ? { descriptorUis: factDescriptorUis } : {}),
+            ...(factSet === "industry" ? { onTopic: factOnTopic } : {}),
           }),
         });
         if (!r.ok) return;
@@ -1445,7 +1452,7 @@ export function MatchaPanel({
         /* an add-on: without facts the rows show none, and a facts filter matches no one */
       }
     })();
-  }, [factSet, factsKey, candidates, purpose, factDescriptorUis]);
+  }, [factSet, factsKey, candidates, purpose, factOnTopic]);
   const personFacts = personFactsRun?.key === factsKey ? personFactsRun.facts : null;
 
   // #6d — the retained searches, from the SERVER. This REPLACES the old localStorage history
@@ -3769,7 +3776,7 @@ export function MatchaPanel({
           body: JSON.stringify({
             cwids: [detailFactsCwid],
             purpose,
-            descriptorUis: factDescriptorUis,
+            onTopic: factOnTopic,
             papers: true,
           }),
         });
