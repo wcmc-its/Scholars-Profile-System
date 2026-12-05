@@ -314,7 +314,7 @@ export function CandidateRow({
   );
 }
 
-const RULES: Record<1 | 2 | 3, { title: string; text: string }> = {
+export const COMPETITOR_RULES: Record<1 | 2 | 3, { title: string; text: string }> = {
   1: {
     title: "Same-surname scholar",
     text: "Another WCM scholar with the same surname has at least 3 papers on this ORCID record that this scholar hasn't accepted. The works could be theirs.",
@@ -333,11 +333,14 @@ export function CompetitorCallout({
   card,
   row: r,
   onOpen,
+  openLabel = "Open this iD",
   onShared,
 }: {
   card: OrcidQueueCard;
   row: OrcidQueueRow;
   onOpen: (orcid: string) => void;
+  /** What rule 2's action is called: the compare card compares the iD. */
+  openLabel?: string;
   /** v3 B2: rule 3's Belongs to / Not either; null = read-only or decided. */
   onShared: ((shared: { cwid: string; name: string; belongs: boolean }) => void) | null;
 }) {
@@ -371,9 +374,7 @@ export function CompetitorCallout({
                     ? "Couldn't be fetched this run"
                     : `${fmt(o.shared)} shared`
             }
-            actions={
-              c && !onFile ? [{ label: "Open this iD", onClick: () => onOpen(o.orcid) }] : []
-            }
+            actions={c && !onFile ? [{ label: openLabel, onClick: () => onOpen(o.orcid) }] : []}
           />
         );
       });
@@ -426,13 +427,13 @@ export function CompetitorCallout({
             <span className="text-apollo-amber font-semibold">Competitor</span>
             {rule ? (
               <span>
-                Rule {rule} · {RULES[rule].title}
+                Rule {rule} · {COMPETITOR_RULES[rule].title}
               </span>
             ) : null}
           </span>
           <span className="text-[#3a3532]">
             {rule
-              ? RULES[rule].text
+              ? COMPETITOR_RULES[rule].text
               : "The weekly evidence run flagged a competitor but recorded no detail."}
           </span>
           {rule ? <div className="flex flex-col gap-1.5">{who(rule)}</div> : null}

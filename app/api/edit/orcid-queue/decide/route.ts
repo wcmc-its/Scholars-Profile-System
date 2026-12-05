@@ -45,7 +45,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { normalizeOrcid } from "@/lib/edit/orcid";
-import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
+import { isOrcidLibrarianQueueEnabled, ORCID_DISMISS_OTHERS_MAX } from "@/lib/edit/orcid-queue";
 import {
   confirmPair,
   decideSharedId,
@@ -62,7 +62,7 @@ export const dynamic = "force-dynamic";
 
 const PATH = "/api/edit/orcid-queue/decide";
 /** A scholar's candidate iDs are a handful; more is a malformed body. */
-const MAX_OTHERS = 20;
+const MAX_OTHERS = ORCID_DISMISS_OTHERS_MAX;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isOrcidLibrarianQueueEnabled()) return new NextResponse(null, { status: 404 });

@@ -49,7 +49,7 @@ const ON_FILE_HOW: Record<OrcidOnFile["how"], string> = {
   identity: "From WCM Identity, not confirmed",
 };
 
-function onFileProvenance(f: OrcidOnFile): React.ReactNode {
+export function onFileProvenance(f: OrcidOnFile): React.ReactNode {
   return (
     <>
       {ON_FILE_HOW[f.how]}

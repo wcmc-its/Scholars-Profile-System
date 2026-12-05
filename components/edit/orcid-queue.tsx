@@ -40,8 +40,9 @@
  * to exactly the viewers it is offered to without it.
  *
  * `compare` (flag `ORCID_COMPARE_VIEW`) names match evidence on four labels
- * (Strong, Moderate, Thin, Conflicting) and, for a scholar with one candidate
- * iD and none on file, shows `orcid-queue/compare-card.tsx` in the right panel.
+ * (Strong, Moderate, Thin, Conflicting) and shows `orcid-queue/compare-card.tsx`
+ * in the right panel for every scholar with an iD to decide (`isCompareCard`):
+ * one candidate or several, with or without a different iD on file.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -76,7 +77,7 @@ import { ReadOnlyNote, VIEW_AS_READ_ONLY } from "@/components/edit/queue-help";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   compareSummaries,
-  isOneCandidateCard,
+  isCompareCard,
   ORCID_BULK_MAX,
   ORCID_BULK_RULE_DEFAULT,
   type OrcidQueueCard,
@@ -121,7 +122,7 @@ export function OrcidQueue({
   compare = false,
 }: {
   /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
-   *  card for a scholar with one candidate iD and none on file. */
+   *  card for a scholar with an iD to decide. */
   compare?: boolean;
   /** `ORCID_IDS_TABS` is on: three tabs in place of the Review mode toggle. */
   tabs?: boolean;
@@ -755,8 +756,9 @@ export function OrcidQueue({
               {current.name} left the queue since the page loaded: someone decided their iDs, or the
               weekly evidence run dropped them.
             </p>
-          ) : compare && isOneCandidateCard(card) ? (
-            // One candidate iD and none on file: the side-by-side compare.
+          ) : compare && isCompareCard(card) ? (
+            // An iD to decide: the side-by-side compare. An email auto-confirmed
+            // iD, or nothing left open, keeps the card below.
             <CompareCard
               key={card.cwid}
               card={card}

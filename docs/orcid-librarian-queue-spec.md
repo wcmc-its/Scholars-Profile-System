@@ -439,9 +439,9 @@ The four peer modes of the Review mode toggle are regrouped into three tabs. Lay
 - The review toggle sits on its own line above the filter bar, not inside it.
 - Arrow-key movement between tabs: the toggle the tabs replace had none.
 
-## Four-label evidence scale and the one-candidate compare card (2026-12-05)
+## Four-label evidence scale and the compare card (2026-12-05)
 
-Step 2, first part, of the page redesign. Both pieces sit behind one flag and change display only: no stored band, threshold, filter value, route, write path or migration.
+Step 2 of the page redesign, in two parts: the labels and the one-candidate card, then the same card for several candidates and for a different iD on file. All of it sits behind one flag and changes display only: no stored band, threshold, filter value, route, write path or migration.
 
 - **Flag**: `ORCID_COMPARE_VIEW`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod; `isOrcidCompareViewEnabled()` in `lib/edit/orcid-queue.ts`). The page reads it on the server and hands it to the client as the `compare` prop; client components read it through the `CompareView` context (`components/edit/orcid-queue/shared.tsx`). Off, every label and the scholar card are as before.
 
@@ -468,7 +468,7 @@ A rename over the same five stored bands (`tierLabel(c, true)`, `bandLabel(band,
 
 ### The compare card
 
-`components/edit/orcid-queue/compare-card.tsx`, shown in One at a time for a scholar with exactly one candidate iD, still open, and no iD on file (`isOneCandidateCard`). Every other scholar (several candidates, an iD on file, an email auto-confirmed iD, decided with nothing open) keeps `ScholarDetail` unchanged. A unit administrator gets the same card.
+`components/edit/orcid-queue/compare-card.tsx`, shown in One at a time for every scholar with an iD to decide (`isCompareCard`: at least one candidate, each of them open, with nothing on file or a different iD on file). This section describes the card for one candidate and no iD on file; the next section describes what several candidates or an iD on file add. Two cases keep `ScholarDetail` unchanged: see "Still on the old card". A unit administrator gets the same card.
 
 - **Header**: department, the name as a sans-serif 20px semibold heading, title, CWID, the profile link, and the publication count as a link to the profile. A chip reads "1 candidate · no iD on file".
 - **Decision bar** directly under the name: Confirm (C) and Not this person (X). No candidate table. J / K and Z are the page's and are unchanged. Once decided, the bar is replaced by what was decided and Next scholar.
@@ -476,9 +476,9 @@ A rename over the same five stored bands (`tierLabel(c, true)`, `bandLabel(band,
 - **Scored**: Name, Institutions, Works, iD on byline. An Email row is added only when the record lists the scholar's email as verified, since that is what makes such a match Strong.
 - **Context (not scored)**: Department and title, Degrees, Publishing years. Closed when the candidate is Strong (either stored band) with no competitor, open otherwise. A row is left out when neither side has a value; a missing fact is said in place ("No department in WCM Identity").
 - **Where it came from**: closed. Found by (every source, the byline note, "Found by name search only") and History (when the pair entered the queue, when it was last scored, iDs ruled out earlier).
-- **Works row**: "X% of the record is theirs" is shared works over the record's works; "Y% of their papers are on it" is the shared papers that are confirmed publications of the scholar (`facts.sharedConfirmed`) over the scholar's confirmed publications, so the numerator is always part of the total. It is left out, with the matching sentence under the bar, when the run stored a capped list of the shared papers (more than 100), since they cannot all be checked. When the shared count is wider than the confirmed part, the row says that Accepted includes papers Scholars does not hold as confirmed yet. With no works on the record, or no confirmed publications in Scholars, the row says so.
+- **Works row**: "X% of the record is theirs" is shared works over the record's works; "Y% of their papers are on it" is the shared papers that are confirmed publications of the scholar (`facts.ids[iD].sharedConfirmed`) over the scholar's confirmed publications, so the numerator is always part of the total. It is left out, with the matching sentence under the bar, when the run stored a capped list of the shared papers (more than 100), since they cannot all be checked. When the shared count is wider than the confirmed part, the row says that Accepted includes papers Scholars does not hold as confirmed yet. With no works on the record, or no confirmed publications in Scholars, the row says so.
 - **Publications**: one bar for the record, split by ReCiter status: accepted, suggested but not reviewed (`pending`), rejected, not retrieved but in PubMed, not in PubMed. Each legend chip lists its works; the counts in the compare open the same lists. Rejected works are always listed, first, each with "Re-review in Publication Manager". The list's heading also carries one link to the scholar's Publication Manager page, so a rejected count always has a way to those papers even when none of them is in the stored sample. A count in the compare opens its list and moves focus to it; the count says whether its list is open (`aria-expanded`). Titles and journals render through `components/publication/pub-html`.
-- **What we know** comes from `card.facts` (`OrcidCompareFacts`), loaded by `loadCompareFacts` only for a card the view takes, after the card's scope check, from Scholars' own tables about that scholar: the earliest `appointment.start_date` shown on the profile, `education` (degrees and their institutions, behind the profile's gates: none when the scholar hid the Education section, no years when they hid graduation years, and no entry they suppressed), `profile_appointment` external organizations shown on the profile, the first and last year of the confirmed publications, `orcid_pair_seen.first_queued_at` and the evidence row's `computed_at`. No email, no reciterdb read.
+- **What we know** comes from `card.facts` (`OrcidCompareFacts`), loaded by `loadCompareFacts` only for a card the view takes, after the card's scope check, from Scholars' own tables about that scholar: the earliest `appointment.start_date` shown on the profile, `education` (degrees and their institutions, behind the profile's gates: none when the scholar hid the Education section, no years when they hid graduation years, and no entry they suppressed), `profile_appointment` external organizations shown on the profile, and the first and last year of the confirmed publications. `facts.ids` holds, for each iD on the card, the confirmed part of its shared papers, `orcid_pair_seen.first_queued_at` and the evidence row's `computed_at`: one `publication_author` read over every iD's stored shared papers, and one `orcid_pair_seen` read. No email, no reciterdb read.
 
 ### Limits of the stored data
 
@@ -497,9 +497,58 @@ A rename over the same five stored bands (`tierLabel(c, true)`, `bandLabel(band,
 - **Publishing years of the record**: not stored. Our side is shown.
 - **Scholar's email**: not added to the card. An email appears only when the ORCID record itself lists it, as today.
 - **The "iD on byline" tag on a rejected work**: per-paper byline data is stored for accepted papers only.
-- **None of these (N)**: not on this card and not bound. With one candidate, Not this person does the same job.
+- **None of these (N)**: not shown and not bound while one candidate is open. Not this person does the same job.
+
+### Several candidates, or a different iD on file
+
+The same component and the same rows. What changes:
+
+- **Header chip**: "N candidates · no iD on file" or "N candidates · different iD on file".
+- **Candidate table**, above everything else, whenever there is more than one candidate or an iD on file. Columns: the iD (with a link to the record, "Best match" on the first row when there are several, and "Competitor: ..." naming the rule that fired), the evidence meter and label, the name on the record with whether it agrees, and shared works over the record's works. The table has no scroll box: every column shrinks and wraps.
+  - It lists candidates at Moderate or better. The rest wait behind "Show N weaker: 1 Thin, 4 Conflicting". When no candidate is Moderate or better, all are listed and there is no fold. The candidate being compared is always listed.
+  - The row being compared is highlighted and tagged "Comparing". Every other open row has "Compare" (puts it in the compare; nothing is written) and "Not this person" (rules out that iD alone). There are no radio buttons. The best candidate is compared first.
+  - A row's shared-works count is a button: it compares that row and opens its list of accepted works.
+  - A row decided on the page stays, dimmed, with what was decided in place of its actions.
+- **Decision bar**, directly under the table, sticky under the console header. It names the candidate being compared and acts on it:
+  - **Confirm (C)**, or **Replace with this iD (C)** when a different iD is on file. Same write as before (`replace: true` on a row in state `conflict`).
+  - **Reject the other N candidates**, a box ticked by default, shown while other candidates are open. Ticked, the confirm carries the other open iDs as `dismissOthers`, so the confirm and every rejection are one request and one transaction: all of it is recorded or none of it, and a refusal (for example `other_not_in_queue`) is shown as an error with nothing marked decided. N counts every other open candidate, including those behind "Show N weaker". Unticked, the others stay open.
+  - **Not this person (X)** rules out the compared candidate alone; the compare then falls to the best candidate still open. The box does not apply to it.
+  - **None of these (N)**, shown while more than one candidate is open: the existing write (`noneOfThese`, reason `none_of_these` on every open iD).
+  - One request takes at most 20 other iDs (`ORCID_DISMISS_OTHERS_MAX`, the decide route's limit). With more than 20 others the box is off and says why; the card never splits a decision into several requests.
+- **Undo**: Z takes back a Confirm together with every rejection made with it (one undo request, one transaction), a Not this person, and a None of these. As before, a Replace cannot be undone from the queue, and the rejections made with it go with it; the bar says so whenever the compared candidate would replace an iD on file. Pressing a row's Not this person several times leaves only the last one undoable. Both limits are the old card's.
+- **Compare columns**: "What we know", then **On file** when there is an iD on file, then the compared candidate ("Comparing · candidate i of N"). The compare is always the iD on file against one candidate.
+- **The on-file column** reads `card.onFileRow`: the `orcid_candidate_evidence` row for this scholar and the iD on file now, read by its key (never by the `on_file` flag, which can lag a decision by a week) and built by `evidenceQueueRow` exactly as a candidate's row is, so a unit administrator's card flags a competitor outside their units the same way. Its cells are the candidate's cells over that row. The row exists only where the evidence run scores iDs on file (`ORCID_EVIDENCE_ON_FILE`: on in staging, off in prod) and after a weekly run. Without it the header shows the name ORCID gave when the card loaded and "Not scored yet by the weekly evidence run", and every cell says "Not scored yet". Nothing is inferred for an iD that has no row.
+- **Context** is open whenever more than one iD is in play (several candidates, or an iD on file), and says why. It is closed only for a lone candidate that is Strong with no competitor.
+- **Email row**: shown when either record lists the scholar's email as verified; the other side says it does not.
+- **Where it came from** also says how the iD on file got there (method, who, when), what found it and when it was last scored.
+- **Publications**: one bar per iD in the compare (the compared candidate, then the iD on file), each split by ReCiter status with its own legend chips, its own lists and its own "N of their M confirmed publications are on the record". A chip filters its own iD's works. Each iD's rejected works are always listed first, with the re-review link. The Works row gives both percentages for each iD.
+- **Competitor callout**: shown for the compared candidate. Rule 2's action is "Compare" (it puts the other candidate in the compare). Rule 3's "Belongs to" and "Not either" are unchanged, including the note in place of them for a person outside a unit administrator's units.
+- **Read-only (View as)**: the table and Compare work; there is no decision bar, no Not this person, and C, X and N do nothing.
+- **Wording**: two iDs for one person compete and are competitors. "Conflicting" is an evidence label only.
+
+### Still on the old card
+
+With the flag on, `ScholarDetail` is used for two cases only:
+
+- **An iD confirmed automatically from a verified email** (any row with `autoConfirmed`). The only action there is Undo of the automatic confirm, which is neither Confirm nor Not this person, and the row has no evidence to compare: it is built without an evidence row, so its counts are zeros that would read as facts.
+- **Nothing left to decide** (a card with no candidates, listed under the Decision filter for its past decisions). There is no candidate to put in the compare.
+
+With the flag off, every scholar gets `ScholarDetail`, and the card route loads neither `facts` nor `onFileRow`.
+
+### Mockup cells left out of the multi-candidate card
+
+- **Verdict banner, ORCID iD row, percentage tiles, Coauthors, Country, Record last changed**: trimmed by decision.
+- **"Stronger match" tag on the candidate column, and "candidate is stronger" in the scholar list**: a verdict; also the list's summaries hold no evidence for the iD on file.
+- **"Keep the iD on file" as the X label**: X rules out one candidate. With several open it does not settle the scholar, so the button keeps "Not this person". None of these is the action that keeps the iD on file and closes the scholar.
+- **"Replace with <iD>"**: the button keeps the existing "Replace with this iD"; the iD is named beside it.
+- **"Initial only" in a name verdict, "None public" for institutions, "Not on the record" for title and degrees**: the run stores matched affiliations and a Cornell title only, so absence on the record cannot be told from not stored. The cells use the existing words ("No matching institution on the record", "Not stored from the ORCID record").
+- **Field / keywords, Publishing years of a record, Degrees on a record**: not stored for any iD (see above).
+- **"N of the other M came out after it last changed"**: not computed anywhere.
+- **Click a row, or arrow keys, to change the compared candidate**: the Compare button does it. The Identity button and its key belong to the identity drawer, a later part.
+- **"retired: duplicate records of this scholar"** (the old bar's choice for the other iDs, `retireOthers`): not on the mockup's bar and not on this card. With the flag on, the other iDs can only be rejected as "Another iD confirmed". Open question for the owner.
+- **A competitor callout for the iD on file**: the callout is shown for the compared candidate only. The on-file meter still shows a competitor's cap.
 
 ### Left out (deliberate)
 
-- The candidate table and the multi-candidate compare, the iD-on-file column, the look-up box and the new filter row.
+- The look-up box, the identity drawer, the new filter row and "Move to another scholar".
 - Any change to On file, Not in Scholars or Bulk review beyond the labels.

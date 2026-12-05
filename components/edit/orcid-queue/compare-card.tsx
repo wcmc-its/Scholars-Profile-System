@@ -2,26 +2,38 @@
 
 /**
  * The ORCID queue's compare card (`ORCID_COMPARE_VIEW`): the scholar panel for
- * the common case, a scholar with exactly one open candidate iD and no iD on
- * file (`isOneCandidateCard`). Every other scholar keeps `ScholarDetail`.
+ * every scholar with an iD to decide (`isCompareCard`): one candidate or
+ * several, with or without a different iD on file. A scholar whose iD was
+ * confirmed automatically from a verified email, or with nothing left open,
+ * keeps `ScholarDetail`.
  *
- * The decision bar sits under the scholar's name. Below it, what Scholars holds
- * about the person ("What we know") beside the candidate, as rows: Scored (the
- * facts the evidence rating reads), then Context (not scored; closed when the
- * match is Strong with no competitor), then Where it came from (closed). A row
- * is left out when neither side has a value; a missing fact is said in place.
- * Then the record's works on one bar, split by what ReCiter says about each;
+ * One candidate and nothing on file: the decision bar sits under the scholar's
+ * name. Otherwise a candidate table comes first (iD, evidence, name on the
+ * record, shared works; Moderate or better, the rest behind "Show N weaker"),
+ * one row tagged Comparing and every other with Compare and Not this person,
+ * and the decision bar sits under the table and acts on the compared candidate.
+ *
+ * Below, what Scholars holds about the person ("What we know"), then the iD on
+ * file when there is one, then the compared candidate, as rows: Scored (the
+ * facts the evidence rating reads), then Context (not scored; closed only when
+ * a lone candidate is Strong with no competitor), then Where it came from
+ * (closed). A row is left out when no column has a value; a missing fact is
+ * said in place. The on-file column reads the iD's own stored evidence
+ * (`card.onFileRow`) and says so when the weekly run has not scored it.
+ * Then one works bar per iD shown, split by what ReCiter says about each work;
  * the legend chips list the works, and rejected ones are always listed first.
  *
- * Nothing here is new data for the viewer: the candidate's facts are the ones
- * `ScholarDetail` shows, and `card.facts` is the scholar's own profile data.
- * C and X decide, as on `ScholarDetail`; J / K and Z are the page's.
+ * Nothing here is new data for the viewer: the facts are the ones
+ * `ScholarDetail` and the On file tab show, and `card.facts` is the scholar's
+ * own profile data. Every write is the one `ScholarDetail` makes. C and X
+ * decide the compared candidate, N is None of these; J / K and Z are the page's.
  */
 import { Check, ChevronRight, Minus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  COMPETITOR_RULES,
   CompetitorCallout,
   foundBy,
   groupInstitutions,
@@ -31,7 +43,7 @@ import {
   titleLine,
 } from "@/components/edit/orcid-queue/candidate-row";
 import { bylineContestText, pmActionOf, PubItem } from "@/components/edit/orcid-queue/publications";
-import { RuledOut } from "@/components/edit/orcid-queue/scholar-detail";
+import { onFileProvenance, RuledOut } from "@/components/edit/orcid-queue/scholar-detail";
 import {
   CHIP,
   dateTime,
@@ -43,6 +55,7 @@ import {
   Kbd,
   LINK,
   MONO,
+  openRows,
   type Outcome,
   pairKey,
   plural,
@@ -53,10 +66,14 @@ import { Button } from "@/components/ui/button";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
   bylineBandPapers,
+  competitorRules,
   isOrcidCandidateSource,
+  ORCID_DISMISS_OTHERS_MAX,
   ORCID_SOURCE_LABEL,
   pmCurateHref,
+  tierLabel,
   workHref,
+  type OrcidCompareIdFacts,
   type OrcidQueueCard,
   type OrcidQueueRow,
   type OrcidQueueWork,
@@ -66,6 +83,12 @@ import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
 
 const COLS = "grid grid-cols-[124px_minmax(0,1fr)_minmax(0,1fr)]";
+/** With the iD on file between What we know and the candidate. */
+const COLS_HELD = "grid grid-cols-[108px_repeat(3,minmax(0,1fr))]";
+/** The candidate table: iD, evidence, name on the record, shared works, the
+ *  row's actions. Every column shrinks and wraps, so no row needs a scrollbar. */
+const CANDS =
+  "grid grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)_minmax(0,1.25fr)_minmax(0,0.8fr)_minmax(0,1.1fr)] items-start gap-x-3 px-3.5";
 /** The same unit once a leading "Department of" (or Division, Section) is dropped. */
 const unit = (v: string | null | undefined) =>
   (v ?? "")
@@ -78,6 +101,13 @@ const CELL = "border-apollo-border min-w-0 border-l px-3.5 py-[9px]";
 const SUB = "text-muted-foreground text-[12.5px]";
 /** A fact the weekly evidence run does not keep: never "the record has none". */
 const NOT_STORED = "Not stored from the ORCID record";
+/** The iD on file has no evidence row: the weekly run has not scored it. */
+const NOT_SCORED = <span className="text-muted-foreground">Not scored yet</span>;
+
+/** Whose works a list or a count belongs to: the compared candidate's, or the
+ *  iD on file's. */
+type Which = "candidate" | "onfile";
+const sfx = (w: Which) => (w === "onfile" ? "-onfile" : "");
 
 /** The lists under the bar. `byline` has no segment: its papers are in the
  *  other lists too. */
@@ -203,22 +233,34 @@ function Fact({
 function Row({
   label,
   ours,
+  held,
   theirs,
   testId,
 }: {
   label: string;
   ours: React.ReactNode;
+  /** The iD on file's cell; undefined = no iD on file, so no column. */
+  held?: React.ReactNode;
   theirs: React.ReactNode;
   testId: string;
 }) {
   return (
-    <div role="row" className={cn(COLS, "border-apollo-border border-t")} data-testid={testId}>
+    <div
+      role="row"
+      className={cn(held === undefined ? COLS : COLS_HELD, "border-apollo-border border-t")}
+      data-testid={testId}
+    >
       <span role="rowheader" className="text-muted-foreground px-3.5 py-[9px]">
         {label}
       </span>
       <span role="cell" className={cn(CELL, "bg-apollo-surface-2/50")}>
         {ours}
       </span>
+      {held === undefined ? null : (
+        <span role="cell" className={CELL}>
+          {held}
+        </span>
+      )}
       <span role="cell" className={CELL}>
         {theirs}
       </span>
@@ -291,21 +333,44 @@ export function CompareCard({
   ) => Promise<boolean>;
   onNext: () => void;
 }) {
-  const r = card.candidates[0]!;
-  const d = r.detail;
+  const rows = card.candidates;
+  const held = card.onFile;
+  /** One candidate and nothing on file: no candidate table. As loaded, so a
+   *  decision on the page never changes the layout. */
+  const single = rows.length === 1 && !held;
+  /** The iD on file as the weekly run scored it; absent = not scored. */
+  const heldRow = held && card.onFileRow?.orcid === held.orcid ? card.onFileRow : undefined;
   const facts = card.facts;
-  const outcome = outcomes[pairKey(r.cwid, r.orcid)];
-  const strong = (r.band === "strong" || r.band === "email_verified") && !r.competitor;
-  const [contextOpen, setContextOpen] = useState(!strong);
+  const outcomeOf = (x: OrcidQueueRow) => outcomes[pairKey(x.cwid, x.orcid)];
+  const open = openRows(card, outcomes);
+  const confirmedRow = rows.find((x) => outcomeOf(x) === "confirmed");
+  const decided = !!confirmedRow || open.length === 0;
+  const [comparedId, setComparedId] = useState(rows[0]!.orcid);
+  /** The candidate in the compare, and the one C and X act on: the row chosen
+   *  while it is open, else the best open one. */
+  const r =
+    open.find((o) => o.orcid === comparedId) ??
+    confirmedRow ??
+    open[0] ??
+    rows.find((x) => x.orcid === comparedId) ??
+    rows[0]!;
+  const d = r.detail;
+  const best = rows[0]!;
+  const strong = (best.band === "strong" || best.band === "email_verified") && !best.competitor;
+  /** More than one iD is in play for the scholar. */
+  const contested = rows.length > 1 || !!held;
+  const [contextOpen, setContextOpen] = useState(contested || !strong);
   const [originOpen, setOriginOpen] = useState(false);
-  /** The list a legend chip (or a count in the compare) opened. */
-  const [listed, setListed] = useState<ListKey | null>(null);
+  const [showWeak, setShowWeak] = useState(false);
+  const [alsoReject, setAlsoReject] = useState(true);
+  /** The list a legend chip (or a count in the compare) opened, and whose. */
+  const [listed, setListed] = useState<{ k: ListKey; w: Which } | null>(null);
   /** A count in the compare opens its list and goes to it: the list is far
    *  below, so focus (and the scroll) moves there once it is on the page. */
   const [jump, setJump] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const list = (k: ListKey) => {
-    setListed(k);
+  const list = (k: ListKey, w: Which = "candidate") => {
+    setListed({ k, w });
     setJump((n) => n + 1);
   };
   useEffect(() => {
@@ -313,21 +378,37 @@ export function CompareCard({
     listRef.current?.focus({ preventScroll: true });
     listRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [jump]);
+  const isListed = (k: ListKey, w: Which) => listed?.k === k && listed.w === w;
   /** Rejected works are always listed; any other list is open when chosen. */
-  const opens = (k: ListKey) => {
-    const open = listed === k || k === "rejected";
-    return { "aria-expanded": open, "aria-controls": open ? listId(k) : undefined };
+  const opens = (k: ListKey, w: Which = "candidate") => {
+    const isOpen = isListed(k, w) || k === "rejected";
+    return { "aria-expanded": isOpen, "aria-controls": isOpen ? listId(k, w) : undefined };
+  };
+  /** Another candidate into the compare; its lists start closed. */
+  const compareRow = (orcid: string) => {
+    setComparedId(orcid);
+    setListed((l) => (l?.w === "candidate" ? null : l));
   };
 
-  // C / X decide the one candidate: the same calls as the buttons.
-  const live = canDecide && !busy && !outcome;
-  const keys = useRef<{ c: () => void; x: () => void } | null>(null);
-  keys.current = live
-    ? { c: () => void onDecide(r, "confirm"), x: () => void onDecide(r, "dismiss") }
-    : null;
+  // C / X decide the compared candidate, N rules out every open one: the same
+  // calls as the buttons.
+  const live = canDecide && !busy && !decided;
+  const others = open.filter((o) => o.orcid !== r.orcid);
+  /** One decision takes at most this many other iDs; it is never split. */
+  const tooMany = others.length > ORCID_DISMISS_OTHERS_MAX;
+  const confirm = () =>
+    void onDecide(r, "confirm", { others: alsoReject && !tooMany ? others : [] });
+  const dismiss = () => void onDecide(r, "dismiss");
+  const none =
+    open.length > 1
+      ? () => void onDecide(open[0]!, "dismiss", { others: open.slice(1), noneOfThese: true })
+      : null;
+  const keys = useRef<{ c: () => void; x: () => void; n: (() => void) | null } | null>(null);
+  keys.current = live ? { c: confirm, x: dismiss, n: none } : null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const act = e.key === "c" || e.key === "x" ? keys.current?.[e.key] : undefined;
+      const act =
+        e.key === "c" || e.key === "x" || e.key === "n" ? keys.current?.[e.key] : undefined;
       if (isTypingTarget(e) || !act) return;
       e.preventDefault();
       act();
@@ -336,29 +417,246 @@ export function CompareCard({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // The compare's column names pin under the decision bar, whose height varies
+  // with the buttons it holds and how they wrap.
+  const showBar = canDecide && !decided;
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(52);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setBarHeight(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [showBar]);
+
   const pm = pmCurateHref(pmBaseUrl, card.cwid);
   const profile = card.slug ? profilePath(card.slug) : null;
-  const name = orcidDisplayName(r);
-  const verdict = nameVerdict(r);
   const home = ithaca ? "Cornell University, Ithaca" : "Weill Cornell Medicine";
-  const institutions = groupInstitutions(d?.institutions ?? []);
-  const { groups, split } = workGroups(r);
-  const inBar = groups.reduce((n, g) => n + g.n, 0);
-  const byline = d?.byline;
-  const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
-  const contested = byline ? bylineContestText(byline) : "";
-  const rpmRejected = d?.rpmRejected ?? 0;
+  const name = orcidDisplayName(r);
+  const heldName = (heldRow ? orcidDisplayName(heldRow).main : null) ?? held?.name ?? null;
+  const sources = r.sources.filter(isOrcidCandidateSource);
+  const titlesOf = (x: OrcidQueueRow) =>
+    x.detail?.titles?.orcid.title || x.detail?.titles?.orcid.department ? x.detail.titles : null;
+  const schoolingOf = (x: OrcidQueueRow) =>
+    (x.detail?.institutions ?? []).filter((p) => p.orcid.kind === "education");
   // Over the scholar's confirmed publications goes the confirmed part of the
   // shared papers, never the run's wider `shared`. Unknown: no ratio.
-  const confirmed = facts?.sharedConfirmed ?? null;
-  const ofTheirs = confirmed !== null && card.reciterTotal > 0 ? confirmed : null;
-  const titles = d?.titles?.orcid.title || d?.titles?.orcid.department ? d.titles : null;
-  const schooling = (d?.institutions ?? []).filter((p) => p.orcid.kind === "education");
-  const sources = r.sources.filter(isOrcidCandidateSource);
+  const sharesOf = (x: OrcidQueueRow) => {
+    const confirmed = facts?.ids[x.orcid]?.sharedConfirmed ?? null;
+    return { confirmed, ofTheirs: confirmed !== null && card.reciterTotal > 0 ? confirmed : null };
+  };
+  /** The on-file column's cell: the same cell as the candidate's, from the on-file
+   *  iD's own evidence. No column without an iD on file; said in place when the
+   *  iD has not been scored. */
+  const heldCell = (cell: (x: OrcidQueueRow) => React.ReactNode) =>
+    held ? (heldRow ? cell(heldRow) : NOT_SCORED) : undefined;
 
-  // A row is left out when neither side has a value.
+  const nameCell = (x: OrcidQueueRow) => {
+    const n = orcidDisplayName(x);
+    const verdict = nameVerdict(x);
+    return (
+      <Fact
+        ok={x.nameAgrees}
+        sub={
+          <>
+            <span className={x.nameAgrees ? undefined : "text-apollo-amber"}>
+              {x.nameAgrees
+                ? `${verdict.charAt(0).toUpperCase()}${verdict.slice(1)}`
+                : `Differs: ${verdict}`}
+            </span>
+            {n.aka.length > 0 ? ` · Also known as ${n.aka.join("; ")}` : ""}
+          </>
+        }
+      >
+        <span className="text-foreground">{n.main ?? "Name not public"}</span>
+      </Fact>
+    );
+  };
+  const institutionsCell = (x: OrcidQueueRow) => {
+    const institutions = groupInstitutions(x.detail?.institutions ?? []);
+    return institutions.length > 0 || x.detail?.institutionEmail ? (
+      <span className="flex flex-col gap-1">
+        {institutions.map((g, i) => (
+          <Fact key={i} ok sub={`Matches ${g.ours.join(", ")}`}>
+            {g.orcid}
+            {g.years ? `,${g.years}` : ""}
+          </Fact>
+        ))}
+        {x.detail?.institutionEmail ? (
+          <Fact ok>A Cornell email on the record: {x.detail.institutionEmail}</Fact>
+        ) : null}
+      </span>
+    ) : x.instMatch || x.historyMatch ? (
+      <Fact ok>A matching institution on the record</Fact>
+    ) : (
+      <Fact ok={false}>No matching institution on the record</Fact>
+    );
+  };
+  const worksCell = (x: OrcidQueueRow, w: Which) => {
+    const { groups } = workGroups(x);
+    const { confirmed, ofTheirs } = sharesOf(x);
+    return x.worksTotal === 0 ? (
+      <span className="text-muted-foreground" data-testid={`orcid-queue-no-works${sfx(w)}`}>
+        No works on the ORCID record
+      </span>
+    ) : (
+      <span className="flex flex-col gap-[5px] tabular-nums">
+        <SplitBar groups={groups} className="h-2" />
+        <span>
+          <button
+            type="button"
+            onClick={() => list("accepted", w)}
+            {...opens("accepted", w)}
+            className={cn(LINK, "font-semibold")}
+            data-testid={`orcid-compare-shared${sfx(w)}`}
+          >
+            {fmt(x.shared)}
+          </button>{" "}
+          of {fmt(x.worksTotal)} accepted in ReCiter
+        </span>
+        {groups.some((g) => g.k !== "accepted" && g.n > 0) ? (
+          <span className="flex flex-wrap gap-x-1.5 text-[12.5px] text-[#3a3532]">
+            {groups
+              .filter((g) => g.k !== "accepted" && g.n > 0)
+              .map((g, i) => (
+                <span key={g.k}>
+                  {i > 0 ? "· " : ""}
+                  <button
+                    type="button"
+                    onClick={() => list(g.k, w)}
+                    className={LINK}
+                    {...opens(g.k, w)}
+                  >
+                    {fmt(g.n)} {g.label.charAt(0).toLowerCase()}
+                    {g.label.slice(1)}
+                  </button>
+                </span>
+              ))}
+          </span>
+        ) : null}
+        <span className={SUB} data-testid={`orcid-compare-shares${sfx(w)}`}>
+          {pct(x.shared, x.worksTotal)}% of the record is theirs
+          {ofTheirs !== null
+            ? ` · ${pct(ofTheirs, card.reciterTotal)}% of their papers are on it`
+            : ""}
+        </span>
+        {confirmed !== null && confirmed < x.shared ? (
+          <span className={SUB} data-testid={`orcid-compare-shared-wider${sfx(w)}`}>
+            Accepted here includes papers Scholars does not hold as confirmed yet.
+          </span>
+        ) : null}
+      </span>
+    );
+  };
+  const bylineCell = (x: OrcidQueueRow, w: Which) => {
+    const byline = x.detail?.byline;
+    const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
+    const contest = byline ? bylineContestText(byline) : "";
+    const rpmRejected = x.detail?.rpmRejected ?? 0;
+    return (
+      <span className="flex flex-col gap-1">
+        {!byline ? (
+          <span className="text-muted-foreground">Not checked on the last run</span>
+        ) : onByline === 0 ? (
+          <Fact ok={false}>No accepted paper prints this iD</Fact>
+        ) : (
+          <Fact
+            ok={bylineBandPapers(byline) > 0}
+            sub={
+              <>
+                {contest ? (
+                  <span
+                    className="text-apollo-amber"
+                    data-testid={`orcid-queue-byline-caveats${sfx(w)}`}
+                  >
+                    {contest} The byline papers don&rsquo;t raise the match strength.
+                  </span>
+                ) : null}
+                {(byline.uncounted ?? 0) > 0
+                  ? ` ${fmt(byline.uncounted!)} only in Crossref, not counted.`
+                  : ""}
+              </>
+            }
+          >
+            <button
+              type="button"
+              onClick={() => list("byline", w)}
+              {...opens("byline", w)}
+              className={LINK}
+              data-testid={`orcid-compare-byline${sfx(w)}`}
+            >
+              {fmt(onByline)} accepted {onByline === 1 ? "paper" : "papers"}
+            </button>
+          </Fact>
+        )}
+        {rpmRejected > 0 ? (
+          <span
+            className="text-apollo-amber text-[12.5px]"
+            data-testid={`orcid-queue-rpm-rejected${sfx(w)}`}
+          >
+            ReCiter rejected{" "}
+            {pm ? (
+              <a href={pm} target="_blank" rel="noreferrer" className="font-semibold underline">
+                {fmt(rpmRejected)}
+              </a>
+            ) : (
+              fmt(rpmRejected)
+            )}{" "}
+            {rpmRejected === 1 ? "paper that carries" : "papers that carry"} this iD for this person
+          </span>
+        ) : null}
+      </span>
+    );
+  };
+  const emailCell = (x: OrcidQueueRow) =>
+    x.emailVerified ? (
+      <Fact ok>Listed on the record, verified by ORCID</Fact>
+    ) : (
+      <Fact ok={false}>Not listed on the record as verified</Fact>
+    );
+  const titleCell = (x: OrcidQueueRow) => {
+    const titles = titlesOf(x);
+    return titles ? (
+      <Fact
+        ok={titles.result !== null && x.nameAgrees ? true : null}
+        sub={
+          <>
+            {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
+            {titles.result === null
+              ? sameUnit(titles.orcid.department, card.department)
+                ? "Same department. Not counted: the title does not match"
+                : "Title and department do not match ours"
+              : TITLE_VERDICT[titles.result]}
+            {titles.result !== null && !x.nameAgrees ? ". Not counted: the names differ" : ""}
+          </>
+        }
+      >
+        {titleLine(titles.orcid)}
+      </Fact>
+    ) : (
+      <span className="text-muted-foreground">{NOT_STORED}</span>
+    );
+  };
+  const degreesCell = (x: OrcidQueueRow) => {
+    const schooling = schoolingOf(x);
+    return schooling.length > 0 ? (
+      <Fact ok={null} sub="Education on the record that matches ours. The degree is not stored.">
+        {groupInstitutions(schooling)
+          .map((g) => `${g.orcid}${g.years}`)
+          .join("; ")}
+      </Fact>
+    ) : (
+      <span className="text-muted-foreground">{NOT_STORED}</span>
+    );
+  };
+  const notStored = <span className="text-muted-foreground">{NOT_STORED}</span>;
+  const shown = heldRow ? [r, heldRow] : [r];
+  const email = shown.find((x) => x.emailVerified);
+
+  // A row is left out when no column has a value.
   const context = [
-    ...(card.title || card.department || titles
+    ...(card.title || card.department || shown.some(titlesOf)
       ? [
           <Row
             key="title"
@@ -374,34 +672,12 @@ export function CompareCard({
                 </span>
               </span>
             }
-            theirs={
-              titles ? (
-                <Fact
-                  ok={titles.result !== null && r.nameAgrees ? true : null}
-                  sub={
-                    <>
-                      {titles.orcid.organization ? `${titles.orcid.organization}. ` : ""}
-                      {titles.result === null
-                        ? sameUnit(titles.orcid.department, card.department)
-                          ? "Same department. Not counted: the title does not match"
-                          : "Title and department do not match ours"
-                        : TITLE_VERDICT[titles.result]}
-                      {titles.result !== null && !r.nameAgrees
-                        ? ". Not counted: the names differ"
-                        : ""}
-                    </>
-                  }
-                >
-                  {titleLine(titles.orcid)}
-                </Fact>
-              ) : (
-                <span className="text-muted-foreground">{NOT_STORED}</span>
-              )
-            }
+            held={heldCell(titleCell)}
+            theirs={titleCell(r)}
           />,
         ]
       : []),
-    ...((facts?.degrees.length ?? 0) > 0 || schooling.length > 0
+    ...((facts?.degrees.length ?? 0) > 0 || shown.some((x) => schoolingOf(x).length > 0)
       ? [
           <Row
             key="degrees"
@@ -422,20 +698,8 @@ export function CompareCard({
                 <span className="text-muted-foreground">No degrees on file</span>
               )
             }
-            theirs={
-              schooling.length > 0 ? (
-                <Fact
-                  ok={null}
-                  sub="Education on the record that matches ours. The degree is not stored."
-                >
-                  {groupInstitutions(schooling)
-                    .map((g) => `${g.orcid}${g.years}`)
-                    .join("; ")}
-                </Fact>
-              ) : (
-                <span className="text-muted-foreground">{NOT_STORED}</span>
-              )
-            }
+            held={heldCell(degreesCell)}
+            theirs={degreesCell(r)}
           />,
         ]
       : []),
@@ -450,11 +714,118 @@ export function CompareCard({
                 ? facts.pubYears[0]
                 : `${facts.pubYears[0]}–${facts.pubYears[1]}`
             }
-            theirs={<span className="text-muted-foreground">{NOT_STORED}</span>}
+            held={heldCell(() => notStored)}
+            theirs={notStored}
           />,
         ]
       : []),
   ];
+
+  // The candidate table lists Moderate or better; the rest wait behind "Show N
+  // weaker". With nothing at Moderate or better, every candidate is listed.
+  const foldable = rows.some((x) => x.band !== "weak") && rows.some((x) => x.band === "weak");
+  const folded = rows.filter(
+    (x) => foldable && !showWeak && x.band === "weak" && x.orcid !== r.orcid,
+  );
+  const foldedKinds = ["Thin", "Conflicting"]
+    .map((label) => [label, folded.filter((x) => tierLabel(x, true) === label).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([label, n]) => `${fmt(n)} ${label}`)
+    .join(", ");
+  const rejected = rows.filter((x) => outcomeOf(x) === "dismissed").length;
+
+  /** One iD's works: the bar, its legend chips, and the lists they open. */
+  const pubs = (x: OrcidQueueRow, w: Which) => {
+    const { groups, split } = workGroups(x);
+    const inBar = groups.reduce((n, g) => n + g.n, 0);
+    const byline = x.detail?.byline;
+    const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
+    const { ofTheirs } = sharesOf(x);
+    const workList = (g: WorkGroup) => (
+      <WorkList
+        key={g.k}
+        id={listId(g.k, w)}
+        onFile={w === "onfile"}
+        group={g}
+        cwid={card.cwid}
+        pmBaseUrl={pmBaseUrl}
+        byline={byline}
+        focusRef={isListed(g.k, w) ? listRef : undefined}
+      />
+    );
+    return (
+      <div className="flex min-w-0 flex-col gap-2.5" data-testid={`orcid-compare-works-${w}`}>
+        {single ? null : (
+          <span className="font-medium">
+            {w === "onfile" ? "On file" : "Compared candidate"} ·{" "}
+            <span className={cn(MONO, "font-normal")}>{x.orcid}</span>
+          </span>
+        )}
+        {x.worksTotal === 0 ? (
+          <span className="text-muted-foreground">No works on the ORCID record.</span>
+        ) : (
+          <>
+            <span className="text-[#3a3532]">
+              The record&rsquo;s <b className="font-semibold">{fmt(x.worksTotal)}</b> works, by what
+              ReCiter says about each
+            </span>
+            <SplitBar groups={groups} className="h-3" />
+            <div className="flex flex-wrap gap-1.5">
+              {groups.map((g) => (
+                <button
+                  key={g.k}
+                  type="button"
+                  aria-pressed={isListed(g.k, w)}
+                  onClick={() => setListed(isListed(g.k, w) ? null : { k: g.k, w })}
+                  className={cn(
+                    "bg-apollo-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px]",
+                    isListed(g.k, w)
+                      ? "border-[#2a2421] font-medium"
+                      : "border-apollo-border-strong",
+                  )}
+                  data-testid={`orcid-compare-chip-${g.k}${sfx(w)}`}
+                >
+                  <span className={cn("size-[9px] rounded-[2px]", g.swatch)} aria-hidden />
+                  {g.label}
+                  <span className="text-muted-foreground tabular-nums">{fmt(g.n)}</span>
+                </button>
+              ))}
+            </div>
+            {!split ? (
+              <span className={SUB} data-testid={`orcid-compare-no-split${sfx(w)}`}>
+                ReCiter&rsquo;s status for the works that are not accepted was not read on the last
+                run, so they are not split.
+              </span>
+            ) : null}
+            {inBar < x.worksTotal ? (
+              <span className={SUB}>
+                {plural(x.worksTotal - inBar, "more work")} on the record{" "}
+                {x.worksTotal - inBar === 1 ? "repeats" : "repeat"} a paper already counted.
+              </span>
+            ) : null}
+          </>
+        )}
+        <span className={SUB} data-testid={`orcid-compare-pubs-note${sfx(w)}`}>
+          {ofTheirs !== null
+            ? `${fmt(ofTheirs)} of their ${fmt(card.reciterTotal)} confirmed publications are on the record. `
+            : ""}
+          {x.worksTotal > 0 ? "Click a count to list those works." : ""}
+        </span>
+        {/* Rejected works are always listed, first. */}
+        {groups.filter((g) => g.k === "rejected" && g.n > 0).map(workList)}
+        {isListed("byline", w) && byline
+          ? workList({
+              k: "byline",
+              label: "iD on byline",
+              n: onByline,
+              swatch: "",
+              works: byline.papers,
+            })
+          : null}
+        {groups.filter((g) => isListed(g.k, w) && g.k !== "rejected").map(workList)}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -494,23 +865,213 @@ export function CompareCard({
           className={cn(CHIP, "border-apollo-border bg-apollo-surface-2 border text-[#3a3532]")}
           data-testid="orcid-compare-case"
         >
-          1 candidate · no iD on file
+          {plural(rows.length, "candidate")} · {held ? "different iD on file" : "no iD on file"}
         </span>
       </div>
 
-      {outcome ? (
+      {single ? null : (
+        <div
+          role="table"
+          aria-label="Candidate iDs"
+          className="border-apollo-border-strong overflow-clip rounded-[10px] border"
+          data-testid="orcid-compare-candidates"
+        >
+          <div role="row" className={cn(CANDS, EYEBROW, "bg-apollo-surface-2 py-2 text-[11px]")}>
+            <span role="columnheader">Candidate iD</span>
+            <span role="columnheader">Evidence</span>
+            <span role="columnheader">Name on ORCID</span>
+            <span role="columnheader">Shared works</span>
+            <span role="columnheader">
+              <span className="sr-only">Compare or reject</span>
+            </span>
+          </div>
+          {rows.map((x, i) => {
+            if (folded.includes(x)) return null;
+            const o = outcomeOf(x);
+            const comparing = x.orcid === r.orcid;
+            const n = orcidDisplayName(x);
+            const rules = competitorRules(x);
+            return (
+              <div
+                key={x.orcid}
+                role="row"
+                aria-current={comparing ? "true" : undefined}
+                className={cn(
+                  CANDS,
+                  "border-apollo-border border-t py-2.5",
+                  comparing && "bg-apollo-slate-tint shadow-[inset_3px_0_0_var(--apollo-slate)]",
+                  o && "opacity-60",
+                )}
+                data-testid={`orcid-compare-candidate-${x.orcid}`}
+              >
+                <span role="cell" className="flex min-w-0 flex-col gap-0.5">
+                  <span>
+                    <span className={cn(MONO, o === "dismissed" && "line-through")}>{x.orcid}</span>{" "}
+                    <a
+                      href={`${ORCID_URL_PREFIX}${x.orcid}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`Open the ORCID record for ${x.orcid}`}
+                      className={LINK}
+                    >
+                      ↗
+                    </a>
+                  </span>
+                  {i === 0 && rows.length > 1 ? <span className={SUB}>Best match</span> : null}
+                  {x.competitor ? (
+                    <span className="text-apollo-amber text-[12.5px]">
+                      Competitor
+                      {rules.length > 0
+                        ? `: ${rules
+                            .map((rule) => COMPETITOR_RULES[rule].title)
+                            .map((t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`)
+                            .join("; ")}`
+                        : ""}
+                    </span>
+                  ) : null}
+                </span>
+                <span role="cell" className="flex min-w-0 flex-wrap items-center gap-2">
+                  <EvidenceMeter band={x.band} competitor={x.competitor} />
+                  <TierChip of={x} />
+                </span>
+                <span role="cell" className="flex min-w-0 flex-col gap-px">
+                  <span className={n.main ? undefined : "text-muted-foreground"}>
+                    {n.main ?? "Name not public"}
+                  </span>
+                  <span className={x.nameAgrees ? SUB : "text-apollo-amber text-[12.5px]"}>
+                    {x.nameAgrees ? "Agrees" : "Differs"}: {nameVerdict(x)}
+                  </span>
+                </span>
+                <span role="cell" className="flex min-w-0 flex-col gap-1 tabular-nums">
+                  {x.worksTotal === 0 ? (
+                    <span className="text-muted-foreground">No works on the record</span>
+                  ) : (
+                    <>
+                      <span>
+                        {x.shared > 0 && !o ? (
+                          // The count opens the works it counts, in the compare.
+                          <button
+                            type="button"
+                            onClick={() => {
+                              compareRow(x.orcid);
+                              list("accepted");
+                            }}
+                            aria-label={`${fmt(x.shared)} shared: compare ${x.orcid} and list them`}
+                            className={cn(LINK, "font-semibold")}
+                          >
+                            {fmt(x.shared)}
+                          </button>
+                        ) : (
+                          <span className="font-semibold">{fmt(x.shared)}</span>
+                        )}{" "}
+                        of {fmt(x.worksTotal)}
+                      </span>
+                      <span
+                        className="bg-apollo-rail-border block h-1.5 overflow-hidden rounded-[2px]"
+                        aria-hidden
+                      >
+                        <span
+                          className="bg-apollo-slate block h-full"
+                          style={{ width: `${pct(x.shared, x.worksTotal)}%` }}
+                        />
+                      </span>
+                    </>
+                  )}
+                </span>
+                <span
+                  role="cell"
+                  className="flex min-w-0 flex-wrap items-center justify-end gap-1.5"
+                >
+                  {o ? (
+                    <span className="text-muted-foreground">
+                      {o === "confirmed"
+                        ? x.state === "conflict"
+                          ? "Replaced the iD on file"
+                          : "Confirmed"
+                        : "Not this person"}
+                    </span>
+                  ) : comparing ? (
+                    <span
+                      className={cn(CHIP, "border-apollo-slate bg-apollo-slate border text-white")}
+                      data-testid="orcid-compare-comparing"
+                    >
+                      Comparing
+                    </span>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => compareRow(x.orcid)}
+                        className="text-[13px] font-normal"
+                        data-testid={`orcid-compare-switch-${x.orcid}`}
+                      >
+                        Compare
+                      </Button>
+                      {canDecide && !confirmedRow ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void onDecide(x, "dismiss")}
+                          className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                          data-testid={`orcid-compare-reject-${x.orcid}`}
+                        >
+                          Not this person
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+          {foldable ? (
+            <button
+              type="button"
+              aria-expanded={showWeak}
+              onClick={() => setShowWeak(!showWeak)}
+              className={cn(
+                LINK,
+                "border-apollo-border w-full border-t px-3.5 py-2 text-left text-[13px]",
+                // Every weaker row is already listed and the fold is closed: nothing to show.
+                !showWeak && folded.length === 0 && "hidden",
+              )}
+              data-testid="orcid-compare-weaker"
+            >
+              {showWeak
+                ? "Hide the weaker candidates"
+                : `Show ${fmt(folded.length)} weaker: ${foldedKinds}`}
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      {decided ? (
         <div
           className="border-apollo-slate-tint-border bg-apollo-slate-tint flex flex-wrap items-center gap-3 rounded-[10px] border px-3 py-2.5"
           data-testid="orcid-queue-decision"
         >
           <span className="min-w-0 flex-1" data-testid="orcid-queue-resolved">
-            {outcome === "confirmed" ? "Confirmed " : "Marked Not this person: "}
-            <span className={MONO}>{r.orcid}</span>
-            {outcome === "confirmed"
-              ? ithaca
-                ? ". Stays in Scholars."
-                : ". Reaches WCM Identity overnight."
-              : ". It won't be suggested again."}
+            {confirmedRow ? (
+              <>
+                {confirmedRow.state === "conflict" ? "Replaced with " : "Confirmed "}
+                <span className={MONO}>{confirmedRow.orcid}</span>
+                {ithaca ? ". Stays in Scholars." : ". Reaches WCM Identity overnight."}
+                {rejected > 0
+                  ? ` ${plural(rejected, "other candidate")} marked Not this person.`
+                  : ""}
+              </>
+            ) : rows.length === 1 ? (
+              <>
+                Marked Not this person: <span className={MONO}>{r.orcid}</span>. It won&rsquo;t be
+                suggested again.
+              </>
+            ) : (
+              `All ${fmt(rows.length)} candidate iDs marked Not this person. They won't be suggested again.`
+            )}
           </span>
           {hasNext ? (
             <Button
@@ -525,6 +1086,7 @@ export function CompareCard({
         </div>
       ) : canDecide ? (
         <div
+          ref={barRef}
           className="border-apollo-border-strong bg-apollo-surface sticky top-[64px] z-10 flex flex-wrap items-center gap-2.5 rounded-[10px] border px-3 py-2.5 shadow-[0_1px_3px_rgba(42,36,33,0.06)]"
           data-testid="orcid-queue-decision-bar"
         >
@@ -538,26 +1100,65 @@ export function CompareCard({
             type="button"
             size="sm"
             disabled={busy}
-            onClick={() => void onDecide(r, "confirm")}
+            onClick={confirm}
             className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
             data-testid="orcid-queue-confirm"
           >
-            Confirm
+            {r.state === "conflict" ? "Replace with this iD" : "Confirm"}
             <Kbd tone="dark">C</Kbd>
           </Button>
+          {others.length > 0 ? (
+            <label className="text-muted-foreground flex items-center gap-2 text-[13px]">
+              <input
+                type="checkbox"
+                checked={alsoReject && !tooMany}
+                disabled={tooMany}
+                onChange={(e) => setAlsoReject(e.target.checked)}
+                className="accent-apollo-slate size-4"
+                data-testid="orcid-queue-also-dismiss"
+              />
+              Reject the other{" "}
+              {others.length === 1 ? "candidate" : `${fmt(others.length)} candidates`}
+              {tooMany
+                ? ` (more than ${ORCID_DISMISS_OTHERS_MAX} cannot be rejected in one step: use Not this person on each)`
+                : ""}
+            </label>
+          ) : null}
           <Button
             type="button"
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => void onDecide(r, "dismiss")}
+            onClick={dismiss}
             className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
             data-testid="orcid-queue-dismiss"
           >
             Not this person <Kbd>X</Kbd>
           </Button>
           <span className="flex-1" />
-          <span className={SUB}>Moves to the next scholar · J / K to move · Z to undo</span>
+          {none ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={none}
+              className="text-[13px]"
+              data-testid="orcid-queue-none"
+            >
+              None of these <Kbd>N</Kbd>
+            </Button>
+          ) : null}
+          {single ? (
+            <span className={SUB}>Moves to the next scholar · J / K to move · Z to undo</span>
+          ) : (
+            <span className={cn(SUB, "basis-full")} data-testid="orcid-compare-bar-hint">
+              C and X act on the candidate being compared · J / K to move · Z to undo
+              {r.state === "conflict"
+                ? ". A replace, and any rejections made with it, cannot be undone with Z."
+                : ""}
+            </span>
+          )}
         </div>
       ) : null}
 
@@ -565,24 +1166,30 @@ export function CompareCard({
         <CompetitorCallout
           card={card}
           row={r}
-          onOpen={() => {}}
+          onOpen={compareRow}
+          openLabel="Compare"
           onShared={live ? (shared) => void onDecide(r, "dismiss", { shared }) : null}
         />
       ) : null}
 
       <div
         role="table"
-        aria-label="The scholar and the candidate iD, side by side"
+        aria-label={
+          held
+            ? "The scholar, the iD on file and the candidate iD, side by side"
+            : "The scholar and the candidate iD, side by side"
+        }
         className="border-apollo-border-strong overflow-clip rounded-[10px] border"
         data-testid="orcid-compare"
       >
-        {/* Pinned under the decision bar, so the two sides stay named while scrolling. */}
+        {/* Pinned under the decision bar, so the sides stay named while scrolling. */}
         <div
           role="row"
           className={cn(
-            COLS,
-            "bg-apollo-surface-2 border-apollo-border-strong sticky top-[116px] z-[5] border-b",
+            held ? COLS_HELD : COLS,
+            "bg-apollo-surface-2 border-apollo-border-strong sticky z-[5] border-b",
           )}
+          style={{ top: showBar ? 64 + barHeight : 64 }}
         >
           <span role="columnheader">
             <span className="sr-only">Fact</span>
@@ -590,10 +1197,48 @@ export function CompareCard({
           <span role="columnheader" className={cn(CELL, "flex flex-col gap-1.5 py-3")}>
             <span className={EYEBROW}>What we know · WCM Identity and ReCiter</span>
             <span className="text-[14px] font-medium">{card.name}</span>
-            <span className={SUB}>The person the iD is checked against</span>
+            <span className={SUB}>
+              The person {contested ? "every iD" : "the iD"} is checked against
+            </span>
           </span>
+          {held ? (
+            <span
+              role="columnheader"
+              className={cn(CELL, "flex flex-col gap-1.5 py-3")}
+              data-testid="orcid-compare-onfile-head"
+            >
+              <span className={EYEBROW}>On file</span>
+              <span className="text-[14px] font-medium">
+                <span className={heldName ? undefined : "text-muted-foreground font-normal"}>
+                  {heldName ?? "Name not public"}
+                </span>{" "}
+                · <span className={cn(MONO, "font-normal")}>{held.orcid}</span>{" "}
+                <a
+                  href={`${ORCID_URL_PREFIX}${held.orcid}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Open the ORCID record for ${held.orcid}`}
+                  className={LINK}
+                >
+                  ↗
+                </a>
+              </span>
+              {heldRow ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <EvidenceMeter band={heldRow.band} competitor={heldRow.competitor} />
+                  <TierChip of={heldRow} reason />
+                </span>
+              ) : (
+                <span className={SUB}>Not scored yet by the weekly evidence run</span>
+              )}
+            </span>
+          ) : null}
           <span role="columnheader" className={cn(CELL, "flex flex-col gap-1.5 py-3")}>
-            <span className={EYEBROW}>The candidate</span>
+            <span className={EYEBROW}>
+              {single
+                ? "The candidate"
+                : `Comparing · candidate ${rows.indexOf(r) + 1} of ${rows.length}`}
+            </span>
             <span className="text-[14px] font-medium">
               <span className={name.main ? undefined : "text-muted-foreground font-normal"}>
                 {name.main ?? "Name not public"}
@@ -632,23 +1277,19 @@ export function CompareCard({
               ) : null}
             </span>
           }
-          theirs={
-            <Fact
-              ok={r.nameAgrees}
-              sub={
-                <>
-                  <span className={r.nameAgrees ? undefined : "text-apollo-amber"}>
-                    {r.nameAgrees
-                      ? `${verdict.charAt(0).toUpperCase()}${verdict.slice(1)}`
-                      : `Differs: ${verdict}`}
-                  </span>
-                  {name.aka.length > 0 ? ` · Also known as ${name.aka.join("; ")}` : ""}
-                </>
-              }
-            >
-              <span className="text-foreground">{name.main ?? "Name not public"}</span>
-            </Fact>
+          held={
+            held && !heldRow ? (
+              // Not scored: the name ORCID gave when the card loaded, and no verdict.
+              <Fact ok={null} sub="Not scored yet">
+                <span className={held.name ? "text-foreground" : "text-muted-foreground"}>
+                  {held.name ?? "Name not public"}
+                </span>
+              </Fact>
+            ) : (
+              heldCell(nameCell)
+            )
           }
+          theirs={nameCell(r)}
         />
         <Row
           label="Institutions"
@@ -667,25 +1308,8 @@ export function CompareCard({
               ) : null}
             </span>
           }
-          theirs={
-            institutions.length > 0 || d?.institutionEmail ? (
-              <span className="flex flex-col gap-1">
-                {institutions.map((g, i) => (
-                  <Fact key={i} ok sub={`Matches ${g.ours.join(", ")}`}>
-                    {g.orcid}
-                    {g.years ? `,${g.years}` : ""}
-                  </Fact>
-                ))}
-                {d?.institutionEmail ? (
-                  <Fact ok>A Cornell email on the record: {d.institutionEmail}</Fact>
-                ) : null}
-              </span>
-            ) : r.instMatch || r.historyMatch ? (
-              <Fact ok>A matching institution on the record</Fact>
-            ) : (
-              <Fact ok={false}>No matching institution on the record</Fact>
-            )
-          }
+          held={heldCell(institutionsCell)}
+          theirs={institutionsCell(r)}
         />
         <Row
           label="Works"
@@ -707,132 +1331,27 @@ export function CompareCard({
               `${fmt(card.reciterTotal)} accepted in ReCiter`
             )
           }
-          theirs={
-            r.worksTotal === 0 ? (
-              <span className="text-muted-foreground" data-testid="orcid-queue-no-works">
-                No works on the ORCID record
-              </span>
-            ) : (
-              <span className="flex flex-col gap-[5px] tabular-nums">
-                <SplitBar groups={groups} className="h-2" />
-                <span>
-                  <button
-                    type="button"
-                    onClick={() => list("accepted")}
-                    {...opens("accepted")}
-                    className={cn(LINK, "font-semibold")}
-                    data-testid="orcid-compare-shared"
-                  >
-                    {fmt(r.shared)}
-                  </button>{" "}
-                  of {fmt(r.worksTotal)} accepted in ReCiter
-                </span>
-                {groups.some((g) => g.k !== "accepted" && g.n > 0) ? (
-                  <span className="flex flex-wrap gap-x-1.5 text-[12.5px] text-[#3a3532]">
-                    {groups
-                      .filter((g) => g.k !== "accepted" && g.n > 0)
-                      .map((g, i) => (
-                        <span key={g.k}>
-                          {i > 0 ? "· " : ""}
-                          <button
-                            type="button"
-                            onClick={() => list(g.k)}
-                            className={LINK}
-                            {...opens(g.k)}
-                          >
-                            {fmt(g.n)} {g.label.charAt(0).toLowerCase()}
-                            {g.label.slice(1)}
-                          </button>
-                        </span>
-                      ))}
-                  </span>
-                ) : null}
-                <span className={SUB} data-testid="orcid-compare-shares">
-                  {pct(r.shared, r.worksTotal)}% of the record is theirs
-                  {ofTheirs !== null
-                    ? ` · ${pct(ofTheirs, card.reciterTotal)}% of their papers are on it`
-                    : ""}
-                </span>
-                {confirmed !== null && confirmed < r.shared ? (
-                  <span className={SUB} data-testid="orcid-compare-shared-wider">
-                    Accepted here includes papers Scholars does not hold as confirmed yet.
-                  </span>
-                ) : null}
-              </span>
-            )
-          }
+          held={heldCell((x) => worksCell(x, "onfile"))}
+          theirs={worksCell(r, "candidate")}
         />
         <Row
           label="iD on byline"
           testId="orcid-compare-row-byline"
           ours={<span className="text-muted-foreground">Not applicable</span>}
-          theirs={
-            <span className="flex flex-col gap-1">
-              {!byline ? (
-                <span className="text-muted-foreground">Not checked on the last run</span>
-              ) : onByline === 0 ? (
-                <Fact ok={false}>No accepted paper prints this iD</Fact>
-              ) : (
-                <Fact
-                  ok={bylineBandPapers(byline) > 0}
-                  sub={
-                    <>
-                      {contested ? (
-                        <span
-                          className="text-apollo-amber"
-                          data-testid="orcid-queue-byline-caveats"
-                        >
-                          {contested} The byline papers don&rsquo;t raise the match strength.
-                        </span>
-                      ) : null}
-                      {(byline.uncounted ?? 0) > 0
-                        ? ` ${fmt(byline.uncounted!)} only in Crossref, not counted.`
-                        : ""}
-                    </>
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => list("byline")}
-                    {...opens("byline")}
-                    className={LINK}
-                    data-testid="orcid-compare-byline"
-                  >
-                    {fmt(onByline)} accepted {onByline === 1 ? "paper" : "papers"}
-                  </button>
-                </Fact>
-              )}
-              {rpmRejected > 0 ? (
-                <span
-                  className="text-apollo-amber text-[12.5px]"
-                  data-testid="orcid-queue-rpm-rejected"
-                >
-                  ReCiter rejected{" "}
-                  {pm ? (
-                    <a
-                      href={pm}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-semibold underline"
-                    >
-                      {fmt(rpmRejected)}
-                    </a>
-                  ) : (
-                    fmt(rpmRejected)
-                  )}{" "}
-                  {rpmRejected === 1 ? "paper that carries" : "papers that carry"} this iD for this
-                  person
-                </span>
-              ) : null}
-            </span>
-          }
+          held={heldCell((x) => bylineCell(x, "onfile"))}
+          theirs={bylineCell(r, "candidate")}
         />
-        {r.emailVerified ? (
+        {email ? (
           <Row
             label="Email"
             testId="orcid-compare-row-email"
-            ours={d?.email ?? <span className="text-muted-foreground">Their address on file</span>}
-            theirs={<Fact ok>Listed on the record, verified by ORCID</Fact>}
+            ours={
+              email.detail?.email ?? (
+                <span className="text-muted-foreground">Their address on file</span>
+              )
+            }
+            held={heldCell(emailCell)}
+            theirs={emailCell(r)}
           />
         ) : null}
 
@@ -840,9 +1359,13 @@ export function CompareCard({
           <Fold
             title="Context"
             note={`${plural(context.length, "field")}, not scored${
-              strong && !contextOpen
-                ? ". Closed because the match is Strong with no competitor"
-                : ""
+              contextOpen
+                ? contested
+                  ? `. Open because ${rows.length > 1 ? "more than one candidate competes" : "a different iD is on file"}`
+                  : ""
+                : strong && !contested
+                  ? ". Closed because the match is Strong with no competitor"
+                  : ""
             }`}
             open={contextOpen}
             onToggle={() => setContextOpen(!contextOpen)}
@@ -863,6 +1386,13 @@ export function CompareCard({
             data-testid="orcid-compare-origin-body"
           >
             <span>
+              {single ? null : (
+                <>
+                  <span className="text-muted-foreground">Candidate </span>
+                  <span className={MONO}>{r.orcid}</span>
+                  {" · "}
+                </>
+              )}
               <span className="text-muted-foreground">Found by </span>
               {sources.length > 0
                 ? sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ")
@@ -874,18 +1404,19 @@ export function CompareCard({
                 Found by name search only
               </span>
             ) : null}
-            {facts?.firstQueuedAt || facts?.scoredAt ? (
-              <span className={SUB}>
-                {[
-                  facts.firstQueuedAt
-                    ? `In the queue since ${dateTime(facts.firstQueuedAt)}`
-                    : null,
-                  facts.scoredAt ? `Evidence last scored ${dateTime(facts.scoredAt)}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+            <Scored of={facts?.ids[r.orcid]} />
+            {held ? (
+              <span data-testid="orcid-compare-origin-onfile">
+                <span className="text-muted-foreground">On file </span>
+                <span className={MONO}>{held.orcid}</span>
+                {" · "}
+                {onFileProvenance(held)}
+                {heldRow && heldRow.sources.length > 0
+                  ? `. Found by ${heldRow.sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ")}`
+                  : ""}
               </span>
             ) : null}
+            {heldRow ? <Scored of={facts?.ids[heldRow.orcid]} /> : null}
             {card.ruledOut.length > 0 ? (
               <RuledOut card={card} />
             ) : (
@@ -901,97 +1432,31 @@ export function CompareCard({
         data-testid="orcid-compare-pubs"
       >
         <span className={EYEBROW}>Publications · how the ORCID record and ReCiter overlap</span>
-        {r.worksTotal === 0 ? (
-          <span className="text-muted-foreground">No works on the ORCID record.</span>
-        ) : (
-          <>
-            <span className="text-[#3a3532]">
-              The record&rsquo;s <b className="font-semibold">{fmt(r.worksTotal)}</b> works, by what
-              ReCiter says about each
-            </span>
-            <SplitBar groups={groups} className="h-3" />
-            <div className="flex flex-wrap gap-1.5">
-              {groups.map((g) => (
-                <button
-                  key={g.k}
-                  type="button"
-                  aria-pressed={listed === g.k}
-                  onClick={() => setListed(listed === g.k ? null : g.k)}
-                  className={cn(
-                    "bg-apollo-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px]",
-                    listed === g.k ? "border-[#2a2421] font-medium" : "border-apollo-border-strong",
-                  )}
-                  data-testid={`orcid-compare-chip-${g.k}`}
-                >
-                  <span className={cn("size-[9px] rounded-[2px]", g.swatch)} aria-hidden />
-                  {g.label}
-                  <span className="text-muted-foreground tabular-nums">{fmt(g.n)}</span>
-                </button>
-              ))}
-            </div>
-            {!split ? (
-              <span className={SUB} data-testid="orcid-compare-no-split">
-                ReCiter&rsquo;s status for the works that are not accepted was not read on the last
-                run, so they are not split.
+        {pubs(r, "candidate")}
+        {held ? (
+          <div className="border-apollo-border flex min-w-0 flex-col gap-2.5 border-t pt-3">
+            {heldRow ? (
+              pubs(heldRow, "onfile")
+            ) : (
+              <span className="text-muted-foreground" data-testid="orcid-compare-onfile-unscored">
+                On file · <span className={MONO}>{held.orcid}</span>: not scored yet by the weekly
+                evidence run, so its works are not stored.
               </span>
-            ) : null}
-            {inBar < r.worksTotal ? (
-              <span className={SUB}>
-                {plural(r.worksTotal - inBar, "more work")} on the record{" "}
-                {r.worksTotal - inBar === 1 ? "repeats" : "repeat"} a paper already counted.
-              </span>
-            ) : null}
-          </>
-        )}
-        <span className={SUB} data-testid="orcid-compare-pubs-note">
-          {ofTheirs !== null
-            ? `${fmt(ofTheirs)} of their ${fmt(card.reciterTotal)} confirmed publications are on the record. `
-            : ""}
-          {r.worksTotal > 0 ? "Click a count to list those works." : ""}
-        </span>
-        {/* Rejected works are always listed, first. */}
-        {groups
-          .filter((g) => g.k === "rejected" && g.n > 0)
-          .map((g) => (
-            <WorkList
-              key="rejected"
-              group={g}
-              cwid={card.cwid}
-              pmBaseUrl={pmBaseUrl}
-              byline={byline}
-              focusRef={listed === "rejected" ? listRef : undefined}
-            />
-          ))}
-        {listed === "byline" && byline ? (
-          <WorkList
-            group={{
-              k: "byline",
-              label: "iD on byline",
-              n: onByline,
-              swatch: "",
-              works: byline.papers,
-            }}
-            cwid={card.cwid}
-            pmBaseUrl={pmBaseUrl}
-            byline={byline}
-            focusRef={listRef}
-          />
+            )}
+          </div>
         ) : null}
-        {groups
-          .filter((g) => g.k === listed && g.k !== "rejected")
-          .map((g) => (
-            <WorkList
-              key={g.k}
-              group={g}
-              cwid={card.cwid}
-              pmBaseUrl={pmBaseUrl}
-              byline={byline}
-              focusRef={listRef}
-            />
-          ))}
       </section>
     </div>
   );
+}
+
+/** When a pair entered the queue and when it was last scored, as known. */
+function Scored({ of }: { of: OrcidCompareIdFacts | undefined }) {
+  const parts = [
+    of?.firstQueuedAt ? `In the queue since ${dateTime(of.firstQueuedAt)}` : null,
+    of?.scoredAt ? `Evidence last scored ${dateTime(of.scoredAt)}` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? <span className={SUB}>{parts.join(" · ")}</span> : null;
 }
 
 function SplitBar({ groups, className }: { groups: WorkGroup[]; className?: string }) {
@@ -1006,7 +1471,7 @@ function SplitBar({ groups, className }: { groups: WorkGroup[]; className?: stri
   );
 }
 
-const listId = (k: ListKey) => `orcid-compare-list-${k}`;
+const listId = (k: ListKey, w: Which) => `orcid-compare-list-${k}${sfx(w)}`;
 
 const HEADING: Record<ListKey, string> = {
   accepted: "Accepted in ReCiter",
@@ -1023,12 +1488,18 @@ const HEADING: Record<ListKey, string> = {
  *  short list says how many it shows. The rejected list always carries a link
  *  to Publication Manager, where every rejected paper is, listed here or not. */
 function WorkList({
+  id,
+  onFile,
   group: g,
   cwid,
   pmBaseUrl,
   byline,
   focusRef,
 }: {
+  /** The list's element id, which the count that opens it controls. */
+  id: string;
+  /** The iD on file's works, when the candidate's are on the card too. */
+  onFile: boolean;
   group: WorkGroup;
   cwid: string;
   pmBaseUrl: string | null;
@@ -1052,15 +1523,16 @@ function WorkList({
   return (
     <div
       ref={focusRef}
-      id={listId(g.k)}
+      id={id}
       role="group"
-      aria-label={`${HEADING[g.k]}, ${fmt(g.n)}`}
+      aria-label={`${onFile ? "On file: " : ""}${HEADING[g.k]}, ${fmt(g.n)}`}
       tabIndex={-1}
       className="outline-none focus-visible:ring-2 focus-visible:ring-[#2a2421]/30"
-      data-testid={listId(g.k)}
+      data-testid={id}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 pt-1.5">
         <span className={EYEBROW}>
+          {onFile ? "On file · " : ""}
           {HEADING[g.k]} · {fmt(g.n)}
         </span>
         {curate ? (
@@ -1122,7 +1594,7 @@ function WorkList({
         })}
       </ul>
       {g.works.length < g.n ? (
-        <span className={SUB} data-testid={`orcid-compare-list-${g.k}-short`}>
+        <span className={SUB} data-testid={`${id}-short`}>
           {g.works.length === 0
             ? `None of the ${fmt(g.n)} can be listed here`
             : `Showing ${fmt(g.works.length)} of ${fmt(g.n)}`}

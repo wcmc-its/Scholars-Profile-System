@@ -1,6 +1,6 @@
 /**
  * `ORCID_COMPARE_VIEW` on the ORCID queue (`/edit/orcid-queue`): the four-label
- * evidence scale and the one-candidate compare card.
+ * evidence scale and the compare card.
  *
  *   - Labels: a rename over the same stored bands. Strong covers email verified
  *     and strong, Moderate covers shared papers and moderate, Weak splits into
@@ -9,9 +9,12 @@
  *     today's.
  *   - Compare card: a scholar with exactly one open candidate iD and no iD on
  *     file gets the side-by-side card (What we know beside the candidate,
- *     Scored rows, Context, Where it came from, the five-way works bar). Two
- *     candidates, an iD on file, or the flag off: today's card. A unit
+ *     Scored rows, Context, Where it came from, the five-way works bar). A unit
  *     administrator gets the same card. C / X / Z work as before.
+ *   - Several candidates, or a different iD on file: the same card with a
+ *     candidate table above it, one row tagged Comparing, and the iD on file as
+ *     a column of its own. The flag off, an email auto-confirmed iD, or nothing
+ *     left open: today's card.
  *
  * Fixture people and iDs are invented.
  */
@@ -147,9 +150,13 @@ const FACTS: OrcidCompareFacts = {
     { degree: "PhD", institution: "Example State University", year: 2012 },
   ],
   pubYears: [2009, 2026],
-  sharedConfirmed: 7,
-  firstQueuedAt: "2026-09-01T12:00:00.000Z",
-  scoredAt: "2026-11-29T12:00:00.000Z",
+  ids: {
+    [ORCID]: {
+      sharedConfirmed: 7,
+      firstQueuedAt: "2026-09-01T12:00:00.000Z",
+      scoredAt: "2026-11-29T12:00:00.000Z",
+    },
+  },
 };
 
 const CARD = (
@@ -208,10 +215,14 @@ function mount(
     scoped?: boolean;
     pmBaseUrl?: string | null;
     summaries?: OrcidQueueSummary[];
+    /** The decide route refuses with this. */
+    refuse?: { status: number; error: string };
   } = {},
 ) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
+      if (opts.refuse && url.endsWith("/decide"))
+        return Response.json({ error: opts.refuse.error }, { status: opts.refuse.status });
       const body = JSON.parse(init.body as string) as {
         items?: Array<{ cwid: string }>;
         pairs?: Array<{ cwid: string; orcid: string }>;
@@ -340,14 +351,47 @@ describe("ORCID_COMPARE_VIEW: the four-label evidence scale", () => {
     ]);
   });
 
-  it("a card with two candidates keeps today's layout under the new names", async () => {
+  it("an email auto-confirmed scholar keeps today's layout under the new names", async () => {
     mount([
-      CARD({}, [
-        { ...ROW, band: "shared_only", instMatch: false, historyMatch: false },
-        { ...ROW, orcid: OTHER, band: "weak", shared: 0, nameAgrees: false, detail: null },
-      ]),
+      CARD(
+        {
+          onFile: {
+            orcid: "0000-0003-0000-0044",
+            how: "email_verified",
+            at: null,
+            by: "ETL",
+            byName: null,
+            name: null,
+          },
+        },
+        [
+          {
+            ...ROW,
+            orcid: "0000-0003-0000-0044",
+            band: "email_verified",
+            state: "auto_confirmed",
+            autoConfirmed: true,
+            emailVerified: true,
+            detail: null,
+          },
+          { ...ROW, state: "conflict", band: "shared_only", instMatch: false, historyMatch: false },
+          {
+            ...ROW,
+            state: "conflict",
+            orcid: OTHER,
+            band: "weak",
+            shared: 0,
+            nameAgrees: false,
+            detail: null,
+          },
+        ],
+      ),
     ]);
+    // Decided already, so listed once the Decision filter is cleared.
+    fireEvent.click(screen.getByTestId("orcid-queue-filter-dec"));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
     const box = within(await screen.findByTestId("orcid-queue-evidence"));
+    expect(screen.queryByTestId("orcid-compare")).toBeNull();
     expect(box.getByTestId("orcid-queue-meter").getAttribute("aria-label")).toBe(
       "Moderate (shared papers, no institution), 3 of 5",
     );
@@ -451,29 +495,6 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     expect(within(card).getByTestId("orcid-queue-none")).toBeTruthy();
     expect(screen.queryByTestId("orcid-compare")).toBeNull();
     expect(card.querySelector("h2")!.className).toContain("font-serif");
-  });
-
-  it("flag on, two candidates or an iD on file: today's card", async () => {
-    const two = CARD({}, [ROW, { ...ROW, orcid: OTHER, band: "weak", shared: 0, detail: null }]);
-    const held = CARD(
-      {
-        cwid: "hd0003",
-        name: "Hal Held",
-        facts: undefined,
-        onFile: { orcid: OTHER, how: "identity", at: null, by: null, byName: null, name: null },
-      },
-      [{ ...ROW, state: "conflict", onFileOrcid: OTHER }],
-    );
-    mount([two, held]);
-    fireEvent.click(screen.getByTestId("orcid-queue-item-mq0001"));
-    const card = await screen.findByTestId("orcid-queue-card-mq0001");
-    expect(within(card).getByTestId("orcid-queue-evidence")).toBeTruthy();
-    expect(screen.queryByTestId("orcid-compare")).toBeNull();
-    fireEvent.click(screen.getByTestId("orcid-queue-item-hd0003"));
-    const second = await screen.findByTestId("orcid-queue-card-hd0003");
-    expect(within(second).getByTestId("orcid-queue-on-file")).toBeTruthy();
-    expect(within(second).getByTestId("orcid-queue-confirm").textContent).toContain("Replace");
-    expect(screen.queryByTestId("orcid-compare")).toBeNull();
   });
 
   it("the header, the decision bar under the name, and the What we know column", async () => {
@@ -840,9 +861,13 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
   it("the second percentage divides the confirmed shared papers by the confirmed publications, or is left out", async () => {
     // 14 shared by the run's count, 10 of them confirmed, of 10 confirmed publications.
     const wide = (sharedConfirmed: number | null, reciterTotal = 10) =>
-      CARD({ reciterTotal, facts: { ...FACTS, sharedConfirmed } }, [
-        { ...ROW, shared: 14, worksTotal: 14, newWorks: 0, newWorksSample: [] },
-      ]);
+      CARD(
+        {
+          reciterTotal,
+          facts: { ...FACTS, ids: { [ORCID]: { ...FACTS.ids[ORCID]!, sharedConfirmed } } },
+        },
+        [{ ...ROW, shared: 14, worksTotal: 14, newWorks: 0, newWorksSample: [] }],
+      );
     mount([wide(10)]);
     await compare();
     expect(screen.getByTestId("orcid-compare-shares").textContent).toBe(
@@ -953,5 +978,628 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
       "/mara-quill",
     );
     expect(screen.queryByTestId("orcid-queue-work-pm")).toBeNull();
+  });
+});
+
+describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", () => {
+  const FILED = "0000-0003-0000-0432";
+  const THIN = "0000-0003-0000-0011";
+  const AWAY = "0000-0003-0000-0029";
+  const SECOND: OrcidQueueRow = {
+    ...ROW,
+    orcid: OTHER,
+    band: "moderate",
+    shared: 3,
+    worksTotal: 9,
+    instMatch: false,
+    historyMatch: false,
+    detail: {
+      ...DETAIL,
+      names: {
+        orcid: { credit: null, given: "Mara T.", family: "Quill", other: [] },
+        givenAgrees: true,
+        surnameRule: "same",
+      },
+      institutions: [],
+    },
+  };
+  const WEAK: OrcidQueueRow[] = [
+    { ...ROW, orcid: THIN, band: "weak", shared: 0, worksTotal: 4, detail: null },
+    {
+      ...ROW,
+      orcid: AWAY,
+      band: "weak",
+      shared: 0,
+      worksTotal: 0,
+      nameAgrees: false,
+      detail: null,
+    },
+  ];
+  const facts = (...ids: string[]): OrcidCompareFacts => ({
+    ...FACTS,
+    ids: Object.fromEntries(
+      ids.map((o, i) => [o, { sharedConfirmed: i + 1, firstQueuedAt: null, scoredAt: null }]),
+    ),
+  });
+  const TWO = () => CARD({ facts: facts(ORCID, OTHER) }, [ROW, SECOND]);
+  const FOUR = () => CARD({ facts: facts(ORCID, OTHER, THIN, AWAY) }, [ROW, SECOND, ...WEAK]);
+  const ON_FILE = {
+    orcid: FILED,
+    how: "librarian" as const,
+    at: "2026-03-02T12:00:00.000Z",
+    by: "lb0009",
+    byName: "Lee Librarian",
+    name: "M Quill",
+  };
+  /** A different iD on file, with one candidate or two; scored or not. */
+  const HELD = (over: Partial<OrcidQueueCard> = {}, rows: OrcidQueueRow[] = [ROW]) =>
+    CARD(
+      { onFile: ON_FILE, facts: facts(...rows.map((r) => r.orcid), FILED), ...over },
+      rows.map((r) => ({ ...r, state: "conflict" as const, onFileOrcid: FILED })),
+    );
+  const FILED_ROW: OrcidQueueRow = {
+    ...ROW,
+    orcid: FILED,
+    state: "on_file",
+    band: "weak",
+    instMatch: false,
+    historyMatch: false,
+    shared: 1,
+    worksTotal: 3,
+    newWorks: 2,
+    newWorksSample: [
+      {
+        title: "A paper the on-file record lists",
+        year: 2021,
+        doi: null,
+        pmid: "777",
+        source: null,
+        status: "rejected",
+      },
+    ],
+    onFileOrcid: FILED,
+    detail: {
+      ...DETAIL,
+      names: {
+        orcid: { credit: null, given: "M", family: "Quill", other: [] },
+        givenAgrees: true,
+        surnameRule: "same",
+      },
+      institutions: [],
+      shared: [{ pmid: "101", doi: null, title: "A shared paper", year: 2020, journal: null }],
+      byline: { papers: [], total: 0, rejected: 0, otherHolders: [], otherIds: [] },
+      workStatus: { ...DETAIL.workStatus!, counts: { rejected: 1, not_retrieved: 1 } },
+    },
+  };
+  const NEXT = CARD({ cwid: "nx0002", slug: "noor-next", name: "Noor Next, PhD" }, [
+    { ...ROW, band: "moderate", orcid: "0000-0001-5109-3700" },
+  ]);
+  const ready = async (cwid = "mq0001") => {
+    await screen.findByTestId(`orcid-queue-card-${cwid}`);
+    return screen.getByTestId("orcid-compare");
+  };
+  const cand = (orcid: string) => screen.getByTestId(`orcid-compare-candidate-${orcid}`);
+  const cells = (testId: string) =>
+    [...screen.getByTestId(testId).querySelectorAll('[role="cell"]')].map((c) => c.textContent);
+  const heads = () =>
+    within(screen.getByTestId("orcid-compare"))
+      .getAllByRole("columnheader")
+      .map((c) => c.textContent);
+
+  it("flag off: today's card for two candidates and for an iD on file", async () => {
+    mount([TWO(), HELD({ cwid: "hd0003", name: "Hal Held" })], { compare: false });
+    fireEvent.click(screen.getByTestId("orcid-queue-item-mq0001"));
+    const card = await screen.findByTestId("orcid-queue-card-mq0001");
+    expect(within(card).getByTestId("orcid-queue-evidence")).toBeTruthy();
+    expect(within(card).getByTestId(`orcid-queue-row-mq0001-${OTHER}`)).toBeTruthy();
+    expect(within(card).getByTestId("orcid-queue-others-as")).toBeTruthy();
+    expect(screen.queryByTestId("orcid-compare")).toBeNull();
+    expect(screen.queryByTestId("orcid-compare-candidates")).toBeNull();
+    fireEvent.click(screen.getByTestId("orcid-queue-item-hd0003"));
+    const second = await screen.findByTestId("orcid-queue-card-hd0003");
+    expect(within(second).getByTestId("orcid-queue-on-file")).toBeTruthy();
+    expect(screen.queryByTestId("orcid-compare")).toBeNull();
+  });
+
+  it("an email auto-confirmed iD, or nothing left open: today's card", async () => {
+    const auto = CARD({ cwid: "au0006", name: "Ann Auto" }, [
+      { ...ROW, band: "email_verified", state: "auto_confirmed", autoConfirmed: true },
+    ]);
+    const decidedOnly = CARD({ cwid: "dn0007", name: "Dee Done", onFile: ON_FILE }, []);
+    mount([auto, decidedOnly], {
+      summaries: [
+        summaryOf(auto),
+        summaryOf(decidedOnly, {
+          decisions: { byScholar: false, byStaff: true, librarian: true, at: null },
+        }),
+      ],
+    });
+    fireEvent.click(screen.getByTestId("orcid-queue-filter-dec"));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    fireEvent.click(await screen.findByTestId("orcid-queue-item-au0006"));
+    const card = await screen.findByTestId("orcid-queue-card-au0006");
+    expect(within(card).getByTestId("orcid-queue-evidence")).toBeTruthy();
+    expect(screen.queryByTestId("orcid-compare")).toBeNull();
+    fireEvent.click(screen.getByTestId("orcid-queue-item-dn0007"));
+    const done = await screen.findByTestId("orcid-queue-card-dn0007");
+    expect(within(done).getByTestId("orcid-queue-on-file")).toBeTruthy();
+    expect(screen.queryByTestId("orcid-compare")).toBeNull();
+  });
+
+  it("two candidates: a table with the best one Comparing and the other with Compare and Not this person", async () => {
+    mount([TWO()]);
+    const compare = await ready();
+    expect(screen.getByTestId("orcid-compare-case").textContent).toBe(
+      "2 candidates · no iD on file",
+    );
+    const table = within(screen.getByTestId("orcid-compare-candidates"));
+    expect(table.getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+      "Candidate iD",
+      "Evidence",
+      "Name on ORCID",
+      "Shared works",
+      "Compare or reject",
+    ]);
+    // iD, evidence, name on the record, shared works, then the row's actions.
+    expect(cells(`orcid-compare-candidate-${ORCID}`)).toEqual([
+      `${ORCID} ↗Best match`,
+      "Strong",
+      "Mara QuillAgrees: same surname, full given name",
+      "7 of 12",
+      "Comparing",
+    ]);
+    expect(cells(`orcid-compare-candidate-${OTHER}`)).toEqual([
+      `${OTHER} ↗`,
+      "Moderate",
+      "Mara T. QuillAgrees: same surname, full given name",
+      "3 of 9",
+      "CompareNot this person",
+    ]);
+    expect(cand(ORCID).getAttribute("aria-current")).toBe("true");
+    expect(cand(OTHER).getAttribute("aria-current")).toBeNull();
+    expect(screen.getAllByTestId("orcid-compare-comparing")).toHaveLength(1);
+    // No radio buttons, no scrolling box, and never the word "picked".
+    const card = screen.getByTestId("orcid-queue-card-mq0001");
+    expect(card.querySelector('input[type="radio"], [role="radio"]')).toBeNull();
+    expect(screen.getByTestId("orcid-compare-candidates").className).not.toMatch(
+      /overflow-(x|y|auto|scroll)|max-h/,
+    );
+    expect(card.textContent!.toLowerCase()).not.toContain("picked");
+    expect(card.textContent).not.toContain("onflicting");
+    // The bar sits under the table and above the compare.
+    const bar = screen.getByTestId("orcid-queue-decision-bar");
+    const after = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(screen.getByTestId("orcid-compare-candidates"), bar)).toBe(true);
+    expect(after(bar, compare)).toBe(true);
+    expect(bar.className).toContain("sticky");
+    expect(screen.getByTestId("orcid-queue-target").textContent).toBe(ORCID);
+    expect(screen.getByTestId("orcid-queue-confirm").textContent).toBe("ConfirmC");
+    expect(screen.getByTestId("orcid-compare-bar-hint").textContent).toBe(
+      "C and X act on the candidate being compared · J / K to move · Z to undo",
+    );
+    // What we know, then the candidate: three columns, no iD on file.
+    expect(heads()).toHaveLength(3);
+    expect(heads()[1]).toContain("The person every iD is checked against");
+    expect(heads()[2]).toContain("Comparing · candidate 1 of 2");
+    expect(heads()[2]).toContain(`Mara Quill · ${ORCID}`);
+    for (const row of within(compare).getAllByRole("row")) expect(row.children).toHaveLength(3);
+  });
+
+  it("Compare switches the compared candidate, the compare columns and the works", async () => {
+    mount([TWO()]);
+    await ready();
+    expect(cells("orcid-compare-row-works")[1]).toContain("7 of 12 accepted in ReCiter");
+    expect(cells("orcid-compare-row-institutions")[1]).toContain("Example Medical College");
+    fireEvent.click(screen.getByTestId(`orcid-compare-switch-${OTHER}`));
+    expect(cand(OTHER).getAttribute("aria-current")).toBe("true");
+    expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Comparing");
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("CompareNot this person");
+    expect(screen.getByTestId("orcid-queue-target").textContent).toBe(OTHER);
+    expect(heads()[2]).toContain("Comparing · candidate 2 of 2");
+    expect(heads()[2]).toContain(`Mara T. Quill · ${OTHER}`);
+    expect(heads()[2]).toContain("Moderate");
+    expect(cells("orcid-compare-row-name")[1]).toContain("Mara T. Quill");
+    expect(cells("orcid-compare-row-works")[1]).toContain("3 of 9 accepted in ReCiter");
+    // 3 of the record's 9; 2 of the scholar's 20 confirmed publications.
+    expect(screen.getByTestId("orcid-compare-shares").textContent).toBe(
+      "33% of the record is theirs · 10% of their papers are on it",
+    );
+    expect(cells("orcid-compare-row-institutions")[1]).toBe(
+      "No matching institution on the record",
+    );
+    expect(screen.getByTestId("orcid-compare-works-candidate").textContent).toContain(
+      `Compared candidate · ${OTHER}`,
+    );
+    expect(screen.getByTestId("orcid-compare-works-candidate").textContent).toContain(
+      "The record’s 9 works",
+    );
+    // The table's shared count compares that row and lists the works it counts.
+    fireEvent.click(within(cand(ORCID)).getByRole("button", { name: /7 shared/ }));
+    expect(screen.getByTestId("orcid-queue-target").textContent).toBe(ORCID);
+    expect(document.activeElement).toBe(screen.getByTestId("orcid-compare-list-accepted"));
+  });
+
+  it("an iD on file adds the on-file column and the replace wording", async () => {
+    const { posts } = mount([HELD(), NEXT]);
+    const compare = await ready();
+    expect(screen.getByTestId("orcid-compare-case").textContent).toBe(
+      "1 candidate · different iD on file",
+    );
+    // One candidate is still a table: its row is the one compared.
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Comparing");
+    expect(heads()).toHaveLength(4);
+    for (const row of within(compare).getAllByRole("row")) expect(row.children).toHaveLength(4);
+    const onFile = screen.getByTestId("orcid-compare-onfile-head");
+    expect(onFile.textContent).toBe(
+      `On fileM Quill · ${FILED} ↗Not scored yet by the weekly evidence run`,
+    );
+    expect(onFile.querySelector("a")!.getAttribute("href")).toBe(`https://orcid.org/${FILED}`);
+    // Not scored: every on-file cell says so in place; nothing is invented.
+    expect(cells("orcid-compare-row-name")[1]).toBe("M QuillNot scored yet");
+    for (const row of ["institutions", "works", "byline", "title", "degrees", "years"])
+      expect(cells(`orcid-compare-row-${row}`)[1]).toBe("Not scored yet");
+    expect(screen.getByTestId("orcid-compare-onfile-unscored").textContent).toContain(
+      "not scored yet by the weekly evidence run",
+    );
+    expect(screen.queryByTestId("orcid-compare-works-onfile")).toBeNull();
+    // Contested: Context is open, and says why.
+    const context = screen.getByTestId("orcid-compare-context");
+    expect(context.getAttribute("aria-expanded")).toBe("true");
+    expect(context.textContent).toBe(
+      "Context3 fields, not scored. Open because a different iD is on file",
+    );
+    // How the iD got on file is in Where it came from.
+    fireEvent.click(screen.getByTestId("orcid-compare-origin"));
+    expect(screen.getByTestId("orcid-compare-origin-onfile").textContent).toContain(
+      `On file ${FILED} · Confirmed by a librarian (Lee Librarian lb0009) on Mar 2, 2026`,
+    );
+    expect(
+      screen.getByTestId("orcid-compare-origin-onfile").querySelectorAll(".font-mono"),
+    ).toHaveLength(2);
+    // The existing replace wording and write; a replace cannot be undone here.
+    expect(screen.getByTestId("orcid-queue-confirm").textContent).toBe("Replace with this iDC");
+    expect(screen.queryByTestId("orcid-queue-also-dismiss")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-none")).toBeNull();
+    expect(screen.getByTestId("orcid-compare-bar-hint").textContent).toContain(
+      "A replace, and any rejections made with it, cannot be undone with Z.",
+    );
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({
+      cwid: "mq0001",
+      orcid: ORCID,
+      decision: "confirm",
+      replace: true,
+    });
+    await screen.findByTestId("orcid-queue-card-nx0002");
+    expect(screen.getByTestId("orcid-queue-status").textContent).toContain("Replaced.");
+    expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
+    fireEvent.keyDown(window, { key: "z" });
+    expect(posts()).toHaveLength(1);
+    // Back on the scholar: what was decided, in the replace wording.
+    fireEvent.click(screen.getByTestId("orcid-queue-item-mq0001"));
+    expect((await screen.findByTestId("orcid-queue-resolved")).textContent).toBe(
+      `Replaced with ${ORCID}. Reaches WCM Identity overnight.`,
+    );
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Replaced the iD on file");
+  });
+
+  it("a scored iD on file: its own facts in each row, and a works bar of its own", async () => {
+    mount([HELD({ onFileRow: FILED_ROW })]);
+    await ready();
+    const onFile = screen.getByTestId("orcid-compare-onfile-head");
+    expect(onFile.textContent).toBe(`On fileM Quill · ${FILED} ↗Thin`);
+    expect(cells("orcid-compare-row-name")[1]).toBe("M QuillSame surname, full given name");
+    expect(cells("orcid-compare-row-institutions")[1]).toBe(
+      "No matching institution on the record",
+    );
+    const [, held, theirs] = cells("orcid-compare-row-works");
+    expect(held).toContain("1 of 3 accepted in ReCiter");
+    expect(held).toContain("1 rejected· 1 not retrieved, in PubMed");
+    expect(theirs).toContain("7 of 12 accepted in ReCiter");
+    // Both percentages, for each iD: the on-file iD's 1 shared paper, both confirmed
+    // counts over the scholar's 20.
+    expect(screen.getByTestId("orcid-compare-shares-onfile").textContent).toBe(
+      "33% of the record is theirs · 10% of their papers are on it",
+    );
+    expect(screen.getByTestId("orcid-compare-shares").textContent).toBe(
+      "58% of the record is theirs · 5% of their papers are on it",
+    );
+    expect(cells("orcid-compare-row-byline")[1]).toBe("No accepted paper prints this iD");
+    // What the run does not keep is said so, never "not on the record".
+    expect(cells("orcid-compare-row-title")[1]).toBe("Not stored from the ORCID record");
+    expect(cells("orcid-compare-row-years")[1]).toBe("Not stored from the ORCID record");
+    // One bar per iD, each with its own chips; both rejected lists are always
+    // shown, with the re-review link.
+    const mine = within(screen.getByTestId("orcid-compare-works-candidate"));
+    const theirsBar = within(screen.getByTestId("orcid-compare-works-onfile"));
+    expect(screen.getByTestId("orcid-compare-works-onfile").textContent).toContain(
+      `On file · ${FILED}`,
+    );
+    expect(mine.getByTestId("orcid-compare-chip-accepted").textContent).toBe("Accepted7");
+    expect(theirsBar.getByTestId("orcid-compare-chip-accepted-onfile").textContent).toBe(
+      "Accepted1",
+    );
+    expect(mine.getByTestId("orcid-compare-list-rejected").textContent).toContain(
+      "A rejected paper",
+    );
+    const filedRejected = theirsBar.getByTestId("orcid-compare-list-rejected-onfile");
+    expect(filedRejected.getAttribute("aria-label")).toBe("On file: Rejected in ReCiter, 1");
+    expect(filedRejected.textContent).toContain("A paper the on-file record lists");
+    expect(within(filedRejected).getByTestId("orcid-compare-rejected-pm").textContent).toBe(
+      "Re-review it in Publication Manager ↗",
+    );
+    // A chip filters its own iD's list only.
+    fireEvent.click(theirsBar.getByTestId("orcid-compare-chip-accepted-onfile"));
+    expect(theirsBar.getByTestId("orcid-compare-list-accepted-onfile")).toBeTruthy();
+    expect(screen.queryByTestId("orcid-compare-list-accepted")).toBeNull();
+    fireEvent.click(screen.getByTestId("orcid-compare-shared"));
+    expect(screen.getByTestId("orcid-compare-list-accepted")).toBeTruthy();
+    expect(screen.queryByTestId("orcid-compare-list-accepted-onfile")).toBeNull();
+  });
+
+  it("weaker candidates wait behind Show N weaker; with nothing Moderate or better, all are listed", async () => {
+    const allWeak = CARD({ cwid: "wk0008", name: "Wes Weak", facts: facts(THIN, AWAY) }, WEAK);
+    mount([FOUR(), allWeak]);
+    fireEvent.click(screen.getByTestId("orcid-queue-item-mq0001"));
+    await ready();
+    const listed = () =>
+      [
+        ...screen
+          .getByTestId("orcid-compare-candidates")
+          .querySelectorAll('[data-testid^="orcid-compare-candidate-"]'),
+      ].map((x) => x.getAttribute("data-testid")!.replace("orcid-compare-candidate-", ""));
+    expect(listed()).toEqual([ORCID, OTHER]);
+    const more = screen.getByTestId("orcid-compare-weaker");
+    expect(more.textContent).toBe("Show 2 weaker: 1 Thin, 1 Conflicting");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    // The folded ones are still among "the other 3".
+    expect(screen.getByTestId("orcid-queue-also-dismiss").parentElement!.textContent).toBe(
+      "Reject the other 3 candidates",
+    );
+    fireEvent.click(more);
+    expect(listed()).toEqual([ORCID, OTHER, THIN, AWAY]);
+    expect(cells(`orcid-compare-candidate-${THIN}`).slice(1, 4)).toEqual([
+      "Thin",
+      // An earlier run's row stores no name.
+      "Name not publicAgrees: same surname, full given name",
+      "0 of 4",
+    ]);
+    expect(cells(`orcid-compare-candidate-${AWAY}`)[3]).toBe("No works on the record");
+    expect(more.textContent).toBe("Hide the weaker candidates");
+    fireEvent.click(more);
+    expect(listed()).toEqual([ORCID, OTHER]);
+    fireEvent.click(screen.getByTestId("orcid-queue-item-wk0008"));
+    await ready("wk0008");
+    expect(listed()).toEqual([THIN, AWAY]);
+    expect(screen.queryByTestId("orcid-compare-weaker")).toBeNull();
+  });
+
+  it("the primary acts on the compared candidate; ticked, Reject the other N rules out the rest in the same write, and Z undoes all of it", async () => {
+    const { posts } = mount([FOUR(), NEXT]);
+    await ready();
+    const box = screen.getByTestId("orcid-queue-also-dismiss") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(screen.getByTestId(`orcid-compare-switch-${OTHER}`));
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toEqual({
+      url: "/api/edit/orcid-queue/decide",
+      body: {
+        cwid: "mq0001",
+        orcid: OTHER,
+        decision: "confirm",
+        dismissOthers: [ORCID, THIN, AWAY],
+      },
+    });
+    await screen.findByTestId("orcid-queue-card-nx0002");
+    expect(screen.getByTestId("orcid-queue-status").textContent).toContain(
+      "The other 3 iDs are marked not this person.",
+    );
+    // One undo takes back the confirm and every rejection made with it.
+    fireEvent.keyDown(window, { key: "z" });
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]).toEqual({
+      url: "/api/edit/orcid-queue/undo",
+      body: { items: [{ cwid: "mq0001", confirmed: OTHER, dismissed: [ORCID, THIN, AWAY] }] },
+    });
+    await ready();
+    expect(screen.getByTestId("orcid-queue-decision-bar")).toBeTruthy();
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Comparing");
+  });
+
+  it("unticked, the other candidates are left open", async () => {
+    const { posts } = mount([FOUR()]);
+    await ready();
+    fireEvent.click(screen.getByTestId("orcid-queue-also-dismiss"));
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({ cwid: "mq0001", orcid: ORCID, decision: "confirm" });
+    expect((await screen.findByTestId("orcid-queue-resolved")).textContent).toBe(
+      `Confirmed ${ORCID}. Reaches WCM Identity overnight.`,
+    );
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Confirmed");
+    // The other row is undecided, and shown as such.
+    expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Compare");
+  });
+
+  it("a refused write is reported and nothing is marked decided", async () => {
+    const { posts } = mount([FOUR(), NEXT], {
+      refuse: { status: 404, error: "other_not_in_queue" },
+    });
+    await ready();
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body.dismissOthers).toEqual([OTHER, THIN, AWAY]);
+    expect((await screen.findByTestId("orcid-queue-error")).textContent).toContain(
+      "One of this scholar's other iDs left the queue since the page loaded. Reload and try again.",
+    );
+    // One request, refused whole: no toast, no undo, still on the scholar, every row open.
+    expect(screen.queryByTestId("orcid-queue-status")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-resolved")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-card-mq0001")).toBeTruthy();
+    expect(screen.getByTestId("orcid-queue-decision-bar")).toBeTruthy();
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Comparing");
+    expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("CompareNot this person");
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("more than 20 others: the box is off with the reason, and nothing is split into several writes", async () => {
+    const many = Array.from({ length: 22 }, (_, i) => ({
+      ...ROW,
+      orcid: `0000-0003-0000-1${String(i).padStart(3, "0")}`,
+      band: "moderate" as const,
+    }));
+    const { posts } = mount([CARD({ facts: facts(...many.map((r) => r.orcid)) }, many)]);
+    await ready();
+    const box = screen.getByTestId("orcid-queue-also-dismiss") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    expect(box.parentElement!.textContent).toBe(
+      "Reject the other 21 candidates (more than 20 cannot be rejected in one step: use Not this person on each)",
+    );
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({
+      cwid: "mq0001",
+      orcid: many[0]!.orcid,
+      decision: "confirm",
+    });
+  });
+
+  it("C and X act on the compared candidate; N is None of these", async () => {
+    const { posts } = mount([TWO(), NEXT]);
+    await ready();
+    fireEvent.click(screen.getByTestId(`orcid-compare-switch-${OTHER}`));
+    fireEvent.keyDown(window, { key: "x" });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({ cwid: "mq0001", orcid: OTHER, decision: "dismiss" });
+    // One left open: still on the scholar, and the compare falls to it.
+    await waitFor(() =>
+      expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Not this person"),
+    );
+    expect(cand(OTHER).querySelector("button")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-target").textContent).toBe(ORCID);
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Comparing");
+    // Nothing else is open: no box, no None of these, and N does nothing.
+    expect(screen.queryByTestId("orcid-queue-also-dismiss")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-none")).toBeNull();
+    fireEvent.keyDown(window, { key: "n" });
+    fireEvent.keyDown(window, { key: "c" });
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]!.body).toEqual({ cwid: "mq0001", orcid: ORCID, decision: "confirm" });
+    await screen.findByTestId("orcid-queue-card-nx0002");
+    cleanup();
+
+    const again = mount([TWO(), NEXT]);
+    await ready();
+    expect(screen.getByTestId("orcid-queue-none").textContent).toBe("None of these N");
+    fireEvent.keyDown(window, { key: "n" });
+    await waitFor(() => expect(again.posts()).toHaveLength(1));
+    expect(again.posts()[0]!.body).toEqual({
+      cwid: "mq0001",
+      orcid: ORCID,
+      decision: "dismiss",
+      dismissOthers: [OTHER],
+      noneOfThese: true,
+    });
+    await screen.findByTestId("orcid-queue-card-nx0002");
+    fireEvent.click(screen.getByTestId("orcid-queue-item-mq0001"));
+    expect((await screen.findByTestId("orcid-queue-resolved")).textContent).toBe(
+      "All 2 candidate iDs marked Not this person. They won't be suggested again.",
+    );
+  });
+
+  it("a row's Not this person rules out that candidate alone", async () => {
+    const { posts } = mount([FOUR()]);
+    await ready();
+    fireEvent.click(screen.getByTestId(`orcid-compare-reject-${OTHER}`));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({ cwid: "mq0001", orcid: OTHER, decision: "dismiss" });
+    await waitFor(() =>
+      expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Not this person"),
+    );
+    expect(screen.getByTestId("orcid-queue-target").textContent).toBe(ORCID);
+    expect(screen.getByTestId("orcid-queue-also-dismiss").parentElement!.textContent).toBe(
+      "Reject the other 2 candidates",
+    );
+  });
+
+  it("Context is open when the decision is contested", async () => {
+    // Two Strong candidates with no competitor: still open.
+    mount([CARD({ facts: facts(ORCID, OTHER) }, [ROW, { ...ROW, orcid: OTHER }])]);
+    await ready();
+    const context = screen.getByTestId("orcid-compare-context");
+    expect(context.getAttribute("aria-expanded")).toBe("true");
+    expect(context.textContent).toBe(
+      "Context3 fields, not scored. Open because more than one candidate competes",
+    );
+    expect(screen.getByTestId("orcid-compare-row-years")).toBeTruthy();
+    fireEvent.click(context);
+    expect(context.textContent).toBe("Context3 fields, not scored");
+  });
+
+  it("a competitor of the compared candidate: Compare on the other iD, Belongs to only in scope", async () => {
+    const rival: OrcidQueueRow = {
+      ...ROW,
+      band: "moderate",
+      competitor: true,
+      competitorOrcids: [{ orcid: OTHER, shared: 3 }],
+      competitors: [
+        { cwid: "zz0009", name: "Zed Doe", shared: 5, reason: "same_id", outOfScope: true },
+      ],
+    };
+    const { posts } = mount([CARD({ facts: facts(ORCID, OTHER) }, [rival, SECOND])], {
+      scoped: true,
+    });
+    await ready();
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[0]).toBe(
+      `${ORCID} ↗Best matchCompetitor: another plausible iD; iD shared with another scholar`,
+    );
+    const callout = within(screen.getByTestId("orcid-queue-competitor"));
+    expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain(
+      "Outside your units. A librarian decides an iD shared with this person.",
+    );
+    expect(callout.queryByRole("button", { name: /Belongs to/ })).toBeNull();
+    expect(callout.queryByRole("button", { name: "Not either" })).toBeNull();
+    fireEvent.click(callout.getByRole("button", { name: "Compare" }));
+    expect(screen.getByTestId("orcid-queue-target").textContent).toBe(OTHER);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("a unit administrator gets the same card", async () => {
+    const card = () => HELD({ onFileRow: FILED_ROW }, [ROW, SECOND]);
+    mount([card()]);
+    await ready();
+    const full = screen.getByTestId("orcid-queue-card-mq0001").innerHTML;
+    cleanup();
+    const { posts } = mount([card()], { scoped: true });
+    await ready();
+    expect(screen.queryByTestId("orcid-queue-mode-bulk")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-card-mq0001").innerHTML).toBe(full);
+    // The same write as a superuser's.
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]!.body).toEqual({
+      cwid: "mq0001",
+      orcid: ORCID,
+      decision: "confirm",
+      replace: true,
+      dismissOthers: [OTHER],
+    });
+  });
+
+  it("read-only under View as: Compare still works; no decision bar, no Not this person, no shortcuts", async () => {
+    const { posts } = mount([TWO()], { readOnly: true });
+    await ready();
+    expect(screen.queryByTestId("orcid-queue-decision-bar")).toBeNull();
+    expect(screen.queryByTestId("orcid-queue-also-dismiss")).toBeNull();
+    expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Compare");
+    fireEvent.click(screen.getByTestId(`orcid-compare-switch-${OTHER}`));
+    expect(heads()[2]).toContain("Comparing · candidate 2 of 2");
+    expect(cells(`orcid-compare-candidate-${ORCID}`)[4]).toBe("Compare");
+    for (const key of ["c", "x", "n"]) fireEvent.keyDown(window, { key });
+    expect(posts()).toHaveLength(0);
   });
 });
