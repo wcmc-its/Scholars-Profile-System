@@ -58,7 +58,7 @@ vi.mock("@/lib/edit/slug-request", () => ({
 }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
-vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: h.mockFacets }));
+vi.mock("@/lib/api/data-quality", () => ({ DATA_QUALITY_EXPORT_CAP: 5000, loadDataQualityFacets: h.mockFacets }));
 
 import { campusSwitch } from "@/app/edit/orcid-coverage/filter-bar";
 import EditOrcidCoveragePage from "@/app/edit/orcid-coverage/page";
@@ -215,6 +215,9 @@ describe("/edit/orcid-coverage", () => {
     expect(page.getByTestId("orcid-coverage-download").getAttribute("href")).toBe(
       "/edit/orcid-coverage/export?nih=ever",
     );
+    expect(page.getByTestId("orcid-coverage-download-people").getAttribute("href")).toBe(
+      "/edit/orcid-coverage/export/people?nih=ever",
+    );
     const bar = page.getByTestId("orcid-coverage-filters");
     expect(within(bar).getByTestId("orcid-coverage-filter-nih").textContent).toBe(
       "NIH funding:NIH-funded (any award on file)",
@@ -279,6 +282,7 @@ describe("/edit/orcid-coverage", () => {
       ],
       // Loader order: outreach (NIH-funded without ORCID) desc.
       byDept: [...depts].reverse(),
+      people: [],
       sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryDoiSearch: 0, registryWeak: 0 },
     });
     const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
@@ -437,6 +441,36 @@ describe("/edit/orcid-coverage", () => {
       /^Sep 21Rows dropped from 12,553 to 7,303/,
     );
     expect(within(registry).queryByTestId("orcid-coverage-source-alert")).toBeNull();
+  });
+});
+
+describe("/edit/orcid-coverage — people download", () => {
+  it("over the cap: the sentence replaces the button, never a truncated file", async () => {
+    const real = h.mockLoad.getMockImplementation()!;
+    h.mockLoad.mockImplementation(async (...a: unknown[]) => ({
+      ...(await real(...a)),
+      people: Array.from({ length: 5001 }, (_, i) => ({ cwid: `p${i}` })),
+    }));
+    const { queryByTestId, getByTestId } = render(
+      await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) }),
+    );
+    expect(queryByTestId("orcid-coverage-download-people")).toBeNull();
+    expect(getByTestId("orcid-coverage-people-cap").textContent).toBe(
+      "Narrow the filters (limit 5000 people)",
+    );
+  });
+
+  it("exactly at the cap: the button stays", async () => {
+    const real = h.mockLoad.getMockImplementation()!;
+    h.mockLoad.mockImplementation(async (...a: unknown[]) => ({
+      ...(await real(...a)),
+      people: Array.from({ length: 5000 }, (_, i) => ({ cwid: `p${i}` })),
+    }));
+    const { queryByTestId } = render(
+      await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) }),
+    );
+    expect(queryByTestId("orcid-coverage-download-people")).not.toBeNull();
+    expect(queryByTestId("orcid-coverage-people-cap")).toBeNull();
   });
 });
 
@@ -986,6 +1020,7 @@ describe("/edit/orcid-coverage — unit mode", () => {
       sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryDoiSearch: 0, registryWeak: 0 },
       byRole: rows,
       byDept: rows,
+      people: [],
     });
     const headers = (root: HTMLElement) =>
       [...within(root).getByTestId("orcid-coverage-by-dept").querySelectorAll("thead th")].map(

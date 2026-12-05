@@ -1,7 +1,7 @@
 /**
  * GET /edit/orcid-coverage/export — CSV of the `/edit/orcid-coverage`
- * department table (aggregates only — never a per-person list, see
- * `SCHOLAR_EXPORT_CAP`). Same `?type=&unit=&nih=&campus=` filter the page reads
+ * department table (aggregates only; the per-person list is
+ * `./people/route.ts`). Same `?type=&unit=&nih=&campus=` filter the page reads
  * (`campus=all` adds a leading Campus column; the other two keep theirs), parsed
  * and queried by the same functions (`parseOrcidCoverageParams`,
  * `loadOrcidCoverage`). The CSV opens with a `Filter,Value` criteria block

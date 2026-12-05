@@ -6,9 +6,11 @@
  * "NIH-funded without ORCID" is the outreach list.
  *
  * Standalone console page like `/edit/usage`: `canViewUsage`'s audience plus
- * institution admins, auth re-checked on every GET, aggregates only, one CSV
- * of the department table. Site-wide for the site-wide roles. A department /
- * division / center / institution admin gets unit mode
+ * institution admins, auth re-checked on every GET, aggregate tables, two CSVs:
+ * the department table (aggregates) and one row per person the table counts
+ * (`/edit/orcid-coverage/export/people`, capped at `DATA_QUALITY_EXPORT_CAP`; over
+ * it the button gives way to a "Narrow the filters" sentence). Site-wide for the
+ * site-wide roles. A department / division / center / institution admin gets unit mode
  * (`loadOrcidCoverageScope`): only their own people, three plain tiles about
  * them in place of the site-wide ones, the unit filters narrowed to their
  * units, and each count of people linked to that list in the Profiles roster
@@ -53,7 +55,11 @@ import { QueueTerm as Definition } from "@/components/edit/queue-help";
 import { QueueIntro } from "@/components/edit/queue-intro";
 import Link from "next/link";
 
-import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
+import {
+  DATA_QUALITY_EXPORT_CAP,
+  loadDataQualityFacets,
+  type DataQualityFacets,
+} from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { canViewDashboard, loadOrcidCoverageScope } from "@/lib/edit/dashboard-access";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
@@ -88,6 +94,7 @@ import {
   pct,
   unitInScope,
 } from "@/lib/edit/orcid-coverage";
+import { orcidPeopleCapSentence } from "@/lib/edit/orcid-coverage-people";
 import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { unitLabels } from "@/lib/edit/person-filter";
 import { formatRoleCategory } from "@/lib/role-display";
@@ -746,6 +753,10 @@ function Body({
         }${wcmOnlyNote}`}
         deptScope={params.types.length === 0 ? "All person types" : `${RoleLabel} only`}
         downloadHref={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
+        peopleHref={`/edit/orcid-coverage/export/people${orcidCoverageQuery(params)}`}
+        {...(data.people.length > DATA_QUALITY_EXPORT_CAP
+          ? { peopleCapNote: orcidPeopleCapSentence() }
+          : {})}
         defaultSort={byPeople ? "people" : "nihNo"}
         {...(tableCampus ? { campus: tableCampus } : {})}
         {...(both ? { campuses: data.campuses } : {})}

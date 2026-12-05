@@ -1179,6 +1179,22 @@ function pairsByScholar(
   return byCwid;
 }
 
+/** The best open suggestion per scholar: the pairs the queue would list, strongest
+ *  first (`compareCandidates`), read through the queue's own rules (`loadQueueState`:
+ *  dismissed pairs, the queue population and unscored bands are already out). Site-wide
+ *  on purpose; the caller looks up only the people it was already allowed to list. */
+export async function loadBestOpenSuggestions(
+  client: Client,
+): Promise<Map<string, { orcid: string; band: OrcidQueueBand }>> {
+  const st = await loadQueueState(client, ORCID_QUEUE_ALL);
+  const best = new Map<string, OpenPair>();
+  for (const p of st.open) {
+    const cur = best.get(p.cwid);
+    if (!cur || compareCandidates(p, cur) < 0) best.set(p.cwid, p);
+  }
+  return new Map([...best].map(([cwid, p]) => [cwid, { orcid: p.orcid, band: p.band }]));
+}
+
 /** Scholars whose iD the ETL confirmed from a verified email. */
 const loadAutoConfirmed = (client: ReadClient, cwid?: string) =>
   client.scholar.findMany({

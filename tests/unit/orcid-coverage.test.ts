@@ -858,7 +858,9 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     const tagged = fold(WCM, { nih: "ever" });
     expect(tagged).not.toHaveProperty("campuses");
     for (const r of [...tagged.byRole, ...tagged.byDept]) expect(r).not.toHaveProperty("campus");
-    expect(JSON.stringify({ ...tagged, sources: 0 })).toBe(JSON.stringify({ ...before, sources: 0 }));
+    // `people` carries the raw scholar rows, which keep the `campus` the fixture gave them.
+    const bare = (c: typeof tagged) => JSON.stringify({ ...c, people: c.people.map((p) => p.cwid), sources: 0 });
+    expect(bare(tagged)).toBe(bare(before));
     expect(orcidCoverageCsv(tagged.byDept)).toBe(orcidCoverageCsv(before.byDept));
     expect(orcidCoverageCsv(tagged.byDept).startsWith("Department,People,")).toBe(true);
   });
