@@ -153,7 +153,7 @@ export function rankTitleText(
  *  or carrying of/for/in is another role joined on ("Director of X and
  *  Professor"), not a name; a comma alone is not ("Anne Belcher, M.D.
  *  Assistant Professor"). */
-function isEndowed(t: string): boolean {
+export function isEndowed(t: string): boolean {
   if (/\bendowed\b|\bchair in\b/i.test(t)) return true;
   // "Endowed academic titles of any rank" includes the endowed Clinical /
   // Research / Educational Scholars (EA, 2026-09-25: EFC stressed these for

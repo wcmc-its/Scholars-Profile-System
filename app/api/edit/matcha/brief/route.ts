@@ -45,6 +45,8 @@ import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import type { EditSession } from "@/lib/auth/superuser";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { briefStyle, canOpenMatcha } from "@/lib/edit/matcha-purposes";
+import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
 import { MAX_ANGLE_ROLE_CHARS } from "@/lib/edit/matcha-brief-types";
 import { logEditDenial } from "@/lib/edit/authz";
 import {
@@ -213,6 +215,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let sub: Awaited<ReturnType<typeof resolveSubmission>>;
   let stored: StoredResult | null;
   let records: Map<string, BriefRecords>;
+  // Donor style only: the leadership titles and honors its summary may state.
+  let personFacts = new Map<string, MatchaPersonFacts>();
   try {
     sub = await resolveSubmission(submissionId, session);
     if (!sub) return editError(404, "not_found");
@@ -222,7 +226,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!wanted.every((c) => stored!.candidates.some((k) => k.cwid === c))) {
       return editError(400, "cwid_not_in_results", "cwids");
     }
-    records = await loadBriefRecords(wanted);
+    [records, personFacts] = await Promise.all([
+      loadBriefRecords(wanted),
+      sub.style === "donor" ? loadMatchaPersonFacts(wanted) : Promise.resolve(personFacts),
+    ]);
   } catch (err) {
     logEditFailure(`${PATH}#resolve`, err);
     return editError(500, "briefs_unavailable");
@@ -249,6 +256,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         concepts: answer.concepts,
         candidate: byCwid.get(cwid)!,
         records: records.get(cwid)!,
+        style,
+        personFacts: personFacts.get(cwid),
       });
     } catch (err) {
       logEditFailure(`${PATH}#generate`, err);

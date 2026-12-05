@@ -59,16 +59,41 @@ describe("matcha purposes", () => {
     const su = matchaPurposesFor({ isSuperuser: true, isDeveloper: true }, true);
     const dev = matchaPurposesFor({ isSuperuser: false, isDeveloper: true }, true);
     const observer = matchaPurposesFor({ isSuperuser: false }, true);
-    expect(su.available).toEqual(["general", "industry"]);
+    expect(su.available).toEqual(["general", "industry", "donor"]);
     expect(dev.available).toEqual(su.available);
     expect(observer.available).toEqual(su.available);
     expect([su.opensOn, dev.opensOn, observer.opensOn]).toEqual(["general", "industry", "general"]);
   });
 
-  it("writes briefs for every purpose in the industry style for now", () => {
+  it("writes briefs in the industry style, except Donor interest, which has its own", () => {
     expect(briefStyle(null)).toBe("industry");
     expect(briefStyle("industry")).toBe("industry");
     expect(briefStyle("general")).toBe("industry");
+    expect(briefStyle("donor")).toBe("donor");
+  });
+
+  it("Donor interest: no fit or angle, briefing pages and copy list, never sheet or email", () => {
+    const d = MATCHA_PURPOSES.donor;
+    expect([d.showFit, d.defaultLaboratoryOnly, d.angle, d.allTypeLabels]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect([d.outputs, d.download, d.email, d.copyList, d.report]).toEqual([
+      true,
+      false,
+      false,
+      true,
+      "briefing",
+    ]);
+    expect(d.whyLabel).toBe("What they do, in plain language");
+    expect(d.personFacts).toBe(true);
+    expect(d.factFilters).toEqual(["leadership", "patients"]);
+    // The Development role still opens on Industry.
+    expect(matchaPurposesFor({ isSuperuser: false, isDeveloper: true }, true).opensOn).toBe(
+      "industry",
+    );
   });
 
   it("reads a missing or unknown stored purpose as Industry", () => {
