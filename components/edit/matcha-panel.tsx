@@ -1202,9 +1202,14 @@ export function MatchaPanel({
   const [deptSel, setDeptSel] = useState<ReadonlySet<string>>(new Set());
   const [conceptSel, setConceptSel] = useState<ReadonlySet<string>>(new Set());
   const [ctlOnly, setCtlOnly] = useState(false);
-  // "For this purpose" (`purposeCfg.factFilters`), off by default. They read the per-person
-  // facts, hide people and never re-rank.
-  const [factSel, setFactSel] = useState<ReadonlySet<MatchaFactFilter>>(new Set());
+  // "For this purpose" (`purposeCfg.factFilters`). They read the per-person facts (and the
+  // on-topic year), hide people and never re-rank. Null = the purpose's defaults
+  // (`defaultFactFilters`), which a new run and a purpose switch return to.
+  const [factSel, setFactSel] = useState<ReadonlySet<MatchaFactFilter> | null>(null);
+  const factSelEffective = useMemo<ReadonlySet<MatchaFactFilter>>(
+    () => factSel ?? new Set(purposeCfg.defaultFactFilters),
+    [factSel, purposeCfg],
+  );
   // #1654 — selection is keyed by the DISPLAY label (what FacetGroup renders and toggles),
   // so the filter compares labels too. One vocabulary, no id↔label map to drift.
   const [stageSel, setStageSel] = useState<ReadonlySet<string>>(new Set());
@@ -1349,6 +1354,9 @@ export function MatchaPanel({
   const [briefCanEdit, setBriefCanEdit] = useState(false);
   /** The oldest saved brief's date when briefs were LOADED (a replay), else null. */
   const [briefsSavedAt, setBriefsSavedAt] = useState<string | null>(null);
+  // `${submissionId}|${style}` once that search's saved briefs in that style are on screen: the
+  // signal `autoDraft` waits for, so it never redrafts a write-up that was already saved.
+  const [briefsLoadedKey, setBriefsLoadedKey] = useState<string | null>(null);
   // Matcha Phase 4 — the missing-brief prompt in front of "Report (PDF)". Null = closed.
   const [reportPrompt, setReportPrompt] = useState<ReportPrompt | null>(null);
   // Matcha contact — the "Email selected (BCC)" dialog. Null = closed.
@@ -1380,35 +1388,37 @@ export function MatchaPanel({
   // `eligibility` and must render exactly as before.
   const grantPath = eligibility != null;
 
-  // The per-person facts of the run on screen (`purposeCfg.personFacts`), read live and tagged
-  // with the run they belong to, so a newer run never shows an older one's.
+  // The per-person facts of the run on screen (`purposeCfg.personFacts` names the set), read live
+  // and tagged with the run and set they belong to, so a newer run, or a switch to a purpose with
+  // another set, never shows the older one's.
   const [personFactsRun, setPersonFactsRun] = useState<{
-    run: number;
+    key: string;
     facts: ReadonlyMap<string, MatchaPersonFacts>;
   } | null>(null);
-  const factsRequestedRef = useRef(-1);
-  const wantFacts = purposeCfg.personFacts && !grantPath && target === "people";
+  const factsRequestedRef = useRef("");
+  const factSet = !grantPath && target === "people" ? purposeCfg.personFacts : null;
+  const factsKey = `${runId}:${factSet}`;
   useEffect(() => {
-    if (!wantFacts || candidates.length === 0 || factsRequestedRef.current === runId) return;
-    factsRequestedRef.current = runId;
-    const run = runId;
+    if (!factSet || candidates.length === 0 || factsRequestedRef.current === factsKey) return;
+    factsRequestedRef.current = factsKey;
+    const key = factsKey;
     void (async () => {
       try {
         const r = await fetch("/api/edit/matcha/facts", {
           method: "POST",
           headers: { "content-type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ cwids: candidates.map((c) => c.cwid) }),
+          body: JSON.stringify({ cwids: candidates.map((c) => c.cwid), purpose }),
         });
         if (!r.ok) return;
         const data = (await r.json()) as { facts?: Record<string, MatchaPersonFacts> };
-        setPersonFactsRun({ run, facts: new Map(Object.entries(data.facts ?? {})) });
+        setPersonFactsRun({ key, facts: new Map(Object.entries(data.facts ?? {})) });
       } catch {
         /* an add-on: without facts the rows show none, and a facts filter matches no one */
       }
     })();
-  }, [wantFacts, candidates, runId]);
-  const personFacts = personFactsRun?.run === runId ? personFactsRun.facts : null;
+  }, [factSet, factsKey, candidates, purpose]);
+  const personFacts = personFactsRun?.key === factsKey ? personFactsRun.facts : null;
 
   // #6d — the retained searches, from the SERVER. This REPLACES the old localStorage history
   // outright rather than sitting beside it: the server list does everything the private one did
@@ -1478,6 +1488,7 @@ export function MatchaPanel({
     setBriefFailed(new Set());
     setBriefCanEdit(false);
     setBriefsSavedAt(null);
+    setBriefsLoadedKey(null);
     setReportPrompt(null);
     setRenaming(false);
     if (matchaBrief && sid && load) void loadBriefs(sid);
@@ -1510,6 +1521,7 @@ export function MatchaPanel({
       setBriefsSavedAt(
         list.length > 0 ? list.map((b) => b.draftedAt).reduce((a, b) => (a < b ? a : b)) : null,
       );
+      setBriefsLoadedKey(`${sid}|${style}`);
     } catch {
       /* the briefs are an add-on; a failed load leaves the results untouched */
     }
@@ -1949,8 +1961,9 @@ export function MatchaPanel({
         };
         setGrantCandidates([]); // toggling back to people clears any prior grant results
         clearFilters(); // stale facet selections must not silently hide fresh results
-        setResearchSel(null); // ...except Research and person type, which return to their defaults
-        setRoleSel(null);
+        setResearchSel(null); // ...except Research, person type and the purpose's filters, which
+        setRoleSel(null); // return to their defaults
+        setFactSel(null);
         setExpanded(new Set()); // D8 — previous run's per-row expansions don't carry to new people
         setCopyNote(null);
         const keepWeights = opts.keepWeights;
@@ -2378,10 +2391,9 @@ export function MatchaPanel({
   const factFacet = useMemo(
     () =>
       purposeCfg.factFilters.map((k) => {
-        const n = facetPool.filter((c) => {
-          const f = personFacts?.get(c.cwid);
-          return f != null && MATCHA_FACT_FILTERS[k].test(f);
-        }).length;
+        const n = facetPool.filter((c) =>
+          MATCHA_FACT_FILTERS[k].test(personFacts?.get(c.cwid), c),
+        ).length;
         return [MATCHA_FACT_FILTERS[k].label, n] as const;
       }),
     [purposeCfg, facetPool, personFacts],
@@ -2439,7 +2451,7 @@ export function MatchaPanel({
     deptSel.size > 0 ||
     conceptSel.size > 0 ||
     ctlOnly ||
-    factSel.size > 0 ||
+    factSelEffective.size > 0 ||
     stageSel.size > 0 ||
     researchSelEffective.size > 0 ||
     roleSelEffective.size > 0;
@@ -2476,10 +2488,10 @@ export function MatchaPanel({
     ...(ctlOnly
       ? [{ key: "ctl", label: "Holds a licensed technology", onRemove: () => setCtlOnly(false) }]
       : []),
-    ...[...factSel].map((k) => ({
+    ...[...factSelEffective].map((k) => ({
       key: `fact:${k}`,
       label: MATCHA_FACT_FILTERS[k].label,
-      onRemove: () => setFactSel(toggled(factSel, k)),
+      onRemove: () => setFactSel(toggled(factSelEffective, k)),
     })),
   ];
 
@@ -2535,10 +2547,9 @@ export function MatchaPanel({
           (conceptSel.size === 0 || c.contributions.some((x) => conceptSel.has(x.term))) &&
           (!ctlOnly || c.technologyCount > 0) &&
           // A person whose facts have not loaded fails a facts filter, like a missing measure.
-          [...factSel].every((k) => {
-            const f = personFacts?.get(c.cwid);
-            return f != null && MATCHA_FACT_FILTERS[k].test(f);
-          }) &&
+          [...factSelEffective].every((k) =>
+            MATCHA_FACT_FILTERS[k].test(personFacts?.get(c.cwid), c),
+          ) &&
           // A row with no measure fails a measure filter — it cannot be shown to satisfy a
           // constraint we have no evidence it meets.
           (stageSel.size === 0 ||
@@ -2554,7 +2565,7 @@ export function MatchaPanel({
       deptSel,
       conceptSel,
       ctlOnly,
-      factSel,
+      factSelEffective,
       personFacts,
       stageSel,
       researchSelEffective,
@@ -2677,7 +2688,10 @@ export function MatchaPanel({
   const briefTargets = useMemo(() => {
     const lacks = (cwid: string) => {
       const b = briefMap.get(cwid);
-      return (!b || b.generated.angle === undefined) && !briefDrafting.has(cwid);
+      // A purpose with no angle never redrafts for one.
+      return (
+        (!b || (purposeCfg.angle && b.generated.angle === undefined)) && !briefDrafting.has(cwid)
+      );
     };
     if (shortlistRows.length > 0) {
       return shortlistRows
@@ -2685,11 +2699,38 @@ export function MatchaPanel({
         .filter(lacks)
         .slice(0, BRIEF_SHORTLIST_MAX);
     }
+    // `autoDraft`: the top of the view drafts itself, so the button ("Draft more") takes the next
+    // people shown without a write-up.
+    if (purposeCfg.autoDraft) {
+      return eligibleRows
+        .map(({ c }) => c.cwid)
+        .filter(lacks)
+        .slice(0, BRIEF_TOP_N);
+    }
     return eligibleRows
       .slice(0, BRIEF_TOP_N)
       .map(({ c }) => c.cwid)
       .filter(lacks);
-  }, [shortlistRows, eligibleRows, briefMap, briefDrafting]);
+  }, [shortlistRows, eligibleRows, briefMap, briefDrafting, purposeCfg]);
+
+  // `autoDraft` (Press comment): once a search's results and saved write-ups are on screen, draft
+  // the top `BRIEF_TOP_N` shown that have none, once per search and style, for a sign-in that may
+  // draft. Never on a click, so never twice for the same search.
+  const autoDraftedRef = useRef("");
+  useEffect(() => {
+    if (!purposeCfg.autoDraft || !briefsOn || !briefCanEdit || eligibleRows.length === 0) return;
+    const key = `${submissionId}|${purposeCfg.briefStyle}`;
+    if (briefsLoadedKey !== key || autoDraftedRef.current === key) return;
+    autoDraftedRef.current = key;
+    enqueueBriefs(
+      eligibleRows
+        .slice(0, BRIEF_TOP_N)
+        .map(({ c }) => c.cwid)
+        .filter((c) => !briefMap.has(c)),
+    );
+    // Fires on the loaded-briefs signal; `enqueueBriefs` and the rows are read as they stand then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [purposeCfg, briefsOn, briefCanEdit, briefsLoadedKey, submissionId, eligibleRows.length]);
 
   function briefStateFor(cwid: string): BriefState {
     if (briefDrafting.has(cwid)) return { kind: "drafting" };
@@ -3020,7 +3061,9 @@ export function MatchaPanel({
     const text = copyListText(
       rows.map(({ c }) => {
         const b = briefMap.get(c.cwid);
-        return { name: c.name, titleLine: candidateTitleLine(c), summary: b ? briefWhy(b) : null };
+        // Press: the name with degrees, as published, when the facts carry it.
+        const name = personFacts?.get(c.cwid)?.publishedName ?? c.name;
+        return { name, titleLine: candidateTitleLine(c), summary: b ? briefWhy(b) : null };
       }),
     );
     try {
@@ -3067,7 +3110,7 @@ export function MatchaPanel({
       setPurpose(next);
       setResearchSel(null);
       setRoleSel(null);
-      setFactSel(new Set());
+      setFactSel(null);
       if (!submissionId) return;
       const sid = submissionId;
       // The briefs of the new style load once the saved purpose names it (the brief route reads
@@ -3856,7 +3899,9 @@ export function MatchaPanel({
       >
         {shortlistRows.length > 0
           ? `Draft briefs (${Math.min(shortlistRows.length, BRIEF_SHORTLIST_MAX)} selected)`
-          : `Draft briefs (top ${BRIEF_TOP_N})`}
+          : purposeCfg.autoDraft
+            ? "Draft more"
+            : `Draft briefs (top ${BRIEF_TOP_N})`}
       </Button>
     ) : null;
 
@@ -4577,12 +4622,14 @@ export function MatchaPanel({
                   ctlOnly={ctlOnly}
                   onToggleCtl={() => setCtlOnly(!ctlOnly)}
                   factFacet={factFacet}
-                  factSel={new Set([...factSel].map((k) => MATCHA_FACT_FILTERS[k].label))}
+                  factSel={
+                    new Set([...factSelEffective].map((k) => MATCHA_FACT_FILTERS[k].label))
+                  }
                   onToggleFact={(label) => {
                     const k = purposeCfg.factFilters.find(
                       (f) => MATCHA_FACT_FILTERS[f].label === label,
                     );
-                    if (k) setFactSel(toggled(factSel, k));
+                    if (k) setFactSel(toggled(factSelEffective, k));
                   }}
                 />
               ) : (
@@ -4883,7 +4930,7 @@ export function MatchaPanel({
                                   ]
                                 : []),
                               // The whole-list report; the selection bar has the ticked rows'.
-                              ...(briefedReportCwids.length > 0
+                              ...(purposeCfg.report && briefedReportCwids.length > 0
                                 ? [
                                     {
                                       key: "report",
@@ -4954,7 +5001,9 @@ export function MatchaPanel({
                             },
                           }
                         : {})}
-                      {...(briefsOn && purposeCfg.outputs ? { onReport: () => openReport() } : {})}
+                      {...(briefsOn && purposeCfg.outputs && purposeCfg.report
+                        ? { onReport: () => openReport() }
+                        : {})}
                       {...(purposeCfg.report === "briefing" ? { reportLabel: "Briefing pages" } : {})}
                       {...(purposeCfg.outputs && purposeCfg.download && canDownload
                         ? { onExport: exportShortlist }

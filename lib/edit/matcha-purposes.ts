@@ -10,14 +10,14 @@
  * nobody picks a role.
  */
 import type { ResearcherType } from "@/lib/api/matcha-contract";
-import type { MatchaFactFilter } from "@/lib/edit/matcha-person-facts";
+import type { MatchaFactFilter, MatchaFactSet } from "@/lib/edit/matcha-person-facts";
 
-export type MatchaPurpose = "industry" | "general" | "donor";
+export type MatchaPurpose = "industry" | "general" | "donor" | "press";
 
 /** How a brief is written. A purpose names its style; briefs are stored per style
  *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
  *  the other style's write-ups. */
-export type MatchaBriefStyle = "industry" | "donor";
+export type MatchaBriefStyle = "industry" | "donor" | "press";
 
 export type MatchaPurposeConfig = {
   label: string;
@@ -48,13 +48,19 @@ export type MatchaPurposeConfig = {
   whyLabel: string;
   /** The style its briefs are written and stored in. */
   briefStyle: MatchaBriefStyle;
-  /** Load the per-person facts (`lib/edit/matcha-person-facts.ts`) and show them on the row
-   *  and in the detail panel, as facts, never as a fit. */
-  personFacts: boolean;
-  /** The rail's "For this purpose" filters, all off by default. */
+  /** Which per-person facts to load (`lib/edit/matcha-person-facts.ts`) and show on the row and
+   *  in the detail panel, as facts, never as a fit. Null loads none. */
+  personFacts: MatchaFactSet | null;
+  /** The rail's "For this purpose" filters. */
   factFilters: readonly MatchaFactFilter[];
-  /** The report's layout: the industry scouting report, or one briefing page per person. */
-  report: "scouting" | "briefing";
+  /** The ones of them that start on (a new run and a purpose switch return to these). */
+  defaultFactFilters: readonly MatchaFactFilter[];
+  /** Draft the write-ups of the top people shown, with no click, once a search's results and
+   *  saved write-ups are on screen (for a sign-in that may draft). */
+  autoDraft: boolean;
+  /** The report's layout: the industry scouting report, or one briefing page per person. Null:
+   *  no report under this purpose (the report page refuses it too). */
+  report: "scouting" | "briefing" | null;
 };
 
 export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
@@ -72,8 +78,10 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: true,
     whyLabel: "Why this PI",
     briefStyle: "industry",
-    personFacts: false,
+    personFacts: null,
     factFilters: [],
+    defaultFactFilters: [],
+    autoDraft: false,
     report: "scouting",
   },
   general: {
@@ -91,8 +99,10 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle.
     briefStyle: "industry",
-    personFacts: false,
+    personFacts: null,
     factFilters: [],
+    defaultFactFilters: [],
+    autoDraft: false,
     report: "scouting",
   },
   donor: {
@@ -110,14 +120,43 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: false,
     whyLabel: "What they do, in plain language",
     briefStyle: "donor",
-    personFacts: true,
+    personFacts: "donor",
     factFilters: ["leadership", "patients"],
+    defaultFactFilters: [],
+    autoDraft: false,
     report: "briefing",
+  },
+  press: {
+    label: "Press comment",
+    lead: "For finding someone to speak on a news topic.",
+    blurb:
+      "Shows full-time faculty, clinicians included, who published on the topic in the last five years.",
+    // The copy list only; never briefing pages, the sheet or email under this purpose.
+    outputs: true,
+    download: false,
+    email: false,
+    copyList: true,
+    defaultLaboratoryOnly: false,
+    showFit: false,
+    allTypeLabels: false,
+    angle: false,
+    whyLabel: "What they can speak to",
+    briefStyle: "press",
+    personFacts: "press",
+    factFilters: ["onTopicRecent", "quoted"],
+    defaultFactFilters: ["onTopicRecent"],
+    autoDraft: true,
+    report: null,
   },
 };
 
 /** Tab order, the same for everyone. */
-export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = ["general", "industry", "donor"];
+export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = [
+  "general",
+  "industry",
+  "donor",
+  "press",
+];
 
 /** What every search was before purposes existed, and what a stored row with no purpose means. */
 export const DEFAULT_MATCHA_PURPOSE: MatchaPurpose = "industry";
@@ -195,7 +234,8 @@ export type MatchaPurposeAccess = {
  * The purposes a sign-in may use, the one it opens on, and what it may take away. Flag off:
  * Industry only, which is Matcha as it was, and Communications holds nothing. Flag on: everyone
  * with Matcha gets every purpose; the development role (how technology licensing staff are
- * admitted today) opens on Industry, everyone else on General.
+ * admitted today) opens on Industry, External Affairs Communications on Press, everyone else
+ * (and a superuser) on General.
  *
  * | Sign-in        | Download | Email | Report | Draft |
  * | Superuser      | yes      | yes   | yes    | yes   |
@@ -219,7 +259,7 @@ export function matchaPurposesFor(session: MatchaSignIn, enabled: boolean): Matc
   }
   return {
     available: [...MATCHA_PURPOSE_ORDER],
-    opensOn: dev && !su ? "industry" : "general",
+    opensOn: su ? "general" : dev ? "industry" : comms ? "press" : "general",
     ...permissions,
   };
 }
