@@ -292,10 +292,23 @@ export function CompareCard({
   const [originOpen, setOriginOpen] = useState(false);
   /** The list a legend chip (or a count in the compare) opened. */
   const [listed, setListed] = useState<ListKey | null>(null);
-  const pubsRef = useRef<HTMLElement>(null);
+  /** A count in the compare opens its list and goes to it: the list is far
+   *  below, so focus (and the scroll) moves there once it is on the page. */
+  const [jump, setJump] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const list = (k: ListKey) => {
     setListed(k);
-    pubsRef.current?.scrollIntoView?.({ block: "nearest" });
+    setJump((n) => n + 1);
+  };
+  useEffect(() => {
+    if (jump === 0) return;
+    listRef.current?.focus({ preventScroll: true });
+    listRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [jump]);
+  /** Rejected works are always listed; any other list is open when chosen. */
+  const opens = (k: ListKey) => {
+    const open = listed === k || k === "rejected";
+    return { "aria-expanded": open, "aria-controls": open ? listId(k) : undefined };
   };
 
   // C / X decide the one candidate: the same calls as the buttons.
@@ -327,6 +340,10 @@ export function CompareCard({
   const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
   const contested = byline ? bylineContestText(byline) : "";
   const rpmRejected = d?.rpmRejected ?? 0;
+  // Over the scholar's confirmed publications goes the confirmed part of the
+  // shared papers, never the run's wider `shared`. Unknown: no ratio.
+  const confirmed = facts?.sharedConfirmed ?? null;
+  const ofTheirs = confirmed !== null && card.reciterTotal > 0 ? confirmed : null;
   const titles = d?.titles?.orcid.title || d?.titles?.orcid.department ? d.titles : null;
   const schooling = (d?.institutions ?? []).filter((p) => p.orcid.kind === "education");
   const sources = r.sources.filter(isOrcidCandidateSource);
@@ -548,7 +565,9 @@ export function CompareCard({
         data-testid="orcid-compare"
       >
         <div role="row" className={cn(COLS, "bg-apollo-surface-2")}>
-          <span />
+          <span role="columnheader">
+            <span className="sr-only">Fact</span>
+          </span>
           <span role="columnheader" className={cn(CELL, "flex flex-col gap-1.5 py-3")}>
             <span className={EYEBROW}>What we know · WCM Identity and ReCiter</span>
             <span className="text-[14px] font-medium">{card.name}</span>
@@ -654,7 +673,7 @@ export function CompareCard({
           testId="orcid-compare-row-works"
           ours={
             card.reciterTotal === 0 ? (
-              <span className="text-muted-foreground">No accepted papers in ReCiter</span>
+              <span className="text-muted-foreground">No confirmed publications in Scholars</span>
             ) : (pm ?? profile) ? (
               <a
                 href={(pm ?? profile)!}
@@ -681,6 +700,7 @@ export function CompareCard({
                   <button
                     type="button"
                     onClick={() => list("accepted")}
+                    {...opens("accepted")}
                     className={cn(LINK, "font-semibold")}
                     data-testid="orcid-compare-shared"
                   >
@@ -695,7 +715,12 @@ export function CompareCard({
                       .map((g, i) => (
                         <span key={g.k}>
                           {i > 0 ? "· " : ""}
-                          <button type="button" onClick={() => list(g.k)} className={LINK}>
+                          <button
+                            type="button"
+                            onClick={() => list(g.k)}
+                            className={LINK}
+                            {...opens(g.k)}
+                          >
                             {fmt(g.n)} {g.label.charAt(0).toLowerCase()}
                             {g.label.slice(1)}
                           </button>
@@ -705,10 +730,15 @@ export function CompareCard({
                 ) : null}
                 <span className={SUB} data-testid="orcid-compare-shares">
                   {pct(r.shared, r.worksTotal)}% of the record is theirs
-                  {card.reciterTotal > 0
-                    ? ` · ${pct(r.shared, card.reciterTotal)}% of their papers are on it`
+                  {ofTheirs !== null
+                    ? ` · ${pct(ofTheirs, card.reciterTotal)}% of their papers are on it`
                     : ""}
                 </span>
+                {confirmed !== null && confirmed < r.shared ? (
+                  <span className={SUB} data-testid="orcid-compare-shared-wider">
+                    Accepted here includes papers Scholars does not hold as confirmed yet.
+                  </span>
+                ) : null}
               </span>
             )
           }
@@ -745,6 +775,7 @@ export function CompareCard({
                   <button
                     type="button"
                     onClick={() => list("byline")}
+                    {...opens("byline")}
                     className={LINK}
                     data-testid="orcid-compare-byline"
                   >
@@ -844,7 +875,6 @@ export function CompareCard({
       </div>
 
       <section
-        ref={pubsRef}
         aria-label="Publications"
         className="border-apollo-border flex min-w-0 flex-col gap-2.5 rounded-[10px] border px-4 py-3.5"
         data-testid="orcid-compare-pubs"
@@ -893,8 +923,8 @@ export function CompareCard({
           </>
         )}
         <span className={SUB} data-testid="orcid-compare-pubs-note">
-          {card.reciterTotal > 0
-            ? `${fmt(r.shared)} of their ${fmt(card.reciterTotal)} accepted papers are on the record. `
+          {ofTheirs !== null
+            ? `${fmt(ofTheirs)} of their ${fmt(card.reciterTotal)} confirmed publications are on the record. `
             : ""}
           {r.worksTotal > 0 ? "Click a count to list those works." : ""}
         </span>
@@ -908,6 +938,7 @@ export function CompareCard({
               cwid={card.cwid}
               pmBaseUrl={pmBaseUrl}
               byline={byline}
+              focusRef={listed === "rejected" ? listRef : undefined}
             />
           ))}
         {listed === "byline" && byline ? (
@@ -922,12 +953,20 @@ export function CompareCard({
             cwid={card.cwid}
             pmBaseUrl={pmBaseUrl}
             byline={byline}
+            focusRef={listRef}
           />
         ) : null}
         {groups
           .filter((g) => g.k === listed && g.k !== "rejected")
           .map((g) => (
-            <WorkList key={g.k} group={g} cwid={card.cwid} pmBaseUrl={pmBaseUrl} byline={byline} />
+            <WorkList
+              key={g.k}
+              group={g}
+              cwid={card.cwid}
+              pmBaseUrl={pmBaseUrl}
+              byline={byline}
+              focusRef={listRef}
+            />
           ))}
       </section>
     </div>
@@ -946,6 +985,8 @@ function SplitBar({ groups, className }: { groups: WorkGroup[]; className?: stri
   );
 }
 
+const listId = (k: ListKey) => `orcid-compare-list-${k}`;
+
 const HEADING: Record<ListKey, string> = {
   accepted: "Accepted in ReCiter",
   pending: "Suggested by ReCiter, not reviewed",
@@ -958,18 +999,23 @@ const HEADING: Record<ListKey, string> = {
 
 /** One status's works. The count is the evidence run's; the works are what it
  *  stored (the shared papers up to its cap, the newest few of the rest), so a
- *  short list says how many it shows. */
+ *  short list says how many it shows. The rejected list always carries a link
+ *  to Publication Manager, where every rejected paper is, listed here or not. */
 function WorkList({
   group: g,
   cwid,
   pmBaseUrl,
   byline,
+  focusRef,
 }: {
   group: WorkGroup;
   cwid: string;
   pmBaseUrl: string | null;
   byline: { papers: Array<{ pmid: string }> } | undefined;
+  /** Set on the list a count in the compare opened: it takes focus. */
+  focusRef?: React.Ref<HTMLDivElement>;
 }) {
+  const curate = g.k === "rejected" ? pmCurateHref(pmBaseUrl, cwid) : null;
   const printed = new Set(byline?.papers.map((p) => p.pmid));
   const pmOf = (w: OrcidQueueWork) => {
     if (w.status === "rejected") {
@@ -983,9 +1029,30 @@ function WorkList({
     return pmActionOf(w, cwid, pmBaseUrl);
   };
   return (
-    <div data-testid={`orcid-compare-list-${g.k}`}>
-      <div className={cn(EYEBROW, "pt-1.5")}>
-        {HEADING[g.k]} · {fmt(g.n)}
+    <div
+      ref={focusRef}
+      id={listId(g.k)}
+      role="group"
+      aria-label={`${HEADING[g.k]}, ${fmt(g.n)}`}
+      tabIndex={-1}
+      className="outline-none focus-visible:ring-2 focus-visible:ring-[#2a2421]/30"
+      data-testid={listId(g.k)}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 pt-1.5">
+        <span className={EYEBROW}>
+          {HEADING[g.k]} · {fmt(g.n)}
+        </span>
+        {curate ? (
+          <a
+            href={curate}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(LINK, "text-[12.5px]")}
+            data-testid="orcid-compare-rejected-pm"
+          >
+            Re-review {g.n === 1 ? "it" : `all ${fmt(g.n)}`} in Publication Manager ↗
+          </a>
+        ) : null}
       </div>
       <ul className="m-0 mt-1 flex list-none flex-col p-0">
         {g.works.map((w, i) => {
@@ -1041,6 +1108,7 @@ function WorkList({
           {g.k === "accepted" || g.k === "byline"
             ? ": the weekly evidence run stores a capped list."
             : ": the weekly evidence run stores only the record's newest few works that are not accepted."}
+          {curate ? " Publication Manager lists every rejected paper." : ""}
         </span>
       ) : null}
     </div>

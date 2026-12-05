@@ -147,6 +147,7 @@ const FACTS: OrcidCompareFacts = {
     { degree: "PhD", institution: "Example State University", year: 2012 },
   ],
   pubYears: [2009, 2026],
+  sharedConfirmed: 7,
   firstQueuedAt: "2026-09-01T12:00:00.000Z",
   scoredAt: "2026-11-29T12:00:00.000Z",
 };
@@ -506,7 +507,11 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     expect(screen.queryByTestId(`orcid-queue-row-mq0001-${ORCID}`)).toBeNull();
     expect(screen.queryByTestId("orcid-queue-evidence")).toBeNull();
 
-    const heads = table.getAllByRole("columnheader").map((c) => c.textContent);
+    // Three column headers, as every row has three cells.
+    const [corner, ...heads] = table.getAllByRole("columnheader").map((c) => c.textContent);
+    expect(corner).toBe("Fact");
+    expect(heads).toHaveLength(2);
+    for (const row of table.getAllByRole("row")) expect(row.children).toHaveLength(3);
     expect(heads[0]).toBe(
       "What we know · WCM Identity and ReCiterMara Quill, MDThe person the iD is checked against",
     );
@@ -595,7 +600,7 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
       "No matching institution on the record",
     ]);
     expect(cells("orcid-compare-row-works")).toEqual([
-      "No accepted papers in ReCiter",
+      "No confirmed publications in Scholars",
       "No works on the ORCID record",
     ]);
     expect(cells("orcid-compare-row-byline")[1]).toBe("Not checked on the last run");
@@ -742,7 +747,7 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     ]);
     expect(pubs.queryByTestId("orcid-compare-chip-other")).toBeNull();
     expect(screen.getByTestId("orcid-compare-pubs-note").textContent).toBe(
-      "7 of their 20 accepted papers are on the record. Click a count to list those works.",
+      "7 of their 20 confirmed publications are on the record. Click a count to list those works.",
     );
     // Before any chip is pressed: the rejected paper, with its re-review link.
     const lists = () =>
@@ -778,8 +783,15 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     fireEvent.click(pubs.getByTestId("orcid-compare-chip-not_in_pubmed"));
     expect(lists()).toEqual(["orcid-compare-list-rejected"]);
 
-    // The counts in the compare open their lists too.
-    fireEvent.click(screen.getByTestId("orcid-compare-shared"));
+    // The counts in the compare open their lists too, and focus goes to the list.
+    const sharedCount = screen.getByTestId("orcid-compare-shared");
+    expect(sharedCount.getAttribute("aria-expanded")).toBe("false");
+    expect(sharedCount.getAttribute("aria-controls")).toBeNull();
+    fireEvent.click(sharedCount);
+    expect(sharedCount.getAttribute("aria-expanded")).toBe("true");
+    expect(sharedCount.getAttribute("aria-controls")).toBe("orcid-compare-list-accepted");
+    expect(document.activeElement).toBe(pubs.getByTestId("orcid-compare-list-accepted"));
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Accepted in ReCiter, 7");
     const accepted = within(pubs.getByTestId("orcid-compare-list-accepted"));
     expect(accepted.getByText("A shared paper")).toBeTruthy();
     // The paper that prints the iD is tagged.
@@ -791,6 +803,68 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     );
     fireEvent.click(screen.getByTestId("orcid-compare-byline"));
     expect(lists()).toEqual(["orcid-compare-list-rejected", "orcid-compare-list-byline"]);
+    expect(document.activeElement).toBe(pubs.getByTestId("orcid-compare-list-byline"));
+  });
+
+  it("a rejected count always has a way to Publication Manager, listed or not", async () => {
+    // Three rejected works, none among the stored newest few.
+    mount([
+      CARD({}, [
+        {
+          ...ROW,
+          newWorksSample: ROW.newWorksSample.filter((w) => w.status !== "rejected"),
+          detail: {
+            ...DETAIL,
+            workStatus: { ...DETAIL.workStatus!, counts: { pending: 1, rejected: 3 } },
+          },
+        },
+      ]),
+    ]);
+    await compare();
+    const rejected = within(screen.getByTestId("orcid-compare-list-rejected"));
+    expect(rejected.queryByTestId("orcid-queue-work-pm")).toBeNull();
+    const link = rejected.getByTestId("orcid-compare-rejected-pm");
+    expect(link.textContent).toBe("Re-review all 3 in Publication Manager ↗");
+    expect(link.getAttribute("href")).toBe("https://pm.example.org/curate/mq0001");
+    expect(screen.getByTestId("orcid-compare-list-rejected-short").textContent).toBe(
+      "None of the 3 can be listed here: the weekly evidence run stores only the record's newest few works that are not accepted. Publication Manager lists every rejected paper.",
+    );
+  });
+
+  it("the second percentage divides the confirmed shared papers by the confirmed publications, or is left out", async () => {
+    // 14 shared by the run's count, 10 of them confirmed, of 10 confirmed publications.
+    const wide = (sharedConfirmed: number | null, reciterTotal = 10) =>
+      CARD({ reciterTotal, facts: { ...FACTS, sharedConfirmed } }, [
+        { ...ROW, shared: 14, worksTotal: 14, newWorks: 0, newWorksSample: [] },
+      ]);
+    mount([wide(10)]);
+    await compare();
+    expect(screen.getByTestId("orcid-compare-shares").textContent).toBe(
+      "100% of the record is theirs · 100% of their papers are on it",
+    );
+    expect(screen.getByTestId("orcid-compare-pubs-note").textContent).toContain(
+      "10 of their 10 confirmed publications are on the record.",
+    );
+    expect(screen.getByTestId("orcid-compare-shared-wider").textContent).toBe(
+      "Accepted here includes papers Scholars does not hold as confirmed yet.",
+    );
+    cleanup();
+    // The stored list is capped, so the confirmed part is unknown: no ratio at all.
+    mount([wide(null)]);
+    await compare();
+    expect(screen.getByTestId("orcid-compare-shares").textContent).toBe(
+      "100% of the record is theirs",
+    );
+    expect(screen.getByTestId("orcid-compare-pubs-note").textContent).not.toContain("of their");
+    expect(screen.queryByTestId("orcid-compare-shared-wider")).toBeNull();
+    cleanup();
+    // No confirmed publications: neither cell claims a share of them.
+    mount([wide(0, 0)]);
+    await compare();
+    expect(cells("orcid-compare-row-works")[0]).toBe("No confirmed publications in Scholars");
+    expect(screen.getByTestId("orcid-compare-shares").textContent).toBe(
+      "100% of the record is theirs",
+    );
   });
 
   it("without the status split the bar says so instead of showing zeros", async () => {

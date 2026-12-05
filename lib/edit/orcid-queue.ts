@@ -690,6 +690,12 @@ export type OrcidCompareFacts = {
   degrees: Array<{ degree: string; institution: string; year: number | null }>;
   /** First and last year of the confirmed publications; null = none has one. */
   pubYears: [number, number] | null;
+  /** How many of the candidate's shared papers are confirmed publications of
+   *  the scholar: the count that goes over `reciterTotal`. The evidence run's
+   *  `shared` is wider (it takes unconfirmed authorships and papers ReCiter
+   *  accepted that Scholars lacks). Null when the run stored only a capped
+   *  list of the shared papers, so they cannot all be checked. */
+  sharedConfirmed: number | null;
   /** ISO: when the pair entered the queue, and when it was last scored. */
   firstQueuedAt: string | null;
   scoredAt: string | null;
