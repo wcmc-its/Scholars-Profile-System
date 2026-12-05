@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  CHIP,
   dateTime,
   type DecideOpts,
   EvidenceMeter,
@@ -21,7 +20,8 @@ import {
   type Outcome,
   pairKey,
   plural,
-  tierTone,
+  TierChip,
+  useCompareView,
 } from "@/components/edit/orcid-queue/shared";
 import { CandidateRow, foundBy, GRID } from "@/components/edit/orcid-queue/candidate-row";
 import { Button } from "@/components/ui/button";
@@ -64,6 +64,43 @@ function onFileProvenance(f: OrcidOnFile): React.ReactNode {
   );
 }
 
+/** The iDs already ruled out for the scholar: which, why, who and when. */
+export function RuledOut({ card, className }: { card: OrcidQueueCard; className?: string }) {
+  return card.ruledOut.length > 0 ? (
+    <div
+      className={cn("text-muted-foreground flex flex-col gap-0.5 text-[12.5px]", className)}
+      data-testid="orcid-queue-ruled-out"
+    >
+      <span className={EYEBROW}>Ruled out</span>
+      {card.ruledOut.map((d) => (
+        <span key={d.orcid}>
+          <span className={MONO}>{d.orcid}</span> ·{" "}
+          {d.reason ? ORCID_DISMISS_REASON_LABEL[d.reason] : "Ruled out"}
+          {d.keptOrcid ? (
+            <>
+              {" "}
+              (<span className={MONO}>{d.keptOrcid}</span>)
+            </>
+          ) : null}
+          {d.otherCwid ? (
+            <>
+              {" "}
+              ({d.otherName} <span className={MONO}>{d.otherCwid}</span>)
+            </>
+          ) : null}
+          {d.by ? (
+            <>
+              {" "}
+              by {d.byName} <span className={MONO}>{d.by}</span>
+            </>
+          ) : null}{" "}
+          on {dateTime(d.at)}
+        </span>
+      ))}
+    </div>
+  ) : null;
+}
+
 export function ScholarDetail({
   card,
   outcomes,
@@ -90,6 +127,7 @@ export function ScholarDetail({
   ) => Promise<boolean>;
   onNext: () => void;
 }) {
+  const compare = useCompareView();
   const outcomeOf = (r: OrcidQueueRow) => outcomes[pairKey(r.cwid, r.orcid)];
   const rows = card.candidates;
   const open = openRows(card, outcomes);
@@ -185,39 +223,7 @@ export function ScholarDetail({
           </span>
         </div>
       ) : null}
-      {card.ruledOut.length > 0 ? (
-        <div
-          className="text-muted-foreground mt-2 flex flex-col gap-0.5 text-[12.5px]"
-          data-testid="orcid-queue-ruled-out"
-        >
-          <span className={EYEBROW}>Ruled out</span>
-          {card.ruledOut.map((d) => (
-            <span key={d.orcid}>
-              <span className={MONO}>{d.orcid}</span> ·{" "}
-              {d.reason ? ORCID_DISMISS_REASON_LABEL[d.reason] : "Ruled out"}
-              {d.keptOrcid ? (
-                <>
-                  {" "}
-                  (<span className={MONO}>{d.keptOrcid}</span>)
-                </>
-              ) : null}
-              {d.otherCwid ? (
-                <>
-                  {" "}
-                  ({d.otherName} <span className={MONO}>{d.otherCwid}</span>)
-                </>
-              ) : null}
-              {d.by ? (
-                <>
-                  {" "}
-                  by {d.byName} <span className={MONO}>{d.by}</span>
-                </>
-              ) : null}{" "}
-              on {dateTime(d.at)}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <RuledOut card={card} className="mt-2" />
     </div>
   );
   // v3 B2: a decided scholar with nothing left open: who they are, what is on
@@ -249,7 +255,7 @@ export function ScholarDetail({
                 {decided ? "Match evidence before review" : "Match evidence"}
               </span>
               <EvidenceMeter band={best.band} competitor={best.competitor} />
-              <span className={cn(CHIP, "border", tierTone(best))}>{tierLabel(best)}</span>
+              <TierChip of={best} reason />
             </span>
             <span className="text-[#3a3532]">
               {ranked.length > 1 ? `Best of ${ranked.length} iDs: ` : "From its one iD: "}
@@ -277,7 +283,9 @@ export function ScholarDetail({
             ) : null}
             {runner ? (
               <span className="text-muted-foreground text-[12.5px]">
-                Next best is {ORCID_QUEUE_BAND_LABEL[runner.band]} ({fmt(runner.shared)} of{" "}
+                Next best is{" "}
+                {compare ? tierLabel(runner, true) : ORCID_QUEUE_BAND_LABEL[runner.band]} (
+                {fmt(runner.shared)} of{" "}
                 {fmt(runner.worksTotal)} ORCID works in ReCiter, name{" "}
                 {runner.nameAgrees ? "agrees" : "differs"}).
               </span>

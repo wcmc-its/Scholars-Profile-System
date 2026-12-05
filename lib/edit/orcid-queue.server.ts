@@ -21,6 +21,7 @@
  * (`loadOrcidQueueCard`). The sample gate and bulk confirm are gone.
  */
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
+import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import { appendAuditRow } from "@/lib/edit/audit";
 import {
   decodeUnitValues,
@@ -57,6 +58,8 @@ import {
   type OrcidBulkRule,
   type OrcidBylineContests,
   type OrcidBylineDetail,
+  isOneCandidateCard,
+  type OrcidCompareFacts,
   type OrcidEvidenceDetail,
   type OrcidTitleDetail,
   type OrcidOnFile,
@@ -85,6 +88,18 @@ type Client = Pick<
   | "divisionMembership"
   | "centerMembership"
   | "unitAdmin"
+>;
+/** The tables behind the compare card's facts (`loadCompareFacts`). */
+type CompareClient = Pick<
+  PrismaClient,
+  | "appointment"
+  | "education"
+  | "profileAppointment"
+  | "publication"
+  | "publicationAuthor"
+  | "orcidPairSeen"
+  | "fieldOverride"
+  | "suppression"
 >;
 type Tx = Prisma.TransactionClient;
 type ReadClient = Client | Tx;
@@ -1514,6 +1529,97 @@ export function evidenceQueueRow(a: {
 }
 
 /**
+ * `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the compare
+ * card's "What we know" column. Scholars' own tables only, about this scholar
+ * only, and only what their profile already shows: hidden appointments are
+ * left out, and education passes the profile's three gates (`hideEducation`
+ * drops it, `hideEducationYears` drops the years, a suppressed entry drops).
+ * The caller has already checked the scope.
+ *
+ * `sharedPmids` is every shared paper the evidence run stored, or null when its
+ * list is capped short of the count: the confirmed ones among them are counted
+ * so the card can put them over the scholar's confirmed publications.
+ */
+async function loadCompareFacts(
+  client: CompareClient,
+  cwid: string,
+  orcid: string,
+  computedAt: Date | null,
+  sharedPmids: string[] | null,
+): Promise<OrcidCompareFacts> {
+  const [first, allEducation, external, years, seen, hides, sharedConfirmed] = await Promise.all([
+    client.appointment.findFirst({
+      where: { cwid, showOnProfile: true, startDate: { not: null } },
+      orderBy: { startDate: "asc" },
+      select: { startDate: true },
+    }),
+    client.education.findMany({
+      where: { cwid },
+      orderBy: [{ year: "asc" }, { degree: "asc" }],
+      select: { degree: true, institution: true, year: true, externalId: true },
+    }),
+    client.profileAppointment.findMany({
+      where: { cwid, category: "EXTERNAL", showOnProfile: true },
+      orderBy: { sortOrder: "asc" },
+      select: { organization: true },
+    }),
+    client.publication.aggregate({
+      where: { authors: { some: { cwid, isConfirmed: true } } },
+      _min: { year: true },
+      _max: { year: true },
+    }),
+    client.orcidPairSeen.findUnique({ where: { cwid_orcid: { cwid, orcid } } }),
+    // Only a "true" row hides, as on the profile.
+    client.fieldOverride.findMany({
+      where: {
+        entityType: "scholar",
+        entityId: cwid,
+        fieldName: { in: ["hideEducation", "hideEducationYears"] },
+        value: "true",
+      },
+      select: { fieldName: true },
+    }),
+    sharedPmids === null
+      ? null
+      : sharedPmids.length === 0
+        ? 0
+        : client.publicationAuthor.count({
+            where: { cwid, isConfirmed: true, pmid: { in: sharedPmids } },
+          }),
+  ]);
+  const hidden = new Set(hides.map((h) => h.fieldName));
+  const suppressed = hidden.has("hideEducation")
+    ? null
+    : await loadEntitySuppressions(
+        "education",
+        allEducation.map((e) => e.externalId),
+        client,
+      );
+  const education = suppressed
+    ? allEducation
+        .filter((e) => !suppressed.has(e.externalId))
+        .map((e) => ({
+          degree: e.degree,
+          institution: e.institution,
+          year: hidden.has("hideEducationYears") ? null : e.year,
+        }))
+    : [];
+  const min = years._min.year;
+  const max = years._max.year;
+  return {
+    since: first?.startDate?.getUTCFullYear() ?? null,
+    earlier: [
+      ...new Set([...education.map((e) => e.institution), ...external.map((a) => a.organization)]),
+    ],
+    degrees: education,
+    pubYears: min !== null && max !== null ? [min, max] : null,
+    sharedConfirmed,
+    firstQueuedAt: seen?.firstQueuedAt.toISOString() ?? null,
+    scoredAt: computedAt?.toISOString() ?? null,
+  };
+}
+
+/**
  * v3: one scholar's card (every candidate iD, best first, with the ETL's
  * evidence, the iD on file and where it came from, and their publication
  * count), or null when the scholar has no open pair and no email-confirmed iD,
@@ -1523,9 +1629,12 @@ export function evidenceQueueRow(a: {
  * can be decided for them.
  */
 export async function loadOrcidQueueCard(
-  client: Client,
+  client: Client & CompareClient,
   cwid: string,
   scope: OrcidQueueScope = ORCID_QUEUE_ALL,
+  /** `compare` (`ORCID_COMPARE_VIEW`): also load `facts` for a card the compare
+   *  view takes (`isOneCandidateCard`). */
+  opts: { compare?: boolean } = {},
 ): Promise<OrcidQueueCard | null> {
   if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
   const [st, autoConfirmed] = await Promise.all([
@@ -1614,7 +1723,22 @@ export async function loadOrcidQueueCard(
     }),
   );
 
+  const only = candidates[0];
+  const evidence = only ? detailBy.get(only.orcid) : undefined;
+  const stored = only?.detail?.shared;
+  const facts =
+    only && opts.compare && isOneCandidateCard({ candidates, onFile })
+      ? await loadCompareFacts(
+          client,
+          cwid,
+          only.orcid,
+          evidence?.computedAt ?? null,
+          stored && stored.length === only.shared ? stored.map((p) => p.pmid) : null,
+        )
+      : undefined;
+
   return {
+    ...(facts ? { facts } : {}),
     cwid,
     slug: me?.slug ?? null,
     name: publishedName(me ?? undefined, cwid),

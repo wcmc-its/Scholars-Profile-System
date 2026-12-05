@@ -78,10 +78,41 @@ export function HonorsReadOnlyText() {
  *  auto-confirm: `planAutoConfirm` there, on only where ORCID_EMAIL_AUTOCONFIRM is
  *  (prod today, `cdk/lib/etl-stack.ts`), so the copy says "may be";
  *  labels: `ORCID_QUEUE_BAND_LABEL`; who decides: `isOrcidQueueTabVisible`. */
-export function OrcidQueueGuide() {
+export function OrcidQueueGuide({
+  compare = false,
+}: {
+  /** `ORCID_COMPARE_VIEW`: the four-label scale (Strong, Moderate, Thin,
+   *  Conflicting) over the same five stored levels. */
+  compare?: boolean;
+}) {
   return (
     <QueueHelpPanel>
       <QueueHelpSection title="Match strength, strongest first">
+        {compare ? (
+          <>
+            <QueueTerm term="Strong">
+              At least 3 shared papers, names that agree, and an affiliation with Cornell or with
+              an institution in the scholar&rsquo;s own history. Or, marked &ldquo;verified
+              email&rdquo;: the ORCID record shows the scholar&rsquo;s own email, verified by
+              ORCID. Those with no conflict may be confirmed automatically overnight; they show
+              here with an Undo.
+            </QueueTerm>
+            <QueueTerm term="Moderate">
+              Two of these three: a matching affiliation, at least 3 shared papers, no competing
+              scholar or iD. Or, marked &ldquo;shared papers, no institution&rdquo;: at least 3
+              shared papers and names that agree, but no matching affiliation.
+            </QueueTerm>
+            <QueueTerm term="Thin">
+              Less evidence than Moderate, and nothing against it: the names agree and no other
+              scholar or iD competes.
+            </QueueTerm>
+            <QueueTerm term="Conflicting">
+              Less evidence than Moderate, and something points away: the name differs, or another
+              scholar or iD competes.
+            </QueueTerm>
+          </>
+        ) : (
+          <>
         <QueueTerm term="Email verified">
           The ORCID record shows the scholar&rsquo;s own email, verified by ORCID. Email-verified
           iDs with no conflict may be confirmed automatically overnight; they show here with an
@@ -99,6 +130,8 @@ export function OrcidQueueGuide() {
           or iD.
         </QueueTerm>
         <QueueTerm term="Weak">Less evidence than Moderate.</QueueTerm>
+          </>
+        )}
         <QueueTerm term="iD on byline">
           Accepted papers that print this iD next to the scholar&rsquo;s name in PubMed or Crossref.
           The ORCID record can be empty and the papers are still listed on the card, each with its

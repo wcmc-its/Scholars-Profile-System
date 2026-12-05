@@ -33,6 +33,15 @@ export function isOrcidIdsTabsEnabled(): boolean {
   return process.env.ORCID_IDS_TABS === "on";
 }
 
+/** `ORCID_COMPARE_VIEW`: exactly "on" shows the four-label evidence scale
+ *  (Strong, Moderate, Thin, Conflicting) in place of the five band names, and
+ *  the one-candidate compare card. Server-side (reads env): the page hands the
+ *  value to the client as the `compare` prop. Display only: the stored bands,
+ *  every threshold and every filter are unchanged. */
+export function isOrcidCompareViewEnabled(): boolean {
+  return process.env.ORCID_COMPARE_VIEW === "on";
+}
+
 /** The tab predicate AND the page gate: the same function (I2 parity). */
 export function isOrcidQueueTabVisible(
   session: { isSuperuser: boolean; sensitiveDashboardsBlocked?: boolean },
@@ -105,6 +114,31 @@ export const ORCID_QUEUE_BAND_LABEL: Record<OrcidQueueBand, string> = {
   moderate: "Moderate",
   weak: "Weak",
 };
+
+/** `ORCID_COMPARE_VIEW`: the four-label scale over the same stored bands. Two
+ *  bands share Strong and two share Moderate; the ones that got there another
+ *  way carry a reason. A band alone cannot tell Thin from Conflicting
+ *  (`weakKind` needs the name and the competitor), so it reads as both. */
+export const ORCID_EVIDENCE_LABEL: Record<OrcidQueueBand, string> = {
+  email_verified: "Strong",
+  strong: "Strong",
+  shared_only: "Moderate",
+  moderate: "Moderate",
+  weak: "Thin or Conflicting",
+};
+export const ORCID_EVIDENCE_REASON: Partial<Record<OrcidQueueBand, string>> = {
+  email_verified: "verified email",
+  shared_only: "shared papers, no institution",
+};
+
+/** A stored band's name where only the band is known (a filter option, a
+ *  sentence): today's name, or with `compare` the four-label one and its
+ *  reason, so two stored bands never read the same. Pure. */
+export function bandLabel(band: OrcidQueueBand, compare = false): string {
+  if (!compare) return ORCID_QUEUE_BAND_LABEL[band];
+  const reason = ORCID_EVIDENCE_REASON[band];
+  return reason ? `${ORCID_EVIDENCE_LABEL[band]} (${reason})` : ORCID_EVIDENCE_LABEL[band];
+}
 
 export function isOrcidQueueBand(v: unknown): v is OrcidQueueBand {
   return typeof v === "string" && (ORCID_QUEUE_BANDS as readonly string[]).includes(v);
@@ -639,7 +673,47 @@ export type OrcidQueueCard = {
   candidates: OrcidQueueRow[];
   /** v3 B1: iDs already ruled out for this scholar, newest first. */
   ruledOut: OrcidRuledOut[];
+  /** `ORCID_COMPARE_VIEW`, and only on a card `isOneCandidateCard` takes. */
+  facts?: OrcidCompareFacts;
 };
+
+/** `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the
+ *  compare card's "What we know" column. From Scholars' own tables. */
+export type OrcidCompareFacts = {
+  /** The year of the earliest appointment on the profile; null = none has a
+   *  start date. */
+  since: number | null;
+  /** Where they were before: degree institutions and external appointments,
+   *  distinct. The two Scholars tables the evidence run reads for a history
+   *  match; ReCiter Identity's institutions are not here. */
+  earlier: string[];
+  degrees: Array<{ degree: string; institution: string; year: number | null }>;
+  /** First and last year of the confirmed publications; null = none has one. */
+  pubYears: [number, number] | null;
+  /** How many of the candidate's shared papers are confirmed publications of
+   *  the scholar: the count that goes over `reciterTotal`. The evidence run's
+   *  `shared` is wider (it takes unconfirmed authorships and papers ReCiter
+   *  accepted that Scholars lacks). Null when the run stored only a capped
+   *  list of the shared papers, so they cannot all be checked. */
+  sharedConfirmed: number | null;
+  /** ISO: when the pair entered the queue, and when it was last scored. */
+  firstQueuedAt: string | null;
+  scoredAt: string | null;
+};
+
+/** The compare card's case: exactly one candidate iD, still open, and no iD on
+ *  file. Every other scholar keeps today's card. Pure over the card as loaded:
+ *  a decision made on the page does not change it. */
+export function isOneCandidateCard(
+  card: Pick<OrcidQueueCard, "onFile"> & {
+    candidates: Array<Pick<OrcidQueueRow, "state" | "autoConfirmed">>;
+  },
+): boolean {
+  const [only, ...rest] = card.candidates;
+  return (
+    !!only && rest.length === 0 && only.state === "queue" && !only.autoConfirmed && !card.onFile
+  );
+}
 
 /** v3: one candidate in the scholar list, enough to score, sort and search. */
 export type OrcidQueueSummaryCandidate = {
@@ -862,10 +936,17 @@ export function weakKind(c: {
   return c.competitor || !c.nameAgrees ? "conflicting" : "thin";
 }
 
-/** The tier as shown: the band label, with Weak split by `weakKind`. Pure. */
-export function tierLabel(c: { band: OrcidQueueBand; competitor: boolean; nameAgrees: boolean }) {
+/** The tier as shown: the band label, with Weak split by `weakKind`. With
+ *  `compare` (`ORCID_COMPARE_VIEW`) the four-label scale: Strong, Moderate,
+ *  Thin, Conflicting. Pure. */
+export function tierLabel(
+  c: { band: OrcidQueueBand; competitor: boolean; nameAgrees: boolean },
+  compare = false,
+) {
   const k = weakKind(c);
-  return k === "thin" ? "Thin evidence" : k === "conflicting" ? "Conflicting" : ORCID_QUEUE_BAND_LABEL[c.band];
+  if (k === "conflicting") return "Conflicting";
+  if (compare) return k === "thin" ? "Thin" : ORCID_EVIDENCE_LABEL[c.band];
+  return k === "thin" ? "Thin evidence" : ORCID_QUEUE_BAND_LABEL[c.band];
 }
 
 /** The two routes through the WCM floor: the ORCID record (shared works and an

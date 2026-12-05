@@ -2006,6 +2006,15 @@ export class AppStack extends Stack {
         // changes. Staging first; prod stays off until the staging page is reviewed.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_IDS_TABS: envConfig.envName === "staging" ? "on" : "off",
+        // ORCID queue, compare view -- on /edit/orcid-queue shows the four-label
+        // evidence scale (Strong, Moderate, Thin, Conflicting) in place of the five
+        // band names, and the side-by-side compare card for a scholar with one
+        // candidate iD and none on file. isOrcidCompareViewEnabled() reads === "on"
+        // (lib/edit/orcid-queue.ts); off => today's labels and card. Display only:
+        // no stored band, threshold, filter, route or write changes. Staging first;
+        // prod stays off until the staging page is reviewed.
+        // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_COMPARE_VIEW: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue, Not in Scholars view -- a fourth, READ-ONLY queue mode listing
         // the registry records name-matched to one former trainee or former scholar
         // with no Scholars profile (person_orcid_candidate), with

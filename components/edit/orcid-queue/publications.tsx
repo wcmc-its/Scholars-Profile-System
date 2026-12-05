@@ -45,7 +45,7 @@ const STATUS_SHORT: Record<ReciterWorkStatus, string> = {
 /** The Publication Manager action for a new work (v2.1): review a pending or
  *  rejected paper on the scholar's curate page; add a DOI PubMed lacks on its
  *  Add tab. Null otherwise, or without an https PM base. */
-function pmActionOf(
+export function pmActionOf(
   w: OrcidQueueWork,
   cwid: string,
   base: string | null,
@@ -306,7 +306,7 @@ const bylineSourceLabel = (sources: readonly OrcidBylineSource[] = ["pubmed"]) =
   `in ${sources.map((x) => BYLINE_SOURCE_LABEL[x]).join(" and ")}`;
 
 /** What on the bylines points the other way, as sentences. */
-function bylineContestText(b: OrcidBylineContests): string {
+export function bylineContestText(b: OrcidBylineContests): string {
   return [
     ...(b.otherHolders.length > 0
       ? [`Also tied to ${b.otherHolders.join(", ")}: on their accepted papers, or on file for them.`]
@@ -350,7 +350,7 @@ function BylineCaveats({ byline: b }: { byline: OrcidBylineDetail }) {
   );
 }
 
-function PubItem({
+export function PubItem({
   title,
   year,
   meta,

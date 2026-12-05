@@ -6,13 +6,13 @@ import { ArrowLeftRight, Check, ChevronRight, Minus } from "lucide-react";
 
 import {
   CARD,
-  CHIP,
   EYEBROW,
   fmt,
   LINK,
   MONO,
   type Outcome,
-  tierTone,
+  TierChip,
+  useCompareView,
 } from "@/components/edit/orcid-queue/shared";
 import { Publications } from "@/components/edit/orcid-queue/publications";
 import { Button } from "@/components/ui/button";
@@ -56,7 +56,7 @@ export function foundBy(r: OrcidQueueRow): string {
   return sources[0] ? ORCID_SOURCE_LABEL[sources[0]] : "Unknown";
 }
 
-function nameVerdict(r: OrcidQueueRow): string {
+export function nameVerdict(r: OrcidQueueRow): string {
   const d = r.detail;
   if (r.nameAgrees)
     return `same ${d?.names.surnameRule ? ORCID_SURNAME_RULE_LABEL[d.names.surnameRule].replace(/^same /, "") : "surname"}, full given name`;
@@ -68,7 +68,7 @@ function nameVerdict(r: OrcidQueueRow): string {
       : "surname";
 }
 
-function orcidDisplayName(r: OrcidQueueRow): { main: string | null; aka: string[] } {
+export function orcidDisplayName(r: OrcidQueueRow): { main: string | null; aka: string[] } {
   const n = r.detail?.names.orcid;
   if (!n) return { main: null, aka: [] };
   const full = [n.given, n.family].filter(Boolean).join(" ") || null;
@@ -195,7 +195,7 @@ export function CandidateRow({
           ) : null}
         </span>
         <span>
-          <span className={cn(CHIP, "border", tierTone(r))}>{tierLabel(r)}</span>
+          <TierChip of={r} />
         </span>
         <span className="flex flex-col gap-0.5">
           <span className="flex items-center gap-1.5">
@@ -329,7 +329,7 @@ const RULES: Record<1 | 2 | 3, { title: string; text: string }> = {
   },
 };
 
-function CompetitorCallout({
+export function CompetitorCallout({
   card,
   row: r,
   onOpen,
@@ -341,6 +341,7 @@ function CompetitorCallout({
   /** v3 B2: rule 3's Belongs to / Not either; null = read-only or decided. */
   onShared: ((shared: { cwid: string; name: string; belongs: boolean }) => void) | null;
 }) {
+  const compare = useCompareView();
   const rules = competitorRules(r);
   const who = (rule: 1 | 2 | 3): React.ReactNode[] => {
     if (rule === 2)
@@ -365,7 +366,7 @@ function CompetitorCallout({
               onFile
                 ? `On file now for this scholar · ${card.onFile?.name ?? "name not public"}`
                 : c
-                  ? `Candidate ${i + 1} · ${ORCID_QUEUE_BAND_LABEL[c.band]} · ${fmt(c.shared)} of ${fmt(c.worksTotal)} shared`
+                  ? `Candidate ${i + 1} · ${compare ? tierLabel(c, true) : ORCID_QUEUE_BAND_LABEL[c.band]} · ${fmt(c.shared)} of ${fmt(c.worksTotal)} shared`
                   : o.shared === null
                     ? "Couldn't be fetched this run"
                     : `${fmt(o.shared)} shared`
@@ -439,7 +440,7 @@ function CompetitorCallout({
       ))}
       <span className="text-apollo-amber text-[12.5px]">
         A competitor keeps an iD out of Strong and out of email auto-confirm, so it stays at
-        Moderate or Weak for one-at-a-time review.
+        Moderate or {compare ? "Conflicting" : "Weak"} for one-at-a-time review.
       </span>
     </div>
   );
@@ -512,13 +513,13 @@ export function groupInstitutions(pairs: OrcidInstitutionPair[]) {
   return groups;
 }
 
-const TITLE_VERDICT = {
+export const TITLE_VERDICT = {
   title_dept: "Title and department match",
   title: "Title matches",
   none: "No match",
 } as const;
 
-const titleLine = (t: { title: string | null; department: string | null }) =>
+export const titleLine = (t: { title: string | null; department: string | null }) =>
   [t.title, t.department].filter(Boolean).join(", ") || "None on file";
 
 function NameAndSignals({

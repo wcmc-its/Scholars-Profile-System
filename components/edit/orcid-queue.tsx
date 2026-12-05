@@ -38,6 +38,10 @@
  * To review (One at a time and Bulk review, a toggle inside the tab), On file
  * (the Confirmed mode) and Not in Scholars. Layout only: every mode is offered
  * to exactly the viewers it is offered to without it.
+ *
+ * `compare` (flag `ORCID_COMPARE_VIEW`) names match evidence on four labels
+ * (Strong, Moderate, Thin, Conflicting) and, for a scholar with one candidate
+ * iD and none on file, shows `orcid-queue/compare-card.tsx` in the right panel.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -51,6 +55,7 @@ import { errorMessage, postBatch } from "@/components/edit/orcid-queue-api";
 import { OrcidBulkReview, OrcidBulkRuleControls } from "@/components/edit/orcid-queue-bulk";
 import {
   CARD,
+  CompareView,
   decidedHere,
   type DecideOpts,
   fmt,
@@ -62,6 +67,7 @@ import {
   plural,
   type UndoItem,
 } from "@/components/edit/orcid-queue/shared";
+import { CompareCard } from "@/components/edit/orcid-queue/compare-card";
 import { OrcidConfirmedView } from "@/components/edit/orcid-queue/confirmed";
 import { OrcidNotInScholarsView } from "@/components/edit/orcid-queue/not-in-scholars";
 import { ScholarDetail } from "@/components/edit/orcid-queue/scholar-detail";
@@ -70,6 +76,7 @@ import { ReadOnlyNote, VIEW_AS_READ_ONLY } from "@/components/edit/queue-help";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
   compareSummaries,
+  isOneCandidateCard,
   ORCID_BULK_MAX,
   ORCID_BULK_RULE_DEFAULT,
   type OrcidQueueCard,
@@ -111,7 +118,11 @@ export function OrcidQueue({
   confirmedView = false,
   notInScholars = null,
   tabs = false,
+  compare = false,
 }: {
+  /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
+   *  card for a scholar with one candidate iD and none on file. */
+  compare?: boolean;
   /** `ORCID_IDS_TABS` is on: three tabs in place of the Review mode toggle. */
   tabs?: boolean;
   /** `ORCID_NOT_IN_SCHOLARS_VIEW` is on and the viewer is unscoped: offer the
@@ -431,6 +442,7 @@ export function OrcidQueue({
   );
 
   return (
+    <CompareView.Provider value={compare}>
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       {tabs ? (
         <>
@@ -743,6 +755,20 @@ export function OrcidQueue({
               {current.name} left the queue since the page loaded: someone decided their iDs, or the
               weekly evidence run dropped them.
             </p>
+          ) : compare && isOneCandidateCard(card) ? (
+            // One candidate iD and none on file: the side-by-side compare.
+            <CompareCard
+              key={card.cwid}
+              card={card}
+              outcomes={outcomes}
+              canDecide={canDecide}
+              busy={busy}
+              pmBaseUrl={pmBaseUrl}
+              ithaca={isIthaca(card.cwid)}
+              hasNext={list.findIndex((s) => s.cwid === card.cwid) < list.length - 1}
+              onDecide={(row, decision, opts) => decide(card, row, decision, opts)}
+              onNext={moveNext}
+            />
           ) : (
             <ScholarDetail
               key={card.cwid}
@@ -775,6 +801,7 @@ export function OrcidQueue({
         />
       ) : null}
     </div>
+    </CompareView.Provider>
   );
 }
 

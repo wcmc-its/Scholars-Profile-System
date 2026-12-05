@@ -67,6 +67,7 @@ import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-qu
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
   adminsPeopleUnit,
+  isOrcidCompareViewEnabled,
   isOrcidIdsTabsEnabled,
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
@@ -219,7 +220,7 @@ export default async function OrcidQueuePage({
                 )
               }
             >
-              <OrcidQueueGuide />
+              <OrcidQueueGuide compare={isOrcidCompareViewEnabled()} />
             </QueueIntro>
             {coverageHref ? (
               <Link
@@ -239,6 +240,7 @@ export default async function OrcidQueuePage({
         pmBaseUrl={publicationManagerBaseUrl()}
         confirmedView={isOrcidConfirmedViewEnabled()}
         tabs={isOrcidIdsTabsEnabled()}
+        compare={isOrcidCompareViewEnabled()}
         notInScholars={notInScholars}
       />
     </ConsoleShell>

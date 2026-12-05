@@ -438,3 +438,68 @@ The four peer modes of the Review mode toggle are regrouped into three tabs. Lay
 - "How this works" stays the link under the title, not at the end of the tab row.
 - The review toggle sits on its own line above the filter bar, not inside it.
 - Arrow-key movement between tabs: the toggle the tabs replace had none.
+
+## Four-label evidence scale and the one-candidate compare card (2026-12-05)
+
+Step 2, first part, of the page redesign. Both pieces sit behind one flag and change display only: no stored band, threshold, filter value, route, write path or migration.
+
+- **Flag**: `ORCID_COMPARE_VIEW`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod; `isOrcidCompareViewEnabled()` in `lib/edit/orcid-queue.ts`). The page reads it on the server and hands it to the client as the `compare` prop; client components read it through the `CompareView` context (`components/edit/orcid-queue/shared.tsx`). Off, every label and the scholar card are as before.
+
+### The evidence labels
+
+A rename over the same five stored bands (`tierLabel(c, true)`, `bandLabel(band, true)`).
+
+| Stored band | Label | Reason shown with it |
+| --- | --- | --- |
+| `email_verified` | Strong | verified email |
+| `strong` | Strong | |
+| `shared_only` | Moderate | shared papers, no institution |
+| `moderate` | Moderate | |
+| `weak`, the name agrees and nothing competes | Thin | |
+| `weak`, a competitor or a name that differs | Conflicting | |
+
+- The Thin and Conflicting split is `weakKind`, unchanged. Thin was "Thin evidence".
+- **Chips** (scholar list, candidate table, cards, On file) show the label. The reason is the chip's tooltip, and is written beside the chip on the cards.
+- **Where only the band is known** (the meter's accessible name, "Evidence then" and the Evidence now filter on On file, Bulk review's reasons) the two bands that share a label carry the reason, as "Strong (verified email)" and "Moderate (shared papers, no institution)", and Weak reads "Thin or Conflicting".
+- **Confidence filter** (To review): one option per label, three in all. Strong selects `email_verified` and `strong`, Moderate selects `shared_only` and `moderate`, "Thin or Conflicting" selects `weak`. The filter still holds stored bands, and its counts are the sum over an option's bands. It does not split Thin from Conflicting.
+- **Bulk review**: the heading and count say "Strong" where they said "Strong or Email verified" (Cornell Ithaca lists). Eligibility (`inBulkBand`, `bulkBlocker`, the server floor) reads the stored band as before.
+- **How this works** describes the four labels.
+- **Not renamed**: the "strength" column of the ORCID coverage spreadsheet (`lib/edit/orcid-coverage-people.ts`), which is another page's export and keeps the five band names.
+
+### The compare card
+
+`components/edit/orcid-queue/compare-card.tsx`, shown in One at a time for a scholar with exactly one candidate iD, still open, and no iD on file (`isOneCandidateCard`). Every other scholar (several candidates, an iD on file, an email auto-confirmed iD, decided with nothing open) keeps `ScholarDetail` unchanged. A unit administrator gets the same card.
+
+- **Header**: department, the name as a sans-serif 20px semibold heading, title, CWID, the profile link, and the publication count as a link to the profile. A chip reads "1 candidate · no iD on file".
+- **Decision bar** directly under the name: Confirm (C) and Not this person (X). No candidate table. J / K and Z are the page's and are unchanged. Once decided, the bar is replaced by what was decided and Next scholar.
+- **Compare**: a first column "What we know · WCM Identity and ReCiter" beside "The candidate". The candidate header is the name on ORCID, the iD, an arrow link to the record (its accessible name says what it opens), the meter and the label.
+- **Scored**: Name, Institutions, Works, iD on byline. An Email row is added only when the record lists the scholar's email as verified, since that is what makes such a match Strong.
+- **Context (not scored)**: Department and title, Degrees, Publishing years. Closed when the candidate is Strong (either stored band) with no competitor, open otherwise. A row is left out when neither side has a value; a missing fact is said in place ("No department in WCM Identity").
+- **Where it came from**: closed. Found by (every source, the byline note, "Found by name search only") and History (when the pair entered the queue, when it was last scored, iDs ruled out earlier).
+- **Works row**: "X% of the record is theirs" is shared works over the record's works; "Y% of their papers are on it" is the shared papers that are confirmed publications of the scholar (`facts.sharedConfirmed`) over the scholar's confirmed publications, so the numerator is always part of the total. It is left out, with the matching sentence under the bar, when the run stored a capped list of the shared papers (more than 100), since they cannot all be checked. When the shared count is wider than the confirmed part, the row says that Accepted includes papers Scholars does not hold as confirmed yet. With no works on the record, or no confirmed publications in Scholars, the row says so.
+- **Publications**: one bar for the record, split by ReCiter status: accepted, suggested but not reviewed (`pending`), rejected, not retrieved but in PubMed, not in PubMed. Each legend chip lists its works; the counts in the compare open the same lists. Rejected works are always listed, first, each with "Re-review in Publication Manager". The list's heading also carries one link to the scholar's Publication Manager page, so a rejected count always has a way to those papers even when none of them is in the stored sample. A count in the compare opens its list and moves focus to it; the count says whether its list is open (`aria-expanded`). Titles and journals render through `components/publication/pub-html`.
+- **What we know** comes from `card.facts` (`OrcidCompareFacts`), loaded by `loadCompareFacts` only for a card the view takes, after the card's scope check, from Scholars' own tables about that scholar: the earliest `appointment.start_date` shown on the profile, `education` (degrees and their institutions, behind the profile's gates: none when the scholar hid the Education section, no years when they hid graduation years, and no entry they suppressed), `profile_appointment` external organizations shown on the profile, the first and last year of the confirmed publications, `orcid_pair_seen.first_queued_at` and the evidence row's `computed_at`. No email, no reciterdb read.
+
+### Limits of the stored data
+
+- Lists are what the weekly evidence run stores: up to 100 shared papers, and the 5 newest works that are not accepted, all statuses together. A count can therefore have fewer works behind it, or none. Each list says "Showing N of M". So a rejected work older than those 5 is counted and not listed.
+- Works with no identifier, or of unknown status, are outside the five statuses. When there are any they get a sixth chip. When the run could not read ReCiter (or the row predates the split) the works that are not accepted are one group, and the card says the split was not read.
+- Shared works count distinct papers and the record's total counts works, so the segments can add to less than the total. The card says how many works repeat a paper.
+- "Accepted" is the evidence run's shared count, which also takes authorships Scholars holds unconfirmed and papers ReCiter accepted that Scholars lacks, so it can exceed the scholar's confirmed publications. It is never put over them: see the Works row.
+- "Before:" lists degree institutions and external appointments. ReCiter Identity's institutions, which the evidence run also matches against, are in reciterdb and are not read here.
+
+### Mockup rows left out
+
+- **Identity button** (and the I key): the identity drawer is a later part.
+- **Candidate's other affiliations** ("Also …, 2012–2018"): only affiliations that matched ours are stored. A matched one is listed.
+- **Degrees on the record**: the run stores the matched institution and years of an education entry, not the degree. Those are shown; otherwise the cell says the fact is not stored.
+- **Field** (our research areas, the record's keywords): keywords are not read by the evidence run, and which areas to show for the scholar is undecided. The whole row is out.
+- **Publishing years of the record**: not stored. Our side is shown.
+- **Scholar's email**: not added to the card. An email appears only when the ORCID record itself lists it, as today.
+- **The "iD on byline" tag on a rejected work**: per-paper byline data is stored for accepted papers only.
+- **None of these (N)**: not on this card and not bound. With one candidate, Not this person does the same job.
+
+### Left out (deliberate)
+
+- The candidate table and the multi-candidate compare, the iD-on-file column, the look-up box and the new filter row.
+- Any change to On file, Not in Scholars or Bulk review beyond the labels.

@@ -40,7 +40,10 @@ import {
   ORCID_BULK_RULE_DEFAULT,
   ORCID_QUEUE_BAND_LABEL,
   ORCID_SOURCE_LABEL,
+  bandLabel,
   onlyOnOrcid,
+  tierLabel,
+  weakKind,
   type OrcidBulkRoute,
   type OrcidBulkRule,
   type OrcidQueueSummary,
@@ -48,6 +51,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { postBatch } from "@/components/edit/orcid-queue-api";
+import { useCompareView } from "@/components/edit/orcid-queue/shared";
 
 type Pair = { cwid: string; orcid: string };
 type Result = Pair & { ok: boolean; code?: string };
@@ -92,6 +96,7 @@ export function OrcidBulkReview({
   /** The match count once the server check is in, for the mode toggle. */
   onCount?: (n: number) => void;
 }) {
+  const compare = useCompareView();
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState(PAGE);
   // "Confirm N" is asked once more, for the rule as it stood: a changed rule asks again.
@@ -177,7 +182,13 @@ export function OrcidBulkReview({
       }
       const label =
         blocker === "band"
-          ? `${ORCID_QUEUE_BAND_LABEL[s.candidates[0]!.band]}: reviewed one at a time`
+          ? `${
+              !compare
+                ? ORCID_QUEUE_BAND_LABEL[s.candidates[0]!.band]
+                : weakKind(s.candidates[0]!)
+                  ? tierLabel(s.candidates[0]!, true)
+                  : bandLabel(s.candidates[0]!.band, true)
+            }: reviewed one at a time`
           : blocker
             ? ORCID_BULK_BLOCKER_LABEL[blocker]
             : f?.ok
@@ -190,7 +201,7 @@ export function OrcidBulkReview({
       why.set(label, (why.get(label) ?? 0) + 1);
     }
     return { eligible, inBand, why: [...why].sort((a, b) => b[1] - a[1]) };
-  }, [list, rule, outcomes, floor, needEmail]);
+  }, [list, rule, outcomes, floor, needEmail, compare]);
   const hasIthaca = useMemo(() => list.some((s) => s.campus === "ithaca"), [list]);
   useEffect(() => {
     if (floor) onCount?.(eligible.length);
@@ -249,7 +260,8 @@ export function OrcidBulkReview({
     if (done.length > 0 || skipped > 0) onConfirmed(done, skipped);
   }
 
-  const bands = hasIthaca ? "Strong or Email verified" : "Strong";
+  // On the four-label scale an email-verified match is Strong too.
+  const bands = hasIthaca && !compare ? "Strong or Email verified" : "Strong";
   return (
     <div className="flex flex-col gap-4" data-testid="orcid-bulk">
       <section
@@ -258,8 +270,7 @@ export function OrcidBulkReview({
       >
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <span className="text-[15px] font-medium" data-testid="orcid-bulk-heading">
-            Confirm {hasIthaca ? "Strong and Email verified" : "Strong"} matches that meet the
-            settings above
+            Confirm {bands.replace(" or ", " and ")} matches that meet the settings above
           </span>
           <span className="text-muted-foreground text-[13px]" data-testid="orcid-bulk-count">
             <span className="text-foreground font-semibold">{fmt(eligible.length)}</span> of{" "}
