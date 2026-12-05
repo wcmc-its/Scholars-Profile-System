@@ -488,6 +488,9 @@ const ITHACA_NO_ID_COLUMN: Record<string, keyof IthacaNoId> = {
 };
 /** Dyson and the Hotel School count under the SC Johnson College of Business. */
 const COLLEGE_FOLD: Record<string, string> = { AEM: "JCB", SHA: "JCB" };
+/** A Cornell college as the college lens and the people CSV name it (Dyson and the
+ *  Hotel School folded into Johnson, plan decision 8). */
+export const lensCollegeName = (code: string) => cornellCollegeName(COLLEGE_FOLD[code] ?? code);
 
 /** The centers a center lens and the people CSV read memberships in: the `unit`
  *  filter's centers, else a scoped viewer's own. */
@@ -1361,7 +1364,7 @@ export async function loadOrcidCoverage(
             : null
           : kind === "college"
             ? s.collegeCode
-              ? cornellCollegeName(COLLEGE_FOLD[s.collegeCode] ?? s.collegeCode)
+              ? lensCollegeName(s.collegeCode)
               : null
             : kind === "program"
               ? // The people CSV's rule: an active program row, enrolled doctoral students only.

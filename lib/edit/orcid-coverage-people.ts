@@ -36,9 +36,9 @@ import { DATA_QUALITY_EXPORT_CAP } from "@/lib/api/data-quality";
 import { toCsv, type CsvCell } from "@/lib/csv";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { isEnrolledDoctoralStudent, isPubliclyDisplayed } from "@/lib/eligibility";
-import { cornellCollegeName } from "@/lib/institutions";
 import {
   CAMPUS_LABELS,
+  lensCollegeName,
   isSuggestionWaiting,
   lensCenterCodes,
   loadCurrentCenterMemberships,
@@ -165,7 +165,7 @@ export function buildOrcidPersonRow(
         : "",
     nih: ithaca ? "" : f.nih ? "yes" : "no",
     campus: CAMPUS_LABELS[ithaca ? "ithaca" : "wcm"],
-    college: ithaca && s.collegeCode ? cornellCollegeName(s.collegeCode) : "",
+    college: ithaca && s.collegeCode ? lensCollegeName(s.collegeCode) : "",
     centerProgram: f.center?.programCode ?? "",
     membershipType: f.center?.membershipType
       ? f.center.membershipType[0].toUpperCase() + f.center.membershipType.slice(1)

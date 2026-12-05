@@ -139,6 +139,9 @@ describe("buildOrcidPersonRow", () => {
       college: "College of Arts and Sciences",
     });
     expect(row({ ...ith, collegeCode: "ZZZ" }).college).toBe("ZZZ");
+    // Dyson and the Hotel School read as Johnson, as in the college table.
+    expect(row({ ...ith, collegeCode: "AEM" }).college).toBe(row({ ...ith, collegeCode: "JCB" }).college);
+    expect(row({ ...ith, collegeCode: "SHA" }).college).toBe(row({ ...ith, collegeCode: "JCB" }).college);
     expect(row({ collegeCode: "CAS" }).college).toBe("");
   });
 });
