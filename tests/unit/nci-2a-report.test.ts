@@ -18,7 +18,9 @@ import {
   nci2aHref,
   nci2aUnitQuery,
   nci2aWriteLanded,
+  compareCycles,
   cycleDate,
+  latestCycleOf,
   nci2aChips,
   nci2aCsv,
   nci2aDownloadNote,
@@ -467,6 +469,12 @@ describe("active on a date", () => {
     expect(params("asOf=2026-12-31").asOf).toBe("2026-12-31");
     expect(cycleDate("osra-2026-07-14")).toBe("2026-07-14");
     expect(cycleDate("manual")).toBeNull();
+  });
+
+  it("orders cycles by the date in the name, not as strings", () => {
+    expect(latestCycleOf(["osra-2026-07-14", "infoed-2026-12-05", "infoed-2026-08-01"])).toBe("infoed-2026-12-05");
+    expect(compareCycles("osra-2026-07-14", "infoed-2026-07-14")).toBeGreaterThan(0);
+    expect(latestCycleOf([])).toBeNull();
   });
 
   it("keeps rows whose project period covers the day, both ends inclusive", () => {

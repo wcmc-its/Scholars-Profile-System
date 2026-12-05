@@ -739,6 +739,13 @@ describe("carry-forward of a reviewer's percent", () => {
 
   it("carries the same award's human percent, latest cycle first", () => {
     expect(carriedHumanPercent(ROW, [prior(), prior({ reportingCycle: "osra-2025-12-01", pct: 25 })])).toBe(25);
+    // The newest prior cycle by date, not by name: an InfoEd cycle after the OSRA one wins.
+    expect(
+      carriedHumanPercent({ ...ROW, reportingCycle: "infoed-2027-01-05" }, [
+        prior({ reportingCycle: "infoed-2026-12-05", pct: 75 }),
+        prior({ reportingCycle: "osra-2026-07-14", pct: 10 }),
+      ]),
+    ).toBe(75);
   });
 
   it("carries across a renewal under a new OSRA record via the NIH core number", () => {

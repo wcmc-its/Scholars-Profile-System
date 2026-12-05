@@ -4,7 +4,7 @@
  * MCC kept DT2A in Advarra EVAL until SPS replaced it. Its "Grants" export
  * carries the cancer percent MCC's reviewers set and an `#NCE` tag on the
  * sponsor number of awards in a no-cost extension. This writes both onto the
- * center's LATEST import cycle:
+ * center's LATEST import cycle (`latestCycleOf`, by the date in its name):
  *   - The EVAL percent, as `source = "human"` (reviewed: MCC already reviewed
  *     it in EVAL). A row a reviewer already set in SPS keeps its value; when
  *     EVAL disagrees, the row goes on the HELD list for MCC instead.
@@ -31,6 +31,7 @@ import { pathToFileURL } from "node:url";
 
 import { normalizeAwardNumber } from "@/lib/award-number";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { latestCycleOf } from "@/lib/edit/nci-2a-report";
 
 import { CENTER_CODE, nihGrantKey } from "./2026-08-08-cancer-center-nci-2a-import";
 
@@ -134,15 +135,16 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const { db } = await import("@/lib/db");
   const rows = JSON.parse(readFileSync(opts.file, "utf8")) as EvalRow[];
-  const latest = await db.write.cancerCenterFundingAward.findFirst({
+  const cycles = await db.write.cancerCenterFundingAward.findMany({
     where: { centerCode: CENTER_CODE },
-    orderBy: { reportingCycle: "desc" },
+    distinct: ["reportingCycle"],
     select: { reportingCycle: true },
   });
+  const latest = latestCycleOf(cycles.map((c) => c.reportingCycle));
   if (!latest) throw new Error(`no import cycle for ${CENTER_CODE}`);
   const awards: SeedAward[] = (
     await db.write.cancerCenterFundingAward.findMany({
-      where: { centerCode: CENTER_CODE, reportingCycle: latest.reportingCycle },
+      where: { centerCode: CENTER_CODE, reportingCycle: latest },
     })
   ).map((a) => ({
     id: a.id,
@@ -156,7 +158,7 @@ async function main() {
   }));
   const plan = planEvalSeed(awards, rows);
   console.log(
-    `EVAL seed${opts.dryRun ? " [DRY RUN]" : ""}: cycle=${latest.reportingCycle} awards=${awards.length} eval-rows=${rows.length} ` +
+    `EVAL seed${opts.dryRun ? " [DRY RUN]" : ""}: cycle=${latest} awards=${awards.length} eval-rows=${rows.length} ` +
       `matched=${awards.length - plan.unmatched} unmatched=${plan.unmatched} agree-with-reviewer=${plan.agree} ` +
       `writes=${plan.writes.length} (percent=${plan.writes.filter((w) => w.pct != null).length}, nce=${plan.writes.filter((w) => w.isNce).length}) held=${plan.held.length}`,
   );

@@ -399,21 +399,17 @@ describe("loadReportLiveness", () => {
     );
   });
 
-  it("the latest cycle is the DATABASE's first under reportingCycle desc, as the NCI 2A route resolves it", async () => {
-    // MySQL's case-insensitive collation puts `Osra-…` above `fytd…`; a JS
-    // string compare would pick `fytd…` (lowercase sorts after uppercase), and
+  it("the latest cycle is the one whose name carries the latest date, as the NCI 2A loader resolves it", async () => {
+    // As strings (and under MySQL's collation) "osra-…" sorts after "infoed-…";
     // the index would then label and count a cycle the report doesn't open on.
     const db = fakeLivenessDb({
       funding: [
-        fundingGroup("meyer", "Osra-2026-01-10", "llm", 5, null),
-        fundingGroup("meyer", "fytd26-2026-07-14", "llm", 9, null),
+        fundingGroup("meyer", "osra-2026-07-14", "llm", 5, null),
+        fundingGroup("meyer", "infoed-2026-12-05", "llm", 9, null),
       ],
     });
     const result = await loadReportLiveness([{ code: "meyer", kind: "center" }], db as never);
-    expect(result.get("meyer")?.perReport[1]).toMatchObject({ reportingCycle: "Osra-2026-01-10", toReview: 5 });
-    expect(db.cancerCenterFundingAward.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { reportingCycle: "desc" } }),
-    );
+    expect(result.get("meyer")?.perReport[1]).toMatchObject({ reportingCycle: "infoed-2026-12-05", toReview: 9 });
   });
 
   it("a fully reviewed latest cycle reports toReview 0", async () => {

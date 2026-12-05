@@ -96,6 +96,7 @@ import { pathToFileURL } from "node:url";
 import { coreProjectNum, normalizeAwardNumber, parseNihAward } from "@/lib/award-number";
 import { inferCancerFundingJudgments } from "@/lib/edit/cancer-center-funding-generator";
 import { isPeerReviewedFundingSource } from "@/lib/edit/cancer-center-peer-review";
+import { compareCycles } from "@/lib/edit/nci-2a-report";
 
 export const CENTER_CODE = "meyer_cancer_center";
 
@@ -199,7 +200,7 @@ function priorHumanHit(row: ImportRow, prior: PriorHumanPercent[]): PriorHumanPe
         p.cancerRelevantPercent != null &&
         (p.institutionNumber === row.institutionNumber || (key != null && nihGrantKey(p.projectNumber) === key)),
     )
-    .sort((a, b) => b.reportingCycle.localeCompare(a.reportingCycle))[0];
+    .sort((a, b) => compareCycles(b.reportingCycle, a.reportingCycle))[0];
 }
 
 type GrantText = { awardNumber: string | null; cwid: string; abstract: string | null; phrText: string | null };
