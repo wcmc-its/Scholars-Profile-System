@@ -1340,17 +1340,17 @@ describe("client: the Confirmed mode", () => {
       expect(m.gets()).toEqual([]);
     });
 
-    it("On file is the Confirmed view: it loads when opened and then carries both counts", async () => {
+    it("On file is the Confirmed view: it loads when opened, and its tab then counts the list it opens", async () => {
       const m = await mount({ tabs: true });
-      expect(screen.queryByTestId("orcid-queue-on-file-count")).toBeNull();
       expect(screen.queryByTestId("orcid-queue-confirmed-count")).toBeNull();
       await openOnFile();
       expect(m.gets()[0]).toBe("/api/edit/orcid-queue/confirmed?view=recheck");
       expect(tabs()).toEqual([
         ["To review0", "false"],
-        ["On file94 to recheck", "true"],
+        ["On file4 to recheck", "true"],
       ]);
-      expect(screen.getByTestId("orcid-queue-on-file-count").textContent).toBe("9");
+      // The tab opens Worth rechecking, so that is the one number it carries.
+      // The total sits on "All on file" below, which opens its own list.
       expect(screen.getByTestId("orcid-queue-confirmed-count").textContent).toBe("4 to recheck");
       // The review toggle and the queue's filter bar belong to To review.
       expect(screen.queryByTestId("orcid-queue-mode")).toBeNull();

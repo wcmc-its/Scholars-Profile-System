@@ -132,8 +132,8 @@ export function OrcidConfirmedView({
   pmBaseUrl: string | null;
   onError: (message: string | null) => void;
   onToast: (text: string) => void;
-  /** The Worth rechecking count and the count of every iD on file, for the tab. */
-  onCount: (worth: number, total: number) => void;
+  /** The Worth rechecking count, for the mode tab. */
+  onCount: (n: number) => void;
   /** Show one person in One at a time (their open iDs are decided there). */
   onOpenInQueue: (cwid: string) => void;
 }) {
@@ -172,10 +172,9 @@ export function OrcidConfirmedView({
     (Object.values(lists).find((l): l is OrcidConfirmedList => !!l && l !== "error")?.counts ??
       null);
   const worth = counts?.worth ?? null;
-  const total = counts?.total ?? null;
   useEffect(() => {
-    if (worth !== null && total !== null) onCount(worth, total);
-  }, [worth, total, onCount]);
+    if (worth !== null) onCount(worth);
+  }, [worth, onCount]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const list = useMemo(

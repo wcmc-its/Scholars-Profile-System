@@ -160,12 +160,6 @@ export function OrcidQueue({
   const [confirmedOpened, setConfirmedOpened] = useState(false);
   /** Its Worth rechecking count, once it has asked the server. */
   const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
-  /** Every iD on file, from the same answer. */
-  const [onFileCount, setOnFileCount] = useState<number | null>(null);
-  const onConfirmedCount = useCallback((worth: number, total: number) => {
-    setConfirmedCount(worth);
-    setOnFileCount(total);
-  }, []);
   /** The To review tab reopens on the mode it was last on. */
   const reviewMode = useRef<"one" | "bulk">("one");
   const confirmedToast = useCallback((text: string) => {
@@ -478,9 +472,6 @@ export function OrcidQueue({
                   >
                     {label}
                     {k === "review" ? tabCount(toReview, "orcid-queue-review-count") : null}
-                    {k === "confirmed" && onFileCount !== null
-                      ? tabCount(onFileCount, "orcid-queue-on-file-count")
-                      : null}
                     {k === "confirmed" && confirmedCount !== null ? (
                       <span
                         className="border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber rounded-full border px-2 py-1 text-[11px] leading-none font-medium whitespace-nowrap"
@@ -701,7 +692,7 @@ export function OrcidQueue({
             pmBaseUrl={pmBaseUrl}
             onError={setError}
             onToast={confirmedToast}
-            onCount={onConfirmedCount}
+            onCount={setConfirmedCount}
             onFile={tabs}
             onOpenInQueue={openInQueue}
           />
