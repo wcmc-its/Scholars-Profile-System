@@ -505,6 +505,36 @@ export function orcidQueueHref(basePath: string, f: OrcidQueueFilter): string {
   return key ? `${basePath}?${key}` : basePath;
 }
 
+/**
+ * The queue filter that selects the people `/edit/orcid-coverage` is showing.
+ * `type` and `unit` are the same shared who-filter on both pages
+ * (`lib/edit/person-filter.ts`: raw `role_category` values, `dept:` / `div:` /
+ * `center:` / `inst:` units), so they carry over as they are; `nih` has no queue
+ * counterpart and is dropped. Coverage's campus view maps to the queue's campus
+ * filter (absent = WCM, `ithaca`, `all` = no narrowing). `unitMode` (a unit
+ * administrator's coverage ignores `campus` and counts every campus in their
+ * units) leaves the campus open too. The coverage params arrive already cut to
+ * the viewer's units, and the queue re-scopes from the session on every GET
+ * (`orcidQueueScope`), so a unit outside the viewer's reach never widens
+ * anything. Pure.
+ */
+export function orcidQueueFilterFromCoverage(
+  params: { types: string[]; units: string[]; campus?: "wcm" | "ithaca" | "all" },
+  unitMode = false,
+): OrcidQueueFilter {
+  const campuses: OrcidQueueCampus[] = unitMode
+    ? []
+    : params.campus === "all"
+      ? []
+      : [params.campus === "ithaca" ? "ithaca" : "wcm"];
+  return {
+    types: [...params.types].filter((t) => t.length <= 72),
+    units: params.units.filter((u) => QUEUE_UNIT.test(u)),
+    sources: [],
+    campuses,
+  };
+}
+
 /** One candidate iD on a scholar's card. */
 export type OrcidQueueRow = {
   cwid: string;

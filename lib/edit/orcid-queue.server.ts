@@ -386,6 +386,21 @@ function pairInFilter(st: QueueState, cwid: string, orcid: string): boolean {
   return mine.some((x) => st.filter.sources.includes(x));
 }
 
+/**
+ * How many scholars have at least one suggestion the queue lists under `filter`
+ * for `scope`: the distinct scholars of `loadQueueState`'s open pairs that pass
+ * `pairInFilter`, the same two steps `loadOrcidQueue` lists them by. Skips the
+ * evidence, byline and decision reads a full load makes.
+ */
+export async function countOrcidQueueWaiting(
+  client: ReadClient,
+  filter: OrcidQueueFilter,
+  scope: OrcidQueueScope,
+): Promise<number> {
+  const st = await loadQueueState(client, scope, filter);
+  return new Set(st.open.filter((p) => pairInFilter(st, p.cwid, p.orcid)).map((p) => p.cwid)).size;
+}
+
 export type WriteMeta = {
   actor: string;
   impersonatedCwid: string | null;

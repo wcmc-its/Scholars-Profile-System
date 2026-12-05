@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  orcidCoverageHrefFromQueue,
   buildOrcidCoverage,
   inferenceSourceCounts,
   loadOrcidCoverage,
@@ -34,6 +35,7 @@ import {
   type OrcidCoverageClient,
   type ScholarRow,
 } from "@/lib/edit/orcid-coverage";
+import { orcidQueueFilterFromCoverage, orcidQueueHref, parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
 
 const TODAY = new Date("2026-09-18T00:00:00Z");
 const s = (
@@ -1583,5 +1585,54 @@ describe("unit mode", () => {
     const r = await loadOrcidCoverage(client, parseScopedOrcidCoverageParams({}, scope), scope);
     expect(findMany.mock.calls[0][0]).toMatchObject({ select: { campus: true } });
     expect(r.byRole.map((x) => [x.key, x.people, x.orcid])).toEqual([["ithaca_student_grad", 1, 1]]);
+  });
+});
+
+describe("queue <-> coverage links", () => {
+  const SCOPE = { all: false as const, unitCodes: ["AA1"], centerCodes: ["CC1"], institutionCodes: [] };
+
+  it("coverage -> queue: type/unit carry over, nih is dropped, campus maps (WCM absent, ithaca, all)", () => {
+    const base = { types: ["postdoc"], units: ["dept:AA1", "bogus", "x:1"] };
+    expect(orcidQueueFilterFromCoverage(base)).toEqual({
+      types: ["postdoc"], units: ["dept:AA1"], sources: [], campuses: ["wcm"],
+    });
+    expect(orcidQueueFilterFromCoverage({ ...base, campus: "ithaca" }).campuses).toEqual(["ithaca"]);
+    expect(orcidQueueFilterFromCoverage({ ...base, campus: "all" }).campuses).toEqual([]);
+    // A unit administrator's coverage counts every campus in their units.
+    expect(orcidQueueFilterFromCoverage(base, true).campuses).toEqual([]);
+  });
+
+  it("coverage -> queue: the href is the queue's own encoding, and round-trips through its parser", () => {
+    const f = orcidQueueFilterFromCoverage({ types: ["postdoc"], units: ["center:CC1"] });
+    const href = orcidQueueHref("/edit/orcid-queue", f);
+    expect(href).toBe("/edit/orcid-queue?type=postdoc&unit=center%3ACC1&campus=wcm");
+    const q = Object.fromEntries([...new URL(href, "http://x").searchParams.keys()].map((k) => [
+      k, new URL(href, "http://x").searchParams.getAll(k),
+    ]));
+    expect(parseOrcidQueueFilter(q)).toEqual(f);
+  });
+
+  it("queue -> coverage: carries type/unit, drops units outside the scope, nih=all always set", () => {
+    const f = { types: ["postdoc"], units: ["dept:AA1", "dept:ZZ9", "center:CC1"], campuses: [] };
+    expect(orcidCoverageHrefFromQueue(f, SCOPE)).toBe(
+      "/edit/orcid-coverage?type=postdoc&unit=dept%3AAA1&unit=center%3ACC1&nih=all",
+    );
+    expect(orcidCoverageHrefFromQueue({ ...f, types: [] }, SCOPE)).not.toContain("type=");
+    // The same URL parses to the same who-filter on the coverage side.
+    const params = parseOrcidCoverageParams(
+      new URL(orcidCoverageHrefFromQueue(f, SCOPE), "http://x").searchParams,
+    );
+    expect(params.types).toEqual(["postdoc"]);
+    expect(params.units).toEqual(["dept:AA1", "center:CC1"]);
+  });
+
+  it("queue -> coverage: campus only for a site-wide viewer (WCM = absent, none or both = all)", () => {
+    const f = { types: [], units: [] };
+    const all = { all: true as const };
+    expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["wcm"] }, all)).toBe("/edit/orcid-coverage?nih=all");
+    expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["ithaca"] }, all)).toContain("campus=ithaca");
+    expect(orcidCoverageHrefFromQueue({ ...f, campuses: [] }, all)).toContain("campus=all");
+    expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["wcm", "ithaca"] }, all)).toContain("campus=all");
+    expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["ithaca"] }, SCOPE)).not.toContain("campus");
   });
 });

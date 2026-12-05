@@ -17,6 +17,12 @@
  * / department-division / centers / institution, `type` + `unit` params,
  * `lib/edit/person-filter.ts`); each change navigates and the server
  * recomputes. The bar wraps on phones, so there is no separate sheet.
+ * Queue links (flag on + the viewer can open `/edit/orcid-queue`, the queue
+ * page's own gate): a plain "Review suggested iDs" link under the intro for any
+ * such viewer, and in unit mode a fourth tile counting the people with a
+ * suggestion waiting (`countOrcidQueueWaiting`, the queue's own predicate), both
+ * carrying the page's `type` / `unit` filters (`orcidQueueFilterFromCoverage`).
+ * The count loads on its own: a failure logs and drops the tile, nothing else.
  * Coverage and facets load independently: no coverage → the "temporarily
  * unavailable" notice; no facets → the numbers still render (the URL's
  * filters still apply) and the bar becomes a one-line notice.
@@ -48,6 +54,16 @@ import Link from "next/link";
 import { loadDataQualityFacets, type DataQualityFacets } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { canViewDashboard, loadOrcidCoverageScope } from "@/lib/edit/dashboard-access";
+import { loadManageableUnits } from "@/lib/edit/manageable-units";
+import {
+  adminsPeopleUnit,
+  isOrcidLibrarianQueueEnabled,
+  isOrcidQueueTabVisible,
+  orcidQueueHref,
+  type OrcidQueueFilter,
+  orcidQueueFilterFromCoverage,
+} from "@/lib/edit/orcid-queue";
+import { countOrcidQueueWaiting, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
@@ -148,8 +164,11 @@ function UnitTiles({
   c,
   who,
   hrefs,
+  queue = null,
 }: {
   c: Pick<CoverageCounts, "people" | "orcid" | "confirmed">;
+  /** People with a suggestion waiting in the ORCID queue, and the queue under the same filters. */
+  queue?: { count: number; href: string } | null;
   /** Whose people these are, as a sentence. */
   who: string;
   hrefs: { people: string | null; missing: string | null; unconfirmed: string | null };
@@ -213,6 +232,22 @@ function UnitTiles({
           )}
         </div>
       </div>
+      {queue === null ? null : (
+        <div className={card} data-testid="orcid-coverage-unit-queue">
+          <div className={label}>Suggested iDs waiting</div>
+          <span className={big}>{queue.count.toLocaleString()}</span>
+          <div className={sub}>
+            <Link
+              href={queue.href}
+              className="text-apollo-slate hover:underline"
+              data-testid="orcid-coverage-unit-queue-link"
+            >
+              <span className="font-medium">{queue.count.toLocaleString()}</span>{" "}
+              {queue.count === 1 ? "person has" : "people have"} a suggestion to review
+            </Link>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -529,7 +564,10 @@ function Body({
   ignoredLegacyDept,
   droppedUnit = false,
   unitMode = null,
+  queueWaiting = null,
 }: {
+  /** Unit mode: the queue's waiting count and its link, null when not shown. */
+  queueWaiting?: { count: number; href: string } | null;
   /** Unit mode: a `unit` in the URL was not one of the viewer's. */
   droppedUnit?: boolean;
   data: OrcidCoverage;
@@ -642,6 +680,7 @@ function Body({
                 missing: orcidCoverageRosterHref(params, "missing"),
                 unconfirmed: orcidCoverageRosterHref(params, "unconfirmed"),
               }}
+              queue={queueWaiting}
             />
           ) : ithaca ? (
             <IthacaTiles tiles={tiles} />
@@ -715,6 +754,34 @@ function Body({
   );
 }
 
+/** The queue page's own gate (flag, then `isOrcidQueueTabVisible` with the viewer's
+ *  grants, read fresh): null = the viewer cannot open it. Otherwise `count` is the
+ *  people with a suggestion waiting under `filter` (null = no count asked for, or
+ *  it failed: logged, and only the tile goes). */
+async function queueAccess(
+  session: NonNullable<Awaited<ReturnType<typeof getEffectiveEditSession>>>,
+  filter: OrcidQueueFilter | null,
+): Promise<{ count: number | null } | null> {
+  if (!isOrcidLibrarianQueueEnabled()) return null;
+  const units = session.isSuperuser ? null : await loadManageableUnits(session.cwid, db.read);
+  if (!isOrcidQueueTabVisible(session, units !== null && adminsPeopleUnit(units))) return null;
+  if (filter === null) return { count: null };
+  try {
+    return {
+      count: await countOrcidQueueWaiting(db.read, filter, orcidQueueScope(session, session.cwid)),
+    };
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "orcid_coverage_queue_count_failed",
+        path: "/edit/orcid-coverage",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return { count: null };
+  }
+}
+
 export default async function EditOrcidCoveragePage({
   searchParams,
 }: {
@@ -756,10 +823,12 @@ export default async function EditOrcidCoveragePage({
   );
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
-  const [coverageR, facetsR] = await Promise.allSettled([
+  const queueFilter = orcidQueueFilterFromCoverage(params, !scope.all);
+  const [coverageR, facetsR, queueR] = await Promise.allSettled([
     // Site-wide: the loader's own default, the call it always was.
     loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope])),
     loadDataQualityFacets(db.read, { ithacaRoles: true }),
+    queueAccess(session, scope.all ? null : queueFilter),
   ]);
   const logFailure = (event: string, err: unknown) =>
     console.error(
@@ -771,6 +840,12 @@ export default async function EditOrcidCoveragePage({
     );
   if (coverageR.status === "rejected") logFailure("orcid_coverage_read_failed", coverageR.reason);
   if (facetsR.status === "rejected") logFailure("orcid_coverage_facets_failed", facetsR.reason);
+  if (queueR.status === "rejected") logFailure("orcid_coverage_queue_gate_failed", queueR.reason);
+  // null = the viewer cannot open the queue (or the gate failed): no link, no tile.
+  const queue = queueR.status === "fulfilled" ? queueR.value : null;
+  const queueHref = orcidQueueHref("/edit/orcid-queue", queueFilter);
+  const queueWaiting =
+    queue && queue.count !== null ? { count: queue.count, href: queueHref } : null;
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
@@ -813,6 +888,15 @@ export default async function EditOrcidCoveragePage({
           >
             <Definitions waiting={coverage?.impact !== undefined} />
           </QueueIntro>
+          {queue ? (
+            <Link
+              href={queueHref}
+              className="text-apollo-slate w-fit text-sm hover:underline"
+              data-testid="orcid-coverage-queue-link"
+            >
+              Review suggested iDs in the ORCID queue
+            </Link>
+          ) : null}
         </div>
         {coverage === null ? (
           <p className="text-muted-foreground m-0" data-testid="orcid-coverage-unavailable">
@@ -826,6 +910,7 @@ export default async function EditOrcidCoveragePage({
             ignoredLegacyDept={ignoredLegacyDept}
             droppedUnit={droppedUnit}
             unitMode={unitMode}
+            queueWaiting={queueWaiting}
           />
         )}
       </div>

@@ -21,7 +21,7 @@
  * Fixture people and iDs are invented.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -34,6 +34,9 @@ const h = vi.hoisted(() => ({
   facets: vi.fn(),
   /** `loadManageableUnits`: the viewer's own unit grants. */
   units: vi.fn(),
+  /** `canViewDashboard` / `loadOrcidCoverageScope`: may the viewer open coverage, and its scope. */
+  canCoverage: vi.fn(),
+  coverageScope: vi.fn(),
   /** The unit-authority resolvers (single, batch). */
   resolveUnit: vi.fn(),
   reachMany: vi.fn(),
@@ -60,6 +63,11 @@ vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: h.facets }));
 vi.mock("@/lib/edit/manageable-units", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/manageable-units")>()),
   loadManageableUnits: h.units,
+}));
+vi.mock("@/lib/edit/dashboard-access", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/dashboard-access")>()),
+  canViewDashboard: h.canCoverage,
+  loadOrcidCoverageScope: h.coverageScope,
 }));
 vi.mock("@/lib/edit/unit-scholar-authz", () => ({
   resolveEditableUnitViaUnitAdmin: h.resolveUnit,
@@ -328,6 +336,8 @@ beforeEach(() => {
   h.load.mockResolvedValue(data());
   h.rawSession.mockResolvedValue({ cwid: "lib0001" });
   h.units.mockResolvedValue(NO_UNITS);
+  h.canCoverage.mockResolvedValue(false);
+  h.coverageScope.mockResolvedValue({ all: true });
   h.resolveUnit.mockResolvedValue(null);
   h.reachMany.mockResolvedValue(new Set());
   h.facets.mockResolvedValue({
@@ -445,6 +455,33 @@ describe("page gate", () => {
     expect(
       screen.getByText(/ORCID iD recommendations for the people in your units/),
     ).toBeTruthy();
+  });
+
+  it("links to ORCID coverage for the same people when the viewer can open it, and not otherwise", async () => {
+    const header = async (q: Record<string, string | string[]>) => {
+      render(await OrcidQueuePage({ searchParams: Promise.resolve(q) }));
+      const queue = h.shell.mock.calls.at(-1)![0].children as React.ReactElement<{
+        header: React.ReactNode;
+      }>;
+      cleanup();
+      return within(render(<>{queue.props.header}</>).container);
+    };
+    h.session.mockResolvedValue(SUPER);
+    expect((await header({ type: "faculty" })).queryByTestId("orcid-queue-coverage-link")).toBeNull();
+    h.canCoverage.mockResolvedValue(true);
+    const link = (await header({ type: "faculty", unit: "dept:MED", campus: "ithaca" })).getByTestId(
+      "orcid-queue-coverage-link",
+    );
+    expect(link.textContent).toBe("See ORCID coverage for these people");
+    expect(link.getAttribute("href")).toBe(
+      "/edit/orcid-coverage?type=faculty&unit=dept%3AMED&nih=all&campus=ithaca",
+    );
+    // A unit administrator: a unit outside their coverage scope is not carried across.
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({ ...NO_UNITS, departments: [unit("department", "MED", "Medicine")], total: 1 });
+    h.coverageScope.mockResolvedValue({ all: false, unitCodes: ["MED"], centerCodes: [], institutionCodes: [] });
+    const scoped = (await header({ unit: ["dept:MED", "dept:SURG"] })).getByTestId("orcid-queue-coverage-link");
+    expect(scoped.getAttribute("href")).toBe("/edit/orcid-coverage?unit=dept%3AMED&nih=all");
   });
 
   it("a core-only administrator has no people to scope to: the 403 page", async () => {
@@ -832,6 +869,19 @@ describe("loaders", () => {
     expect(by("c00001")).toMatchObject({ conflict: true });
     expect(by("e00001")).toMatchObject({ autoConfirmed: true });
     expect(by("e00001").candidates[0]).toMatchObject({ band: "email_verified" });
+  });
+
+  it("countOrcidQueueWaiting counts the scholars with an open suggestion, the list's own predicate", async () => {
+    const { loadOrcidQueue, countOrcidQueueWaiting } = await actual();
+    const full = await loadOrcidQueue(client());
+    // Decided-only (b00001) and email-confirmed-only (e00001) scholars are listed but wait on nothing.
+    expect(cwidsOf(full)).toEqual(["a00001", "b00001", "c00001", "d00001", "e00001", "f00001"]);
+    expect(await countOrcidQueueWaiting(client(), EMPTY_ORCID_QUEUE_FILTER, { all: true })).toBe(4);
+    const filter = { types: ["postdoc"], units: [], sources: [], campuses: [] };
+    const narrowed = await loadOrcidQueue(client(), filter);
+    expect(await countOrcidQueueWaiting(client(), filter, { all: true })).toBeLessThanOrEqual(
+      narrowed.summaries.length,
+    );
   });
 
   it("an rpm_admin iD is a candidate, not on file: that scholar's other candidate is not a conflict", async () => {
