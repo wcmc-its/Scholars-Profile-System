@@ -8,6 +8,7 @@
  * Two columns from `lg` up, stacked below; every row wraps rather than scrolls,
  * so nothing clips at 390px.
  */
+import { PubHtml, PubTitle } from "@/components/publication/pub-html";
 import Link from "next/link";
 
 import type {
@@ -177,15 +178,17 @@ function GroupCard({ g }: { g: CoiSuggestionGroup }) {
                   PMID {e.pmid}
                 </a>
                 {" · "}
-                <span className="font-medium">{e.title ?? "Untitled"}</span>
+                <PubTitle className="font-medium" value={e.title ?? "Untitled"} />
                 {" · "}
                 <span className="text-muted-foreground tabular-nums">
                   {e.pubDate ?? e.year ?? "no date"}
                 </span>
               </div>
-              <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 break-words italic">
-                {e.sourceSentence}
-              </blockquote>
+              <PubHtml
+                as="blockquote"
+                className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 break-words italic"
+                value={e.sourceSentence}
+              />
               <div
                 className="text-muted-foreground mt-0.5 text-xs break-words"
                 data-testid="coi-scholar-paper-status"

@@ -8,6 +8,7 @@
  * The content is keyed by person and run, so lazily fetched evidence, the paper de-dup and the
  * brief editors never carry from one person to the next.
  */
+import { PubHtml, PubTitle } from "@/components/publication/pub-html";
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { ExternalLink, X } from "lucide-react";
 
@@ -282,16 +283,18 @@ function DetailContent({
                       {e.title ? (
                         <>
                           {" · "}
-                          <span className="text-foreground font-medium">{e.title}</span>
+                          <PubTitle className="text-foreground font-medium" value={e.title} />
                         </>
                       ) : null}
                       {e.year != null ? (
                         <span className="tabular-nums">{` · ${e.year}`}</span>
                       ) : null}
                     </div>
-                    <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic">
-                      {e.sourceSentence}
-                    </blockquote>
+                    <PubHtml
+                      as="blockquote"
+                      className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
+                      value={e.sourceSentence}
+                    />
                   </li>
                 ))}
               </ol>

@@ -8,6 +8,7 @@
  * GET form, the column headers and pager are links, the evidence list is a
  * native `<details>`. Read-only: no dismiss, restore or feedback action.
  */
+import { PubHtml, PubTitle } from "@/components/publication/pub-html";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -308,15 +309,17 @@ export function CoiEvidenceList({ evidence }: { evidence: readonly CoiEvidence[]
               PMID {e.pmid}
             </a>
             {" · "}
-            <span className="font-medium">{e.title ?? "Untitled"}</span>
+            <PubTitle className="font-medium" value={e.title ?? "Untitled"} />
             {" · "}
             <span className="text-muted-foreground tabular-nums">
               {e.pubDate ?? e.year ?? "no date"}
             </span>
           </div>
-          <blockquote className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic">
-            {e.sourceSentence}
-          </blockquote>
+          <PubHtml
+            as="blockquote"
+            className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
+            value={e.sourceSentence}
+          />
           <div className="text-muted-foreground mt-0.5 text-xs">
             As written: {e.entity} · {e.tier} · {statusLabel(e.status)}
             {e.feedbackReason ? ` (${COI_REASON_LABEL[e.feedbackReason] ?? e.feedbackReason})` : ""}

@@ -1103,7 +1103,7 @@ describe("Press comment", () => {
           pmid: "4242",
           title: "An example paper",
           year: 2024,
-          sourceSentence: "P.O. consults for Example Bio.",
+          sourceSentence: "P.O. consults for <i>Example Bio</i>.",
         },
       ],
     },
@@ -1268,7 +1268,10 @@ describe("Press comment", () => {
     )!;
     expect(section.textContent).toContain("Ownership: Sample Devices");
     within(section).getByText("1 possible conflict inferred from their papers");
-    within(section).getByText("P.O. consults for Example Bio.");
+    // PubMed inline markup renders as markup, never as literal tags.
+    const quote = section.querySelector("blockquote")!;
+    expect(quote.textContent).toBe("P.O. consults for Example Bio.");
+    expect(quote.querySelector("i")?.textContent).toBe("Example Bio");
     expect(within(section).getByRole("link", { name: "PMID 4242" }).getAttribute("href")).toBe(
       "https://pubmed.ncbi.nlm.nih.gov/4242/",
     );
