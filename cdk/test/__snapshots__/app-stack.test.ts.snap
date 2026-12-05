@@ -6591,7 +6591,7 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "SEARCH_CONCEPT_DEPTH",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SEARCH_CONCEPT_DEPTH_ALPHA",
