@@ -58,7 +58,7 @@ import {
   type OrcidBulkRule,
   type OrcidBylineContests,
   type OrcidBylineDetail,
-  isOneCandidateCard,
+  isCompareCard,
   type OrcidCompareFacts,
   type OrcidEvidenceDetail,
   type OrcidTitleDetail,
@@ -1536,18 +1536,24 @@ export function evidenceQueueRow(a: {
  * drops it, `hideEducationYears` drops the years, a suppressed entry drops).
  * The caller has already checked the scope.
  *
- * `sharedPmids` is every shared paper the evidence run stored, or null when its
- * list is capped short of the count: the confirmed ones among them are counted
- * so the card can put them over the scholar's confirmed publications.
+ * `ids`: every iD the card shows. `sharedPmids` is every shared paper the
+ * evidence run stored for it, or null when its list is capped short of the
+ * count: the confirmed ones among them are counted so the card can put them
+ * over the scholar's confirmed publications. One read for all the iDs.
  */
 async function loadCompareFacts(
   client: CompareClient,
   cwid: string,
-  orcid: string,
-  computedAt: Date | null,
-  sharedPmids: string[] | null,
+  ids: Array<{
+    orcid: string;
+    computedAt: Date | null;
+    sharedPmids: string[] | null;
+    /** The iD on file: not in the queue, so it gets no queued date. */
+    onFile?: boolean;
+  }>,
 ): Promise<OrcidCompareFacts> {
-  const [first, allEducation, external, years, seen, hides, sharedConfirmed] = await Promise.all([
+  const pmids = [...new Set(ids.flatMap((i) => i.sharedPmids ?? []))];
+  const [first, allEducation, external, years, seen, hides, confirmedRows] = await Promise.all([
     client.appointment.findFirst({
       where: { cwid, showOnProfile: true, startDate: { not: null } },
       orderBy: { startDate: "asc" },
@@ -1568,7 +1574,12 @@ async function loadCompareFacts(
       _min: { year: true },
       _max: { year: true },
     }),
-    client.orcidPairSeen.findUnique({ where: { cwid_orcid: { cwid, orcid } } }),
+    client.orcidPairSeen.findMany({
+      // `orcid_pair_seen` rows are never deleted: an iD on file that was once a
+      // candidate still has one.
+      where: { cwid, orcid: { in: ids.filter((i) => !i.onFile).map((i) => i.orcid) } },
+      select: { orcid: true, firstQueuedAt: true },
+    }),
     // Only a "true" row hides, as on the profile.
     client.fieldOverride.findMany({
       where: {
@@ -1579,14 +1590,15 @@ async function loadCompareFacts(
       },
       select: { fieldName: true },
     }),
-    sharedPmids === null
-      ? null
-      : sharedPmids.length === 0
-        ? 0
-        : client.publicationAuthor.count({
-            where: { cwid, isConfirmed: true, pmid: { in: sharedPmids } },
-          }),
+    pmids.length === 0
+      ? []
+      : client.publicationAuthor.findMany({
+          where: { cwid, isConfirmed: true, pmid: { in: pmids } },
+          select: { pmid: true },
+        }),
   ]);
+  const confirmed = new Set(confirmedRows.map((r) => r.pmid));
+  const queued = new Map(seen.map((r) => [r.orcid, r.firstQueuedAt]));
   const hidden = new Set(hides.map((h) => h.fieldName));
   const suppressed = hidden.has("hideEducation")
     ? null
@@ -1613,9 +1625,19 @@ async function loadCompareFacts(
     ],
     degrees: education,
     pubYears: min !== null && max !== null ? [min, max] : null,
-    sharedConfirmed,
-    firstQueuedAt: seen?.firstQueuedAt.toISOString() ?? null,
-    scoredAt: computedAt?.toISOString() ?? null,
+    ids: Object.fromEntries(
+      ids.map((i) => [
+        i.orcid,
+        {
+          sharedConfirmed:
+            i.sharedPmids === null
+              ? null
+              : new Set(i.sharedPmids.filter((p) => confirmed.has(p))).size,
+          firstQueuedAt: queued.get(i.orcid)?.toISOString() ?? null,
+          scoredAt: i.computedAt?.toISOString() ?? null,
+        },
+      ]),
+    ),
   };
 }
 
@@ -1632,8 +1654,8 @@ export async function loadOrcidQueueCard(
   client: Client & CompareClient,
   cwid: string,
   scope: OrcidQueueScope = ORCID_QUEUE_ALL,
-  /** `compare` (`ORCID_COMPARE_VIEW`): also load `facts` for a card the compare
-   *  view takes (`isOneCandidateCard`). */
+  /** `compare` (`ORCID_COMPARE_VIEW`): also load `facts`, and the evidence row
+   *  of the iD on file, for a card the compare view takes (`isCompareCard`). */
   opts: { compare?: boolean } = {},
 ): Promise<OrcidQueueCard | null> {
   if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
@@ -1673,8 +1695,19 @@ export async function loadOrcidQueueCard(
   if (ps.length === 0 && !decidedOnly) return null;
   const detailBy = new Map(details.map((d) => [d.orcid, d]));
   const onFileOrcid = ps.find((p) => p.onFile)?.onFile ?? me?.orcid ?? null;
+  const compare = !!opts.compare && isCompareCard({ candidates: ps });
+  // The compare card's on-file column: the iD's own evidence row, read by its
+  // key and never by the `on_file` flag, which can lag a decision by a week.
+  // Absent until the weekly run has scored the iD on file.
+  const onFileEvidence =
+    compare && onFileOrcid
+      ? await client.orcidCandidateEvidence.findUnique({
+          where: { cwid_orcid: { cwid, orcid: onFileOrcid } },
+        })
+      : null;
   const people = new Set<string>();
-  for (const d of details) for (const c of asStrings(d.competitorCwids)) people.add(c);
+  for (const d of onFileEvidence ? [...details, onFileEvidence] : details)
+    for (const c of asStrings(d.competitorCwids)) people.add(c);
   const reach = await scopedCwids(client, scope, [...people]);
   if (me?.orcidConfirmedBy && me.orcidConfirmedBy !== "ETL") people.add(me.orcidConfirmedBy);
   for (const d of dismissals) {
@@ -1723,22 +1756,52 @@ export async function loadOrcidQueueCard(
     }),
   );
 
-  const only = candidates[0];
-  const evidence = only ? detailBy.get(only.orcid) : undefined;
-  const stored = only?.detail?.shared;
-  const facts =
-    only && opts.compare && isOneCandidateCard({ candidates, onFile })
-      ? await loadCompareFacts(
-          client,
+  const onFileKey = onFileOrcid ? pairKey(cwid, onFileOrcid) : "";
+  const liveSources = st.sources.get(onFileKey) ?? [];
+  // Built as the candidates are, so a competitor outside a unit administrator's
+  // units is flagged the same way.
+  const onFileRow =
+    onFileEvidence && onFileOrcid
+      ? evidenceQueueRow({
           cwid,
-          only.orcid,
-          evidence?.computedAt ?? null,
-          stored && stored.length === only.shared ? stored.map((p) => p.pmid) : null,
-        )
+          orcid: onFileOrcid,
+          band: "weak",
+          state: "on_file",
+          onFile: onFileOrcid,
+          evidence: onFileEvidence,
+          named,
+          reach,
+          // No live candidate row: the sources recorded when the pair was scored.
+          sources:
+            liveSources.length > 0
+              ? liveSources
+              : (asDetail(onFileEvidence.evidenceDetail)?.sources ?? []).filter(
+                  isOrcidCandidateSource,
+                ),
+          sourceNote: st.notes.get(onFileKey) ?? null,
+        })
       : undefined;
+
+  const facts = compare
+    ? await loadCompareFacts(
+        client,
+        cwid,
+        [...candidates, ...(onFileRow ? [onFileRow] : [])].map((r) => {
+          const stored = r.detail?.shared;
+          return {
+            orcid: r.orcid,
+            ...(r === onFileRow ? { onFile: true } : {}),
+            computedAt:
+              (r === onFileRow ? onFileEvidence : detailBy.get(r.orcid))?.computedAt ?? null,
+            sharedPmids: stored && stored.length === r.shared ? stored.map((p) => p.pmid) : null,
+          };
+        }),
+      )
+    : undefined;
 
   return {
     ...(facts ? { facts } : {}),
+    ...(onFileRow ? { onFileRow } : {}),
     cwid,
     slug: me?.slug ?? null,
     name: publishedName(me ?? undefined, cwid),

@@ -12,9 +12,10 @@
  * scholar has nothing in the queue (decided since the list loaded, or the ETL
  * dropped the pair). The cwid is not shape-checked: Cornell NetIDs come later.
  *
- * With `ORCID_COMPARE_VIEW` on, a card with one candidate iD and none on file
+ * With `ORCID_COMPARE_VIEW` on, a card the compare view takes (`isCompareCard`)
  * also carries `facts`: the scholar's own profile data (first appointment year,
- * degrees, earlier institutions, publishing years) for the compare card.
+ * degrees, earlier institutions, publishing years) for the compare card, and
+ * `onFileRow`: the stored evidence for the iD on file, when it has been scored.
  */
 import { NextResponse, type NextRequest } from "next/server";
 

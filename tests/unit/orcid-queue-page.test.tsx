@@ -1199,23 +1199,51 @@ describe("loaders", () => {
     ]);
   });
 
-  it("ORCID_COMPARE_VIEW: a one-candidate card carries what Scholars holds about the scholar; no other card does", async () => {
+  it("ORCID_COMPARE_VIEW: a card with an iD to decide carries what Scholars holds about the scholar, and the on-file iD's evidence", async () => {
     const { loadOrcidQueueCard } = await actual();
     const asked: Record<string, unknown> = {};
     let hides: string[] = [];
     let suppressed: string[] = [];
     // d00001's stored shared papers; none stored by default (an earlier run's row).
     let sharedStored: number | null = null;
-    const base = () =>
-      client() as {
+    // The evidence row of c00001's iD on file; none by default (not scored yet).
+    let onFileScored = false;
+    const base = (opts: Parameters<typeof client>[0] = {}) =>
+      client(opts) as {
         publicationAuthor: object;
         orcidCandidateEvidence: { findMany: (a: unknown) => Promise<Array<{ cwid: string }>> };
       };
-    const withFacts = () =>
+    const withFacts = (opts: Parameters<typeof client>[0] = {}) =>
       ({
-        ...base(),
+        ...base(opts),
         orcidCandidateEvidence: {
-          ...base().orcidCandidateEvidence,
+          ...base(opts).orcidCandidateEvidence,
+          findUnique: vi.fn(async (a: unknown) => {
+            asked.onFile = a;
+            return onFileScored
+              ? {
+                  cwid: "c00001",
+                  orcid: OTHER,
+                  band: "weak",
+                  shared: 1,
+                  instMatch: false,
+                  historyMatch: false,
+                  emailVerified: false,
+                  nameAgrees: true,
+                  competitor: true,
+                  competitorCwids: ["a00001", "d00001"],
+                  competitorOrcids: [],
+                  worksTotal: 3,
+                  newWorks: 2,
+                  newWorksSample: [],
+                  evidenceDetail: {
+                    ...DETAIL,
+                    shared: [{ pmid: "500", doi: null, title: null, year: null, journal: null }],
+                  },
+                  computedAt: new Date("2026-11-29T00:00:00Z"),
+                }
+              : null;
+          }),
           findMany: async (a: unknown) =>
             (await base().orcidCandidateEvidence.findMany(a)).map((r) =>
               r.cwid === "d00001" && sharedStored !== null
@@ -1261,10 +1289,10 @@ describe("loaders", () => {
         },
         publicationAuthor: {
           ...base().publicationAuthor,
-          count: vi.fn(async (a: { where: { pmid?: unknown } }) => {
-            if (!a.where.pmid) return 42;
+          // The first six stored shared papers are confirmed publications.
+          findMany: vi.fn(async (a: { where: { pmid: { in: string[] } } }) => {
             asked.sharedConfirmed = a;
-            return 6;
+            return a.where.pmid.in.filter((p) => Number(p) < 506).map((pmid) => ({ pmid }));
           }),
         },
         profileAppointment: {
@@ -1280,7 +1308,12 @@ describe("loaders", () => {
           }),
         },
         orcidPairSeen: {
-          findUnique: vi.fn(async () => ({ firstQueuedAt: new Date("2026-09-01T00:00:00Z") })),
+          findMany: vi.fn(async (a: { where: { cwid: string } }) => {
+            asked.seen = a;
+            return a.where.cwid === "d00001"
+              ? [{ orcid: OTHER, firstQueuedAt: new Date("2026-09-01T00:00:00Z") }]
+              : [];
+          }),
         },
       }) as never;
     // d00001: one open candidate, nothing on file.
@@ -1294,10 +1327,18 @@ describe("loaders", () => {
         { degree: "PhD", institution: "Example Medical College", year: 2012 },
       ],
       pubYears: [2009, 2026],
-      sharedConfirmed: null,
-      firstQueuedAt: "2026-09-01T00:00:00.000Z",
-      scoredAt: null,
+      ids: {
+        [OTHER]: {
+          sharedConfirmed: null,
+          firstQueuedAt: "2026-09-01T00:00:00.000Z",
+          scoredAt: null,
+        },
+      },
     });
+    expect(asked.seen).toMatchObject({ where: { cwid: "d00001", orcid: { in: [OTHER] } } });
+    // No iD on file: its evidence is not asked for.
+    expect(asked.onFile).toBeUndefined();
+    expect(card.onFileRow).toBeUndefined();
     // Education passes the profile's gates: only a "true" hide row, and the
     // active suppressions of these entries.
     expect(asked.hides).toMatchObject({
@@ -1336,7 +1377,7 @@ describe("loaders", () => {
     // Every one of the 9 shared papers is stored: the confirmed ones among them
     // are counted. A capped list (fewer stored than counted) is not checked.
     sharedStored = 9;
-    expect((await factsWith([], [])).sharedConfirmed).toBe(6);
+    expect((await factsWith([], [])).ids[OTHER]!.sharedConfirmed).toBe(6);
     expect(asked.sharedConfirmed).toMatchObject({
       where: {
         cwid: "d00001",
@@ -1345,7 +1386,7 @@ describe("loaders", () => {
       },
     });
     sharedStored = 8;
-    expect((await factsWith([], [])).sharedConfirmed).toBeNull();
+    expect((await factsWith([], [])).ids[OTHER]!.sharedConfirmed).toBeNull();
     sharedStored = null;
     // About this scholar only, and only what their profile shows.
     expect(asked.appointment).toMatchObject({ where: { cwid: "d00001", showOnProfile: true } });
@@ -1355,12 +1396,73 @@ describe("loaders", () => {
     expect(asked.years).toMatchObject({
       where: { authors: { some: { cwid: "d00001", isConfirmed: true } } },
     });
-    // Two candidates (a00001), an iD on file (c00001), or the flag off: no facts, no read.
-    expect((await loadOrcidQueueCard(withFacts(), "a00001", undefined, { compare: true }))!.facts)
-      .toBeUndefined();
-    expect((await loadOrcidQueueCard(withFacts(), "c00001", undefined, { compare: true }))!.facts)
-      .toBeUndefined();
-    expect((await loadOrcidQueueCard(client(), "d00001"))!.facts).toBeUndefined();
+    // Two candidates (a00001): the facts, with an entry per candidate.
+    const two = (await loadOrcidQueueCard(withFacts(), "a00001", undefined, { compare: true }))!;
+    expect(Object.keys(two.facts!.ids).sort()).toEqual([ORCID, OTHER_2].sort());
+    // A different iD on file (c00001), not scored: the facts, and no on-file row.
+    // Its evidence is read by its key, never by the on_file flag.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+    const heldCard = () => loadOrcidQueueCard(withFacts(), "c00001", undefined, { compare: true });
+    const unscored = (await heldCard())!;
+    expect(asked.onFile).toEqual({ where: { cwid_orcid: { cwid: "c00001", orcid: OTHER } } });
+    expect(unscored.onFileRow).toBeUndefined();
+    expect(Object.keys(unscored.facts!.ids)).toEqual([ORCID]);
+    // Scored: the on-file iD's row, built as a candidate's is, and its own facts.
+    onFileScored = true;
+    const scored = (await heldCard())!;
+    expect(scored.onFileRow).toMatchObject({
+      cwid: "c00001",
+      orcid: OTHER,
+      state: "on_file",
+      band: "weak",
+      shared: 1,
+      worksTotal: 3,
+      onFileOrcid: OTHER,
+      autoConfirmed: false,
+    });
+    expect(scored.candidates.map((r) => r.orcid)).toEqual([ORCID]);
+    expect(scored.facts!.ids[OTHER]).toEqual({
+      sharedConfirmed: 1,
+      firstQueuedAt: null,
+      scoredAt: "2026-11-29T00:00:00.000Z",
+    });
+    // The iD on file is not in the queue: its (never deleted) first-seen row is not read.
+    expect(asked.seen).toMatchObject({ where: { cwid: "c00001", orcid: { in: [ORCID] } } });
+    // A superuser's card flags no competitor of the iD on file.
+    expect(scored.onFileRow!.competitors.map((c) => [c.cwid, c.outOfScope])).toEqual([
+      ["a00001", undefined],
+      ["d00001", undefined],
+    ]);
+    // A unit administrator's card: the competitor outside their units is flagged,
+    // as on the candidates.
+    h.reachMany.mockImplementation(
+      async (_actor: string, cwids: string[]) =>
+        new Set(cwids.filter((c) => ["a00001", "c00001"].includes(c))),
+    );
+    const scoped = (await loadOrcidQueueCard(
+      withFacts(),
+      "c00001",
+      { all: false, actor: "ua00001" },
+      { compare: true },
+    ))!;
+    expect(scoped.onFileRow!.competitors.map((c) => [c.cwid, c.name, c.outOfScope])).toEqual([
+      ["a00001", "Pref a00001", undefined],
+      ["d00001", "Pref d00001", true],
+    ]);
+    h.reachMany.mockReset();
+    onFileScored = false;
+    // An email auto-confirmed iD (e00001), or the flag off: no facts, no read.
+    asked.onFile = undefined;
+    const auto = (await loadOrcidQueueCard(withFacts(), "e00001", undefined, { compare: true }))!;
+    expect(auto.facts).toBeUndefined();
+    expect(auto.onFileRow).toBeUndefined();
+    const off = (await loadOrcidQueueCard(withFacts(), "c00001"))!;
+    expect(off.facts).toBeUndefined();
+    expect(off.onFileRow).toBeUndefined();
+    expect(asked.onFile).toBeUndefined();
   });
 
   it("the card is null for a scholar with nothing in the queue and no decision", async () => {

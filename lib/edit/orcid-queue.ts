@@ -35,7 +35,7 @@ export function isOrcidIdsTabsEnabled(): boolean {
 
 /** `ORCID_COMPARE_VIEW`: exactly "on" shows the four-label evidence scale
  *  (Strong, Moderate, Thin, Conflicting) in place of the five band names, and
- *  the one-candidate compare card. Server-side (reads env): the page hands the
+ *  the compare card. Server-side (reads env): the page hands the
  *  value to the client as the `compare` prop. Display only: the stored bands,
  *  every threshold and every filter are unchanged. */
 export function isOrcidCompareViewEnabled(): boolean {
@@ -673,8 +673,12 @@ export type OrcidQueueCard = {
   candidates: OrcidQueueRow[];
   /** v3 B1: iDs already ruled out for this scholar, newest first. */
   ruledOut: OrcidRuledOut[];
-  /** `ORCID_COMPARE_VIEW`, and only on a card `isOneCandidateCard` takes. */
+  /** `ORCID_COMPARE_VIEW`, and only on a card `isCompareCard` takes. */
   facts?: OrcidCompareFacts;
+  /** `ORCID_COMPARE_VIEW`, same cards: the evidence row of the iD on file, read
+   *  by its key (this scholar, the iD on file now). Absent when there is no iD
+   *  on file or the weekly run has not scored it. */
+  onFileRow?: OrcidQueueRow;
 };
 
 /** `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the
@@ -690,30 +694,36 @@ export type OrcidCompareFacts = {
   degrees: Array<{ degree: string; institution: string; year: number | null }>;
   /** First and last year of the confirmed publications; null = none has one. */
   pubYears: [number, number] | null;
-  /** How many of the candidate's shared papers are confirmed publications of
-   *  the scholar: the count that goes over `reciterTotal`. The evidence run's
+  /** By iD: every candidate on the card, and the iD on file when it is scored. */
+  ids: Record<string, OrcidCompareIdFacts>;
+};
+
+export type OrcidCompareIdFacts = {
+  /** How many of the iD's shared papers are confirmed publications of the
+   *  scholar: the count that goes over `reciterTotal`. The evidence run's
    *  `shared` is wider (it takes unconfirmed authorships and papers ReCiter
    *  accepted that Scholars lacks). Null when the run stored only a capped
    *  list of the shared papers, so they cannot all be checked. */
   sharedConfirmed: number | null;
-  /** ISO: when the pair entered the queue, and when it was last scored. */
+  /** ISO: when the pair entered the queue (null for an iD on file), and when
+   *  it was last scored. */
   firstQueuedAt: string | null;
   scoredAt: string | null;
 };
 
-/** The compare card's case: exactly one candidate iD, still open, and no iD on
- *  file. Every other scholar keeps today's card. Pure over the card as loaded:
- *  a decision made on the page does not change it. */
-export function isOneCandidateCard(
-  card: Pick<OrcidQueueCard, "onFile"> & {
-    candidates: Array<Pick<OrcidQueueRow, "state" | "autoConfirmed">>;
-  },
-): boolean {
-  const [only, ...rest] = card.candidates;
+/** The compare card's cases: at least one candidate iD, every one of them open
+ *  to a decision (nothing on file, or a different iD on file). A scholar with an
+ *  email auto-confirmed iD, or with nothing left to decide, keeps today's card.
+ *  Pure over the card as loaded: a decision made on the page does not change it. */
+export function isCompareCard(card: { candidates: Array<Pick<OrcidQueueRow, "state">> }): boolean {
   return (
-    !!only && rest.length === 0 && only.state === "queue" && !only.autoConfirmed && !card.onFile
+    card.candidates.length > 0 &&
+    card.candidates.every((r) => r.state === "queue" || r.state === "conflict")
   );
 }
+
+/** Most other iDs one decision can also rule out (`dismissOthers`). */
+export const ORCID_DISMISS_OTHERS_MAX = 20;
 
 /** v3: one candidate in the scholar list, enough to score, sort and search. */
 export type OrcidQueueSummaryCandidate = {
