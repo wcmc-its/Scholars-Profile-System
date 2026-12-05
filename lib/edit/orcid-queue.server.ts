@@ -386,6 +386,30 @@ function pairInFilter(st: QueueState, cwid: string, orcid: string): boolean {
   return mine.some((x) => st.filter.sources.includes(x));
 }
 
+/**
+ * How many scholars have at least one suggestion the queue lists under `filter`
+ * for `scope`: the distinct scholars of `loadQueueState`'s open pairs that pass
+ * `pairInFilter`, the same two steps `loadOrcidQueue` lists them by, less the
+ * email-confirmed scholars (the Unassigned predicate). Skips the evidence,
+ * byline and decision reads a full load makes.
+ */
+export async function countOrcidQueueWaiting(
+  client: ReadClient,
+  filter: OrcidQueueFilter,
+  scope: OrcidQueueScope,
+): Promise<number> {
+  const [st, emailConfirmed] = await Promise.all([
+    loadQueueState(client, scope, filter),
+    loadAutoConfirmed(client),
+  ]);
+  // Email-confirmed scholars (even with a competing candidate) are not
+  // Unassigned, the queue's landing view, so they are not waiting.
+  const skip = new Set(emailConfirmed.map((a) => a.cwid));
+  return new Set(
+    st.open.filter((p) => !skip.has(p.cwid) && pairInFilter(st, p.cwid, p.orcid)).map((p) => p.cwid),
+  ).size;
+}
+
 export type WriteMeta = {
   actor: string;
   impersonatedCwid: string | null;

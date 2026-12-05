@@ -2,7 +2,7 @@
  * `app/edit/orcid-coverage/page.tsx` — gate (`canViewUsage`, like `/edit/usage`)
  * and a render scoped to the page root, not `document.body`.
  */
-import { fireEvent, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   mockLoad: vi.fn(),
   mockScope: vi.fn(),
   mockFacets: vi.fn(),
+  mockCount: vi.fn(),
+  mockUnits: vi.fn(),
   mockReplace: vi.fn(),
   mockRedirect: vi.fn((url: string) => {
     throw new Error(`__REDIRECT__:${url}`);
@@ -31,6 +33,14 @@ vi.mock("@/lib/edit/dashboard-access", async (importActual) => ({
 vi.mock("@/lib/edit/orcid-coverage", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/orcid-coverage")>()),
   loadOrcidCoverage: h.mockLoad,
+}));
+vi.mock("@/lib/edit/manageable-units", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/edit/manageable-units")>()),
+  loadManageableUnits: h.mockUnits,
+}));
+vi.mock("@/lib/edit/orcid-queue.server", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/edit/orcid-queue.server")>()),
+  countOrcidQueueWaiting: h.mockCount,
 }));
 vi.mock("@/components/edit/console-shell", () => ({
   ConsoleShell: ({ children }: { children: React.ReactNode }) => children,
@@ -82,6 +92,9 @@ const FACETS = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  h.mockCount.mockResolvedValue(7);
+  h.mockUnits.mockResolvedValue({ departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 });
   h.mockFacets.mockResolvedValue(FACETS);
   h.mockGetEditSession.mockResolvedValue(ADMIN);
   h.mockCanViewUsage.mockResolvedValue(true);
@@ -1033,5 +1046,107 @@ describe("/edit/orcid-coverage — unit mode", () => {
     const dept = render(await EditOrcidCoveragePage({ searchParams: sp() }));
     expect(dept.getByTestId("orcid-coverage-by-dept-section")).toBeTruthy();
     expect(dept.getByTestId("orcid-coverage-filter-type")).toBeTruthy();
+  });
+});
+
+describe("/edit/orcid-coverage — links to the ORCID queue", () => {
+  const CURATOR = { cwid: "cur001", isSuperuser: false, isCommsSteward: false };
+  const SCOPE = { all: false, unitCodes: ["AA1", "AA2"], centerCodes: ["CC1"], institutionCodes: [] };
+  const DEPT_ADMIN = {
+    departments: [{ kind: "department", code: "AA1", name: "Dept A", role: "curator" }],
+    divisions: [],
+    centers: [],
+    cores: [],
+    institutions: [],
+    total: 1,
+  };
+  const unitPage = async (q: Record<string, string> = { unit: "dept:AA1", nih: "all" }) => {
+    h.mockGetEditSession.mockResolvedValue(CURATOR);
+    h.mockScope.mockResolvedValue(SCOPE);
+    h.mockUnits.mockResolvedValue(DEPT_ADMIN);
+    return within(render(await EditOrcidCoveragePage({ searchParams: sp(q) })).getByTestId("orcid-coverage-page"));
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("unit mode: a fourth tile counts people with a suggestion, linked to the queue with the same filters", async () => {
+    const page = await unitPage();
+    expect(page.getByTestId("orcid-coverage-unit-queue").textContent).toContain("Suggested iDs waiting7");
+    const link = page.getByTestId("orcid-coverage-unit-queue-link");
+    expect(link.textContent).toBe("7 people have a suggestion to review");
+    // Unit mode leaves the campus open: coverage counts every campus in their units.
+    expect(link.getAttribute("href")).toBe("/edit/orcid-queue?unit=dept%3AAA1");
+    // The count runs the queue's own predicate, scoped to the viewer, under the same filter.
+    expect(h.mockCount).toHaveBeenCalledWith(
+      {},
+      { types: [], units: ["dept:AA1"], sources: [], campuses: [] },
+      { all: false, actor: "cur001" },
+    );
+  });
+
+  it("the tile counts every person type, like its neighbours, and is left out under an NIH filter", async () => {
+    let page = await unitPage({ unit: "dept:AA1", type: "postdoc", nih: "all" });
+    expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe(
+      "/edit/orcid-queue?unit=dept%3AAA1",
+    );
+    expect(h.mockCount.mock.calls[0]![1].types).toEqual([]);
+    // The plain link still carries the person type.
+    expect(page.getByTestId("orcid-coverage-queue-link").getAttribute("href")).toContain("type=postdoc");
+    cleanup();
+    h.mockCount.mockClear();
+    page = await unitPage({ unit: "dept:AA1", nih: "ever" });
+    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
+    expect(page.getByTestId("orcid-coverage-queue-link")).toBeTruthy();
+    expect(h.mockCount).not.toHaveBeenCalled();
+  });
+
+  it("a unit outside the viewer's scope is dropped before the link and the count", async () => {
+    const page = await unitPage({ unit: "inst:II1", nih: "all" });
+    expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe("/edit/orcid-queue");
+    expect(h.mockCount.mock.calls[0]![1].units).toEqual([]);
+  });
+
+  it("no tile and no link when the queue flag is off, or the viewer cannot open the queue", async () => {
+    vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "off");
+    let page = await unitPage();
+    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
+    expect(page.queryByTestId("orcid-coverage-queue-link")).toBeNull();
+    expect(h.mockCount).not.toHaveBeenCalled();
+    vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
+    h.mockUnits.mockResolvedValue({ ...DEPT_ADMIN, departments: [], total: 0 });
+    h.mockGetEditSession.mockResolvedValue(CURATOR);
+    cleanup();
+    page = within(
+      render(await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) })).getByTestId("orcid-coverage-page"),
+    );
+    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
+    expect(page.queryByTestId("orcid-coverage-queue-link")).toBeNull();
+    expect(h.mockCount).not.toHaveBeenCalled();
+  });
+
+  it("a count failure logs and drops only the tile; the numbers and the plain link stay", async () => {
+    h.mockCount.mockRejectedValue(new Error("replica down"));
+    const page = await unitPage();
+    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
+    expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain("People4");
+    expect(page.getByTestId("orcid-coverage-queue-link")).toBeTruthy();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("orcid_coverage_queue_count_failed"));
+  });
+
+  it("any viewer who can open the queue gets the plain link with the filters; a superuser gets no tile", async () => {
+    const page = within(
+      render(await EditOrcidCoveragePage({ searchParams: sp({ type: "postdoc", unit: "dept:AA1", nih: "ever" }) })).getByTestId(
+        "orcid-coverage-page",
+      ),
+    );
+    const link = page.getByTestId("orcid-coverage-queue-link");
+    expect(link.textContent).toBe("Review suggested iDs in the ORCID queue");
+    expect(link.getAttribute("href")).toBe("/edit/orcid-queue?type=postdoc&unit=dept%3AAA1&campus=wcm");
+    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
+    expect(h.mockCount).not.toHaveBeenCalled();
+    expect(h.mockUnits).not.toHaveBeenCalled();
   });
 });
