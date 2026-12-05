@@ -273,7 +273,11 @@ export function matchNames(
  *  hyphens dropped) plus their concatenation, so "Xiao-Wei Wang", "Xiao Wei Wang" and
  *  "Xiaowei Wang" all carry `xiaowei`. Initials carry nothing: "J A Smith" → {}. Pure. */
 export function givenNameKeys(name: string): Set<string> {
-  const given = [...nameTokens(fold(name))].slice(0, -1).map((t) => t.replace(/-/g, ""));
+  const tokens = [...nameTokens(fold(name))];
+  // `nameTokens` is a set, so "Abdulraouf Abdulraouf" (given name = surname) is one
+  // token; the repeated word is the given name too, not a bare surname.
+  const repeated = tokens.length === 1 && /[a-z0-9]\s+[a-z0-9]/i.test(fold(name).split(",")[0]);
+  const given = (repeated ? tokens : tokens.slice(0, -1)).map((t) => t.replace(/-/g, ""));
   const keys = new Set(given.filter((t) => t.length >= 2));
   // Glue "Xiao Wei" → "xiaowei"; never glue bare initials ("J A" is not a given name "ja").
   if (keys.size > 0 && given.length > 1) keys.add(given.join(""));

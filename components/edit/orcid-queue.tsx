@@ -29,6 +29,10 @@
  * A third mode, "Confirmed" (`confirmedView`, flag `ORCID_CONFIRMED_VIEW`), lists
  * the iDs already on file for rechecking: `orcid-queue/confirmed.tsx`, which
  * loads its own list and has its own filters.
+ *
+ * A fourth, "Not in Scholars" (`notInScholars`, flag `ORCID_NOT_IN_SCHOLARS_VIEW`,
+ * never for a unit administrator), is a read-only table of records matched to
+ * people with no Scholars profile: `orcid-queue/not-in-scholars.tsx`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -54,6 +58,7 @@ import {
   type UndoItem,
 } from "@/components/edit/orcid-queue/shared";
 import { OrcidConfirmedView } from "@/components/edit/orcid-queue/confirmed";
+import { OrcidNotInScholarsView } from "@/components/edit/orcid-queue/not-in-scholars";
 import { ScholarDetail } from "@/components/edit/orcid-queue/scholar-detail";
 import { ScholarList } from "@/components/edit/orcid-queue/scholar-list";
 import { ReadOnlyNote, VIEW_AS_READ_ONLY } from "@/components/edit/queue-help";
@@ -87,6 +92,10 @@ async function postDecision(
   }
 }
 
+type Mode = "one" | "bulk" | "confirmed" | "nis";
+/** The modes with a list of their own: no queue filter bar, no queue card. */
+const ownList = (m: Mode) => m === "confirmed" || m === "nis";
+
 export function OrcidQueue({
   data,
   basePath,
@@ -95,7 +104,11 @@ export function OrcidQueue({
   pmBaseUrl = null,
   header = null,
   confirmedView = false,
+  notInScholars = null,
 }: {
+  /** `ORCID_NOT_IN_SCHOLARS_VIEW` is on and the viewer is unscoped: offer the
+   *  read-only Not in Scholars mode, with this many rows. null = no mode. */
+  notInScholars?: number | null;
   /** `ORCID_CONFIRMED_VIEW` is on: offer the Confirmed mode. */
   confirmedView?: boolean;
   /** The page's title block, set beside the mode toggle. */
@@ -131,7 +144,9 @@ export function OrcidQueue({
   /** The last decision's undo, while its toast is up. */
   const [undo, setUndo] = useState<{ items: UndoItem[]; select?: string } | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const [mode, setMode] = useState<"one" | "bulk" | "confirmed">("one");
+  const [mode, setMode] = useState<Mode>("one");
+  /** Not in Scholars loads when first opened and stays mounted. */
+  const [nisOpened, setNisOpened] = useState(false);
   /** The Confirmed view stays mounted once opened, so its list and place survive
    *  a look at another mode. */
   const [confirmedOpened, setConfirmedOpened] = useState(false);
@@ -392,7 +407,7 @@ export function OrcidQueue({
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">{header}</div>
-        {scoped && !confirmedView ? null : (
+        {scoped && !confirmedView && notInScholars === null ? null : (
         <div
           role="tablist"
           aria-label="Review mode"
@@ -405,7 +420,8 @@ export function OrcidQueue({
               // A unit administrator has no Bulk review.
               ...(scoped ? [] : ([["bulk", "Bulk review"]] as const)),
               ...(confirmedView ? ([["confirmed", "Confirmed"]] as const) : []),
-            ] as ReadonlyArray<readonly ["one" | "bulk" | "confirmed", string]>
+              ...(notInScholars !== null ? ([["nis", "Not in Scholars"]] as const) : []),
+            ] as ReadonlyArray<readonly [Mode, string]>
           ).map(([k, label]) => (
             <button
               key={k}
@@ -415,6 +431,7 @@ export function OrcidQueue({
               onClick={() => {
                 setMode(k);
                 if (k === "confirmed") setConfirmedOpened(true);
+                if (k === "nis") setNisOpened(true);
               }}
               className={cn(
                 "rounded-[7px] px-3.5 py-1.5 text-[13px]",
@@ -442,12 +459,20 @@ export function OrcidQueue({
                   {fmt(confirmedCount)}
                 </span>
               ) : null}
+              {k === "nis" && notInScholars !== null ? (
+                <span
+                  className="text-muted-foreground ml-1.5 tabular-nums"
+                  data-testid="orcid-queue-nis-count"
+                >
+                  {fmt(notInScholars)}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
         )}
       </div>
-      {mode === "confirmed" ? null : (
+      {ownList(mode) ? null : (
       <OrcidQueueFilterBar
         facets={facets}
         scoped={scoped}
@@ -549,6 +574,12 @@ export function OrcidQueue({
         </div>
       ) : null}
 
+      {notInScholars !== null && nisOpened ? (
+        <div className={cn(mode !== "nis" && "hidden")}>
+          <OrcidNotInScholarsView />
+        </div>
+      ) : null}
+
       <div
         className={cn(
           "grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]",
@@ -569,7 +600,7 @@ export function OrcidQueue({
           data-testid="orcid-queue-detail"
         >
           {/* Not mounted in Confirmed: its C / X / N shortcuts would decide a hidden card. */}
-          {mode === "confirmed" ? null : !current ? (
+          {ownList(mode) ? null : !current ? (
             <p
               className="text-muted-foreground m-0 p-8 text-center text-[14px]"
               data-testid="orcid-queue-empty"

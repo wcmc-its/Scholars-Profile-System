@@ -33,6 +33,11 @@
  * With `ORCID_CONFIRMED_VIEW` on the client also offers a "Confirmed" mode (iDs
  * already on file, for rechecking), which loads its own list from
  * `GET /api/edit/orcid-queue/confirmed` when opened: nothing is loaded here.
+ *
+ * With `ORCID_NOT_IN_SCHOLARS_VIEW` on an unscoped viewer (never a unit
+ * administrator) is also offered the read-only "Not in Scholars" mode: only its
+ * row count is read here; the rows load from
+ * `GET /api/edit/orcid-queue/not-in-scholars` when the mode is opened.
  */
 import { notFound, redirect } from "next/navigation";
 
@@ -58,6 +63,7 @@ import {
   publicationManagerBaseUrl,
 } from "@/lib/edit/orcid-queue";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
+import { isOrcidNotInScholarsViewEnabled } from "@/lib/edit/orcid-not-in-scholars";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -110,7 +116,7 @@ export default async function OrcidQueuePage({
   const filter = parseOrcidQueueFilter(params);
   const scope = orcidQueueScope(session, session.cwid);
   const codes = (us: Array<{ code: string }>) => us.map((u) => u.code);
-  const [data, rawSession, pendingSlugRequests, pendingHonors, allFacets] = await Promise.all([
+  const [data, rawSession, pendingSlugRequests, pendingHonors, allFacets, notInScholars] = await Promise.all([
     loadOrcidQueue(db.read, filter, { scope }),
     getSession(),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : Promise.resolve(null),
@@ -126,6 +132,10 @@ export default async function OrcidQueuePage({
       );
       return null;
     }),
+    // Not in Scholars' row count. Unscoped viewers only: these people are in no unit.
+    isOrcidNotInScholarsViewEnabled() && scope.all
+      ? db.read.personOrcidCandidate.count()
+      : Promise.resolve(null),
   ]);
   // A unit administrator filters by their own units only.
   const facets =
@@ -178,6 +188,7 @@ export default async function OrcidQueuePage({
         readOnly={rawSession ? impersonationActive(rawSession, nowSeconds()) : false}
         pmBaseUrl={publicationManagerBaseUrl()}
         confirmedView={isOrcidConfirmedViewEnabled()}
+        notInScholars={notInScholars}
       />
     </ConsoleShell>
   );

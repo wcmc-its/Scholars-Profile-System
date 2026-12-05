@@ -919,6 +919,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_NOT_IN_SCHOLARS_VIEW",
+                "Value": "off",
+              },
+              {
                 "Name": "PUBLICATION_MANAGER_URL",
                 "Value": "https://reciter.weill.cornell.edu",
               },
@@ -6237,6 +6241,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_NOT_IN_SCHOLARS_VIEW",
+                "Value": "on",
+              },
+              {
                 "Name": "PUBLICATION_MANAGER_URL",
                 "Value": "https://reciter.weill.cornell.edu",
               },
@@ -6591,7 +6599,7 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "SEARCH_CONCEPT_DEPTH",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SEARCH_CONCEPT_DEPTH_ALPHA",

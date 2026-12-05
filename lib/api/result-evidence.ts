@@ -70,6 +70,8 @@ export type EvidenceTrial = {
 export type EvidenceGrant = {
   /** Account_Number dedupe key from the funding index (FundingHit.projectId). */
   projectId: string;
+  /** NIH RePORTER appl_id (FundingHit.applId); null for non-NIH or not-yet-matched grants. */
+  applId?: number | null;
   title: string;
   /** #1359 — the grant title with the matched query term(s) wrapped in `<mark>`,
    *  from `searchFunding`'s highlighter; null when nothing matched in the title.
