@@ -120,7 +120,11 @@ export function OrcidConfirmedView({
   onToast,
   onCount,
   onOpenInQueue,
+  onFile = false,
 }: {
+  /** `ORCID_IDS_TABS`: the view sits under the "On file" tab, so its second
+   *  list reads "All on file". */
+  onFile?: boolean;
   /** The mode is showing: its shortcuts are live. */
   active: boolean;
   /** False under View as: every control off (the route refuses those writes). */
@@ -128,8 +132,8 @@ export function OrcidConfirmedView({
   pmBaseUrl: string | null;
   onError: (message: string | null) => void;
   onToast: (text: string) => void;
-  /** The Worth rechecking count, for the mode tab. */
-  onCount: (n: number) => void;
+  /** The Worth rechecking count and the count of every iD on file, for the tab. */
+  onCount: (worth: number, total: number) => void;
   /** Show one person in One at a time (their open iDs are decided there). */
   onOpenInQueue: (cwid: string) => void;
 }) {
@@ -168,9 +172,10 @@ export function OrcidConfirmedView({
     (Object.values(lists).find((l): l is OrcidConfirmedList => !!l && l !== "error")?.counts ??
       null);
   const worth = counts?.worth ?? null;
+  const total = counts?.total ?? null;
   useEffect(() => {
-    if (worth !== null) onCount(worth);
-  }, [worth, onCount]);
+    if (worth !== null && total !== null) onCount(worth, total);
+  }, [worth, total, onCount]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const list = useMemo(
@@ -383,7 +388,7 @@ export function OrcidConfirmedView({
                 )}
                 data-testid={`orcid-confirmed-show-${k}`}
               >
-                {SHOW_LABEL[k]}
+                {onFile && k === "all" ? "All on file" : SHOW_LABEL[k]}
                 {counts ? (
                   <span className="text-muted-foreground ml-1.5 tabular-nums">
                     {fmt(k === "recheck" ? counts.worth : counts.total)}

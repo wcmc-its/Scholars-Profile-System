@@ -26,6 +26,13 @@ export function isOrcidLibrarianQueueEnabled(): boolean {
   return process.env.ORCID_LIBRARIAN_QUEUE === "on";
 }
 
+/** `ORCID_IDS_TABS`: exactly "on" titles the page "ORCID iDs" and groups its
+ *  modes into three tabs (To review, On file, Not in Scholars). Layout only:
+ *  which views a viewer gets is still each view's own flag and permission. */
+export function isOrcidIdsTabsEnabled(): boolean {
+  return process.env.ORCID_IDS_TABS === "on";
+}
+
 /** The tab predicate AND the page gate: the same function (I2 parity). */
 export function isOrcidQueueTabVisible(
   session: { isSuperuser: boolean; sensitiveDashboardsBlocked?: boolean },

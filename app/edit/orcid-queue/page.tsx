@@ -38,6 +38,10 @@
  * administrator) is also offered the read-only "Not in Scholars" mode: only its
  * row count is read here; the rows load from
  * `GET /api/edit/orcid-queue/not-in-scholars` when the mode is opened.
+ *
+ * With `ORCID_IDS_TABS` on the page is titled "ORCID iDs" and the client groups
+ * the same modes into three tabs (To review, On file, Not in Scholars). Nothing
+ * else is read here and no view changes.
  */
 import { notFound, redirect } from "next/navigation";
 
@@ -56,6 +60,7 @@ import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-qu
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
   adminsPeopleUnit,
+  isOrcidIdsTabsEnabled,
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
   narrowQueueFacets,
@@ -70,10 +75,12 @@ import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "ORCID queue — Scholars Console",
-  robots: { index: false, follow: false },
-};
+export function generateMetadata() {
+  return {
+    title: `${isOrcidIdsTabsEnabled() ? "ORCID iDs" : "ORCID queue"} — Scholars Console`,
+    robots: { index: false, follow: false },
+  };
+}
 
 const BASE_PATH = "/edit/orcid-queue";
 
@@ -158,7 +165,9 @@ export default async function OrcidQueuePage({
       <OrcidQueue
         header={
           <div className="mb-1 flex flex-col gap-1.5">
-            <h1 className="page-title m-0 text-[32px] leading-tight">ORCID queue</h1>
+            <h1 className="page-title m-0 text-[32px] leading-tight">
+              {isOrcidIdsTabsEnabled() ? "ORCID iDs" : "ORCID queue"}
+            </h1>
             <QueueIntro
               panelId="orcid-queue-guide"
               toggleTestId="orcid-queue-guide-toggle"
@@ -188,6 +197,7 @@ export default async function OrcidQueuePage({
         readOnly={rawSession ? impersonationActive(rawSession, nowSeconds()) : false}
         pmBaseUrl={publicationManagerBaseUrl()}
         confirmedView={isOrcidConfirmedViewEnabled()}
+        tabs={isOrcidIdsTabsEnabled()}
         notInScholars={notInScholars}
       />
     </ConsoleShell>
