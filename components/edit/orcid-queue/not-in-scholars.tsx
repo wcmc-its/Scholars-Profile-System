@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO } from "@/components/edit/orcid-queue/shared";
+import { PubTitle } from "@/components/publication/pub-html";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
   compareNotInScholars,
@@ -88,10 +89,12 @@ function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
                 rel="noreferrer"
                 className={LINK}
               >
-                {p.title}
+                <PubTitle value={p.title} />
               </a>
             ) : (
-              <span className="text-foreground">{p.title}</span>
+              <span className="text-foreground">
+                <PubTitle value={p.title} />
+              </span>
             )}
             {[p.journal, p.year].filter(Boolean).map((x) => ` · ${x}`).join("")}
           </li>
