@@ -24,6 +24,13 @@ export async function canUseMatchaForWrite(session: EditSession): Promise<boolea
   );
 }
 
+/** Grant Matcha (and the eligibility signals it asks for) is not a Communications surface: the
+ *  page and nav never offer it, so the write route refuses it too. Same admission as Matcha minus
+ *  the Communications grant. */
+export async function canUseGrantMatchaForWrite(session: EditSession): Promise<boolean> {
+  return session.isSuperuser || session.isDeveloper === true || (await isObserver(session.cwid));
+}
+
 /** `matchaPurposesFor` with the observer verdict asked of the directory (only when it could add
  *  anything), so the page and the write routes agree. A write session has it stripped; a read
  *  session never carries it for a sign-in that is also a comms steward (`withObserverView` leaves

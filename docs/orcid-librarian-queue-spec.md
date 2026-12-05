@@ -405,15 +405,36 @@ A fourth mode in the queue, "Not in Scholars", lists every `person_orcid_candida
 
 - **Flag**: `ORCID_NOT_IN_SCHOLARS_VIEW`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod). It needs `ORCID_LIBRARIAN_QUEUE`. The list is empty until `etl:orcid-registry` has run with `ORCID_REGISTRY_KEEP` on.
 - **Who sees it**: superusers only. A unit administrator gets no tab, and the route answers 403: these people belong to no unit, and an alumnus's iD is never public.
-- **Route**: `GET /api/edit/orcid-queue/not-in-scholars` (404 with either flag off, 401 with no session, 403 for anyone but a superuser). It returns every row in one response; the page filters and sorts. The page itself reads only the row count for the tab.
+- **Route**: `GET /api/edit/orcid-queue/not-in-scholars` (404 with either flag off, 401 with no session, 403 for anyone but a superuser). It returns every row in one response; the page filters and sorts. The page itself reads only the number of people (distinct CWIDs) for the tab, the same number as the M under the table.
 - **Loader** (`lib/edit/orcid-not-in-scholars.server.ts`): the person's name, program and year come from the tables the match was made from. A PhD alum: `phd_mentor_relationship` (major, conferral year), else `student_phd_program` (program, end year). A postdoc alum: `postdoc_mentor_relationship` (the mentor's department, end year). An MD alum: `aoc_mentee` (graduation year). A former scholar: the soft-deleted `scholar` row (published name, department; no year is held). The name on the record and its institutions are the kept `orcid_registry_record` row; nothing is fetched from ORCID.
 - **Papers with a mentor**: the person's largest `mentee_copublication` row, read fresh (the stored `mentor_copubs` stands in when the row is gone), with the mentor's published name, or their name from the mentoring tables when they have no scholar row. The count opens the papers: the pair's `mentee_copublication_pub` rows (title, journal, year), or the row's preview of the most recent few when the full list is not on file, in which case the list says so. Publication suppression is not re-applied here.
-- **Page** (`components/edit/orcid-queue/not-in-scholars.tsx`): a table with Person, Papers with a mentor, ORCID record and Institutions on the record. Who pills with counts (Everyone, PhD alumni, Postdoc alumni, MD alumni, Former scholars) and a Given name filter (Any, Full name, Initial only). One sort: most papers with a mentor first, then full-name matches, then by name.
+- **Page** (`components/edit/orcid-queue/not-in-scholars.tsx`): a table with Person, Papers with a mentor, ORCID record, Institutions on the record and Evidence. Who pills (Everyone, PhD alumni, Postdoc alumni, MD alumni, Former scholars) and a Given name filter (Full name, Initial only, Any). One sort: most papers with a mentor first, then full-name matches, then by name.
+- **Initial-only matches start hidden**: the Given name filter opens on Full name. The line under the table reads "N people of M shown · K initial-only matches are hidden. Show them"; "Show them" is a button that sets the filter to Any. N and M count people, not iDs: N is who the table lists, M is everyone in the list whatever the filters, which is the number on the tab. K counts the hidden matches within the Who pill in force. Each Who pill counts the people it would list under the current Given name filter.
+- **One person, several iDs**: rows are grouped by CWID in the browser (the loader is unchanged). When a person has two or more iDs in the whole list, their rows sit together under an amber heading row, "Two iDs fit <name>. They compete, so neither can be confirmed until one is ruled out." (Three, Four and so on; "none" in place of "neither" past two). The first row carries the name and CWID; each later row reads "Same person, second iD" (third and so on) in the Person cell. A group sorts by its best row. The heading counts the person's iDs in the whole list, so it stays when a filter leaves only one of their rows on screen. The word is "compete": "conflicting" is a rung on the evidence scale.
+- **Evidence**: every row reads "Name only" with "Not rated until its works are read." Nothing reads a record's works yet, so there is no meter, no rating and no link to read the record.
 
 ### Left out (deliberate)
 
 - Confirm and Not them, row checkboxes and the bulk bar. There is no place to store a confirmed alumni iD, no audit action and no migration in this change; nothing is written.
-- The mockup's Evidence and Works columns and "Read the record": no works or affiliation evidence is fetched for these records.
+- An evidence rating (the meter and its Strong, Moderate or Thin label) and "Read the record": no works or affiliation evidence is fetched for these records.
 - The Program and Decision filters, the text filter, and the "fit more than one person" line (those records are counted in the ETL log and not stored).
 - A postnominal on an alum's name, a gendered "alumna / alumnus", and the "short form" tag: none of the three is held. `given_agrees` is `full` or `initial` only.
 - Unit scoping. A unit administrator's view of their own alumni is not designed.
+
+## Three tabs: To review, On file, Not in Scholars (2026-12-04)
+
+The four peer modes of the Review mode toggle are regrouped into three tabs. Layout only: no view, route, query or permission changes.
+
+- **Flag**: `ORCID_IDS_TABS`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod; `isOrcidIdsTabsEnabled()` in `lib/edit/orcid-queue.ts`). Off, the page is as before: the title "ORCID queue" and the four-way toggle.
+- **Title**: "ORCID iDs", on the page and in the browser tab. The URL stays `/edit/orcid-queue`, and the Console's own link to the page keeps its label.
+- **To review**: One at a time and Bulk review, as a two-way toggle inside the tab. Coming back to the tab reopens the one last used. Its count is the scholars with an iD still undecided, from the summaries the page already loads, so it follows the URL's person type, unit and source filter and drops as scholars are decided.
+- **On file**: the Confirmed view. The tab is offered only with `ORCID_CONFIRMED_VIEW`. Its second list reads "All on file"; nothing else in the view is renamed. The view still loads its list only when opened, so the tab shows "N to recheck" only after that. No count query was added to the page for it. The tab carries no total of iDs on file, unlike the mockup: the tab opens Worth rechecking, so a total there would not open the list it counts. The total is on "All on file" inside the view, which does.
+- **Not in Scholars**: unchanged, with the row count the page already reads. Offered only with `ORCID_NOT_IN_SCHOLARS_VIEW` and only to an unscoped viewer.
+- **A unit administrator** keeps what they had: To review (one at a time, no toggle) and On file where its flag is on. With neither other view offered there is one view and no tab row.
+
+### Left out (deliberate)
+
+- The "Look up anyone, or paste an ORCID iD" box, the compare view, the identity drawer, the new filter row and the renamed evidence scale in the mockups.
+- "How this works" stays the link under the title, not at the end of the tab row.
+- The review toggle sits on its own line above the filter bar, not inside it.
+- Arrow-key movement between tabs: the toggle the tabs replace had none.

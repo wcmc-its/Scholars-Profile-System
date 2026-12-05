@@ -30,15 +30,24 @@
  * control off: the routes refuse impersonated decisions. `force-dynamic` +
  * `noindex` like every `/edit` page.
  *
+ * A viewer who can open ORCID coverage (`canViewDashboard`) also gets a "See
+ * ORCID coverage for these people" link under the intro, carrying the URL's
+ * `type` / `unit` (and campus) filters, units cut to the viewer's coverage scope.
+ *
  * With `ORCID_CONFIRMED_VIEW` on the client also offers a "Confirmed" mode (iDs
  * already on file, for rechecking), which loads its own list from
  * `GET /api/edit/orcid-queue/confirmed` when opened: nothing is loaded here.
  *
  * With `ORCID_NOT_IN_SCHOLARS_VIEW` on an unscoped viewer (never a unit
  * administrator) is also offered the read-only "Not in Scholars" mode: only its
- * row count is read here; the rows load from
+ * people count is read here; the rows load from
  * `GET /api/edit/orcid-queue/not-in-scholars` when the mode is opened.
+ *
+ * With `ORCID_IDS_TABS` on the page is titled "ORCID iDs" and the client groups
+ * the same modes into three tabs (To review, On file, Not in Scholars). Nothing
+ * else is read here and no view changes.
  */
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { ConsoleShell } from "@/components/edit/console-shell";
@@ -52,10 +61,13 @@ import { nowSeconds } from "@/lib/auth/session";
 import { getSession } from "@/lib/auth/session-server";
 import { db } from "@/lib/db";
 import { requireSuperuserGet } from "@/lib/edit/authz";
+import { canViewDashboard, loadOrcidCoverageScope } from "@/lib/edit/dashboard-access";
+import { orcidCoverageHrefFromQueue } from "@/lib/edit/orcid-coverage";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
   adminsPeopleUnit,
+  isOrcidIdsTabsEnabled,
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
   narrowQueueFacets,
@@ -70,12 +82,34 @@ import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "ORCID queue — Scholars Console",
-  robots: { index: false, follow: false },
-};
+export function generateMetadata() {
+  return {
+    title: `${isOrcidIdsTabsEnabled() ? "ORCID iDs" : "ORCID queue"} — Scholars Console`,
+    robots: { index: false, follow: false },
+  };
+}
 
 const BASE_PATH = "/edit/orcid-queue";
+
+/** The coverage page under this filter, or null when the viewer cannot open it. */
+async function coverageLink(
+  session: NonNullable<Awaited<ReturnType<typeof getEffectiveEditSession>>>,
+  filter: ReturnType<typeof parseOrcidQueueFilter>,
+): Promise<string | null> {
+  try {
+    if (!(await canViewDashboard(session, "orcid-coverage"))) return null;
+    return orcidCoverageHrefFromQueue(filter, await loadOrcidCoverageScope(session));
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "orcid_queue_coverage_link_failed",
+        path: BASE_PATH,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return null;
+  }
+}
 
 export default async function OrcidQueuePage({
   searchParams,
@@ -116,7 +150,7 @@ export default async function OrcidQueuePage({
   const filter = parseOrcidQueueFilter(params);
   const scope = orcidQueueScope(session, session.cwid);
   const codes = (us: Array<{ code: string }>) => us.map((u) => u.code);
-  const [data, rawSession, pendingSlugRequests, pendingHonors, allFacets, notInScholars] = await Promise.all([
+  const [data, rawSession, pendingSlugRequests, pendingHonors, allFacets, notInScholars, coverageHref] = await Promise.all([
     loadOrcidQueue(db.read, filter, { scope }),
     getSession(),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : Promise.resolve(null),
@@ -132,10 +166,15 @@ export default async function OrcidQueuePage({
       );
       return null;
     }),
-    // Not in Scholars' row count. Unscoped viewers only: these people are in no unit.
+    // Not in Scholars' people count (a person may have several iDs), the view's
+    // "of M". Unscoped viewers only: these people are in no unit.
     isOrcidNotInScholarsViewEnabled() && scope.all
-      ? db.read.personOrcidCandidate.count()
+      ? db.read.personOrcidCandidate
+          .findMany({ distinct: ["cwid"], select: { cwid: true } })
+          .then((r) => r.length)
       : Promise.resolve(null),
+    // Independent of the queue: a failure only drops the link.
+    coverageLink(session, filter),
   ]);
   // A unit administrator filters by their own units only.
   const facets =
@@ -158,7 +197,9 @@ export default async function OrcidQueuePage({
       <OrcidQueue
         header={
           <div className="mb-1 flex flex-col gap-1.5">
-            <h1 className="page-title m-0 text-[32px] leading-tight">ORCID queue</h1>
+            <h1 className="page-title m-0 text-[32px] leading-tight">
+              {isOrcidIdsTabsEnabled() ? "ORCID iDs" : "ORCID queue"}
+            </h1>
             <QueueIntro
               panelId="orcid-queue-guide"
               toggleTestId="orcid-queue-guide-toggle"
@@ -180,6 +221,15 @@ export default async function OrcidQueuePage({
             >
               <OrcidQueueGuide />
             </QueueIntro>
+            {coverageHref ? (
+              <Link
+                href={coverageHref}
+                className="text-apollo-slate w-fit text-sm hover:underline"
+                data-testid="orcid-queue-coverage-link"
+              >
+                See ORCID coverage for these people
+              </Link>
+            ) : null}
           </div>
         }
         data={data}
@@ -188,6 +238,7 @@ export default async function OrcidQueuePage({
         readOnly={rawSession ? impersonationActive(rawSession, nowSeconds()) : false}
         pmBaseUrl={publicationManagerBaseUrl()}
         confirmedView={isOrcidConfirmedViewEnabled()}
+        tabs={isOrcidIdsTabsEnabled()}
         notInScholars={notInScholars}
       />
     </ConsoleShell>

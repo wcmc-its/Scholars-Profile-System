@@ -324,6 +324,12 @@ describe("Matcha report page", () => {
     expect(mockLoadFacts).not.toHaveBeenCalled();
   });
 
+  it("404s a Press comment search, which has no report", async () => {
+    setup({ candidates: ["a"], briefs: [brief("a")], purpose: "press" });
+    await expect(renderPage({ submissionId: "s1", cwids: "a" })).rejects.toThrow("__NOT_FOUND__");
+    expect(mockLoadFacts).not.toHaveBeenCalled();
+  });
+
   it("ignores cwids not in the stored result and caps at 50", async () => {
     const known = Array.from({ length: 60 }, (_, i) => `k${i + 1}`);
     setup({ candidates: known });

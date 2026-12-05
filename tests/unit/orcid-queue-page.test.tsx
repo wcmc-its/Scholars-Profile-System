@@ -21,7 +21,7 @@
  * Fixture people and iDs are invented.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -34,6 +34,9 @@ const h = vi.hoisted(() => ({
   facets: vi.fn(),
   /** `loadManageableUnits`: the viewer's own unit grants. */
   units: vi.fn(),
+  /** `canViewDashboard` / `loadOrcidCoverageScope`: may the viewer open coverage, and its scope. */
+  canCoverage: vi.fn(),
+  coverageScope: vi.fn(),
   /** The unit-authority resolvers (single, batch). */
   resolveUnit: vi.fn(),
   reachMany: vi.fn(),
@@ -61,6 +64,11 @@ vi.mock("@/lib/edit/manageable-units", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/manageable-units")>()),
   loadManageableUnits: h.units,
 }));
+vi.mock("@/lib/edit/dashboard-access", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/dashboard-access")>()),
+  canViewDashboard: h.canCoverage,
+  loadOrcidCoverageScope: h.coverageScope,
+}));
 vi.mock("@/lib/edit/unit-scholar-authz", () => ({
   resolveEditableUnitViaUnitAdmin: h.resolveUnit,
   scholarsEditableViaUnitAdmin: h.reachMany,
@@ -86,7 +94,7 @@ vi.mock("@/lib/edit/slug-request", () => ({
   countPendingSlugRequests: vi.fn(),
 }));
 
-import OrcidQueuePage from "@/app/edit/orcid-queue/page";
+import OrcidQueuePage, { generateMetadata } from "@/app/edit/orcid-queue/page";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
 import { GET as scholarRoute } from "@/app/api/edit/orcid-queue/scholar/route";
 import { TAB_PREDICATES } from "@/lib/edit/console-tabs.server";
@@ -292,7 +300,12 @@ type FetchCall = [string, RequestInit | undefined];
 /** Renders the queue over `cards`: GET serves the card, POST succeeds. */
 function mount(
   cards: OrcidQueueCard[],
-  opts: { readOnly?: boolean; pmBaseUrl?: string | null; summaries?: OrcidQueueSummary[] } = {},
+  opts: {
+    readOnly?: boolean;
+    pmBaseUrl?: string | null;
+    summaries?: OrcidQueueSummary[];
+    tabs?: boolean;
+  } = {},
 ) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -309,6 +322,8 @@ function mount(
       basePath="/edit/orcid-queue"
       readOnly={opts.readOnly ?? false}
       pmBaseUrl={opts.pmBaseUrl ?? null}
+      tabs={opts.tabs ?? false}
+      confirmedView={opts.tabs ?? false}
     />,
   );
   const posts = () =>
@@ -328,6 +343,8 @@ beforeEach(() => {
   h.load.mockResolvedValue(data());
   h.rawSession.mockResolvedValue({ cwid: "lib0001" });
   h.units.mockResolvedValue(NO_UNITS);
+  h.canCoverage.mockResolvedValue(false);
+  h.coverageScope.mockResolvedValue({ all: true });
   h.resolveUnit.mockResolvedValue(null);
   h.reachMany.mockResolvedValue(new Set());
   h.facets.mockResolvedValue({
@@ -445,6 +462,68 @@ describe("page gate", () => {
     expect(
       screen.getByText(/ORCID iD recommendations for the people in your units/),
     ).toBeTruthy();
+  });
+
+  it("ORCID_IDS_TABS: the page is titled ORCID iDs and the client is told to draw tabs; off, neither", async () => {
+    const page = async () => {
+      h.shell.mockClear();
+      render(await OrcidQueuePage({}));
+      const queue = h.shell.mock.calls[0]![0].children as React.ReactElement<{
+        header: React.ReactNode;
+        tabs: boolean;
+      }>;
+      const { container, unmount } = render(<>{queue.props.header}</>);
+      const title = container.querySelector("h1")!.textContent;
+      unmount();
+      return [title, queue.props.tabs];
+    };
+    h.session.mockResolvedValue(SUPER);
+    expect(await page()).toEqual(["ORCID queue", false]);
+    expect(generateMetadata().title).toBe("ORCID queue — Scholars Console");
+    // Exactly "on".
+    vi.stubEnv("ORCID_IDS_TABS", "true");
+    expect(await page()).toEqual(["ORCID queue", false]);
+    vi.stubEnv("ORCID_IDS_TABS", "on");
+    expect(await page()).toEqual(["ORCID iDs", true]);
+    expect(generateMetadata().title).toBe("ORCID iDs — Scholars Console");
+    // A unit administrator gets the same title and tabs over their own scope.
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({
+      ...NO_UNITS,
+      departments: [unit("department", "MED", "Medicine")],
+      total: 1,
+    });
+    expect(await page()).toEqual(["ORCID iDs", true]);
+    expect(h.load).toHaveBeenLastCalledWith({}, EMPTY_ORCID_QUEUE_FILTER, {
+      scope: { all: false, actor: "ua00001" },
+    });
+  });
+
+  it("links to ORCID coverage for the same people when the viewer can open it, and not otherwise", async () => {
+    const header = async (q: Record<string, string | string[]>) => {
+      render(await OrcidQueuePage({ searchParams: Promise.resolve(q) }));
+      const queue = h.shell.mock.calls.at(-1)![0].children as React.ReactElement<{
+        header: React.ReactNode;
+      }>;
+      cleanup();
+      return within(render(<>{queue.props.header}</>).container);
+    };
+    h.session.mockResolvedValue(SUPER);
+    expect((await header({ type: "faculty" })).queryByTestId("orcid-queue-coverage-link")).toBeNull();
+    h.canCoverage.mockResolvedValue(true);
+    const link = (await header({ type: "faculty", unit: "dept:MED", campus: "ithaca" })).getByTestId(
+      "orcid-queue-coverage-link",
+    );
+    expect(link.textContent).toBe("See ORCID coverage for these people");
+    expect(link.getAttribute("href")).toBe(
+      "/edit/orcid-coverage?type=faculty&unit=dept%3AMED&nih=all&campus=ithaca",
+    );
+    // A unit administrator: a unit outside their coverage scope is not carried across.
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue({ ...NO_UNITS, departments: [unit("department", "MED", "Medicine")], total: 1 });
+    h.coverageScope.mockResolvedValue({ all: false, unitCodes: ["MED"], centerCodes: [], institutionCodes: [] });
+    const scoped = (await header({ unit: ["dept:MED", "dept:SURG"] })).getByTestId("orcid-queue-coverage-link");
+    expect(scoped.getAttribute("href")).toBe("/edit/orcid-coverage?unit=dept%3AMED&nih=all");
   });
 
   it("a core-only administrator has no people to scope to: the 403 page", async () => {
@@ -832,6 +911,29 @@ describe("loaders", () => {
     expect(by("c00001")).toMatchObject({ conflict: true });
     expect(by("e00001")).toMatchObject({ autoConfirmed: true });
     expect(by("e00001").candidates[0]).toMatchObject({ band: "email_verified" });
+  });
+
+  it("countOrcidQueueWaiting counts the scholars with an open suggestion, the list's own predicate", async () => {
+    const { loadOrcidQueue, countOrcidQueueWaiting } = await actual();
+    const full = await loadOrcidQueue(client());
+    // Decided-only (b00001) and email-confirmed-only (e00001) scholars are listed but wait on nothing.
+    expect(cwidsOf(full)).toEqual(["a00001", "b00001", "c00001", "d00001", "e00001", "f00001"]);
+    expect(await countOrcidQueueWaiting(client(), EMPTY_ORCID_QUEUE_FILTER, { all: true })).toBe(4);
+    const filter = { types: ["postdoc"], units: [], sources: [], campuses: [] };
+    const narrowed = await loadOrcidQueue(client(), filter);
+    expect(await countOrcidQueueWaiting(client(), filter, { all: true })).toBeLessThanOrEqual(
+      narrowed.summaries.length,
+    );
+  });
+
+  it("countOrcidQueueWaiting skips an email-confirmed scholar who has a competing candidate", async () => {
+    const { loadOrcidQueue, countOrcidQueueWaiting } = await actual();
+    const c = client({ autoConfirmedToo: ["c00001"] });
+    const full = await loadOrcidQueue(c);
+    const unassigned = full.summaries.filter((s) => !s.autoConfirmed && s.candidates.length > 0);
+    expect(full.summaries.find((s) => s.cwid === "c00001")).toMatchObject({ autoConfirmed: true });
+    expect(unassigned.length).toBe(3);
+    expect(await countOrcidQueueWaiting(c, EMPTY_ORCID_QUEUE_FILTER, { all: true })).toBe(3);
   });
 
   it("an rpm_admin iD is a candidate, not on file: that scholar's other candidate is not a conflict", async () => {
@@ -1322,6 +1424,18 @@ describe("client", () => {
     { cwid: "js0002", slug: "john-smith", name: "John Smith, PhD", department: "Surgery" },
     [{ ...ROW, cwid: "js0002", band: "moderate", orcid: "0000-0001-5109-3700" }],
   );
+
+  it("ORCID_IDS_TABS: To review counts the scholars still undecided, and drops as they are decided", async () => {
+    const { posts } = mount([JOHN, CARD()], { tabs: true });
+    expect(screen.getByTestId("orcid-queue-review-count").textContent).toBe("2");
+    expect(screen.getByTestId("orcid-queue-count").textContent).toBe("2 left");
+    const card = await screen.findByTestId("orcid-queue-card-jd0001");
+    fireEvent.click(within(card).getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-queue-review-count").textContent).toBe("1"),
+    );
+  });
 
   it("lists every scholar strongest first and loads the first one's card", async () => {
     mount([JOHN, CARD()]);

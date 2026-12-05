@@ -126,7 +126,7 @@ import type { EditSession } from "@/lib/auth/superuser";
 import { loadStoredResult, matchaSubmissionScope } from "@/lib/api/matcha-brief";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
-import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
+import { canUseGrantMatchaForWrite, canUseMatchaForWrite } from "@/lib/edit/matcha-access";
 import {
   briefStyle,
   canOpenMatcha,
@@ -350,6 +350,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // behind GRANT_MATCHA. Fully isolated from the people path below: its own cache namespace, its own
   // hydration, and NO retention row / preferences (those are people-ask concerns). The grant spine
   // reuses Matcha's extract→cluster→fuse over `scholars-opportunities` (see matcha-grants-spine.ts).
+  // Grant Matcha and eligibility signals are refused to a Communications-only sign-in.
+  const grantsAsked = body.target === "grants" || body.eligibilitySignals === true;
+  if (grantsAsked && !(await canUseGrantMatchaForWrite(session))) {
+    logEditDenial({
+      actorCwid: realCwid,
+      targetCwid: "sponsor-match",
+      path: PATH,
+      reason: "not_grant_matcha_post",
+    });
+    return editError(403, "not_grant_matcha_post", "target");
+  }
   if (body.target === "grants") {
     if (!isGrantMatchaEnabled()) return editError(400, "grant_matcha_disabled", "target");
     try {

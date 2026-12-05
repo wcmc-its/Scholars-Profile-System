@@ -1033,7 +1033,15 @@ describe("client: the Confirmed mode", () => {
   type FetchCall = [string, RequestInit | undefined];
 
   /** Renders the queue; GETs are answered by the real loaders, POSTs succeed. */
-  async function mount(opts: { confirmedView?: boolean; readOnly?: boolean; scoped?: boolean } = {}) {
+  async function mount(
+    opts: {
+      confirmedView?: boolean;
+      readOnly?: boolean;
+      scoped?: boolean;
+      tabs?: boolean;
+      notInScholars?: number | null;
+    } = {},
+  ) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
       const u = new URL(url, "http://x");
@@ -1063,6 +1071,8 @@ describe("client: the Confirmed mode", () => {
         basePath="/edit/orcid-queue"
         readOnly={opts.readOnly ?? false}
         confirmedView={opts.confirmedView ?? true}
+        tabs={opts.tabs ?? false}
+        notInScholars={opts.notInScholars ?? null}
       />,
     );
     const calls = () => fetchMock.mock.calls as unknown as FetchCall[];
@@ -1298,5 +1308,107 @@ describe("client: the Confirmed mode", () => {
     fireEvent.click(screen.getByTestId("orcid-confirmed-open-bb0002"));
     expect(screen.getByTestId("orcid-queue-mode-one").getAttribute("aria-selected")).toBe("true");
     expect((screen.getByTestId("orcid-queue-search") as HTMLInputElement).value).toBe("bb0002");
+  });
+
+  describe("ORCID_IDS_TABS: three tabs", () => {
+    const tabs = () =>
+      within(screen.getByTestId("orcid-queue-tabs"))
+        .getAllByRole("tab")
+        .map((t) => [t.textContent, t.getAttribute("aria-selected")]);
+    const openOnFile = async () => {
+      fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+      await screen.findByTestId("orcid-confirmed-card-aa0001");
+    };
+
+    it("unscoped: To review, On file and Not in Scholars, with One at a time / Bulk review inside To review", async () => {
+      const m = await mount({ tabs: true, notInScholars: 713 });
+      expect(tabs()).toEqual([
+        ["To review0", "true"],
+        ["On file", "false"],
+        ["Not in Scholars713", "false"],
+      ]);
+      // The two review modes are a toggle inside the tab, not tabs.
+      const toggle = screen.getByTestId("orcid-queue-mode");
+      expect(within(toggle).queryAllByRole("tab")).toEqual([]);
+      expect(within(toggle).getAllByRole("button").map((b) => b.textContent)).toEqual([
+        "One at a time",
+        "Bulk review",
+      ]);
+      expect(screen.getByTestId("orcid-queue-mode-one").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByTestId("orcid-queue-filters")).toBeTruthy();
+      // Nothing is fetched for a tab until it is opened.
+      expect(m.gets()).toEqual([]);
+    });
+
+    it("On file is the Confirmed view: it loads when opened, and its tab then counts the list it opens", async () => {
+      const m = await mount({ tabs: true });
+      expect(screen.queryByTestId("orcid-queue-confirmed-count")).toBeNull();
+      await openOnFile();
+      expect(m.gets()[0]).toBe("/api/edit/orcid-queue/confirmed?view=recheck");
+      expect(tabs()).toEqual([
+        ["To review0", "false"],
+        ["On file4 to recheck", "true"],
+      ]);
+      // The tab opens Worth rechecking, so that is the one number it carries.
+      // The total sits on "All on file" below, which opens its own list.
+      expect(screen.getByTestId("orcid-queue-confirmed-count").textContent).toBe("4 to recheck");
+      // The review toggle and the queue's filter bar belong to To review.
+      expect(screen.queryByTestId("orcid-queue-mode")).toBeNull();
+      expect(screen.queryByTestId("orcid-queue-filters")).toBeNull();
+      expect(screen.getByTestId("orcid-confirmed-show-all").textContent).toBe("All on file9");
+      expect(screen.getByTestId("orcid-confirmed-show-recheck").textContent).toBe(
+        "Worth rechecking4",
+      );
+    });
+
+    it("To review reopens on the review mode it was left on", async () => {
+      await mount({ tabs: true });
+      fireEvent.click(screen.getByTestId("orcid-queue-mode-bulk"));
+      expect(screen.getByTestId("orcid-queue-mode-bulk").getAttribute("aria-pressed")).toBe("true");
+      await openOnFile();
+      fireEvent.click(screen.getByTestId("orcid-queue-tab-review"));
+      expect(screen.getByTestId("orcid-queue-mode-bulk").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByTestId("orcid-queue-tab-review").getAttribute("aria-selected")).toBe(
+        "true",
+      );
+    });
+
+    it("another person who is a strong match opens in To review, One at a time", async () => {
+      await mount({ tabs: true });
+      await openOnFile();
+      fireEvent.click(screen.getByTestId("orcid-confirmed-open-bb0002"));
+      expect(screen.getByTestId("orcid-queue-tab-review").getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      expect(screen.getByTestId("orcid-queue-mode-one").getAttribute("aria-pressed")).toBe("true");
+      expect((screen.getByTestId("orcid-queue-search") as HTMLInputElement).value).toBe("bb0002");
+    });
+
+    it("a unit administrator: To review and On file, no Bulk review toggle, no Not in Scholars", async () => {
+      await mount({ tabs: true, scoped: true });
+      expect(tabs()).toEqual([
+        ["To review0", "true"],
+        ["On file", "false"],
+      ]);
+      expect(screen.queryByTestId("orcid-queue-mode")).toBeNull();
+      expect(screen.queryByTestId("orcid-queue-mode-bulk")).toBeNull();
+      expect(screen.queryByTestId("orcid-queue-tab-nis")).toBeNull();
+    });
+
+    it("no tab for a view whose own flag is off; with neither, no tab row at all", async () => {
+      await mount({ tabs: true, confirmedView: false, scoped: true });
+      expect(screen.queryByTestId("orcid-queue-tabs")).toBeNull();
+      expect(screen.queryByTestId("orcid-queue-mode")).toBeNull();
+      expect(screen.getByTestId("orcid-queue-filters")).toBeTruthy();
+    });
+
+    it("without On file an unscoped viewer still has the review toggle and Not in Scholars", async () => {
+      await mount({ tabs: true, confirmedView: false, notInScholars: 5 });
+      expect(tabs()).toEqual([
+        ["To review0", "true"],
+        ["Not in Scholars5", "false"],
+      ]);
+      expect(screen.getByTestId("orcid-queue-mode-bulk")).toBeTruthy();
+    });
   });
 });

@@ -139,6 +139,7 @@ import {
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { toCsv } from "@/lib/csv";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
+import type { OrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import {
   parsePersonFilter,
   parseUnitValue,
@@ -302,6 +303,31 @@ export function orcidCoverageRosterHref(
   q.set("students", "1");
   q.set("visibility", "visible");
   return `/edit/profiles?${q.toString()}`;
+}
+
+/**
+ * `/edit/orcid-coverage` carrying a queue filter's people (the queue page's
+ * "See ORCID coverage for these people" link). `type` / `unit` are the shared
+ * who-filter, identical on both pages; `nih` is always sent (as `all`) so an
+ * empty type selection means every type rather than the bare-visit default.
+ * `unit` values outside `scope` are dropped here, as the coverage page would
+ * drop them (`parseScopedOrcidCoverageParams`), so the link never names a unit
+ * the viewer does not administer. Campus: a unit administrator's coverage has
+ * no campus view; site-wide, one queue campus is that campus (WCM = absent) and
+ * none or both is `all`. Pure.
+ */
+export function orcidCoverageHrefFromQueue(
+  filter: Pick<OrcidQueueFilter, "types" | "units" | "campuses">,
+  scope: DataQualityScope,
+): string {
+  const one = filter.campuses.length === 1 ? filter.campuses[0] : "all";
+  const campus: CampusView | undefined = !scope.all || one === "wcm" ? undefined : one;
+  return `/edit/orcid-coverage${orcidCoverageQuery({
+    types: filter.types,
+    units: filter.units.filter((u) => unitInScope(u, scope)),
+    nih: "all",
+    ...(campus ? { campus } : {}),
+  })}`;
 }
 
 /** The phone sheet trigger's "Filters (n)": one per who-filter selection, plus

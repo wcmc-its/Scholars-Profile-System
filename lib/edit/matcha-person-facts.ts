@@ -1,11 +1,16 @@
 /**
  * The per-person facts a Matcha purpose shows beside a ranked person (Donor interest: leadership
- * titles, honors, sees patients). CLIENT-SAFE (the panel bundles this file): types and display
- * strings only; the loader is `lib/api/matcha-person-facts.ts`.
+ * titles, honors, sees patients; Press comment: times quoted, disclosures on file, possible
+ * conflicts inferred from their papers). CLIENT-SAFE (the panel bundles this file): types and
+ * display strings only; the loader is `lib/api/matcha-person-facts.ts`.
  *
  * Facts are read live when the page loads, never frozen into a stored run, and never read by the
  * ranking. They are shown as facts, not as a score: a filter on one only hides people.
  */
+import type { CoiGroup } from "@/lib/coi-groups";
+
+/** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
+export type MatchaFactSet = "donor" | "press";
 
 /** One published honor, as the profile shows it. The curator's tier is never part of it. */
 export type MatchaHonorFact = { name: string; organization: string; year: number | null };
@@ -20,7 +25,46 @@ export type MatchaPersonFacts = {
   honors: MatchaHonorFact[];
   /** `Scholar.hasClinicalProfile`. */
   seesPatients: boolean;
+  /** Press only (absent otherwise): the name with degrees, as published (`formatPublishedName`). */
+  publishedName?: string;
+  /** Press only: outside press clips naming the person (published, shown on the profile, lead
+   *  copies only). Clip history starts around Sep 2026, so the count runs low. */
+  timesQuoted?: number;
+  /** Press only: disclosures on file, grouped as the profile groups them; empty = none on file. */
+  disclosures?: CoiGroup[];
+  /** Press only, and only while the COI item-level switch is on: possible conflicts inferred
+   *  from the disclosure statements in their papers. Absent = not shown. */
+  inferredConflicts?: MatchaInferredConflict[];
 };
+
+/** One possible conflict inferred from a paper's disclosure statement: the paper and the
+ *  sentence, verbatim, so the reader judges it. Never a verdict. */
+export type MatchaInferredConflict = {
+  pmid: string;
+  title: string | null;
+  year: number | null;
+  sourceSentence: string;
+};
+
+/** Where "Quoted N times" starts counting: the clip history's first month. */
+export const QUOTED_SINCE = "Sep 2026";
+
+/** The first year "Published on this since" keeps: the current year minus 4 (five years). */
+export function onTopicSinceYear(now: Date = new Date()): number {
+  return now.getFullYear() - 4;
+}
+const ON_TOPIC_SINCE = onTopicSinceYear();
+
+/** "Published on this in 2024": the newest on-topic paper, when known. */
+export function onTopicYearText(c: { latestOnTopicYear?: number }): string | null {
+  return c.latestOnTopicYear != null ? `Published on this in ${c.latestOnTopicYear}` : null;
+}
+
+/** "Quoted 3 times since Sep 2026", when the person has been quoted at all. */
+export function quotedText(f: MatchaPersonFacts | null | undefined): string | null {
+  const n = f?.timesQuoted ?? 0;
+  return n > 0 ? `Quoted ${n} ${n === 1 ? "time" : "times"} since ${QUOTED_SINCE}` : null;
+}
 
 /** Holds a leadership title or a named professorship. */
 export function hasLeadershipRole(f: MatchaPersonFacts): boolean {
@@ -49,13 +93,41 @@ export function honorFlag(f: MatchaPersonFacts): string | null {
   return more > 0 ? `${honorText(newest)} (+${more} more)` : honorText(newest);
 }
 
-/** A "For this purpose" filter in the rail. Off by default; it hides people, never re-ranks. */
-export type MatchaFactFilter = "leadership" | "patients";
+/** The row's flags for a purpose's facts: Donor, the first leadership title and the newest
+ *  honor; Press, the newest on-topic year and the times quoted. */
+export function personFlags(
+  set: MatchaFactSet | null,
+  f: MatchaPersonFacts | null | undefined,
+  c: { latestOnTopicYear?: number },
+): string[] {
+  const flags =
+    set === "donor"
+      ? [f ? leadershipFlag(f) : null, f ? honorFlag(f) : null]
+      : set === "press"
+        ? [onTopicYearText(c), quotedText(f)]
+        : [];
+  return flags.filter((t): t is string => t != null);
+}
 
+/** A "For this purpose" filter in the rail. It hides people, never re-ranks. */
+export type MatchaFactFilter = "leadership" | "patients" | "onTopicRecent" | "quoted";
+
+/** A filter reads the person's facts (null: not loaded, which fails a facts filter, like a
+ *  missing measure) and the candidate's own on-topic year. */
 export const MATCHA_FACT_FILTERS: Record<
   MatchaFactFilter,
-  { label: string; test: (f: MatchaPersonFacts) => boolean }
+  {
+    label: string;
+    test: (f: MatchaPersonFacts | null | undefined, c: { latestOnTopicYear?: number }) => boolean;
+  }
 > = {
-  leadership: { label: "Has a leadership role", test: hasLeadershipRole },
-  patients: { label: "Sees patients", test: (f) => f.seesPatients },
+  leadership: { label: "Has a leadership role", test: (f) => f != null && hasLeadershipRole(f) },
+  patients: { label: "Sees patients", test: (f) => f?.seesPatients === true },
+  // A pool filter only: never `recency`, never the re-rank. No year (keyword-only concepts, a
+  // stored run from before the field) is unknown, so the person is kept.
+  onTopicRecent: {
+    label: `Published on this since ${ON_TOPIC_SINCE}`,
+    test: (_f, c) => c.latestOnTopicYear == null || c.latestOnTopicYear >= ON_TOPIC_SINCE,
+  },
+  quoted: { label: "Quoted in the press before", test: (f) => (f?.timesQuoted ?? 0) > 0 },
 };

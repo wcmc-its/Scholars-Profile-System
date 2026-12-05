@@ -120,7 +120,11 @@ export function OrcidConfirmedView({
   onToast,
   onCount,
   onOpenInQueue,
+  onFile = false,
 }: {
+  /** `ORCID_IDS_TABS`: the view sits under the "On file" tab, so its second
+   *  list reads "All on file". */
+  onFile?: boolean;
   /** The mode is showing: its shortcuts are live. */
   active: boolean;
   /** False under View as: every control off (the route refuses those writes). */
@@ -383,7 +387,7 @@ export function OrcidConfirmedView({
                 )}
                 data-testid={`orcid-confirmed-show-${k}`}
               >
-                {SHOW_LABEL[k]}
+                {onFile && k === "all" ? "All on file" : SHOW_LABEL[k]}
                 {counts ? (
                   <span className="text-muted-foreground ml-1.5 tabular-nums">
                     {fmt(k === "recheck" ? counts.worth : counts.total)}

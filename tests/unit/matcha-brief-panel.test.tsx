@@ -130,6 +130,8 @@ function stub(opts: {
   facts?: Record<string, MatchaPersonFacts>;
   /** The style the brief GET names, by the search's purpose as last PATCHed (default: none). */
   styleFor?: (purpose: string | null) => string;
+  /** The retained searches the Recent list GET returns (default: none). */
+  history?: Record<string, unknown>[];
 }) {
   const calls: Call[] = [];
   let purposeNow: string | null = null;
@@ -178,7 +180,10 @@ function stub(opts: {
       }
     }
     if (method === "GET") {
-      return { ok: true, json: async () => ({ ok: true, submissions: [], scope: "own" }) };
+      return {
+        ok: true,
+        json: async () => ({ ok: true, submissions: opts.history ?? [], scope: "own" }),
+      };
     }
     if (method === "PATCH") {
       const purpose = (JSON.parse(init!.body!) as { purpose?: string }).purpose;
@@ -1013,6 +1018,7 @@ describe("Donor interest", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.url === "/api/edit/matcha/facts")?.body).toEqual({
         cwids: ["p1", "p2", "p3"],
+        purpose: "donor",
       }),
     );
     await screen.findByText("Chief, Example Division");
@@ -1066,6 +1072,213 @@ describe("Donor interest", () => {
     within(bar).getByRole("button", { name: "Briefing pages" });
     within(bar).getByRole("button", { name: "Copy list" });
     expect(within(bar).queryByRole("button", { name: /Email|Export/ })).toBeNull();
+  });
+});
+
+describe("Press comment", () => {
+  const PRESS = {
+    available: ["general", "industry", "donor", "press"] as (
+      | "general"
+      | "industry"
+      | "donor"
+      | "press"
+    )[],
+    opensOn: "press" as const,
+    canDownload: false,
+    canEmail: false,
+    canReport: true,
+    canDraft: true,
+  };
+  const since = new Date().getFullYear() - 4;
+  const base = { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: false };
+  const FACTS: Record<string, MatchaPersonFacts> = {
+    p1: {
+      ...base,
+      leadershipTitles: ["Chief, Example Division"],
+      publishedName: "Person 01, MD",
+      timesQuoted: 2,
+      disclosures: [{ group: "Ownership", entities: ["Sample Devices"] }],
+      inferredConflicts: [
+        {
+          pmid: "4242",
+          title: "An example paper",
+          year: 2024,
+          sourceSentence: "P.O. consults for Example Bio.",
+        },
+      ],
+    },
+    p2: { ...base, timesQuoted: 0, disclosures: [], inferredConflicts: [] },
+  };
+  // p1 published on the topic this year, p2 has no year (unknown), p3 last did long ago.
+  const candidates = () =>
+    pool(14).map((c) =>
+      c.cwid === "p2"
+        ? c
+        : { ...c, latestOnTopicYear: c.cwid === "p3" ? since - 1 : since + 1 },
+    );
+  const pressBrief = (cwid: string) =>
+    brief(cwid, {
+      generated: { why: `Can speak to ${cwid}.`, angle: "", topics: [], removedCount: 0 },
+    });
+  const rowNames = () =>
+    [...document.querySelectorAll('[data-slot="matcha-compact-row"]')].map((r) =>
+      r.querySelector("[title]")!.getAttribute("title"),
+    );
+
+  async function pressSearch() {
+    const stubbed = stub({ candidates: candidates(), facts: FACTS, saved: [pressBrief("p2")] });
+    render(<MatchaPanel matchaBrief purposes={PRESS} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heat waves" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    return stubbed;
+  }
+
+  it("opens on Press, loads the Press facts, flags rows and starts on the five-year filter", async () => {
+    const { calls } = await pressSearch();
+    expect(calls.find((c) => c.method === "POST" && c.url === "/api/edit/matcha")?.body).toMatchObject(
+      { purpose: "press" },
+    );
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === "/api/edit/matcha/facts")?.body).toMatchObject({
+        purpose: "press",
+      }),
+    );
+    await screen.findAllByText(`Published on this in ${since + 1}`, {
+      selector: '[data-slot="matcha-row-flag"]',
+    });
+    screen.getByText("Quoted 2 times since Sep 2026", { selector: '[data-slot="matcha-row-flag"]' });
+    // Donor's flags are not Press's.
+    expect(screen.queryByText("Chief, Example Division")).toBeNull();
+
+    // The five-year filter is on: the old one goes, the unknown year stays, the order holds.
+    expect(rowNames().slice(0, 3)).toEqual(["Person 01", "Person 02", "Person 04"]);
+    const group = document.querySelector<HTMLElement>('[data-slot="matcha-purpose-filters"]')!;
+    const recent = within(group).getByRole("checkbox", {
+      name: new RegExp(`Published on this since ${since}`),
+    });
+    const quoted = within(group).getByRole("checkbox", { name: /Quoted in the press before/ });
+    expect((recent as HTMLInputElement).checked).toBe(true);
+    expect((quoted as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(recent);
+    expect(rowNames().slice(0, 3)).toEqual(["Person 01", "Person 02", "Person 03"]);
+    fireEvent.click(quoted);
+    expect(rowNames()).toEqual(["Person 01"]);
+  });
+
+  it("drafts the top 10 shown with no click, then offers Draft more for the rest", async () => {
+    const { calls } = await pressSearch();
+    // p2 already has a write-up; p3 is filtered out. Nine drafts, no click.
+    await waitFor(() => expect(briefPosts(calls)).toHaveLength(9));
+    expect(briefPosts(calls).map((c) => (c.body as { cwids: string[] }).cwids[0])).toEqual([
+      "p1",
+      "p4",
+      "p5",
+      "p6",
+      "p7",
+      "p8",
+      "p9",
+      "p10",
+      "p11",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Draft more" }));
+    await waitFor(() => expect(briefPosts(calls)).toHaveLength(12));
+    expect(
+      briefPosts(calls)
+        .slice(9)
+        .map((c) => (c.body as { cwids: string[] }).cwids[0]),
+    ).toEqual(["p12", "p13", "p14"]);
+  });
+
+  it("drafts nothing on a switch to Press from an open search, only Draft more", async () => {
+    const { calls } = stub({ candidates: candidates(), facts: FACTS, saved: [pressBrief("p2")] });
+    render(<MatchaPanel matchaBrief purposes={{ ...PRESS, opensOn: "industry" }} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heat waves" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: "press" } });
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.startsWith("/api/edit/matcha/brief?") && c.method === "GET"),
+      ).toHaveLength(2),
+    );
+    await screen.findByRole("button", { name: "Draft more" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(briefPosts(calls)).toHaveLength(0);
+  });
+
+  it("drafts nothing when a saved Press search is opened from Recent", async () => {
+    const { calls } = stub({
+      candidates: candidates(),
+      facts: FACTS,
+      saved: [pressBrief("p2")],
+      history: [
+        {
+          id: "sub-1",
+          description: "heat waves",
+          title: "Heat waves",
+          engine: "spine",
+          candidateCount: 14,
+          submittedByName: "Officer One",
+          createdAt: "2026-11-01T00:00:00.000Z",
+          purpose: "press",
+        },
+      ],
+    });
+    render(<MatchaPanel matchaBrief purposes={PRESS} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Heat waves" }));
+    await screen.findByText("Person 01");
+    await screen.findByRole("button", { name: "Draft more" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(briefPosts(calls)).toHaveLength(0);
+  });
+
+  it("offers the copy list only, with the name as published", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await pressSearch();
+    const toolbar = () => document.querySelector('[data-slot="matcha-brief-toolbar"]')?.textContent;
+    await waitFor(() => expect(toolbar()).toBe("Briefs: 10 of 10"));
+    fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
+    const menu = document.querySelector<HTMLElement>('[data-slot="matcha-export-menu"]')!;
+    expect(menu.textContent).not.toMatch(/xlsx|Compact sheet|Report|Briefing/);
+    fireEvent.click(within(menu).getByRole("button", { name: "Copy list: all 13 shown" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    const text = writeText.mock.calls[0][0];
+    expect(text.startsWith("Person 01, MD\nProfessor · Medicine\nFresh why p1. More.")).toBe(true);
+    expect(text).not.toMatch(/Sample Devices|Example Bio|conflict/);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Person 01" }));
+    const bar = document.querySelector<HTMLElement>('[data-slot="matcha-shortlist"]')!;
+    within(bar).getByRole("button", { name: "Copy list" });
+    expect(within(bar).queryByRole("button", { name: /Email|Export|Report|Briefing/ })).toBeNull();
+  });
+
+  it("shows disclosures, and inferred conflicts as sentences, never as a verdict", async () => {
+    await pressSearch();
+    await screen.findByText("Quoted 2 times since Sep 2026", {
+      selector: '[data-slot="matcha-row-flag"]',
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const detail = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
+    expect(detail.textContent).toContain(`Published on this in ${since + 1}`);
+    expect(detail.textContent).not.toMatch(/latest \d{4}/);
+    const section = document.querySelector<HTMLElement>(
+      '[data-slot="matcha-detail-disclosures"]',
+    )!;
+    expect(section.textContent).toContain("Ownership: Sample Devices");
+    within(section).getByText("1 possible conflict inferred from their papers");
+    within(section).getByText("P.O. consults for Example Bio.");
+    expect(within(section).getByRole("link", { name: "PMID 4242" }).getAttribute("href")).toBe(
+      "https://pubmed.ncbi.nlm.nih.gov/4242/",
+    );
+    within(section).getByText(/Not\s+confirmed, and it may be wrong\./);
+    expect(section.textContent).not.toMatch(/undisclosed|gap|High|tier|status/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    const none = document.querySelector<HTMLElement>('[data-slot="matcha-detail-disclosures"]')!;
+    expect(none.textContent).toContain("None on file");
+    expect(none.querySelector('[data-slot="matcha-detail-inferred"]')).toBeNull();
   });
 });
 
