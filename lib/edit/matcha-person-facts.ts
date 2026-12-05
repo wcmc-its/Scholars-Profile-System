@@ -1,7 +1,7 @@
 /**
  * The per-person facts a Matcha purpose shows beside a ranked person (Donor interest: leadership
  * titles, honors, sees patients; Press comment: times quoted, disclosures on file, possible
- * conflicts inferred from their papers). CLIENT-SAFE (the panel bundles this file): types and
+ * conflicts inferred from their papers; Industry: the translational record). CLIENT-SAFE (the panel bundles this file): types and
  * display strings only; the loader is `lib/api/matcha-person-facts.ts`.
  *
  * Facts are read live when the page loads, never frozen into a stored run, and never read by the
@@ -10,7 +10,7 @@
 import type { CoiGroup } from "@/lib/coi-groups";
 
 /** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
-export type MatchaFactSet = "donor" | "press";
+export type MatchaFactSet = "donor" | "press" | "industry";
 
 /** One published honor, as the profile shows it. The curator's tier is never part of it. */
 export type MatchaHonorFact = { name: string; organization: string; year: number | null };
@@ -30,12 +30,87 @@ export type MatchaPersonFacts = {
   /** Press only: outside press clips naming the person (published, shown on the profile, lead
    *  copies only). Clip history starts around Sep 2026, so the count runs low. */
   timesQuoted?: number;
-  /** Press only: disclosures on file, grouped as the profile groups them; empty = none on file. */
+  /** Press and Industry: disclosures on file, grouped as the profile groups them; empty = none
+   *  on file. */
   disclosures?: CoiGroup[];
   /** Press only, and only while the COI item-level switch is on: possible conflicts inferred
    *  from the disclosure statements in their papers. Absent = not shown. */
   inferredConflicts?: MatchaInferredConflict[];
+  /** Industry only (absent otherwise): what became of the person's work. */
+  translational?: MatchaTranslationalRecord;
 };
+
+/** One paper in a cited-papers list. */
+export type MatchaCitedPaper = { pmid: string; title: string | null; year: number | null };
+
+/** The person's PAPERS that something cites (never the number of patents or trials: one patent
+ *  family citing two papers would count twice). Only ever present with a count above zero.
+ *  Citations grow with a paper's age, so the years of the papers always travel with the count,
+ *  and the count is never sorted, filtered or compared on. */
+export type MatchaCitedPapers = {
+  count: number;
+  /** Publication years of the earliest and latest of those papers. */
+  fromYear: number;
+  toYear: number;
+  /** The papers, newest first; at most `CITED_PAPERS_LISTED` of them. Absent until asked for:
+   *  the facts of a whole run carry counts and years only, and the one person whose details
+   *  are open is read again with the lists (`papers: true` on the facts route). */
+  papers?: MatchaCitedPaper[];
+};
+
+/** The most papers one cited-papers list carries. */
+export const CITED_PAPERS_LISTED = 100;
+
+export type MatchaCitedBy = { patents?: MatchaCitedPapers; trials?: MatchaCitedPapers };
+
+export type MatchaTranslationalRecord = {
+  /** Over every paper the person authored. Absent: the publications index could not be read
+   *  (unknown, never zero). */
+  career?: MatchaCitedBy;
+  /** Over their papers on the search's topic. Absent: unknown (the search carries no topic
+   *  descriptors, or the index could not be read). */
+  onTopic?: MatchaCitedBy;
+  /** Technologies on file with technology licensing, by title. */
+  technologies: { title: string; url: string; patentStatus: string | null }[];
+  /** Open industry-sponsored trials the person leads. */
+  industryTrials: { title: string; nctNumber: string | null }[];
+  /** Industry agreements on file, newest first. */
+  industryAgreements: {
+    title: string;
+    funder: string;
+    role: string;
+    startYear: number;
+    endYear: number;
+  }[];
+};
+
+/** "3 papers on this topic cited by patents (2011 to 2017)"; "1 paper cited by trials (2015)".
+ *  Null when there is nothing: a zero is never written.
+ *  `yearsFirst`, for a place that cuts long text off at the end (the row flag): "3 papers (2011
+ *  to 2017) cited by patents, on this topic", so the cut never takes the years from the count. */
+export function citedPapersText(
+  p: MatchaCitedPapers | undefined,
+  by: "patents" | "trials",
+  onTopic: boolean,
+  yearsFirst = false,
+): string | null {
+  if (!p || p.count <= 0) return null;
+  const years = p.fromYear === p.toYear ? `${p.toYear}` : `${p.fromYear} to ${p.toYear}`;
+  const n = `${p.count} ${p.count === 1 ? "paper" : "papers"}`;
+  return yearsFirst
+    ? `${n} (${years}) cited by ${by}${onTopic ? ", on this topic" : ""}`
+    : `${n}${onTopic ? " on this topic" : ""} cited by ${by} (${years})`;
+}
+
+/** The Industry row flag: papers cited by patents, on this topic when the topic is known, else
+ *  over the whole career. Count and years first: the row's flag pill truncates. */
+export function translationalFlag(f: MatchaPersonFacts | null | undefined): string | null {
+  const r = f?.translational;
+  if (!r) return null;
+  return r.onTopic
+    ? citedPapersText(r.onTopic.patents, "patents", true, true)
+    : citedPapersText(r.career?.patents, "patents", false, true);
+}
 
 /** One possible conflict inferred from a paper's disclosure statement: the paper and the
  *  sentence, verbatim, so the reader judges it. Never a verdict. */
@@ -94,7 +169,8 @@ export function honorFlag(f: MatchaPersonFacts): string | null {
 }
 
 /** The row's flags for a purpose's facts: Donor, the first leadership title and the newest
- *  honor; Press, the newest on-topic year and the times quoted. */
+ *  honor; Press, the newest on-topic year and the times quoted; Industry, papers cited by
+ *  patents. */
 export function personFlags(
   set: MatchaFactSet | null,
   f: MatchaPersonFacts | null | undefined,
@@ -105,7 +181,9 @@ export function personFlags(
       ? [f ? leadershipFlag(f) : null, f ? honorFlag(f) : null]
       : set === "press"
         ? [onTopicYearText(c), quotedText(f)]
-        : [];
+        : set === "industry"
+          ? [translationalFlag(f)]
+          : [];
   return flags.filter((t): t is string => t != null);
 }
 

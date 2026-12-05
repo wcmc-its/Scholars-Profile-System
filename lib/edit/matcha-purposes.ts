@@ -78,7 +78,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: true,
     whyLabel: "Why this PI",
     briefStyle: "industry",
-    personFacts: null,
+    personFacts: "industry",
     factFilters: [],
     defaultFactFilters: [],
     autoDraft: false,

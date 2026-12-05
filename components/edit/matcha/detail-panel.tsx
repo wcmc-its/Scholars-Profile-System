@@ -40,10 +40,13 @@ import {
   type MatchaEmergingItem,
 } from "@/lib/api/matcha-contract";
 import { pubmedUrl } from "@/lib/edit/coi-office-params";
+import type { CoiGroup } from "@/lib/coi-groups";
 import {
+  citedPapersText,
   honorText,
   onTopicYearText,
   quotedText,
+  type MatchaCitedPapers,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
@@ -52,6 +55,87 @@ const CAP = "text-muted-foreground text-[11px] font-semibold tracking-[0.08em] u
 /** Honors listed before "N more on the profile". */
 const HONORS_SHOWN = 3;
 const LG = "(min-width: 1024px)";
+
+const LINK = "text-apollo-slate hover:underline";
+
+/** Disclosures on file, one line per group, as the profile groups them. */
+function DisclosureList({ groups }: { groups: readonly CoiGroup[] }) {
+  return (
+    <ul className="mt-1 flex flex-col gap-0.5">
+      {groups.map(({ group, entities }) => (
+        <li key={group}>
+          <span className="text-muted-foreground">{group}:</span> {entities.join(" · ")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One paper: its PMID, linked, then the title and year. */
+function PaperLine({
+  pmid,
+  title,
+  year,
+}: {
+  pmid: string;
+  title: string | null;
+  year: number | null;
+}) {
+  return (
+    <div>
+      <a
+        href={pubmedUrl(pmid)}
+        target="_blank"
+        rel="noreferrer"
+        className={`${LINK} font-mono`}
+      >
+        PMID {pmid}
+      </a>
+      {title ? (
+        <>
+          {" · "}
+          <PubTitle className="text-foreground font-medium" value={title} />
+        </>
+      ) : null}
+      {year != null ? <span className="tabular-nums">{` · ${year}`}</span> : null}
+    </div>
+  );
+}
+
+/** A count of cited papers that opens the papers it counts. Nothing when there are none: a
+ *  zero is never written (recent work has not had time to be cited). */
+function CitedPapers({
+  papers,
+  by,
+  onTopic,
+}: {
+  papers: MatchaCitedPapers | undefined;
+  by: "patents" | "trials";
+  onTopic: boolean;
+}) {
+  const text = citedPapersText(papers, by, onTopic);
+  if (!papers || !text) return null;
+  return (
+    <details data-slot="matcha-detail-cited-papers" className="text-muted-foreground mt-1">
+      <summary className="cursor-pointer text-xs">{text}</summary>
+      {papers.papers ? (
+        <ol className="mt-2 flex flex-col gap-3">
+          {papers.papers.map((p) => (
+            <li key={p.pmid}>
+              <PaperLine {...p} />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        // The lists are read for the open person only, after the run's counts.
+        <p className="mt-2 text-xs">Loading the papers…</p>
+      )}
+      {papers.papers && papers.count > papers.papers.length ? (
+        <p className="mt-2 text-xs">The newest {papers.papers.length} are listed.</p>
+      ) : null}
+    </details>
+  );
+}
 
 /** True at `lg` and up, and wherever the question cannot be asked. */
 function useIsWide(): boolean {
@@ -158,6 +242,23 @@ function DetailContent({
   // their papers (absent while the COI item-level switch is off).
   const disclosures = press ? personFacts?.disclosures : undefined;
   const inferred = press ? (personFacts?.inferredConflicts ?? []) : [];
+  // Industry: the translational record. Each part shows only when the person has it; nothing
+  // here says "none", and nothing here is a fit.
+  const record = purposeCfg.personFacts === "industry" ? personFacts?.translational : undefined;
+  const relationships =
+    purposeCfg.personFacts === "industry" ? (personFacts?.disclosures ?? []) : [];
+  const citedBlocks = record
+    ? (["patents", "trials"] as const).filter(
+        (by) => record.onTopic?.[by] != null || record.career?.[by] != null,
+      )
+    : [];
+  const hasRecord =
+    record != null &&
+    (citedBlocks.length > 0 ||
+      record.technologies.length > 0 ||
+      record.industryTrials.length > 0 ||
+      record.industryAgreements.length > 0 ||
+      relationships.length > 0);
 
   return (
     <div data-slot="matcha-detail" className="flex flex-col gap-3.5">
@@ -249,13 +350,7 @@ function DetailContent({
           <div>
             <h3 className={CAP}>Disclosures on file</h3>
             {disclosures.length > 0 ? (
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {disclosures.map(({ group, entities }) => (
-                  <li key={group}>
-                    <span className="text-muted-foreground">{group}:</span> {entities.join(" · ")}
-                  </li>
-                ))}
-              </ul>
+              <DisclosureList groups={disclosures} />
             ) : (
               <p className="text-muted-foreground mt-1">None on file</p>
             )}
@@ -271,25 +366,7 @@ function DetailContent({
               <ol className="mt-2 flex flex-col gap-3">
                 {inferred.map((e, i) => (
                   <li key={`${e.pmid}:${i}`}>
-                    <div>
-                      <a
-                        href={pubmedUrl(e.pmid)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-apollo-slate font-mono hover:underline"
-                      >
-                        PMID {e.pmid}
-                      </a>
-                      {e.title ? (
-                        <>
-                          {" · "}
-                          <PubTitle className="text-foreground font-medium" value={e.title} />
-                        </>
-                      ) : null}
-                      {e.year != null ? (
-                        <span className="tabular-nums">{` · ${e.year}`}</span>
-                      ) : null}
-                    </div>
+                    <PaperLine pmid={e.pmid} title={e.title} year={e.year} />
                     <PubHtml
                       as="blockquote"
                       className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
@@ -303,6 +380,88 @@ function DetailContent({
                 confirmed, and it may be wrong.
               </p>
             </details>
+          ) : null}
+        </section>
+      ) : null}
+
+      {record && hasRecord ? (
+        <section
+          data-slot="matcha-detail-translational"
+          aria-label="Translational record"
+          className="flex flex-col gap-2 text-[13px]"
+        >
+          {citedBlocks.map((by) => (
+            <div key={by}>
+              <h3 className={CAP}>Papers cited by {by}</h3>
+              <CitedPapers papers={record.onTopic?.[by]} by={by} onTopic />
+              <CitedPapers papers={record.career?.[by]} by={by} onTopic={false} />
+            </div>
+          ))}
+          {record.technologies.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Technologies on file · {record.technologies.length}</h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {record.technologies.map((t) => (
+                  <li key={t.url}>
+                    <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
+                      {t.title}
+                    </a>
+                    {t.patentStatus ? (
+                      <span className="text-muted-foreground">{` · ${t.patentStatus}`}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {record.industryTrials.length > 0 ? (
+            <div>
+              <h3 className={CAP}>
+                Open industry-sponsored trials led · {record.industryTrials.length}
+              </h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {record.industryTrials.map((t, i) => (
+                  <li key={i}>
+                    {t.nctNumber ? (
+                      <a
+                        href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={LINK}
+                      >
+                        {t.title}
+                      </a>
+                    ) : (
+                      t.title
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {record.industryAgreements.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Industry agreements · {record.industryAgreements.length}</h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {record.industryAgreements.map((g, i) => (
+                  <li key={i}>
+                    {g.title}
+                    <span className="text-muted-foreground">
+                      {` · ${g.funder} · ${g.role} · `}
+                      <span className="tabular-nums">
+                        {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {relationships.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Company relationships on file</h3>
+              <DisclosureList groups={relationships} />
+            </div>
           ) : null}
         </section>
       ) : null}

@@ -112,3 +112,16 @@ describe("buildPublicationDoc — clinicalCiteCount", () => {
     expect(Object.hasOwn(buildPublicationDoc(pub({}), NO_SUP)!, "clinicalCiteCount")).toBe(false);
   });
 });
+
+describe("buildPublicationDoc — patent, trial and guideline counts", () => {
+  it("emits each count for a paper that has one, and omits it otherwise", () => {
+    const doc = buildPublicationDoc(pub({ patentFamilyCount: 4, trialCount: 2, guidelineCount: 1 }), NO_SUP)!;
+    expect(doc).toMatchObject({ patentFamilyCount: 4, trialCount: 2, guidelineCount: 1 });
+    for (const over of [{ patentFamilyCount: 0, trialCount: 0, guidelineCount: 0 }, {}]) {
+      const none = buildPublicationDoc(pub(over), NO_SUP)!;
+      for (const field of ["patentFamilyCount", "trialCount", "guidelineCount"]) {
+        expect(Object.hasOwn(none, field)).toBe(false);
+      }
+    }
+  });
+});

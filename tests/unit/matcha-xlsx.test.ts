@@ -186,5 +186,36 @@ describe("buildMatchaSheetWorkbook", () => {
     expect(ws.getRow(2).height).toBe(2 * XLSX_LINE_HEIGHT_PT);
     const about = wb.getWorksheet("About these columns")!;
     expect(about.getColumn(1).values).toEqual(expect.arrayContaining(["Fit", "Need to verify"]));
+    expect(about.getColumn(1).values).not.toContain("Translational record");
+    expect(ws.getRow(1).cellCount).toBe(8);
+  });
+
+  it("adds the Translational record column and its note when the rows carry it", async () => {
+    const buf = await buildMatchaSheetWorkbook(
+      [
+        {
+          name: "Alice Alpha",
+          profileUrl: "https://example.org/alice-alpha",
+          fit: "Strong fit",
+          researcherType: "Basic scientist",
+          title: "Professor",
+          angle: "Model partner.",
+          emergingWork: "",
+          needToVerify: "",
+          translationalRecord: "1 paper cited by patents (2015)",
+        },
+      ],
+      new Date("2026-12-05T12:00:00Z"),
+    );
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("Researchers")!;
+    const col = colOf(ws, "Translational record");
+    expect(col).toBe(9);
+    expect(ws.getCell(2, col).value).toBe("1 paper cited by patents (2015)");
+    expect(ws.getColumn(col).width).toBe(36);
+    expect(wb.getWorksheet("About these columns")!.getColumn(1).values).toContain(
+      "Translational record",
+    );
   });
 });
