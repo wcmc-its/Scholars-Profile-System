@@ -1997,6 +1997,18 @@ export class AppStack extends Stack {
         // off until the staging view is reviewed. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_CONFIRMED_VIEW: envConfig.envName === "staging" ? "on" : "off",
+        // ORCID queue, Not in Scholars view -- a fourth, READ-ONLY queue mode listing
+        // the registry records name-matched to one former trainee or former scholar
+        // with no Scholars profile (person_orcid_candidate), with
+        // GET /api/edit/orcid-queue/not-in-scholars. isOrcidNotInScholarsViewEnabled()
+        // reads === "on" (lib/edit/orcid-not-in-scholars.ts); off => the mode is not
+        // offered and the route 404s. Superusers only: a unit administrator never
+        // gets the mode or the route. It needs ORCID_LIBRARIAN_QUEUE on, and the rows
+        // etl:orcid-registry writes with ORCID_REGISTRY_KEEP (cdk/lib/etl-stack.ts);
+        // without them the list is empty. No writes. Staging first, for feedback;
+        // prod stays off. Takes effect ONLY on a manual
+        // `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_NOT_IN_SCHOLARS_VIEW: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue v2.1 -- the Publication Manager base the queue's "Review in
         // Publication Manager" (/curate/<uid>) and "Add in Publication Manager"
         // (/curate/<uid>?add=external&doi=<doi>, PM #1047) links use.
