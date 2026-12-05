@@ -24,7 +24,8 @@
  *  - NIH-funded is "any grant with `nih_ic`", WCM rows only (blank for Ithaca).
  *  - Center program / membership type are the person's current membership in the
  *    center(s) named by the `unit` filter, or else by the viewer's scope.
- *  - Program / graduation year are the PhD program row (`student_phd_program`).
+ *  - Program / graduation year are the active PhD program row (`student_phd_program`),
+ *    attached only to enrolled doctoral students.
  *
  * `lib/csv.ts` runs every string cell through its formula-injection guard.
  */
@@ -32,7 +33,7 @@ import { DATA_QUALITY_EXPORT_CAP } from "@/lib/api/data-quality";
 import { toCsv, type CsvCell } from "@/lib/csv";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
-import { isPubliclyDisplayed } from "@/lib/eligibility";
+import { isEnrolledDoctoralStudent, isPubliclyDisplayed } from "@/lib/eligibility";
 import { cornellCollegeName } from "@/lib/institutions";
 import {
   decodeUnitValues,
@@ -276,7 +277,9 @@ export async function loadOrcidPeopleRows(
           orderBy: { centerCode: "asc" },
         }),
     db.studentPhdProgram.findMany({
-      where: { cwid: { in: list } },
+      // Active rows only: expired / graduated rows linger for alumni who may now be
+      // faculty or postdocs, and those must not get Program / Graduation year values.
+      where: { cwid: { in: list }, status: "student:active" },
       select: { cwid: true, program: true, expectedGradYear: true },
     }),
     loadBestOpenSuggestions(db),
@@ -305,7 +308,7 @@ export async function loadOrcidPeopleRows(
         suggestion: suggestions.get(s.cwid),
         nih: nihCwids.has(s.cwid),
         center: center.get(s.cwid),
-        student: student.get(s.cwid),
+        student: isEnrolledDoctoralStudent(s.roleCategory) ? student.get(s.cwid) : undefined,
       }),
     )
     .sort((a, b) => a.name.localeCompare(b.name) || a.cwid.localeCompare(b.cwid));

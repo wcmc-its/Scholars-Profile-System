@@ -227,10 +227,15 @@ describe("loadOrcidPeopleRows", () => {
       { centerCode: "C1", cwid: "abc0001", programCode: "P1", membershipType: "clinical", startDate: null, endDate: null, membershipRoleKey: null },
       { centerCode: "C1", cwid: "abc0002", programCode: "P2", membershipType: "research", startDate: null, endDate: new Date("2000-01-01"), membershipRoleKey: null },
     ]);
+    // abc0001 is faculty with a leftover program row: it must not get the student lens.
+    const studentFind = vi.fn(async () => [
+      { cwid: "abc0002", program: "Test Program", expectedGradYear: 2029 },
+      { cwid: "abc0001", program: "Old Program", expectedGradYear: 2015 },
+    ]);
     const db = {
       scholar: {
         findMany: vi.fn(async () => [
-          scholar({ cwid: "abc0002", preferredName: "Another Person" }),
+          scholar({ cwid: "abc0002", preferredName: "Another Person", roleCategory: "doctoral_student" }),
           scholar({ cwid: "abc0001", orcid: ID, orcidConfirmedAt: new Date(), orcidConfirmMethod: "librarian" }),
           scholar({ cwid: "abc0003", preferredName: "Third Person", orcid: OTHER }),
         ]),
@@ -238,14 +243,14 @@ describe("loadOrcidPeopleRows", () => {
       orcidDismissal: { findMany: vi.fn(async () => [{ cwid: "abc0003", orcid: OTHER }]) },
       grant: { groupBy: vi.fn(async () => [{ cwid: "abc0001" }]) },
       centerMembership: { findMany: centerFind },
-      studentPhdProgram: { findMany: vi.fn(async () => [{ cwid: "abc0002", program: "Test Program", expectedGradYear: 2029 }]) },
+      studentPhdProgram: { findMany: studentFind },
     };
-    return { db: db as never, centerFind };
+    return { db: db as never, centerFind, studentFind };
   };
 
   it("joins the facts per person, sorted by name; reads centers only when one applies", async () => {
     q.best.mockResolvedValue(new Map([["abc0002", { orcid: OTHER, band: "email_verified" }]]));
-    const { db, centerFind } = fake();
+    const { db, centerFind, studentFind } = fake();
     const rows = await loadOrcidPeopleRows(db, ["abc0001", "abc0002", "abc0003"], { units: ["center:C1"] }, { all: true });
     // Sorted by name; abc0003's iD was dismissed, so it is not on file.
     expect(rows.map((r) => [r.cwid, r.status])).toEqual([
@@ -254,10 +259,14 @@ describe("loadOrcidPeopleRows", () => {
       ["abc0003", "None"],
     ]);
     const by = Object.fromEntries(rows.map((r) => [r.cwid, r]));
-    expect(by.abc0001).toMatchObject({ how: "Librarian", nih: "yes", centerProgram: "P1", membershipType: "Clinical" });
+    expect(by.abc0001).toMatchObject({ how: "Librarian", nih: "yes", centerProgram: "P1", membershipType: "Clinical", program: "", gradYear: "" });
     // an expired membership is not current
     expect(by.abc0002).toMatchObject({ centerProgram: "", program: "Test Program", gradYear: "2029", strength: "Email verified" });
     expect(centerFind).toHaveBeenCalledTimes(1);
+    // only active program rows are read
+    expect(studentFind).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "student:active" }) }),
+    );
 
     const none = fake();
     await loadOrcidPeopleRows(none.db, ["abc0001"], { units: [] }, { all: true });
