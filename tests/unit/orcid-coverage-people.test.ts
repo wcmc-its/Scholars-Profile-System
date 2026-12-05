@@ -64,18 +64,32 @@ describe("orcidPersonStatus", () => {
 });
 
 describe("buildOrcidPersonRow", () => {
-  it("confirmed: how in words, no suggestion columns", () => {
+  it("confirmed: how in words; a competing suggestion still shows, as the queue lists it", () => {
     const r = row(
-      { orcid: ID, orcidConfirmedAt: new Date(), orcidConfirmMethod: "authenticated" },
+      { orcid: ID, orcidConfirmedAt: new Date(), orcidConfirmMethod: "librarian" },
       { suggestion: { orcid: OTHER, band: "strong" } },
     );
     expect(r).toMatchObject({
       status: "Confirmed here",
-      how: "Self (ORCID sign-in)",
-      suggested: "",
-      strength: "",
+      how: "Librarian",
+      suggested: OTHER,
+      strength: "Strong",
       orcid: ID,
     });
+    expect(row({ orcid: ID, orcidConfirmedAt: new Date() })).toMatchObject({ suggested: "", strength: "" });
+  });
+
+  it("email-confirmed: no suggestion columns (outside the queue's To review)", () => {
+    const r = row(
+      { orcid: ID, orcidConfirmedAt: new Date(), orcidConfirmMethod: "email_verified" },
+      { suggestion: { orcid: OTHER, band: "strong" } },
+    );
+    expect(r).toMatchObject({ status: "Confirmed here", suggested: "", strength: "" });
+  });
+
+  it("on file, not confirmed: the waiting suggestion shows", () => {
+    const r = row({ orcid: ID }, { suggestion: { orcid: OTHER, band: "weak" } });
+    expect(r).toMatchObject({ status: "On file, not confirmed", suggested: OTHER });
   });
 
   it.each([

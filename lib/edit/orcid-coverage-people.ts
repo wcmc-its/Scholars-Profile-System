@@ -17,6 +17,9 @@
  *    no asserted iD and an open pair the ORCID queue would list
  *    (`loadBestOpenSuggestions`); else "None". A dismissed (cwid, iD) pair is not
  *    asserted, as everywhere on the coverage page.
+ *  - Suggested iD + strength: the person's best open pair in the ORCID queue, on any
+ *    row the queue lists under "To review", so a confirmed or on-file row can carry
+ *    a competing suggestion too. Not on an email-confirmed row (outside "To review").
  *  - How confirmed is `scholar.orcid_confirm_method` in words, only for a confirmed
  *    row; the actor column is never printed (a CWID is not a name).
  *  - Profile URL only when the profile is public: an active WCM row whose person
@@ -142,7 +145,11 @@ export function buildOrcidPersonRow(
   const ithaca = s.campus === "ithaca";
   const orcid = f.dismissedOrcid ? null : s.orcid;
   const status = orcidPersonStatus(orcid, s.orcidConfirmedAt, f.suggestion !== undefined);
-  const waiting = status === "Suggestion waiting" ? f.suggestion : undefined;
+  // Any pair the queue still lists for review, also beside a held iD (a competing
+  // iD), so the rows with a Suggested iD are the queue's "To review" people. An
+  // email-confirmed iD sits outside "To review", as on the queue's tile.
+  const emailConfirmed = status === "Confirmed here" && s.orcidConfirmMethod === "email_verified";
+  const waiting = emailConfirmed ? undefined : f.suggestion;
   return {
     name: s.preferredName,
     cwid: s.cwid,
