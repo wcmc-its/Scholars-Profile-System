@@ -4,20 +4,31 @@
  * The look-up's person card (flag `ORCID_LOOKUP_SEARCH`), beside the list of
  * people: ORCID searched by the person's name, each record with a FIRST LOOK
  * at the evidence and the facts behind it, and a box to check one iD against
- * them. Read-only: nothing is decided here. The card's header keeps the row's
- * own "Open in …" action for a person who has something stored.
+ * them. The card's header keeps the row's own "Open in …" action for a person
+ * who has something stored.
  *
  * `GET /api/edit/orcid-queue/lookup/person?cwid=` for the card, and the same
  * with `&orcid=` for one record ("Open to check", and the check box). A failed
  * search leaves the check box usable and the rest of the page as it was.
+ *
+ * One decision: "Not this person" on a row, when the route says the viewer may
+ * decide (`canDecide`) and `canRuleOut` passes. It is the To review card's
+ * single dismiss, `POST …/decide { cwid, orcid, decision: "dismiss" }`, and its
+ * Undo is `POST …/undo { items: [{ cwid, dismissed: [orcid] }] }`. The row has
+ * its own Undo: the page's toast and Z belong to the To review tab's state.
+ * A row ruled out here is shown from local state, not re-read: the read
+ * replica may not have the write yet.
  * Imports only the pure `@/lib/edit/orcid-lookup` and `orcid-queue`.
  */
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useId, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { errorMessage, postBatch } from "@/components/edit/orcid-queue-api";
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO, tierTone } from "@/components/edit/orcid-queue/shared";
+import { Button } from "@/components/ui/button";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
+  canRuleOut,
   firstLookRivals,
   ORCID_FIRST_LOOK_NOT_CHECKED,
   ORCID_FIRST_LOOK_RIVAL_SHARED,
@@ -31,6 +42,7 @@ import {
 import {
   ORCID_EVIDENCE_REASON,
   ORCID_SURNAME_RULE_LABEL,
+  ORCID_UNDO_WINDOW_MS,
   tierLabel,
   workHref,
 } from "@/lib/edit/orcid-queue";
@@ -67,6 +79,9 @@ const api = (cwid: string, orcid?: string) =>
   `/api/edit/orcid-queue/lookup/person?cwid=${encodeURIComponent(cwid)}${
     orcid ? `&orcid=${encodeURIComponent(orcid)}` : ""
   }`;
+
+const without = <T,>(m: Record<string, T>, key: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(m).filter(([k]) => k !== key));
 
 /** How the name on ORCID sits against ours, once the record is read. */
 function nameLine(r: OrcidSearchRow): string | null {
@@ -254,6 +269,19 @@ function Facts({ r }: { r: OrcidSearchRow }) {
   );
 }
 
+/** "Not this person" on the card's rows: what was decided here, and the calls. */
+type Decide = {
+  /** The route's `canDecide`. */
+  can: boolean;
+  /** A write is in flight: every decision control is off. */
+  busy: boolean;
+  /** iDs ruled out on this card; `undo`: Undo is still offered. */
+  ruled: Record<string, { undo: boolean; offFile: boolean }>;
+  errors: Record<string, string>;
+  onRuleOut: (orcid: string) => void;
+  onUndo: (orcid: string) => void;
+};
+
 /** The records table. `onRead`: read one record ("Open to check", "Try again"). */
 function Records({
   rows,
@@ -263,6 +291,7 @@ function Records({
   setOpen,
   onRead,
   reading,
+  decide,
 }: {
   rows: OrcidSearchRow[];
   /** iDs with a rival record for the same person (`firstLookRivals`). */
@@ -272,6 +301,7 @@ function Records({
   setOpen: (orcid: string, v: boolean) => void;
   onRead: (orcid: string) => void;
   reading: string | null;
+  decide: Decide;
 }) {
   const th = cn(EYEBROW, "px-3 py-2 text-left font-semibold");
   const td = "px-3 py-2.5 align-top";
@@ -286,7 +316,7 @@ function Records({
             <th scope="col" className={th}>Institution</th>
             <th scope="col" className={th}>Shared works</th>
             <th scope="col" className={th}>
-              <span className="sr-only">Facts</span>
+              <span className="sr-only">Facts and decision</span>
             </th>
           </tr>
         </thead>
@@ -295,6 +325,8 @@ function Records({
             const isOpen = !!open[r.orcid];
             const expandable = r.facts !== null || r.here !== null || r.others.length > 0;
             const line = nameLine(r);
+            const done = decide.ruled[r.orcid];
+            const failed = decide.errors[r.orcid];
             return (
               <Fragment key={r.orcid}>
                 <tr className="border-apollo-border border-t" data-testid={`orcid-person-row-${r.orcid}`}>
@@ -359,6 +391,7 @@ function Records({
                     ) : null}
                   </td>
                   <td className={cn(td, "text-right")}>
+                    <div className="flex flex-col items-end gap-1.5">
                     {r.status === "unread" || r.status === "failed" ? (
                       <button
                         type="button"
@@ -384,6 +417,53 @@ function Records({
                         {isOpen ? "Close ▴" : "Open ▾"}
                       </button>
                     ) : null}
+                    {decide.can && canRuleOut(r) ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={decide.busy}
+                        onClick={() => decide.onRuleOut(r.orcid)}
+                        aria-label={`Not this person: ORCID iD ${r.orcid}`}
+                        className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                        data-testid="orcid-person-reject"
+                      >
+                        Not this person
+                      </Button>
+                    ) : null}
+                    {done ? (
+                      <span
+                        className="text-muted-foreground max-w-[30ch] text-[12px]"
+                        role="status"
+                        data-testid="orcid-person-rejected"
+                      >
+                        Marked not this person.{" "}
+                        {done.offFile ? "The iD is off file. " : null}It won&rsquo;t be suggested
+                        again.{" "}
+                        {done.undo ? (
+                          <button
+                            type="button"
+                            className={LINK}
+                            disabled={decide.busy}
+                            onClick={() => decide.onUndo(r.orcid)}
+                            aria-label={`Undo Not this person for ORCID iD ${r.orcid}`}
+                            data-testid="orcid-person-undo"
+                          >
+                            Undo
+                          </button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    {failed ? (
+                      <span
+                        className="text-destructive max-w-[30ch] text-[12px]"
+                        role="alert"
+                        data-testid="orcid-person-row-error"
+                      >
+                        {failed}
+                      </span>
+                    ) : null}
+                    </div>
                   </td>
                 </tr>
                 {isOpen && expandable ? (
@@ -420,6 +500,18 @@ export function OrcidLookupPersonCard({
   const [reading, setReading] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [checkError, setCheckError] = useState<string | null>(null);
+  /** `canDecide` from a check, for a card whose own load failed. */
+  const [checkMay, setCheckMay] = useState(false);
+  /** iDs marked Not this person here; `at` ties each to its Undo timer. */
+  const [ruled, setRuled] = useState<
+    Record<string, { undo: boolean; offFile: boolean; at: number }>
+  >({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [writing, setWriting] = useState(false);
+  /** Set before the first await, so a second click in the same tick is dropped. */
+  const inFlight = useRef(false);
+  const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const key = `${p.cwid}|${attempt}`;
   useEffect(() => {
@@ -447,7 +539,8 @@ export function OrcidLookupPersonCard({
       try {
         const res = await fetch(api(p.cwid, orcid));
         if (!res.ok) return false;
-        const { row } = (await res.json()) as OrcidPersonCheck;
+        const { row, canDecide } = (await res.json()) as OrcidPersonCheck;
+        setCheckMay(canDecide);
         setRead((m) => ({ ...m, [row.orcid]: row }));
         setOpen(row.orcid, row.status === "read");
         return true;
@@ -460,18 +553,87 @@ export function OrcidLookupPersonCard({
     [p.cwid, setOpen],
   );
 
+  /** One write at a time; `run` answers the row's error, or null when it went through. */
+  const write = async (orcid: string, run: () => Promise<string | null>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setWriting(true);
+    setRowErrors((m) => without(m, orcid));
+    const failed = await run();
+    if (failed) setRowErrors((m) => ({ ...m, [orcid]: failed }));
+    inFlight.current = false;
+    setWriting(false);
+  };
+  const endUndo = (orcid: string, at: number) =>
+    setRuled((m) => (m[orcid]?.at === at ? { ...m, [orcid]: { ...m[orcid]!, undo: false } } : m));
+  const ruleOut = (orcid: string) =>
+    write(orcid, async () => {
+      try {
+        const res = await fetch("/api/edit/orcid-queue/decide", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cwid: p.cwid, orcid, decision: "dismiss" }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+          undid?: boolean;
+        } | null;
+        if (!res.ok) return errorMessage(res.status, data?.error);
+        // An iD that turned out to be on file by verified email came off file:
+        // the undo route does not put it back, so Undo is not offered.
+        const offFile = data?.undid === true;
+        const at = Date.now();
+        setRuled((m) => ({ ...m, [orcid]: { undo: !offFile, offFile, at } }));
+        if (!offFile) timers.current.push(setTimeout(() => endUndo(orcid, at), ORCID_UNDO_WINDOW_MS));
+        return null;
+      } catch {
+        return errorMessage(0, undefined);
+      }
+    });
+  const undo = (orcid: string) =>
+    write(orcid, async () => {
+      const r = await postBatch<{ cwid: string; ok: boolean; code?: string }>(
+        "/api/edit/orcid-queue/undo",
+        { items: [{ cwid: p.cwid, dismissed: [orcid] }] },
+      );
+      if (!r.ok) return r.message;
+      const [item] = r.results;
+      if (!item?.ok) {
+        // Refused for good (too old, or changed since): stop offering it.
+        setRuled((m) => (m[orcid] ? { ...m, [orcid]: { ...m[orcid]!, undo: false } } : m));
+        return errorMessage(409, item?.code);
+      }
+      setRuled((m) => without(m, orcid));
+      return null;
+    });
+  const decide: Decide = {
+    can: card && card !== "error" ? card.canDecide : checkMay,
+    busy: writing,
+    ruled,
+    errors: rowErrors,
+    onRuleOut: (orcid) => void ruleOut(orcid),
+    onUndo: (orcid) => void undo(orcid),
+  };
+  /** A record ruled out here reads as a stored ruled-out one: not rated, no rival. */
+  const asDecided = (r: OrcidSearchRow): OrcidSearchRow =>
+    ruled[r.orcid] ? { ...r, here: "ruled_out", look: null, nameDiffers: undefined } : r;
+
   const listed = card && card !== "error" && card.search.state === "ok" ? card.search : null;
   // A row read later keeps how the search found it, and, when ORCID did not
   // hand the record over, the name and institutions the search gave.
-  const rows = (listed?.rows ?? []).map((r) => {
-    const now = read[r.orcid];
-    if (!now) return r;
-    return now.status === "read"
-      ? { ...now, affiliated: r.affiliated }
-      : { ...now, affiliated: r.affiliated, name: r.name, institutions: r.institutions };
-  });
+  const rows = (listed?.rows ?? [])
+    .map((r) => {
+      const now = read[r.orcid];
+      if (!now) return r;
+      return now.status === "read"
+        ? { ...now, affiliated: r.affiliated }
+        : { ...now, affiliated: r.affiliated, name: r.name, institutions: r.institutions };
+    })
+    .map(asDecided);
   const inList = new Set(rows.map((r) => r.orcid));
-  const checkedRows = checked.filter((o) => !inList.has(o) && read[o]).map((o) => read[o]!);
+  const checkedRows = checked
+    .filter((o) => !inList.has(o) && read[o])
+    .map((o) => asDecided(read[o]!));
   // Two records of one person compete, wherever on the card each is shown.
   const rivals = firstLookRivals([...rows, ...checkedRows]);
 
@@ -610,6 +772,7 @@ export function OrcidLookupPersonCard({
               setOpen={setOpen}
               onRead={readOne}
               reading={reading}
+              decide={decide}
             />
           )}
         </>
@@ -660,6 +823,7 @@ export function OrcidLookupPersonCard({
               setOpen={setOpen}
               onRead={readOne}
               reading={reading}
+              decide={decide}
             />
           </div>
         ) : null}

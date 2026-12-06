@@ -2,7 +2,8 @@
  * ORCID iDs page, look-up, the person card (`ORCID_LOOKUP_SEARCH`): search
  * ORCID for one scholar by name, read the best records, and rate each with a
  * FIRST LOOK. Server-only and read-only: nothing is written, to the database
- * or anywhere else. `GET /api/edit/orcid-queue/lookup/person` reads this.
+ * or anywhere else ("Not this person" on the card is the queue's own `decide`
+ * route). `GET /api/edit/orcid-queue/lookup/person` reads this.
  *
  * SEARCH. For each name form held (full name, preferred name; the same pair
  * of words is asked once): family name AND a full given name, once with a
@@ -465,7 +466,7 @@ export async function loadOrcidPersonCard(
   client: Client,
   scope: OrcidQueueScope,
   cwid: string,
-): Promise<OrcidPersonCard | null> {
+): Promise<Omit<OrcidPersonCard, "canDecide"> | null> {
   const me = await personInScope(client, scope, cwid);
   if (!me) return null;
   const card = { cwid: me.cwid, title: me.primaryTitle, slug: me.slug || null };
@@ -501,7 +502,7 @@ export async function loadOrcidPersonCheck(
   scope: OrcidQueueScope,
   cwid: string,
   orcid: string,
-): Promise<OrcidPersonCheck | null> {
+): Promise<Omit<OrcidPersonCheck, "canDecide"> | null> {
   const me = await personInScope(client, scope, cwid);
   if (!me) return null;
   const [ctx, stored, out] = await Promise.all([

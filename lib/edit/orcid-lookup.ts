@@ -22,7 +22,8 @@ export function isOrcidLookupEnabled(): boolean {
 
 /** `ORCID_LOOKUP_SEARCH`: exactly "on" gives each In Scholars row a person card
  *  that searches ORCID for them, and opens `lookup/person`. It has effect only
- *  with `ORCID_LOOKUP` in effect. Read-only: nothing is decided from the card. */
+ *  with `ORCID_LOOKUP` in effect. The card's one decision, "Not this person",
+ *  rides on this flag too. */
 export function isOrcidLookupSearchEnabled(): boolean {
   return process.env.ORCID_LOOKUP_SEARCH === "on";
 }
@@ -194,6 +195,9 @@ export type OrcidSearchRow = {
 
 export type OrcidPersonCard = {
   cwid: string;
+  /** The viewer may decide this person's iDs: not a View-as session, and
+   *  `queueWriteAccess` passes. The server's fact; the card never infers it. */
+  canDecide: boolean;
   title: string | null;
   slug: string | null;
   /**
@@ -211,7 +215,17 @@ export type OrcidPersonCard = {
 };
 
 /** `GET …/lookup/person?cwid=&orcid=`: one iD checked against the scholar. */
-export type OrcidPersonCheck = { cwid: string; row: OrcidSearchRow };
+export type OrcidPersonCheck = { cwid: string; canDecide: boolean; row: OrcidSearchRow };
+
+/**
+ * "Not this person" is offered on a row: the iD is not on file for the person
+ * (the write refuses that) or already ruled out, and it names a record ORCID
+ * has, or one of the person's open candidates. Pure.
+ */
+export function canRuleOut(r: Pick<OrcidSearchRow, "here" | "status">): boolean {
+  if (r.here === "on_file" || r.here === "ruled_out") return false;
+  return r.here === "candidate" || (r.status !== "not_found" && r.status !== "deprecated");
+}
 
 /**
  * The iDs, among the records rated for ONE person, that have a rival: another

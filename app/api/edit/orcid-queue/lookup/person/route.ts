@@ -3,7 +3,10 @@
  * (`ORCID_LOOKUP_SEARCH`): ORCID searched by the scholar's name, and a first
  * look at the best records. With `&orcid=` (bare, dashed or an orcid.org
  * link): that one iD checked against the scholar. Read-only: nothing is
- * written, and there is no write route.
+ * written here. Both answers carry `canDecide`: whether this viewer may mark an
+ * iD "Not this person" for the scholar, which the card sends to the queue's
+ * own `decide` route. It is that route's rule: no View-as session, and
+ * `queueWriteAccess` over the same scope.
  *
  * Gates, in order, as `../route.ts`: `ORCID_LIBRARIAN_QUEUE`, `ORCID_IDS_TABS`,
  * `ORCID_LOOKUP` and `ORCID_LOOKUP_SEARCH` (404 when any is off), a session
@@ -31,7 +34,8 @@ import {
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
 } from "@/lib/edit/orcid-queue";
-import { orcidQueueScope } from "@/lib/edit/orcid-queue.server";
+import { orcidQueueScope, queueWriteAccess } from "@/lib/edit/orcid-queue.server";
+import { viewAsWriteState } from "@/lib/edit/request";
 
 export const dynamic = "force-dynamic";
 
@@ -71,5 +75,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     : await loadOrcidPersonCard(db.read, scope, cwid);
   const headers = { "cache-control": "private, no-store" };
   if (!result) return NextResponse.json({ error: "not_found" }, { status: 404, headers });
-  return NextResponse.json(result, { headers });
+  // Not under View as, the effective session is the real one, so this is the
+  // scope `decide` checks.
+  const canDecide =
+    !(await viewAsWriteState()).viewingAs && (await queueWriteAccess(db.read, scope, cwid)).ok;
+  return NextResponse.json({ ...result, canDecide }, { headers });
 }
