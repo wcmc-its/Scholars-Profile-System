@@ -143,7 +143,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "What they can speak to",
     briefStyle: "press",
     personFacts: "press",
-    factFilters: ["onTopicRecent", "quoted"],
+    factFilters: ["onTopicRecent", "quoted", "patients"],
     defaultFactFilters: ["onTopicRecent"],
     autoDraft: true,
     report: null,

@@ -9,6 +9,7 @@
  * ranking. They are shown as facts, not as a score: a filter on one only hides people.
  */
 import type { CoiGroup } from "@/lib/coi-groups";
+import { pubmedUrl } from "@/lib/edit/coi-office-params";
 
 /** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
 export type MatchaFactSet = "donor" | "press" | "industry";
@@ -42,6 +43,9 @@ export type MatchaPersonFacts = {
   /** Donor only, and only when the Donor set is asked for by name (absent otherwise): trials they
    *  lead that are open, papers cited in guidelines, their newest press clip. */
   reach?: MatchaDonorReach;
+  /** Press only (absent otherwise): the newest paper on the topic, papers cited in guidelines,
+   *  and the clips "Quoted N times" counts. */
+  pressRecord?: MatchaPressRecord;
   /** How a written summary names the person: "Dr. Silva" when their degrees include a doctorate,
    *  else the full name (`referAsName`). */
   referAs?: string;
@@ -90,6 +94,22 @@ export type MatchaDonorReach = {
   openTrials: MatchaLedTrial[];
   /** Their newest published press clip, or null. */
   recentClip: { title: string; url: string; outlet: string; year: number | null } | null;
+};
+
+/** One published press clip, as the profile lists it. */
+export type MatchaPressClip = { title: string; url: string; outlet: string; year: number | null };
+
+/** Press comment's facts on how current and credible the person is. */
+export type MatchaPressRecord = {
+  /** Their newest paper on the search's topic (each person's own on-topic descriptors), the hook
+   *  for a reporter. Absent: unknown (no descriptors, or the index could not be read). */
+  newestOnTopicPaper?: MatchaCitedPaper;
+  /** Papers cited in guidelines, as in `MatchaDonorReach`. */
+  career?: MatchaCitedBy;
+  onTopic?: MatchaCitedBy;
+  /** Every clip `timesQuoted` counts, newest first. Absent until asked for (`papers: true`): the
+   *  run's facts carry the count only. */
+  clips?: MatchaPressClip[];
 };
 
 export type MatchaTranslationalRecord = {
@@ -153,6 +173,32 @@ export function reachFlag(f: MatchaPersonFacts | null | undefined): string | nul
       ? citedPapersText(r.onTopic.guidelines, "guidelines", true, true)
       : citedPapersText(r.career?.guidelines, "guidelines", false, true))
   );
+}
+
+/** The Press guideline flag: papers cited in guidelines, on this topic when the topic is known,
+ *  else over the whole career. Count and years first. */
+export function pressGuidelineFlag(f: MatchaPersonFacts | null | undefined): string | null {
+  const r = f?.pressRecord;
+  if (!r) return null;
+  return r.onTopic
+    ? citedPapersText(r.onTopic.guidelines, "guidelines", true, true)
+    : citedPapersText(r.career?.guidelines, "guidelines", false, true);
+}
+
+/** The copy list's hook line: "Newest paper on this: <title> (2024), PubMed 12345678". Null when
+ *  unknown. The title is plain text (index titles may carry inline markup). */
+export function newestPaperLine(f: MatchaPersonFacts | null | undefined): string | null {
+  const p = f?.pressRecord?.newestOnTopicPaper;
+  if (!p) return null;
+  const title = (p.title ?? "").replace(/<[^>]*>/g, "").trim();
+  return [
+    "Newest paper on this:",
+    title || null,
+    p.year != null ? `(${p.year})` : null,
+    pubmedUrl(p.pmid),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** A doctorate in a degree string ("MD, MPH", "PhD"; dots dropped first): addressed as "Dr." */
@@ -268,7 +314,8 @@ export function honorFlag(f: MatchaPersonFacts): string | null {
 }
 
 /** The row's flags for a purpose's facts: Donor, the first leadership title, the newest honor
- *  and the reach flag; Press, the newest on-topic year and the times quoted; Industry, papers
+ *  and the reach flag; Press, the newest on-topic year, the times quoted and papers cited in
+ *  guidelines; Industry, papers
  *  cited by patents. */
 export function personFlags(
   set: MatchaFactSet | null,
@@ -279,7 +326,7 @@ export function personFlags(
     set === "donor"
       ? [f ? leadershipFlag(f) : null, f ? honorFlag(f) : null, reachFlag(f)]
       : set === "press"
-        ? [onTopicYearText(c), quotedText(f)]
+        ? [onTopicYearText(c), quotedText(f), pressGuidelineFlag(f)]
         : set === "industry"
           ? [translationalFlag(f)]
           : [];

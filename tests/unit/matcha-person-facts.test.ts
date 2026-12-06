@@ -10,7 +10,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, read } = vi.hoisted(() => ({
+const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockPress, read } = vi.hoisted(() => ({
+  mockPress: vi.fn(),
   mockReadEditRequest: vi.fn(),
   mockRecords: vi.fn(),
   mockReach: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@/lib/auth/observer", () => ({ isObserver: mockIsObserver }));
 vi.mock("@/lib/api/matcha-translational-record", () => ({
   loadTranslationalRecords: mockRecords,
   loadDonorReach: mockReach,
+  loadPressRecords: mockPress,
 }));
 
 import { POST } from "@/app/api/edit/matcha/facts/route";
@@ -520,11 +522,20 @@ describe("POST /api/edit/matcha/facts", () => {
     expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001"], new Map(), true);
   });
 
-  it("loads the Press set for the Press purpose", async () => {
-    const res = await POST(req(dev, { cwids: ["aaa1001"], purpose: "press" }));
+  it("loads the Press set for the Press purpose, with its record", async () => {
+    const record = { newestOnTopicPaper: { pmid: "1", title: "A paper", year: 2025 } };
+    mockPress.mockResolvedValue(new Map([["aaa1001", record]]));
+    const onTopic = { sets: [["D000001"]], byCwid: { aaa1001: [0] } };
+    const res = await POST(req(dev, { cwids: ["aaa1001"], purpose: "press", onTopic }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { facts: Record<string, MatchaPersonFacts> };
     expect(body.facts.aaa1001.timesQuoted).toBe(2);
+    expect(body.facts.aaa1001.pressRecord).toEqual(record);
     expect(read.newsMention.groupBy).toHaveBeenCalledOnce();
+    expect(mockPress).toHaveBeenCalledExactlyOnceWith(
+      ["aaa1001"],
+      new Map([["aaa1001", ["D000001"]]]),
+      false,
+    );
   });
 });

@@ -129,7 +129,7 @@ describe("matcha purposes", () => {
     ]);
     expect(p.whyLabel).toBe("What they can speak to");
     expect(p.personFacts).toBe("press");
-    expect(p.factFilters).toEqual(["onTopicRecent", "quoted"]);
+    expect(p.factFilters).toEqual(["onTopicRecent", "quoted", "patients"]);
     expect(p.defaultFactFilters).toEqual(["onTopicRecent"]);
     expect(p.autoDraft).toBe(true);
   });
