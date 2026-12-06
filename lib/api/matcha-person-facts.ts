@@ -20,6 +20,8 @@
  * (`lib/api/matcha-translational-record.ts`). Donor (`set: "donor"`, only when named) adds the
  * reach record from the same file: open trials led, papers cited in guidelines, newest clip.
  * General (`set: "general"`) adds the stage mix of the person's papers, from the same file.
+ * Press also adds its record from that file: the newest on-topic paper, papers cited in
+ * guidelines and (for the open person) the clips it counts.
  *
  * Server-only.
  */
@@ -37,6 +39,7 @@ import { formatPublishedName } from "@/lib/postnominal";
 import {
   loadDonorReach,
   loadStageMix,
+  loadPressRecords,
   loadTranslationalRecords,
 } from "@/lib/api/matcha-translational-record";
 import { referAsName } from "@/lib/edit/matcha-person-facts";
@@ -74,10 +77,10 @@ export async function loadMatchaPersonFacts(
   cwids: readonly string[],
   opts: {
     set?: MatchaFactSet | null;
-    /** Industry and Donor: each person's own on-topic MeSH descriptor UIs; absent or empty =
+    /** Industry, Donor and Press: each person's own on-topic MeSH descriptor UIs; absent or empty =
      *  unknown. */
     descriptorUisByCwid?: ReadonlyMap<string, readonly string[]>;
-    /** Industry and Donor: also list the papers each cited-papers count counts. */
+    /** Industry, Donor and Press: also list the papers (Press: and the clips) each cited-papers count counts. */
     listPapers?: boolean;
   } = {},
 ): Promise<Map<string, MatchaPersonFacts>> {
@@ -104,6 +107,7 @@ export async function loadMatchaPersonFacts(
     translational,
     reach,
     stageMix,
+    pressRecord,
   ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -189,6 +193,9 @@ export async function loadMatchaPersonFacts(
         ? loadDonorReach(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
       general ? loadStageMix(ids) : Promise.resolve(null),
+      press
+        ? loadPressRecords(ids, opts.descriptorUisByCwid, opts.listPapers)
+        : Promise.resolve(null),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -309,6 +316,7 @@ export async function loadMatchaPersonFacts(
         ? {
             publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),
             timesQuoted: quotedBy.get(s.cwid) ?? 0,
+            pressRecord: pressRecord?.get(s.cwid),
             disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []),
             ...(conflictsOn
               ? { inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy) }

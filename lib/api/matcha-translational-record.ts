@@ -29,7 +29,10 @@ import {
   type MatchaCitedBy,
   type MatchaCitedKind,
   type MatchaCitedPapers,
+  type MatchaCitedPaper,
   type MatchaDonorReach,
+  type MatchaPressClip,
+  type MatchaPressRecord,
   type MatchaStageMix,
   type MatchaTranslationalRecord,
 } from "@/lib/edit/matcha-person-facts";
@@ -250,14 +253,11 @@ function pushTo<T>(map: Map<string, T[]>, cwid: string, item: T): void {
   else map.set(cwid, [item]);
 }
 
-/** Cited papers for people whose on-topic sets differ: one query per distinct set. A cwid whose
- *  query failed is absent from `known` (unknown, not zero). */
-async function loadCitedPapersPerPerson(
+/** People who share one on-topic descriptor set, one group per distinct set. */
+function groupByUis(
   ids: readonly string[],
   uisByCwid: ReadonlyMap<string, readonly string[]>,
-  listPapers: boolean,
-  kinds: readonly MatchaCitedKind[],
-): Promise<{ papers: CitedPapersByCwid; known: Set<string> }> {
+): { uis: readonly string[]; cwids: string[] }[] {
   const groups = new Map<string, { uis: readonly string[]; cwids: string[] }>();
   for (const cwid of ids) {
     const uis = [...new Set(uisByCwid.get(cwid) ?? [])].sort();
@@ -266,10 +266,21 @@ async function loadCitedPapersPerPerson(
     g.cwids.push(cwid);
     groups.set(key, g);
   }
+  return [...groups.values()];
+}
+
+/** Cited papers for people whose on-topic sets differ: one query per distinct set. A cwid whose
+ *  query failed is absent from `known` (unknown, not zero). */
+async function loadCitedPapersPerPerson(
+  ids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]>,
+  listPapers: boolean,
+  kinds: readonly MatchaCitedKind[],
+): Promise<{ papers: CitedPapersByCwid; known: Set<string> }> {
   const papers: CitedPapersByCwid = new Map();
   const known = new Set<string>();
   await Promise.all(
-    [...groups.values()].map(async (g) => {
+    groupByUis(ids, uisByCwid).map(async (g) => {
       const got = await loadCitedPapers(g.cwids, g.uis, listPapers, undefined, kinds);
       if (!got) return;
       for (const c of g.cwids) {
@@ -546,4 +557,148 @@ export async function loadStageMix(
     );
     return null;
   }
+}
+
+/** Press reads guidelines only. */
+export const PRESS_CITED_KINDS: readonly MatchaCitedKind[] = ["guidelines"];
+
+/** The one query for the newest on-topic paper of each of `cwids` (all sharing `uis`, which is
+ *  never empty): their papers tagged under any of `uis`, bucketed by person, newest first. */
+export function newestOnTopicQuery(
+  cwids: readonly string[],
+  uis: readonly string[],
+): { index: string; body: object } {
+  return {
+    index: PUBLICATIONS_INDEX,
+    body: {
+      size: 0,
+      query: {
+        bool: {
+          filter: [
+            { terms: { wcmAuthorCwids: [...cwids] } },
+            { terms: { meshDescriptorUi: [...uis] } },
+          ],
+        },
+      },
+      aggs: {
+        byCwid: {
+          terms: { field: "wcmAuthorCwids", size: cwids.length, include: [...cwids] },
+          aggs: {
+            newest: {
+              top_hits: {
+                size: 1,
+                sort: [{ year: { order: "desc" } }],
+                _source: ["pmid", "title", "year"],
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+/** The newest on-topic paper per cwid, over people grouped by their own descriptors. People with
+ *  none, and any group whose query failed, are absent (unknown). Fail-soft, like the counts. */
+export async function loadNewestOnTopicPapers(
+  ids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]>,
+  search: SearchFn = (req, opts) => searchClient().search(req, opts),
+): Promise<Map<string, MatchaCitedPaper>> {
+  const out = new Map<string, MatchaCitedPaper>();
+  await Promise.all(
+    groupByUis(ids, uisByCwid)
+      .filter((g) => g.uis.length > 0)
+      .map(async (g) => {
+        try {
+          const resp = (await search(newestOnTopicQuery(g.cwids, g.uis), TRANSPORT_OPTS)) as {
+            body?: {
+              aggregations?: {
+                byCwid?: {
+                  buckets?: {
+                    key: string;
+                    newest?: SliceAgg["papers"];
+                  }[];
+                };
+              };
+            };
+          };
+          for (const b of resp.body?.aggregations?.byCwid?.buckets ?? []) {
+            const src = b.newest?.hits?.hits?.[0]?._source;
+            if (src?.pmid == null) continue;
+            out.set(b.key, {
+              pmid: String(src.pmid),
+              title: typeof src.title === "string" ? src.title : null,
+              year: typeof src.year === "number" ? src.year : null,
+            });
+          }
+        } catch (err) {
+          console.warn(
+            `[matcha] press record: newest on-topic paper unavailable: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }),
+  );
+  return out;
+}
+
+/** Press comment's record for each of `cwids`: the newest on-topic paper, papers cited in
+ *  guidelines (as for Donor), and, with `listPapers` (the one open person), the papers counted
+ *  and every published clip. A scholar who hid their news section has no clips listed. */
+export async function loadPressRecords(
+  cwids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]> = new Map(),
+  listPapers = false,
+): Promise<Map<string, MatchaPressRecord>> {
+  const ids = [...new Set(cwids)];
+  const client = db.read;
+  const [{ papers, known }, newest, clips, hidden] = await Promise.all([
+    loadCitedPapersPerPerson(ids, uisByCwid, listPapers, PRESS_CITED_KINDS),
+    loadNewestOnTopicPapers(ids, uisByCwid),
+    listPapers
+      ? client.newsMention.findMany({
+          where: { cwid: { in: ids }, ...CLIP_WHERE },
+          select: { cwid: true, title: true, url: true, outlet: true, publishedAt: true },
+          orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+        })
+      : Promise.resolve([]),
+    listPapers
+      ? client.fieldOverride.findMany({
+          where: {
+            entityType: "scholar",
+            entityId: { in: ids },
+            fieldName: "hideNews",
+            value: "true",
+          },
+          select: { entityId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const hidesNews = new Set(hidden.map((h) => h.entityId));
+  const clipsBy = new Map<string, MatchaPressClip[]>();
+  for (const c of clips) {
+    if (hidesNews.has(c.cwid) || !c.outlet) continue;
+    pushTo(clipsBy, c.cwid, {
+      title: c.title,
+      url: c.url,
+      outlet: c.outlet,
+      year: c.publishedAt ? c.publishedAt.getUTCFullYear() : null,
+    });
+  }
+  const out = new Map<string, MatchaPressRecord>();
+  for (const cwid of ids) {
+    const mine = papers.get(cwid);
+    const paper = newest.get(cwid);
+    out.set(cwid, {
+      ...(paper ? { newestOnTopicPaper: paper } : {}),
+      ...(known.has(cwid)
+        ? {
+            career: mine?.career ?? {},
+            ...((uisByCwid.get(cwid)?.length ?? 0) > 0 ? { onTopic: mine?.onTopic ?? {} } : {}),
+          }
+        : {}),
+      ...(listPapers ? { clips: clipsBy.get(cwid) ?? [] } : {}),
+    });
+  }
+  return out;
 }

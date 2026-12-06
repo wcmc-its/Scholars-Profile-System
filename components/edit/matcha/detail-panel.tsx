@@ -249,8 +249,8 @@ function DetailContent({
     purposeCfg.showFit ? TIER_LABEL[candidateFitTier(candidate, topScore)] : null,
     rankText,
     press ? onTopicYearText(candidate) : latestYear != null ? `latest ${latestYear}` : null,
-    press ? quotedText(personFacts) : null,
-    donor && personFacts?.seesPatients ? "sees patients" : null,
+    // Press: "Quoted N times" opens its clips in the section below.
+    (donor || press) && personFacts?.seesPatients ? "sees patients" : null,
   ].filter(Boolean);
   const leadership =
     donor && personFacts
@@ -289,6 +289,12 @@ function DetailContent({
   // General: one line on the kind of work, under the write-up.
   const stageMix =
     purposeCfg.personFacts === "general" ? stageMixText(personFacts?.stageMix) : null;
+  // Press: the hook and what makes them credible. Each part shows only when the person has it.
+  const pressRecord = press ? personFacts?.pressRecord : undefined;
+  const pressGuidelines =
+    pressRecord?.onTopic?.guidelines != null || pressRecord?.career?.guidelines != null;
+  const quoted = press ? quotedText(personFacts) : null;
+  const hasPress = pressRecord?.newestOnTopicPaper != null || pressGuidelines || quoted != null;
   const hasRecord =
     record != null &&
     (citedBlocks.length > 0 ||
@@ -409,6 +415,57 @@ function DetailContent({
                   {reach.recentClip.year != null ? ` · ${reach.recentClip.year}` : ""}
                 </span>
               </p>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {hasPress ? (
+        <section
+          data-slot="matcha-detail-press"
+          aria-label="On the record"
+          className="flex flex-col gap-2 text-[13px]"
+        >
+          {pressRecord?.newestOnTopicPaper ? (
+            <div>
+              <h3 className={CAP}>Newest paper on this topic</h3>
+              <div className="mt-1">
+                <PaperLine {...pressRecord.newestOnTopicPaper} />
+              </div>
+            </div>
+          ) : null}
+          {pressRecord && pressGuidelines ? (
+            <div>
+              <h3 className={CAP}>Papers {citedByText("guidelines")}</h3>
+              <CitedPapers papers={pressRecord.onTopic?.guidelines} by="guidelines" onTopic />
+              <CitedPapers
+                papers={pressRecord.career?.guidelines}
+                by="guidelines"
+                onTopic={false}
+              />
+            </div>
+          ) : null}
+          {quoted ? (
+            <div>
+              <h3 className={CAP}>Press clips</h3>
+              <details data-slot="matcha-detail-clips" className="text-muted-foreground mt-1">
+                <summary className="cursor-pointer text-xs">{quoted}</summary>
+                {pressRecord?.clips ? (
+                  <ul className="mt-2 flex flex-col gap-1">
+                    {pressRecord.clips.map((c, i) => (
+                      <li key={i}>
+                        <a href={c.url} target="_blank" rel="noreferrer" className={LINK}>
+                          {c.title}{/* pub-html-ok: press clip headline */}
+                        </a>
+                        {` · ${c.outlet}`}
+                        {c.year != null ? ` · ${c.year}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-xs">Loading the clips…</p>
+                )}
+              </details>
             </div>
           ) : null}
         </section>

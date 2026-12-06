@@ -232,6 +232,7 @@ import {
   MATCHA_FACT_FILTERS,
   type MatchaFactFilter,
   type MatchaPersonFacts,
+  newestPaperLine,
   translationalFlag,
 } from "@/lib/edit/matcha-person-facts";
 import { markPaste, markedConceptCount } from "@/lib/matcha-paste-highlight";
@@ -986,11 +987,17 @@ export function ConceptMarkGlyph({ mark }: { mark: ConceptMark }) {
 /** The copy list (`purposeCfg.copyList`): per person the name, the title line and the write-up,
  *  as plain text, a blank line between people. A missing line is left out. */
 export function copyListText(
-  people: readonly { name: string; titleLine?: string | null; summary?: string | null }[],
+  people: readonly {
+    name: string;
+    titleLine?: string | null;
+    /** Press: the newest paper on the topic (`newestPaperLine`). */
+    hook?: string | null;
+    summary?: string | null;
+  }[],
 ): string {
   return people
     .map((p) =>
-      [p.name, p.titleLine, p.summary]
+      [p.name, p.titleLine, p.hook, p.summary]
         .map((l) => l?.trim())
         .filter(Boolean)
         .join("\n"),
@@ -1431,8 +1438,8 @@ export function MatchaPanel({
       ? purposeCfg.personFacts
       : null;
   const factsKey = `${runId}:${factSet}`;
-  // Industry and Donor: each person's on-topic descriptors, for the cited papers' on-topic
-  // counts: only the concepts THAT person matched on, never the run's union (MeSH Biomarkers
+  // Industry, Donor and Press: each person's on-topic descriptors, for the cited papers' on-topic
+  // counts (and Press's newest on-topic paper): only the concepts THAT person matched on, never the run's union (MeSH Biomarkers
   // alone carries every CD antigen, which made colitis papers "on topic" for liver fibrosis).
   // None (keyword-only concepts, an older stored run) = unknown.
   const factOnTopic = useMemo(() => {
@@ -1463,7 +1470,9 @@ export function MatchaPanel({
           body: JSON.stringify({
             cwids: candidates.map((c) => c.cwid),
             purpose,
-            ...(factSet === "industry" || factSet === "donor" ? { onTopic: factOnTopic } : {}),
+            ...(factSet === "industry" || factSet === "donor" || factSet === "press"
+              ? { onTopic: factOnTopic }
+              : {}),
           }),
         });
         if (!r.ok) return;
@@ -3135,9 +3144,14 @@ export function MatchaPanel({
     const text = copyListText(
       rows.map(({ c }) => {
         const b = briefMap.get(c.cwid);
-        // Press: the name with degrees, as published, when the facts carry it.
-        const name = personFacts?.get(c.cwid)?.publishedName ?? c.name;
-        return { name, titleLine: candidateTitleLine(c), summary: b ? briefWhy(b) : null };
+        // Press: the name with degrees, as published, and the newest paper on the topic.
+        const f = personFacts?.get(c.cwid);
+        return {
+          name: f?.publishedName ?? c.name,
+          titleLine: candidateTitleLine(c),
+          hook: newestPaperLine(f),
+          summary: b ? briefWhy(b) : null,
+        };
       }),
     );
     try {
@@ -3781,14 +3795,16 @@ export function MatchaPanel({
       ? candidates.find((c) => c.cwid === detailCwid)
       : undefined;
   const detailCandidate = detailRow?.c ?? detailHeld;
-  // Industry and Donor: the open person's facts again, this time with the papers each cited-papers count
-  // counts. The run's facts carry counts and years only (the lists are too large for a whole
+  // Industry, Donor and Press: the open person's facts again, this time with the papers each
+  // cited-papers count counts (Press: and the clips). The run's facts carry counts and years only (the lists are too large for a whole
   // pool); these replace them in the detail panel once they arrive.
   const [detailFacts, setDetailFacts] = useState<{ key: string; facts: MatchaPersonFacts } | null>(
     null,
   );
   const detailFactsCwid =
-    factSet === "industry" || factSet === "donor" ? (detailCandidate?.cwid ?? null) : null;
+    factSet === "industry" || factSet === "donor" || factSet === "press"
+      ? (detailCandidate?.cwid ?? null)
+      : null;
   const detailFactsKey = `${factsKey}:${detailFactsCwid}`;
   useEffect(() => {
     if (!detailFactsCwid) return;
