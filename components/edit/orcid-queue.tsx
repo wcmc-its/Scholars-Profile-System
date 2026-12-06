@@ -330,7 +330,9 @@ export function OrcidQueue({
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e)) return;
       if (e.key === "z") {
-        if (undoRef.current) void undoRef.current();
+        // Not while the look-up covers the tab: Z there would undo a decision
+        // the reviewer can no longer see.
+        if (undoRef.current && !lookingRef.current) void undoRef.current();
         return;
       }
       if (modeRef.current !== "one" || lookingRef.current) return;

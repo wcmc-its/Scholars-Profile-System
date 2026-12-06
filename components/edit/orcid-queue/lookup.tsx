@@ -13,8 +13,8 @@
  *
  * With `search` (flag `ORCID_LOOKUP_SEARCH`) every In Scholars row also has
  * "Search ORCID", which opens that person's card beside the list
- * (`lookup-person.tsx`): still read-only. A person with nothing stored has that
- * as their one action.
+ * (`lookup-person.tsx`), whose one decision is "Not this person". A person
+ * with nothing stored has that as their one action.
  */
 import { useEffect, useState } from "react";
 
