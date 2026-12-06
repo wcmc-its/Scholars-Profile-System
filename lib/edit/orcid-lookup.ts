@@ -249,15 +249,18 @@ export function canQueue(r: Pick<OrcidSearchRow, "here" | "status" | "look">): b
  * is the compare card's), the record was read and has a first look (so it is
  * not ruled out for the person), nothing but an open candidate is stored for
  * the pair, and the name on ORCID does not differ (a stored candidate is rated
- * even when it does; the server refuses that one as `name_differs`). The
- * server checks all of it again. Pure.
+ * even when it does; the server refuses that one as `name_differs`), and the
+ * iD is not on file for someone else (one iD, one person: the server refuses
+ * that as `held_by_other` or `on_linked_record`). The server checks all of it
+ * again. Pure.
  */
 export function canConfirm(
-  r: Pick<OrcidSearchRow, "here" | "status" | "look" | "facts">,
+  r: Pick<OrcidSearchRow, "here" | "status" | "look" | "facts" | "others">,
   personOnFile: boolean,
 ): boolean {
   if (personOnFile || r.status !== "read" || r.look === null) return false;
   if (r.here !== null && r.here !== "candidate") return false;
+  if (r.others.some((o) => o.how === "on_file")) return false;
   const n = r.facts?.names;
   const named = !!n && (!!n.credit || !!n.given || !!n.family || n.other.length > 0);
   return !(named && !n.givenAgrees && n.surnameRule === null);

@@ -22,7 +22,8 @@
  * (`canConfirm`: only for a person with no iD on file) is `POST …/decide
  * { cwid, orcid, decision: "queue_confirm", alongside? }`: the send, when the
  * pair is not yet a candidate, and the To review confirm, in one transaction.
- * A first look that is not Strong asks once more on the row before it writes.
+ * A first look that is not Strong asks once more on the row before it writes:
+ * focus goes to the question, Escape cancels it, and focus returns to the row.
  * Its Undo is `POST …/undo { items: [{ cwid, confirmed: orcid, queued? }] }`,
  * with `queued` only when the confirm itself added the pair. The row has
  * its own Undo: the page's toast and Z belong to the To review tab's state.
@@ -141,7 +142,14 @@ function Evidence({ r, rival }: { r: OrcidSearchRow; rival: boolean }) {
         </span>
       </span>
     ) : (
-      <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border")}>
+      // Wider than the column on one line: this chip alone may wrap.
+      <span
+        className={cn(
+          CHIP,
+          "border-apollo-border bg-apollo-rail inline-block rounded-lg border whitespace-normal",
+        )}
+        data-testid="orcid-person-ruled-out"
+      >
         {HERE_LABEL.ruled_out}
       </span>
     );
@@ -348,11 +356,35 @@ function Records({
   reading: string | null;
   decide: Decide;
 }) {
+  const askId = useId();
+  const table = useRef<HTMLTableElement>(null);
+  /** The row whose question was last open in this table. */
+  const asked = useRef<string | null>(null);
+  // Focus follows the question: to it when it opens (the Confirm that opened it
+  // is off meanwhile), and, when it closes, back to the row's Confirm, or to
+  // the Undo of a confirm that went through.
+  useEffect(() => {
+    const find = (sel: string) => table.current?.querySelector<HTMLElement>(sel);
+    if (decide.asking) {
+      const ask = find("[data-confirm-ask]");
+      if (!ask) return;
+      asked.current = decide.asking;
+      if (!ask.contains(document.activeElement)) ask.focus();
+    } else if (asked.current && !decide.busy) {
+      const row = `[data-row="${asked.current}"]`;
+      asked.current = null;
+      // Only when the question took the focus away with it, not from elsewhere.
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      (find(`${row} [data-confirm]`) ?? find(`${row} [data-confirm-undo]`))?.focus();
+    }
+  }, [decide.asking, decide.busy]);
   const th = cn(EYEBROW, "px-2 py-2 text-left font-semibold first:pl-3 last:pr-3");
   const td = "px-2 py-2.5 align-top first:pl-3 last:pr-3";
   return (
     <div className="overflow-x-auto">
       <table
+        ref={table}
         className="w-full min-w-[50rem] table-fixed border-collapse text-[13px]"
         aria-label={label}
       >
@@ -397,7 +429,7 @@ function Records({
               : null;
             const asking = decide.asking === r.orcid && label !== null;
             return (
-              <tbody key={r.orcid} data-testid={`orcid-person-row-${r.orcid}`}>
+              <tbody key={r.orcid} data-row={r.orcid} data-testid={`orcid-person-row-${r.orcid}`}>
                 <tr className="border-apollo-border border-t">
                   <td className={td}>
                     <span className="whitespace-nowrap">
@@ -494,6 +526,7 @@ function Records({
                         onClick={() => decide.onConfirm(r.orcid, label !== "Strong")}
                         aria-label={`Confirm for ${decide.who}: ORCID iD ${r.orcid}`}
                         className="text-[13px] font-normal"
+                        data-confirm
                         data-testid="orcid-person-confirm"
                       >
                         Confirm
@@ -534,8 +567,22 @@ function Records({
                   <tr>
                     <td colSpan={6} className="px-3 pt-0 pb-2.5 text-right text-[12.5px]">
                       {asking ? (
-                        <span role="group" aria-label={`Confirm ORCID iD ${r.orcid}`} data-testid="orcid-person-confirm-ask">
-                          Confirm this iD for {decide.who}? The first look rates it {label}.{" "}
+                        <span
+                          role="group"
+                          aria-labelledby={askId}
+                          tabIndex={-1}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Escape" || decide.busy) return;
+                            e.stopPropagation();
+                            decide.onCancelConfirm();
+                          }}
+                          className="rounded-sm outline-offset-4"
+                          data-confirm-ask
+                          data-testid="orcid-person-confirm-ask"
+                        >
+                          <span id={askId}>
+                            Confirm this iD for {decide.who}? The first look rates it {label}.
+                          </span>{" "}
                           <Button
                             type="button"
                             size="sm"
@@ -575,6 +622,7 @@ function Records({
                                 disabled={decide.busy}
                                 onClick={() => decide.onUndoConfirm(r.orcid)}
                                 aria-label={`Undo Confirm for ORCID iD ${r.orcid}`}
+                                data-confirm-undo
                                 data-testid="orcid-person-confirm-undo"
                               >
                                 Undo
@@ -777,9 +825,10 @@ export function OrcidLookupPersonCard({
     if (inFlight.current) return;
     inFlight.current = true;
     setWriting(true);
-    setAsking(null);
     setRowErrors((m) => without(m, orcid));
     const failed = await run();
+    // A question stays up, its buttons off, until its write has answered.
+    setAsking(null);
     if (failed) setRowErrors((m) => ({ ...m, [orcid]: failed }));
     else onChanged?.(p.cwid);
     inFlight.current = false;
@@ -1083,7 +1132,8 @@ export function OrcidLookupPersonCard({
           <span className="text-[13px]" data-testid="orcid-person-status">
             {confirmedHere ? "iD on file · confirmed just now" : p.status}
           </span>
-          {p.dest && p.dest !== "none" ? (
+          {/* Just confirmed here: the action follows the list once it is re-read. */}
+          {p.dest && p.dest !== "none" && (!confirmedHere || p.dest === "onfile") ? (
             <button
               type="button"
               className={BUTTON}

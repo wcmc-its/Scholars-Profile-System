@@ -13,8 +13,8 @@
  *
  * With `search` (flag `ORCID_LOOKUP_SEARCH`) every In Scholars row also has
  * "Search ORCID", which opens that person's card beside the list
- * (`lookup-person.tsx`), whose one decision is "Not this person". A person
- * with nothing stored has that as their one action.
+ * (`lookup-person.tsx`). A person with nothing stored has that as their one
+ * action. A decision made on the card, or its Undo, re-reads the list.
  */
 import { useEffect, useState } from "react";
 
@@ -266,6 +266,9 @@ export function OrcidLookupPanel({
   const [state, setState] = useState<{ q: string; r: OrcidLookupResult | "error" } | null>(null);
   /** The person whose card is open, for this look-up's text only. */
   const [picked, setPicked] = useState<{ q: string; cwid: string } | null>(null);
+  /** Counts the card's writes: each re-reads the list, so a person's status and
+   *  action follow what was decided on their card. The list stays up meanwhile. */
+  const [changes, setChanges] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/edit/orcid-queue/lookup?q=${encodeURIComponent(q)}`)
@@ -277,7 +280,7 @@ export function OrcidLookupPanel({
     return () => {
       live = false;
     };
-  }, [q]);
+  }, [q, changes]);
   const r = state?.q === q ? state.r : null;
   const person =
     search && r && r !== "error" && r.kind === "people" && picked?.q === q
@@ -358,7 +361,17 @@ export function OrcidLookupPanel({
         </>
       )}
     </div>
-    {person ? <OrcidLookupPersonCard key={person.cwid} p={person} onOpen={onOpen} onChanged={onChanged} /> : null}
+    {person ? (
+      <OrcidLookupPersonCard
+        key={person.cwid}
+        p={person}
+        onOpen={onOpen}
+        onChanged={(cwid) => {
+          setChanges((n) => n + 1);
+          onChanged?.(cwid);
+        }}
+      />
+    ) : null}
     </div>
   );
 }
