@@ -9,9 +9,14 @@
  * ranking. They are shown as facts, not as a score: a filter on one only hides people.
  */
 import type { CoiGroup } from "@/lib/coi-groups";
+import {
+  TRANSLATIONAL_STAGES,
+  TRANSLATIONAL_STAGE_LABELS,
+  type TranslationalStage,
+} from "@/lib/translational-stage";
 
 /** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
-export type MatchaFactSet = "donor" | "press" | "industry";
+export type MatchaFactSet = "donor" | "press" | "industry" | "general";
 
 /** One published honor, as the profile shows it. The curator's tier is never part of it. */
 export type MatchaHonorFact = { name: string; organization: string; year: number | null };
@@ -42,6 +47,9 @@ export type MatchaPersonFacts = {
   /** Donor only, and only when the Donor set is asked for by name (absent otherwise): trials they
    *  lead that are open, papers cited in guidelines, their newest press clip. */
   reach?: MatchaDonorReach;
+  /** General only (absent otherwise): the translational stages of the person's papers. Absent:
+   *  unknown (the index could not be read). */
+  stageMix?: MatchaStageMix;
   /** How a written summary names the person: "Dr. Silva" when their degrees include a doctorate,
    *  else the full name (`referAsName`). */
   referAs?: string;
@@ -209,6 +217,39 @@ export function translationalFlag(f: MatchaPersonFacts | null | undefined): stri
   return r.onTopic
     ? citedPapersText(r.onTopic.patents, "patents", true, true)
     : citedPapersText(r.career?.patents, "patents", false, true);
+}
+
+/** The stage mix of a person's papers over their whole career: how many papers in all, how many
+ *  carry a stage (the model was not unsure; `displayStage`), and how many sit at each stage. */
+export type MatchaStageMix = {
+  papers: number;
+  staged: number;
+  byStage: Partial<Record<TranslationalStage, number>>;
+};
+
+/** Fewer papers with a stage than this say nothing about a person's work. */
+export const STAGE_MIX_MIN_PAPERS = 5;
+/** One stage at or over this share of the staged papers is "mostly" that stage. */
+const STAGE_MIX_MOSTLY = 0.6;
+
+/** "Mostly basic research (78%), from the 120 of 180 papers with a stage"; with no stage that
+ *  large, the two largest: "Clinical efficacy (45%) and basic research (30%), from …". Null under
+ *  `STAGE_MIX_MIN_PAPERS`. A description of the work, never a rank: no stage is better. */
+export function stageMixText(m: MatchaStageMix | undefined): string | null {
+  if (!m || m.staged < STAGE_MIX_MIN_PAPERS) return null;
+  const ranked = TRANSLATIONAL_STAGES.map((s) => [s, m.byStage[s] ?? 0] as const)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const part = ([s, n]: readonly [TranslationalStage, number]) =>
+    `${TRANSLATIONAL_STAGE_LABELS[s].toLowerCase()} (${Math.round((100 * n) / m.staged)}%)`;
+  const [top, next] = ranked;
+  if (!top) return null;
+  const head =
+    top[1] / m.staged >= STAGE_MIX_MOSTLY || !next
+      ? `Mostly ${part(top)}`
+      : `${part(top)} and ${part(next)}`;
+  const from = `from the ${m.staged} of ${m.papers} ${m.papers === 1 ? "paper" : "papers"} with a stage`;
+  return `${head.charAt(0).toUpperCase()}${head.slice(1)}, ${from}`;
 }
 
 /** One possible conflict inferred from a paper's disclosure statement: the paper and the
