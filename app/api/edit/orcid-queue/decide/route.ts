@@ -2,7 +2,7 @@
  * `POST /api/edit/orcid-queue/decide` — one librarian decision on the ORCID
  * queue (`/edit/orcid-queue`, docs/orcid-librarian-queue-spec.md).
  *
- * Body `{ cwid, orcid, decision: "confirm" | "dismiss" | "queue", replace?,
+ * Body `{ cwid, orcid, decision: "confirm" | "dismiss" | "queue" | "queue_confirm", replace?,
  * dismissOthers?, noneOfThese?, retireOthers?, shared?, alongside? }`.
  *  - confirm: the pair must be in `orcid_candidate_evidence`. Same write as
  *    `POST /api/edit/orcid` (`scholar.orcid`, `orcid_confirmed_at`, the pair's
@@ -43,6 +43,15 @@
  *    `no_orcid_record`; 500 `orcid_unavailable` when ORCID does not answer
  *    (never 503: CloudFront would replace the body). A repeat answers
  *    `already: true` and writes nothing. `scholar.orcid` is not touched.
+ *  - queue_confirm (the same flags, body and reads as `queue`): "Confirm" on
+ *    the person card. `confirmFromLookup` in one transaction: the `queue` write
+ *    when the pair is not yet an open candidate, then the `confirm` write
+ *    (`confirmPair`, never a Replace), so the rows and audit rows are those of
+ *    a send followed by a To review confirm. Every refusal of either applies
+ *    and nothing is written: also 409 `on_file_differs` (the person has another
+ *    iD on file: that is decided on the compare card), `held_by_other`,
+ *    `on_linked_record`. Answers `queued`: whether this call added the pair to
+ *    the queue, which its Undo then removes too.
  *
  * Gates, in order: `ORCID_LIBRARIAN_QUEUE` (404 when off), the shared preamble
  * (session, live superuser re-check, same-origin), View as (403: an
@@ -70,6 +79,7 @@ import {
   ORCID_DISMISS_OTHERS_MAX,
 } from "@/lib/edit/orcid-queue";
 import {
+  confirmFromLookup,
   confirmPair,
   decideSharedId,
   dismissOthers,
@@ -88,6 +98,18 @@ const PATH = "/api/edit/orcid-queue/decide";
 /** A scholar's candidate iDs are a handful; more is a malformed body. */
 const MAX_OTHERS = ORCID_DISMISS_OTHERS_MAX;
 
+/** The iD feeds the profile's JSON-LD sameAs: reflect a change to scholar.orcid. */
+async function reflect(cwids: string[]): Promise<void> {
+  for (const c of cwids) {
+    try {
+      const s = await db.read.scholar.findUnique({ where: { cwid: c }, select: { slug: true } });
+      if (s) await reflectOverviewEdit(s.slug);
+    } catch (err) {
+      logEditFailure(`${PATH}#reflect`, err);
+    }
+  }
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isOrcidLibrarianQueueEnabled()) return new NextResponse(null, { status: 404 });
 
@@ -96,9 +118,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
   const { cwid, decision, replace } = body;
-  // "Send to the queue" exists only where the look-up's person card does.
+  // The card's two writes exist only where the look-up's person card does.
+  const fromCard = decision === "queue" || decision === "queue_confirm";
   if (
-    decision === "queue" &&
+    fromCard &&
     !(isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled())
   )
     return new NextResponse(null, { status: 404 });
@@ -119,7 +142,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!validCwid) return editError(400, "invalid_cwid", "cwid");
   const orcid = typeof body.orcid === "string" ? normalizeOrcid(body.orcid) : null;
   if (!orcid) return editError(400, "invalid_orcid", "orcid");
-  if (decision === "queue") {
+  if (fromCard) {
     if (
       replace !== undefined ||
       body.dismissOthers !== undefined ||
@@ -146,21 +169,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (read.status !== "read")
       return editError(409, read.status === "name_differs" ? "name_differs" : "no_orcid_record");
     const { look } = read;
+    const cardMeta = {
+      actor: realCwid,
+      impersonatedCwid,
+      requestId,
+      ts: new Date(),
+      ...("via" in access && access.via ? { via: access.via } : {}),
+    };
     try {
-      const done = await db.write.$transaction((tx) =>
-        queueFromLookup(
-          tx,
-          { cwid, orcid },
-          look,
-          {
-            actor: realCwid,
-            impersonatedCwid,
-            requestId,
-            ts: new Date(),
-            ...("via" in access && access.via ? { via: access.via } : {}),
-          },
-        ),
+      const done = await db.write.$transaction(
+        (tx): Promise<{ already: boolean; band: string } | { queued: boolean }> =>
+          decision === "queue"
+            ? queueFromLookup(tx, { cwid, orcid }, look, cardMeta)
+            : confirmFromLookup(tx, { cwid, orcid }, look, cardMeta),
       );
+      if (decision === "queue_confirm") await reflect([cwid]);
       return editOk({ decision, ...done });
     } catch (err) {
       if (err instanceof OrcidQueueRefused) return editError(err.status, err.code);
@@ -240,19 +263,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(500, "write_failed");
   }
 
-  // The iD feeds the profile's JSON-LD sameAs: reflect a change to scholar.orcid.
-  const reflect = [
+  await reflect([
     ...(decision === "confirm" || undid ? [cwid] : []),
     ...(shared?.belongs ? [shared.cwid] : []),
-  ];
-  for (const c of reflect) {
-    try {
-      const s = await db.read.scholar.findUnique({ where: { cwid: c }, select: { slug: true } });
-      if (s) await reflectOverviewEdit(s.slug);
-    } catch (err) {
-      logEditFailure(`${PATH}#reflect`, err);
-    }
-  }
+  ]);
 
   return editOk({
     decision,

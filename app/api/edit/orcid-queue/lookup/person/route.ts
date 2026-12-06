@@ -3,10 +3,11 @@
  * (`ORCID_LOOKUP_SEARCH`): ORCID searched by the scholar's name, and a first
  * look at the best records. With `&orcid=` (bare, dashed or an orcid.org
  * link): that one iD checked against the scholar. Read-only: nothing is
- * written here. Both answers carry `canDecide`: whether this viewer may mark an
- * iD "Not this person" for the scholar or send it to the queue, which the card
+ * written here. Both answers carry `canDecide`: whether this viewer may confirm
+ * an iD for the scholar, mark it "Not this person" or send it to the queue, which the card
  * sends to the queue's own `decide` route. It is that route's rule: no View-as session, and
- * `queueWriteAccess` over the same scope.
+ * `queueWriteAccess` over the same scope. Both also carry `onFile`: the scholar
+ * has an iD on file, so the card offers no Confirm.
  *
  * Gates, in order, as `../route.ts`: `ORCID_LIBRARIAN_QUEUE`, `ORCID_IDS_TABS`,
  * `ORCID_LOOKUP` and `ORCID_LOOKUP_SEARCH` (404 when any is off), a session
