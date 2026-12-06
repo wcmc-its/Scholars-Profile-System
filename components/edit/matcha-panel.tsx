@@ -2400,13 +2400,17 @@ export function MatchaPanel({
     }
     return [...counts].sort((a, b) => b[1] - a[1]);
   }, [ranked]);
-  // Sponsor-path default: full-time faculty only, the people who can take on an industry
-  // collaboration. Applied only when the run actually has some (else it would hide every row),
-  // and never on Grant Matcha, whose opportunities can target postdocs and trainees.
-  const hasFullTimeFaculty = roleFacet.some(([l]) => l === DEFAULT_PERSON_TYPE);
+  // Sponsor-path default: the purpose's person types (full-time faculty for every purpose today).
+  // Only the ones the run actually has (else it would hide every row), and never on Grant Matcha,
+  // whose opportunities can target postdocs and trainees.
+  const defaultRoleKey = purposeCfg.defaultPersonTypes
+    .map(roleCategoryLabel)
+    .filter((l) => roleFacet.some(([x]) => x === l))
+    .join("\n");
   const roleSelEffective = useMemo<ReadonlySet<string>>(
-    () => roleSel ?? (!grantPath && hasFullTimeFaculty ? new Set([DEFAULT_PERSON_TYPE]) : new Set()),
-    [roleSel, grantPath, hasFullTimeFaculty],
+    () =>
+      roleSel ?? (!grantPath && defaultRoleKey ? new Set(defaultRoleKey.split("\n")) : new Set()),
+    [roleSel, grantPath, defaultRoleKey],
   );
 
   // Revised list: the other groups count the people in scope, so no count can exceed the list.

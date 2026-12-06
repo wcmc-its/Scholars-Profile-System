@@ -47,6 +47,7 @@ import {
   honorText,
   onTopicYearText,
   quotedText,
+  stageMixText,
   type MatchaCitedKind,
   type MatchaCitedPapers,
   type MatchaLedTrial,
@@ -285,6 +286,9 @@ function DetailContent({
     reach?.onTopic?.guidelines != null || reach?.career?.guidelines != null;
   const hasReach =
     reach != null && (reach.openTrials.length > 0 || hasGuidelines || reach.recentClip != null);
+  // General: one line on the kind of work, under the write-up.
+  const stageMix =
+    purposeCfg.personFacts === "general" ? stageMixText(personFacts?.stageMix) : null;
   const hasRecord =
     record != null &&
     (citedBlocks.length > 0 ||
@@ -538,6 +542,12 @@ function DetailContent({
         ) : (
           <BriefPanel name={name} brief={brief} onDirtyChange={setBriefDirty} />
         )
+      ) : null}
+
+      {stageMix ? (
+        <p data-slot="matcha-detail-stage-mix" className="text-muted-foreground text-xs">
+          {stageMix}
+        </p>
       ) : null}
 
       <section
