@@ -15,6 +15,7 @@ import {
   type TranslationalStage,
 } from "@/lib/translational-stage";
 import { pubmedUrl } from "@/lib/edit/coi-office-params";
+import { htmlToPlainText } from "@/lib/utils";
 
 /** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
 export type MatchaFactSet = "donor" | "press" | "industry" | "general";
@@ -198,11 +199,8 @@ export function pressGuidelineFlag(f: MatchaPersonFacts | null | undefined): str
 export function newestPaperLine(f: MatchaPersonFacts | null | undefined): string | null {
   const p = f?.pressRecord?.newestOnTopicPaper;
   if (!p) return null;
-  // Plain text for the clipboard: tags dropped, then any stray angle bracket.
-  const title = (p.title ?? "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/[<>]/g, "")
-    .trim();
+  // Plain text for the clipboard (index titles may carry inline markup).
+  const title = htmlToPlainText(p.title ?? "", Number.POSITIVE_INFINITY).trim();
   return [
     "Newest paper on this:",
     title || null,
