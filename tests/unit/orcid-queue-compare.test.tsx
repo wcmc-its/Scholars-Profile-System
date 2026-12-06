@@ -497,6 +497,27 @@ describe("ORCID_COMPARE_VIEW: the one-candidate compare card", () => {
     expect(card.querySelector("h2")!.className).toContain("font-serif");
   });
 
+  it("a pair sent from the look-up says its evidence is a first look, beside the label, and names its source", async () => {
+    mount([
+      CARD({}, [{ ...ROW, sources: ["librarian_lookup"], detail: { ...DETAIL, firstLook: true } }]),
+    ]);
+    const table = await compare();
+    const note = table.getByTestId("orcid-queue-first-look");
+    expect(note.textContent).toBe("First look from look-up. The weekly run will rate it.");
+    // Beside the evidence label, in the candidate's column head.
+    expect(note.parentElement!.textContent).toContain("Strong");
+    fireEvent.click(screen.getByTestId("orcid-compare-origin"));
+    expect(screen.getByTestId("orcid-compare-origin-body").textContent).toContain(
+      "Found by Added by a librarian from look-up",
+    );
+  });
+
+  it("a pair the weekly run scored has no first-look line", async () => {
+    mount([CARD()]);
+    await compare();
+    expect(screen.queryByTestId("orcid-queue-first-look")).toBeNull();
+  });
+
   it("the header, the decision bar under the name, and the What we know column", async () => {
     mount([CARD()]);
     const table = await compare();

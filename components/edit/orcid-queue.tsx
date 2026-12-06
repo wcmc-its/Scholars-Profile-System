@@ -223,16 +223,33 @@ export function OrcidQueue({
     setLookup(text);
     lookupBox.current?.focus();
   }, []);
+  /** People the look-up's person card wrote about (Send to the queue, Not this
+   *  person, or an Undo of either): this page's list and cards are behind. */
+  const lookupChanged = useRef(new Set<string>());
+  const onLookupChanged = useCallback((cwid: string) => {
+    lookupChanged.current.add(cwid);
+  }, []);
+  /** Leaving the look-up: forget those people's cards (each is fetched once and
+   *  kept). True when there were any; the caller then re-reads the list. */
+  const flushLookupChanges = useCallback(() => {
+    const stale = lookupChanged.current;
+    if (stale.size === 0) return false;
+    lookupChanged.current = new Set();
+    setCards((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !stale.has(k))));
+    return true;
+  }, []);
   const closeLookup = useCallback(() => {
     setLookup(null);
     lookupBox.current?.focus();
-  }, []);
+    if (flushLookupChanges()) router.refresh();
+  }, [flushLookupChanges, router]);
   /** The server filter a look-up row dropped from the URL (see `openFromLookup`). */
   const [dropped, setDropped] = useState<OrcidQueueFilter | null>(null);
   /** The person a look-up row asked the On file or Not in Scholars tab to show. */
   const [confirmedFocus, setConfirmedFocus] = useState<{ cwid: string } | null>(null);
   const [nisFocus, setNisFocus] = useState<{ cwid: string } | null>(null);
   const openFromLookup = (dest: "review" | "onfile" | "nis", cwid: string) => {
+    const changed = flushLookupChanges();
     setLookup(null);
     (
       tabButtons.current[dest === "onfile" ? "confirmed" : dest] ?? lookupBox.current
@@ -241,15 +258,19 @@ export function OrcidQueue({
       setConfirmedFocus({ cwid });
       setConfirmedOpened(true);
       setMode("confirmed");
+      if (changed) router.refresh();
     } else if (dest === "nis") {
       setNisFocus({ cwid });
       setNisOpened(true);
       setMode("nis");
+      if (changed) router.refresh();
     } else {
       // The list is as old as the page and cut by the URL's filter: re-read it,
       // unfiltered, when the person is not in it.
-      if (!summaries.some((s) => s.cwid === cwid)) {
-        if (isEmptyOrcidQueueFilter(filter)) router.refresh();
+      // And re-read it, under the filter it has, when the look-up changed it.
+      const listed = summaries.some((s) => s.cwid === cwid);
+      if (!listed || changed) {
+        if (listed || isEmptyOrcidQueueFilter(filter)) router.refresh();
         else {
           // The filter bar mounts again now, before the unfiltered page
           // arrives, and keeps the filter it mounts with: give it the empty one.
@@ -607,6 +628,7 @@ export function OrcidQueue({
                     aria-selected={selected}
                     onClick={() => {
                       setLookup(null);
+                      if (flushLookupChanges()) router.refresh();
                       if (k !== "review") setMode(k);
                       else if (ownList(mode)) setMode(reviewMode.current);
                       if (k === "confirmed") setConfirmedOpened(true);
@@ -820,6 +842,7 @@ export function OrcidQueue({
           q={lookup}
           scoped={scoped}
           onOpen={openFromLookup}
+          onChanged={onLookupChanged}
           search={lookupOn && lookupSearch}
         />
       ) : null}

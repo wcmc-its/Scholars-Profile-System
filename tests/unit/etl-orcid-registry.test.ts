@@ -25,6 +25,8 @@ import {
   matchNames,
   mergeForScholars,
   normalizeOrcid,
+  ORCID_SOURCES,
+  ownedSources,
   sharedPapers,
   slotOrcid,
   type SourceRow,
@@ -380,5 +382,15 @@ describe("orcid_crossref", () => {
     });
     expect(mergeForScholars([r("orcid_name"), r("orcid_crossref")], new Set(["a1"])).keep.map((x) => x.source)).toEqual(["orcid_crossref"]);
     expect(mergeForScholars([r("orcid_crossref"), r("orcid_works")], new Set(["a1"])).keep.map((x) => x.source)).toEqual(["orcid_works"]);
+  });
+});
+
+describe("the registry mirror's delete pass", () => {
+  it("covers only the registry's own sources: a librarian's add from the look-up is never pruned", () => {
+    for (const ran of [true, false]) {
+      expect(ownedSources(ran)).not.toContain("librarian_lookup");
+      for (const s of ownedSources(ran)) expect(ORCID_SOURCES).toContain(s);
+    }
+    expect([...ORCID_SOURCES].every((s) => s.startsWith("orcid_"))).toBe(true);
   });
 });

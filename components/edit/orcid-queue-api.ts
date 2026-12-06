@@ -26,6 +26,13 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "One of this scholar's other iDs left the queue since the page loaded. Reload and try again.";
   if (code === "confirmed_by_person")
     return "The person confirmed this iD themselves, so it can't be changed here.";
+  if (code === "already_candidate") return "This iD is already in To review for this person.";
+  if (code === "orcid_unavailable")
+    return "ORCID did not answer just now, so nothing was added. Try again.";
+  if (code === "name_differs")
+    return "The name on this ORCID record differs from this person's, so the weekly run would not list it. Nothing was added.";
+  if (code === "no_orcid_record")
+    return "ORCID has no current record under this iD, so nothing was added.";
   if (code === "not_in_scope")
     return "This person is outside the units you administer, so you can't decide their iD.";
   if (code === "other_not_in_scope")

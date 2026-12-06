@@ -20,6 +20,7 @@ import {
   type Outcome,
   pairKey,
   plural,
+  FirstLookNote,
   TierChip,
   useCompareView,
 } from "@/components/edit/orcid-queue/shared";
@@ -257,6 +258,7 @@ export function ScholarDetail({
               <EvidenceMeter band={best.band} competitor={best.competitor} />
               <TierChip of={best} reason />
             </span>
+            <FirstLookNote of={best} />
             <span className="text-[#3a3532]">
               {ranked.length > 1 ? `Best of ${ranked.length} iDs: ` : "From its one iD: "}
               {foundBy(best)}; {fmt(best.shared)} of the {fmt(best.worksTotal)} works on the ORCID

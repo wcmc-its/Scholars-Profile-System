@@ -11,6 +11,7 @@ import {
   LINK,
   MONO,
   type Outcome,
+  FirstLookNote,
   TierChip,
   useCompareView,
 } from "@/components/edit/orcid-queue/shared";
@@ -196,6 +197,7 @@ export function CandidateRow({
         </span>
         <span>
           <TierChip of={r} />
+          <FirstLookNote of={r} className="mt-0.5" />
         </span>
         <span className="flex flex-col gap-0.5">
           <span className="flex items-center gap-1.5">

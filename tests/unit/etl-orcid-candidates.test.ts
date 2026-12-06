@@ -282,6 +282,11 @@ describe("authorship_byline: iDs printed on publications waiting for review", ()
       expect(sourcesToPrune(false)).toContain("authorship_byline");
     });
 
+    it("the delete pass never covers a librarian's add from the look-up", () => {
+      expect(sourcesToPrune(false)).not.toContain("librarian_lookup");
+      expect(sourcesToPrune(true)).not.toContain("librarian_lookup");
+    });
+
     it("source not ready: the delete pass leaves this source's rows and still covers the others", () => {
       const kept = sourcesToPrune(true);
       expect(kept).not.toContain("authorship_byline");

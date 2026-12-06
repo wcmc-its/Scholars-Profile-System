@@ -241,7 +241,15 @@ export const ORCID_CANDIDATE_SOURCES = [
   "cornell_affiliation_manager",
   "web_page_seed",
   "authorship_byline",
+  "librarian_lookup",
 ] as const;
+/** The source a librarian's "Send to the queue" writes from the look-up's person
+ *  card. No weekly mirror owns it, so none prunes it. Its row's `source_detail`
+ *  is the CWID of who added it and `synced_at` when: what its Undo checks. */
+export const ORCID_LOOKUP_SOURCE = "librarian_lookup";
+/** On a queue card whose evidence is the look-up's first look (`firstLook`). */
+export const ORCID_FIRST_LOOK_QUEUE_NOTE =
+  "First look from look-up. The weekly run will rate it.";
 export type OrcidCandidateSource = (typeof ORCID_CANDIDATE_SOURCES)[number];
 
 export const ORCID_SOURCE_LABEL: Record<OrcidCandidateSource, string> = {
@@ -258,6 +266,7 @@ export const ORCID_SOURCE_LABEL: Record<OrcidCandidateSource, string> = {
   cornell_affiliation_manager: "Cornell Affiliation Manager",
   web_page_seed: "Faculty web page publications",
   authorship_byline: "Publications waiting for review",
+  librarian_lookup: "Added by a librarian from look-up",
 };
 
 /** `scholar.campus`: WCM, or Cornell Ithaca (Ithaca ORCID plan). */
@@ -395,6 +404,10 @@ export type OrcidEvidenceDetail = {
    *  beside ours. Absent when no such entry carries either, and on rows an
    *  earlier run wrote. */
   titles?: OrcidTitleDetail;
+  /** The row is the look-up's first look, written by "Send to the queue" and not
+   *  yet scored: no Identity institutions, bylines, same-surname scholars or
+   *  ReCiter statuses. The weekly run's row replaces it and has no such key. */
+  firstLook?: true;
 };
 
 /** `title_dept`: one employment entry's title AND department equal ours.
@@ -1040,6 +1053,7 @@ export const ORCID_BULK_BLOCKER_LABEL = {
   reciter_unread: "Not yet checked against ReCiter",
   reciter_rejected: "ReCiter has a rejected paper from this ORCID record",
   other_scholar: "The iD is on file or suggested for another scholar",
+  first_look: "A first look from look-up, not yet rated by the weekly run",
 } as const;
 export type OrcidBulkBlocker = "band" | keyof typeof ORCID_BULK_BLOCKER_LABEL;
 

@@ -1,7 +1,8 @@
 /**
  * The look-up's person card (`ORCID_LOOKUP_SEARCH`): ORCID searched by a
  * scholar's name, a first look at each record, "Check a specific iD", and the
- * card's one decision, "Not this person".
+ * card's two decisions, "Not this person" and "Send to the queue" (the write
+ * behind the second is in `orcid-lookup-queue.test.tsx`).
  *
  *   - Route (real, over a fake Prisma client that applies `where`): the four
  *     flags, the session, who may open the queue, and a CWID outside the
@@ -75,8 +76,10 @@ import { GET as lookupRoute } from "@/app/api/edit/orcid-queue/lookup/route";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
 import { MIN_SHARED } from "@/etl/orcid-evidence/pure";
 import {
+  canQueue,
   firstLookRivals,
   ORCID_FIRST_LOOK_RIVAL_SHARED,
+  rivalsOf,
   type OrcidPersonCard,
   type OrcidPersonCheck,
   type OrcidSearchRow,
@@ -86,7 +89,11 @@ import {
   nameSearchQueries,
 } from "@/lib/edit/orcid-lookup-search.server";
 import { BoundedCache } from "@/lib/edit/orcid-public-api.server";
-import { EMPTY_ORCID_QUEUE_FILTER, ORCID_UNDO_WINDOW_MS } from "@/lib/edit/orcid-queue";
+import {
+  EMPTY_ORCID_QUEUE_FILTER,
+  ORCID_UNDO_WINDOW_MS,
+  type OrcidQueueSummary,
+} from "@/lib/edit/orcid-queue";
 
 const SUPER = { cwid: "lha0001", isSuperuser: true };
 const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
@@ -406,16 +413,19 @@ async function orcidFetch(url: string, init?: RequestInit): Promise<Response> {
 /** Every POST to the queue's write routes, in order. */
 let writes: Array<{ url: string; body: Row }> = [];
 type Answer = (body: Row) => Response | Promise<Response>;
-/** `decide` as the real route answers a plain dismiss: the dismissal is stored. */
+/** `decide` as the real route answers a plain dismiss: the dismissal is stored.
+ *  A "queue" decision answers as that route does and stores nothing here. */
 const DECIDE_OK: Answer = (body) => {
+  if (body.decision === "queue")
+    return Response.json({ ok: true, decision: "queue", already: false, band: "strong" });
   dismissals.push(dismissal(body.cwid as string, body.orcid as string));
   return Response.json({ ok: true, decision: "dismiss", undid: false });
 };
 /** `undo`: the actor's dismissals are deleted, one result per scholar. */
 const UNDO_OK: Answer = (body) => {
-  const items = body.items as Array<{ cwid: string; dismissed: string[] }>;
+  const items = body.items as Array<{ cwid: string; dismissed?: string[] }>;
   for (const i of items)
-    for (const o of i.dismissed) {
+    for (const o of i.dismissed ?? []) {
       const at = dismissals.findIndex((d) => d.cwid === i.cwid && d.orcid === o);
       if (at >= 0) dismissals.splice(at, 1);
     }
@@ -951,11 +961,15 @@ describe("the cache", () => {
 });
 
 describe("the page", () => {
-  function mount({ search = true, scoped = false } = {}) {
+  function mount({
+    search = true,
+    scoped = false,
+    summaries = [] as OrcidQueueSummary[],
+  } = {}) {
     render(
       <OrcidQueue
         data={{
-          summaries: [],
+          summaries,
           filter: EMPTY_ORCID_QUEUE_FILTER,
           ...(scoped ? { scoped: true as const } : {}),
         }}
@@ -1337,14 +1351,14 @@ describe("the page", () => {
     expect(screen.getAllByTestId(`orcid-person-row-${ID_THIN}`)).toHaveLength(1);
   });
 
-  it("the card's one decision is Not this person: no Confirm, Send to the queue, shortcut or download", async () => {
+  it("the card's decisions are Not this person and Send to the queue: no Confirm, shortcut or download", async () => {
     mount();
     await lookUp("okafor");
     const el = await openCard("ano4012");
     fireEvent.click(within(tableRow(ID_STRONG)).getByTestId("orcid-person-toggle"));
     const labels = within(el).getAllByRole("button").map((b) => b.textContent ?? "");
-    expect(labels.join("|")).not.toMatch(/confirm|send to the queue|undo|download|export/i);
-    expect(el.textContent).not.toMatch(/Confirm for|Send to the queue|Best match|download|export/i);
+    expect(labels.join("|")).not.toMatch(/confirm|undo|download|export/i);
+    expect(el.textContent).not.toMatch(/Confirm for|Best match|download|export/i);
     expect(el.querySelector("kbd")).toBeNull();
     expect(writes).toEqual([]);
   });
@@ -1420,6 +1434,284 @@ describe("the page", () => {
     expect(tableRow(ID_TWIN).textContent).not.toContain("Ruled out for this person");
     expect(reject(ID_TWIN)).toBeTruthy();
     expect(dismissals.some((d) => d.orcid === ID_TWIN)).toBe(false);
+  });
+
+  /* ── Send to the queue ── */
+
+  const send = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-queue");
+  const queuedLine = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-queued");
+
+  it("canQueue: a read, rated record with nothing stored for the pair, and nothing else", () => {
+    const look = { band: "strong" as const, contested: "moderate" as const, nameAgrees: true, shared: 3 };
+    expect(canQueue({ status: "read", look, here: null })).toBe(true);
+    // On file, already an open candidate, or ruled out (which is never rated).
+    expect(canQueue({ status: "read", look, here: "on_file" })).toBe(false);
+    expect(canQueue({ status: "read", look, here: "candidate" })).toBe(false);
+    expect(canQueue({ status: "read", look: null, here: "ruled_out" })).toBe(false);
+    // Read and not rated: the name differs.
+    expect(canQueue({ status: "read", look: null, here: null })).toBe(false);
+    for (const status of ["unread", "failed", "deprecated", "not_found"] as const)
+      expect(canQueue({ status, look: null, here: null })).toBe(false);
+  });
+
+  it("Send to the queue is offered only on records that were read and rated and are not stored for the person", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) =>
+        affiliated
+          ? { hits: [hit(ID_STRONG)] }
+          : { hits: [hit(ID_THIN), hit(ID_OUT), hit(ID_COAUTHOR, "Bolanle", "Adeyemi"), hit(ID_FAIL)] },
+    };
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    expect(send(ID_STRONG)!.textContent).toBe("Send to the queue");
+    expect(send(ID_STRONG)!.getAttribute("aria-label")).toBe(`Send to the queue: ORCID iD ${ID_STRONG}`);
+    expect(send(ID_THIN)).toBeTruthy();
+    // Ruled out for her, not rated because the name differs, and not read.
+    expect(send(ID_OUT)).toBeNull();
+    expect(send(ID_COAUTHOR)).toBeNull();
+    expect(send(ID_FAIL)).toBeNull();
+
+    // Already an open candidate for this person.
+    orcid = DEFAULT_ORCID;
+    const el = await openCard("eok3001");
+    expect(tableRow(ID_HELD).textContent).toContain("In To review for this person");
+    expect(send(ID_HELD)).toBeNull();
+    expect(within(el).queryAllByTestId("orcid-person-queue").length).toBeGreaterThan(0);
+  });
+
+  it("Send to the queue is not offered to a viewer who may not decide", async () => {
+    h.viewAs.mockResolvedValue({ viewingAs: true, writesRefused: true });
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(within(el).queryAllByTestId("orcid-person-queue")).toEqual([]);
+  });
+
+  it("Send to the queue posts the pair and no evidence; the row says it is in the queue and opens To review", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+    // The pair, and which other record on the card to test as a rival: no
+    // rating and no facts. The server reads the records and rates the pair itself.
+    expect(writes).toEqual([
+      {
+        url: "/api/edit/orcid-queue/decide",
+        body: { cwid: "ano4012", orcid: ID_THIN, decision: "queue", alongside: [ID_STRONG] },
+      },
+    ]);
+    const line = queuedLine(ID_THIN)!;
+    expect(line.getAttribute("role")).toBe("status");
+    expect(line.textContent).toBe("In the queue · added just now. Open in To review · Undo");
+    expect(tableRow(ID_THIN).textContent).toContain("In To review for this person");
+    // Still rated, and no longer offered.
+    expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-tier").textContent).toBe("Conflicting");
+    expect(send(ID_THIN)).toBeNull();
+    expect(send(ID_STRONG)).toBeTruthy();
+    // One line under the row, across the table, not squeezed into the last column.
+    expect(line.closest("td")!.getAttribute("colspan")).toBe("6");
+
+    // The look-up's own way into To review: the look-up closes and the list is re-read.
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-queued-open"));
+    expect(screen.queryByTestId("orcid-person-card")).toBeNull();
+    expect(h.router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a person To review already lists, whose card it has fetched", () => {
+    const listed: OrcidQueueSummary = {
+      cwid: "ano4012",
+      name: "Adaeze Okafor",
+      surname: "okafor",
+      department: "Medicine",
+      candidates: [
+        {
+          orcid: ID_HELD,
+          band: "moderate",
+          shared: 0,
+          worksTotal: 0,
+          nameAgrees: true,
+          competitor: false,
+          sources: ["orcid_works"],
+        },
+      ],
+      conflict: false,
+      autoConfirmed: false,
+      firstQueuedAt: null,
+      lastQueuedAt: null,
+      decisions: null,
+    };
+    const cardReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([u]) => String(u) === "/api/edit/orcid-queue/scholar?cwid=ano4012").length;
+
+    it("Open in To review after Send to the queue reads the list and that person's card again", async () => {
+      mount({ summaries: [listed] });
+      // To review opened on the person and fetched their card, once.
+      await waitFor(() => expect(cardReads()).toBe(1));
+      await lookUp("okafor");
+      await openCard("ano4012");
+      fireEvent.click(send(ID_THIN)!);
+      await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+      expect(h.router.refresh).not.toHaveBeenCalled();
+      fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-queued-open"));
+      // In the list already, and still re-read: the pair just sent is not in it.
+      expect(h.router.refresh).toHaveBeenCalledTimes(1);
+      expect(h.router.replace).not.toHaveBeenCalled();
+      await waitFor(() => expect(cardReads()).toBe(2));
+    });
+
+    it("closing the look-up after a write does the same; with no write, nothing is re-read", async () => {
+      mount({ summaries: [listed] });
+      await waitFor(() => expect(cardReads()).toBe(1));
+      await lookUp("okafor");
+      await openCard("ano4012");
+      fireEvent.click(screen.getByTestId("orcid-lookup-close"));
+      expect(h.router.refresh).not.toHaveBeenCalled();
+      expect(cardReads()).toBe(1);
+
+      await lookUp("okafor");
+      await openCard("ano4012");
+      fireEvent.click(send(ID_THIN)!);
+      await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+      fireEvent.click(screen.getByTestId("orcid-lookup-close"));
+      expect(h.router.refresh).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(cardReads()).toBe(2));
+    });
+  });
+
+  it("names the other records on the card that compete, for the server to check", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    await checkId(el, ID_TWIN);
+    await waitFor(() =>
+      expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Moderate"),
+    );
+    fireEvent.click(send(ID_STRONG)!);
+    await waitFor(() => expect(queuedLine(ID_STRONG)).toBeTruthy());
+    expect(writes[0]!.body).toEqual({
+      cwid: "ano4012",
+      orcid: ID_STRONG,
+      decision: "queue",
+      alongside: [ID_TWIN],
+    });
+    const c = await card("ano4012");
+    expect(rivalsOf(rowsOf(c), ID_THIN)).toEqual([ID_STRONG]);
+    expect(rivalsOf(rowsOf(c), ID_STRONG)).toEqual([]);
+  });
+
+  it("Undo takes the record back out of the queue, and the button returns", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-queue-undo"));
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeNull());
+    expect(writes[1]).toEqual({
+      url: "/api/edit/orcid-queue/undo",
+      body: { items: [{ cwid: "ano4012", queued: [ID_THIN] }] },
+    });
+    expect(tableRow(ID_THIN).textContent).not.toContain("In To review for this person");
+    expect(send(ID_THIN)).toBeTruthy();
+    // Nothing was ruled out along the way.
+    expect(dismissals).toHaveLength(1);
+  });
+
+  it("a record that was already added shows as in the queue, with no Undo of someone else's add", async () => {
+    decideAnswer = () => Response.json({ ok: true, decision: "queue", already: true, band: "weak" });
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+    expect(queuedLine(ID_THIN)!.textContent).toBe("In the queue · added just now. Open in To review");
+    expect(within(tableRow(ID_THIN)).queryByTestId("orcid-person-queue-undo")).toBeNull();
+  });
+
+  it.each([
+    [409, "dismissed", "This iD was ruled out for this person. Undo that first."],
+    [409, "already_candidate", "This iD is already in To review for this person."],
+    [409, "already_on_file", "This iD is already on file for this scholar."],
+    [500, "orcid_unavailable", "ORCID did not answer just now, so nothing was added. Try again."],
+    [409, "no_orcid_record", "ORCID has no current record under this iD, so nothing was added."],
+  ])("a Send to the queue the server refuses (%i %s) says why on the row and marks nothing", async (status, code, text) => {
+    decideAnswer = () => refusal(status, code);
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    const err = await within(tableRow(ID_THIN)).findByTestId("orcid-person-row-error");
+    expect(err.getAttribute("role")).toBe("alert");
+    expect(err.textContent).toBe(text);
+    expect(queuedLine(ID_THIN)).toBeNull();
+    expect((send(ID_THIN) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("the Undo of a Send to the queue ends with the undo window; the row stays in the queue", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    await within(tableRow(ID_THIN)).findByTestId("orcid-person-queue-undo");
+    act(() => void vi.advanceTimersByTime(ORCID_UNDO_WINDOW_MS));
+    expect(within(tableRow(ID_THIN)).queryByTestId("orcid-person-queue-undo")).toBeNull();
+    expect(queuedLine(ID_THIN)).toBeTruthy();
+  });
+
+  it("an Undo the server refuses leaves the record in the queue and is not offered again", async () => {
+    undoAnswer = (body) =>
+      Response.json({
+        ok: true,
+        results: [{ cwid: (body.items as Row[])[0]!.cwid, ok: false, code: "state_changed" }],
+      });
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-queue-undo"));
+    await within(tableRow(ID_THIN)).findByTestId("orcid-person-row-error");
+    expect(queuedLine(ID_THIN)).toBeTruthy();
+    expect(within(tableRow(ID_THIN)).queryByTestId("orcid-person-queue-undo")).toBeNull();
+  });
+
+  it("a record sent to the queue and then ruled out reads as ruled out; undoing that shows the queue line again", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(send(ID_THIN)!);
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+    fireEvent.click(reject(ID_THIN)!);
+    await waitFor(() => expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-rejected")).toBeTruthy());
+    expect(queuedLine(ID_THIN)).toBeNull();
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-undo"));
+    await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+  });
+
+  it("the table's columns are fixed, so a row's cells changing does not move them", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    const table = within(el).getByRole("table", { name: "ORCID records that could be this person" });
+    expect(table.className).toContain("table-fixed");
+    const widths = () => [...table.querySelectorAll("col")].map((c) => c.className);
+    const before = widths();
+    expect(before).toHaveLength(6);
+    // Every column but the two that share what is left has a set width.
+    expect(before.filter((w) => /^w-\[/.test(w))).toHaveLength(4);
+    fireEvent.click(reject(ID_THIN)!);
+    await waitFor(() => expect(tableRow(ID_THIN).textContent).toContain("Ruled out for this person"));
+    expect(widths()).toEqual(before);
+    // What the decision said is one line under the row, not in the last column.
+    const said = within(tableRow(ID_THIN)).getByTestId("orcid-person-rejected");
+    expect(said.closest("td")!.getAttribute("colspan")).toBe("6");
+    expect(said.className).not.toContain("max-w");
   });
 
   it("a refusal shows on the row, marks nothing, and the button works again", async () => {

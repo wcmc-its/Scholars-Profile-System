@@ -1236,7 +1236,8 @@ model OrcidCandidate {
   /// web_page_seed: the kinds of page the evidence was listed on, as display
   /// words ("Cornell profile, lab site and CV"). authorship_byline: where the iD
   /// was seen, as words (its review-row counts never go in articles_accepted).
-  /// Null for every other source.
+  /// librarian_lookup: the CWID of who sent the pair to the queue (its Undo
+  /// checks it; never shown). Null for every other source.
   sourceDetail     String?   @map("source_detail") @db.VarChar(100)
   /// The source row's own last-update time, so the dashboard can say how stale RPM's view is.
   sourceUpdatedAt  DateTime? @map("source_updated_at")

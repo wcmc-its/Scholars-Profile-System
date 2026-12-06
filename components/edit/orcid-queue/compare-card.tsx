@@ -59,6 +59,7 @@ import {
   type Outcome,
   pairKey,
   plural,
+  FirstLookNote,
   TierChip,
 } from "@/components/edit/orcid-queue/shared";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
@@ -1298,6 +1299,7 @@ export function CompareCard({
             <span className="flex flex-wrap items-center gap-2">
               <EvidenceMeter band={r.band} competitor={r.competitor} />
               <TierChip of={r} reason />
+              <FirstLookNote of={r} className="w-full" />
             </span>
           </span>
         </div>

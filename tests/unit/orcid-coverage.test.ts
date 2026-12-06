@@ -41,6 +41,7 @@ import {
   type OrcidLensInput,
   type ScholarRow,
 } from "@/lib/edit/orcid-coverage";
+import { orcidEvidenceLine } from "@/lib/edit/orcid";
 import { orcidQueueFilterFromCoverage, orcidQueueHref, parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
 
 const TODAY = new Date("2026-09-18T00:00:00Z");
@@ -583,6 +584,25 @@ describe("orcidVerdict", () => {
     expect(
       orcidVerdict([cand("x", "rpm_admin", 0, 0, "iD-a"), cand("x", "authorship_byline", 0, 0, "iD-b")]),
     ).toEqual({ tier: "strong", orcid: "iD-a", accepted: 0 });
+  });
+
+  it("librarian_lookup: a librarian's add from the look-up is a candidate, never strong and never a second witness", () => {
+    expect(orcidVerdict([cand("x", "librarian_lookup", 0, 0, "iD-a")])).toEqual({
+      tier: "weak",
+      orcid: null,
+      accepted: 0,
+    });
+    // It does not turn a name-only biosketch into an iD the person is asked to confirm.
+    expect(
+      orcidVerdict([cand("x", "infoed_biosketch_name", 0, 0, "iD-a"), cand("x", "librarian_lookup", 0, 0, "iD-a")]).tier,
+    ).toBe("weak");
+    // And it never lowers a strong iD.
+    expect(
+      orcidVerdict([cand("x", "rpm_admin", 0, 0, "iD-a"), cand("x", "librarian_lookup", 0, 0, "iD-b")]),
+    ).toEqual({ tier: "strong", orcid: "iD-a", accepted: 0 });
+    expect(orcidEvidenceLine({ source: "librarian_lookup", accepted: 0, rejected: 0 }, "Quinn")).toBe(
+      "Added by a librarian after a look at the ORCID record",
+    );
   });
 
   it("infoed_biosketch_name: weak alone or beside another name-only iD; strong when an independent source agrees", () => {

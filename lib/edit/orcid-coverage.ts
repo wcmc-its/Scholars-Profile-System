@@ -622,6 +622,8 @@ export function orcidVerdict(
           o.source !== "orcid_name" &&
           // An iD printed on unreviewed publications is a lead, not a second witness.
           o.source !== "authorship_byline" &&
+          // Nor is a librarian's add from the look-up: a person's first look, unscored.
+          o.source !== "librarian_lookup" &&
           !(isRpmSource(o.source) && o.articlesRejected > 0),
       )) ||
     ((r.source === "orcid_works" || r.source === "orcid_crossref" || r.source === "orcid_doi_search") &&

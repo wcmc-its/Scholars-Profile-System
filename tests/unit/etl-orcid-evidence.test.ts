@@ -60,6 +60,7 @@ import {
   titleResultOf,
 } from "@/etl/orcid-evidence/title-match";
 import { indexScholarWorks } from "@/etl/orcid-registry/index";
+import { isNameOnly } from "@/lib/edit/orcid-queue";
 import type { ExternalId, RecordResponse } from "@/etl/orcid-registry/orcid-api";
 
 const ORCID = "0000-0002-1825-0097";
@@ -539,6 +540,16 @@ describe("email auto-confirm", () => {
     cwid,
     orcid,
     band,
+  });
+
+  it("a pair a librarian sent from the look-up is planned like any other once the run rates it verified email", () => {
+    const sources = new Map([[`a|${ORCID}`, ["librarian_lookup"]]]);
+    expect(
+      planAutoConfirm([row("a", ORCID)], new Map([["a", null]]), new Set(), new Set(["a"]), sources),
+    ).toEqual([{ cwid: "a", orcid: ORCID }]);
+    // And it is not "found by name search only", with or without that source beside it.
+    expect(isNameOnly(["librarian_lookup"])).toBe(false);
+    expect(isNameOnly(["librarian_lookup", "orcid_name"])).toBe(false);
   });
 
   it("plans only email_verified rows with nothing on file, not dismissed, one per scholar and per iD", () => {
