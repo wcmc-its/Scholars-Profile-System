@@ -138,15 +138,14 @@ describe("GET /api/edit/center/[code]/nci-2a", () => {
     expect(res.status).toBe(403);
   });
 
-  it("resolves the latest cycle when none is requested", async () => {
-    mockAwardFindFirst.mockResolvedValue({ reportingCycle: "osra-2026-07-14" });
-    mockAwardFindMany.mockResolvedValue([]);
-    await GET(get("http://localhost/x"), { params: Promise.resolve({ code: "meyer_cancer_center" }) });
-    expect(mockAwardFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { reportingCycle: "desc" } }),
+  it("resolves the latest cycle by the date in its name when none is requested", async () => {
+    // As strings, "osra-…" sorts after "infoed-…"; by date the InfoEd cycle is newer.
+    mockAwardFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+      args.distinct ? [{ reportingCycle: "osra-2026-07-14" }, { reportingCycle: "infoed-2026-12-05" }] : [],
     );
+    await GET(get("http://localhost/x"), { params: Promise.resolve({ code: "meyer_cancer_center" }) });
     expect(mockAwardFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ reportingCycle: "osra-2026-07-14" }) }),
+      expect.objectContaining({ where: expect.objectContaining({ reportingCycle: "infoed-2026-12-05" }) }),
     );
   });
 

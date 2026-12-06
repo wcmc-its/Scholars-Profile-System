@@ -227,7 +227,7 @@ export async function renderNciTable2aReport({
     main: (
       <div className="mt-7 flex min-w-0 flex-col gap-5">
         <p className="text-muted-foreground -mb-2 text-sm" data-testid="nci-2a-cycle-date">
-          {pulled ? `OSRA active awards as of ${pulled}` : `Import cycle ${cycle}`}
+          {pulled ? `${cycle.startsWith("infoed-") ? "InfoEd" : "OSRA"} active awards as of ${pulled}` : `Import cycle ${cycle}`}
           {params.asOf ? `, narrowed to those active on ${params.asOf}` : ""}.
         </p>
         <ReportCard className="grid gap-x-10 gap-y-7 md:grid-cols-2">
