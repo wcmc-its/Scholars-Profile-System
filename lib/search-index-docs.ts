@@ -1016,6 +1016,7 @@ export async function buildPeopleDoc(
     | "department"
     | "division"
     | "scholarFamily"
+    | "scholarTool"
     | "orgUnitRoleAssignment"
   >,
   sup: PublicationSuppressions,
@@ -1669,6 +1670,9 @@ export async function buildPeopleDoc(
   // its own `methodContext` field so usage language is matchable (gated query-side
   // by SEARCH_PEOPLE_METHOD_CONTEXT). Built from the SAME gate + sidecar query.
   let methodContextField: { methodContext: string } | Record<string, never> = {};
+  // Every tool name whose family (`scholar_tool.category`) is one of this scholar's VISIBLE
+  // family labels, so a sensitive or suppressed family's tools never reach the index.
+  let methodToolsField: { methodTools: string } | Record<string, never> = {};
   // #1366 — per-family distinct-publication count, keyed by the SAME trimmed
   // `familyLabel` the search reason carries (`evidence.family`), so the People
   // reason line can show "N of M publications" via an O(1) `_source` lookup (no
@@ -1689,11 +1693,13 @@ export async function buildPeopleDoc(
     });
     const methodTerms = new Set<string>();
     const contextSnippets = new Set<string>();
+    const visibleLabels = new Set<string>();
     for (const r of famRows) {
       if (!isFamilyPubliclyVisible(r.supercategory, r.familyLabel, gate)) continue;
       const label = r.familyLabel.trim();
       if (label) {
         methodTerms.add(label);
+        visibleLabels.add(label);
         // Largest count wins if two gated rows share a label (defensive; the
         // (cwid, family_id) key makes collisions unlikely).
         if (r.pmidCount > 0 && r.pmidCount > (methodFamilyCounts[label] ?? 0))
@@ -1722,6 +1728,15 @@ export async function buildPeopleDoc(
     }
     if (contextSnippets.size > 0) {
       methodContextField = { methodContext: Array.from(contextSnippets).join(" ") };
+    }
+    if (visibleLabels.size > 0) {
+      const toolRows = await client.scholarTool.findMany({
+        where: { cwid: s.cwid, category: { in: [...visibleLabels] } },
+        select: { toolName: true },
+        orderBy: [{ pmidCount: "desc" }, { toolName: "asc" }],
+      });
+      const names = [...new Set(toolRows.map((t) => t.toolName.trim()).filter(Boolean))];
+      if (names.length > 0) methodToolsField = { methodTools: names.join(" ") };
     }
   }
 
@@ -1816,6 +1831,7 @@ export async function buildPeopleDoc(
     ...(areaCounts ? { areaCounts } : {}),
     // #1119 — public method-family tool-USAGE snippets (OMIT-on-empty, gate-only).
     ...methodContextField,
+    ...methodToolsField,
     // POPS clinical fields (OMIT-on-empty: scholars with no POPS data write
     // nothing for any of these fields, so `_source` consumers distinguish
     // "no clinical data" from "[]"). All three are populated by the etl/pops

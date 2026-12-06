@@ -38,7 +38,10 @@ type FamilyRow = {
 // Mock client whose scholarFamily sidecar returns the given rows; every other
 // sidecar (center / division / leadership / mostRecentPubDate) is empty so the
 // doc shape stays minimal and only `methodFamily` is exercised.
-function mockClient(familyRows: ReadonlyArray<FamilyRow>): ClientArg {
+function mockClient(
+  familyRows: ReadonlyArray<FamilyRow>,
+  toolRows: ReadonlyArray<{ toolName: string; category: string | null }> = [],
+): ClientArg {
   return {
     centerMembership: { findMany: vi.fn().mockResolvedValue([]) },
     divisionMembership: { findMany: vi.fn().mockResolvedValue([]) },
@@ -47,6 +50,12 @@ function mockClient(familyRows: ReadonlyArray<FamilyRow>): ClientArg {
     division: { findMany: vi.fn().mockResolvedValue([]) },
     orgUnitRoleAssignment: { findMany: vi.fn().mockResolvedValue([]) },
     scholarFamily: { findMany: vi.fn().mockResolvedValue(familyRows) },
+    // Mirrors the `category: { in: visibleLabels }` filter the builder sends.
+    scholarTool: {
+      findMany: vi.fn(async (q: { where: { category: { in: string[] } } }) =>
+        toolRows.filter((t) => t.category !== null && q.where.category.in.includes(t.category)),
+      ),
+    },
   } as unknown as ClientArg;
 }
 
@@ -286,5 +295,39 @@ describe("buildPeopleDoc — methodContext rollup (#1119)", () => {
     expect(doc).not.toHaveProperty("methodContext");
     // ...while methodFamily is still emitted (the fields are independent).
     expect(doc).toHaveProperty("methodFamily");
+  });
+});
+
+describe("buildPeopleDoc — methodTools rollup (tools-in-people-index experiment)", () => {
+  const toolsFor = async (
+    families: ReadonlyArray<FamilyRow>,
+    tools: ReadonlyArray<{ toolName: string; category: string | null }>,
+  ) =>
+    (
+      (await buildPeopleDoc(makeScholar(), mockClient(families, tools), NO_SUP, GATE)) as {
+        methodTools?: string;
+      }
+    ).methodTools;
+
+  it("keeps only tools whose family is visible (sensitive, suppressed and unknown dropped)", async () => {
+    const methodTools = await toolsFor(
+      [
+        { ...CRISPR, exemplarTools: [] },
+        { ...SENSITIVE, exemplarTools: [] },
+      ],
+      [
+        { toolName: "genome-wide CRISPR screens", category: CRISPR.familyLabel },
+        { toolName: "CRISPR screens", category: CRISPR.familyLabel },
+        { toolName: "Cre-lox mice", category: SENSITIVE.familyLabel },
+        { toolName: "Descriptive tables", category: SUPPRESSED.familyLabel },
+        { toolName: "unfiled tool", category: null },
+      ],
+    );
+    expect(methodTools).toBe("genome-wide CRISPR screens CRISPR screens");
+  });
+
+  it("omits methodTools when no family is visible or no tool matches", async () => {
+    expect(await toolsFor([{ ...SENSITIVE, exemplarTools: [] }], [])).toBeUndefined();
+    expect(await toolsFor([{ ...CRISPR, exemplarTools: [] }], [])).toBeUndefined();
   });
 });

@@ -27,6 +27,7 @@ import {
   resolveMeshResolutionFallbackEnabled,
   resolvePeopleMethodFamilyBoost,
   resolvePeopleMethodFamilyTier,
+  resolvePeopleMethodToolsWeight,
   resolvePeopleTopicPhraseBoost,
   resolveSearchPeopleAreaBoost,
   resolveSearchPeopleAreaBoostGraded,
@@ -138,6 +139,12 @@ const CASES: Record<
     read: resolvePeopleMethodFamilyTier,
     dflt: false,
     overridden: true,
+  },
+  SEARCH_PEOPLE_METHOD_TOOLS: {
+    value: "2",
+    read: resolvePeopleMethodToolsWeight,
+    dflt: 0,
+    overridden: 2,
   },
   SEARCH_PEOPLE_PHRASE_BOOST: {
     value: "on",

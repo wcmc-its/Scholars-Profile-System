@@ -823,3 +823,46 @@ describe("SEARCH_PEOPLE_TRIAL_EVIDENCE — clinical trials as People evidence", 
     expect(functionScore(capturedBodies[0]).query.bool.filter).toContainEqual(trialClause);
   });
 });
+
+// Tools-in-people-index experiment: SEARCH_PEOPLE_METHOD_TOOLS carries the weight itself.
+describe("method-tools boost (people topic shape)", () => {
+  const FLAG = "SEARCH_PEOPLE_METHOD_TOOLS";
+  let prior: string | undefined;
+
+  beforeEach(() => {
+    capturedBodies.length = 0;
+    groupByMock.mockResolvedValue([]);
+    prior = process.env[FLAG];
+  });
+  afterEach(() => {
+    if (prior === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = prior;
+    vi.clearAllMocks();
+  });
+
+  const topicFields = async (value: string | undefined): Promise<string[]> => {
+    if (value === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = value;
+    capturedBodies.length = 0;
+    await searchPeople({
+      q: "two-photon imaging",
+      relevanceMode: "v3",
+      shape: "topic",
+      meshDescendantUis: DESCENDANTS,
+    });
+    const mm = (topicBranch(capturedBodies[0]).bool as { must: Record<string, unknown>[] })
+      .must[0] as { multi_match: { fields: string[] } };
+    return mm.multi_match.fields;
+  };
+
+  it("absent, 'off' or non-positive: no methodTools field", async () => {
+    for (const v of [undefined, "off", "0", "-1"]) {
+      expect((await topicFields(v)).some((f) => f.startsWith("methodTools"))).toBe(false);
+    }
+  });
+
+  it("a positive number is the weight", async () => {
+    expect(await topicFields("2")).toContain("methodTools^2");
+    expect(await topicFields("4")).toContain("methodTools^4");
+  });
+});

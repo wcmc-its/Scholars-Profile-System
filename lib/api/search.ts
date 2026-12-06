@@ -99,6 +99,7 @@ import {
   resolvePeopleConceptGrantAxis,
   resolvePeopleConceptPrecount,
   resolvePeopleMethodFamilyBoost,
+  resolvePeopleMethodToolsWeight,
   resolveSearchPeopleTrialEvidence,
   resolveSearchPeopleTrialMeshWeight,
   resolvePeopleMethodFamilyTier,
@@ -2386,14 +2387,20 @@ async function searchPeopleCore(opts: {
           },
         }
       : { terms: { publicationMeshUi: uis } };
+  // Method TOOLS (every tool name on file, not just a family's exemplars): off unless
+  // SEARCH_PEOPLE_METHOD_TOOLS carries a positive weight.
+  const methodToolsWeight = resolvePeopleMethodToolsWeight();
+  const methodToolsFields = methodToolsWeight > 0 ? [`methodTools^${methodToolsWeight}`] : [];
   const peopleTopicFields = (): string[] => [
     ...PEOPLE_TOPIC_HIGH_EVIDENCE_FIELD_BOOSTS,
     ...(methodBoostOn ? ["methodFamily^4"] : []),
+    ...methodToolsFields,
     ...(trialEvidenceOn ? ["trialText^1"] : []),
   ];
   const peopleDefaultFields = (): string[] => [
     ...PEOPLE_HIGH_EVIDENCE_FIELD_BOOSTS,
     ...(methodBoostOn ? ["methodFamily^3"] : []),
+    ...methodToolsFields,
   ];
 
   // #1119 — the sibling method-CONTEXT boost (`SEARCH_PEOPLE_METHOD_CONTEXT`). The

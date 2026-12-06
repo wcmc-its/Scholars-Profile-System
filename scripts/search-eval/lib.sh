@@ -4,6 +4,8 @@
 
 HOST="${HOST:-https://scholars-staging.weill.cornell.edu}"
 MAX_PAGES="${MAX_PAGES:-80}"   # 80 pages = top 1600 results; bump for deeper expected-rank checks
+# EXTRA_QS: appended to every search URL, e.g. EXTRA_QS="&flags=SEARCH_PEOPLE_METHOD_TOOLS:2" for
+# a same-process A/B arm on staging (lib/api/flag-override.ts).
 
 # fetch_combined "<query>"  → JSON {interpretation, hits:[<hit> + {rank}]} on stdout.
 # Pages through all results (up to MAX_PAGES), dedupes by cwid, re-sorts by relevanceScore.
@@ -14,13 +16,13 @@ fetch_combined() {
   local q enc total pages tmp p
   q="$1"
   enc="$(jq -rn --arg s "$q" '$s|@uri')"
-  total="$(curl -4 -s "$HOST/api/search?type=people&q=$enc&_cb=$RANDOM" | jq '.total // 0')"
+  total="$(curl -4 -s "$HOST/api/search?type=people&q=$enc${EXTRA_QS:-}&_cb=$RANDOM" | jq '.total // 0')"
   pages=$(( (total + 19) / 20 ))
   (( pages > MAX_PAGES )) && pages=$MAX_PAGES
   (( pages < 1 )) && pages=1
   tmp="$(mktemp -d)"
   for (( p=0; p<pages; p++ )); do
-    curl -4 -s "$HOST/api/search?type=people&q=$enc&page=$p&_cb=$RANDOM$p" -o "$tmp/p$p.json"
+    curl -4 -s "$HOST/api/search?type=people&q=$enc${EXTRA_QS:-}&page=$p&_cb=$RANDOM$p" -o "$tmp/p$p.json"
   done
   jq -s '
     { interpretation: ((.[0].searchInterpretation // {}) + {queryShape: .[0].queryShape, total: .[0].total}),
