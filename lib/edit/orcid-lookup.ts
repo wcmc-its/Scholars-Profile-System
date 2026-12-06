@@ -22,8 +22,8 @@ export function isOrcidLookupEnabled(): boolean {
 
 /** `ORCID_LOOKUP_SEARCH`: exactly "on" gives each In Scholars row a person card
  *  that searches ORCID for them, and opens `lookup/person`. It has effect only
- *  with `ORCID_LOOKUP` in effect. The card's two decisions, "Not this person"
- *  and "Send to the queue", ride on this flag too. */
+ *  with `ORCID_LOOKUP` in effect. The card's decisions, "Confirm", "Not this
+ *  person" and "Send to the queue", ride on this flag too. */
 export function isOrcidLookupSearchEnabled(): boolean {
   return process.env.ORCID_LOOKUP_SEARCH === "on";
 }
@@ -198,6 +198,8 @@ export type OrcidPersonCard = {
   /** The viewer may decide this person's iDs: not a View-as session, and
    *  `queueWriteAccess` passes. The server's fact; the card never infers it. */
   canDecide: boolean;
+  /** The person has an iD on file, whichever it is: the card offers no Confirm. */
+  onFile: boolean;
   title: string | null;
   slug: string | null;
   /**
@@ -215,7 +217,12 @@ export type OrcidPersonCard = {
 };
 
 /** `GET …/lookup/person?cwid=&orcid=`: one iD checked against the scholar. */
-export type OrcidPersonCheck = { cwid: string; canDecide: boolean; row: OrcidSearchRow };
+export type OrcidPersonCheck = {
+  cwid: string;
+  canDecide: boolean;
+  onFile: boolean;
+  row: OrcidSearchRow;
+};
 
 /**
  * "Not this person" is offered on a row: the iD is not on file for the person
@@ -235,6 +242,28 @@ export function canRuleOut(r: Pick<OrcidSearchRow, "here" | "status">): boolean 
  */
 export function canQueue(r: Pick<OrcidSearchRow, "here" | "status" | "look">): boolean {
   return r.status === "read" && r.look !== null && r.here === null;
+}
+
+/**
+ * "Confirm" is offered on a row: the person has no iD on file (replacing one
+ * is the compare card's), the record was read and has a first look (so it is
+ * not ruled out for the person), nothing but an open candidate is stored for
+ * the pair, and the name on ORCID does not differ (a stored candidate is rated
+ * even when it does; the server refuses that one as `name_differs`), and the
+ * iD is not on file for someone else (one iD, one person: the server refuses
+ * that as `held_by_other` or `on_linked_record`). The server checks all of it
+ * again. Pure.
+ */
+export function canConfirm(
+  r: Pick<OrcidSearchRow, "here" | "status" | "look" | "facts" | "others">,
+  personOnFile: boolean,
+): boolean {
+  if (personOnFile || r.status !== "read" || r.look === null) return false;
+  if (r.here !== null && r.here !== "candidate") return false;
+  if (r.others.some((o) => o.how === "on_file")) return false;
+  const n = r.facts?.names;
+  const named = !!n && (!!n.credit || !!n.given || !!n.family || n.other.length > 0);
+  return !(named && !n.givenAgrees && n.surnameRule === null);
 }
 
 /** The other rated records on the card that share enough of the person's papers

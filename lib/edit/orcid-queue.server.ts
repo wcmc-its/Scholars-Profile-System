@@ -546,7 +546,8 @@ type DecisionEvidence = {
  *  The evidence table is full-replaced weekly and drops decided pairs, so this is
  *  the only copy later tuning can read. Counts and flags only: no paper lists, no
  *  names, no emails. `sources` is the pair's live `orcid_candidate` rows (one read).
- *  `bylinePapers` is left out when the row has no stored byline detail. */
+ *  `bylinePapers` is left out when the row has no stored byline detail.
+ *  `firstLook`: the row was the look-up's first look, not the weekly run's rating. */
 async function evidenceSnapshot(
   tx: Tx,
   pair: { cwid: string; orcid: string },
@@ -568,6 +569,7 @@ async function evidenceSnapshot(
     emailVerified: e.emailVerified,
     sources: [...new Set(candidates.map((c) => c.source))].sort(),
     ...(byline ? { bylinePapers: bulkBylinePapers(byline) } : {}),
+    ...(asDetail(e.evidenceDetail)?.firstLook ? { firstLook: true } : {}),
   };
 }
 
@@ -1072,6 +1074,33 @@ export async function queueFromLookup(
     requestId: meta.requestId,
   });
   return { already: false, band };
+}
+
+/**
+ * "Confirm" on the look-up's person card: `queueFromLookup` when the pair is
+ * not yet an open candidate, then `confirmPair`, in the caller's ONE
+ * transaction. Nothing of either is repeated here, so every refusal of the two
+ * applies, and a confirm refused after the send (a different iD on file, an iD
+ * another scholar holds) throws and takes the send's rows back with it. Never a
+ * Replace: a person with an iD on file is decided on the compare card.
+ * `queued`: this call added the pair to the queue, so its Undo removes that too
+ * (`undoLibrarianDecision` with both `confirmed` and `queued`).
+ */
+export async function confirmFromLookup(
+  tx: Tx,
+  pair: { cwid: string; orcid: string },
+  look: OrcidFirstLookEvidence,
+  meta: WriteMeta,
+): Promise<{ queued: boolean }> {
+  const candidate = openEvidence(
+    await tx.orcidCandidateEvidence.findUnique({
+      where: { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } },
+      select: { onFile: true },
+    }),
+  );
+  if (!candidate) await queueFromLookup(tx, pair, look, meta);
+  await confirmPair(tx, pair, meta);
+  return { queued: !candidate };
 }
 
 /**

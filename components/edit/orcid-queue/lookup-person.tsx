@@ -11,14 +11,21 @@
  * with `&orcid=` for one record ("Open to check", and the check box). A failed
  * search leaves the check box usable and the rest of the page as it was.
  *
- * Two decisions on a row, when the route says the viewer may decide
+ * Three decisions on a row, when the route says the viewer may decide
  * (`canDecide`). "Not this person" (`canRuleOut`) is the To review card's
  * single dismiss, `POST …/decide { cwid, orcid, decision: "dismiss" }`, and its
  * Undo is `POST …/undo { items: [{ cwid, dismissed: [orcid] }] }`. "Send to the
  * queue" (`canQueue`) is `POST …/decide { cwid, orcid, decision: "queue",
  * alongside? }`: the server reads the record and rates it itself, and is told
  * only which other iDs on the card to test as rivals (`rivalsOf`). Its Undo is
- * `POST …/undo { items: [{ cwid, queued: [orcid] }] }`. The row has
+ * `POST …/undo { items: [{ cwid, queued: [orcid] }] }`. "Confirm"
+ * (`canConfirm`: only for a person with no iD on file) is `POST …/decide
+ * { cwid, orcid, decision: "queue_confirm", alongside? }`: the send, when the
+ * pair is not yet a candidate, and the To review confirm, in one transaction.
+ * A first look that is not Strong asks once more on the row before it writes:
+ * focus goes to the question, Escape cancels it, and focus returns to the row.
+ * Its Undo is `POST …/undo { items: [{ cwid, confirmed: orcid, queued? }] }`,
+ * with `queued` only when the confirm itself added the pair. The row has
  * its own Undo: the page's toast and Z belong to the To review tab's state.
  * What a decision says is shown in a line under the row, so the table's columns
  * (fixed widths) do not move.
@@ -36,6 +43,7 @@ import { CARD, CHIP, EYEBROW, fmt, LINK, MONO, tierTone } from "@/components/edi
 import { Button } from "@/components/ui/button";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
+  canConfirm,
   canQueue,
   canRuleOut,
   firstLookRivals,
@@ -134,7 +142,14 @@ function Evidence({ r, rival }: { r: OrcidSearchRow; rival: boolean }) {
         </span>
       </span>
     ) : (
-      <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border")}>
+      // Wider than the column on one line: this chip alone may wrap.
+      <span
+        className={cn(
+          CHIP,
+          "border-apollo-border bg-apollo-rail inline-block rounded-lg border whitespace-normal",
+        )}
+        data-testid="orcid-person-ruled-out"
+      >
         {HERE_LABEL.ruled_out}
       </span>
     );
@@ -282,10 +297,12 @@ function Facts({ r }: { r: OrcidSearchRow }) {
 }
 
 /** Fixed, so a row's cells changing (a rating to "Ruled out", a message under
- *  the row) never moves a column. The two unlisted columns share the rest. The
- *  table's least width (50rem, below) fits the card beside the look-up list at
- *  a 1280px window and wider; narrower, the table scrolls sideways. */
-const COLUMNS = ["w-[12rem]", "w-[11.5rem]", "", "", "w-[6.5rem]", "w-[10.5rem]"];
+ *  the row) never moves a column. Institution, the one unlisted column, takes
+ *  the rest: 8rem at the table's least width (50rem, below) and all the card
+ *  has beyond it. The least width fits the card beside the look-up list at a
+ *  1280px window and wider; narrower, the table scrolls sideways. The iD
+ *  column holds a 19-character iD and its link on one line. */
+const COLUMNS = ["w-[10.75rem]", "w-[8.5rem]", "w-[7.25rem]", "", "w-[5.5rem]", "w-[10rem]"];
 
 /** The card's decisions on its rows: what was decided here, and the calls. */
 type Decide = {
@@ -297,11 +314,23 @@ type Decide = {
   ruled: Record<string, { undo: boolean; offFile: boolean }>;
   /** iDs sent to the queue on this card; `undo`: Undo is still offered. */
   queued: Record<string, { undo: boolean }>;
+  /** The person has an iD on file, or one was confirmed on this card. */
+  onFile: boolean;
+  /** The iD confirmed on this card; `undo`: Undo is still offered. */
+  confirmed: Record<string, { undo: boolean }>;
+  /** The row whose Confirm is waiting for its second step. */
+  asking: string | null;
+  /** The person's fully resolved name, for the question. */
+  who: string;
   errors: Record<string, string>;
   onRuleOut: (orcid: string) => void;
   onUndo: (orcid: string) => void;
   onQueue: (orcid: string) => void;
   onUndoQueue: (orcid: string) => void;
+  /** Confirm was pressed; `ask`: the first look is not Strong, so ask first. */
+  onConfirm: (orcid: string, ask: boolean) => void;
+  onCancelConfirm: () => void;
+  onUndoConfirm: (orcid: string) => void;
   /** The look-up's own way into the To review tab, for this person. */
   onOpenReview: () => void;
 };
@@ -327,11 +356,35 @@ function Records({
   reading: string | null;
   decide: Decide;
 }) {
-  const th = cn(EYEBROW, "px-3 py-2 text-left font-semibold");
-  const td = "px-3 py-2.5 align-top";
+  const askId = useId();
+  const table = useRef<HTMLTableElement>(null);
+  /** The row whose question was last open in this table. */
+  const asked = useRef<string | null>(null);
+  // Focus follows the question: to it when it opens (the Confirm that opened it
+  // is off meanwhile), and, when it closes, back to the row's Confirm, or to
+  // the Undo of a confirm that went through.
+  useEffect(() => {
+    const find = (sel: string) => table.current?.querySelector<HTMLElement>(sel);
+    if (decide.asking) {
+      const ask = find("[data-confirm-ask]");
+      if (!ask) return;
+      asked.current = decide.asking;
+      if (!ask.contains(document.activeElement)) ask.focus();
+    } else if (asked.current && !decide.busy) {
+      const row = `[data-row="${asked.current}"]`;
+      asked.current = null;
+      // Only when the question took the focus away with it, not from elsewhere.
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      (find(`${row} [data-confirm]`) ?? find(`${row} [data-confirm-undo]`))?.focus();
+    }
+  }, [decide.asking, decide.busy]);
+  const th = cn(EYEBROW, "px-2 py-2 text-left font-semibold first:pl-3 last:pr-3");
+  const td = "px-2 py-2.5 align-top first:pl-3 last:pr-3";
   return (
     <div className="overflow-x-auto">
       <table
+        ref={table}
         className="w-full min-w-[50rem] table-fixed border-collapse text-[13px]"
         aria-label={label}
       >
@@ -359,10 +412,24 @@ function Records({
             const line = nameLine(r);
             const done = decide.ruled[r.orcid];
             // Ruled out since: the row says that, and the queue line waits.
-            const sent = done ? undefined : decide.queued[r.orcid];
+            const kept = done ? undefined : decide.confirmed[r.orcid];
+            const sent = done || kept ? undefined : decide.queued[r.orcid];
             const failed = decide.errors[r.orcid];
+            const rival = rivals.has(r.orcid);
+            // The label the row shows: anything but Strong is asked about first.
+            const label = r.look
+              ? tierLabel(
+                  {
+                    band: rival ? r.look.contested : r.look.band,
+                    competitor: rival,
+                    nameAgrees: r.look.nameAgrees,
+                  },
+                  true,
+                )
+              : null;
+            const asking = decide.asking === r.orcid && label !== null;
             return (
-              <tbody key={r.orcid} data-testid={`orcid-person-row-${r.orcid}`}>
+              <tbody key={r.orcid} data-row={r.orcid} data-testid={`orcid-person-row-${r.orcid}`}>
                 <tr className="border-apollo-border border-t">
                   <td className={td}>
                     <span className="whitespace-nowrap">
@@ -387,7 +454,7 @@ function Records({
                     ) : null}
                   </td>
                   <td className={td}>
-                    <Evidence r={r} rival={rivals.has(r.orcid)} />
+                    <Evidence r={r} rival={rival} />
                   </td>
                   <td className={td}>
                     {r.name ??
@@ -451,6 +518,20 @@ function Records({
                         {isOpen ? "Close ▴" : "Open ▾"}
                       </button>
                     ) : null}
+                    {decide.can && canConfirm(r, decide.onFile) ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={decide.busy || asking}
+                        onClick={() => decide.onConfirm(r.orcid, label !== "Strong")}
+                        aria-label={`Confirm for ${decide.who}: ORCID iD ${r.orcid}`}
+                        className="text-[13px] font-normal"
+                        data-confirm
+                        data-testid="orcid-person-confirm"
+                      >
+                        Confirm
+                      </Button>
+                    ) : null}
                     {decide.can && canQueue(r) ? (
                       <Button
                         type="button"
@@ -482,9 +563,74 @@ function Records({
                     </div>
                   </td>
                 </tr>
-                {done || sent || failed ? (
+                {done || kept || sent || asking || failed ? (
                   <tr>
                     <td colSpan={6} className="px-3 pt-0 pb-2.5 text-right text-[12.5px]">
+                      {asking ? (
+                        <span
+                          role="group"
+                          aria-labelledby={askId}
+                          tabIndex={-1}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Escape" || decide.busy) return;
+                            e.stopPropagation();
+                            decide.onCancelConfirm();
+                          }}
+                          className="rounded-sm outline-offset-4"
+                          data-confirm-ask
+                          data-testid="orcid-person-confirm-ask"
+                        >
+                          <span id={askId}>
+                            Confirm this iD for {decide.who}? The first look rates it {label}.
+                          </span>{" "}
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={decide.busy}
+                            onClick={() => decide.onConfirm(r.orcid, false)}
+                            className="ml-1 text-[13px] font-normal"
+                            data-testid="orcid-person-confirm-yes"
+                          >
+                            Confirm
+                          </Button>{" "}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={decide.busy}
+                            onClick={decide.onCancelConfirm}
+                            className="text-[13px] font-normal"
+                            data-testid="orcid-person-confirm-cancel"
+                          >
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : null}
+                      {kept ? (
+                        <span
+                          className="text-muted-foreground"
+                          role="status"
+                          data-testid="orcid-person-confirmed"
+                        >
+                          On file · confirmed just now.
+                          {kept.undo ? (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                className={LINK}
+                                disabled={decide.busy}
+                                onClick={() => decide.onUndoConfirm(r.orcid)}
+                                aria-label={`Undo Confirm for ORCID iD ${r.orcid}`}
+                                data-confirm-undo
+                                data-testid="orcid-person-confirm-undo"
+                              >
+                                Undo
+                              </button>
+                            </>
+                          ) : null}
+                        </span>
+                      ) : null}
                       {done ? (
                         <span
                           className="text-muted-foreground"
@@ -543,7 +689,7 @@ function Records({
                       ) : null}
                       {failed ? (
                         <span
-                          className={cn("text-destructive", (done || sent) && "ml-2")}
+                          className={cn("text-destructive", (done || kept || sent || asking) && "ml-2")}
                           role="alert"
                           data-testid="orcid-person-row-error"
                         >
@@ -603,6 +749,17 @@ export function OrcidLookupPersonCard({
   const [queued, setQueued] = useState<Record<string, { undo: boolean; at: number }>>({});
   /** When each iD's Send to the queue was undone here, for the same lag. */
   const unqueued = useRef<Record<string, number>>({});
+  /** The iD confirmed here; `queued`: the confirm itself added the pair to the
+   *  queue, so its Undo takes that back too. `was`: what the row said before. */
+  const [confirmed, setConfirmed] = useState<
+    Record<string, { undo: boolean; at: number; queued: boolean; was: OrcidSearchRow["here"] }>
+  >({});
+  /** When each iD's Confirm was undone here, for the same lag. */
+  const unconfirmed = useRef<Record<string, number>>({});
+  /** The row whose Confirm waits for its second step. */
+  const [asking, setAsking] = useState<string | null>(null);
+  /** `onFile` from a check, for a card whose own load failed. */
+  const [checkOnFile, setCheckOnFile] = useState(false);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [writing, setWriting] = useState(false);
   /** Set before the first await, so a second click in the same tick is dropped. */
@@ -636,8 +793,12 @@ export function OrcidLookupPersonCard({
       try {
         const res = await fetch(api(p.cwid, orcid));
         if (!res.ok) return false;
-        const { row, canDecide } = (await res.json()) as OrcidPersonCheck;
+        const { row, canDecide, onFile } = (await res.json()) as OrcidPersonCheck;
         setCheckMay(canDecide);
+        // A Confirm undone here and still read as on file: the replica is behind.
+        if (Date.now() - Math.max(0, ...Object.values(unconfirmed.current)) < UNDO_LAG_MS) {
+          if (row.here === "on_file") return false;
+        } else setCheckOnFile(onFile);
         // Just undone here and still read as ruled out: the replica is behind.
         const lag = Date.now() - (undone.current[row.orcid] ?? 0) < UNDO_LAG_MS;
         if (lag && row.here === "ruled_out") return false;
@@ -666,6 +827,8 @@ export function OrcidLookupPersonCard({
     setWriting(true);
     setRowErrors((m) => without(m, orcid));
     const failed = await run();
+    // A question stays up, its buttons off, until its write has answered.
+    setAsking(null);
     if (failed) setRowErrors((m) => ({ ...m, [orcid]: failed }));
     else onChanged?.(p.cwid);
     inFlight.current = false;
@@ -723,13 +886,16 @@ export function OrcidLookupPersonCard({
       return null;
     });
   /** A record ruled out here reads as a stored ruled-out one: not rated, no
-   *  rival. One sent to the queue here reads as the open candidate it now is. */
+   *  rival. One confirmed here reads as the iD on file, and one sent to the
+   *  queue here as the open candidate it now is. */
   const asDecided = (r: OrcidSearchRow): OrcidSearchRow =>
     ruled[r.orcid]
       ? { ...r, here: "ruled_out", look: null, nameDiffers: undefined }
-      : queued[r.orcid] && r.here === null
-        ? { ...r, here: "candidate" }
-        : r;
+      : confirmed[r.orcid]
+        ? { ...r, here: "on_file" }
+        : queued[r.orcid] && r.here === null
+          ? { ...r, here: "candidate" }
+          : r;
 
   const listed = card && card !== "error" && card.search.state === "ok" ? card.search : null;
   // A row read later keeps how the search found it, and, when ORCID did not
@@ -812,11 +978,94 @@ export function OrcidLookupPersonCard({
       setQueued((m) => without(m, orcid));
       return null;
     });
+  const confirm = (orcid: string) =>
+    write(orcid, async () => {
+      try {
+        const all = [...rows, ...checkedRows];
+        const alongside = rivalsOf(all, orcid);
+        const res = await fetch("/api/edit/orcid-queue/decide", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            cwid: p.cwid,
+            orcid,
+            decision: "queue_confirm",
+            ...(alongside.length > 0 ? { alongside } : {}),
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+          queued?: boolean;
+        } | null;
+        if (!res.ok)
+          return data?.error === "on_file_differs"
+            ? "This person now has a different iD on file. Send this one to the queue and decide it in To review."
+            : data?.error === "name_differs"
+              ? "The name on this ORCID record differs from this person's, so it can't be confirmed here."
+              : data?.error === "orcid_unavailable"
+                ? "ORCID did not answer just now, so nothing was confirmed. Try again."
+                : errorMessage(res.status, data?.error);
+        const at = Date.now();
+        const was = all.find((r) => r.orcid === orcid)?.here ?? null;
+        setConfirmed((m) => ({
+          ...m,
+          [orcid]: { undo: true, at, queued: data?.queued === true, was },
+        }));
+        timers.current.push(
+          setTimeout(
+            () =>
+              setConfirmed((m) =>
+                m[orcid]?.at === at ? { ...m, [orcid]: { ...m[orcid]!, undo: false } } : m,
+              ),
+            ORCID_UNDO_WINDOW_MS,
+          ),
+        );
+        return null;
+      } catch {
+        return errorMessage(0, undefined);
+      }
+    });
+  const undoConfirm = (orcid: string) =>
+    write(orcid, async () => {
+      const mine = confirmed[orcid];
+      if (!mine) return null;
+      const r = await postBatch<{ cwid: string; ok: boolean; code?: string }>(
+        "/api/edit/orcid-queue/undo",
+        {
+          items: [{ cwid: p.cwid, confirmed: orcid, ...(mine.queued ? { queued: [orcid] } : {}) }],
+        },
+      );
+      if (!r.ok) return r.message;
+      const [item] = r.results;
+      if (!item?.ok) {
+        if (item?.code === "undo_expired" || item?.code === "state_changed")
+          setConfirmed((m) => (m[orcid] ? { ...m, [orcid]: { ...m[orcid]!, undo: false } } : m));
+        return errorMessage(409, item?.code);
+      }
+      // A read made while it was on file says so: the row is as it was before.
+      setRead((m) =>
+        m[orcid]?.here === "on_file" ? { ...m, [orcid]: { ...m[orcid]!, here: mine.was } } : m,
+      );
+      unconfirmed.current[orcid] = Date.now();
+      setCheckOnFile(false);
+      if (mine.queued) unqueued.current[orcid] = Date.now();
+      setConfirmed((m) => without(m, orcid));
+      return null;
+    });
+  const confirmedHere = Object.keys(confirmed).length > 0;
+  const who = p.name ?? "this person";
   const decide: Decide = {
     can: card && card !== "error" ? card.canDecide : checkMay,
     busy: writing,
     ruled,
     queued,
+    onFile: confirmedHere || (card && card !== "error" ? card.onFile : checkOnFile),
+    confirmed,
+    asking,
+    who,
+    onConfirm: (orcid, ask) => (ask ? setAsking(orcid) : void confirm(orcid)),
+    onCancelConfirm: () => setAsking(null),
+    onUndoConfirm: (orcid) => void undoConfirm(orcid),
     errors: rowErrors,
     onRuleOut: (orcid) => void ruleOut(orcid),
     onUndo: (orcid) => void undo(orcid),
@@ -838,7 +1087,6 @@ export function OrcidLookupPersonCard({
     } else setCheckError("We couldn’t check that iD just now. Try again.");
   };
 
-  const who = p.name ?? "this person";
   const heard =
     card === null
       ? "Searching ORCID…"
@@ -882,9 +1130,10 @@ export function OrcidLookupPersonCard({
         </div>
         <div className="flex flex-col items-end gap-2">
           <span className="text-[13px]" data-testid="orcid-person-status">
-            {p.status}
+            {confirmedHere ? "iD on file · confirmed just now" : p.status}
           </span>
-          {p.dest && p.dest !== "none" ? (
+          {/* Just confirmed here: the action follows the list once it is re-read. */}
+          {p.dest && p.dest !== "none" && (!confirmedHere || p.dest === "onfile") ? (
             <button
               type="button"
               className={BUTTON}

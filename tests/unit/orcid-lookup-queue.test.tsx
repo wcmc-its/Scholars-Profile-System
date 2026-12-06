@@ -11,6 +11,9 @@
  * browser sends; every refusal writes nothing; a repeat writes nothing; the
  * pair is on To review at once, with its source and the first-look line; Undo
  * removes what the add wrote and nothing a weekly run or another source wrote.
+ *
+ * "Confirm" from the card (decision `queue_confirm`): the send and the To
+ * review confirm in one transaction, all or nothing, and its Undo.
  */
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,8 +106,13 @@ const unique = (where: Row): Row => {
 function table(rows: Row[], key: string[]) {
   const t = {
     rows,
-    findMany: async (a?: { where?: Row }) => t.rows.filter((r) => matches(r, a?.where)),
-    findUnique: async (a: { where: Row }) => t.rows.find((r) => matches(r, unique(a.where))) ?? null,
+    // Copies, as a database hands back: a later write does not change a row already read.
+    findMany: async (a?: { where?: Row }) =>
+      t.rows.filter((r) => matches(r, a?.where)).map((r) => ({ ...r })),
+    findUnique: async (a: { where: Row }) => {
+      const hit = t.rows.find((r) => matches(r, unique(a.where)));
+      return hit ? { ...hit } : null;
+    },
     count: async (a?: { where?: Row }) => t.rows.filter((r) => matches(r, a?.where)).length,
     upsert: async (a: { where: Row; create: Row; update: Row }) => {
       const hit = t.rows.find((r) => matches(r, unique(a.where)));
@@ -175,6 +183,7 @@ function database() {
     orcidCandidateEvidence: table([], ["cwid", "orcid"]),
     orcidPairSeen: table([], ["cwid", "orcid"]),
     orcidDismissal: table([], ["cwid", "orcid"]),
+    scholarIdentityLink: table([], ["cwid", "netid"]),
     education: table([{ cwid: "ano4012", institution: "University of Ibadan" }], ["cwid"]),
     profileAppointment: table([], ["cwid"]),
     publicationAuthor: table(
@@ -201,11 +210,18 @@ function database() {
 type Db = ReturnType<typeof database>;
 const store = () => h.store.current as Db;
 const WRITTEN = ["orcidCandidate", "orcidCandidateEvidence", "orcidPairSeen", "orcidDismissal"] as const;
-/** Every row of the tables a queue write can touch, and `scholar.orcid`. */
+/** Every row of the tables a queue write can touch, and each scholar's iD on
+ *  file with how, when and by whom it was confirmed. */
 const snapshot = () =>
   JSON.stringify([
     ...WRITTEN.map((t) => store()[t].rows),
-    store().scholar.rows.map((s) => [s.cwid, s.orcid]),
+    store().scholar.rows.map((s) => [
+      s.cwid,
+      s.orcid,
+      s.orcidConfirmMethod,
+      s.orcidConfirmedAt,
+      s.orcidConfirmedBy,
+    ]),
   ]);
 
 /* ── ORCID, stubbed ── */
@@ -367,11 +383,12 @@ beforeEach(() => {
   h.store.current = database();
   // One transaction: every table it touched is put back when it throws.
   h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => {
-    const before = WRITTEN.map((t) => store()[t].rows.map((r) => ({ ...r })));
+    const tables = [...WRITTEN, "scholar"] as const;
+    const before = tables.map((t) => store()[t].rows.map((r) => ({ ...r })));
     try {
       return await fn(store());
     } catch (err) {
-      WRITTEN.forEach((t, i) => (store()[t].rows = before[i]!));
+      tables.forEach((t, i) => (store()[t].rows = before[i]!));
       throw err;
     }
   });
@@ -897,5 +914,376 @@ describe("Send to the queue: Undo", () => {
       expect(res.status).toBe(400);
     }
     expect((await undo(req({ items: [{ cwid: "ano4012", queued: [] }] }))).status).toBe(400);
+  });
+});
+
+/* ── "Confirm" from the card: decision `queue_confirm` ── */
+
+const confirmCard = (orcid = ID, extra: Row = {}, session = LIBRARIAN) =>
+  decide(req({ cwid: "ano4012", orcid, decision: "queue_confirm", ...extra }, session));
+const me = () => store().scholar.rows.find((s) => s.cwid === "ano4012")!;
+/** The pair as a weekly run lists and scores it: no first-look marker. */
+function weeklyCandidate(orcid = ID) {
+  store().orcidCandidate.rows.push({ cwid: "ano4012", orcid, source: "orcid_works" });
+  store().orcidCandidateEvidence.rows.push({
+    cwid: "ano4012",
+    orcid,
+    band: "moderate",
+    onFile: false,
+    shared: 2,
+    worksTotal: 9,
+    newWorks: 7,
+    nameAgrees: true,
+    competitor: false,
+    instMatch: true,
+    historyMatch: false,
+    emailVerified: false,
+    evidenceDetail: { names: {}, institutions: [], shared: [], sources: ["orcid_works"] },
+  });
+}
+
+describe("Confirm from the card: gates", () => {
+  it.each(["ORCID_IDS_TABS", "ORCID_LOOKUP", "ORCID_LOOKUP_SEARCH"])(
+    "404 with %s off: nothing read from ORCID, nothing written",
+    async (flag) => {
+      vi.stubEnv(flag, "off");
+      const before = snapshot();
+      expect((await confirmCard()).status).toBe(404);
+      expect(asked).toEqual([]);
+      expect(h.transaction).not.toHaveBeenCalled();
+      expect(snapshot()).toBe(before);
+    },
+  );
+
+  it("403 under View as, and for a unit administrator whose units do not cover the person", async () => {
+    const before = snapshot();
+    const viewAs = await decide(
+      req({ cwid: "ano4012", orcid: ID, decision: "queue_confirm" }, LIBRARIAN, "ano4012"),
+    );
+    expect([viewAs.status, (await viewAs.json()).error]).toEqual([403, "impersonation_refused"]);
+    h.reachOne.mockResolvedValue(null);
+    const outside = await confirmCard(ID, {}, UNIT_ADMIN);
+    expect([outside.status, (await outside.json()).error]).toEqual([403, "not_in_scope"]);
+    expect(asked).toEqual([]);
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(snapshot()).toBe(before);
+  });
+
+  it("400 for the other decisions' options: never a Replace from the card", async () => {
+    for (const body of [
+      { replace: true },
+      { dismissOthers: [ID_THIN] },
+      { noneOfThese: true },
+      { retireOthers: true },
+      { shared: { cwid: "lha0001", belongs: true } },
+      { alongside: "all" },
+    ]) {
+      const res = await confirmCard(ID, body);
+      expect([JSON.stringify(body), res.status]).toEqual([JSON.stringify(body), 400]);
+    }
+    expect(asked).toEqual([]);
+    expect(h.transaction).not.toHaveBeenCalled();
+  });
+
+  it("404 for a person outside the queue's population, with ORCID not asked", async () => {
+    const res = await decide(req({ cwid: "old9009", orcid: ID, decision: "queue_confirm" }));
+    expect([res.status, (await res.json()).error]).toEqual([404, "scholar_not_found"]);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("Confirm from the card: every refusal writes nothing", () => {
+  const refused = async (orcid: string, status: number, code: string) => {
+    const before = snapshot();
+    const res = await confirmCard(orcid);
+    expect([res.status, (await res.json()).error]).toEqual([status, code]);
+    expect(snapshot()).toBe(before);
+  };
+
+  it("409 already_on_file when the iD is on file for the person", async () => {
+    me().orcid = ID;
+    await refused(ID, 409, "already_on_file");
+  });
+
+  it("409 dismissed when the iD was ruled out for the person, in the queue or not", async () => {
+    store().orcidDismissal.rows.push({
+      cwid: "ano4012",
+      orcid: ID,
+      dismissedBy: "lha0001",
+      dismissedAt: NOW,
+      reason: "not_this_person",
+    });
+    await refused(ID, 409, "dismissed");
+    weeklyCandidate();
+    await refused(ID, 409, "dismissed");
+  });
+
+  it("the record must be readable and the name must not differ, as for Send to the queue", async () => {
+    await refused(ID_FAIL, 500, "orcid_unavailable");
+    await refused(ID_DEP, 409, "no_orcid_record");
+    await refused(ID_GONE, 409, "no_orcid_record");
+    await refused(ID_COAUTHOR, 409, "name_differs");
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it("409 on_file_differs for a person with another iD on file: the send is rolled back with the confirm", async () => {
+    Object.assign(me(), { orcid: ID_THIN, orcidConfirmMethod: "self" });
+    await refused(ID, 409, "on_file_differs");
+    // The confirm failed after the send had written its rows: none remains.
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+    expect(h.appendAuditRow.mock.calls.map((c) => c[1].action)).toEqual(["orcid_librarian_queue_add"]);
+    expect(store().orcidCandidate.rows).toEqual([]);
+    expect(store().orcidCandidateEvidence.rows).toEqual([]);
+    expect(store().orcidPairSeen.rows).toEqual([]);
+    expect(me().orcid).toBe(ID_THIN);
+  });
+
+  it("409 held_by_other when another scholar holds the iD: no candidate row is left behind", async () => {
+    Object.assign(store().scholar.rows.find((s) => s.cwid === "ua00001")!, { orcid: ID });
+    await refused(ID, 409, "held_by_other");
+    expect(store().orcidCandidate.rows).toEqual([]);
+    expect(me().orcid).toBeNull();
+  });
+
+  it("a confirm whose audit row fails to write takes the send back too", async () => {
+    h.appendAuditRow.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("audit insert failed"));
+    await refused(ID, 500, "write_failed");
+    expect(h.appendAuditRow).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Confirm from the card: the write", () => {
+  it("a pair not in the queue: the send's rows and the confirm's, in one transaction, rated by the server", async () => {
+    // A band and facts sent by the browser are ignored.
+    const res = await confirmCard(ID, { band: "weak", evidence: { shared: 0 }, look: { band: "weak" } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, decision: "queue_confirm", queued: true });
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+
+    expect(store().orcidCandidate.rows).toEqual([
+      { cwid: "ano4012", orcid: ID, source: "librarian_lookup", sourceDetail: "lha0001", syncedAt: NOW },
+    ]);
+    expect(store().orcidPairSeen.rows).toEqual([{ cwid: "ano4012", orcid: ID, firstQueuedAt: NOW }]);
+    expect(evidence()).toMatchObject({ band: "strong", shared: 3, worksTotal: 5, onFile: false });
+    expect(evidence()!.evidenceDetail.firstLook).toBe(true);
+    expect(me()).toMatchObject({
+      orcid: ID,
+      orcidConfirmMethod: "librarian",
+      orcidConfirmedBy: "lha0001",
+      orcidConfirmedAt: NOW,
+    });
+    expect(store().orcidDismissal.rows).toEqual([]);
+
+    // Both steps are in the audit trail, the confirm as To review writes it.
+    expect(audits()).toEqual([
+      expect.objectContaining({
+        action: "orcid_librarian_queue_add",
+        targetEntityId: "ano4012",
+        afterValues: expect.objectContaining({ queued: ID, band: "strong", first_look: true }),
+      }),
+      expect.objectContaining({
+        actorCwid: "lha0001",
+        impersonatedCwid: null,
+        targetEntityType: "scholar",
+        targetEntityId: "ano4012",
+        action: "orcid_librarian_confirm",
+        fieldsChanged: ["orcid"],
+        beforeValues: { orcid: null, method: null },
+        afterValues: {
+          orcid: ID,
+          method: "librarian",
+          band: "strong",
+          evidence: {
+            shared: 3,
+            worksTotal: 5,
+            newWorks: 2,
+            nameAgrees: true,
+            competitor: false,
+            instMatch: true,
+            historyMatch: true,
+            emailVerified: false,
+            sources: ["librarian_lookup"],
+            firstLook: true,
+          },
+        },
+        ts: NOW,
+        requestId: "req-1",
+      }),
+    ]);
+  });
+
+  it("is the same, row for row and audit row for audit row, as Send to the queue followed by a To review confirm", async () => {
+    await queue(ID, { alongside: [ID_TWIN] });
+    const stepTwo = await decide(req({ cwid: "ano4012", orcid: ID, decision: "confirm" }));
+    expect(stepTwo.status).toBe(200);
+    const [rows, trail] = [snapshot(), JSON.stringify(audits())];
+
+    h.store.current = database();
+    h.appendAuditRow.mockClear();
+    expect((await confirmCard(ID, { alongside: [ID_TWIN] })).status).toBe(200);
+    expect(snapshot()).toBe(rows);
+    expect(JSON.stringify(audits())).toBe(trail);
+    // The rival the card named was read and counted by the server.
+    expect(evidence()).toMatchObject({ band: "moderate", competitor: true, competitorOrcids: [ID_TWIN] });
+  });
+
+  it("a pair that is already a candidate: only the confirm is written", async () => {
+    weeklyCandidate();
+    const candidates = JSON.stringify([
+      store().orcidCandidate.rows,
+      store().orcidCandidateEvidence.rows,
+      store().orcidPairSeen.rows,
+    ]);
+    const res = await confirmCard();
+    expect(await res.json()).toEqual({ ok: true, decision: "queue_confirm", queued: false });
+    expect(
+      JSON.stringify([
+        store().orcidCandidate.rows,
+        store().orcidCandidateEvidence.rows,
+        store().orcidPairSeen.rows,
+      ]),
+    ).toBe(candidates);
+    expect(me()).toMatchObject({ orcid: ID, orcidConfirmMethod: "librarian", orcidConfirmedBy: "lha0001" });
+    expect(audits()).toHaveLength(1);
+    expect(audits()[0]).toMatchObject({
+      action: "orcid_librarian_confirm",
+      // The weekly run's rating, not the card's first look.
+      afterValues: { orcid: ID, band: "moderate", evidence: { shared: 2, sources: ["orcid_works"] } },
+    });
+    expect(audits()[0]!.afterValues.evidence).not.toHaveProperty("firstLook");
+  });
+
+  it("a pair this person sent to the queue earlier is confirmed without a second send", async () => {
+    await queue();
+    h.appendAuditRow.mockClear();
+    expect(await (await confirmCard()).json()).toMatchObject({ queued: false });
+    expect(store().orcidCandidate.rows).toHaveLength(1);
+    expect(audits().map((a) => a.action)).toEqual(["orcid_librarian_confirm"]);
+    expect(audits()[0]!.afterValues.evidence).toMatchObject({ firstLook: true });
+  });
+
+  it("a unit administrator's confirm is recorded as theirs, with the unit, on both audit rows", async () => {
+    expect((await confirmCard(ID, {}, UNIT_ADMIN)).status).toBe(200);
+    expect(me()).toMatchObject({ orcidConfirmMethod: "unit_admin", orcidConfirmedBy: "ua00001" });
+    for (const a of audits())
+      expect(a).toMatchObject({
+        actorCwid: "ua00001",
+        afterValues: { edited_via: "unit_admin", via_unit_type: "department", via_unit_code: "MED" },
+      });
+    expect(audits()[1]!.afterValues).toMatchObject({ method: "unit_admin" });
+  });
+
+  it("a second submission is refused and writes nothing more", async () => {
+    expect((await confirmCard()).status).toBe(200);
+    const before = snapshot();
+    h.appendAuditRow.mockClear();
+    const again = await confirmCard();
+    expect([again.status, (await again.json()).error]).toEqual([409, "already_on_file"]);
+    expect(snapshot()).toBe(before);
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+});
+
+describe("Confirm from the card: Undo", () => {
+  const unconfirm = (queued: boolean, session = LIBRARIAN) =>
+    undo(
+      req(
+        { items: [{ cwid: "ano4012", confirmed: ID, ...(queued ? { queued: [ID] } : {}) }] },
+        session,
+      ),
+    );
+
+  it("a pair the confirm added: the iD comes off file and the send's rows go, in one transaction", async () => {
+    const before = snapshot();
+    await confirmCard();
+    h.appendAuditRow.mockClear();
+    h.transaction.mockClear();
+    vi.setSystemTime(NOW.getTime() + 60_000);
+    const res = await unconfirm(true);
+    expect((await res.json()).results).toEqual([{ cwid: "ano4012", ok: true }]);
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+    // The person is exactly as before the click.
+    expect(snapshot()).toBe(before);
+    expect(audits()).toEqual([
+      expect.objectContaining({
+        actorCwid: "lha0001",
+        action: "orcid_librarian_undo",
+        fieldsChanged: ["orcid"],
+        beforeValues: { orcid: ID, method: "librarian" },
+        afterValues: { orcid: null, unconfirmed: ID, unqueued: [ID] },
+      }),
+    ]);
+  });
+
+  it("a pair that was already a candidate: only the confirm is reversed", async () => {
+    weeklyCandidate();
+    // Another pair of hers, sent from the card: not this click's, so it stays.
+    await queue(ID_THIN);
+    const before = snapshot();
+    expect(await (await confirmCard()).json()).toMatchObject({ queued: false });
+    h.appendAuditRow.mockClear();
+    const res = await unconfirm(false);
+    expect((await res.json()).results).toEqual([{ cwid: "ano4012", ok: true }]);
+    expect(snapshot()).toBe(before);
+    expect(store().orcidCandidate.rows.map((r) => r.source)).toEqual(["orcid_works", "librarian_lookup"]);
+    expect(audits()[0]!.afterValues).toEqual({ orcid: null, unconfirmed: ID });
+  });
+
+  it("all or nothing: asked to remove a send that was never this click's, the iD stays on file", async () => {
+    weeklyCandidate();
+    await confirmCard();
+    const before = snapshot();
+    h.appendAuditRow.mockClear();
+    const res = await unconfirm(true);
+    expect((await res.json()).results).toEqual([{ cwid: "ano4012", ok: false, code: "state_changed" }]);
+    expect(snapshot()).toBe(before);
+    expect(me().orcid).toBe(ID);
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+
+  it("only the actor's own confirm, and only inside the undo window", async () => {
+    await confirmCard();
+    const before = snapshot();
+    h.appendAuditRow.mockClear();
+    const other = await unconfirm(true, UNIT_ADMIN);
+    expect((await other.json()).results).toEqual([{ cwid: "ano4012", ok: false, code: "state_changed" }]);
+    vi.setSystemTime(NOW.getTime() + ORCID_UNDO_WINDOW_MS + 1000);
+    const late = await unconfirm(true);
+    expect((await late.json()).results).toEqual([{ cwid: "ano4012", ok: false, code: "undo_expired" }]);
+    expect(snapshot()).toBe(before);
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+});
+
+describe("the audit snapshot says when the evidence was a first look", () => {
+  it("a To review confirm of a pair sent from the look-up carries firstLook", async () => {
+    await queue();
+    expect((await decide(req({ cwid: "ano4012", orcid: ID, decision: "confirm" }))).status).toBe(200);
+    expect(audits().at(-1)).toMatchObject({
+      action: "orcid_librarian_confirm",
+      afterValues: { band: "strong", evidence: { shared: 3, firstLook: true } },
+    });
+  });
+
+  it("a To review Not this person of such a pair carries it too", async () => {
+    await queue();
+    expect((await decide(req({ cwid: "ano4012", orcid: ID, decision: "dismiss" }))).status).toBe(200);
+    expect(audits().at(-1)).toMatchObject({
+      action: "orcid_librarian_dismiss",
+      afterValues: { dismissed: [ID], evidence: { firstLook: true } },
+    });
+  });
+
+  it("a pair the weekly run rated carries no such key, confirmed or ruled out", async () => {
+    weeklyCandidate();
+    weeklyCandidate(ID_THIN);
+    await decide(req({ cwid: "ano4012", orcid: ID_THIN, decision: "dismiss" }));
+    await decide(req({ cwid: "ano4012", orcid: ID, decision: "confirm" }));
+    expect(audits().map((a) => a.action)).toEqual(["orcid_librarian_dismiss", "orcid_librarian_confirm"]);
+    for (const a of audits()) {
+      expect(a.afterValues.evidence).toBeTruthy();
+      expect(a.afterValues.evidence).not.toHaveProperty("firstLook");
+    }
   });
 });

@@ -76,6 +76,7 @@ import { GET as lookupRoute } from "@/app/api/edit/orcid-queue/lookup/route";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
 import { MIN_SHARED } from "@/etl/orcid-evidence/pure";
 import {
+  canConfirm,
   canQueue,
   firstLookRivals,
   ORCID_FIRST_LOOK_RIVAL_SHARED,
@@ -155,7 +156,8 @@ const dismissal = (cwid: string, orcid: string, at = new Date()): Row => ({
   reason: "not_this_person",
 });
 
-function fakeClient() {
+/** `held`: another scholar holds the iD that is an open candidate. */
+function fakeClient({ held = true } = {}) {
   return {
     scholar: table([
       // No iD on file, nothing open, one iD ruled out; two spellings of one name.
@@ -167,7 +169,7 @@ function fakeClient() {
       }),
       // Outside the unit administrator's units; holds an iD.
       scholar("cho2077", "Chidi Okafor", "Pharmacology", {
-        orcid: ID_HELD,
+        orcid: held ? ID_HELD : "0000-0000-0000-0390",
         orcidConfirmMethod: "self",
       }),
       // In the unit: an open candidate, and a preferred name unlike the full one.
@@ -416,6 +418,9 @@ type Answer = (body: Row) => Response | Promise<Response>;
 /** `decide` as the real route answers a plain dismiss: the dismissal is stored.
  *  A "queue" decision answers as that route does and stores nothing here. */
 const DECIDE_OK: Answer = (body) => {
+  // "Confirm" from the card, for a pair the confirm itself adds to the queue.
+  if (body.decision === "queue_confirm")
+    return Response.json({ ok: true, decision: "queue_confirm", queued: true });
   if (body.decision === "queue")
     return Response.json({ ok: true, decision: "queue", already: false, band: "strong" });
   dismissals.push(dismissal(body.cwid as string, body.orcid as string));
@@ -1351,14 +1356,15 @@ describe("the page", () => {
     expect(screen.getAllByTestId(`orcid-person-row-${ID_THIN}`)).toHaveLength(1);
   });
 
-  it("the card's decisions are Not this person and Send to the queue: no Confirm, shortcut or download", async () => {
+  it("the card's decisions are Confirm, Not this person and Send to the queue: no shortcut or download", async () => {
     mount();
     await lookUp("okafor");
     const el = await openCard("ano4012");
     fireEvent.click(within(tableRow(ID_STRONG)).getByTestId("orcid-person-toggle"));
     const labels = within(el).getAllByRole("button").map((b) => b.textContent ?? "");
-    expect(labels.join("|")).not.toMatch(/confirm|undo|download|export/i);
-    expect(el.textContent).not.toMatch(/Confirm for|Best match|download|export/i);
+    expect(labels).toEqual(expect.arrayContaining(["Confirm", "Send to the queue", "Not this person"]));
+    expect(labels.join("|")).not.toMatch(/undo|replace|download|export/i);
+    expect(el.textContent).not.toMatch(/Best match|download|export/i);
     expect(el.querySelector("kbd")).toBeNull();
     expect(writes).toEqual([]);
   });
@@ -1703,8 +1709,21 @@ describe("the page", () => {
     const widths = () => [...table.querySelectorAll("col")].map((c) => c.className);
     const before = widths();
     expect(before).toHaveLength(6);
-    // Every column but the two that share what is left has a set width.
-    expect(before.filter((w) => /^w-\[/.test(w))).toHaveLength(4);
+    // Every column but Institution has a set width: it alone takes what is left.
+    expect(before.filter((w) => /^w-\[/.test(w))).toHaveLength(5);
+    const heads = [...table.querySelectorAll("th")].map((t) => t.textContent);
+    expect(heads[before.findIndex((w) => !w)]).toBe("Institution");
+    // The set widths leave Institution more than any other column but the iD's
+    // at the table's least width, and an iD stays on one line.
+    const rem = before.map((w) => Number(/^w-\[([\d.]+)rem\]$/.exec(w)?.[1] ?? 0));
+    const least = Number(/min-w-\[([\d.]+)rem\]/.exec(table.className)![1]);
+    const institution = least - rem.reduce((a, b) => a + b, 0);
+    expect(institution).toBeGreaterThanOrEqual(8);
+    expect(institution).toBeGreaterThan(rem[2]!);
+    expect(least).toBeLessThanOrEqual(50);
+    expect(within(tableRow(ID_THIN)).getByText(ID_THIN).parentElement!.className).toContain(
+      "whitespace-nowrap",
+    );
     fireEvent.click(reject(ID_THIN)!);
     await waitFor(() => expect(tableRow(ID_THIN).textContent).toContain("Ruled out for this person"));
     expect(widths()).toEqual(before);
@@ -1953,6 +1972,382 @@ describe("the page", () => {
     expect(held.textContent).toContain("A candidate for Emeka Okafor eok3001");
     expect(el.textContent).not.toContain("cho2077");
     expect(el.textContent).not.toContain("Chidi");
+  });
+
+  /* ── Confirm from the card ── */
+
+  const confirmButton = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-confirm");
+  const confirmedLine = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-confirmed");
+  const ask = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-confirm-ask");
+  const status = () => screen.getByTestId("orcid-person-status").textContent;
+
+  it("canConfirm: a read, rated record of a person with no iD on file, not stored or an open candidate, whose name does not differ", () => {
+    const look = { band: "weak" as const, contested: "weak" as const, nameAgrees: true, shared: 0 };
+    const names = (givenAgrees: boolean, surnameRule: "same" | null, given: string | null = "Adaeze") => ({
+      names: { credit: null, given, family: given ? "Okafor" : null, other: [], givenAgrees, surnameRule },
+      email: null,
+      institutionEmail: null,
+      institutions: [],
+      shared: [],
+      worksTotal: 0,
+    });
+    const agrees = names(true, "same");
+    expect(canConfirm({ others: [], status: "read", look, here: null, facts: agrees }, false)).toBe(true);
+    expect(canConfirm({ others: [], status: "read", look, here: "candidate", facts: agrees }, false)).toBe(true);
+    // The person has an iD on file, whichever: replacing it is the compare card's.
+    expect(canConfirm({ others: [], status: "read", look, here: null, facts: agrees }, true)).toBe(false);
+    expect(canConfirm({ others: [], status: "read", look, here: "candidate", facts: agrees }, true)).toBe(false);
+    expect(canConfirm({ others: [], status: "read", look, here: "on_file", facts: agrees }, false)).toBe(false);
+    // Ruled out, or the name differs: neither is rated.
+    expect(canConfirm({ others: [], status: "read", look: null, here: "ruled_out", facts: agrees }, false)).toBe(false);
+    expect(canConfirm({ others: [], status: "read", look: null, here: null, facts: names(false, null) }, false)).toBe(false);
+    // A stored candidate is rated even when its name differs: still not offered.
+    expect(canConfirm({ others: [], status: "read", look, here: "candidate", facts: names(false, null) }, false)).toBe(false);
+    // One of the two agrees, or the record has no public name: offered.
+    expect(canConfirm({ others: [], status: "read", look, here: null, facts: names(false, "same") }, false)).toBe(true);
+    expect(canConfirm({ others: [], status: "read", look, here: null, facts: names(false, null, null) }, false)).toBe(true);
+    // On file for someone else: the server would refuse it. Their open
+    // candidate, or ruled out for them, does not stand in the way.
+    const other = (how: "on_file" | "candidate" | "ruled_out") => [
+      { how, cwid: "cho2077", name: "Chidi Okafor", sub: null },
+    ];
+    expect(canConfirm({ others: other("on_file"), status: "read", look, here: null, facts: agrees }, false)).toBe(false);
+    expect(canConfirm({ others: other("on_file"), status: "read", look, here: "candidate", facts: agrees }, false)).toBe(false);
+    expect(canConfirm({ others: other("candidate"), status: "read", look, here: null, facts: agrees }, false)).toBe(true);
+    expect(canConfirm({ others: other("ruled_out"), status: "read", look, here: null, facts: agrees }, false)).toBe(true);
+    for (const status of ["unread", "failed", "deprecated", "not_found"] as const)
+      expect(canConfirm({ others: [], status, look: null, here: null, facts: null }, false)).toBe(false);
+  });
+
+  it("Confirm is offered on read, rated records of a person with no iD on file, and not for an iD on file for someone else", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) =>
+        affiliated
+          ? { hits: [hit(ID_STRONG)] }
+          : { hits: [hit(ID_THIN), hit(ID_OUT), hit(ID_COAUTHOR, "Bolanle", "Adeyemi"), hit(ID_FAIL)] },
+    };
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    expect(confirmButton(ID_STRONG)!.textContent).toBe("Confirm");
+    expect(confirmButton(ID_STRONG)!.getAttribute("aria-label")).toBe(
+      `Confirm for Adaeze N. Okafor, MD: ORCID iD ${ID_STRONG}`,
+    );
+    expect(confirmButton(ID_THIN)).toBeTruthy();
+    // Ruled out for her, not rated because the name differs, and not read.
+    expect(confirmButton(ID_OUT)).toBeNull();
+    expect(confirmButton(ID_COAUTHOR)).toBeNull();
+    expect(confirmButton(ID_FAIL)).toBeNull();
+
+    // An open candidate for this person, who has no iD on file, but on file
+    // for another scholar: the server would refuse it, so it is not offered.
+    orcid = DEFAULT_ORCID;
+    await openCard("eok3001");
+    expect(tableRow(ID_HELD).textContent).toContain("In To review for this person");
+    expect(tableRow(ID_HELD).textContent).toContain("Also stored for someone else");
+    expect(confirmButton(ID_HELD)).toBeNull();
+    expect(send(ID_HELD)).toBeNull();
+    expect(reject(ID_HELD)).toBeTruthy();
+  });
+
+  it("Confirm is offered on an open candidate of a person with no iD on file, when no one else holds the iD", async () => {
+    h.client.current = fakeClient({ held: false });
+    mount();
+    await lookUp("okafor");
+    await openCard("eok3001");
+    expect(tableRow(ID_HELD).textContent).toContain("In To review for this person");
+    expect(confirmButton(ID_HELD)).toBeTruthy();
+    expect(send(ID_HELD)).toBeNull();
+  });
+
+  it("Confirm is not offered for a person with an iD on file: the reviewer sends the record to the queue", async () => {
+    expect((await card("cho2077")).onFile).toBe(true);
+    expect((await card("ano4012")).onFile).toBe(false);
+    expect(((await (await get("cho2077", ID_THIN)).json()) as OrcidPersonCheck).onFile).toBe(true);
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("cho2077");
+    expect(within(el).queryAllByTestId("orcid-person-confirm")).toEqual([]);
+    // Rated records are there, and can still be sent to the queue or ruled out.
+    expect(within(el).getAllByTestId("orcid-person-tier").length).toBeGreaterThan(0);
+    expect(within(el).getAllByTestId("orcid-person-queue").length).toBeGreaterThan(0);
+    expect(within(el).getAllByTestId("orcid-person-reject").length).toBeGreaterThan(0);
+  });
+
+  it("Confirm is not offered to a viewer who may not decide", async () => {
+    h.viewAs.mockResolvedValue({ viewingAs: true, writesRefused: true });
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(within(el).queryAllByTestId("orcid-person-confirm")).toEqual([]);
+  });
+
+  it("a Strong first look confirms at once: the row and the header say on file, and no other row offers Confirm", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+    fireEvent.click(confirmButton(ID_STRONG)!);
+    await waitFor(() => expect(confirmedLine(ID_STRONG)).toBeTruthy());
+    // No question was asked, and one write went: the pair and no evidence.
+    expect(writes).toEqual([
+      {
+        url: "/api/edit/orcid-queue/decide",
+        body: { cwid: "ano4012", orcid: ID_STRONG, decision: "queue_confirm" },
+      },
+    ]);
+    const line = confirmedLine(ID_STRONG)!;
+    expect(line.getAttribute("role")).toBe("status");
+    expect(line.textContent).toBe("On file · confirmed just now. Undo");
+    expect(line.closest("td")!.getAttribute("colspan")).toBe("6");
+    expect(tableRow(ID_STRONG).textContent).toContain("On file for this person");
+    expect(status()).toBe("iD on file · confirmed just now");
+    // The person has an iD on file now: no Confirm anywhere, and no decision on that row.
+    expect(screen.queryAllByTestId("orcid-person-confirm")).toEqual([]);
+    expect(reject(ID_STRONG)).toBeNull();
+    expect(send(ID_STRONG)).toBeNull();
+    // Not this person stays where it was offered.
+    expect(reject(ID_THIN)).toBeTruthy();
+    expect(reject(ID_DIFF)).toBeTruthy();
+    for (const el of within(tableRow(ID_STRONG)).getAllByText(ID_STRONG))
+      expect(el.className).toContain("font-mono");
+  });
+
+  it("a first look that is not Strong asks once on the row, naming the person and the rating; Cancel writes nothing", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-tier").textContent).toBe("Conflicting");
+    const dialog = vi.spyOn(window, "confirm");
+    fireEvent.click(confirmButton(ID_THIN)!);
+    expect(ask(ID_THIN)!.textContent).toBe(
+      "Confirm this iD for Adaeze N. Okafor, MD? The first look rates it Conflicting. Confirm Cancel",
+    );
+    // On the row, across the table: not a browser dialog, and nothing sent yet.
+    expect(ask(ID_THIN)!.closest("td")!.getAttribute("colspan")).toBe("6");
+    expect(dialog).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(ask(ID_STRONG)).toBeNull();
+
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-cancel"));
+    expect(ask(ID_THIN)).toBeNull();
+    expect(writes).toEqual([]);
+    expect(confirmedLine(ID_THIN)).toBeNull();
+    expect((confirmButton(ID_THIN) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(confirmButton(ID_THIN)!);
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-yes"));
+    await waitFor(() => expect(confirmedLine(ID_THIN)).toBeTruthy());
+    // The other record that competes is named for the server to check, as for a send.
+    expect(writes).toEqual([
+      {
+        url: "/api/edit/orcid-queue/decide",
+        body: { cwid: "ano4012", orcid: ID_THIN, decision: "queue_confirm", alongside: [ID_STRONG] },
+      },
+    ]);
+    expect(ask(ID_THIN)).toBeNull();
+  });
+
+  it("the question takes the focus and is named by its own words; Escape or Cancel gives the focus back to the row's Confirm", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    confirmButton(ID_THIN)!.focus();
+    fireEvent.click(confirmButton(ID_THIN)!);
+    const q = ask(ID_THIN)!;
+    await waitFor(() => expect(document.activeElement).toBe(q));
+    expect(q.getAttribute("role")).toBe("group");
+    expect(document.getElementById(q.getAttribute("aria-labelledby")!)!.textContent).toBe(
+      "Confirm this iD for Adaeze N. Okafor, MD? The first look rates it Conflicting.",
+    );
+    fireEvent.keyDown(q, { key: "Escape" });
+    expect(ask(ID_THIN)).toBeNull();
+    expect(writes).toEqual([]);
+    await waitFor(() => expect(document.activeElement).toBe(confirmButton(ID_THIN)));
+
+    // Escape from a button inside the question, and Cancel, do the same.
+    fireEvent.click(confirmButton(ID_THIN)!);
+    fireEvent.keyDown(within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-yes"), { key: "Escape" });
+    expect(ask(ID_THIN)).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(confirmButton(ID_THIN)));
+    fireEvent.click(confirmButton(ID_THIN)!);
+    await waitFor(() => expect(document.activeElement).toBe(ask(ID_THIN)));
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-cancel"));
+    await waitFor(() => expect(document.activeElement).toBe(confirmButton(ID_THIN)));
+    expect(writes).toEqual([]);
+  });
+
+  it("after the question's Confirm the focus lands on the row's Undo, or back on Confirm when the write is refused", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    decideAnswer = () => Response.json({ error: "held_by_other" }, { status: 409 });
+    fireEvent.click(confirmButton(ID_THIN)!);
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-yes"));
+    await within(tableRow(ID_THIN)).findByTestId("orcid-person-row-error");
+    await waitFor(() => expect(document.activeElement).toBe(confirmButton(ID_THIN)));
+    expect(ask(ID_THIN)).toBeNull();
+
+    decideAnswer = DECIDE_OK;
+    fireEvent.click(confirmButton(ID_THIN)!);
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-yes"));
+    await waitFor(() => expect(confirmedLine(ID_THIN)).toBeTruthy());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(tableRow(ID_THIN)).getByTestId("orcid-person-confirm-undo"),
+      ),
+    );
+  });
+
+  it("after a confirm the header drops the stale action, and the look-up list is read again", async () => {
+    h.client.current = fakeClient({ held: false });
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("eok3001");
+    expect(within(el).getByTestId("orcid-person-open").textContent).toBe("Open in To review");
+    const lists = () =>
+      vi.mocked(fetch).mock.calls.filter(([u]) => String(u).startsWith("/api/edit/orcid-queue/lookup?q=")).length;
+    const before = lists();
+    fireEvent.click(confirmButton(ID_HELD)!);
+    fireEvent.click(await within(tableRow(ID_HELD)).findByTestId("orcid-person-confirm-yes"));
+    await waitFor(() => expect(confirmedLine(ID_HELD)).toBeTruthy());
+    expect(status()).toBe("iD on file · confirmed just now");
+    // Not in the queue any more: no way into To review from the header.
+    expect(within(el).queryByTestId("orcid-person-open")).toBeNull();
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    // The card stays up while the list is read again.
+    expect(screen.getByTestId("orcid-person-card")).toBe(el);
+  });
+
+  it("the ruled-out chip may wrap inside the Evidence column", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    const chip = within(tableRow(ID_OUT)).getByTestId("orcid-person-ruled-out");
+    expect(chip.textContent).toBe("Ruled out for this person");
+    expect(chip.className).toContain("whitespace-normal");
+    expect(chip.className).not.toContain("whitespace-nowrap");
+  });
+
+  it("Undo of a confirm that added the pair takes the iD off file and the pair out of the queue, in one call", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(confirmButton(ID_STRONG)!);
+    await waitFor(() => expect(confirmedLine(ID_STRONG)).toBeTruthy());
+    fireEvent.click(within(tableRow(ID_STRONG)).getByTestId("orcid-person-confirm-undo"));
+    await waitFor(() => expect(confirmedLine(ID_STRONG)).toBeNull());
+    expect(writes[1]).toEqual({
+      url: "/api/edit/orcid-queue/undo",
+      body: { items: [{ cwid: "ano4012", confirmed: ID_STRONG, queued: [ID_STRONG] }] },
+    });
+    expect(writes).toHaveLength(2);
+    // The card is as it was before the click.
+    expect(status()).toBe("No iD on file · 1 iD ruled out");
+    expect(tableRow(ID_STRONG).textContent).not.toContain("On file for this person");
+    expect(tableRow(ID_STRONG).textContent).not.toContain("In To review for this person");
+    expect(confirmButton(ID_STRONG)).toBeTruthy();
+    expect(confirmButton(ID_THIN)).toBeTruthy();
+    expect(send(ID_STRONG)).toBeTruthy();
+    expect(reject(ID_STRONG)).toBeTruthy();
+    expect(dismissals).toHaveLength(1);
+  });
+
+  it("Undo of a confirm of a pair that was already a candidate reverses only the confirm", async () => {
+    decideAnswer = () => Response.json({ ok: true, decision: "queue_confirm", queued: false });
+    h.client.current = fakeClient({ held: false });
+    mount();
+    await lookUp("okafor");
+    await openCard("eok3001");
+    fireEvent.click(confirmButton(ID_HELD)!);
+    fireEvent.click(await within(tableRow(ID_HELD)).findByTestId("orcid-person-confirm-yes"));
+    await waitFor(() => expect(confirmedLine(ID_HELD)).toBeTruthy());
+    expect(tableRow(ID_HELD).textContent).toContain("On file for this person");
+    fireEvent.click(within(tableRow(ID_HELD)).getByTestId("orcid-person-confirm-undo"));
+    await waitFor(() => expect(confirmedLine(ID_HELD)).toBeNull());
+    expect(writes[1]).toEqual({
+      url: "/api/edit/orcid-queue/undo",
+      body: { items: [{ cwid: "eok3001", confirmed: ID_HELD }] },
+    });
+    // Still the open candidate it was.
+    expect(tableRow(ID_HELD).textContent).toContain("In To review for this person");
+    expect(confirmButton(ID_HELD)).toBeTruthy();
+  });
+
+  it("the Undo of a confirm ends with the undo window; the iD stays on file", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(confirmButton(ID_STRONG)!);
+    await within(tableRow(ID_STRONG)).findByTestId("orcid-person-confirm-undo");
+    act(() => void vi.advanceTimersByTime(ORCID_UNDO_WINDOW_MS - 1000));
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-confirm-undo")).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(within(tableRow(ID_STRONG)).queryByTestId("orcid-person-confirm-undo")).toBeNull();
+    expect(confirmedLine(ID_STRONG)!.textContent).toBe("On file · confirmed just now.");
+    expect(writes).toHaveLength(1);
+  });
+
+  it("an Undo of a confirm that the server refuses leaves the iD on file and is not offered again", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(confirmButton(ID_STRONG)!);
+    await waitFor(() => expect(confirmedLine(ID_STRONG)).toBeTruthy());
+    undoAnswer = (body) =>
+      Response.json({
+        ok: true,
+        results: (body.items as Row[]).map((i) => ({ cwid: i.cwid, ok: false, code: "state_changed" })),
+      });
+    fireEvent.click(within(tableRow(ID_STRONG)).getByTestId("orcid-person-confirm-undo"));
+    await within(tableRow(ID_STRONG)).findByTestId("orcid-person-row-error");
+    expect(confirmedLine(ID_STRONG)!.textContent).toBe("On file · confirmed just now.");
+    expect(status()).toBe("iD on file · confirmed just now");
+    expect(screen.queryAllByTestId("orcid-person-confirm")).toEqual([]);
+  });
+
+  it("a confirm the server refuses shows on the row, confirms nothing, and can be tried again", async () => {
+    decideAnswer = () => refusal(409, "on_file_differs");
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(confirmButton(ID_STRONG)!);
+    const err = await within(tableRow(ID_STRONG)).findByTestId("orcid-person-row-error");
+    expect(err.getAttribute("role")).toBe("alert");
+    expect(err.textContent).toBe(
+      "This person now has a different iD on file. Send this one to the queue and decide it in To review.",
+    );
+    expect(confirmedLine(ID_STRONG)).toBeNull();
+    expect(status()).toBe("No iD on file · 1 iD ruled out");
+    expect(tableRow(ID_STRONG).textContent).not.toContain("On file for this person");
+    decideAnswer = DECIDE_OK;
+    fireEvent.click(confirmButton(ID_STRONG)!);
+    await waitFor(() => expect(confirmedLine(ID_STRONG)).toBeTruthy());
+    expect(within(tableRow(ID_STRONG)).queryByTestId("orcid-person-row-error")).toBeNull();
+  });
+
+  it("no double confirm: one write while one is in flight, on any row", async () => {
+    let release!: (r: Response) => void;
+    decideAnswer = () => new Promise<Response>((resolve) => (release = resolve));
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    const button = confirmButton(ID_STRONG)!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect((confirmButton(ID_STRONG) as HTMLButtonElement).disabled).toBe(true));
+    // Every other decision on the card waits too, and a second step cannot be reached.
+    expect((confirmButton(ID_THIN) as HTMLButtonElement).disabled).toBe(true);
+    expect((reject(ID_THIN) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(confirmButton(ID_THIN)!);
+    expect(ask(ID_THIN)).toBeNull();
+    expect(writes).toHaveLength(1);
+
+    release(Response.json({ ok: true, decision: "queue_confirm", queued: true }));
+    await waitFor(() => expect(confirmedLine(ID_STRONG)).toBeTruthy());
+    expect(writes).toHaveLength(1);
   });
 
   it("another look-up closes the card", async () => {
