@@ -18,7 +18,7 @@ import { pubmedUrl } from "@/lib/edit/coi-office-params";
 import { htmlToPlainText } from "@/lib/utils";
 
 /** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
-export type MatchaFactSet = "donor" | "press" | "industry" | "general";
+export type MatchaFactSet = "donor" | "press" | "industry" | "general" | "technical";
 
 /** One published honor, as the profile shows it. The curator's tier is never part of it. */
 export type MatchaHonorFact = { name: string; organization: string; year: number | null };
@@ -52,6 +52,11 @@ export type MatchaPersonFacts = {
   /** General only (absent otherwise): the translational stages of the person's papers. Absent:
    *  unknown (the index could not be read). */
   stageMix?: MatchaStageMix;
+  /** Technical only (absent otherwise): the person's tools whose names match the search's
+   *  methods, most papers first. Absent: the search named no terms to match. */
+  methodTools?: MatchaToolFact[];
+  /** Technical only, for the open person (`papers: true`): their top tools, most papers first. */
+  topTools?: MatchaToolFact[];
   /** Press only (absent otherwise): the newest paper on the topic, papers cited in guidelines,
    *  and the clips "Quoted N times" counts. */
   pressRecord?: MatchaPressRecord;
@@ -300,6 +305,30 @@ export function stageMixText(m: MatchaStageMix | undefined): string | null {
   return `${head.charAt(0).toUpperCase()}${head.slice(1)}, ${from}`;
 }
 
+/** A tool, method or instrument named in the person's papers (`ScholarTool`). */
+export type MatchaToolFact = {
+  name: string;
+  papers: number;
+  lastYear: number | null;
+  /** The papers, for the open person only (`papers: true`). */
+  pmids?: string[];
+};
+
+/** "Patch-clamp electrophysiology · 3 papers, last in 2024". */
+export function toolText(t: MatchaToolFact): string {
+  const n = `${t.papers} ${t.papers === 1 ? "paper" : "papers"}`;
+  return `${t.name} · ${t.lastYear != null ? `${n}, last in ${t.lastYear}` : n}`;
+}
+
+/** The Technical row flag: the matching tool in the most papers. "Uses organoids in 2 papers,
+ *  last in 2025". */
+export function methodFlag(f: MatchaPersonFacts | null | undefined): string | null {
+  const t = f?.methodTools?.[0];
+  if (!t) return null;
+  const n = `${t.papers} ${t.papers === 1 ? "paper" : "papers"}`;
+  return `Uses ${t.name} in ${n}${t.lastYear != null ? `, last in ${t.lastYear}` : ""}`;
+}
+
 /** One possible conflict inferred from a paper's disclosure statement: the paper and the
  *  sentence, verbatim, so the reader judges it. Never a verdict. */
 export type MatchaInferredConflict = {
@@ -372,12 +401,14 @@ export function personFlags(
         ? [onTopicYearText(c), quotedText(f), pressGuidelineFlag(f)]
         : set === "industry"
           ? [translationalFlag(f)]
-          : [];
+          : set === "technical"
+            ? [methodFlag(f)]
+            : [];
   return flags.filter((t): t is string => t != null);
 }
 
 /** A "For this purpose" filter in the rail. It hides people, never re-ranks. */
-export type MatchaFactFilter = "leadership" | "patients" | "onTopicRecent" | "quoted";
+export type MatchaFactFilter = "leadership" | "patients" | "onTopicRecent" | "quoted" | "hasMethod";
 
 /** A filter reads the person's facts (null: not loaded, which fails a facts filter, like a
  *  missing measure) and the candidate's own on-topic year. */
@@ -397,4 +428,8 @@ export const MATCHA_FACT_FILTERS: Record<
     test: (_f, c) => c.latestOnTopicYear == null || c.latestOnTopicYear >= ON_TOPIC_SINCE,
   },
   quoted: { label: "Quoted in the press before", test: (f) => (f?.timesQuoted ?? 0) > 0 },
+  hasMethod: {
+    label: "Has this method on file",
+    test: (f) => (f?.methodTools?.length ?? 0) > 0,
+  },
 };

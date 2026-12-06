@@ -1,0 +1,158 @@
+/**
+ * Matcha Technical expertise (a staging experiment):
+ *  - the purpose is offered only while `MATCHA_TECHNICAL` is on;
+ *  - the tools loader (`loadMatchaTools`): matching tools by name, the newest paper year, the
+ *    open person's top tools and papers, the profile's Methods hide;
+ *  - the row flag and the "Has this method on file" filter.
+ * Mocks the DB. Names are invented.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { read } = vi.hoisted(() => ({
+  read: {
+    scholarTool: { findMany: vi.fn() },
+    publication: { findMany: vi.fn() },
+    fieldOverride: { findMany: vi.fn() },
+  },
+}));
+vi.mock("@/lib/db", () => ({ db: { read } }));
+
+import { loadMatchaTools, methodStems } from "@/lib/api/matcha-tools";
+import {
+  MATCHA_FACT_FILTERS,
+  methodFlag,
+  personFlags,
+  toolText,
+  type MatchaPersonFacts,
+} from "@/lib/edit/matcha-person-facts";
+import { MATCHA_PURPOSES, matchaPurposesFor } from "@/lib/edit/matcha-purposes";
+
+const none: MatchaPersonFacts = {
+  leadershipTitles: [],
+  namedProfessorship: null,
+  honors: [],
+  seesPatients: false,
+};
+
+describe("Technical expertise purpose", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is offered only while MATCHA_TECHNICAL is on, last in the tabs", () => {
+    const su = { isSuperuser: true };
+    expect(matchaPurposesFor(su, true).available).not.toContain("technical");
+    vi.stubEnv("MATCHA_TECHNICAL", "on");
+    expect(matchaPurposesFor(su, true).available).toEqual([
+      "general",
+      "industry",
+      "donor",
+      "press",
+      "technical",
+    ]);
+    // Purposes off: Industry only, whatever the experiment's flag says.
+    expect(matchaPurposesFor(su, false).available).toEqual(["industry"]);
+  });
+
+  it("shows full-time faculty, no fit, no outputs, the method filter off", () => {
+    const t = MATCHA_PURPOSES.technical;
+    expect(t.defaultPersonTypes).toEqual(["full_time_faculty"]);
+    expect([t.showFit, t.angle, t.outputs, t.report]).toEqual([false, false, false, null]);
+    expect(t.personFacts).toBe("technical");
+    expect(t.factFilters).toEqual(["hasMethod"]);
+    expect(t.defaultFactFilters).toEqual([]);
+  });
+});
+
+describe("Technical display", () => {
+  const tool = { name: "patch-clamp electrophysiology", papers: 3, lastYear: 2024 };
+
+  it("flags the matching tool in the most papers, with its last year", () => {
+    const f = {
+      ...none,
+      methodTools: [tool, { name: "patch clamping", papers: 1, lastYear: null }],
+    };
+    expect(methodFlag(f)).toBe("Uses patch-clamp electrophysiology in 3 papers, last in 2024");
+    expect(personFlags("technical", f, {})).toEqual([methodFlag(f)]);
+    expect(methodFlag({ ...none, methodTools: [] })).toBeNull();
+    expect(toolText({ name: "organoids", papers: 1, lastYear: null })).toBe("organoids · 1 paper");
+  });
+
+  it("filters to people with the method on file; not loaded fails", () => {
+    const { test } = MATCHA_FACT_FILTERS.hasMethod;
+    expect(test({ ...none, methodTools: [tool] }, {})).toBe(true);
+    expect(test({ ...none, methodTools: [] }, {})).toBe(false);
+    expect(test(null, {})).toBe(false);
+  });
+});
+
+describe("methodStems", () => {
+  it("lowercases, drops a final plural s, and drops short terms", () => {
+    expect(methodStems(["Organoids", " Flow Cytometry ", "Mass", "MS", "organoid"])).toEqual([
+      "organoid",
+      "flow cytometry",
+      "mass",
+    ]);
+  });
+});
+
+describe("loadMatchaTools", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    read.scholarTool.findMany.mockImplementation(async (q: { where: { OR?: unknown } }) =>
+      q.where.OR
+        ? [
+            {
+              cwid: "aaa1001",
+              toolName: "patient-derived organoids",
+              pmidCount: 2,
+              pmids: ["11", "12"],
+            },
+            { cwid: "bbb2002", toolName: "cerebral organoids", pmidCount: 1, pmids: ["21"] },
+          ]
+        : [
+            { cwid: "aaa1001", toolName: "flow cytometry", pmidCount: 5, pmids: ["13"] },
+            {
+              cwid: "aaa1001",
+              toolName: "patient-derived organoids",
+              pmidCount: 2,
+              pmids: ["11", "12"],
+            },
+          ],
+    );
+    read.publication.findMany.mockResolvedValue([
+      { pmid: "11", year: 2019 },
+      { pmid: "12", year: 2025 },
+      { pmid: "13", year: 2022 },
+      { pmid: "21", year: 2020 },
+    ]);
+    read.fieldOverride.findMany.mockResolvedValue([{ entityId: "bbb2002" }]);
+  });
+
+  it("matches tool names on the stems, adds the last year, honors the Methods hide", async () => {
+    const out = await loadMatchaTools(["aaa1001", "bbb2002"], ["Organoids"]);
+    expect(read.scholarTool.findMany).toHaveBeenCalledOnce();
+    expect(read.scholarTool.findMany.mock.calls[0][0].where).toEqual({
+      cwid: { in: ["aaa1001", "bbb2002"] },
+      OR: [{ toolName: { contains: "organoid" } }],
+    });
+    expect(read.fieldOverride.findMany.mock.calls[0][0].where.fieldName).toBe("hideMethods");
+    expect(out.get("aaa1001")).toEqual({
+      methodTools: [{ name: "patient-derived organoids", papers: 2, lastYear: 2025 }],
+    });
+    // Hid Methods and Tools on the profile.
+    expect(out.get("bbb2002")).toEqual({ methodTools: [] });
+  });
+
+  it("lists the open person's top tools and their papers", async () => {
+    const out = await loadMatchaTools(["aaa1001"], ["organoids"], true);
+    expect(out.get("aaa1001")?.topTools).toEqual([
+      { name: "flow cytometry", papers: 5, lastYear: 2022, pmids: ["13"] },
+      { name: "patient-derived organoids", papers: 2, lastYear: 2025, pmids: ["11", "12"] },
+    ]);
+  });
+
+  it("no terms: method tools unknown, and no tool query", async () => {
+    const out = await loadMatchaTools(["aaa1001"], []);
+    expect(read.scholarTool.findMany).not.toHaveBeenCalled();
+    expect(out.get("aaa1001")).toEqual({});
+  });
+});

@@ -12,7 +12,7 @@
 import type { ResearcherType } from "@/lib/api/matcha-contract";
 import type { MatchaFactFilter, MatchaFactSet } from "@/lib/edit/matcha-person-facts";
 
-export type MatchaPurpose = "industry" | "general" | "donor" | "press";
+export type MatchaPurpose = "industry" | "general" | "donor" | "press" | "technical";
 
 /** How a brief is written. A purpose names its style; briefs are stored per style
  *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
@@ -156,6 +156,31 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     autoDraft: true,
     report: null,
   },
+  // An experiment, staging only (`MATCHA_TECHNICAL`): who can do this method, hands-on. Tools
+  // exist only for full-time faculty, so it shows only them.
+  technical: {
+    label: "Technical expertise",
+    lead: "For finding who can do a method, hands-on.",
+    blurb:
+      "Shows full-time faculty, with the tools named in their papers. An experiment on staging.",
+    outputs: false,
+    download: false,
+    email: false,
+    copyList: false,
+    defaultPersonTypes: ["full_time_faculty"],
+    defaultLaboratoryOnly: false,
+    showFit: false,
+    allTypeLabels: false,
+    angle: false,
+    whyLabel: "Why this person",
+    // Its write-up is the industry `why`, shown without the angle, as for General.
+    briefStyle: "industry",
+    personFacts: "technical",
+    factFilters: ["hasMethod"],
+    defaultFactFilters: [],
+    autoDraft: false,
+    report: null,
+  },
 };
 
 /** Tab order, the same for everyone. */
@@ -164,6 +189,7 @@ export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = [
   "industry",
   "donor",
   "press",
+  "technical",
 ];
 
 /** What every search was before purposes existed, and what a stored row with no purpose means. */
@@ -194,6 +220,12 @@ export function briefStyle(purpose: unknown): MatchaBriefStyle {
  *  the verdict to the panel, and the data route re-checks it. */
 export function isMatchaPurposesEnabled(): boolean {
   return process.env.MATCHA_PURPOSES === "on";
+}
+
+/** The Technical expertise experiment (`cdk/lib/app-stack.ts`: staging on, prod off). Only
+ *  with purposes on. Server-side only. */
+export function isMatchaTechnicalEnabled(): boolean {
+  return process.env.MATCHA_TECHNICAL === "on";
 }
 
 /** The sign-in facts Matcha access reads. `isObserver` is only true on a READ session; a write
@@ -241,8 +273,8 @@ export type MatchaPurposeAccess = {
 /**
  * The purposes a sign-in may use, the one it opens on, and what it may take away. Flag off:
  * Industry only, which is Matcha as it was, and Communications holds nothing. Flag on: everyone
- * with Matcha gets every purpose; the development role (how technology licensing staff are
- * admitted today) opens on Industry, External Affairs Communications on Press, everyone else
+ * with Matcha gets every purpose (Technical expertise only while `MATCHA_TECHNICAL` is on); the
+ * development role (how technology licensing staff are admitted today) opens on Industry, External Affairs Communications on Press, everyone else
  * (and a superuser) on General.
  *
  * | Sign-in        | Download | Email | Report | Draft |
@@ -251,7 +283,11 @@ export type MatchaPurposeAccess = {
  * | Observer       | yes      | no    | yes    | no    |
  * | Communications | no       | no    | yes    | yes   |
  */
-export function matchaPurposesFor(session: MatchaSignIn, enabled: boolean): MatchaPurposeAccess {
+export function matchaPurposesFor(
+  session: MatchaSignIn,
+  enabled: boolean,
+  technical: boolean = isMatchaTechnicalEnabled(),
+): MatchaPurposeAccess {
   const su = session.isSuperuser;
   const dev = session.isDeveloper === true;
   const obs = session.isObserver === true;
@@ -266,7 +302,7 @@ export function matchaPurposesFor(session: MatchaSignIn, enabled: boolean): Matc
     return { available: [DEFAULT_MATCHA_PURPOSE], opensOn: DEFAULT_MATCHA_PURPOSE, ...permissions };
   }
   return {
-    available: [...MATCHA_PURPOSE_ORDER],
+    available: MATCHA_PURPOSE_ORDER.filter((p) => technical || p !== "technical"),
     opensOn: su ? "general" : dev ? "industry" : comms ? "press" : "general",
     ...permissions,
   };

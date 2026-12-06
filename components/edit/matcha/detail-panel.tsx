@@ -48,10 +48,12 @@ import {
   onTopicYearText,
   quotedText,
   stageMixText,
+  toolText,
   type MatchaCitedKind,
   type MatchaCitedPapers,
   type MatchaLedTrial,
   type MatchaPersonFacts,
+  type MatchaToolFact,
 } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
 
@@ -162,6 +164,31 @@ function TrialList({ trials }: { trials: readonly MatchaLedTrial[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A tool and its paper count, which opens the papers once they are loaded (the open person's
+ *  facts carry them). */
+function ToolLine({ tool }: { tool: MatchaToolFact }) {
+  if (!tool.pmids?.length) return <>{toolText(tool)}</>;
+  return (
+    <details>
+      <summary className="cursor-pointer">{toolText(tool)}</summary>
+      <ul className="text-muted-foreground mt-1 flex flex-wrap gap-x-2 text-xs">
+        {tool.pmids.map((pmid) => (
+          <li key={pmid}>
+            <a
+              href={pubmedUrl(pmid)}
+              target="_blank"
+              rel="noreferrer"
+              className={`${LINK} font-mono`}
+            >
+              PMID {pmid}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -289,6 +316,10 @@ function DetailContent({
   // General: one line on the kind of work, under the write-up.
   const stageMix =
     purposeCfg.personFacts === "general" ? stageMixText(personFacts?.stageMix) : null;
+  // Technical: the tools named in their papers, those matching the ask first.
+  const technical = purposeCfg.personFacts === "technical";
+  const methodTools = technical ? (personFacts?.methodTools ?? []) : [];
+  const topTools = technical ? personFacts?.topTools : undefined;
   // Press: the hook and what makes them credible. Each part shows only when the person has it.
   const pressRecord = press ? personFacts?.pressRecord : undefined;
   const pressGuidelines =
@@ -599,6 +630,39 @@ function DetailContent({
         ) : (
           <BriefPanel name={name} brief={brief} onDirtyChange={setBriefDirty} />
         )
+      ) : null}
+
+      {technical && (methodTools.length > 0 || (topTools?.length ?? 0) > 0) ? (
+        <section
+          data-slot="matcha-detail-tools"
+          aria-label="Tools on file"
+          className="flex flex-col gap-2 text-[13px]"
+        >
+          {methodTools.length > 0 ? (
+            <div>
+              <h3 className={CAP}>On this method · {methodTools.length}</h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {methodTools.map((t) => (
+                  <li key={t.name}>
+                    <ToolLine tool={t} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {topTools && topTools.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Top tools in their papers</h3>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {topTools.map((t) => (
+                  <li key={t.name}>
+                    <ToolLine tool={t} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       {stageMix ? (

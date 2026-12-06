@@ -45,6 +45,10 @@ const MAX_FACT_CWIDS = 2000;
 const MAX_FACT_DESCRIPTOR_UIS = 5000;
 const MAX_FACT_TOPIC_SETS = 50;
 
+/** Technical: the search's method terms (a run's concepts and their merged members). */
+const MAX_FACT_METHOD_TERMS = 60;
+const isTerm = (t: unknown) => typeof t === "string" && t.trim().length > 0 && t.length <= 200;
+
 const isUi = (u: unknown) => typeof u === "string" && u.length > 0 && u.length <= 16;
 
 /** Each person's on-topic UIs from the `onTopic` body field; null when it is malformed. */
@@ -96,7 +100,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(403, "not_developer_post");
   }
 
-  const { cwids, purpose, onTopic, papers = false } = body;
+  const { cwids, purpose, onTopic, papers = false, methods = [] } = body;
   if (
     !Array.isArray(cwids) ||
     cwids.length > MAX_FACT_CWIDS ||
@@ -110,11 +114,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (typeof papers !== "boolean" || (papers && cwids.length !== 1)) {
     return editError(400, "invalid_papers", "papers");
   }
+  if (!Array.isArray(methods) || methods.length > MAX_FACT_METHOD_TERMS || !methods.every(isTerm)) {
+    return editError(400, "invalid_methods", "methods");
+  }
 
   try {
     const facts = await loadMatchaPersonFacts(cwids as string[], {
       set: MATCHA_PURPOSES[toMatchaPurpose(purpose)].personFacts,
       descriptorUisByCwid,
+      methodTerms: methods as string[],
       listPapers: papers,
     });
     return editOk({ facts: Object.fromEntries(facts) });

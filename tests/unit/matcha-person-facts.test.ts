@@ -10,7 +10,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockStageMix, mockPress, read } = vi.hoisted(() => ({
+const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockStageMix, mockPress, mockTools, read } = vi.hoisted(() => ({
+  mockTools: vi.fn(),
   mockStageMix: vi.fn(),
   mockPress: vi.fn(),
   mockReadEditRequest: vi.fn(),
@@ -49,6 +50,8 @@ vi.mock("@/lib/api/matcha-translational-record", () => ({
   loadStageMix: mockStageMix,
   loadPressRecords: mockPress,
 }));
+
+vi.mock("@/lib/api/matcha-tools", () => ({ loadMatchaTools: mockTools }));
 
 import { POST } from "@/app/api/edit/matcha/facts/route";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
@@ -528,6 +531,24 @@ describe("POST /api/edit/matcha/facts", () => {
     const ok = await POST(req(dev, { cwids: ["aaa1001"], purpose: "industry", papers: true }));
     expect(ok.status).toBe(200);
     expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001"], new Map(), true);
+  });
+
+  it("checks the method terms, and passes them to the Technical tools", async () => {
+    for (const methods of ["organoids", [""], [42], Array(61).fill("x"), ["x".repeat(201)]]) {
+      const res = await POST(req(dev, { cwids: ["aaa1001"], purpose: "technical", methods }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_methods" });
+    }
+    expect(mockTools).not.toHaveBeenCalled();
+    const tools = { methodTools: [{ name: "organoids", papers: 2, lastYear: 2025 }] };
+    mockTools.mockResolvedValue(new Map([["aaa1001", tools]]));
+    const ok = await POST(
+      req(dev, { cwids: ["aaa1001"], purpose: "technical", methods: ["Organoids"] }),
+    );
+    expect(ok.status).toBe(200);
+    expect(mockTools).toHaveBeenCalledExactlyOnceWith(["aaa1001"], ["Organoids"], false);
+    const body = (await ok.json()) as { facts: Record<string, MatchaPersonFacts> };
+    expect(body.facts.aaa1001.methodTools).toEqual(tools.methodTools);
   });
 
   it("loads the Press set for the Press purpose, with its record", async () => {
