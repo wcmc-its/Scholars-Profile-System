@@ -53,7 +53,10 @@ export async function searchOrcid(
 /** `/v3.0/{orcid}/record`. Throws `OrcidDeprecatedError` (3xx), `OrcidHttpError`
  *  (404 unknown, 409 deactivated or locked, 5xx) or the fetch error (timeout). */
 export async function readOrcidRecord(orcid: string): Promise<RecordResponse> {
-  return (await orcidGet(`${PUB}/${orcid}/record`)) as RecordResponse;
+  // The iD becomes a path segment of the request. Callers normalise it first;
+  // this refuses anything that is not exactly an iD, whoever calls.
+  if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid)) throw new OrcidHttpError(404, orcid);
+  return (await orcidGet(`${PUB}/${encodeURIComponent(orcid)}/record`)) as RecordResponse;
 }
 
 /** A small in-memory cache: entries expire after `ttlMs`, and at `max` entries
