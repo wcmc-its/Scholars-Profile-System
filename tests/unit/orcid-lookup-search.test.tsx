@@ -1,0 +1,1106 @@
+/**
+ * The look-up's person card (`ORCID_LOOKUP_SEARCH`): ORCID searched by a
+ * scholar's name, a first look at each record, and "Check a specific iD".
+ * Read-only.
+ *
+ *   - Route (real, over a fake Prisma client that applies `where`): the four
+ *     flags, the session, who may open the queue, and a CWID outside the
+ *     viewer's scope answering exactly like one nobody holds.
+ *   - Loader through the route, ORCID stubbed at `fetch`: the queries sent, the
+ *     caps, each first-look rating, what is stored for other people (in scope
+ *     only), one iD checked, failures, and the cache.
+ *   - Page (the real routes behind a stubbed `fetch`): flag off is as before;
+ *     flag on, every In Scholars row opens the card; the card's lines, the
+ *     failure state with the check box still usable, and no decision control.
+ *
+ * ORCID is never called: every `fetch` is stubbed. Every person, CWID and iD
+ * here is invented.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+const ID_STRONG = "0000-0000-0000-0042";
+const ID_THIN = "0000-0000-0000-0117";
+const ID_DIFF = "0000-0000-0000-0256";
+const ID_HELD = "0000-0000-0000-0331";
+const ID_EMAIL = "0000-0000-0000-0405";
+const ID_OUT = "0000-0000-0000-051X";
+const ID_FAIL = "0000-0000-0000-0629";
+const ID_DEP = "0000-0000-0000-0744";
+const ID_PRIMARY = "0000-0000-0000-0868";
+const ID_GONE = "0000-0000-0000-0990";
+
+const h = vi.hoisted(() => ({
+  session: vi.fn(),
+  units: vi.fn(),
+  reachMany: vi.fn(),
+  router: { replace: vi.fn(), refresh: vi.fn() },
+  client: { current: null as unknown },
+}));
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    get read() {
+      return h.client.current;
+    },
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => h.router }));
+vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
+vi.mock("@/lib/edit/manageable-units", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/manageable-units")>()),
+  loadManageableUnits: h.units,
+}));
+vi.mock("@/lib/edit/unit-scholar-authz", () => ({
+  resolveEditableUnitViaUnitAdmin: vi.fn(),
+  scholarsEditableViaUnitAdmin: h.reachMany,
+}));
+
+import { NextRequest } from "next/server";
+
+import { GET as personRoute } from "@/app/api/edit/orcid-queue/lookup/person/route";
+import { GET as lookupRoute } from "@/app/api/edit/orcid-queue/lookup/route";
+import { OrcidQueue } from "@/components/edit/orcid-queue";
+import type { OrcidPersonCard, OrcidPersonCheck, OrcidSearchRow } from "@/lib/edit/orcid-lookup";
+import {
+  clearOrcidSearchCaches,
+  nameSearchQueries,
+} from "@/lib/edit/orcid-lookup-search.server";
+import { BoundedCache } from "@/lib/edit/orcid-public-api.server";
+import { EMPTY_ORCID_QUEUE_FILTER } from "@/lib/edit/orcid-queue";
+
+const SUPER = { cwid: "lha0001", isSuperuser: true };
+const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
+const NO_UNITS = { departments: [], divisions: [], centers: [], institutions: [], cores: [] };
+const ONE_DEPT = { ...NO_UNITS, departments: [{ code: "MED", name: "Medicine" }] };
+/** The scholars the unit administrator's department covers. */
+const IN_UNIT = ["ano4012", "eok3001"];
+
+type Row = Record<string, unknown>;
+
+/** A `where` as the loaders write them: equality, `in`, `not`, AND, OR. */
+function matches(row: Row, where: Row | undefined): boolean {
+  if (!where) return true;
+  return Object.entries(where).every(([k, cond]) => {
+    if (k === "AND") return (cond as Row[]).every((w) => matches(row, w));
+    if (k === "OR") return (cond as Row[]).some((w) => matches(row, w));
+    const v = row[k] ?? null;
+    if (cond === null || typeof cond !== "object" || cond instanceof Date) return v === cond;
+    const c = cond as { in?: unknown[]; contains?: string; not?: unknown };
+    if (c.in) return c.in.includes(v);
+    if (c.contains !== undefined)
+      return typeof v === "string" && v.toLowerCase().includes(c.contains.toLowerCase());
+    if ("not" in c) return v !== c.not;
+    throw new Error(`fake client: unsupported condition on ${k}`);
+  });
+}
+const table = (rows: Row[]) => ({
+  findMany: vi.fn(async (args?: { where?: Row }) => rows.filter((r) => matches(r, args?.where))),
+});
+
+const scholar = (cwid: string, name: string, dept: string, extra: Row = {}): Row => ({
+  cwid,
+  slug: name.toLowerCase().replace(/[^a-z]+/g, "-"),
+  preferredName: name,
+  fullName: name,
+  postnominal: null,
+  roleCategory: "full_time_faculty",
+  primaryTitle: null,
+  primaryDepartment: dept,
+  campus: "wcm",
+  status: "active",
+  deletedAt: null,
+  email: null,
+  orcid: null,
+  orcidConfirmMethod: null,
+  orcidConfirmedAt: null,
+  ...extra,
+});
+
+const MY_PMIDS = ["31000001", "31000002", "31000003", "31000004"];
+
+function fakeClient() {
+  return {
+    scholar: table([
+      // No iD on file, nothing open, one iD ruled out; two spellings of one name.
+      scholar("ano4012", "Adaeze N. Okafor", "Medicine", {
+        fullName: "Adaeze Nkem Okafor",
+        postnominal: "MD",
+        primaryTitle: "Assistant Professor of Medicine",
+        email: "ano4012@med.cornell.edu",
+      }),
+      // Outside the unit administrator's units; holds an iD.
+      scholar("cho2077", "Chidi Okafor", "Pharmacology", {
+        orcid: ID_HELD,
+        orcidConfirmMethod: "self",
+      }),
+      // In the unit: an open candidate, and a preferred name unlike the full one.
+      scholar("eok3001", "Emeka Okafor", "Medicine", { fullName: "Chukwuemeka Okafor" }),
+      // Nothing stored at all.
+      scholar("nok3006", "Nneka Okafor", "Surgery"),
+      scholar("lha0001", "Lena K. Hartmann", "Library"),
+    ]),
+    orcidCandidateEvidence: table([
+      {
+        cwid: "eok3001",
+        orcid: ID_HELD,
+        band: "moderate",
+        onFile: false,
+        shared: 3,
+        worksTotal: 9,
+        newWorks: 2,
+        nameAgrees: true,
+        competitor: false,
+        instMatch: true,
+      },
+    ]),
+    orcidCandidate: table([
+      { cwid: "eok3001", orcid: ID_HELD, source: "orcid_works", sourceDetail: null },
+    ]),
+    orcidDismissal: table([
+      {
+        cwid: "ano4012",
+        orcid: ID_OUT,
+        dismissedAt: new Date("2026-06-02T15:00:00Z"),
+        dismissedBy: "lha0001",
+        reason: "not_this_person",
+      },
+    ]),
+    education: table([{ cwid: "ano4012", institution: "University of Ibadan" }]),
+    profileAppointment: table([
+      { cwid: "ano4012", category: "EXTERNAL", organization: "Lagos University Teaching Hospital" },
+    ]),
+    publicationAuthor: table(
+      MY_PMIDS.map((pmid, i) => ({
+        cwid: "ano4012",
+        pmid,
+        // The last one is ReCiter-pending.
+        isConfirmed: i < 3,
+        publication: { doi: `10.5555/paper.${pmid}` },
+      })),
+    ),
+    publication: table(
+      MY_PMIDS.map((pmid, i) => ({
+        pmid,
+        doi: `10.5555/paper.${pmid}`,
+        title: `A study of sample ${i + 1}`,
+        year: 2020 + i,
+        journal: "Journal of Examples",
+      })),
+    ),
+  };
+}
+
+/* ── ORCID, stubbed ── */
+
+type Org = { name: string; start?: string };
+const org = (kind: "employment" | "education", o: Org) => ({
+  summaries: [
+    {
+      [`${kind}-summary`]: {
+        organization: { name: o.name, "disambiguated-organization": null },
+        "start-date": o.start ? { year: { value: o.start } } : null,
+        "end-date": null,
+      },
+    },
+  ],
+});
+const work = (type: "pmid" | "doi", value: string, title: string) => {
+  const ids = {
+    "external-id": [
+      {
+        "external-id-type": type,
+        "external-id-value": value,
+        "external-id-normalized": null,
+        "external-id-relationship": "self",
+      },
+    ],
+  };
+  return {
+    "external-ids": ids,
+    "work-summary": [
+      { "external-ids": ids, title: { title: { value: title } }, type: "journal-article" },
+    ],
+  };
+};
+function record(r: {
+  given: string;
+  family: string;
+  other?: string[];
+  emails?: Array<{ email: string; verified: boolean }>;
+  employments?: Org[];
+  educations?: Org[];
+  works?: Array<ReturnType<typeof work>>;
+}) {
+  return {
+    person: {
+      name: {
+        "given-names": { value: r.given },
+        "family-name": { value: r.family },
+        "credit-name": null,
+      },
+      "other-names": { "other-name": (r.other ?? []).map((content) => ({ content })) },
+      emails: { email: r.emails ?? [] },
+    },
+    "activities-summary": {
+      "last-modified-date": null,
+      employments: { "affiliation-group": (r.employments ?? []).map((o) => org("employment", o)) },
+      educations: { "affiliation-group": (r.educations ?? []).map((o) => org("education", o)) },
+      works: { "last-modified-date": null, group: r.works ?? [] },
+    },
+  };
+}
+
+const RECORDS: Record<string, ReturnType<typeof record>> = {
+  // WCM, a degree that matches ours, and three of her papers (one by DOI).
+  [ID_STRONG]: record({
+    given: "Adaeze",
+    family: "Okafor",
+    other: ["A. N. Okafor"],
+    employments: [{ name: "Weill Cornell Medicine", start: "2022" }],
+    educations: [{ name: "University of Ibadan", start: "2009" }],
+    works: [
+      work("pmid", "31000001", "A study of sample 1"),
+      work("pmid", "31000002", "A study of sample 2"),
+      work("doi", "10.5555/PAPER.31000004", "A study of sample 4"),
+      work("pmid", "39999999", "Someone else's paper entirely"),
+    ],
+  }),
+  // The name agrees and nothing else is public.
+  [ID_THIN]: record({ given: "Adaeze", family: "Okafor" }),
+  // Another given name.
+  [ID_DIFF]: record({
+    given: "Amara",
+    family: "Okafor",
+    employments: [{ name: "University of Lagos", start: "2018" }],
+  }),
+  [ID_HELD]: record({ given: "Adaeze", family: "Okafor" }),
+  // Her own address, verified.
+  [ID_EMAIL]: record({
+    given: "Adaeze",
+    family: "Okafor",
+    emails: [{ email: "ANO4012@med.cornell.edu", verified: true }],
+  }),
+  [ID_OUT]: record({ given: "Adaeze", family: "Okafor" }),
+};
+
+type Hit = {
+  "orcid-id": string;
+  "given-names": string | null;
+  "family-names": string | null;
+  "credit-name": null;
+  "other-name": null;
+  email: null;
+  "institution-name": string[] | null;
+};
+const hit = (orcid: string, given = "Adaeze", family = "Okafor", inst: string[] = []): Hit => ({
+  "orcid-id": orcid,
+  "given-names": given,
+  "family-names": family,
+  "credit-name": null,
+  "other-name": null,
+  email: null,
+  "institution-name": inst,
+});
+
+/** What the ORCID stub answers: `search(q, affiliated)` → hits and count, or a status to fail with. */
+type OrcidStub = {
+  search: (q: string, affiliated: boolean) => { n?: number; hits: Hit[] } | number | "timeout";
+  records: Record<string, ReturnType<typeof record>>;
+};
+const DEFAULT_ORCID: OrcidStub = {
+  search: (_q, affiliated) =>
+    affiliated
+      ? { hits: [hit(ID_STRONG, "Adaeze", "Okafor", ["Weill Cornell Medicine"])] }
+      : {
+          hits: [
+            hit(ID_DIFF, "Amara", "Okafor", ["University of Lagos"]),
+            hit(ID_THIN),
+            hit(ID_STRONG),
+            hit(ID_OUT),
+            hit(ID_HELD),
+          ],
+        },
+  records: RECORDS,
+};
+let orcid: OrcidStub = DEFAULT_ORCID;
+/** Every URL asked of pub.orcid.org, in order. */
+let asked: string[] = [];
+const searchesAsked = () =>
+  asked
+    .filter((u) => u.includes("/expanded-search/"))
+    .map((u) => new URL(u).searchParams.get("q")!);
+const recordsAsked = () =>
+  asked.filter((u) => u.endsWith("/record")).map((u) => u.split("/").at(-2)!);
+
+async function orcidFetch(url: string, init?: RequestInit): Promise<Response> {
+  asked.push(url);
+  // One attempt, anonymous, and no redirect followed.
+  expect(init?.redirect).toBe("manual");
+  expect(JSON.stringify(init?.headers ?? {})).not.toMatch(/authorization/i);
+  if (url.includes("/expanded-search/")) {
+    const u = new URL(url);
+    const q = u.searchParams.get("q")!;
+    expect(u.searchParams.get("rows")).toBe("25");
+    const a = orcid.search(q, q.includes("affiliation-org-name"));
+    if (a === "timeout") throw new DOMException("The operation timed out.", "TimeoutError");
+    if (typeof a === "number") return new Response("upstream", { status: a });
+    return Response.json({ "num-found": a.n ?? a.hits.length, "expanded-result": a.hits });
+  }
+  const id = url.split("/").at(-2)!;
+  if (id === ID_DEP)
+    return new Response(`This account is deprecated. Please refer to account: ${ID_PRIMARY}`, {
+      status: 301,
+      headers: { location: `https://pub.orcid.org/v3.0/${ID_PRIMARY}/record` },
+    });
+  if (id === ID_FAIL) return new Response("upstream", { status: 503 });
+  const r = orcid.records[id];
+  return r ? Response.json(r) : new Response("not found", { status: 404 });
+}
+
+/** One `fetch` for everything: the app's two routes (real) and ORCID (stubbed). */
+function stubFetch() {
+  const f = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("https://pub.orcid.org/")) return orcidFetch(url, init);
+    if (url.startsWith("/api/edit/orcid-queue/lookup/person"))
+      return personRoute(new NextRequest(`http://test${url}`));
+    if (url.startsWith("/api/edit/orcid-queue/lookup?"))
+      return lookupRoute(new NextRequest(`http://test${url}`));
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal("fetch", f);
+  return f;
+}
+
+const get = (cwid: string, id?: string) =>
+  personRoute(
+    new NextRequest(
+      `http://test/api/edit/orcid-queue/lookup/person?cwid=${cwid}${
+        id ? `&orcid=${encodeURIComponent(id)}` : ""
+      }`,
+    ),
+  );
+const card = async (cwid: string) => (await (await get(cwid)).json()) as OrcidPersonCard;
+const rowsOf = (c: OrcidPersonCard): OrcidSearchRow[] => {
+  if (c.search.state !== "ok") throw new Error("search failed");
+  return c.search.rows;
+};
+const check = async (cwid: string, id: string) =>
+  ((await (await get(cwid, id)).json()) as OrcidPersonCheck).row;
+const row = (c: OrcidPersonCard, id: string) => rowsOf(c).find((r) => r.orcid === id)!;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
+  vi.stubEnv("ORCID_IDS_TABS", "on");
+  vi.stubEnv("ORCID_LOOKUP", "on");
+  vi.stubEnv("ORCID_LOOKUP_SEARCH", "on");
+  vi.stubEnv("ORCID_CONFIRMED_VIEW", "on");
+  vi.stubEnv("ORCID_COMPARE_VIEW", "on");
+  h.session.mockResolvedValue(SUPER);
+  h.units.mockResolvedValue(NO_UNITS);
+  h.reachMany.mockImplementation(
+    async (_actor: string, cwids: readonly string[]) =>
+      new Set(cwids.filter((c) => IN_UNIT.includes(c))),
+  );
+  h.client.current = fakeClient();
+  orcid = DEFAULT_ORCID;
+  asked = [];
+  clearOrcidSearchCaches();
+  stubFetch();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("GET /api/edit/orcid-queue/lookup/person: gates", () => {
+  it.each(["ORCID_LIBRARIAN_QUEUE", "ORCID_IDS_TABS", "ORCID_LOOKUP", "ORCID_LOOKUP_SEARCH"])(
+    "404 with %s off, before the session is read",
+    async (flag) => {
+      vi.stubEnv(flag, "off");
+      expect((await get("ano4012")).status).toBe(404);
+      expect(h.session).not.toHaveBeenCalled();
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("401 with no session", async () => {
+    h.session.mockResolvedValue(null);
+    expect((await get("ano4012")).status).toBe(401);
+    expect(asked).toEqual([]);
+  });
+
+  it("403 for a viewer with no unit to administer, and nothing is read or asked of ORCID", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    expect((await get("ano4012")).status).toBe(403);
+    expect((h.client.current as ReturnType<typeof fakeClient>).scholar.findMany).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
+  });
+
+  it("400 for a CWID or an iD that is not one", async () => {
+    expect((await get("")).status).toBe(400);
+    expect((await get("ano 4012%")).status).toBe(400);
+    expect((await get("ano4012", "not an id")).status).toBe(400);
+    expect(asked).toEqual([]);
+  });
+
+  it("a unit administrator: a person outside their units answers exactly like an unknown CWID", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue(ONE_DEPT);
+    const outside = await get("cho2077");
+    const unknown = await get("zzz9999");
+    expect(outside.status).toBe(404);
+    expect(unknown.status).toBe(404);
+    expect(await outside.text()).toBe(await unknown.text());
+    const outsideId = await get("cho2077", ID_THIN);
+    const unknownId = await get("zzz9999", ID_THIN);
+    expect([outsideId.status, await outsideId.text()]).toEqual([unknownId.status, await unknownId.text()]);
+    // ORCID is not searched for someone the viewer may not see.
+    expect(asked).toEqual([]);
+    // Their own person is served.
+    expect((await get("ano4012")).status).toBe(200);
+  });
+
+  it("is never cached by the browser", async () => {
+    expect((await get("ano4012")).headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
+describe("the name search", () => {
+  it("asks once with a Cornell or WCM affiliation and once without; one name form asked once", async () => {
+    await card("ano4012");
+    // "Adaeze Nkem Okafor" and "Adaeze N. Okafor" are the same family + given name.
+    expect(searchesAsked()).toEqual([
+      'family-name:"okafor" AND given-names:"adaeze" AND (affiliation-org-name:"Cornell" OR ror-org-id:"https://ror.org/02r109517" OR grid-org-id:grid.5386.8)',
+      'family-name:"okafor" AND given-names:"adaeze"',
+    ]);
+  });
+
+  it("asks for every name form held, affiliated first", async () => {
+    await card("eok3001");
+    expect(searchesAsked().map((q) => q.split(" AND (")[0])).toEqual([
+      'family-name:"okafor" AND given-names:"chukwuemeka"',
+      'family-name:"okafor" AND given-names:"emeka"',
+      'family-name:"okafor" AND given-names:"chukwuemeka"',
+      'family-name:"okafor" AND given-names:"emeka"',
+    ]);
+    expect(searchesAsked().map((q) => q.includes("affiliation-org-name"))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("an initial is not searched as a given name, and folded accents are", () => {
+    expect(
+      nameSearchQueries({ fullName: "J. Renée Muñoz", preferredName: "J Muñoz" }).map((x) => x.q),
+    ).toEqual([
+      expect.stringContaining('family-name:"munoz" AND given-names:"renee" AND ('),
+      'family-name:"munoz" AND given-names:"renee"',
+    ]);
+  });
+
+  it("lists each iD once, affiliated first, and reads each record once", async () => {
+    const c = await card("ano4012");
+    expect(rowsOf(c).map((r) => r.orcid).sort()).toEqual(
+      [ID_STRONG, ID_THIN, ID_DIFF, ID_OUT, ID_HELD].sort(),
+    );
+    expect(row(c, ID_STRONG).affiliated).toBe(true);
+    expect(row(c, ID_THIN).affiliated).toBe(false);
+    expect(recordsAsked().sort()).toEqual([ID_STRONG, ID_THIN, ID_DIFF, ID_OUT, ID_HELD].sort());
+    expect(c.search).toMatchObject({ state: "ok", total: 5, incomplete: false });
+    expect(c).toMatchObject({ cwid: "ano4012", title: "Assistant Professor of Medicine" });
+  });
+
+  it("caps: 25 listed, the best 10 read, the rest left to open", async () => {
+    const many = Array.from({ length: 30 }, (_, i) =>
+      // The last five agree by name; the rest carry an initial only.
+      hit(`0000-0000-0001-${String(i).padStart(4, "0")}`, i >= 25 ? "Adaeze" : "A.", "Okafor", [
+        "Example University",
+      ]),
+    );
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) =>
+        affiliated
+          ? { hits: [hit(ID_STRONG), hit(ID_THIN), hit(ID_HELD)] }
+          : { n: 137, hits: many },
+    };
+    const c = await card("ano4012");
+    const rows = rowsOf(c);
+    expect(rows).toHaveLength(25);
+    expect(c.search).toMatchObject({ total: 137 });
+    // Affiliated first, then the ones whose name agrees.
+    const read = recordsAsked();
+    expect(read).toHaveLength(10);
+    expect(read.slice(0, 3)).toEqual([ID_STRONG, ID_THIN, ID_HELD]);
+    expect(read.slice(3, 8)).toEqual(many.slice(25).map((m) => m["orcid-id"]));
+    const unread = rows.filter((r) => r.status === "unread");
+    expect(unread).toHaveLength(15);
+    // An unread row carries the search result's name and institution, and no rating.
+    expect(unread[0]).toMatchObject({
+      name: "A. Okafor",
+      institutions: ["Example University"],
+      look: null,
+      facts: null,
+    });
+  });
+});
+
+describe("first look", () => {
+  it("Strong: WCM, a matching degree, and three shared works by PMID and DOI", async () => {
+    const r = row(await card("ano4012"), ID_STRONG);
+    expect(r).toMatchObject({
+      status: "read",
+      name: "Adaeze Okafor",
+      here: null,
+      look: { band: "strong", nameAgrees: true, shared: 3 },
+    });
+    expect(r.institutions).toEqual(["Weill Cornell Medicine, 2022–", "University of Ibadan, 2009–"]);
+    expect(r.facts).toMatchObject({
+      names: { given: "Adaeze", family: "Okafor", other: ["A. N. Okafor"], givenAgrees: true, surnameRule: "same" },
+      email: null,
+      worksTotal: 4,
+    });
+    expect(r.facts!.institutions.map((p) => [p.orcid.name, p.ours.source])).toEqual([
+      ["Weill Cornell Medicine", "wcm"],
+      ["University of Ibadan", "education"],
+    ]);
+    // Newest first, with our title and whether ReCiter accepted it.
+    expect(r.facts!.shared.map((p) => [p.pmid, p.title, p.confirmed])).toEqual([
+      ["31000004", "A study of sample 4", false],
+      ["31000002", "A study of sample 2", true],
+      ["31000001", "A study of sample 1", true],
+    ]);
+    // Listed first: the strongest rating leads.
+    expect(rowsOf(await card("ano4012"))[0]!.orcid).toBe(ID_STRONG);
+  });
+
+  it("Strong by a verified email equal to ours, whatever its case", async () => {
+    const r = await check("ano4012", ID_EMAIL);
+    expect(r.look).toMatchObject({ band: "email_verified", nameAgrees: true });
+    expect(r.facts!.email).toBe("ano4012@med.cornell.edu");
+  });
+
+  it("Thin: the name agrees and nothing else does", async () => {
+    const r = row(await card("ano4012"), ID_THIN);
+    expect(r.look).toEqual({ band: "weak", nameAgrees: true, shared: 0 });
+    expect(r.facts).toMatchObject({ institutions: [], shared: [], worksTotal: 0 });
+  });
+
+  it("a differing given name is weak with the name not agreeing (Conflicting)", async () => {
+    const r = row(await card("ano4012"), ID_DIFF);
+    expect(r.look).toEqual({ band: "weak", nameAgrees: false, shared: 0 });
+    expect(r.facts!.names).toMatchObject({ givenAgrees: false, surnameRule: "same" });
+  });
+
+  it("a record ruled out for this person says so and is not rated", async () => {
+    const r = row(await card("ano4012"), ID_OUT);
+    expect(r).toMatchObject({ status: "read", here: "ruled_out", look: null });
+    // The facts are still there to read.
+    expect(r.facts!.names.givenAgrees).toBe(true);
+  });
+
+  it("an outside appointment counts as history", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      records: {
+        [ID_THIN]: record({
+          given: "Adaeze",
+          family: "Okafor",
+          employments: [{ name: "Lagos University Teaching Hospital" }],
+        }),
+      },
+    };
+    const r = await check("ano4012", ID_THIN);
+    expect(r.facts!.institutions.map((p) => p.ours.source)).toEqual(["appointment"]);
+    // Institution and no competitor: two of three.
+    expect(r.look!.band).toBe("moderate");
+  });
+});
+
+describe("who else an iD is stored for", () => {
+  it("a librarian sees the holder and the other candidate", async () => {
+    const r = row(await card("ano4012"), ID_HELD);
+    expect(r.others).toEqual([
+      { cwid: "eok3001", name: "Emeka Okafor", sub: "Medicine", how: "candidate" },
+      { cwid: "cho2077", name: "Chidi Okafor", sub: "Pharmacology", how: "on_file" },
+    ]);
+  });
+
+  it("a unit administrator sees only the people in their units, and the same rating", async () => {
+    const full = row(await card("ano4012"), ID_HELD);
+    clearOrcidSearchCaches();
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue(ONE_DEPT);
+    const res = await get("ano4012");
+    const text = await res.clone().text();
+    const r = row((await res.json()) as OrcidPersonCard, ID_HELD);
+    expect(r.others).toEqual([
+      { cwid: "eok3001", name: "Emeka Okafor", sub: "Medicine", how: "candidate" },
+    ]);
+    expect(text).not.toContain("cho2077");
+    expect(text).not.toContain("Chidi");
+    expect(text).not.toContain("Pharmacology");
+    expect(r.look).toEqual(full.look);
+    // The same for one iD checked.
+    const one = await get("ano4012", ID_HELD);
+    expect(await one.text()).not.toContain("cho2077");
+  });
+
+  it("the person's own iD on file and open candidate are marked as theirs", async () => {
+    expect((await check("cho2077", ID_HELD)).here).toBe("on_file");
+    const mine = await check("eok3001", ID_HELD);
+    expect(mine.here).toBe("candidate");
+    expect(mine.others.map((o) => [o.cwid, o.how])).toEqual([["cho2077", "on_file"]]);
+  });
+});
+
+describe("check a specific iD", () => {
+  it("reads one record, from a bare iD or an orcid.org link", async () => {
+    for (const raw of ["0000000000000042", ` https://orcid.org/${ID_STRONG}/ `]) {
+      const r = await check("ano4012", raw);
+      expect(r).toMatchObject({ orcid: ID_STRONG, status: "read", look: { band: "strong" } });
+    }
+    // One call to ORCID, and no name search.
+    expect(asked).toEqual([`https://pub.orcid.org/v3.0/${ID_STRONG}/record`]);
+  });
+
+  it("a deprecated iD is reported with the iD it was merged into, and is not rated", async () => {
+    expect(await check("ano4012", ID_DEP)).toMatchObject({
+      orcid: ID_DEP,
+      status: "deprecated",
+      primary: ID_PRIMARY,
+      look: null,
+      facts: null,
+    });
+    // The redirect was not followed.
+    expect(recordsAsked()).toEqual([ID_DEP]);
+  });
+
+  it("an iD with no public record says so", async () => {
+    expect(await check("ano4012", ID_GONE)).toMatchObject({ status: "not_found", look: null });
+  });
+
+  it("a record ORCID fails on is `failed`, and is asked again next time", async () => {
+    expect((await check("ano4012", ID_FAIL)).status).toBe("failed");
+    expect((await check("ano4012", ID_FAIL)).status).toBe("failed");
+    expect(recordsAsked()).toEqual([ID_FAIL, ID_FAIL]);
+  });
+});
+
+describe("when ORCID fails", () => {
+  it.each([
+    ["times out", "timeout" as const],
+    ["answers 503", 503],
+  ])("the search %s: the card says so, with no retry", async (_label, failure) => {
+    orcid = { ...DEFAULT_ORCID, search: () => failure };
+    const res = await get("ano4012");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ cwid: "ano4012", search: { state: "failed" } });
+    // One attempt per query.
+    expect(asked).toHaveLength(2);
+    // A failure is not kept: the next request searches again.
+    orcid = DEFAULT_ORCID;
+    expect((await card("ano4012")).search.state).toBe("ok");
+  });
+
+  it("one search of two failing lists what the other found, marked incomplete", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (q, affiliated) => (affiliated ? 500 : DEFAULT_ORCID.search(q, false)),
+    };
+    const c = await card("ano4012");
+    expect(c.search).toMatchObject({ state: "ok", incomplete: true });
+    expect(rowsOf(c)).toHaveLength(5);
+  });
+
+  it("a record that fails marks its own row and leaves the others", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) => ({ hits: affiliated ? [hit(ID_STRONG)] : [hit(ID_FAIL), hit(ID_THIN)] }),
+    };
+    const c = await card("ano4012");
+    expect(row(c, ID_FAIL)).toMatchObject({ status: "failed", look: null, name: "Adaeze Okafor" });
+    expect(row(c, ID_STRONG).status).toBe("read");
+    expect(row(c, ID_THIN).status).toBe("read");
+  });
+});
+
+describe("the cache", () => {
+  it("a second card for the same person asks ORCID nothing", async () => {
+    const first = await card("ano4012");
+    const n = asked.length;
+    expect(n).toBe(7);
+    expect(await card("ano4012")).toEqual(first);
+    // A record read for the card is not read again for a check.
+    await check("ano4012", ID_THIN);
+    expect(asked).toHaveLength(n);
+  });
+
+  it("what is stored is read fresh each time, so a decision shows at once", async () => {
+    expect(row(await card("ano4012"), ID_THIN).here).toBeNull();
+    const c = h.client.current as ReturnType<typeof fakeClient>;
+    h.client.current = {
+      ...c,
+      orcidDismissal: table([
+        { cwid: "ano4012", orcid: ID_THIN, dismissedAt: new Date(), dismissedBy: "lha0001", reason: "not_this_person" },
+      ]),
+    };
+    expect(row(await card("ano4012"), ID_THIN)).toMatchObject({ here: "ruled_out", look: null });
+  });
+
+  it("expires after 10 minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await card("ano4012");
+    vi.setSystemTime(Date.now() + 9 * 60 * 1000);
+    await card("ano4012");
+    expect(asked).toHaveLength(7);
+    vi.setSystemTime(Date.now() + 61 * 1000);
+    await card("ano4012");
+    expect(asked).toHaveLength(14);
+  });
+
+  it("is bounded: the oldest entry goes when it is full", () => {
+    const c = new BoundedCache<number>(3, 1000);
+    for (const [k, v] of [["a", 1], ["b", 2], ["c", 3], ["d", 4]] as const) c.set(k, v);
+    expect(c.size).toBe(3);
+    expect(c.get("a")).toBeUndefined();
+    expect([c.get("b"), c.get("c"), c.get("d")]).toEqual([2, 3, 4]);
+    for (let i = 0; i < 500; i++) c.set(`k${i}`, i);
+    expect(c.size).toBe(3);
+  });
+});
+
+describe("the page", () => {
+  function mount({ search = true, scoped = false } = {}) {
+    render(
+      <OrcidQueue
+        data={{
+          summaries: [],
+          filter: EMPTY_ORCID_QUEUE_FILTER,
+          ...(scoped ? { scoped: true as const } : {}),
+        }}
+        basePath="/edit/orcid-queue"
+        readOnly={false}
+        tabs
+        confirmedView
+        notInScholars={null}
+        lookup
+        lookupSearch={search}
+      />,
+    );
+  }
+  async function lookUp(text: string) {
+    fireEvent.change(screen.getByTestId("orcid-lookup-box"), { target: { value: text } });
+    fireEvent.click(screen.getByTestId("orcid-lookup-submit"));
+    await waitFor(() => expect(screen.getByTestId("orcid-lookup").textContent).not.toContain("Looking up"));
+  }
+  async function openCard(cwid: string) {
+    fireEvent.click(within(screen.getByTestId(`orcid-lookup-person-${cwid}`)).getByTestId("orcid-lookup-search"));
+    await waitFor(() =>
+      expect(screen.getByTestId("orcid-person-card").textContent).not.toContain("Searching ORCID…"),
+    );
+    return screen.getByTestId("orcid-person-card");
+  }
+  const tableRow = (id: string) => screen.getByTestId(`orcid-person-row-${id}`);
+
+  it("flag off: the rows are as before, with the old sentence and no card", async () => {
+    mount({ search: false });
+    await lookUp("okafor");
+    const line = screen.getByTestId("orcid-lookup-person-nok3006");
+    expect(within(line).getByTestId("orcid-lookup-nothing").textContent).toBe(
+      "Nothing to review yet. Searching ORCID for this person comes in a later step.",
+    );
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("orcid-lookup-search")).toBeNull();
+    expect(screen.queryByTestId("orcid-person-card")).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("flag on: every In Scholars row can search ORCID, and keeps its own action", async () => {
+    mount();
+    await lookUp("okafor");
+    for (const cwid of ["ano4012", "cho2077", "eok3001", "nok3006"])
+      expect(
+        within(screen.getByTestId(`orcid-lookup-person-${cwid}`)).getByTestId("orcid-lookup-search").textContent,
+      ).toBe("Search ORCID");
+    // Nothing stored: Search ORCID is the one action, and the old sentence is gone.
+    const none = screen.getByTestId("orcid-lookup-person-nok3006");
+    expect(within(none).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByTestId("orcid-lookup-nothing")).toBeNull();
+    expect(screen.getByTestId("orcid-lookup").textContent).not.toContain("comes in a later step");
+    // Something stored: "Open in …" stays beside it.
+    expect(
+      within(screen.getByTestId("orcid-lookup-person-cho2077")).getByTestId("orcid-lookup-open").textContent,
+    ).toBe("Open in On file");
+    expect(
+      within(screen.getByTestId("orcid-lookup-person-eok3001")).getByTestId("orcid-lookup-open").textContent,
+    ).toBe("Open in To review");
+    // ORCID is asked nothing until a card is opened.
+    expect(asked).toEqual([]);
+    expect(screen.queryByTestId("orcid-person-card")).toBeNull();
+  });
+
+  it("the card: resolved name, title, department, monospace CWID, profile link, status", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(screen.getByTestId("orcid-lookup-person-ano4012").getAttribute("aria-current")).toBe("true");
+    expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe("Adaeze N. Okafor, MD");
+    expect(el.textContent).toContain("Medicine");
+    expect(el.textContent).toContain("Assistant Professor of Medicine");
+    expect(within(el).getAllByText("ano4012")[0]!.className).toContain("font-mono");
+    expect(within(el).getByRole("link", { name: /View profile/ }).getAttribute("href")).toContain(
+      "adaeze-n-okafor",
+    );
+    expect(within(el).getByTestId("orcid-person-status").textContent).toBe("No iD on file · 1 iD ruled out");
+    expect(within(el).getByTestId("orcid-person-heard").textContent).toBe(
+      "5 ORCID records listed for Adaeze N. Okafor, MD",
+    );
+  });
+
+  it("the table: the count is the rows, each iD is monospace with a labelled link, and what was not checked is said", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(within(el).getByTestId("orcid-person-count").textContent).toBe(
+      "ORCID records that could be them · 5",
+    );
+    expect(within(el).getAllByTestId(/^orcid-person-row-/)).toHaveLength(5);
+    expect(el.textContent).toContain(
+      "Searched ORCID just now by name, with and without a Cornell affiliation.",
+    );
+    expect(within(el).getByTestId("orcid-person-not-checked").textContent).toMatch(
+      /does not check ReCiter Identity institutions, the iD on paper bylines, other scholars with the same surname, or PubMed for works ORCID lists by DOI only/,
+    );
+    expect(within(el).queryByTestId("orcid-person-capped")).toBeNull();
+
+    const strong = tableRow(ID_STRONG);
+    expect(within(strong).getByText(ID_STRONG).className).toContain("font-mono");
+    const link = within(strong).getByRole("link", { name: `Open ORCID record ${ID_STRONG} in a new tab` });
+    expect(link.getAttribute("href")).toBe(`https://orcid.org/${ID_STRONG}`);
+    expect(within(strong).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+    expect(strong.textContent).toContain("First look");
+    expect(strong.textContent).toContain("Adaeze Okafor");
+    expect(strong.textContent).toContain("Agrees");
+    expect(strong.textContent).toContain("Weill Cornell Medicine, 2022–");
+    expect(within(strong).getByTestId("orcid-person-shared").textContent).toBe("3 of 4");
+
+    expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-tier").textContent).toBe("Thin");
+    expect(tableRow(ID_THIN).textContent).toContain("None public");
+    expect(within(tableRow(ID_DIFF)).getByTestId("orcid-person-tier").textContent).toBe("Conflicting");
+    expect(tableRow(ID_DIFF).textContent).toContain("Given name differs");
+    // Ruled out for her: said, and not rated.
+    expect(tableRow(ID_OUT).textContent).toContain("Ruled out for this person");
+    expect(within(tableRow(ID_OUT)).queryByTestId("orcid-person-tier")).toBeNull();
+  });
+
+  it("a row opens to the facts behind it, and the shared-works count opens its list", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    expect(screen.queryByTestId(`orcid-person-facts-${ID_STRONG}`)).toBeNull();
+    fireEvent.click(within(tableRow(ID_STRONG)).getByTestId("orcid-person-shared"));
+    const facts = screen.getByTestId(`orcid-person-facts-${ID_STRONG}`);
+    expect(facts.textContent).toContain("Shared works · 3");
+    expect(within(facts).getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "A study of sample 4",
+      "A study of sample 2",
+      "A study of sample 1",
+    ]);
+    expect(facts.textContent).toContain("ReCiter: accepted");
+    expect(facts.textContent).toContain("ReCiter: not accepted");
+    expect(facts.textContent).toContain("Also known as A. N. Okafor");
+    expect(facts.textContent).toContain("Surname: same surname");
+    expect(facts.textContent).toContain("University of Ibadan (education, 2009–) matches a degree: University of Ibadan");
+    const toggle = within(tableRow(ID_STRONG)).getByTestId("orcid-person-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId(`orcid-person-facts-${ID_STRONG}`)).toBeNull();
+
+    // Who else holds it: resolved names, monospace CWIDs, and "compete".
+    fireEvent.click(within(tableRow(ID_HELD)).getByTestId("orcid-person-toggle"));
+    const held = screen.getByTestId(`orcid-person-facts-${ID_HELD}`);
+    expect(held.textContent).toContain("On file for Chidi Okafor cho2077");
+    expect(held.textContent).toContain("A candidate for Emeka Okafor eok3001");
+    expect(within(held).getByText("cho2077").className).toContain("font-mono");
+    expect(held.textContent).toContain("compete");
+    expect(held.textContent).not.toMatch(/conflict/i);
+  });
+
+  it("a person with something stored keeps Open in … on the card", async () => {
+    mount();
+    await lookUp("okafor");
+    // Nothing stored: no "Open in …" on the card either.
+    const none = await openCard("nok3006");
+    expect(within(none).getByTestId("orcid-person-status").textContent).toBe("No iD on file · not in the queue");
+    expect(within(none).queryByTestId("orcid-person-open")).toBeNull();
+    const el = await openCard("eok3001");
+    expect(within(el).getByTestId("orcid-person-open").textContent).toBe("Open in To review");
+    expect(within(el).getByTestId("orcid-person-status").textContent).toBe("1 candidate to review");
+    expect(within(tableRow(ID_HELD)).getByText("In To review for this person")).toBeTruthy();
+  });
+
+  it("a capped list says how many of how many, and the rest open on demand", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) =>
+        affiliated
+          ? { hits: [] }
+          : {
+              n: 137,
+              hits: [
+                ...Array.from({ length: 23 }, (_, i) => hit(`0000-0000-0001-${String(i).padStart(4, "0")}`)),
+                hit(ID_STRONG, "A.", "Okafor"),
+                hit(ID_THIN),
+              ],
+            },
+    };
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(within(el).getByTestId("orcid-person-count").textContent).toBe(
+      "ORCID records that could be them · 25",
+    );
+    expect(within(el).getByTestId("orcid-person-capped").textContent).toBe(
+      "Showing 25 of 137 records ORCID returned, those with a Cornell affiliation first.",
+    );
+    expect(within(el).getAllByTestId(/^orcid-person-row-/)).toHaveLength(25);
+    // An initial-only hit is past the ten read: it shows the search result and opens on demand.
+    const unread = tableRow(ID_STRONG);
+    expect(unread.textContent).toContain("Not read yet");
+    expect(unread.textContent).toContain("A. Okafor");
+    fireEvent.click(within(unread).getByTestId("orcid-person-read"));
+    await waitFor(() =>
+      expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Strong"),
+    );
+    expect(screen.getByTestId(`orcid-person-facts-${ID_STRONG}`)).toBeTruthy();
+    expect(within(el).getAllByTestId(/^orcid-person-row-/)).toHaveLength(25);
+  });
+
+  it("a record that could not be read says so on its row, and can be tried again", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) => ({ hits: affiliated ? [hit(ID_STRONG)] : [hit(ID_FAIL)] }),
+    };
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    expect(tableRow(ID_FAIL).textContent).toContain("Could not read this record just now");
+    expect(within(tableRow(ID_FAIL)).getByTestId("orcid-person-read").textContent).toBe("Try again");
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+  });
+
+  it.each([
+    ["times out", "timeout" as const],
+    ["answers 503", 503],
+  ])("ORCID %s: the card says so, the list stays, and one iD can still be checked", async (_l, failure) => {
+    orcid = { ...DEFAULT_ORCID, search: () => failure };
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(within(el).getByTestId("orcid-person-failed").textContent).toContain(
+      "ORCID did not answer just now, so the search by name could not run. You can still check a specific iD below.",
+    );
+    expect(within(el).queryByTestId("orcid-person-count")).toBeNull();
+    // The rest of the page is as it was.
+    expect(screen.getAllByTestId(/^orcid-lookup-person-/)).toHaveLength(4);
+    expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe("Adaeze N. Okafor, MD");
+
+    fireEvent.change(within(el).getByTestId("orcid-person-check-input"), {
+      target: { value: `https://orcid.org/${ID_STRONG}` },
+    });
+    fireEvent.click(within(el).getByTestId("orcid-person-check"));
+    const checked = await screen.findByTestId("orcid-person-checked");
+    expect(within(checked).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+    expect(within(checked).getByTestId(`orcid-person-facts-${ID_STRONG}`)).toBeTruthy();
+
+    // Search again: ORCID answers now.
+    orcid = DEFAULT_ORCID;
+    fireEvent.click(within(el).getByTestId("orcid-person-retry"));
+    await waitFor(() => expect(within(el).getByTestId("orcid-person-count")).toBeTruthy());
+  });
+
+  it("check a specific iD: bare, deprecated, not found, and text that is no iD", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    const input = within(el).getByTestId("orcid-person-check-input") as HTMLInputElement;
+    expect(within(el).getByLabelText("Not listed? Check a specific iD against them:")).toBe(input);
+    const run = (v: string) => {
+      fireEvent.change(input, { target: { value: v } });
+      fireEvent.click(within(el).getByTestId("orcid-person-check"));
+    };
+
+    run("okafor");
+    expect(within(el).getByTestId("orcid-person-check-error").textContent).toBe(
+      "Enter an ORCID iD or an orcid.org link.",
+    );
+    expect(screen.queryByTestId("orcid-person-checked")).toBeNull();
+
+    run("0000000000000405");
+    const checked = await screen.findByTestId("orcid-person-checked");
+    expect(within(checked).getByTestId(`orcid-person-row-${ID_EMAIL}`).textContent).toContain("verified email");
+    expect(within(checked).getByTestId(`orcid-person-facts-${ID_EMAIL}`).textContent).toContain(
+      "The record lists ano4012@med.cornell.edu, the address we hold, as verified.",
+    );
+    expect(input.value).toBe("");
+
+    run(ID_DEP);
+    await waitFor(() => expect(within(checked).getByTestId(`orcid-person-row-${ID_DEP}`)).toBeTruthy());
+    const dep = within(checked).getByTestId(`orcid-person-row-${ID_DEP}`);
+    expect(dep.textContent).toContain("Deprecated iD");
+    expect(dep.textContent).toContain(`ORCID merged it into ${ID_PRIMARY}`);
+    expect(within(dep).queryByTestId("orcid-person-tier")).toBeNull();
+
+    run(ID_GONE);
+    await waitFor(() => expect(within(checked).getByTestId(`orcid-person-row-${ID_GONE}`)).toBeTruthy());
+    expect(within(checked).getByTestId(`orcid-person-row-${ID_GONE}`).textContent).toContain(
+      "No public record under this iD",
+    );
+
+    // An iD already in the list opens there, not twice.
+    run(ID_THIN);
+    await waitFor(() => expect(screen.getByTestId(`orcid-person-facts-${ID_THIN}`)).toBeTruthy());
+    expect(screen.getAllByTestId(`orcid-person-row-${ID_THIN}`)).toHaveLength(1);
+  });
+
+  it("nothing can be decided or downloaded from the card", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    fireEvent.click(within(tableRow(ID_STRONG)).getByTestId("orcid-person-toggle"));
+    const labels = within(el).getAllByRole("button").map((b) => b.textContent ?? "");
+    expect(labels.join("|")).not.toMatch(/confirm|not this person|send to the queue|undo|download|export/i);
+    expect(el.textContent).not.toMatch(/Confirm for|Send to the queue|Best match|download|export/i);
+    expect(el.querySelector("kbd")).toBeNull();
+  });
+
+  it("a unit administrator's card never names a person outside their units", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue(ONE_DEPT);
+    mount({ scoped: true });
+    await lookUp("okafor");
+    // Their own people only.
+    expect(screen.getAllByTestId(/^orcid-lookup-person-/)).toHaveLength(2);
+    const el = await openCard("ano4012");
+    fireEvent.click(within(tableRow(ID_HELD)).getByTestId("orcid-person-toggle"));
+    const held = screen.getByTestId(`orcid-person-facts-${ID_HELD}`);
+    expect(held.textContent).toContain("A candidate for Emeka Okafor eok3001");
+    expect(el.textContent).not.toContain("cho2077");
+    expect(el.textContent).not.toContain("Chidi");
+  });
+
+  it("another look-up closes the card", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    await lookUp("hartmann");
+    expect(screen.queryByTestId("orcid-person-card")).toBeNull();
+  });
+});

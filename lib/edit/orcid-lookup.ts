@@ -7,11 +7,24 @@
  * runtime. Never import `@/lib/db` or anything that builds a Prisma client
  * here. The loader is in `orcid-lookup.server.ts`.
  */
+import type {
+  OrcidInstitutionPair,
+  OrcidQueueBand,
+  OrcidSharedPaper,
+  OrcidSurnameRule,
+} from "./orcid-queue";
 
 /** `ORCID_LOOKUP`: exactly "on" shows the look-up box and opens its route. It
  *  has effect only with `ORCID_IDS_TABS` on. */
 export function isOrcidLookupEnabled(): boolean {
   return process.env.ORCID_LOOKUP === "on";
+}
+
+/** `ORCID_LOOKUP_SEARCH`: exactly "on" gives each In Scholars row a person card
+ *  that searches ORCID for them, and opens `lookup/person`. It has effect only
+ *  with `ORCID_LOOKUP` in effect. Read-only: nothing is decided from the card. */
+export function isOrcidLookupSearchEnabled(): boolean {
+  return process.env.ORCID_LOOKUP_SEARCH === "on";
 }
 
 /** People shown per group. Bulk export is a policy no-go: the server sends no
@@ -93,3 +106,89 @@ export type OrcidLookupId = {
 };
 
 export type OrcidLookupResult = OrcidLookupPeople | OrcidLookupId;
+
+/* ── The person card (`ORCID_LOOKUP_SEARCH`): `GET …/lookup/person` ── */
+
+/** ORCID records listed per person, and how many of them are read in full. */
+export const ORCID_SEARCH_LIST_CAP = 25;
+export const ORCID_SEARCH_READ_CAP = 10;
+
+/** What a first look leaves out, in the card's words. */
+export const ORCID_FIRST_LOOK_NOT_CHECKED =
+  "A first look does not check ReCiter Identity institutions, the iD on paper bylines, other scholars with the same surname, or PubMed for works ORCID lists by DOI only. The weekly run does.";
+
+/** Another scholar the iD is stored for. Only people the viewer may see. */
+export type OrcidFirstLookOther = {
+  cwid: string;
+  name: string | null;
+  sub: string | null;
+  how: "on_file" | "candidate" | "ruled_out";
+};
+
+/** The facts behind a first look: the queue's evidence detail, as far as one
+ *  request can reach. */
+export type OrcidFirstLookFacts = {
+  names: {
+    credit: string | null;
+    given: string | null;
+    family: string | null;
+    other: string[];
+    givenAgrees: boolean;
+    surnameRule: OrcidSurnameRule | null;
+  };
+  /** The scholar's own email, when the record lists it as verified. */
+  email: string | null;
+  /** A cornell.edu address on the record. */
+  institutionEmail: string | null;
+  /** WCM / Cornell (`wcm`), degrees (`education`) and outside appointments. */
+  institutions: OrcidInstitutionPair[];
+  /** The scholar's papers the record also lists; `confirmed`: ReCiter accepted. */
+  shared: Array<OrcidSharedPaper & { confirmed: boolean }>;
+  /** Publications on the record (figures, data sets and the like dropped). */
+  worksTotal: number;
+};
+
+/**
+ * One ORCID record against one scholar.
+ *   - `read`: the record was read; `look` rates it unless `here` is `ruled_out`.
+ *   - `unread`: listed from the search result only ("Open to check").
+ *   - `failed`: ORCID did not answer for this record just now.
+ *   - `deprecated`: ORCID merged this iD into `primary` (null when not named).
+ *   - `not_found`: no public record under this iD.
+ */
+export type OrcidSearchRow = {
+  orcid: string;
+  status: "read" | "unread" | "failed" | "deprecated" | "not_found";
+  primary?: string | null;
+  /** The name on ORCID: from the record once read, else from the search result. */
+  name: string | null;
+  /** Organizations on ORCID, as spelled there (the first few). */
+  institutions: string[];
+  /** Found by the search that asks for a Cornell or WCM affiliation. */
+  affiliated: boolean;
+  /** Stored for THIS scholar: the iD on file, an open candidate, or ruled out. */
+  here: "on_file" | "candidate" | "ruled_out" | null;
+  /** Stored for other scholars the viewer may see. */
+  others: OrcidFirstLookOther[];
+  /** The first-look rating; null when not read, or ruled out for this scholar. */
+  look: { band: OrcidQueueBand; nameAgrees: boolean; shared: number } | null;
+  facts: OrcidFirstLookFacts | null;
+};
+
+export type OrcidPersonCard = {
+  cwid: string;
+  title: string | null;
+  slug: string | null;
+  /**
+   * `failed`: ORCID did not answer the name search. Otherwise `total` is how
+   * many records ORCID returned (the largest count over the searches sent) and
+   * `rows` the ones listed, at most `ORCID_SEARCH_LIST_CAP`. `incomplete`: one
+   * of the searches failed, so the list may be short.
+   */
+  search:
+    | { state: "failed" }
+    | { state: "ok"; total: number; incomplete: boolean; rows: OrcidSearchRow[] };
+};
+
+/** `GET …/lookup/person?cwid=&orcid=`: one iD checked against the scholar. */
+export type OrcidPersonCheck = { cwid: string; row: OrcidSearchRow };

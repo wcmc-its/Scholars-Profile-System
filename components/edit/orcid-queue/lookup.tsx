@@ -10,9 +10,15 @@
  * One request per look-up (`GET /api/edit/orcid-queue/lookup`). The server cuts
  * the result to the viewer's scope and to 25 people per group; there is no
  * download. Imports only the pure `@/lib/edit/orcid-lookup`.
+ *
+ * With `search` (flag `ORCID_LOOKUP_SEARCH`) every In Scholars row also has
+ * "Search ORCID", which opens that person's card beside the list
+ * (`lookup-person.tsx`): still read-only. A person with nothing stored has that
+ * as their one action.
  */
 import { useEffect, useState } from "react";
 
+import { OrcidLookupPersonCard } from "@/components/edit/orcid-queue/lookup-person";
 import { CARD, CHIP, EYEBROW, fmt, MONO } from "@/components/edit/orcid-queue/shared";
 import type {
   OrcidLookupDest,
@@ -30,14 +36,21 @@ const DEST_LABEL = {
 } as const;
 
 type Open = (dest: "review" | "onfile" | "nis", cwid: string) => void;
+/** `ORCID_LOOKUP_SEARCH`: which person's card is open, and how to open one. */
+type Search = { selected: string | null; onSearch: (cwid: string) => void };
+const BUTTON =
+  "border-apollo-border-strong bg-apollo-surface rounded-lg border px-3 py-1.5 text-[13px] whitespace-nowrap";
 
 function PersonLine({
   p,
   onOpen,
+  search,
   children,
 }: {
   p: OrcidLookupPerson;
   onOpen: Open;
+  /** Set on In Scholars rows when the person card is on. */
+  search?: Search;
   /** Extra facts on the status line. */
   children?: React.ReactNode;
 }) {
@@ -46,6 +59,7 @@ function PersonLine({
     <li
       className="border-apollo-border flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-4 py-2.5 first:border-t-0"
       data-testid={`orcid-lookup-person-${p.cwid}`}
+      aria-current={search?.selected === p.cwid ? "true" : undefined}
     >
       <div className="min-w-0 flex-1">
         <span className="block text-[14px] font-medium">
@@ -60,15 +74,25 @@ function PersonLine({
           {children}
         </span>
       </div>
+      {search ? (
+        <button
+          type="button"
+          onClick={() => search.onSearch(p.cwid)}
+          className={BUTTON}
+          data-testid="orcid-lookup-search"
+        >
+          Search ORCID
+        </button>
+      ) : null}
       {dest === "none" ? (
-        <span className="text-muted-foreground max-w-[34ch] text-[12.5px]" data-testid="orcid-lookup-nothing">
+        search ? null : <span className="text-muted-foreground max-w-[34ch] text-[12.5px]" data-testid="orcid-lookup-nothing">
           Nothing to review yet. Searching ORCID for this person comes in a later step.
         </span>
       ) : dest ? (
         <button
           type="button"
           onClick={() => onOpen(dest, p.cwid)}
-          className="border-apollo-border-strong bg-apollo-surface rounded-lg border px-3 py-1.5 text-[13px] whitespace-nowrap"
+          className={BUTTON}
           data-testid="orcid-lookup-open"
         >
           {DEST_LABEL[dest]}
@@ -83,11 +107,13 @@ function Group({
   testId,
   group,
   onOpen,
+  search,
 }: {
   label: string;
   testId: string;
   group: OrcidLookupGroup;
   onOpen: Open;
+  search?: Search;
 }) {
   if (group.total === 0) return null;
   return (
@@ -97,7 +123,7 @@ function Group({
       </h3>
       <ul className="m-0 list-none p-0">
         {group.rows.map((p) => (
-          <PersonLine key={p.cwid} p={p} onOpen={onOpen} />
+          <PersonLine key={p.cwid} p={p} onOpen={onOpen} search={search} />
         ))}
       </ul>
       {group.rows.length < group.total ? (
@@ -224,14 +250,19 @@ export function OrcidLookupPanel({
   q,
   scoped,
   onOpen,
+  search = false,
 }: {
   /** The text looked up (trimmed, 2 characters or more). */
   q: string;
   /** A unit administrator: the result holds the people in their units only. */
   scoped: boolean;
   onOpen: Open;
+  /** `ORCID_LOOKUP_SEARCH` is on: In Scholars rows open a person card. */
+  search?: boolean;
 }) {
   const [state, setState] = useState<{ q: string; r: OrcidLookupResult | "error" } | null>(null);
+  /** The person whose card is open, for this look-up's text only. */
+  const [picked, setPicked] = useState<{ q: string; cwid: string } | null>(null);
   useEffect(() => {
     let live = true;
     fetch(`/api/edit/orcid-queue/lookup?q=${encodeURIComponent(q)}`)
@@ -245,6 +276,10 @@ export function OrcidLookupPanel({
     };
   }, [q]);
   const r = state?.q === q ? state.r : null;
+  const person =
+    search && r && r !== "error" && r.kind === "people" && picked?.q === q
+      ? (r.inScholars.rows.find((p) => p.cwid === picked.cwid) ?? null)
+      : null;
   // What a screen reader hears when the answer lands: the count, not the rows.
   const stored = (r: OrcidLookupId) =>
     r.onFileFor.length + r.candidateFor.length + r.ruledOutFor.length +
@@ -261,7 +296,14 @@ export function OrcidLookupPanel({
             : `${fmt(stored(r))} ${stored(r) === 1 ? "line" : "lines"} stored about iD ${r.orcid}`;
 
   return (
-    <div className={cn(CARD, "max-w-[820px]")} role="tabpanel" data-testid="orcid-lookup">
+    <div
+      role="tabpanel"
+      className={cn(
+        person &&
+          "grid items-start gap-4 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]",
+      )}
+    >
+    <div className={cn(CARD, !person && "max-w-[820px]")} data-testid="orcid-lookup">
       {/* Always mounted, so the change of text is announced. */}
       <p className="sr-only" role="status" data-testid="orcid-lookup-heard">
         {heard}
@@ -292,6 +334,11 @@ export function OrcidLookupPanel({
             testId="orcid-lookup-in-scholars"
             group={r.inScholars}
             onOpen={onOpen}
+            search={
+              search
+                ? { selected: person?.cwid ?? null, onSearch: (cwid) => setPicked({ q, cwid }) }
+                : undefined
+            }
           />
           {r.notInScholars ? (
             <Group
@@ -307,6 +354,8 @@ export function OrcidLookupPanel({
           </p>
         </>
       )}
+    </div>
+    {person ? <OrcidLookupPersonCard key={person.cwid} p={person} onOpen={onOpen} /> : null}
     </div>
   );
 }

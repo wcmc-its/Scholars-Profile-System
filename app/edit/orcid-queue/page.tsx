@@ -48,7 +48,9 @@
  * else is read here and no view changes.
  *
  * With `ORCID_LOOKUP` on as well, the client gets a look-up box beside the title
- * (`GET /api/edit/orcid-queue/lookup`); nothing more is read here.
+ * (`GET /api/edit/orcid-queue/lookup`); nothing more is read here. With
+ * `ORCID_LOOKUP_SEARCH` on too, its In Scholars rows open a person card that
+ * searches ORCID (`GET /api/edit/orcid-queue/lookup/person`), read-only.
  */
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -79,7 +81,7 @@ import {
   publicationManagerBaseUrl,
 } from "@/lib/edit/orcid-queue";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
-import { isOrcidLookupEnabled } from "@/lib/edit/orcid-lookup";
+import { isOrcidLookupEnabled, isOrcidLookupSearchEnabled } from "@/lib/edit/orcid-lookup";
 import { isOrcidNotInScholarsViewEnabled } from "@/lib/edit/orcid-not-in-scholars";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
@@ -246,6 +248,9 @@ export default async function OrcidQueuePage({
         tabs={isOrcidIdsTabsEnabled()}
         compare={isOrcidCompareViewEnabled()}
         lookup={isOrcidIdsTabsEnabled() && isOrcidLookupEnabled()}
+        lookupSearch={
+          isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled()
+        }
         notInScholars={notInScholars}
       />
     </ConsoleShell>

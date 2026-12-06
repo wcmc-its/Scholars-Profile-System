@@ -1,0 +1,628 @@
+"use client";
+
+/**
+ * The look-up's person card (flag `ORCID_LOOKUP_SEARCH`), beside the list of
+ * people: ORCID searched by the person's name, each record with a FIRST LOOK
+ * at the evidence and the facts behind it, and a box to check one iD against
+ * them. Read-only: nothing is decided here. The card's header keeps the row's
+ * own "Open in …" action for a person who has something stored.
+ *
+ * `GET /api/edit/orcid-queue/lookup/person?cwid=` for the card, and the same
+ * with `&orcid=` for one record ("Open to check", and the check box). A failed
+ * search leaves the check box usable and the rest of the page as it was.
+ * Imports only the pure `@/lib/edit/orcid-lookup` and `orcid-queue`.
+ */
+import Link from "next/link";
+import { Fragment, useCallback, useEffect, useId, useState } from "react";
+
+import { CARD, CHIP, EYEBROW, fmt, LINK, MONO, tierTone } from "@/components/edit/orcid-queue/shared";
+import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
+import {
+  ORCID_FIRST_LOOK_NOT_CHECKED,
+  ORCID_LOOKUP_MAX,
+  parseLookupQuery,
+  type OrcidLookupPerson,
+  type OrcidPersonCard,
+  type OrcidPersonCheck,
+  type OrcidSearchRow,
+} from "@/lib/edit/orcid-lookup";
+import {
+  ORCID_EVIDENCE_REASON,
+  ORCID_SURNAME_RULE_LABEL,
+  tierLabel,
+  workHref,
+} from "@/lib/edit/orcid-queue";
+import { profilePath } from "@/lib/profile-url";
+import { cn } from "@/lib/utils";
+
+const DEST_LABEL = {
+  review: "Open in To review",
+  onfile: "Open in On file",
+  nis: "Open in Not in Scholars",
+} as const;
+
+const HERE_LABEL = {
+  on_file: "On file for this person",
+  candidate: "In To review for this person",
+  ruled_out: "Ruled out for this person",
+} as const;
+const OTHER_LABEL = {
+  on_file: "On file for",
+  candidate: "A candidate for",
+  ruled_out: "Ruled out for",
+} as const;
+const OURS_LABEL = {
+  wcm: "WCM or Cornell",
+  education: "a degree",
+  appointment: "an outside appointment",
+  identity: "ReCiter Identity",
+} as const;
+
+const BUTTON =
+  "border-apollo-border-strong bg-apollo-surface rounded-lg border px-3 py-1.5 text-[13px] whitespace-nowrap";
+
+const api = (cwid: string, orcid?: string) =>
+  `/api/edit/orcid-queue/lookup/person?cwid=${encodeURIComponent(cwid)}${
+    orcid ? `&orcid=${encodeURIComponent(orcid)}` : ""
+  }`;
+
+/** How the name on ORCID sits against ours, once the record is read. */
+function nameLine(r: OrcidSearchRow): string | null {
+  const n = r.facts?.names;
+  if (!n) return null;
+  if (!n.credit && !n.given && !n.family) return "No public name";
+  if (n.givenAgrees && n.surnameRule) return "Agrees";
+  if (!n.surnameRule) return "Surname differs";
+  return "Given name differs, or is an initial only";
+}
+
+function Evidence({ r }: { r: OrcidSearchRow }) {
+  if (r.status === "failed")
+    return <span className="text-destructive">Could not read this record just now</span>;
+  if (r.status === "deprecated")
+    return (
+      <span>
+        Deprecated iD
+        <span className="text-muted-foreground block text-[12.5px]">
+          {r.primary ? (
+            <>
+              ORCID merged it into <span className={MONO}>{r.primary}</span>
+            </>
+          ) : (
+            "ORCID merged it into another record"
+          )}
+        </span>
+      </span>
+    );
+  if (r.status === "not_found") return <span>No public record under this iD</span>;
+  if (r.status === "unread") return <span className="text-muted-foreground">Not read yet</span>;
+  if (!r.look)
+    return (
+      <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border")}>
+        {HERE_LABEL.ruled_out}
+      </span>
+    );
+  const c = { band: r.look.band, competitor: false, nameAgrees: r.look.nameAgrees };
+  const why = ORCID_EVIDENCE_REASON[r.look.band];
+  return (
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <span className={cn(CHIP, "border", tierTone(c))} data-testid="orcid-person-tier">
+        {tierLabel(c, true)}
+      </span>
+      <span className="text-muted-foreground text-[12px]">First look</span>
+      {why ? <span className="text-muted-foreground block w-full text-[12px]">{why}</span> : null}
+    </span>
+  );
+}
+
+function Facts({ r }: { r: OrcidSearchRow }) {
+  const f = r.facts;
+  const stored = r.here || r.others.length > 0;
+  const rivals = r.others.filter((o) => o.how === "candidate");
+  return (
+    <div className="grid gap-3 text-[13px]" data-testid={`orcid-person-facts-${r.orcid}`}>
+      {stored ? (
+        <section>
+          <h4 className={cn(EYEBROW, "m-0 mb-1")}>Stored in Scholars</h4>
+          <ul className="m-0 list-none p-0">
+            {r.here ? <li>{HERE_LABEL[r.here]}</li> : null}
+            {r.others.map((o) => (
+              <li key={`${o.how}-${o.cwid}`}>
+                {OTHER_LABEL[o.how]} {o.name ?? "a person whose name is not on file"}{" "}
+                <span className={cn(MONO, "text-muted-foreground")}>{o.cwid}</span>
+                {o.sub ? <span className="text-muted-foreground"> · {o.sub}</span> : null}
+              </li>
+            ))}
+          </ul>
+          {rivals.length > 0 ? (
+            <p className="text-muted-foreground m-0 mt-1 text-[12.5px]">
+              People with the same open iD compete for it: it can be confirmed for only one of them.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {f ? (
+        <>
+          <section>
+            <h4 className={cn(EYEBROW, "m-0 mb-1")}>Name</h4>
+            <p className="m-0">
+              On ORCID:{" "}
+              {[f.names.credit, [f.names.given, f.names.family].filter(Boolean).join(" ")]
+                .filter(Boolean)
+                .join(" · ") || "no public name"}
+              {f.names.other.length > 0 ? `. Also known as ${f.names.other.join(", ")}` : ""}
+            </p>
+            <p className="text-muted-foreground m-0">
+              {f.names.givenAgrees ? "A full given name agrees" : "No full given name agrees"}
+              {" · "}
+              {f.names.surnameRule
+                ? `Surname: ${ORCID_SURNAME_RULE_LABEL[f.names.surnameRule]}`
+                : "The surname differs"}
+            </p>
+          </section>
+          <section>
+            <h4 className={cn(EYEBROW, "m-0 mb-1")}>Email and institutions</h4>
+            <p className="m-0">
+              {f.email
+                ? `The record lists ${f.email}, the address we hold, as verified.`
+                : "No verified email on the record equals the address we hold."}
+              {f.institutionEmail && f.institutionEmail !== f.email
+                ? ` A Cornell address is public on it: ${f.institutionEmail}.`
+                : ""}
+            </p>
+            {f.institutions.length === 0 ? (
+              <p className="text-muted-foreground m-0">
+                No organization on the record matches WCM, Cornell, a degree or an outside
+                appointment.
+              </p>
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {f.institutions.map((p, i) => (
+                  <li key={i}>
+                    {p.orcid.name}
+                    <span className="text-muted-foreground">
+                      {" "}
+                      ({p.orcid.kind}
+                      {p.orcid.start || p.orcid.end ? `, ${p.orcid.start ?? ""}–${p.orcid.end ?? ""}` : ""}
+                      ) matches {OURS_LABEL[p.ours.source]}: {p.ours.name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section>
+            <h4 className={cn(EYEBROW, "m-0 mb-1")}>
+              Shared works · {fmt(r.look?.shared ?? f.shared.length)}
+            </h4>
+            {f.shared.length === 0 ? (
+              <p className="text-muted-foreground m-0">
+                None of this person&rsquo;s publications is among the {fmt(f.worksTotal)} on the
+                record, by PMID or DOI.
+              </p>
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {f.shared.map((w) => {
+                  const href = workHref(w);
+                  return (
+                    <li key={w.pmid} className="py-0.5">
+                      {href ? (
+                        <a href={href} target="_blank" rel="noreferrer" className={LINK}>
+                          {w.title ?? `PMID ${w.pmid}`}
+                        </a>
+                      ) : (
+                        (w.title ?? `PMID ${w.pmid}`)
+                      )}
+                      <span className="text-muted-foreground">
+                        {[w.journal, w.year].filter(Boolean).length > 0
+                          ? ` · ${[w.journal, w.year].filter(Boolean).join(", ")}`
+                          : ""}
+                        {" · "}
+                        {w.confirmed ? "ReCiter: accepted" : "ReCiter: not accepted"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {r.look && r.look.shared > f.shared.length ? (
+              <p className="text-muted-foreground m-0">Showing the first {fmt(f.shared.length)}.</p>
+            ) : null}
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The records table. `onRead`: read one record ("Open to check", "Try again"). */
+function Records({
+  rows,
+  label,
+  open,
+  setOpen,
+  onRead,
+  reading,
+}: {
+  rows: OrcidSearchRow[];
+  label: string;
+  open: Record<string, boolean>;
+  setOpen: (orcid: string, v: boolean) => void;
+  onRead: (orcid: string) => void;
+  reading: string | null;
+}) {
+  const th = cn(EYEBROW, "px-3 py-2 text-left font-semibold");
+  const td = "px-3 py-2.5 align-top";
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-[13px]" aria-label={label}>
+        <thead>
+          <tr className="border-apollo-border border-b">
+            <th scope="col" className={th}>ORCID iD</th>
+            <th scope="col" className={th}>Evidence</th>
+            <th scope="col" className={th}>Name on ORCID</th>
+            <th scope="col" className={th}>Institution</th>
+            <th scope="col" className={th}>Shared works</th>
+            <th scope="col" className={th}>
+              <span className="sr-only">Facts</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const isOpen = !!open[r.orcid];
+            const expandable = r.facts !== null || r.here !== null || r.others.length > 0;
+            const line = nameLine(r);
+            return (
+              <Fragment key={r.orcid}>
+                <tr className="border-apollo-border border-t" data-testid={`orcid-person-row-${r.orcid}`}>
+                  <td className={td}>
+                    <span className="whitespace-nowrap">
+                      <span className={MONO}>{r.orcid}</span>{" "}
+                      <a
+                        href={`${ORCID_URL_PREFIX}${r.orcid}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={LINK}
+                        aria-label={`Open ORCID record ${r.orcid} in a new tab`}
+                      >
+                        ↗
+                      </a>
+                    </span>
+                    {r.here && (r.look || r.status !== "read") ? (
+                      <span className="text-muted-foreground block text-[12px]">{HERE_LABEL[r.here]}</span>
+                    ) : null}
+                    {r.others.length > 0 ? (
+                      <span className="text-muted-foreground block text-[12px]">
+                        Also stored for someone else
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className={td}>
+                    <Evidence r={r} />
+                  </td>
+                  <td className={td}>
+                    {r.name ?? <span className="text-muted-foreground">No public name</span>}
+                    {line && r.name ? (
+                      <span className="text-muted-foreground block text-[12px]">{line}</span>
+                    ) : null}
+                  </td>
+                  <td className={td}>
+                    {r.institutions.length === 0 ? (
+                      <span className="text-muted-foreground">
+                        {r.status === "read" || r.status === "unread" ? "None public" : ""}
+                      </span>
+                    ) : (
+                      r.institutions.map((i) => (
+                        <span key={i} className="block">
+                          {i}
+                        </span>
+                      ))
+                    )}
+                  </td>
+                  <td className={td}>
+                    {r.facts ? (
+                      <button
+                        type="button"
+                        className={cn(LINK, "whitespace-nowrap")}
+                        onClick={() => setOpen(r.orcid, true)}
+                        aria-label={`${fmt(r.look?.shared ?? r.facts.shared.length)} shared of ${fmt(r.facts.worksTotal)} works on the record: show them`}
+                        data-testid="orcid-person-shared"
+                      >
+                        <b>{fmt(r.look?.shared ?? r.facts.shared.length)}</b> of {fmt(r.facts.worksTotal)}
+                      </button>
+                    ) : null}
+                  </td>
+                  <td className={cn(td, "text-right")}>
+                    {r.status === "unread" || r.status === "failed" ? (
+                      <button
+                        type="button"
+                        className={BUTTON}
+                        disabled={reading === r.orcid}
+                        onClick={() => onRead(r.orcid)}
+                        data-testid="orcid-person-read"
+                      >
+                        {reading === r.orcid
+                          ? "Reading…"
+                          : r.status === "failed"
+                            ? "Try again"
+                            : "Open to check"}
+                      </button>
+                    ) : expandable ? (
+                      <button
+                        type="button"
+                        className={cn(LINK, "whitespace-nowrap")}
+                        aria-expanded={isOpen}
+                        onClick={() => setOpen(r.orcid, !isOpen)}
+                        data-testid="orcid-person-toggle"
+                      >
+                        {isOpen ? "Close ▴" : "Open ▾"}
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+                {isOpen && expandable ? (
+                  <tr>
+                    <td colSpan={6} className="bg-apollo-rail px-4 py-3">
+                      <Facts r={r} />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function OrcidLookupPersonCard({
+  p,
+  onOpen,
+}: {
+  /** The person's row in the look-up list: name, department, status, action. */
+  p: OrcidLookupPerson;
+  onOpen: (dest: "review" | "onfile" | "nis", cwid: string) => void;
+}) {
+  const inputId = useId();
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ key: string; card: OrcidPersonCard | "error" } | null>(null);
+  /** Rows read after the card loaded, by iD: they replace the card's own. */
+  const [read, setRead] = useState<Record<string, OrcidSearchRow>>({});
+  const [checked, setChecked] = useState<string[]>([]);
+  const [open, setOpenMap] = useState<Record<string, boolean>>({});
+  const [reading, setReading] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [checkError, setCheckError] = useState<string | null>(null);
+
+  const key = `${p.cwid}|${attempt}`;
+  useEffect(() => {
+    let live = true;
+    fetch(api(p.cwid))
+      .then(async (res) => {
+        const card = res.ok ? ((await res.json()) as OrcidPersonCard) : "error";
+        if (live) setState({ key, card });
+      })
+      .catch(() => live && setState({ key, card: "error" }));
+    return () => {
+      live = false;
+    };
+  }, [p.cwid, key]);
+  const card = state?.key === key ? state.card : null;
+
+  const setOpen = useCallback(
+    (orcid: string, v: boolean) => setOpenMap((m) => ({ ...m, [orcid]: v })),
+    [],
+  );
+  /** Reads one record against the person; true when the route answered. */
+  const readOne = useCallback(
+    async (orcid: string): Promise<boolean> => {
+      setReading(orcid);
+      try {
+        const res = await fetch(api(p.cwid, orcid));
+        if (!res.ok) return false;
+        const { row } = (await res.json()) as OrcidPersonCheck;
+        setRead((m) => ({ ...m, [row.orcid]: row }));
+        setOpen(row.orcid, row.status === "read");
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setReading(null);
+      }
+    },
+    [p.cwid, setOpen],
+  );
+
+  const listed = card && card !== "error" && card.search.state === "ok" ? card.search : null;
+  // A row read later keeps how the search found it.
+  const rows = (listed?.rows ?? []).map((r) =>
+    read[r.orcid] ? { ...read[r.orcid]!, affiliated: r.affiliated } : r,
+  );
+  const inList = new Set(rows.map((r) => r.orcid));
+  const checkedRows = checked.filter((o) => !inList.has(o) && read[o]).map((o) => read[o]!);
+
+  const check = async () => {
+    const parsed = parseLookupQuery(text);
+    if (parsed.kind !== "orcid") {
+      setCheckError("Enter an ORCID iD or an orcid.org link.");
+      return;
+    }
+    setCheckError(null);
+    if (await readOne(parsed.orcid)) {
+      setChecked((c) => [parsed.orcid, ...c.filter((o) => o !== parsed.orcid)]);
+      setText("");
+    } else setCheckError("We couldn’t check that iD just now. Try again.");
+  };
+
+  const who = p.name ?? "this person";
+  const heard =
+    card === null
+      ? "Searching ORCID…"
+      : card === "error"
+        ? ""
+        : card.search.state === "failed"
+          ? "ORCID did not answer."
+          : `${fmt(rows.length)} ORCID ${rows.length === 1 ? "record" : "records"} listed for ${who}`;
+
+  return (
+    <section
+      className={cn(CARD, "min-w-0")}
+      aria-label={p.name ?? "Person"}
+      data-testid="orcid-person-card"
+    >
+      <p className="sr-only" role="status" data-testid="orcid-person-heard">
+        {heard}
+      </p>
+      <div className="border-apollo-border flex flex-wrap items-start gap-x-6 gap-y-2 border-b px-5 py-4">
+        <div className="min-w-0 flex-1">
+          {p.sub ? <span className={cn(EYEBROW, "block")}>{p.sub}</span> : null}
+          <h2 className="m-0 font-serif text-[22px] leading-tight font-normal">
+            {p.name ?? <span className="text-muted-foreground">Name not on file</span>}
+          </h2>
+          {card && card !== "error" && card.title ? (
+            <span className="block text-[14px]">{card.title}</span>
+          ) : null}
+          <span className="text-muted-foreground block text-[13px]">
+            CWID <span className={cn(MONO, "text-foreground")}>{p.cwid}</span>
+            {card && card !== "error" && card.slug ? (
+              <>
+                {" · "}
+                <Link href={profilePath(card.slug)} prefetch={false} className={LINK} target="_blank">
+                  View profile ↗
+                </Link>
+              </>
+            ) : null}
+          </span>
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <span className="text-[13px]" data-testid="orcid-person-status">
+            {p.status}
+          </span>
+          {p.dest && p.dest !== "none" ? (
+            <button
+              type="button"
+              className={BUTTON}
+              onClick={() => onOpen(p.dest as "review" | "onfile" | "nis", p.cwid)}
+              data-testid="orcid-person-open"
+            >
+              {DEST_LABEL[p.dest]}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {card === null ? (
+        <p className="text-muted-foreground m-0 px-5 py-4 text-[14px]" aria-hidden>
+          Searching ORCID…
+        </p>
+      ) : card === "error" || card.search.state === "failed" ? (
+        <div className="px-5 py-4" role="alert" data-testid="orcid-person-failed">
+          <p className="text-destructive m-0 text-[14px]">
+            {card === "error"
+              ? "We couldn’t load this person’s ORCID search."
+              : "ORCID did not answer just now, so the search by name could not run."}{" "}
+            You can still check a specific iD below.
+          </p>
+          <button
+            type="button"
+            className={cn(BUTTON, "mt-2")}
+            onClick={() => setAttempt((n) => n + 1)}
+            data-testid="orcid-person-retry"
+          >
+            Search again
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="px-5 pt-4 pb-2">
+            <h3 className={cn(EYEBROW, "m-0")} data-testid="orcid-person-count">
+              ORCID records that could be them · {fmt(rows.length)}
+            </h3>
+            <p className="text-muted-foreground m-0 mt-1 text-[12.5px]">
+              Searched ORCID just now by name, with and without a Cornell affiliation.
+            </p>
+            <p className="text-muted-foreground m-0 text-[12.5px]" data-testid="orcid-person-not-checked">
+              {ORCID_FIRST_LOOK_NOT_CHECKED}
+            </p>
+            {listed && listed.total > rows.length ? (
+              <p className="m-0 mt-1 text-[12.5px]" data-testid="orcid-person-capped">
+                Showing {fmt(rows.length)} of {fmt(listed.total)} records ORCID returned, those with
+                a Cornell affiliation first.
+              </p>
+            ) : null}
+            {listed?.incomplete ? (
+              <p className="m-0 mt-1 text-[12.5px]" data-testid="orcid-person-incomplete">
+                ORCID did not answer every search, so this list may be short.
+              </p>
+            ) : null}
+          </div>
+          {rows.length === 0 ? (
+            <p className="m-0 px-5 pb-3 text-[14px]" data-testid="orcid-person-empty">
+              ORCID returned no record under this name.
+            </p>
+          ) : (
+            <Records
+              rows={rows}
+              label="ORCID records that could be this person"
+              open={open}
+              setOpen={setOpen}
+              onRead={readOne}
+              reading={reading}
+            />
+          )}
+        </>
+      )}
+
+      <div className="border-apollo-border border-t px-5 py-4">
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void check();
+          }}
+        >
+          <label htmlFor={inputId} className="text-[13px]">
+            Not listed? Check a specific iD against them:
+          </label>
+          <input
+            id={inputId}
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={ORCID_LOOKUP_MAX}
+            placeholder="0000-0000-0000-0000"
+            className={cn(MONO, "border-apollo-border-strong h-8 w-[23ch] rounded-lg border px-2")}
+            data-testid="orcid-person-check-input"
+          />
+          <button
+            type="submit"
+            className={BUTTON}
+            disabled={reading !== null}
+            data-testid="orcid-person-check"
+          >
+            Check
+          </button>
+        </form>
+        {checkError ? (
+          <p className="text-destructive m-0 mt-1.5 text-[13px]" role="alert" data-testid="orcid-person-check-error">
+            {checkError}
+          </p>
+        ) : null}
+        {checkedRows.length > 0 ? (
+          <div className="mt-3" data-testid="orcid-person-checked">
+            <Records
+              rows={checkedRows}
+              label="iDs checked against this person"
+              open={open}
+              setOpen={setOpen}
+              onRead={readOne}
+              reading={reading}
+            />
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
