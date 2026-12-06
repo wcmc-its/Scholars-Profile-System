@@ -190,7 +190,11 @@ export function pressGuidelineFlag(f: MatchaPersonFacts | null | undefined): str
 export function newestPaperLine(f: MatchaPersonFacts | null | undefined): string | null {
   const p = f?.pressRecord?.newestOnTopicPaper;
   if (!p) return null;
-  const title = (p.title ?? "").replace(/<[^>]*>/g, "").trim();
+  // Plain text for the clipboard: tags dropped, then any stray angle bracket.
+  const title = (p.title ?? "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[<>]/g, "")
+    .trim();
   return [
     "Newest paper on this:",
     title || null,
