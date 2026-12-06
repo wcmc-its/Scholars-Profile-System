@@ -610,3 +610,85 @@ Step 3, first part: find one person, or one ORCID iD, across the page's three ta
 - The "N people · Esc to close" count inside the box: the box says "Esc to close"; the count is the panel's first line, above the list it counts.
 - "How this works" at the end of the tab row: it stays the link under the title.
 - The mockup's "PhD alumna, Neuroscience 2019": the row uses the Not in Scholars tab's own line ("PhD alum · Neuroscience · 2019").
+
+## Look-up: search ORCID for a person, first look (2026-12-06)
+
+Part 2 of the look-up, first step: a person card beside the look-up's list, with a live search of ORCID by the person's name, a first look at the evidence for each record, and a box to check one iD. Read-only. Nothing is written, there is no migration, and nothing is decided from the card: Confirm, Not this person and Send to the queue are the next steps.
+
+- **Flag**: `ORCID_LOOKUP_SEARCH`, exactly "on" (`cdk/lib/app-stack.ts`: on in staging, off in prod; `isOrcidLookupSearchEnabled()` in `lib/edit/orcid-lookup.ts`). It has effect only when `ORCID_LOOKUP` is in effect: the page passes `lookupSearch` to the client only when all the look-up's flags are on. Off, the rows, the sentence "Nothing to review yet. Searching ORCID for this person comes in a later step." and every route are as before, and the new route returns 404.
+- **Files**: `lib/edit/orcid-lookup.ts` (the flag, the caps, the card's types), `lib/edit/orcid-public-api.server.ts` (the ORCID client and the bounded cache), `lib/edit/orcid-lookup-search.server.ts` (the search, the first look, what is stored), `app/api/edit/orcid-queue/lookup/person/route.ts`, `components/edit/orcid-queue/lookup-person.tsx` (the card), opened from `components/edit/orcid-queue/lookup.tsx`. Tests: `tests/unit/orcid-lookup-search.test.tsx` (every call to ORCID is stubbed).
+- **Shared rules**: the weekly runs' pure rules moved, unchanged, into `etl/orcid-registry/pure.ts` (names, work ids, the institution list) and `etl/orcid-evidence/pure.ts` (`recordFacts`, the name, email and institution rules, `bandOf`). Each `index.ts` re-exports them, so the ETLs and their tests read the same names from the same place. The app imports the two `pure.ts` files, `institution-match.ts`, `work-filter.ts` and the types and error classes of `orcid-api.ts`; it never imports either `index.ts`, so no ETL-only module (the run log, reciterdb, the Identity table scan, the NCBI lookup) reaches the app.
+
+### Page
+
+- With the flag on, every In Scholars row has "Search ORCID". A person with open candidates or an iD on file keeps "Open in To review" / "Open in On file" beside it. A person with nothing stored has "Search ORCID" as their one action, in place of the old sentence. People not in Scholars get no card in this part.
+- "Search ORCID" opens the person's card to the right of the list (below it on a narrow screen); the row is marked `aria-current`. Another look-up closes the card. ORCID is asked nothing until a card is opened.
+- **Header**: the department, the resolved name, the title, the CWID in monospace, "View profile", the row's status line, and the row's "Open in …" action when it has one.
+- **"ORCID records that could be them · N"**: N is the number of rows in the table under it. Under the heading: "Searched ORCID just now by name, with and without a Cornell affiliation.", then one line naming what a first look does not check.
+- **Table**: ORCID iD (monospace, with a link to orcid.org labelled "Open ORCID record <iD> in a new tab"), Evidence, Name on ORCID (with "Agrees", "Surname differs" or "Given name differs, or is an initial only"), Institution (the first three organizations on the record with their years, or "None public"), Shared works ("n of m": the person's papers among the record's publications; the count opens the row). "Open" shows the facts behind the row: what is stored in Scholars about the iD, the names, the email and institution matches, and the shared works with their titles and whether ReCiter accepted each.
+- **Evidence** is Strong, Moderate, Thin or Conflicting (the four-label scale, `tierLabel`), always with the words "First look" beside it, and the reason where the scale has one ("verified email"; "shared papers, no institution"). A record already ruled out for the person reads "Ruled out for this person" and is not rated. A record whose name shares neither a full given name nor the surname with the person reads "Not rated: the name differs" and is not rated either, whatever else agrees: the weekly run gives a coauthor's iD no row (`nameDisagrees`), so a first look must not rate it Moderate on a WCM affiliation alone. A pair that is stored (on file, or an open candidate) is rated even so, as the weekly run keeps it. Two records that compete (below) each say "Another record here shares 3 or more of this person's papers: the two compete." The iD on file for the person and their open candidates are marked as such and still rated.
+- **"Not listed? Check a specific iD against them"**: a bare iD or an orcid.org link. The record is read and shown as the same row, opened, in a second table under the box. An iD already in the list opens there. A checked record and the listed ones are compared with each other, so checking a second account of the person lowers both. A deprecated iD reads "Deprecated iD · ORCID merged it into <iD>"; an iD with no public record says so. Neither is rated.
+- No Confirm, Not this person, Send to the queue, shortcut key or download.
+
+### Searching ORCID
+
+- pub.orcid.org v3.0, the public API, with no credentials. One attempt per call, 8 seconds, no retry, and redirects are not followed, so a deprecated iD is reported and never scored with its primary record's data.
+- **Queries**: for each name form held (full name, preferred name), the last word as `family-name` and the first full word before it as `given-names` (an initial is not searched; accents are folded). Each is sent once with `AND (affiliation-org-name:"Cornell" OR ror-org-id:<WCM> OR grid-org-id:<WCM>)` and once without. Two forms that give the same family and given name are sent once, so a person usually costs two searches and at most four. Each asks for 25 hits.
+- **Order and caps**: hits are joined one per iD, those from an affiliated search first, then those whose name agrees with ours, and cut to 25. The first 10 are read in full (`/record`). A row past the 10 shows the search result's name and institutions and "Open to check", which reads that one record. After the read, rated rows are listed strongest first.
+- **"Showing 25 of N records ORCID returned, those with a Cornell affiliation first."** when ORCID found more than are listed. N is the largest count any one search reported; with two name forms it can undercount.
+- **Cache**: what ORCID said is kept in the app's memory for 10 minutes: the name search per CWID and the record per iD, 200 entries each, the oldest dropped. Per task, so two tasks can each search once. Failed calls are not kept. The evidence and what is stored are computed on every request, so a decision made a moment ago shows, and one viewer's scope is never served to another.
+
+### What a first look checks
+
+Computed per request with the weekly run's own functions:
+
+- **Name**: `givenNamesAgree` (a full given name, not an initial) and `surnameRule`.
+- **Verified email**: a public email on the record marked verified that equals `scholar.email` (`verifiedEmailOf`).
+- **WCM or Cornell**: an employment or education organization naming Cornell or carrying the WCM ROR id, or a public cornell.edu address (`instMatchFacts`).
+- **History**: an organization on the record that matches one of the person's degrees (`education`) or outside appointments (`profile_appointment`, category EXTERNAL), by `historyMatches`.
+- **Shared works**: the person's `publication_author` papers whose PMID or DOI is on the record, a paper with both counted once (`sharedPapers`), after the non-publication filter. Each is marked accepted by ReCiter or not from `publication_author.is_confirmed`.
+- **Stored data**: whether the iD is on file for, an open candidate for, or ruled out for this person or anyone else. "Open" is the queue's own rule (`loadQueueState`).
+- **Two records of one person** (competitor rule 2 of `findCompetitors`): among the records rated on one card, listed or checked, a record competes when another one shares 3 or more of the person's papers (`firstLookRivals`, `MIN_SHARED`). The route sends each rating twice, alone (`look.band`) and contested (`look.contested`, `bandOf` with `competitor` true), and the card shows the contested one, so neither of two such records is above Moderate and a verified email does not lift a contested record. A name-agreeing record with nothing else, beside a record with 3 shared papers, reads Conflicting, as it does in the queue. Records not read (past the first 10, or failed) are not compared; the weekly run counts an unreadable candidate as a competitor, a first look does not.
+- **The band** is `bandOf` with the institution term as `instMatch OR historyMatch`, which is how the weekly run scores in both environments today (`ORCID_HISTORY_BAND` on). The app does not read the ETL's six scoring flags. `ORCID_NAME_ONLY_CAP`, `ORCID_RPM_REJECTED_CONTESTS` and `ORCID_TITLE_SIGNAL` are off in both environments, so their rules are not applied; the two byline flags are on there but need the byline data, which a request cannot reach.
+
+### What a first look does not check
+
+- ReCiter Identity institutions (the app has no grant on that table).
+- The iD on paper bylines, so no rating is ever Strong by byline alone.
+- Competitor rules 1 and 3: no comparison with other scholars of the same surname, or with other people the iD is on file or a candidate for. Rule 2 is applied only among the records rated on the card: the person's stored candidates that the search did not list, and records not read, are not compared.
+- PMIDs for works ORCID lists by DOI only, title matches, and ReCiter assertions from reciterdb (no call to NCBI or reciterdb).
+- What is stored for someone else does not change the rating. It is shown in the row's facts. This is deliberate: a rating that moved for a person outside a unit administrator's units would reveal them.
+
+The weekly run's rating replaces the first look for any pair that reaches the queue, and can differ from it in either direction.
+
+### Route and scope
+
+- `GET /api/edit/orcid-queue/lookup/person?cwid=` returns the card; with `&orcid=` (bare, dashed or a link) it returns that one iD's row. Gates in order: `ORCID_LIBRARIAN_QUEUE`, `ORCID_IDS_TABS`, `ORCID_LOOKUP`, `ORCID_LOOKUP_SEARCH` (404), a session (401), `isOrcidQueueTabVisible` (403, logged as `not_in_scope_get`), then the parameters (400). Reads `db.read`. `cache-control: private, no-store`. A View-as session may read.
+- **The person** must be in the queue's population (`QUEUE_SCHOLAR_WHERE`) and inside the viewer's scope (`scopedCwids`). Anyone else answers 404 `{"error":"not_found"}`, the same as a CWID nobody holds, and ORCID is not called.
+- **Other people** an iD is stored for are cut exactly as the iD look-up cuts them: a unit administrator sees only people in their units who are in the queue's population. A person outside is in no field of the response.
+
+### Failure
+
+- **The name search fails** (timeout, 5xx, any error on every query): the card says "ORCID did not answer just now, so the search by name could not run. You can still check a specific iD below.", with "Search again". The check box stays usable, the list on the left and the rest of the page are untouched, and the route still answers 200.
+- **One of the searches fails**: the card lists what the others found and says "ORCID did not answer every search, so this list may be short." That result is not cached.
+- **A record fails**: its row reads "Could not read this record just now", keeps the name and institutions from the search result (also when "Open to check" or "Try again" fails, or answers deprecated or not found), and has "Try again". A checked iD that is not in the list and could not be read shows no name, and claims nothing about one. The other rows are unaffected.
+- **A check fails**: "We couldn't check that iD just now. Try again." under the box.
+
+### Mockup elements left out
+
+- The decision bar (Best match, Confirm, Not this person, Send to the queue, Z to undo): the next steps of the plan.
+- The "iD on byline" column: a first look cannot read bylines.
+- "Scored like the queue." after the search line: it is not; the line naming what was not checked stands there instead.
+- The five-step evidence meter and the shared-works bar: the label and the "n of m" count carry the same facts.
+- "31 publications" in the header: a count must open its list, and the card has no publication list to open. "View profile" is there.
+- "her" in the headings: Scholars holds no pronoun, so the card says "them".
+- The lock icon beside a person with an iD on file, and the selected row's side bar: the row is marked `aria-current` and keeps its status line.
+- The queue's full evidence card inside an open row: the open row shows the first look's own facts, which are a subset.
+
+### Limits
+
+- A person whose names hold no full given name with a family name (initials only, or one word) is not searched: the route answers `search.state: "no_name"` without calling ORCID, and the card says "ORCID was not searched by name: the names we hold for this person have no full given name with a family name. You can still check a specific iD below." in place of the count and the "Searched ORCID just now" line. The check box is the way in.
+- A common name returns more than 25 records and the right one may not be among them. The check box is the way in.
+- An affiliated hit is listed before a better-agreeing unaffiliated one, by design.
+- Anonymous calls share ORCID's public rate pool. A card costs at most 4 searches and 10 record reads, in two parallel rounds, so up to about 16 seconds when ORCID is slow.
+- Shared works are listed up to 100 per record; the count is the full number.

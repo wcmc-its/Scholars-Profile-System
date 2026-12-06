@@ -78,7 +78,7 @@
 import { db } from "../../lib/db";
 import { withEtlRun } from "@/lib/etl-run";
 import { lastNameKey } from "@/lib/last-name-key";
-import { nameTokens, namesMatch } from "@/etl/nih-profile/resolver";
+import { namesMatch } from "@/etl/nih-profile/resolver";
 import { crossrefAuthors, CrossrefHttpError, DOIS_PER_REQUEST, type CrossrefAuthor } from "./crossref-api";
 import {
   expandedSearchAll,
@@ -87,9 +87,18 @@ import {
   OrcidDeprecatedError,
   OrcidHttpError,
   type ExpandedResult,
-  type ExternalId,
-  type WorksResponse,
 } from "./orcid-api";
+import {
+  candidateNames,
+  extractWorkIds,
+  fold,
+  givenNamesAgree,
+  indexScholarWorks,
+  INSTITUTIONS,
+  sharedPapers,
+  type Institution,
+  type ScholarWorkIndex,
+} from "./pure";
 
 const BATCH = 500;
 const MIN_SHARED_WORKS = 3;
@@ -119,27 +128,20 @@ export type SourceRow = {
   sourceUpdatedAt: Date | null;
 };
 
-export type Institution = {
-  key: string;
-  orgPhrase: string;
-  ror: string;
-  grid: string | null;
-  emailDomain: string;
-};
-
-/** One active institution. Cornell-Ithaca, when SPS carries NetID scholars:
- *  { key: "cornell", orgPhrase: "Cornell University", ror: "https://ror.org/05bnh6r87",
- *    grid: null, emailDomain: "cornell.edu" } — 25k affiliated records, so the works
- *  step does most of the work there. */
-export const INSTITUTIONS: Institution[] = [
-  {
-    key: "wcm",
-    orgPhrase: "Weill Cornell",
-    ror: "https://ror.org/02r109517",
-    grid: "grid.5386.8",
-    emailDomain: "med.cornell.edu",
-  },
-];
+export {
+  candidateNames,
+  doiKey,
+  extractWorkIds,
+  fold,
+  givenNameKeys,
+  givenNamesAgree,
+  indexScholarWorks,
+  INSTITUTIONS,
+  pmidKey,
+  sharedPapers,
+  type Institution,
+  type ScholarWorkIndex,
+} from "./pure";
 
 export function institutionQueries(inst: Institution): string[] {
   return [
@@ -218,24 +220,6 @@ export function matchEmails(
   return { rows, matched, ambiguous };
 }
 
-/** Strips diacritics ("José Muñoz" → "Jose Munoz") so `nameTokens` (which maps every
- *  non-[a-z0-9] to a space) sees whole tokens. Applied to every name on both sides. */
-export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-
-/** Name strings to try for a record, diacritic-folded: credit-name, "given family" (or
- *  given-names alone when family-names is empty and it holds ≥2 tokens — the whole
- *  name in one field), each other-name. Pure. */
-export function candidateNames(r: ExpandedResult): string[] {
-  const names: string[] = [];
-  if (r["credit-name"]?.trim()) names.push(r["credit-name"].trim());
-  const given = r["given-names"]?.trim();
-  const family = r["family-names"]?.trim();
-  if (given && family) names.push(`${given} ${family}`);
-  else if (given && given.split(/\s+/).length >= 2) names.push(given);
-  for (const n of r["other-name"] ?? []) if (n?.trim()) names.push(n.trim());
-  return names.map(fold);
-}
-
 type NamedScholar = Pick<ScholarRow, "cwid" | "fullName" | "preferredName">;
 
 /** Scholars indexed by the surname key of fullName and of preferredName (folded). Pure. */
@@ -267,84 +251,6 @@ export function matchNames(
     }
   }
   return out;
-}
-
-/** The full given-name tokens of a name (everything before the surname, ≥2 letters,
- *  hyphens dropped) plus their concatenation, so "Xiao-Wei Wang", "Xiao Wei Wang" and
- *  "Xiaowei Wang" all carry `xiaowei`. Initials carry nothing: "J A Smith" → {}. Pure. */
-export function givenNameKeys(name: string): Set<string> {
-  const tokens = [...nameTokens(fold(name))];
-  // `nameTokens` is a set, so "Abdulraouf Abdulraouf" (given name = surname) is one
-  // token; the repeated word is the given name too, not a bare surname.
-  const repeated = tokens.length === 1 && /[a-z0-9]\s+[a-z0-9]/i.test(fold(name).split(",")[0]);
-  const given = (repeated ? tokens : tokens.slice(0, -1)).map((t) => t.replace(/-/g, ""));
-  const keys = new Set(given.filter((t) => t.length >= 2));
-  // Glue "Xiao Wei" → "xiaowei"; never glue bare initials ("J A" is not a given name "ja").
-  if (keys.size > 0 && given.length > 1) keys.add(given.join(""));
-  return keys;
-}
-
-/** A FULL given name (not just an initial) shared between one of the record's names and
- *  the scholar's fullName or preferredName. `namesMatch` alone lets "J Smith" match
- *  "Mary J Smith" through the middle initial, which is how a same-surname co-author
- *  inherits a departed owner's iD; the works tier requires this on top. Pure. */
-export function givenNamesAgree(recordNames: string[], scholar: NamedScholar): boolean {
-  const mine = new Set<string>();
-  for (const n of [scholar.fullName, scholar.preferredName]) for (const k of givenNameKeys(n)) mine.add(k);
-  if (mine.size === 0) return false;
-  return recordNames.some((n) => [...givenNameKeys(n)].some((k) => mine.has(k)));
-}
-
-export const doiKey = (doi: string) => `doi:${doi.trim().toLowerCase()}`;
-export const pmidKey = (pmid: string) => `pmid:${pmid.trim()}`;
-
-/** Every DOI (normalized, lowercased) and PMID on the works response, group- and summary-level.
- *  Container ids (`external-id-relationship` = part-of / version-of: the book or proceedings
- *  volume, not the work) are skipped; a missing relationship counts as `self`. Pure. */
-export function extractWorkIds(works: WorksResponse): Set<string> {
-  const ids = new Set<string>();
-  const add = (xs: ExternalId[] | null | undefined) => {
-    for (const x of xs ?? []) {
-      const rel = x["external-id-relationship"]?.toLowerCase();
-      if (rel && rel !== "self") continue;
-      const type = x["external-id-type"]?.toLowerCase();
-      const value = x["external-id-normalized"]?.value ?? x["external-id-value"];
-      if (!value) continue;
-      if (type === "doi") ids.add(doiKey(value));
-      else if (type === "pmid" && /^\d+$/.test(value.trim())) ids.add(pmidKey(value));
-    }
-  };
-  for (const g of works.group ?? []) {
-    add(g["external-ids"]?.["external-id"]);
-    for (const w of g["work-summary"] ?? []) add(w["external-ids"]?.["external-id"]);
-  }
-  return ids;
-}
-
-/** cwid → (doi:/pmid: key → the PMID of the publication that carries it). A paper
- *  contributes both its keys, and both point back at the ONE paper, so the works step
- *  counts papers rather than keys. Pure. */
-export type ScholarWorkIndex = Map<string, Map<string, string>>;
-export function indexScholarWorks(
-  rows: Array<{ cwid: string; pmid: string; doi: string | null }>,
-): ScholarWorkIndex {
-  const out: ScholarWorkIndex = new Map();
-  for (const r of rows) {
-    if (!out.has(r.cwid)) out.set(r.cwid, new Map());
-    const mine = out.get(r.cwid)!;
-    mine.set(pmidKey(r.pmid), r.pmid);
-    if (r.doi) mine.set(doiKey(r.doi), r.pmid);
-  }
-  return out;
-}
-
-/** PMIDs of the scholar's papers that share a PMID or DOI with the record's `/works`.
- *  A paper present under both its ids is one PMID, so it counts once — before this a
- *  2-paper overlap could reach MIN_SHARED_WORKS as 4 keys. Pure. */
-export function sharedPapers(workIds: Set<string>, mine: Map<string, string> | undefined): Set<string> {
-  const shared = new Set<string>();
-  if (mine) for (const [key, pmid] of mine) if (workIds.has(key)) shared.add(pmid);
-  return shared;
 }
 
 /** What the works step knows about one (iD, name-matched scholar) pair. */

@@ -935,6 +935,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_LOOKUP_SEARCH",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_NOT_IN_SCHOLARS_VIEW",
                 "Value": "off",
               },
@@ -6270,6 +6274,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_LOOKUP",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_LOOKUP_SEARCH",
                 "Value": "on",
               },
               {
