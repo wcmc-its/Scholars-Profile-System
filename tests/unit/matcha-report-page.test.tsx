@@ -76,7 +76,7 @@ vi.mock("@/lib/api/matcha-brief", async (importOriginal) => ({
 
 vi.mock("@/lib/api/matcha-person-facts", () => ({ loadMatchaPersonFacts: mockLoadFacts }));
 
-import MatchaReportPage from "@/app/edit/matcha/report/page";
+import MatchaReportPage, { generateMetadata } from "@/app/edit/matcha/report/page";
 import { printCss, themeColWidth } from "@/components/edit/matcha-report";
 import { curatedMethodPills } from "@/lib/api/matcha-report";
 
@@ -294,12 +294,38 @@ describe("Matcha report page", () => {
               { name: "Member", organization: "Example Academy", year: 2019 },
             ],
             seesPatients: true,
+            reach: {
+              career: {
+                guidelines: {
+                  count: 7,
+                  fromYear: 2008,
+                  toYear: 2021,
+                  papers: [{ pmid: "6161", title: "A guideline-cited paper", year: 2021 }],
+                },
+              },
+              openTrials: [{ title: "An example trial", nctNumber: "NCT00000002" }],
+              recentClip: {
+                title: "An example clip",
+                url: "https://example.org/n/1",
+                outlet: "Example News",
+                year: 2026,
+              },
+            },
           },
         ],
       ]),
     );
     const html = await renderPage({ submissionId: "s1", cwids: "a,b" });
-    expect(mockLoadFacts).toHaveBeenCalledWith(["a", "b"]);
+    // The Donor set by name, with the lists, and each person's own on-topic descriptors (none
+    // in this stored run).
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a", "b"], {
+      set: "donor",
+      descriptorUisByCwid: new Map([
+        ["a", []],
+        ["b", []],
+      ]),
+      listPapers: true,
+    });
     expect(mockBriefFindMany.mock.calls[0][0].where.style).toBe("donor");
     expect((html.match(/<article[^>]*data-report-pi="briefing"/g) ?? []).length).toBe(2);
     expect(html).toContain("Matcha briefing pages");
@@ -309,6 +335,14 @@ describe("Matcha report page", () => {
     expect(html).toContain("Honors · 2");
     expect(html).toContain("Fellow, Example Society, 2025");
     expect(html).toContain("Sees patients");
+    // Reach: the trials led, the count with its years and the papers it counts, the clip.
+    expect(html).toContain("Open trials led · 1");
+    expect(html).toContain("https://clinicaltrials.gov/study/NCT00000002");
+    expect(html).toContain("7 papers cited in guidelines (2008 to 2021)");
+    expect(html).toContain("https://pubmed.ncbi.nlm.nih.gov/6161/");
+    expect(html).toContain("+6 more on Scholars");
+    expect(html).toContain("An example clip");
+    expect((html.match(/data-report-reach/g) ?? []).length).toBe(1);
     expect(html).toContain("Award for a");
     // b has no brief and no facts: the page says so and lists nothing it does not know.
     expect(html).toContain("No brief drafted.");
@@ -1352,5 +1386,23 @@ describe("Matcha report page", () => {
     expect(pill?.className).toContain("rounded-full");
     expect(techs[0].textContent).not.toContain("·");
     expect(techs[1].querySelector("[data-report-patent-status]")).toBeNull();
+  });
+});
+
+describe("Matcha report tab title", () => {
+  it("names briefing pages under Donor interest, the scouting report otherwise", async () => {
+    setup({ candidates: ["a"], purpose: "donor" });
+    const meta = (p: Record<string, string>) => generateMetadata({ searchParams: Promise.resolve(p) });
+    expect((await meta({ submissionId: "s1" })).title).toBe(
+      "Faculty briefing pages — Scholars Console",
+    );
+    setup({ candidates: ["a"] });
+    expect((await meta({ submissionId: "s1" })).title).toBe("Scouting report — Scholars Console");
+    // No submission, or one out of scope: the scouting wording, and no lookup without an id.
+    mockSubFindUnique.mockClear();
+    expect((await meta({})).title).toBe("Scouting report — Scholars Console");
+    expect(mockSubFindUnique).not.toHaveBeenCalled();
+    mockSubFindUnique.mockResolvedValue(null);
+    expect((await meta({ submissionId: "s2" })).title).toBe("Scouting report — Scholars Console");
   });
 });

@@ -27,7 +27,9 @@ import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import {
   CITED_PAPERS_LISTED,
   type MatchaCitedBy,
+  type MatchaCitedKind,
   type MatchaCitedPapers,
+  type MatchaDonorReach,
   type MatchaTranslationalRecord,
 } from "@/lib/edit/matcha-person-facts";
 import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
@@ -46,16 +48,17 @@ export const INDUSTRY_AGREEMENT_INTAKE_TYPES: readonly string[] = [
 /** Leading a trial, as `person_clinical_trial.role` writes it. */
 const TRIAL_LEAD_ROLE = "Principal Investigator";
 
+/** Open to accrual here, and not ended on ClinicalTrials.gov. */
+export function isOpenTrial(t: { status: string | null; ctgovStatus: string | null }): boolean {
+  return t.status === OPEN_TRIAL_STATUS && !ENDED_CTGOV_STATUSES.includes(t.ctgovStatus ?? "");
+}
+
 export function isOpenIndustryTrial(t: {
   status: string | null;
   ctgovStatus: string | null;
   sponsorClass: string | null;
 }): boolean {
-  return (
-    t.sponsorClass === INDUSTRY_SPONSOR_CLASS &&
-    t.status === OPEN_TRIAL_STATUS &&
-    !ENDED_CTGOV_STATUSES.includes(t.ctgovStatus ?? "")
-  );
+  return t.sponsorClass === INDUSTRY_SPONSOR_CLASS && isOpenTrial(t);
 }
 
 type SearchFn = (
@@ -68,10 +71,15 @@ type SearchFn = (
 // fact behind a slow index. Past this the cited papers are unknown.
 export const TRANSPORT_OPTS = { requestTimeout: 5000, maxRetries: 0 } as const;
 
-const SLICES = [
-  ["patents", "patentFamilyCount"],
-  ["trials", "trialCount"],
-] as const;
+/** The publications-index count each kind of citation reads. */
+const CITED_FIELD: Record<MatchaCitedKind, string> = {
+  patents: "patentFamilyCount",
+  trials: "trialCount",
+  guidelines: "guidelineCount",
+};
+/** Industry reads patents and trials; Donor reads guidelines. */
+export const INDUSTRY_CITED_KINDS: readonly MatchaCitedKind[] = ["patents", "trials"];
+export const DONOR_CITED_KINDS: readonly MatchaCitedKind[] = ["guidelines"];
 
 const cited = (field: string) => ({ range: { [field]: { gte: 1 } } });
 
@@ -106,7 +114,9 @@ export function citedPapersQuery(
   cwids: readonly string[],
   uis: readonly string[],
   listPapers = false,
+  kinds: readonly MatchaCitedKind[] = INDUSTRY_CITED_KINDS,
 ): { index: string; body: object } {
+  const slices = kinds.map((k) => [k, CITED_FIELD[k]] as const);
   return {
     index: PUBLICATIONS_INDEX,
     body: {
@@ -115,7 +125,7 @@ export function citedPapersQuery(
         bool: {
           filter: [
             { terms: { wcmAuthorCwids: [...cwids] } },
-            { bool: { should: SLICES.map(([, f]) => cited(f)), minimum_should_match: 1 } },
+            { bool: { should: slices.map(([, f]) => cited(f)), minimum_should_match: 1 } },
           ],
         },
       },
@@ -123,7 +133,7 @@ export function citedPapersQuery(
         byCwid: {
           terms: { field: "wcmAuthorCwids", size: cwids.length, include: [...cwids] },
           aggs: Object.fromEntries(
-            SLICES.flatMap(([name, field]) => [
+            slices.flatMap(([name, field]) => [
               [name, slice([cited(field)], listPapers)],
               ...(uis.length > 0
                 ? [
@@ -183,9 +193,10 @@ function citedBy(
   b: Record<string, SliceAgg | undefined>,
   suffix: string,
   listPapers: boolean,
+  kinds: readonly MatchaCitedKind[],
 ): MatchaCitedBy {
   const out: MatchaCitedBy = {};
-  for (const [name] of SLICES) {
+  for (const name of kinds) {
     const p = citedPapers(b[`${name}${suffix}`], listPapers);
     if (p) out[name] = p;
   }
@@ -201,11 +212,15 @@ export async function loadCitedPapers(
   uis: readonly string[],
   listPapers = false,
   search: SearchFn = (req, opts) => searchClient().search(req, opts),
+  kinds: readonly MatchaCitedKind[] = INDUSTRY_CITED_KINDS,
 ): Promise<CitedPapersByCwid | null> {
   const out: CitedPapersByCwid = new Map();
   if (cwids.length === 0) return out;
   try {
-    const resp = (await search(citedPapersQuery(cwids, uis, listPapers), TRANSPORT_OPTS)) as {
+    const resp = (await search(
+      citedPapersQuery(cwids, uis, listPapers, kinds),
+      TRANSPORT_OPTS,
+    )) as {
       body?: {
         aggregations?: {
           byCwid?: { buckets?: ({ key: string } & Record<string, SliceAgg | undefined>)[] };
@@ -214,8 +229,8 @@ export async function loadCitedPapers(
     };
     for (const b of resp.body?.aggregations?.byCwid?.buckets ?? []) {
       out.set(b.key, {
-        career: citedBy(b, "", listPapers),
-        ...(uis.length > 0 ? { onTopic: citedBy(b, "OnTopic", listPapers) } : {}),
+        career: citedBy(b, "", listPapers, kinds),
+        ...(uis.length > 0 ? { onTopic: citedBy(b, "OnTopic", listPapers, kinds) } : {}),
       });
     }
     return out;
@@ -239,6 +254,7 @@ async function loadCitedPapersPerPerson(
   ids: readonly string[],
   uisByCwid: ReadonlyMap<string, readonly string[]>,
   listPapers: boolean,
+  kinds: readonly MatchaCitedKind[],
 ): Promise<{ papers: CitedPapersByCwid; known: Set<string> }> {
   const groups = new Map<string, { uis: readonly string[]; cwids: string[] }>();
   for (const cwid of ids) {
@@ -252,7 +268,7 @@ async function loadCitedPapersPerPerson(
   const known = new Set<string>();
   await Promise.all(
     [...groups.values()].map(async (g) => {
-      const got = await loadCitedPapers(g.cwids, g.uis, listPapers);
+      const got = await loadCitedPapers(g.cwids, g.uis, listPapers, undefined, kinds);
       if (!got) return;
       for (const c of g.cwids) {
         known.add(c);
@@ -277,7 +293,7 @@ export async function loadTranslationalRecords(
   const ids = [...new Set(cwids)];
   const client = db.read;
   const [{ papers, known }, technologies, trials, agreements, hidden] = await Promise.all([
-    loadCitedPapersPerPerson(ids, uisByCwid, listPapers),
+    loadCitedPapersPerPerson(ids, uisByCwid, listPapers, INDUSTRY_CITED_KINDS),
     client.scholarTechnology.findMany({
       where: { cwid: { in: ids } },
       select: { cwid: true, title: true, url: true, patentStatus: true },
@@ -377,6 +393,90 @@ export async function loadTranslationalRecords(
       technologies: techBy.get(cwid) ?? [],
       industryTrials: trialsBy.get(cwid) ?? [],
       industryAgreements: agreementsBy.get(cwid) ?? [],
+    });
+  }
+  return out;
+}
+
+/** The clips the profile shows: published, kept on the profile, lead copies with an outlet. */
+// ponytail: reads every published clip of the pool and keeps the newest per person; clip history
+// starts Sep 2026, so it is small. Move to a per-person window query if it grows past a few thousand.
+const CLIP_WHERE = {
+  outlet: { not: null },
+  status: "published",
+  showOnProfile: true,
+  duplicateOf: null,
+} as const;
+
+/** Donor's reach record for each of `cwids`: open trials they lead (any sponsor), papers cited in
+ *  guidelines (on topic under each person's own descriptors, as for Industry), and their newest
+ *  published press clip. A section the scholar hid on the profile (trials, news) is not shown. */
+export async function loadDonorReach(
+  cwids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]> = new Map(),
+  listPapers = false,
+): Promise<Map<string, MatchaDonorReach>> {
+  const ids = [...new Set(cwids)];
+  const client = db.read;
+  const [{ papers, known }, trials, clips, hidden] = await Promise.all([
+    loadCitedPapersPerPerson(ids, uisByCwid, listPapers, DONOR_CITED_KINDS),
+    client.personClinicalTrial.findMany({
+      where: { cwid: { in: ids }, role: TRIAL_LEAD_ROLE, trial: { status: OPEN_TRIAL_STATUS } },
+      select: {
+        cwid: true,
+        protocolNumber: true,
+        trial: { select: { title: true, nctNumber: true, status: true, ctgovStatus: true } },
+      },
+      orderBy: { protocolNumber: "asc" },
+    }),
+    client.newsMention.findMany({
+      where: { cwid: { in: ids }, ...CLIP_WHERE },
+      select: { cwid: true, title: true, url: true, outlet: true, publishedAt: true },
+      // MySQL sorts null dates last under desc.
+      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+    }),
+    client.fieldOverride.findMany({
+      where: {
+        entityType: "scholar",
+        entityId: { in: ids },
+        fieldName: { in: ["hideClinicalTrials", "hideNews"] },
+        value: "true",
+      },
+      select: { entityId: true, fieldName: true },
+    }),
+  ]);
+  const hides = new Set(hidden.map((h) => `${h.fieldName}|${h.entityId}`));
+  const trialsBy = new Map<string, MatchaDonorReach["openTrials"]>();
+  const seen = new Set<string>();
+  for (const t of trials) {
+    if (hides.has(`hideClinicalTrials|${t.cwid}`) || !isOpenTrial(t.trial)) continue;
+    const key = `${t.cwid}|${t.trial.nctNumber ?? t.protocolNumber}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pushTo(trialsBy, t.cwid, { title: t.trial.title, nctNumber: t.trial.nctNumber });
+  }
+  const clipBy = new Map<string, NonNullable<MatchaDonorReach["recentClip"]>>();
+  for (const c of clips) {
+    if (clipBy.has(c.cwid) || hides.has(`hideNews|${c.cwid}`) || !c.outlet) continue;
+    clipBy.set(c.cwid, {
+      title: c.title,
+      url: c.url,
+      outlet: c.outlet,
+      year: c.publishedAt ? c.publishedAt.getUTCFullYear() : null,
+    });
+  }
+  const out = new Map<string, MatchaDonorReach>();
+  for (const cwid of ids) {
+    const mine = papers.get(cwid);
+    out.set(cwid, {
+      ...(known.has(cwid)
+        ? {
+            career: mine?.career ?? {},
+            ...((uisByCwid.get(cwid)?.length ?? 0) > 0 ? { onTopic: mine?.onTopic ?? {} } : {}),
+          }
+        : {}),
+      openTrials: trialsBy.get(cwid) ?? [],
+      recentClip: clipBy.get(cwid) ?? null,
     });
   }
   return out;

@@ -794,6 +794,24 @@ describe("purpose picker", () => {
   const searchPost = (calls: Call[]) =>
     calls.find((c) => c.url === "/api/edit/matcha" && c.method === "POST")!;
 
+  it("opens on the last purpose used in this browser, when the sign-in may use it", async () => {
+    stub({ candidates: pool(3), saved: [brief("p1")] });
+    window.localStorage.setItem("matcha-purpose", "general");
+    await searchWith(BOTH);
+    const picker = () => screen.getByLabelText("Purpose") as HTMLSelectElement;
+    expect(picker().value).toBe("general");
+    fireEvent.change(picker(), { target: { value: "industry" } });
+    await waitFor(() => expect(window.localStorage.getItem("matcha-purpose")).toBe("industry"));
+  });
+
+  it("ignores a remembered purpose the sign-in may not use", async () => {
+    stub({ candidates: pool(3), saved: [brief("p1")] });
+    window.localStorage.setItem("matcha-purpose", "press");
+    await searchWith(BOTH);
+    expect((screen.getByLabelText("Purpose") as HTMLSelectElement).value).toBe("industry");
+    expect(window.localStorage.getItem("matcha-purpose")).toBe("industry");
+  });
+
   it("is absent without purposes, and the search request is unchanged", async () => {
     const { calls } = stub({ candidates: pool(3), saved: [brief("p1")] });
     await searchWith();
@@ -1028,6 +1046,7 @@ describe("Donor interest", () => {
       ).toEqual({
         cwids: ["p1", "p2", "p3"],
         purpose: "donor",
+        onTopic: { sets: [["D_x"]], byCwid: { p1: [0], p2: [0], p3: [0] } },
       }),
     );
     await screen.findByText("Chief, Example Division");
@@ -1216,6 +1235,59 @@ describe("Industry translational record", () => {
       expect(detail.querySelector('[data-slot="matcha-detail-translational"]')).toBeNull();
       expect(detail.textContent).not.toMatch(/None on file|cited by|0 papers/);
     }
+  });
+
+  it("Donor: flags the open trials led and shows the reach, with each person's descriptors", async () => {
+    const DONOR: Record<string, MatchaPersonFacts> = {
+      p1: {
+        ...base,
+        reach: {
+          onTopic: {
+            guidelines: {
+              count: 2,
+              fromYear: 2012,
+              toYear: 2020,
+              papers: [{ pmid: "5151", title: "A guideline-cited paper", year: 2020 }],
+            },
+          },
+          openTrials: [{ title: "An example trial", nctNumber: "NCT00000002" }],
+          recentClip: {
+            title: "An example clip",
+            url: "https://example.org/n/1",
+            outlet: "Example News",
+            year: 2026,
+          },
+        },
+      },
+      // Known, and nothing: no flag, no section, no "none".
+      p2: { ...base, reach: { onTopic: {}, career: {}, openTrials: [], recentClip: null } },
+    };
+    const { calls } = stub({ candidates: pool(3), facts: DONOR, saved: [brief("p1")] });
+    render(<MatchaPanel matchaBrief purposes={{ ...ALL, opensOn: "donor" }} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    await screen.findByText("Leads 1 open trial", { selector: '[data-slot="matcha-row-flag"]' });
+    expect(flags()).toEqual(["Leads 1 open trial"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const section = document.querySelector<HTMLElement>('[data-slot="matcha-detail-reach"]')!;
+    expect(section.textContent).toContain("Open trials led · 1");
+    expect(section.textContent).toContain("Papers cited in guidelines");
+    expect(section.textContent).toContain(
+      "2 papers on this topic cited in guidelines (2012 to 2020)",
+    );
+    expect(section.textContent).toContain("Example News · 2026");
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url === "/api/edit/matcha/facts").map((c) => c.body),
+      ).toContainEqual({ cwids: ["p1"], purpose: "donor", onTopic: ON_TOPIC, papers: true }),
+    );
+    // Never Industry's record under Donor.
+    expect(document.querySelector('[data-slot="matcha-detail-translational"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    expect(document.querySelector('[data-slot="matcha-detail-reach"]')).toBeNull();
   });
 
   it("asks for no facts while purposes are off", async () => {

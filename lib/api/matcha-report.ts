@@ -89,8 +89,8 @@ export type ReportPi = {
   trialCount: number;
   fit: MatchaFitTier;
   keyPapers: ReportPaper[];
-  /** Briefing layout only (`loadMatchaPersonFacts`): leadership, honors, sees patients. Null under
-   *  the scouting layout, and for a person with no Scholar row. */
+  /** Briefing layout only (`loadMatchaPersonFacts`, Donor set): leadership, honors, sees
+   *  patients, reach. Null under the scouting layout, and for a person with no Scholar row. */
   facts: MatchaPersonFacts | null;
   /** Edited text when present, else generated. Null = no brief drafted for this PI. */
   brief: {
@@ -266,6 +266,19 @@ export function curatedMethodPills(
   return out;
 }
 
+/** The layout a submission's report takes, for the page's tab title; null when the submission is
+ *  not in the caller's scope or its purpose has no report. */
+export async function matchaReportLayout(
+  session: Pick<EditSession, "cwid" | "isSuperuser" | "isDeveloper">,
+  submissionId: string,
+): Promise<MatchaReport["layout"] | null> {
+  const sub = await db.read.sponsorMatchSubmission.findUnique({
+    where: { id: submissionId, ...matchaSubmissionScope(session) },
+    select: { purpose: true },
+  });
+  return sub ? MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)].report : null;
+}
+
 /**
  * The report, or null when the submission is not in the caller's scope (or has no stored
  * answer to check the selection against, or its purpose has no report). Caller enforces the
@@ -329,7 +342,25 @@ export async function loadMatchaReport(
     loadOfficerContact(session.cwid),
     // Never throws: null hides the coverage section for this view.
     cwids.length ? loadReportThemes(sub.descriptionHash, stored.concepts ?? []) : Promise.resolve(null),
-    layout === "briefing" ? loadMatchaPersonFacts(cwids) : Promise.resolve(null),
+    layout === "briefing"
+      ? loadMatchaPersonFacts(cwids, {
+          set: "donor",
+          // Each person's own concepts, as the panel sends them: never the run's union.
+          descriptorUisByCwid: new Map(
+            cwids.map((cwid) => [
+              cwid,
+              [
+                ...new Set(
+                  (byCwid.get(cwid)?.searchEvidence ?? []).flatMap(
+                    (e) => e.keyPaper.descriptorUis,
+                  ),
+                ),
+              ],
+            ]),
+          ),
+          listPapers: true,
+        })
+      : Promise.resolve(null),
   ]);
   const briefBy = new Map(briefRows.map((b) => [b.cwid, b]));
   const scholarBy = new Map(scholars.map((s) => [s.cwid, s]));

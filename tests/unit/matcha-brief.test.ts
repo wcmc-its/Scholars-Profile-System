@@ -1109,6 +1109,23 @@ describe("generateBrief, donor style", () => {
     expect(generated.topics.map((t) => t.text)).toEqual(["how blood vessels heal"]);
   });
 
+  it("names the person as REFER_AS gives it, never by the bare surname", async () => {
+    mockRevise.mockResolvedValue("Ellison studies how blood vessels become inflamed.");
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "donor",
+      personFacts: { ...personFacts, referAs: "Dr. Ellison" },
+    });
+    const researcher = mockGenerateObject.mock.calls[0][0].messages[1].content as string;
+    expect(researcher).toContain("REFER_AS: Dr. Ellison");
+    expect(DONOR_BRIEF_SYSTEM_PROMPT).toMatch(/Never use the bare surname/);
+    expect(generated.why).toBe("Dr. Ellison studies how blood vessels become inflamed.");
+  });
+
   it("bans gift uses and partnerships in the draft prompt and the reviser", () => {
     expect(DONOR_BRIEF_SYSTEM_PROMPT).toMatch(/Never\s+say what a gift, donation or philanthropy/);
     expect(DONOR_BRIEF_SYSTEM_PROMPT).toMatch(/never propose a partnership/);
