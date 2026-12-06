@@ -50,6 +50,7 @@ import {
   isOrcidCandidateSource,
   isReciterWorkStatus,
   ORCID_BULK_MIN_SHARED,
+  ORCID_LOOKUP_SOURCE,
   ORCID_QUEUE_BANDS,
   ORCID_UNDO_WINDOW_MS,
   pairState,
@@ -168,7 +169,8 @@ export class OrcidQueueRefused extends Error {
       | "on_linked_record"
       | "not_bulk_eligible"
       | "undo_expired"
-      | "confirmed_by_person",
+      | "confirmed_by_person"
+      | "already_candidate",
     /** `not_bulk_eligible` only: the first floor check that failed. */
     readonly blocker?: OrcidBulkBlocker,
   ) {
@@ -929,6 +931,146 @@ export async function bulkConfirmableMany(
 }
 
 /**
+ * A first look ready to store: one ORCID record against one scholar, as the
+ * look-up's person card rates it (`loadFirstLookEvidence`, which reads the
+ * record itself; nothing here comes from the browser). `band` is the rating
+ * with no rival record, `contested` the rating with one. `rivals`: the other
+ * records read in the same request that share enough of the scholar's papers
+ * to compete (`firstLookRivals`).
+ */
+export type OrcidFirstLookEvidence = {
+  band: OrcidQueueBand;
+  contested: OrcidQueueBand;
+  instMatch: boolean;
+  historyMatch: boolean;
+  emailVerified: boolean;
+  nameAgrees: boolean;
+  shared: number;
+  worksTotal: number;
+  newWorks: number;
+  newWorksSample: OrcidQueueWork[];
+  recordModifiedAt: Date | null;
+  detail: Pick<
+    OrcidEvidenceDetail,
+    "names" | "institutions" | "institutionEmail" | "email" | "shared" | "worksDropped"
+  >;
+  rivals: Array<{ orcid: string; shared: number }>;
+};
+
+/**
+ * "Send to the queue" from the look-up's person card: the pair becomes an open
+ * candidate at once. One `orcid_candidate` row (source `librarian_lookup`; who
+ * and when in `source_detail` and `synced_at`), the first look as the pair's
+ * `orcid_candidate_evidence` row (marked `firstLook`), its `orcid_pair_seen`
+ * row if it has none, and one audit row. The next weekly evidence run scores
+ * the pair like any other and replaces the evidence row.
+ *
+ * Refused, with nothing written: the iD is on file for the scholar
+ * (`already_on_file`), was ruled out for them (`dismissed`; Undo that first),
+ * or is already an open candidate (`already_candidate`). A repeat of the same
+ * add (the look-up's own candidate row and a first-look evidence row are
+ * there) writes nothing and answers `already`.
+ * ponytail: read-then-write, no lock. Two requests for one pair in the same
+ * instant each write the rows once (their primary keys) and may each write an
+ * audit row. The card sends one write at a time.
+ */
+export async function queueFromLookup(
+  tx: Tx,
+  pair: { cwid: string; orcid: string },
+  look: OrcidFirstLookEvidence,
+  meta: WriteMeta,
+): Promise<{ already: boolean; band: OrcidQueueBand }> {
+  const { held, dismissed } = await readOnFile(tx, pair.cwid);
+  if (held.orcid === pair.orcid) throw new OrcidQueueRefused(409, "already_on_file");
+  if (dismissed.has(pair.orcid)) throw new OrcidQueueRefused(409, "dismissed");
+  const where = { cwid_orcid: { cwid: pair.cwid, orcid: pair.orcid } };
+  const existing = openEvidence(
+    await tx.orcidCandidateEvidence.findUnique({
+      where,
+      select: { band: true, onFile: true, evidenceDetail: true },
+    }),
+  );
+  const candidates = await tx.orcidCandidate.findMany({
+    where: { cwid: pair.cwid, orcid: pair.orcid },
+    select: { source: true },
+  });
+  if (existing) {
+    if (
+      asDetail(existing.evidenceDetail)?.firstLook &&
+      candidates.some((c) => c.source === ORCID_LOOKUP_SOURCE)
+    )
+      return { already: true, band: existing.band as OrcidQueueBand };
+    throw new OrcidQueueRefused(409, "already_candidate");
+  }
+  // A record ruled out for this scholar is no rival, as on the card.
+  const rivals = look.rivals.filter((r) => !dismissed.has(r.orcid));
+  const competitor = rivals.length > 0;
+  const band = competitor ? look.contested : look.band;
+  const sources = [...new Set([...candidates.map((c) => c.source), ORCID_LOOKUP_SOURCE])].sort();
+  const detail: OrcidEvidenceDetail = {
+    ...look.detail,
+    competitors: { cwids: [], orcids: rivals },
+    sources,
+    nameOnly: false,
+    firstLook: true,
+  };
+  const facts = {
+    instMatch: look.instMatch,
+    historyMatch: look.historyMatch,
+    emailVerified: look.emailVerified,
+    nameAgrees: look.nameAgrees,
+    shared: look.shared,
+    competitor,
+    worksTotal: look.worksTotal,
+    newWorks: look.newWorks,
+  };
+  const row = {
+    band,
+    ...facts,
+    competitorCwids: [],
+    competitorOrcids: rivals.map((r) => r.orcid),
+    newWorksSample: look.newWorksSample as unknown as Prisma.InputJsonValue,
+    evidenceDetail: detail as unknown as Prisma.InputJsonValue,
+    recordModifiedAt: look.recordModifiedAt,
+    computedAt: meta.ts,
+    onFile: false,
+  };
+  const key = { cwid: pair.cwid, orcid: pair.orcid, source: ORCID_LOOKUP_SOURCE };
+  await tx.orcidCandidate.upsert({
+    where: { cwid_orcid_source: key },
+    create: { ...key, sourceDetail: meta.actor, syncedAt: meta.ts },
+    update: { sourceDetail: meta.actor, syncedAt: meta.ts },
+  });
+  await tx.orcidCandidateEvidence.upsert({ where, create: { ...pair, ...row }, update: row });
+  // Queue age: the first sighting only, as the weekly run writes it.
+  await tx.orcidPairSeen.createMany({
+    data: [{ ...pair, firstQueuedAt: meta.ts }],
+    skipDuplicates: true,
+  });
+  await appendAuditRow(tx, {
+    actorCwid: meta.actor,
+    impersonatedCwid: meta.impersonatedCwid,
+    targetEntityType: "scholar",
+    targetEntityId: pair.cwid,
+    action: "orcid_librarian_queue_add",
+    fieldsChanged: null,
+    beforeValues: { orcid: held.orcid, method: held.orcidConfirmMethod },
+    afterValues: {
+      orcid: held.orcid,
+      queued: pair.orcid,
+      source: ORCID_LOOKUP_SOURCE,
+      band,
+      first_look: true,
+      evidence: { ...facts, sources },
+      ...viaAudit(meta),
+    },
+    ts: meta.ts,
+    requestId: meta.requestId,
+  });
+  return { already: false, band };
+}
+
+/**
  * Undo the actor's own recent queue decision on one scholar, within
  * `ORCID_UNDO_WINDOW_MS`: clear the iD they confirmed (only a queue confirm,
  * method `librarian` or `unit_admin`, by this actor, still on file) and delete the dismissals they wrote
@@ -936,10 +1078,21 @@ export async function bulkConfirmableMany(
  * in the queue. A Replace is not undoable here (the replaced iD would not come
  * back on file), and an email auto-confirm Undo is not either; the client
  * offers neither. Nothing matching, or past the window, is a 409.
+ *
+ * `queued`: iDs the actor sent to the queue from the look-up (`queueFromLookup`).
+ * Each loses exactly what that write added: its `librarian_lookup` candidate row
+ * (only one this actor wrote), the evidence row when it is still the first look
+ * (a row the weekly run has since written stays), and the `orcid_pair_seen` row
+ * when it dates from the same write. Any other source's candidate row stays.
  */
 export async function undoLibrarianDecision(
   tx: Tx,
-  pair: { cwid: string; confirmed: string | null; dismissed: readonly string[] },
+  pair: {
+    cwid: string;
+    confirmed: string | null;
+    dismissed: readonly string[];
+    queued?: readonly string[];
+  },
   meta: WriteMeta,
 ): Promise<void> {
   const since = new Date(meta.ts.getTime() - ORCID_UNDO_WINDOW_MS);
@@ -991,6 +1144,32 @@ export async function undoLibrarianDecision(
       where: { cwid: pair.cwid, orcid: { in: ids }, dismissedBy: meta.actor },
     });
   }
+  const added = [...new Set(pair.queued ?? [])];
+  if (added.length > 0) {
+    const mine = {
+      cwid: pair.cwid,
+      orcid: { in: added },
+      source: ORCID_LOOKUP_SOURCE,
+      sourceDetail: meta.actor,
+    };
+    const rows = await tx.orcidCandidate.findMany({
+      where: mine,
+      select: { orcid: true, syncedAt: true },
+    });
+    if (rows.length !== added.length) throw new OrcidQueueRefused(409, "state_changed");
+    if (rows.some((c) => c.syncedAt < since)) throw new OrcidQueueRefused(409, "undo_expired");
+    await tx.orcidCandidate.deleteMany({ where: mine });
+    for (const c of rows) {
+      const at = { cwid: pair.cwid, orcid: c.orcid };
+      const evidence = await tx.orcidCandidateEvidence.findUnique({
+        where: { cwid_orcid: at },
+        select: { evidenceDetail: true },
+      });
+      if (asDetail(evidence?.evidenceDetail)?.firstLook)
+        await tx.orcidCandidateEvidence.deleteMany({ where: at });
+      await tx.orcidPairSeen.deleteMany({ where: { ...at, firstQueuedAt: c.syncedAt } });
+    }
+  }
   await appendAuditRow(tx, {
     actorCwid: meta.actor,
     impersonatedCwid: meta.impersonatedCwid,
@@ -1003,6 +1182,7 @@ export async function undoLibrarianDecision(
       orcid: pair.confirmed ? null : scholar.orcid,
       ...(pair.confirmed ? { unconfirmed: pair.confirmed } : {}),
       ...(ids.length > 0 ? { undismissed: ids } : {}),
+      ...(added.length > 0 ? { unqueued: added } : {}),
       ...viaAudit(meta),
     },
     ts: meta.ts,
@@ -1073,6 +1253,7 @@ export function asDetail(v: unknown): OrcidEvidenceDetail | null {
       ? { rpmRejected: d.rpmRejected }
       : {}),
     ...(asTitles(d.titles) ? { titles: asTitles(d.titles)! } : {}),
+    ...(d.firstLook === true ? { firstLook: true as const } : {}),
   };
 }
 

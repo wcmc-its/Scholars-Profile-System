@@ -3,10 +3,12 @@
  * decisions on the ORCID queue (`/edit/orcid-queue`): the toast's Undo after a
  * Confirm, Not this person or None of these, or after a bulk confirm.
  *
- * Body `{ items: [{ cwid, confirmed?, dismissed? }] }`, at most
+ * Body `{ items: [{ cwid, confirmed?, dismissed?, queued? }] }`, at most
  * `ORCID_BULK_MAX` items. Each item is one scholar: `confirmed` the iD this
  * librarian confirmed (cleared from `scholar.orcid`), `dismissed` the iDs they
- * marked Not this person (their dismissal rows deleted). Only the actor's own
+ * marked Not this person (their dismissal rows deleted), `queued` the iDs they
+ * sent to the queue from the look-up (what that write added is removed, and
+ * nothing a weekly run or another source wrote). Only the actor's own
  * writes, within `ORCID_UNDO_WINDOW_MS` (`undoLibrarianDecision`). Each item is
  * its own transaction with an `orcid_librarian_undo` audit row, so one refused
  * item (409 `state_changed` / `undo_expired`) does not block the rest.
@@ -36,24 +38,31 @@ export const dynamic = "force-dynamic";
 const PATH = "/api/edit/orcid-queue/undo";
 const MAX_DISMISSED = 20;
 
-type Item = { cwid: string; confirmed: string | null; dismissed: string[] };
+type Item = { cwid: string; confirmed: string | null; dismissed: string[]; queued: string[] };
+
+/** A list of iDs, each in the stored form; null when it is not one. */
+function parseIds(raw: unknown): string[] | null {
+  const d = raw === undefined ? [] : raw;
+  if (!Array.isArray(d) || d.length > MAX_DISMISSED) return null;
+  const ids = d.map((o) => (typeof o === "string" ? normalizeOrcid(o) : null));
+  return ids.some((o) => o === null) ? null : (ids as string[]);
+}
 
 function parseItems(raw: unknown): Item[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > ORCID_BULK_MAX) return null;
   const out: Item[] = [];
   for (const r of raw) {
     if (!r || typeof r !== "object") return null;
-    const { cwid, confirmed, dismissed } = r as Record<string, unknown>;
+    const { cwid, confirmed, dismissed, queued } = r as Record<string, unknown>;
     if (typeof cwid !== "string" || cwid.length === 0 || cwid.length > 32) return null;
     const c =
       confirmed === undefined || confirmed === null ? null : normalizeOrcid(String(confirmed));
     if (confirmed !== undefined && confirmed !== null && !c) return null;
-    const d = dismissed === undefined ? [] : dismissed;
-    if (!Array.isArray(d) || d.length > MAX_DISMISSED) return null;
-    const ids = d.map((o) => (typeof o === "string" ? normalizeOrcid(o) : null));
-    if (ids.some((o) => o === null)) return null;
-    if (!c && ids.length === 0) return null;
-    out.push({ cwid, confirmed: c, dismissed: ids as string[] });
+    const ids = parseIds(dismissed);
+    const added = parseIds(queued);
+    if (!ids || !added) return null;
+    if (!c && ids.length === 0 && added.length === 0) return null;
+    out.push({ cwid, confirmed: c, dismissed: ids, queued: added });
   }
   return out;
 }

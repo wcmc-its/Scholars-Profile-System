@@ -2,8 +2,8 @@
  * `POST /api/edit/orcid-queue/decide` — one librarian decision on the ORCID
  * queue (`/edit/orcid-queue`, docs/orcid-librarian-queue-spec.md).
  *
- * Body `{ cwid, orcid, decision: "confirm" | "dismiss", replace?,
- * dismissOthers?, noneOfThese?, retireOthers?, shared? }`.
+ * Body `{ cwid, orcid, decision: "confirm" | "dismiss" | "queue", replace?,
+ * dismissOthers?, noneOfThese?, retireOthers?, shared?, alongside? }`.
  *  - confirm: the pair must be in `orcid_candidate_evidence`. Same write as
  *    `POST /api/edit/orcid` (`scholar.orcid`, `orcid_confirmed_at`, the pair's
  *    dismissal deleted) plus `orcid_confirm_method = "librarian"` (a
@@ -30,6 +30,19 @@
  *    (`decideSharedId`).
  * One transaction with its audit row (`orcid_librarian_confirm` /
  * `orcid_librarian_dismiss`); the profile is re-reflected after commit.
+ *  - queue (`ORCID_LOOKUP_SEARCH` and the flags it rides on, else 404): "Send
+ *    to the queue" on the look-up's person card. `{ cwid, orcid, decision:
+ *    "queue", alongside? }` and nothing else. The route reads the ORCID record
+ *    itself and computes the first look (`loadFirstLookEvidence`); no evidence
+ *    is taken from the body. `alongside`: other iDs on the card, read the same
+ *    way and counted as rivals only if they share enough papers. Then
+ *    `queueFromLookup` in one transaction: a `librarian_lookup` candidate row,
+ *    the first-look evidence row, the pair's first-seen row, and an
+ *    `orcid_librarian_queue_add` audit row. Refusals, nothing written: 409
+ *    `already_on_file`, `dismissed`, `already_candidate`, `name_differs`,
+ *    `no_orcid_record`; 500 `orcid_unavailable` when ORCID does not answer
+ *    (never 503: CloudFront would replace the body). A repeat answers
+ *    `already: true` and writes nothing. `scholar.orcid` is not touched.
  *
  * Gates, in order: `ORCID_LIBRARIAN_QUEUE` (404 when off), the shared preamble
  * (session, live superuser re-check, same-origin), View as (403: an
@@ -45,7 +58,17 @@ import { type NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { normalizeOrcid } from "@/lib/edit/orcid";
-import { isOrcidLibrarianQueueEnabled, ORCID_DISMISS_OTHERS_MAX } from "@/lib/edit/orcid-queue";
+import {
+  isOrcidLookupEnabled,
+  isOrcidLookupSearchEnabled,
+  ORCID_SEARCH_LIST_CAP,
+} from "@/lib/edit/orcid-lookup";
+import { loadFirstLookEvidence } from "@/lib/edit/orcid-lookup-search.server";
+import {
+  isOrcidIdsTabsEnabled,
+  isOrcidLibrarianQueueEnabled,
+  ORCID_DISMISS_OTHERS_MAX,
+} from "@/lib/edit/orcid-queue";
 import {
   confirmPair,
   decideSharedId,
@@ -53,6 +76,7 @@ import {
   dismissPair,
   OrcidQueueRefused,
   orcidQueueScope,
+  queueFromLookup,
   queueWriteAccess,
 } from "@/lib/edit/orcid-queue.server";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
@@ -71,8 +95,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
-  if (impersonatedCwid !== null) return editError(403, "impersonation_refused");
   const { cwid, decision, replace } = body;
+  // "Send to the queue" exists only where the look-up's person card does.
+  if (
+    decision === "queue" &&
+    !(isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled())
+  )
+    return new NextResponse(null, { status: 404 });
+  if (impersonatedCwid !== null) return editError(403, "impersonation_refused");
   const validCwid = typeof cwid === "string" && cwid.length > 0 && cwid.length <= 32;
   // The REAL cwid: View as was refused above, and a unit grant is the person's own.
   const scope = orcidQueueScope(session, realCwid);
@@ -89,6 +119,55 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!validCwid) return editError(400, "invalid_cwid", "cwid");
   const orcid = typeof body.orcid === "string" ? normalizeOrcid(body.orcid) : null;
   if (!orcid) return editError(400, "invalid_orcid", "orcid");
+  if (decision === "queue") {
+    if (
+      replace !== undefined ||
+      body.dismissOthers !== undefined ||
+      body.noneOfThese !== undefined ||
+      body.retireOthers !== undefined ||
+      body.shared !== undefined
+    )
+      return editError(400, "invalid_body", "decision");
+    const raw = body.alongside ?? [];
+    if (!Array.isArray(raw) || raw.length > ORCID_SEARCH_LIST_CAP)
+      return editError(400, "invalid_body", "alongside");
+    const alongside = raw.map((o) => (typeof o === "string" ? normalizeOrcid(o) : null));
+    if (alongside.some((o) => o === null)) return editError(400, "invalid_orcid", "alongside");
+    // The record is read here, and the first look computed here.
+    let read: Awaited<ReturnType<typeof loadFirstLookEvidence>>;
+    try {
+      read = await loadFirstLookEvidence(db.read, scope, cwid, orcid, alongside as string[]);
+    } catch (err) {
+      logEditFailure(`${PATH}#first-look`, err);
+      return editError(500, "write_failed");
+    }
+    if (!read) return editError(404, "scholar_not_found");
+    if (read.status === "failed") return editError(500, "orcid_unavailable");
+    if (read.status !== "read")
+      return editError(409, read.status === "name_differs" ? "name_differs" : "no_orcid_record");
+    const { look } = read;
+    try {
+      const done = await db.write.$transaction((tx) =>
+        queueFromLookup(
+          tx,
+          { cwid, orcid },
+          look,
+          {
+            actor: realCwid,
+            impersonatedCwid,
+            requestId,
+            ts: new Date(),
+            ...("via" in access && access.via ? { via: access.via } : {}),
+          },
+        ),
+      );
+      return editOk({ decision, ...done });
+    } catch (err) {
+      if (err instanceof OrcidQueueRefused) return editError(err.status, err.code);
+      logEditFailure(PATH, err);
+      return editError(500, "write_failed");
+    }
+  }
   if (decision !== "confirm" && decision !== "dismiss")
     return editError(400, "invalid_body", "decision");
   const noneOfThese = body.noneOfThese === true;

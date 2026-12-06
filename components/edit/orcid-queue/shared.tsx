@@ -11,6 +11,7 @@ import {
   bandLevel,
   COMPETITOR_CAP_LEVEL,
   ORCID_EVIDENCE_REASON,
+  ORCID_FIRST_LOOK_QUEUE_NOTE,
   tierLabel,
   weakKind,
   type OrcidQueueBand,
@@ -111,6 +112,25 @@ export function TierChip({
       ) : null}
     </>
   );
+}
+
+/** One line beside the evidence label of a pair a librarian sent from the
+ *  look-up and the weekly run has not scored yet (`detail.firstLook`). */
+export function FirstLookNote({
+  of: r,
+  className,
+}: {
+  of: Pick<OrcidQueueRow, "detail">;
+  className?: string;
+}) {
+  return r.detail?.firstLook ? (
+    <span
+      className={cn("text-muted-foreground block text-[12.5px]", className)}
+      data-testid="orcid-queue-first-look"
+    >
+      {ORCID_FIRST_LOOK_QUEUE_NOTE}
+    </span>
+  ) : null;
 }
 
 /** A decision's extras: the other iDs it also rules out (v2), as "None of

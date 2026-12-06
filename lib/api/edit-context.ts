@@ -1918,7 +1918,8 @@ export async function loadEditContext(
       source: r.source,
       accepted: r.articlesAccepted,
       rejected: r.articlesRejected,
-      ...(r.sourceDetail ? { detail: r.sourceDetail } : {}),
+      // A look-up row's detail is the CWID of the librarian who added it: not sent.
+      ...(r.sourceDetail && r.source !== "librarian_lookup" ? { detail: r.sourceDetail } : {}),
     }));
   }
 

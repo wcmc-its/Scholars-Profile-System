@@ -343,7 +343,7 @@ export type AuditAction =
    *  `ORCID_UNDO_WINDOW_MS` (`POST /api/edit/orcid-queue/undo`): the iD they
    *  confirmed is cleared and the dismissals they wrote are deleted.
    *  `targetEntityType='scholar'`, `targetEntityId` the cwid; after carries
-   *  `{ orcid, unconfirmed?, undismissed? }`. ENUM extended in
+   *  `{ orcid, unconfirmed?, undismissed?, unqueued? }`. ENUM extended in
    *  scripts/sql/audit-log.sql. */
   | "orcid_librarian_undo"
   /** ORCID queue, Confirmed view (`POST /api/edit/orcid-queue/recheck`): a
@@ -354,6 +354,15 @@ export type AuditAction =
    *  (Remove from that view is the editor's own Remove: an `orcid_set` row with
    *  `removed` and `recheck_remove`.) ENUM extended in scripts/sql/audit-log.sql. */
   | "orcid_librarian_recheck"
+  /** ORCID iDs page, look-up (`POST /api/edit/orcid-queue/decide`, decision
+   *  `queue`): a librarian or unit administrator sent an ORCID record they
+   *  checked on the person card to the To review queue. Writes an
+   *  `orcid_candidate` row (source `librarian_lookup`) and the first-look
+   *  evidence row; `scholar.orcid` is not changed. `targetEntityType='scholar'`,
+   *  `targetEntityId` the cwid; after carries `{ orcid, queued, source, band,
+   *  first_look, evidence }`. Its Undo is an `orcid_librarian_undo` row with
+   *  `unqueued`. ENUM extended in scripts/sql/audit-log.sql. */
+  | "orcid_librarian_queue_add"
   /** A scholar / curator added or removed a scholar-entered postgraduate
    *  training row on /edit (`/api/edit/training`). `targetEntityType='training'`,
    *  `targetEntityId` the row `externalId`. ENUM extended in

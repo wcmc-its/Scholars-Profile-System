@@ -2,8 +2,9 @@
  * ORCID iDs page, look-up, the person card (`ORCID_LOOKUP_SEARCH`): search
  * ORCID for one scholar by name, read the best records, and rate each with a
  * FIRST LOOK. Server-only and read-only: nothing is written, to the database
- * or anywhere else ("Not this person" on the card is the queue's own `decide`
- * route). `GET /api/edit/orcid-queue/lookup/person` reads this.
+ * or anywhere else ("Not this person" and "Send to the queue" on the card are
+ * the queue's own `decide` route, which asks `loadFirstLookEvidence` here for
+ * the first look it stores). `GET /api/edit/orcid-queue/lookup/person` reads this.
  *
  * SEARCH. For each name form held (full name, preferred name; the same pair
  * of words is asked once): family name AND a full given name, once with a
@@ -64,6 +65,7 @@ import {
 
 import {
   firstLookRivals,
+  ORCID_FIRST_LOOK_RIVAL_SHARED,
   ORCID_SEARCH_LIST_CAP,
   ORCID_SEARCH_READ_CAP,
   type OrcidFirstLookOther,
@@ -78,6 +80,7 @@ import {
   inQueuePopulation,
   loadQueueState,
   OPEN_EVIDENCE,
+  type OrcidFirstLookEvidence,
   type OrcidQueueScope,
   publishedName,
   QUEUE_SCHOLAR_WHERE,
@@ -513,4 +516,106 @@ export async function loadOrcidPersonCheck(
   const hit: Hit = { orcid, name: null, institutions: [], affiliated: false };
   const [row] = await withPaperDetail(client, [rowOf(me, ctx, hit, out, stored.get(orcid)!)]);
   return { cwid: me.cwid, row: row! };
+}
+
+/** Newest works on the record that are not the scholar's, as the weekly run samples them. */
+const NEW_WORKS_SAMPLE = 5;
+
+export type OrcidFirstLookRead =
+  | { status: "read"; look: OrcidFirstLookEvidence }
+  /** `failed`: ORCID did not answer. `name_differs`: the weekly run would give
+   *  the pair no row (`nameDisagrees`), so there is nothing to queue. */
+  | { status: "failed" | "deprecated" | "not_found" | "name_differs" };
+
+/**
+ * The first look "Send to the queue" stores, computed here from ORCID's own
+ * record (the cache above, else a read): the browser's copy is never used.
+ * `alongside`: other iDs on the card to test as rivals; each is read the same
+ * way, and one that cannot be read, or whose name differs, is no rival. What is
+ * stored for the pair is not read here: the write checks that on the writer.
+ * null as `loadOrcidPersonCard`.
+ */
+export async function loadFirstLookEvidence(
+  client: Client,
+  scope: OrcidQueueScope,
+  cwid: string,
+  orcid: string,
+  alongside: readonly string[] = [],
+): Promise<OrcidFirstLookRead | null> {
+  const me = await personInScope(client, scope, cwid);
+  if (!me) return null;
+  const ids = [orcid, ...new Set(alongside.filter((o) => o !== orcid))];
+  const [ctx, outcomes] = await Promise.all([
+    contextFor(client, cwid),
+    Promise.all(ids.map(recordFor)),
+  ]);
+  const out = outcomes[0]!;
+  if (out.status !== "read") return { status: out.status };
+  const rated = ids.map((id, i) =>
+    rowOf(me, ctx, { orcid: id, name: null, institutions: [], affiliated: false }, outcomes[i]!, {
+      here: null,
+      others: [],
+    }),
+  );
+  const [row] = await withPaperDetail(client, [rated[0]!]);
+  if (!row?.look || !row.facts) return { status: "name_differs" };
+  const f = out.facts;
+  const fresh = f.works.filter((w) => ![...w.ids].some((k) => ctx.works.has(k)));
+  const { names, institutions } = row.facts;
+  return {
+    status: "read",
+    look: {
+      band: row.look.band,
+      contested: row.look.contested,
+      instMatch:
+        institutions.some((p) => p.ours.source === "wcm") || row.facts.institutionEmail !== null,
+      historyMatch: institutions.some((p) => p.ours.source !== "wcm"),
+      emailVerified: row.facts.email !== null,
+      nameAgrees: row.look.nameAgrees,
+      shared: row.look.shared,
+      worksTotal: f.works.length,
+      newWorks: fresh.length,
+      // ReCiter is not read here: each status is null, "not read".
+      newWorksSample: [...fresh]
+        .sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+        .slice(0, NEW_WORKS_SAMPLE)
+        .map(({ title, year, doi, pmid, source, url }) => ({
+          title,
+          year,
+          doi,
+          pmid,
+          source,
+          url,
+          status: null,
+        })),
+      recordModifiedAt: f.modifiedAt,
+      detail: {
+        names: {
+          orcid: {
+            credit: names.credit,
+            given: names.given,
+            family: names.family,
+            other: names.other,
+          },
+          givenAgrees: names.givenAgrees,
+          surnameRule: names.surnameRule,
+        },
+        institutions,
+        institutionEmail: row.facts.institutionEmail,
+        email: row.facts.email,
+        shared: row.facts.shared.map(({ pmid, doi, title, year, journal }) => ({
+          pmid,
+          doi,
+          title,
+          year,
+          journal,
+        })),
+        worksDropped: f.worksDropped ?? 0,
+      },
+      rivals: rated
+        .slice(1)
+        .filter((r) => r.look && r.look.shared >= ORCID_FIRST_LOOK_RIVAL_SHARED)
+        .map((r) => ({ orcid: r.orcid, shared: r.look!.shared })),
+    },
+  };
 }

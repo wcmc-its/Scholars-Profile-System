@@ -22,8 +22,8 @@ export function isOrcidLookupEnabled(): boolean {
 
 /** `ORCID_LOOKUP_SEARCH`: exactly "on" gives each In Scholars row a person card
  *  that searches ORCID for them, and opens `lookup/person`. It has effect only
- *  with `ORCID_LOOKUP` in effect. The card's one decision, "Not this person",
- *  rides on this flag too. */
+ *  with `ORCID_LOOKUP` in effect. The card's two decisions, "Not this person"
+ *  and "Send to the queue", ride on this flag too. */
 export function isOrcidLookupSearchEnabled(): boolean {
   return process.env.ORCID_LOOKUP_SEARCH === "on";
 }
@@ -225,6 +225,25 @@ export type OrcidPersonCheck = { cwid: string; canDecide: boolean; row: OrcidSea
 export function canRuleOut(r: Pick<OrcidSearchRow, "here" | "status">): boolean {
   if (r.here === "on_file" || r.here === "ruled_out") return false;
   return r.here === "candidate" || (r.status !== "not_found" && r.status !== "deprecated");
+}
+
+/**
+ * "Send to the queue" is offered on a row: the record was read and has a first
+ * look (so it is not ruled out for the person, and its name does not differ),
+ * and nothing is stored for the pair yet: not on file, not already an open
+ * candidate. The server checks all of it again. Pure.
+ */
+export function canQueue(r: Pick<OrcidSearchRow, "here" | "status" | "look">): boolean {
+  return r.status === "read" && r.look !== null && r.here === null;
+}
+
+/** The other rated records on the card that share enough of the person's papers
+ *  to compete with `orcid`: what "Send to the queue" names for the server to
+ *  check (`alongside`). Pure. */
+export function rivalsOf(rows: readonly OrcidSearchRow[], orcid: string): string[] {
+  return rows
+    .filter((r) => r.orcid !== orcid && r.look && r.look.shared >= ORCID_FIRST_LOOK_RIVAL_SHARED)
+    .map((r) => r.orcid);
 }
 
 /**
