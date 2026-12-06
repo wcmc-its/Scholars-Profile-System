@@ -19,7 +19,12 @@ function artifact(
   tools: ToolsArtifactSlice["tools"],
   faculty: Record<
     string,
-    Array<{ canonical_tool_id: string; display_name?: string; pub_count?: number }>
+    Array<{
+      canonical_tool_id: string;
+      display_name?: string;
+      pub_count?: number;
+      pmids?: unknown[];
+    }>
   >,
 ): ToolsArtifactSlice {
   return {
@@ -311,5 +316,30 @@ describe("buildScholarToolWritesFromS3 — #1119 sample context", () => {
       },
     );
     expect(writes[0].sampleContext).toContain("tumor purity");
+  });
+
+  it("keeps each tool's pmids, minus dark papers and papers the scholar is hidden from", () => {
+    const { writes } = buildScholarToolWritesFromS3(
+      artifact(
+        [
+          { canonical_tool_id: "t1", display_name: "Organoids" },
+          { canonical_tool_id: "t2", display_name: "Organoids" },
+        ],
+        {
+          aog: [
+            { canonical_tool_id: "t1", pub_count: 3, pmids: ["1", "2", "3"] },
+            { canonical_tool_id: "t2", pub_count: 1, pmids: [4] },
+          ],
+        },
+      ),
+      {
+        ourCwidSet: new Set(["aog"]),
+        suppression: {
+          darkPmids: new Set(["2"]),
+          hiddenAuthorsByPmid: new Map([["3", new Set(["aog"])]]),
+        },
+      },
+    );
+    expect(writes[0].pmids).toEqual(["1", "4"]);
   });
 });

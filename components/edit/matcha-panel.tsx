@@ -1457,12 +1457,18 @@ export function MatchaPanel({
     }
     return { sets, byCwid };
   }, [candidates]);
-  // Technical: the terms each person's tools are matched against. The run's method concepts and
-  // their merged members; with none, every concept's (an ask that names only the topic).
+  // Technical: the terms each person's tools are matched against. The run's method concepts, their
+  // merged members, then their MeSH synonyms; with no method concept, every concept's (an ask that
+  // names only the topic). Synonyms last so the 60-term cap drops them first.
   const factMethods = useMemo(() => {
     const methods = concepts.filter((c) => c.kind === "method");
     const from = methods.length > 0 ? methods : concepts;
-    return [...new Set(from.flatMap((c) => [c.term, ...c.members]))].slice(0, 60);
+    return [
+      ...new Set([
+        ...from.flatMap((c) => [c.term, ...c.members]),
+        ...from.flatMap((c) => c.synonyms ?? []),
+      ]),
+    ].slice(0, 60);
   }, [concepts]);
   useEffect(() => {
     if (!factSet || candidates.length === 0 || factsRequestedRef.current === factsKey) return;

@@ -5,7 +5,7 @@
  *
  * Why family-level, not per-tool (the original §7 "Variant 3"): the gate
  * (2026-06-16) found per-(scholar, tool)→PMID data is unreachable at request
- * time — `scholar_tool.pmids` is written `[]` by the active S3 loader and the
+ * time — `scholar_tool.pmids` was written `[]` by the S3 loader (filled since 2026-12) and the
  * displayed tool DISPLAY NAMES don't key into the legacy DynamoDB `TOOL#` slug,
  * which the app can't reach anyway. `scholar_family.pmids` IS populated (100% on
  * staging, `len == pmid_count`) and request-time readable, so the hover keys at

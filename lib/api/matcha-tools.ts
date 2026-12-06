@@ -14,17 +14,39 @@ import type { MatchaToolFact } from "@/lib/edit/matcha-person-facts";
 /** The open person's top tools listed. */
 export const TOP_TOOLS_LISTED = 10;
 
-/** What a tool name must contain to match a search term: the term in lower case, a final plural
- *  "s" dropped ("organoids" matches "patient-derived tumor organoids (PDTOs)"). Terms under 3
+/** A trailing word that names the kind of method, not the method: "patch-clamp techniques",
+ *  "two-photon microscopy". The extracted term carries it (often a MeSH heading); tool names
+ *  rarely do ("patch clamping", "two-photon calcium imaging"). */
+const GENERIC_TAIL =
+  /[\s-]+(?:techniques?|technics?|microscopy|screening|screens?|assays?|methods?|sequencing)$/;
+const multiWord = (s: string) => /[\s-]/.test(s);
+
+/** What a tool name must contain to match a search term (any one stem). Per term, lower case,
+ *  a final plural "s" dropped ("organoids" matches "patient-derived tumor organoids (PDTOs)"):
+ *  - the term itself
+ *  - its head without a generic tail word ("two-photon microscopy" → "two-photon")
+ *  - its last "-ing" word stemmed ("CRISPR screening" → "crispr screen", matching "CRISPR screens")
+ *  each also with hyphens as spaces ("patch-clamp" → "patch clamp", matching "patch clamping").
+ *  A derived stem must keep two words, so "RNA sequencing" never becomes "rna". Stems under 3
  *  characters match too much and are dropped. */
-// ponytail: substring match on the tool name; "CRISPR screening" misses "genome-wide CRISPR
-// screens". Match on the tool's MeSH or an embedding if the experiment earns a place.
+// ponytail: substring match; still misses "CRISPR/Cas9 screen" and "cryo-EM" for
+// "cryo-electron microscopy". Match on the tool's MeSH or an embedding if this earns a place.
 export function methodStems(terms: readonly string[]): string[] {
-  const stems = terms
-    .map((t) => t.trim().toLowerCase())
-    .map((t) => (t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t))
-    .filter((t) => t.length >= 3);
-  return [...new Set(stems)];
+  const stems = new Set<string>();
+  for (const raw of terms) {
+    const t = raw.trim().toLowerCase();
+    const base = t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t;
+    const forms = [base];
+    const head = base.replace(GENERIC_TAIL, "");
+    if (head !== base && multiWord(head)) forms.push(head);
+    const ing = base.replace(/ing$/, "");
+    if (ing !== base && multiWord(ing)) forms.push(ing);
+    for (const f of forms) {
+      stems.add(f);
+      stems.add(f.replace(/-/g, " "));
+    }
+  }
+  return [...stems].filter((s) => s.length >= 3);
 }
 
 type ToolRow = { cwid: string; toolName: string; pmidCount: number; pmids: unknown };
