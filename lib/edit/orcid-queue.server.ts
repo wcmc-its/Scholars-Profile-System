@@ -308,16 +308,20 @@ export function inQueuePopulation(
   return filter.campuses.length === 0 || (filter.campuses as string[]).includes(s.campus);
 }
 
-/** `only`: one scholar's pairs (the card route), else every evidence row.
+/** `only`: one scholar's pairs (the card route) or several scholars' (the
+ *  look-up), else every evidence row.
  *  `scope`: a pair of a scholar outside it is never open. */
-async function loadQueueState(
+export async function loadQueueState(
   client: ReadClient,
   scope: OrcidQueueScope,
   filter: OrcidQueueFilter = EMPTY_ORCID_QUEUE_FILTER,
-  only?: string,
+  only?: string | string[],
 ): Promise<QueueState> {
   const all = await client.orcidCandidateEvidence.findMany({
-    where: { ...OPEN_EVIDENCE, ...(only ? { cwid: only } : {}) },
+    where: {
+      ...OPEN_EVIDENCE,
+      ...(only ? { cwid: Array.isArray(only) ? { in: only } : only } : {}),
+    },
     select: {
       cwid: true,
       orcid: true,
