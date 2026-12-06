@@ -282,8 +282,10 @@ function Facts({ r }: { r: OrcidSearchRow }) {
 }
 
 /** Fixed, so a row's cells changing (a rating to "Ruled out", a message under
- *  the row) never moves a column. The two unlisted columns share the rest. */
-const COLUMNS = ["w-[12rem]", "w-[11.5rem]", "", "", "w-[6.5rem]", "w-[11rem]"];
+ *  the row) never moves a column. The two unlisted columns share the rest. The
+ *  table's least width (50rem, below) fits the card beside the look-up list at
+ *  a 1280px window and wider; narrower, the table scrolls sideways. */
+const COLUMNS = ["w-[12rem]", "w-[11.5rem]", "", "", "w-[6.5rem]", "w-[10.5rem]"];
 
 /** The card's decisions on its rows: what was decided here, and the calls. */
 type Decide = {
@@ -330,7 +332,7 @@ function Records({
   return (
     <div className="overflow-x-auto">
       <table
-        className="w-full min-w-[54rem] table-fixed border-collapse text-[13px]"
+        className="w-full min-w-[50rem] table-fixed border-collapse text-[13px]"
         aria-label={label}
       >
         <colgroup>
@@ -569,10 +571,14 @@ function Records({
 export function OrcidLookupPersonCard({
   p,
   onOpen,
+  onChanged,
 }: {
   /** The person's row in the look-up list: name, department, status, action. */
   p: OrcidLookupPerson;
   onOpen: (dest: "review" | "onfile" | "nis", cwid: string) => void;
+  /** A decision or an Undo here went through: the To review tab's list and its
+   *  card for this person are behind, and the page re-reads them on the way out. */
+  onChanged?: (cwid: string) => void;
 }) {
   const inputId = useId();
   const [attempt, setAttempt] = useState(0);
@@ -661,6 +667,7 @@ export function OrcidLookupPersonCard({
     setRowErrors((m) => without(m, orcid));
     const failed = await run();
     if (failed) setRowErrors((m) => ({ ...m, [orcid]: failed }));
+    else onChanged?.(p.cwid);
     inFlight.current = false;
     setWriting(false);
   };
@@ -995,7 +1002,8 @@ export function OrcidLookupPersonCard({
           </p>
         ) : null}
         {checkedRows.length > 0 ? (
-          <div className="mt-3" data-testid="orcid-person-checked">
+          // The card's full width, as the table above has.
+          <div className="-mx-5 mt-3" data-testid="orcid-person-checked">
             <Records
               rows={checkedRows}
               rivals={rivals}

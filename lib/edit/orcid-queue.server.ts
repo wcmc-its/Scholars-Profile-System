@@ -876,6 +876,10 @@ export async function bulkConfirmableMany(
     // strongest evidence could only be confirmed one at a time (Paul, 2026-11-23).
     const ithacaEmail = ithaca && mine.band === "email_verified";
     if (mine.band !== "strong" && !ithacaEmail) return notEligible("band");
+    // A first look from the look-up is not the weekly run's rating: no other
+    // scholar and no stored candidate was compared. One at a time until it is.
+    if ((mine.evidenceDetail as { firstLook?: unknown } | null)?.firstLook === true)
+      return notEligible("first_look");
     if (scholar.orcid !== null) return notEligible("on_file");
     if (dismissed.size > 0) return notEligible("decided");
     if (

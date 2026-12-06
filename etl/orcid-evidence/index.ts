@@ -1502,6 +1502,10 @@ async function main(): Promise<number> {
 
   // 1. Population: distinct non-dismissed candidate pairs of active scholars.
   //    "On file" is `scholar.orcid`.
+  // Taken before the population is read: a row written after this (a librarian's
+  // "Send to the queue" first look, `queueFromLookup`) may name a pair this run
+  // never saw, so the mirror in step 6 leaves it for the next run.
+  const populationReadAt = new Date();
   const seen = new Set<string>();
   const pairs: Array<{ cwid: string; orcid: string }> = [];
   const sources = new Map<string, string[]>();
@@ -1837,8 +1841,10 @@ async function main(): Promise<number> {
       }),
     );
   }
+  // Rows this run wrote carry `now`; rows written since the population was read
+  // are not this run's to delete.
   const { count: removed } = await db.write.orcidCandidateEvidence.deleteMany({
-    where: { computedAt: { lt: now } },
+    where: { computedAt: { lt: populationReadAt } },
   });
   // Queue age (v3 B1): first sighting only; never updated, never deleted.
   const { count: firstSeen } = await db.write.orcidPairSeen.createMany({

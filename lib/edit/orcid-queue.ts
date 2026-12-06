@@ -1053,6 +1053,7 @@ export const ORCID_BULK_BLOCKER_LABEL = {
   reciter_unread: "Not yet checked against ReCiter",
   reciter_rejected: "ReCiter has a rejected paper from this ORCID record",
   other_scholar: "The iD is on file or suggested for another scholar",
+  first_look: "A first look from look-up, not yet rated by the weekly run",
 } as const;
 export type OrcidBulkBlocker = "band" | keyof typeof ORCID_BULK_BLOCKER_LABEL;
 

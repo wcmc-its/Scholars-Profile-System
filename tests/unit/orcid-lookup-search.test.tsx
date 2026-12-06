@@ -89,7 +89,11 @@ import {
   nameSearchQueries,
 } from "@/lib/edit/orcid-lookup-search.server";
 import { BoundedCache } from "@/lib/edit/orcid-public-api.server";
-import { EMPTY_ORCID_QUEUE_FILTER, ORCID_UNDO_WINDOW_MS } from "@/lib/edit/orcid-queue";
+import {
+  EMPTY_ORCID_QUEUE_FILTER,
+  ORCID_UNDO_WINDOW_MS,
+  type OrcidQueueSummary,
+} from "@/lib/edit/orcid-queue";
 
 const SUPER = { cwid: "lha0001", isSuperuser: true };
 const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
@@ -957,11 +961,15 @@ describe("the cache", () => {
 });
 
 describe("the page", () => {
-  function mount({ search = true, scoped = false } = {}) {
+  function mount({
+    search = true,
+    scoped = false,
+    summaries = [] as OrcidQueueSummary[],
+  } = {}) {
     render(
       <OrcidQueue
         data={{
-          summaries: [],
+          summaries,
           filter: EMPTY_ORCID_QUEUE_FILTER,
           ...(scoped ? { scoped: true as const } : {}),
         }}
@@ -1510,6 +1518,69 @@ describe("the page", () => {
     fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-queued-open"));
     expect(screen.queryByTestId("orcid-person-card")).toBeNull();
     expect(h.router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a person To review already lists, whose card it has fetched", () => {
+    const listed: OrcidQueueSummary = {
+      cwid: "ano4012",
+      name: "Adaeze Okafor",
+      surname: "okafor",
+      department: "Medicine",
+      candidates: [
+        {
+          orcid: ID_HELD,
+          band: "moderate",
+          shared: 0,
+          worksTotal: 0,
+          nameAgrees: true,
+          competitor: false,
+          sources: ["orcid_works"],
+        },
+      ],
+      conflict: false,
+      autoConfirmed: false,
+      firstQueuedAt: null,
+      lastQueuedAt: null,
+      decisions: null,
+    };
+    const cardReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([u]) => String(u) === "/api/edit/orcid-queue/scholar?cwid=ano4012").length;
+
+    it("Open in To review after Send to the queue reads the list and that person's card again", async () => {
+      mount({ summaries: [listed] });
+      // To review opened on the person and fetched their card, once.
+      await waitFor(() => expect(cardReads()).toBe(1));
+      await lookUp("okafor");
+      await openCard("ano4012");
+      fireEvent.click(send(ID_THIN)!);
+      await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+      expect(h.router.refresh).not.toHaveBeenCalled();
+      fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-queued-open"));
+      // In the list already, and still re-read: the pair just sent is not in it.
+      expect(h.router.refresh).toHaveBeenCalledTimes(1);
+      expect(h.router.replace).not.toHaveBeenCalled();
+      await waitFor(() => expect(cardReads()).toBe(2));
+    });
+
+    it("closing the look-up after a write does the same; with no write, nothing is re-read", async () => {
+      mount({ summaries: [listed] });
+      await waitFor(() => expect(cardReads()).toBe(1));
+      await lookUp("okafor");
+      await openCard("ano4012");
+      fireEvent.click(screen.getByTestId("orcid-lookup-close"));
+      expect(h.router.refresh).not.toHaveBeenCalled();
+      expect(cardReads()).toBe(1);
+
+      await lookUp("okafor");
+      await openCard("ano4012");
+      fireEvent.click(send(ID_THIN)!);
+      await waitFor(() => expect(queuedLine(ID_THIN)).toBeTruthy());
+      fireEvent.click(screen.getByTestId("orcid-lookup-close"));
+      expect(h.router.refresh).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(cardReads()).toBe(2));
+    });
   });
 
   it("names the other records on the card that compete, for the server to check", async () => {

@@ -250,6 +250,7 @@ export function OrcidLookupPanel({
   q,
   scoped,
   onOpen,
+  onChanged,
   search = false,
 }: {
   /** The text looked up (trimmed, 2 characters or more). */
@@ -257,6 +258,8 @@ export function OrcidLookupPanel({
   /** A unit administrator: the result holds the people in their units only. */
   scoped: boolean;
   onOpen: Open;
+  /** The person card wrote to this person's queue, or undid such a write. */
+  onChanged?: (cwid: string) => void;
   /** `ORCID_LOOKUP_SEARCH` is on: In Scholars rows open a person card. */
   search?: boolean;
 }) {
@@ -355,7 +358,7 @@ export function OrcidLookupPanel({
         </>
       )}
     </div>
-    {person ? <OrcidLookupPersonCard key={person.cwid} p={person} onOpen={onOpen} /> : null}
+    {person ? <OrcidLookupPersonCard key={person.cwid} p={person} onOpen={onOpen} onChanged={onChanged} /> : null}
     </div>
   );
 }

@@ -29,6 +29,8 @@ const h = vi.hoisted(() => {
       shared?: number;
       instMatch?: boolean;
       reciterRead?: boolean;
+      /** `evidence_detail.firstLook`: the look-up's first look, not yet scored. */
+      firstLook?: boolean;
       rejected?: number;
       competitorCwids?: string[];
       /** Snapshot facts a decision copies to its audit row; defaults in `findUnique`. */
@@ -133,6 +135,7 @@ const h = vi.hoisted(() => {
                 },
                 ...(r.byline ? { byline: r.byline } : {}),
                 ...(r.scoredSources ? { sources: r.scoredSources } : {}),
+                ...(r.firstLook ? { firstLook: true } : {}),
               },
             })),
       ),
@@ -1228,6 +1231,33 @@ describe("bulk-confirm", () => {
       results: Array<{ code?: string; blocker?: string }>;
     };
     expect(results[0]).toMatchObject({ code: "not_bulk_eligible", blocker });
+    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a first look from the look-up, WCM or Cornell Ithaca, until the weekly run has rated it", async () => {
+    const ITH = "0000-0001-5109-3700";
+    h.state.evidence = [
+      { cwid: "jd0001", orcid: ORCID, band: "strong", firstLook: true },
+      { cwid: "it0001", orcid: ITH, band: "email_verified", firstLook: true },
+    ];
+    h.state.scholars = new Map([
+      ["jd0001", { orcid: null, orcidConfirmMethod: null }],
+      ["it0001", { orcid: null, orcidConfirmMethod: null, campus: "ithaca", status: "external" }],
+    ]);
+    const res = await bulkConfirm(
+      req({
+        pairs: [
+          { cwid: "jd0001", orcid: ORCID },
+          { cwid: "it0001", orcid: ITH },
+        ],
+        rule: RULE,
+      }),
+    );
+    const { results } = (await res.json()) as {
+      results: Array<{ code?: string; blocker?: string }>;
+    };
+    for (const r of results)
+      expect(r).toMatchObject({ code: "not_bulk_eligible", blocker: "first_look" });
     expect(h.scholarUpdateMany).not.toHaveBeenCalled();
   });
 
