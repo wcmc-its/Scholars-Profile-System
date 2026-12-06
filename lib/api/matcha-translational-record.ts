@@ -33,9 +33,11 @@ import {
   type MatchaDonorReach,
   type MatchaPressClip,
   type MatchaPressRecord,
+  type MatchaStageMix,
   type MatchaTranslationalRecord,
 } from "@/lib/edit/matcha-person-facts";
 import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
+import { TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
 
 /** A trial is open when the institution has it open to accrual and ClinicalTrials.gov does not
  *  say it has ended. */
@@ -491,6 +493,70 @@ export async function loadDonorReach(
     });
   }
   return out;
+}
+
+/** The one query for the stage mix of each of `cwids`: their papers, bucketed by person, then by
+ *  displayed stage (`translationalStage` holds only the four shown stages). */
+export function stageMixQuery(cwids: readonly string[]): { index: string; body: object } {
+  return {
+    index: PUBLICATIONS_INDEX,
+    body: {
+      size: 0,
+      query: { bool: { filter: [{ terms: { wcmAuthorCwids: [...cwids] } }] } },
+      aggs: {
+        byCwid: {
+          terms: { field: "wcmAuthorCwids", size: cwids.length, include: [...cwids] },
+          aggs: {
+            stages: { terms: { field: "translationalStage", size: TRANSLATIONAL_STAGES.length } },
+          },
+        },
+      },
+    },
+  };
+}
+
+/** General's stage mix per cwid, over the whole career. A person with no papers in the index has
+ *  a zero mix (shows nothing). Null when the query failed: unknown. Fail-soft, like the counts. */
+export async function loadStageMix(
+  cwids: readonly string[],
+  search: SearchFn = (req, opts) => searchClient().search(req, opts),
+): Promise<Map<string, MatchaStageMix> | null> {
+  const ids = [...new Set(cwids)];
+  const out = new Map<string, MatchaStageMix>();
+  if (ids.length === 0) return out;
+  try {
+    const resp = (await search(stageMixQuery(ids), TRANSPORT_OPTS)) as {
+      body?: {
+        aggregations?: {
+          byCwid?: {
+            buckets?: {
+              key: string;
+              doc_count?: number;
+              stages?: { buckets?: { key: string; doc_count?: number }[] };
+            }[];
+          };
+        };
+      };
+    };
+    for (const cwid of ids) out.set(cwid, { papers: 0, staged: 0, byStage: {} });
+    for (const b of resp.body?.aggregations?.byCwid?.buckets ?? []) {
+      const byStage: MatchaStageMix["byStage"] = {};
+      let staged = 0;
+      for (const s of b.stages?.buckets ?? []) {
+        const stage = TRANSLATIONAL_STAGES.find((t) => t === s.key);
+        if (!stage || !s.doc_count) continue;
+        byStage[stage] = s.doc_count;
+        staged += s.doc_count;
+      }
+      out.set(b.key, { papers: b.doc_count ?? 0, staged, byStage });
+    }
+    return out;
+  } catch (err) {
+    console.warn(
+      `[matcha] stage mix unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
 }
 
 /** Press reads guidelines only. */

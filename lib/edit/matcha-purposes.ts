@@ -34,6 +34,9 @@ export type MatchaPurposeConfig = {
   email: boolean;
   /** With `outputs`: copy names, title lines and write-ups to the clipboard as plain text. */
   copyList: boolean;
+  /** The person types (raw role categories, `roleCategoryLabel` keys) shown at first, where the
+   *  run has any of them (changeable in the filters). Empty shows every type. */
+  defaultPersonTypes: readonly string[];
   /** Start with only laboratory researchers shown (changeable in the filters). */
   defaultLaboratoryOnly: boolean;
   /** Show the fit label ("Strong fit") and fold weak fits under a divider. */
@@ -72,6 +75,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     download: true,
     email: true,
     copyList: false,
+    defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: true,
     showFit: true,
     allTypeLabels: true,
@@ -92,6 +96,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     download: false,
     email: false,
     copyList: false,
+    defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
     allTypeLabels: false,
@@ -99,7 +104,8 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle.
     briefStyle: "industry",
-    personFacts: null,
+    // The stage mix only (the line under the write-up).
+    personFacts: "general",
     factFilters: [],
     defaultFactFilters: [],
     autoDraft: false,
@@ -114,6 +120,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     download: false,
     email: false,
     copyList: true,
+    defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
     allTypeLabels: false,
@@ -136,6 +143,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     download: false,
     email: false,
     copyList: true,
+    defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
     allTypeLabels: false,

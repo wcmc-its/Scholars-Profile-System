@@ -85,7 +85,7 @@ function howOnFile(method: string | null): string {
       : "confirmed from a verified email";
 }
 
-const HOLDER_SELECT = {
+export const HOLDER_SELECT = {
   ...SCHOLAR_SELECT,
   orcid: true,
   orcidConfirmMethod: true,

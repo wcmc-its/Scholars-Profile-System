@@ -19,6 +19,7 @@
  * Industry (`set: "industry"`) adds the same disclosures on file and the translational record
  * (`lib/api/matcha-translational-record.ts`). Donor (`set: "donor"`, only when named) adds the
  * reach record from the same file: open trials led, papers cited in guidelines, newest clip.
+ * General (`set: "general"`) adds the stage mix of the person's papers, from the same file.
  * Press also adds its record from that file: the newest on-topic paper, papers cited in
  * guidelines and (for the open person) the clips it counts.
  *
@@ -37,6 +38,7 @@ import type {
 import { formatPublishedName } from "@/lib/postnominal";
 import {
   loadDonorReach,
+  loadStageMix,
   loadPressRecords,
   loadTranslationalRecords,
 } from "@/lib/api/matcha-translational-record";
@@ -90,6 +92,7 @@ export async function loadMatchaPersonFacts(
   const industry = opts.set === "industry";
   // Only when asked for by name: the brief route reads the Donor facts without a set.
   const donor = opts.set === "donor";
+  const general = opts.set === "general";
   const conflictsOn = press && isCoiOfficeItemLevelEnabled();
 
   const [
@@ -103,6 +106,7 @@ export async function loadMatchaPersonFacts(
     newsHidden,
     translational,
     reach,
+    stageMix,
     pressRecord,
   ] = await Promise.all([
       client.scholar.findMany({
@@ -188,6 +192,7 @@ export async function loadMatchaPersonFacts(
       donor
         ? loadDonorReach(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
+      general ? loadStageMix(ids) : Promise.resolve(null),
       press
         ? loadPressRecords(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
@@ -306,6 +311,7 @@ export async function loadMatchaPersonFacts(
       seesPatients: s.hasClinicalProfile,
       referAs: referAsName(s.preferredName, s.postnominal),
       ...(donor ? { reach: reach?.get(s.cwid) } : {}),
+      ...(general ? { stageMix: stageMix?.get(s.cwid) } : {}),
       ...(press
         ? {
             publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),

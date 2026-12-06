@@ -134,9 +134,12 @@ export function OrcidQueue({
   tabs = false,
   compare = false,
   lookup: lookupOn = false,
+  lookupSearch = false,
 }: {
   /** `ORCID_LOOKUP` is on (with `tabs`): the look-up box and its panel. */
   lookup?: boolean;
+  /** `ORCID_LOOKUP_SEARCH` is on (with `lookup`): the look-up's person card. */
+  lookupSearch?: boolean;
   /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
    *  card for a scholar with an iD to decide. */
   compare?: boolean;
@@ -811,7 +814,12 @@ export function OrcidQueue({
       ) : null}
 
       {looking ? (
-        <OrcidLookupPanel q={lookup} scoped={scoped} onOpen={openFromLookup} />
+        <OrcidLookupPanel
+          q={lookup}
+          scoped={scoped}
+          onOpen={openFromLookup}
+          search={lookupOn && lookupSearch}
+        />
       ) : null}
 
       {mode === "bulk" ? (

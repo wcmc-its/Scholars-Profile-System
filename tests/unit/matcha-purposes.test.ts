@@ -134,6 +134,12 @@ describe("matcha purposes", () => {
     expect(p.autoDraft).toBe(true);
   });
 
+  it("every purpose opens on full-time faculty, set in the purpose map", () => {
+    for (const p of Object.values(MATCHA_PURPOSES)) {
+      expect(p.defaultPersonTypes).toEqual(["full_time_faculty"]);
+    }
+  });
+
   it("reads a missing or unknown stored purpose as Industry", () => {
     expect(toMatchaPurpose(null)).toBe("industry");
     expect(toMatchaPurpose("toString")).toBe("industry");
@@ -148,6 +154,7 @@ describe("matcha purposes", () => {
       false,
       false,
     ]);
+    expect(g.personFacts).toBe("general");
     expect(POSITIVE_RESEARCHER_TYPES.has("unclassified")).toBe(false);
     expect(POSITIVE_RESEARCHER_TYPES.has("basic_scientist")).toBe(true);
   });

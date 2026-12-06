@@ -10,7 +10,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockPress, read } = vi.hoisted(() => ({
+const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockStageMix, mockPress, read } = vi.hoisted(() => ({
+  mockStageMix: vi.fn(),
   mockPress: vi.fn(),
   mockReadEditRequest: vi.fn(),
   mockRecords: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("@/lib/auth/observer", () => ({ isObserver: mockIsObserver }));
 vi.mock("@/lib/api/matcha-translational-record", () => ({
   loadTranslationalRecords: mockRecords,
   loadDonorReach: mockReach,
+  loadStageMix: mockStageMix,
   loadPressRecords: mockPress,
 }));
 
@@ -500,11 +502,17 @@ describe("POST /api/edit/matcha/facts", () => {
       ]),
       false,
     );
-    // Another purpose: accepted, read by neither.
+    // General: accepted, read by neither; the stage mix instead.
     mockReach.mockClear();
-    expect((await POST(req(dev, { cwids, purpose: "general", onTopic }))).status).toBe(200);
+    const mix = { papers: 10, staged: 6, byStage: { T0: 6 } };
+    mockStageMix.mockResolvedValue(new Map([["aaa1001", mix]]));
+    const general = await POST(req(dev, { cwids, purpose: "general", onTopic }));
+    expect(general.status).toBe(200);
     expect(mockRecords).not.toHaveBeenCalled();
     expect(mockReach).not.toHaveBeenCalled();
+    expect(mockStageMix).toHaveBeenCalledExactlyOnceWith(cwids);
+    const body = (await general.json()) as { facts: Record<string, MatchaPersonFacts> };
+    expect(body.facts.aaa1001.stageMix).toEqual(mix);
   });
 
   it("lists the cited papers for one person only, when asked", async () => {
