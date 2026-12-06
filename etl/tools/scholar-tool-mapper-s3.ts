@@ -22,7 +22,7 @@
  * Read contract preserved (verified on master, #794): the only consumer
  * (lib/edit/overview-facts.ts) reads exactly toolName / category / pmidCount /
  * maxConfidence and orders by [pmidCount desc, maxConfidence desc]. The A2
- * artifact carries no PMIDs and no per-extraction confidence, so:
+ * artifact carries no per-extraction confidence, so:
  *   - pmidCount   ← faculty tool `pub_count` (the "used in N papers" count)
  *   - maxConfidence ← derived from salience_tier (orderBy tiebreak ONLY; never
  *                     displayed, never sent to the LLM — see TIER_CONFIDENCE)
@@ -32,7 +32,9 @@
  *                     artifact carries no per-(scholar,tool) pmids, so this is the
  *                     tool's GLOBAL best snippet (best-of-N falls back to all of a
  *                     tool's snippets) — still tool-specific, paper-grounded text.
- *   - pmids         ← []     (Json NOT NULL needs a value; read by nothing)
+ *   - pmids         ← faculty tool `pmids` (len === pub_count on the 12-06 artifact),
+ *                     minus dark papers and papers this scholar is hidden from.
+ *                     Read by Matcha Technical (`lib/api/matcha-tools.ts`).
  */
 import type { PublicationSuppressions } from "@/lib/api/manual-layer";
 import type { ScholarToolWrite } from "../dynamodb/scholar-tool-mapper";
@@ -55,6 +57,8 @@ export type FacultyToolEntry = {
   canonical_tool_id: string;
   display_name?: string | null;
   pub_count?: number | null;
+  /** The scholar's papers that use this tool. */
+  pmids?: unknown;
   [key: string]: unknown;
 };
 
@@ -114,6 +118,7 @@ type Accum = {
   category: string | null;
   /** #1119 — best usage snippet across the ids that collapsed to this name. */
   sampleContext: string | null;
+  pmids: Set<string>;
 };
 
 /**
@@ -202,6 +207,15 @@ export function buildScholarToolWritesFromS3(
             })?.context ?? null)
           : null;
 
+      const pmids = (Array.isArray(e?.pmids) ? e.pmids : [])
+        .map((p) => String(p))
+        .filter(
+          (p) =>
+            p.length > 0 &&
+            !excludePmid?.(p) &&
+            !opts.suppression?.hiddenAuthorsByPmid.get(p)?.has(cwid),
+        );
+
       const prev = byName.get(toolName);
       if (!prev) {
         byName.set(toolName, {
@@ -209,8 +223,10 @@ export function buildScholarToolWritesFromS3(
           maxConfidence: confidence,
           category,
           sampleContext,
+          pmids: new Set(pmids),
         });
       } else {
+        for (const p of pmids) prev.pmids.add(p);
         // Two ids collapsed to one display name: keep the strongest signal, the
         // first non-null family label (first-wins, like the legacy mapper), and
         // the longer usage snippet (the more descriptive of the collapsed ids).
@@ -238,7 +254,7 @@ export function buildScholarToolWritesFromS3(
         pmidCount: e.pmidCount,
         maxConfidence: e.maxConfidence,
         sampleContext: e.sampleContext,
-        pmids: [],
+        pmids: [...e.pmids],
       });
     }
   }

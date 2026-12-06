@@ -92,6 +92,24 @@ describe("methodStems", () => {
       "mass",
     ]);
   });
+
+  it("adds the head without a generic tail, the -ing stem, and hyphens as spaces", () => {
+    expect(methodStems(["patch-clamp techniques"])).toEqual([
+      "patch-clamp technique",
+      "patch clamp technique",
+      "patch-clamp",
+      "patch clamp",
+    ]);
+    expect(methodStems(["two-photon microscopy"])).toContain("two-photon");
+    expect(methodStems(["CRISPR screening"])).toEqual(["crispr screening", "crispr screen"]);
+    expect(methodStems(["single-cell RNA sequencing"])).toContain("single-cell rna");
+    // a derived stem keeps two words: never "rna" or "screen"
+    expect(methodStems(["RNA sequencing", "screening"])).toEqual([
+      "rna sequencing",
+      "rna sequenc",
+      "screening",
+    ]);
+  });
 });
 
 describe("loadMatchaTools", () => {
