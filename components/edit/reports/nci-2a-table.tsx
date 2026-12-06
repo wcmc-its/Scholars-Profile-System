@@ -28,6 +28,12 @@
  * field saves, Esc undoes. MCC uses it to say why an award is under 100%
  * cancer-relevant; it is the CSV's Notes column.
  *
+ * Comment: the DT2A Comment (`dt2aComment`, same PATCH), in the percent cell
+ * on rows under 100% (and above 0, which the DT2A drops), or wherever one is
+ * set. Sonnet drafts it ("AI draft" until a reviewer saves it); Enter or
+ * leaving the field saves, Esc undoes, blank clears. Unlike the note, it goes
+ * on the submitted table.
+ *
  * Trainee slots: a training award (`isTrainingAward`) gets a number field
  * under its title (`traineeSlots`, same PATCH; blank clears). It feeds the
  * CSV's "T" section; MCC takes the number from the Graduate School or the
@@ -50,6 +56,7 @@ import {
   bulkAcceptTargets,
   isTrainingAward,
   money,
+  NCI2A_COMMENT_MAX,
   NCI2A_NOTE_MAX,
   NCI2A_TRAINEE_SLOTS_MAX,
   nci2aCsv,
@@ -123,6 +130,82 @@ type Save = (awardId: string, value: number) => Promise<boolean>;
 type SaveNote = (awardId: string, note: string | null) => Promise<boolean>;
 type SaveSlots = (awardId: string, slots: number | null) => Promise<boolean>;
 type SaveNce = (awardId: string, isNce: boolean) => Promise<boolean>;
+type SaveComment = (awardId: string, comment: string | null) => Promise<boolean>;
+
+/** The DT2A Comment, on a row under 100% (above 0) or one that already has one. */
+function CommentField({ award, save, readOnly }: { award: Nci2aAward; save: SaveComment; readOnly: boolean }) {
+  const [draft, setDraft] = React.useState<string | undefined>(undefined);
+  // The comment this row saved, shown until the (possibly lagging) replica has it.
+  const [saved, setSaved] = React.useState<string | null | undefined>(undefined);
+  const [busy, setBusy] = React.useState(false);
+  const cancelled = React.useRef(false);
+  if (saved !== undefined && saved === award.dt2aComment && award.dt2aCommentSource === "human") setSaved(undefined);
+  const current = saved !== undefined ? saved : award.dt2aComment;
+  const pct = award.cancerRelevantPercent;
+  if (current == null && !(pct != null && pct > 0 && pct < 100)) return null;
+  const aiDraft = saved === undefined && award.dt2aCommentSource === "llm" && current != null;
+
+  async function commit() {
+    if (cancelled.current) {
+      cancelled.current = false;
+      return;
+    }
+    if (draft === undefined) return;
+    const next = draft.trim() || null;
+    // Saving an untouched AI draft confirms it (source becomes "human").
+    if (next === current && !aiDraft) {
+      setDraft(undefined);
+      return;
+    }
+    setBusy(true);
+    const ok = await save(award.id, next);
+    setBusy(false);
+    if (ok) setSaved(next);
+    setDraft(undefined);
+  }
+
+  if (readOnly) {
+    return current ? (
+      <p className="mt-1.5 max-w-[180px] text-xs leading-[1.4]" data-testid="nci-2a-comment-text">
+        {current}
+      </p>
+    ) : null;
+  }
+  return (
+    <div className="mt-1.5 max-w-[180px]">
+      <textarea
+        rows={2}
+        maxLength={NCI2A_COMMENT_MAX}
+        value={draft ?? current ?? ""}
+        disabled={busy}
+        placeholder="Comment: why under 100%?"
+        aria-label={`DT2A comment, ${award.projectNumber}`}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === "Escape") {
+            cancelled.current = true;
+            setDraft(undefined);
+            e.currentTarget.blur();
+          }
+        }}
+        className={cn(
+          "bg-apollo-surface w-full resize-none rounded-md border px-1.5 py-1 text-xs leading-[1.4]",
+          aiDraft && draft === undefined ? "border-apollo-amber-tint-border" : "border-apollo-border-strong",
+        )}
+        data-testid="nci-2a-comment"
+      />
+      {aiDraft && draft === undefined && (
+        <div className="text-muted-foreground text-[11px]" data-testid="nci-2a-comment-ai">
+          AI draft
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** The no-cost-extension flag: a checkbox, or plain "NCE" text for a reader. */
 function NceField({ award, save, readOnly }: { award: Nci2aAward; save: SaveNce; readOnly: boolean }) {
@@ -241,7 +324,7 @@ function PercentCell({
   save: Save;
   /** A view-only reader: the value as text, no input and no Accept. */
   readOnly: boolean;
-  /** Under the status pill: the note link. */
+  /** Under the status pill: the comment and the note link. */
   children?: React.ReactNode;
 }) {
   const status = nci2aStatus(award);
@@ -508,6 +591,7 @@ function Nci2aRow({
   saveNote,
   saveSlots,
   saveNce,
+  saveComment,
   rosterHref,
   readOnly,
 }: {
@@ -516,6 +600,7 @@ function Nci2aRow({
   saveNote: SaveNote;
   saveSlots: SaveSlots;
   saveNce: SaveNce;
+  saveComment: SaveComment;
   rosterHref: string | null;
   readOnly: boolean;
 }) {
@@ -577,6 +662,7 @@ function Nci2aRow({
         </td>
         <td className="px-3 py-2.5">
           <PercentCell award={a} save={save} readOnly={readOnly}>
+            <CommentField award={a} save={saveComment} readOnly={readOnly} />
             <NoteLink award={a} note={note} readOnly={readOnly} />
           </PercentCell>
         </td>
@@ -759,6 +845,7 @@ export function Nci2aTable({
   const saveSlots: SaveSlots = (awardId, slots) =>
     patchField(awardId, { traineeSlots: slots }, "trainee-slots value");
   const saveNce: SaveNce = (awardId, isNce) => patchField(awardId, { isNce }, "NCE flag");
+  const saveComment: SaveComment = (awardId, dt2aComment) => patchField(awardId, { dt2aComment }, "comment");
 
   const sortHeader = (k: Nci2aSortKey, label: string) => (
     <Link
@@ -860,6 +947,7 @@ export function Nci2aTable({
                   saveNote={saveNote}
                   saveSlots={saveSlots}
                   saveNce={saveNce}
+                  saveComment={saveComment}
                   rosterHref={rosterHref}
                   readOnly={readOnly}
                 />

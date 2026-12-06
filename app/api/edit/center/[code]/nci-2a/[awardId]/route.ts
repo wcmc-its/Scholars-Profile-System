@@ -6,13 +6,16 @@
  * `/edit/reports/2` panel's write path. `[code]` is the raw `Center.code`,
  * matching `/edit/center/[code]/page.tsx`.
  *
- * Body (at least one of the five):
+ * Body (at least one of the six):
  *   cancerRelevantPercent: number in [0, 100]
  *   reviewerNote: string (trimmed, at most NCI2A_NOTE_MAX chars) or null;
  *     blank clears it. A note never changes any `source`.
  *   traineeSlots: integer in [0, NCI2A_TRAINEE_SLOTS_MAX] or null (clears);
  *     a training award's slots for the CSV's "T" section. No `source` either.
  *   isNce: boolean — the award is in a no-cost extension. No `source`.
+ *   dt2aComment: string (trimmed, at most NCI2A_COMMENT_MAX chars) or null;
+ *     blank clears it. Sets `dt2aCommentSource: "human"` either way, so the
+ *     draft script never refills a comment a reviewer cleared.
  *   allocations: [{ programCode: string | null, programPercent: number }]
  *     — programPercent MUST sum to 100 (±0.01 for rounding); a programCode
  *       MUST be null or one of this center's live `CenterProgram` codes —
@@ -36,7 +39,7 @@ import { db } from "@/lib/db";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { logEditDenial } from "@/lib/edit/authz";
 import { authorizeNci2aWrite } from "@/lib/edit/unit-leader-access";
-import { NCI2A_NOTE_MAX, NCI2A_TRAINEE_SLOTS_MAX } from "@/lib/edit/nci-2a-report";
+import { NCI2A_COMMENT_MAX, NCI2A_NOTE_MAX, NCI2A_TRAINEE_SLOTS_MAX } from "@/lib/edit/nci-2a-report";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 
 const PATH = "/api/edit/center/[code]/nci-2a/[awardId]";
@@ -98,8 +101,9 @@ export async function PATCH(
   const wantsNote = "reviewerNote" in body;
   const wantsSlots = "traineeSlots" in body;
   const wantsNce = "isNce" in body;
-  if (!wantsPercent && !wantsAllocations && !wantsNote && !wantsSlots && !wantsNce) {
-    return editError(400, "invalid_value", "cancerRelevantPercent|allocations|reviewerNote|traineeSlots|isNce");
+  const wantsComment = "dt2aComment" in body;
+  if (!wantsPercent && !wantsAllocations && !wantsNote && !wantsSlots && !wantsNce && !wantsComment) {
+    return editError(400, "invalid_value", "cancerRelevantPercent|allocations|reviewerNote|traineeSlots|isNce|dt2aComment");
   }
   if (wantsNce && typeof body.isNce !== "boolean") return editError(400, "invalid_value", "isNce");
   const isNce = body.isNce === true;
@@ -120,6 +124,16 @@ export async function PATCH(
     reviewerNote = v?.trim() || null;
     if (reviewerNote && reviewerNote.length > NCI2A_NOTE_MAX) {
       return editError(400, "invalid_value", "reviewerNote");
+    }
+  }
+
+  let dt2aComment: string | null = null;
+  if (wantsComment) {
+    const v = body.dt2aComment;
+    if (v !== null && typeof v !== "string") return editError(400, "invalid_value", "dt2aComment");
+    dt2aComment = v?.trim() || null;
+    if (dt2aComment && dt2aComment.length > NCI2A_COMMENT_MAX) {
+      return editError(400, "invalid_value", "dt2aComment");
     }
   }
 
@@ -183,6 +197,11 @@ export async function PATCH(
     after.isNce = isNce;
     fieldsChanged.push("isNce");
   }
+  if (wantsComment) {
+    before.dt2aComment = existing.dt2aComment;
+    after.dt2aComment = dt2aComment;
+    fieldsChanged.push("dt2aComment");
+  }
 
   try {
     await db.write.$transaction(async (tx) => {
@@ -195,6 +214,7 @@ export async function PATCH(
           ...(wantsNote ? { reviewerNote } : {}),
           ...(wantsSlots ? { traineeSlots } : {}),
           ...(wantsNce ? { isNce } : {}),
+          ...(wantsComment ? { dt2aComment, dt2aCommentSource: "human" } : {}),
           ...(wantsAllocations
             ? {
                 allocations: {
