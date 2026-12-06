@@ -56,6 +56,8 @@ function award(over: Partial<Nci2aAward> & { id: string }): Nci2aAward {
     reviewerNote: null,
     traineeSlots: null,
     isNce: false,
+    dt2aComment: null,
+    dt2aCommentSource: null,
     cancerRelevantAnnualProjectDc: pct == null ? null : pct * 1000,
     isPeerReviewed: true,
     grantCwid: `zzz${over.id}`,
@@ -446,6 +448,31 @@ describe("report 2 table", () => {
     expect(r.q.queryByTestId("nci-2a-note-row")).toBeNull();
     r.rerender(tableEl([AI])); // replica still says no note
     expect(r.q.getByTestId("nci-2a-note-link").textContent).toBe("Aim 2 only");
+  });
+
+  it("the DT2A comment shows under 100%: an AI draft is tagged, Enter saves, it holds through a lagged refresh", async () => {
+    const f = stubFetch();
+    expect(renderTable([{ ...AI, cancerRelevantPercent: 100 }]).q.queryByTestId("nci-2a-comment")).toBeNull();
+    cleanup();
+    const drafted = { ...AI, dt2aComment: "Colitis and colon cancer", dt2aCommentSource: "llm" as const };
+    const r = renderTable([drafted]);
+    const box = r.q.getByTestId("nci-2a-comment") as HTMLTextAreaElement;
+    expect(box.value).toBe("Colitis and colon cancer");
+    expect(r.q.getByTestId("nci-2a-comment-ai")).toBeTruthy();
+    fireEvent.blur(box); // untouched: nothing saved
+    await act(async () => {});
+    expect(f).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: " Aim 2: colon cancer " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.blur(box);
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    expect(f.mock.calls[0]).toEqual([
+      `/api/edit/center/${CENTER}/nci-2a/1`,
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ dt2aComment: "Aim 2: colon cancer" }) }),
+    ]);
+    r.rerender(tableEl([drafted])); // replica still has the AI draft
+    expect((r.q.getByTestId("nci-2a-comment") as HTMLTextAreaElement).value).toBe("Aim 2: colon cancer");
+    expect(r.q.queryByTestId("nci-2a-comment-ai")).toBeNull();
   });
 
   it("only a training award gets a trainee-slots field; blur saves, it holds through a lagged refresh", async () => {

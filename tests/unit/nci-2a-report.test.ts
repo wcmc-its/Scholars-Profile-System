@@ -58,6 +58,8 @@ function award(over: Partial<Nci2aAward> & { id: string }): Nci2aAward {
     reviewerNote: null,
     traineeSlots: null,
     isNce: false,
+    dt2aComment: null,
+    dt2aCommentSource: null,
     cancerRelevantAnnualProjectDc: pct == null ? null : (dc * pct) / 100,
     isPeerReviewed: true,
     grantCwid: `zzz${over.id}`,
@@ -311,6 +313,14 @@ describe("nci2aCsv", () => {
     expect(nci2aCsv([B]).split("\n")[1].endsWith(",")).toBe(true);
   });
 
+  it("puts the DT2A comment before Notes, defusing a formula", () => {
+    const col = NCI2A_CSV_HEADER.indexOf("Comment");
+    expect(col).toBe(NCI2A_CSV_HEADER.length - 2);
+    const line = nci2aCsv([{ ...B, dt2aComment: "Aim 2 only", reviewerNote: "internal" }]).split("\n")[1];
+    expect(line.endsWith(",Aim 2 only,internal")).toBe(true);
+    expect(nci2aCsv([{ ...B, dt2aComment: "-x" }]).split("\n")[1].endsWith(",'-x,")).toBe(true);
+  });
+
   it("has a Review Status column and no CWID anywhere", () => {
     const csv = nci2aCsv(ALL);
     const [header, ...lines] = csv.split("\n");
@@ -363,7 +373,7 @@ describe("nci2aCsv", () => {
     expect(lines).toHaveLength(4);
     expect(lines[1].startsWith('"Beta, Bob"')).toBe(true);
     expect(lines[2].startsWith('"Quote, ""Q"""')).toBe(true);
-    expect(lines[3]).toBe(",,,,,,,,,,,CT,40,20000,");
+    expect(lines[3]).toBe(",,,,,,,,,,,CT,40,20000,,");
   });
 
   it("a 25 or 50 row's Notes: the reviewer note, then the relevance reason", () => {
@@ -393,7 +403,7 @@ describe("nci2aCsv", () => {
     expect(lines.slice(2, 4)).toEqual(["", "T"]);
     expect(lines[4].split(",")).toEqual([...NCI2A_T_CSV_HEADER]);
     const slots = NCI2A_T_CSV_HEADER.indexOf("Trainee Slots");
-    expect(slots).toBe(NCI2A_T_CSV_HEADER.length - 2);
+    expect(slots).toBe(NCI2A_T_CSV_HEADER.length - 3);
     // +1: the quoted PI name holds a comma.
     expect(lines[5].split(",")[slots + 1]).toBe("6");
     expect(lines[6].split(",")[slots + 1]).toBe("");

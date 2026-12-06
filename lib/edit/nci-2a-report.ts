@@ -54,6 +54,10 @@ export type Nci2aAward = {
   traineeSlots: number | null;
   /** In a no-cost extension (EVAL `#NCE` seed or a reviewer's toggle). */
   isNce: boolean;
+  /** DT2A Comment (why under 100%), on the submitted table; null = none. */
+  dt2aComment: string | null;
+  /** "llm" = Sonnet's draft, "human" = a reviewer's; null = never written. */
+  dt2aCommentSource: "llm" | "human" | null;
   cancerRelevantAnnualProjectDc: number | null;
   isPeerReviewed: boolean;
   grantCwid: string | null;
@@ -450,6 +454,9 @@ export const nci2aWriteLanded = (a: Nci2aAward, pct: number) =>
 /** Longest reviewer note the PATCH route takes. */
 export const NCI2A_NOTE_MAX = 2000;
 
+/** Longest DT2A comment (the column's size). Six words or fewer. */
+export const NCI2A_COMMENT_MAX = 60;
+
 /** Most trainee slots the PATCH route takes on one award. */
 export const NCI2A_TRAINEE_SLOTS_MAX = 999;
 
@@ -521,6 +528,7 @@ export const NCI2A_CSV_HEADER = [
   "Program Code",
   "Program Percent",
   "Annual Program Direct Costs",
+  "Comment",
   "Notes",
 ] as const;
 
@@ -528,8 +536,8 @@ export const NCI2A_CSV_HEADER = [
 export const nci2aCsvFilename = (cycle: string, filtered: boolean) =>
   `nci-table-2a-${cycle}${filtered ? "-filtered" : ""}.csv`;
 
-/** The "T" section's header: the DT2A columns plus Trainee Slots before Notes. */
-export const NCI2A_T_CSV_HEADER = [...NCI2A_CSV_HEADER.slice(0, -1), "Trainee Slots", "Notes"] as const;
+/** The "T" section's header: the DT2A columns plus Trainee Slots before Comment. */
+export const NCI2A_T_CSV_HEADER = [...NCI2A_CSV_HEADER.slice(0, -2), "Trainee Slots", "Comment", "Notes"] as const;
 
 /** The Notes cell: the reviewer note, then on a 25 or 50 row the reason for
  *  the partial percent (MCC, 10-29), when the percent is still the one the
@@ -587,6 +595,7 @@ function nci2aCsvLines(awards: ReadonlyArray<Nci2aAward>, t: boolean): string[] 
           al?.programPercent ?? "",
           al?.annualProgramDirectCosts ?? "",
           ...(t ? [first ? (a.traineeSlots ?? "") : ""] : []),
+          first ? (csvText(a.dt2aComment) ?? "") : "",
           first ? (notesCell(a) ?? "") : "",
         ]
           .map(csvCell)

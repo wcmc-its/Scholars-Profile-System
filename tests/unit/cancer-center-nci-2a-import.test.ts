@@ -57,6 +57,7 @@ import {
   loadImportRows,
   planRow,
   applyPlan,
+  carriedHumanComment,
   carriedHumanNote,
   carriedHumanPercent,
   cancerRelevanceRule,
@@ -469,7 +470,7 @@ type CapturedUpdate = { data: Record<string, unknown> };
 function makeDb(
   existing: Record<
     string,
-    { id: string; cancerRelevantPercent?: number | null; cancerRelevantPercentSource: string; reviewerNote?: string | null; allocations: { source: string }[] }
+    { id: string; cancerRelevantPercent?: number | null; cancerRelevantPercentSource: string; reviewerNote?: string | null; dt2aComment?: string | null; dt2aCommentSource?: string | null; allocations: { source: string }[] }
   >,
 ) {
   const created: unknown[] = [];
@@ -791,6 +792,26 @@ describe("carry-forward of a reviewer's percent", () => {
     const bare = makeDb({ "12345": { id: "a1", cancerRelevantPercent: 90, cancerRelevantPercentSource: "llm", allocations: [] } });
     await applyPlan(bare.db, PLAN, RUN, emptyCounts(), 50, "Aim 2 only");
     expect(bare.updated[0].data.reviewerNote).toBe("Aim 2 only");
+  });
+
+  it("carries the prior row's DT2A comment with its percent, never over one on the row", async () => {
+    const withComment = { ...prior(), dt2aComment: "Aim 2: breast cancer", dt2aCommentSource: "human" };
+    const carried = { dt2aComment: "Aim 2: breast cancer", dt2aCommentSource: "human" };
+    expect(carriedHumanComment(ROW, [withComment])).toEqual(carried);
+    expect(carriedHumanComment(ROW, [prior()])).toBeNull();
+    const fresh = makeDb({});
+    await applyPlan(fresh.db, PLAN, RUN, emptyCounts(), 50, null, carried);
+    expect((fresh.created[0] as { data: Record<string, unknown> }).data).toMatchObject(carried);
+    const fresh2 = makeDb({});
+    await applyPlan(fresh2.db, PLAN, RUN, emptyCounts(), null, null, carried);
+    expect((fresh2.created[0] as { data: Record<string, unknown> }).data).not.toHaveProperty("dt2aComment");
+    // A comment a reviewer cleared (source human, comment null) stays cleared.
+    const cleared = makeDb({ "12345": { id: "a1", cancerRelevantPercent: 90, cancerRelevantPercentSource: "llm", dt2aComment: null, dt2aCommentSource: "human", allocations: [] } });
+    await applyPlan(cleared.db, PLAN, RUN, emptyCounts(), 50, null, carried);
+    expect(cleared.updated[0].data).not.toHaveProperty("dt2aComment");
+    const bare = makeDb({ "12345": { id: "a1", cancerRelevantPercent: 90, cancerRelevantPercentSource: "llm", allocations: [] } });
+    await applyPlan(bare.db, PLAN, RUN, emptyCounts(), 50, null, carried);
+    expect(bare.updated[0].data).toMatchObject(carried);
   });
 
   it("never touches a row already reviewed in this cycle", async () => {

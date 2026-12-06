@@ -3433,6 +3433,14 @@ model CancerCenterFundingAward {
   /// Seeded from MCC's EVAL export (`#NCE` on the sponsor number), toggled by a
   /// reviewer on `/edit/reports`. The import never writes it.
   isNce                       Boolean   @default(false) @map("is_nce")
+  /// DT2A "Comment" column: a phrase of six words or fewer saying why an award
+  /// under 100% counts only in part (e.g. "Aim 2 studies breast cancer"). Drafted
+  /// by Sonnet (`2026-12-06-nci-2a-comment-draft.ts`, source "llm") and edited
+  /// by a reviewer on `/edit/reports` (source "human"; a cleared comment stays
+  /// "human" so the draft script won't refill it). Unlike `reviewerNote`, this
+  /// goes on the submitted table. Carried forward with a carried reviewer percent.
+  dt2aComment                 String?   @map("dt2a_comment") @db.VarChar(60)
+  dt2aCommentSource           String?   @map("dt2a_comment_source") @db.VarChar(16)
   /// DT2A rule #4 (CCSG Data Guide p.7): "Only grant and contracts from NCI,
   /// NIH, or organizations listed in [the closed allowlist] are considered
   /// peer-reviewed." Fully deterministic — no Bedrock call, no `source`

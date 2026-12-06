@@ -135,6 +135,9 @@ export async function loadNci2aReport(
       reviewerNote: a.reviewerNote,
       traineeSlots: a.traineeSlots,
       isNce: a.isNce,
+      dt2aComment: a.dt2aComment,
+      dt2aCommentSource:
+        a.dt2aCommentSource === "human" || a.dt2aCommentSource === "llm" ? a.dt2aCommentSource : null,
       cancerRelevantAnnualProjectDc: relevantRaw != null ? round2(relevantRaw) : null,
       isPeerReviewed: a.isPeerReviewed,
       grantCwid: a.grantCwid,

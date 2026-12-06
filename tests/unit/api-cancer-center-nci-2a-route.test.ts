@@ -416,6 +416,20 @@ describe("PATCH /api/edit/center/[code]/nci-2a/[awardId]", () => {
     expect(mockTxAwardUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it("saves the DT2A comment as human, audited; blank clears; too long or non-string 400s", async () => {
+    mockAwardFindUnique.mockResolvedValue({ ...EXISTING, dt2aComment: "AI text" });
+    const res = await PATCH(patch({ dt2aComment: "  Aim 2 only " }), { params: params() });
+    expect(res.status).toBe(200);
+    expect(mockTxAwardUpdate.mock.calls[0][0].data).toEqual({ dt2aComment: "Aim 2 only", dt2aCommentSource: "human" });
+    expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+    await PATCH(patch({ dt2aComment: "  " }), { params: params() });
+    expect(mockTxAwardUpdate.mock.calls[1][0].data).toEqual({ dt2aComment: null, dt2aCommentSource: "human" });
+    for (const bad of ["x".repeat(61), 5, false]) {
+      expect((await PATCH(patch({ dt2aComment: bad }), { params: params() })).status).toBe(400);
+    }
+    expect(mockTxAwardUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it("saves a percent and a note together", async () => {
     const res = await PATCH(patch({ cancerRelevantPercent: 60, reviewerNote: "Aim 2 only" }), { params: params() });
     expect(res.status).toBe(200);

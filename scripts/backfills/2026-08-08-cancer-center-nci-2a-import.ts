@@ -46,8 +46,8 @@
  * record), or for NIH the same core project number, so a type-2 renewal under
  * a new OSRA record still matches. A supplement (S1, S2...) is its own award.
  * Bedrock still runs, so `cancerRelevantPercentAi` keeps the model's view.
- * The reviewer's note on that prior row comes with the percent, never over a
- * note already on the new row.
+ * The reviewer's note and DT2A comment on that prior row come with the
+ * percent, never over a note or comment already on the new row.
  *
  * AI ORIGINAL — every llm- or rule-sourced percent this script writes is also
  * written to `cancerRelevantPercentAi`, so the report can tell a reviewer's
@@ -169,7 +169,12 @@ export type PriorHumanPercent = {
   projectNumber: string;
   cancerRelevantPercent: unknown; // Prisma Decimal
   reviewerNote: string | null;
+  dt2aComment?: string | null;
+  dt2aCommentSource?: string | null;
 };
+
+/** A DT2A comment and its source, as carried with a reviewer percent. */
+export type CarriedComment = { dt2aComment: string; dt2aCommentSource: string | null };
 
 /** NIH core project number plus any supplement tag ("3 U54 CA242639-06S1" ->
  *  "U54CA242639S1"), stable across renewals; null for non-NIH numbers. */
@@ -191,6 +196,12 @@ export function carriedHumanNote(row: ImportRow, prior: PriorHumanPercent[]): st
   return priorHumanHit(row, prior)?.reviewerNote ?? null;
 }
 
+/** The DT2A comment that travels with `carriedHumanPercent`'s value, else null. */
+export function carriedHumanComment(row: ImportRow, prior: PriorHumanPercent[]): CarriedComment | null {
+  const hit = priorHumanHit(row, prior);
+  return hit?.dt2aComment ? { dt2aComment: hit.dt2aComment, dt2aCommentSource: hit.dt2aCommentSource ?? null } : null;
+}
+
 function priorHumanHit(row: ImportRow, prior: PriorHumanPercent[]): PriorHumanPercent | undefined {
   const key = nihGrantKey(row.projectNumber);
   return prior
@@ -210,6 +221,8 @@ type ExistingAward = {
   cancerRelevantPercent: number | null;
   cancerRelevantPercentSource: string;
   reviewerNote?: string | null;
+  dt2aComment?: string | null;
+  dt2aCommentSource?: string | null;
   allocations: { source: string }[];
 };
 
@@ -582,6 +595,7 @@ export async function applyPlan(
   counts: ApplyCounts,
   carried: number | null = null,
   carriedNote: string | null = null,
+  carriedComment: CarriedComment | null = null,
 ): Promise<void> {
   const { row, allocation } = plan;
   // A carried reviewer percent wins; the model's value still lands in *Ai.
@@ -594,6 +608,7 @@ export async function applyPlan(
   };
   // The note travels with the carried percent it explains.
   const noteData = carried != null && carriedNote ? { reviewerNote: carriedNote } : {};
+  const commentData = carried != null && carriedComment ? carriedComment : {};
   if (allocation.programCode) counts.membershipResolved += 1;
   else counts.unresolvedProgram += 1;
 
@@ -634,6 +649,7 @@ export async function applyPlan(
           isNce: row.isNce ?? false,
           ...percentData,
           ...noteData,
+          ...commentData,
           allocations: {
             create: [{ centerCode: CENTER_CODE, programCode: allocation.programCode, programPercent: 100, source: allocation.source }],
           },
@@ -680,6 +696,7 @@ export async function applyPlan(
       ...(touchPercent ? percentData : {}),
       // Never over a note a reviewer already wrote on this cycle's row.
       ...(touchPercent && existing.reviewerNote == null ? noteData : {}),
+      ...(touchPercent && existing.dt2aComment == null && existing.dt2aCommentSource == null ? commentData : {}),
       ...(anyHumanAllocation
         ? {}
         : {
@@ -740,11 +757,27 @@ const main = async () => {
 
   const priorHuman = await w.cancerCenterFundingAward.findMany({
     where: { centerCode: CENTER_CODE, cancerRelevantPercentSource: "human" },
-    select: { reportingCycle: true, institutionNumber: true, projectNumber: true, cancerRelevantPercent: true, reviewerNote: true },
+    select: {
+      reportingCycle: true,
+      institutionNumber: true,
+      projectNumber: true,
+      cancerRelevantPercent: true,
+      reviewerNote: true,
+      dt2aComment: true,
+      dt2aCommentSource: true,
+    },
   });
   const counts = emptyCounts();
   for (const plan of plans) {
-    await applyPlan(w, plan, opts, counts, carriedHumanPercent(plan.row, priorHuman), carriedHumanNote(plan.row, priorHuman));
+    await applyPlan(
+      w,
+      plan,
+      opts,
+      counts,
+      carriedHumanPercent(plan.row, priorHuman),
+      carriedHumanNote(plan.row, priorHuman),
+      carriedHumanComment(plan.row, priorHuman),
+    );
   }
 
   const ruleRows = plans.filter((p) => p.cancerRelevantPercentSource === "rule").length;
