@@ -1459,14 +1459,16 @@ export function MatchaPanel({
   }, [candidates]);
   // Technical: the terms each person's tools are matched against. The run's method concepts, their
   // merged members, then their MeSH synonyms; with no method concept, every concept's (an ask that
-  // names only the topic). Synonyms last so the 60-term cap drops them first.
+  // names only the topic). Synonyms last so the 60-term cap drops them first, and only from a
+  // verbatim or entry-term match: a "partial" one is a broader heading ("two-photon microscopy"
+  // resolved to Microscopy, whose synonyms matched every microscope).
   const factMethods = useMemo(() => {
     const methods = concepts.filter((c) => c.kind === "method");
     const from = methods.length > 0 ? methods : concepts;
     return [
       ...new Set([
         ...from.flatMap((c) => [c.term, ...c.members]),
-        ...from.flatMap((c) => c.synonyms ?? []),
+        ...from.flatMap((c) => (c.meshConfidence === "partial" ? [] : (c.synonyms ?? []))),
       ]),
     ].slice(0, 60);
   }, [concepts]);
