@@ -2541,6 +2541,10 @@ export class AppStack extends Stack {
         // reindex + flip). resolvePeopleMethodContextBoost reads === "on"; a
         // not-yet-reindexed cluster matches an absent field (never a 500).
         SEARCH_PEOPLE_METHOD_CONTEXT: "on", // Prod flipped 2026-07-05 (#962/#1481 methods-lens go-live).
+        // Tools-in-people-index experiment (2026-12-06): the value IS the boost weight on the
+        // `methodTools` field (every tool name on file, visible families only). Off in both envs;
+        // staging A/B runs via `?flags=SEARCH_PEOPLE_METHOD_TOOLS:<w>` after a people reindex.
+        SEARCH_PEOPLE_METHOD_TOOLS: "off",
         // #1333 clinical-reason precedence — the tagged-pub COUNT below which a
         // clinical:exact reason outranks a tagged-pub reason (a board cert beats more
         // pubs than a bare specialty: "5 pubs > 1 specialty"). Read whenever

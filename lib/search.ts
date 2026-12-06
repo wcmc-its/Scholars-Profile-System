@@ -352,6 +352,14 @@ export const peopleIndexMapping = {
         type: "text",
         analyzer: "scholar_text",
       },
+      // Every tool name on file for the scholar (`scholar_tool`, top 30), kept only when the
+      // tool's family is one of the scholar's overlay-VISIBLE families (same gate as
+      // `methodFamily`). Omit-on-empty. Boosted only when SEARCH_PEOPLE_METHOD_TOOLS carries a
+      // weight (default off).
+      methodTools: {
+        type: "text",
+        analyzer: "scholar_text",
+      },
       // POPS clinical specialty fields — populated from weillcornell.org board
       // certifications, primary specialties, and clinical expertise (problem_procedure)
       // by the etl/pops step. All three are OMIT-on-empty (scholars with no POPS data

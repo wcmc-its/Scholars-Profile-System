@@ -823,6 +823,19 @@ export function resolvePeopleMethodContextBoost(): boolean {
  * Flag-parity: when enabling, wire the env var in BOTH `.env.local` AND
  * `cdk/lib/app-stack.ts` per environment.
  */
+/**
+ * People-tab method-TOOLS boost (2026-12-06 experiment, after the Matcha Technical
+ * assessment found method users ranked below 20). The value IS the weight: a positive number
+ * adds `methodTools^<weight>` to the topic + default cross_fields ladders, beside
+ * `methodFamily`; "off", absent or anything else adds nothing (body unchanged). Reads the
+ * `methodTools` index field, so reindex the people index first. Overridable on staging
+ * (`?flags=SEARCH_PEOPLE_METHOD_TOOLS:2`) for same-process A/B.
+ */
+export function resolvePeopleMethodToolsWeight(): number {
+  const raw = Number(ovr("SEARCH_PEOPLE_METHOD_TOOLS") ?? process.env.SEARCH_PEOPLE_METHOD_TOOLS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
 export function resolvePeopleMethodFamilyTier(): boolean {
   return (
     (ovr("SEARCH_PEOPLE_METHOD_FAMILY_TIER") ?? process.env.SEARCH_PEOPLE_METHOD_FAMILY_TIER) ===
