@@ -16,22 +16,30 @@ import { ForbiddenEditPage } from "@/components/edit/forbidden-edit-page";
 import { MatchaReportView } from "@/components/edit/matcha-report";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { isMatchaBriefEnabled } from "@/lib/api/matcha-brief";
-import { loadMatchaReport, parseReportCwids } from "@/lib/api/matcha-report";
+import { loadMatchaReport, matchaReportLayout, parseReportCwids } from "@/lib/api/matcha-report";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { logEditDenial } from "@/lib/edit/authz";
 import { isMatchaPurposesEnabled, matchaPurposesFor } from "@/lib/edit/matcha-purposes";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Scouting report — Scholars Console",
-  robots: { index: false, follow: false },
-};
-
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const one = (v: string | string[] | undefined): string =>
   Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
+
+/** The tab says what the page holds: Donor interest prints briefing pages, not a scouting report. */
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }) {
+  const submissionId = one((await searchParams).submissionId);
+  const on = isMatchaEnabled() && isMatchaBriefEnabled();
+  const session =
+    on && submissionId && submissionId.length <= 64 ? await getEffectiveEditSession() : null;
+  const layout = session ? await matchaReportLayout(session, submissionId) : null;
+  return {
+    title: `${layout === "briefing" ? "Faculty briefing pages" : "Scouting report"} — Scholars Console`,
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function MatchaReportPage({ searchParams }: { searchParams: SearchParams }) {
   if (!(isMatchaEnabled() && isMatchaBriefEnabled())) notFound();

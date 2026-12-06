@@ -1,7 +1,8 @@
 /**
  * The per-person facts a Matcha purpose shows beside a ranked person (Donor interest: leadership
  * titles, honors, sees patients; Press comment: times quoted, disclosures on file, possible
- * conflicts inferred from their papers; Industry: the translational record). CLIENT-SAFE (the panel bundles this file): types and
+ * conflicts inferred from their papers; Industry: the translational record; Donor, with the
+ * purpose named: the reach record). CLIENT-SAFE (the panel bundles this file): types and
  * display strings only; the loader is `lib/api/matcha-person-facts.ts`.
  *
  * Facts are read live when the page loads, never frozen into a stored run, and never read by the
@@ -38,6 +39,12 @@ export type MatchaPersonFacts = {
   inferredConflicts?: MatchaInferredConflict[];
   /** Industry only (absent otherwise): what became of the person's work. */
   translational?: MatchaTranslationalRecord;
+  /** Donor only, and only when the Donor set is asked for by name (absent otherwise): trials they
+   *  lead that are open, papers cited in guidelines, their newest press clip. */
+  reach?: MatchaDonorReach;
+  /** How a written summary names the person: "Dr. Silva" when their degrees include a doctorate,
+   *  else the full name (`referAsName`). */
+  referAs?: string;
 };
 
 /** One paper in a cited-papers list. */
@@ -61,7 +68,29 @@ export type MatchaCitedPapers = {
 /** The most papers one cited-papers list carries. */
 export const CITED_PAPERS_LISTED = 100;
 
-export type MatchaCitedBy = { patents?: MatchaCitedPapers; trials?: MatchaCitedPapers };
+export type MatchaCitedBy = {
+  patents?: MatchaCitedPapers;
+  trials?: MatchaCitedPapers;
+  guidelines?: MatchaCitedPapers;
+};
+
+/** What cites a person's papers. */
+export type MatchaCitedKind = keyof MatchaCitedBy;
+
+/** A trial the person leads. */
+export type MatchaLedTrial = { title: string; nctNumber: string | null };
+
+/** Donor's facts on how far the person's work reaches. */
+export type MatchaDonorReach = {
+  /** Over every paper the person authored, and over their papers on the search's topic (the
+   *  guidelines slice only). Absent: unknown, as in `MatchaTranslationalRecord`. */
+  career?: MatchaCitedBy;
+  onTopic?: MatchaCitedBy;
+  /** Open trials the person leads, any sponsor. */
+  openTrials: MatchaLedTrial[];
+  /** Their newest published press clip, or null. */
+  recentClip: { title: string; url: string; outlet: string; year: number | null } | null;
+};
 
 export type MatchaTranslationalRecord = {
   /** Over every paper the person authored. Absent: the publications index could not be read
@@ -73,7 +102,7 @@ export type MatchaTranslationalRecord = {
   /** Technologies on file with technology licensing, by title. */
   technologies: { title: string; url: string; patentStatus: string | null }[];
   /** Open industry-sponsored trials the person leads. */
-  industryTrials: { title: string; nctNumber: string | null }[];
+  industryTrials: MatchaLedTrial[];
   /** Industry agreements on file, newest first. */
   industryAgreements: {
     title: string;
@@ -90,16 +119,86 @@ export type MatchaTranslationalRecord = {
  *  to 2017) cited by patents, on this topic", so the cut never takes the years from the count. */
 export function citedPapersText(
   p: MatchaCitedPapers | undefined,
-  by: "patents" | "trials",
+  by: MatchaCitedKind,
   onTopic: boolean,
   yearsFirst = false,
 ): string | null {
   if (!p || p.count <= 0) return null;
   const years = p.fromYear === p.toYear ? `${p.toYear}` : `${p.fromYear} to ${p.toYear}`;
   const n = `${p.count} ${p.count === 1 ? "paper" : "papers"}`;
+  const cited = citedByText(by);
   return yearsFirst
-    ? `${n} (${years}) cited by ${by}${onTopic ? ", on this topic" : ""}`
-    : `${n}${onTopic ? " on this topic" : ""} cited by ${by} (${years})`;
+    ? `${n} (${years}) ${cited}${onTopic ? ", on this topic" : ""}`
+    : `${n}${onTopic ? " on this topic" : ""} ${cited} (${years})`;
+}
+
+/** "cited by patents", "cited by trials", "cited in guidelines". */
+export function citedByText(by: MatchaCitedKind): string {
+  return by === "guidelines" ? "cited in guidelines" : `cited by ${by}`;
+}
+
+/** "Leads 2 open trials"; null for none. */
+export function ledTrialsText(n: number): string | null {
+  return n > 0 ? `Leads ${n} open ${n === 1 ? "trial" : "trials"}` : null;
+}
+
+/** The Donor reach flag: the open trials they lead, else their papers cited in guidelines (on
+ *  this topic when the topic is known, else over the whole career). Count and years first. */
+export function reachFlag(f: MatchaPersonFacts | null | undefined): string | null {
+  const r = f?.reach;
+  if (!r) return null;
+  return (
+    ledTrialsText(r.openTrials.length) ??
+    (r.onTopic
+      ? citedPapersText(r.onTopic.guidelines, "guidelines", true, true)
+      : citedPapersText(r.career?.guidelines, "guidelines", false, true))
+  );
+}
+
+/** A doctorate in a degree string ("MD, MPH", "PhD"; dots dropped first): addressed as "Dr." */
+const DOCTORATE =
+  /\b(?:MD|PhD|DO|DPhil|ScD|DSc|DrPH|DVM|VMD|DDS|DMD|PharmD|PsyD|EdD|DNP|DNSc|MBBS|MBChB|MBBCh)\b/;
+
+/** Lowercase surname particles kept with the surname ("de Jong", "van der Berg"). */
+const SURNAME_PARTICLES = new Set([
+  "da",
+  "das",
+  "de",
+  "del",
+  "della",
+  "der",
+  "den",
+  "di",
+  "do",
+  "dos",
+  "du",
+  "la",
+  "le",
+  "ten",
+  "ter",
+  "van",
+  "von",
+  "y",
+]);
+/** Generational suffixes skipped when picking the surname. */
+const NAME_SUFFIXES = /^(Jr|Sr|I{1,3}|IV|V|VI{0,3}|Esq)\.?,?$/i;
+
+/** "Jane Q. Doe Jr" → "Doe"; "Ype P. de Jong" → "de Jong". "" for no name. */
+export function nameSurname(name: string): string {
+  const tokens = name.trim().split(/\s+/).filter(Boolean);
+  let end = tokens.length;
+  while (end > 1 && NAME_SUFFIXES.test(tokens[end - 1])) end -= 1;
+  let start = end - 1;
+  while (start > 1 && SURNAME_PARTICLES.has(tokens[start - 1])) start -= 1;
+  return tokens.slice(Math.max(start, 0), end).join(" ").replace(/,$/, "");
+}
+
+/** "Dr. Silva" when `degrees` names a doctorate, else the full name. */
+export function referAsName(name: string, degrees: string | null | undefined): string {
+  const surname = nameSurname(name);
+  return surname && DOCTORATE.test((degrees ?? "").replace(/\./g, ""))
+    ? `Dr. ${surname}`
+    : name.trim();
 }
 
 /** The Industry row flag: papers cited by patents, on this topic when the topic is known, else
@@ -168,9 +267,9 @@ export function honorFlag(f: MatchaPersonFacts): string | null {
   return more > 0 ? `${honorText(newest)} (+${more} more)` : honorText(newest);
 }
 
-/** The row's flags for a purpose's facts: Donor, the first leadership title and the newest
- *  honor; Press, the newest on-topic year and the times quoted; Industry, papers cited by
- *  patents. */
+/** The row's flags for a purpose's facts: Donor, the first leadership title, the newest honor
+ *  and the reach flag; Press, the newest on-topic year and the times quoted; Industry, papers
+ *  cited by patents. */
 export function personFlags(
   set: MatchaFactSet | null,
   f: MatchaPersonFacts | null | undefined,
@@ -178,7 +277,7 @@ export function personFlags(
 ): string[] {
   const flags =
     set === "donor"
-      ? [f ? leadershipFlag(f) : null, f ? honorFlag(f) : null]
+      ? [f ? leadershipFlag(f) : null, f ? honorFlag(f) : null, reachFlag(f)]
       : set === "press"
         ? [onTopicYearText(c), quotedText(f)]
         : set === "industry"

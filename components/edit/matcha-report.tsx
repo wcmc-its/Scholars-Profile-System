@@ -50,7 +50,12 @@ import {
   sponsorShort,
   titleWithoutRequester,
 } from "@/lib/edit/matcha-report-format";
-import { honorText } from "@/lib/edit/matcha-person-facts";
+import {
+  citedByText,
+  citedPapersText,
+  honorText,
+  type MatchaDonorReach,
+} from "@/lib/edit/matcha-person-facts";
 import { MatchaPrintButton } from "@/components/edit/matcha-print-button";
 import { PubTitle } from "@/components/publication/pub-html";
 
@@ -64,6 +69,8 @@ export const RUNNING_FOOTER = "Matcha scouting report · Weill Cornell Medicine"
 export const BRIEFING_FOOTER = "Matcha briefing pages · Weill Cornell Medicine";
 /** Honors listed on a briefing page before "+N more on Scholars profile". */
 export const BRIEFING_MAX_HONORS = 5;
+/** Papers cited in guidelines listed on a briefing page before "+N more". */
+export const BRIEFING_MAX_CITED = 5;
 
 const FIT_LABEL: Record<MatchaFitTier, string> = {
   strong: "Strong fit",
@@ -1174,6 +1181,89 @@ function CompactProfile({ pi }: { pi: ReportPi }) {
   );
 }
 
+/** Donor's reach on a briefing page: open trials led, papers cited in guidelines (the count, its
+ *  years, and the newest papers it counts), the newest clip. Nothing when the person has none. */
+function BriefingReach({ reach, profileUrl }: { reach: MatchaDonorReach; profileUrl: string }) {
+  const onTopic = reach.onTopic?.guidelines;
+  const career = reach.career?.guidelines;
+  const lines = [
+    citedPapersText(onTopic, "guidelines", true),
+    citedPapersText(career, "guidelines", false),
+  ].filter((t): t is string => t != null);
+  // The papers of the first line: on this topic when known, else the whole career.
+  const listed = onTopic ?? career;
+  const papers = listed?.papers ?? [];
+  if (reach.openTrials.length === 0 && lines.length === 0 && !reach.recentClip) return null;
+  return (
+    <div data-report-section data-report-reach className="flex flex-col gap-3">
+      <SectionLabel>Reach</SectionLabel>
+      {reach.openTrials.length > 0 ? (
+        <div className="flex flex-col gap-1 text-[14px]">
+          <div className="font-semibold">Open trials led · {reach.openTrials.length}</div>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {reach.openTrials.map((t, i) => (
+              <li key={i}>
+                {t.nctNumber ? (
+                  <ExtLink
+                    href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
+                  >
+                    {t.title}
+                  </ExtLink>
+                ) : (
+                  t.title
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {lines.length > 0 ? (
+        <div className="flex flex-col gap-1 text-[14px]">
+          <div className="font-semibold">Papers {citedByText("guidelines")}</div>
+          {lines.map((t) => (
+            <div key={t}>{t}</div>
+          ))}
+          {papers.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+              {papers.slice(0, BRIEFING_MAX_CITED).map((p) => (
+                <li key={p.pmid}>
+                  <ExtLink href={`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`}>
+                    {p.title ?? `PMID ${p.pmid}`}
+                  </ExtLink>
+                  {p.year != null ? (
+                    <span className="text-[var(--evidence-faint)] tabular-nums"> · {p.year}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {listed && listed.count > Math.min(papers.length, BRIEFING_MAX_CITED) ? (
+            <ExtLink
+              href={profileUrl}
+              className="text-apollo-slate hover:text-apollo-maroon w-fit text-[12px] font-semibold hover:underline"
+            >
+              +{listed.count - Math.min(papers.length, BRIEFING_MAX_CITED)} more on Scholars profile
+              ↗
+            </ExtLink>
+          ) : null}
+        </div>
+      ) : null}
+      {reach.recentClip ? (
+        <div className="flex flex-col gap-1 text-[14px]">
+          <div className="font-semibold">Recent press</div>
+          <div>
+            <ExtLink href={reach.recentClip.url}>{reach.recentClip.title}</ExtLink>
+            <span className="text-[var(--evidence-faint)]">
+              {` · ${reach.recentClip.outlet}`}
+              {reach.recentClip.year != null ? ` · ${reach.recentClip.year}` : ""}
+            </span>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** One person on the briefing layout (Donor interest): one printed page each. */
 function BriefingPage({ pi }: { pi: ReportPi }) {
   const titleLine = [pi.title, pi.department].filter(Boolean).join(" · ");
@@ -1268,6 +1358,8 @@ function BriefingPage({ pi }: { pi: ReportPi }) {
           ) : null}
         </div>
       ) : null}
+
+      {f?.reach ? <BriefingReach reach={f.reach} profileUrl={pi.profileUrl} /> : null}
 
       {pi.funding.length > 0 ? <FundingList pi={pi} /> : null}
 

@@ -42,11 +42,14 @@ import {
 import { pubmedUrl } from "@/lib/edit/coi-office-params";
 import type { CoiGroup } from "@/lib/coi-groups";
 import {
+  citedByText,
   citedPapersText,
   honorText,
   onTopicYearText,
   quotedText,
+  type MatchaCitedKind,
   type MatchaCitedPapers,
+  type MatchaLedTrial,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
@@ -110,7 +113,7 @@ function CitedPapers({
   onTopic,
 }: {
   papers: MatchaCitedPapers | undefined;
-  by: "patents" | "trials";
+  by: MatchaCitedKind;
   onTopic: boolean;
 }) {
   const text = citedPapersText(papers, by, onTopic);
@@ -134,6 +137,30 @@ function CitedPapers({
         <p className="mt-2 text-xs">The newest {papers.papers.length} are listed.</p>
       ) : null}
     </details>
+  );
+}
+
+/** Trials the person leads, each linked to ClinicalTrials.gov when registered there. */
+function TrialList({ trials }: { trials: readonly MatchaLedTrial[] }) {
+  return (
+    <ul className="mt-1 flex flex-col gap-0.5">
+      {trials.map((t, i) => (
+        <li key={i}>
+          {t.nctNumber ? (
+            <a
+              href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
+              target="_blank"
+              rel="noreferrer"
+              className={LINK}
+            >
+              {t.title}
+            </a>
+          ) : (
+            t.title
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -252,6 +279,12 @@ function DetailContent({
         (by) => record.onTopic?.[by] != null || record.career?.[by] != null,
       )
     : [];
+  // Donor: how far the work reaches. Each part shows only when the person has it.
+  const reach = donor ? personFacts?.reach : undefined;
+  const hasGuidelines =
+    reach?.onTopic?.guidelines != null || reach?.career?.guidelines != null;
+  const hasReach =
+    reach != null && (reach.openTrials.length > 0 || hasGuidelines || reach.recentClip != null);
   const hasRecord =
     record != null &&
     (citedBlocks.length > 0 ||
@@ -341,6 +374,42 @@ function DetailContent({
         </section>
       ) : null}
 
+      {reach && hasReach ? (
+        <section
+          data-slot="matcha-detail-reach"
+          aria-label="Reach"
+          className="flex flex-col gap-2 text-[13px]"
+        >
+          {reach.openTrials.length > 0 ? (
+            <div>
+              <h3 className={CAP}>Open trials led · {reach.openTrials.length}</h3>
+              <TrialList trials={reach.openTrials} />
+            </div>
+          ) : null}
+          {hasGuidelines ? (
+            <div>
+              <h3 className={CAP}>Papers {citedByText("guidelines")}</h3>
+              <CitedPapers papers={reach.onTopic?.guidelines} by="guidelines" onTopic />
+              <CitedPapers papers={reach.career?.guidelines} by="guidelines" onTopic={false} />
+            </div>
+          ) : null}
+          {reach.recentClip ? (
+            <div>
+              <h3 className={CAP}>Recent press</h3>
+              <p className="mt-1">
+                <a href={reach.recentClip.url} target="_blank" rel="noreferrer" className={LINK}>
+                  {reach.recentClip.title}
+                </a>
+                <span className="text-muted-foreground">
+                  {` · ${reach.recentClip.outlet}`}
+                  {reach.recentClip.year != null ? ` · ${reach.recentClip.year}` : ""}
+                </span>
+              </p>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {disclosures ? (
         <section
           data-slot="matcha-detail-disclosures"
@@ -392,7 +461,7 @@ function DetailContent({
         >
           {citedBlocks.map((by) => (
             <div key={by}>
-              <h3 className={CAP}>Papers cited by {by}</h3>
+              <h3 className={CAP}>Papers {citedByText(by)}</h3>
               <CitedPapers papers={record.onTopic?.[by]} by={by} onTopic />
               <CitedPapers papers={record.career?.[by]} by={by} onTopic={false} />
             </div>
@@ -419,24 +488,7 @@ function DetailContent({
               <h3 className={CAP}>
                 Open industry-sponsored trials led · {record.industryTrials.length}
               </h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {record.industryTrials.map((t, i) => (
-                  <li key={i}>
-                    {t.nctNumber ? (
-                      <a
-                        href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={LINK}
-                      >
-                        {t.title}
-                      </a>
-                    ) : (
-                      t.title
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <TrialList trials={record.industryTrials} />
             </div>
           ) : null}
           {record.industryAgreements.length > 0 ? (

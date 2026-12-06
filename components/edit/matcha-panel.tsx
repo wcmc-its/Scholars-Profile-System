@@ -403,6 +403,8 @@ type SortKey = (typeof SORT_TABS)[number]["key"];
 /** D8 — Detailed (the full evidence card) vs Compact (one scannable row per scholar). */
 type Density = "detailed" | "compact";
 const DENSITY_KEY = "sponsor-match-density";
+/** The last purpose used (`localStorage`). */
+export const PURPOSE_KEY = "matcha-purpose";
 
 /** Grant-path reskin (Matcha Redesign.dc.html) — the artboard's segmented pill: greige track,
  *  white active segment with a shadow. CHROME ONLY: every control keeps its role/aria wiring,
@@ -1167,6 +1169,25 @@ export function MatchaPanel({
     purposes?.opensOn ?? DEFAULT_MATCHA_PURPOSE,
   );
   const purposeCfg = MATCHA_PURPOSES[purpose];
+  // The last purpose used, remembered in this browser (Paul, 12-05): the Development group opens
+  // on Industry, so a gift officer would otherwise land on the wrong tab every visit. Restored
+  // after mount (the idle page is server-rendered with `opensOn`), only to a purpose this sign-in
+  // may use, and not when the page opens straight into a search (`initialDescription`).
+  // ponytail: per browser, not per person; a stored preference if staff use several machines.
+  const purposeRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!purposes || purposes.available.length < 2) return;
+    if (!purposeRestoredRef.current) {
+      purposeRestoredRef.current = true;
+      const saved = window.localStorage.getItem(PURPOSE_KEY);
+      const usable = purposes.available.find((p) => p === saved);
+      if (usable && usable !== purpose && !initialDescription) {
+        setPurpose(usable);
+        return;
+      }
+    }
+    window.localStorage.setItem(PURPOSE_KEY, purpose);
+  }, [purpose, purposes, initialDescription]);
   // Sign-in permissions (the server refuses the same); absent `purposes` is Matcha as it was.
   const canDownload = purposes?.canDownload ?? true;
   const canEmail = purposes?.canEmail ?? true;
@@ -1410,7 +1431,7 @@ export function MatchaPanel({
       ? purposeCfg.personFacts
       : null;
   const factsKey = `${runId}:${factSet}`;
-  // Industry: each person's on-topic descriptors, for the translational record's on-topic
+  // Industry and Donor: each person's on-topic descriptors, for the cited papers' on-topic
   // counts: only the concepts THAT person matched on, never the run's union (MeSH Biomarkers
   // alone carries every CD antigen, which made colitis papers "on topic" for liver fibrosis).
   // None (keyword-only concepts, an older stored run) = unknown.
@@ -1442,7 +1463,7 @@ export function MatchaPanel({
           body: JSON.stringify({
             cwids: candidates.map((c) => c.cwid),
             purpose,
-            ...(factSet === "industry" ? { onTopic: factOnTopic } : {}),
+            ...(factSet === "industry" || factSet === "donor" ? { onTopic: factOnTopic } : {}),
           }),
         });
         if (!r.ok) return;
@@ -3756,13 +3777,14 @@ export function MatchaPanel({
       ? candidates.find((c) => c.cwid === detailCwid)
       : undefined;
   const detailCandidate = detailRow?.c ?? detailHeld;
-  // Industry: the open person's facts again, this time with the papers each cited-papers count
+  // Industry and Donor: the open person's facts again, this time with the papers each cited-papers count
   // counts. The run's facts carry counts and years only (the lists are too large for a whole
   // pool); these replace them in the detail panel once they arrive.
   const [detailFacts, setDetailFacts] = useState<{ key: string; facts: MatchaPersonFacts } | null>(
     null,
   );
-  const detailFactsCwid = factSet === "industry" ? (detailCandidate?.cwid ?? null) : null;
+  const detailFactsCwid =
+    factSet === "industry" || factSet === "donor" ? (detailCandidate?.cwid ?? null) : null;
   const detailFactsKey = `${factsKey}:${detailFactsCwid}`;
   useEffect(() => {
     if (!detailFactsCwid) return;

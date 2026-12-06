@@ -41,7 +41,7 @@ import {
   matchaPurposesFor,
   type MatchaBriefStyle,
 } from "@/lib/edit/matcha-purposes";
-import { honorText, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import { honorText, nameSurname, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import {
   evidenceMatchCount,
@@ -453,9 +453,10 @@ export const DONOR_BRIEF_SYSTEM_PROMPT = [
   "say what a gift, donation or philanthropy could fund, support, build, enable or accelerate, and",
   "never propose a partnership, collaboration, opportunity or next step. A title or honor listed in",
   "LEADERSHIP_AND_HONORS may be stated as a plain fact. No PMIDs, award numbers, dollar amounts or",
-  "source keys. No superlatives. Do not use gendered pronouns; use the surname or 'their'. Never",
-  "mention the facts, records or inputs, or what is missing or absent from them; say only what the",
-  "person does.",
+  "source keys. No superlatives. Do not use gendered pronouns. Name the person exactly as REFER_AS",
+  "gives it (for example 'Dr. Silva', or a full name), the first time and every time after, or say",
+  "'their'. Never use the bare surname. Never mention the facts, records or inputs, or what is",
+  "missing or absent from them; say only what the person does.",
   "",
   "`angle` and `angleRole`: always null.",
   "",
@@ -553,6 +554,33 @@ export function dropGiftSentences(text: string): string {
   return kept.length === sentences.length ? text : kept.join(" ");
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Donor: the person named as `referAs` throughout ("Dr. Silva", or the full name), never by the
+ *  bare surname or a full name the prompt did not ask for. A surname with no letters around it
+ *  is replaced; the text is left alone when `referAs` is unknown. */
+export function nameAsReferAs(text: string, referAs: string | undefined, fullName: string): string {
+  if (!referAs) return text;
+  const surname = referAs.startsWith("Dr. ") ? referAs.slice(4) : nameSurname(referAs);
+  if (!surname) return text;
+  // ponytail: a capitalized word equal to the surname ("Long", "White") at a sentence start would
+  // be renamed too; rare in a 70-word summary. Hyphen-joined words ("Long-term") are left alone.
+  const word = (w: string, title = "") =>
+    new RegExp(`(?<![\\p{L}-])${title}${escapeRe(w)}(?![\\p{L}-])`, "gu");
+  const full = fullName.trim();
+  return text
+    .split(referAs)
+    .map((part) => {
+      const named = full && full !== referAs ? part.replace(word(full), referAs) : part;
+      return named
+        .split(referAs)
+        // "Dr Silva" (no stop) and "Dr. Silva" go too, so the title is never doubled.
+        .map((p) => p.replace(word(surname, "(?:Dr\\.?\\s+)?"), referAs))
+        .join(referAs);
+    })
+    .join(referAs);
+}
+
 /** The person's leadership titles and honors, as the donor style hands them to the model. */
 export function leadershipAndHonors(facts: MatchaPersonFacts | undefined): string[] {
   if (!facts) return [];
@@ -618,6 +646,8 @@ export function buildResearcherBlock(
   records?: Pick<BriefRecords, "methods" | "trialCount">,
   /** Donor style: the person's leadership titles and honors (`leadershipAndHonors`). */
   leadership?: readonly string[],
+  /** Donor style: how the summary names the person (`MatchaPersonFacts.referAs`). */
+  referAs?: string,
 ): string {
   const model = toModelFacts(facts);
   // Keys are assigned BEFORE the sort (they index `buildSourceTable`); the stable sort then puts
@@ -662,6 +692,7 @@ export function buildResearcherBlock(
           JSON.stringify(leadership),
         ]
       : []),
+    ...(referAs ? ["", `REFER_AS: ${referAs}`] : []),
   ].join("\n");
 }
 
@@ -1007,6 +1038,7 @@ export async function generateBrief(
   // A plain style (Donor interest, Press comment) writes no angle, role or pills.
   const plain = input.style === "donor" || input.style === "press" ? input.style : null;
   const leadership = donor ? leadershipAndHonors(input.personFacts) : undefined;
+  const referAs = donor ? input.personFacts?.referAs : undefined;
 
   const { object } = await generateObject({
     model: bedrockClient()(modelId),
@@ -1023,7 +1055,10 @@ export async function generateBrief(
         content: buildAskBlock(input.askTitle, input.concepts),
         providerOptions: BEDROCK_CACHE_POINT,
       },
-      { role: "user", content: buildResearcherBlock(facts, matched, input.records, leadership) },
+      {
+        role: "user",
+        content: buildResearcherBlock(facts, matched, input.records, leadership, referAs),
+      },
     ],
     maxOutputTokens: BRIEF_MAX_TOKENS,
     abortSignal: AbortSignal.timeout(BRIEF_TIMEOUT_MS),
@@ -1100,7 +1135,7 @@ export async function generateBrief(
 
   return {
     generated: {
-      why: donor ? dropGiftSentences(clean.why) : clean.why,
+      why: donor ? nameAsReferAs(dropGiftSentences(clean.why), referAs, facts.name) : clean.why,
       // A revision may reintroduce the restatement the first pass stripped.
       angle: noLabAngle ? NO_LAB_ANGLE : stripRoleRestatement(clean.angle, angleRole),
       ...(angleRole ? { angleRole } : {}),

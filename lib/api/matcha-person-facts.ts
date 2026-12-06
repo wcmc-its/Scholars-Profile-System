@@ -17,7 +17,8 @@
  * each as its paper and verbatim sentence.
  *
  * Industry (`set: "industry"`) adds the same disclosures on file and the translational record
- * (`lib/api/matcha-translational-record.ts`).
+ * (`lib/api/matcha-translational-record.ts`). Donor (`set: "donor"`, only when named) adds the
+ * reach record from the same file: open trials led, papers cited in guidelines, newest clip.
  *
  * Server-only.
  */
@@ -32,7 +33,11 @@ import type {
   MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { formatPublishedName } from "@/lib/postnominal";
-import { loadTranslationalRecords } from "@/lib/api/matcha-translational-record";
+import {
+  loadDonorReach,
+  loadTranslationalRecords,
+} from "@/lib/api/matcha-translational-record";
+import { referAsName } from "@/lib/edit/matcha-person-facts";
 import { LEADERSHIP_ENTITY_TYPE, viceChairTitleLine } from "@/lib/api/unit-leadership-roles";
 import {
   CENTER_ENTITY_TYPE,
@@ -67,9 +72,10 @@ export async function loadMatchaPersonFacts(
   cwids: readonly string[],
   opts: {
     set?: MatchaFactSet | null;
-    /** Industry: each person's own on-topic MeSH descriptor UIs; absent or empty = unknown. */
+    /** Industry and Donor: each person's own on-topic MeSH descriptor UIs; absent or empty =
+     *  unknown. */
     descriptorUisByCwid?: ReadonlyMap<string, readonly string[]>;
-    /** Industry: also list the papers each cited-papers count counts. */
+    /** Industry and Donor: also list the papers each cited-papers count counts. */
     listPapers?: boolean;
   } = {},
 ): Promise<Map<string, MatchaPersonFacts>> {
@@ -79,6 +85,8 @@ export async function loadMatchaPersonFacts(
   const client = db.read;
   const press = opts.set === "press";
   const industry = opts.set === "industry";
+  // Only when asked for by name: the brief route reads the Donor facts without a set.
+  const donor = opts.set === "donor";
   const conflictsOn = press && isCoiOfficeItemLevelEnabled();
 
   const [
@@ -91,6 +99,7 @@ export async function loadMatchaPersonFacts(
     conflicts,
     newsHidden,
     translational,
+    reach,
   ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -169,7 +178,12 @@ export async function loadMatchaPersonFacts(
             select: { entityId: true },
           })
         : Promise.resolve([]),
-      industry ? loadTranslationalRecords(ids, opts.descriptorUisByCwid, opts.listPapers) : Promise.resolve(null),
+      industry
+        ? loadTranslationalRecords(ids, opts.descriptorUisByCwid, opts.listPapers)
+        : Promise.resolve(null),
+      donor
+        ? loadDonorReach(ids, opts.descriptorUisByCwid, opts.listPapers)
+        : Promise.resolve(null),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -283,6 +297,8 @@ export async function loadMatchaPersonFacts(
         .map((h) => ({ name: h.name, organization: h.organization, year: h.year }))
         .sort(byYearDesc),
       seesPatients: s.hasClinicalProfile,
+      referAs: referAsName(s.preferredName, s.postnominal),
+      ...(donor ? { reach: reach?.get(s.cwid) } : {}),
       ...(press
         ? {
             publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),

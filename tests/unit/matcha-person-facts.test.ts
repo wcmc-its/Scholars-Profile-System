@@ -10,9 +10,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, read } = vi.hoisted(() => ({
+const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, read } = vi.hoisted(() => ({
   mockReadEditRequest: vi.fn(),
   mockRecords: vi.fn(),
+  mockReach: vi.fn(),
   mockLogEditDenial: vi.fn(),
   mockIsObserver: vi.fn(),
   read: {
@@ -40,7 +41,10 @@ vi.mock("@/lib/edit/request", async (importOriginal) => ({
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: mockLogEditDenial }));
 vi.mock("@/lib/auth/observer", () => ({ isObserver: mockIsObserver }));
 // The translational record has its own suite (`matcha-translational-record.test.ts`).
-vi.mock("@/lib/api/matcha-translational-record", () => ({ loadTranslationalRecords: mockRecords }));
+vi.mock("@/lib/api/matcha-translational-record", () => ({
+  loadTranslationalRecords: mockRecords,
+  loadDonorReach: mockReach,
+}));
 
 import { POST } from "@/app/api/edit/matcha/facts/route";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
@@ -275,6 +279,7 @@ describe("loadMatchaPersonFacts", () => {
   });
 
   it("reads no Press facts unless asked for the Press set", async () => {
+    mockReach.mockResolvedValue(new Map());
     const facts = await loadMatchaPersonFacts(["aaa1001"], { set: "donor" });
     expect(read.newsMention.groupBy).not.toHaveBeenCalled();
     expect(read.coiActivity.findMany).not.toHaveBeenCalled();
@@ -480,10 +485,24 @@ describe("POST /api/edit/matcha/facts", () => {
       false,
     );
 
-    // Another purpose: accepted, never read.
+    // Donor: the same sets, to the reach record instead.
     mockRecords.mockClear();
+    mockReach.mockResolvedValue(new Map());
     expect((await POST(req(dev, { cwids, purpose: "donor", onTopic }))).status).toBe(200);
     expect(mockRecords).not.toHaveBeenCalled();
+    expect(mockReach).toHaveBeenCalledExactlyOnceWith(
+      cwids,
+      new Map([
+        ["aaa1001", ["D000001", "D000002"]],
+        ["bbb2002", ["D015415", "D000943"]],
+      ]),
+      false,
+    );
+    // Another purpose: accepted, read by neither.
+    mockReach.mockClear();
+    expect((await POST(req(dev, { cwids, purpose: "general", onTopic }))).status).toBe(200);
+    expect(mockRecords).not.toHaveBeenCalled();
+    expect(mockReach).not.toHaveBeenCalled();
   });
 
   it("lists the cited papers for one person only, when asked", async () => {
