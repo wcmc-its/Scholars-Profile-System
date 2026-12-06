@@ -17,7 +17,9 @@
  * Undo is `POST …/undo { items: [{ cwid, dismissed: [orcid] }] }`. The row has
  * its own Undo: the page's toast and Z belong to the To review tab's state.
  * A row ruled out here is shown from local state, not re-read: the read
- * replica may not have the write yet.
+ * replica may not have the write yet. For the same reason Undo puts back the
+ * row as it was before, over any read made while it was ruled out, and a read
+ * that still says ruled out just after an Undo is not kept.
  * Imports only the pure `@/lib/edit/orcid-lookup` and `orcid-queue`.
  */
 import Link from "next/link";
@@ -80,6 +82,8 @@ const api = (cwid: string, orcid?: string) =>
     orcid ? `&orcid=${encodeURIComponent(orcid)}` : ""
   }`;
 
+/** How long after an Undo a read saying "ruled out" is taken for replica lag. */
+const UNDO_LAG_MS = 60_000;
 const without = <T,>(m: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(m).filter(([k]) => k !== key));
 
@@ -502,10 +506,13 @@ export function OrcidLookupPersonCard({
   const [checkError, setCheckError] = useState<string | null>(null);
   /** `canDecide` from a check, for a card whose own load failed. */
   const [checkMay, setCheckMay] = useState(false);
-  /** iDs marked Not this person here; `at` ties each to its Undo timer. */
+  /** iDs marked Not this person here; `at` ties each to its Undo timer, and
+   *  `before` is the row's later read, if any, as it was when it was marked. */
   const [ruled, setRuled] = useState<
-    Record<string, { undo: boolean; offFile: boolean; at: number }>
+    Record<string, { undo: boolean; offFile: boolean; at: number; before?: OrcidSearchRow }>
   >({});
+  /** When each iD's rule-out was undone here: the replica may lag behind it. */
+  const undone = useRef<Record<string, number>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [writing, setWriting] = useState(false);
   /** Set before the first await, so a second click in the same tick is dropped. */
@@ -541,6 +548,9 @@ export function OrcidLookupPersonCard({
         if (!res.ok) return false;
         const { row, canDecide } = (await res.json()) as OrcidPersonCheck;
         setCheckMay(canDecide);
+        // Just undone here and still read as ruled out: the replica is behind.
+        const lag = Date.now() - (undone.current[row.orcid] ?? 0) < UNDO_LAG_MS;
+        if (lag && row.here === "ruled_out") return false;
         setRead((m) => ({ ...m, [row.orcid]: row }));
         setOpen(row.orcid, row.status === "read");
         return true;
@@ -583,7 +593,7 @@ export function OrcidLookupPersonCard({
         // the undo route does not put it back, so Undo is not offered.
         const offFile = data?.undid === true;
         const at = Date.now();
-        setRuled((m) => ({ ...m, [orcid]: { undo: !offFile, offFile, at } }));
+        setRuled((m) => ({ ...m, [orcid]: { undo: !offFile, offFile, at, before: read[orcid] } }));
         if (!offFile) timers.current.push(setTimeout(() => endUndo(orcid, at), ORCID_UNDO_WINDOW_MS));
         return null;
       } catch {
@@ -599,10 +609,19 @@ export function OrcidLookupPersonCard({
       if (!r.ok) return r.message;
       const [item] = r.results;
       if (!item?.ok) {
-        // Refused for good (too old, or changed since): stop offering it.
-        setRuled((m) => (m[orcid] ? { ...m, [orcid]: { ...m[orcid]!, undo: false } } : m));
+        // Refused for good (too old, or changed since): stop offering it. Any
+        // other refusal (a failed write) can be tried again.
+        if (item?.code === "undo_expired" || item?.code === "state_changed")
+          setRuled((m) => (m[orcid] ? { ...m, [orcid]: { ...m[orcid]!, undo: false } } : m));
         return errorMessage(409, item?.code);
       }
+      // A read made while it was ruled out says ruled out and has no rating:
+      // the row goes back to what it was before.
+      const before = ruled[orcid]?.before;
+      setRead((m) =>
+        m[orcid]?.here !== "ruled_out" ? m : before ? { ...m, [orcid]: before } : without(m, orcid),
+      );
+      undone.current[orcid] = Date.now();
       setRuled((m) => without(m, orcid));
       return null;
     });

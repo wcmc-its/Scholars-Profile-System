@@ -1483,6 +1483,72 @@ describe("the page", () => {
     expect(within(tableRow(ID_THIN)).queryByTestId("orcid-person-undo")).toBeNull();
   });
 
+  it("an Undo that failed to write keeps the offer, and the next try goes through", async () => {
+    undoAnswer = (body) =>
+      Response.json({
+        ok: true,
+        results: [{ cwid: (body.items as Row[])[0]!.cwid, ok: false, code: "write_failed" }],
+      });
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(reject(ID_THIN)!);
+    fireEvent.click(await within(tableRow(ID_THIN)).findByTestId("orcid-person-undo"));
+    expect((await within(tableRow(ID_THIN)).findByTestId("orcid-person-row-error")).textContent).toBe(
+      "We couldn't record that. Please try again.",
+    );
+    expect(tableRow(ID_THIN).textContent).toContain("Ruled out for this person");
+
+    undoAnswer = UNDO_OK;
+    fireEvent.click(within(tableRow(ID_THIN)).getByTestId("orcid-person-undo"));
+    await waitFor(() =>
+      expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-tier").textContent).toBe("Conflicting"),
+    );
+    expect(within(tableRow(ID_THIN)).queryByTestId("orcid-person-row-error")).toBeNull();
+    expect(reject(ID_THIN)).toBeTruthy();
+  });
+
+  it("Undo puts the row back as it was, over a read made while it was ruled out or just after", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    await checkId(el, ID_TWIN);
+    const tier = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-tier")?.textContent;
+    await waitFor(() => expect(tier(ID_TWIN)).toBe("Moderate"));
+    const reads = () =>
+      vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes(`&orcid=${ID_TWIN}`)).length;
+
+    fireEvent.click(reject(ID_TWIN)!);
+    await waitFor(() => expect(tier(ID_TWIN)).toBeUndefined());
+    // Read again while ruled out: the route answers ruled out, unrated.
+    const before = reads();
+    await checkId(el, ID_TWIN);
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await waitFor(() =>
+      expect(
+        (within(el).getByTestId("orcid-person-check") as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+
+    fireEvent.click(within(tableRow(ID_TWIN)).getByTestId("orcid-person-undo"));
+    await waitFor(() => expect(tier(ID_TWIN)).toBe("Moderate"));
+    expect(tableRow(ID_TWIN).textContent).not.toContain("Ruled out for this person");
+    expect(tier(ID_STRONG)).toBe("Moderate");
+    expect(reject(ID_TWIN)).toBeTruthy();
+
+    // The replica still has the dismissal: a read right after Undo is not kept.
+    dismissals.push(dismissal("ano4012", ID_TWIN));
+    await checkId(el, ID_TWIN);
+    await waitFor(() => expect(reads()).toBe(before + 2));
+    await waitFor(() =>
+      expect(
+        (within(el).getByTestId("orcid-person-check") as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+    expect(tier(ID_TWIN)).toBe("Moderate");
+    expect(tableRow(ID_TWIN).textContent).not.toContain("Ruled out for this person");
+  });
+
   it("the Undo offer ends with the undo window; the row stays ruled out", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mount();
