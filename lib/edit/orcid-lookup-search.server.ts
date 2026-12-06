@@ -16,10 +16,15 @@
  * scholar's degrees and outside appointments, and shared works by PMID and DOI
  * (each marked ReCiter-accepted or not, from `publication_author`). The band is
  * `bandOf` with the history term on and no byline papers, as the weekly run
- * has it in both environments. NOT checked: ReCiter Identity institutions, the
- * iD on bylines, the same-surname competitor comparison (`competitor` is
- * always false here), and DOI-to-PMID resolution (no call to NCBI). A record
- * already ruled out for the scholar is not rated.
+ * has it in both environments. Of the three competitor rules only the second
+ * is applied, and only among the records rated in one response: another record
+ * sharing three or more of the scholar's papers (`firstLookRivals`; the card
+ * applies it again when a record is read later). NOT checked: ReCiter Identity
+ * institutions, the iD on bylines, scholars with the same surname, other
+ * scholars the iD is a candidate for, title matches, and DOI-to-PMID
+ * resolution (no call to NCBI). A record already ruled out for the scholar is
+ * not rated, nor is one whose name shares nothing with theirs (`nameDisagrees`,
+ * unless the pair is stored): the weekly run gives that one no row.
  *
  * SCOPE. The scholar must be in the queue's population and inside the viewer's
  * scope, else null (the route answers as for an unknown CWID). Who else an iD
@@ -38,6 +43,7 @@ import {
   bandOf,
   instMatchFacts,
   nameAgrees,
+  nameDisagrees,
   recordFacts,
   recordFamilyName,
   surnameRule,
@@ -56,6 +62,7 @@ import {
 } from "@/etl/orcid-registry/pure";
 
 import {
+  firstLookRivals,
   ORCID_SEARCH_LIST_CAP,
   ORCID_SEARCH_READ_CAP,
   type OrcidFirstLookOther,
@@ -133,18 +140,20 @@ export function nameSearchQueries(s: Pick<Named, "fullName" | "preferredName">):
   ];
 }
 
-/** The name search, from the cache or from ORCID. null: every query failed. */
-async function searchFor(s: Named): Promise<Search | null> {
+/** The name search, from the cache or from ORCID. null: every query failed.
+ *  "no_name": no name form can be searched, so ORCID is not asked. */
+async function searchFor(s: Named): Promise<Search | "no_name" | null> {
   const kept = searchCache.get(s.cwid);
   if (kept) return kept;
   const queries = nameSearchQueries(s);
+  if (queries.length === 0) return "no_name";
   const answers = await Promise.allSettled(
     queries.map((x) => searchOrcid(x.q, ORCID_SEARCH_LIST_CAP)),
   );
   const ok = answers.flatMap((a, i) =>
     a.status === "fulfilled" ? [{ ...a.value, affiliated: queries[i]!.affiliated }] : [],
   );
-  if (queries.length > 0 && ok.length === 0) return null;
+  if (ok.length === 0) return null;
   const byId = new Map<string, Hit & { agrees: boolean; at: number }>();
   for (const a of ok) {
     for (const r of a.results) {
@@ -357,15 +366,18 @@ function rowOf(
   const givenAgrees = givenNamesAgree(f.names, me);
   const agrees = givenAgrees && rule !== null;
   const shared = [...sharedPapers(f.workIds, ctx.works)].sort((a, b) => Number(b) - Number(a));
-  const band = bandOf({
-    emailVerified: email !== null,
-    instMatch: inst.pairs.length > 0 || inst.email !== null,
-    historyMatch: history.length > 0,
-    shared: shared.length,
-    // Not checked in a first look: no same-surname comparison.
-    competitor: false,
-    nameAgrees: agrees,
-  });
+  const band = (competitor: boolean) =>
+    bandOf({
+      emailVerified: email !== null,
+      instMatch: inst.pairs.length > 0 || inst.email !== null,
+      historyMatch: history.length > 0,
+      shared: shared.length,
+      competitor,
+      nameAgrees: agrees,
+    });
+  // A coauthor's iD: the weekly run gives it no row, so it is not rated here.
+  // A stored pair (on file, or an open candidate) is rated, as it is there.
+  const differs = stored.here === null && nameDisagrees(f, me);
   return {
     ...base,
     status: "read",
@@ -373,7 +385,11 @@ function rowOf(
     institutions: [
       ...new Set(f.orgs.filter((o) => o.name?.trim()).map((o) => `${o.name!.trim()}${span(o)}`)),
     ].slice(0, INSTITUTIONS_SHOWN),
-    look: stored.here === "ruled_out" ? null : { band, nameAgrees: agrees, shared: shared.length },
+    look:
+      stored.here === "ruled_out" || differs
+        ? null
+        : { band: band(false), contested: band(true), nameAgrees: agrees, shared: shared.length },
+    ...(differs ? { nameDiffers: true as const } : {}),
     facts: {
       names: {
         credit: f.credit ?? null,
@@ -436,8 +452,12 @@ async function withPaperDetail(client: Client, rows: OrcidSearchRow[]): Promise<
 
 /** Strongest first among the rated; the rest keep the search's order after them. */
 const BAND_ORDER = ["email_verified", "strong", "shared_only", "moderate", "weak"];
-const rank = (r: OrcidSearchRow) =>
-  r.look ? BAND_ORDER.indexOf(r.look.band) : r.status === "unread" ? BAND_ORDER.length + 1 : BAND_ORDER.length;
+const rank = (r: OrcidSearchRow, rivals: Set<string>) =>
+  r.look
+    ? BAND_ORDER.indexOf(rivals.has(r.orcid) ? r.look.contested : r.look.band)
+    : r.status === "unread"
+      ? BAND_ORDER.length + 1
+      : BAND_ORDER.length;
 
 /** The person card: the name search and a first look at the best records.
  *  null: no such scholar in the queue's population, or outside `scope`. */
@@ -451,6 +471,7 @@ export async function loadOrcidPersonCard(
   const card = { cwid: me.cwid, title: me.primaryTitle, slug: me.slug || null };
   const search = await searchFor(me);
   if (!search) return { ...card, search: { state: "failed" } };
+  if (search === "no_name") return { ...card, search: { state: "no_name" } };
   const ids = search.hits.map((h) => h.orcid);
   const [ctx, stored, outcomes] = await Promise.all([
     contextFor(client, cwid),
@@ -458,6 +479,7 @@ export async function loadOrcidPersonCard(
     Promise.all(ids.slice(0, ORCID_SEARCH_READ_CAP).map(recordFor)),
   ]);
   const rows = search.hits.map((hit, i) => rowOf(me, ctx, hit, outcomes[i] ?? null, stored.get(hit.orcid)!));
+  const rivals = firstLookRivals(rows);
   return {
     ...card,
     search: {
@@ -466,7 +488,7 @@ export async function loadOrcidPersonCard(
       incomplete: search.incomplete,
       rows: (await withPaperDetail(client, rows))
         .map((r, i) => ({ r, i }))
-        .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
+        .sort((a, b) => rank(a.r, rivals) - rank(b.r, rivals) || a.i - b.i)
         .map((x) => x.r),
     },
   };

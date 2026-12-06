@@ -115,7 +115,11 @@ export const ORCID_SEARCH_READ_CAP = 10;
 
 /** What a first look leaves out, in the card's words. */
 export const ORCID_FIRST_LOOK_NOT_CHECKED =
-  "A first look does not check ReCiter Identity institutions, the iD on paper bylines, other scholars with the same surname, or PubMed for works ORCID lists by DOI only. The weekly run does.";
+  "A first look does not check ReCiter Identity institutions, the iD on paper bylines, other scholars with the same surname or with this iD among their candidates, records listed here but not read, or works matched only by title, by PubMed or in ReCiter's own data. The weekly run does.";
+
+/** Shared papers that make one record a rival of the person's other records
+ *  (the weekly run's `MIN_SHARED`, competitor rule 2). */
+export const ORCID_FIRST_LOOK_RIVAL_SHARED = 3;
 
 /** Another scholar the iD is stored for. Only people the viewer may see. */
 export type OrcidFirstLookOther = {
@@ -170,8 +174,21 @@ export type OrcidSearchRow = {
   here: "on_file" | "candidate" | "ruled_out" | null;
   /** Stored for other scholars the viewer may see. */
   others: OrcidFirstLookOther[];
-  /** The first-look rating; null when not read, or ruled out for this scholar. */
-  look: { band: OrcidQueueBand; nameAgrees: boolean; shared: number } | null;
+  /**
+   * The first-look rating; null when not read, ruled out for this scholar, or
+   * `nameDiffers`. `band` is the rating with no rival record; `contested` the
+   * rating when another record of the same person competes (`firstLookRivals`).
+   */
+  look: {
+    band: OrcidQueueBand;
+    contested: OrcidQueueBand;
+    nameAgrees: boolean;
+    shared: number;
+  } | null;
+  /** Read and not rated: the name on ORCID shares neither a full given name nor
+   *  the surname with the scholar, and nothing is stored for the pair. The
+   *  weekly run gives such a record no row (a coauthor's iD). */
+  nameDiffers?: true;
   facts: OrcidFirstLookFacts | null;
 };
 
@@ -180,15 +197,37 @@ export type OrcidPersonCard = {
   title: string | null;
   slug: string | null;
   /**
-   * `failed`: ORCID did not answer the name search. Otherwise `total` is how
+   * `failed`: ORCID did not answer the name search. `no_name`: the names held
+   * have no full given name with a family name, so ORCID was not asked.
+   * Otherwise `total` is how
    * many records ORCID returned (the largest count over the searches sent) and
    * `rows` the ones listed, at most `ORCID_SEARCH_LIST_CAP`. `incomplete`: one
    * of the searches failed, so the list may be short.
    */
   search:
     | { state: "failed" }
+    | { state: "no_name" }
     | { state: "ok"; total: number; incomplete: boolean; rows: OrcidSearchRow[] };
 };
 
 /** `GET …/lookup/person?cwid=&orcid=`: one iD checked against the scholar. */
 export type OrcidPersonCheck = { cwid: string; row: OrcidSearchRow };
+
+/**
+ * The iDs, among the records rated for ONE person, that have a rival: another
+ * rated record that shares `ORCID_FIRST_LOOK_RIVAL_SHARED` or more of the
+ * person's papers. Two iDs for one person compete, and the weekly run rates
+ * neither above Moderate; such a row shows `look.contested`. Pure.
+ */
+export function firstLookRivals(rows: readonly OrcidSearchRow[]): Set<string> {
+  const heavy = new Set(
+    rows
+      .filter((r) => r.look && r.look.shared >= ORCID_FIRST_LOOK_RIVAL_SHARED)
+      .map((r) => r.orcid),
+  );
+  return new Set(
+    rows
+      .filter((r) => r.look && [...heavy].some((o) => o !== r.orcid))
+      .map((r) => r.orcid),
+  );
+}

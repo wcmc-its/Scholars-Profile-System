@@ -626,8 +626,8 @@ Part 2 of the look-up, first step: a person card beside the look-up's list, with
 - **Header**: the department, the resolved name, the title, the CWID in monospace, "View profile", the row's status line, and the row's "Open in …" action when it has one.
 - **"ORCID records that could be them · N"**: N is the number of rows in the table under it. Under the heading: "Searched ORCID just now by name, with and without a Cornell affiliation.", then one line naming what a first look does not check.
 - **Table**: ORCID iD (monospace, with a link to orcid.org labelled "Open ORCID record <iD> in a new tab"), Evidence, Name on ORCID (with "Agrees", "Surname differs" or "Given name differs, or is an initial only"), Institution (the first three organizations on the record with their years, or "None public"), Shared works ("n of m": the person's papers among the record's publications; the count opens the row). "Open" shows the facts behind the row: what is stored in Scholars about the iD, the names, the email and institution matches, and the shared works with their titles and whether ReCiter accepted each.
-- **Evidence** is Strong, Moderate, Thin or Conflicting (the four-label scale, `tierLabel`), always with the words "First look" beside it, and the reason where the scale has one ("verified email"; "shared papers, no institution"). A record already ruled out for the person reads "Ruled out for this person" and is not rated. The iD on file for the person and their open candidates are marked as such and still rated.
-- **"Not listed? Check a specific iD against them"**: a bare iD or an orcid.org link. The record is read and shown as the same row, opened, in a second table under the box. An iD already in the list opens there. A deprecated iD reads "Deprecated iD · ORCID merged it into <iD>"; an iD with no public record says so. Neither is rated.
+- **Evidence** is Strong, Moderate, Thin or Conflicting (the four-label scale, `tierLabel`), always with the words "First look" beside it, and the reason where the scale has one ("verified email"; "shared papers, no institution"). A record already ruled out for the person reads "Ruled out for this person" and is not rated. A record whose name shares neither a full given name nor the surname with the person reads "Not rated: the name differs" and is not rated either, whatever else agrees: the weekly run gives a coauthor's iD no row (`nameDisagrees`), so a first look must not rate it Moderate on a WCM affiliation alone. A pair that is stored (on file, or an open candidate) is rated even so, as the weekly run keeps it. Two records that compete (below) each say "Another record here shares 3 or more of this person's papers: the two compete." The iD on file for the person and their open candidates are marked as such and still rated.
+- **"Not listed? Check a specific iD against them"**: a bare iD or an orcid.org link. The record is read and shown as the same row, opened, in a second table under the box. An iD already in the list opens there. A checked record and the listed ones are compared with each other, so checking a second account of the person lowers both. A deprecated iD reads "Deprecated iD · ORCID merged it into <iD>"; an iD with no public record says so. Neither is rated.
 - No Confirm, Not this person, Send to the queue, shortcut key or download.
 
 ### Searching ORCID
@@ -648,13 +648,14 @@ Computed per request with the weekly run's own functions:
 - **History**: an organization on the record that matches one of the person's degrees (`education`) or outside appointments (`profile_appointment`, category EXTERNAL), by `historyMatches`.
 - **Shared works**: the person's `publication_author` papers whose PMID or DOI is on the record, a paper with both counted once (`sharedPapers`), after the non-publication filter. Each is marked accepted by ReCiter or not from `publication_author.is_confirmed`.
 - **Stored data**: whether the iD is on file for, an open candidate for, or ruled out for this person or anyone else. "Open" is the queue's own rule (`loadQueueState`).
+- **Two records of one person** (competitor rule 2 of `findCompetitors`): among the records rated on one card, listed or checked, a record competes when another one shares 3 or more of the person's papers (`firstLookRivals`, `MIN_SHARED`). The route sends each rating twice, alone (`look.band`) and contested (`look.contested`, `bandOf` with `competitor` true), and the card shows the contested one, so neither of two such records is above Moderate and a verified email does not lift a contested record. A name-agreeing record with nothing else, beside a record with 3 shared papers, reads Conflicting, as it does in the queue. Records not read (past the first 10, or failed) are not compared; the weekly run counts an unreadable candidate as a competitor, a first look does not.
 - **The band** is `bandOf` with the institution term as `instMatch OR historyMatch`, which is how the weekly run scores in both environments today (`ORCID_HISTORY_BAND` on). The app does not read the ETL's six scoring flags. `ORCID_NAME_ONLY_CAP`, `ORCID_RPM_REJECTED_CONTESTS` and `ORCID_TITLE_SIGNAL` are off in both environments, so their rules are not applied; the two byline flags are on there but need the byline data, which a request cannot reach.
 
 ### What a first look does not check
 
 - ReCiter Identity institutions (the app has no grant on that table).
 - The iD on paper bylines, so no rating is ever Strong by byline alone.
-- The competitor rules: no comparison with other scholars of the same surname, with the person's other candidate iDs, or with other people the iD is a candidate for. `competitor` is always false, so a first look is never Conflicting for that reason; only a name that differs makes it so.
+- Competitor rules 1 and 3: no comparison with other scholars of the same surname, or with other people the iD is on file or a candidate for. Rule 2 is applied only among the records rated on the card: the person's stored candidates that the search did not list, and records not read, are not compared.
 - PMIDs for works ORCID lists by DOI only, title matches, and ReCiter assertions from reciterdb (no call to NCBI or reciterdb).
 - What is stored for someone else does not change the rating. It is shown in the row's facts. This is deliberate: a rating that moved for a person outside a unit administrator's units would reveal them.
 
@@ -670,7 +671,7 @@ The weekly run's rating replaces the first look for any pair that reaches the qu
 
 - **The name search fails** (timeout, 5xx, any error on every query): the card says "ORCID did not answer just now, so the search by name could not run. You can still check a specific iD below.", with "Search again". The check box stays usable, the list on the left and the rest of the page are untouched, and the route still answers 200.
 - **One of the searches fails**: the card lists what the others found and says "ORCID did not answer every search, so this list may be short." That result is not cached.
-- **A record fails**: its row reads "Could not read this record just now", keeps the name from the search result, and has "Try again". The other rows are unaffected.
+- **A record fails**: its row reads "Could not read this record just now", keeps the name and institutions from the search result (also when "Open to check" or "Try again" fails, or answers deprecated or not found), and has "Try again". A checked iD that is not in the list and could not be read shows no name, and claims nothing about one. The other rows are unaffected.
 - **A check fails**: "We couldn't check that iD just now. Try again." under the box.
 
 ### Mockup elements left out
@@ -686,7 +687,7 @@ The weekly run's rating replaces the first look for any pair that reaches the qu
 
 ### Limits
 
-- A person whose names hold no full given name (initials only) is not searched; the card lists nothing and the check box is the way in.
+- A person whose names hold no full given name with a family name (initials only, or one word) is not searched: the route answers `search.state: "no_name"` without calling ORCID, and the card says "ORCID was not searched by name: the names we hold for this person have no full given name with a family name. You can still check a specific iD below." in place of the count and the "Searched ORCID just now" line. The check box is the way in.
 - A common name returns more than 25 records and the right one may not be among them. The check box is the way in.
 - An affiliated hit is listed before a better-agreeing unaffiliated one, by design.
 - Anonymous calls share ORCID's public rate pool. A card costs at most 4 searches and 10 record reads, in two parallel rounds, so up to about 16 seconds when ORCID is slow.

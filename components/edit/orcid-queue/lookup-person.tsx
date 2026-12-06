@@ -18,7 +18,9 @@ import { Fragment, useCallback, useEffect, useId, useState } from "react";
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO, tierTone } from "@/components/edit/orcid-queue/shared";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
+  firstLookRivals,
   ORCID_FIRST_LOOK_NOT_CHECKED,
+  ORCID_FIRST_LOOK_RIVAL_SHARED,
   ORCID_LOOKUP_MAX,
   parseLookupQuery,
   type OrcidLookupPerson,
@@ -76,7 +78,7 @@ function nameLine(r: OrcidSearchRow): string | null {
   return "Given name differs, or is an initial only";
 }
 
-function Evidence({ r }: { r: OrcidSearchRow }) {
+function Evidence({ r, rival }: { r: OrcidSearchRow; rival: boolean }) {
   if (r.status === "failed")
     return <span className="text-destructive">Could not read this record just now</span>;
   if (r.status === "deprecated")
@@ -97,13 +99,24 @@ function Evidence({ r }: { r: OrcidSearchRow }) {
   if (r.status === "not_found") return <span>No public record under this iD</span>;
   if (r.status === "unread") return <span className="text-muted-foreground">Not read yet</span>;
   if (!r.look)
-    return (
+    return r.nameDiffers ? (
+      <span data-testid="orcid-person-unrated">
+        Not rated: the name differs
+        <span className="text-muted-foreground block text-[12.5px]">
+          Neither a given name nor the surname agrees, so the weekly run would not list this record.
+        </span>
+      </span>
+    ) : (
       <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border")}>
         {HERE_LABEL.ruled_out}
       </span>
     );
-  const c = { band: r.look.band, competitor: false, nameAgrees: r.look.nameAgrees };
-  const why = ORCID_EVIDENCE_REASON[r.look.band];
+  const c = {
+    band: rival ? r.look.contested : r.look.band,
+    competitor: rival,
+    nameAgrees: r.look.nameAgrees,
+  };
+  const why = ORCID_EVIDENCE_REASON[c.band];
   return (
     <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
       <span className={cn(CHIP, "border", tierTone(c))} data-testid="orcid-person-tier">
@@ -111,6 +124,12 @@ function Evidence({ r }: { r: OrcidSearchRow }) {
       </span>
       <span className="text-muted-foreground text-[12px]">First look</span>
       {why ? <span className="text-muted-foreground block w-full text-[12px]">{why}</span> : null}
+      {rival ? (
+        <span className="text-muted-foreground block w-full text-[12px]" data-testid="orcid-person-rival">
+          Another record here shares {ORCID_FIRST_LOOK_RIVAL_SHARED} or more of this person&rsquo;s
+          papers: the two compete.
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -238,6 +257,7 @@ function Facts({ r }: { r: OrcidSearchRow }) {
 /** The records table. `onRead`: read one record ("Open to check", "Try again"). */
 function Records({
   rows,
+  rivals,
   label,
   open,
   setOpen,
@@ -245,6 +265,8 @@ function Records({
   reading,
 }: {
   rows: OrcidSearchRow[];
+  /** iDs with a rival record for the same person (`firstLookRivals`). */
+  rivals: Set<string>;
   label: string;
   open: Record<string, boolean>;
   setOpen: (orcid: string, v: boolean) => void;
@@ -299,10 +321,13 @@ function Records({
                     ) : null}
                   </td>
                   <td className={td}>
-                    <Evidence r={r} />
+                    <Evidence r={r} rival={rivals.has(r.orcid)} />
                   </td>
                   <td className={td}>
-                    {r.name ?? <span className="text-muted-foreground">No public name</span>}
+                    {r.name ??
+                      (r.status === "read" || r.status === "unread" ? (
+                        <span className="text-muted-foreground">No public name</span>
+                      ) : null)}
                     {line && r.name ? (
                       <span className="text-muted-foreground block text-[12px]">{line}</span>
                     ) : null}
@@ -436,12 +461,19 @@ export function OrcidLookupPersonCard({
   );
 
   const listed = card && card !== "error" && card.search.state === "ok" ? card.search : null;
-  // A row read later keeps how the search found it.
-  const rows = (listed?.rows ?? []).map((r) =>
-    read[r.orcid] ? { ...read[r.orcid]!, affiliated: r.affiliated } : r,
-  );
+  // A row read later keeps how the search found it, and, when ORCID did not
+  // hand the record over, the name and institutions the search gave.
+  const rows = (listed?.rows ?? []).map((r) => {
+    const now = read[r.orcid];
+    if (!now) return r;
+    return now.status === "read"
+      ? { ...now, affiliated: r.affiliated }
+      : { ...now, affiliated: r.affiliated, name: r.name, institutions: r.institutions };
+  });
   const inList = new Set(rows.map((r) => r.orcid));
   const checkedRows = checked.filter((o) => !inList.has(o) && read[o]).map((o) => read[o]!);
+  // Two records of one person compete, wherever on the card each is shown.
+  const rivals = firstLookRivals([...rows, ...checkedRows]);
 
   const check = async () => {
     const parsed = parseLookupQuery(text);
@@ -464,7 +496,9 @@ export function OrcidLookupPersonCard({
         ? ""
         : card.search.state === "failed"
           ? "ORCID did not answer."
-          : `${fmt(rows.length)} ORCID ${rows.length === 1 ? "record" : "records"} listed for ${who}`;
+          : card.search.state === "no_name"
+            ? "ORCID was not searched: no full name is on file."
+            : `${fmt(rows.length)} ORCID ${rows.length === 1 ? "record" : "records"} listed for ${who}`;
 
   return (
     <section
@@ -534,6 +568,11 @@ export function OrcidLookupPersonCard({
             Search again
           </button>
         </div>
+      ) : card.search.state === "no_name" ? (
+        <p className="m-0 px-5 py-4 text-[14px]" data-testid="orcid-person-no-name">
+          ORCID was not searched by name: the names we hold for this person have no full given name
+          with a family name. You can still check a specific iD below.
+        </p>
       ) : (
         <>
           <div className="px-5 pt-4 pb-2">
@@ -565,6 +604,7 @@ export function OrcidLookupPersonCard({
           ) : (
             <Records
               rows={rows}
+              rivals={rivals}
               label="ORCID records that could be this person"
               open={open}
               setOpen={setOpen}
@@ -614,6 +654,7 @@ export function OrcidLookupPersonCard({
           <div className="mt-3" data-testid="orcid-person-checked">
             <Records
               rows={checkedRows}
+              rivals={rivals}
               label="iDs checked against this person"
               open={open}
               setOpen={setOpen}

@@ -29,6 +29,8 @@ const ID_FAIL = "0000-0000-0000-0629";
 const ID_DEP = "0000-0000-0000-0744";
 const ID_PRIMARY = "0000-0000-0000-0868";
 const ID_GONE = "0000-0000-0000-0990";
+const ID_TWIN = "0000-0000-0000-1038";
+const ID_COAUTHOR = "0000-0000-0000-1114";
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -61,7 +63,14 @@ import { NextRequest } from "next/server";
 import { GET as personRoute } from "@/app/api/edit/orcid-queue/lookup/person/route";
 import { GET as lookupRoute } from "@/app/api/edit/orcid-queue/lookup/route";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
-import type { OrcidPersonCard, OrcidPersonCheck, OrcidSearchRow } from "@/lib/edit/orcid-lookup";
+import { MIN_SHARED } from "@/etl/orcid-evidence/pure";
+import {
+  firstLookRivals,
+  ORCID_FIRST_LOOK_RIVAL_SHARED,
+  type OrcidPersonCard,
+  type OrcidPersonCheck,
+  type OrcidSearchRow,
+} from "@/lib/edit/orcid-lookup";
 import {
   clearOrcidSearchCaches,
   nameSearchQueries,
@@ -139,6 +148,8 @@ function fakeClient() {
       // Nothing stored at all.
       scholar("nok3006", "Nneka Okafor", "Surgery"),
       scholar("lha0001", "Lena K. Hartmann", "Library"),
+      // Held under initials only: no name form can be searched.
+      scholar("tbe5005", "T. Bello", "Surgery"),
     ]),
     orcidCandidateEvidence: table([
       {
@@ -282,6 +293,28 @@ const RECORDS: Record<string, ReturnType<typeof record>> = {
     emails: [{ email: "ANO4012@med.cornell.edu", verified: true }],
   }),
   [ID_OUT]: record({ given: "Adaeze", family: "Okafor" }),
+  // A second account of hers: WCM, and three of her papers.
+  [ID_TWIN]: record({
+    given: "Adaeze",
+    family: "Okafor",
+    employments: [{ name: "Weill Cornell Medicine", start: "2023" }],
+    works: [
+      work("pmid", "31000001", "A study of sample 1"),
+      work("pmid", "31000002", "A study of sample 2"),
+      work("pmid", "31000003", "A study of sample 3"),
+    ],
+  }),
+  // A WCM coauthor: three of her papers, and a name that shares nothing with hers.
+  [ID_COAUTHOR]: record({
+    given: "Bolanle",
+    family: "Adeyemi",
+    employments: [{ name: "Weill Cornell Medicine", start: "2019" }],
+    works: [
+      work("pmid", "31000001", "A study of sample 1"),
+      work("pmid", "31000002", "A study of sample 2"),
+      work("pmid", "31000003", "A study of sample 3"),
+    ],
+  }),
 };
 
 type Hit = {
@@ -558,7 +591,7 @@ describe("first look", () => {
       status: "read",
       name: "Adaeze Okafor",
       here: null,
-      look: { band: "strong", nameAgrees: true, shared: 3 },
+      look: { band: "strong", contested: "moderate", nameAgrees: true, shared: 3 },
     });
     expect(r.institutions).toEqual(["Weill Cornell Medicine, 2022–", "University of Ibadan, 2009–"]);
     expect(r.facts).toMatchObject({
@@ -588,13 +621,14 @@ describe("first look", () => {
 
   it("Thin: the name agrees and nothing else does", async () => {
     const r = row(await card("ano4012"), ID_THIN);
-    expect(r.look).toEqual({ band: "weak", nameAgrees: true, shared: 0 });
+    expect(r.look).toEqual({ band: "weak", contested: "weak", nameAgrees: true, shared: 0 });
     expect(r.facts).toMatchObject({ institutions: [], shared: [], worksTotal: 0 });
   });
 
   it("a differing given name is weak with the name not agreeing (Conflicting)", async () => {
     const r = row(await card("ano4012"), ID_DIFF);
-    expect(r.look).toEqual({ band: "weak", nameAgrees: false, shared: 0 });
+    expect(r.look).toEqual({ band: "weak", contested: "weak", nameAgrees: false, shared: 0 });
+    expect(r.nameDiffers).toBeUndefined();
     expect(r.facts!.names).toMatchObject({ givenAgrees: false, surnameRule: "same" });
   });
 
@@ -603,6 +637,51 @@ describe("first look", () => {
     expect(r).toMatchObject({ status: "read", here: "ruled_out", look: null });
     // The facts are still there to read.
     expect(r.facts!.names.givenAgrees).toBe(true);
+  });
+
+  it("a name that shares neither a given name nor the surname is not rated, whatever else agrees", async () => {
+    // WCM and three shared papers: a coauthor. The weekly run gives the pair no row.
+    const r = await check("ano4012", ID_COAUTHOR);
+    expect(r).toMatchObject({ status: "read", name: "Bolanle Adeyemi", look: null, nameDiffers: true });
+    expect(r.facts).toMatchObject({ names: { givenAgrees: false, surnameRule: null } });
+    expect(r.facts!.shared).toHaveLength(3);
+    // In a list it is not a rival to her own record either.
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) => ({ hits: affiliated ? [hit(ID_STRONG), hit(ID_COAUTHOR, "Bolanle", "Adeyemi")] : [] }),
+    };
+    const c = await card("ano4012");
+    expect(row(c, ID_COAUTHOR)).toMatchObject({ look: null, nameDiffers: true });
+    expect([...firstLookRivals(rowsOf(c))]).toEqual([]);
+  });
+
+  it("a stored pair is rated even when the name differs", async () => {
+    const client = fakeClient();
+    client.scholar = table([
+      scholar("ano4012", "Adaeze N. Okafor", "Medicine", { orcid: ID_COAUTHOR, orcidConfirmMethod: "self" }),
+    ]);
+    h.client.current = client;
+    const r = await check("ano4012", ID_COAUTHOR);
+    expect(r).toMatchObject({ here: "on_file", look: { nameAgrees: false } });
+    expect(r.nameDiffers).toBeUndefined();
+  });
+
+  it("two records that each share three of her papers compete: neither is above Moderate", async () => {
+    expect(ORCID_FIRST_LOOK_RIVAL_SHARED).toBe(MIN_SHARED);
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) => ({ hits: affiliated ? [hit(ID_THIN), hit(ID_STRONG), hit(ID_TWIN)] : [] }),
+    };
+    const rows = rowsOf(await card("ano4012"));
+    expect(row({ search: { state: "ok", rows } } as OrcidPersonCard, ID_TWIN).look).toMatchObject({
+      band: "strong",
+      contested: "moderate",
+    });
+    // Every other rated record has a rival; a lone strong record has none.
+    expect([...firstLookRivals(rows)].sort()).toEqual([ID_STRONG, ID_THIN, ID_TWIN].sort());
+    expect([...firstLookRivals(rows.filter((r) => r.orcid !== ID_TWIN))]).toEqual([ID_THIN]);
+    // Listed by the contested rating: the two Moderate ones lead the weak one.
+    expect(rows.map((r) => r.orcid)).toEqual([ID_STRONG, ID_TWIN, ID_THIN]);
   });
 
   it("an outside appointment counts as history", async () => {
@@ -690,6 +769,17 @@ describe("check a specific iD", () => {
     expect((await check("ano4012", ID_FAIL)).status).toBe("failed");
     expect((await check("ano4012", ID_FAIL)).status).toBe("failed");
     expect(recordsAsked()).toEqual([ID_FAIL, ID_FAIL]);
+  });
+});
+
+describe("a person with no searchable name", () => {
+  it("is not searched, and the card says so instead of an empty result", async () => {
+    expect(nameSearchQueries({ fullName: "T. Bello", preferredName: "T. Bello" })).toEqual([]);
+    const c = await card("tbe5005");
+    expect(c).toMatchObject({ cwid: "tbe5005", search: { state: "no_name" } });
+    expect(asked).toEqual([]);
+    // One iD can still be checked against them.
+    expect((await check("tbe5005", ID_THIN)).status).toBe("read");
   });
 });
 
@@ -876,7 +966,7 @@ describe("the page", () => {
       "Searched ORCID just now by name, with and without a Cornell affiliation.",
     );
     expect(within(el).getByTestId("orcid-person-not-checked").textContent).toMatch(
-      /does not check ReCiter Identity institutions, the iD on paper bylines, other scholars with the same surname, or PubMed for works ORCID lists by DOI only/,
+      /does not check ReCiter Identity institutions, the iD on paper bylines, other scholars with the same surname or with this iD among their candidates, records listed here but not read, or works matched only by title, by PubMed or in ReCiter's own data/,
     );
     expect(within(el).queryByTestId("orcid-person-capped")).toBeNull();
 
@@ -891,7 +981,12 @@ describe("the page", () => {
     expect(strong.textContent).toContain("Weill Cornell Medicine, 2022–");
     expect(within(strong).getByTestId("orcid-person-shared").textContent).toBe("3 of 4");
 
-    expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-tier").textContent).toBe("Thin");
+    // Another record shares three of her papers, so this one competes with it.
+    expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-tier").textContent).toBe("Conflicting");
+    expect(within(tableRow(ID_THIN)).getByTestId("orcid-person-rival").textContent).toBe(
+      "Another record here shares 3 or more of this person’s papers: the two compete.",
+    );
+    expect(within(strong).queryByTestId("orcid-person-rival")).toBeNull();
     expect(tableRow(ID_THIN).textContent).toContain("None public");
     expect(within(tableRow(ID_DIFF)).getByTestId("orcid-person-tier").textContent).toBe("Conflicting");
     expect(tableRow(ID_DIFF).textContent).toContain("Given name differs");
@@ -1018,12 +1113,94 @@ describe("the page", () => {
     fireEvent.click(within(el).getByTestId("orcid-person-check"));
     const checked = await screen.findByTestId("orcid-person-checked");
     expect(within(checked).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+    expect(within(checked).queryByTestId("orcid-person-rival")).toBeNull();
     expect(within(checked).getByTestId(`orcid-person-facts-${ID_STRONG}`)).toBeTruthy();
 
     // Search again: ORCID answers now.
     orcid = DEFAULT_ORCID;
     fireEvent.click(within(el).getByTestId("orcid-person-retry"));
     await waitFor(() => expect(within(el).getByTestId("orcid-person-count")).toBeTruthy());
+  });
+
+  it("a record that fails on demand keeps the name and institution the search gave", async () => {
+    orcid = {
+      ...DEFAULT_ORCID,
+      search: (_q, affiliated) => ({
+        hits: affiliated
+          ? []
+          : [
+              ...Array.from({ length: 10 }, (_, i) => hit(`0000-0000-0001-${String(i).padStart(4, "0")}`)),
+              hit(ID_FAIL, "A.", "Okafor", ["Example University"]),
+            ],
+      }),
+    };
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(within(tableRow(ID_FAIL)).getByTestId("orcid-person-read"));
+    await waitFor(() =>
+      expect(tableRow(ID_FAIL).textContent).toContain("Could not read this record just now"),
+    );
+    expect(tableRow(ID_FAIL).textContent).toContain("A. Okafor");
+    expect(tableRow(ID_FAIL).textContent).toContain("Example University");
+    expect(tableRow(ID_FAIL).textContent).not.toContain("No public name");
+    expect(within(tableRow(ID_FAIL)).getByTestId("orcid-person-read").textContent).toBe("Try again");
+  });
+
+  it("a failed check of an iD not in the list claims nothing about its name", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    fireEvent.change(within(el).getByTestId("orcid-person-check-input"), { target: { value: ID_FAIL } });
+    fireEvent.click(within(el).getByTestId("orcid-person-check"));
+    const checked = await screen.findByTestId("orcid-person-checked");
+    expect(checked.textContent).toContain("Could not read this record just now");
+    expect(checked.textContent).not.toContain("No public name");
+  });
+
+  it("two records of one person compete: neither reads above Moderate, wherever it is shown", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+    // A second account of hers, checked by iD.
+    fireEvent.change(within(el).getByTestId("orcid-person-check-input"), { target: { value: ID_TWIN } });
+    fireEvent.click(within(el).getByTestId("orcid-person-check"));
+    const checked = await screen.findByTestId("orcid-person-checked");
+    expect(within(checked).getByTestId("orcid-person-tier").textContent).toBe("Moderate");
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Moderate");
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-rival")).toBeTruthy();
+    expect(el.textContent).not.toMatch(/conflict with/i);
+  });
+
+  it("a coauthor's iD checked against the person is not rated", async () => {
+    mount();
+    await lookUp("okafor");
+    const el = await openCard("ano4012");
+    fireEvent.change(within(el).getByTestId("orcid-person-check-input"), { target: { value: ID_COAUTHOR } });
+    fireEvent.click(within(el).getByTestId("orcid-person-check"));
+    const checked = await screen.findByTestId("orcid-person-checked");
+    expect(within(checked).getByTestId("orcid-person-unrated").textContent).toContain(
+      "Not rated: the name differs",
+    );
+    expect(within(checked).queryByTestId("orcid-person-tier")).toBeNull();
+    expect(checked.textContent).toContain("Surname differs");
+    // It is no rival to her own record.
+    expect(within(tableRow(ID_STRONG)).getByTestId("orcid-person-tier").textContent).toBe("Strong");
+  });
+
+  it("a person held under initials: the card says ORCID was not searched, and the check box stays", async () => {
+    mount();
+    await lookUp("bello");
+    const el = await openCard("tbe5005");
+    expect(within(el).getByTestId("orcid-person-no-name").textContent).toBe(
+      "ORCID was not searched by name: the names we hold for this person have no full given name with a family name. You can still check a specific iD below.",
+    );
+    expect(el.textContent).not.toContain("Searched ORCID just now");
+    expect(el.textContent).not.toContain("ORCID returned no record");
+    expect(within(el).queryByTestId("orcid-person-count")).toBeNull();
+    expect(within(el).getByTestId("orcid-person-check-input")).toBeTruthy();
+    expect(asked).toEqual([]);
   });
 
   it("check a specific iD: bare, deprecated, not found, and text that is no iD", async () => {
@@ -1045,7 +1222,11 @@ describe("the page", () => {
 
     run("0000000000000405");
     const checked = await screen.findByTestId("orcid-person-checked");
-    expect(within(checked).getByTestId(`orcid-person-row-${ID_EMAIL}`).textContent).toContain("verified email");
+    // Her verified email, but a listed record shares three of her papers: the
+    // two compete, and the weekly run rates a contested email no higher.
+    const emailRow = within(checked).getByTestId(`orcid-person-row-${ID_EMAIL}`);
+    expect(within(emailRow).getByTestId("orcid-person-tier").textContent).toBe("Conflicting");
+    expect(within(emailRow).getByTestId("orcid-person-rival")).toBeTruthy();
     expect(within(checked).getByTestId(`orcid-person-facts-${ID_EMAIL}`).textContent).toContain(
       "The record lists ano4012@med.cornell.edu, the address we hold, as verified.",
     );
