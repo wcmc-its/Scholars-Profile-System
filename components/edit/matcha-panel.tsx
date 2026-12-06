@@ -1450,6 +1450,13 @@ export function MatchaPanel({
     }
     return { sets, byCwid };
   }, [candidates]);
+  // Technical: the terms each person's tools are matched against. The run's method concepts and
+  // their merged members; with none, every concept's (an ask that names only the topic).
+  const factMethods = useMemo(() => {
+    const methods = concepts.filter((c) => c.kind === "method");
+    const from = methods.length > 0 ? methods : concepts;
+    return [...new Set(from.flatMap((c) => [c.term, ...c.members]))].slice(0, 60);
+  }, [concepts]);
   useEffect(() => {
     if (!factSet || candidates.length === 0 || factsRequestedRef.current === factsKey) return;
     factsRequestedRef.current = factsKey;
@@ -1464,6 +1471,7 @@ export function MatchaPanel({
             cwids: candidates.map((c) => c.cwid),
             purpose,
             ...(factSet === "industry" || factSet === "donor" ? { onTopic: factOnTopic } : {}),
+            ...(factSet === "technical" ? { methods: factMethods } : {}),
           }),
         });
         if (!r.ok) return;
@@ -1473,6 +1481,8 @@ export function MatchaPanel({
         /* an add-on: without facts the rows show none, and a facts filter matches no one */
       }
     })();
+    // The method terms are fixed by the run (`factsKey`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [factSet, factsKey, candidates, purpose, factOnTopic]);
   const personFacts = personFactsRun?.key === factsKey ? personFactsRun.facts : null;
 
@@ -3788,7 +3798,9 @@ export function MatchaPanel({
     null,
   );
   const detailFactsCwid =
-    factSet === "industry" || factSet === "donor" ? (detailCandidate?.cwid ?? null) : null;
+    factSet === "industry" || factSet === "donor" || factSet === "technical"
+      ? (detailCandidate?.cwid ?? null)
+      : null;
   const detailFactsKey = `${factsKey}:${detailFactsCwid}`;
   useEffect(() => {
     if (!detailFactsCwid) return;
@@ -3803,6 +3815,7 @@ export function MatchaPanel({
             cwids: [detailFactsCwid],
             purpose,
             onTopic: factOnTopic,
+            ...(factSet === "technical" ? { methods: factMethods } : {}),
             papers: true,
           }),
         });

@@ -1828,6 +1828,11 @@ export class AppStack extends Stack {
         // isMatchaPurposesEnabled() (=== "on") by the page and re-checked by the data route.
         // Off = Industry only, which is Matcha as it was. Staging first; prod after a look.
         MATCHA_PURPOSES: env === "staging" ? "on" : "off",
+        // MATCHA_TECHNICAL — the Technical expertise purpose, an experiment: who can do a method,
+        // from the tools named in their papers (`lib/api/matcha-tools.ts`). Read via
+        // isMatchaTechnicalEnabled() (=== "on"), only with MATCHA_PURPOSES. Staging only, to
+        // judge whether the tab is useful; no prod plan.
+        MATCHA_TECHNICAL: env === "staging" ? "on" : "off",
         // FUNDABLE_WORK — /edit/fundable-work: WCM conference abstracts + preprints scored for
         // private-funding potential (etl/fundable-work, weekly). Read via isFundableWorkEnabled();
         // the page notFound()s while off. ON in BOTH envs since 2026-10-28 — CTL (Bellush) reviews

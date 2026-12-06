@@ -20,6 +20,8 @@
  * (`lib/api/matcha-translational-record.ts`). Donor (`set: "donor"`, only when named) adds the
  * reach record from the same file: open trials led, papers cited in guidelines, newest clip.
  * General (`set: "general"`) adds the stage mix of the person's papers, from the same file.
+ * Technical (`set: "technical"`) adds the tools matching the search's methods
+ * (`lib/api/matcha-tools.ts`), and the open person's top tools.
  *
  * Server-only.
  */
@@ -39,6 +41,7 @@ import {
   loadStageMix,
   loadTranslationalRecords,
 } from "@/lib/api/matcha-translational-record";
+import { loadMatchaTools } from "@/lib/api/matcha-tools";
 import { referAsName } from "@/lib/edit/matcha-person-facts";
 import { LEADERSHIP_ENTITY_TYPE, viceChairTitleLine } from "@/lib/api/unit-leadership-roles";
 import {
@@ -77,6 +80,8 @@ export async function loadMatchaPersonFacts(
     /** Industry and Donor: each person's own on-topic MeSH descriptor UIs; absent or empty =
      *  unknown. */
     descriptorUisByCwid?: ReadonlyMap<string, readonly string[]>;
+    /** Technical: the search's method terms, matched against each person's tools. */
+    methodTerms?: readonly string[];
     /** Industry and Donor: also list the papers each cited-papers count counts. */
     listPapers?: boolean;
   } = {},
@@ -90,6 +95,7 @@ export async function loadMatchaPersonFacts(
   // Only when asked for by name: the brief route reads the Donor facts without a set.
   const donor = opts.set === "donor";
   const general = opts.set === "general";
+  const technical = opts.set === "technical";
   const conflictsOn = press && isCoiOfficeItemLevelEnabled();
 
   const [
@@ -104,6 +110,7 @@ export async function loadMatchaPersonFacts(
     translational,
     reach,
     stageMix,
+    tools,
   ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -189,6 +196,9 @@ export async function loadMatchaPersonFacts(
         ? loadDonorReach(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
       general ? loadStageMix(ids) : Promise.resolve(null),
+      technical
+        ? loadMatchaTools(ids, opts.methodTerms ?? [], opts.listPapers)
+        : Promise.resolve(null),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -305,6 +315,7 @@ export async function loadMatchaPersonFacts(
       referAs: referAsName(s.preferredName, s.postnominal),
       ...(donor ? { reach: reach?.get(s.cwid) } : {}),
       ...(general ? { stageMix: stageMix?.get(s.cwid) } : {}),
+      ...(technical ? tools?.get(s.cwid) : {}),
       ...(press
         ? {
             publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),
