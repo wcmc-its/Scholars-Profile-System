@@ -78,6 +78,7 @@ import {
   type OrcidQueueWork,
   type OrcidWorkStatusDetail,
 } from "./orcid-queue";
+import { publicProfileSlug } from "@/lib/eligibility";
 
 type Client = Pick<
   PrismaClient,
@@ -1395,6 +1396,8 @@ type ScholarRow = {
   roleCategory: string | null;
   primaryTitle: string | null;
   primaryDepartment: string | null;
+  status?: string | null;
+  deletedAt?: Date | null;
 };
 
 export const SCHOLAR_SELECT = {
@@ -1407,6 +1410,8 @@ export const SCHOLAR_SELECT = {
   primaryTitle: true,
   primaryDepartment: true,
   campus: true,
+  status: true,
+  deletedAt: true,
 } as const;
 
 export const publishedName = (
@@ -2195,7 +2200,7 @@ export async function loadOrcidQueueCard(
     ...(identity ? { identity } : {}),
     ...(onFileRow ? { onFileRow } : {}),
     cwid,
-    slug: me?.slug ?? null,
+    slug: me ? publicProfileSlug(me) : null,
     name: publishedName(me ?? undefined, cwid),
     scholarNames: [...new Set([me?.fullName, me?.preferredName].filter((n): n is string => !!n))],
     title: me?.primaryTitle ?? null,

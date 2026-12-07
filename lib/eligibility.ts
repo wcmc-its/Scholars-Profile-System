@@ -340,3 +340,20 @@ export const SEARCH_BOOST_ELIGIBLE_ROLES: ReadonlyArray<RoleCategory> = [
   "postdoc",
   "fellow",
 ] as const;
+
+/**
+ * The slug to link a person's profile by, or null when that profile would 404:
+ * a deleted or non-active row, or a hidden role (students, alumni, Ithaca). The
+ * /edit consoles hold such people (the ORCID iDs queue, for one) and must not
+ * link them. Fails closed: a row read without `status` gets no link.
+ */
+export function publicProfileSlug(s: {
+  slug: string | null;
+  roleCategory: string | null;
+  status?: string | null;
+  deletedAt?: Date | null;
+}): string | null {
+  return s.slug && s.status === "active" && !s.deletedAt && isPubliclyDisplayed(s.roleCategory)
+    ? s.slug
+    : null;
+}

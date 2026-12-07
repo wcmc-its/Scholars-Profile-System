@@ -95,6 +95,7 @@ import {
   type WriteMeta,
 } from "./orcid-queue.server";
 import { writeScholarOrcid, OrcidWriteStale, type OrcidWriteResult } from "./orcid-write.server";
+import { publicProfileSlug } from "@/lib/eligibility";
 
 type Client = Pick<
   PrismaClient,
@@ -729,7 +730,7 @@ export async function loadOrcidConfirmedCard(
       return {
         cwid: r.cwid,
         name: publishedName(s, r.cwid),
-        slug: s?.slug ?? null,
+        slug: s ? publicProfileSlug(s) : null,
         department: s?.primaryDepartment ?? null,
         reciterTotal: fitTotals[i]!,
         onFile: s?.orcid ?? null,
@@ -782,7 +783,7 @@ export async function loadOrcidConfirmedCard(
   return {
     card: {
       cwid,
-      slug: me.slug ?? null,
+      slug: publicProfileSlug(me),
       name: publishedName(me, cwid),
       scholarNames: [...new Set([me.fullName, me.preferredName].filter((n): n is string => !!n))],
       title: me.primaryTitle ?? null,
