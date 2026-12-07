@@ -87,6 +87,7 @@ import {
   QUEUE_SCHOLAR_WHERE,
   scopedCwids,
 } from "./orcid-queue.server";
+import { publicProfileSlug } from "@/lib/eligibility";
 
 type Client = Parameters<typeof loadQueueState>[0];
 
@@ -220,6 +221,9 @@ type Person = Named & {
   email: string | null;
   orcid: string | null;
   primaryTitle: string | null;
+  roleCategory: string | null;
+  status: string | null;
+  deletedAt: Date | null;
 };
 
 /** The scholar, when in the queue's population and inside `scope`; else null. */
@@ -484,7 +488,7 @@ export async function loadOrcidPersonCard(
     cwid: me.cwid,
     onFile: me.orcid !== null,
     title: me.primaryTitle,
-    slug: me.slug || null,
+    slug: publicProfileSlug(me),
   };
   const search = await searchFor(me);
   if (!search) return { ...card, search: { state: "failed" } };

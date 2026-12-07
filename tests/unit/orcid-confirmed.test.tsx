@@ -109,7 +109,7 @@ function fakeClient() {
     slug: cwid,
     preferredName: s.fullName,
     postnominal: null,
-    roleCategory: "faculty",
+    roleCategory: "full_time_faculty",
     primaryTitle: "Professor",
     status: "active",
     campus: "wcm",
