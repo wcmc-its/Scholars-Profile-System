@@ -2297,7 +2297,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -2317,7 +2317,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_DOI_SEARCH",
@@ -3186,7 +3186,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -3206,7 +3206,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_DOI_SEARCH",
@@ -4012,7 +4012,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -4032,7 +4032,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_DOI_SEARCH",
@@ -4769,7 +4769,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -4789,7 +4789,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_DOI_SEARCH",
@@ -5965,7 +5965,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_EVIDENCE_ON_FILE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ITHACA_ROSTER",
@@ -5985,7 +5985,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_DOI_SEARCH",

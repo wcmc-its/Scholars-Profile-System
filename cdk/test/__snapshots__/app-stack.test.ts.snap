@@ -920,31 +920,31 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_CONFIRMED_VIEW",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_IDS_TABS",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_COMPARE_VIEW",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_IDENTITY_DRAWER",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_LOOKUP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_LOOKUP_SEARCH",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_NOT_IN_SCHOLARS_VIEW",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "PUBLICATION_MANAGER_URL",

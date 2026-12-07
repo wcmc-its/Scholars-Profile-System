@@ -1171,9 +1171,9 @@ export class EtlStack extends Stack {
       // filters them out, and the run keeps them out of its own counts, logs,
       // orcid_pair_seen and the email auto-confirm. Off: no such row is written and
       // the run is what it was. On costs one ORCID /record fetch per iD on file that
-      // no candidate row names. Staging first; prod stays off until a staging run
-      // has been looked at. Applied via cdk deploy --exclusively Sps-Etl-<env>.
-      ORCID_EVIDENCE_ON_FILE: env === "prod" ? "off" : "on",
+      // no candidate row names. On in both envs since 2026-12-07.
+      // Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      ORCID_EVIDENCE_ON_FILE: "on",
       // Ithaca ORCID plan, step 1 — etl:ithaca-roster writes Cornell Ithaca scholar
       // rows only when this is exactly "on"; otherwise it logs the counts it would
       // write. On in both envs since 2026-11-19: the prod dry run matched the
@@ -1206,9 +1206,9 @@ export class EtlStack extends Stack {
       // swept record (orcid_registry_record) and name-matches the ones with no live
       // scholar row to alumni and former scholars (person_orcid_candidate), only when
       // this is exactly "on". Off, the run reads and writes nothing beyond the sweep.
-      // Stored for reporting; nothing reads the two tables yet. Staging first.
+      // Read by the Not in Scholars view. On in both envs since 2026-12-07.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
-      ORCID_REGISTRY_KEEP: env === "prod" ? "off" : "on",
+      ORCID_REGISTRY_KEEP: "on",
       // ORCID registry sweep, DOI search step: for active WCM scholars with no iD and
       // no suggestion from any source, etl:orcid-registry searches pub.orcid.org for
       // records that list the scholar's own DOIs and writes orcid_candidate source
