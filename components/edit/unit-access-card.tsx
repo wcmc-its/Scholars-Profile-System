@@ -132,7 +132,21 @@ export function UnitAccessCard({
 
   // Hydrate display names for grantees the server couldn't resolve (a unit
   // admin with no Scholar row shows up with `name === cwid`).
-  const unresolved = rows.filter((r) => r.name === r.cwid).map((r) => r.cwid);
+  // Also granters with no name: right after a grant the optimistic row has only
+  // the actor's CWID when the server never resolved them (no Scholar row).
+  // A granter who is also a named grantee here needs no lookup.
+  const rowName = (cwid: string) => rows.find((r) => r.cwid === cwid && r.name !== cwid)?.name;
+  const unresolved = [
+    ...new Set([
+      ...rows.filter((r) => r.name === r.cwid).map((r) => r.cwid),
+      ...rows
+        .filter(
+          (r) =>
+            r.grantedBy && !r.grantedByName && r.grantedBy !== "ED-ETL" && !rowName(r.grantedBy),
+        )
+        .map((r) => r.grantedBy as string),
+    ]),
+  ];
   const unresolvedKey = unresolved.join(",");
   React.useEffect(() => {
     if (unresolvedKey.length === 0) return;
@@ -159,6 +173,11 @@ export function UnitAccessCard({
   }, [unresolvedKey]);
 
   if (access === null) return null;
+
+  function granterName(row: AccessRow): string | null | undefined {
+    if (row.grantedByName || !row.grantedBy) return row.grantedByName;
+    return rowName(row.grantedBy) ?? names.get(row.grantedBy)?.name;
+  }
 
   function displayName(row: AccessRow): { name: string; title: string | null } {
     if (row.name !== row.cwid) return { name: row.name, title: row.title };
@@ -300,7 +319,7 @@ export function UnitAccessCard({
                     {row.role}
                   </span>
                   <span className="text-muted-foreground col-span-2 text-[12.5px] md:col-span-1">
-                    Granted by <span>{formatGrantedBy(row.grantedBy, row.grantedByName)}</span>
+                    Granted by <span>{formatGrantedBy(row.grantedBy, granterName(row))}</span>
                     {formatGrantedAt(row.grantedAt) !== "—" && (
                       <> · <span className="tabular-nums">{formatGrantedAt(row.grantedAt)}</span></>
                     )}

@@ -179,7 +179,23 @@ describe("UnitAccessCard", () => {
   it("each row reads 'Granted by {who} · {Mon D, YYYY}'", () => {
     render(<UnitAccessCard {...base} access={rows} />);
     const row = screen.getByTestId("unit-access-row-cur001");
-    expect(row.textContent).toContain("Granted by own001 · May 2, 2026");
+    // The granter is also a named grantee here, so their name shows, not the CWID.
+    expect(row.textContent).toContain("Granted by Olivia Owner · May 2, 2026");
+  });
+
+  it("names a granter with no Scholar row from the directory, not the bare CWID", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({ ok: true, people: [{ cwid: "adm001", name: "Ada Admin", title: null }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    render(<UnitAccessCard {...base} access={[{ ...rows[1], grantedBy: "adm001" }]} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("unit-access-row-cur001").textContent).toContain(
+        "Granted by Ada Admin",
+      ),
+    );
   });
 
   it("'Granted by' shows the server-resolved granter name when present", () => {

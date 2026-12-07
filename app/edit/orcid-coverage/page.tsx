@@ -628,7 +628,11 @@ function Body({
   unitMode = null,
   queueWaiting = null,
   queueHref = null,
+  programsOnly = false,
 }: {
+  /** Site-wide view filtered to educational programs only: a program is not a
+   *  department, so no department table (unit mode does this via its lens). */
+  programsOnly?: boolean;
   /** The ORCID queue under the page's filters; null = the viewer cannot open it. */
   queueHref?: string | null;
   /** Unit mode: the queue's waiting count and its link, null when not shown. */
@@ -835,7 +839,7 @@ function Body({
         {...(tableCampus ? { campus: tableCampus } : {})}
         {...(both ? { campuses: data.campuses } : {})}
         {...(impact ? { waiting: true } : {})}
-        {...(lens === "role" ? { hideDept: true } : {})}
+        {...(lens === "role" || programsOnly ? { hideDept: true } : {})}
         {...(lens === "college" ? { hideRole: true } : {})}
         {...(lens && lens !== "role"
           ? {
@@ -971,6 +975,12 @@ export default async function EditOrcidCoveragePage({
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
   const unitMode = scope.all || lens === null ? null : { programOnly: lens === "program", lens };
+  const programs = allFacets ? programUnitValues(allFacets) : null;
+  const programsOnly =
+    scope.all &&
+    programs !== null &&
+    params.units.length > 0 &&
+    params.units.every((u) => programs.has(u));
 
   return (
     <ConsoleShell
@@ -1036,6 +1046,7 @@ export default async function EditOrcidCoveragePage({
             unitMode={unitMode}
             queueWaiting={queueWaiting}
             queueHref={queue ? queueHref : null}
+            programsOnly={programsOnly}
           />
         )}
       </div>
