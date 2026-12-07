@@ -6543,7 +6543,7 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "SEARCH_PEOPLE_METHOD_TOOLS",
-                "Value": "off",
+                "Value": "20",
               },
               {
                 "Name": "SEARCH_PEOPLE_CLINICAL_BOARD_OVER_TAGGED",

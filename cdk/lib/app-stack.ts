@@ -2542,9 +2542,11 @@ export class AppStack extends Stack {
         // not-yet-reindexed cluster matches an absent field (never a 500).
         SEARCH_PEOPLE_METHOD_CONTEXT: "on", // Prod flipped 2026-07-05 (#962/#1481 methods-lens go-live).
         // Tools-in-people-index experiment (2026-12-06): the value IS the boost weight on the
-        // `methodTools` field (every tool name on file, visible families only). Off in both envs;
-        // staging A/B runs via `?flags=SEARCH_PEOPLE_METHOD_TOOLS:<w>` after a people reindex.
-        SEARCH_PEOPLE_METHOD_TOOLS: "off",
+        // `methodTools` field (every tool name on file, visible families only). Staging 20: the
+        // field sits in the cross_fields ladders beside publicationTitles^6, so weights under ~6
+        // are no-ops. The 12-06 A/B kept the gold set flat (MRR 0.315 -> 0.316) and lifted the
+        // buried method asks (two-photon 2 -> 8 of 10 in the top 20). Prod off until a soak.
+        SEARCH_PEOPLE_METHOD_TOOLS: envConfig.envName === "staging" ? "20" : "off",
         // #1333 clinical-reason precedence — the tagged-pub COUNT below which a
         // clinical:exact reason outranks a tagged-pub reason (a board cert beats more
         // pubs than a bare specialty: "5 pubs > 1 specialty"). Read whenever
