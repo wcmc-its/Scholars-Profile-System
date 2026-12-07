@@ -518,7 +518,10 @@ export function OrcidConfirmedView({
               selected={filter.by}
               onToggle={(v) => setView({ ...filter, by: flip(filter.by, v) })}
               onClear={() => setView({ ...filter, by: [] })}
-              valueLabel={byName}
+              // Nobody has a name for them: the CWID, set as every CWID is.
+              valueLabel={(v) =>
+                fixedBy(v) || byName(v) !== v ? byName(v) : <span className={MONO}>{v}</span>
+              }
               renderLabel={(o) => (fixedBy(o.value) ? o.label : person(byName(o.value), o.value))}
               testIdPrefix="orcid-confirmed-filter"
             />
@@ -980,6 +983,104 @@ function ConfirmedDetail({
   const reasons = compare
     ? []
     : data.reasons.flatMap((r) => reasonLines(r, scored, onOpenInQueue, compare));
+  // What was decided, or the bar to decide with.
+  const decide = outcome ? (
+        <div className="border-apollo-border flex flex-wrap items-center gap-3 border-t px-7 py-4 text-[13.5px]">
+          <span className="text-muted-foreground min-w-0 flex-1" data-testid="orcid-confirmed-resolved">
+            {outcome === "removed" ? (
+              <>
+                Removed <span className={MONO}>{row.orcid}</span>. It is off file and ruled out for
+                this person.
+              </>
+            ) : (
+              <>
+                Marked <span className={MONO}>{row.orcid}</span> still correct.
+              </>
+            )}
+          </span>
+          {hasNext ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={onNext}
+              className="bg-apollo-slate hover:bg-apollo-slate/90 text-[13px] text-white"
+            >
+              Next
+            </Button>
+          ) : null}
+        </div>
+      ) : canDecide && !data.readOnly ? (
+        <div
+          className={cn(
+            "bg-apollo-surface px-7 pb-4",
+            // The design: evidence first, then decide. Before it, pinned on top.
+            compare ? "border-apollo-border border-t pt-4" : "sticky top-[64px] z-10",
+          )}
+        >
+          <div
+            className="border-apollo-border-strong bg-apollo-surface flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border px-4 py-3 text-[13.5px] shadow-[0_1px_3px_rgba(42,36,33,0.06)]"
+            data-testid="orcid-confirmed-decision-bar"
+          >
+            {armed ? (
+              <>
+                <span>
+                  Take <span className={MONO}>{row.orcid}</span> off file? This can&rsquo;t be undone
+                  here.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onRemove}
+                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                  data-testid="orcid-confirmed-remove-confirm"
+                >
+                  Remove <Kbd>X</Kbd>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onCancel}
+                  className="text-[13px]"
+                  data-testid="orcid-confirmed-remove-cancel"
+                >
+                  Cancel <Kbd>Esc</Kbd>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onStill}
+                  className="text-[13px]"
+                  data-testid="orcid-confirmed-still"
+                >
+                  Still correct <Kbd>C</Kbd>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onRemove}
+                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                  data-testid="orcid-confirmed-remove"
+                >
+                  Remove: not this person <Kbd>X</Kbd>
+                </Button>
+                <span className="text-muted-foreground ml-auto text-[12.5px]">J / K to move</span>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null;
+
   return (
     <div className="flex flex-col" data-testid={`orcid-confirmed-card-${card.cwid}`}>
       <div className="flex flex-col gap-3 px-7 pt-6 pb-5">
@@ -1149,96 +1250,7 @@ function ConfirmedDetail({
         ) : null}
       </div>
 
-      {outcome ? (
-        <div className="border-apollo-border flex flex-wrap items-center gap-3 border-t px-7 py-4 text-[13.5px]">
-          <span className="text-muted-foreground min-w-0 flex-1" data-testid="orcid-confirmed-resolved">
-            {outcome === "removed" ? (
-              <>
-                Removed <span className={MONO}>{row.orcid}</span>. It is off file and ruled out for
-                this person.
-              </>
-            ) : (
-              <>
-                Marked <span className={MONO}>{row.orcid}</span> still correct.
-              </>
-            )}
-          </span>
-          {hasNext ? (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onNext}
-              className="bg-apollo-slate hover:bg-apollo-slate/90 text-[13px] text-white"
-            >
-              Next
-            </Button>
-          ) : null}
-        </div>
-      ) : canDecide && !data.readOnly ? (
-        <div className="bg-apollo-surface sticky top-[64px] z-10 px-7 pb-4">
-          <div
-            className="border-apollo-border-strong bg-apollo-surface flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border px-4 py-3 text-[13.5px] shadow-[0_1px_3px_rgba(42,36,33,0.06)]"
-            data-testid="orcid-confirmed-decision-bar"
-          >
-            {armed ? (
-              <>
-                <span>
-                  Take <span className={MONO}>{row.orcid}</span> off file? This can&rsquo;t be undone
-                  here.
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onRemove}
-                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-                  data-testid="orcid-confirmed-remove-confirm"
-                >
-                  Remove <Kbd>X</Kbd>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onCancel}
-                  className="text-[13px]"
-                  data-testid="orcid-confirmed-remove-cancel"
-                >
-                  Cancel <Kbd>Esc</Kbd>
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onStill}
-                  className="text-[13px]"
-                  data-testid="orcid-confirmed-still"
-                >
-                  Still correct <Kbd>C</Kbd>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onRemove}
-                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-                  data-testid="orcid-confirmed-remove"
-                >
-                  Remove: not this person <Kbd>X</Kbd>
-                </Button>
-                <span className="text-muted-foreground ml-auto text-[12.5px]">J / K to move</span>
-              </>
-            )}
-          </div>
-        </div>
-      ) : null}
+      {compare ? null : decide}
 
       {compare ? (
         <OnFileEvidence
@@ -1268,6 +1280,8 @@ function ConfirmedDetail({
           </div>
         </div>
       ) : null}
+
+      {compare ? decide : null}
     </div>
   );
 }

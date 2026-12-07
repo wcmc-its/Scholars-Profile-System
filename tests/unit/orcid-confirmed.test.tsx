@@ -874,10 +874,31 @@ describe("ORCID_COMPARE_VIEW: the On file rules and loaders", () => {
     expect(pick({ why: "rejected" })).toEqual([]);
   });
 
-  it("a confirmer with no scholar row maps to their CWID", async () => {
+  it("a confirmer with no scholar row is named from the directory, else maps to their CWID", async () => {
     scholars().get("aa0001")!.orcidConfirmedBy = "xx0404";
+    scholars().get("cc0003")!.orcidConfirmedBy = "yy0505";
     const list = await loadOrcidConfirmed(db(), { all: true }, "recheck", on);
     expect(list.confirmers).toMatchObject({ xx0404: "xx0404" });
+    const directory = vi.fn(async () => new Map([["xx0404", { name: "Priya Nair" }]]));
+    const named = await loadOrcidConfirmed(db(), { all: true }, "recheck", { ...on, directory });
+    expect(named.confirmers).toMatchObject({ xx0404: "Priya Nair", yy0505: "yy0505" });
+    // Only the confirmers no scholar row names are asked for.
+    expect(directory).toHaveBeenCalledWith(expect.not.arrayContaining(["lib0001"]));
+  });
+
+  it("the list for a unit administrator: a claimant outside their units is not named, nor their works counted", async () => {
+    Object.assign(evidence().find((e) => e.cwid === "bb0002")!, { shared: 11 });
+    Object.assign(evidence().find((e) => e.cwid === "aa0001")!, { worksTotal: 19 });
+    const scope = { all: false as const, actor: UNIT_ADMIN.cwid };
+    const row = async () => byCwid(await loadOrcidConfirmed(db(), scope, "recheck", on)).get("aa0001")!;
+    expect((await row()).reasons).toContain("other_strong");
+    expect((await row()).why).not.toHaveProperty("other");
+    expect(recheckSentence("other_strong", (await row()).why, null)).toBe(
+      "Another scholar is a strong match for this iD",
+    );
+    // In their units: named, with the works they share.
+    h.reachMany.mockImplementation(async (_: string, cwids: string[]) => new Set(cwids));
+    expect((await row()).why!.other).toEqual({ name: "Dana Kimura", shared: 11, more: 0 });
   });
 
   it("Record is now empty adds its row to To recheck, with the works it had when the audit row kept them", async () => {
@@ -1838,6 +1859,8 @@ describe("client: the Confirmed mode", () => {
         "Remove: not this person X",
       ]);
       expect(bar.textContent).toContain("J / K to move");
+      // Evidence first, then decide: the bar comes after the publications.
+      expect(pubs.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("the other scholar's name opens them in To review: that person, on a list read again", async () => {

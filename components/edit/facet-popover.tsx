@@ -40,13 +40,14 @@ export function FacetPopover({
   selected: string[];
   onToggle: (value: string) => void;
   onClear: () => void;
-  valueLabel: (value: string) => string;
+  /** The one selected value, as the button says it. */
+  valueLabel: (value: string) => React.ReactNode;
   testIdPrefix?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState("");
   const active = selected.length > 0;
-  const value =
+  const value: React.ReactNode =
     selected.length === 0
       ? ""
       : selected.length === 1

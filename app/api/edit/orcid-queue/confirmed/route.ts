@@ -18,6 +18,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
+import { resolveDirectoryPeople } from "@/lib/edit/directory-names";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { loadOrcidConfirmed } from "@/lib/edit/orcid-confirmed.server";
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const view = request.nextUrl.searchParams.get("view") === "all" ? "all" : "recheck";
   const list = await loadOrcidConfirmed(db.read, orcidQueueScope(session, session.cwid), view, {
     compare: isOrcidCompareViewEnabled(),
+    directory: resolveDirectoryPeople,
   });
   return NextResponse.json(list, { headers: { "cache-control": "private, no-store" } });
 }

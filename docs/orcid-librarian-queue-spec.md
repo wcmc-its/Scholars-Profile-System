@@ -407,7 +407,7 @@ Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's 
 
 - **Toggle**: "To recheck N" and "All on file N". Each opens its list.
 - **Search box**: placeholder "Filter this list"; its label still says it filters by name, CWID or ORCID iD; Enter still runs the look-up.
-- **Facets**: How confirmed, Confirmed by, Evidence now, Rechecked. Confirmed by lists "Automatic" (the ETL's verified email, a WCM Identity value, a confirm that kept no name), "The person" (their own confirm or ORCID sign-in), then each librarian, unit administrator or proxy by full name with the CWID in monospace. The names are one scholar read (`confirmers` on the list); a confirmer with no scholar row is the CWID once.
+- **Facets**: How confirmed, Confirmed by, Evidence now, Rechecked. Confirmed by lists "Automatic" (the ETL's verified email, a WCM Identity value, a confirm that kept no name), "The person" (their own confirm or ORCID sign-in), then each librarian, unit administrator or proxy by full name with the CWID in monospace. The names are one scholar read (`confirmers` on the list); a confirmer with no scholar row (most staff) is named from the Enterprise Directory, as on the Activity page, and is the CWID in monospace, once, only when the directory does not know them.
 - **Why**: on To recheck only. "Any reason N" and one chip per reason with a chip, single-select. A chip counts and lists the rows whose first reason it is, so the chips do not overlap; rows whose first reason has no chip are under "Any reason" only.
 - **Header**: "N to recheck" (or "N on file"), then "N rechecked this session", a control that narrows the list to the iDs decided here since the page loaded (Still correct or Remove). The first count goes back.
 - **Group**: Reason (default), Department, or None in one of the three earlier sorts (weakest evidence first, recently confirmed, name). By reason the headings are the chips' labels with their counts, then "Other reasons", then "No reason to recheck" (All on file only).
@@ -419,12 +419,12 @@ Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's 
 - **Then and now**: two panels. Left: "When confirmed · <date>", the evidence label then, "N shared works, name agreed, no competitor." (the stored count), and who confirmed it and how. Right: "Now · scored <date>", the label now, and the reasons as one sentence. It says "N things changed" only when the audit row kept the facts of the decision; otherwise "N reasons to recheck", and the left panel is who, how and when alone. "Not scored yet", the Rechecked line and the read-only notice are kept.
 - **"Who does <iD> belong to?"**: the name on the record, its works and "Open record". "On file for" beside "Also fits" (the other scholar's own `orcid_candidate_evidence` row for the iD), in the compare card's cells: CWID and publications, Name, Shared works, ReCiter rejected, iD on byline, iD on file. With several other scholars the strongest is shown and the rest are a switch. With none there is one column. Not drawn when the iD is not scored.
 - **Publications**: the compare card's block (`WorksBlock`), once for each scholar in the table, rejected works listed first.
-- **Decision bar**: unchanged, and still pinned under the header (the design puts it after the publications).
+- **Decision bar**: the same two decisions, after the publications as the design has it (evidence first, then decide), and no longer pinned. Once decided, what was decided and Next are in the same place.
 
 ### The link to the other scholar
 
 - The other scholar's name in the "Also fits" header opens them in To review, through the look-up's own way in (`openFromLookup`): it re-reads a list that is stale or cut by the URL's filter and selects that person. They always have an open pair, so To review is always where they are.
-- A unit administrator gets no link and no column for a scholar outside their units: the sentence naming them, with "They are outside your units.", stays.
+- A unit administrator gets no link and no column for a scholar outside their units: the sentence naming them, with "They are outside your units.", stays. Their list row does not name that scholar or count the works they share: it reads "Another scholar is a strong match for this iD".
 - On the compare card, a competing scholar's name is the same kind of link when `ORCID_LOOKUP` is on: To review when they are in its list, else the look-up for their CWID. Outside the viewer's units it stays a name.
 - On the look-up's person card, a scholar a record is also on file for or a candidate for is a link to the tab that lists them (`dest` on `OrcidFirstLookOther`). A person it is ruled out for has no tab, and no link.
 

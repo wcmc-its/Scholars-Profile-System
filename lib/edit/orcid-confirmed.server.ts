@@ -121,7 +121,12 @@ type OnFileEvidence = {
 
 /** `ORCID_COMPARE_VIEW` is on (the routes read it): the list and the card carry
  *  what the redesigned On file tab shows. Off, both are as they were. */
-export type OrcidConfirmedOpts = { compare?: boolean };
+export type OrcidConfirmedOpts = {
+  compare?: boolean;
+  /** Enterprise Directory names for confirmers with no scholar row (staff),
+   *  keyed by lowercased CWID. Passed in by the route; never throws. */
+  directory?: (cwids: string[]) => Promise<Map<string, { name: string }>>;
+};
 
 /**
  * The evidence row of every iD on file, keyed `cwid|orcid`, with only the
@@ -372,6 +377,15 @@ export async function loadOrcidConfirmed(
     const k = pairKey(c.cwid, c.orcid);
     sources.set(k, [...(sources.get(k) ?? []), c.source]);
   }
+  // `ORCID_COMPARE_VIEW`: a row names a claimant, with the works they share,
+  // only when the viewer may open them. One outside a unit administrator's
+  // units is still a reason to recheck, and is named on the card alone.
+  const claimReach =
+    compare && reach
+      ? await scopedCwids(client, scope, [
+          ...new Set([...otherStrong.values()].flatMap((l) => l.map((o) => o.cwid))),
+        ])
+      : null;
 
   const rows: OrcidConfirmedRow[] = scholars.map((s) => {
     const orcid = s.orcid!;
@@ -379,6 +393,7 @@ export async function loadOrcidConfirmed(
     const e = evidence.get(k);
     const others = otherStrong.get(orcid) ?? [];
     const then = worksThen.get(k);
+    const nameable = claimReach ? others.filter((o) => claimReach.has(o.cwid)) : others;
     const reasons = recheckReasons(
       {
         band: e?.band ?? null,
@@ -431,12 +446,12 @@ export async function loadOrcidConfirmed(
                 : {}),
               ...(e ? { worksTotal: e.worksTotal } : {}),
               ...(then !== undefined ? { worksThen: then } : {}),
-              ...(others[0]
+              ...(nameable[0]
                 ? {
                     other: {
-                      name: others[0].name,
-                      shared: others[0].shared,
-                      more: others.length - 1,
+                      name: nameable[0].name,
+                      shared: nameable[0].shared,
+                      more: nameable.length - 1,
                     },
                   }
                 : {}),
@@ -465,6 +480,16 @@ export async function loadOrcidConfirmed(
           },
         });
   const nameOf = new Map(named.map((s) => [s.cwid, publishedName(s, s.cwid)]));
+  // Staff who confirm iDs usually have no scholar row: name them from the
+  // Enterprise Directory. Whoever it does not know stays a CWID.
+  const unnamed = by.filter((c) => !nameOf.has(c));
+  if (opts.directory && unnamed.length > 0) {
+    const ed = await opts.directory(unnamed);
+    for (const c of unnamed) {
+      const p = ed.get(c.toLowerCase());
+      if (p) nameOf.set(c, p.name);
+    }
+  }
   return {
     view,
     rows: shown,
