@@ -337,7 +337,11 @@ export function CompetitorCallout({
   onOpen,
   openLabel = "Open this iD",
   onShared,
+  onOpenScholar,
 }: {
+  /** `ORCID_COMPARE_VIEW`: open a competing scholar in this page. Their name
+   *  is then the link; one outside a unit administrator's units stays text. */
+  onOpenScholar?: (cwid: string) => void;
   card: OrcidQueueCard;
   row: OrcidQueueRow;
   onOpen: (orcid: string) => void;
@@ -387,7 +391,19 @@ export function CompetitorCallout({
           key={c.cwid}
           primary={
             <>
-              {c.name} <span className={MONO}>{c.cwid}</span>
+              {onOpenScholar && !c.outOfScope && c.name !== c.cwid ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenScholar(c.cwid)}
+                  className={LINK}
+                  data-testid={`orcid-queue-open-scholar-${c.cwid}`}
+                >
+                  {c.name}
+                </button>
+              ) : (
+                c.name
+              )}{" "}
+              <span className={MONO}>{c.cwid}</span>
             </>
           }
           meta={

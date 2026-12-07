@@ -283,6 +283,10 @@ export function OrcidQueue({
       setSel(cwid);
     }
   };
+  /** Another scholar a card names (`ORCID_LOOKUP`): To review when they are in
+   *  its list, else the look-up, which says where they are. */
+  const openScholar = (cwid: string) =>
+    summaries.some((s) => s.cwid === cwid) ? openFromLookup("review", cwid) : runLookup(cwid);
   useEffect(() => {
     if (!looking) return;
     const onKey = (e: KeyboardEvent) => {
@@ -900,7 +904,9 @@ export function OrcidQueue({
             onToast={confirmedToast}
             onCount={setConfirmedCount}
             onFile={tabs}
-            onOpenInQueue={openInQueue}
+            // `ORCID_COMPARE_VIEW`: the look-up's way in, which re-reads a list
+            // that is stale or filtered and opens that person, not the first hit.
+            onOpenInQueue={compare ? (cwid) => openFromLookup("review", cwid) : openInQueue}
           />
         </div>
       ) : null}
@@ -965,6 +971,7 @@ export function OrcidQueue({
               hasNext={list.findIndex((s) => s.cwid === card.cwid) < list.length - 1}
               onDecide={(row, decision, opts) => decide(card, row, decision, opts)}
               onNext={moveNext}
+              onOpenScholar={lookupOn ? openScholar : undefined}
             />
           ) : (
             <ScholarDetail

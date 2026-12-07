@@ -17,6 +17,12 @@
  * twice: it cannot be undone here) post to `/api/edit/orcid-queue/recheck`. An
  * iD the person confirmed themselves is read-only. Imports only the pure
  * `@/lib/edit/orcid-confirmed` and `@/lib/edit/orcid-queue`.
+ *
+ * `ORCID_COMPARE_VIEW` (the `CompareView` context): the tab as the design draws
+ * it. The same state, routes and two writes; the "Why" chips, the grouped list,
+ * the then-and-now panels, the two-scholar table and the publications block
+ * are in `on-file.tsx` and take the place of the older pieces here. Off, this
+ * file renders exactly what it did.
  */
 import { Check, ChevronDown, Lock, Search } from "lucide-react";
 import Link from "next/link";
@@ -25,6 +31,17 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
 import { errorMessage } from "@/components/edit/orcid-queue-api";
 import { CandidateRow, GRID } from "@/components/edit/orcid-queue/candidate-row";
+import {
+  confirmedLine,
+  dateOnly,
+  OnFileChip,
+  OnFileEvidence,
+  OnFileList,
+  person,
+  type RecheckOutcome,
+  ThenNow,
+  WhyChips,
+} from "@/components/edit/orcid-queue/on-file";
 import {
   CARD,
   CHIP,
@@ -46,9 +63,13 @@ import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
   compareConfirmed,
   EMPTY_ORCID_CONFIRMED_FILTER,
+  groupConfirmed,
   howGroup,
   isOrcidConfirmedHowGroup,
   matchesConfirmedFilter,
+  ORCID_CONFIRMED_BY_AUTO,
+  ORCID_CONFIRMED_BY_LABEL,
+  ORCID_CONFIRMED_BY_PERSON,
   ORCID_CONFIRMED_HOW_GROUP_LABEL,
   ORCID_CONFIRMED_HOW_GROUPS,
   ORCID_CONFIRMED_NOT_SCORED,
@@ -58,6 +79,7 @@ import {
   type OrcidConfirmedCard,
   type OrcidConfirmedEvidence,
   type OrcidConfirmedFilter,
+  type OrcidConfirmedGroup,
   type OrcidConfirmedHowGroup,
   type OrcidConfirmedList,
   type OrcidConfirmedListView,
@@ -76,7 +98,7 @@ import {
 import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
 
-type Outcome = "rechecked" | "removed";
+type Outcome = RecheckOutcome;
 
 const SHOW_LABEL: Record<OrcidConfirmedListView, string> = {
   recheck: "Worth rechecking",
@@ -86,9 +108,6 @@ const SHOW_LABEL: Record<OrcidConfirmedListView, string> = {
 const CORAL_CHIP =
   "border-apollo-coral-tint-border bg-apollo-coral-tint text-apollo-coral-foreground";
 const AMBER_CHIP = "border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber";
-
-const dateOnly = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /** "Moderate now", "Thin evidence now", or "Not scored yet". `compare`: the
  *  four-label scale (`ORCID_COMPARE_VIEW`). */
@@ -156,6 +175,10 @@ export function OrcidConfirmedView({
   const compare = useCompareView();
   const [filter, setFilter] = useState<OrcidConfirmedFilter>(EMPTY_ORCID_CONFIRMED_FILTER);
   const [sort, setSort] = useState<OrcidConfirmedSort>("weakest");
+  /** `ORCID_COMPARE_VIEW`: how the list is grouped, and whether it shows only
+   *  the iDs decided here since the page loaded. */
+  const [group, setGroup] = useState<OrcidConfirmedGroup>("reason");
+  const [sessionOnly, setSessionOnly] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [cards, setCards] = useState<Record<string, OrcidConfirmedCard | "error" | "gone">>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
@@ -167,6 +190,7 @@ export function OrcidConfirmedView({
     // An iD the person confirmed is never in Worth rechecking.
     setShow("all");
     setFilter({ ...EMPTY_ORCID_CONFIRMED_FILTER, q: focus.cwid });
+    setSessionOnly(false);
     setSel(focus.cwid);
     setArmed(false);
     // The look-up read the database just now; the list here may be older (an iD
@@ -206,9 +230,20 @@ export function OrcidConfirmedView({
   }, [worth, onCount]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
+  const filtered = useMemo(
+    () => rows.filter((r) => matchesConfirmedFilter(r, filter)),
+    [rows, filter],
+  );
+  /** `ORCID_COMPARE_VIEW`: the iDs of this list decided here, whatever the filters. */
+  const decided = useMemo(() => rows.filter((r) => outcomes[r.cwid]), [rows, outcomes]);
+  const groups = useMemo(
+    () => (compare ? groupConfirmed(sessionOnly ? decided : filtered, group) : []),
+    [compare, sessionOnly, decided, filtered, group],
+  );
   const list = useMemo(
-    () => rows.filter((r) => matchesConfirmedFilter(r, filter)).sort(compareConfirmed(sort)),
-    [rows, filter, sort],
+    () =>
+      compare ? groups.flatMap((g) => g.rows) : [...filtered].sort(compareConfirmed(sort)),
+    [compare, groups, filtered, sort],
   );
   const current = list.find((r) => r.cwid === sel) ?? list[0] ?? null;
 
@@ -266,10 +301,10 @@ export function OrcidConfirmedView({
       onToast(
         action === "remove"
           ? "Removed. The iD is off file and won't be suggested for this person again. To put it back, enter it on their profile."
-          : "Marked still correct. It leaves Worth rechecking until its evidence changes.",
+          : `Marked still correct. It leaves ${compare ? "To recheck" : "Worth rechecking"} until its evidence changes.`,
       );
     },
-    [canDecide, busy, onError, onToast],
+    [canDecide, busy, onError, onToast, compare],
   );
 
   // What C and X may do now: nothing while loading, after a decision, or on an
@@ -326,6 +361,7 @@ export function OrcidConfirmedView({
 
   const setView = (f: OrcidConfirmedFilter) => {
     setFilter(f);
+    setSessionOnly(false);
     setSel(null);
     setArmed(false);
   };
@@ -372,6 +408,31 @@ export function OrcidConfirmedView({
     scope: "Not yet: never marked still correct, or the evidence has changed since.",
   };
 
+  // `ORCID_COMPARE_VIEW`: who confirmed it. Automatic and the person first,
+  // then each confirmer by full name.
+  const byName = (v: string) => ORCID_CONFIRMED_BY_LABEL[v] ?? data?.confirmers?.[v] ?? v;
+  const fixedBy = (v: string) => v === ORCID_CONFIRMED_BY_AUTO || v === ORCID_CONFIRMED_BY_PERSON;
+  const forBy = rows.filter((r) => matchesConfirmedFilter(r, filter, "by"));
+  const byDef: FacetDef = {
+    key: "by",
+    label: "Confirmed by",
+    search: "Find a person",
+    options: [...new Set(rows.map((r) => r.by).filter((v): v is string => !!v))]
+      .sort(
+        (a, b) =>
+          Number(fixedBy(b)) - Number(fixedBy(a)) ||
+          (fixedBy(a) ? a.localeCompare(b) : byName(a).localeCompare(byName(b))),
+      )
+      .map((v) => ({
+        value: v,
+        // The search reads the name and the CWID.
+        label: fixedBy(v) || byName(v) === v ? byName(v) : `${byName(v)} ${v}`,
+        count: forBy.filter((r) => r.by === v).length,
+      })),
+    scope:
+      "Who put the iD on file. Automatic: a verified email on the record, or a value from WCM Identity.",
+  };
+
   return (
     <div className="flex flex-col gap-4" data-testid="orcid-confirmed">
       <div
@@ -386,8 +447,12 @@ export function OrcidConfirmedView({
               value={filter.q}
               onChange={(e) => setView({ ...filter, q: e.target.value })}
               onKeyDown={onLookup ? (e) => e.key === "Enter" && onLookup(filter.q) : undefined}
-              placeholder="Name, CWID or ORCID iD"
-              aria-label="Search by name, CWID or ORCID iD"
+              placeholder={compare ? "Filter this list" : "Name, CWID or ORCID iD"}
+              aria-label={
+                compare
+                  ? "Filter this list by name, CWID or ORCID iD"
+                  : "Search by name, CWID or ORCID iD"
+              }
               className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none"
               data-testid="orcid-confirmed-search"
             />
@@ -406,6 +471,9 @@ export function OrcidConfirmedView({
                 aria-selected={show === k}
                 onClick={() => {
                   setShow(k);
+                  // The "Why" chips are over To recheck only.
+                  if (filter.why) setFilter({ ...filter, why: null });
+                  setSessionOnly(false);
                   setSel(null);
                   setArmed(false);
                 }}
@@ -417,7 +485,13 @@ export function OrcidConfirmedView({
                 )}
                 data-testid={`orcid-confirmed-show-${k}`}
               >
-                {onFile && k === "all" ? "All on file" : SHOW_LABEL[k]}
+                {compare
+                  ? k === "all"
+                    ? "All on file"
+                    : "To recheck"
+                  : onFile && k === "all"
+                    ? "All on file"
+                    : SHOW_LABEL[k]}
                 {counts ? (
                   <span className="text-muted-foreground ml-1.5 tabular-nums">
                     {fmt(k === "recheck" ? counts.worth : counts.total)}
@@ -438,6 +512,20 @@ export function OrcidConfirmedView({
             }
             testIdPrefix="orcid-confirmed-filter"
           />
+          {compare ? (
+            <FacetPopover
+              def={byDef}
+              selected={filter.by}
+              onToggle={(v) => setView({ ...filter, by: flip(filter.by, v) })}
+              onClear={() => setView({ ...filter, by: [] })}
+              // Nobody has a name for them: the CWID, set as every CWID is.
+              valueLabel={(v) =>
+                fixedBy(v) || byName(v) !== v ? byName(v) : <span className={MONO}>{v}</span>
+              }
+              renderLabel={(o) => (fixedBy(o.value) ? o.label : person(byName(o.value), o.value))}
+              testIdPrefix="orcid-confirmed-filter"
+            />
+          ) : null}
           <FacetPopover
             def={evidenceDef}
             selected={filter.evidence}
@@ -484,28 +572,60 @@ export function OrcidConfirmedView({
             ))}
           </div>
         ) : null}
+        {compare && show === "recheck" && data ? (
+          <WhyChips
+            rows={rows.filter((r) => matchesConfirmedFilter(r, filter, "why"))}
+            value={filter.why}
+            onChange={(why) => setView({ ...filter, why })}
+          />
+        ) : null}
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <ConfirmedList
-          list={list}
-          loading={loaded === undefined}
-          failed={loaded === "error"}
-          current={current}
-          outcomes={outcomes}
-          sort={sort}
-          onSort={setSort}
-          onSelect={select}
-        />
+        {compare ? (
+          <OnFileList
+            groups={groups}
+            n={filtered.length}
+            view={show}
+            loading={loaded === undefined}
+            failed={loaded === "error"}
+            current={current}
+            outcomes={outcomes}
+            group={group}
+            onGroup={setGroup}
+            session={decided.length}
+            sessionOnly={sessionOnly}
+            onSessionOnly={(on) => {
+              setSessionOnly(on);
+              setSel(null);
+              setArmed(false);
+            }}
+            onSelect={select}
+          />
+        ) : (
+          <ConfirmedList
+            list={list}
+            loading={loaded === undefined}
+            failed={loaded === "error"}
+            current={current}
+            outcomes={outcomes}
+            sort={sort}
+            onSort={setSort}
+            onSelect={select}
+          />
+        )}
         <section
           className={cn(CARD, "min-w-0 scroll-mt-[72px]")}
           data-testid="orcid-confirmed-detail"
         >
           {loaded === undefined ? (
-            <p className="text-muted-foreground m-0 p-8 text-[14px]">Loading confirmed iDs…</p>
+            <p className="text-muted-foreground m-0 p-8 text-[14px]">
+              {compare ? "Loading iDs on file…" : "Loading confirmed iDs…"}
+            </p>
           ) : loaded === "error" ? (
             <p className="text-destructive m-0 p-8 text-[14px]" role="alert">
-              We couldn&rsquo;t load the confirmed iDs. Reload the page to try again.
+              We couldn&rsquo;t load the {compare ? "iDs on file" : "confirmed iDs"}. Reload the page
+              to try again.
             </p>
           ) : !current ? (
             <p
@@ -513,8 +633,12 @@ export function OrcidConfirmedView({
               data-testid="orcid-confirmed-empty"
             >
               {rows.length === 0 && show === "recheck"
-                ? "No confirmed iD needs rechecking."
-                : "No confirmed iDs match these filters."}
+                ? compare
+                  ? "No iD on file needs rechecking."
+                  : "No confirmed iD needs rechecking."
+                : compare
+                  ? "No iDs on file match these filters."
+                  : "No confirmed iDs match these filters."}
             </p>
           ) : card === undefined ? (
             <p className="text-muted-foreground m-0 p-8 text-[14px]">Loading {current.name}…</p>
@@ -548,6 +672,7 @@ export function OrcidConfirmedView({
                 if (next) select(next.cwid);
               }}
               onOpenInQueue={onOpenInQueue}
+              onLookup={onLookup}
             />
           )}
         </section>
@@ -767,51 +892,6 @@ const ConfirmedListRow = memo(function ConfirmedListRow({
   );
 });
 
-/** A person the card names: name then CWID, or the CWID once when no name
- *  resolved (the loader falls back to the CWID for someone with no scholar row). */
-function person(name: string, cwid: string | null): React.ReactNode {
-  return name === cwid ? (
-    <span className={MONO}>{cwid}</span>
-  ) : (
-    <>
-      {name} <span className={MONO}>{cwid}</span>
-    </>
-  );
-}
-
-/** Who confirmed the iD on file, and how, as one sentence. */
-function confirmedLine(c: OrcidConfirmedCard): React.ReactNode {
-  const f = c.card.onFile;
-  const on = f?.at ? ` on ${dateOnly(f.at)}` : "";
-  const who = (role: string, anon: string) =>
-    f?.byName ? (
-      <>
-        By {person(f.byName, f.by)}, {role}
-        {on}
-      </>
-    ) : (
-      `${anon}${on}`
-    );
-  switch (c.how) {
-    case "librarian":
-      return who("librarian, one at a time", "By a librarian, one at a time");
-    case "bulk":
-      return who("librarian, in Bulk review", "By a librarian, in Bulk review");
-    case "unit_admin":
-      return who("unit administrator", "By a unit administrator");
-    case "proxy":
-      return who("a proxy for the person", "By a proxy for the person");
-    case "email_verified":
-      return `Automatically, from a verified email on the ORCID record${on}`;
-    case "authenticated":
-      return `By the person, by signing in to ORCID${on}`;
-    case "self":
-      return `By the person, on their profile${on}`;
-    default:
-      return "Never confirmed. The iD came from WCM Identity.";
-  }
-}
-
 const READ_ONLY_WHY: Partial<Record<OrcidConfirmedCard["how"], string>> = {
   self: "The person confirmed this iD on their own profile",
   proxy: "A proxy confirmed this iD for the person",
@@ -876,7 +956,9 @@ function ConfirmedDetail({
   onCancel,
   onNext,
   onOpenInQueue,
+  onLookup,
 }: {
+  onLookup?: (text: string) => void;
   data: OrcidConfirmedCard;
   row: OrcidConfirmedRow;
   outcome: Outcome | null;
@@ -897,7 +979,108 @@ function ConfirmedDetail({
   const pm = pmCurateHref(pmBaseUrl, card.cwid);
   const pubsHref = pm ?? (card.slug ? profilePath(card.slug) : null);
   const compare = useCompareView();
-  const reasons = data.reasons.flatMap((r) => reasonLines(r, scored, onOpenInQueue, compare));
+  // `ORCID_COMPARE_VIEW` says the reasons in the "Now" panel (`ThenNow`).
+  const reasons = compare
+    ? []
+    : data.reasons.flatMap((r) => reasonLines(r, scored, onOpenInQueue, compare));
+  // What was decided, or the bar to decide with.
+  const decide = outcome ? (
+        <div className="border-apollo-border flex flex-wrap items-center gap-3 border-t px-7 py-4 text-[13.5px]">
+          <span className="text-muted-foreground min-w-0 flex-1" data-testid="orcid-confirmed-resolved">
+            {outcome === "removed" ? (
+              <>
+                Removed <span className={MONO}>{row.orcid}</span>. It is off file and ruled out for
+                this person.
+              </>
+            ) : (
+              <>
+                Marked <span className={MONO}>{row.orcid}</span> still correct.
+              </>
+            )}
+          </span>
+          {hasNext ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={onNext}
+              className="bg-apollo-slate hover:bg-apollo-slate/90 text-[13px] text-white"
+            >
+              Next
+            </Button>
+          ) : null}
+        </div>
+      ) : canDecide && !data.readOnly ? (
+        <div
+          className={cn(
+            "bg-apollo-surface px-7 pb-4",
+            // The design: evidence first, then decide. Before it, pinned on top.
+            compare ? "border-apollo-border border-t pt-4" : "sticky top-[64px] z-10",
+          )}
+        >
+          <div
+            className="border-apollo-border-strong bg-apollo-surface flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border px-4 py-3 text-[13.5px] shadow-[0_1px_3px_rgba(42,36,33,0.06)]"
+            data-testid="orcid-confirmed-decision-bar"
+          >
+            {armed ? (
+              <>
+                <span>
+                  Take <span className={MONO}>{row.orcid}</span> off file? This can&rsquo;t be undone
+                  here.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onRemove}
+                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                  data-testid="orcid-confirmed-remove-confirm"
+                >
+                  Remove <Kbd>X</Kbd>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onCancel}
+                  className="text-[13px]"
+                  data-testid="orcid-confirmed-remove-cancel"
+                >
+                  Cancel <Kbd>Esc</Kbd>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onStill}
+                  className="text-[13px]"
+                  data-testid="orcid-confirmed-still"
+                >
+                  Still correct <Kbd>C</Kbd>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={onRemove}
+                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                  data-testid="orcid-confirmed-remove"
+                >
+                  Remove: not this person <Kbd>X</Kbd>
+                </Button>
+                <span className="text-muted-foreground ml-auto text-[12.5px]">J / K to move</span>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null;
+
   return (
     <div className="flex flex-col" data-testid={`orcid-confirmed-card-${card.cwid}`}>
       <div className="flex flex-col gap-3 px-7 pt-6 pb-5">
@@ -935,17 +1118,24 @@ function ConfirmedDetail({
               ) : null}
             </span>
           </div>
-          <span
-            className={cn(
-              CHIP,
-              "border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate flex items-center gap-1 border",
-            )}
-          >
-            <Lock className="size-3" aria-hidden />
-            iD on file
-          </span>
+          {compare ? (
+            <OnFileChip orcid={f.orcid} />
+          ) : (
+            <span
+              className={cn(
+                CHIP,
+                "border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate flex items-center gap-1 border",
+              )}
+            >
+              <Lock className="size-3" aria-hidden />
+              iD on file
+            </span>
+          )}
         </div>
 
+        {compare ? (
+          <ThenNow data={data} />
+        ) : (
         <dl
           className="m-0 grid grid-cols-[130px_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13.5px]"
           data-testid="orcid-confirmed-facts"
@@ -1016,8 +1206,9 @@ function ConfirmedDetail({
             </>
           ) : null}
         </dl>
+        )}
 
-        {reasons.length > 0 ? (
+        {!compare && reasons.length > 0 ? (
           <div
             className="bg-apollo-coral-tint text-apollo-coral-foreground rounded-lg px-3.5 py-2.5 text-[13.5px]"
             data-testid="orcid-confirmed-reasons"
@@ -1059,98 +1250,16 @@ function ConfirmedDetail({
         ) : null}
       </div>
 
-      {outcome ? (
-        <div className="border-apollo-border flex flex-wrap items-center gap-3 border-t px-7 py-4 text-[13.5px]">
-          <span className="text-muted-foreground min-w-0 flex-1" data-testid="orcid-confirmed-resolved">
-            {outcome === "removed" ? (
-              <>
-                Removed <span className={MONO}>{row.orcid}</span>. It is off file and ruled out for
-                this person.
-              </>
-            ) : (
-              <>
-                Marked <span className={MONO}>{row.orcid}</span> still correct.
-              </>
-            )}
-          </span>
-          {hasNext ? (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onNext}
-              className="bg-apollo-slate hover:bg-apollo-slate/90 text-[13px] text-white"
-            >
-              Next
-            </Button>
-          ) : null}
-        </div>
-      ) : canDecide && !data.readOnly ? (
-        <div className="bg-apollo-surface sticky top-[64px] z-10 px-7 pb-4">
-          <div
-            className="border-apollo-border-strong bg-apollo-surface flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border px-4 py-3 text-[13.5px] shadow-[0_1px_3px_rgba(42,36,33,0.06)]"
-            data-testid="orcid-confirmed-decision-bar"
-          >
-            {armed ? (
-              <>
-                <span>
-                  Take <span className={MONO}>{row.orcid}</span> off file? This can&rsquo;t be undone
-                  here.
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onRemove}
-                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-                  data-testid="orcid-confirmed-remove-confirm"
-                >
-                  Remove <Kbd>X</Kbd>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onCancel}
-                  className="text-[13px]"
-                  data-testid="orcid-confirmed-remove-cancel"
-                >
-                  Cancel <Kbd>Esc</Kbd>
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onStill}
-                  className="text-[13px]"
-                  data-testid="orcid-confirmed-still"
-                >
-                  Still correct <Kbd>C</Kbd>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onRemove}
-                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-                  data-testid="orcid-confirmed-remove"
-                >
-                  Remove: not this person <Kbd>X</Kbd>
-                </Button>
-                <span className="text-muted-foreground ml-auto text-[12.5px]">J / K to move</span>
-              </>
-            )}
-          </div>
-        </div>
-      ) : null}
+      {compare ? null : decide}
 
-      {scored ? (
+      {compare ? (
+        <OnFileEvidence
+          data={data}
+          pmBaseUrl={pmBaseUrl}
+          onOpenScholar={onOpenInQueue}
+          onLookupScholar={onLookup}
+        />
+      ) : scored ? (
         <div className="border-apollo-border overflow-x-auto border-t">
           <div className="min-w-[870px]">
             <div
@@ -1171,6 +1280,8 @@ function ConfirmedDetail({
           </div>
         </div>
       ) : null}
+
+      {compare ? decide : null}
     </div>
   );
 }

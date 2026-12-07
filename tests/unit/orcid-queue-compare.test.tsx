@@ -211,6 +211,8 @@ function mount(
   cards: OrcidQueueCard[],
   opts: {
     compare?: boolean;
+    /** `ORCID_LOOKUP` (with the tabs it needs). */
+    lookup?: boolean;
     readOnly?: boolean;
     scoped?: boolean;
     pmBaseUrl?: string | null;
@@ -249,6 +251,8 @@ function mount(
       readOnly={opts.readOnly ?? false}
       pmBaseUrl={opts.pmBaseUrl === undefined ? "https://pm.example.org" : opts.pmBaseUrl}
       compare={opts.compare ?? true}
+      tabs={opts.lookup ?? false}
+      lookup={opts.lookup ?? false}
     />,
   );
   const posts = () =>
@@ -1602,6 +1606,44 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(screen.getByTestId("orcid-compare-row-years")).toBeTruthy();
     fireEvent.click(context);
     expect(context.textContent).toBe("Context3 fields, not scored");
+  });
+
+  it("a competing scholar's name opens them in this page; one outside the viewer's units stays a name", async () => {
+    const rival: OrcidQueueRow = {
+      ...ROW,
+      band: "moderate",
+      competitor: true,
+      competitors: [
+        { cwid: "ot0005", name: "Ola Other", shared: 4, reason: "same_surname" },
+        { cwid: "zz0009", name: "Zed Doe", shared: 5, reason: "same_surname", outOfScope: true },
+      ],
+    };
+    mount([CARD({ facts: facts(ORCID) }, [rival])], { lookup: true });
+    await ready();
+    const callout = within(screen.getByTestId("orcid-queue-competitor"));
+    const link = callout.getByTestId("orcid-queue-open-scholar-ot0005");
+    expect(link.textContent).toBe("Ola Other");
+    expect(callout.getByText("ot0005").className).toContain("font-mono");
+    // Named, with no link.
+    expect(callout.queryByTestId("orcid-queue-open-scholar-zz0009")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain("Zed Doe zz0009");
+    // Not in the To review list: the look-up says where they are.
+    fireEvent.click(link);
+    expect((screen.getByTestId("orcid-lookup-box") as HTMLInputElement).value).toBe("ot0005");
+    expect(screen.getByTestId("orcid-lookup")).toBeTruthy();
+  });
+
+  it("without the look-up a competing scholar is a name, as before", async () => {
+    const rival: OrcidQueueRow = {
+      ...ROW,
+      band: "moderate",
+      competitor: true,
+      competitors: [{ cwid: "ot0005", name: "Ola Other", shared: 4, reason: "same_surname" }],
+    };
+    mount([CARD({ facts: facts(ORCID) }, [rival])]);
+    await ready();
+    expect(screen.queryByTestId("orcid-queue-open-scholar-ot0005")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain("Ola Other ot0005");
   });
 
   it("a competitor of the compared candidate: Compare on the other iD, Belongs to only in scope", async () => {

@@ -805,8 +805,8 @@ describe("who else an iD is stored for", () => {
   it("a librarian sees the holder and the other candidate", async () => {
     const r = row(await card("ano4012"), ID_HELD);
     expect(r.others).toEqual([
-      { cwid: "eok3001", name: "Emeka Okafor", sub: "Medicine", how: "candidate" },
-      { cwid: "cho2077", name: "Chidi Okafor", sub: "Pharmacology", how: "on_file" },
+      { cwid: "eok3001", name: "Emeka Okafor", sub: "Medicine", how: "candidate", dest: "review" },
+      { cwid: "cho2077", name: "Chidi Okafor", sub: "Pharmacology", how: "on_file", dest: "onfile" },
     ]);
   });
 
@@ -819,7 +819,7 @@ describe("who else an iD is stored for", () => {
     const text = await res.clone().text();
     const r = row((await res.json()) as OrcidPersonCard, ID_HELD);
     expect(r.others).toEqual([
-      { cwid: "eok3001", name: "Emeka Okafor", sub: "Medicine", how: "candidate" },
+      { cwid: "eok3001", name: "Emeka Okafor", sub: "Medicine", how: "candidate", dest: "review" },
     ]);
     expect(text).not.toContain("cho2077");
     expect(text).not.toContain("Chidi");
@@ -1367,6 +1367,46 @@ describe("the page", () => {
     expect(el.textContent).not.toMatch(/Best match|download|export/i);
     expect(el.querySelector("kbd")).toBeNull();
     expect(writes).toEqual([]);
+  });
+
+  it("a record's decisions sit on one line under its row, each with its own label", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    const row = tableRow(ID_STRONG);
+    const line = within(row).getByTestId("orcid-person-actions");
+    // One wrapping line, not a stack in the last column.
+    expect(line.className).toContain("flex-wrap");
+    expect(line.className).not.toContain("flex-col");
+    expect(line.closest("td")!.getAttribute("colspan")).toBe("6");
+    expect(within(line).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-label")])).toEqual([
+      ["Confirm", `Confirm for Adaeze N. Okafor, MD: ORCID iD ${ID_STRONG}`],
+      ["Send to the queue", `Send to the queue: ORCID iD ${ID_STRONG}`],
+      ["Not this person", `Not this person: ORCID iD ${ID_STRONG}`],
+    ]);
+    for (const id of ["orcid-person-confirm", "orcid-person-queue", "orcid-person-reject"])
+      expect(within(line).getByTestId(id)).toBeTruthy();
+    // The row itself keeps only its Open control in the last column.
+    const first = row.querySelector("tr")!;
+    expect(within(first).queryByTestId("orcid-person-confirm")).toBeNull();
+    expect(within(first).getByTestId("orcid-person-toggle")).toBeTruthy();
+  });
+
+  it("another scholar a record is stored for is a link to the tab that lists them", async () => {
+    mount();
+    await lookUp("okafor");
+    await openCard("ano4012");
+    fireEvent.click(within(tableRow(ID_HELD)).getByTestId("orcid-person-toggle"));
+    const facts = screen.getByTestId(`orcid-person-facts-${ID_HELD}`);
+    const holder = within(facts).getByTestId("orcid-person-other-cho2077");
+    expect(holder.textContent).toBe("Chidi Okafor");
+    expect(holder.getAttribute("aria-label")).toBe("Open Chidi Okafor in On file");
+    expect(within(facts).getByText("cho2077").className).toContain("font-mono");
+    const candidate = within(facts).getByTestId("orcid-person-other-eok3001");
+    expect(candidate.getAttribute("aria-label")).toBe("Open Emeka Okafor in To review");
+    fireEvent.click(candidate);
+    expect(screen.getByTestId("orcid-queue-tab-review").getAttribute("aria-selected")).toBe("true");
+    expect((screen.getByTestId("orcid-queue-search") as HTMLInputElement).value).toBe("eok3001");
   });
 
   const reject = (id: string) => within(tableRow(id)).queryByTestId("orcid-person-reject");

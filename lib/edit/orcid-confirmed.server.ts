@@ -31,8 +31,11 @@ import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import {
   howGroup,
   isPersonConfirmedMethod,
+  ORCID_CONFIRMED_BY_AUTO,
+  ORCID_CONFIRMED_BY_PERSON,
   ORCID_CONFIRMED_HOW_GROUPS,
   recheckReasons,
+  type OrcidAlsoFits,
   type OrcidConfirmedCard,
   type OrcidConfirmedCounts,
   type OrcidConfirmedHow,
@@ -44,6 +47,7 @@ import {
   type OrcidRecheckReasonDetail,
 } from "./orcid-confirmed";
 import {
+  bandRank,
   EMPTY_ORCID_QUEUE_FILTER,
   isOrcidCandidateSource,
   isOrcidQueueBand,
@@ -108,8 +112,20 @@ type OnFileEvidence = {
   nameOnly: boolean;
   rpmRejected: number;
   bylineContested: boolean;
+  bylineRejected: number;
+  bylineOthers: boolean;
+  worksTotal: number;
   changedAt: Date | null;
   computedAt: Date | null;
+};
+
+/** `ORCID_COMPARE_VIEW` is on (the routes read it): the list and the card carry
+ *  what the redesigned On file tab shows. Off, both are as they were. */
+export type OrcidConfirmedOpts = {
+  compare?: boolean;
+  /** Enterprise Directory names for confirmers with no scholar row (staff),
+   *  keyed by lowercased CWID. Passed in by the route; never throws. */
+  directory?: (cwids: string[]) => Promise<Map<string, { name: string }>>;
 };
 
 /**
@@ -121,6 +137,7 @@ type OnFileEvidence = {
 async function loadOnFileEvidence(client: Client): Promise<Map<string, OnFileEvidence>> {
   const rows = await client.$queryRaw<Array<Record<string, unknown>>>`
     SELECT e.cwid, e.orcid, e.band, e.competitor, e.name_agrees AS nameAgrees,
+           e.works_total AS worksTotal,
            e.changed_at AS changedAt, e.computed_at AS computedAt,
            JSON_UNQUOTE(JSON_EXTRACT(e.evidence_detail, '$.nameOnly'))        AS nameOnly,
            JSON_UNQUOTE(JSON_EXTRACT(e.evidence_detail, '$.rpmRejected'))     AS rpmRejected,
@@ -141,6 +158,9 @@ async function loadOnFileEvidence(client: Client): Promise<Map<string, OnFileEvi
         rpmRejected: num(r.rpmRejected),
         bylineContested:
           num(r.bylineRejected) > 0 || num(r.bylineHolders) > 0 || num(r.bylineIds) > 0,
+        bylineRejected: num(r.bylineRejected),
+        bylineOthers: num(r.bylineHolders) > 0 || num(r.bylineIds) > 0,
+        worksTotal: num(r.worksTotal),
         changedAt: asDate(r.changedAt),
         computedAt: asDate(r.computedAt),
       },
@@ -177,6 +197,42 @@ async function loadBulkConfirmed(client: Client): Promise<Set<string>> {
   }
 }
 
+/**
+ * `ORCID_COMPARE_VIEW`: how many works each record had when its iD was
+ * confirmed in the queue, as `cwid|orcid`: `after_values.evidence.worksTotal`
+ * on the confirm's audit row (kept on decisions made since it was recorded).
+ * The latest confirm of a pair wins. Never throws: an unreadable audit table
+ * gives none, and "Record is now empty" then says only what the record has now.
+ */
+async function loadWorksThen(client: Client): Promise<Map<string, number>> {
+  try {
+    const rows = await client.$queryRaw<
+      Array<{ cwid: string; orcid: string | null; worksTotal: unknown }>
+    >`
+      SELECT target_entity_id AS cwid,
+             JSON_UNQUOTE(JSON_EXTRACT(after_values, '$.orcid')) AS orcid,
+             JSON_UNQUOTE(JSON_EXTRACT(after_values, '$.evidence.worksTotal')) AS worksTotal
+        FROM scholars_audit.manual_edit_audit
+       WHERE target_entity_type = 'scholar'
+         AND action = 'orcid_librarian_confirm'
+         AND JSON_EXTRACT(after_values, '$.evidence.worksTotal') IS NOT NULL
+       ORDER BY ts, id`;
+    return new Map(
+      rows
+        .filter((r) => r.orcid && Number.isFinite(Number(r.worksTotal)))
+        .map((r) => [pairKey(r.cwid, r.orcid!), Number(r.worksTotal)]),
+    );
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "orcid_confirmed_works_then_audit_failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return new Map();
+  }
+}
+
 function howOf(method: string | null, bulk: boolean): OrcidConfirmedHow {
   if (method === null) return "identity";
   if (method === "librarian") return bulk ? "bulk" : "librarian";
@@ -190,6 +246,15 @@ function recheckStands(recheckedAt: Date | null, confirmedAt: Date | null): rech
   return !!recheckedAt && (!confirmedAt || recheckedAt >= confirmedAt);
 }
 
+type OtherStrong = {
+  cwid: string;
+  changedAt: Date | null;
+  shared: number;
+  band: string;
+  /** Their full name: a claimant is always a scholar in the queue's population. */
+  name: string;
+};
+
 /** Other scholars' open Strong (or Email verified) pairs for iDs on file:
  *  iD → the claimants, each with when their row's facts last changed. A
  *  dismissed pair, or one of a scholar outside the queue's population, is not a
@@ -198,14 +263,14 @@ async function loadOtherStrong(
   client: Client,
   heldBy: ReadonlyMap<string, string>,
   only?: string,
-): Promise<Map<string, Array<{ cwid: string; changedAt: Date | null }>>> {
+): Promise<Map<string, OtherStrong[]>> {
   const open = (
     await client.orcidCandidateEvidence.findMany({
       where: { ...OPEN_EVIDENCE, band: { in: STRONG_BANDS }, ...(only ? { orcid: only } : {}) },
-      select: { cwid: true, orcid: true, changedAt: true },
+      select: { cwid: true, orcid: true, changedAt: true, shared: true, band: true },
     })
   ).filter((r) => heldBy.has(r.orcid) && heldBy.get(r.orcid) !== r.cwid);
-  const out = new Map<string, Array<{ cwid: string; changedAt: Date | null }>>();
+  const out = new Map<string, OtherStrong[]>();
   if (open.length === 0) return out;
   const cwids = [...new Set(open.map((r) => r.cwid))];
   const [dismissals, live] = await Promise.all([
@@ -215,15 +280,34 @@ async function loadOtherStrong(
     }),
     client.scholar.findMany({
       where: { cwid: { in: cwids }, ...QUEUE_SCHOLAR_WHERE },
-      select: { cwid: true },
+      select: {
+        cwid: true,
+        preferredName: true,
+        fullName: true,
+        postnominal: true,
+        roleCategory: true,
+      },
     }),
   ]);
   const dismissed = new Set(dismissals.map((d) => pairKey(d.cwid, d.orcid)));
-  const alive = new Set(live.map((s) => s.cwid));
+  const alive = new Map(live.map((s) => [s.cwid, s]));
   for (const r of open) {
-    if (dismissed.has(pairKey(r.cwid, r.orcid)) || !alive.has(r.cwid)) continue;
-    out.set(r.orcid, [...(out.get(r.orcid) ?? []), { cwid: r.cwid, changedAt: r.changedAt }]);
+    const s = alive.get(r.cwid);
+    if (dismissed.has(pairKey(r.cwid, r.orcid)) || !s) continue;
+    out.set(r.orcid, [
+      ...(out.get(r.orcid) ?? []),
+      {
+        cwid: r.cwid,
+        changedAt: r.changedAt,
+        shared: r.shared ?? 0,
+        band: r.band,
+        name: publishedName(s, r.cwid),
+      },
+    ]);
   }
+  // Strongest first: the band, then the works they share with the record.
+  for (const list of out.values())
+    list.sort((a, b) => bandRank(a.band) - bandRank(b.band) || b.shared - a.shared);
   return out;
 }
 
@@ -240,7 +324,9 @@ export async function loadOrcidConfirmed(
   client: Client,
   scope: OrcidQueueScope = ORCID_QUEUE_ALL,
   view: OrcidConfirmedListView = "recheck",
+  opts: OrcidConfirmedOpts = {},
 ): Promise<OrcidConfirmedList> {
+  const compare = opts.compare === true;
   const everyone = await client.scholar.findMany({
     where: { orcid: { not: null }, ...QUEUE_SCHOLAR_WHERE },
     select: {
@@ -253,6 +339,7 @@ export async function loadOrcidConfirmed(
       orcid: true,
       orcidConfirmMethod: true,
       orcidConfirmedAt: true,
+      orcidConfirmedBy: true,
       orcidRecheckedAt: true,
     },
   });
@@ -275,7 +362,7 @@ export async function loadOrcidConfirmed(
   const cwids = scholars.map((s) => s.cwid);
   // iD → its holder among the scholars listed (one iD, one person).
   const heldBy = new Map(scholars.map((s) => [s.orcid!, s.cwid]));
-  const [evidence, candidates, otherStrong, bulk] = await Promise.all([
+  const [evidence, candidates, otherStrong, bulk, worksThen] = await Promise.all([
     loadOnFileEvidence(client),
     client.orcidCandidate.findMany({
       where: { cwid: { in: cwids } },
@@ -283,27 +370,50 @@ export async function loadOrcidConfirmed(
     }),
     loadOtherStrong(client, heldBy),
     loadBulkConfirmed(client),
+    compare ? loadWorksThen(client) : new Map<string, number>(),
   ]);
   const sources = new Map<string, string[]>();
   for (const c of candidates) {
     const k = pairKey(c.cwid, c.orcid);
     sources.set(k, [...(sources.get(k) ?? []), c.source]);
   }
+  // `ORCID_COMPARE_VIEW`: a row names a claimant, with the works they share,
+  // only when the viewer may open them. One outside a unit administrator's
+  // units is still a reason to recheck, and is named on the card alone.
+  const claimReach =
+    compare && reach
+      ? await scopedCwids(client, scope, [
+          ...new Set([...otherStrong.values()].flatMap((l) => l.map((o) => o.cwid))),
+        ])
+      : null;
 
   const rows: OrcidConfirmedRow[] = scholars.map((s) => {
     const orcid = s.orcid!;
     const k = pairKey(s.cwid, orcid);
     const e = evidence.get(k);
     const others = otherStrong.get(orcid) ?? [];
-    const reasons = recheckReasons({
-      band: e?.band ?? null,
-      competitor: e?.competitor ?? false,
-      nameOnly: e?.nameOnly ?? false,
-      rpmRejected: e?.rpmRejected ?? 0,
-      bylineContested: e?.bylineContested ?? false,
-      sources: sources.get(k) ?? [],
-      otherStrong: others.length > 0,
-    });
+    const then = worksThen.get(k);
+    const nameable = claimReach ? others.filter((o) => claimReach.has(o.cwid)) : others;
+    const reasons = recheckReasons(
+      {
+        band: e?.band ?? null,
+        competitor: e?.competitor ?? false,
+        nameOnly: e?.nameOnly ?? false,
+        rpmRejected: e?.rpmRejected ?? 0,
+        bylineContested: e?.bylineContested ?? false,
+        sources: sources.get(k) ?? [],
+        otherStrong: others.length > 0,
+        ...(compare
+          ? {
+              bylineRejected: e?.bylineRejected ?? 0,
+              bylineOthers: e?.bylineOthers ?? false,
+              worksTotal: e?.worksTotal ?? null,
+              worksThen: then ?? null,
+            }
+          : {}),
+      },
+      compare,
+    );
     const how = howOf(s.orcidConfirmMethod, bulk.has(k));
     const changed = latest([e?.changedAt ?? null, ...others.map((o) => o.changedAt)]);
     const rechecked =
@@ -327,9 +437,75 @@ export async function loadOrcidConfirmed(
       reasons,
       rechecked,
       worth,
+      ...(compare
+        ? {
+            by: confirmedByKey(s.cwid, how, s.orcidConfirmedBy),
+            why: {
+              ...((e?.rpmRejected || e?.bylineRejected)
+                ? { rejected: e.rpmRejected || e.bylineRejected }
+                : {}),
+              ...(e ? { worksTotal: e.worksTotal } : {}),
+              ...(then !== undefined ? { worksThen: then } : {}),
+              ...(nameable[0]
+                ? {
+                    other: {
+                      name: nameable[0].name,
+                      shared: nameable[0].shared,
+                      more: nameable.length - 1,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
     };
   });
-  return { view, rows: view === "all" ? rows : rows.filter((r) => r.worth), counts };
+  const shown = view === "all" ? rows : rows.filter((r) => r.worth);
+  if (!compare) return { view, rows: shown, counts };
+  // Who confirmed the iDs listed, by full name: one read for all of them.
+  const by = [...new Set(shown.map((r) => r.by!))].filter(
+    (c) => c !== ORCID_CONFIRMED_BY_AUTO && c !== ORCID_CONFIRMED_BY_PERSON,
+  );
+  const named =
+    by.length === 0
+      ? []
+      : await client.scholar.findMany({
+          where: { cwid: { in: by } },
+          select: {
+            cwid: true,
+            preferredName: true,
+            fullName: true,
+            postnominal: true,
+            roleCategory: true,
+          },
+        });
+  const nameOf = new Map(named.map((s) => [s.cwid, publishedName(s, s.cwid)]));
+  // Staff who confirm iDs usually have no scholar row: name them from the
+  // Enterprise Directory. Whoever it does not know stays a CWID.
+  const unnamed = by.filter((c) => !nameOf.has(c));
+  if (opts.directory && unnamed.length > 0) {
+    const ed = await opts.directory(unnamed);
+    for (const c of unnamed) {
+      const p = ed.get(c.toLowerCase());
+      if (p) nameOf.set(c, p.name);
+    }
+  }
+  return {
+    view,
+    rows: shown,
+    counts,
+    confirmers: Object.fromEntries(by.map((c) => [c, nameOf.get(c) ?? c])),
+  };
+}
+
+/** A row's "Confirmed by": the person themselves, nobody at a keyboard (the
+ *  ETL's verified email, a WCM Identity value, a confirm that kept no name),
+ *  or the CWID of the librarian, unit administrator or proxy who did. */
+function confirmedByKey(cwid: string, how: OrcidConfirmedHow, by: string | null): string {
+  if (how === "self" || how === "authenticated" || by === cwid) return ORCID_CONFIRMED_BY_PERSON;
+  if (how === "email_verified" || how === "identity" || !by || by === "ETL")
+    return ORCID_CONFIRMED_BY_AUTO;
+  return by;
 }
 
 type AuditRow = { action: string; after_values: unknown };
@@ -382,6 +558,9 @@ export async function loadConfirmDecision(
               shared: typeof evidence?.shared === "number" ? evidence.shared : null,
               nameAgrees: flag(evidence?.nameAgrees),
               competitor: flag(evidence?.competitor),
+              ...(typeof evidence?.worksTotal === "number"
+                ? { worksTotal: evidence.worksTotal }
+                : {}),
             }
           : null,
       };
@@ -408,7 +587,9 @@ export async function loadOrcidConfirmedCard(
   client: Client,
   cwid: string,
   scope: OrcidQueueScope = ORCID_QUEUE_ALL,
+  opts: OrcidConfirmedOpts = {},
 ): Promise<OrcidConfirmedCard | null> {
+  const compare = opts.compare === true;
   if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
   const me = await client.scholar.findUnique({
     where: { cwid },
@@ -445,24 +626,42 @@ export async function loadOrcidConfirmedCard(
     ]);
   const others = otherStrong.get(orcid) ?? [];
   const detail = asDetail(evidence?.evidenceDetail);
+  const bylineOthers =
+    !!detail?.byline &&
+    (detail.byline.otherHolders.length > 0 || detail.byline.otherIds.length > 0);
   const facts: OrcidRecheckFacts = {
     band: evidence?.band ?? null,
     competitor: evidence?.competitor ?? false,
     nameOnly: detail?.nameOnly === true,
     rpmRejected: detail?.rpmRejected ?? 0,
-    bylineContested:
-      !!detail?.byline &&
-      (detail.byline.rejected > 0 ||
-        detail.byline.otherHolders.length > 0 ||
-        detail.byline.otherIds.length > 0),
+    bylineContested: (detail?.byline?.rejected ?? 0) > 0 || bylineOthers,
     sources: candidates.map((c) => c.source),
     otherStrong: others.length > 0,
+    ...(compare
+      ? {
+          bylineRejected: detail?.byline?.rejected ?? 0,
+          bylineOthers,
+          worksTotal: evidence?.worksTotal ?? null,
+          worksThen: decision.then?.worksTotal ?? null,
+        }
+      : {}),
   };
 
-  // Everyone the card names: competitors, other claimants, who confirmed,
-  // who rechecked, who ruled an iD out.
+  // `ORCID_COMPARE_VIEW`: the other claimants' own evidence rows for this iD.
+  const otherRows = compare
+    ? await client.orcidCandidateEvidence.findMany({
+        where: { ...OPEN_EVIDENCE, orcid, cwid: { in: others.map((o) => o.cwid) } },
+      })
+    : [];
+
+  // Everyone the card names: competitors, other claimants (and theirs), who
+  // confirmed, who rechecked, who ruled an iD out.
   const competitors = asStrings(evidence?.competitorCwids);
-  const people = new Set<string>([...competitors, ...others.map((o) => o.cwid)]);
+  const people = new Set<string>([
+    ...competitors,
+    ...others.map((o) => o.cwid),
+    ...otherRows.flatMap((r) => asStrings(r.competitorCwids)),
+  ]);
   const reach = await scopedCwids(client, scope, [...people]);
   for (const by of [me.orcidConfirmedBy, me.orcidRecheckedBy])
     if (by && by !== "ETL") people.add(by);
@@ -476,12 +675,67 @@ export async function loadOrcidConfirmedCard(
       : (
           await client.scholar.findMany({
             where: { cwid: { in: [...people] } },
-            select: SCHOLAR_SELECT,
+            select: { ...SCHOLAR_SELECT, orcid: true },
           })
         ).map((s) => [s.cwid, s]),
   );
 
-  const reasons: OrcidRecheckReasonDetail[] = recheckReasons(facts).map((code) =>
+  // Staff who decide usually have no scholar row: name them from the
+  // Enterprise Directory, as the list's "Confirmed by" facet does.
+  const staff = [me.orcidConfirmedBy, me.orcidRecheckedBy, ...dismissals.map((d) => d.dismissedBy)].filter(
+    (c): c is string => !!c && c !== "ETL" && !named.has(c),
+  );
+  const ed = opts.directory && staff.length > 0 ? await opts.directory(staff) : null;
+  const staffName = (c: string) => ed?.get(c.toLowerCase())?.name ?? publishedName(named.get(c), c);
+
+  // `ORCID_COMPARE_VIEW`: the claimants the viewer may see, as the card's
+  // second column. One outside a unit administrator's units stays a name.
+  const fits = otherRows.filter((r) => !reach || reach.has(r.cwid));
+  const [fitSources, fitTotals] = await Promise.all([
+    fits.length === 0
+      ? []
+      : client.orcidCandidate.findMany({
+          where: { cwid: { in: fits.map((r) => r.cwid) }, orcid },
+          select: { cwid: true, source: true, sourceDetail: true },
+        }),
+    Promise.all(
+      fits.map((r) => client.publicationAuthor.count({ where: { cwid: r.cwid, isConfirmed: true } })),
+    ),
+  ]);
+  const alsoFits: OrcidAlsoFits[] = fits
+    .map((r, i) => {
+      const s = named.get(r.cwid);
+      const mine = fitSources.filter((c) => c.cwid === r.cwid);
+      return {
+        cwid: r.cwid,
+        name: publishedName(s, r.cwid),
+        slug: s?.slug ?? null,
+        department: s?.primaryDepartment ?? null,
+        reciterTotal: fitTotals[i]!,
+        onFile: s?.orcid ?? null,
+        row: evidenceQueueRow({
+          cwid: r.cwid,
+          orcid,
+          band: "weak",
+          state: s?.orcid ? "conflict" : "queue",
+          onFile: s?.orcid ?? null,
+          evidence: r,
+          named,
+          reach,
+          sources: [
+            ...new Set(mine.map((c) => c.source).filter(isOrcidCandidateSource)),
+          ].sort() as OrcidCandidateSource[],
+          sourceNote: mine.find((c) => c.source === "authorship_byline")?.sourceDetail ?? null,
+        }),
+      };
+    })
+    // As `others`: strongest first.
+    .sort(
+      (a, b) =>
+        others.findIndex((o) => o.cwid === a.cwid) - others.findIndex((o) => o.cwid === b.cwid),
+    );
+
+  const reasons: OrcidRecheckReasonDetail[] = recheckReasons(facts, compare).map((code) =>
     code === "other_strong"
       ? {
           code,
@@ -520,7 +774,7 @@ export async function loadOrcidConfirmedCard(
           : "identity") as OrcidOnFileHow,
         at: me.orcidConfirmedAt?.toISOString() ?? null,
         by,
-        byName: by && by !== "ETL" ? publishedName(named.get(by), by) : null,
+        byName: by && by !== "ETL" ? staffName(by) : null,
         name: orcidName,
       },
       reciterTotal,
@@ -550,7 +804,7 @@ export async function loadOrcidConfirmedCard(
         otherCwid: d.otherCwid,
         otherName: d.otherCwid ? publishedName(named.get(d.otherCwid), d.otherCwid) : null,
         by: d.dismissedBy,
-        byName: d.dismissedBy ? publishedName(named.get(d.dismissedBy), d.dismissedBy) : null,
+        byName: d.dismissedBy ? staffName(d.dismissedBy) : null,
         at: d.dismissedAt.toISOString(),
       })),
     },
@@ -564,9 +818,10 @@ export async function loadOrcidConfirmedCard(
     recheckedBy: stands ? (me.orcidRecheckedBy ?? null) : null,
     recheckedByName:
       stands && me.orcidRecheckedBy
-        ? publishedName(named.get(me.orcidRecheckedBy), me.orcidRecheckedBy)
+        ? staffName(me.orcidRecheckedBy)
         : null,
     openCandidates: mine.filter((r) => r.orcid !== orcid && !dismissedIds.has(r.orcid)).length,
+    ...(compare ? { alsoFits } : {}),
   };
 }
 
