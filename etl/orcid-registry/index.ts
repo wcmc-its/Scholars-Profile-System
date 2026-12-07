@@ -1,10 +1,12 @@
 /**
  * ORCID public registry → `orcid_candidate`. Sweeps every public ORCID record
  * that names the institution (affiliation phrase, ROR, GRID, or a public email
- * on its domain), plus the Cornell University records whose family name is the
- * surname of an active scholar with no iD on file (`cornellSurnameQueries`; those
- * are name-matched to such scholars only and kept out of ./alumni), and ties each
- * to a WCM scholar three ways:
+ * on its domain, or one of WCM's former names, `WCM_FORMER_NAMES`), plus the
+ * records of `SURNAME_GATED_AFFILIATIONS` (Cornell University, NewYork-Presbyterian,
+ * HSS, Houston Methodist, Rockefeller, MSK) whose family name is the surname of an
+ * active scholar with no iD on file (`surnameGatedQueries`; those are name-matched
+ * to such scholars only and kept out of ./alumni), and ties each to a WCM scholar
+ * three ways:
  *
  *   - `orcid_email`  — the record's public emails resolve to exactly ONE
  *                      scholar via `scholar.email` (an email held by several
@@ -93,13 +95,14 @@ import {
 } from "./orcid-api";
 import {
   candidateNames,
-  cornellSurnameQueries,
   extractWorkIds,
   fold,
   givenNamesAgree,
   indexScholarWorks,
   INSTITUTIONS,
   sharedPapers,
+  surnameGatedQueries,
+  WCM_FORMER_NAMES,
   type Institution,
   type ScholarWorkIndex,
 } from "./pure";
@@ -134,8 +137,6 @@ export type SourceRow = {
 
 export {
   candidateNames,
-  cornellSurnameQueries,
-  CORNELL_UNIVERSITY,
   doiKey,
   extractWorkIds,
   fold,
@@ -145,6 +146,9 @@ export {
   INSTITUTIONS,
   pmidKey,
   sharedPapers,
+  SURNAME_GATED_AFFILIATIONS,
+  surnameGatedQueries,
+  WCM_FORMER_NAMES,
   type Institution,
   type ScholarWorkIndex,
 } from "./pure";
@@ -455,21 +459,28 @@ async function main(): Promise<number> {
       batches.push(results);
     }
   }
-  // 1b. Cornell University records with the surname of a scholar who has no iD on
-  //     file: a WCM faculty member whose record names only Cornell University is
-  //     in no query above. Matched below against those scholars only.
+  for (const name of WCM_FORMER_NAMES) {
+    const q = `affiliation-org-name:"${name}"`;
+    const { numFound, results } = await expandedSearchAll(q);
+    console.log(`[wcm, former name] ${q} → num-found ${numFound}, fetched ${results.length}`);
+    batches.push(results);
+  }
+  // 1b. Records of the surname-gated affiliations with the surname of a scholar who
+  //     has no iD on file: a WCM faculty member whose record names only Cornell
+  //     University or a partner is in no query above. Matched below against those
+  //     scholars only.
   const noId = scholars.filter((s) => !s.deletedAt && s.status === "active" && !s.orcid);
-  const cornellBatches: ExpandedResult[][] = [];
-  for (const q of cornellSurnameQueries(noId)) {
-    cornellBatches.push((await expandedSearchAll(q)).results);
+  const gatedBatches: ExpandedResult[][] = [];
+  for (const q of surnameGatedQueries(noId)) {
+    gatedBatches.push((await expandedSearchAll(q)).results);
   }
   const wcmIds = new Set(batches.flat().map((r) => r["orcid-id"]));
-  const cornellOnly = dedupeRecords(cornellBatches).filter((r) => !wcmIds.has(r["orcid-id"]));
+  const gatedOnly = dedupeRecords(gatedBatches).filter((r) => !wcmIds.has(r["orcid-id"]));
   console.log(
-    `[cornell] ${noId.length} scholars with no iD → ${cornellBatches.length} surname queries, ` +
-      `${cornellOnly.length} records not already swept`,
+    `[surname-gated] ${noId.length} scholars with no iD → ${gatedBatches.length} queries, ` +
+      `${gatedOnly.length} records not already swept`,
   );
-  let records = dedupeRecords([...batches, cornellOnly]);
+  let records = dedupeRecords([...batches, gatedOnly]);
   if (maxRecords > 0 && records.length > maxRecords) {
     console.log(
       `ORCID_REGISTRY_MAX_RECORDS=${maxRecords}: truncating ${records.length} records (dry run forced)`,
@@ -490,10 +501,10 @@ async function main(): Promise<number> {
 
   // 3. Name match on the rest.
   const open = records.filter((r) => !settled.has(r["orcid-id"]));
-  const isCornellOnly = new Set(cornellOnly.map((r) => r["orcid-id"]));
+  const isGatedOnly = new Set(gatedOnly.map((r) => r["orcid-id"]));
   const nameMatched = new Map([
-    ...matchNames(open.filter((r) => !isCornellOnly.has(r["orcid-id"])), buildNameIndex(scholars)),
-    ...matchNames(open.filter((r) => isCornellOnly.has(r["orcid-id"])), buildNameIndex(noId)),
+    ...matchNames(open.filter((r) => !isGatedOnly.has(r["orcid-id"])), buildNameIndex(scholars)),
+    ...matchNames(open.filter((r) => isGatedOnly.has(r["orcid-id"])), buildNameIndex(noId)),
   ]);
   const unmatched = records.length - settled.size - nameMatched.size;
 
@@ -612,9 +623,9 @@ async function main(): Promise<number> {
   //    nothing. Runs after the orcid_candidate mirror; on a dry run it only logs.
   const keepRegistry = async () => {
     const { runRegistryKeep } = await import("./alumni");
-    // The Cornell University records are a surname sample, not the WCM registry.
+    // The surname-gated records are a sample of other institutions, not WCM's.
     await runRegistryKeep({
-      records: records.filter((r) => !isCornellOnly.has(r["orcid-id"])),
+      records: records.filter((r) => !isGatedOnly.has(r["orcid-id"])),
       emailRows,
       nameMatched,
       scholars,
