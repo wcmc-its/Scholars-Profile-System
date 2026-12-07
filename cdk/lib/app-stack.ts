@@ -298,6 +298,16 @@ export class AppStack extends Stack {
       "ResearchInformaticsTokenSecret",
       `scholars/${env}/research-informatics-token`,
     );
+    // Bearer for GET /api/scholars, the Enterprise Directory's full list of
+    // CWIDs with a public profile. Created out-of-band in BOTH envs (not in
+    // SecretsStack: Sps-Secrets-prod cannot be cdk-deployed, see the Cornell
+    // LDAP secret below). Seed it BEFORE this stack deploys, or the task fails
+    // GetSecretValue at start.
+    const edProfilesTokenSecret = secretsmanager.Secret.fromSecretNameV2(
+      this,
+      "EdProfilesTokenSecret",
+      `scholars/${env}/ed-profiles-token`,
+    );
     // SSO session-cookie encryption key (#100). getSessionConfig() requireEnv's
     // SESSION_COOKIE_SECRET; the middleware gate and the SAML callback both read
     // it, so without it the callback 500s minting the session (the gap sibling
@@ -3550,6 +3560,8 @@ export class AppStack extends Stack {
         // Same route, second independent bearer -- Research Informatics
         // (#2363). Dark until seeded, same as above.
         RESEARCH_INFORMATICS_TOKEN: ecs.Secret.fromSecretsManager(researchInformaticsTokenSecret),
+        // Read by app/api/scholars (list) -- the Enterprise Directory's bearer.
+        ED_PROFILES_TOKEN: ecs.Secret.fromSecretsManager(edProfilesTokenSecret),
         // iron-session key read by lib/auth/config.ts getSessionConfig (#100).
         // Required by the /edit middleware gate and the SAML callback's
         // session minting; without it the callback 500s after a valid login.
