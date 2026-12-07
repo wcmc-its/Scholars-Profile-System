@@ -195,10 +195,26 @@ export function OrcidQueue({
   const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
   /** The To review tab reopens on the mode it was last on. */
   const reviewMode = useRef<"one" | "bulk">("one");
-  const confirmedToast = useCallback((text: string) => {
-    setUndo(null);
-    setToast(text);
-  }, []);
+  /** `ORCID_COMPARE_VIEW`: the On file decision a toast reports, and its Undo.
+   *  Offered only while that toast (`text`) is the one showing. */
+  const [confirmedUndo, setConfirmedUndo] = useState<{
+    text: string;
+    cwid: string;
+    run: () => void;
+  } | null>(null);
+  const confirmedToast = useCallback(
+    (text: string, onFileUndo?: { cwid: string; run: () => void }) => {
+      setUndo(null);
+      setConfirmedUndo(onFileUndo ? { text, ...onFileUndo } : null);
+      setToast(text);
+    },
+    [],
+  );
+  const confirmedUndoGone = useCallback(
+    (cwid: string) => setConfirmedUndo((u) => (u?.cwid === cwid ? null : u)),
+    [],
+  );
+  const onFileUndo = !undo && confirmedUndo?.text === toast ? confirmedUndo : null;
   const openInQueue = useCallback((cwid: string) => {
     reviewMode.current = "one";
     setMode("one");
@@ -906,6 +922,7 @@ export function OrcidQueue({
             pmBaseUrl={pmBaseUrl}
             onError={setError}
             onToast={confirmedToast}
+            onUndoGone={confirmedUndoGone}
             onCount={setConfirmedCount}
             onFile={tabs}
             // `ORCID_COMPARE_VIEW`: the look-up's way in, which re-reads a list
@@ -997,12 +1014,13 @@ export function OrcidQueue({
       {toast ? (
         <DecisionStatusBar
           text={toast}
-          canUndo={!!undo && canDecide}
+          canUndo={(!!undo || !!onFileUndo) && canDecide}
           undoing={undoing}
-          onUndo={() => void runUndo()}
+          onUndo={() => (onFileUndo ? onFileUndo.run() : void runUndo())}
           onDismiss={() => {
             setToast(null);
             setUndo(null);
+            setConfirmedUndo(null);
           }}
           testId="orcid-queue-status"
           className="fixed bottom-5 left-1/2 z-20 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 shadow-[0_6px_20px_rgba(0,0,0,.18)]"

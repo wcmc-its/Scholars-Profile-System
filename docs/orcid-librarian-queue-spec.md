@@ -481,7 +481,7 @@ Refusals are item codes (409 in kind, carried in the 200 answer's `results` like
 
 ### Page
 
-- The line that replaces the decision bar after a decision has an "Undo" button while the offer stands. Z undoes the last decision made on the tab, while the tab is showing and the look-up is closed. On this tab Z no longer reaches the To review toast's Undo, and on To review it undoes only To review decisions, as before.
+- The line that replaces the decision bar after a decision has an "Undo" button while the offer stands. The view moves on to the next person after a decision, so that line is then off screen: the toast that reports the decision ("Removed. …", "Marked still correct. …") carries the same Undo, for the decision it reports, until the toast is replaced or dismissed, the window ends, or the Undo is refused for good. Z undoes the last decision made on the tab, while the tab is showing and the look-up is closed. On this tab Z no longer reaches the To review toast's Undo, and on To review it undoes only To review decisions, as before.
 - After an Undo the person is selected again with the decision bar back, their row loses its mark, and "N rechecked this session" follows; if that list was showing and is now empty, the full list comes back. The row never left the loaded list, so "N to recheck" and the Why chips read as before the decision.
 - The offer ends after 15 minutes and on a refusal that will not change. A failed request, `write_failed` and `undo_not_ready` keep it.
 - "Remove: not this person" writes on the first press, and "This can't be undone here" is gone. The bar's hint reads "J / K to move · Z to undo".

@@ -2515,6 +2515,7 @@ describe("client: the Confirmed mode", () => {
         fireEvent.click(await screen.findByTestId("orcid-confirmed-item-aa0001"));
         expect(await screen.findByTestId("orcid-confirmed-resolved")).toBeTruthy();
         expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
         press("z");
         expect(m.posts()).toHaveLength(1);
       });
@@ -2556,6 +2557,34 @@ describe("client: the Confirmed mode", () => {
         expect(undos(m)).toHaveLength(1);
       });
 
+      it("the toast carries Undo once the view has moved on to the next person", async () => {
+        const m = await openOnFile({ answer: undoSays() });
+        press("x");
+        // The next person's card is showing; the removed one's outcome line is not.
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(text("orcid-queue-status")).toContain("Removed.");
+        fireEvent.click(screen.getByTestId("orcid-queue-status-undo"));
+        await waitFor(() => expect(undos(m)).toEqual([{ items: [{ cwid: "aa0001", removed: ID_A }] }]));
+        expect(await screen.findByTestId("orcid-confirmed-card-aa0001")).toBeTruthy();
+        expect(outcome("aa0001")).toBeNull();
+        expect(text("orcid-queue-status")).toContain("Undone. The iD is back on file as it was.");
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
+      });
+
+      it("the toast's Undo is for the decision it reports, not an earlier one", async () => {
+        const m = await openOnFile({ answer: undoSays() });
+        press("c");
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        press("x");
+        await waitFor(() => expect(m.posts()).toHaveLength(2));
+        await waitFor(() => expect(text("orcid-queue-status")).toContain("Removed."));
+        fireEvent.click(screen.getByTestId("orcid-queue-status-undo"));
+        await waitFor(() => expect(undos(m)).toHaveLength(1));
+        expect(undos(m)[0]).toEqual({ items: [expect.objectContaining({ cwid: "cc0003" })] });
+        expect(outcome("aa0001")).not.toBeNull();
+      });
+
       it("the session's list empties with its last Undo and the full list comes back", async () => {
         await openOnFile({ answer: undoSays() });
         press("c");
@@ -2590,6 +2619,7 @@ describe("client: the Confirmed mode", () => {
           "We couldn't record that. Please try again.",
         );
         expect(screen.getByTestId("orcid-confirmed-undo")).toBeTruthy();
+        expect(screen.getByTestId("orcid-queue-status-undo")).toBeTruthy();
         expect(outcome("aa0001")).not.toBeNull();
 
         code = "undo_not_ready";
@@ -2602,6 +2632,7 @@ describe("client: the Confirmed mode", () => {
         code = "state_changed";
         fireEvent.click(screen.getByTestId("orcid-confirmed-undo"));
         await waitFor(() => expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull());
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
         expect(text("orcid-queue-error")).toContain("changed since the page loaded");
         // Still decided, and Z has nothing to undo.
         expect(text("orcid-confirmed-resolved")).toContain("still correct");
@@ -2630,8 +2661,10 @@ describe("client: the Confirmed mode", () => {
         fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
         expect(await screen.findByTestId("orcid-confirmed-undo")).toBeTruthy();
         const end = timeouts.mock.calls.find(([, ms]) => ms === 15 * 60 * 1000)![0] as () => void;
+        expect(screen.getByTestId("orcid-queue-status-undo")).toBeTruthy();
         act(() => end());
         expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
         expect(text("orcid-confirmed-resolved")).toContain("still correct");
       });
 

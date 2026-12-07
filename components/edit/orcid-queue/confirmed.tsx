@@ -153,6 +153,7 @@ export function OrcidConfirmedView({
   pmBaseUrl,
   onError,
   onToast,
+  onUndoGone,
   onCount,
   onOpenInQueue,
   onFile = false,
@@ -173,7 +174,12 @@ export function OrcidConfirmedView({
   canDecide: boolean;
   pmBaseUrl: string | null;
   onError: (message: string | null) => void;
-  onToast: (text: string) => void;
+  /** `undo` (`ORCID_COMPARE_VIEW`): takes back the decision the text reports.
+   *  The view moves on to the next person, so the toast is where the offer is
+   *  still on screen. */
+  onToast: (text: string, undo?: { cwid: string; run: () => void }) => void;
+  /** That person's Undo is no longer offered: the window ended, or it was refused for good. */
+  onUndoGone?: (cwid: string) => void;
   /** The Worth rechecking count, for the mode tab. */
   onCount: (n: number) => void;
   /** Show one person in One at a time (their open iDs are decided there). */
@@ -296,6 +302,10 @@ export function OrcidConfirmedView({
 
   const listRef = useRef(list);
   listRef.current = list;
+  const undosRef = useRef(undos);
+  undosRef.current = undos;
+  /** The latest `undo`, for the toast's button (it outlives the render that made it). */
+  const undoRef = useRef<(cwid: string) => Promise<void>>(async () => {});
   const act = useCallback(
     async (row: OrcidConfirmedRow, action: "still_correct" | "remove") => {
       if (!canDecide || busy) return;
@@ -317,10 +327,11 @@ export function OrcidConfirmedView({
         setUndos((u) => ({ ...u, [row.cwid]: { row, at } }));
         setLast(row.cwid);
         timers.current.push(
-          setTimeout(
-            () => setUndos((u) => (u[row.cwid]?.at === at ? without(u, row.cwid) : u)),
-            ORCID_UNDO_WINDOW_MS,
-          ),
+          setTimeout(() => {
+            if (undosRef.current[row.cwid]?.at !== at) return;
+            setUndos((u) => without(u, row.cwid));
+            onUndoGone?.(row.cwid);
+          }, ORCID_UNDO_WINDOW_MS),
         );
       }
       const l = listRef.current;
@@ -332,9 +343,10 @@ export function OrcidConfirmedView({
             ? "Removed. The iD is off file and won't be suggested for this person again."
             : "Removed. The iD is off file and won't be suggested for this person again. To put it back, enter it on their profile."
           : `Marked still correct. It leaves ${compare ? "To recheck" : "Worth rechecking"} until its evidence changes.`,
+        compare ? { cwid: row.cwid, run: () => void undoRef.current(row.cwid) } : undefined,
       );
     },
-    [canDecide, busy, onError, onToast, compare],
+    [canDecide, busy, onError, onToast, onUndoGone, compare],
   );
 
   /** Undo the decision made here on one person; they are then as they were. */
@@ -357,8 +369,10 @@ export function OrcidConfirmedView({
       if (!item?.ok) {
         // A write that failed, or a row the reader does not have yet, can be
         // tried again; any other refusal will not change.
-        if (item?.code !== "write_failed" && item?.code !== "undo_not_ready")
+        if (item?.code !== "write_failed" && item?.code !== "undo_not_ready") {
           setUndos((u) => without(u, cwid));
+          onUndoGone?.(cwid);
+        }
         return onError(errorMessage(409, item?.code));
       }
       setUndos((u) => without(u, cwid));
@@ -373,8 +387,9 @@ export function OrcidConfirmedView({
           : "Undone. The iD is as it was before you marked it still correct.",
       );
     },
-    [undos, outcomes, canDecide, busy, onError, onToast, decided],
+    [undos, outcomes, canDecide, busy, onError, onToast, onUndoGone, decided],
   );
+  undoRef.current = undo;
 
   // What C and X may do now: nothing while loading, after a decision, or on an
   // iD the person confirmed.
