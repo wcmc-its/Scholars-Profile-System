@@ -30,6 +30,12 @@
  * here while this tab is showing. So Remove writes on the first press. The
  * offer ends with the window or a refusal that will not change; a failed write
  * keeps it.
+ *
+ * Under the same flag, "Move to <the other scholar>" (M): shown first in the
+ * decision bar when the card has an "Also fits" scholar, and names the one
+ * whose column is showing. One write (`recheck`, `{ action: "move", to }`): the
+ * iD comes off this person and is confirmed for the other, or neither. Undone
+ * like the other two (`{ cwid, moved, to }`), both people at once.
  */
 import { Check, ChevronDown, Lock, Search } from "lucide-react";
 import Link from "next/link";
@@ -46,6 +52,7 @@ import {
   OnFileList,
   person,
   type RecheckOutcome,
+  shownFit,
   ThenNow,
   WhyChips,
 } from "@/components/edit/orcid-queue/on-file";
@@ -83,6 +90,7 @@ import {
   ORCID_CONFIRMED_SORT_LABEL,
   ORCID_CONFIRMED_SORTS,
   ORCID_RECHECK_REASON_LABEL,
+  type OrcidAlsoFits,
   type OrcidConfirmedCard,
   type OrcidConfirmedEvidence,
   type OrcidConfirmedFilter,
@@ -206,6 +214,14 @@ export function OrcidConfirmedView({
    *  by CWID; `at` ties each to its timer. `last`: the one Z undoes. */
   const [undos, setUndos] = useState<Record<string, { row: OrcidConfirmedRow; at: number }>>({});
   const [last, setLast] = useState<string | null>(null);
+  /** `ORCID_COMPARE_VIEW`: the other scholar picked on a card's "Also fits"
+   *  switch, and who each iD moved here went to (by the CWID it was on file for). */
+  const [picked, setPicked] = useState<{ of: string; cwid: string } | null>(null);
+  const [moves, setMoves] = useState<Record<string, { cwid: string; name: string }>>({});
+  const movedTo = useMemo(
+    () => Object.fromEntries(Object.entries(moves).map(([k, m]) => [k, m.name])),
+    [moves],
+  );
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => {
@@ -307,11 +323,20 @@ export function OrcidConfirmedView({
   /** The latest `undo`, for the toast's button (it outlives the render that made it). */
   const undoRef = useRef<(cwid: string) => Promise<void>>(async () => {});
   const act = useCallback(
-    async (row: OrcidConfirmedRow, action: "still_correct" | "remove") => {
-      if (!canDecide || busy) return;
+    async (
+      row: OrcidConfirmedRow,
+      action: "still_correct" | "remove" | "move",
+      to?: { cwid: string; name: string },
+    ) => {
+      if (!canDecide || busy || (action === "move" && !to)) return;
       setBusy(true);
       onError(null);
-      const r = await postRecheck({ cwid: row.cwid, orcid: row.orcid, action });
+      const r = await postRecheck({
+        cwid: row.cwid,
+        orcid: row.orcid,
+        action,
+        ...(to ? { to: to.cwid } : {}),
+      });
       setBusy(false);
       setArmed(false);
       if (!r.ok) {
@@ -320,8 +345,13 @@ export function OrcidConfirmedView({
       }
       setOutcomes((o) => ({
         ...o,
-        [row.cwid]: action === "remove" ? "removed" : "rechecked",
+        [row.cwid]: to ? "moved" : action === "remove" ? "removed" : "rechecked",
       }));
+      if (to) {
+        setMoves((m) => ({ ...m, [row.cwid]: to }));
+        // The other scholar has the iD on file now: their card is read again.
+        setCards((c) => without(c, to.cwid));
+      }
       if (compare) {
         const at = Date.now();
         setUndos((u) => ({ ...u, [row.cwid]: { row, at } }));
@@ -338,7 +368,9 @@ export function OrcidConfirmedView({
       const next = l[l.findIndex((x) => x.cwid === row.cwid) + 1];
       setSel(next?.cwid ?? row.cwid);
       onToast(
-        action === "remove"
+        to
+          ? `Moved. The iD is off file for ${row.name} and on file for ${to.name}.`
+          : action === "remove"
           ? compare
             ? "Removed. The iD is off file and won't be suggested for this person again."
             : "Removed. The iD is off file and won't be suggested for this person again. To put it back, enter it on their profile."
@@ -354,13 +386,18 @@ export function OrcidConfirmedView({
     async (cwid: string) => {
       const offer = undos[cwid];
       const outcome = outcomes[cwid];
-      if (!offer || !outcome || !canDecide || busy) return;
+      const to = outcome === "moved" ? moves[cwid] : undefined;
+      if (!offer || !outcome || !canDecide || busy || (outcome === "moved" && !to)) return;
       setBusy(true);
       onError(null);
       const r = await postBatch<{ cwid: string; ok: boolean; code?: string }>(
         "/api/edit/orcid-queue/undo",
         {
-          items: [{ cwid, [outcome === "removed" ? "removed" : "rechecked"]: offer.row.orcid }],
+          items: [
+            to
+              ? { cwid, moved: offer.row.orcid, to: to.cwid }
+              : { cwid, [outcome === "removed" ? "removed" : "rechecked"]: offer.row.orcid },
+          ],
         },
       );
       setBusy(false);
@@ -377,17 +414,23 @@ export function OrcidConfirmedView({
       }
       setUndos((u) => without(u, cwid));
       setOutcomes((o) => without(o, cwid));
+      if (to) {
+        setMoves((m) => without(m, cwid));
+        setCards((c) => without(c, to.cwid));
+      }
       setLast((l) => (l === cwid ? null : l));
       // The session's list would be left empty.
       if (decided.length <= 1) setSessionOnly(false);
       setSel(cwid);
       onToast(
-        outcome === "removed"
+        to
+          ? `Undone. The iD is back on file for ${offer.row.name} as it was, and off file for ${to.name}.`
+          : outcome === "removed"
           ? "Undone. The iD is back on file as it was."
           : "Undone. The iD is as it was before you marked it still correct.",
       );
     },
-    [undos, outcomes, canDecide, busy, onError, onToast, onUndoGone, decided],
+    [undos, outcomes, moves, canDecide, busy, onError, onToast, onUndoGone, decided],
   );
   undoRef.current = undo;
 
@@ -403,10 +446,22 @@ export function OrcidConfirmedView({
     card !== "error" &&
     card !== "gone" &&
     !card.readOnly;
-  const keys = useRef<{ still: () => void; remove: () => void } | null>(null);
+  // `ORCID_COMPARE_VIEW`: the other scholar whose column the card shows, and the
+  // one Move names: only when that column is drawn (the iD on file is scored)
+  // and they have no iD on file, which the server would refuse.
+  const fit =
+    compare && card && card !== "error" && card !== "gone" ? shownFit(card, picked) : undefined;
+  const movable =
+    fit && !fit.onFile && card && card !== "error" && card !== "gone" && card.card.candidates[0]
+      ? fit
+      : undefined;
+  const keys = useRef<{ still: () => void; remove: () => void; move: (() => void) | null } | null>(
+    null,
+  );
   keys.current =
     actionable && current
       ? {
+          move: movable ? () => void act(current, "move", movable) : null,
           still: () => void act(current, "still_correct"),
           // With Undo (`ORCID_COMPARE_VIEW`) the first press removes.
           remove: () => (compare || armed ? void act(current, "remove") : setArmed(true)),
@@ -428,12 +483,16 @@ export function OrcidConfirmedView({
         return undoKey.current();
       }
       if (e.key === "Escape") return setArmed(false);
-      if (e.key === "c" || e.key === "x") {
-        if (!keys.current) return;
+      if (e.key === "c" || e.key === "x" || e.key === "m") {
+        const run =
+          e.key === "c"
+            ? keys.current?.still
+            : e.key === "x"
+              ? keys.current?.remove
+              : keys.current?.move;
+        if (!run) return;
         e.preventDefault();
-        if (e.key === "c") keys.current.still();
-        else keys.current.remove();
-        return;
+        return run();
       }
       if (e.key !== "j" && e.key !== "k") return;
       const l = listRef.current;
@@ -684,6 +743,7 @@ export function OrcidConfirmedView({
             failed={loaded === "error"}
             current={current}
             outcomes={outcomes}
+            movedTo={movedTo}
             group={group}
             onGroup={setGroup}
             session={decided.length}
@@ -752,6 +812,10 @@ export function OrcidConfirmedView({
               data={card}
               row={current}
               outcome={outcomes[current.cwid] ?? null}
+              moved={moves[current.cwid] ?? null}
+              fit={fit}
+              onFit={(c) => setPicked({ of: current.cwid, cwid: c })}
+              onMove={movable ? () => void act(current, "move", movable) : undefined}
               canDecide={canDecide}
               busy={busy}
               armed={armed}
@@ -1060,7 +1124,18 @@ function ConfirmedDetail({
   onLookup,
   onUndo,
   undoKey,
+  moved,
+  fit,
+  onFit,
+  onMove,
 }: {
+  /** `ORCID_COMPARE_VIEW`: the scholar this person's iD was moved to here. */
+  moved: { cwid: string; name: string } | null;
+  /** The "Also fits" scholar whose column is showing, and the switch. */
+  fit: OrcidAlsoFits | undefined;
+  onFit: (cwid: string) => void;
+  /** Move the iD to `fit`: Remove here and Confirm there, as one write. */
+  onMove?: () => void;
   /** `ORCID_COMPARE_VIEW`: the decision made here can still be undone. */
   onUndo?: () => void;
   /** It is the last one made here, so Z undoes it. */
@@ -1094,7 +1169,12 @@ function ConfirmedDetail({
   const decide = outcome ? (
         <div className="border-apollo-border flex flex-wrap items-center gap-3 border-t px-7 py-4 text-[13.5px]">
           <span className="text-muted-foreground min-w-0 flex-1" data-testid="orcid-confirmed-resolved">
-            {outcome === "removed" ? (
+            {outcome === "moved" && moved ? (
+              <>
+                Moved <span className={MONO}>{row.orcid}</span> to {person(moved.name, moved.cwid)}.
+                It is off file and ruled out for this person.
+              </>
+            ) : outcome === "removed" ? (
               <>
                 Removed <span className={MONO}>{row.orcid}</span>. It is off file and ruled out for
                 this person.
@@ -1172,6 +1252,18 @@ function ConfirmedDetail({
               </>
             ) : (
               <>
+                {onMove && fit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    onClick={onMove}
+                    className="bg-apollo-slate hover:bg-apollo-slate/90 text-[13px] text-white"
+                    data-testid="orcid-confirmed-move"
+                  >
+                    Move to {fit.name} <Kbd>M</Kbd>
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -1377,6 +1469,8 @@ function ConfirmedDetail({
       {compare ? (
         <OnFileEvidence
           data={data}
+          fit={fit}
+          onFit={onFit}
           pmBaseUrl={pmBaseUrl}
           onOpenScholar={onOpenInQueue}
           onLookupScholar={onLookup}

@@ -17,7 +17,10 @@
  * decision made on the On file tab, `{ cwid, rechecked: <iD> }` (Still correct)
  * or `{ cwid, removed: <iD> }` (Remove), and nothing else. `undoOnFileDecision`
  * puts back what the decision's own audit row kept, read here on the reader
- * (the writer role cannot read the audit table). Its refusals are item codes
+ * (the writer role cannot read the audit table).
+ * A Move made there is `{ cwid, moved: <iD>, to: <the other scholar> }`: both
+ * halves are undone in the item's one transaction, or neither, and `to` must be
+ * in scope as `cwid` must. Its refusals are item codes
  * too: `not_your_decision`, `undo_expired`, `state_changed`, `on_file_now`,
  * `held_by_other`, `undo_unavailable`, and `undo_not_ready` when the reader
  * does not have the row yet. With either flag off the two keys are not read.
@@ -64,7 +67,7 @@ type Item = {
   dismissed: string[];
   queued: string[];
   /** One On file decision; the three lists above are then empty. */
-  onFile: { orcid: string; kind: OnFileDecisionKind } | null;
+  onFile: { orcid: string; kind: OnFileDecisionKind; to?: string } | null;
 };
 
 /** A list of iDs, each in the stored form; null when it is not one. */
@@ -80,35 +83,41 @@ function parseItems(raw: unknown, onFileUndo: boolean): Item[] | null {
   const out: Item[] = [];
   for (const r of raw) {
     if (!r || typeof r !== "object") return null;
-    const { cwid, confirmed, dismissed, queued, rechecked, removed } = r as Record<
+    const { cwid, confirmed, dismissed, queued, rechecked, removed, moved, to } = r as Record<
       string,
       unknown
     >;
     if (typeof cwid !== "string" || cwid.length === 0 || cwid.length > 32) return null;
-    if (onFileUndo && (rechecked !== undefined || removed !== undefined)) {
+    const ids = [rechecked, removed, moved].filter((v) => v !== undefined);
+    if (onFileUndo && ids.length > 0) {
       // One decision, and none of the To review lists beside it.
-      if ((rechecked !== undefined) === (removed !== undefined)) return null;
+      if (ids.length !== 1) return null;
       if (confirmed !== undefined || dismissed !== undefined || queued !== undefined) return null;
-      const id = rechecked ?? removed;
-      const orcid = typeof id === "string" ? normalizeOrcid(id) : null;
+      const orcid = typeof ids[0] === "string" ? normalizeOrcid(ids[0]) : null;
       if (!orcid) return null;
+      // A Move names the scholar the iD went to, and nothing else does.
+      const isMove = moved !== undefined;
+      if (isMove ? typeof to !== "string" || !to || to.length > 32 || to === cwid : to !== undefined)
+        return null;
       out.push({
         cwid,
         confirmed: null,
         dismissed: [],
         queued: [],
-        onFile: { orcid, kind: removed !== undefined ? "remove" : "still_correct" },
+        onFile: isMove
+          ? { orcid, kind: "move", to: to as string }
+          : { orcid, kind: removed !== undefined ? "remove" : "still_correct" },
       });
       continue;
     }
     const c =
       confirmed === undefined || confirmed === null ? null : normalizeOrcid(String(confirmed));
     if (confirmed !== undefined && confirmed !== null && !c) return null;
-    const ids = parseIds(dismissed);
+    const ruledOut = parseIds(dismissed);
     const added = parseIds(queued);
-    if (!ids || !added) return null;
-    if (!c && ids.length === 0 && added.length === 0) return null;
-    out.push({ cwid, confirmed: c, dismissed: ids, queued: added, onFile: null });
+    if (!ruledOut || !added) return null;
+    if (!c && ruledOut.length === 0 && added.length === 0) return null;
+    out.push({ cwid, confirmed: c, dismissed: ruledOut, queued: added, onFile: null });
   }
   return out;
 }
@@ -131,10 +140,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     ? await scopedCwids(
         db.read,
         scope,
-        items.map((i) => i.cwid),
+        // Both people of a Move.
+        items.flatMap((i) => (i.onFile?.to ? [i.cwid, i.onFile.to] : [i.cwid])),
       )
     : null;
-  if (!scope.all && (!items || !reach || items.some((i) => !reach.has(i.cwid)))) {
+  if (
+    !scope.all &&
+    (!items ||
+      !reach ||
+      items.some((i) => !reach.has(i.cwid) || (!!i.onFile?.to && !reach.has(i.onFile.to))))
+  ) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "orcid-queue",
@@ -157,8 +172,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         results.push({ cwid: item.cwid, ok: false, code: "not_in_scope" });
         continue;
       }
-      const itemMeta = access.via ? { ...meta, via: access.via } : meta;
       const { onFile } = item;
+      // A Move's other scholar: the same check, and their unit for their audit row.
+      const other = onFile?.to ? await queueWriteAccess(db.read, scope, onFile.to) : null;
+      if (other && !other.ok) {
+        results.push({ cwid: item.cwid, ok: false, code: "other_not_in_scope" });
+        continue;
+      }
+      const itemMeta = {
+        ...meta,
+        ...(access.via ? { via: access.via } : {}),
+        ...(other?.ok && other.via ? { viaOther: other.via } : {}),
+      };
       if (onFile) {
         const decisions = await loadOnFileDecisions(db.read, item.cwid, realCwid, onFile.kind);
         dropped.push(
@@ -179,21 +204,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   // The iD feeds the profile's JSON-LD sameAs: reflect a cleared scholar.orcid,
-  // and one put back on file.
+  // and one put back on file (both people of a Move).
   for (const item of items) {
     if (
-      !(item.confirmed || item.onFile?.kind === "remove") ||
+      !(item.confirmed || (item.onFile && item.onFile.kind !== "still_correct")) ||
       !results.find((r) => r.cwid === item.cwid)?.ok
     )
       continue;
-    try {
-      const s = await db.read.scholar.findUnique({
-        where: { cwid: item.cwid },
-        select: { slug: true },
-      });
-      if (s) await reflectOverviewEdit(s.slug);
-    } catch (err) {
-      logEditFailure(`${PATH}#reflect`, err);
+    for (const cwid of item.onFile?.to ? [item.cwid, item.onFile.to] : [item.cwid]) {
+      try {
+        const s = await db.read.scholar.findUnique({ where: { cwid }, select: { slug: true } });
+        if (s) await reflectOverviewEdit(s.slug);
+      } catch (err) {
+        logEditFailure(`${PATH}#reflect`, err);
+      }
     }
   }
 

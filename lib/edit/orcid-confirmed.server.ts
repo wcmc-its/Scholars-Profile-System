@@ -34,6 +34,11 @@
  * (`loadOnFileDecisions`) and the transaction matches one of them to the live
  * state by the decision's time: a row the replica does not have yet is "not
  * ready", never a guess.
+ *
+ * MOVE (`ORCID_COMPARE_VIEW`; `moveOnFile`, through the `recheck` route's
+ * `action: "move"`). Remove for this person and the queue's confirm for another
+ * scholar who is a strong match for the iD, in one transaction; undone as one
+ * (`undoOnFileDecision`, kind `move`).
  */
 import { appendAuditRow } from "@/lib/edit/audit";
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
@@ -71,9 +76,11 @@ import {
   asDetail,
   assertOrcidFree,
   asStrings,
+  confirmPair,
   evidenceQueueRow,
   fetchOrcidName,
   inQueuePopulation,
+  linkedRecords,
   ON_FILE_HOWS,
   OPEN_EVIDENCE,
   ORCID_QUEUE_ALL,
@@ -83,6 +90,7 @@ import {
   SCHOLAR_SELECT,
   scopedCwids,
   viaAudit,
+  undoLibrarianDecision,
   type OrcidQueueScope,
   type WriteMeta,
 } from "./orcid-queue.server";
@@ -837,10 +845,15 @@ export async function loadOrcidConfirmedCard(
   };
 }
 
-type RecheckMeta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via"> & {
+type RecheckMeta = Pick<
+  WriteMeta,
+  "actor" | "impersonatedCwid" | "requestId" | "ts" | "via" | "viaOther"
+> & {
   /** `ORCID_COMPARE_VIEW`: the decision can be undone, so its audit row records
    *  what an Undo puts back and the time it is matched by. */
   undoable?: boolean;
+  /** `moveOnFile`: this Remove is one half of a Move to that scholar. */
+  movedTo?: string;
 };
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
@@ -936,6 +949,7 @@ export async function removeOnFile(
         method: held.orcidConfirmMethod,
         band,
         ...(meta.undoable ? { decided_at: meta.ts.toISOString() } : {}),
+        ...(meta.movedTo ? { movedTo: meta.movedTo } : {}),
       },
       // What an Undo puts back; the dismissal is stamped with the same time.
       ...(meta.undoable
@@ -957,12 +971,89 @@ export async function removeOnFile(
   }
 }
 
+/**
+ * "Move to <the other scholar>" (`ORCID_COMPARE_VIEW`): Remove for this person
+ * (`removeOnFile`), then the queue's confirm of the same iD for the other
+ * (`confirmPair`), in the caller's ONE transaction. Nothing of either is
+ * repeated here, so every refusal of the two applies, and a confirm refused
+ * after the Remove throws and takes the Remove back with it.
+ *
+ * `to` is whatever the request named, so it is checked here, on the writer: a
+ * live scholar in the queue's population with an open Strong (or Email
+ * verified) evidence row for this iD, which is what makes someone an "Also
+ * fits" scholar on the card (`loadOtherStrong`). Anyone else is 404
+ * `other_not_claimant`. That they are inside the actor's scope is the route's
+ * check (`queueWriteAccess`), as for this person. `confirmPair` then refuses an
+ * iD on file for them (`other_on_file`: never a Replace), the iD ruled out for
+ * them (`other_dismissed`), and an iD another record holds. A destination that
+ * is this person's own record on the other campus is refused before anything
+ * is written (409 `other_linked_record`), as a To review Confirm for them is.
+ *
+ * Two audit rows, the Remove's (`orcid_set`, `movedTo`) and the confirm's
+ * (`orcid_librarian_confirm`, `movedFrom`), with the same `decided_at`; the
+ * Remove's keeps what an Undo puts back, as any undoable Remove does.
+ */
+export async function moveOnFile(
+  tx: Tx,
+  move: { cwid: string; orcid: string; to: string },
+  meta: RecheckMeta,
+): Promise<OrcidWriteResult> {
+  const { cwid, orcid, to } = move;
+  const them = await tx.scholar.findUnique({
+    where: { cwid: to },
+    select: { status: true, campus: true, deletedAt: true },
+  });
+  const theirs = await tx.orcidCandidateEvidence.findUnique({
+    where: { cwid_orcid: { cwid: to, orcid } },
+    select: { band: true, onFile: true },
+  });
+  if (
+    to === cwid ||
+    !them ||
+    !inQueuePopulation(them, EMPTY_ORCID_QUEUE_FILTER) ||
+    !theirs ||
+    theirs.onFile ||
+    !STRONG_BANDS.includes(theirs.band)
+  )
+    throw new OrcidQueueRefused(404, "other_not_claimant");
+  // The same human's record on the other campus: the iD stays where it is. The
+  // confirm's own check (`assertOrcidFree`) cannot see this once the Remove has
+  // run, since nobody holds the iD by then.
+  if (await linkedRecords(tx, [cwid, to])) throw new OrcidQueueRefused(409, "other_linked_record");
+  const removed = await removeOnFile(tx, { cwid, orcid }, { ...meta, undoable: true, movedTo: to });
+  try {
+    await confirmPair(
+      tx,
+      { cwid: to, orcid },
+      {
+        actor: meta.actor,
+        impersonatedCwid: meta.impersonatedCwid,
+        requestId: meta.requestId,
+        ts: meta.ts,
+        // The unit that gives the actor THAT scholar: their method and audit row.
+        via: meta.viaOther,
+        movedFrom: cwid,
+      },
+    );
+  } catch (err) {
+    // The confirm's refusals, said of the other scholar.
+    if (err instanceof OrcidQueueRefused) {
+      if (err.code === "on_file_differs" || err.code === "already_on_file")
+        throw new OrcidQueueRefused(409, "other_on_file");
+      if (err.code === "dismissed") throw new OrcidQueueRefused(409, "other_dismissed");
+      if (err.code === "not_in_queue") throw new OrcidQueueRefused(404, "other_not_claimant");
+    }
+    throw err;
+  }
+  return removed;
+}
+
 /** One of the actor's own On file decisions on a scholar, as its audit row has it. */
 export type OnFileDecisionRow = {
   before: Record<string, unknown>;
   after: Record<string, unknown>;
 };
-export type OnFileDecisionKind = "still_correct" | "remove";
+export type OnFileDecisionKind = "still_correct" | "remove" | "move";
 
 /**
  * The actor's own recent Still correct (`orcid_librarian_recheck`) or Remove
@@ -976,7 +1067,7 @@ export async function loadOnFileDecisions(
   actor: string,
   kind: OnFileDecisionKind,
 ): Promise<OnFileDecisionRow[]> {
-  const action = kind === "remove" ? "orcid_set" : "orcid_librarian_recheck";
+  const action = kind === "still_correct" ? "orcid_librarian_recheck" : "orcid_set";
   const rows = await client.$queryRaw<Array<{ before_values: unknown; after_values: unknown }>>`
     SELECT before_values, after_values
       FROM scholars_audit.manual_edit_audit
@@ -1000,7 +1091,9 @@ const keptDate = (v: unknown): Date | null | undefined =>
 /**
  * Undo the actor's own Still correct or Remove on the On file tab, within
  * `ORCID_UNDO_WINDOW_MS`. `decisions`: `loadOnFileDecisions` for this scholar,
- * actor and kind. Every refusal is thrown before the first write.
+ * actor and kind. Every refusal of a Still correct or a Remove is thrown before
+ * the first write; a Move's second half can refuse after its first, inside the
+ * caller's one transaction, which then writes nothing.
  *
  *  - still_correct: the recheck stamp goes back to the one the decision
  *    replaced (its audit row's `before_values`), or to none when that row kept
@@ -1011,15 +1104,23 @@ const keptDate = (v: unknown): Date | null | undefined =>
  *    person has an iD on file again (`on_file_now`), another record holds the
  *    iD (`held_by_other` / `on_linked_record`), or the row kept no values
  *    (`undo_unavailable`).
- * Both: `not_your_decision` when the actor made no such decision, `undo_expired`
+ *  - move (`to`): the Undo of `moveOnFile`, both halves or neither. The iD comes
+ *    off the other scholar through `undoLibrarianDecision` (the queue's own Undo
+ *    of a confirm: this actor's, method `librarian` or `unit_admin`, inside the
+ *    window), only while it is there exactly as the Move put it; then the Remove
+ *    is undone as above. `state_changed` when the other scholar's iD is not that
+ *    (changed, removed, confirmed again, rechecked), or when the decision is not
+ *    a Move to `to` (and a Move is never undone as a plain Remove). Two
+ *    `orcid_librarian_undo` rows, one per person, each naming the other.
+ * All: `not_your_decision` when the actor made no such decision, `undo_expired`
  * past the window, `state_changed` when anything was decided since, and
  * `undo_not_ready` when the reader does not have the decision's row yet (try
- * again). One `orcid_librarian_undo` audit row. Returns the ORCID sign-in
+ * again). One `orcid_librarian_undo` audit row per person. Returns the ORCID sign-in
  * tokens to revoke after commit (none, in practice).
  */
 export async function undoOnFileDecision(
   tx: Tx,
-  item: { cwid: string; orcid: string; kind: OnFileDecisionKind },
+  item: { cwid: string; orcid: string; kind: OnFileDecisionKind; to?: string },
   decisions: readonly OnFileDecisionRow[],
   meta: RecheckMeta,
 ): Promise<OrcidWriteResult["dropped"]> {
@@ -1121,6 +1222,37 @@ export async function undoOnFileDecision(
     recheckedAt === undefined
   )
     throw new OrcidQueueRefused(409, "undo_unavailable");
+  // A Move is undone as a Move, to the scholar it moved the iD to; a Remove as a Remove.
+  const to = item.kind === "move" ? item.to : undefined;
+  if (row.after.movedTo !== to) throw new OrcidQueueRefused(409, "state_changed");
+  if (to) {
+    // The other half first: the iD comes off the other scholar, only while it
+    // is there exactly as the Move put it (its time, and not rechecked since).
+    // Who confirmed it, how, and the window are `undoLibrarianDecision`'s checks.
+    const theirs = await tx.scholar.findUnique({
+      where: { cwid: to },
+      select: { orcid: true, orcidConfirmedAt: true, orcidRecheckedAt: true },
+    });
+    if (
+      !theirs ||
+      theirs.orcid !== orcid ||
+      theirs.orcidConfirmedAt?.getTime() !== dismissal.dismissedAt.getTime() ||
+      theirs.orcidRecheckedAt
+    )
+      throw new OrcidQueueRefused(409, "state_changed");
+    await undoLibrarianDecision(
+      tx,
+      { cwid: to, confirmed: orcid, dismissed: [] },
+      {
+        actor: meta.actor,
+        impersonatedCwid: meta.impersonatedCwid,
+        requestId: meta.requestId,
+        ts: meta.ts,
+        via: meta.viaOther,
+        movedFrom: cwid,
+      },
+    );
+  }
   await assertOrcidFree(tx, cwid, orcid);
   const restore = {
     method: was.method,
@@ -1142,7 +1274,8 @@ export async function undoOnFileDecision(
       at: meta.ts,
       action: "orcid_librarian_undo",
       audit: {
-        undid: "remove",
+        undid: to ? "move" : "remove",
+        ...(to ? { movedTo: to } : {}),
         method: restore.method,
         confirmed_by: restore.confirmedBy,
         confirmed_at: iso(confirmedAt),

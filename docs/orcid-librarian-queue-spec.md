@@ -419,7 +419,7 @@ Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's 
 - **Then and now**: two panels. Left: "When confirmed · <date>", the evidence label then, "N shared works, name agreed, no competitor." (the stored count), and who confirmed it and how. Right: "Now · scored <date>", the label now, and the reasons as one sentence. It says "N things changed" only when the audit row kept the facts of the decision; otherwise "N reasons to recheck", and the left panel is who, how and when alone. "Not scored yet", the Rechecked line and the read-only notice are kept.
 - **"Who does <iD> belong to?"**: the name on the record, its works and "Open record". "On file for" beside "Also fits" (the other scholar's own `orcid_candidate_evidence` row for the iD), in the compare card's cells: CWID and publications, Name, Shared works, ReCiter rejected, iD on byline, iD on file. With several other scholars the strongest is shown and the rest are a switch. With none there is one column. Not drawn when the iD is not scored.
 - **Publications**: the compare card's block (`WorksBlock`), once for each scholar in the table, rejected works listed first.
-- **Decision bar**: the same two decisions, after the publications as the design has it (evidence first, then decide), and no longer pinned. Once decided, what was decided and Next are in the same place.
+- **Decision bar**: the same two decisions, after the publications as the design has it (evidence first, then decide), and no longer pinned. Once decided, what was decided and Next are in the same place. ("Move to <the other scholar>" comes first in the bar when the card has an "Also fits" scholar: "Move to the other scholar", below.)
 
 ### The link to the other scholar
 
@@ -435,7 +435,7 @@ Exported from `compare-card.tsx` and used by both cards: `Row`, `Fact`, `NameFac
 ### Left out (deliberate)
 
 - The Unit facet, the total on the tab label, and the "Stronger match" tag.
-- Move to the other scholar and Replace with another iD: each is a new write. (Undo was left out here too and is built in "Undo on the On file tab", next.)
+- Move to the other scholar and Replace with another iD: each is a new write. (Undo was left out here too and is built in "Undo on the On file tab", next; Move is built in "Move to the other scholar", after it. Replace is still left out.)
 - Chips for the reasons the design does not draw.
 - The "Also fits" column for a scholar outside a unit administrator's units.
 
@@ -495,6 +495,89 @@ Refusals are item codes (409 in kind, carried in the 200 answer's `results` like
 - An Undo of Remove after the nightly push to WCM Identity has run in the same 15 minutes: Identity has lost the iD and gets it back on the next push.
 - The list and the card are not read again after an Undo: they show what they showed before the decision, which is what the Undo put back.
 - One offer per person. Deciding the same person again after an Undo starts a new one.
+
+## Move to the other scholar (2026-12-06)
+
+Under `ORCID_COMPARE_VIEW`, inside the tab `ORCID_CONFIRMED_VIEW` gates. Second of the three steps in the plan for the tab's remaining writes. With `ORCID_COMPARE_VIEW` off there is no button, and the request shapes below are a 400 like any unknown one.
+
+### What it does
+
+"Move to <the other scholar's full name>" takes the iD off the person it is on file for and puts it on file for another scholar who is a strong match for it. It is the two writes the queue already has, in one transaction on `db.write`:
+
+- the On file tab's Remove for this person (`removeOnFile`, so `writeScholarOrcid`): the iD and its confirmation come off file, and the pair gets the `removed` dismissal;
+- then the queue's Confirm of that iD for the other scholar (`confirmPair`): made by the actor now, method `librarian`, or `unit_admin` for a unit administrator, exactly as a To review Confirm records it.
+
+`moveOnFile` (`lib/edit/orcid-confirmed.server.ts`) calls the two and repeats nothing of either, so every check of each applies. When the Confirm is refused the Remove has already run inside the transaction; the refusal throws and the transaction takes the Remove back, so nothing is written.
+
+### Who the destination may be
+
+The request names the destination (`to`), so the server checks it for itself and does not take the browser's word:
+
+- in scope: a superuser, or a unit administrator whose units cover that scholar (`queueWriteAccess`, the same check made for the person the iD is on file for). 403 `other_not_in_scope`.
+- a live scholar in the queue's population (`inQueuePopulation`) with an open evidence row for this iD in band Strong or Email verified, read on the writer inside the transaction. That is what makes someone an "Also fits" scholar on the card (`loadOtherStrong`). Anyone else, whatever the CWID, is 404 `other_not_claimant`: someone with no pair for the iD, a weaker pair, a scored on-file row, someone who has left, a staff CWID.
+- not this person's own record on the other campus: no `known`-band `scholar_identity_link` row joins the two, in either direction (`linkedRecords`, the query `assertOrcidFree` runs). 409 `other_linked_record`, before the Remove. A To review Confirm for that record is refused with `on_linked_record` because the WCM row holds the iD; inside a Move the Remove has already cleared the holder by the time the Confirm checks, so the Move makes the check itself.
+- `confirmPair` then also requires the pair not to be ruled out for them and no iD on file for them.
+
+So the destination is always someone the card could have shown this viewer, and the Confirm is one To review would have allowed.
+
+### Refusals
+
+Each with nothing written.
+
+- 409 `other_on_file`: the other scholar already has an iD on file, this one or another. Move is never a Replace: the reviewer opens that scholar and decides there.
+- 409 `confirmed_by_person`: the iD on this person was confirmed by the person, by a proxy or by ORCID sign-in. The same check Remove makes, in the same function. The card has no decision bar for such an iD, so no button.
+- 409 `other_dismissed`: the iD is ruled out for the other scholar.
+- 409 `other_linked_record`: the other scholar is this same person's record on the other campus. The iD stays where it is.
+- 409 `held_by_other` / `on_linked_record`: a third record holds the iD (`assertOrcidFree`).
+- 403 `impersonation_refused` under View as; 403 `not_in_scope` / `other_not_in_scope` for a unit administrator without both people.
+- 409 `state_changed`: this person no longer holds that iD, or it was confirmed by the person between the read and the write.
+- 404 `other_not_claimant`, above. 400 `invalid_cwid` when `to` is missing or is the person themselves.
+
+### Audit
+
+No new audit action. Two rows with the same `decided_at`:
+
+- `orcid_set` for this person, as any undoable Remove writes it (`recheck_remove`, and in `before_values` the method, confirmer, confirmed-at date and recheck stamp an Undo puts back), plus `after_values.movedTo`: the other scholar.
+- `orcid_librarian_confirm` for the other scholar, as any queue confirm writes it (band, the evidence snapshot), plus `after_values.movedFrom` and `decided_at`.
+
+A unit administrator's rows each carry the unit that gives them that person.
+
+### Route
+
+`POST /api/edit/orcid-queue/recheck` with `{ cwid, orcid, action: "move", to }`. The route's own gates, then the scope check on `to`. After commit: any dropped ORCID sign-in token is revoked as Remove does, and both profiles are reflected (`reflectOverviewEdit`), as a Remove and a Confirm each do.
+
+### Undo
+
+`POST /api/edit/orcid-queue/undo` with the item `{ cwid, moved: <iD>, to: <the other scholar> }`, by the same actor within the same 15 minutes. One transaction, both halves or neither (`undoOnFileDecision`, kind `move`):
+
+- the iD comes off the other scholar through the queue's own Undo of a confirm (`undoLibrarianDecision`), only while it is there exactly as the Move put it: that iD, confirmed by this actor through the queue, at the Move's own time, and not marked still correct since;
+- then the Remove is undone as in "Undo on the On file tab": the iD is back on this person with the method, confirmer, date and recheck stamp it had, and the `removed` dismissal is deleted.
+
+Refusals are item codes, as for the other On file decisions: `state_changed` when the other scholar's iD is not as the Move left it, when the decision was not a Move to `to`, or when a Move is sent as a plain `removed` item (a Move is never half undone); `held_by_other` when a third record holds the iD; `not_your_decision`, `undo_expired`, `on_file_now`, `undo_not_ready` as before. A unit administrator needs both people in scope (403 for the request). Two `orcid_librarian_undo` rows, one per person, which is what each of the two functions already writes: the other scholar's has `unconfirmed`, `undid: "move"` and `movedFrom`; this person's has `undid: "move"`, `movedTo` and what was put back. Both profiles are reflected after commit.
+
+### Page
+
+- The button is first in the decision bar, "Move to <full name>" with the key M, and only when the card shows an "Also fits" scholar's column and that scholar has no iD on file. With several it names the one whose column is showing; the switch between them changes the button with the column, and takes it away on a scholar who has an iD on file (their column says which). An iD on file that the evidence run has not scored has no columns (the other strong matches are listed by name instead), so no button and no M. A unit administrator's card has no column for a scholar outside their units, so no button.
+- M works while the On file tab is showing, the look-up is closed and focus is not in a field, like C and X.
+- After a Move the row is marked "Moved to <full name>", the view moves on to the next person, "N rechecked this session" counts it, and the toast names both people in full with Undo. The line that replaces the bar names the iD and the other scholar, with Undo; Z undoes it while it is the last decision made here.
+- A refusal says why in the error line and decides nothing.
+
+### Tests
+
+`tests/unit/orcid-confirmed.test.tsx`: the real `recheck` and `undo` routes over the fake client, whose transaction now takes back what a throwing call wrote. The Move's exact rows and both audit rows in one transaction; each refusal with nothing written, one of them refused by the Confirm after the Remove step; an arbitrary destination; a unit administrator with one person, the other, and both; the flag off; the Undo restoring both people and nothing else, each change to the other scholar that refuses it, the second half refused after the first, a Move sent as a Remove. The page: when the button is there, which scholar it names, M and where it does nothing, the row, the toast, the outcome line and Undo.
+
+### Limits
+
+- The button is shown for an "Also fits" scholar who is this person's own record on the other campus: the card does not read the link. The write is refused with `other_linked_record`.
+- `other_on_file` is still answered when the other scholar got an iD after the card loaded; the message says to open them.
+- The other scholar's evidence row for the iD stays an open row until the weekly run, as after any To review Confirm, and the To review list loaded on the page is not read again.
+- An Undo after the nightly push to WCM Identity has run in the same 15 minutes: Identity has the iD on the other scholar until the next push.
+
+### Left out (deliberate)
+
+- Move from anywhere but the On file card.
+- Moving to a scholar who already has an iD on file (a Replace for them).
+- "Replace with another iD…" and the Unit facet: the plan's third step.
 
 ## ORCID search by the scholar's own DOIs (2026-12-03)
 
