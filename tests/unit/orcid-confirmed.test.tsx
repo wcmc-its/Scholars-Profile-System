@@ -1917,6 +1917,17 @@ describe("POST /api/edit/orcid-queue/recheck: Move to the other scholar (ORCID_C
     expect(scholars().get("bb0002")!.orcid).toBe(ID_C);
   });
 
+  it("the other scholar is the same person's record on the other campus: other_linked_record, nothing written", async () => {
+    // The confirm's own check cannot see it: after the Remove nobody holds the iD.
+    fake().scholarIdentityLink.count.mockResolvedValueOnce(1 as never);
+    const before = world();
+    await refused(await recheck(post(MOVE)), 409, "other_linked_record", before);
+    expect(fake().scholarIdentityLink.count).toHaveBeenCalledWith({
+      where: { band: "known", cwid: { in: ["aa0001", "bb0002"] }, netid: { in: ["aa0001", "bb0002"] } },
+    });
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+  });
+
   it("the confirm refused AFTER the remove step: the iD is still on file for the first person", async () => {
     // Ruled out for Dana: the queue's confirm refuses it, once Daniel's Remove has run.
     h.state.dismissals.push({
@@ -2985,6 +2996,33 @@ describe("client: the Confirmed mode", () => {
         const m = await mount({ tabs: true });
         fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
         await screen.findByTestId("orcid-confirmed-card-aa0001");
+        expect(moveButton()).toBeNull();
+        press("m");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("no button and no M for an Also fits scholar who has an iD on file", async () => {
+        Object.assign(scholars().get("bb0002")!, { orcid: ID_C, orcidConfirmMethod: "librarian" });
+        scholars().set("ll0012", person("Lucia Moreno", { primaryDepartment: "Medicine" }));
+        evidence().push({ cwid: "ll0012", orcid: ID_A, band: "strong", shared: 3, worksTotal: 19 });
+        const m = await openOnFile();
+        expect(screen.getByTestId("orcid-confirmed-card-aa0001").textContent).toContain(
+          `A different iD: ${ID_C}`,
+        );
+        expect(moveButton()).toBeNull();
+        press("m");
+        expect(m.posts()).toEqual([]);
+        // The other one has none: the button comes with their column.
+        fireEvent.click(
+          within(screen.getByTestId("orcid-confirmed-fits")).getByRole("button", { name: /Lucia Moreno/ }),
+        );
+        expect(moveButton()!.textContent).toBe("Move to Lucia Moreno M");
+      });
+
+      it("no button and no M when the iD on file is not scored: no column is drawn", async () => {
+        h.state.evidence = evidence().filter((e) => e.cwid !== "aa0001");
+        const m = await openOnFile();
+        expect(screen.queryByTestId("orcid-confirmed-fits")).toBeNull();
         expect(moveButton()).toBeNull();
         press("m");
         expect(m.posts()).toEqual([]);

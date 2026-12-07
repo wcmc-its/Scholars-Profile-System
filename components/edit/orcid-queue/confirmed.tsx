@@ -446,16 +446,22 @@ export function OrcidConfirmedView({
     card !== "error" &&
     card !== "gone" &&
     !card.readOnly;
-  // `ORCID_COMPARE_VIEW`: the other scholar whose column the card shows, whom Move names.
+  // `ORCID_COMPARE_VIEW`: the other scholar whose column the card shows, and the
+  // one Move names: only when that column is drawn (the iD on file is scored)
+  // and they have no iD on file, which the server would refuse.
   const fit =
     compare && card && card !== "error" && card !== "gone" ? shownFit(card, picked) : undefined;
+  const movable =
+    fit && !fit.onFile && card && card !== "error" && card !== "gone" && card.card.candidates[0]
+      ? fit
+      : undefined;
   const keys = useRef<{ still: () => void; remove: () => void; move: (() => void) | null } | null>(
     null,
   );
   keys.current =
     actionable && current
       ? {
-          move: fit ? () => void act(current, "move", fit) : null,
+          move: movable ? () => void act(current, "move", movable) : null,
           still: () => void act(current, "still_correct"),
           // With Undo (`ORCID_COMPARE_VIEW`) the first press removes.
           remove: () => (compare || armed ? void act(current, "remove") : setArmed(true)),
@@ -809,7 +815,7 @@ export function OrcidConfirmedView({
               moved={moves[current.cwid] ?? null}
               fit={fit}
               onFit={(c) => setPicked({ of: current.cwid, cwid: c })}
-              onMove={fit ? () => void act(current, "move", fit) : undefined}
+              onMove={movable ? () => void act(current, "move", movable) : undefined}
               canDecide={canDecide}
               busy={busy}
               armed={armed}

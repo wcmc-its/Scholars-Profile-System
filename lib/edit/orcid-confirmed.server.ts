@@ -80,6 +80,7 @@ import {
   evidenceQueueRow,
   fetchOrcidName,
   inQueuePopulation,
+  linkedRecords,
   ON_FILE_HOWS,
   OPEN_EVIDENCE,
   ORCID_QUEUE_ALL,
@@ -984,7 +985,9 @@ export async function removeOnFile(
  * `other_not_claimant`. That they are inside the actor's scope is the route's
  * check (`queueWriteAccess`), as for this person. `confirmPair` then refuses an
  * iD on file for them (`other_on_file`: never a Replace), the iD ruled out for
- * them (`other_dismissed`), and an iD another record holds.
+ * them (`other_dismissed`), and an iD another record holds. A destination that
+ * is this person's own record on the other campus is refused before anything
+ * is written (409 `other_linked_record`), as a To review Confirm for them is.
  *
  * Two audit rows, the Remove's (`orcid_set`, `movedTo`) and the confirm's
  * (`orcid_librarian_confirm`, `movedFrom`), with the same `decided_at`; the
@@ -1013,6 +1016,10 @@ export async function moveOnFile(
     !STRONG_BANDS.includes(theirs.band)
   )
     throw new OrcidQueueRefused(404, "other_not_claimant");
+  // The same human's record on the other campus: the iD stays where it is. The
+  // confirm's own check (`assertOrcidFree`) cannot see this once the Remove has
+  // run, since nobody holds the iD by then.
+  if (await linkedRecords(tx, [cwid, to])) throw new OrcidQueueRefused(409, "other_linked_record");
   const removed = await removeOnFile(tx, { cwid, orcid }, { ...meta, undoable: true, movedTo: to });
   try {
     await confirmPair(

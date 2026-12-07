@@ -47,6 +47,8 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "The other person is outside the units you administer, so this needs a librarian.";
   if (code === "other_on_file")
     return "The other scholar already has an iD on file, so nothing was moved. Open them and decide there.";
+  if (code === "other_linked_record")
+    return "The other scholar is this same person's record on the other campus, so the iD stays where it is.";
   if (code === "other_dismissed")
     return "This iD is ruled out for the other scholar, so it can't be moved to them.";
   if (code === "other_not_claimant")

@@ -515,6 +515,7 @@ The request names the destination (`to`), so the server checks it for itself and
 
 - in scope: a superuser, or a unit administrator whose units cover that scholar (`queueWriteAccess`, the same check made for the person the iD is on file for). 403 `other_not_in_scope`.
 - a live scholar in the queue's population (`inQueuePopulation`) with an open evidence row for this iD in band Strong or Email verified, read on the writer inside the transaction. That is what makes someone an "Also fits" scholar on the card (`loadOtherStrong`). Anyone else, whatever the CWID, is 404 `other_not_claimant`: someone with no pair for the iD, a weaker pair, a scored on-file row, someone who has left, a staff CWID.
+- not this person's own record on the other campus: no `known`-band `scholar_identity_link` row joins the two, in either direction (`linkedRecords`, the query `assertOrcidFree` runs). 409 `other_linked_record`, before the Remove. A To review Confirm for that record is refused with `on_linked_record` because the WCM row holds the iD; inside a Move the Remove has already cleared the holder by the time the Confirm checks, so the Move makes the check itself.
 - `confirmPair` then also requires the pair not to be ruled out for them and no iD on file for them.
 
 So the destination is always someone the card could have shown this viewer, and the Confirm is one To review would have allowed.
@@ -526,6 +527,7 @@ Each with nothing written.
 - 409 `other_on_file`: the other scholar already has an iD on file, this one or another. Move is never a Replace: the reviewer opens that scholar and decides there.
 - 409 `confirmed_by_person`: the iD on this person was confirmed by the person, by a proxy or by ORCID sign-in. The same check Remove makes, in the same function. The card has no decision bar for such an iD, so no button.
 - 409 `other_dismissed`: the iD is ruled out for the other scholar.
+- 409 `other_linked_record`: the other scholar is this same person's record on the other campus. The iD stays where it is.
 - 409 `held_by_other` / `on_linked_record`: a third record holds the iD (`assertOrcidFree`).
 - 403 `impersonation_refused` under View as; 403 `not_in_scope` / `other_not_in_scope` for a unit administrator without both people.
 - 409 `state_changed`: this person no longer holds that iD, or it was confirmed by the person between the read and the write.
@@ -555,7 +557,7 @@ Refusals are item codes, as for the other On file decisions: `state_changed` whe
 
 ### Page
 
-- The button is first in the decision bar, "Move to <full name>" with the key M, and only when the card has an "Also fits" scholar. With several it names the one whose column is showing; the switch between them changes the button with the column. A unit administrator's card has no column for a scholar outside their units, so no button.
+- The button is first in the decision bar, "Move to <full name>" with the key M, and only when the card shows an "Also fits" scholar's column and that scholar has no iD on file. With several it names the one whose column is showing; the switch between them changes the button with the column, and takes it away on a scholar who has an iD on file (their column says which). An iD on file that the evidence run has not scored has no columns (the other strong matches are listed by name instead), so no button and no M. A unit administrator's card has no column for a scholar outside their units, so no button.
 - M works while the On file tab is showing, the look-up is closed and focus is not in a field, like C and X.
 - After a Move the row is marked "Moved to <full name>", the view moves on to the next person, "N rechecked this session" counts it, and the toast names both people in full with Undo. The line that replaces the bar names the iD and the other scholar, with Undo; Z undoes it while it is the last decision made here.
 - A refusal says why in the error line and decides nothing.
@@ -566,7 +568,8 @@ Refusals are item codes, as for the other On file decisions: `state_changed` whe
 
 ### Limits
 
-- The button is shown when the other scholar has an iD on file; the write is then refused with `other_on_file` and the message says to open them.
+- The button is shown for an "Also fits" scholar who is this person's own record on the other campus: the card does not read the link. The write is refused with `other_linked_record`.
+- `other_on_file` is still answered when the other scholar got an iD after the card loaded; the message says to open them.
 - The other scholar's evidence row for the iD stays an open row until the weekly run, as after any To review Confirm, and the To review list loaded on the page is not read again.
 - An Undo after the nightly push to WCM Identity has run in the same 15 minutes: Identity has the iD on the other scholar until the next push.
 

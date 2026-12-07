@@ -179,6 +179,7 @@ export class OrcidQueueRefused extends Error {
       // Move to the other scholar (`moveOnFile`).
       | "other_not_claimant"
       | "other_on_file"
+      | "other_linked_record"
       | "other_dismissed",
     /** `not_bulk_eligible` only: the first floor check that failed. */
     readonly blocker?: OrcidBulkBlocker,
@@ -521,11 +522,17 @@ export async function assertOrcidFree(
     })
   ).filter((h) => h.cwid !== except);
   if (holders.length === 0) return;
-  const ids = [cwid, ...holders.map((h) => h.cwid)];
+  const linked = await linkedRecords(tx, [cwid, ...holders.map((h) => h.cwid)]);
+  throw new OrcidQueueRefused(409, linked ? "on_linked_record" : "held_by_other");
+}
+
+/** Whether two of these rows are one human's records on the two campuses (a
+ *  `known`-band link, in either direction). */
+export async function linkedRecords(tx: Tx, ids: string[]): Promise<boolean> {
   const linked = await tx.scholarIdentityLink.count({
     where: { band: "known", cwid: { in: ids }, netid: { in: ids } },
   });
-  throw new OrcidQueueRefused(409, linked > 0 ? "on_linked_record" : "held_by_other");
+  return linked > 0;
 }
 
 /** What a decision reads from `orcid_candidate_evidence`: the band and the scored facts. */

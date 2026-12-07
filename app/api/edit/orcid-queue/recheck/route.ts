@@ -29,7 +29,9 @@
  * must be inside the actor's scope as well (403 `other_not_in_scope`), and a
  * live scholar in the queue's population with an open Strong pair for the iD
  * (404 `other_not_claimant`). 409 `other_on_file` when they have any iD on
- * file, `other_dismissed` when the iD is ruled out for them. Two audit rows:
+ * file, `other_dismissed` when the iD is ruled out for them,
+ * `other_linked_record` when they are this person's own record on the other
+ * campus. Two audit rows:
  * `orcid_set` (`movedTo`) and `orcid_librarian_confirm` (`movedFrom`), one
  * `decided_at`. With the flag off `move` is a 400 like any unknown action.
  *
