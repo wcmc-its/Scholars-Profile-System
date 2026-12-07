@@ -128,6 +128,10 @@ export type OrcidFirstLookOther = {
   name: string | null;
   sub: string | null;
   how: "on_file" | "candidate" | "ruled_out";
+  /** The tab that lists them, so their name can open them there: To review for
+   *  an open candidate, On file for a holder that tab lists. Absent = no tab
+   *  does (ruled out, or a holder outside the tab's population). */
+  dest?: "review" | "onfile";
 };
 
 /** The facts behind a first look: the queue's evidence detail, as far as one

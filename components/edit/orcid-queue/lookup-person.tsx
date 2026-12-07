@@ -176,7 +176,14 @@ function Evidence({ r, rival }: { r: OrcidSearchRow; rival: boolean }) {
   );
 }
 
-function Facts({ r }: { r: OrcidSearchRow }) {
+function Facts({
+  r,
+  onOpen,
+}: {
+  r: OrcidSearchRow;
+  /** Open another scholar the iD is stored for, in the tab that lists them. */
+  onOpen: (dest: "review" | "onfile", cwid: string) => void;
+}) {
   const f = r.facts;
   const stored = r.here || r.others.length > 0;
   const rivals = r.others.filter((o) => o.how === "candidate");
@@ -189,7 +196,20 @@ function Facts({ r }: { r: OrcidSearchRow }) {
             {r.here ? <li>{HERE_LABEL[r.here]}</li> : null}
             {r.others.map((o) => (
               <li key={`${o.how}-${o.cwid}`}>
-                {OTHER_LABEL[o.how]} {o.name ?? "a person whose name is not on file"}{" "}
+                {OTHER_LABEL[o.how]}{" "}
+                {o.name && o.dest ? (
+                  <button
+                    type="button"
+                    className={LINK}
+                    onClick={() => onOpen(o.dest!, o.cwid)}
+                    aria-label={`Open ${o.name} in ${o.dest === "onfile" ? "On file" : "To review"}`}
+                    data-testid={`orcid-person-other-${o.cwid}`}
+                  >
+                    {o.name}
+                  </button>
+                ) : (
+                  (o.name ?? "a person whose name is not on file")
+                )}{" "}
                 <span className={cn(MONO, "text-muted-foreground")}>{o.cwid}</span>
                 {o.sub ? <span className="text-muted-foreground"> · {o.sub}</span> : null}
               </li>
@@ -333,6 +353,8 @@ type Decide = {
   onUndoConfirm: (orcid: string) => void;
   /** The look-up's own way into the To review tab, for this person. */
   onOpenReview: () => void;
+  /** Open another scholar a record is stored for, in the tab that lists them. */
+  onOpenOther: (dest: "review" | "onfile", cwid: string) => void;
 };
 
 /** The records table. `onRead`: read one record ("Open to check", "Try again"). */
@@ -518,51 +540,64 @@ function Records({
                         {isOpen ? "Close ▴" : "Open ▾"}
                       </button>
                     ) : null}
-                    {decide.can && canConfirm(r, decide.onFile) ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={decide.busy || asking}
-                        onClick={() => decide.onConfirm(r.orcid, label !== "Strong")}
-                        aria-label={`Confirm for ${decide.who}: ORCID iD ${r.orcid}`}
-                        className="text-[13px] font-normal"
-                        data-confirm
-                        data-testid="orcid-person-confirm"
-                      >
-                        Confirm
-                      </Button>
-                    ) : null}
-                    {decide.can && canQueue(r) ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={decide.busy}
-                        onClick={() => decide.onQueue(r.orcid)}
-                        aria-label={`Send to the queue: ORCID iD ${r.orcid}`}
-                        className="text-[13px] font-normal"
-                        data-testid="orcid-person-queue"
-                      >
-                        Send to the queue
-                      </Button>
-                    ) : null}
-                    {decide.can && canRuleOut(r) ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={decide.busy}
-                        onClick={() => decide.onRuleOut(r.orcid)}
-                        aria-label={`Not this person: ORCID iD ${r.orcid}`}
-                        className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-                        data-testid="orcid-person-reject"
-                      >
-                        Not this person
-                      </Button>
-                    ) : null}
                     </div>
                   </td>
                 </tr>
+                {/* The decisions sit on one line under the row: the last column
+                    cannot hold three buttons side by side at a 1280px window. */}
+                {decide.can && (canConfirm(r, decide.onFile) || canQueue(r) || canRuleOut(r)) ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 pt-0 pb-2.5">
+                      <div
+                        className="flex flex-wrap items-center justify-end gap-1.5"
+                        data-testid="orcid-person-actions"
+                      >
+                        {decide.can && canConfirm(r, decide.onFile) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={decide.busy || asking}
+                            onClick={() => decide.onConfirm(r.orcid, label !== "Strong")}
+                            aria-label={`Confirm for ${decide.who}: ORCID iD ${r.orcid}`}
+                            className="text-[13px] font-normal"
+                            data-confirm
+                            data-testid="orcid-person-confirm"
+                          >
+                            Confirm
+                          </Button>
+                        ) : null}
+                        {decide.can && canQueue(r) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={decide.busy}
+                            onClick={() => decide.onQueue(r.orcid)}
+                            aria-label={`Send to the queue: ORCID iD ${r.orcid}`}
+                            className="text-[13px] font-normal"
+                            data-testid="orcid-person-queue"
+                          >
+                            Send to the queue
+                          </Button>
+                        ) : null}
+                        {decide.can && canRuleOut(r) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={decide.busy}
+                            onClick={() => decide.onRuleOut(r.orcid)}
+                            aria-label={`Not this person: ORCID iD ${r.orcid}`}
+                            className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                            data-testid="orcid-person-reject"
+                          >
+                            Not this person
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ) : null}
                 {done || kept || sent || asking || failed ? (
                   <tr>
                     <td colSpan={6} className="px-3 pt-0 pb-2.5 text-right text-[12.5px]">
@@ -702,7 +737,7 @@ function Records({
                 {isOpen && expandable ? (
                   <tr>
                     <td colSpan={6} className="bg-apollo-rail px-4 py-3">
-                      <Facts r={r} />
+                      <Facts r={r} onOpen={decide.onOpenOther} />
                     </td>
                   </tr>
                 ) : null}
@@ -1072,6 +1107,7 @@ export function OrcidLookupPersonCard({
     onQueue: (orcid) => void sendToQueue(orcid),
     onUndoQueue: (orcid) => void undoQueue(orcid),
     onOpenReview: () => onOpen("review", p.cwid),
+    onOpenOther: onOpen,
   };
 
   const check = async () => {

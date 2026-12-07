@@ -73,6 +73,7 @@ import {
   type OrcidPersonCheck,
   type OrcidSearchRow,
 } from "./orcid-lookup";
+import { isOrcidConfirmedViewEnabled } from "./orcid-confirmed";
 import { HOLDER_SELECT } from "./orcid-lookup.server";
 import { BoundedCache, readOrcidRecord, searchOrcid } from "./orcid-public-api.server";
 import { EMPTY_ORCID_QUEUE_FILTER } from "./orcid-queue";
@@ -284,6 +285,13 @@ async function storedFor(
         name: publishedName(s, s.cwid),
         sub: s.primaryDepartment,
         how,
+        ...(how === "candidate"
+          ? { dest: "review" as const }
+          : how === "on_file" &&
+              isOrcidConfirmedViewEnabled() &&
+              inQueuePopulation(s, EMPTY_ORCID_QUEUE_FILTER)
+            ? { dest: "onfile" as const }
+            : {}),
       });
   };
   for (const p of st?.open ?? []) {
