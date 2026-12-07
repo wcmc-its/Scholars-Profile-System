@@ -2393,7 +2393,13 @@ async function searchPeopleCore(opts: {
   // Method TOOLS (every tool name on file, not just a family's exemplars): off unless
   // SEARCH_PEOPLE_METHOD_TOOLS carries a positive weight.
   const methodToolsWeight = resolvePeopleMethodToolsWeight();
-  const methodToolsPhrase = resolvePeopleMethodToolsPhrase();
+  // Phrase mode applies to multi-word queries only. A one-word phrase is just a term match, and
+  // as a standalone `should` it outscores the blended ladder entry: on the 12-07 A/B "alzheimer's"
+  // lost 2/3 of its MRR to scholars with the disease in a tool name. One word keeps the ladder.
+  // ponytail: word count by a split on non-alphanumerics, not the index analyzer; close enough here.
+  const methodToolsPhrase =
+    resolvePeopleMethodToolsPhrase() &&
+    trimmed.split(/[^\p{L}\p{N}']+/u).filter(Boolean).length >= 2;
   const methodToolsFields =
     methodToolsWeight > 0 && !methodToolsPhrase ? [`methodTools^${methodToolsWeight}`] : [];
   // Phrase mode: scoring-only `should` (never admits), like methodContext. A token match let

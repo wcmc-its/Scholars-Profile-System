@@ -843,12 +843,12 @@ describe("method-tools boost (people topic shape)", () => {
     vi.clearAllMocks();
   });
 
-  const topicFields = async (value: string | undefined): Promise<string[]> => {
+  const topicFields = async (value: string | undefined, q = "two-photon imaging"): Promise<string[]> => {
     if (value === undefined) delete process.env[FLAG];
     else process.env[FLAG] = value;
     capturedBodies.length = 0;
     await searchPeople({
-      q: "two-photon imaging",
+      q,
       relevanceMode: "v3",
       shape: "topic",
       meshDescendantUis: DESCENDANTS,
@@ -879,5 +879,11 @@ describe("method-tools boost (people topic shape)", () => {
     await topicFields("20");
     const tokenShould = (topicBranch(capturedBodies[0]).bool as { should: unknown[] }).should;
     expect(JSON.stringify(tokenShould)).not.toContain("methodTools");
+  });
+
+  it("phrase-N on a one-word query: the ladder field, no match_phrase", async () => {
+    expect(await topicFields("phrase-20", "alzheimer's")).toContain("methodTools^20");
+    const should = (topicBranch(capturedBodies[0]).bool as { should: unknown[] }).should;
+    expect(JSON.stringify(should)).not.toContain("match_phrase\":{\"methodTools");
   });
 });
