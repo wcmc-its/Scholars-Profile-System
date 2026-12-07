@@ -598,9 +598,12 @@ export function CompareCard({
   onDecide,
   onNext,
   onOpenScholar,
+  onIdentity,
 }: {
   /** Open another scholar the card names (a competitor), in this page. */
   onOpenScholar?: (cwid: string) => void;
+  /** `ORCID_IDENTITY_DRAWER`: toggle the identity drawer; absent = no button. */
+  onIdentity?: () => void;
   card: OrcidQueueCard;
   outcomes: Record<string, Outcome>;
   /** The pairs a confirm on this page retired as the scholar's duplicate records. */
@@ -985,7 +988,19 @@ export function CompareCard({
       <div className="flex items-start justify-between gap-5">
         <div className="flex min-w-0 flex-col gap-[3px]">
           {card.department ? <span className={EYEBROW}>{card.department}</span> : null}
-          <h2 className="m-0 text-[20px] leading-[1.3] font-semibold">{card.name}</h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="m-0 text-[20px] leading-[1.3] font-semibold">{card.name}</h2>
+            {onIdentity ? (
+              <button
+                type="button"
+                onClick={onIdentity}
+                className="border-apollo-border-strong bg-apollo-surface rounded-md border px-2 py-0.5 text-[12.5px] font-medium"
+                data-testid="orcid-identity-toggle"
+              >
+                Identity <Kbd>I</Kbd>
+              </button>
+            ) : null}
+          </div>
           {card.title ? <span className="text-[14px] text-[#3a3532]">{card.title}</span> : null}
           <span className="text-muted-foreground flex flex-wrap items-baseline gap-x-2">
             <span>

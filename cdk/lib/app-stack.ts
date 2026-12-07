@@ -2020,6 +2020,7 @@ export class AppStack extends Stack {
         // prod stays off until the staging page is reviewed.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_COMPARE_VIEW: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_IDENTITY_DRAWER: envConfig.envName === "staging" ? "on" : "off",
         // ORCID iDs page, look-up -- with ORCID_IDS_TABS on, adds a look-up box to
         // /edit/orcid-queue and GET /api/edit/orcid-queue/lookup: a name, CWID or
         // ORCID iD is found across the page's tabs, and each result opens the tab

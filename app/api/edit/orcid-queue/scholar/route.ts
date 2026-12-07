@@ -22,7 +22,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
-import { isOrcidCompareViewEnabled, isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
+import {
+  isOrcidCompareViewEnabled,
+  isOrcidIdentityDrawerEnabled,
+  isOrcidLibrarianQueueEnabled,
+} from "@/lib/edit/orcid-queue";
 import {
   loadOrcidQueueCard,
   orcidQueueScope,
@@ -57,9 +61,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (cwid.length === 0 || cwid.length > 32) return new NextResponse(null, { status: 400 });
 
   // `ORCID_COMPARE_VIEW`: the compare card's facts ride along, after the same
-  // scope check.
+  // scope check; `ORCID_IDENTITY_DRAWER` adds the identity drawer's.
   const card = isOrcidCompareViewEnabled()
-    ? await loadOrcidQueueCard(db.read, cwid, scope, { compare: true })
+    ? await loadOrcidQueueCard(db.read, cwid, scope, {
+        compare: true,
+        identity: isOrcidIdentityDrawerEnabled(),
+      })
     : await loadOrcidQueueCard(db.read, cwid, scope);
   if (!card) return new NextResponse(null, { status: 404 });
   return NextResponse.json(card, { headers: { "cache-control": "private, no-store" } });

@@ -20,7 +20,7 @@
  *
  * Fixture people and iDs are invented.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
@@ -609,8 +609,14 @@ describe("scholar route", () => {
       {},
       "jd0001",
       { all: false, actor: "ua00001" },
-      { compare: true },
+      { compare: true, identity: false },
     );
+    vi.stubEnv("ORCID_IDENTITY_DRAWER", "on");
+    await get();
+    expect(h.loadCard).toHaveBeenLastCalledWith({}, "jd0001", expect.anything(), {
+      compare: true,
+      identity: true,
+    });
     expect((await get("?cwid=zz0002")).status).toBe(403);
   });
 });
@@ -2567,6 +2573,73 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
     expect(posts()[1]).toMatchObject({
       url: "/api/edit/orcid-queue/undo",
       body: { items: [{ cwid: "js0002", confirmed: "0000-0001-5109-3700" }] },
+    });
+  });
+
+  describe("ORCID_IDENTITY_DRAWER", () => {
+    const IDENTITY = {
+      roleLabel: "Full-time WCM faculty",
+      preferredName: "Jane Doe",
+      fullName: "Jane Q Doe",
+      email: "jad0001@example.org",
+      appointments: [],
+      training: [],
+      topics: ["Example area"],
+      activeGrants: 2,
+      identityReadAt: null,
+    };
+    const FACTS = { since: 2019, earlier: [], degrees: [], pubYears: null, ids: {} };
+    const withIdentity = CARD({ facts: FACTS, identity: IDENTITY });
+    const mq = (matches: boolean) =>
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn(() => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+      );
+    beforeEach(() => localStorage.clear());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("narrow window: closed at first; I opens it and folds the list to a rail; Esc closes it", async () => {
+      mq(false);
+      mountWith([withIdentity], undefined, undefined, undefined, { compare: true });
+      await screen.findByTestId("orcid-queue-card-jd0001");
+      expect(screen.queryByTestId("orcid-identity-drawer")).toBeNull();
+      fireEvent.keyDown(window, { key: "i" });
+      const drawer = await screen.findByTestId("orcid-identity-drawer");
+      // Empty facts say so in place.
+      expect(drawer.textContent).toContain("No appointments on the profile.");
+      expect(drawer.textContent).toContain("No degrees on the profile.");
+      expect(drawer.textContent).toContain("No residency or fellowship on file.");
+      expect(drawer.textContent).toContain("No earlier institution on file.");
+      expect(drawer.textContent).toContain("2 active grants");
+      expect(screen.getByTestId("orcid-queue-list-rail").textContent).toContain("1left");
+      expect(localStorage.getItem("orcid-identity-drawer")).toBe("open");
+      fireEvent.keyDown(window, { key: "Escape" });
+      await vi.waitFor(() => expect(screen.queryByTestId("orcid-identity-drawer")).toBeNull());
+      expect(screen.getByTestId("orcid-queue-list")).toBeTruthy();
+      expect(localStorage.getItem("orcid-identity-drawer")).toBe("closed");
+    });
+
+    it("wide window: open at first, beside the full list; a saved choice wins", async () => {
+      mq(true);
+      mountWith([withIdentity], undefined, undefined, undefined, { compare: true });
+      expect(await screen.findByTestId("orcid-identity-drawer")).toBeTruthy();
+      expect(screen.getByTestId("orcid-queue-list")).toBeTruthy();
+      cleanup();
+      localStorage.setItem("orcid-identity-drawer", "closed");
+      mountWith([withIdentity], undefined, undefined, undefined, { compare: true });
+      await screen.findByTestId("orcid-queue-card-jd0001");
+      expect(screen.queryByTestId("orcid-identity-drawer")).toBeNull();
+      fireEvent.click(screen.getByTestId("orcid-identity-toggle"));
+      expect(await screen.findByTestId("orcid-identity-drawer")).toBeTruthy();
+    });
+
+    it("a card without identity (flag off on the server) has no button and ignores I", async () => {
+      mq(true);
+      mountWith([CARD({ facts: FACTS })], undefined, undefined, undefined, { compare: true });
+      await screen.findByTestId("orcid-queue-card-jd0001");
+      expect(screen.queryByTestId("orcid-identity-toggle")).toBeNull();
+      fireEvent.keyDown(window, { key: "i" });
+      expect(screen.queryByTestId("orcid-identity-drawer")).toBeNull();
     });
   });
 

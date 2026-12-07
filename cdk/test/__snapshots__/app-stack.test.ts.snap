@@ -931,6 +931,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "ORCID_IDENTITY_DRAWER",
+                "Value": "off",
+              },
+              {
                 "Name": "ORCID_LOOKUP",
                 "Value": "off",
               },
@@ -6274,6 +6278,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_COMPARE_VIEW",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_IDENTITY_DRAWER",
                 "Value": "on",
               },
               {
