@@ -21,7 +21,7 @@ vi.mock("@/lib/db", () => ({ db: { read: { $queryRaw: h.queryRaw } } }));
 vi.mock("@/lib/edit/manageable-units", () => ({ loadManageableUnits: h.units }));
 vi.mock("@/lib/edit/cwid-list", () => ({ loadCwidList: h.list }));
 
-import { h5IndexOf } from "@/lib/edit/bibliometrics";
+import { h5IndexOf, hIndexOf } from "@/lib/edit/bibliometrics";
 import {
   buildHIndexWorkbook,
   h5CutoffDate,
@@ -83,13 +83,16 @@ describe("loadHIndexRows", () => {
     const rows = await loadHIndexRows(p, new Date("2026-12-07T15:00:00Z"));
     expect(rows).toEqual([
       { cwid: "aaa1001", name: "Ada Example", title: "Professor", department: "Medicine", hIndex: 42, h5Index: 7 },
-      { cwid: "bbb2002", name: "Ben Sample", title: null, department: null, hIndex: null, h5Index: 0 },
+      { cwid: "bbb2002", name: "Ben Sample", title: null, department: null, hIndex: 0, h5Index: 0 },
     ]);
     const [strings, ...values] = h.queryRaw.mock.calls[0];
     const sql = (strings as string[]).join("?");
     expect(sql).toContain("s.deleted_at IS NULL AND s.status = 'active'");
-    expect(sql).toContain("ORDER BY k.h_index IS NULL, k.h_index DESC, k.preferred_name");
-    expect(sql).toContain("ROW_NUMBER() OVER (PARTITION BY pa.cwid ORDER BY COALESCE(p.cited_by_count, 0) DESC)");
+    expect(sql).toContain("COALESCE(k.h_index, h.h_all, 0) AS h_index");
+    expect(sql).toContain("ORDER BY COALESCE(k.h_index, h.h_all, 0) DESC, k.preferred_name");
+    expect(sql).toContain("ROW_NUMBER() OVER (PARTITION BY cwid ORDER BY c DESC) AS rn");
+    expect(sql).toContain("ROW_NUMBER() OVER (PARTITION BY cwid, w ORDER BY c DESC) AS rnw");
+    expect(sql).toContain("SUM(w = 1 AND c >= rnw) AS h5_index");
     expect(sql).toContain("SUM(c >= rn)");
     expect(sql).toContain("pa.is_confirmed = 1");
     expect(sql).toContain("COALESCE(p.date_added_to_entrez, MAKEDATE(NULLIF(p.year, 0), 1)) >");
@@ -186,4 +189,18 @@ describe("h5-index: the SQL's rule agrees with the Bibliometrics tab's h5IndexOf
     expect([sqlH5(on, now), h5IndexOf(on, now)]).toEqual([0, 0]);
     expect([sqlH5(after, now), h5IndexOf(after, now)]).toEqual([1, 1]);
   });
+});
+
+describe("fallback h-index: the SQL's SUM(c >= rn) over every confirmed paper agrees with hIndexOf", () => {
+  const sqlH = (cites: readonly (number | null)[]) =>
+    cites
+      .map((c) => c ?? 0)
+      .sort((a, b) => b - a)
+      .filter((c, i) => c >= i + 1).length;
+  it.each([[[]], [[0]], [[1]], [[5, 5, 5]], [[10, 8, 5, 4, 3]], [[25, 8, 5, 3, 3, null, 2]], [[100, 1, 1, 1]], [[3, 3, 3, 3, 3]]])(
+    "%j",
+    (cites) => {
+      expect(sqlH(cites)).toBe(hIndexOf(cites.map((c) => c ?? 0)));
+    },
+  );
 });

@@ -2,8 +2,9 @@
  * Report 28 — "h-index": one row per active scholar matching the who-filters,
  * with their h-index. The value is `scholar.h_index` (ReCiter's `hindexNIH`,
  * on NIH iCite citation counts across all of the scholar's publications), the
- * number the Bibliometrics tab shows first. A scholar with none on file shows
- * "—" and sorts last.
+ * number the Bibliometrics tab shows first. With none on file, it falls back
+ * to the h-index over every confirmed paper, computed in the same query, as
+ * the tab falls back to `hIndexOf`.
  *
  * Beside it, the h5-index: the h-index over the papers added to PubMed in the
  * five years before now, on NIH iCite counts — the Bibliometrics tab's own
@@ -46,7 +47,7 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { formatRoleCategory } from "@/lib/role-display";
 
 export const H_INDEX_NOTE =
-  "The h-index is ReCiter's, computed on NIH iCite citation counts across all of the scholar's publications. It is the number the Bibliometrics tab shows. A scholar with no h-index on file shows a dash.";
+  "The h-index is ReCiter's, computed on NIH iCite citation counts across all of the scholar's publications. It is the number the Bibliometrics tab shows. For a scholar with no ReCiter h-index on file, it is computed the same way the Bibliometrics tab computes it, from their confirmed publications' NIH iCite counts.";
 export const H5_INDEX_NOTE =
   "The h5-index is the h-index over the scholar's papers added to PubMed in the last five years (a paper with no PubMed add date counts from January 1 of its publication year), on NIH iCite citation counts. It is the number the Bibliometrics tab shows.";
 
@@ -126,7 +127,7 @@ export type HIndexRow = {
   name: string;
   title: string | null;
   department: string | null;
-  hIndex: number | null;
+  hIndex: number;
   /** Never null: no paper in the window is 0, as on the Bibliometrics tab. */
   h5Index: number;
 };
@@ -142,7 +143,7 @@ export function h5CutoffDate(now: Date): string {
 }
 
 /** Every active, non-deleted scholar matching the filters, h-index high to
- *  low (none last), then by name, with their h5-index — one query. */
+ *  low, then by name, with their h5-index — one query. */
 export async function loadHIndexRows(p: HIndexParams, now: Date = new Date()): Promise<HIndexRow[]> {
   const listCwids = p.list ? (p.listData?.cwids ?? []) : null;
   const like = `%${p.q}%`;
@@ -166,27 +167,36 @@ export async function loadHIndexRows(p: HIndexParams, now: Date = new Date()): P
          ${personFilterSql({ types: p.types, unitValues: p.units, listCwids }, { scholar: "s", centerMembership: "cm" })}
          ${search}
     ),
-    ranked AS (
+    papers AS (
       SELECT pa.cwid, COALESCE(p.cited_by_count, 0) AS c,
-             ROW_NUMBER() OVER (PARTITION BY pa.cwid ORDER BY COALESCE(p.cited_by_count, 0) DESC) AS rn
+             COALESCE(COALESCE(p.date_added_to_entrez, MAKEDATE(NULLIF(p.year, 0), 1)) > ${h5CutoffDate(now)}, 0) AS w
         FROM publication_author pa
         JOIN cohort k ON k.cwid = pa.cwid
         JOIN publication p ON p.pmid = pa.pmid
        WHERE pa.is_confirmed = 1
-         AND COALESCE(p.date_added_to_entrez, MAKEDATE(NULLIF(p.year, 0), 1)) > ${h5CutoffDate(now)}
     ),
-    h5 AS (SELECT cwid, SUM(c >= rn) AS h5_index FROM ranked GROUP BY cwid)
-    SELECT k.cwid, k.preferred_name, k.primary_title, k.primary_department, k.h_index,
-           COALESCE(h5.h5_index, 0) AS h5_index
+    ranked AS (
+      SELECT cwid, c, w,
+             ROW_NUMBER() OVER (PARTITION BY cwid ORDER BY c DESC) AS rn,
+             ROW_NUMBER() OVER (PARTITION BY cwid, w ORDER BY c DESC) AS rnw
+        FROM papers
+    ),
+    -- h_all: the fallback h-index over every confirmed paper, for a scholar
+    -- with no ReCiter h-index on file (the Bibliometrics tab's own fallback,
+    -- hIndexOf). h5: the same rule over the window papers only (w = 1).
+    h AS (SELECT cwid, SUM(c >= rn) AS h_all, SUM(w = 1 AND c >= rnw) AS h5_index FROM ranked GROUP BY cwid)
+    SELECT k.cwid, k.preferred_name, k.primary_title, k.primary_department,
+           COALESCE(k.h_index, h.h_all, 0) AS h_index,
+           COALESCE(h.h5_index, 0) AS h5_index
       FROM cohort k
-      LEFT JOIN h5 ON h5.cwid = k.cwid
-     ORDER BY k.h_index IS NULL, k.h_index DESC, k.preferred_name`;
+      LEFT JOIN h ON h.cwid = k.cwid
+     ORDER BY COALESCE(k.h_index, h.h_all, 0) DESC, k.preferred_name`;
   return raw.map((r) => ({
     cwid: r.cwid,
     name: r.preferred_name,
     title: r.primary_title,
     department: r.primary_department,
-    hIndex: r.h_index === null ? null : Number(r.h_index),
+    hIndex: Number(r.h_index ?? 0),
     h5Index: Number(r.h5_index ?? 0),
   }));
 }
