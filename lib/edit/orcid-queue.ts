@@ -42,6 +42,12 @@ export function isOrcidCompareViewEnabled(): boolean {
   return process.env.ORCID_COMPARE_VIEW === "on";
 }
 
+/** `ORCID_IDENTITY_DRAWER`: exactly "on" adds the identity drawer to a To
+ *  review card the compare view takes (needs `ORCID_COMPARE_VIEW` too). */
+export function isOrcidIdentityDrawerEnabled(): boolean {
+  return process.env.ORCID_IDENTITY_DRAWER === "on";
+}
+
 /** The tab predicate AND the page gate: the same function (I2 parity). */
 export function isOrcidQueueTabVisible(
   session: { isSuperuser: boolean; sensitiveDashboardsBlocked?: boolean },
@@ -692,6 +698,39 @@ export type OrcidQueueCard = {
    *  by its key (this scholar, the iD on file now). Absent when there is no iD
    *  on file or the weekly run has not scored it. */
   onFileRow?: OrcidQueueRow;
+  /** `ORCID_IDENTITY_DRAWER`, on the cards that carry `facts`. */
+  identity?: OrcidIdentity;
+};
+
+/** `ORCID_IDENTITY_DRAWER`: who the scholar is, from Scholars' own tables, for
+ *  the identity drawer. Only what the profile shows, except the email: this is
+ *  the console, and the card is already scope-gated (Paul, 12-07). */
+export type OrcidIdentity = {
+  roleLabel: string | null;
+  preferredName: string;
+  fullName: string;
+  email: string | null;
+  /** Shown on the profile; current (no end date) first, then newest start. */
+  appointments: Array<{
+    title: string;
+    organization: string;
+    startYear: number | null;
+    endYear: number | null;
+    isPrimary: boolean;
+  }>;
+  /** Residency, fellowship and the like; the education hide rules apply. */
+  training: Array<{
+    type: string;
+    institution: string;
+    specialty: string | null;
+    yearFrom: number | null;
+    yearTo: number | null;
+  }>;
+  /** Top three research areas by score, as labels. */
+  topics: string[];
+  activeGrants: number;
+  /** ISO: the newest appointment or education refresh; null = none. */
+  identityReadAt: string | null;
 };
 
 /** `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the

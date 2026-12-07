@@ -77,6 +77,7 @@ import {
   type UndoItem,
 } from "@/components/edit/orcid-queue/shared";
 import { CompareCard } from "@/components/edit/orcid-queue/compare-card";
+import { IdentityDrawer } from "@/components/edit/orcid-queue/identity-drawer";
 import { OrcidConfirmedView } from "@/components/edit/orcid-queue/confirmed";
 import { OrcidLookupPanel } from "@/components/edit/orcid-queue/lookup";
 import { OrcidNotInScholarsView } from "@/components/edit/orcid-queue/not-in-scholars";
@@ -121,6 +122,9 @@ async function postDecision(
 type Mode = "one" | "bulk" | "confirmed" | "nis";
 /** The modes with a list of their own: no queue filter bar, no queue card. */
 const ownList = (m: Mode) => m === "confirmed" || m === "nis";
+
+const IDENTITY_KEY = "orcid-identity-drawer";
+const IDENTITY_WIDE = "(min-width: 1600px)";
 
 export function OrcidQueue({
   data,
@@ -401,6 +405,47 @@ export function OrcidQueue({
   // The selected scholar's card, fetched once.
   const cwid = current?.cwid ?? null;
   const card = cwid ? cards[cwid] : undefined;
+
+  // `ORCID_IDENTITY_DRAWER`: the drawer beside a compare card that carries
+  // `identity` (the server adds it only with the flag on). Its open state is
+  // the reviewer's last choice, else open at 1600px and wider; below that an
+  // open drawer folds the scholar list to a rail.
+  const [wide, setWide] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => {
+    // ponytail: no matchMedia (jsdom) reads as narrow.
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia(IDENTITY_WIDE) : null;
+    const saved = localStorage.getItem(IDENTITY_KEY);
+    setWide(!!mq?.matches);
+    setDrawerOpen(saved === null ? !!mq?.matches : saved === "open");
+    const onChange = () => setWide(!!mq?.matches);
+    mq?.addEventListener("change", onChange);
+    return () => mq?.removeEventListener("change", onChange);
+  }, []);
+  const setDrawer = useCallback((open: boolean) => {
+    setDrawerOpen(open);
+    localStorage.setItem(IDENTITY_KEY, open ? "open" : "closed");
+  }, []);
+  const hasIdentity =
+    compare &&
+    mode === "one" &&
+    !looking &&
+    typeof card === "object" &&
+    !!card.identity &&
+    isCompareCard(card);
+  const showDrawer = hasIdentity && drawerOpen;
+  const railList = showDrawer && !wide;
+  const drawerRef = useRef({ hasIdentity, drawerOpen });
+  drawerRef.current = { hasIdentity, drawerOpen };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e) || !drawerRef.current.hasIdentity) return;
+      if (e.key === "i") setDrawer(!drawerRef.current.drawerOpen);
+      else if (e.key === "Escape" && drawerRef.current.drawerOpen) setDrawer(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setDrawer]);
   useEffect(() => {
     if (!cwid || card !== undefined) return;
     let live = true;
@@ -942,7 +987,12 @@ export function OrcidQueue({
 
       <div
         className={cn(
-          "grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]",
+          "grid items-start gap-5",
+          !showDrawer
+            ? "lg:grid-cols-[300px_minmax(0,1fr)]"
+            : railList
+              ? "lg:grid-cols-[64px_minmax(0,1fr)_320px]"
+              : "lg:grid-cols-[300px_minmax(0,1fr)_320px]",
           (mode !== "one" || looking) && "hidden",
         )}
       >
@@ -953,6 +1003,8 @@ export function OrcidQueue({
           sort={sort}
           onSort={setSort}
           onSelect={select}
+          collapsed={railList}
+          onExpand={() => setDrawer(false)}
         />
         <section
           ref={detailRef}
@@ -995,6 +1047,7 @@ export function OrcidQueue({
               onDecide={(row, decision, opts) => decide(card, row, decision, opts)}
               onNext={moveNext}
               onOpenScholar={lookupOn ? openScholar : undefined}
+              onIdentity={hasIdentity ? () => setDrawer(!drawerOpen) : undefined}
             />
           ) : (
             <ScholarDetail
@@ -1011,6 +1064,9 @@ export function OrcidQueue({
             />
           )}
         </section>
+        {showDrawer && typeof card === "object" ? (
+          <IdentityDrawer card={card} onClose={() => setDrawer(false)} />
+        ) : null}
       </div>
 
       {toast ? (

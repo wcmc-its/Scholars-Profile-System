@@ -32,7 +32,13 @@ export function ScholarList({
   sort,
   onSort,
   onSelect,
+  collapsed = false,
+  onExpand,
 }: {
+  /** `ORCID_IDENTITY_DRAWER`: folded to a rail while the drawer is open on a
+   *  narrow window; `onExpand` brings the list back. */
+  collapsed?: boolean;
+  onExpand?: () => void;
   list: OrcidQueueSummary[];
   current: OrcidQueueSummary | null;
   outcomes: Record<string, Outcome>;
@@ -43,6 +49,31 @@ export function ScholarList({
   const [sortOpen, setSortOpen] = useState(false);
   const decided = list.filter((s) => decidedHere(s, outcomes)).length;
   const left = list.filter((s) => !isResolved(s, outcomes)).length;
+  if (collapsed)
+    return (
+      <aside
+        className={cn(
+          CARD,
+          "bg-apollo-surface-2 flex flex-col items-center gap-2 py-3 lg:sticky lg:top-[72px]",
+        )}
+        data-testid="orcid-queue-list-rail"
+      >
+        <button
+          type="button"
+          onClick={onExpand}
+          className="text-muted-foreground hover:text-foreground text-[16px] leading-none"
+          aria-label="Show the scholar list"
+          data-testid="orcid-queue-list-expand"
+        >
+          »
+        </button>
+        <span className="text-center text-[12px] leading-tight font-semibold tabular-nums">
+          {fmt(left)}
+          <br />
+          left
+        </span>
+      </aside>
+    );
   return (
     <aside
       className={cn(CARD, "bg-apollo-surface-2 overflow-hidden lg:sticky lg:top-[72px]")}

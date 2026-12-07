@@ -39,6 +39,7 @@ import {
   type UnitScholarLookup,
 } from "@/lib/edit/unit-scholar-authz";
 import { formatPublishedName } from "@/lib/postnominal";
+import { roleCategoryLabel } from "@/lib/role-display";
 
 import {
   bulkBylinePapers,
@@ -62,6 +63,7 @@ import {
   isCompareCard,
   type OrcidCompareFacts,
   type OrcidEvidenceDetail,
+  type OrcidIdentity,
   type OrcidTitleDetail,
   type OrcidOnFile,
   type OrcidOnFileHow,
@@ -99,6 +101,19 @@ type CompareClient = Pick<
   | "publication"
   | "publicationAuthor"
   | "orcidPairSeen"
+  | "fieldOverride"
+  | "suppression"
+>;
+/** The tables behind the identity drawer (`loadIdentity`). */
+type IdentityClient = Pick<
+  PrismaClient,
+  | "scholar"
+  | "appointment"
+  | "education"
+  | "training"
+  | "topicAssignment"
+  | "topic"
+  | "grant"
   | "fieldOverride"
   | "suppression"
 >;
@@ -1883,6 +1898,129 @@ async function loadCompareFacts(
 }
 
 /**
+ * `ORCID_IDENTITY_DRAWER`: who the scholar is, for the identity drawer beside
+ * the compare card. Degrees, earlier institutions and publishing years are
+ * already in `facts`; this adds the rest. Appointments as the profile shows
+ * them (`showOnProfile`, suppressions dropped); training under the education
+ * gates, as on the profile (`hideEducation` drops it, `hideEducationYears` the
+ * years, a suppressed row drops). The caller has already checked the scope.
+ */
+export async function loadIdentity(client: IdentityClient, cwid: string): Promise<OrcidIdentity> {
+  const now = new Date();
+  const [me, appts, trainings, topics, activeGrants, hides, apptRead, eduRead] =
+    await Promise.all([
+      client.scholar.findUnique({
+        where: { cwid },
+        select: { preferredName: true, fullName: true, email: true, roleCategory: true },
+      }),
+      client.appointment.findMany({
+        where: { cwid, showOnProfile: true },
+        select: {
+          title: true,
+          organization: true,
+          startDate: true,
+          endDate: true,
+          isPrimary: true,
+          externalId: true,
+        },
+      }),
+      client.training.findMany({
+        where: { cwid },
+        orderBy: [{ yearFrom: "asc" }],
+        select: {
+          type: true,
+          institution: true,
+          specialty: true,
+          yearFrom: true,
+          yearTo: true,
+          externalId: true,
+        },
+      }),
+      client.topicAssignment.findMany({
+        where: { cwid },
+        orderBy: { score: "desc" },
+        take: 3,
+        select: { topic: true },
+      }),
+      client.grant.count({ where: { cwid, endDate: { gte: now } } }),
+      client.fieldOverride.findMany({
+        where: {
+          entityType: "scholar",
+          entityId: cwid,
+          fieldName: { in: ["hideEducation", "hideEducationYears"] },
+          value: "true",
+        },
+        select: { fieldName: true },
+      }),
+      client.appointment.aggregate({ where: { cwid }, _max: { lastRefreshedAt: true } }),
+      client.education.aggregate({ where: { cwid }, _max: { lastRefreshedAt: true } }),
+    ]);
+  const hidden = new Set(hides.map((h) => h.fieldName));
+  const [suppressedAppts, suppressedTraining, labels] = await Promise.all([
+    loadEntitySuppressions(
+      "appointment",
+      appts.map((a) => a.externalId),
+      client,
+    ),
+    // Training rows hide under the `education` type, as on the profile.
+    hidden.has("hideEducation")
+      ? null
+      : loadEntitySuppressions(
+          "education",
+          trainings.map((t) => t.externalId),
+          client,
+        ),
+    topics.length === 0
+      ? []
+      : client.topic.findMany({
+          where: { id: { in: topics.map((t) => t.topic) } },
+          select: { id: true, label: true },
+        }),
+  ]);
+  const label = new Map(labels.map((t) => [t.id, t.label]));
+  const year = (d: Date | null) => d?.getUTCFullYear() ?? null;
+  const hideYears = hidden.has("hideEducationYears");
+  const read = [apptRead._max.lastRefreshedAt, eduRead._max.lastRefreshedAt]
+    .filter((d): d is Date => !!d)
+    .sort((a, b) => b.getTime() - a.getTime())[0];
+  return {
+    roleLabel: roleCategoryLabel(me?.roleCategory) || null,
+    preferredName: me?.preferredName ?? "",
+    fullName: me?.fullName ?? "",
+    email: me?.email ?? null,
+    appointments: appts
+      .filter((a) => !suppressedAppts.has(a.externalId))
+      .sort(
+        (a, b) =>
+          Number(a.endDate !== null) - Number(b.endDate !== null) ||
+          Number(b.isPrimary) - Number(a.isPrimary) ||
+          (b.startDate?.getTime() ?? 0) - (a.startDate?.getTime() ?? 0),
+      )
+      .map((a) => ({
+        title: a.title,
+        organization: a.organization,
+        startYear: year(a.startDate),
+        endYear: year(a.endDate),
+        isPrimary: a.isPrimary,
+      })),
+    training: suppressedTraining
+      ? trainings
+          .filter((t) => !suppressedTraining.has(t.externalId))
+          .map((t) => ({
+            type: t.type,
+            institution: t.institution,
+            specialty: t.specialty,
+            yearFrom: hideYears ? null : t.yearFrom,
+            yearTo: hideYears ? null : t.yearTo,
+          }))
+      : [],
+    topics: topics.map((t) => label.get(t.topic) ?? t.topic),
+    activeGrants,
+    identityReadAt: read?.toISOString() ?? null,
+  };
+}
+
+/**
  * v3: one scholar's card (every candidate iD, best first, with the ETL's
  * evidence, the iD on file and where it came from, and their publication
  * count), or null when the scholar has no open pair and no email-confirmed iD,
@@ -1892,12 +2030,13 @@ async function loadCompareFacts(
  * can be decided for them.
  */
 export async function loadOrcidQueueCard(
-  client: Client & CompareClient,
+  client: Client & CompareClient & IdentityClient,
   cwid: string,
   scope: OrcidQueueScope = ORCID_QUEUE_ALL,
   /** `compare` (`ORCID_COMPARE_VIEW`): also load `facts`, and the evidence row
-   *  of the iD on file, for a card the compare view takes (`isCompareCard`). */
-  opts: { compare?: boolean } = {},
+   *  of the iD on file, for a card the compare view takes (`isCompareCard`).
+   *  `identity` (`ORCID_IDENTITY_DRAWER`): on those same cards, also `identity`. */
+  opts: { compare?: boolean; identity?: boolean } = {},
 ): Promise<OrcidQueueCard | null> {
   if (!scope.all && !(await scopedCwids(client, scope, [cwid]))?.has(cwid)) return null;
   const [st, autoConfirmed] = await Promise.all([
@@ -2039,9 +2178,11 @@ export async function loadOrcidQueueCard(
         }),
       )
     : undefined;
+  const identity = facts && opts.identity ? await loadIdentity(client, cwid) : undefined;
 
   return {
     ...(facts ? { facts } : {}),
+    ...(identity ? { identity } : {}),
     ...(onFileRow ? { onFileRow } : {}),
     cwid,
     slug: me?.slug ?? null,
