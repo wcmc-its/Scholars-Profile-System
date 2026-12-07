@@ -226,7 +226,7 @@ export default async function OrcidQueuePage({
                 )
               }
             >
-              <OrcidQueueGuide compare={isOrcidCompareViewEnabled()} />
+              <OrcidQueueGuide compare={isOrcidCompareViewEnabled()} scoped={!scope.all} />
             </QueueIntro>
             {coverageHref ? (
               <Link

@@ -80,7 +80,10 @@ export function HonorsReadOnlyText() {
  *  labels: `ORCID_QUEUE_BAND_LABEL`; who decides: `isOrcidQueueTabVisible`. */
 export function OrcidQueueGuide({
   compare = false,
+  scoped = false,
 }: {
+  /** A unit administrator: no Bulk review, and the people are their own units'. */
+  scoped?: boolean;
   /** `ORCID_COMPARE_VIEW`: the four-label scale (Strong, Moderate, Thin,
    *  Conflicting) over the same five stored levels. */
   compare?: boolean;
@@ -165,18 +168,26 @@ export function OrcidQueueGuide({
           ReCiter uses it the next time it scores that person&rsquo;s papers, usually within a day
           or two.
         </QueueTerm>
-        <QueueTerm term="Bulk approval">{BULK_NOTE}</QueueTerm>
-        <QueueTerm term="Bulk review">
-          Confirms many Strong matches at once, for scholars with no decision yet. A match must have
-          no competitor and names that agree, and pass one of two ways: by the ORCID record (3 or more shared works and a
-          Cornell or WCM affiliation or email on the record) or by bylines (the iD printed on 2 or
-          more of the scholar&rsquo;s accepted papers, with nothing contesting it). The settings in
-          the filter row narrow or widen the list: one candidate iD, which way a match passes,
-          shared works, and works only on ORCID. Cornell Ithaca matches qualify by a
-          verified email, Affiliation Manager or a faculty web page instead. A match found only on
-          publications waiting for review is confirmed one at a time.
+        {!scoped && (
+          <>
+            <QueueTerm term="Bulk approval">{BULK_NOTE}</QueueTerm>
+            <QueueTerm term="Bulk review">
+              Confirms many Strong matches at once, for scholars with no decision yet. A match must have
+              no competitor and names that agree, and pass one of two ways: by the ORCID record (3 or more shared works and a
+              Cornell or WCM affiliation or email on the record) or by bylines (the iD printed on 2 or
+              more of the scholar&rsquo;s accepted papers, with nothing contesting it). The settings in
+              the filter row narrow or widen the list: one candidate iD, which way a match passes,
+              shared works, and works only on ORCID. Cornell Ithaca matches qualify by a
+              verified email, Affiliation Manager or a faculty web page instead. A match found only on
+              publications waiting for review is confirmed one at a time.
+            </QueueTerm>
+          </>
+        )}
+        <QueueTerm term="Who can decide">
+          {scoped
+            ? "Administrators, and the owners and curators of a unit for its own people."
+            : "Administrators only."}
         </QueueTerm>
-        <QueueTerm term="Who can decide">Administrators only.</QueueTerm>
       </QueueHelpSection>
     </QueueHelpPanel>
   );

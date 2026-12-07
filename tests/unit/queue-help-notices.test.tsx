@@ -234,6 +234,15 @@ describe("match and action copy", () => {
     expect(text).toContain(BULK);
     r.unmount();
   });
+
+  it("ORCID: a unit administrator's guide leaves out Bulk review, which they cannot use", () => {
+    const r = render(<OrcidQueueGuide scoped />);
+    const text = r.container.textContent ?? "";
+    expect(text).not.toContain("Bulk review");
+    expect(text).not.toContain(BULK);
+    expect(text).not.toContain("Administrators only.");
+    r.unmount();
+  });
 });
 
 describe("copy rules", () => {
