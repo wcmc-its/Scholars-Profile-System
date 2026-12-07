@@ -424,7 +424,7 @@ Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's 
 ### The link to the other scholar
 
 - The other scholar's name in the "Also fits" header opens them in To review, through the look-up's own way in (`openFromLookup`): it re-reads a list that is stale or cut by the URL's filter and selects that person. They always have an open pair, so To review is always where they are.
-- A unit administrator gets no link and no column for a scholar outside their units: the sentence naming them, with "They are outside your units.", stays. Their list row does not name that scholar or count the works they share: it reads "Another scholar is a strong match for this iD".
+- A unit administrator gets no link and no column for a scholar outside their units, and the card never names them: the sentence reads "Someone outside your units is a strong match for this iD." (step 6, 2026-12-07). The same holds for every card a unit administrator opens: a competitor, a byline holder ("Also tied to … someone outside your units") and a ruled-out iD's other scholar carry no name or CWID in the API response, only their counts. Their list row does not name that scholar or count the works they share: it reads "Another scholar is a strong match for this iD".
 - On the compare card, a competing scholar's name is the same kind of link when `ORCID_LOOKUP` is on: To review when they are in its list, else the look-up for their CWID. Outside the viewer's units it stays a name.
 - On the look-up's person card, a scholar a record is also on file for or a candidate for is a link to the tab that lists them (`dest` on `OrcidFirstLookOther`). A person it is ruled out for has no tab, and no link.
 

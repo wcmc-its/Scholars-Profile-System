@@ -1126,25 +1126,26 @@ function reasonLines(
   if (r.code === "weak")
     return [`The evidence is now ${row ? tierLabel(row, compare) : bandLabel("weak", compare)}.`];
   if (r.code === "other_strong")
-    return (r.others ?? []).map((o) => (
-      <>
-        Another person, <b className="font-semibold">{o.name}</b>{" "}
-        <span className={MONO}>{o.cwid}</span>
-        {o.department ? ` (${o.department})` : ""}, is a strong match for this iD.{" "}
-        {o.outOfScope ? (
-          <span className="text-muted-foreground">They are outside your units.</span>
-        ) : (
+    return (r.others ?? []).map((o) => {
+      const cwid = o.cwid;
+      return cwid === null ? (
+        <>Someone outside your units is a strong match for this iD.</>
+      ) : (
+        <>
+          Another person, <b className="font-semibold">{o.name}</b>{" "}
+          <span className={MONO}>{cwid}</span>
+          {o.department ? ` (${o.department})` : ""}, is a strong match for this iD.{" "}
           <button
             type="button"
-            onClick={() => onOpenInQueue(o.cwid)}
+            onClick={() => onOpenInQueue(cwid)}
             className="font-medium underline"
-            data-testid={`orcid-confirmed-open-${o.cwid}`}
+            data-testid={`orcid-confirmed-open-${cwid}`}
           >
             Open them in One at a time
           </button>
-        )}
-      </>
-    ));
+        </>
+      );
+    });
   const b = row?.detail?.byline;
   const lines: string[] = [];
   if (row?.competitor) lines.push("Another scholar or iD competes for the papers on this record.");

@@ -108,7 +108,9 @@ import {
   matchesQueueSearch,
   narrowQueueFacets,
   orcidQueueFilterKey,
+  holderList,
   orcidQueueHref,
+  OUTSIDE_UNITS,
   pairState,
   parseOrcidQueueFilter,
   pmCurateHref,
@@ -882,7 +884,7 @@ describe("loaders", () => {
       expect(cwidsOf(q)).toEqual([]);
     });
 
-    it("the card: in scope it loads; out of scope it is null; a competitor outside the scope is named and flagged", async () => {
+    it("the card: in scope it loads; out of scope it is null; a competitor outside the scope is flagged and never named", async () => {
       const { loadOrcidQueueCard } = await actual();
       vi.stubGlobal(
         "fetch",
@@ -896,22 +898,51 @@ describe("loaders", () => {
       expect(await loadOrcidQueueCard(client(), "b00001")).not.toBeNull();
       expect(await loadOrcidQueueCard(client(), "c00001", SCOPE)).toBeNull();
       expect(await loadOrcidQueueCard(client(), "c00001")).not.toBeNull();
+      const detail: OrcidEvidenceDetail = {
+        ...DETAIL,
+        byline: { ...DETAIL.byline!, otherHolders: ["b00001", "d00001"] },
+        competitors: {
+          cwids: [
+            { cwid: "b00001", shared: 2, reason: "same_surname" },
+            { cwid: "d00001", shared: 3, reason: "same_surname" },
+          ],
+          orcids: [],
+        },
+      };
       const card = await loadOrcidQueueCard(
-        client({ competitorCwids: ["b00001", "d00001"] }),
+        client({ competitorCwids: ["b00001", "d00001"], detail }),
         "a00001",
         SCOPE,
       );
+      // The byline keeps its count, with the outside holder unnamed.
+      expect(card!.candidates[0]!.detail!.byline!.otherHolders).toEqual(["b00001", OUTSIDE_UNITS]);
+      expect(holderList(card!.candidates[0]!.detail!.byline!.otherHolders)).toBe(
+        "b00001, someone outside your units",
+      );
+      expect(card!.candidates[0]!.competitors.map((c) => c.shared)).toEqual([2, 3]);
       expect(card!.candidates[0]!.competitors).toEqual([
         expect.objectContaining({ cwid: "b00001", name: "Pref b00001" }),
-        expect.objectContaining({ cwid: "d00001", name: "Pref d00001", outOfScope: true }),
+        expect.objectContaining({ cwid: null, name: null, outOfScope: true }),
       ]);
       expect(card!.candidates[0]!.competitors[0]).not.toHaveProperty("outOfScope");
+      // Nowhere in the response: not in the raw evidence detail either.
+      expect(JSON.stringify(card)).not.toContain("d00001");
       // A superuser's card flags nobody.
       const full = await loadOrcidQueueCard(
-        client({ competitorCwids: ["b00001", "d00001"] }),
+        client({ competitorCwids: ["b00001", "d00001"], detail }),
         "a00001",
       );
       expect(full!.candidates[0]!.competitors.some((c) => c.outOfScope)).toBe(false);
+      // A ruled-out iD's other scholar: named in reach, unnamed outside it.
+      const { ruledOutOther } = await actual();
+      expect(ruledOutOther("d00001", new Map(), new Set(["b00001"]))).toEqual({
+        otherCwid: null,
+        otherName: null,
+        otherOutOfScope: true,
+      });
+      expect(ruledOutOther("d00001", new Map(), null)).toMatchObject({ otherCwid: "d00001" });
+      expect(full!.candidates[0]!.detail!.byline).toEqual(detail.byline);
+      expect(full!.candidates[0]!.detail!.competitors).toEqual(detail.competitors);
     });
   });
 
@@ -1448,8 +1479,8 @@ describe("loaders", () => {
       ["a00001", undefined],
       ["d00001", undefined],
     ]);
-    // A unit administrator's card: the competitor outside their units is flagged,
-    // as on the candidates.
+    // A unit administrator's card: the competitor outside their units is flagged
+    // and unnamed, as on the candidates.
     h.reachMany.mockImplementation(
       async (_actor: string, cwids: string[]) =>
         new Set(cwids.filter((c) => ["a00001", "c00001"].includes(c))),
@@ -1462,8 +1493,9 @@ describe("loaders", () => {
     ))!;
     expect(scoped.onFileRow!.competitors.map((c) => [c.cwid, c.name, c.outOfScope])).toEqual([
       ["a00001", "Pref a00001", undefined],
-      ["d00001", "Pref d00001", true],
+      [null, null, true],
     ]);
+    expect(JSON.stringify(scoped)).not.toContain("d00001");
     h.reachMany.mockReset();
     onFileScored = false;
     // An email auto-confirmed iD (e00001), or the flag off: no facts, no read.
@@ -2211,7 +2243,7 @@ describe("client", () => {
       ...ROW,
       competitor: true,
       competitors: [
-        { cwid: "zz0009", name: "Zed Doe", shared: 5, reason: "same_id", outOfScope: true },
+        { cwid: null, name: null, shared: 5, reason: "same_id", outOfScope: true },
         { cwid: "zz0010", name: "Yan Doe", shared: 4, reason: "same_id" },
       ],
     };
@@ -2246,10 +2278,9 @@ describe("client", () => {
       "Confirmed by a unit administrator (Una Admin ua00001)",
     );
     const callout = screen.getByTestId("orcid-queue-competitor");
-    // The outside person is named, with no action; the one in scope keeps both.
-    expect(callout.textContent).toContain("Zed Doe");
-    expect(within(callout).queryByText("Belongs to Zed Doe")).toBeNull();
-    expect(callout.textContent).toContain("Outside your units");
+    // The outside person is not named and has no action; the one in scope keeps both.
+    expect(callout.textContent).toContain("Someone outside your units");
+    expect(callout.textContent).toContain("A librarian decides an iD shared with this person.");
     expect(within(callout).getByText("Belongs to Yan Doe")).toBeTruthy();
     expect(within(callout).getAllByText("Not either")).toHaveLength(1);
   });

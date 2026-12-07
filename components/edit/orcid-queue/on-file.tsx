@@ -682,7 +682,8 @@ export function OnFileEvidence({
   const f = card.onFile!;
   const scored = card.candidates[0];
   const fits = data.alsoFits ?? [];
-  /** The other scholars a unit administrator may not open: named, as before. */
+  /** The other strong matches the card has no column for: those outside a unit
+   *  administrator's units (unnamed), and all of them when the iD is unscored. */
   const outside = data.reasons
     .flatMap((r) => r.others ?? [])
     .filter((o) => o.outOfScope || !scored);
@@ -740,25 +741,28 @@ export function OnFileEvidence({
           className="bg-apollo-coral-tint text-apollo-coral-foreground m-0 flex list-none flex-col gap-1 rounded-lg px-3.5 py-2.5"
           data-testid="orcid-confirmed-outside"
         >
-          {outside.map((o) => (
-            <li key={o.cwid}>
-              Another person, <b className="font-semibold">{o.name}</b>{" "}
-              <span className={MONO}>{o.cwid}</span>
-              {o.department ? ` (${o.department})` : ""}, is a strong match for this iD.{" "}
-              {o.outOfScope ? (
-                <span className="text-muted-foreground">They are outside your units.</span>
-              ) : (
+          {outside.map((o, i) => {
+            const cwid = o.cwid;
+            return cwid === null ? (
+              <li key={`outside-${i}`}>
+                Someone outside your units is a strong match for this iD.
+              </li>
+            ) : (
+              <li key={cwid}>
+                Another person, <b className="font-semibold">{o.name}</b>{" "}
+                <span className={MONO}>{cwid}</span>
+                {o.department ? ` (${o.department})` : ""}, is a strong match for this iD.{" "}
                 <button
                   type="button"
-                  onClick={() => onOpenScholar(o.cwid)}
+                  onClick={() => onOpenScholar(cwid)}
                   className="font-medium underline"
-                  data-testid={`orcid-confirmed-open-${o.cwid}`}
+                  data-testid={`orcid-confirmed-open-${cwid}`}
                 >
                   Open them in To review
                 </button>
-              )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
 

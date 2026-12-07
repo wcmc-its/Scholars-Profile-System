@@ -859,10 +859,11 @@ describe("loadOrcidConfirmedCard", () => {
     const scope = { all: false as const, actor: UNIT_ADMIN.cwid };
     expect(await loadOrcidConfirmedCard(db(), "cc0003", scope)).toBeNull();
     const mine = (await loadOrcidConfirmedCard(db(), "aa0001", scope))!;
-    // The other claimant is outside their units: named, and flagged.
+    // The other claimant is outside their units: flagged, and not named anywhere.
     expect(mine.reasons.find((r) => r.code === "other_strong")!.others).toEqual([
-      { cwid: "bb0002", name: "Dana Kimura", department: "Neuroscience", outOfScope: true },
+      { cwid: null, name: null, department: null, outOfScope: true },
     ]);
+    expect(JSON.stringify(mine)).not.toMatch(/bb0002|Dana Kimura|Neuroscience/);
   });
 });
 
@@ -1057,14 +1058,15 @@ describe("ORCID_COMPARE_VIEW: the On file rules and loaders", () => {
     expect((await loadOrcidConfirmedCard(db(), "cc0003", { all: true }, on))!.alsoFits).toEqual([]);
   });
 
-  it("the card for a unit administrator: a claimant outside their units is named and nothing more", async () => {
+  it("the card for a unit administrator: a claimant outside their units is counted, never named", async () => {
     Object.assign(evidence().find((e) => e.cwid === "bb0002")!, { shared: 11, worksTotal: 19 });
     const scope = { all: false as const, actor: UNIT_ADMIN.cwid };
     const c = (await loadOrcidConfirmedCard(db(), "aa0001", scope, on))!;
     expect(c.alsoFits).toEqual([]);
     expect(c.reasons.find((r) => r.code === "other_strong")!.others).toEqual([
-      { cwid: "bb0002", name: "Dana Kimura", department: "Neuroscience", outOfScope: true },
+      { cwid: null, name: null, department: null, outOfScope: true },
     ]);
+    expect(JSON.stringify(c)).not.toMatch(/bb0002|Dana Kimura/);
     // In their units: the column is there.
     h.reachMany.mockImplementation(async (_: string, cwids: string[]) => new Set(cwids));
     expect((await loadOrcidConfirmedCard(db(), "aa0001", scope, on))!.alsoFits).toHaveLength(1);
@@ -2886,14 +2888,14 @@ describe("client: the Confirmed mode", () => {
       expect(h.refresh).toHaveBeenCalledTimes(1);
     });
 
-    it("a unit administrator: a scholar outside their units is a name, with no link and no column", async () => {
+    it("a unit administrator: a scholar outside their units is not named, with no link and no column", async () => {
       await openOnFile({ scoped: true, scope: { all: false, actor: UNIT_ADMIN.cwid } });
       const card = screen.getByTestId("orcid-confirmed-card-aa0001");
       expect(within(card).queryByTestId("orcid-confirmed-open-bb0002")).toBeNull();
       expect(within(card).queryByTestId("orcid-confirmed-also-fits")).toBeNull();
       expect(within(card).queryByTestId("orcid-compare-works-candidate")).toBeNull();
       expect(within(card).getByTestId("orcid-confirmed-outside").textContent).toBe(
-        "Another person, Dana Kimura bb0002 (Neuroscience), is a strong match for this iD. They are outside your units.",
+        "Someone outside your units is a strong match for this iD.",
       );
       expect(within(card).getByTestId("orcid-confirmed-onfile-for")).toBeTruthy();
       expect(card.textContent).not.toContain("11 of 19");
