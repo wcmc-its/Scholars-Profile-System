@@ -2546,8 +2546,12 @@ export class AppStack extends Stack {
         // `methodTools` field (every tool name on file, visible families only). Staging 20: the
         // field sits in the cross_fields ladders beside publicationTitles^6, so weights under ~6
         // are no-ops. The 12-06 A/B kept the gold set flat (MRR 0.315 -> 0.316) and lifted the
-        // buried method asks (two-photon 2 -> 8 of 10 in the top 20). Prod off until a soak.
-        SEARCH_PEOPLE_METHOD_TOOLS: envConfig.envName === "staging" ? "20" : "off",
+        // buried method asks (two-photon 2 -> 8 of 10 in the top 20). Staging now "phrase-20"
+        // (#3878/#3882): multi-word queries score methodTools as a match_phrase, so "two-photon"
+        // no longer lifts "single-photon emission" (SPECT) users; one-word queries keep the
+        // ladder field. 12-07 A/B: gold set PASS, single-cell RNA seq 5 -> 20 of 48 in the
+        // top 20. Prod off until a soak.
+        SEARCH_PEOPLE_METHOD_TOOLS: envConfig.envName === "staging" ? "phrase-20" : "off",
         // #1333 clinical-reason precedence — the tagged-pub COUNT below which a
         // clinical:exact reason outranks a tagged-pub reason (a board cert beats more
         // pubs than a bare specialty: "5 pubs > 1 specialty"). Read whenever
