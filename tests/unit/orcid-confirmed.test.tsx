@@ -1722,7 +1722,13 @@ describe("client: the Confirmed mode", () => {
         ["ReCiter rejected its papers0", "false"],
         ["Record is now empty0", "false"],
         ["Found by name search only1", "false"],
+        ["Other reasons2", "false"],
       ]);
+      // Reasons with no chip of their own are listed under "Other reasons".
+      fireEvent.click(screen.getByTestId("orcid-confirmed-why-other"));
+      expect(text("orcid-confirmed-count")).toBe("2 to recheck");
+      fireEvent.click(screen.getByTestId("orcid-confirmed-why-other"));
+      expect(text("orcid-confirmed-count")).toBe("4 to recheck");
       // A chip's count opens the rows it counts; the chip again is any reason.
       fireEvent.click(screen.getByTestId("orcid-confirmed-why-name_only"));
       expect(text("orcid-confirmed-count")).toBe("1 to recheck");

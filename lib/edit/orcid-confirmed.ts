@@ -382,7 +382,7 @@ export type OrcidConfirmedFilter = {
   /** `ORCID_COMPARE_VIEW`. Who confirmed it: values of a row's `by`. */
   by: string[];
   /** `ORCID_COMPARE_VIEW`. The "Why" chip: rows listed under this reason. */
-  why: OrcidWhyChip | null;
+  why: OrcidWhyChip | "other" | null;
 };
 
 export const EMPTY_ORCID_CONFIRMED_FILTER: OrcidConfirmedFilter = {
@@ -419,7 +419,11 @@ export function matchesConfirmedFilter(
   if (skip !== "rechecked" && f.rechecked !== null && (f.rechecked === "yes") !== r.rechecked)
     return false;
   if (skip !== "by" && f.by.length > 0 && !f.by.includes(r.by ?? "")) return false;
-  if (skip !== "why" && f.why !== null && primaryWhy(r) !== f.why) return false;
+  if (skip !== "why" && f.why !== null) {
+    const w = primaryWhy(r);
+    // "other": a reason with no chip of its own (evidence now weak, no source left, …).
+    if (f.why === "other" ? w === null || isOrcidWhyChip(w) : w !== f.why) return false;
+  }
   return true;
 }
 

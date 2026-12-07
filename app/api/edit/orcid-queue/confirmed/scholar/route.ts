@@ -17,6 +17,7 @@ import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
+import { resolveDirectoryPeople } from "@/lib/edit/directory-names";
 import { loadOrcidConfirmedCard } from "@/lib/edit/orcid-confirmed.server";
 import { isOrcidCompareViewEnabled, isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
 import { orcidQueueScope, queueWriteAccess } from "@/lib/edit/orcid-queue.server";
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const card = await loadOrcidConfirmedCard(db.read, cwid, scope, {
     compare: isOrcidCompareViewEnabled(),
+    directory: resolveDirectoryPeople,
   });
   if (!card) return new NextResponse(null, { status: 404 });
   return NextResponse.json(card, { headers: { "cache-control": "private, no-store" } });

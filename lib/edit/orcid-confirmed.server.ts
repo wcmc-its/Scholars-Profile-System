@@ -680,6 +680,14 @@ export async function loadOrcidConfirmedCard(
         ).map((s) => [s.cwid, s]),
   );
 
+  // Staff who decide usually have no scholar row: name them from the
+  // Enterprise Directory, as the list's "Confirmed by" facet does.
+  const staff = [me.orcidConfirmedBy, me.orcidRecheckedBy, ...dismissals.map((d) => d.dismissedBy)].filter(
+    (c): c is string => !!c && c !== "ETL" && !named.has(c),
+  );
+  const ed = opts.directory && staff.length > 0 ? await opts.directory(staff) : null;
+  const staffName = (c: string) => ed?.get(c.toLowerCase())?.name ?? publishedName(named.get(c), c);
+
   // `ORCID_COMPARE_VIEW`: the claimants the viewer may see, as the card's
   // second column. One outside a unit administrator's units stays a name.
   const fits = otherRows.filter((r) => !reach || reach.has(r.cwid));
@@ -766,7 +774,7 @@ export async function loadOrcidConfirmedCard(
           : "identity") as OrcidOnFileHow,
         at: me.orcidConfirmedAt?.toISOString() ?? null,
         by,
-        byName: by && by !== "ETL" ? publishedName(named.get(by), by) : null,
+        byName: by && by !== "ETL" ? staffName(by) : null,
         name: orcidName,
       },
       reciterTotal,
@@ -796,7 +804,7 @@ export async function loadOrcidConfirmedCard(
         otherCwid: d.otherCwid,
         otherName: d.otherCwid ? publishedName(named.get(d.otherCwid), d.otherCwid) : null,
         by: d.dismissedBy,
-        byName: d.dismissedBy ? publishedName(named.get(d.dismissedBy), d.dismissedBy) : null,
+        byName: d.dismissedBy ? staffName(d.dismissedBy) : null,
         at: d.dismissedAt.toISOString(),
       })),
     },
@@ -810,7 +818,7 @@ export async function loadOrcidConfirmedCard(
     recheckedBy: stands ? (me.orcidRecheckedBy ?? null) : null,
     recheckedByName:
       stands && me.orcidRecheckedBy
-        ? publishedName(named.get(me.orcidRecheckedBy), me.orcidRecheckedBy)
+        ? staffName(me.orcidRecheckedBy)
         : null,
     openCandidates: mine.filter((r) => r.orcid !== orcid && !dismissedIds.has(r.orcid)).length,
     ...(compare ? { alsoFits } : {}),

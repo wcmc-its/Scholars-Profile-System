@@ -55,6 +55,8 @@ import {
   ORCID_CONFIRMED_HOW_GROUP_LABEL,
   ORCID_CONFIRMED_NOT_SCORED,
   ORCID_WHY_CHIPS,
+  ORCID_WHY_OTHER_LABEL,
+  isOrcidWhyChip,
   ORCID_WHY_LABEL,
   primaryWhy,
   recheckSentence,
@@ -137,10 +139,10 @@ export function WhyChips({
   onChange,
 }: {
   rows: readonly OrcidConfirmedRow[];
-  value: OrcidWhyChip | null;
-  onChange: (v: OrcidWhyChip | null) => void;
+  value: OrcidWhyChip | "other" | null;
+  onChange: (v: OrcidWhyChip | "other" | null) => void;
 }) {
-  const chip = (key: string, label: string, n: number, on: boolean, to: OrcidWhyChip | null) => (
+  const chip = (key: string, label: string, n: number, on: boolean, to: OrcidWhyChip | "other" | null) => (
     <button
       key={key}
       type="button"
@@ -174,6 +176,16 @@ export function WhyChips({
           // The chosen chip again: back to any reason.
           value === c ? null : c,
         ),
+      )}
+      {chip(
+        "other",
+        ORCID_WHY_OTHER_LABEL,
+        rows.filter((r) => {
+          const w = primaryWhy(r);
+          return w !== null && !isOrcidWhyChip(w);
+        }).length,
+        value === "other",
+        value === "other" ? null : "other",
       )}
     </div>
   );
