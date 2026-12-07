@@ -54,6 +54,8 @@ import {
   ORCID_LOOKUP_SOURCE,
   ORCID_QUEUE_BANDS,
   ORCID_UNDO_WINDOW_MS,
+  OUTSIDE_UNITS,
+  type OrcidRuledOut,
   pairState,
   type OrcidCandidateSource,
   type OrcidBulkBlocker,
@@ -1752,6 +1754,67 @@ type EvidenceForRow = {
   evidenceDetail: unknown;
 };
 
+/** Every cwid an evidence row names: its competitors and the byline's other
+ *  holders. What a loader passes to `scopedCwids` to build `reach`. */
+export function namedByEvidence(e: {
+  competitorCwids: unknown;
+  evidenceDetail: unknown;
+}): string[] {
+  const b = asDetail(e.evidenceDetail)?.byline;
+  return [
+    ...asStrings(e.competitorCwids),
+    ...(b?.otherHolders ?? []),
+    ...(b?.uncountedContests?.otherHolders ?? []),
+  ];
+}
+
+/** `detail` as a viewer with `reach` may see it: nobody outside it named, counts
+ *  kept. Null `reach` (a superuser) = unchanged. */
+function withinReach(
+  detail: OrcidEvidenceDetail | null,
+  reach: ReadonlySet<string> | null,
+): OrcidEvidenceDetail | null {
+  if (!detail || !reach) return detail;
+  const lower = new Set([...reach].map((c) => c.toLowerCase()));
+  const holders = (hs: string[]) => hs.map((h) => (lower.has(h.toLowerCase()) ? h : OUTSIDE_UNITS));
+  const b = detail.byline;
+  return {
+    ...detail,
+    competitors: {
+      ...detail.competitors,
+      cwids: detail.competitors.cwids.filter((c) => reach.has(c.cwid)),
+    },
+    ...(b
+      ? {
+          byline: {
+            ...b,
+            otherHolders: holders(b.otherHolders),
+            ...(b.uncountedContests
+              ? {
+                  uncountedContests: {
+                    ...b.uncountedContests,
+                    otherHolders: holders(b.uncountedContests.otherHolders),
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** A ruled-out iD's other scholar (belongs_to_other), unnamed when outside `reach`. */
+export function ruledOutOther(
+  otherCwid: string | null,
+  named: ReadonlyMap<string, ScholarRow>,
+  reach: ReadonlySet<string> | null,
+): Pick<OrcidRuledOut, "otherCwid" | "otherName" | "otherOutOfScope"> {
+  if (!otherCwid) return { otherCwid: null, otherName: null };
+  if (reach && !reach.has(otherCwid))
+    return { otherCwid: null, otherName: null, otherOutOfScope: true };
+  return { otherCwid, otherName: publishedName(named.get(otherCwid), otherCwid) };
+}
+
 /** One iD on a scholar's card, from its evidence row (absent = an email
  *  auto-confirmed iD the ETL has since stopped scoring). `named`: the people the
  *  row names, already loaded. `reach`: the viewer's scope over them (null = all).
@@ -1770,10 +1833,10 @@ export function evidenceQueueRow(a: {
   sourceNote: string | null;
 }): OrcidQueueRow {
   const d = a.evidence;
-  const detail = asDetail(d?.evidenceDetail);
+  const detail = withinReach(asDetail(d?.evidenceDetail), a.reach);
   const band = d?.band ?? a.band;
   const competitorShared = new Map(
-    (detail?.competitors.cwids ?? []).map((c) => [c.cwid, c] as const),
+    (asDetail(d?.evidenceDetail)?.competitors.cwids ?? []).map((c) => [c.cwid, c] as const),
   );
   const orcidShared = new Map(
     (detail?.competitors.orcids ?? []).map((o) => [o.orcid, o.shared] as const),
@@ -1792,11 +1855,12 @@ export function evidenceQueueRow(a: {
     shared: d?.shared ?? 0,
     competitor: d?.competitor ?? false,
     competitors: asStrings(d?.competitorCwids).map((c) => ({
-      cwid: c,
-      name: publishedName(a.named.get(c), c),
+      ...(a.reach && !a.reach.has(c)
+        ? { cwid: null, name: null, outOfScope: true as const }
+        : { cwid: c, name: publishedName(a.named.get(c), c) }),
+      // Read from the raw detail: `detail` has already dropped those out of reach.
       shared: competitorShared.get(c)?.shared ?? null,
       reason: competitorShared.get(c)?.reason ?? null,
-      ...(a.reach && !a.reach.has(c) ? { outOfScope: true as const } : {}),
     })),
     competitorOrcids: asStrings(d?.competitorOrcids).map((o) => ({
       orcid: o,
@@ -2065,8 +2129,8 @@ export async function loadIdentity(client: IdentityClient, cwid: string): Promis
  * count), or null when the scholar has no open pair and no email-confirmed iD,
  * or is outside `scope` (the route has already refused that with a 403; this is
  * the second check). For a unit administrator each competitor outside their
- * units is flagged `outOfScope`: named, so the pair can be judged, and nothing
- * can be decided for them.
+ * units is `outOfScope` and unnamed (no name or cwid, anywhere in the card),
+ * and nothing can be decided for them.
  */
 export async function loadOrcidQueueCard(
   client: Client & CompareClient & IdentityClient,
@@ -2126,13 +2190,11 @@ export async function loadOrcidQueueCard(
       : null;
   const people = new Set<string>();
   for (const d of onFileEvidence ? [...details, onFileEvidence] : details)
-    for (const c of asStrings(d.competitorCwids)) people.add(c);
+    for (const c of namedByEvidence(d)) people.add(c);
+  for (const d of dismissals) if (d.otherCwid) people.add(d.otherCwid);
   const reach = await scopedCwids(client, scope, [...people]);
   if (me?.orcidConfirmedBy && me.orcidConfirmedBy !== "ETL") people.add(me.orcidConfirmedBy);
-  for (const d of dismissals) {
-    if (d.dismissedBy) people.add(d.dismissedBy);
-    if (d.otherCwid) people.add(d.otherCwid);
-  }
+  for (const d of dismissals) if (d.dismissedBy) people.add(d.dismissedBy);
   const named = new Map(
     people.size === 0
       ? []
@@ -2239,8 +2301,7 @@ export async function loadOrcidQueueCard(
         ? (d.reason as OrcidDismissReason)
         : null,
       keptOrcid: d.keptOrcid,
-      otherCwid: d.otherCwid,
-      otherName: d.otherCwid ? publishedName(named.get(d.otherCwid), d.otherCwid) : null,
+      ...ruledOutOther(d.otherCwid, named, reach),
       by: d.dismissedBy,
       byName: d.dismissedBy ? publishedName(named.get(d.dismissedBy), d.dismissedBy) : null,
       at: d.dismissedAt.toISOString(),

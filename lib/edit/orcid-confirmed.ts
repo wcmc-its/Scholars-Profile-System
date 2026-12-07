@@ -336,8 +336,9 @@ export type OrcidAlsoFits = {
 export type OrcidRecheckReasonDetail = {
   code: OrcidRecheckReason;
   others?: Array<{
-    cwid: string;
-    name: string;
+    /** cwid, name and department are null with `outOfScope`. */
+    cwid: string | null;
+    name: string | null;
     department: string | null;
     /** A unit administrator's card: this person is outside their units. */
     outOfScope?: true;

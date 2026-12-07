@@ -326,7 +326,8 @@ export type OrcidBylineContests = {
   /** Papers ReCiter rejected for the scholar that print it there. */
   rejected: number;
   /** Other people (CWID or NetID) whose accepted papers print it on their byline, or
-   *  who have it on file. */
+   *  who have it on file. Lower-case; `OUTSIDE_UNITS` stands in for each one
+   *  outside a unit administrator's units, so the count holds. */
   otherHolders: string[];
   /** Other iDs on this scholar's accepted bylines. */
   otherIds: string[];
@@ -611,12 +612,13 @@ export type OrcidQueueRow = {
   shared: number;
   competitor: boolean;
   competitors: Array<{
-    cwid: string;
-    name: string;
+    /** null with `outOfScope`: never sent to a viewer who may not see them. */
+    cwid: string | null;
+    name: string | null;
     shared: number | null;
     reason: string | null;
-    /** A unit administrator's card: this person is outside their units, so the
-     *  name is shown and nothing can be decided for them. */
+    /** A unit administrator's card: this person is outside their units, so
+     *  they are not named and nothing can be decided for them. */
     outOfScope?: true;
   }>;
   competitorOrcids: Array<{ orcid: string; shared: number | null }>;
@@ -671,9 +673,11 @@ export type OrcidRuledOut = {
   orcid: string;
   reason: OrcidDismissReason | null;
   keptOrcid: string | null;
-  /** belongs_to_other: the scholar it was confirmed for, and their name. */
+  /** belongs_to_other: the scholar it was confirmed for, and their name. Both
+   *  null with `otherOutOfScope` (outside a unit administrator's units). */
   otherCwid: string | null;
   otherName: string | null;
+  otherOutOfScope?: true;
   by: string | null;
   byName: string | null;
   /** ISO. */
@@ -1152,6 +1156,20 @@ export function bulkEligible(s: OrcidQueueSummary, rule: OrcidBulkRule): boolean
 /** Works on the ORCID record that are not in ReCiter. Pure. */
 export function onlyOnOrcid(c: { newWorks?: number; worksTotal: number; shared: number }): number {
   return c.newWorks ?? Math.max(0, c.worksTotal - c.shared);
+}
+
+/** Stands in for a person outside a unit administrator's units wherever a
+ *  list of cwids keeps its length (`byline.otherHolders`). */
+export const OUTSIDE_UNITS = "(outside your units)";
+
+/** "abc1234, def5678, 2 people outside your units": a holder list for display. */
+export function holderList(holders: readonly string[]): string {
+  const named = holders.filter((h) => h !== OUTSIDE_UNITS);
+  const n = holders.length - named.length;
+  return [
+    ...named,
+    ...(n > 0 ? [n === 1 ? "someone outside your units" : `${n} people outside your units`] : []),
+  ].join(", ");
 }
 
 /** Why the iD on file can't be replaced here (`OrcidOnFile.lockedTo`), or null. */

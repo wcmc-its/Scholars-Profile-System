@@ -8,6 +8,7 @@ import { useState } from "react";
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO } from "@/components/edit/orcid-queue/shared";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import {
+  holderList,
   pmCurateHref,
   RECITER_WORK_STATUS_LABEL,
   RECITER_WORK_STATUSES,
@@ -309,7 +310,7 @@ const bylineSourceLabel = (sources: readonly OrcidBylineSource[] = ["pubmed"]) =
 export function bylineContestText(b: OrcidBylineContests): string {
   return [
     ...(b.otherHolders.length > 0
-      ? [`Also tied to ${b.otherHolders.join(", ")}: on their accepted papers, or on file for them.`]
+      ? [`Also tied to ${holderList(b.otherHolders)}: on their accepted papers, or on file for them.`]
       : []),
     ...(b.otherIds.length > 0
       ? [`The scholar's accepted papers also print ${b.otherIds.join(", ")}.`]

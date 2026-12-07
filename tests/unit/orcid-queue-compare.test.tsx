@@ -1608,14 +1608,14 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(context.textContent).toBe("Context3 fields, not scored");
   });
 
-  it("a competing scholar's name opens them in this page; one outside the viewer's units stays a name", async () => {
+  it("a competing scholar's name opens them in this page; one outside the viewer's units is not named", async () => {
     const rival: OrcidQueueRow = {
       ...ROW,
       band: "moderate",
       competitor: true,
       competitors: [
         { cwid: "ot0005", name: "Ola Other", shared: 4, reason: "same_surname" },
-        { cwid: "zz0009", name: "Zed Doe", shared: 5, reason: "same_surname", outOfScope: true },
+        { cwid: null, name: null, shared: 5, reason: "same_surname", outOfScope: true },
       ],
     };
     mount([CARD({ facts: facts(ORCID) }, [rival])], { lookup: true });
@@ -1624,9 +1624,10 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     const link = callout.getByTestId("orcid-queue-open-scholar-ot0005");
     expect(link.textContent).toBe("Ola Other");
     expect(callout.getByText("ot0005").className).toContain("font-mono");
-    // Named, with no link.
-    expect(callout.queryByTestId("orcid-queue-open-scholar-zz0009")).toBeNull();
-    expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain("Zed Doe zz0009");
+    // Not named, no link.
+    expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain(
+      "Someone outside your units",
+    );
     // Not in the To review list: the look-up says where they are.
     fireEvent.click(link);
     expect((screen.getByTestId("orcid-lookup-box") as HTMLInputElement).value).toBe("ot0005");
@@ -1653,7 +1654,7 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
       competitor: true,
       competitorOrcids: [{ orcid: OTHER, shared: 3 }],
       competitors: [
-        { cwid: "zz0009", name: "Zed Doe", shared: 5, reason: "same_id", outOfScope: true },
+        { cwid: null, name: null, shared: 5, reason: "same_id", outOfScope: true },
       ],
     };
     const { posts } = mount([CARD({ facts: facts(ORCID, OTHER) }, [rival, SECOND])], {
@@ -1665,7 +1666,10 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     );
     const callout = within(screen.getByTestId("orcid-queue-competitor"));
     expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain(
-      "Outside your units. A librarian decides an iD shared with this person.",
+      "Someone outside your units",
+    );
+    expect(screen.getByTestId("orcid-queue-competitor").textContent).toContain(
+      "A librarian decides an iD shared with this person.",
     );
     expect(callout.queryByRole("button", { name: /Belongs to/ })).toBeNull();
     expect(callout.queryByRole("button", { name: "Not either" })).toBeNull();

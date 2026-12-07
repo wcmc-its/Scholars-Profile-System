@@ -390,52 +390,59 @@ export function CompetitorCallout({
       });
     return r.competitors
       .filter((c) => (rule === 3) === (c.reason === "same_id"))
-      .map((c) => (
-        <WhoRow
-          key={c.cwid}
-          primary={
-            <>
-              {onOpenScholar && !c.outOfScope && c.name !== c.cwid ? (
-                <button
-                  type="button"
-                  onClick={() => onOpenScholar(c.cwid)}
-                  className={LINK}
-                  data-testid={`orcid-queue-open-scholar-${c.cwid}`}
-                >
-                  {c.name}
-                </button>
+      .map((c, i) => {
+        const cwid = c.cwid;
+        return (
+          <WhoRow
+            key={cwid ?? `outside-${i}`}
+            primary={
+              cwid === null ? (
+                "Someone outside your units"
               ) : (
-                c.name
-              )}{" "}
-              <span className={MONO}>{c.cwid}</span>
-            </>
-          }
-          meta={
-            rule === 3
-              ? `Also a candidate for this iD · ${c.shared ?? "3+"} shared`
-              : `Holds ${c.shared ?? "3+"} of this record's papers`
-          }
-          note={
-            rule === 3 && onShared && c.outOfScope
-              ? "Outside your units. A librarian decides an iD shared with this person."
-              : undefined
-          }
-          actions={
-            rule === 3 && onShared && !c.outOfScope
-              ? [
-                  {
-                    label: `Belongs to ${c.name}`,
-                    onClick: () => onShared({ cwid: c.cwid, name: c.name, belongs: true }),
-                  },
-                  {
-                    label: "Not either",
-                    onClick: () => onShared({ cwid: c.cwid, name: c.name, belongs: false }),
-                  },
-                ]
-              : []
-          }
-        />
-      ));
+                <>
+                  {onOpenScholar && c.name !== cwid ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenScholar(cwid)}
+                      className={LINK}
+                      data-testid={`orcid-queue-open-scholar-${cwid}`}
+                    >
+                      {c.name}
+                    </button>
+                  ) : (
+                    c.name
+                  )}{" "}
+                  <span className={MONO}>{cwid}</span>
+                </>
+              )
+            }
+            meta={
+              rule === 3
+                ? `Also a candidate for this iD · ${c.shared ?? "3+"} shared`
+                : `Holds ${c.shared ?? "3+"} of this record's papers`
+            }
+            note={
+              rule === 3 && onShared && cwid === null
+                ? "A librarian decides an iD shared with this person."
+                : undefined
+            }
+            actions={
+              rule === 3 && onShared && cwid !== null
+                ? [
+                    {
+                      label: `Belongs to ${c.name}`,
+                      onClick: () => onShared({ cwid, name: c.name ?? cwid, belongs: true }),
+                    },
+                    {
+                      label: "Not either",
+                      onClick: () => onShared({ cwid, name: c.name ?? cwid, belongs: false }),
+                    },
+                  ]
+                : []
+            }
+          />
+        );
+      });
   };
   return (
     <div
