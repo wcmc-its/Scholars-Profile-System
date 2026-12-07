@@ -23,13 +23,20 @@
  * the then-and-now panels, the two-scholar table and the publications block
  * are in `on-file.tsx` and take the place of the older pieces here. Off, this
  * file renders exactly what it did.
+ *
+ * Under the same flag both writes can be undone for `ORCID_UNDO_WINDOW_MS`
+ * (`POST /api/edit/orcid-queue/undo`, `{ cwid, rechecked | removed }`): "Undo"
+ * on the line that replaces the decision bar, and Z for the last decision made
+ * here while this tab is showing. So Remove writes on the first press. The
+ * offer ends with the window or a refusal that will not change; a failed write
+ * keeps it.
  */
 import { Check, ChevronDown, Lock, Search } from "lucide-react";
 import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
-import { errorMessage } from "@/components/edit/orcid-queue-api";
+import { errorMessage, postBatch } from "@/components/edit/orcid-queue-api";
 import { CandidateRow, GRID } from "@/components/edit/orcid-queue/candidate-row";
 import {
   confirmedLine,
@@ -91,6 +98,7 @@ import {
   bandLabel,
   isOrcidQueueBand,
   ORCID_QUEUE_BANDS,
+  ORCID_UNDO_WINDOW_MS,
   pmCurateHref,
   tierLabel,
   type OrcidQueueRow,
@@ -99,6 +107,9 @@ import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
 
 type Outcome = RecheckOutcome;
+
+const without = <T,>(m: Record<string, T>, key: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(m).filter(([k]) => k !== key));
 
 const SHOW_LABEL: Record<OrcidConfirmedListView, string> = {
   recheck: "Worth rechecking",
@@ -142,6 +153,7 @@ export function OrcidConfirmedView({
   pmBaseUrl,
   onError,
   onToast,
+  onUndoGone,
   onCount,
   onOpenInQueue,
   onFile = false,
@@ -162,7 +174,12 @@ export function OrcidConfirmedView({
   canDecide: boolean;
   pmBaseUrl: string | null;
   onError: (message: string | null) => void;
-  onToast: (text: string) => void;
+  /** `undo` (`ORCID_COMPARE_VIEW`): takes back the decision the text reports.
+   *  The view moves on to the next person, so the toast is where the offer is
+   *  still on screen. */
+  onToast: (text: string, undo?: { cwid: string; run: () => void }) => void;
+  /** That person's Undo is no longer offered: the window ended, or it was refused for good. */
+  onUndoGone?: (cwid: string) => void;
   /** The Worth rechecking count, for the mode tab. */
   onCount: (n: number) => void;
   /** Show one person in One at a time (their open iDs are decided there). */
@@ -185,6 +202,12 @@ export function OrcidConfirmedView({
   const [busy, setBusy] = useState(false);
   /** Remove was asked for once: the next ask does it. */
   const [armed, setArmed] = useState(false);
+  /** `ORCID_COMPARE_VIEW`: the decisions made here whose Undo is still offered,
+   *  by CWID; `at` ties each to its timer. `last`: the one Z undoes. */
+  const [undos, setUndos] = useState<Record<string, { row: OrcidConfirmedRow; at: number }>>({});
+  const [last, setLast] = useState<string | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => {
     if (!focus) return;
     // An iD the person confirmed is never in Worth rechecking.
@@ -279,6 +302,10 @@ export function OrcidConfirmedView({
 
   const listRef = useRef(list);
   listRef.current = list;
+  const undosRef = useRef(undos);
+  undosRef.current = undos;
+  /** The latest `undo`, for the toast's button (it outlives the render that made it). */
+  const undoRef = useRef<(cwid: string) => Promise<void>>(async () => {});
   const act = useCallback(
     async (row: OrcidConfirmedRow, action: "still_correct" | "remove") => {
       if (!canDecide || busy) return;
@@ -295,17 +322,74 @@ export function OrcidConfirmedView({
         ...o,
         [row.cwid]: action === "remove" ? "removed" : "rechecked",
       }));
+      if (compare) {
+        const at = Date.now();
+        setUndos((u) => ({ ...u, [row.cwid]: { row, at } }));
+        setLast(row.cwid);
+        timers.current.push(
+          setTimeout(() => {
+            if (undosRef.current[row.cwid]?.at !== at) return;
+            setUndos((u) => without(u, row.cwid));
+            onUndoGone?.(row.cwid);
+          }, ORCID_UNDO_WINDOW_MS),
+        );
+      }
       const l = listRef.current;
       const next = l[l.findIndex((x) => x.cwid === row.cwid) + 1];
       setSel(next?.cwid ?? row.cwid);
       onToast(
         action === "remove"
-          ? "Removed. The iD is off file and won't be suggested for this person again. To put it back, enter it on their profile."
+          ? compare
+            ? "Removed. The iD is off file and won't be suggested for this person again."
+            : "Removed. The iD is off file and won't be suggested for this person again. To put it back, enter it on their profile."
           : `Marked still correct. It leaves ${compare ? "To recheck" : "Worth rechecking"} until its evidence changes.`,
+        compare ? { cwid: row.cwid, run: () => void undoRef.current(row.cwid) } : undefined,
       );
     },
-    [canDecide, busy, onError, onToast, compare],
+    [canDecide, busy, onError, onToast, onUndoGone, compare],
   );
+
+  /** Undo the decision made here on one person; they are then as they were. */
+  const undo = useCallback(
+    async (cwid: string) => {
+      const offer = undos[cwid];
+      const outcome = outcomes[cwid];
+      if (!offer || !outcome || !canDecide || busy) return;
+      setBusy(true);
+      onError(null);
+      const r = await postBatch<{ cwid: string; ok: boolean; code?: string }>(
+        "/api/edit/orcid-queue/undo",
+        {
+          items: [{ cwid, [outcome === "removed" ? "removed" : "rechecked"]: offer.row.orcid }],
+        },
+      );
+      setBusy(false);
+      if (!r.ok) return onError(r.message);
+      const [item] = r.results;
+      if (!item?.ok) {
+        // A write that failed, or a row the reader does not have yet, can be
+        // tried again; any other refusal will not change.
+        if (item?.code !== "write_failed" && item?.code !== "undo_not_ready") {
+          setUndos((u) => without(u, cwid));
+          onUndoGone?.(cwid);
+        }
+        return onError(errorMessage(409, item?.code));
+      }
+      setUndos((u) => without(u, cwid));
+      setOutcomes((o) => without(o, cwid));
+      setLast((l) => (l === cwid ? null : l));
+      // The session's list would be left empty.
+      if (decided.length <= 1) setSessionOnly(false);
+      setSel(cwid);
+      onToast(
+        outcome === "removed"
+          ? "Undone. The iD is back on file as it was."
+          : "Undone. The iD is as it was before you marked it still correct.",
+      );
+    },
+    [undos, outcomes, canDecide, busy, onError, onToast, onUndoGone, decided],
+  );
+  undoRef.current = undo;
 
   // What C and X may do now: nothing while loading, after a decision, or on an
   // iD the person confirmed.
@@ -324,9 +408,13 @@ export function OrcidConfirmedView({
     actionable && current
       ? {
           still: () => void act(current, "still_correct"),
-          remove: () => (armed ? void act(current, "remove") : setArmed(true)),
+          // With Undo (`ORCID_COMPARE_VIEW`) the first press removes.
+          remove: () => (compare || armed ? void act(current, "remove") : setArmed(true)),
         }
       : null;
+  const undoKey = useRef<(() => void) | null>(null);
+  undoKey.current =
+    compare && active && canDecide && !busy && last && undos[last] ? () => void undo(last) : null;
   const activeRef = useRef(active);
   activeRef.current = active;
   const currentRef = useRef(current);
@@ -334,6 +422,11 @@ export function OrcidConfirmedView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!activeRef.current || isTypingTarget(e)) return;
+      if (e.key === "z") {
+        if (!undoKey.current) return;
+        e.preventDefault();
+        return undoKey.current();
+      }
       if (e.key === "Escape") return setArmed(false);
       if (e.key === "c" || e.key === "x") {
         if (!keys.current) return;
@@ -665,7 +758,15 @@ export function OrcidConfirmedView({
               pmBaseUrl={pmBaseUrl}
               hasNext={list.findIndex((r) => r.cwid === current.cwid) < list.length - 1}
               onStill={() => void act(current, "still_correct")}
-              onRemove={() => (armed ? void act(current, "remove") : setArmed(true))}
+              onRemove={() =>
+                compare || armed ? void act(current, "remove") : setArmed(true)
+              }
+              onUndo={
+                compare && canDecide && undos[current.cwid]
+                  ? () => void undo(current.cwid)
+                  : undefined
+              }
+              undoKey={last === current.cwid}
               onCancel={() => setArmed(false)}
               onNext={() => {
                 const next = list[list.findIndex((r) => r.cwid === current.cwid) + 1];
@@ -957,7 +1058,13 @@ function ConfirmedDetail({
   onNext,
   onOpenInQueue,
   onLookup,
+  onUndo,
+  undoKey,
 }: {
+  /** `ORCID_COMPARE_VIEW`: the decision made here can still be undone. */
+  onUndo?: () => void;
+  /** It is the last one made here, so Z undoes it. */
+  undoKey: boolean;
   onLookup?: (text: string) => void;
   data: OrcidConfirmedCard;
   row: OrcidConfirmedRow;
@@ -998,6 +1105,19 @@ function ConfirmedDetail({
               </>
             )}
           </span>
+          {onUndo ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={onUndo}
+              className="text-[13px]"
+              data-testid="orcid-confirmed-undo"
+            >
+              Undo {undoKey ? <Kbd>Z</Kbd> : null}
+            </Button>
+          ) : null}
           {hasNext ? (
             <Button
               type="button"
@@ -1074,7 +1194,9 @@ function ConfirmedDetail({
                 >
                   Remove: not this person <Kbd>X</Kbd>
                 </Button>
-                <span className="text-muted-foreground ml-auto text-[12.5px]">J / K to move</span>
+                <span className="text-muted-foreground ml-auto text-[12.5px]">
+                  {compare ? "J / K to move · Z to undo" : "J / K to move"}
+                </span>
               </>
             )}
           </div>

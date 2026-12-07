@@ -195,10 +195,26 @@ export function OrcidQueue({
   const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
   /** The To review tab reopens on the mode it was last on. */
   const reviewMode = useRef<"one" | "bulk">("one");
-  const confirmedToast = useCallback((text: string) => {
-    setUndo(null);
-    setToast(text);
-  }, []);
+  /** `ORCID_COMPARE_VIEW`: the On file decision a toast reports, and its Undo.
+   *  Offered only while that toast (`text`) is the one showing. */
+  const [confirmedUndo, setConfirmedUndo] = useState<{
+    text: string;
+    cwid: string;
+    run: () => void;
+  } | null>(null);
+  const confirmedToast = useCallback(
+    (text: string, onFileUndo?: { cwid: string; run: () => void }) => {
+      setUndo(null);
+      setConfirmedUndo(onFileUndo ? { text, ...onFileUndo } : null);
+      setToast(text);
+    },
+    [],
+  );
+  const confirmedUndoGone = useCallback(
+    (cwid: string) => setConfirmedUndo((u) => (u?.cwid === cwid ? null : u)),
+    [],
+  );
+  const onFileUndo = !undo && confirmedUndo?.text === toast ? confirmedUndo : null;
   const openInQueue = useCallback((cwid: string) => {
     reviewMode.current = "one";
     setMode("one");
@@ -347,6 +363,8 @@ export function OrcidQueue({
   modeRef.current = mode;
   const lookingRef = useRef(looking);
   lookingRef.current = looking;
+  const compareRef = useRef(compare);
+  compareRef.current = compare;
   const listRef = useRef(list);
   listRef.current = list;
   const currentRef = useRef(current);
@@ -355,6 +373,8 @@ export function OrcidQueue({
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e)) return;
       if (e.key === "z") {
+        // `ORCID_COMPARE_VIEW`: on the On file tab Z is that tab's own Undo.
+        if (compareRef.current && modeRef.current === "confirmed") return;
         // Not while the look-up covers the tab: Z there would undo a decision
         // the reviewer can no longer see.
         if (undoRef.current && !lookingRef.current) void undoRef.current();
@@ -902,6 +922,7 @@ export function OrcidQueue({
             pmBaseUrl={pmBaseUrl}
             onError={setError}
             onToast={confirmedToast}
+            onUndoGone={confirmedUndoGone}
             onCount={setConfirmedCount}
             onFile={tabs}
             // `ORCID_COMPARE_VIEW`: the look-up's way in, which re-reads a list
@@ -993,12 +1014,13 @@ export function OrcidQueue({
       {toast ? (
         <DecisionStatusBar
           text={toast}
-          canUndo={!!undo && canDecide}
+          canUndo={(!!undo || !!onFileUndo) && canDecide}
           undoing={undoing}
-          onUndo={() => void runUndo()}
+          onUndo={() => (onFileUndo ? onFileUndo.run() : void runUndo())}
           onDismiss={() => {
             setToast(null);
             setUndo(null);
+            setConfirmedUndo(null);
           }}
           testId="orcid-queue-status"
           className="fixed bottom-5 left-1/2 z-20 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 shadow-[0_6px_20px_rgba(0,0,0,.18)]"

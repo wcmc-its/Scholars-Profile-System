@@ -343,8 +343,10 @@ export type AuditAction =
    *  `ORCID_UNDO_WINDOW_MS` (`POST /api/edit/orcid-queue/undo`): the iD they
    *  confirmed is cleared and the dismissals they wrote are deleted.
    *  `targetEntityType='scholar'`, `targetEntityId` the cwid; after carries
-   *  `{ orcid, unconfirmed?, undismissed?, unqueued? }`. ENUM extended in
-   *  scripts/sql/audit-log.sql. */
+   *  `{ orcid, unconfirmed?, undismissed?, unqueued? }`. Also the Undo of a
+   *  Still correct or Remove made on the On file tab (`ORCID_COMPARE_VIEW`):
+   *  after carries `undid: "still_correct" | "remove"` and what was put back.
+   *  ENUM extended in scripts/sql/audit-log.sql. */
   | "orcid_librarian_undo"
   /** ORCID queue, Confirmed view (`POST /api/edit/orcid-queue/recheck`): a
    *  librarian or unit administrator looked at the iD on file again and marked it
@@ -352,7 +354,9 @@ export type AuditAction =
    *  changed. `targetEntityType='scholar'`, `targetEntityId` the cwid;
    *  before/after carry `{ orcid, method, band, rechecked_at / still_correct }`.
    *  (Remove from that view is the editor's own Remove: an `orcid_set` row with
-   *  `removed` and `recheck_remove`.) ENUM extended in scripts/sql/audit-log.sql. */
+   *  `removed` and `recheck_remove`.) With `ORCID_COMPARE_VIEW` both rows also
+   *  keep what their Undo puts back, and `decided_at`. ENUM extended in
+   *  scripts/sql/audit-log.sql. */
   | "orcid_librarian_recheck"
   /** ORCID iDs page, look-up (`POST /api/edit/orcid-queue/decide`, decision
    *  `queue`): a librarian or unit administrator sent an ORCID record they

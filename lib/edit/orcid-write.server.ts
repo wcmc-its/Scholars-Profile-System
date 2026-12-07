@@ -18,6 +18,12 @@
  *  (`dropped`: the caller revokes the tokens at ORCID after commit), each iD in
  *  `dismiss` gets a `not_this_person` dismissal, and one `orcid_set` audit row is
  *  appended.
+ *
+ *  - Restore (`restore`, with `orcid`): the Undo of a Remove made on the ORCID
+ *    queue's On file tab (`undoOnFileDecision`). The same Set, with the method,
+ *    confirmer, confirmed-at date and recheck stamp the iD had instead of a new
+ *    confirmation, so the dismissal Remove wrote is deleted here too. The one
+ *    audit row is `action` (`orcid_librarian_undo`).
  */
 import { appendAuditRow } from "@/lib/edit/audit";
 import type { Prisma } from "@/lib/generated/prisma/client";
@@ -51,9 +57,10 @@ export async function writeScholarOrcid(
     confirmedSuggestion?: boolean;
     /** The unit that gives a unit administrator this scholar. */
     via?: { kind: string; code: string } | null;
-    /** Remove only: write only if this is still the iD on file
-     *  (`OrcidWriteStale` otherwise). Absent = whatever is on file. */
-    expectHeld?: string;
+    /** Write only if this is still the iD on file (`OrcidWriteStale` otherwise):
+     *  the iD a Remove takes off, or null for a restore (nothing on file).
+     *  Absent = whatever is on file. */
+    expectHeld?: string | null;
     /** With `expectHeld`: write only if the iD is also still confirmed this way
      *  (null = an Identity value nobody confirmed). The reader may have seen the
      *  row before the person confirmed the same iD themselves; the UPDATE's own
@@ -61,6 +68,21 @@ export async function writeScholarOrcid(
     expectMethod?: string | null;
     /** Extra `after_values` keys for the audit row. */
     audit?: Record<string, unknown>;
+    /** Extra `before_values` keys for the audit row. */
+    auditBefore?: Record<string, unknown>;
+    /** The write's own time: `dismissed_at` of a dismissal it creates and the
+     *  audit row's `ts`. Absent = the database's now() and the clock, as before. */
+    at?: Date;
+    /** With `orcid`: put it back as it was on file, not as a new confirmation. */
+    restore?: {
+      method: string | null;
+      confirmedBy: string | null;
+      confirmedAt: Date | null;
+      recheckedAt: Date | null;
+      recheckedBy: string | null;
+    };
+    /** The audit row's action. Absent = `orcid_set`. */
+    action?: "orcid_set" | "orcid_librarian_undo";
   },
 ): Promise<OrcidWriteResult> {
   const { cwid, orcid, actor } = args;
@@ -85,6 +107,15 @@ export async function writeScholarOrcid(
           orcidConfirmedBy: actor,
           orcidRecheckedAt: null,
           orcidRecheckedBy: null,
+          ...(args.restore
+            ? {
+                orcidConfirmedAt: args.restore.confirmedAt,
+                orcidConfirmMethod: args.restore.method,
+                orcidConfirmedBy: args.restore.confirmedBy,
+                orcidRecheckedAt: args.restore.recheckedAt,
+                orcidRecheckedBy: args.restore.recheckedBy,
+              }
+            : {}),
         };
   if (args.expectHeld !== undefined) {
     if (held !== args.expectHeld) throw new OrcidWriteStale();
@@ -123,6 +154,7 @@ export async function writeScholarOrcid(
         orcid: d,
         dismissedBy: actor,
         reason: orcid === null && d === held ? "removed" : "not_this_person",
+        ...(args.at ? { dismissedAt: args.at } : {}),
       },
       update: {},
     });
@@ -135,9 +167,9 @@ export async function writeScholarOrcid(
     impersonatedCwid: args.impersonatedCwid,
     targetEntityType: "scholar",
     targetEntityId: cwid,
-    action: "orcid_set",
+    action: args.action ?? "orcid_set",
     fieldsChanged: ["orcid"],
-    beforeValues: { orcid: held },
+    beforeValues: { orcid: held, ...(args.auditBefore ?? {}) },
     afterValues: {
       orcid,
       // "Not me" on a bare suggestion clears nothing: only a held iD is "removed".
@@ -149,7 +181,7 @@ export async function writeScholarOrcid(
         : {}),
       ...(args.audit ?? {}),
     },
-    ts: new Date(),
+    ts: args.at ?? new Date(),
     requestId: args.requestId,
   });
   return { held, dropped };

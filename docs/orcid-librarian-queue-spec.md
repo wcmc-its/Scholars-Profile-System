@@ -379,7 +379,7 @@ From stored data only (`recheckReasons`, `lib/edit/orcid-confirmed.ts`):
 ### Left out (deliberate)
 
 - Belongs to the other person, and Replace. `dismissPair` refuses an iD on file unless it was an email auto-confirm, so both need new write paths. The card links to the other person, and to this person's other open iDs, in One at a time, where Replace already exists.
-- Undo. The queue's undo cannot restore a removed iD or clear a recheck stamp. Remove asks twice instead; the iD can be put back on the profile.
+- Undo. The queue's undo cannot restore a removed iD or clear a recheck stamp. Remove asks twice instead; the iD can be put back on the profile. (Built under `ORCID_COMPARE_VIEW` on 2026-12-06: "Undo on the On file tab", below. With that flag off this still holds.)
 - The mockup's Person type and Unit filters, and the unit's name beside "Unit administrator". (Confirmed by was left out here and is built in "On file in line with the design", below.)
 
 ## On file in line with the design (2026-12-06)
@@ -435,9 +435,66 @@ Exported from `compare-card.tsx` and used by both cards: `Row`, `Fact`, `NameFac
 ### Left out (deliberate)
 
 - The Unit facet, the total on the tab label, and the "Stronger match" tag.
-- Move to the other scholar, Replace with another iD, and Undo: each is a new write.
+- Move to the other scholar and Replace with another iD: each is a new write. (Undo was left out here too and is built in "Undo on the On file tab", next.)
 - Chips for the reasons the design does not draw.
 - The "Also fits" column for a scholar outside a unit administrator's units.
+
+## Undo on the On file tab (2026-12-06)
+
+Under `ORCID_COMPARE_VIEW`, inside the tab `ORCID_CONFIRMED_VIEW` gates. With `ORCID_COMPARE_VIEW` off the tab, both routes, both audit rows and Remove's second ask are as they were. First of three steps in the plan for the tab's remaining writes; Move and the Replace link follow.
+
+### What it undoes
+
+The reviewer's own last decision on a person, within the existing 15 minutes (`ORCID_UNDO_WINDOW_MS`), while nothing has changed since.
+
+- **Still correct**: the recheck stamp goes back to the one the decision replaced, who and when, or to none.
+- **Remove: not this person**: the iD goes back on file exactly as it was (the iD, its confirmation method, confirmer and confirmed-at date, and the recheck stamp it had), and the `removed` dismissal that Remove wrote is deleted.
+
+### Where the values come from
+
+The decision's own audit row, never the browser.
+
+- Before this change the Still correct row (`orcid_librarian_recheck`) held `before_values { orcid, method, rechecked_at }` and `after_values { orcid, method, band, still_correct }`: the earlier stamp's time but not who made it. The Remove row (`orcid_set`) held `before_values { orcid }` and `after_values { orcid: null, removed, dismissed, recheck_remove, method, band }`: the method, but not the confirmer, the confirmed-at date or the recheck stamp.
+- With the flag on, Still correct also records `before_values.rechecked_by` and `after_values.decided_at`; Remove also records `before_values { method, confirmed_by, confirmed_at, rechecked_at, rechecked_by }` and `after_values.decided_at`, and stamps its dismissal's `dismissed_at` with that same time. `decided_at` is the time the stamp or the dismissal carries, to the millisecond, which is how an Undo finds the row of the decision it is undoing.
+- A Still correct whose row did not keep who made the earlier stamp (made with the flag off) undoes to "not rechecked". A Remove whose row did not keep the values is refused (`undo_unavailable`): the iD is put back on the person's profile.
+- The application's writer role has INSERT only on the audit table, so the route reads the actor's rows on the reader (`loadOnFileDecisions`) and the transaction on the writer matches one to the live state. When the reader does not have the row yet the answer is `undo_not_ready` and nothing is written; the offer stays, to try again.
+
+### The write
+
+`undoOnFileDecision` (`lib/edit/orcid-confirmed.server.ts`), one transaction on `db.write`, one `orcid_librarian_undo` audit row (`after_values.undid` is `still_correct` or `remove`, with what was put back). No new audit action.
+
+- Still correct: one compare-and-set `UPDATE` of the two stamp columns, which matches only while the stamp on file is still this actor's from that decision.
+- Remove: `writeScholarOrcid` with `restore`, the function every editor write of an iD goes through. It writes the kept method, confirmer, date and stamp where a new confirmation would write its own, deletes the dismissal for the pair as any Set does, drops an ORCID sign-in for a different iD as any Set does, and matches only while the person still has no iD on file. Its one audit row is the `orcid_librarian_undo` row. After commit the route reflects the profile (`reflectOverviewEdit`: the iD is in the profile's JSON-LD `sameAs`), as Remove does. Nothing is sent to WCM Identity at that moment: `etl:orcid-push` reads `scholar.orcid` and `orcid_dismissal` each night, so with the dismissal gone and the iD on file the next run pushes it, or finds it equal if no run came between.
+
+### Route
+
+The existing `POST /api/edit/orcid-queue/undo`, with a new item shape: `{ cwid, rechecked: <iD> }` or `{ cwid, removed: <iD> }`, one decision per item and none of `confirmed`, `dismissed`, `queued` beside it. The two keys are read only while `ORCID_CONFIRMED_VIEW` and `ORCID_COMPARE_VIEW` are both on; otherwise such an item is a 400 as any unknown item is. The gates are the route's own: the queue flag, the shared preamble, View as (403 `impersonation_refused`), and the scope (403 `not_in_scope` for a unit administrator and a person outside their units).
+
+Refusals are item codes (409 in kind, carried in the 200 answer's `results` like the route's other refusals), each with nothing written:
+
+- `not_your_decision`: this actor made no such decision on the person.
+- `undo_expired`: the stamp or the dismissal is more than 15 minutes old.
+- `on_file_now`: the person has an iD on file again (Undo of Remove).
+- `held_by_other` / `on_linked_record`: another record holds the removed iD (`assertOrcidFree`).
+- `state_changed`: someone else rechecked, removed or confirmed since; the stamp is no longer this decision's; the dismissal is no longer this actor's `removed` row; or another iD was removed for the person after it.
+- `undo_unavailable`, `undo_not_ready`: above.
+
+### Page
+
+- The line that replaces the decision bar after a decision has an "Undo" button while the offer stands. The view moves on to the next person after a decision, so that line is then off screen: the toast that reports the decision ("Removed. …", "Marked still correct. …") carries the same Undo, for the decision it reports, until the toast is replaced or dismissed, the window ends, or the Undo is refused for good. Z undoes the last decision made on the tab, while the tab is showing and the look-up is closed. On this tab Z no longer reaches the To review toast's Undo, and on To review it undoes only To review decisions, as before.
+- After an Undo the person is selected again with the decision bar back, their row loses its mark, and "N rechecked this session" follows; if that list was showing and is now empty, the full list comes back. The row never left the loaded list, so "N to recheck" and the Why chips read as before the decision.
+- The offer ends after 15 minutes and on a refusal that will not change. A failed request, `write_failed` and `undo_not_ready` keep it.
+- "Remove: not this person" writes on the first press, and "This can't be undone here" is gone. The bar's hint reads "J / K to move · Z to undo".
+
+### Tests
+
+`tests/unit/orcid-confirmed.test.tsx`: the real `recheck` and `undo` routes over the fake client (each Undo against a snapshot of the person taken before the decision, every refusal with nothing written, the audit rows with the flag on and off, both flags off), and the page (the button, Z, one press for Remove, the counts, what keeps and what ends the offer). `tests/unit/orcid-queue-page.test.tsx`: Z on the On file tab against a pending To review decision, flag on and off.
+
+### Limits
+
+- An Undo of Remove after the nightly push to WCM Identity has run in the same 15 minutes: Identity has lost the iD and gets it back on the next push.
+- The list and the card are not read again after an Undo: they show what they showed before the decision, which is what the Undo put back.
+- One offer per person. Deciding the same person again after an Undo starts a new one.
 
 ## ORCID search by the scholar's own DOIs (2026-12-03)
 

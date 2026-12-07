@@ -20,6 +20,14 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "This person's record on the other campus already holds this iD, so it stays there.";
   if (code === "undo_expired")
     return "That decision is more than 15 minutes old. Change it from the scholar's own editor.";
+  if (code === "not_your_decision")
+    return "Only the person who made that decision can undo it.";
+  if (code === "on_file_now")
+    return "This person has an iD on file again, so the removed one can't be put back here.";
+  if (code === "undo_unavailable")
+    return "That Remove was made before Undo kept what to put back. Enter the iD on the person's profile.";
+  if (code === "undo_not_ready")
+    return "That decision isn't ready to undo yet. Try again in a moment.";
   if (code === "not_bulk_eligible")
     return "This scholar no longer qualifies for bulk confirm. Review them one at a time.";
   if (code === "other_not_in_queue")

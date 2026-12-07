@@ -11,6 +11,9 @@
  *     the person confirmed is refused on the server for both.
  *   - Client: the third mode, its default list, the card, C and X (X asks
  *     twice), the read-only card, and a How confirmed count that opens its rows.
+ *   - Undo (`ORCID_COMPARE_VIEW`): the real `recheck` and `undo` routes, each
+ *     Undo putting back exactly what was there, every refusal writing nothing,
+ *     the audit row; on the page, the Undo button and Z, Remove on one press.
  *
  * Every person, CWID and iD here is invented.
  */
@@ -60,9 +63,18 @@ const h = vi.hoisted(() => {
     evidence: [] as unknown[],
     candidates: [] as Array<{ cwid: string; orcid: string; source: string }>,
     dismissals: [] as Array<Record<string, unknown>>,
-    audit: [] as Array<{ cwid: string; action: string; after_values: Record<string, unknown> }>,
+    audit: [] as Array<{
+      cwid: string;
+      action: string;
+      after_values: Record<string, unknown>;
+      /** Rows the routes wrote (`keepAudit`): who, and what was there before. */
+      actor?: string;
+      before_values?: Record<string, unknown>;
+    }>,
     /** The audit table cannot be read (no SELECT grant). */
     auditFails: false,
+    /** The reader is behind: it has none of the rows the routes wrote. */
+    auditBehind: false,
   };
   return {
     state,
@@ -158,6 +170,18 @@ function fakeClient() {
           });
       }
       if (h.state.auditFails) throw new Error("SELECT command denied");
+      // `loadOnFileDecisions`: one actor's rows of one action, latest first.
+      if (sql.includes("actor_cwid"))
+        return h.state.audit
+          .filter(
+            (a) =>
+              !h.state.auditBehind &&
+              a.cwid === values[0] &&
+              a.actor === values[1] &&
+              a.action === values[2],
+          )
+          .map((a) => ({ before_values: a.before_values, after_values: a.after_values }))
+          .reverse();
       if (sql.includes("'$.evidence.worksTotal'"))
         return h.state.audit
           .filter((a) => a.action === "orcid_librarian_confirm")
@@ -182,11 +206,20 @@ function fakeClient() {
         async ({
           where,
         }: {
-          where: { cwid?: { in: string[] }; orcid?: { not: null }; deletedAt?: null };
+          where: {
+            cwid?: { in?: string[]; not?: string };
+            orcid?: { not: null } | string;
+            deletedAt?: null;
+          };
         }) =>
           [...scholars()]
-            .filter(([c]) => !where.cwid || where.cwid.in.includes(c))
-            .filter(([, s]) => !where.orcid || s.orcid !== null)
+            .filter(([c]) => !where.cwid?.in || where.cwid.in.includes(c))
+            .filter(([c]) => !where.cwid?.not || where.cwid.not !== c)
+            .filter(([, s]) =>
+              typeof where.orcid === "string"
+                ? s.orcid === where.orcid
+                : !where.orcid || s.orcid !== null,
+            )
             // `QUEUE_SCHOLAR_WHERE` is spread in whenever the population matters.
             .filter(([, s]) => !("deletedAt" in where) || live(s))
             .map(([c, s]) => row(c, s)),
@@ -200,12 +233,25 @@ function fakeClient() {
           where,
           data,
         }: {
-          where: { cwid: string; orcid: string | null; orcidConfirmMethod?: string | null };
+          where: {
+            cwid: string;
+            orcid: string | null;
+            orcidConfirmMethod?: string | null;
+            orcidRecheckedBy?: string;
+            orcidRecheckedAt?: Date;
+          };
           data: Partial<Scholar>;
         }) => {
           const s = scholars().get(where.cwid);
           if (!s || s.orcid !== where.orcid) return { count: 0 };
           if ("orcidConfirmMethod" in where && s.orcidConfirmMethod !== where.orcidConfirmMethod)
+            return { count: 0 };
+          if ("orcidRecheckedBy" in where && s.orcidRecheckedBy !== where.orcidRecheckedBy)
+            return { count: 0 };
+          if (
+            "orcidRecheckedAt" in where &&
+            s.orcidRecheckedAt?.getTime() !== where.orcidRecheckedAt?.getTime()
+          )
             return { count: 0 };
           Object.assign(s, data);
           return { count: 1 };
@@ -272,8 +318,30 @@ function fakeClient() {
         });
         return create;
       }),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
+      findUnique: vi.fn(
+        async ({ where }: { where: { cwid_orcid: { cwid: string; orcid: string } } }) =>
+          h.state.dismissals.find(
+            (d) => d.cwid === where.cwid_orcid.cwid && d.orcid === where.cwid_orcid.orcid,
+          ) ?? null,
+      ),
+      count: vi.fn(
+        async ({ where }: { where: { cwid: string; reason: string; dismissedAt: { gt: Date } } }) =>
+          h.state.dismissals.filter(
+            (d) =>
+              d.cwid === where.cwid &&
+              d.reason === where.reason &&
+              (d.dismissedAt as Date) > where.dismissedAt.gt,
+          ).length,
+      ),
+      deleteMany: vi.fn(async ({ where }: { where: { cwid: string; orcid: string } }) => {
+        const before = h.state.dismissals.length;
+        h.state.dismissals = h.state.dismissals.filter(
+          (d) => !(d.cwid === where.cwid && d.orcid === where.orcid),
+        );
+        return { count: before - h.state.dismissals.length };
+      }),
     },
+    scholarIdentityLink: { count: vi.fn(async () => 0) },
     orcidAuthentication: {
       findMany: vi.fn(async () => []),
       deleteMany: vi.fn(async () => ({ count: 0 })),
@@ -319,6 +387,7 @@ vi.mock("@/lib/edit/orcid-connect", () => ({ revokeStoredTokens: h.revoke }));
 import { GET as listRoute } from "@/app/api/edit/orcid-queue/confirmed/route";
 import { GET as cardRoute } from "@/app/api/edit/orcid-queue/confirmed/scholar/route";
 import { POST as recheck } from "@/app/api/edit/orcid-queue/recheck/route";
+import { POST as undoRoute } from "@/app/api/edit/orcid-queue/undo/route";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
 import {
   compareConfirmed,
@@ -471,6 +540,7 @@ function seed() {
     },
   ];
   h.state.auditFails = false;
+  h.state.auditBehind = false;
 }
 
 const byCwid = (l: OrcidConfirmedList) => new Map(l.rows.map((r) => [r.cwid, r]));
@@ -1221,6 +1291,453 @@ describe("POST /api/edit/orcid-queue/recheck", () => {
   });
 });
 
+describe("POST /api/edit/orcid-queue/undo: decisions made on the On file tab (ORCID_COMPARE_VIEW)", () => {
+  const STILL = { cwid: "aa0001", orcid: ID_A, action: "still_correct" };
+  const REMOVE = { cwid: "aa0001", orcid: ID_A, action: "remove" };
+  const UNDO_STILL = { cwid: "aa0001", rechecked: ID_A };
+  const UNDO_REMOVE = { cwid: "aa0001", removed: ID_A };
+  const OTHER_SUPER = { cwid: "lib0002", isSuperuser: true };
+  const EARLIER = new Date("2026-11-20T15:00:00.000Z");
+
+  const undo = (
+    item: Record<string, unknown>,
+    session: Record<string, unknown> = SUPER,
+    impersonatedCwid: string | null = null,
+  ) => undoRoute(post({ items: [item] }, session, impersonatedCwid));
+  const result = async (res: Response) =>
+    ((await res.json()) as { results: Array<{ cwid: string; ok: boolean; code?: string }> })
+      .results[0]!;
+  const snap = (cwid = "aa0001") => structuredClone(scholars().get(cwid)!);
+  /** A decision is made; what was written up to here is the baseline. */
+  const decided = async (body: Record<string, unknown>, session = SUPER) => {
+    expect((await recheck(post(body, session))).status).toBe(200);
+    const writes = fake().scholar.updateMany.mock.calls.length;
+    const rows = h.appendAuditRow.mock.calls.length;
+    const after = snap(body.cwid as string);
+    const dismissals = structuredClone(h.state.dismissals);
+    /** The Undo was refused: nothing was written. */
+    return async (res: Response, code: string) => {
+      expect(await result(res)).toEqual({ cwid: body.cwid, ok: false, code });
+      expect(fake().scholar.updateMany.mock.calls.length).toBe(writes);
+      expect(h.appendAuditRow.mock.calls.length).toBe(rows);
+      expect(scholars().get(body.cwid as string)).toEqual(after);
+      expect(h.state.dismissals).toEqual(dismissals);
+      expect(h.reflect).toHaveBeenCalledTimes(body.action === "remove" ? 1 : 0);
+    };
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("ORCID_COMPARE_VIEW", "on");
+    // The rows the routes write can be read back, as from the audit table.
+    h.appendAuditRow.mockImplementation(
+      async (
+        _tx: unknown,
+        row: {
+          targetEntityId: string;
+          action: string;
+          actorCwid: string;
+          beforeValues: Record<string, unknown>;
+          afterValues: Record<string, unknown>;
+        },
+      ) => {
+        h.state.audit.push({
+          cwid: row.targetEntityId,
+          action: row.action,
+          actor: row.actorCwid,
+          before_values: row.beforeValues,
+          after_values: row.afterValues,
+        });
+      },
+    );
+    return () => h.appendAuditRow.mockReset();
+  });
+
+  it("Still correct, never rechecked before: Undo clears the stamp and changes nothing else", async () => {
+    const before = snap();
+    await decided(STILL);
+    expect(audits()[0]).toMatchObject({
+      action: "orcid_librarian_recheck",
+      beforeValues: { orcid: ID_A, method: "librarian", rechecked_at: null, rechecked_by: null },
+      afterValues: { still_correct: true, decided_at: scholars().get("aa0001")!.orcidRecheckedAt!.toISOString() },
+    });
+    const at = scholars().get("aa0001")!.orcidRecheckedAt!;
+
+    expect(await result(await undo(UNDO_STILL))).toEqual({ cwid: "aa0001", ok: true });
+    expect(scholars().get("aa0001")).toEqual(before);
+    expect(fake().scholar.updateMany).toHaveBeenLastCalledWith({
+      where: { cwid: "aa0001", orcid: ID_A, orcidRecheckedBy: "lib0001", orcidRecheckedAt: at },
+      data: { orcidRecheckedAt: null, orcidRecheckedBy: null },
+    });
+    expect(audits()).toHaveLength(2);
+    expect(audits()[1]).toEqual(
+      expect.objectContaining({
+        action: "orcid_librarian_undo",
+        actorCwid: "lib0001",
+        targetEntityId: "aa0001",
+        fieldsChanged: null,
+        beforeValues: {
+          orcid: ID_A,
+          method: "librarian",
+          rechecked_at: at.toISOString(),
+          rechecked_by: "lib0001",
+        },
+        afterValues: {
+          orcid: ID_A,
+          method: "librarian",
+          undid: "still_correct",
+          rechecked_at: null,
+          rechecked_by: null,
+        },
+      }),
+    );
+    expect(h.state.dismissals).toEqual([]);
+    // The profile shows the same iD throughout.
+    expect(h.reflect).not.toHaveBeenCalled();
+    // It is back in To recheck.
+    expect((await loadOrcidConfirmed(db(), { all: true })).rows.map((r) => r.cwid)).toContain("aa0001");
+  });
+
+  it("Still correct over an earlier recheck: Undo puts that stamp back, who and when", async () => {
+    Object.assign(scholars().get("aa0001")!, { orcidRecheckedAt: EARLIER, orcidRecheckedBy: "lib0002" });
+    const before = snap();
+    await decided(STILL);
+    expect(scholars().get("aa0001")!.orcidRecheckedBy).toBe("lib0001");
+    expect(await result(await undo(UNDO_STILL))).toEqual({ cwid: "aa0001", ok: true });
+    expect(scholars().get("aa0001")).toEqual(before);
+    expect(audits()[1]!.afterValues).toMatchObject({
+      undid: "still_correct",
+      rechecked_at: EARLIER.toISOString(),
+      rechecked_by: "lib0002",
+    });
+  });
+
+  it("a Still correct whose row did not keep the earlier stamp (made with the flag off) undoes to not rechecked", async () => {
+    Object.assign(scholars().get("aa0001")!, { orcidRecheckedAt: EARLIER, orcidRecheckedBy: "lib0002" });
+    vi.stubEnv("ORCID_COMPARE_VIEW", "off");
+    await decided(STILL);
+    // As today: neither who made the earlier stamp nor the decision's time.
+    expect(audits()[0]).toMatchObject({
+      beforeValues: { orcid: ID_A, method: "librarian", rechecked_at: EARLIER.toISOString() },
+      afterValues: { orcid: ID_A, method: "librarian", band: "weak", still_correct: true },
+    });
+    expect(audits()[0]!.beforeValues).not.toHaveProperty("rechecked_by");
+    expect(audits()[0]!.afterValues).not.toHaveProperty("decided_at");
+    vi.stubEnv("ORCID_COMPARE_VIEW", "on");
+    expect(await result(await undo(UNDO_STILL))).toEqual({ cwid: "aa0001", ok: true });
+    expect(scholars().get("aa0001")).toMatchObject({
+      orcid: ID_A,
+      orcidRecheckedAt: null,
+      orcidRecheckedBy: null,
+    });
+  });
+
+  it("Remove: its audit row keeps what was on file; Undo puts the iD back exactly as it was and deletes the dismissal", async () => {
+    Object.assign(scholars().get("aa0001")!, {
+      orcidConfirmMethod: "unit_admin",
+      orcidConfirmedBy: "ua00001",
+      orcidRecheckedAt: EARLIER,
+      orcidRecheckedBy: "lib0002",
+    });
+    const before = snap();
+    await decided(REMOVE);
+    expect(scholars().get("aa0001")!.orcid).toBeNull();
+    const removedAt = h.state.dismissals[0]!.dismissedAt as Date;
+    expect(h.state.dismissals).toEqual([
+      expect.objectContaining({ cwid: "aa0001", orcid: ID_A, dismissedBy: "lib0001", reason: "removed" }),
+    ]);
+    expect(audits()[0]).toEqual(
+      expect.objectContaining({
+        action: "orcid_set",
+        beforeValues: {
+          orcid: ID_A,
+          method: "unit_admin",
+          confirmed_by: "ua00001",
+          confirmed_at: "2026-11-04T15:00:00.000Z",
+          rechecked_at: EARLIER.toISOString(),
+          rechecked_by: "lib0002",
+        },
+        afterValues: {
+          orcid: null,
+          removed: true,
+          dismissed: [ID_A],
+          recheck_remove: true,
+          method: "unit_admin",
+          band: "weak",
+          decided_at: removedAt.toISOString(),
+        },
+      }),
+    );
+
+    expect(await result(await undo(UNDO_REMOVE))).toEqual({ cwid: "aa0001", ok: true });
+    expect(scholars().get("aa0001")).toEqual(before);
+    expect(h.state.dismissals).toEqual([]);
+    // The write is the editor's own, on a row that still has no iD.
+    expect(fake().scholar.updateMany).toHaveBeenLastCalledWith({
+      where: { cwid: "aa0001", orcid: null },
+      data: {
+        orcid: ID_A,
+        orcidConfirmedAt: new Date("2026-11-04T15:00:00.000Z"),
+        orcidConfirmMethod: "unit_admin",
+        orcidConfirmedBy: "ua00001",
+        orcidRecheckedAt: EARLIER,
+        orcidRecheckedBy: "lib0002",
+      },
+    });
+    expect(fake().orcidDismissal.deleteMany).toHaveBeenCalledWith({
+      where: { cwid: "aa0001", orcid: ID_A },
+    });
+    expect(audits()).toHaveLength(2);
+    expect(audits()[1]).toEqual(
+      expect.objectContaining({
+        action: "orcid_librarian_undo",
+        actorCwid: "lib0001",
+        targetEntityId: "aa0001",
+        fieldsChanged: ["orcid"],
+        beforeValues: { orcid: null },
+        afterValues: {
+          orcid: ID_A,
+          undid: "remove",
+          method: "unit_admin",
+          confirmed_by: "ua00001",
+          confirmed_at: "2026-11-04T15:00:00.000Z",
+          rechecked_at: EARLIER.toISOString(),
+          rechecked_by: "lib0002",
+          undismissed: [ID_A],
+        },
+      }),
+    );
+    // The profile's sameAs: once for Remove, once for the iD coming back.
+    expect(h.reflect).toHaveBeenCalledTimes(2);
+    expect(h.reflect).toHaveBeenLastCalledWith("aa0001");
+    // Its confirmation reads as it did: not a new one by the person undoing.
+    const card = (await loadOrcidConfirmedCard(db(), "aa0001"))!;
+    expect(card.card.onFile).toMatchObject({ orcid: ID_A, how: "unit_admin", by: "ua00001" });
+  });
+
+  it("Remove of an Identity value nobody confirmed: Undo puts it back unconfirmed", async () => {
+    const before = snap("ii0009");
+    await decided({ cwid: "ii0009", orcid: ID_I, action: "remove" });
+    expect(await result(await undo({ cwid: "ii0009", removed: ID_I }))).toEqual({
+      cwid: "ii0009",
+      ok: true,
+    });
+    expect(scholars().get("ii0009")).toEqual(before);
+    expect(before).toMatchObject({ orcidConfirmMethod: null, orcidConfirmedAt: null, orcidConfirmedBy: null });
+  });
+
+  it.each([
+    ["still_correct", STILL, UNDO_STILL],
+    ["remove", REMOVE, UNDO_REMOVE],
+  ])("%s: someone else cannot undo it (not_your_decision)", async (_n, body, item) => {
+    const refused = await decided(body);
+    await refused(await undo(item, OTHER_SUPER), "not_your_decision");
+  });
+
+  it("past the 15 minutes: undo_expired, for both", async () => {
+    const long = new Date(Date.now() - 16 * 60 * 1000);
+    await decided(STILL);
+    scholars().get("aa0001")!.orcidRecheckedAt = long;
+    fake().scholar.updateMany.mockClear();
+    h.appendAuditRow.mockClear();
+    expect(await result(await undo(UNDO_STILL))).toEqual({ cwid: "aa0001", ok: false, code: "undo_expired" });
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+
+    await decided({ cwid: "cc0003", orcid: ID_C, action: "remove" });
+    h.state.dismissals[0]!.dismissedAt = long;
+    expect(await result(await undo({ cwid: "cc0003", removed: ID_C }))).toEqual({
+      cwid: "cc0003",
+      ok: false,
+      code: "undo_expired",
+    });
+    expect(scholars().get("cc0003")!.orcid).toBeNull();
+    expect(h.state.dismissals).toHaveLength(1);
+    expect(h.appendAuditRow).toHaveBeenCalledTimes(1);
+  });
+
+  it("Undo of Remove is refused when the person has an iD on file again (on_file_now)", async () => {
+    await decided(REMOVE);
+    Object.assign(scholars().get("aa0001")!, { orcid: ID_C, orcidConfirmMethod: "self" });
+    const now = snap();
+    expect(await result(await undo(UNDO_REMOVE))).toEqual({ cwid: "aa0001", ok: false, code: "on_file_now" });
+    expect(scholars().get("aa0001")).toEqual(now);
+    expect(h.state.dismissals).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
+  });
+
+  it("Undo of Remove is refused when the iD is now on file for someone else (held_by_other)", async () => {
+    const refused = await decided(REMOVE);
+    Object.assign(scholars().get("bb0002")!, { orcid: ID_A, orcidConfirmMethod: "librarian" });
+    await refused(await undo(UNDO_REMOVE), "held_by_other");
+    expect(scholars().get("bb0002")!.orcid).toBe(ID_A);
+  });
+
+  it.each([
+    [
+      "someone else rechecked it",
+      () => Object.assign(scholars().get("aa0001")!, { orcidRecheckedAt: new Date(), orcidRecheckedBy: "lib0002" }),
+    ],
+    [
+      "it was confirmed again (the stamp is gone)",
+      () => Object.assign(scholars().get("aa0001")!, { orcidRecheckedAt: null, orcidRecheckedBy: null }),
+    ],
+    ["it was removed", () => Object.assign(scholars().get("aa0001")!, { orcid: null })],
+    ["a different iD is on file", () => Object.assign(scholars().get("aa0001")!, { orcid: ID_C })],
+  ])("Undo of Still correct is refused once %s (state_changed)", async (_n, change) => {
+    await decided(STILL);
+    change();
+    const now = snap();
+    fake().scholar.updateMany.mockClear();
+    expect(await result(await undo(UNDO_STILL))).toEqual({ cwid: "aa0001", ok: false, code: "state_changed" });
+    expect(scholars().get("aa0001")).toEqual(now);
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(audits()).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "someone else removed it again since",
+      () => Object.assign(h.state.dismissals[0]!, { dismissedBy: "lib0002" }),
+    ],
+    ["the dismissal is gone", () => (h.state.dismissals = [])],
+    [
+      "another iD was confirmed and removed since",
+      () =>
+        h.state.dismissals.push({
+          cwid: "aa0001",
+          orcid: ID_C,
+          dismissedBy: "lib0002",
+          reason: "removed",
+          dismissedAt: new Date(Date.now() + 1000),
+        }),
+    ],
+  ])("Undo of Remove is refused once %s (state_changed)", async (_n, change) => {
+    await decided(REMOVE);
+    change();
+    const dismissals = structuredClone(h.state.dismissals);
+    fake().scholar.updateMany.mockClear();
+    expect(await result(await undo(UNDO_REMOVE))).toEqual({ cwid: "aa0001", ok: false, code: "state_changed" });
+    expect(scholars().get("aa0001")!.orcid).toBeNull();
+    expect(h.state.dismissals).toEqual(dismissals);
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(audits()).toHaveLength(1);
+  });
+
+  it("Undo of Remove: an iD landing between the read and the write wins (state_changed, nothing put back)", async () => {
+    await decided(REMOVE);
+    const real = fake().scholar.updateMany.getMockImplementation()!;
+    fake().scholar.updateMany.mockImplementationOnce(async (args) => {
+      scholars().get("aa0001")!.orcid = ID_C;
+      return real(args);
+    });
+    expect(await result(await undo(UNDO_REMOVE))).toEqual({ cwid: "aa0001", ok: false, code: "state_changed" });
+    expect(scholars().get("aa0001")!.orcid).toBe(ID_C);
+    expect(h.state.dismissals).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
+  });
+
+  it("a Remove whose row kept no values (made with the flag off) cannot be undone here (undo_unavailable)", async () => {
+    vi.stubEnv("ORCID_COMPARE_VIEW", "off");
+    await decided(REMOVE);
+    expect(audits()[0]!.beforeValues).toEqual({ orcid: ID_A });
+    vi.stubEnv("ORCID_COMPARE_VIEW", "on");
+    // In the window, and the actor's own.
+    h.state.dismissals[0]!.dismissedAt = new Date();
+    fake().scholar.updateMany.mockClear();
+    expect(await result(await undo(UNDO_REMOVE))).toEqual({
+      cwid: "aa0001",
+      ok: false,
+      code: "undo_unavailable",
+    });
+    expect(scholars().get("aa0001")!.orcid).toBeNull();
+    expect(h.state.dismissals).toHaveLength(1);
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(audits()).toHaveLength(1);
+  });
+
+  it.each([
+    ["still_correct", STILL, UNDO_STILL],
+    ["remove", REMOVE, UNDO_REMOVE],
+  ])("%s: the reader does not have the decision's row yet: undo_not_ready, to try again", async (_n, body, item) => {
+    const refused = await decided(body);
+    h.state.auditBehind = true;
+    await refused(await undo(item), "undo_not_ready");
+    h.state.auditBehind = false;
+    expect(await result(await undo(item))).toEqual({ cwid: "aa0001", ok: true });
+  });
+
+  it("an audit table that cannot be read: write_failed, nothing written", async () => {
+    const refused = await decided(REMOVE);
+    h.state.auditFails = true;
+    await refused(await undo(UNDO_REMOVE), "write_failed");
+  });
+
+  it.each([
+    ["still_correct", STILL, UNDO_STILL],
+    ["remove", REMOVE, UNDO_REMOVE],
+  ])("%s: View as is refused (403), nothing written", async (_n, body, item) => {
+    await decided(body);
+    const after = snap();
+    const rows = h.appendAuditRow.mock.calls.length;
+    const res = await undo(item, SUPER, "aa0001");
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("impersonation_refused");
+    expect(scholars().get("aa0001")).toEqual(after);
+    expect(h.appendAuditRow.mock.calls.length).toBe(rows);
+  });
+
+  it("a unit administrator: their own decision on their own people, the unit on the audit row; nobody outside their units", async () => {
+    await decided(STILL, UNIT_ADMIN);
+    expect(await result(await undo(UNDO_STILL, UNIT_ADMIN))).toEqual({ cwid: "aa0001", ok: true });
+    expect(scholars().get("aa0001")).toMatchObject({ orcidRecheckedAt: null, orcidRecheckedBy: null });
+    expect(audits().at(-1)).toMatchObject({
+      action: "orcid_librarian_undo",
+      actorCwid: "ua00001",
+      afterValues: {
+        undid: "still_correct",
+        edited_via: "unit_admin",
+        via_unit_type: "department",
+        via_unit_code: "N1000",
+      },
+    });
+
+    // Jia Zhou is outside the department: a superuser's Remove is not theirs to undo.
+    await decided({ cwid: "cc0003", orcid: ID_C, action: "remove" });
+    const rows = h.appendAuditRow.mock.calls.length;
+    const res = await undo({ cwid: "cc0003", removed: ID_C }, UNIT_ADMIN);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("not_in_scope");
+    expect(scholars().get("cc0003")!.orcid).toBeNull();
+    expect(h.appendAuditRow.mock.calls.length).toBe(rows);
+  });
+
+  it.each([["ORCID_COMPARE_VIEW"], ["ORCID_CONFIRMED_VIEW"]])(
+    "with %s off the route does not read an On file item (400), and nothing is written",
+    async (flag) => {
+      await decided(REMOVE);
+      vi.stubEnv(flag, "off");
+      for (const item of [UNDO_STILL, UNDO_REMOVE]) {
+        const res = await undo(item);
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toBe("invalid_body");
+      }
+      expect(scholars().get("aa0001")!.orcid).toBeNull();
+      expect(audits()).toHaveLength(1);
+    },
+  );
+
+  it("400 for an item that is two decisions, or an On file decision beside a To review one", async () => {
+    for (const item of [
+      { cwid: "aa0001", rechecked: ID_A, removed: ID_A },
+      { cwid: "aa0001", removed: ID_A, dismissed: [ID_C] },
+      { cwid: "aa0001", rechecked: ID_A, confirmed: ID_A },
+      { cwid: "aa0001", removed: "0000-0002-1825-0090" },
+    ])
+      expect((await undo(item)).status).toBe(400);
+    expect(h.appendAuditRow).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/edit/orcid-queue/confirmed and .../confirmed/scholar", () => {
   it.each([["ORCID_LIBRARIAN_QUEUE"], ["ORCID_CONFIRMED_VIEW"]])(
     "404 with %s off, before the session is read",
@@ -1292,12 +1809,18 @@ describe("client: the Confirmed mode", () => {
       lookup?: boolean;
       /** The viewer the loaders answer for; a superuser by default. */
       scope?: { all: false; actor: string };
+      /** A POST's answer; null leaves it to succeed with `{ ok: true }`. */
+      answer?: (url: string, body: Record<string, unknown>) => Response | null;
     } = {},
   ) {
     const scope = opts.scope ?? { all: true as const };
     const flags = { compare: opts.compare ?? false };
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      if (init?.method === "POST")
+        return (
+          opts.answer?.(url, JSON.parse(init.body as string) as Record<string, unknown>) ??
+          new Response(JSON.stringify({ ok: true }), { status: 200 })
+        );
       const u = new URL(url, "http://x");
       if (u.pathname === "/api/edit/orcid-queue/confirmed")
         return Response.json(
@@ -1934,6 +2457,222 @@ describe("client: the Confirmed mode", () => {
       const card = await screen.findByTestId("orcid-confirmed-card-ee0005");
       expect(within(card).getByTestId("orcid-confirmed-read-only")).toBeTruthy();
       expect(within(card).queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+    });
+
+    describe("Undo", () => {
+      const UNDO = "/api/edit/orcid-queue/undo";
+      /** The undo route's answer for one item. */
+      const undoSays = (code?: string) => (url: string, body: Record<string, unknown>) =>
+        url === UNDO
+          ? Response.json({
+              results: (body.items as Array<{ cwid: string }>).map((i) => ({
+                cwid: i.cwid,
+                ok: !code,
+                ...(code ? { code } : {}),
+              })),
+            })
+          : null;
+      const undos = (m: Awaited<ReturnType<typeof mount>>) =>
+        m.posts().filter(([u]) => u === UNDO).map(([, b]) => b);
+      const outcome = (cwid: string) =>
+        within(screen.getByTestId(`orcid-confirmed-item-${cwid}`)).queryByTestId(
+          "orcid-confirmed-item-outcome",
+        );
+      const chips = () =>
+        within(screen.getByTestId("orcid-confirmed-why"))
+          .getAllByRole("button")
+          .map((c) => c.textContent);
+
+      it("the hint names Z; Remove writes on the first press and no longer says it can't be undone", async () => {
+        const m = await openOnFile();
+        expect(text("orcid-confirmed-decision-bar")).toContain("J / K to move · Z to undo");
+        press("x");
+        await waitFor(() =>
+          expect(m.posts()).toEqual([
+            ["/api/edit/orcid-queue/recheck", { cwid: "aa0001", orcid: ID_A, action: "remove" }],
+          ]),
+        );
+        expect(screen.queryByTestId("orcid-confirmed-remove-confirm")).toBeNull();
+        expect(document.body.textContent).not.toContain("be undone here");
+        expect(text("orcid-queue-status")).toContain(
+          "Removed. The iD is off file and won't be suggested for this person again.",
+        );
+        expect(text("orcid-queue-status")).not.toContain("enter it on their profile");
+        expect(outcome("aa0001")!.textContent).toContain("Removed");
+      });
+
+      it("flag off: the hint is J / K alone, Remove still asks twice, and no Undo is offered", async () => {
+        const m = await mount({ tabs: true });
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+        await screen.findByTestId("orcid-confirmed-card-aa0001");
+        expect(text("orcid-confirmed-decision-bar")).toContain("J / K to move");
+        expect(text("orcid-confirmed-decision-bar")).not.toContain("Z to undo");
+        fireEvent.click(screen.getByTestId("orcid-confirmed-remove"));
+        expect(text("orcid-confirmed-decision-bar")).toContain("This can’t be undone here.");
+        expect(m.posts()).toEqual([]);
+        fireEvent.click(screen.getByTestId("orcid-confirmed-remove-confirm"));
+        await waitFor(() => expect(m.posts()).toHaveLength(1));
+        fireEvent.click(await screen.findByTestId("orcid-confirmed-item-aa0001"));
+        expect(await screen.findByTestId("orcid-confirmed-resolved")).toBeTruthy();
+        expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
+        press("z");
+        expect(m.posts()).toHaveLength(1);
+      });
+
+      it("Undo on the line that replaces the bar: the row, the card and the counts are as they were", async () => {
+        const m = await openOnFile({ answer: undoSays() });
+        const before = chips();
+        expect(text("orcid-confirmed-count")).toBe("4 to recheck");
+        press("c");
+        await waitFor(() => expect(text("orcid-confirmed-session")).toBe("1 rechecked this session"));
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
+        expect(text("orcid-confirmed-resolved")).toContain(`Marked ${ID_A} still correct.`);
+        expect(screen.queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+        fireEvent.click(screen.getByTestId("orcid-confirmed-undo"));
+        await waitFor(() => expect(undos(m)).toEqual([{ items: [{ cwid: "aa0001", rechecked: ID_A }] }]));
+        await waitFor(() => expect(screen.queryByTestId("orcid-confirmed-resolved")).toBeNull());
+        // Decidable again, on the same card; no longer counted as rechecked here.
+        expect(within(screen.getByTestId("orcid-confirmed-card-aa0001")).getByTestId("orcid-confirmed-still")).toBeTruthy();
+        expect(outcome("aa0001")).toBeNull();
+        expect(text("orcid-confirmed-session")).toBe("0 rechecked this session");
+        expect(text("orcid-confirmed-count")).toBe("4 to recheck");
+        expect(chips()).toEqual(before);
+        expect(text("orcid-queue-status")).toContain("Undone.");
+        expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+      });
+
+      it("Z undoes the last decision made here, a Remove included, and goes back to that person", async () => {
+        const m = await openOnFile({ answer: undoSays() });
+        press("x");
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        press("z");
+        await waitFor(() => expect(undos(m)).toEqual([{ items: [{ cwid: "aa0001", removed: ID_A }] }]));
+        const card = await screen.findByTestId("orcid-confirmed-card-aa0001");
+        expect(within(card).getByTestId("orcid-confirmed-remove")).toBeTruthy();
+        expect(outcome("aa0001")).toBeNull();
+        expect(text("orcid-queue-status")).toContain("Undone. The iD is back on file as it was.");
+        // Nothing left to undo.
+        press("z");
+        expect(undos(m)).toHaveLength(1);
+      });
+
+      it("the toast carries Undo once the view has moved on to the next person", async () => {
+        const m = await openOnFile({ answer: undoSays() });
+        press("x");
+        // The next person's card is showing; the removed one's outcome line is not.
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(text("orcid-queue-status")).toContain("Removed.");
+        fireEvent.click(screen.getByTestId("orcid-queue-status-undo"));
+        await waitFor(() => expect(undos(m)).toEqual([{ items: [{ cwid: "aa0001", removed: ID_A }] }]));
+        expect(await screen.findByTestId("orcid-confirmed-card-aa0001")).toBeTruthy();
+        expect(outcome("aa0001")).toBeNull();
+        expect(text("orcid-queue-status")).toContain("Undone. The iD is back on file as it was.");
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
+      });
+
+      it("the toast's Undo is for the decision it reports, not an earlier one", async () => {
+        const m = await openOnFile({ answer: undoSays() });
+        press("c");
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        press("x");
+        await waitFor(() => expect(m.posts()).toHaveLength(2));
+        await waitFor(() => expect(text("orcid-queue-status")).toContain("Removed."));
+        fireEvent.click(screen.getByTestId("orcid-queue-status-undo"));
+        await waitFor(() => expect(undos(m)).toHaveLength(1));
+        expect(undos(m)[0]).toEqual({ items: [expect.objectContaining({ cwid: "cc0003" })] });
+        expect(outcome("aa0001")).not.toBeNull();
+      });
+
+      it("the session's list empties with its last Undo and the full list comes back", async () => {
+        await openOnFile({ answer: undoSays() });
+        press("c");
+        await waitFor(() => expect(text("orcid-confirmed-session")).toBe("1 rechecked this session"));
+        fireEvent.click(screen.getByTestId("orcid-confirmed-session"));
+        expect(within(screen.getByTestId("orcid-confirmed-list")).getAllByRole("option")).toHaveLength(1);
+        fireEvent.click(await screen.findByTestId("orcid-confirmed-undo"));
+        await waitFor(() => expect(text("orcid-confirmed-session")).toBe("0 rechecked this session"));
+        expect(within(screen.getByTestId("orcid-confirmed-list")).getAllByRole("option")).toHaveLength(4);
+      });
+
+      it("Z belongs to the tab that is showing: not On file's from To review, nor under the look-up", async () => {
+        const m = await openOnFile({ answer: undoSays(), lookup: true });
+        press("c");
+        await waitFor(() => expect(m.posts()).toHaveLength(1));
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-review"));
+        press("z");
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+        expect(undos(m)).toEqual([]);
+        press("z");
+        await waitFor(() => expect(undos(m)).toHaveLength(1));
+      });
+
+      it("a failed write keeps the offer; a refusal that will not change drops it and says why", async () => {
+        let code = "write_failed";
+        const m = await openOnFile({ answer: (u, b) => undoSays(code)(u, b) });
+        press("c");
+        await waitFor(() => expect(m.posts()).toHaveLength(1));
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
+        fireEvent.click(await screen.findByTestId("orcid-confirmed-undo"));
+        expect((await screen.findByTestId("orcid-queue-error")).textContent).toContain(
+          "We couldn't record that. Please try again.",
+        );
+        expect(screen.getByTestId("orcid-confirmed-undo")).toBeTruthy();
+        expect(screen.getByTestId("orcid-queue-status-undo")).toBeTruthy();
+        expect(outcome("aa0001")).not.toBeNull();
+
+        code = "undo_not_ready";
+        fireEvent.click(screen.getByTestId("orcid-confirmed-undo"));
+        await waitFor(() =>
+          expect(text("orcid-queue-error")).toContain("isn't ready to undo yet. Try again in a moment."),
+        );
+        expect(screen.getByTestId("orcid-confirmed-undo")).toBeTruthy();
+
+        code = "state_changed";
+        fireEvent.click(screen.getByTestId("orcid-confirmed-undo"));
+        await waitFor(() => expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull());
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
+        expect(text("orcid-queue-error")).toContain("changed since the page loaded");
+        // Still decided, and Z has nothing to undo.
+        expect(text("orcid-confirmed-resolved")).toContain("still correct");
+        expect(outcome("aa0001")).not.toBeNull();
+        press("z");
+        expect(undos(m)).toHaveLength(3);
+      });
+
+      it("a request that fails outright keeps the offer too", async () => {
+        const m = await openOnFile({
+          answer: (u) => (u === UNDO ? new Response(JSON.stringify({ error: "write_failed" }), { status: 500 }) : null),
+        });
+        press("c");
+        await waitFor(() => expect(m.posts()).toHaveLength(1));
+        press("z");
+        expect(await screen.findByTestId("orcid-queue-error")).toBeTruthy();
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
+        expect(await screen.findByTestId("orcid-confirmed-undo")).toBeTruthy();
+      });
+
+      it("the offer ends with the 15 minutes", async () => {
+        const timeouts = vi.spyOn(globalThis, "setTimeout");
+        await openOnFile({ answer: undoSays() });
+        press("c");
+        await waitFor(() => expect(text("orcid-confirmed-session")).toBe("1 rechecked this session"));
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
+        expect(await screen.findByTestId("orcid-confirmed-undo")).toBeTruthy();
+        const end = timeouts.mock.calls.find(([, ms]) => ms === 15 * 60 * 1000)![0] as () => void;
+        expect(screen.getByTestId("orcid-queue-status-undo")).toBeTruthy();
+        act(() => end());
+        expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(screen.queryByTestId("orcid-queue-status-undo")).toBeNull();
+        expect(text("orcid-confirmed-resolved")).toContain("still correct");
+      });
+
+      it("View as: no Undo", async () => {
+        await openOnFile({ readOnly: true });
+        expect(screen.queryByTestId("orcid-confirmed-undo")).toBeNull();
+        expect(screen.queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+      });
     });
   });
 });
