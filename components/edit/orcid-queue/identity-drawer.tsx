@@ -159,9 +159,9 @@ export function IdentityDrawer({ card, onClose }: { card: OrcidQueueCard; onClos
       </Section>
 
       <p className="border-apollo-border text-muted-foreground m-0 border-t px-4 py-2.5 text-[12px]">
-        {id.identityReadAt
-          ? `WCM Identity last read ${dateTime(id.identityReadAt)}.`
-          : "WCM Identity has not been read for this scholar."}{" "}
+        {id.identityChangedAt
+          ? `Appointments and education last changed ${dateTime(id.identityChangedAt)}.`
+          : "No appointments or education on file."}{" "}
         <span className="whitespace-nowrap">
           <Kbd>I</Kbd> or <Kbd>Esc</Kbd>
         </span>

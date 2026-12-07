@@ -96,8 +96,21 @@ function client(opts: { hides?: string[]; suppressed?: string[] } = {}) {
 
 describe("loadIdentity", () => {
   it("orders current appointments first (primary, then newest), drops suppressed rows, labels topics", async () => {
-    const id = await loadIdentity(client({ suppressed: ["a4", "t2"] }), "jd0001");
+    const c = client({ suppressed: ["a4", "t2"] }) as unknown as {
+      appointment: { findMany: ReturnType<typeof vi.fn> };
+    };
+    const id = await loadIdentity(c as never, "jd0001");
     expect(id.appointments.map((a) => a.title)).toEqual(["Primary", "Secondary", "Old"]);
+    // As the profile: an active row shows whatever its `showOnProfile`; the flag
+    // gates only historical rows.
+    expect(c.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          cwid: "jd0001",
+          OR: [{ source: { not: "ED-HISTORICAL" } }, { showOnProfile: true }],
+        },
+      }),
+    );
     expect(id.appointments[2]).toMatchObject({ startYear: 2010, endYear: 2015 });
     expect(id.training).toEqual([
       {
@@ -111,7 +124,7 @@ describe("loadIdentity", () => {
     expect(id.topics).toEqual(["Area A", "b_slug"]);
     expect(id.activeGrants).toBe(3);
     expect(id.roleLabel).toBeTruthy();
-    expect(id.identityReadAt).toBe("2026-12-05T00:00:00.000Z");
+    expect(id.identityChangedAt).toBe("2026-12-05T00:00:00.000Z");
   });
 
   it("hideEducationYears drops training years; hideEducation drops training", async () => {

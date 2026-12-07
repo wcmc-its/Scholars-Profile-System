@@ -1811,7 +1811,12 @@ async function loadCompareFacts(
   const pmids = [...new Set(ids.flatMap((i) => i.sharedPmids ?? []))];
   const [first, allEducation, external, years, seen, hides, confirmedRows] = await Promise.all([
     client.appointment.findFirst({
-      where: { cwid, showOnProfile: true, startDate: { not: null } },
+      where: {
+        cwid,
+        startDate: { not: null },
+        // As the profile: `showOnProfile` gates only historical rows.
+        OR: [{ source: { not: "ED-HISTORICAL" } }, { showOnProfile: true }],
+      },
       orderBy: { startDate: "asc" },
       select: { startDate: true },
     }),
@@ -1901,7 +1906,8 @@ async function loadCompareFacts(
  * `ORCID_IDENTITY_DRAWER`: who the scholar is, for the identity drawer beside
  * the compare card. Degrees, earlier institutions and publishing years are
  * already in `facts`; this adds the rest. Appointments as the profile shows
- * them (`showOnProfile`, suppressions dropped); training under the education
+ * them (every active row, a historical one only when `showOnProfile`, suppressions
+ * dropped); training under the education
  * gates, as on the profile (`hideEducation` drops it, `hideEducationYears` the
  * years, a suppressed row drops). The caller has already checked the scope.
  */
@@ -1914,7 +1920,9 @@ export async function loadIdentity(client: IdentityClient, cwid: string): Promis
         select: { preferredName: true, fullName: true, email: true, roleCategory: true },
       }),
       client.appointment.findMany({
-        where: { cwid, showOnProfile: true },
+        // As the profile: an active appointment always shows; `showOnProfile`
+        // gates only the historical (`ED-HISTORICAL`) rows.
+        where: { cwid, OR: [{ source: { not: "ED-HISTORICAL" } }, { showOnProfile: true }] },
         select: {
           title: true,
           organization: true,
@@ -2016,7 +2024,7 @@ export async function loadIdentity(client: IdentityClient, cwid: string): Promis
       : [],
     topics: topics.map((t) => label.get(t.topic) ?? t.topic),
     activeGrants,
-    identityReadAt: read?.toISOString() ?? null,
+    identityChangedAt: read?.toISOString() ?? null,
   };
 }
 
