@@ -1,7 +1,7 @@
 /**
  * Report 28 — h-index body. One row per active scholar matching the
  * who-filters (person type, department / division, center, institution, a
- * stored CWID list, a name or CWID search), h-index high to low, none last.
+ * stored CWID list, a name or CWID search), h-index high to low.
  * Plain GET `AutoSubmitForm` rail with the shared `PersonFilterFacets` and
  * report 8's `CwidListField`. An h5-index column sits beside the h-index. A name links to the scholar's Bibliometrics tab
  * when the viewer may open it (`loadBibliometricsAccess`).
@@ -199,7 +199,7 @@ export async function renderHIndexReport({
                       <td className={`${TD} font-mono text-xs`}>{r.cwid}</td>
                       <td className={TD}>{r.title ?? "—"}</td>
                       <td className={TD}>{r.department ?? "—"}</td>
-                      <td className={`${TD} text-right tabular-nums`}>{r.hIndex ?? "—"}</td>
+                      <td className={`${TD} text-right tabular-nums`}>{r.hIndex}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.h5Index}</td>
                     </tr>
                   ))}
