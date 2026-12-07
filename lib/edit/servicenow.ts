@@ -7,15 +7,16 @@
  *   SERVICENOW_BASE                instance origin, https://<instance>.service-now.com
  *   SERVICENOW_CLIENT_ID / _SECRET OAuth client-credentials pair
  *
- * The create is never retried: the API has no idempotency key, so a retry after a
- * timeout could file the same request twice. Any failure throws and the route
- * hands the user back to the pre-filled email.
+ * Every request carries an `external_id`; ServiceNow returns the original ticket for a
+ * repeat, so a create that times out or fails server-side is retried once. Any
+ * failure after that throws and the route hands the user back to the pre-filled email.
  */
 
 /** The API's cap on `details` (Submission Guide § 7). */
 export const SERVICENOW_DETAILS_MAX = 4000;
-/** Token + create together; leaves room under CloudFront's 30s cut-off. */
-const TIMEOUT_MS = 15_000;
+/** Token + two create attempts: 5 + 10 + 10s, under CloudFront's 30s cut-off. */
+const TOKEN_TIMEOUT_MS = 5_000;
+const CREATE_TIMEOUT_MS = 10_000;
 
 export type ServiceNowConfig = { base: string; clientId: string; clientSecret: string };
 
@@ -43,6 +44,11 @@ export type ScholarProfileRequest = {
   /** "Requested for": the scholar the request is about. */
   requestor: string;
   details: string;
+  /** The `RequestAttribute` key; ServiceNow's category values are the same keys and
+   *  it files anything it doesn't know (photo, funding) under "other". */
+  category: string;
+  /** Idempotency key: a repeat returns the first ticket instead of a new one. */
+  externalId: string;
   /** CWIDs ServiceNow emails about updates (it never emails the requestor):
    *  the scholar, plus the filer when that is someone else. */
   watchList?: string[];
@@ -56,7 +62,10 @@ async function post(url: string, init: RequestInit): Promise<Record<string, unkn
     const error = body?.error as { detail?: string; message?: string } | string | undefined;
     const why =
       typeof error === "object" ? (error?.detail ?? error?.message) : (body?.error_description ?? error);
-    throw new Error(`ServiceNow ${new URL(url).pathname} ${res.status}: ${String(why ?? "no detail").slice(0, 200)}`);
+    throw Object.assign(
+      new Error(`ServiceNow ${new URL(url).pathname} ${res.status}: ${String(why ?? "no detail").slice(0, 200)}`),
+      { status: res.status },
+    );
   }
   return body;
 }
@@ -65,12 +74,10 @@ async function post(url: string, init: RequestInit): Promise<Record<string, unkn
 export async function createScholarProfileRequest(
   cfg: ServiceNowConfig,
   req: ScholarProfileRequest,
-): Promise<{ request: string; ritm: string }> {
+): Promise<{ request: string; ritm: string; ritmUrl: string | null }> {
   if (req.details.length > SERVICENOW_DETAILS_MAX) {
     throw new Error(`ServiceNow details too long: ${req.details.length}`);
   }
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-
   // ponytail: a token per request; cache it if volume ever leaves a handful a day.
   const token = await post(`${cfg.base}/oauth_token.do`, {
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -79,11 +86,11 @@ export async function createScholarProfileRequest(
       client_id: cfg.clientId,
       client_secret: cfg.clientSecret,
     }),
-    signal,
+    signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
   });
   if (typeof token.access_token !== "string") throw new Error("ServiceNow token missing");
 
-  const created = await post(`${cfg.base}/api/wermc/scholars_profile_request`, {
+  const create = () => post(`${cfg.base}/api/wermc/scholars_profile_request`, {
     headers: {
       authorization: `Bearer ${token.access_token}`,
       "content-type": "application/json",
@@ -93,13 +100,27 @@ export async function createScholarProfileRequest(
       request_type: req.requestType,
       requestor: req.requestor,
       details: req.details,
+      category: req.category,
+      external_id: req.externalId,
       ...(req.watchList?.length ? { watch_list: req.watchList.join(",") } : {}),
     }),
-    signal,
+    signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
   });
-  const result = created.result as { Request?: unknown; RITM?: unknown } | undefined;
-  const { Request: request, RITM: ritm } = result ?? {};
+  let created: Record<string, unknown>;
+  try {
+    created = await create();
+  } catch (err) {
+    // A 4xx is our request's fault and would fail again; a timeout, network
+    // error or 5xx may have filed the ticket, which the external_id makes safe.
+    const status = (err as { status?: number }).status;
+    if (status !== undefined && status < 500) throw err;
+    created = await create();
+  }
+  const result = created.result as { Request?: unknown; RITM?: unknown; "RITM URL"?: unknown } | undefined;
+  const { Request: request, RITM: ritm, "RITM URL": url } = result ?? {};
   if (typeof request !== "string" || !/^REQ\d+$/.test(request)) throw new Error("ServiceNow REQ missing");
   if (typeof ritm !== "string" || !/^RITM\d+$/.test(ritm)) throw new Error("ServiceNow RITM missing");
-  return { request, ritm };
+  // Only ever link to the instance we called.
+  const ritmUrl = typeof url === "string" && url.startsWith(`${cfg.base}/`) ? url : null;
+  return { request, ritm, ritmUrl };
 }

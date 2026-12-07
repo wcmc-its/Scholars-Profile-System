@@ -185,6 +185,17 @@ describe("RequestAChangeDialog", () => {
     expect(window.location.href).toBe("");
   });
 
+  it("links the ServiceNow number when the response carries its URL", async () => {
+    const url = "https://x.service-now.com/myhelpdesk?id=ticket";
+    mockFetch({ ok: true, body: { ok: true, sent: true, ritm: "RITM0000002", ritmUrl: url } });
+    render(<RequestAChangeDialog attribute="name-title" cwid="abc1001" scholarName="Jane Scholar" />);
+    open();
+    pickIssue("title-wrong");
+    fireEvent.click(screen.getByTestId("request-a-change-submit"));
+    const link = await screen.findByRole("link", { name: "RITM0000002" });
+    expect(link.getAttribute("href")).toBe(url);
+  });
+
   it("unchecking the receipt sets noReceipt=true in the POST body", async () => {
     const fetchMock = mockFetch({ ok: true });
     render(<RequestAChangeDialog attribute="education" cwid="abc1001" scholarName="Jane Scholar" itemLabel="Ph.D." />);

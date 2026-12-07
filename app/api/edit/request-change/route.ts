@@ -146,7 +146,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     actorName: names.get(realCwid.toLowerCase()) ?? null,
   });
   let messageId: string | null = null;
-  let ticket: { request: string; ritm: string } | null = null;
+  let ticket: { request: string; ritm: string; ritmUrl: string | null } | null = null;
   try {
     if (ticketing) {
       ticket = await createScholarProfileRequest(ticketing, {
@@ -154,6 +154,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         requestType: attribute === "org-unit" ? "option_general" : "option_change",
         requestor: subject,
         details: text,
+        category: attribute,
+        externalId: `sps-${requestId}`,
         // ServiceNow emails only the watch list, never the requestor: put the scholar on it.
         watchList: realCwid.toLowerCase() === subject.toLowerCase() ? [subject] : [subject, realCwid],
       });
@@ -236,6 +238,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               office: resolved.office,
               detail: typeof detail === "string" ? detail : undefined,
               ritm: ticket?.ritm,
+              ritmUrl: ticket?.ritmUrl ?? undefined,
             }),
           });
         }
@@ -252,5 +255,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
   }
 
-  return editOk({ sent: true, ritm: ticket?.ritm ?? null });
+  return editOk({ sent: true, ritm: ticket?.ritm ?? null, ritmUrl: ticket?.ritmUrl ?? null });
 }

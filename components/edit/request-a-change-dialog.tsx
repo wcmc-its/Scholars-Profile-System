@@ -187,6 +187,7 @@ export function RequestAChangeDialog({
   const [sentVia, setSentVia] = React.useState<"server" | "mailto" | null>(null);
   /** The ServiceNow number, when the request was filed as a ticket (#520). */
   const [ritm, setRitm] = React.useState<string | null>(null);
+  const [ritmUrl, setRitmUrl] = React.useState<string | null>(null);
   /** Opt-out of the courtesy email receipt (default = receipt sent). */
   const [noReceipt, setNoReceipt] = React.useState(false);
   /** The selected row — scrolled into view when it expands, so a row low in the
@@ -203,6 +204,7 @@ export function RequestAChangeDialog({
       setSending(false);
       setSentVia(null);
       setRitm(null);
+      setRitmUrl(null);
       setNoReceipt(false);
     }
   }, [open, initialIssueId]);
@@ -232,6 +234,7 @@ export function RequestAChangeDialog({
     setSubmitted(false);
     setSentVia(null);
     setRitm(null);
+    setRitmUrl(null);
     setNoReceipt(false);
   }
 
@@ -309,8 +312,12 @@ export function RequestAChangeDialog({
       });
       if (res.ok) {
         // Already sent: an unreadable body must not fall through to the mailto:.
-        const data = (await res.json().catch(() => null)) as { ritm?: string | null } | null;
+        const data = (await res.json().catch(() => null)) as {
+          ritm?: string | null;
+          ritmUrl?: string | null;
+        } | null;
         setRitm(data?.ritm ?? null);
+        setRitmUrl(data?.ritmUrl ?? null);
         setSentVia("server");
         setSubmitted(true);
         return;
@@ -414,7 +421,20 @@ export function RequestAChangeDialog({
                     </p>
                     {ritm && (
                       <p className="text-sm">
-                        Your ServiceNow request number is <strong>{ritm}</strong>.
+                        Your ServiceNow request number is{" "}
+                        {ritmUrl ? (
+                          <a
+                            href={ritmUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold underline"
+                          >
+                            {ritm}
+                          </a>
+                        ) : (
+                          <strong>{ritm}</strong>
+                        )}
+                        .
                       </p>
                     )}
                   </>
