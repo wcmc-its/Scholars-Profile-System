@@ -215,7 +215,7 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
 
   methods: (s) => isMethodsTabVisible(s),
 
-  // Anyone with a console role: reports 8 and 24-27 are theirs
+  // Anyone with a console role: reports 8 and 24-28 are theirs
   // (`lib/edit/report-audience.ts`), whatever else they can open.
   reports: (s, g) => isConsoleRoleHolder(s, g),
 

@@ -128,7 +128,7 @@ export function parsePersonFilter(
 // The reports' person type default. `parsePersonFilter` reads the URL as it
 // is (no `type` = every type): the rosters, report 9 and report 11 keep
 // that. A report that opens on full-time faculty (reports 8, 15, 16, 24, 25,
-// 26, 27) reads `type` through `reportPersonTypes` and writes it with
+// 26, 27, 28) reads `type` through `reportPersonTypes` and writes it with
 // `appendPersonTypes`, so one URL means one population on every one of them.
 // The exception is a selection of centers alone: a center's population is its
 // members, of any person type (`defaultPersonTypes`).

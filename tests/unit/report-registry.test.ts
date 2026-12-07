@@ -108,6 +108,7 @@ describe("unitKindsFor", () => {
       "25": [],
       "26": [],
       "27": [],
+      "28": [],
     };
     for (const key of REPORT_KEYS) {
       expect(unitKindsFor(key)).toEqual(expected[key]);

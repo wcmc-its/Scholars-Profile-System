@@ -188,7 +188,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     ]);
   });
 
-  it("an administrator (canViewArticleCountReport) with zero unit grants → the institution row (report 8) alone, no 404; its href never carries a unit", async () => {
+  it("an administrator (canViewArticleCountReport) with zero unit grants → the Everyone row (reports 8 and 28, one gate) alone, no 404; its href never carries a unit", async () => {
     mockGetEditSession.mockResolvedValue(CURATOR);
     mockCanViewArticleCount.mockResolvedValue(true);
     const result = await EditReportsIndexPage({ searchParams: sp() });
@@ -196,7 +196,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     const index = findByType(result, mockReportsIndex);
     const units = index!.props.units as Array<{ kind: string; code: string; reports: Array<{ n: number; slug: string; accessText: string }> }>;
     expect(units.map((u) => u.kind)).toEqual(["everyone"]);
-    expect(units[0].reports.map((r) => r.n)).toEqual([8]);
+    expect(units[0].reports.map((r) => r.n)).toEqual([8, 28]);
     expect(units[0].reports[0].slug).toBe("article-count");
     // The report header's audience for report 8, not the person-mode default.
     expect(units[0].reports[0].accessText).toBe("Everyone with a console role");
@@ -245,7 +245,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     expect(mockGetDisplayTitlesScopes).not.toHaveBeenCalled();
   });
 
-  it("a superuser's Everyone row is 8 and the institution row 9, 15, 16, 22 and 23 — never report 10", async () => {
+  it("a superuser's Everyone row is 8 and 28 and the institution row 9, 15, 16, 22 and 23 — never report 10", async () => {
     mockGetEditSession.mockResolvedValue(SUPERUSER);
     mockCanViewArticleCount.mockResolvedValue(true);
     mockGetHighImpactScopes.mockResolvedValue(new Set(["*"]));
@@ -257,7 +257,7 @@ describe("/edit/reports — Gap 5: zero reportable units", () => {
     }>;
     const institution = units.find((u) => u.kind === "institution");
     expect(institution?.reports.map((r) => r.n)).toEqual([9, 15, 16, 22, 23]);
-    expect(units.find((u) => u.kind === "everyone")?.reports.map((r) => r.n)).toEqual([8]);
+    expect(units.find((u) => u.kind === "everyone")?.reports.map((r) => r.n)).toEqual([8, 28]);
     expect(units.flatMap((u) => u.reports.map((r) => r.n))).not.toContain(10);
   });
 

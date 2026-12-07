@@ -106,6 +106,7 @@ import { renderPolicyCitationsReport } from "@/components/edit/reports/policy-ci
 import { renderPubRelevanceReport } from "@/components/edit/reports/pub-relevance-body";
 import { renderSharedResourceUsageReport } from "@/components/edit/reports/shared-resource-usage-body";
 import { renderFkAwardsReport } from "@/components/edit/reports/fk-awards-body";
+import { renderHIndexReport } from "@/components/edit/reports/h-index-body";
 import type { EditSession } from "@/lib/auth/superuser";
 import {
   REPORT_NUMBERS_BY_KIND,
@@ -118,6 +119,8 @@ import {
   MENTORED_PUBS_REPORT,
 } from "@/lib/edit/report-access";
 import { canViewDownstreamReachReport, reachLanding } from "@/lib/edit/downstream-reach-report";
+import { canViewHIndexReport } from "@/lib/edit/h-index-report";
+import { EVERYONE_RULE } from "@/lib/edit/report-audience";
 import { canViewPatentCitationsReport, patentCitationLanding } from "@/lib/edit/patent-citations-report";
 import { canViewTranslationalPortfolioReport, portfolioLanding } from "@/lib/edit/translational-portfolio-report";
 import { portfolioCwidRedirect } from "@/lib/edit/translational-portfolio-scholar";
@@ -335,6 +338,15 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     accessRule: POLICY_CITATIONS_ACCESS_RULE,
     landing: reachLanding,
     render: renderDownstreamReachReport,
+  },
+  // h-index per scholar (`scholar.h_index`). Everyone with a console role;
+  // a bare URL opens on the viewer's units in the body, as report 8 does.
+  "28": {
+    n: "28",
+    gate: "admin",
+    canView: canViewHIndexReport,
+    accessRule: EVERYONE_RULE,
+    render: renderHIndexReport,
   },
 };
 
