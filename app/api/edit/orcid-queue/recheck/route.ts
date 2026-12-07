@@ -18,6 +18,10 @@
  * unconfirmed Identity value (NULL) can be rechecked or removed here. The check
  * is made inside the transaction, on the writer.
  *
+ * `ORCID_COMPARE_VIEW`: both can be undone (`POST /api/edit/orcid-queue/undo`),
+ * so each audit row also records what its Undo puts back. Off, the rows are as
+ * they were.
+ *
  * Gates, in order, as `decide`: `ORCID_LIBRARIAN_QUEUE` and `ORCID_CONFIRMED_VIEW`
  * (404 when either is off), the shared preamble (session, live superuser
  * re-check, same-origin), View as (403), then the scope: a superuser, or an
@@ -31,7 +35,7 @@ import { normalizeOrcid } from "@/lib/edit/orcid";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { markStillCorrect, removeOnFile } from "@/lib/edit/orcid-confirmed.server";
 import { revokeStoredTokens } from "@/lib/edit/orcid-connect";
-import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
+import { isOrcidCompareViewEnabled, isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
 import {
   OrcidQueueRefused,
   orcidQueueScope,
@@ -78,6 +82,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     impersonatedCwid,
     requestId,
     ts: new Date(),
+    undoable: isOrcidCompareViewEnabled(),
     ...("via" in access && access.via ? { via: access.via } : {}),
   };
   let dropped: { accessTokenEnc: string; sandbox: boolean }[] = [];

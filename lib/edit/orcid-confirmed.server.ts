@@ -24,6 +24,16 @@
  * scholar editor's own Remove (`writeScholarOrcid`): the iD comes off file and
  * gets an `orcid_dismissal` with reason `removed`. Both refuse an iD the person
  * confirmed themselves (`isPersonConfirmedMethod`).
+ *
+ * UNDO (`ORCID_COMPARE_VIEW`; `undoOnFileDecision`, through
+ * `POST /api/edit/orcid-queue/undo`). The actor's own Still correct or Remove,
+ * within `ORCID_UNDO_WINDOW_MS`, while nothing has changed since. What to put
+ * back is read from the decision's own audit row, which records it only while
+ * the flag is on (`RecheckMeta.undoable`). The writer role cannot read the audit
+ * table (INSERT only), so the route reads the rows on the reader
+ * (`loadOnFileDecisions`) and the transaction matches one of them to the live
+ * state by the decision's time: a row the replica does not have yet is "not
+ * ready", never a guess.
  */
 import { appendAuditRow } from "@/lib/edit/audit";
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
@@ -49,6 +59,7 @@ import {
 import {
   bandRank,
   EMPTY_ORCID_QUEUE_FILTER,
+  ORCID_UNDO_WINDOW_MS,
   isOrcidCandidateSource,
   isOrcidQueueBand,
   ORCID_DISMISS_REASONS,
@@ -58,6 +69,7 @@ import {
 } from "./orcid-queue";
 import {
   asDetail,
+  assertOrcidFree,
   asStrings,
   evidenceQueueRow,
   fetchOrcidName,
@@ -825,14 +837,27 @@ export async function loadOrcidConfirmedCard(
   };
 }
 
-type RecheckMeta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via">;
+type RecheckMeta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via"> & {
+  /** `ORCID_COMPARE_VIEW`: the decision can be undone, so its audit row records
+   *  what an Undo puts back and the time it is matched by. */
+  undoable?: boolean;
+};
+
+const iso = (d: Date | null) => d?.toISOString() ?? null;
 
 /** The iD on file as the writer sees it; refuses a scholar that is gone, an iD
  *  that is no longer the one on file, and an iD the person confirmed. */
 async function readRecheckable(tx: Tx, pair: { cwid: string; orcid: string }) {
   const held = await tx.scholar.findUnique({
     where: { cwid: pair.cwid },
-    select: { orcid: true, orcidConfirmMethod: true, orcidRecheckedAt: true },
+    select: {
+      orcid: true,
+      orcidConfirmMethod: true,
+      orcidConfirmedAt: true,
+      orcidConfirmedBy: true,
+      orcidRecheckedAt: true,
+      orcidRecheckedBy: true,
+    },
   });
   if (!held) throw new OrcidQueueRefused(404, "scholar_not_found");
   if (held.orcid !== pair.orcid) throw new OrcidQueueRefused(409, "state_changed");
@@ -869,12 +894,14 @@ export async function markStillCorrect(
       orcid: pair.orcid,
       method: held.orcidConfirmMethod,
       rechecked_at: held.orcidRecheckedAt?.toISOString() ?? null,
+      ...(meta.undoable ? { rechecked_by: held.orcidRecheckedBy } : {}),
     },
     afterValues: {
       orcid: pair.orcid,
       method: held.orcidConfirmMethod,
       band,
       still_correct: true,
+      ...(meta.undoable ? { decided_at: meta.ts.toISOString() } : {}),
       ...viaAudit(meta),
     },
     ts: meta.ts,
@@ -904,8 +931,227 @@ export async function removeOnFile(
       expectHeld: pair.orcid,
       // A confirm by the person landing after the read above must win.
       expectMethod: held.orcidConfirmMethod,
-      audit: { recheck_remove: true, method: held.orcidConfirmMethod, band },
+      audit: {
+        recheck_remove: true,
+        method: held.orcidConfirmMethod,
+        band,
+        ...(meta.undoable ? { decided_at: meta.ts.toISOString() } : {}),
+      },
+      // What an Undo puts back; the dismissal is stamped with the same time.
+      ...(meta.undoable
+        ? {
+            at: meta.ts,
+            auditBefore: {
+              method: held.orcidConfirmMethod,
+              confirmed_by: held.orcidConfirmedBy,
+              confirmed_at: iso(held.orcidConfirmedAt),
+              rechecked_at: iso(held.orcidRecheckedAt),
+              rechecked_by: held.orcidRecheckedBy,
+            },
+          }
+        : {}),
     });
+  } catch (err) {
+    if (err instanceof OrcidWriteStale) throw new OrcidQueueRefused(409, "state_changed");
+    throw err;
+  }
+}
+
+/** One of the actor's own On file decisions on a scholar, as its audit row has it. */
+export type OnFileDecisionRow = {
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+};
+export type OnFileDecisionKind = "still_correct" | "remove";
+
+/**
+ * The actor's own recent Still correct (`orcid_librarian_recheck`) or Remove
+ * (`orcid_set`) audit rows for one scholar, latest first. Read on the READER:
+ * the application's writer role has INSERT only on the audit table. Throws when
+ * the table cannot be read; the route answers `write_failed`.
+ */
+export async function loadOnFileDecisions(
+  client: Pick<PrismaClient, "$queryRaw">,
+  cwid: string,
+  actor: string,
+  kind: OnFileDecisionKind,
+): Promise<OnFileDecisionRow[]> {
+  const action = kind === "remove" ? "orcid_set" : "orcid_librarian_recheck";
+  const rows = await client.$queryRaw<Array<{ before_values: unknown; after_values: unknown }>>`
+    SELECT before_values, after_values
+      FROM scholars_audit.manual_edit_audit
+     WHERE target_entity_type = 'scholar'
+       AND target_entity_id   = ${cwid}
+       AND actor_cwid         = ${actor}
+       AND action             = ${action}
+     ORDER BY ts DESC, id DESC
+     LIMIT 20`;
+  return rows.map((r) => ({
+    before: asObject(r.before_values) ?? {},
+    after: asObject(r.after_values) ?? {},
+  }));
+}
+
+/** A value an audit row kept: a CWID or method (text or null), or a time. */
+const kept = (v: unknown): v is string | null => v === null || typeof v === "string";
+const keptDate = (v: unknown): Date | null | undefined =>
+  v === null ? null : typeof v === "string" ? (asDate(v) ?? undefined) : undefined;
+
+/**
+ * Undo the actor's own Still correct or Remove on the On file tab, within
+ * `ORCID_UNDO_WINDOW_MS`. `decisions`: `loadOnFileDecisions` for this scholar,
+ * actor and kind. Every refusal is thrown before the first write.
+ *
+ *  - still_correct: the recheck stamp goes back to the one the decision
+ *    replaced (its audit row's `before_values`), or to none when that row kept
+ *    no earlier stamp. Refused unless the stamp on file is still this decision's.
+ *  - remove: the iD goes back on file through `writeScholarOrcid` (`restore`)
+ *    with the method, confirmer, confirmed-at date and recheck stamp Remove's
+ *    audit row kept, and the dismissal Remove wrote is deleted. Refused when the
+ *    person has an iD on file again (`on_file_now`), another record holds the
+ *    iD (`held_by_other` / `on_linked_record`), or the row kept no values
+ *    (`undo_unavailable`).
+ * Both: `not_your_decision` when the actor made no such decision, `undo_expired`
+ * past the window, `state_changed` when anything was decided since, and
+ * `undo_not_ready` when the reader does not have the decision's row yet (try
+ * again). One `orcid_librarian_undo` audit row. Returns the ORCID sign-in
+ * tokens to revoke after commit (none, in practice).
+ */
+export async function undoOnFileDecision(
+  tx: Tx,
+  item: { cwid: string; orcid: string; kind: OnFileDecisionKind },
+  decisions: readonly OnFileDecisionRow[],
+  meta: RecheckMeta,
+): Promise<OrcidWriteResult["dropped"]> {
+  const { cwid, orcid } = item;
+  const since = new Date(meta.ts.getTime() - ORCID_UNDO_WINDOW_MS);
+  const held = await tx.scholar.findUnique({
+    where: { cwid },
+    select: {
+      orcid: true,
+      orcidConfirmMethod: true,
+      orcidRecheckedAt: true,
+      orcidRecheckedBy: true,
+    },
+  });
+  if (!held) throw new OrcidQueueRefused(404, "scholar_not_found");
+  const notMine = (rows: readonly OnFileDecisionRow[]) =>
+    new OrcidQueueRefused(409, rows.length > 0 ? "state_changed" : "not_your_decision");
+  /** The decision's own row, by its time; one written before rows kept a time
+   *  only when it is the latest. */
+  const rowAt = (rows: readonly OnFileDecisionRow[], at: Date) =>
+    rows.find((r) => r.after.decided_at === at.toISOString()) ??
+    (rows[0] && rows[0].after.decided_at === undefined ? rows[0] : null);
+
+  if (item.kind === "still_correct") {
+    const mine = decisions.filter((r) => r.after.orcid === orcid && r.after.still_correct === true);
+    const at = held.orcidRecheckedAt;
+    if (held.orcid !== orcid || held.orcidRecheckedBy !== meta.actor || !at) throw notMine(mine);
+    if (at < since) throw new OrcidQueueRefused(409, "undo_expired");
+    const row = rowAt(mine, at);
+    if (!row) throw new OrcidQueueRefused(409, "undo_not_ready");
+    // The stamp it replaced; a row that did not keep who made it restores none.
+    const prevAt = keptDate(row.before.rechecked_at);
+    const prevBy = row.before.rechecked_by;
+    const prev =
+      prevAt && typeof prevBy === "string"
+        ? { orcidRecheckedAt: prevAt, orcidRecheckedBy: prevBy }
+        : { orcidRecheckedAt: null, orcidRecheckedBy: null };
+    const { count } = await tx.scholar.updateMany({
+      where: { cwid, orcid, orcidRecheckedBy: meta.actor, orcidRecheckedAt: at },
+      data: prev,
+    });
+    if (count !== 1) throw new OrcidQueueRefused(409, "state_changed");
+    await appendAuditRow(tx, {
+      actorCwid: meta.actor,
+      impersonatedCwid: meta.impersonatedCwid,
+      targetEntityType: "scholar",
+      targetEntityId: cwid,
+      action: "orcid_librarian_undo",
+      fieldsChanged: null,
+      beforeValues: {
+        orcid,
+        method: held.orcidConfirmMethod,
+        rechecked_at: at.toISOString(),
+        rechecked_by: meta.actor,
+      },
+      afterValues: {
+        orcid,
+        method: held.orcidConfirmMethod,
+        undid: "still_correct",
+        rechecked_at: iso(prev.orcidRecheckedAt),
+        rechecked_by: prev.orcidRecheckedBy,
+        ...viaAudit(meta),
+      },
+      ts: meta.ts,
+      requestId: meta.requestId,
+    });
+    return [];
+  }
+
+  const mine = decisions.filter((r) => r.before.orcid === orcid && r.after.recheck_remove === true);
+  if (held.orcid !== null) throw new OrcidQueueRefused(409, "on_file_now");
+  const dismissal = await tx.orcidDismissal.findUnique({
+    where: { cwid_orcid: { cwid, orcid } },
+    select: { dismissedBy: true, dismissedAt: true, reason: true },
+  });
+  if (!dismissal || dismissal.dismissedBy !== meta.actor || dismissal.reason !== "removed")
+    throw notMine(mine);
+  if (dismissal.dismissedAt < since) throw new OrcidQueueRefused(409, "undo_expired");
+  // Another iD confirmed and removed since: not the state Remove left.
+  const later = await tx.orcidDismissal.count({
+    where: { cwid, reason: "removed", dismissedAt: { gt: dismissal.dismissedAt } },
+  });
+  if (later > 0) throw new OrcidQueueRefused(409, "state_changed");
+  const row = mine.find((r) => r.after.decided_at === dismissal.dismissedAt.toISOString());
+  if (!row)
+    throw new OrcidQueueRefused(
+      409,
+      // A Remove made before its row kept the values cannot be put back here.
+      mine[0] && mine[0].after.decided_at === undefined ? "undo_unavailable" : "undo_not_ready",
+    );
+  const was = row.before;
+  const confirmedAt = keptDate(was.confirmed_at);
+  const recheckedAt = keptDate(was.rechecked_at);
+  if (
+    !kept(was.method) ||
+    !kept(was.confirmed_by) ||
+    !kept(was.rechecked_by) ||
+    confirmedAt === undefined ||
+    recheckedAt === undefined
+  )
+    throw new OrcidQueueRefused(409, "undo_unavailable");
+  await assertOrcidFree(tx, cwid, orcid);
+  const restore = {
+    method: was.method,
+    confirmedBy: was.confirmed_by,
+    confirmedAt,
+    recheckedAt,
+    recheckedBy: was.rechecked_by,
+  };
+  try {
+    const { dropped } = await writeScholarOrcid(tx, {
+      cwid,
+      orcid,
+      actor: meta.actor,
+      impersonatedCwid: meta.impersonatedCwid,
+      requestId: meta.requestId,
+      via: meta.via ?? null,
+      expectHeld: null,
+      restore,
+      at: meta.ts,
+      action: "orcid_librarian_undo",
+      audit: {
+        undid: "remove",
+        method: restore.method,
+        confirmed_by: restore.confirmedBy,
+        confirmed_at: iso(confirmedAt),
+        rechecked_at: iso(recheckedAt),
+        rechecked_by: restore.recheckedBy,
+        undismissed: [orcid],
+      },
+    });
+    return dropped;
   } catch (err) {
     if (err instanceof OrcidWriteStale) throw new OrcidQueueRefused(409, "state_changed");
     throw err;

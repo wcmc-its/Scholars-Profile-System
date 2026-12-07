@@ -170,7 +170,12 @@ export class OrcidQueueRefused extends Error {
       | "not_bulk_eligible"
       | "undo_expired"
       | "confirmed_by_person"
-      | "already_candidate",
+      | "already_candidate"
+      // Undo of an On file decision (`undoOnFileDecision`).
+      | "not_your_decision"
+      | "on_file_now"
+      | "undo_unavailable"
+      | "undo_not_ready",
     /** `not_bulk_eligible` only: the first floor check that failed. */
     readonly blocker?: OrcidBulkBlocker,
   ) {

@@ -347,6 +347,8 @@ export function OrcidQueue({
   modeRef.current = mode;
   const lookingRef = useRef(looking);
   lookingRef.current = looking;
+  const compareRef = useRef(compare);
+  compareRef.current = compare;
   const listRef = useRef(list);
   listRef.current = list;
   const currentRef = useRef(current);
@@ -355,6 +357,8 @@ export function OrcidQueue({
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e)) return;
       if (e.key === "z") {
+        // `ORCID_COMPARE_VIEW`: on the On file tab Z is that tab's own Undo.
+        if (compareRef.current && modeRef.current === "confirmed") return;
         // Not while the look-up covers the tab: Z there would undo a decision
         // the reviewer can no longer see.
         if (undoRef.current && !lookingRef.current) void undoRef.current();

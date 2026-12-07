@@ -2440,6 +2440,8 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
     bulkOk: (cwid: string) => boolean = () => true,
     /** The server floor's dry-run verdict (`dryRun: true`). */
     floorOk: (cwid: string) => boolean = () => true,
+    /** The tabs, with On file, and `ORCID_COMPARE_VIEW`. */
+    page: { tabs?: boolean; compare?: boolean } = {},
   ) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
@@ -2482,6 +2484,9 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
         data={data(summaries ?? cards.map((c) => summaryOf(c)))}
         basePath="/edit/orcid-queue"
         readOnly={false}
+        tabs={page.tabs ?? false}
+        confirmedView={page.tabs ?? false}
+        compare={page.compare ?? false}
       />,
     );
     const posts = () =>
@@ -2539,6 +2544,30 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
     expect(screen.getByTestId("orcid-queue-item-jd0001")).toBeTruthy();
     expect(screen.getByTestId("orcid-queue-status").textContent).toContain("Undone");
     expect(screen.getByTestId("orcid-queue-confirm")).toBeTruthy();
+  });
+
+  it.each([
+    ["ORCID_COMPARE_VIEW: Z on the On file tab is that tab's own, and never undoes a To review decision", true],
+    ["flag off: Z still undoes the To review decision from the On file tab, as before", false],
+  ])("%s", async (_n, compare) => {
+    const { posts } = mountWith([JOHN], undefined, undefined, undefined, { tabs: true, compare });
+    await screen.findByTestId("orcid-queue-card-js0002");
+    fireEvent.keyDown(window, { key: "c" });
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await screen.findByTestId("orcid-queue-status-undo")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+    fireEvent.keyDown(window, { key: "z" });
+    if (compare) {
+      // Back on To review the decision is still there to undo.
+      fireEvent.click(screen.getByTestId("orcid-queue-tab-review"));
+      expect(posts()).toHaveLength(1);
+      fireEvent.keyDown(window, { key: "z" });
+    }
+    await vi.waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]).toMatchObject({
+      url: "/api/edit/orcid-queue/undo",
+      body: { items: [{ cwid: "js0002", confirmed: "0000-0001-5109-3700" }] },
+    });
   });
 
   it("X marks the open iD Not this person and stays while iDs are open; N rules out the rest", async () => {
