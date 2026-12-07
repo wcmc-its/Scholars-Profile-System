@@ -1729,7 +1729,9 @@ export async function buildPeopleDoc(
     if (contextSnippets.size > 0) {
       methodContextField = { methodContext: Array.from(contextSnippets).join(" ") };
     }
-    if (visibleLabels.size > 0) {
+    // The profile's Methods and Tools hide switch covers its tool list, so a hidden list
+    // never lifts rank either.
+    if (visibleLabels.size > 0 && !gate.hiddenMethodsCwids?.has(s.cwid)) {
       const toolRows = await client.scholarTool.findMany({
         where: { cwid: s.cwid, category: { in: [...visibleLabels] } },
         select: { toolName: true },

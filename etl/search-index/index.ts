@@ -32,7 +32,7 @@ import {
   loadAllGrantSuppressions,
   loadAllPublicationSuppressions,
 } from "@/lib/api/manual-layer";
-import { loadFamilyOverlayGate } from "@/lib/api/methods-overlay";
+import { loadPeopleIndexGate } from "@/lib/api/methods-overlay";
 import { extractMeshUisFromText } from "@/lib/api/search-taxonomy";
 import {
   GRANT_INDEX_SELECT,
@@ -203,7 +203,7 @@ async function indexPeople(concreteIndex: string) {
   // `forceSensitive: true`: the people index is a PUBLIC surface, so it always
   // excludes #800-suppressed AND #801-sensitive families regardless of the
   // runtime sensitivity flag. Passed to every `buildPeopleDoc` below.
-  const gate = await loadFamilyOverlayGate({ forceSensitive: true });
+  const gate = await loadPeopleIndexGate();
   // D-exact (search reason-from-doc) — load the MeSH ancestor context ONCE per
   // build (one whole-table read of `mesh_descriptor.tree_numbers`) and pass it to
   // every `buildPeopleDoc` so each doc carries `meshSubtreeCounts`. The rebuild IS

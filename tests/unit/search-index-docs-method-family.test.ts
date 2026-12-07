@@ -330,4 +330,25 @@ describe("buildPeopleDoc — methodTools rollup (tools-in-people-index experimen
     expect(await toolsFor([{ ...SENSITIVE, exemplarTools: [] }], [])).toBeUndefined();
     expect(await toolsFor([{ ...CRISPR, exemplarTools: [] }], [])).toBeUndefined();
   });
+
+  it("omits methodTools when the scholar hid their Methods and Tools section", async () => {
+    const scholar = makeScholar();
+    const doc = (await buildPeopleDoc(
+      scholar,
+      mockClient(
+        [{ ...CRISPR, exemplarTools: [] }],
+        [{ toolName: "CRISPR screens", category: CRISPR.familyLabel }],
+      ),
+      NO_SUP,
+      { ...GATE, hiddenMethodsCwids: new Set([scholar.cwid]) },
+    )) as { methodTools?: string };
+    expect(doc.methodTools).toBeUndefined();
+  });
+});
+
+describe("methodTools mapping", () => {
+  it("has norms off, so a short tool list is not rewarded over a long one", async () => {
+    const { peopleIndexMapping } = await import("@/lib/search");
+    expect(peopleIndexMapping.mappings.properties.methodTools).toMatchObject({ norms: false });
+  });
 });

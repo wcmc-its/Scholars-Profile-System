@@ -41,6 +41,9 @@ export type FamilyOverlayGate = {
   /** `(sc,label)` keys with an active #801 sensitivity overlay — hidden publicly
    *  only when the sensitivity gate is on; empty otherwise. */
   sensitive: Set<string>;
+  /** Scholars who hid their profile Methods and Tools section (`hideMethods`). Set only by
+   *  {@link loadPeopleIndexGate}; the people-doc builder then leaves out their `methodTools`. */
+  hiddenMethodsCwids?: Set<string>;
 };
 
 /**
@@ -97,4 +100,17 @@ export function isFamilyPubliclyVisible(
 ): boolean {
   const key = familyOverlayKey(supercategory, familyLabel);
   return !gate.suppressed.has(key) && !gate.sensitive.has(key);
+}
+
+/** The public gate (`forceSensitive`) plus the scholars who hid their Methods and Tools
+ *  section, for the people-index builders. */
+export async function loadPeopleIndexGate(): Promise<FamilyOverlayGate> {
+  const [gate, hidden] = await Promise.all([
+    loadFamilyOverlayGate({ forceSensitive: true }),
+    prisma.fieldOverride.findMany({
+      where: { entityType: "scholar", fieldName: "hideMethods", value: "true" },
+      select: { entityId: true },
+    }),
+  ]);
+  return { ...gate, hiddenMethodsCwids: new Set(hidden.map((h) => h.entityId)) };
 }

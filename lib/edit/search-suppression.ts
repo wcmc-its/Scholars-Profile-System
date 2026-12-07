@@ -59,7 +59,7 @@ import {
   loadPublicationSuppressions,
 } from "@/lib/api/manual-layer";
 import {
-  loadFamilyOverlayGate,
+  loadPeopleIndexGate,
   type FamilyOverlayGate,
 } from "@/lib/api/methods-overlay";
 import { coreProjectNum } from "@/lib/award-number";
@@ -458,7 +458,7 @@ async function buildScholarOps(
   // `buildPublicationOps` fan-out loads it ONCE and passes it in; the lone
   // scholar entry path loads its own.
   const overlayGate =
-    gate ?? (await loadFamilyOverlayGate({ forceSensitive: true }));
+    gate ?? (await loadPeopleIndexGate());
   // D-exact (search reason-from-doc) — keep `meshSubtreeCounts` on the
   // single-doc fast-path update so a per-scholar edit stays consistent with the
   // nightly index rather than dropping the field until the next full rebuild
@@ -544,7 +544,7 @@ async function buildPublicationOps(
   // it ONCE here and thread it into every `buildScholarOps` in the fan-out
   // (mirrors the nightly ETL's once-per-batch load) rather than re-scanning the
   // overlay tables per co-author.
-  const gate = await loadFamilyOverlayGate({ forceSensitive: true });
+  const gate = await loadPeopleIndexGate();
   // D-exact — load the MeSH ancestor context ONCE here (scholar-independent,
   // like the gate) and thread it into every `buildScholarOps` in the fan-out so
   // each affected people doc keeps `meshSubtreeCounts` consistent with the nightly
