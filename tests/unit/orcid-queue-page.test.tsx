@@ -1395,7 +1395,13 @@ describe("loaders", () => {
     expect((await factsWith([], [])).ids[OTHER]!.sharedConfirmed).toBeNull();
     sharedStored = null;
     // About this scholar only, and only what their profile shows.
-    expect(asked.appointment).toMatchObject({ where: { cwid: "d00001", showOnProfile: true } });
+    // As the profile: `showOnProfile` gates only historical appointments.
+    expect(asked.appointment).toMatchObject({
+      where: {
+        cwid: "d00001",
+        OR: [{ source: { not: "ED-HISTORICAL" } }, { showOnProfile: true }],
+      },
+    });
     expect(asked.external).toMatchObject({
       where: { cwid: "d00001", category: "EXTERNAL", showOnProfile: true },
     });
@@ -2586,7 +2592,7 @@ describe("throughput: keyboard, undo, list summaries, Weak split, bulk review", 
       training: [],
       topics: ["Example area"],
       activeGrants: 2,
-      identityReadAt: null,
+      identityChangedAt: null,
     };
     const FACTS = { since: 2019, earlier: [], degrees: [], pubYears: null, ids: {} };
     const withIdentity = CARD({ facts: FACTS, identity: IDENTITY });

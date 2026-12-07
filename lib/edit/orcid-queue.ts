@@ -729,8 +729,9 @@ export type OrcidIdentity = {
   /** Top three research areas by score, as labels. */
   topics: string[];
   activeGrants: number;
-  /** ISO: the newest appointment or education refresh; null = none. */
-  identityReadAt: string | null;
+  /** ISO: when an appointment or education row last changed (the ETL bumps
+   *  `lastRefreshedAt` only on a change, so this is no "last read"); null = none. */
+  identityChangedAt: string | null;
 };
 
 /** `ORCID_COMPARE_VIEW`: what Scholars holds about the scholar, for the
