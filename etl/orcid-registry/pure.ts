@@ -32,6 +32,40 @@ export const INSTITUTIONS: Institution[] = [
   },
 ];
 
+/** Cornell University (Ithaca): many WCM faculty tag their ORCID record with it and
+ *  nothing else (25.8k records, past the 10,000 an anonymous search can page). It is
+ *  not an INSTITUTIONS entry (that list also drives the evidence's institution
+ *  match); the sweep asks it only for the surnames of scholars with no iD on file. */
+export const CORNELL_UNIVERSITY = {
+  orgPhrase: "Cornell University",
+  ror: "https://ror.org/05bnh6r87",
+};
+export const SURNAMES_PER_QUERY = 50;
+
+/** The Cornell University queries for these scholars: their surnames (last name
+ *  token, folded; ≥2 characters), `SURNAMES_PER_QUERY` to a query, sorted. Tokens
+ *  are [a-z0-9-] only (`nameTokens`), so they quote safely. Pure. */
+export function cornellSurnameQueries(
+  scholars: Array<Pick<NamedScholar, "fullName" | "preferredName">>,
+): string[] {
+  const surnames = new Set<string>();
+  for (const s of scholars) {
+    for (const form of [s.fullName, s.preferredName]) {
+      const family = [...nameTokens(fold(form ?? ""))].pop();
+      if (family && family.replace(/-/g, "").length >= 2) surnames.add(family);
+    }
+  }
+  const sorted = [...surnames].sort();
+  const { orgPhrase, ror } = CORNELL_UNIVERSITY;
+  const affiliation = `(affiliation-org-name:"${orgPhrase}" OR ror-org-id:"${ror}")`;
+  const out: string[] = [];
+  for (let i = 0; i < sorted.length; i += SURNAMES_PER_QUERY) {
+    const names = sorted.slice(i, i + SURNAMES_PER_QUERY).map((n) => `"${n}"`);
+    out.push(`family-name:(${names.join(" OR ")}) AND ${affiliation}`);
+  }
+  return out;
+}
+
 /** Strips diacritics ("José Muñoz" → "Jose Munoz") so `nameTokens` (which maps every
  *  non-[a-z0-9] to a space) sees whole tokens. Applied to every name on both sides. */
 export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");

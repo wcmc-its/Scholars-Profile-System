@@ -394,3 +394,24 @@ describe("the registry mirror's delete pass", () => {
     expect([...ORCID_SOURCES].every((s) => s.startsWith("orcid_"))).toBe(true);
   });
 });
+
+describe("cornellSurnameQueries", () => {
+  it("asks Cornell University for each folded surname once, batched", async () => {
+    const { cornellSurnameQueries, SURNAMES_PER_QUERY } = await import("@/etl/orcid-registry/pure");
+    const qs = cornellSurnameQueries([
+      { fullName: "Zev Rosenwaks", preferredName: "Zev Rosenwaks" },
+      { fullName: "José Muñoz", preferredName: "Jose Munoz" },
+      { fullName: "Ann Smith-Jones, MD", preferredName: "Ann B" },
+    ]);
+    expect(qs).toEqual([
+      // "Ann B": a one-letter surname is not searched.
+      'family-name:("munoz" OR "rosenwaks" OR "smith-jones") AND (affiliation-org-name:"Cornell University" OR ror-org-id:"https://ror.org/05bnh6r87")',
+    ]);
+    const many = Array.from({ length: SURNAMES_PER_QUERY + 1 }, (_, i) => ({
+      fullName: `A Name${i}`,
+      preferredName: `A Name${i}`,
+    }));
+    expect(cornellSurnameQueries(many)).toHaveLength(2);
+    expect(cornellSurnameQueries([])).toEqual([]);
+  });
+});

@@ -1,7 +1,10 @@
 /**
  * ORCID public registry → `orcid_candidate`. Sweeps every public ORCID record
  * that names the institution (affiliation phrase, ROR, GRID, or a public email
- * on its domain) and ties each to a WCM scholar three ways:
+ * on its domain), plus the Cornell University records whose family name is the
+ * surname of an active scholar with no iD on file (`cornellSurnameQueries`; those
+ * are name-matched to such scholars only and kept out of ./alumni), and ties each
+ * to a WCM scholar three ways:
  *
  *   - `orcid_email`  — the record's public emails resolve to exactly ONE
  *                      scholar via `scholar.email` (an email held by several
@@ -90,6 +93,7 @@ import {
 } from "./orcid-api";
 import {
   candidateNames,
+  cornellSurnameQueries,
   extractWorkIds,
   fold,
   givenNamesAgree,
@@ -130,6 +134,8 @@ export type SourceRow = {
 
 export {
   candidateNames,
+  cornellSurnameQueries,
+  CORNELL_UNIVERSITY,
   doiKey,
   extractWorkIds,
   fold,
@@ -426,27 +432,6 @@ const dryRun =
 async function main(): Promise<number> {
   await initOrcidAuth();
 
-  // 1. Collect: union of the per-institution queries, deduped by orcid-id.
-  const batches: ExpandedResult[][] = [];
-  for (const inst of INSTITUTIONS) {
-    for (const q of institutionQueries(inst)) {
-      const { numFound, results } = await expandedSearchAll(q);
-      console.log(`[${inst.key}] ${q} → num-found ${numFound}, fetched ${results.length}`);
-      batches.push(results);
-    }
-  }
-  let records = dedupeRecords(batches);
-  if (maxRecords > 0 && records.length > maxRecords) {
-    console.log(
-      `ORCID_REGISTRY_MAX_RECORDS=${maxRecords}: truncating ${records.length} records (dry run forced)`,
-    );
-    records = records.slice(0, maxRecords);
-  }
-  console.log(`Registry union: ${records.length} records`);
-  if (records.length === 0) {
-    throw new Error("0 records from the ORCID registry — an outage, not \"nobody\"; refusing to mirror");
-  }
-
   const scholars: ScholarRow[] = await db.write.scholar.findMany({
     // Cornell Ithaca rows opt in with the Ithaca ORCID step, not here.
     where: { campus: "wcm" },
@@ -461,6 +446,41 @@ async function main(): Promise<number> {
       roleCategory: true,
     },
   });
+  // 1. Collect: union of the per-institution queries, deduped by orcid-id.
+  const batches: ExpandedResult[][] = [];
+  for (const inst of INSTITUTIONS) {
+    for (const q of institutionQueries(inst)) {
+      const { numFound, results } = await expandedSearchAll(q);
+      console.log(`[${inst.key}] ${q} → num-found ${numFound}, fetched ${results.length}`);
+      batches.push(results);
+    }
+  }
+  // 1b. Cornell University records with the surname of a scholar who has no iD on
+  //     file: a WCM faculty member whose record names only Cornell University is
+  //     in no query above. Matched below against those scholars only.
+  const noId = scholars.filter((s) => !s.deletedAt && s.status === "active" && !s.orcid);
+  const cornellBatches: ExpandedResult[][] = [];
+  for (const q of cornellSurnameQueries(noId)) {
+    cornellBatches.push((await expandedSearchAll(q)).results);
+  }
+  const wcmIds = new Set(batches.flat().map((r) => r["orcid-id"]));
+  const cornellOnly = dedupeRecords(cornellBatches).filter((r) => !wcmIds.has(r["orcid-id"]));
+  console.log(
+    `[cornell] ${noId.length} scholars with no iD → ${cornellBatches.length} surname queries, ` +
+      `${cornellOnly.length} records not already swept`,
+  );
+  let records = dedupeRecords([...batches, cornellOnly]);
+  if (maxRecords > 0 && records.length > maxRecords) {
+    console.log(
+      `ORCID_REGISTRY_MAX_RECORDS=${maxRecords}: truncating ${records.length} records (dry run forced)`,
+    );
+    records = records.slice(0, maxRecords);
+  }
+  console.log(`Registry union: ${records.length} records`);
+  if (records.length === 0) {
+    throw new Error("0 records from the ORCID registry — an outage, not \"nobody\"; refusing to mirror");
+  }
+
   const byCwid = new Map(scholars.map((s) => [s.cwid, s]));
 
   // 2. Email match; iDs that resolve to exactly one scholar are settled and skip the
@@ -469,10 +489,12 @@ async function main(): Promise<number> {
   if (ambiguous) console.log(`${ambiguous} records list emails of more than one scholar → left to the name step`);
 
   // 3. Name match on the rest.
-  const nameMatched = matchNames(
-    records.filter((r) => !settled.has(r["orcid-id"])),
-    buildNameIndex(scholars),
-  );
+  const open = records.filter((r) => !settled.has(r["orcid-id"]));
+  const isCornellOnly = new Set(cornellOnly.map((r) => r["orcid-id"]));
+  const nameMatched = new Map([
+    ...matchNames(open.filter((r) => !isCornellOnly.has(r["orcid-id"])), buildNameIndex(scholars)),
+    ...matchNames(open.filter((r) => isCornellOnly.has(r["orcid-id"])), buildNameIndex(noId)),
+  ]);
   const unmatched = records.length - settled.size - nameMatched.size;
 
   // 4. Works confirmation, one /works call per name-matched iD.
@@ -590,7 +612,14 @@ async function main(): Promise<number> {
   //    nothing. Runs after the orcid_candidate mirror; on a dry run it only logs.
   const keepRegistry = async () => {
     const { runRegistryKeep } = await import("./alumni");
-    await runRegistryKeep({ records, emailRows, nameMatched, scholars, dryRun });
+    // The Cornell University records are a surname sample, not the WCM registry.
+    await runRegistryKeep({
+      records: records.filter((r) => !isCornellOnly.has(r["orcid-id"])),
+      emailRows,
+      nameMatched,
+      scholars,
+      dryRun,
+    });
   };
 
   if (dryRun) {
