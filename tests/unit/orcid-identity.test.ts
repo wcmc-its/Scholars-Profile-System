@@ -32,7 +32,7 @@ function client(opts: { hides?: string[]; suppressed?: string[] } = {}) {
           title: "Secondary",
           organization: "Surgery",
           startDate: d("2020-01-01"),
-          endDate: null,
+          endDate: d("2099-06-30"), // ends in the future: still active
           isPrimary: false,
           externalId: "a2",
         },
@@ -111,6 +111,7 @@ describe("loadIdentity", () => {
         },
       }),
     );
+    expect(id.appointments[1]).toMatchObject({ startYear: 2020, endYear: null });
     expect(id.appointments[2]).toMatchObject({ startYear: 2010, endYear: 2015 });
     expect(id.training).toEqual([
       {
