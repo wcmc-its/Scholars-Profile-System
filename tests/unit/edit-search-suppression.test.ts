@@ -85,12 +85,12 @@ vi.mock("@/lib/db", () => ({
 }));
 
 // #824 §4c — the reconciler loads the public method-family overlay gate
-// (`loadFamilyOverlayGate({ forceSensitive: true })`) before re-projecting an
+// (`loadPeopleIndexGate()`) before re-projecting an
 // affected people doc. Stub it to an empty gate so the takedown-reconciliation
 // assertions here stay focused on the bulk delete + co-author re-index; the
 // gating/rollup logic is covered by search-index-docs-method-family.test.ts.
 vi.mock("@/lib/api/methods-overlay", () => ({
-  loadFamilyOverlayGate: async () => ({
+  loadPeopleIndexGate: async () => ({
     suppressed: new Set<string>(),
     sensitive: new Set<string>(),
   }),

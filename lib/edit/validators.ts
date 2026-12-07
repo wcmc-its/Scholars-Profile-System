@@ -42,7 +42,8 @@ import { repairEncoding } from "@/lib/text/repair-encoding";
  * suppression.
  *
  * DISPLAY-ONLY: a hidden section stays fully searchable (no people-doc
- * reflection, unlike whole-profile suppression), and `hideMethods` hides only
+ * reflection, unlike whole-profile suppression), except that `hideMethods` drops
+ * the people doc's `methodTools` at the next index build. `hideMethods` hides only
  * the profile's Methods & Tools section — never the Overview generator's methods
  * facts (those stay driven by `family_suppression_overlay`). `hideTechnologies`
  * drops the CTL "Available technologies" section from the public profile; the
