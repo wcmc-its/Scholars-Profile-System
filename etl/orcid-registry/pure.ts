@@ -32,6 +32,58 @@ export const INSTITUTIONS: Institution[] = [
   },
 ];
 
+/** WCM under its former names. "Weill Cornell" does not match these phrases, so
+ *  the sweep asks for them too (as the WCM pool: every scholar, and ./alumni). Not
+ *  in INSTITUTIONS, which also drives the evidence's institution match. */
+export const WCM_FORMER_NAMES = [
+  "Weill Medical College",
+  "Cornell University Medical College",
+  "Cornell Medical",
+];
+
+/** Affiliations many WCM people put on their ORCID record instead of WCM: Cornell
+ *  University (Ithaca; 25.8k records, past the 10,000 an anonymous search can
+ *  page), the hospitals and the Tri-Institutional partners. Too large or too
+ *  mixed to sweep whole, so the sweep asks them only for the surnames of
+ *  scholars with no iD on file, and matches what comes back to those scholars
+ *  only. Not in INSTITUTIONS (the evidence's institution match is unchanged). */
+export const SURNAME_GATED_AFFILIATIONS = [
+  'affiliation-org-name:"Cornell University"',
+  'ror-org-id:"https://ror.org/05bnh6r87"',
+  'affiliation-org-name:"NewYork-Presbyterian"',
+  'affiliation-org-name:"New York-Presbyterian"',
+  'affiliation-org-name:"Hospital for Special Surgery"',
+  'affiliation-org-name:"Houston Methodist"',
+  'affiliation-org-name:"Rockefeller University"',
+  'affiliation-org-name:"Memorial Sloan Kettering"',
+];
+/** 50 of the commonest surnames across these find 5,114 records (2026-12-07);
+ *  25 keeps a query well under the 10,000 cap. */
+export const SURNAMES_PER_QUERY = 25;
+
+/** The surname-gated queries for these scholars: their surnames (last name token,
+ *  folded; ≥2 characters), `SURNAMES_PER_QUERY` to a query, sorted. Tokens are
+ *  [a-z0-9-] only (`nameTokens`), so they quote safely. Pure. */
+export function surnameGatedQueries(
+  scholars: Array<Pick<NamedScholar, "fullName" | "preferredName">>,
+): string[] {
+  const surnames = new Set<string>();
+  for (const s of scholars) {
+    for (const form of [s.fullName, s.preferredName]) {
+      const family = [...nameTokens(fold(form ?? ""))].pop();
+      if (family && family.replace(/-/g, "").length >= 2) surnames.add(family);
+    }
+  }
+  const sorted = [...surnames].sort();
+  const affiliation = `(${SURNAME_GATED_AFFILIATIONS.join(" OR ")})`;
+  const out: string[] = [];
+  for (let i = 0; i < sorted.length; i += SURNAMES_PER_QUERY) {
+    const names = sorted.slice(i, i + SURNAMES_PER_QUERY).map((n) => `"${n}"`);
+    out.push(`family-name:(${names.join(" OR ")}) AND ${affiliation}`);
+  }
+  return out;
+}
+
 /** Strips diacritics ("José Muñoz" → "Jose Munoz") so `nameTokens` (which maps every
  *  non-[a-z0-9] to a space) sees whole tokens. Applied to every name on both sides. */
 export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");

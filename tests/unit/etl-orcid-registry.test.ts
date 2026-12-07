@@ -394,3 +394,26 @@ describe("the registry mirror's delete pass", () => {
     expect([...ORCID_SOURCES].every((s) => s.startsWith("orcid_"))).toBe(true);
   });
 });
+
+describe("surnameGatedQueries", () => {
+  it("asks the gated affiliations for each folded surname once, batched", async () => {
+    const { surnameGatedQueries, SURNAME_GATED_AFFILIATIONS, SURNAMES_PER_QUERY } = await import(
+      "@/etl/orcid-registry/pure"
+    );
+    const qs = surnameGatedQueries([
+      { fullName: "Zev Rosenwaks", preferredName: "Zev Rosenwaks" },
+      { fullName: "José Muñoz", preferredName: "Jose Munoz" },
+      { fullName: "Ann Smith-Jones, MD", preferredName: "Ann B" },
+    ]);
+    expect(qs).toEqual([
+      // "Ann B": a one-letter surname is not searched.
+      `family-name:("munoz" OR "rosenwaks" OR "smith-jones") AND (${SURNAME_GATED_AFFILIATIONS.join(" OR ")})`,
+    ]);
+    const many = Array.from({ length: SURNAMES_PER_QUERY + 1 }, (_, i) => ({
+      fullName: `A Name${i}`,
+      preferredName: `A Name${i}`,
+    }));
+    expect(surnameGatedQueries(many)).toHaveLength(2);
+    expect(surnameGatedQueries([])).toEqual([]);
+  });
+});
