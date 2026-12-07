@@ -2550,8 +2550,8 @@ export class AppStack extends Stack {
         // (#3878/#3882): multi-word queries score methodTools as a match_phrase, so "two-photon"
         // no longer lifts "single-photon emission" (SPECT) users; one-word queries keep the
         // ladder field. 12-07 A/B: gold set PASS, single-cell RNA seq 5 -> 20 of 48 in the
-        // top 20. Prod off until a soak.
-        SEARCH_PEOPLE_METHOD_TOOLS: envConfig.envName === "staging" ? "phrase-20" : "off",
+        // top 20. Prod "phrase-20" since 2026-12-07 (after the prod people reindex).
+        SEARCH_PEOPLE_METHOD_TOOLS: "phrase-20",
         // #1333 clinical-reason precedence — the tagged-pub COUNT below which a
         // clinical:exact reason outranks a tagged-pub reason (a board cert beats more
         // pubs than a bare specialty: "5 pubs > 1 specialty"). Read whenever
