@@ -1135,6 +1135,12 @@ function reasonLines(
   onOpenInQueue: (cwid: string) => void,
   compare: boolean,
 ): React.ReactNode[] {
+  if (r.code === "flagged")
+    return [
+      r.note
+        ? `A unit administrator flagged it for a librarian: “${r.note}”`
+        : "A unit administrator asked a librarian to look at it.",
+    ];
   if (r.code === "name_only") return ["It was found by the ORCID name search and nothing else."];
   if (r.code === "no_candidate") return ["No source suggests this iD for this person any more."];
   if (r.code === "weak")

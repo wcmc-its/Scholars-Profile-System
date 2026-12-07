@@ -104,6 +104,8 @@ export type OrcidLookupId = {
   >;
   /** null = not offered to this viewer. */
   fitsNotInScholars: OrcidLookupPerson[] | null;
+  /** On file for someone outside a unit administrator's units, never named. */
+  onFileOutside?: true;
 };
 
 export type OrcidLookupResult = OrcidLookupPeople | OrcidLookupId;
@@ -179,6 +181,9 @@ export type OrcidSearchRow = {
   here: "on_file" | "candidate" | "ruled_out" | null;
   /** Stored for other scholars the viewer may see. */
   others: OrcidFirstLookOther[];
+  /** On file for someone outside a unit administrator's units, never named:
+   *  the card offers "Flag for the library" in place of Confirm. */
+  heldOutside?: true;
   /**
    * The first-look rating; null when not read, ruled out for this scholar, or
    * `nameDiffers`. `band` is the rating with no rival record; `contested` the
@@ -259,10 +264,10 @@ export function canQueue(r: Pick<OrcidSearchRow, "here" | "status" | "look">): b
  * again. Pure.
  */
 export function canConfirm(
-  r: Pick<OrcidSearchRow, "here" | "status" | "look" | "facts" | "others">,
+  r: Pick<OrcidSearchRow, "here" | "status" | "look" | "facts" | "others" | "heldOutside">,
   personOnFile: boolean,
 ): boolean {
-  if (personOnFile || r.status !== "read" || r.look === null) return false;
+  if (personOnFile || r.status !== "read" || r.look === null || r.heldOutside) return false;
   if (r.here !== null && r.here !== "candidate") return false;
   if (r.others.some((o) => o.how === "on_file")) return false;
   const n = r.facts?.names;

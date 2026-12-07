@@ -51,6 +51,7 @@ import {
   isOrcidCandidateSource,
   isReciterWorkStatus,
   ORCID_BULK_MIN_SHARED,
+  ORCID_FLAG_SOURCE,
   ORCID_LOOKUP_SOURCE,
   ORCID_QUEUE_BANDS,
   ORCID_UNDO_WINDOW_MS,
@@ -298,6 +299,8 @@ type QueueState = {
   sources: Map<string, OrcidCandidateSource[]>;
   /** `cwid|orcid` → an authorship_byline row's `source_detail`. */
   notes: Map<string, string>;
+  /** `cwid|orcid` → the note of a unit administrator's flag ("" = none). */
+  flags: Map<string, string>;
   people: Set<string> | null;
   filter: OrcidQueueFilter;
 };
@@ -414,9 +417,12 @@ export async function loadQueueState(
   const dismissed = new Set(dismissals.map((d) => pairKey(d.cwid, d.orcid)));
   const sources = new Map<string, OrcidCandidateSource[]>();
   const notes = new Map<string, string>();
+  const flags = new Map<string, string>();
   for (const c of candidates) {
     const k = pairKey(c.cwid, c.orcid);
     if (c.source === "authorship_byline" && c.sourceDetail) notes.set(k, c.sourceDetail);
+    if (c.source === ORCID_FLAG_SOURCE)
+      flags.set(k, c.sourceDetail?.slice(c.sourceDetail.indexOf("|") + 1) ?? "");
     if (isOrcidCandidateSource(c.source) && !(sources.get(k) ?? []).includes(c.source))
       sources.set(k, [...(sources.get(k) ?? []), c.source]);
   }
@@ -442,7 +448,7 @@ export async function loadQueueState(
       onFile: state === "conflict" ? onFile : null,
     });
   }
-  return { open, sources, notes, people, filter };
+  return { open, sources, notes, flags, people, filter };
 }
 
 /** The pair passes the filter: its scholar the person facets, and (when
@@ -1141,6 +1147,50 @@ export async function queueFromLookup(
 }
 
 /**
+ * "Flag for the library": a unit administrator asks the librarians to look at
+ * an iD tied to someone outside their units. One `orcid_candidate` row for the
+ * in-unit person (source `unit_admin_flag`, `source_detail` `<actor>|<note>`,
+ * `synced_at` when) and one audit row; nothing is written for anyone else.
+ * The librarians see it on the To review card's sources (a pair the weekly run
+ * has not scored yet joins To review with its next run) and, for the iD on
+ * file, as the On file reason `flagged`. Refused: the iD was ruled out for the
+ * person (`dismissed`). A repeat by the same person updates the note and time.
+ */
+export async function flagForLibrary(
+  tx: Tx,
+  pair: { cwid: string; orcid: string; note: string | null },
+  meta: WriteMeta,
+): Promise<void> {
+  const { held, dismissed } = await readOnFile(tx, pair.cwid);
+  if (dismissed.has(pair.orcid)) throw new OrcidQueueRefused(409, "dismissed");
+  const key = { cwid: pair.cwid, orcid: pair.orcid, source: ORCID_FLAG_SOURCE };
+  // ponytail: one row per pair; a second administrator's flag replaces the first's.
+  const sourceDetail = `${meta.actor}|${pair.note ?? ""}`;
+  await tx.orcidCandidate.upsert({
+    where: { cwid_orcid_source: key },
+    create: { ...key, sourceDetail, syncedAt: meta.ts },
+    update: { sourceDetail, syncedAt: meta.ts },
+  });
+  await appendAuditRow(tx, {
+    actorCwid: meta.actor,
+    impersonatedCwid: meta.impersonatedCwid,
+    targetEntityType: "scholar",
+    targetEntityId: pair.cwid,
+    action: "orcid_unit_admin_flag",
+    fieldsChanged: null,
+    beforeValues: { orcid: held.orcid, method: held.orcidConfirmMethod },
+    afterValues: {
+      orcid: held.orcid,
+      flagged: pair.orcid,
+      note: pair.note,
+      ...viaAudit(meta),
+    },
+    ts: meta.ts,
+    requestId: meta.requestId,
+  });
+}
+
+/**
  * "Confirm" on the look-up's person card: `queueFromLookup` when the pair is
  * not yet an open candidate, then `confirmPair`, in the caller's ONE
  * transaction. Nothing of either is repeated here, so every refusal of the two
@@ -1189,6 +1239,8 @@ export async function undoLibrarianDecision(
     confirmed: string | null;
     dismissed: readonly string[];
     queued?: readonly string[];
+    /** iDs the actor flagged for the library (`flagForLibrary`): the flag row goes. */
+    flagged?: readonly string[];
   },
   meta: WriteMeta,
 ): Promise<void> {
@@ -1267,6 +1319,19 @@ export async function undoLibrarianDecision(
       await tx.orcidPairSeen.deleteMany({ where: { ...at, firstQueuedAt: c.syncedAt } });
     }
   }
+  const flagged = [...new Set(pair.flagged ?? [])];
+  if (flagged.length > 0) {
+    const mine = {
+      cwid: pair.cwid,
+      orcid: { in: flagged },
+      source: ORCID_FLAG_SOURCE,
+      sourceDetail: { startsWith: `${meta.actor}|` },
+    };
+    const rows = await tx.orcidCandidate.findMany({ where: mine, select: { syncedAt: true } });
+    if (rows.length !== flagged.length) throw new OrcidQueueRefused(409, "state_changed");
+    if (rows.some((c) => c.syncedAt < since)) throw new OrcidQueueRefused(409, "undo_expired");
+    await tx.orcidCandidate.deleteMany({ where: mine });
+  }
   await appendAuditRow(tx, {
     actorCwid: meta.actor,
     impersonatedCwid: meta.impersonatedCwid,
@@ -1280,6 +1345,7 @@ export async function undoLibrarianDecision(
       ...(pair.confirmed ? { unconfirmed: pair.confirmed } : {}),
       ...(ids.length > 0 ? { undismissed: ids } : {}),
       ...(added.length > 0 ? { unqueued: added } : {}),
+      ...(flagged.length > 0 ? { unflagged: flagged } : {}),
       ...(meta.movedFrom ? { undid: "move", movedFrom: meta.movedFrom } : {}),
       ...viaAudit(meta),
     },
@@ -1831,6 +1897,8 @@ export function evidenceQueueRow(a: {
   reach: ReadonlySet<string> | null;
   sources: OrcidCandidateSource[];
   sourceNote: string | null;
+  /** A unit administrator's flag on the pair: its note ("" = none). */
+  flagNote?: string;
 }): OrcidQueueRow {
   const d = a.evidence;
   const detail = withinReach(asDetail(d?.evidenceDetail), a.reach);
@@ -1871,6 +1939,7 @@ export function evidenceQueueRow(a: {
     newWorksSample: asWorks(d?.newWorksSample),
     sources: a.sources,
     sourceNote: a.sourceNote,
+    ...(a.flagNote !== undefined ? { flagged: { note: a.flagNote || null } } : {}),
     detail,
     onFileOrcid: a.state === "queue" ? null : a.onFile,
     autoConfirmed: a.state === "auto_confirmed",
@@ -2235,6 +2304,7 @@ export async function loadOrcidQueueCard(
       reach,
       sources: st.sources.get(pairKey(cwid, p.orcid)) ?? [],
       sourceNote: st.notes.get(pairKey(cwid, p.orcid)) ?? null,
+      flagNote: st.flags.get(pairKey(cwid, p.orcid)),
     }),
   );
 
@@ -2261,6 +2331,7 @@ export async function loadOrcidQueueCard(
                   isOrcidCandidateSource,
                 ),
           sourceNote: st.notes.get(onFileKey) ?? null,
+          flagNote: st.flags.get(onFileKey),
         })
       : undefined;
 

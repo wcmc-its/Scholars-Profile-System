@@ -42,6 +42,12 @@ export function isOrcidCompareViewEnabled(): boolean {
   return process.env.ORCID_COMPARE_VIEW === "on";
 }
 
+/** `ORCID_UNIT_ADMIN_FLAG`: exactly "on" gives a unit administrator "Flag for
+ *  the library" where an iD is tied to someone outside their units. */
+export function isOrcidUnitAdminFlagEnabled(): boolean {
+  return process.env.ORCID_UNIT_ADMIN_FLAG === "on";
+}
+
 /** `ORCID_IDENTITY_DRAWER`: exactly "on" adds the identity drawer to a To
  *  review card the compare view takes (needs `ORCID_COMPARE_VIEW` too). */
 export function isOrcidIdentityDrawerEnabled(): boolean {
@@ -248,11 +254,26 @@ export const ORCID_CANDIDATE_SOURCES = [
   "web_page_seed",
   "authorship_byline",
   "librarian_lookup",
+  "unit_admin_flag",
 ] as const;
 /** The source a librarian's "Send to the queue" writes from the look-up's person
  *  card. No weekly mirror owns it, so none prunes it. Its row's `source_detail`
  *  is the CWID of who added it and `synced_at` when: what its Undo checks. */
 export const ORCID_LOOKUP_SOURCE = "librarian_lookup";
+/** "Flag for the library": a unit administrator asks the librarians to look at
+ *  an iD tied to someone outside their units. No mirror owns it, so none
+ *  prunes it. `source_detail` is `<actor cwid>|<note>` (its Undo checks the
+ *  actor; the note is what the librarians read). A lead, never a witness: it
+ *  is no suggestion on the person's own page and no evidence for a verdict. */
+export const ORCID_FLAG_SOURCE = "unit_admin_flag";
+/** The flag's optional note: what fits `source_detail` (100) after the cwid. */
+export const ORCID_FLAG_NOTE_MAX = 60;
+/** The sources that are evidence: all but a flag, which only asks for a look
+ *  and so never makes a pair look stronger (two sources, not name-only). Pure. */
+export function evidenceSources<T extends string>(sources: readonly T[]): T[] {
+  return sources.filter((s) => s !== ORCID_FLAG_SOURCE);
+}
+
 /** On a queue card whose evidence is the look-up's first look (`firstLook`). */
 export const ORCID_FIRST_LOOK_QUEUE_NOTE =
   "First look from look-up. The weekly run will rate it.";
@@ -273,6 +294,7 @@ export const ORCID_SOURCE_LABEL: Record<OrcidCandidateSource, string> = {
   web_page_seed: "Faculty web page publications",
   authorship_byline: "Publications waiting for review",
   librarian_lookup: "Added by a librarian from look-up",
+  unit_admin_flag: "Flagged by a unit administrator",
 };
 
 /** `scholar.campus`: WCM, or Cornell Ithaca (Ithaca ORCID plan). */
@@ -432,7 +454,8 @@ export type OrcidTitleDetail = {
 
 /** The pair was found by the ORCID name search and nothing else. Pure. */
 export function isNameOnly(sources: readonly string[]): boolean {
-  return sources.length > 0 && sources.every((s) => s === "orcid_name");
+  const own = evidenceSources(sources);
+  return own.length > 0 && own.every((s) => s === "orcid_name");
 }
 
 export type OrcidWorkStatusDetail = {
@@ -630,6 +653,9 @@ export type OrcidQueueRow = {
   /** authorship_byline only: where the iD was seen, as words that finish "The iD is
    *  printed …" (`orcid_candidate.source_detail`). Absent for every other pair. */
   sourceNote?: string | null;
+  /** A unit administrator flagged the pair for the library (`unit_admin_flag`),
+   *  with their note when they left one. Absent = not flagged. */
+  flagged?: { note: string | null };
   /** The ETL's facts behind the evidence; null on a row a v1 run wrote. */
   detail: OrcidEvidenceDetail | null;
   /** Conflicts / email verified: the iD on file. */
@@ -1079,7 +1105,8 @@ export function isIthacaBulkSource(source: string): boolean {
  *  bulk-confirmed and never auto-confirmed, whatever the ORCID record shows. Shared
  *  by the browser rule, the server floor and etl/orcid-evidence. */
 export function isAuthorshipBylineOnly(sources: readonly string[]): boolean {
-  return sources.length > 0 && sources.every((s) => s === "authorship_byline");
+  const own = evidenceSources(sources);
+  return own.length > 0 && own.every((s) => s === "authorship_byline");
 }
 
 /** Why a scholar can't be bulk-confirmed. The browser rule (`bulkBlocker`) gives

@@ -523,7 +523,19 @@ describe("look-up by iD", () => {
     });
   });
 
-  it("a unit administrator sees an iD of someone outside their units as an unknown one", async () => {
+  it("a unit administrator is told an iD is on file for someone outside their units, never who", async () => {
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue(ONE_DEPT);
+    const r = await byId(ID_ONFILE);
+    expect(r.onFileOutside).toBe(true);
+    expect(r.onFileFor).toEqual([]);
+    expect(JSON.stringify(r)).not.toContain("cho2077");
+    // A superuser sees the holder by name, and no "outside" line.
+    h.session.mockResolvedValue(SUPER);
+    expect((await byId(ID_ONFILE)).onFileOutside).toBeUndefined();
+  });
+
+  it("a unit administrator sees an iD known only outside their units, and not on file there, as an unknown one", async () => {
     h.session.mockResolvedValue(UNIT_ADMIN);
     h.units.mockResolvedValue(ONE_DEPT);
     const empty = (orcid: string) => ({
@@ -535,8 +547,7 @@ describe("look-up by iD", () => {
       ruledOutFor: [],
       fitsNotInScholars: null,
     });
-    // On file for, ruled out for, and fitting only people outside their units.
-    expect(await byId(ID_ONFILE)).toEqual(empty(ID_ONFILE));
+    // Ruled out for, and fitting only people outside their units.
     expect(await byId(ID_OUT)).toEqual(empty(ID_OUT));
     expect(await byId(ID_NIS)).toEqual(empty(ID_NIS));
     expect(await byId(ID_UNKNOWN)).toEqual(empty(ID_UNKNOWN));

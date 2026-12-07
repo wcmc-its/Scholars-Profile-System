@@ -90,8 +90,9 @@ function matches(row: Row, where: Row | undefined): boolean {
     if (k === "OR") return (cond as Row[]).some((w) => matches(row, w));
     const v = row[k] ?? null;
     if (cond === null || typeof cond !== "object" || cond instanceof Date) return same(v, cond);
-    const c = cond as { in?: unknown[]; not?: unknown };
+    const c = cond as { in?: unknown[]; not?: unknown; startsWith?: string };
     if (c.in) return c.in.some((x) => same(v, x));
+    if (c.startsWith !== undefined) return typeof v === "string" && v.startsWith(c.startsWith);
     if ("not" in c) return !same(v, c.not);
     throw new Error(`fake database: unsupported condition on ${k}`);
   });
@@ -1285,5 +1286,91 @@ describe("the audit snapshot says when the evidence was a first look", () => {
       expect(a.afterValues.evidence).toBeTruthy();
       expect(a.afterValues.evidence).not.toHaveProperty("firstLook");
     }
+  });
+});
+
+/* ── Flag for the library (ORCID_UNIT_ADMIN_FLAG) ── */
+
+describe("Flag for the library", () => {
+  const flag = (extra: Row = {}, session = UNIT_ADMIN) =>
+    decide(req({ cwid: "ano4012", orcid: ID, decision: "flag", ...extra }, session));
+  const unflag = (session = UNIT_ADMIN) =>
+    undo(req({ items: [{ cwid: "ano4012", flagged: [ID] }] }, session));
+  const flags = () => store().orcidCandidate.rows.filter((r) => r.source === "unit_admin_flag");
+  beforeEach(() => vi.stubEnv("ORCID_UNIT_ADMIN_FLAG", "on"));
+
+  it("404 with the flag off, and nothing written", async () => {
+    vi.stubEnv("ORCID_UNIT_ADMIN_FLAG", "off");
+    const before = snapshot();
+    expect((await flag()).status).toBe(404);
+    expect(snapshot()).toBe(before);
+  });
+
+  it("403 for a unit administrator whose units do not cover the in-unit person", async () => {
+    h.reachOne.mockResolvedValue(null);
+    const res = await flag();
+    expect(res.status).toBe(403);
+    expect(flags()).toEqual([]);
+  });
+
+  it("400 for another decision's option or a note longer than the limit", async () => {
+    for (const extra of [{ replace: true }, { alongside: [] }, { note: "x".repeat(61) }, { note: 3 }])
+      expect((await flag(extra)).status).toBe(400);
+    expect(flags()).toEqual([]);
+  });
+
+  it("one candidate row for the in-unit person, with who and the note, and one audit row; nothing else", async () => {
+    const before = store().scholar.rows.map((r) => ({ ...r }));
+    const res = await flag({ note: "  Looks like  someone else  " });
+    expect(res.status).toBe(200);
+    expect(flags()).toEqual([
+      {
+        cwid: "ano4012",
+        orcid: ID,
+        source: "unit_admin_flag",
+        sourceDetail: "ua00001|Looks like someone else",
+        syncedAt: NOW,
+      },
+    ]);
+    expect(store().orcidCandidateEvidence.rows).toEqual([]);
+    expect(store().orcidDismissal.rows).toEqual([]);
+    expect(store().scholar.rows).toEqual(before);
+    expect(asked).toEqual([]);
+    const [a] = audits();
+    expect(audits()).toHaveLength(1);
+    expect(a!.action).toBe("orcid_unit_admin_flag");
+    expect(a!.actorCwid).toBe("ua00001");
+    expect(a!.afterValues).toMatchObject({ flagged: ID, note: "Looks like someone else" });
+  });
+
+  it("409 dismissed when the iD was ruled out for the person", async () => {
+    store().orcidDismissal.rows.push({ cwid: "ano4012", orcid: ID, dismissedBy: "lha0001" });
+    const res = await flag();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("dismissed");
+    expect(flags()).toEqual([]);
+  });
+
+  it("Undo removes the actor's own flag inside the window, and only theirs", async () => {
+    await flag();
+    // Someone else's Undo finds nothing of theirs.
+    const other = await (await unflag(LIBRARIAN)).json();
+    expect(other.results[0]).toMatchObject({ ok: false, code: "state_changed" });
+    expect(flags()).toHaveLength(1);
+    const mine = await (await unflag()).json();
+    expect(mine.results[0]).toMatchObject({ ok: true });
+    expect(flags()).toEqual([]);
+    expect(audits().at(-1)).toMatchObject({
+      action: "orcid_librarian_undo",
+      afterValues: expect.objectContaining({ unflagged: [ID] }),
+    });
+  });
+
+  it("Undo after the window is refused", async () => {
+    await flag();
+    vi.setSystemTime(new Date(NOW.getTime() + ORCID_UNDO_WINDOW_MS + 1000));
+    const res = await (await unflag()).json();
+    expect(res.results[0]).toMatchObject({ ok: false, code: "undo_expired" });
+    expect(flags()).toHaveLength(1);
   });
 });

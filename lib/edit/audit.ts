@@ -367,6 +367,14 @@ export type AuditAction =
    *  first_look, evidence }`. Its Undo is an `orcid_librarian_undo` row with
    *  `unqueued`. ENUM extended in scripts/sql/audit-log.sql. */
   | "orcid_librarian_queue_add"
+  /** ORCID iDs page, Flag for the library (`POST /api/edit/orcid-queue/decide`,
+   *  decision `flag`): a unit administrator asked the librarians to look at an
+   *  iD tied to someone outside their units. Writes an `orcid_candidate` row
+   *  (source `unit_admin_flag`) for the in-unit person only.
+   *  `targetEntityType='scholar'`, `targetEntityId` the in-unit cwid; after
+   *  carries `{ orcid, flagged, note }`. Its Undo is an `orcid_librarian_undo`
+   *  row with `unflagged`. ENUM extended in scripts/sql/audit-log.sql. */
+  | "orcid_unit_admin_flag"
   /** A scholar / curator added or removed a scholar-entered postgraduate
    *  training row on /edit (`/api/edit/training`). `targetEntityType='training'`,
    *  `targetEntityId` the row `externalId`. ENUM extended in

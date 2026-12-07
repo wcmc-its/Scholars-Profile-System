@@ -312,14 +312,17 @@ async function lookupId(
     : null;
 
   const record = records[0];
+  // Said, never who: the holder is outside a unit administrator's units.
+  const outside = holders.some((h) => !inScope(h.cwid));
   const any =
+    outside ||
     onFileFor.length + candidateFor.length + ruledOutFor.length + (fitsNotInScholars?.length ?? 0) >
-    0;
+      0;
   return {
     kind: "orcid",
     orcid,
-    // Kept back from a unit administrator with no line to show, so an iD that
-    // belongs to someone outside their units reads exactly like an unknown one.
+    // Kept back from a unit administrator with no line to show, so an iD known
+    // only as someone else's candidate outside their units reads as unknown.
     recordName:
       record && (scope.all || any)
         ? record.creditName?.trim() ||
@@ -330,6 +333,7 @@ async function lookupId(
     candidateFor,
     ruledOutFor,
     fitsNotInScholars,
+    ...(outside ? { onFileOutside: true as const } : {}),
   };
 }
 

@@ -788,7 +788,7 @@ Step 3, first part: find one person, or one ORCID iD, across the page's three ta
 - `GET /api/edit/orcid-queue/lookup?q=`. Gates in order: `ORCID_LIBRARIAN_QUEUE`, `ORCID_IDS_TABS` and `ORCID_LOOKUP` (404), a session (401), `isOrcidQueueTabVisible` with the viewer's unit grants (403, logged as `not_in_scope_get`), then `q` (400 when over 100 characters, or not an iD and under 2 characters once the wildcards are dropped: `isLookupQuery`). Reads `db.read`. `cache-control: private, no-store`. A View-as session may read, as on the other GETs.
 - **Scope** is `orcidQueueScope` + `scopedCwids`, the queue's own rule, applied in the loader before anything is counted or capped. A unit administrator gets only the people in their units, and the totals are theirs. People outside are left out of the response, not greyed.
 - **Not in Scholars** is read only for an unscoped viewer with `ORCID_NOT_IN_SCHOLARS_VIEW` on. Otherwise the response's `notInScholars` / `fitsNotInScholars` is null and the alumni tables are not read.
-- **An iD and a unit administrator**: an iD on file for, open for or ruled out for someone outside their units produces no line, and the record's name is withheld when no line is shown, so the answer is the same as for an iD nothing is stored about ("Nothing is stored about this iD for the people in your units.").
+- **An iD and a unit administrator**: an iD on file for someone outside their units says so without naming them, "On file for someone outside your units.", with the record's name (`onFileOutside`; step 6, 2026-12-07). An iD only open for or ruled out for someone outside their units produces no line, and the record's name is withheld when no line is shown, so the answer is the same as for an iD nothing is stored about ("Nothing is stored about this iD for the people in your units.").
 - **Open candidates** come from `loadQueueState` (now exported, and accepting a list of CWIDs), so "open" means what the card means: an evidence row that is not `on_file`, in a queue band, not dismissed, of a scholar in the queue's population and in scope.
 - **People in Scholars** are searched in the population the To review and On file tabs list (`QUEUE_SCHOLAR_WHERE`) with `buildScholarNameClauses` (every word must match the name or the CWID). People not in Scholars are the Not in Scholars list (`loadOrcidNotInScholars`, now with `orcid` and `light` options), filtered in memory by the same rule.
 - **An iD held by a scholar in no tab** (for example a suppressed profile) is shown to an unscoped viewer under On file for, with no action: a confirm of that iD for someone else would be refused as held by another. A unit administrator gets no line for such a scholar, on file or ruled out, even one whose department is in their units: the other queue routes show them only the queue's population (`inQueuePopulation`).
@@ -964,3 +964,31 @@ Step 4 of the plan's order of work. It rides on `ORCID_LOOKUP_SEARCH`: no new fl
 - **An iD the person vouched for** (`self`, `proxy`, `authenticated`): nobody replaces it here, librarians included. `confirmPair` with `replace` refuses it with 409 `confirmed_by_person`, as Remove already did. The card's `onFile.lockedTo` is `person`, and To review shows the reason in place of "Replace with this iD".
 - **An email auto-confirm** (`email_verified`): a librarian's to undo, replace or remove. For a unit administrator the server refuses To review's Undo (`dismissPair`), Replace (`confirmPair`) and On file's Remove and Move (`removeOnFile`) with 409 `librarian_only`. Still correct is still theirs. `onFile.lockedTo` is `librarian` for a scoped viewer only, and the UI says "Only a librarian can …" in place of the buttons.
 - A unit administrator may Replace any other iD on file for a person in their units.
+
+## Flag for the library (step 6, 2026-12-07)
+
+`ORCID_UNIT_ADMIN_FLAG` (staging on, prod off). A unit administrator asks the librarians to look at an iD tied to someone outside their units, without learning who that is.
+
+### Where the button is
+
+- To review: the first "Someone outside your units" competitor row of the card.
+- On file: the first "Someone outside your units is a strong match" line.
+- The look-up's person card: a record on file for someone outside their units says "On file for someone outside your units", offers no Confirm (it would be refused as held by another, `heldOutside`), and offers the flag.
+- Not on the iD look-up: it has no in-unit person to tie the flag to. It shows the line only.
+- Shown only to a unit administrator (`FlagView`: the flag on, `data.scoped`, not View as).
+
+### The write
+
+- `POST …/decide { cwid, orcid, decision: "flag", note? }`; `note` at most 60 characters, whitespace folded. Scope is checked on `cwid`, the in-unit person. `flagForLibrary` writes one `orcid_candidate` row for that person (source `unit_admin_flag`, `source_detail` `<actor>|<note>`, `synced_at` now) and an `orcid_unit_admin_flag` audit row. Nothing is written for the person outside. Refused: 409 `dismissed`. A repeat updates the note and time; a second administrator's flag replaces the first's.
+- Undo: `POST …/undo { items: [{ cwid, flagged: [orcid] }] }`, the actor's own row inside the undo window, audited as `orcid_librarian_undo` with `unflagged`.
+- No mirror owns the source, so the ETL prune (`RPM_SOURCES` only) never removes it.
+
+### What the librarians see
+
+- To review: "Flagged for the library by a unit administrator: “note”" on the card (`row.flagged`). A pair not yet scored joins To review with the next weekly evidence run, which reads every candidate row.
+- On file: the reason `flagged`, first in order, with its own Why chip (shown only while a row has it). It counts only a flag newer than the confirm, and a flag newer than Still correct opens the row again.
+
+### A flag is never evidence
+
+- `orcidVerdict` drops it, so it is no suggestion on the person's own page, in the email campaign or in coverage, and `lib/api/edit-context.ts` does not list it.
+- `isNameOnly`, `isAuthorshipBylineOnly` and the card's "N sources agree" ignore it (`evidenceSources`), so a name-only pair stays out of bulk confirm. The On file reasons ignore it for "no source left".

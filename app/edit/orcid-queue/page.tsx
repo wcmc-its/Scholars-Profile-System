@@ -73,6 +73,7 @@ import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
   adminsPeopleUnit,
   isOrcidCompareViewEnabled,
+  isOrcidUnitAdminFlagEnabled,
   isOrcidIdsTabsEnabled,
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
@@ -247,6 +248,7 @@ export default async function OrcidQueuePage({
         confirmedView={isOrcidConfirmedViewEnabled()}
         tabs={isOrcidIdsTabsEnabled()}
         compare={isOrcidCompareViewEnabled()}
+        flag={isOrcidUnitAdminFlagEnabled()}
         lookup={isOrcidIdsTabsEnabled() && isOrcidLookupEnabled()}
         lookupSearch={
           isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled()

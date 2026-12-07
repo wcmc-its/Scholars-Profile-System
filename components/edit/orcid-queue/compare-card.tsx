@@ -71,6 +71,7 @@ import {
   isOrcidCandidateSource,
   ORCID_DISMISS_OTHERS_MAX,
   ORCID_SOURCE_LABEL,
+  evidenceSources,
   pmCurateHref,
   tierLabel,
   workHref,
@@ -1575,11 +1576,17 @@ export function CompareCard({
                 </>
               )}
               <span className="text-muted-foreground">Found by </span>
-              {sources.length > 0
-                ? sources.map((s) => ORCID_SOURCE_LABEL[s]).join(", ")
+              {evidenceSources(sources).length > 0
+                ? evidenceSources(sources).map((s) => ORCID_SOURCE_LABEL[s]).join(", ")
                 : foundBy(r)}
               {r.sourceNote ? `. The iD is printed ${r.sourceNote}` : ""}
             </span>
+            {r.flagged ? (
+              <span className="text-apollo-amber" data-testid="orcid-queue-flagged">
+                Flagged for the library by a unit administrator
+                {r.flagged.note ? `: “${r.flagged.note}”` : ""}
+              </span>
+            ) : null}
             {d?.nameOnly ? (
               <span className="text-apollo-amber" data-testid="orcid-queue-name-only">
                 Found by name search only

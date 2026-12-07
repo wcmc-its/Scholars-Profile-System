@@ -947,6 +947,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "ORCID_UNIT_ADMIN_FLAG",
+                "Value": "off",
+              },
+              {
                 "Name": "PUBLICATION_MANAGER_URL",
                 "Value": "https://reciter.weill.cornell.edu",
               },
@@ -6328,6 +6332,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NOT_IN_SCHOLARS_VIEW",
+                "Value": "on",
+              },
+              {
+                "Name": "ORCID_UNIT_ADMIN_FLAG",
                 "Value": "on",
               },
               {

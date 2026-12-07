@@ -77,6 +77,7 @@ import {
   type UndoItem,
 } from "@/components/edit/orcid-queue/shared";
 import { CompareCard } from "@/components/edit/orcid-queue/compare-card";
+import { FlagView } from "@/components/edit/orcid-queue/flag-for-library";
 import { IdentityDrawer } from "@/components/edit/orcid-queue/identity-drawer";
 import { OrcidConfirmedView } from "@/components/edit/orcid-queue/confirmed";
 import { OrcidLookupPanel } from "@/components/edit/orcid-queue/lookup";
@@ -137,6 +138,7 @@ export function OrcidQueue({
   notInScholars = null,
   tabs = false,
   compare = false,
+  flag = false,
   lookup: lookupOn = false,
   lookupSearch = false,
   initialLookup = null,
@@ -147,6 +149,9 @@ export function OrcidQueue({
   initialLookup?: string | null;
   /** `ORCID_LOOKUP_SEARCH` is on (with `lookup`): the look-up's person card. */
   lookupSearch?: boolean;
+  /** `ORCID_UNIT_ADMIN_FLAG` is on: a unit administrator gets "Flag for the
+   *  library" where an iD is tied to someone outside their units. */
+  flag?: boolean;
   /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
    *  card for a scholar with an iD to decide. */
   compare?: boolean;
@@ -638,6 +643,7 @@ export function OrcidQueue({
 
   return (
     <CompareView.Provider value={compare}>
+    <FlagView.Provider value={flag && scoped && !readOnly}>
     <div className="flex flex-col gap-4" data-slot="orcid-queue">
       {tabs ? (
         <>
@@ -1092,6 +1098,7 @@ export function OrcidQueue({
         />
       ) : null}
     </div>
+    </FlagView.Provider>
     </CompareView.Provider>
   );
 }

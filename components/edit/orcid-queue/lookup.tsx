@@ -167,9 +167,10 @@ function IdSection({
 
 function IdResult({ r, scoped, onOpen }: { r: OrcidLookupId; scoped: boolean; onOpen: Open }) {
   const nothing =
+    !r.onFileOutside &&
     r.onFileFor.length + r.candidateFor.length + r.ruledOutFor.length +
       (r.fitsNotInScholars?.length ?? 0) ===
-    0;
+      0;
   return (
     <>
       <p className="m-0 px-4 py-3 text-[14px]">
@@ -189,6 +190,11 @@ function IdResult({ r, scoped, onOpen }: { r: OrcidLookupId; scoped: boolean; on
         </p>
       ) : (
         <>
+          {r.onFileOutside ? (
+            <p className="m-0 px-4 pb-3 text-[14px]" data-testid="orcid-lookup-id-outside">
+              On file for someone outside your units.
+            </p>
+          ) : null}
           <IdSection label="On file for" testId="orcid-lookup-id-onfile" n={r.onFileFor.length}>
             {r.onFileFor.map((p) => (
               <PersonLine key={p.cwid} p={p} onOpen={onOpen} />
