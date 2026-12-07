@@ -88,6 +88,8 @@ export function RuledOut({ card, className }: { card: OrcidQueueCard; className?
               {" "}
               ({d.otherName} <span className={MONO}>{d.otherCwid}</span>)
             </>
+          ) : d.otherOutOfScope ? (
+            " (someone outside your units)"
           ) : null}
           {d.by ? (
             <>

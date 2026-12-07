@@ -89,6 +89,8 @@ import {
   QUEUE_SCHOLAR_WHERE,
   SCHOLAR_SELECT,
   scopedCwids,
+  namedByEvidence,
+  ruledOutOther,
   viaAudit,
   undoLibrarianDecision,
   type OrcidQueueScope,
@@ -677,19 +679,16 @@ export async function loadOrcidConfirmedCard(
 
   // Everyone the card names: competitors, other claimants (and theirs), who
   // confirmed, who rechecked, who ruled an iD out.
-  const competitors = asStrings(evidence?.competitorCwids);
   const people = new Set<string>([
-    ...competitors,
+    ...(evidence ? namedByEvidence(evidence) : []),
     ...others.map((o) => o.cwid),
-    ...otherRows.flatMap((r) => asStrings(r.competitorCwids)),
+    ...otherRows.flatMap(namedByEvidence),
+    ...dismissals.flatMap((d) => (d.otherCwid ? [d.otherCwid] : [])),
   ]);
   const reach = await scopedCwids(client, scope, [...people]);
   for (const by of [me.orcidConfirmedBy, me.orcidRecheckedBy])
     if (by && by !== "ETL") people.add(by);
-  for (const d of dismissals) {
-    if (d.dismissedBy) people.add(d.dismissedBy);
-    if (d.otherCwid) people.add(d.otherCwid);
-  }
+  for (const d of dismissals) if (d.dismissedBy) people.add(d.dismissedBy);
   const named = new Map(
     people.size === 0
       ? []
@@ -710,7 +709,8 @@ export async function loadOrcidConfirmedCard(
   const staffName = (c: string) => ed?.get(c.toLowerCase())?.name ?? publishedName(named.get(c), c);
 
   // `ORCID_COMPARE_VIEW`: the claimants the viewer may see, as the card's
-  // second column. One outside a unit administrator's units stays a name.
+  // second column. One outside a unit administrator's units is left out; the
+  // `other_strong` reason still counts them, unnamed.
   const fits = otherRows.filter((r) => !reach || reach.has(r.cwid));
   const [fitSources, fitTotals] = await Promise.all([
     fits.length === 0
@@ -760,12 +760,15 @@ export async function loadOrcidConfirmedCard(
     code === "other_strong"
       ? {
           code,
-          others: others.map((o) => ({
-            cwid: o.cwid,
-            name: publishedName(named.get(o.cwid), o.cwid),
-            department: named.get(o.cwid)?.primaryDepartment ?? null,
-            ...(reach && !reach.has(o.cwid) ? { outOfScope: true as const } : {}),
-          })),
+          others: others.map((o) =>
+            reach && !reach.has(o.cwid)
+              ? { cwid: null, name: null, department: null, outOfScope: true as const }
+              : {
+                  cwid: o.cwid,
+                  name: publishedName(named.get(o.cwid), o.cwid),
+                  department: named.get(o.cwid)?.primaryDepartment ?? null,
+                },
+          ),
         }
       : { code },
   );
@@ -822,8 +825,7 @@ export async function loadOrcidConfirmedCard(
           ? (d.reason as OrcidDismissReason)
           : null,
         keptOrcid: d.keptOrcid,
-        otherCwid: d.otherCwid,
-        otherName: d.otherCwid ? publishedName(named.get(d.otherCwid), d.otherCwid) : null,
+        ...ruledOutOther(d.otherCwid, named, reach),
         by: d.dismissedBy,
         byName: d.dismissedBy ? staffName(d.dismissedBy) : null,
         at: d.dismissedAt.toISOString(),
