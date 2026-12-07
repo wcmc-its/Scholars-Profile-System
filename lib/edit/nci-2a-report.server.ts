@@ -24,6 +24,7 @@
  */
 import { normalizeAwardNumber } from "@/lib/award-number";
 import { db } from "@/lib/db";
+import { buildPublishedDiseasesByCwid } from "@/lib/center-member-diseases";
 import { latestCycleOf, type Nci2aAllocation, type Nci2aAward, type Nci2aData } from "@/lib/edit/nci-2a-report";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -79,6 +80,24 @@ export async function loadNci2aReport(
         select: { cwid: true, programCode: true },
       })
     : [];
+  const [center, diseaseAssignments, diseaseDecisions] = cwids.length
+    ? await Promise.all([
+        db.read.center.findUnique({ where: { code: centerCode }, select: { diseaseAutoPublish: true } }),
+        db.read.cancerCenterDiseaseAssignment.findMany({
+          where: { cwid: { in: cwids } },
+          select: { cwid: true, diseaseCode: true, rank: true, focus: true, confidence: true },
+        }),
+        db.read.cancerCenterDiseaseDecision.findMany({
+          where: { cwid: { in: cwids } },
+          select: { cwid: true, diseaseCode: true, decision: true },
+        }),
+      ])
+    : [null, [], []];
+  const diseasesByCwid = buildPublishedDiseasesByCwid(
+    diseaseAssignments,
+    diseaseDecisions,
+    center?.diseaseAutoPublish ?? true,
+  );
   const liveProgram = new Map(
     memberships.filter((m) => m.programCode).map((m) => [m.cwid, m.programCode as string]),
   );
@@ -141,6 +160,10 @@ export async function loadNci2aReport(
       cancerRelevantAnnualProjectDc: relevantRaw != null ? round2(relevantRaw) : null,
       isPeerReviewed: a.isPeerReviewed,
       grantCwid: a.grantCwid,
+      piDiseases: (a.grantCwid ? (diseasesByCwid.get(a.grantCwid) ?? []) : []).map((d) => ({
+        code: d.diseaseCode,
+        label: d.label,
+      })),
       applId: applIdByAwardNumber.get(normalizeAwardNumber(a.projectNumber)) ?? null,
       programFrom: live ? "membership" : "stored",
       allocations,

@@ -63,6 +63,7 @@ function award(over: Partial<Nci2aAward> & { id: string }): Nci2aAward {
     cancerRelevantAnnualProjectDc: pct == null ? null : (dc * pct) / 100,
     isPeerReviewed: true,
     grantCwid: `zzz${over.id}`,
+    piDiseases: [],
     applId: null,
     programFrom: "membership",
     allocations: [
@@ -156,6 +157,7 @@ describe("params", () => {
       program: "",
       peer: "",
       q: "",
+      disease: [],
       asOf: "",
       sort: "pi",
       dir: "asc",
@@ -166,7 +168,7 @@ describe("params", () => {
 
   it("round-trips, leaving defaults out", () => {
     expect(nci2aQueryString(params())).toBe("");
-    const p = params("status=needs&program=CB&peer=yes&q=lung&asOf=2026-06-30&sort=rel&dir=asc");
+    const p = params("status=needs&program=CB&peer=yes&q=lung&disease=BREAST&disease=LUNG&asOf=2026-06-30&sort=rel&dir=asc");
     expect(parseNci2aParams(new URLSearchParams(nci2aQueryString(p)))).toEqual(p);
   });
 
@@ -422,11 +424,28 @@ describe("unit in links", () => {
   });
 });
 
+describe("disease area filter", () => {
+  const breast = award({ id: "b", piDiseases: [{ code: "BREAST", label: "Breast Cancer" }] });
+  const lung = award({ id: "l", piDiseases: [{ code: "LUNG", label: "Lung & Thoracic Cancer" }] });
+  const none = award({ id: "n" });
+  it("keeps grants whose PI has ANY ticked area", () => {
+    const ids = (q: string) => filterNci2a([breast, lung, none], params(q)).rows.map((a) => a.id);
+    expect(ids("")).toEqual(["b", "l", "n"]);
+    expect(ids("disease=BREAST")).toEqual(["b"]);
+    expect(ids("disease=BREAST&disease=LUNG")).toEqual(["b", "l"]);
+  });
+  it("one chip per area; removing one keeps the rest", () => {
+    const chips = nci2aChips(params("disease=BREAST&disease=LUNG"), []);
+    expect(chips.map((c) => c.value)).toEqual(["Breast Cancer", "Lung & Thoracic Cancer"]);
+    expect(chips[0].removeQuery).toBe("disease=LUNG");
+  });
+});
+
 describe("a filtered download says so", () => {
   it("any filter, status included, marks the file and the note", () => {
     expect(nci2aFiltered(parseNci2aParams(new URLSearchParams()))).toBe(false);
     expect(nci2aFiltered(parseNci2aParams(new URLSearchParams("sort=dc&dir=asc")))).toBe(false);
-    for (const q of ["status=needs", "program=CB", "peer=no", "q=lung", "asOf=2026-01-01"])
+    for (const q of ["status=needs", "program=CB", "peer=no", "q=lung", "disease=LUNG", "asOf=2026-01-01"])
       expect(nci2aFiltered(parseNci2aParams(new URLSearchParams(q)))).toBe(true);
     expect(nci2aCsvFilename("osra-2026-07-14", false)).toBe("nci-table-2a-osra-2026-07-14.csv");
     expect(nci2aCsvFilename("osra-2026-07-14", true)).toBe(
