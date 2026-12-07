@@ -371,7 +371,7 @@ describe("POST /api/edit/request-change", () => {
       expect(req).toMatchObject({
         requestType: "option_change",
         requestor: "self01",
-        watchList: [],
+        watchList: ["self01"],
       });
       expect(req.details).toContain("Professor, please");
       expect(mockSendMail).not.toHaveBeenCalled();
@@ -382,12 +382,12 @@ describe("POST /api/edit/request-change", () => {
       });
     });
 
-    it("filing for someone else: the scholar is the requestor, the filer is on the watch list", async () => {
+    it("filing for someone else: the scholar is the requestor, both are on the watch list", async () => {
       mockGetEditSession.mockResolvedValue(ADMIN);
       await POST(post({ ...ITS, targetCwid: "other9" }));
       expect(mockCreateTicket.mock.calls[0][1]).toMatchObject({
         requestor: "other9",
-        watchList: ["adm001"],
+        watchList: ["other9", "adm001"],
       });
     });
 
@@ -395,7 +395,7 @@ describe("POST /api/edit/request-change", () => {
       await POST(post({ ...ITS, targetCwid: "self01" }));
       mockGetEditSession.mockResolvedValue({ ...ADMIN, cwid: "ADM001" });
       await POST(post({ ...ITS, targetCwid: "adm001" }));
-      for (const [, req] of mockCreateTicket.mock.calls) expect(req.watchList).toEqual([]);
+      for (const [, req] of mockCreateTicket.mock.calls) expect(req.watchList).toHaveLength(1);
     });
 
     it("under View as, the ticket and the receipt name the person who acted", async () => {
@@ -407,7 +407,7 @@ describe("POST /api/edit/request-change", () => {
       }));
       await POST(post({ ...ITS, targetCwid: "self01" }));
       const req = mockCreateTicket.mock.calls[0][1];
-      expect(req).toMatchObject({ requestor: "self01", watchList: ["real001"] });
+      expect(req).toMatchObject({ requestor: "self01", watchList: ["self01", "real001"] });
       expect(req.details).toContain(
         "by Rae Real (real001) on behalf of Pat Persona (self01).",
       );
@@ -420,7 +420,7 @@ describe("POST /api/edit/request-change", () => {
       expect(mockCreateTicket.mock.calls[0][1]).toMatchObject({
         requestType: "option_general",
         requestor: "real001",
-        watchList: [],
+        watchList: ["real001"],
       });
     });
 
