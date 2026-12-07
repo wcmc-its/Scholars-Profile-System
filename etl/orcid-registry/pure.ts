@@ -41,15 +41,23 @@ export const WCM_FORMER_NAMES = [
   "Cornell Medical",
 ];
 
+/** Any part of Cornell: the bare word also finds Cornell Tech, AgriTech, the Lab of
+ *  Ornithology, the Law School, Cooperative Extension and misspellings ("Cornell
+ *  Univeristy", "Universidad de Cornell"), which the phrase "Cornell University"
+ *  misses (~290 records, 2026-12-07). It also finds Cornell College (Iowa) and the
+ *  like; the surname gate and the name match keep those to a handful. */
+export const CORNELL_AFFILIATIONS = [
+  "affiliation-org-name:Cornell",
+  'ror-org-id:"https://ror.org/05bnh6r87"',
+];
 /** Affiliations many WCM people put on their ORCID record instead of WCM: Cornell
- *  University (Ithaca; 25.8k records, past the 10,000 an anonymous search can
+ *  (Ithaca; 31.6k records, past the 10,000 an anonymous search can
  *  page), the hospitals and the Tri-Institutional partners. Too large or too
  *  mixed to sweep whole, so the sweep asks them only for the surnames of
  *  scholars with no iD on file, and matches what comes back to those scholars
  *  only. Not in INSTITUTIONS (the evidence's institution match is unchanged). */
 export const SURNAME_GATED_AFFILIATIONS = [
-  'affiliation-org-name:"Cornell University"',
-  'ror-org-id:"https://ror.org/05bnh6r87"',
+  ...CORNELL_AFFILIATIONS,
   'affiliation-org-name:"NewYork-Presbyterian"',
   'affiliation-org-name:"New York-Presbyterian"',
   'affiliation-org-name:"Hospital for Special Surgery"',
@@ -66,6 +74,7 @@ export const SURNAMES_PER_QUERY = 25;
  *  [a-z0-9-] only (`nameTokens`), so they quote safely. Pure. */
 export function surnameGatedQueries(
   scholars: Array<Pick<NamedScholar, "fullName" | "preferredName">>,
+  affiliations: readonly string[] = SURNAME_GATED_AFFILIATIONS,
 ): string[] {
   const surnames = new Set<string>();
   for (const s of scholars) {
@@ -75,7 +84,7 @@ export function surnameGatedQueries(
     }
   }
   const sorted = [...surnames].sort();
-  const affiliation = `(${SURNAME_GATED_AFFILIATIONS.join(" OR ")})`;
+  const affiliation = `(${affiliations.join(" OR ")})`;
   const out: string[] = [];
   for (let i = 0; i < sorted.length; i += SURNAMES_PER_QUERY) {
     const names = sorted.slice(i, i + SURNAMES_PER_QUERY).map((n) => `"${n}"`);

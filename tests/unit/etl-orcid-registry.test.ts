@@ -416,4 +416,11 @@ describe("surnameGatedQueries", () => {
     expect(surnameGatedQueries(many)).toHaveLength(2);
     expect(surnameGatedQueries([])).toEqual([]);
   });
+
+  it("Cornell Ithaca rows ask only the bare word Cornell and Cornell's ROR id", async () => {
+    const { surnameGatedQueries, CORNELL_AFFILIATIONS } = await import("@/etl/orcid-registry/pure");
+    expect(surnameGatedQueries([{ fullName: "Ann Lee", preferredName: "Ann Lee" }], CORNELL_AFFILIATIONS)).toEqual([
+      'family-name:("lee") AND (affiliation-org-name:Cornell OR ror-org-id:"https://ror.org/05bnh6r87")',
+    ]);
+  });
 });

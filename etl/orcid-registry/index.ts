@@ -2,11 +2,13 @@
  * ORCID public registry → `orcid_candidate`. Sweeps every public ORCID record
  * that names the institution (affiliation phrase, ROR, GRID, or a public email
  * on its domain, or one of WCM's former names, `WCM_FORMER_NAMES`), plus the
- * records of `SURNAME_GATED_AFFILIATIONS` (Cornell University, NewYork-Presbyterian,
+ * records of `SURNAME_GATED_AFFILIATIONS` (any part of Cornell, NewYork-Presbyterian,
  * HSS, Houston Methodist, Rockefeller, MSK) whose family name is the surname of an
  * active scholar with no iD on file (`surnameGatedQueries`; those are name-matched
  * to such scholars only and kept out of ./alumni), and ties each to a WCM scholar
- * three ways:
+ * three ways. With ITHACA_ORCID_CURATION on, the records naming any part of Cornell
+ * (`CORNELL_AFFILIATIONS`) are also asked for the surnames of Cornell Ithaca rows
+ * with no iD, and name-matched to those rows only (`orcid_name`):
  *
  *   - `orcid_email`  — the record's public emails resolve to exactly ONE
  *                      scholar via `scholar.email` (an email held by several
@@ -98,6 +100,7 @@ import {
   extractWorkIds,
   fold,
   givenNamesAgree,
+  CORNELL_AFFILIATIONS,
   indexScholarWorks,
   INSTITUTIONS,
   sharedPapers,
@@ -433,22 +436,24 @@ const maxRecords = Number(process.env.ORCID_REGISTRY_MAX_RECORDS);
 const dryRun =
   process.argv.includes("--dry-run") || process.env.ORCID_REGISTRY_DRY_RUN === "1" || maxRecords > 0;
 
+const SCHOLAR_SELECT = {
+  cwid: true,
+  email: true,
+  fullName: true,
+  preferredName: true,
+  orcid: true,
+  status: true,
+  deletedAt: true,
+  roleCategory: true,
+} as const;
+
 async function main(): Promise<number> {
   await initOrcidAuth();
 
   const scholars: ScholarRow[] = await db.write.scholar.findMany({
-    // Cornell Ithaca rows opt in with the Ithaca ORCID step, not here.
+    // Cornell Ithaca rows join only through the surname-gated step (1c).
     where: { campus: "wcm" },
-    select: {
-      cwid: true,
-      email: true,
-      fullName: true,
-      preferredName: true,
-      orcid: true,
-      status: true,
-      deletedAt: true,
-      roleCategory: true,
-    },
+    select: SCHOLAR_SELECT,
   });
   // 1. Collect: union of the per-institution queries, deduped by orcid-id.
   const batches: ExpandedResult[][] = [];
@@ -474,8 +479,31 @@ async function main(): Promise<number> {
   for (const q of surnameGatedQueries(noId)) {
     gatedBatches.push((await expandedSearchAll(q)).results);
   }
+  // 1c. ITHACA_ORCID_CURATION: the same for Cornell Ithaca rows with no iD, against
+  //     records naming any part of Cornell only (not the WCM partners), matched below
+  //     to those rows only. Off: none of this runs.
+  const ithacaNoId: ScholarRow[] =
+    process.env.ITHACA_ORCID_CURATION === "on"
+      ? await db.write.scholar.findMany({
+          where: { campus: "ithaca", status: "external", deletedAt: null, orcid: null },
+          select: SCHOLAR_SELECT,
+        })
+      : [];
+  const ithacaBatches: ExpandedResult[][] = [];
+  for (const q of surnameGatedQueries(ithacaNoId, CORNELL_AFFILIATIONS)) {
+    ithacaBatches.push((await expandedSearchAll(q)).results);
+  }
+  if (ithacaNoId.length > 0) {
+    console.log(
+      `[ithaca] ${ithacaNoId.length} Cornell Ithaca rows with no iD → ${ithacaBatches.length} queries`,
+    );
+  }
   const wcmIds = new Set(batches.flat().map((r) => r["orcid-id"]));
-  const gatedOnly = dedupeRecords(gatedBatches).filter((r) => !wcmIds.has(r["orcid-id"]));
+  const gatedOnly = dedupeRecords([...gatedBatches, ...ithacaBatches]).filter(
+    (r) => !wcmIds.has(r["orcid-id"]),
+  );
+  const ithacaIds = new Set(ithacaBatches.flat().map((r) => r["orcid-id"]));
+  const wcmGatedIds = new Set(gatedBatches.flat().map((r) => r["orcid-id"]));
   console.log(
     `[surname-gated] ${noId.length} scholars with no iD → ${gatedBatches.length} queries, ` +
       `${gatedOnly.length} records not already swept`,
@@ -492,7 +520,7 @@ async function main(): Promise<number> {
     throw new Error("0 records from the ORCID registry — an outage, not \"nobody\"; refusing to mirror");
   }
 
-  const byCwid = new Map(scholars.map((s) => [s.cwid, s]));
+  const byCwid = new Map([...scholars, ...ithacaNoId].map((s) => [s.cwid, s]));
 
   // 2. Email match; iDs that resolve to exactly one scholar are settled and skip the
   //    name step. Ambiguous ones (emails of two scholars) fall through to it.
@@ -502,10 +530,16 @@ async function main(): Promise<number> {
   // 3. Name match on the rest.
   const open = records.filter((r) => !settled.has(r["orcid-id"]));
   const isGatedOnly = new Set(gatedOnly.map((r) => r["orcid-id"]));
-  const nameMatched = new Map([
-    ...matchNames(open.filter((r) => !isGatedOnly.has(r["orcid-id"])), buildNameIndex(scholars)),
-    ...matchNames(open.filter((r) => isGatedOnly.has(r["orcid-id"])), buildNameIndex(noId)),
-  ]);
+  const nameMatched = new Map<string, Set<string>>();
+  const addMatches = (m: Map<string, Set<string>>) => {
+    for (const [orcid, cwids] of m) {
+      nameMatched.set(orcid, new Set([...(nameMatched.get(orcid) ?? []), ...cwids]));
+    }
+  };
+  addMatches(matchNames(open.filter((r) => !isGatedOnly.has(r["orcid-id"])), buildNameIndex(scholars)));
+  const wcmGatedOpen = open.filter((r) => isGatedOnly.has(r["orcid-id"]) && wcmGatedIds.has(r["orcid-id"]));
+  addMatches(matchNames(wcmGatedOpen, buildNameIndex(noId)));
+  addMatches(matchNames(open.filter((r) => ithacaIds.has(r["orcid-id"])), buildNameIndex(ithacaNoId)));
   const unmatched = records.length - settled.size - nameMatched.size;
 
   // 4. Works confirmation, one /works call per name-matched iD.
