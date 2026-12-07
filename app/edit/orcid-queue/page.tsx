@@ -252,6 +252,7 @@ export default async function OrcidQueuePage({
           isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled()
         }
         notInScholars={notInScholars}
+        initialLookup={typeof params.lookup === "string" ? params.lookup : null}
       />
     </ConsoleShell>
   );
