@@ -94,6 +94,9 @@ export type PublicationsReportRow = {
    *  are exactly the people on the bylines of the work it enabled. Keying it
    *  on members instead would leave the rail permanently empty. */
   authorRoleCategories: ReadonlyArray<string>;
+  /** The same confirmed unit-member (core: WCM) authors, by name, for the
+   *  table's investigators column. Sorted by name. */
+  unitAuthors: ReadonlyArray<{ cwid: string; name: string; slug: string }>;
   /** The paper's shown translational stage (`displayStage`: T0..T3-4, low
    *  confidence hidden). Null when it has none, or when the caller did not ask
    *  for stage (`opts.stage`, the SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET flag). */
@@ -291,17 +294,16 @@ export async function loadUnitPublicationsReport(
   const facetAuthorCwids = Array.from(
     new Set(pubs.flatMap((p) => p.authors.map((a) => a.cwid).filter((c): c is string => c !== null))),
   );
-  const roleCategoryByCwid =
+  const scholarByCwid = new Map(
     facetAuthorCwids.length > 0
-      ? new Map(
-          (
-            await db.read.scholar.findMany({
-              where: { cwid: { in: facetAuthorCwids } },
-              select: { cwid: true, roleCategory: true },
-            })
-          ).map((s) => [s.cwid, s.roleCategory]),
-        )
-      : new Map<string, string | null>();
+      ? (
+          await db.read.scholar.findMany({
+            where: { cwid: { in: facetAuthorCwids } },
+            select: { cwid: true, roleCategory: true, preferredName: true, slug: true },
+          })
+        ).map((s) => [s.cwid, s])
+      : [],
+  );
 
   const neededAbbrevs = Array.from(
     new Set(
@@ -334,10 +336,15 @@ export async function loadUnitPublicationsReport(
     const authorRoleCategories = Array.from(
       new Set(
         p.authors
-          .map((a) => (a.cwid ? roleCategoryByCwid.get(a.cwid) : null))
+          .map((a) => (a.cwid ? scholarByCwid.get(a.cwid)?.roleCategory : null))
           .filter((r): r is string => !!r),
       ),
     );
+    const unitAuthors = Array.from(new Set(p.authors.map((a) => a.cwid)))
+      .map((c) => (c ? scholarByCwid.get(c) : undefined))
+      .filter((s) => s !== undefined)
+      .map((s) => ({ cwid: s.cwid, name: s.preferredName, slug: s.slug }))
+      .sort((a, b) => a.name.localeCompare(b.name));
     rows.push({
       pmid: p.pmid,
       title: p.title,
@@ -354,6 +361,7 @@ export async function loadUnitPublicationsReport(
       impactJustification: p.impactJustification ?? null,
       synopsis: p.synopsis ?? null,
       authorRoleCategories,
+      unitAuthors,
       translationalStage: opts.stage
         ? displayStage(p.translationalStage, p.translationalStageConfidence)
         : null,
