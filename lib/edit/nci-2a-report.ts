@@ -20,6 +20,7 @@
  *                       left out of the Cancer-relevant $ figure.
  */
 import { parseNihAward } from "@/lib/award-number";
+import { diseaseLabel } from "@/lib/cancer-center-disease-labels";
 
 export type Nci2aProgram = { code: string; label: string };
 
@@ -61,6 +62,9 @@ export type Nci2aAward = {
   cancerRelevantAnnualProjectDc: number | null;
   isPeerReviewed: boolean;
   grantCwid: string | null;
+  /** The PI's published disease areas (`buildPublishedDiseasesByCwid`), primary
+   *  first. The PI's, not the grant's: SPS has no per-grant disease area. */
+  piDiseases: ReadonlyArray<{ code: string; label: string }>;
   applId: number | null;
   /** Where `allocations` came from: `membership` = the PI's CURRENT
    *  `CenterMembership.programCode`, read at request time; `stored` = the
@@ -126,6 +130,8 @@ export type Nci2aParams = {
   program: string;
   peer: Nci2aPeerFilter;
   q: string;
+  /** Disease-area codes; a row matches when its PI has ANY of them. [] = all. */
+  disease: string[];
   /** "" = every row in the cycle; else YYYY-MM-DD, keeping rows whose project
    *  period covers that day (start ≤ date ≤ end). It can only narrow the
    *  cycle's snapshot: awards that ended before the import aren't in it. */
@@ -179,6 +185,7 @@ export function parseNci2aParams(sp: URLSearchParams): Nci2aParams {
     program: (sp.get("program") ?? "").trim().slice(0, 32),
     peer: peer === "yes" || peer === "no" ? peer : "",
     q: (sp.get("q") ?? "").trim().slice(0, 200),
+    disease: [...new Set(sp.getAll("disease").map((d) => d.trim().slice(0, 32)).filter(Boolean))].slice(0, 30),
     asOf: parseIsoDate(sp.get("asOf")),
     sort: s,
     dir: dir === "asc" || dir === "desc" ? dir : firstDir(s),
@@ -193,6 +200,7 @@ export function nci2aQueryString(p: Nci2aParams, over: Partial<Nci2aParams> = {}
   if (m.program) out.set("program", m.program);
   if (m.peer) out.set("peer", m.peer);
   if (m.q) out.set("q", m.q);
+  for (const d of m.disease) out.append("disease", d);
   if (m.asOf) out.set("asOf", m.asOf);
   if (m.sort !== "pi" || m.dir !== firstDir(m.sort)) {
     out.set("sort", m.sort);
@@ -219,7 +227,12 @@ export const nci2aHref = (basePath: string, unitQuery: string, q: string) =>
 
 /** Any filter, status included, narrows the rows (and so the CSV). */
 export const nci2aFiltered = (p: Nci2aParams) =>
-  p.status !== "all" || p.program !== "" || p.peer !== "" || p.q !== "" || p.asOf !== "";
+  p.status !== "all" ||
+  p.program !== "" ||
+  p.peer !== "" ||
+  p.q !== "" ||
+  p.disease.length > 0 ||
+  p.asOf !== "";
 
 /** The column header's link: the same column flips direction; a new one starts at its first. */
 export function sortQuery(p: Nci2aParams, k: Nci2aSortKey): string {
@@ -262,6 +275,7 @@ export function filterNci2a(awards: ReadonlyArray<Nci2aAward>, p: Nci2aParams) {
       matchesProgram(a, p.program) &&
       (p.peer === "" || (p.peer === "yes") === a.isPeerReviewed) &&
       matchesQuery(a, p.q) &&
+      (p.disease.length === 0 || a.piDiseases.some((d) => p.disease.includes(d.code))) &&
       activeOn(a, p.asOf),
   );
   const needs = base.filter(needsReview).length;
@@ -413,6 +427,12 @@ export function nci2aChips(p: Nci2aParams, programs: ReadonlyArray<Nci2aProgram>
     });
   }
   if (p.q) chips.push({ group: "Search", value: p.q, removeQuery: nci2aQueryString(p, { q: "" }) });
+  for (const d of p.disease)
+    chips.push({
+      group: "Disease area",
+      value: diseaseLabel(d),
+      removeQuery: nci2aQueryString(p, { disease: p.disease.filter((x) => x !== d) }),
+    });
   if (p.asOf)
     chips.push({
       group: "Active on",

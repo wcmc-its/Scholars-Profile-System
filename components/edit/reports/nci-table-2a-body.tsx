@@ -19,6 +19,7 @@
 import Link from "next/link";
 
 import { AutoSubmitForm } from "@/components/edit/auto-submit-form";
+import { diseaseLabel } from "@/lib/cancer-center-disease-labels";
 import { Nci2aDownloadButton, Nci2aTable } from "@/components/edit/reports/nci-2a-table";
 import {
   AboutEntries,
@@ -87,7 +88,7 @@ function Carry({
       {[...q.entries()]
         .filter(([k]) => !omit.includes(k as keyof Nci2aParams))
         .map(([k, v]) => (
-          <input key={k} type="hidden" name={k} value={v} />
+          <input key={`${k}=${v}`} type="hidden" name={k} value={v} />
         ))}
     </>
   );
@@ -195,7 +196,11 @@ export async function renderNciTable2aReport({
   const note = nci2aDownloadNote(cycle, stats, filtered);
   const chips = nci2aChips(params, data.programs);
   const narrowed =
-    params.program !== "" || params.peer !== "" || params.q !== "" || params.asOf !== "";
+    params.program !== "" ||
+    params.peer !== "" ||
+    params.q !== "" ||
+    params.disease.length > 0 ||
+    params.asOf !== "";
   const pulled = cycleDate(cycle);
   const sortHrefs = Object.fromEntries(
     (["pi", "dc", "pct", "rel"] as Nci2aSortKey[]).map((k) => [k, href(sortQuery(params, k))]),
@@ -209,6 +214,20 @@ export async function renderNciTable2aReport({
     params.status === "needs" && !narrowed
       ? "Nothing left to review. Every percentage is confirmed or corrected."
       : "No projects match these filters.";
+  // Every PI disease area in the cycle, with its grant count; a code in the URL
+  // that no grant carries still shows, so it can be unticked.
+  const diseaseCounts = new Map<string, { label: string; count: number }>();
+  for (const a of data.awards)
+    for (const d of a.piDiseases) {
+      const e = diseaseCounts.get(d.code) ?? { label: d.label, count: 0 };
+      e.count++;
+      diseaseCounts.set(d.code, e);
+    }
+  for (const c of params.disease)
+    if (!diseaseCounts.has(c)) diseaseCounts.set(c, { label: diseaseLabel(c), count: 0 });
+  const diseaseOptions = [...diseaseCounts]
+    .map(([code, e]) => ({ code, ...e }))
+    .sort((a, b) => a.label.localeCompare(b.label));
   const programKnown =
     params.program === "" ||
     params.program === NCI2A_UNASSIGNED ||
@@ -300,7 +319,7 @@ export async function renderNciTable2aReport({
                 className="group flex flex-wrap items-center gap-3"
                 data-testid="nci-2a-filters"
               >
-                <Carry unitQuery={unitQuery} params={params} omit={["program", "peer", "asOf"]} />
+                <Carry unitQuery={unitQuery} params={params} omit={["program", "peer", "disease", "asOf"]} />
                 <select
                   name="program"
                   defaultValue={params.program}
@@ -326,6 +345,34 @@ export async function renderNciTable2aReport({
                   <option value="yes">Peer-reviewed only</option>
                   <option value="no">Not peer-reviewed only</option>
                 </select>
+                <details
+                  className="relative"
+                  open={params.disease.length > 0 || undefined}
+                  data-testid="nci-2a-disease"
+                >
+                  <summary className={`${SELECT} cursor-pointer list-none`}>
+                    {params.disease.length === 0
+                      ? "All disease areas"
+                      : `Disease areas (${params.disease.length})`}
+                  </summary>
+                  <div className="border-apollo-border bg-apollo-surface absolute z-10 mt-1 flex max-h-80 w-72 flex-col gap-1 overflow-y-auto rounded-md border p-2 text-sm shadow">
+                    <p className="text-muted-foreground text-xs">
+                      The PI&rsquo;s disease areas. Ticking several shows grants matching any.
+                    </p>
+                    {diseaseOptions.map((d) => (
+                      <label key={d.code} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          name="disease"
+                          value={d.code}
+                          defaultChecked={params.disease.includes(d.code)}
+                        />
+                        <span className="flex-1">{d.label}</span>
+                        <span className="text-muted-foreground tabular-nums">{d.count}</span>
+                      </label>
+                    ))}
+                  </div>
+                </details>
                 <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
                   Active on
                   <input

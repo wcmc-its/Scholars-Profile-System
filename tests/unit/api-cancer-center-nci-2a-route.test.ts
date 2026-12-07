@@ -69,6 +69,9 @@ vi.mock("@/lib/db", () => ({
       },
       grant: { findMany: mockGrantFindMany },
       centerMembership: { findMany: mockMembershipFindMany },
+      // The PI disease-area lookup (loadNci2aReport); none published here.
+      cancerCenterDiseaseAssignment: { findMany: async () => [] },
+      cancerCenterDiseaseDecision: { findMany: async () => [] },
     },
     write: { $transaction: mockTransaction },
   },

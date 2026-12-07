@@ -61,6 +61,7 @@ function award(over: Partial<Nci2aAward> & { id: string }): Nci2aAward {
     cancerRelevantAnnualProjectDc: pct == null ? null : pct * 1000,
     isPeerReviewed: true,
     grantCwid: `zzz${over.id}`,
+    piDiseases: [],
     applId: null,
     programFrom: "membership",
     allocations: [
