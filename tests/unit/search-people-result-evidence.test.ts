@@ -233,6 +233,23 @@ describe("searchPeople — evidence emission", () => {
       });
     });
 
+    it("flag on, no match-aware context ⇒ the tool line still fires", async () => {
+      process.env.SEARCH_PEOPLE_METHOD_TOOLS = "20";
+      mockLoadMatchaTools.mockResolvedValue(
+        new Map([["el1", { methodTools: [{ name: "two-photon imaging", papers: 1, lastYear: 2023 }] }]]),
+      );
+      // The route passes no context when the taxonomy matches nothing (buildMatchAwareContext).
+      const result = await searchPeople({ q: "two-photon", relevanceMode: "v3", shape: "topic" });
+      expect(result.hits[0].evidenceLines?.[0]).toMatchObject({ kind: "method", family: "two-photon imaging" });
+    });
+
+    it("flag on, tool lookup throws ⇒ search still returns, no tool line", async () => {
+      process.env.SEARCH_PEOPLE_METHOD_TOOLS = "20";
+      mockLoadMatchaTools.mockRejectedValue(new Error("db down"));
+      const result = await run();
+      expect(result.hits[0].evidenceLines?.some((l) => l.kind === "method")).toBe(false);
+    });
+
     it("flag off ⇒ no tool lookup", async () => {
       mockLoadMatchaTools.mockClear();
       await run();

@@ -26,6 +26,9 @@ vi.mock("@/lib/api/search-funding", async (importOriginal) => {
   return { ...actual, investigatorGrantMatchCounts: async () => new Map() };
 });
 
+// The methodTools reason-line loader (covered in search-people-result-evidence.test.ts).
+vi.mock("@/lib/api/matcha-tools", () => ({ loadMatchaTools: async () => new Map() }));
+
 vi.mock("@/lib/db", () => ({
   prisma: { publicationTopic: { groupBy: groupByMock } },
 }));

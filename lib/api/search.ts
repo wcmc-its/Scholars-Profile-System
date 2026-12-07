@@ -4440,21 +4440,6 @@ async function searchPeopleCore(opts: {
       }
     }
 
-    // A hit that methodTools lifted but no method family explains gets its best matching tool
-    // as the method line, so the card says why it is there. Same public gate as the index.
-    if (resolvePeopleMethodToolsWeight() > 0) {
-      const unexplained = pageCwids.filter((c) => !methodReasonByCwid.has(c));
-      if (unexplained.length > 0) {
-        const tools = await loadMatchaTools(unexplained, [contentQuery], false, {
-          publicOnly: true,
-        });
-        for (const [cwid, t] of tools) {
-          const best = t.methodTools?.[0];
-          if (best) toolReasonByCwid.set(cwid, best);
-        }
-      }
-    }
-
     const topics = matchAwareContext.topics ?? [];
     for (const t of topics) {
       if (t.slug) {
@@ -4493,6 +4478,26 @@ async function searchPeopleCore(opts: {
     // slugs fall back to `humanizeAreaSlug`.
     const topicLabelMap = await loadTopicLabelMap();
     for (const [id, label] of topicLabelMap) topicLabelBySlug.set(id, label);
+  }
+
+  // A hit that methodTools lifted but no method family explains gets its best matching tool
+  // as the method line, so the card says why it is there. Same public gate as the index. Runs with or
+  // without a match-aware context: a query like "two-photon" resolves none.
+  if (pageCwids.length > 0 && resolvePeopleMethodToolsWeight() > 0) {
+    const unexplained = pageCwids.filter((c) => !methodReasonByCwid.has(c));
+    if (unexplained.length > 0) {
+      // Fail-soft: a reason line is decoration; its lookup failing must not fail the search.
+      const tools = await loadMatchaTools(unexplained, [contentQuery], false, {
+        publicOnly: true,
+      }).catch((err) => {
+        console.warn("methodTools reason line skipped:", err);
+        return new Map<string, { methodTools?: MatchaToolFact[] }>();
+      });
+      for (const [cwid, t] of tools) {
+        const best = t.methodTools?.[0];
+        if (best) toolReasonByCwid.set(cwid, best);
+      }
+    }
   }
 
   // #824 follow-up Phase 1 — the ResultEvidence redesign. Resolves the per-hit
