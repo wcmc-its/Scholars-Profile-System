@@ -314,17 +314,21 @@ describe("loadUnitPublicationsReport — partial matches", () => {
       { journalAbbrev: "NATURE", journalTitle: "Nature", impactScore1: 50.5, impactScore2: null, category: null },
     ]);
     hoisted.mockScholarFindMany.mockResolvedValue([
-      { cwid: "fac001", roleCategory: "full_time_faculty" },
-      { cwid: "pd001", roleCategory: "postdoc" },
+      { cwid: "fac001", roleCategory: "full_time_faculty", preferredName: "Zed Faculty", slug: "zed-faculty" },
+      { cwid: "pd001", roleCategory: "postdoc", preferredName: "Amy Postdoc", slug: "amy-postdoc" },
     ]);
 
     const report = await loadUnitPublicationsReport("center", "MEYER");
 
     expect(hoisted.mockScholarFindMany).toHaveBeenCalledWith({
       where: { cwid: { in: ["fac001", "pd001"] } },
-      select: { cwid: true, roleCategory: true },
+      select: { cwid: true, roleCategory: true, preferredName: true, slug: true },
     });
     expect([...report.rows[0].authorRoleCategories].sort()).toEqual(["full_time_faculty", "postdoc"]);
+    expect(report.rows[0].unitAuthors).toEqual([
+      { cwid: "pd001", name: "Amy Postdoc", slug: "amy-postdoc" },
+      { cwid: "fac001", name: "Zed Faculty", slug: "zed-faculty" },
+    ]);
   });
 
   it("never queries scholar roleCategories when no publication has a resolvable member author", async () => {
@@ -432,8 +436,8 @@ describe("loadUnitPublicationsReport — core: publications come from confirmed 
     ]);
     hoisted.mockJifFindMany.mockResolvedValue([jifNature]);
     hoisted.mockScholarFindMany.mockResolvedValue([
-      { cwid: "abc1234", roleCategory: "full_time_faculty" },
-      { cwid: "def5678", roleCategory: "postdoc" },
+      { cwid: "abc1234", roleCategory: "full_time_faculty", preferredName: "A", slug: "a" },
+      { cwid: "def5678", roleCategory: "postdoc", preferredName: "D", slug: "d" },
     ]);
 
     const report = await loadUnitPublicationsReport("core", "14");

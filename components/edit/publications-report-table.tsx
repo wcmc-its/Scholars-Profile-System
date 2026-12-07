@@ -45,6 +45,9 @@ const DEFAULT_ROLE = "full_time_faculty";
 /** The "No stage" facet value. */
 const NO_STAGE = "none";
 
+/** A row's Year facet key ("none" when the paper has no year). */
+const yearKey = (y: number | null) => (y === null ? NO_STAGE : String(y));
+
 const thClass = "px-3 py-2 font-medium";
 const tdClass = "px-3 py-2";
 
@@ -56,11 +59,14 @@ export function PublicationsReportTable({
   rows,
   stageEnabled = false,
   everyone = false,
+  authorsLabel = "Investigators",
 }: {
   rows: ReadonlyArray<PublicationsReportRow>;
   stageEnabled?: boolean;
   /** A center's or a core's report: its people are of any person type. */
   everyone?: boolean;
+  /** Header of the column listing each row's unit authors. */
+  authorsLabel?: string;
 }) {
   // Opens on full-time faculty, when a row has one among its authors (else
   // the pick would name no option, and could not be unticked).
@@ -68,6 +74,16 @@ export function PublicationsReportTable({
     () => new Set(!everyone && rows.some((r) => r.authorRoleCategories.includes(DEFAULT_ROLE)) ? [DEFAULT_ROLE] : []),
   );
   const [selectedStages, setSelectedStages] = React.useState<ReadonlySet<string>>(new Set());
+  const [selectedYears, setSelectedYears] = React.useState<ReadonlySet<string>>(new Set());
+
+  // Newest first; "No year" last.
+  const yearOptions: FacetOption[] = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(yearKey(r.year), (counts.get(yearKey(r.year)) ?? 0) + 1);
+    return Array.from(counts.entries())
+      .map(([value, count]) => ({ value, label: value === NO_STAGE ? "No year" : value, count }))
+      .sort((a, b) => (a.value === NO_STAGE ? 1 : b.value === NO_STAGE ? -1 : b.value.localeCompare(a.value)));
+  }, [rows]);
 
   const roleOptions: FacetOption[] = React.useMemo(() => {
     const counts = new Map<string, number>();
@@ -97,32 +113,26 @@ export function PublicationsReportTable({
     ];
   }, [rows]);
 
-  const toggleStage = (value: string) => {
-    setSelectedStages((prev) => {
+  const toggler = (set: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>) => (value: string) =>
+    set((prev) => {
       const next = new Set(prev);
       if (next.has(value)) next.delete(value);
       else next.add(value);
       return next;
     });
-  };
-
-  const toggleRole = (value: string) => {
-    setSelectedRoles((prev) => {
-      const next = new Set(prev);
-      if (next.has(value)) next.delete(value);
-      else next.add(value);
-      return next;
-    });
-  };
+  const toggleStage = toggler(setSelectedStages);
+  const toggleRole = toggler(setSelectedRoles);
+  const toggleYear = toggler(setSelectedYears);
 
   const filteredRows = React.useMemo(() => {
-    if (selectedRoles.size === 0 && selectedStages.size === 0) return rows;
+    if (selectedRoles.size === 0 && selectedStages.size === 0 && selectedYears.size === 0) return rows;
     return rows.filter(
       (r) =>
         (selectedRoles.size === 0 || r.authorRoleCategories.some((rc) => selectedRoles.has(rc))) &&
-        (selectedStages.size === 0 || selectedStages.has(r.translationalStage ?? NO_STAGE)),
+        (selectedStages.size === 0 || selectedStages.has(r.translationalStage ?? NO_STAGE)) &&
+        (selectedYears.size === 0 || selectedYears.has(yearKey(r.year))),
     );
-  }, [rows, selectedRoles, selectedStages]);
+  }, [rows, selectedRoles, selectedStages, selectedYears]);
 
   return (
     <div className="mt-4 grid grid-cols-[220px_1fr] items-start gap-5" data-testid="pubs-report-body">
@@ -132,6 +142,13 @@ export function PublicationsReportTable({
           options={roleOptions}
           selected={selectedRoles}
           onToggle={toggleRole}
+          collapseAfter={10}
+        />
+        <RosterFacet
+          title="Year"
+          options={yearOptions}
+          selected={selectedYears}
+          onToggle={toggleYear}
           collapseAfter={10}
         />
         {stageEnabled ? (
@@ -153,6 +170,7 @@ export function PublicationsReportTable({
             <thead className="bg-apollo-surface-2 text-muted-foreground text-left">
               <tr className="border-apollo-border border-b">
                 <th className={thClass}>Publication</th>
+                <th className={thClass}>{authorsLabel}</th>
                 <th className={thClass}>Journal</th>
                 {stageEnabled ? <th className={thClass}>Stage</th> : null}
                 <th className={thClass}>Impact score</th>
@@ -186,6 +204,16 @@ export function PublicationsReportTable({
                       data-testid={`pubs-report-synopsis-${r.pmid}`}
                       value={r.synopsis}
                     />
+                  </td>
+                  <td className={tdClass} data-testid={`pubs-report-authors-${r.pmid}`}>
+                    {r.unitAuthors.map((a, i) => (
+                      <React.Fragment key={a.cwid}>
+                        {i > 0 ? ", " : null}
+                        <a href={`/scholars/${a.slug}`} className="whitespace-nowrap hover:underline">
+                          {a.name}
+                        </a>
+                      </React.Fragment>
+                    ))}
                   </td>
                   <td className={tdClass}>{r.matchedJournalTitle}</td>
                   {stageEnabled ? (

@@ -134,7 +134,9 @@ export async function renderPublicationsReport({
       <>
         <ReportSummary report={report} kind={kind} stageEnabled={stageEnabled} />
         {report.totalPublications > 0 ? (
-          <PublicationsReportTable rows={report.rows} stageEnabled={stageEnabled} everyone={kind === "center" || kind === "core"} />
+          <PublicationsReportTable rows={report.rows} stageEnabled={stageEnabled} everyone={kind === "center" || kind === "core"}
+            authorsLabel={kind === "core" ? "WCM authors" : "Investigators"}
+          />
         ) : null}
       </>
     ),

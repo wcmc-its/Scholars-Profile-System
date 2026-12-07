@@ -34,6 +34,7 @@ function row(overrides: Partial<PublicationsReportRow> & { pmid: string }): Publ
     impactJustification: null,
     synopsis: null,
     authorRoleCategories: [],
+    unitAuthors: [],
     translationalStage: null,
     ...overrides,
   };
@@ -123,6 +124,46 @@ describe("PublicationsReportTable — rows", () => {
     const r = screen.getByTestId("pubs-report-row-1");
     expect(r.textContent).toContain("42");
     expect(r.querySelector("[data-tooltip]")).toBeNull();
+  });
+});
+
+describe("PublicationsReportTable — Year filter and investigators", () => {
+  it("year options run newest first, and ticking one filters the rows", () => {
+    render(
+      <PublicationsReportTable
+        everyone
+        rows={[row({ pmid: "1", year: 2023 }), row({ pmid: "2", year: 2025 }), row({ pmid: "3", year: null })]}
+      />,
+    );
+    const years = screen
+      .getAllByRole("button")
+      .map((b) => (b.textContent ?? "").replace(/\d+$/, "").trim())
+      .filter((t) => /^(20\d\d|No year)/.test(t));
+    expect(years).toEqual(["2025", "2023", "No year"]);
+    fireEvent.click(screen.getAllByRole("button").find((b) => b.textContent?.startsWith("2025"))!);
+    expect(screen.getByTestId("pubs-report-row-2")).toBeTruthy();
+    expect(screen.queryByTestId("pubs-report-row-1")).toBeNull();
+    expect(screen.queryByTestId("pubs-report-row-3")).toBeNull();
+  });
+
+  it("lists each row's unit authors as profile links", () => {
+    render(
+      <PublicationsReportTable
+        everyone
+        rows={[
+          row({
+            pmid: "1",
+            unitAuthors: [
+              { cwid: "a1", name: "Amy Postdoc", slug: "amy-postdoc" },
+              { cwid: "z1", name: "Zed Faculty", slug: "zed-faculty" },
+            ],
+          }),
+        ]}
+      />,
+    );
+    const cell = screen.getByTestId("pubs-report-authors-1");
+    expect(cell.textContent).toBe("Amy Postdoc, Zed Faculty");
+    expect(within(cell).getByText("Zed Faculty").getAttribute("href")).toBe("/scholars/zed-faculty");
   });
 });
 
