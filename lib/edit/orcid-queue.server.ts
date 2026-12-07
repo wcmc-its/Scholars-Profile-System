@@ -1998,6 +1998,8 @@ export async function loadIdentity(client: IdentityClient, cwid: string): Promis
     email: me?.email ?? null,
     appointments: appts
       .filter((a) => !suppressedAppts.has(a.externalId))
+      // As the profile: an end date still ahead is an active appointment ("2015–").
+      .map((a) => ({ ...a, endDate: a.endDate && a.endDate > now ? null : a.endDate }))
       .sort(
         (a, b) =>
           Number(a.endDate !== null) - Number(b.endDate !== null) ||
