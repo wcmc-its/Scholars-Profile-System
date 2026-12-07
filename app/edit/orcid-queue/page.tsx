@@ -78,6 +78,7 @@ import {
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
   narrowQueueFacets,
+  orcidScopeLine,
   parseOrcidQueueFilter,
   publicationManagerBaseUrl,
 } from "@/lib/edit/orcid-queue";
@@ -194,6 +195,22 @@ export default async function OrcidQueuePage({
           institutions: codes(units.institutions),
         })
       : allFacets;
+  // The units the counts are for: the filter bar's picks, else all their units.
+  const unitLabel = new Map(
+    facets
+      ? [
+          ...facets.departments.flatMap((d) => [d, ...d.divisions]),
+          ...facets.centers,
+          ...facets.institutions,
+        ].map((o) => [o.value, o.label])
+      : [],
+  );
+  const scopeLine = units
+    ? orcidScopeLine(
+        [...units.departments, ...units.divisions, ...units.centers, ...units.institutions],
+        filter.units.flatMap((u) => unitLabel.get(u) ?? []),
+      )
+    : null;
 
   return (
     <ConsoleShell
@@ -229,6 +246,11 @@ export default async function OrcidQueuePage({
             >
               <OrcidQueueGuide compare={isOrcidCompareViewEnabled()} scoped={!scope.all} />
             </QueueIntro>
+            {scopeLine ? (
+              <p className="m-0 text-sm font-medium" data-testid="orcid-queue-scope-line">
+                {scopeLine}
+              </p>
+            ) : null}
             {coverageHref ? (
               <Link
                 href={coverageHref}

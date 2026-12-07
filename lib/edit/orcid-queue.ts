@@ -85,6 +85,17 @@ export function adminsPeopleUnit(units: {
   );
 }
 
+/** A unit administrator's "Every count is for …" line: the units picked in the
+ *  filter bar, else every people unit they administer. Pure. */
+export function orcidScopeLine(units: { name: string }[], picked: string[]): string {
+  const names = picked.length > 0 ? picked : units.map((u) => u.name);
+  const list =
+    names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return picked.length === 0 && names.length > 1
+    ? `Every count is for your ${names.length} units: ${list}.`
+    : `Every count is for ${list}.`;
+}
+
 /** The filter bar's unit options for a unit administrator: their own units
  *  only. A division they administer on its own is listed like a department (the
  *  bar flattens both into one list); a department they administer keeps its
