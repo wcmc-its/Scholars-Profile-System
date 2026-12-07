@@ -2008,39 +2008,39 @@ export class AppStack extends Stack {
         // off => the mode is not offered and the three routes 404. It needs
         // ORCID_LIBRARIAN_QUEUE on, and reads the on-file evidence rows that
         // etl:orcid-evidence writes with ORCID_EVIDENCE_ON_FILE (cdk/lib/etl-stack.ts);
-        // without them every iD shows "Not scored yet". Staging first; prod stays
-        // off until the staging view is reviewed. Takes effect ONLY on a manual
+        // without them every iD shows "Not scored yet". On in both envs since 2026-12-07.
+        // Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_CONFIRMED_VIEW: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_CONFIRMED_VIEW: "on",
         // ORCID queue, three tabs -- titles /edit/orcid-queue "ORCID iDs" and groups
         // its modes into To review (One at a time, Bulk review), On file (the
         // Confirmed view) and Not in Scholars. isOrcidIdsTabsEnabled() reads === "on"
         // (lib/edit/orcid-queue.ts); off => today's four-way Review mode toggle.
         // Layout only: each tab still needs its own view's flag and permission
         // (ORCID_CONFIRMED_VIEW, ORCID_NOT_IN_SCHOLARS_VIEW), and no route or query
-        // changes. Staging first; prod stays off until the staging page is reviewed.
+        // changes. On in both envs since 2026-12-07.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_IDS_TABS: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_IDS_TABS: "on",
         // ORCID queue, compare view -- on /edit/orcid-queue shows the four-label
         // evidence scale (Strong, Moderate, Thin, Conflicting) in place of the five
         // band names, and the side-by-side compare card for a scholar with one
         // candidate iD and none on file. isOrcidCompareViewEnabled() reads === "on"
         // (lib/edit/orcid-queue.ts); off => today's labels and card. Display only:
-        // no stored band, threshold, filter, route or write changes. Staging first;
-        // prod stays off until the staging page is reviewed.
+        // no stored band, threshold, filter, route or write changes. On in both
+        // envs since 2026-12-07.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_COMPARE_VIEW: envConfig.envName === "staging" ? "on" : "off",
-        ORCID_IDENTITY_DRAWER: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_COMPARE_VIEW: "on",
+        ORCID_IDENTITY_DRAWER: "on",
         // ORCID iDs page, look-up -- with ORCID_IDS_TABS on, adds a look-up box to
         // /edit/orcid-queue and GET /api/edit/orcid-queue/lookup: a name, CWID or
         // ORCID iD is found across the page's tabs, and each result opens the tab
         // where that person is handled. isOrcidLookupEnabled() reads === "on"
         // (lib/edit/orcid-lookup.ts); off => no box and the route 404s. READ-ONLY,
         // from stored data: no call to ORCID, no write route, no migration; scoped
-        // like the queue; at most 25 people per group and no download. Staging
-        // first; prod stays off until the staging page is reviewed.
+        // like the queue; at most 25 people per group and no download. On in both
+        // envs since 2026-12-07.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_LOOKUP: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_LOOKUP: "on",
         // ORCID iDs page, look-up, the person card -- each In Scholars row of the
         // look-up opens a card that searches ORCID's public API by the person's name
         // (anonymous, 8s per call, no retry), reads the best 10 records and rates each
@@ -2048,10 +2048,9 @@ export class AppStack extends Stack {
         // GET /api/edit/orcid-queue/lookup/person. isOrcidLookupSearchEnabled() reads
         // === "on" (lib/edit/orcid-lookup.ts) and has effect only with ORCID_LOOKUP on;
         // off => the rows are as before and the route 404s. READ-ONLY: no write, no
-        // migration. Scoped like the queue. Staging first; prod stays off until the
-        // staging card is reviewed.
+        // migration. Scoped like the queue. On in both envs since 2026-12-07.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_LOOKUP_SEARCH: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_LOOKUP_SEARCH: "on",
         // ORCID queue, Not in Scholars view -- a fourth, READ-ONLY queue mode listing
         // the registry records name-matched to one former trainee or former scholar
         // with no Scholars profile (person_orcid_candidate), with
@@ -2060,10 +2059,10 @@ export class AppStack extends Stack {
         // offered and the route 404s. Superusers only: a unit administrator never
         // gets the mode or the route. It needs ORCID_LIBRARIAN_QUEUE on, and the rows
         // etl:orcid-registry writes with ORCID_REGISTRY_KEEP (cdk/lib/etl-stack.ts);
-        // without them the list is empty. No writes. Staging first, for feedback;
-        // prod stays off. Takes effect ONLY on a manual
+        // without them the list is empty. No writes. On in both envs since
+        // 2026-12-07. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_NOT_IN_SCHOLARS_VIEW: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_NOT_IN_SCHOLARS_VIEW: "on",
         // ORCID queue v2.1 -- the Publication Manager base the queue's "Review in
         // Publication Manager" (/curate/<uid>) and "Add in Publication Manager"
         // (/curate/<uid>?add=external&doi=<doi>, PM #1047) links use.
