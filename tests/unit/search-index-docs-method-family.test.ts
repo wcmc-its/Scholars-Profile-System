@@ -331,3 +331,10 @@ describe("buildPeopleDoc — methodTools rollup (tools-in-people-index experimen
     expect(await toolsFor([{ ...CRISPR, exemplarTools: [] }], [])).toBeUndefined();
   });
 });
+
+describe("methodTools mapping", () => {
+  it("has norms off, so a short tool list is not rewarded over a long one", async () => {
+    const { peopleIndexMapping } = await import("@/lib/search");
+    expect(peopleIndexMapping.mappings.properties.methodTools).toMatchObject({ norms: false });
+  });
+});
