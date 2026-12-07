@@ -868,4 +868,16 @@ describe("method-tools boost (people topic shape)", () => {
     expect(await topicFields("2")).toContain("methodTools^2");
     expect(await topicFields("4")).toContain("methodTools^4");
   });
+
+  it("phrase-N: no ladder field, a scoring-only match_phrase at weight N", async () => {
+    expect((await topicFields("phrase-20")).some((f) => f.startsWith("methodTools"))).toBe(false);
+    const should = (topicBranch(capturedBodies[0]).bool as { should: Record<string, unknown>[] })
+      .should;
+    expect(should).toContainEqual({
+      match_phrase: { methodTools: { query: "two-photon imaging", boost: 20 } },
+    });
+    await topicFields("20");
+    const tokenShould = (topicBranch(capturedBodies[0]).bool as { should: unknown[] }).should;
+    expect(JSON.stringify(tokenShould)).not.toContain("methodTools");
+  });
 });

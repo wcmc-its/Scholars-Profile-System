@@ -831,9 +831,21 @@ export function resolvePeopleMethodContextBoost(): boolean {
  * `methodTools` index field, so reindex the people index first. Overridable on staging
  * (`?flags=SEARCH_PEOPLE_METHOD_TOOLS:2`) for same-process A/B.
  */
+// A `phrase-` prefix (`phrase-20`) scores methodTools as a whole-phrase match instead of
+// joining the cross_fields ladders, so "two-photon" no longer matches "single-photon …".
+function methodToolsSetting(): { weight: number; phrase: boolean } {
+  const v = String(ovr("SEARCH_PEOPLE_METHOD_TOOLS") ?? process.env.SEARCH_PEOPLE_METHOD_TOOLS ?? "");
+  const phrase = v.startsWith("phrase-");
+  const raw = Number(phrase ? v.slice("phrase-".length) : v);
+  return { weight: Number.isFinite(raw) && raw > 0 ? raw : 0, phrase };
+}
+
 export function resolvePeopleMethodToolsWeight(): number {
-  const raw = Number(ovr("SEARCH_PEOPLE_METHOD_TOOLS") ?? process.env.SEARCH_PEOPLE_METHOD_TOOLS);
-  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  return methodToolsSetting().weight;
+}
+
+export function resolvePeopleMethodToolsPhrase(): boolean {
+  return methodToolsSetting().phrase;
 }
 
 export function resolvePeopleMethodFamilyTier(): boolean {
