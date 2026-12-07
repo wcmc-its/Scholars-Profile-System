@@ -167,6 +167,14 @@ describe("ProfilesFilters — auto-apply", () => {
     expect(lastUrl()).toContain("students=1");
   });
 
+  it("for an educational-program admin, shows students by default; hiding them writes ?students=0", () => {
+    renderFilters({ includeStudents: true, studentsDefault: true });
+    const toggle = screen.getByTestId("profiles-hide-students");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(lastUrl()).toContain("students=0");
+  });
+
   it("offers a Rank facet and navigates with ?rank=", () => {
     renderFilters({
       facets: {

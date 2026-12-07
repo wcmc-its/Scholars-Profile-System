@@ -37,6 +37,7 @@ import {
 import { getEffectiveEditSession, impersonationEnabled } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { requireSuperuserGet } from "@/lib/edit/authz";
+import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { isEmptyScope, loadDataQualityScope } from "@/lib/edit/data-quality";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
@@ -85,28 +86,7 @@ export default async function EditScholarsPage({
   // Strip "has-coi" — see the module doc comment.
   const gap = params.gap === "has-coi" ? "all" : params.gap;
 
-  const [roster, allFacets] = await Promise.all([
-    loadDataQualityRoster(
-      {
-        scope,
-        query: params.q,
-        roleCategories: params.roleCategories,
-        unitValues: params.unitValues,
-        gap,
-        overviewAge: params.overviewAge,
-        includeHidden: params.includeStudents,
-        hiddenOnly: params.hiddenOnly,
-        visibleOnly: params.visibleOnly,
-        orcid: params.orcid,
-        college: params.college,
-        ranks: params.ranks,
-        limit: PAGE_SIZE,
-        offset: params.page * PAGE_SIZE,
-      },
-      db.read,
-    ),
-    loadDataQualityFacets(db.read),
-  ]);
+  const allFacets = await loadDataQualityFacets(db.read);
 
   // Narrow the org-unit filter dropdowns to the viewer's own scope. Without this
   // a curator is offered every department in the institution and any pick but
@@ -138,6 +118,33 @@ export default async function EditScholarsPage({
       : allFacets;
   const facets = { ...scopedFacets, colleges };
 
+  // An educational-program admin's people ARE students: show them by default.
+  // Everyone else keeps the hide-students default. `?students=1|0` overrides.
+  const studentsDefault =
+    scope.all === false &&
+    scopedFacets.departments.some((d) => STUDENT_PROGRAM_DEPT_NAMES.has(d.label));
+  const includeStudents = params.studentsExplicit ? params.includeStudents : studentsDefault;
+
+  const roster = await loadDataQualityRoster(
+    {
+      scope,
+      query: params.q,
+      roleCategories: params.roleCategories,
+      unitValues: params.unitValues,
+      gap,
+      overviewAge: params.overviewAge,
+      includeHidden: includeStudents,
+      hiddenOnly: params.hiddenOnly,
+      visibleOnly: params.visibleOnly,
+      orcid: params.orcid,
+      college: params.college,
+      ranks: params.ranks,
+      limit: PAGE_SIZE,
+      offset: params.page * PAGE_SIZE,
+    },
+    db.read,
+  );
+
   // The "URL requests" admin tab + pending-count pill (#497 PR-3c); `null` when
   // the slug-request feature is off, which hides the tab.
   const pendingSlugRequests =
@@ -168,7 +175,8 @@ export default async function EditScholarsPage({
         q={params.q}
         gap={gap}
         overviewAge={params.overviewAge}
-        includeStudents={params.includeStudents}
+        includeStudents={includeStudents}
+        studentsDefault={studentsDefault}
         hiddenOnly={params.hiddenOnly}
         visibleOnly={params.visibleOnly}
         orcid={params.orcid}
