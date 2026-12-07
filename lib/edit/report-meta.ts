@@ -81,6 +81,7 @@ export const REPORT_KEYS = [
   "25",
   "26",
   "27",
+  "28",
 ] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
@@ -323,6 +324,13 @@ export const REPORT_META_DEFAULTS: Record<
     summary:
       "How papers, especially basic and early-translation ones, were later cited by guidelines and policy, registered trials, patents, clinical studies and systematic reviews, by paper, by citing document or by person. Open to every unit administrator, for every unit; it opens on the units they administer.",
     descriptionHtml: DOWNSTREAM_REACH_DESCRIPTION_HTML,
+  },
+  "28": {
+    slug: "h-index",
+    name: "h-index",
+    summary:
+      "The h-index of each scholar in a list, a unit or a person type, highest first: the same number as the Bibliometrics tab, from ReCiter on NIH iCite citation counts. Open to everyone with a console role, for every unit; it opens on the units they administer.",
+    descriptionHtml: null,
   },
 };
 

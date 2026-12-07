@@ -1,5 +1,5 @@
 /**
- * The "Everyone" reports (8 and 24-27): anyone who holds a role in the
+ * The "Everyone" reports (8 and 24-28): anyone who holds a role in the
  * Scholars console can run them, for any unit (owner decision 2026-12-01,
  * replacing the per-role and per-person gates each report used to carry).
  * A scholar with only their own profile is not in this audience, and neither

@@ -228,7 +228,7 @@ export default async function EditReportsIndexPage({
     getReportScopes(session, HIGH_IMPACT_PUBS_REPORT),
     isGrantAttributionQueueEnabled() ? getReportScopes(session, GRANT_ATTRIBUTION_REPORT) : new Set<string>(),
   ]);
-  // Reports 8 and 24-27: one audience, everyone with a console role
+  // Reports 8 and 24-28: one audience, everyone with a console role
   // (`lib/edit/report-audience.ts`), in their own group.
   const everyoneReports = [
     ...(canArticleCount
@@ -258,6 +258,11 @@ export default async function EditReportsIndexPage({
       : []),
     ...(canDownstreamReach
       ? [catalogEntry(meta, 27, { mode: "unit", audience: EVERYONE_AUDIENCE, rule: EVERYONE_RULE })]
+      : []),
+    // Report 28 (h-index): report 8's gate (`canViewHIndexReport` is
+    // `canRunEveryoneReports` too), no flag.
+    ...(canArticleCount
+      ? [catalogEntry(meta, 28, { mode: "unit", audience: EVERYONE_AUDIENCE, rule: EVERYONE_RULE })]
       : []),
   ];
   const institutionReports = [

@@ -638,7 +638,7 @@ export async function loadArticleList(
 }
 
 /** The Criteria sheet's CWID-list value. */
-export function describeCwidList(p: ArticleCountParams): string {
+export function describeCwidList(p: Pick<ArticleCountParams, "list" | "listData">): string {
   if (!p.list) return "None";
   const d = p.listData;
   if (!d || !d.found) return `List ${p.list} was not found, so no one matches`;
