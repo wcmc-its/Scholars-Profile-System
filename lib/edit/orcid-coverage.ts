@@ -574,6 +574,8 @@ export function orcidVerdict(
   rows: CandidateRow[],
   minAccepted: number = STRONG_MIN_ACCEPTED,
 ): OrcidVerdict {
+  // A unit administrator's flag asks a librarian to look; it is never evidence.
+  rows = rows.filter((r) => r.source !== "unit_admin_flag");
   const rpmAccepted = (orcid: string) =>
     Math.max(0, ...rows.filter((r) => isRpmSource(r.source) && r.orcid === orcid).map((r) => r.articlesAccepted));
   if (rows.length === 0) return { tier: "none", orcid: null, accepted: 0 };

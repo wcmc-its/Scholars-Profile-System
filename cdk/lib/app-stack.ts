@@ -2063,6 +2063,17 @@ export class AppStack extends Stack {
         // 2026-12-07. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_NOT_IN_SCHOLARS_VIEW: "on",
+        // ORCID iDs step 6, Flag for the library -- a unit administrator gets
+        // "Flag for the library" where an iD is tied to someone outside their units
+        // (To review competitor, On file outside line, look-up person card), and
+        // POST /api/edit/orcid-queue/decide takes decision "flag": one
+        // orcid_candidate row (source unit_admin_flag) for the in-unit person, which
+        // the librarians see on the To review card and as the On file reason
+        // "flagged". isOrcidUnitAdminFlagEnabled() reads === "on"
+        // (lib/edit/orcid-queue.ts); off => no button and the decision 404s.
+        // Staging on, prod off. Takes effect ONLY on a manual
+        // `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_UNIT_ADMIN_FLAG: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue v2.1 -- the Publication Manager base the queue's "Review in
         // Publication Manager" (/curate/<uid>) and "Add in Publication Manager"
         // (/curate/<uid>?add=external&doi=<doi>, PM #1047) links use.

@@ -241,7 +241,7 @@ async function personInScope(
   return !reach || reach.has(cwid) ? s : null;
 }
 
-type Stored = Map<string, Pick<OrcidSearchRow, "here" | "others">>;
+type Stored = Map<string, Pick<OrcidSearchRow, "here" | "others" | "heldOutside">>;
 
 /** What is stored about each iD: for this scholar, and for others in scope. */
 async function storedFor(
@@ -306,7 +306,11 @@ async function storedFor(
     const s = scholarOf.get(d.cwid);
     if (s && !s.deletedAt && (s.cwid === me.cwid || shown(s))) add(d.orcid, s, "ruled_out");
   }
-  for (const h of holders) if (h.orcid && (h.cwid === me.cwid || shown(h))) add(h.orcid, h, "on_file");
+  for (const h of holders) {
+    if (h.orcid && (h.cwid === me.cwid || shown(h))) add(h.orcid, h, "on_file");
+    // On file for someone outside the units: said, never who.
+    else if (h.orcid && reach && !reach.has(h.cwid)) out.get(h.orcid)!.heldOutside = true;
+  }
   return out;
 }
 

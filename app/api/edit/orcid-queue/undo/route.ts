@@ -8,7 +8,8 @@
  * librarian confirmed (cleared from `scholar.orcid`), `dismissed` the iDs they
  * marked Not this person (their dismissal rows deleted), `queued` the iDs they
  * sent to the queue from the look-up (what that write added is removed, and
- * nothing a weekly run or another source wrote). Only the actor's own
+ * nothing a weekly run or another source wrote), `flagged` the iDs they flagged
+ * for the library (their flag row deleted). Only the actor's own
  * writes, within `ORCID_UNDO_WINDOW_MS` (`undoLibrarianDecision`). Each item is
  * its own transaction with an `orcid_librarian_undo` audit row, so one refused
  * item (409 `state_changed` / `undo_expired`) does not block the rest.
@@ -66,6 +67,7 @@ type Item = {
   confirmed: string | null;
   dismissed: string[];
   queued: string[];
+  flagged: string[];
   /** One On file decision; the three lists above are then empty. */
   onFile: { orcid: string; kind: OnFileDecisionKind; to?: string } | null;
 };
@@ -83,7 +85,7 @@ function parseItems(raw: unknown, onFileUndo: boolean): Item[] | null {
   const out: Item[] = [];
   for (const r of raw) {
     if (!r || typeof r !== "object") return null;
-    const { cwid, confirmed, dismissed, queued, rechecked, removed, moved, to } = r as Record<
+    const { cwid, confirmed, dismissed, queued, flagged, rechecked, removed, moved, to } = r as Record<
       string,
       unknown
     >;
@@ -92,7 +94,13 @@ function parseItems(raw: unknown, onFileUndo: boolean): Item[] | null {
     if (onFileUndo && ids.length > 0) {
       // One decision, and none of the To review lists beside it.
       if (ids.length !== 1) return null;
-      if (confirmed !== undefined || dismissed !== undefined || queued !== undefined) return null;
+      if (
+        confirmed !== undefined ||
+        dismissed !== undefined ||
+        queued !== undefined ||
+        flagged !== undefined
+      )
+        return null;
       const orcid = typeof ids[0] === "string" ? normalizeOrcid(ids[0]) : null;
       if (!orcid) return null;
       // A Move names the scholar the iD went to, and nothing else does.
@@ -104,6 +112,7 @@ function parseItems(raw: unknown, onFileUndo: boolean): Item[] | null {
         confirmed: null,
         dismissed: [],
         queued: [],
+        flagged: [],
         onFile: isMove
           ? { orcid, kind: "move", to: to as string }
           : { orcid, kind: removed !== undefined ? "remove" : "still_correct" },
@@ -115,9 +124,10 @@ function parseItems(raw: unknown, onFileUndo: boolean): Item[] | null {
     if (confirmed !== undefined && confirmed !== null && !c) return null;
     const ruledOut = parseIds(dismissed);
     const added = parseIds(queued);
-    if (!ruledOut || !added) return null;
-    if (!c && ruledOut.length === 0 && added.length === 0) return null;
-    out.push({ cwid, confirmed: c, dismissed: ruledOut, queued: added, onFile: null });
+    const flags = parseIds(flagged);
+    if (!ruledOut || !added || !flags) return null;
+    if (!c && ruledOut.length === 0 && added.length === 0 && flags.length === 0) return null;
+    out.push({ cwid, confirmed: c, dismissed: ruledOut, queued: added, flagged: flags, onFile: null });
   }
   return out;
 }

@@ -85,6 +85,7 @@ export function isPersonConfirmedMethod(method: string | null): boolean {
 /** Why a confirmed iD is worth a second look, in the order shown. `rejected`
  *  and `empty` are given only under `ORCID_COMPARE_VIEW` (`recheckReasons`). */
 export const ORCID_RECHECK_REASONS = [
+  "flagged",
   "contested",
   "other_strong",
   "weak",
@@ -97,6 +98,7 @@ export type OrcidRecheckReason = (typeof ORCID_RECHECK_REASONS)[number];
 
 /** The list chip for a row with one reason. */
 export const ORCID_RECHECK_REASON_LABEL: Record<OrcidRecheckReason, string> = {
+  flagged: "flagged by a unit administrator",
   contested: "contested",
   other_strong: "strong for someone else",
   weak: "evidence now weak",
@@ -109,6 +111,7 @@ export const ORCID_RECHECK_REASON_LABEL: Record<OrcidRecheckReason, string> = {
 /** `ORCID_COMPARE_VIEW`: the order the reasons are given in. A row is listed
  *  under its first. */
 export const ORCID_WHY_ORDER: readonly OrcidRecheckReason[] = [
+  "flagged",
   "other_strong",
   "rejected",
   "empty",
@@ -120,9 +123,10 @@ export const ORCID_WHY_ORDER: readonly OrcidRecheckReason[] = [
 
 /** `ORCID_COMPARE_VIEW`: the reasons with a "Why" chip and a group heading of
  *  their own. A row whose first reason is any other is under "Other reasons". */
-export const ORCID_WHY_CHIPS = ["other_strong", "rejected", "empty", "name_only"] as const;
+export const ORCID_WHY_CHIPS = ["flagged", "other_strong", "rejected", "empty", "name_only"] as const;
 export type OrcidWhyChip = (typeof ORCID_WHY_CHIPS)[number];
 export const ORCID_WHY_LABEL: Record<OrcidWhyChip, string> = {
+  flagged: "Flagged by a unit administrator",
   other_strong: "Works belong to another scholar",
   rejected: "ReCiter rejected its papers",
   empty: "Record is now empty",
@@ -155,6 +159,9 @@ export type OrcidRecheckFacts = {
   bylineOthers?: boolean;
   /** The pair's `orcid_candidate` sources now. */
   sources: readonly string[];
+  /** A unit administrator flagged the pair after it was confirmed
+   *  (`flaggedSince`). Absent = no. */
+  flagged?: boolean;
   /** Another scholar has an open Strong or Email verified pair for this iD. */
   otherStrong: boolean;
   /** `ORCID_COMPARE_VIEW`. `evidence_detail.byline.rejected`: the part of
@@ -176,8 +183,11 @@ export type OrcidRecheckFacts = {
  * the order is `ORCID_WHY_ORDER`. Pure.
  */
 export function recheckReasons(f: OrcidRecheckFacts, compare = false): OrcidRecheckReason[] {
+  // A flag is a request to look, not a source: it keeps no iD from "no source left".
+  f = { ...f, sources: f.sources.filter((x) => x !== "unit_admin_flag") };
   const rejected = f.rpmRejected > 0 || (f.bylineRejected ?? 0) > 0;
   const on: Record<OrcidRecheckReason, boolean> = {
+    flagged: !!f.flagged,
     contested: compare
       ? f.competitor || (f.bylineContested && !(f.bylineRejected ?? 0)) || !!f.bylineOthers
       : f.competitor || f.bylineContested || f.rpmRejected > 0,
@@ -203,7 +213,26 @@ export type OrcidRecheckWhy = {
   /** The other scholar who shares most of the record's works, by full name,
    *  and how many more are a strong match. */
   other?: { name: string; shared: number; more: number };
+  /** The note on the newest flag, when it has one. */
+  flagNote?: string;
 };
+
+/**
+ * The pair's newest "Flag for the library" made after the iD was confirmed: a
+ * flag older than the confirm was already answered by it. Null = none. Pure.
+ */
+export function flaggedSince(
+  rows: ReadonlyArray<{ source: string; syncedAt: Date; sourceDetail: string | null }>,
+  confirmedAt: Date | null,
+): { at: Date; note: string | null } | null {
+  const flags = rows
+    .filter((r) => r.source === "unit_admin_flag" && (!confirmedAt || r.syncedAt > confirmedAt))
+    .sort((a, b) => b.syncedAt.getTime() - a.syncedAt.getTime());
+  if (flags.length === 0) return null;
+  const d = flags[0]!.sourceDetail;
+  const i = d?.indexOf("|") ?? -1;
+  return { at: flags[0]!.syncedAt, note: i < 0 ? null : d!.slice(i + 1) || null };
+}
 
 /**
  * `ORCID_COMPARE_VIEW`: one reason as the list row says it. `tier` is the
@@ -216,6 +245,10 @@ export function recheckSentence(
 ): string {
   const n = (x: number) => x.toLocaleString("en-US");
   switch (code) {
+    case "flagged":
+      return why?.flagNote
+        ? `A unit administrator flagged it: “${why.flagNote}”`
+        : "A unit administrator asked a librarian to look at it";
     case "other_strong": {
       const o = why?.other;
       if (!o) return "Another scholar is a strong match for this iD";
@@ -343,6 +376,8 @@ export type OrcidRecheckReasonDetail = {
     /** A unit administrator's card: this person is outside their units. */
     outOfScope?: true;
   }>;
+  /** `flagged`: the note on the newest flag, when it has one. */
+  note?: string;
 };
 
 /** The selected scholar: the queue's own card with the iD on file as its one

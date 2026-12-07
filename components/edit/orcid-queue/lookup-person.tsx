@@ -38,6 +38,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { FlagForLibrary } from "@/components/edit/orcid-queue/flag-for-library";
 import { errorMessage, postBatch } from "@/components/edit/orcid-queue-api";
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO, tierTone } from "@/components/edit/orcid-queue/shared";
 import { Button } from "@/components/ui/button";
@@ -342,6 +343,8 @@ type Decide = {
   asking: string | null;
   /** The person's fully resolved name, for the question. */
   who: string;
+  /** The person's cwid: "Flag for the library" is about them and the iD. */
+  cwid: string;
   errors: Record<string, string>;
   onRuleOut: (orcid: string) => void;
   onUndo: (orcid: string) => void;
@@ -474,6 +477,14 @@ function Records({
                         Also stored for someone else
                       </span>
                     ) : null}
+                    {r.heldOutside ? (
+                      <span
+                        className="text-muted-foreground block text-[12px]"
+                        data-testid="orcid-person-held-outside"
+                      >
+                        On file for someone outside your units
+                      </span>
+                    ) : null}
                   </td>
                   <td className={td}>
                     <Evidence r={r} rival={rival} />
@@ -545,7 +556,11 @@ function Records({
                 </tr>
                 {/* The decisions sit on one line under the row: the last column
                     cannot hold three buttons side by side at a 1280px window. */}
-                {decide.can && (canConfirm(r, decide.onFile) || canQueue(r) || canRuleOut(r)) ? (
+                {decide.can &&
+                (canConfirm(r, decide.onFile) ||
+                  canQueue(r) ||
+                  canRuleOut(r) ||
+                  (r.heldOutside && r.here !== "ruled_out")) ? (
                   <tr>
                     <td colSpan={6} className="px-3 pt-0 pb-2.5">
                       <div
@@ -593,6 +608,9 @@ function Records({
                           >
                             Not this person
                           </Button>
+                        ) : null}
+                        {r.heldOutside && r.here !== "ruled_out" ? (
+                          <FlagForLibrary cwid={decide.cwid} orcid={r.orcid} />
                         ) : null}
                       </div>
                     </td>
@@ -1107,6 +1125,7 @@ export function OrcidLookupPersonCard({
     onQueue: (orcid) => void sendToQueue(orcid),
     onUndoQueue: (orcid) => void undoQueue(orcid),
     onOpenReview: () => onOpen("review", p.cwid),
+    cwid: p.cwid,
     onOpenOther: onOpen,
   };
 

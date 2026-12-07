@@ -1913,7 +1913,8 @@ export async function loadEditContext(
     ]);
     const rows = withoutDismissed(candidates, dismissals);
     orcidVerdictValue = orcidVerdict(rows, SUGGEST_MIN_ACCEPTED);
-    orcidCandidateRows = rows.map((r) => ({
+    // A unit administrator's flag is for the librarians, not a suggestion to the person.
+    orcidCandidateRows = rows.filter((r) => r.source !== "unit_admin_flag").map((r) => ({
       orcid: r.orcid,
       source: r.source,
       accepted: r.articlesAccepted,

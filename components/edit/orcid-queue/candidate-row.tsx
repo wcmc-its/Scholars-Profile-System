@@ -15,12 +15,14 @@ import {
   TierChip,
   useCompareView,
 } from "@/components/edit/orcid-queue/shared";
+import { FlagForLibrary } from "@/components/edit/orcid-queue/flag-for-library";
 import { Publications } from "@/components/edit/orcid-queue/publications";
 import { Button } from "@/components/ui/button";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
 import {
   bylineBandPapers,
   competitorRules,
+  evidenceSources,
   isOrcidCandidateSource,
   ORCID_QUEUE_BAND_LABEL,
   ORCID_SOURCE_LABEL,
@@ -52,7 +54,7 @@ const INST_SHORT = (r: OrcidQueueRow) =>
         : "None";
 
 export function foundBy(r: OrcidQueueRow): string {
-  const sources = r.sources.filter(isOrcidCandidateSource);
+  const sources = evidenceSources(r.sources.filter(isOrcidCandidateSource));
   if (sources.length >= 2) return `${sources.length} sources agree`;
   return sources[0] ? ORCID_SOURCE_LABEL[sources[0]] : "Unknown";
 }
@@ -388,13 +390,17 @@ export function CompetitorCallout({
           />
         );
       });
-    return r.competitors
-      .filter((c) => (rule === 3) === (c.reason === "same_id"))
+    const listed = r.competitors.filter((c) => (rule === 3) === (c.reason === "same_id"));
+    const firstOutside = listed.findIndex((c) => c.cwid === null);
+    return listed
       .map((c, i) => {
         const cwid = c.cwid;
         return (
           <WhoRow
             key={cwid ?? `outside-${i}`}
+            flag={
+              i === firstOutside ? <FlagForLibrary cwid={card.cwid} orcid={r.orcid} /> : undefined
+            }
             primary={
               cwid === null ? (
                 "Someone outside your units"
@@ -476,22 +482,36 @@ export function CompetitorCallout({
   );
 }
 
+/** A unit administrator's "Flag for the library" on the pair, for the librarians. */
+export function FlaggedLine({ note }: { note: string | null }) {
+  return (
+    <li className="text-apollo-amber flex gap-2.5" data-testid="orcid-queue-flagged">
+      Flagged for the library by a unit administrator{note ? `: “${note}”` : ""}
+    </li>
+  );
+}
+
 function WhoRow({
   primary,
   meta,
   actions,
   note,
+  flag,
 }: {
   primary: React.ReactNode;
   meta: string;
   actions: Array<{ label: string; onClick: () => void }>;
   /** Why there are no actions, when that needs saying. */
   note?: string;
+  /** Someone outside a unit administrator's units: "Flag for the library",
+   *  which renders nothing unless `FlagView` is on. */
+  flag?: React.ReactNode;
 }) {
   return (
     <div className="border-apollo-amber-tint-border bg-apollo-surface flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border px-3 py-2">
       <span>{primary}</span>
       <span className="text-muted-foreground text-[12.5px]">{meta}</span>
+      {flag ? <span className="ml-auto">{flag}</span> : null}
       {actions.length > 0 ? (
         <span className="ml-auto flex gap-3">
           {actions.map((a) => (
@@ -567,7 +587,7 @@ function NameAndSignals({
   const rpmRejected = d?.rpmRejected ?? 0;
   const pm = pmCurateHref(pmBaseUrl, card.cwid);
   const name = orcidDisplayName(r);
-  const sources = r.sources.filter(isOrcidCandidateSource);
+  const sources = evidenceSources(r.sources.filter(isOrcidCandidateSource));
   const signal = (on: boolean, text: React.ReactNode, sub?: React.ReactNode) => (
     <li className="flex gap-2.5">
       {on ? (
@@ -658,6 +678,7 @@ function NameAndSignals({
             .filter(Boolean)
             .join(". ") || null,
         )}
+        {r.flagged ? <FlaggedLine note={r.flagged.note} /> : null}
         {titles
           ? signal(
               titles.result !== null && r.nameAgrees,

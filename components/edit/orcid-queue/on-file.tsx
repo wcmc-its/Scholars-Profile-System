@@ -23,6 +23,7 @@ import { Check, ChevronDown, Lock } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 
 import { CompetitorCallout, orcidDisplayName } from "@/components/edit/orcid-queue/candidate-row";
+import { FlagForLibrary } from "@/components/edit/orcid-queue/flag-for-library";
 import {
   BylineFact,
   type ListControl,
@@ -179,16 +180,13 @@ export function WhyChips({
     >
       <span className={cn(EYEBROW, "mr-1")}>Why</span>
       {chip("any", "Any reason", rows.length, value === null, null)}
-      {ORCID_WHY_CHIPS.map((c) =>
-        chip(
-          c,
-          ORCID_WHY_LABEL[c],
-          rows.filter((r) => primaryWhy(r) === c).length,
-          value === c,
-          // The chosen chip again: back to any reason.
-          value === c ? null : c,
-        ),
-      )}
+      {ORCID_WHY_CHIPS.map((c) => {
+        const n = rows.filter((r) => primaryWhy(r) === c).length;
+        // Flags are rare: their chip shows only while there is one to see.
+        if (c === "flagged" && n === 0 && value !== c) return null;
+        // The chosen chip again: back to any reason.
+        return chip(c, ORCID_WHY_LABEL[c], n, value === c, value === c ? null : c);
+      })}
       {chip(
         "other",
         ORCID_WHY_OTHER_LABEL,
@@ -466,6 +464,10 @@ function nowClause(
 ): string {
   const d = scored?.detail;
   switch (r.code) {
+    case "flagged":
+      return r.note
+        ? `a unit administrator flagged it: “${r.note}”`
+        : "a unit administrator asked a librarian to look at it";
     case "other_strong": {
       const top = data.alsoFits?.[0]?.row;
       return top && scored && top.shared * 2 > scored.worksTotal
@@ -744,8 +746,11 @@ export function OnFileEvidence({
           {outside.map((o, i) => {
             const cwid = o.cwid;
             return cwid === null ? (
-              <li key={`outside-${i}`}>
+              <li key={`outside-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 Someone outside your units is a strong match for this iD.
+                {i === outside.findIndex((x) => x.cwid === null) ? (
+                  <FlagForLibrary cwid={card.cwid} orcid={f.orcid} />
+                ) : null}
               </li>
             ) : (
               <li key={cwid}>

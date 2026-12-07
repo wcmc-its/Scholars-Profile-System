@@ -44,8 +44,12 @@ describe("audit actions are registered in every SQL enum", () => {
     expect(alter).toEqual(create);
   });
 
-  it("new actions go last: the look-up's queue add follows the recheck", () => {
+  it("new actions go last: the unit administrator's flag follows the look-up's queue add", () => {
     for (const list of actionEnumsInSql())
-      expect(list.slice(-2)).toEqual(["orcid_librarian_recheck", "orcid_librarian_queue_add"]);
+      expect(list.slice(-3)).toEqual([
+        "orcid_librarian_recheck",
+        "orcid_librarian_queue_add",
+        "orcid_unit_admin_flag",
+      ]);
   });
 });

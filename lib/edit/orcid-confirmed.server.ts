@@ -49,6 +49,7 @@ import {
   ORCID_CONFIRMED_BY_AUTO,
   ORCID_CONFIRMED_BY_PERSON,
   ORCID_CONFIRMED_HOW_GROUPS,
+  flaggedSince,
   recheckReasons,
   type OrcidAlsoFits,
   type OrcidConfirmedCard,
@@ -391,16 +392,18 @@ export async function loadOrcidConfirmed(
     loadOnFileEvidence(client),
     client.orcidCandidate.findMany({
       where: { cwid: { in: cwids } },
-      select: { cwid: true, orcid: true, source: true },
+      select: { cwid: true, orcid: true, source: true, syncedAt: true, sourceDetail: true },
     }),
     loadOtherStrong(client, heldBy),
     loadBulkConfirmed(client),
     compare ? loadWorksThen(client) : new Map<string, number>(),
   ]);
   const sources = new Map<string, string[]>();
+  const rowsOf = new Map<string, typeof candidates>();
   for (const c of candidates) {
     const k = pairKey(c.cwid, c.orcid);
     sources.set(k, [...(sources.get(k) ?? []), c.source]);
+    rowsOf.set(k, [...(rowsOf.get(k) ?? []), c]);
   }
   // `ORCID_COMPARE_VIEW`: a row names a claimant, with the works they share,
   // only when the viewer may open them. One outside a unit administrator's
@@ -419,6 +422,7 @@ export async function loadOrcidConfirmed(
     const others = otherStrong.get(orcid) ?? [];
     const then = worksThen.get(k);
     const nameable = claimReach ? others.filter((o) => claimReach.has(o.cwid)) : others;
+    const flag = flaggedSince(rowsOf.get(k) ?? [], s.orcidConfirmedAt);
     const reasons = recheckReasons(
       {
         band: e?.band ?? null,
@@ -427,6 +431,7 @@ export async function loadOrcidConfirmed(
         rpmRejected: e?.rpmRejected ?? 0,
         bylineContested: e?.bylineContested ?? false,
         sources: sources.get(k) ?? [],
+        flagged: !!flag,
         otherStrong: others.length > 0,
         ...(compare
           ? {
@@ -440,7 +445,12 @@ export async function loadOrcidConfirmed(
       compare,
     );
     const how = howOf(s.orcidConfirmMethod, bulk.has(k));
-    const changed = latest([e?.changedAt ?? null, ...others.map((o) => o.changedAt)]);
+    // A flag made after Still correct opens the row again.
+    const changed = latest([
+      e?.changedAt ?? null,
+      flag?.at ?? null,
+      ...others.map((o) => o.changedAt),
+    ]);
     const rechecked =
       recheckStands(s.orcidRecheckedAt, s.orcidConfirmedAt) &&
       !(changed && changed > s.orcidRecheckedAt);
@@ -471,6 +481,7 @@ export async function loadOrcidConfirmed(
                 : {}),
               ...(e ? { worksTotal: e.worksTotal } : {}),
               ...(then !== undefined ? { worksThen: then } : {}),
+              ...(flag?.note ? { flagNote: flag.note } : {}),
               ...(nameable[0]
                 ? {
                     other: {
@@ -641,7 +652,7 @@ export async function loadOrcidConfirmedCard(
       }),
       client.orcidCandidate.findMany({
         where: { cwid, orcid },
-        select: { source: true, sourceDetail: true },
+        select: { source: true, sourceDetail: true, syncedAt: true },
       }),
       client.orcidDismissal.findMany({ where: { cwid }, orderBy: { dismissedAt: "desc" } }),
       loadOtherStrong(client, new Map([[orcid, cwid]]), orcid),
@@ -654,6 +665,7 @@ export async function loadOrcidConfirmedCard(
   const bylineOthers =
     !!detail?.byline &&
     (detail.byline.otherHolders.length > 0 || detail.byline.otherIds.length > 0);
+  const flag = flaggedSince(candidates, me.orcidConfirmedAt);
   const facts: OrcidRecheckFacts = {
     band: evidence?.band ?? null,
     competitor: evidence?.competitor ?? false,
@@ -661,6 +673,7 @@ export async function loadOrcidConfirmedCard(
     rpmRejected: detail?.rpmRejected ?? 0,
     bylineContested: (detail?.byline?.rejected ?? 0) > 0 || bylineOthers,
     sources: candidates.map((c) => c.source),
+    flagged: !!flag,
     otherStrong: others.length > 0,
     ...(compare
       ? {
@@ -772,11 +785,17 @@ export async function loadOrcidConfirmedCard(
                 },
           ),
         }
-      : { code },
+      : code === "flagged" && flag?.note
+        ? { code, note: flag.note }
+        : { code },
   );
   const how = howOf(me.orcidConfirmMethod, decision.bulk);
   const by = me.orcidConfirmedBy ?? null;
-  const changed = latest([evidence?.changedAt ?? null, ...others.map((o) => o.changedAt)]);
+  const changed = latest([
+    evidence?.changedAt ?? null,
+    flag?.at ?? null,
+    ...others.map((o) => o.changedAt),
+  ]);
   const stands = recheckStands(me.orcidRecheckedAt, me.orcidConfirmedAt);
   const dismissedIds = new Set(dismissals.map((d) => d.orcid));
   const liveSources = [

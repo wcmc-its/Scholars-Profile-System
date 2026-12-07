@@ -52,6 +52,12 @@
  *    iD on file: that is decided on the compare card), `held_by_other`,
  *    `on_linked_record`. Answers `queued`: whether this call added the pair to
  *    the queue, which its Undo then removes too.
+ *  - flag (`ORCID_UNIT_ADMIN_FLAG`, else 404): "Flag for the library". `{ cwid,
+ *    orcid, decision: "flag", note? }` and nothing else; `note` at most
+ *    `ORCID_FLAG_NOTE_MAX` characters (400 `invalid_body` otherwise). The scope
+ *    check is on `cwid`, the in-unit person, and the write is theirs alone
+ *    (`flagForLibrary`): the person outside the units is never named in the
+ *    body and nothing is written for them. Refused: 409 `dismissed`.
  *
  * Gates, in order: `ORCID_LIBRARIAN_QUEUE` (404 when off), the shared preamble
  * (session, live superuser re-check, same-origin), View as (403: an
@@ -76,7 +82,9 @@ import { loadFirstLookEvidence } from "@/lib/edit/orcid-lookup-search.server";
 import {
   isOrcidIdsTabsEnabled,
   isOrcidLibrarianQueueEnabled,
+  isOrcidUnitAdminFlagEnabled,
   ORCID_DISMISS_OTHERS_MAX,
+  ORCID_FLAG_NOTE_MAX,
 } from "@/lib/edit/orcid-queue";
 import {
   confirmFromLookup,
@@ -84,6 +92,7 @@ import {
   decideSharedId,
   dismissOthers,
   dismissPair,
+  flagForLibrary,
   OrcidQueueRefused,
   orcidQueueScope,
   queueFromLookup,
@@ -125,6 +134,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     !(isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled())
   )
     return new NextResponse(null, { status: 404 });
+  if (decision === "flag" && !isOrcidUnitAdminFlagEnabled())
+    return new NextResponse(null, { status: 404 });
   if (impersonatedCwid !== null) return editError(403, "impersonation_refused");
   const validCwid = typeof cwid === "string" && cwid.length > 0 && cwid.length <= 32;
   // The REAL cwid: View as was refused above, and a unit grant is the person's own.
@@ -142,6 +153,36 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!validCwid) return editError(400, "invalid_cwid", "cwid");
   const orcid = typeof body.orcid === "string" ? normalizeOrcid(body.orcid) : null;
   if (!orcid) return editError(400, "invalid_orcid", "orcid");
+  if (decision === "flag") {
+    const extra = Object.keys(body).filter(
+      (k) => !["cwid", "orcid", "decision", "note"].includes(k),
+    );
+    const raw = body.note ?? null;
+    if (raw !== null && typeof raw !== "string") return editError(400, "invalid_body", "note");
+    const note = raw?.replace(/\s+/g, " ").trim() || null;
+    if (extra.length > 0) return editError(400, "invalid_body", "decision");
+    if (note && note.length > ORCID_FLAG_NOTE_MAX) return editError(400, "invalid_body", "note");
+    try {
+      await db.write.$transaction((tx) =>
+        flagForLibrary(
+          tx,
+          { cwid, orcid, note },
+          {
+            actor: realCwid,
+            impersonatedCwid,
+            requestId,
+            ts: new Date(),
+            ...("via" in access && access.via ? { via: access.via } : {}),
+          },
+        ),
+      );
+      return editOk({ decision });
+    } catch (err) {
+      if (err instanceof OrcidQueueRefused) return editError(err.status, err.code);
+      logEditFailure(PATH, err);
+      return editError(500, "write_failed");
+    }
+  }
   if (fromCard) {
     if (
       replace !== undefined ||
