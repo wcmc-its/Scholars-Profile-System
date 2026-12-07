@@ -16,11 +16,16 @@ const REQ = {
   requestType: "option_change" as const,
   requestor: "abc1001",
   details: "line 1\nline 2",
+  category: "name-title",
+  externalId: "sps-uuid-1",
   watchList: ["adm001"],
 };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const TOKEN = () => json(200, { access_token: "tok", expires_in: 1799 });
-const CREATED = { result: { Message: "ok", Request: "REQ0000001", RITM: "RITM0000002" } };
+const URL_OK = "https://example.service-now.com/myhelpdesk?id=ticket&table=sc_req_item&sys_id=abc";
+const CREATED = {
+  result: { Message: "ok", Request: "REQ0000001", RITM: "RITM0000002", "RITM URL": URL_OK },
+};
 
 function stub(...responses: Response[]) {
   const fn = vi.fn<typeof fetch>();
@@ -57,6 +62,7 @@ describe("createScholarProfileRequest", () => {
     expect(await createScholarProfileRequest(CFG, REQ)).toEqual({
       request: "REQ0000001",
       ritm: "RITM0000002",
+      ritmUrl: URL_OK,
     });
     expect(String(fn.mock.calls[0][0])).toBe("https://example.service-now.com/oauth_token.do");
     expect(Object.fromEntries(fn.mock.calls[0][1]!.body as URLSearchParams)).toEqual({
@@ -72,6 +78,8 @@ describe("createScholarProfileRequest", () => {
       request_type: "option_change",
       requestor: "abc1001",
       details: "line 1\nline 2",
+      category: "name-title",
+      external_id: "sps-uuid-1",
       watch_list: "adm001",
     });
   });
@@ -95,6 +103,30 @@ describe("createScholarProfileRequest", () => {
     );
     await expect(createScholarProfileRequest(CFG, REQ)).rejects.toThrow(/400: CWID is invalid/);
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a 5xx or a network error once with the same external_id", async () => {
+    let fn = stub(TOKEN(), json(503, { error: "busy" }), json(200, CREATED));
+    expect((await createScholarProfileRequest(CFG, REQ)).ritm).toBe("RITM0000002");
+    const ids = fn.mock.calls.slice(1).map(([, i]) => JSON.parse(i!.body as string).external_id);
+    expect(ids).toEqual(["sps-uuid-1", "sps-uuid-1"]);
+
+    fn = vi.fn<typeof fetch>();
+    fn.mockResolvedValueOnce(TOKEN()).mockRejectedValueOnce(new TypeError("fetch failed"));
+    fn.mockResolvedValueOnce(json(200, CREATED));
+    vi.stubGlobal("fetch", fn);
+    expect((await createScholarProfileRequest(CFG, REQ)).ritm).toBe("RITM0000002");
+
+    fn = stub(TOKEN(), json(502, {}), json(502, {}));
+    await expect(createScholarProfileRequest(CFG, REQ)).rejects.toThrow(/502/);
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it("drops a RITM URL that isn't on the instance it called", async () => {
+    for (const url of ["https://evil.com/x", "javascript:alert(1)", "/myhelpdesk?id=ticket", 42]) {
+      stub(TOKEN(), json(200, { result: { ...CREATED.result, "RITM URL": url } }));
+      expect((await createScholarProfileRequest(CFG, REQ)).ritmUrl).toBeNull();
+    }
   });
 
   it("throws on a rejected token and never leaks the secret", async () => {

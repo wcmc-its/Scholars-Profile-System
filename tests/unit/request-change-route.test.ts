@@ -111,7 +111,11 @@ beforeEach(() => {
   mockGetEditSession.mockResolvedValue(SELF);
   mockIsMailerConfigured.mockReturnValue(true);
   mockServiceNowConfig.mockReturnValue(null); // flag off by default
-  mockCreateTicket.mockResolvedValue({ request: "REQ0000001", ritm: "RITM0000002" });
+  mockCreateTicket.mockResolvedValue({
+    request: "REQ0000001",
+    ritm: "RITM0000002",
+    ritmUrl: "https://x.service-now.com/r",
+  });
   mockSendMail.mockResolvedValue({ messageId: "msg-1" });
   mockResolvePersonNames.mockResolvedValue(new Map());
   mockAppendAuditRow.mockResolvedValue(undefined);
@@ -365,14 +369,20 @@ describe("POST /api/edit/request-change", () => {
     it("files an ITS Support request as a ticket and returns the RITM, no office email", async () => {
       const res = await POST(post(ITS));
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ sent: true, ritm: "RITM0000002" });
+      expect(await res.json()).toMatchObject({
+        sent: true,
+        ritm: "RITM0000002",
+        ritmUrl: "https://x.service-now.com/r",
+      });
       const [cfg, req] = mockCreateTicket.mock.calls[0];
       expect(cfg).toBe(CFG);
       expect(req).toMatchObject({
         requestType: "option_change",
         requestor: "self01",
         watchList: ["self01"],
+        category: ITS.attribute,
       });
+      expect(req.externalId).toMatch(/^sps-[0-9a-f-]{36}$/);
       expect(req.details).toContain("Professor, please");
       expect(mockSendMail).not.toHaveBeenCalled();
       expect(mockAppendAuditRow.mock.calls[0][1].afterValues).toMatchObject({

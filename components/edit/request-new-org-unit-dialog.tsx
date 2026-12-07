@@ -90,6 +90,7 @@ export function RequestNewOrgUnitDialog() {
   const [sending, setSending] = React.useState(false);
   const [sentVia, setSentVia] = React.useState<"server" | "mailto" | null>(null);
   const [ritm, setRitm] = React.useState<string | null>(null);
+  const [ritmUrl, setRitmUrl] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) {
@@ -101,6 +102,7 @@ export function RequestNewOrgUnitDialog() {
       setSending(false);
       setSentVia(null);
       setRitm(null);
+      setRitmUrl(null);
     }
   }, [open]);
 
@@ -128,8 +130,12 @@ export function RequestNewOrgUnitDialog() {
       });
       if (res.ok) {
         // Already sent: an unreadable body must not fall through to the mailto:.
-        const data = (await res.json().catch(() => null)) as { ritm?: string | null } | null;
+        const data = (await res.json().catch(() => null)) as {
+          ritm?: string | null;
+          ritmUrl?: string | null;
+        } | null;
         setRitm(data?.ritm ?? null);
+        setRitmUrl(data?.ritmUrl ?? null);
         setSentVia("server");
         setSubmitted(true);
         return;
@@ -184,7 +190,20 @@ export function RequestNewOrgUnitDialog() {
                   </p>
                   {ritm && (
                     <p className="text-sm">
-                      Your ServiceNow request number is <strong>{ritm}</strong>.
+                      Your ServiceNow request number is{" "}
+                      {ritmUrl ? (
+                        <a
+                          href={ritmUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold underline"
+                        >
+                          {ritm}
+                        </a>
+                      ) : (
+                        <strong>{ritm}</strong>
+                      )}
+                      .
                     </p>
                   )}
                 </>
