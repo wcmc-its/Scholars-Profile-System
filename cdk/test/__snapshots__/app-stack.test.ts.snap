@@ -1737,6 +1737,21 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 },
               },
               {
+                "Name": "ED_PROFILES_TOKEN",
+                "ValueFrom": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition",
+                      },
+                      ":secretsmanager:us-east-1:123456789012:secret:scholars/prod/ed-profiles-token",
+                    ],
+                  ],
+                },
+              },
+              {
                 "Name": "SESSION_COOKIE_SECRET",
                 "ValueFrom": {
                   "Fn::Join": [
@@ -4594,6 +4609,25 @@ service:
                     {
                       "Ref": "AWS::Partition",
                     },
+                    ":secretsmanager:us-east-1:123456789012:secret:scholars/prod/ed-profiles-token-??????",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": [
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:DescribeSecret",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition",
+                    },
                     ":secretsmanager:us-east-1:123456789012:secret:scholars/prod/session-cookie-key-??????",
                   ],
                 ],
@@ -7082,6 +7116,21 @@ exports[`AppStack staging matches the snapshot 1`] = `
                         "Ref": "AWS::Partition",
                       },
                       ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/research-informatics-token",
+                    ],
+                  ],
+                },
+              },
+              {
+                "Name": "ED_PROFILES_TOKEN",
+                "ValueFrom": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition",
+                      },
+                      ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/ed-profiles-token",
                     ],
                   ],
                 },
@@ -10084,6 +10133,25 @@ service:
                       "Ref": "AWS::Partition",
                     },
                     ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/research-informatics-token-??????",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": [
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:DescribeSecret",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition",
+                    },
+                    ":secretsmanager:us-east-1:123456789012:secret:scholars/staging/ed-profiles-token-??????",
                   ],
                 ],
               },

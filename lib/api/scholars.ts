@@ -6,6 +6,8 @@
  */
 import { prisma } from "@/lib/db";
 import { isPubliclyDisplayed, publicRoleWhere } from "@/lib/eligibility";
+import { canonicalProfilePath } from "@/lib/profile-url";
+import { siteBaseUrl } from "@/lib/site-url";
 
 /**
  * Public shape returned to API consumers: just enough to resolve a CWID to its
@@ -55,4 +57,22 @@ export async function getScholarByCwid(cwid: string): Promise<ScholarPayload | n
     slug: scholar.slug,
     preferredName: scholar.preferredName,
   };
+}
+
+/**
+ * Every CWID with a public profile, for the Enterprise Directory to link Web
+ * Directory entries to Scholars. Same gate as `getScholarByCwid`, so a CWID is
+ * listed here exactly when that endpoint would return it. No name or other
+ * content: ED already holds those, and this list is a bulk dump.
+ */
+export async function listPublicProfiles(): Promise<Array<{ cwid: string; url: string }>> {
+  const rows = await prisma.scholar.findMany({
+    where: { deletedAt: null, status: "active", ...publicRoleWhere() },
+    select: { cwid: true, slug: true, roleCategory: true },
+    orderBy: { cwid: "asc" },
+  });
+  const base = siteBaseUrl();
+  return rows
+    .filter((r) => isPubliclyDisplayed(r.roleCategory))
+    .map((r) => ({ cwid: r.cwid, url: `${base}${canonicalProfilePath(r.slug)}` }));
 }
