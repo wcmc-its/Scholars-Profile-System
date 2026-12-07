@@ -179,12 +179,6 @@ export function ImpersonationBanner() {
 
   const [returning, setReturning] = useState(false);
 
-  if (!impersonating) return null;
-
-  const realName = probe?.scholar?.preferredName ?? probe?.displayName ?? null;
-  const expiresAt = impersonating.startedAt + TTL_SECONDS;
-  const remaining = formatRemaining(expiresAt - nowSeconds);
-
   async function returnToMyView() {
     setReturning(true);
     try {
@@ -200,6 +194,23 @@ export function ImpersonationBanner() {
     invalidateSessionProbe();
     window.location.reload();
   }
+
+  // At 0:00 the server already reads the real session (the overlay's read-time
+  // expiry), so a page left open would keep the banner while showing the real
+  // user's data. End the overlay as "Return to my view" does; clearing the
+  // cookie (not just reloading) means a client clock ahead of the server's
+  // cannot reload into a still-live overlay again and again.
+  const expired = !!impersonating && nowSeconds >= impersonating.startedAt + TTL_SECONDS;
+  useEffect(() => {
+    if (expired) void returnToMyView();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once, on expiry
+  }, [expired]);
+
+  if (!impersonating) return null;
+
+  const realName = probe?.scholar?.preferredName ?? probe?.displayName ?? null;
+  const expiresAt = impersonating.startedAt + TTL_SECONDS;
+  const remaining = formatRemaining(expiresAt - nowSeconds);
 
   return (
     <div

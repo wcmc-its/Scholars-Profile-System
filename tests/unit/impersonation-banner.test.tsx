@@ -55,4 +55,41 @@ describe("ImpersonationBanner", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByTestId("impersonation-banner")).toBeNull();
   });
+
+  it("ends View as by itself at 0:00, so the page stops showing the real user's data under the banner", async () => {
+    const fetchMock = stubProbe({
+      targetCwid: "own001",
+      targetName: "Terrie Rose Wheeler",
+      role: "curator",
+      unitKind: "department",
+      unit: "Library",
+      startedAt: Math.floor(Date.now() / 1000) - 31 * 60,
+    });
+    const reload = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload } as Location);
+    render(<ImpersonationBanner />);
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/impersonation",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("does not end a live View as", async () => {
+    stubProbe({
+      targetCwid: "own001",
+      targetName: "Terrie Rose Wheeler",
+      role: "curator",
+      unitKind: "department",
+      unit: "Library",
+      startedAt: Math.floor(Date.now() / 1000),
+    });
+    const reload = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload } as Location);
+    render(<ImpersonationBanner />);
+
+    await screen.findByTestId("impersonation-banner");
+    expect(reload).not.toHaveBeenCalled();
+  });
 });
