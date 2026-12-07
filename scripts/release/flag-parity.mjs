@@ -120,7 +120,9 @@ const INVENTORY_FILE = "lib/diagnostics/flag-inventory.generated.ts";
 const NON_FLAG_NAMES = new Set(["NODE_ENV", "PORT"]);
 const NON_FLAG_SUFFIX = /(_URL|_ORIGIN|_ARN|_CN|_ID|_ENDPOINT|_REGION|_WORKGROUP|_DATABASE|_ALARM|_FROM|_NAME|_ATTRIBUTE|_SCOPES|_PROPAGATORS|_ALLOWLIST|_CWIDS|_CIDRS)$/;
 const SECRET_LIKE = /SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|_KEY$|CREDENTIAL|PRIVATE|CWID|CIDR|DSN/;
-const FLAG_VALUE = /^(on|off|true|false|-?\d+(\.\d+)?|[A-Za-z][A-Za-z0-9]{0,31})$/;
+// `mode-N` (e.g. SEARCH_PEOPLE_METHOD_TOOLS "phrase-20") is a flag value too; it must END in a
+// number, so hyphenated resource names ("sps-cluster-staging") still fail.
+const FLAG_VALUE = /^(on|off|true|false|-?\d+(\.\d+)?|[A-Za-z][A-Za-z0-9]{0,31}|[a-z]{1,16}-\d+(\.\d+)?)$/;
 
 function flagInventory() {
   const names = new Set([...Object.keys(perEnv.staging), ...Object.keys(perEnv.prod)]);
