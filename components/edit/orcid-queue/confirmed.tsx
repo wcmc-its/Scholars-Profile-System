@@ -36,6 +36,13 @@
  * whose column is showing. One write (`recheck`, `{ action: "move", to }`): the
  * iD comes off this person and is confirmed for the other, or neither. Undone
  * like the other two (`{ cwid, moved, to }`), both people at once.
+ *
+ * Under the same flag, "Replace with another iD…" (R) writes nothing: it opens
+ * the person where Replace already works. With other iDs open for them, To
+ * review (its compare card has Replace); with none, the look-up's person card
+ * (`ORCID_LOOKUP` and `ORCID_LOOKUP_SEARCH`), to search ORCID and send a record
+ * to the queue. Neither: not offered. The Department filter is over the
+ * primary department each list row already carries.
  */
 import { Check, ChevronDown, Lock, Search } from "lucide-react";
 import Link from "next/link";
@@ -167,7 +174,11 @@ export function OrcidConfirmedView({
   onFile = false,
   focus = null,
   onLookup,
+  onLookupPerson,
 }: {
+  /** `ORCID_LOOKUP` and `ORCID_LOOKUP_SEARCH`: open the look-up on one person,
+   *  where their ORCID search is. Replace's way in when they have no other iD open. */
+  onLookupPerson?: (cwid: string) => void;
   /** The look-up (`ORCID_LOOKUP`) asks for one person: show them in the full
    *  list, under no other filter. A new object on every ask. */
   focus?: { cwid: string } | null;
@@ -455,13 +466,27 @@ export function OrcidConfirmedView({
     fit && !fit.onFile && card && card !== "error" && card !== "gone" && card.card.candidates[0]
       ? fit
       : undefined;
-  const keys = useRef<{ still: () => void; remove: () => void; move: (() => void) | null } | null>(
-    null,
-  );
+  // `ORCID_COMPARE_VIEW`: Replace opens the person where another iD can take
+  // this one's place. Nothing is written here.
+  const replace =
+    compare && card && card !== "error" && card !== "gone"
+      ? card.openCandidates > 0
+        ? { to: "review" as const, run: () => onOpenInQueue(card.card.cwid) }
+        : onLookupPerson
+          ? { to: "lookup" as const, run: () => onLookupPerson(card.card.cwid) }
+          : undefined
+      : undefined;
+  const keys = useRef<{
+    still: () => void;
+    remove: () => void;
+    move: (() => void) | null;
+    replace: (() => void) | null;
+  } | null>(null);
   keys.current =
     actionable && current
       ? {
           move: movable ? () => void act(current, "move", movable) : null,
+          replace: replace?.run ?? null,
           still: () => void act(current, "still_correct"),
           // With Undo (`ORCID_COMPARE_VIEW`) the first press removes.
           remove: () => (compare || armed ? void act(current, "remove") : setArmed(true)),
@@ -483,13 +508,15 @@ export function OrcidConfirmedView({
         return undoKey.current();
       }
       if (e.key === "Escape") return setArmed(false);
-      if (e.key === "c" || e.key === "x" || e.key === "m") {
+      if (e.key === "c" || e.key === "x" || e.key === "m" || e.key === "r") {
         const run =
           e.key === "c"
             ? keys.current?.still
             : e.key === "x"
               ? keys.current?.remove
-              : keys.current?.move;
+              : e.key === "m"
+                ? keys.current?.move
+                : keys.current?.replace;
         if (!run) return;
         e.preventDefault();
         return run();
@@ -558,6 +585,19 @@ export function OrcidConfirmedView({
       },
     ],
     scope: "Not yet: never marked still correct, or the evidence has changed since.",
+  };
+
+  // `ORCID_COMPARE_VIEW`: the scholar's primary department, from the list rows.
+  const forDept = rows.filter((r) => matchesConfirmedFilter(r, filter, "departments"));
+  const deptNames = [...new Set(rows.map((r) => r.department).filter((v): v is string => !!v))];
+  const deptDef: FacetDef = {
+    key: "dept",
+    label: "Department",
+    search: `Search ${fmt(deptNames.length)} departments`,
+    options: deptNames
+      .map((v) => ({ value: v, label: v, count: forDept.filter((r) => r.department === v).length }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+    scope: "The scholar's primary department.",
   };
 
   // `ORCID_COMPARE_VIEW`: who confirmed it. Automatic and the person first,
@@ -664,6 +704,16 @@ export function OrcidConfirmedView({
             }
             testIdPrefix="orcid-confirmed-filter"
           />
+          {compare ? (
+            <FacetPopover
+              def={deptDef}
+              selected={filter.departments}
+              onToggle={(v) => setView({ ...filter, departments: flip(filter.departments, v) })}
+              onClear={() => setView({ ...filter, departments: [] })}
+              valueLabel={(v) => v}
+              testIdPrefix="orcid-confirmed-filter"
+            />
+          ) : null}
           {compare ? (
             <FacetPopover
               def={byDef}
@@ -816,6 +866,7 @@ export function OrcidConfirmedView({
               fit={fit}
               onFit={(c) => setPicked({ of: current.cwid, cwid: c })}
               onMove={movable ? () => void act(current, "move", movable) : undefined}
+              replace={replace}
               canDecide={canDecide}
               busy={busy}
               armed={armed}
@@ -1128,7 +1179,11 @@ function ConfirmedDetail({
   fit,
   onFit,
   onMove,
+  replace,
 }: {
+  /** `ORCID_COMPARE_VIEW`: open the person where another iD can replace this
+   *  one, To review or the look-up. */
+  replace?: { to: "review" | "lookup"; run: () => void };
   /** `ORCID_COMPARE_VIEW`: the scholar this person's iD was moved to here. */
   moved: { cwid: string; name: string } | null;
   /** The "Also fits" scholar whose column is showing, and the switch. */
@@ -1286,6 +1341,25 @@ function ConfirmedDetail({
                 >
                   Remove: not this person <Kbd>X</Kbd>
                 </Button>
+                {replace ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={replace.run}
+                    title={
+                      replace.to === "review"
+                        ? "Opens them in To review, where another iD can replace this one"
+                        : "Opens the look-up on them, to search ORCID and send an iD to the queue"
+                    }
+                    className="text-[13px]"
+                    data-testid="orcid-confirmed-replace"
+                    data-to={replace.to}
+                  >
+                    Replace with another iD… <Kbd>R</Kbd>
+                  </Button>
+                ) : null}
                 <span className="text-muted-foreground ml-auto text-[12.5px]">
                   {compare ? "J / K to move · Z to undo" : "J / K to move"}
                 </span>

@@ -383,6 +383,9 @@ export type OrcidConfirmedFilter = {
   by: string[];
   /** `ORCID_COMPARE_VIEW`. The "Why" chip: rows listed under this reason. */
   why: OrcidWhyChip | "other" | null;
+  /** `ORCID_COMPARE_VIEW`. The scholar's primary department, as the list row
+   *  carries it (no division, center or institution: no read of its own). */
+  departments: string[];
 };
 
 export const EMPTY_ORCID_CONFIRMED_FILTER: OrcidConfirmedFilter = {
@@ -392,6 +395,7 @@ export const EMPTY_ORCID_CONFIRMED_FILTER: OrcidConfirmedFilter = {
   rechecked: null,
   by: [],
   why: null,
+  departments: [],
 };
 
 /** Name, CWID, or the iD with or without dashes. Pure. */
@@ -410,7 +414,7 @@ export function matchesConfirmedSearch(
 export function matchesConfirmedFilter(
   r: OrcidConfirmedRow,
   f: OrcidConfirmedFilter,
-  skip?: "hows" | "evidence" | "rechecked" | "by" | "why",
+  skip?: "hows" | "evidence" | "rechecked" | "by" | "why" | "departments",
 ): boolean {
   if (!matchesConfirmedSearch(r, f.q)) return false;
   if (skip !== "hows" && f.hows.length > 0 && !f.hows.includes(howGroup(r.how))) return false;
@@ -419,6 +423,12 @@ export function matchesConfirmedFilter(
   if (skip !== "rechecked" && f.rechecked !== null && (f.rechecked === "yes") !== r.rechecked)
     return false;
   if (skip !== "by" && f.by.length > 0 && !f.by.includes(r.by ?? "")) return false;
+  if (
+    skip !== "departments" &&
+    f.departments.length > 0 &&
+    !f.departments.includes(r.department ?? "")
+  )
+    return false;
   if (skip !== "why" && f.why !== null) {
     const w = primaryWhy(r);
     // "other": a reason with no chip of its own (evidence now weak, no source left, …).
