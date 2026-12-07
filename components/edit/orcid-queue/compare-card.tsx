@@ -79,6 +79,7 @@ import {
   type OrcidQueueRow,
   type OrcidQueueWork,
   type OrcidSharedPaper,
+  replaceLockedLine,
 } from "@/lib/edit/orcid-queue";
 import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
@@ -687,8 +688,12 @@ export function CompareCard({
   /** One decision takes at most this many other iDs; it is never split. */
   const tooMany = others.length > ORCID_DISMISS_OTHERS_MAX;
   const rejectOthers = alsoReject && !tooMany;
+  /** Replace is refused for this iD on file (step 6): say why, no Confirm. */
+  const locked = r.state === "conflict" ? replaceLockedLine(card.onFile) : null;
   const confirm = () =>
-    void onDecide(r, "confirm", {
+    locked
+      ? undefined
+      : void onDecide(r, "confirm", {
       others: rejectOthers ? others : [],
       retire: rejectOthers && retire,
     });
@@ -1244,17 +1249,23 @@ export function CompareCard({
               {r.orcid}
             </span>
           </span>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy}
-            onClick={confirm}
-            className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
-            data-testid="orcid-queue-confirm"
-          >
-            {r.state === "conflict" ? "Replace with this iD" : "Confirm"}
-            <Kbd tone="dark">C</Kbd>
-          </Button>
+          {locked ? (
+            <span className="text-muted-foreground" data-testid="orcid-queue-replace-locked">
+              {locked}
+            </span>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={confirm}
+              className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
+              data-testid="orcid-queue-confirm"
+            >
+              {r.state === "conflict" ? "Replace with this iD" : "Confirm"}
+              <Kbd tone="dark">C</Kbd>
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"

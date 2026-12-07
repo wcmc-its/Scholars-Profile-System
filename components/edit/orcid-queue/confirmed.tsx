@@ -462,14 +462,24 @@ export function OrcidConfirmedView({
   // and they have no iD on file, which the server would refuse.
   const fit =
     compare && card && card !== "error" && card !== "gone" ? shownFit(card, picked) : undefined;
+  // Step 6: an email auto-confirm, seen by a unit administrator: Still correct
+  // only (the server refuses Remove, Move and Replace).
+  const librarianOnly =
+    !!card && card !== "error" && card !== "gone" && card.card.onFile?.lockedTo === "librarian";
   const movable =
-    fit && !fit.onFile && card && card !== "error" && card !== "gone" && card.card.candidates[0]
+    fit &&
+    !fit.onFile &&
+    !librarianOnly &&
+    card &&
+    card !== "error" &&
+    card !== "gone" &&
+    card.card.candidates[0]
       ? fit
       : undefined;
   // `ORCID_COMPARE_VIEW`: Replace opens the person where another iD can take
   // this one's place. Nothing is written here.
   const replace =
-    compare && card && card !== "error" && card !== "gone"
+    compare && card && card !== "error" && card !== "gone" && !librarianOnly
       ? card.openCandidates > 0
         ? { to: "review" as const, run: () => onOpenInQueue(card.card.cwid) }
         : onLookupPerson
@@ -478,7 +488,7 @@ export function OrcidConfirmedView({
       : undefined;
   const keys = useRef<{
     still: () => void;
-    remove: () => void;
+    remove: (() => void) | null;
     move: (() => void) | null;
     replace: (() => void) | null;
   } | null>(null);
@@ -489,7 +499,9 @@ export function OrcidConfirmedView({
           replace: replace?.run ?? null,
           still: () => void act(current, "still_correct"),
           // With Undo (`ORCID_COMPARE_VIEW`) the first press removes.
-          remove: () => (compare || armed ? void act(current, "remove") : setArmed(true)),
+          remove: librarianOnly
+            ? null
+            : () => (compare || armed ? void act(current, "remove") : setArmed(true)),
         }
       : null;
   const undoKey = useRef<(() => void) | null>(null);
@@ -873,8 +885,10 @@ export function OrcidConfirmedView({
               pmBaseUrl={pmBaseUrl}
               hasNext={list.findIndex((r) => r.cwid === current.cwid) < list.length - 1}
               onStill={() => void act(current, "still_correct")}
-              onRemove={() =>
-                compare || armed ? void act(current, "remove") : setArmed(true)
+              onRemove={
+                librarianOnly
+                  ? undefined
+                  : () => (compare || armed ? void act(current, "remove") : setArmed(true))
               }
               onUndo={
                 compare && canDecide && undos[current.cwid]
@@ -1205,7 +1219,8 @@ function ConfirmedDetail({
   pmBaseUrl: string | null;
   hasNext: boolean;
   onStill: () => void;
-  onRemove: () => void;
+  /** Absent: the iD is a librarian's to remove (`onFile.lockedTo`). */
+  onRemove?: () => void;
   onCancel: () => void;
   onNext: () => void;
   onOpenInQueue: (cwid: string) => void;
@@ -1330,17 +1345,23 @@ function ConfirmedDetail({
                 >
                   Still correct <Kbd>C</Kbd>
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={onRemove}
-                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
-                  data-testid="orcid-confirmed-remove"
-                >
-                  Remove: not this person <Kbd>X</Kbd>
-                </Button>
+                {onRemove ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={onRemove}
+                    className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                    data-testid="orcid-confirmed-remove"
+                  >
+                    Remove: not this person <Kbd>X</Kbd>
+                  </Button>
+                ) : (
+                  <span className="text-muted-foreground" data-testid="orcid-confirmed-librarian-only">
+                    Confirmed from a verified email. Only a librarian can remove or replace it.
+                  </span>
+                )}
                 {replace ? (
                   <Button
                     type="button"

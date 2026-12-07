@@ -292,7 +292,11 @@ export function CandidateRow({
             <NameAndSignals card={card} row={r} pmBaseUrl={pmBaseUrl} />
             <Publications card={card} row={r} pmBaseUrl={pmBaseUrl} />
           </div>
-          {canDecide && r.autoConfirmed && !outcome ? (
+          {canDecide && r.autoConfirmed && !outcome && card.onFile?.lockedTo === "librarian" ? (
+            <span className="text-muted-foreground text-[13px]" data-testid="orcid-queue-undo-locked">
+              Confirmed from a verified email. Only a librarian can undo it.
+            </span>
+          ) : canDecide && r.autoConfirmed && !outcome ? (
             <div className="flex items-center gap-3">
               <Button
                 type="button"

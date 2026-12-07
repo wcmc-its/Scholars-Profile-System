@@ -36,6 +36,7 @@ import {
   type OrcidOnFile,
   type OrcidQueueCard,
   type OrcidQueueRow,
+  replaceLockedLine,
 } from "@/lib/edit/orcid-queue";
 import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
@@ -144,6 +145,8 @@ export function ScholarDetail({
   const conflict = rows.some((r) => r.state === "conflict");
   /** The iD the decision bar acts on: the open row, else the best open one. */
   const target = open.find((o) => o.orcid === openId) ?? open[0];
+  /** Replace is refused for this iD on file (step 6): say why, no Confirm. */
+  const locked = replaceLockedLine(card.onFile);
 
   // C / X / N decide the open row (or the best open iD): Confirm, Not this
   // person, None of these. Same calls as the buttons.
@@ -155,7 +158,9 @@ export function ScholarDetail({
           const target = open.find((o) => o.orcid === openId) ?? open[0]!;
           return {
             confirm: () =>
-              void onDecide(target, "confirm", {
+              target.state === "conflict" && locked
+                ? undefined
+                : void onDecide(target, "confirm", {
                 others: alsoDismiss ? open.filter((o) => o.orcid !== target.orcid) : [],
                 retire,
               }),
@@ -298,6 +303,7 @@ export function ScholarDetail({
 
       {canDecide && !decided && open.length > 0 ? (
         <DecisionBar
+          locked={locked}
           target={target!}
           isBest={target === open[0] && ranked.length > 1}
           others={open.length - 1}
@@ -405,7 +411,10 @@ function DecisionBar({
   onConfirm,
   onDismiss,
   onNone,
+  locked,
 }: {
+  /** Why Replace is refused for the iD on file, or null. */
+  locked: string | null;
   target: OrcidQueueRow;
   isBest: boolean;
   others: number;
@@ -431,17 +440,23 @@ function DecisionBar({
               {target.orcid}
             </span>
           </span>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy}
-            onClick={onConfirm}
-            className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
-            data-testid="orcid-queue-confirm"
-          >
-            {target.state === "conflict" ? "Replace with this iD" : "Confirm"}
-            <Kbd tone="dark">C</Kbd>
-          </Button>
+          {target.state === "conflict" && locked ? (
+            <span className="text-muted-foreground" data-testid="orcid-queue-replace-locked">
+              {locked}
+            </span>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={onConfirm}
+              className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
+              data-testid="orcid-queue-confirm"
+            >
+              {target.state === "conflict" ? "Replace with this iD" : "Confirm"}
+              <Kbd tone="dark">C</Kbd>
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"

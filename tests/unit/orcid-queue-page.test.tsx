@@ -2381,6 +2381,56 @@ describe("client", () => {
     expect(posts()[0]).toMatchObject({ decision: "confirm", replace: true });
   });
 
+  it("step 6: no Replace over an iD the person confirmed, and C does nothing", async () => {
+    const card = CARD(
+      {
+        onFile: {
+          orcid: OTHER,
+          how: "self",
+          at: null,
+          by: "jd0001",
+          byName: null,
+          name: null,
+          lockedTo: "person",
+        },
+      },
+      [{ ...ROW, state: "conflict", onFileOrcid: OTHER }],
+    );
+    const { posts } = mount([card]);
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.queryByTestId("orcid-queue-confirm")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-replace-locked").textContent).toBe(
+      "The person confirmed the iD on file themselves. It can't be replaced here.",
+    );
+    fireEvent.keyDown(window, { key: "c" });
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("step 6: a unit administrator gets no Undo on an email auto-confirm, and is told why", async () => {
+    const auto = CARD(
+      {
+        onFile: {
+          orcid: ORCID,
+          how: "email_verified",
+          at: null,
+          by: "ETL",
+          byName: null,
+          name: null,
+          lockedTo: "librarian",
+        },
+      },
+      [{ ...ROW, band: "email_verified", state: "auto_confirmed", autoConfirmed: true, onFileOrcid: ORCID }],
+    );
+    mount([auto]);
+    fireEvent.click(screen.getByTestId("orcid-queue-filter-dec"));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    await screen.findByTestId("orcid-queue-card-jd0001");
+    expect(screen.queryByTestId("orcid-queue-undo")).toBeNull();
+    expect(screen.getByTestId("orcid-queue-undo-locked").textContent).toBe(
+      "Confirmed from a verified email. Only a librarian can undo it.",
+    );
+  });
+
   it("Unassigned is the default: an email auto-confirmed scholar shows once the Decision pill is removed, with Undo", async () => {
     const auto = CARD(
       {

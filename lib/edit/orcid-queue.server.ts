@@ -79,6 +79,7 @@ import {
   type OrcidWorkStatusDetail,
 } from "./orcid-queue";
 import { publicProfileSlug } from "@/lib/eligibility";
+import { isPersonConfirmedMethod } from "./orcid-confirmed";
 
 type Client = Pick<
   PrismaClient,
@@ -168,6 +169,22 @@ export async function queueWriteAccess(
   return via ? { ok: true, via } : { ok: false };
 }
 
+/** Step 6: an email auto-confirm (`email_verified`) is a librarian's to undo,
+ *  replace or remove; a unit administrator (`meta.via`) is refused. */
+export function assertLibrarianFor(method: string | null, meta: { via?: unknown }): void {
+  if (meta.via && method === "email_verified") throw new OrcidQueueRefused(409, "librarian_only");
+}
+
+/** `OrcidOnFile.lockedTo`, as `confirmPair` / `removeOnFile` enforce it. */
+export function onFileLock(
+  method: string | null | undefined,
+  scope: OrcidQueueScope,
+): Pick<OrcidOnFile, "lockedTo"> {
+  if (isPersonConfirmedMethod(method ?? null)) return { lockedTo: "person" };
+  if (!scope.all && method === "email_verified") return { lockedTo: "librarian" };
+  return {};
+}
+
 /** A refused write: the route maps it to `editError(status, code)`. */
 export class OrcidQueueRefused extends Error {
   constructor(
@@ -186,6 +203,8 @@ export class OrcidQueueRefused extends Error {
       | "not_bulk_eligible"
       | "undo_expired"
       | "confirmed_by_person"
+      // An email auto-confirm, which only a librarian may undo, replace or remove.
+      | "librarian_only"
       | "already_candidate"
       // Undo of an On file decision (`undoOnFileDecision`).
       | "not_your_decision"
@@ -625,6 +644,10 @@ export async function confirmPair(
   if (onFile === pair.orcid) throw new OrcidQueueRefused(409, "already_on_file");
   if (dismissed.has(pair.orcid)) throw new OrcidQueueRefused(409, "dismissed");
   if (onFile !== null && !pair.replace) throw new OrcidQueueRefused(409, "on_file_differs");
+  // Replace never overwrites an iD the person vouched for, for anyone (as Remove).
+  if (onFile !== null && isPersonConfirmedMethod(held.orcidConfirmMethod))
+    throw new OrcidQueueRefused(409, "confirmed_by_person");
+  if (onFile !== null) assertLibrarianFor(held.orcidConfirmMethod, meta);
   await assertOrcidFree(tx, pair.cwid, pair.orcid, meta.allowHolder);
   const replaced = held.orcid !== null && held.orcid !== pair.orcid ? [held.orcid] : [];
   const method = meta.via ? "unit_admin" : "librarian";
@@ -693,6 +716,7 @@ export async function dismissPair(
   if (held.orcid === pair.orcid) {
     if (held.orcid !== pair.orcid || held.orcidConfirmMethod !== "email_verified")
       throw new OrcidQueueRefused(409, "on_file");
+    assertLibrarianFor(held.orcidConfirmMethod, meta);
     const { count } = await tx.scholar.updateMany({
       where: { cwid: pair.cwid, orcid: pair.orcid },
       data: {
@@ -2133,6 +2157,7 @@ export async function loadOrcidQueueCard(
       by,
       byName: by && by !== "ETL" ? publishedName(named.get(by), by) : null,
       name: onFileOrcid === onFileGuess ? onFileName : await fetchOrcidName(onFileOrcid),
+      ...onFileLock(method, scope),
     };
   }
 
