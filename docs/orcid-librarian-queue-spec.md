@@ -380,7 +380,64 @@ From stored data only (`recheckReasons`, `lib/edit/orcid-confirmed.ts`):
 
 - Belongs to the other person, and Replace. `dismissPair` refuses an iD on file unless it was an email auto-confirm, so both need new write paths. The card links to the other person, and to this person's other open iDs, in One at a time, where Replace already exists.
 - Undo. The queue's undo cannot restore a removed iD or clear a recheck stamp. Remove asks twice instead; the iD can be put back on the profile.
-- The mockup's Confirmed by, Person type and Unit filters, and the unit's name beside "Unit administrator".
+- The mockup's Person type and Unit filters, and the unit's name beside "Unit administrator". (Confirmed by was left out here and is built in "On file in line with the design", below.)
+
+## On file in line with the design (2026-12-06)
+
+Step 4 of the redesign. The On file tab (the Confirmed view) takes the design's layout and the compare card's pieces. No new flag: it rides on `ORCID_COMPARE_VIEW`, inside the tab `ORCID_CONFIRMED_VIEW` gates, so prod gets it together with the compare card. With `ORCID_COMPARE_VIEW` off the tab, its two routes' answers and the list's counts are as they were. No new write, decision or permission: Still correct and Remove are the only actions, and who may use them is unchanged.
+
+### Reasons
+
+`recheckReasons(facts, compare)` in `lib/edit/orcid-confirmed.ts`. With `compare`:
+
+| Reason | Code | Fires when |
+|---|---|---|
+| Works belong to another scholar | `other_strong` | another scholar has an open Strong pair for the iD (unchanged) |
+| ReCiter rejected its papers | `rejected` | `rpmRejected > 0` or `byline.rejected > 0`; split out of `contested` |
+| Record is now empty | `empty` | the on-file row has `works_total = 0` |
+| Found by name search only | `name_only` | unchanged |
+| (no chip) | `contested` | a competitor flag, another holder on the bylines, or another iD on the person's bylines |
+| (no chip) | `weak`, `no_candidate` | unchanged |
+
+- The reasons come in that order, and a row is listed under its first.
+- `empty` does not fire when the confirm's audit row says the record had no works then either, or when the on-file band is `email_verified` (the verified email holds the iD on file, not the works). It can add rows to To recheck; the split of `contested` moves nobody.
+- "Had N works when confirmed" is `after_values.evidence.worksTotal` on the `orcid_librarian_confirm` audit row, read for the whole list in one query (`loadWorksThen`). It exists only on decisions made since the snapshot was added. Without it, or when the audit table cannot be read, the row says "0 works on the record now".
+
+### List
+
+- **Toggle**: "To recheck N" and "All on file N". Each opens its list.
+- **Search box**: placeholder "Filter this list"; its label still says it filters by name, CWID or ORCID iD; Enter still runs the look-up.
+- **Facets**: How confirmed, Confirmed by, Evidence now, Rechecked. Confirmed by lists "Automatic" (the ETL's verified email, a WCM Identity value, a confirm that kept no name), "The person" (their own confirm or ORCID sign-in), then each librarian, unit administrator or proxy by full name with the CWID in monospace. The names are one scholar read (`confirmers` on the list); a confirmer with no scholar row is the CWID once.
+- **Why**: on To recheck only. "Any reason N" and one chip per reason with a chip, single-select. A chip counts and lists the rows whose first reason it is, so the chips do not overlap; rows whose first reason has no chip are under "Any reason" only.
+- **Header**: "N to recheck" (or "N on file"), then "N rechecked this session", a control that narrows the list to the iDs decided here since the page loaded (Still correct or Remove). The first count goes back.
+- **Group**: Reason (default), Department, or None in one of the three earlier sorts (weakest evidence first, recently confirmed, name). By reason the headings are the chips' labels with their counts, then "Other reasons", then "No reason to recheck" (All on file only).
+- **Row**: the name; "Department · CWID"; the first reason as a sentence, with "+N more" for the others. "11 of 19 works are <full name>'s" names the strongest other scholar and is their `shared` for the iD. A row with no reason keeps how and when it was confirmed.
+
+### Card
+
+- **Header chip**: lock, "On file" and the iD in monospace, linked to its ORCID record.
+- **Then and now**: two panels. Left: "When confirmed · <date>", the evidence label then, "N shared works, name agreed, no competitor." (the stored count), and who confirmed it and how. Right: "Now · scored <date>", the label now, and the reasons as one sentence. It says "N things changed" only when the audit row kept the facts of the decision; otherwise "N reasons to recheck", and the left panel is who, how and when alone. "Not scored yet", the Rechecked line and the read-only notice are kept.
+- **"Who does <iD> belong to?"**: the name on the record, its works and "Open record". "On file for" beside "Also fits" (the other scholar's own `orcid_candidate_evidence` row for the iD), in the compare card's cells: CWID and publications, Name, Shared works, ReCiter rejected, iD on byline, iD on file. With several other scholars the strongest is shown and the rest are a switch. With none there is one column. Not drawn when the iD is not scored.
+- **Publications**: the compare card's block (`WorksBlock`), once for each scholar in the table, rejected works listed first.
+- **Decision bar**: unchanged, and still pinned under the header (the design puts it after the publications).
+
+### The link to the other scholar
+
+- The other scholar's name in the "Also fits" header opens them in To review, through the look-up's own way in (`openFromLookup`): it re-reads a list that is stale or cut by the URL's filter and selects that person. They always have an open pair, so To review is always where they are.
+- A unit administrator gets no link and no column for a scholar outside their units: the sentence naming them, with "They are outside your units.", stays.
+- On the compare card, a competing scholar's name is the same kind of link when `ORCID_LOOKUP` is on: To review when they are in its list, else the look-up for their CWID. Outside the viewer's units it stays a name.
+- On the look-up's person card, a scholar a record is also on file for or a candidate for is a link to the tab that lists them (`dest` on `OrcidFirstLookOther`). A person it is ruled out for has no tab, and no link.
+
+### Shared pieces
+
+Exported from `compare-card.tsx` and used by both cards: `Row`, `Fact`, `NameFact`, `SharedOf`, `BylineFact`, `RpmRejected`, `WorksBlock`. The On file pieces are in `components/edit/orcid-queue/on-file.tsx`.
+
+### Left out (deliberate)
+
+- The Unit facet, the total on the tab label, and the "Stronger match" tag.
+- Move to the other scholar, Replace with another iD, and Undo: each is a new write.
+- Chips for the reasons the design does not draw.
+- The "Also fits" column for a scholar outside a unit administrator's units.
 
 ## ORCID search by the scholar's own DOIs (2026-12-03)
 
@@ -745,7 +802,7 @@ Step 4 of the plan's order of work. It rides on `ORCID_LOOKUP_SEARCH`: no new fl
 
 ### Mockup elements left out
 
-- The decision bar (Best match, Z to undo): "Confirm", "Not this person" and "Send to the queue" are buttons on each row, and each has its Undo on the row.
+- The decision bar (Best match, Z to undo): "Confirm", "Send to the queue" and "Not this person" are buttons for each row, on one line under it (since 2026-12-06; stacked in the last column they made every row about 150px tall, and that column cannot hold three side by side at a 1280px window). Each has its Undo on the row.
 - The "iD on byline" column: a first look cannot read bylines.
 - "Scored like the queue." after the search line: it is not; the line naming what was not checked stands there instead.
 - The five-step evidence meter and the shared-works bar: the label and the "n of m" count carry the same facts.

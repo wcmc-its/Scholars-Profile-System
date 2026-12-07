@@ -30,8 +30,12 @@ export function FacetPopover({
   onToggle,
   onClear,
   valueLabel,
+  renderLabel,
   testIdPrefix = "orcid-coverage-filter",
 }: {
+  /** An option's label as markup (a CWID in monospace); the search still
+   *  reads `label`. */
+  renderLabel?: (o: DataQualityFacetOption) => React.ReactNode;
   def: FacetDef;
   selected: string[];
   onToggle: (value: string) => void;
@@ -128,7 +132,9 @@ export function FacetPopover({
                     <Check className="size-[11px] text-white" strokeWidth={3.5} />
                   ) : null}
                 </span>
-                <span className="min-w-0 flex-1 leading-[1.35] text-pretty">{o.label}</span>
+                <span className="min-w-0 flex-1 leading-[1.35] text-pretty">
+                  {renderLabel ? renderLabel(o) : o.label}
+                </span>
                 {o.count >= 0 ? (
                   <span className="text-muted-foreground flex-none text-[13px] tabular-nums">
                     {o.count.toLocaleString()}

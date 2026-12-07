@@ -18,7 +18,7 @@ import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { loadOrcidConfirmedCard } from "@/lib/edit/orcid-confirmed.server";
-import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
+import { isOrcidCompareViewEnabled, isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
 import { orcidQueueScope, queueWriteAccess } from "@/lib/edit/orcid-queue.server";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +49,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
   if (cwid.length === 0 || cwid.length > 32) return new NextResponse(null, { status: 400 });
 
-  const card = await loadOrcidConfirmedCard(db.read, cwid, scope);
+  const card = await loadOrcidConfirmedCard(db.read, cwid, scope, {
+    compare: isOrcidCompareViewEnabled(),
+  });
   if (!card) return new NextResponse(null, { status: 404 });
   return NextResponse.json(card, { headers: { "cache-control": "private, no-store" } });
 }

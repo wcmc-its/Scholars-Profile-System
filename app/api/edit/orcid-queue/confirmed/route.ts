@@ -23,6 +23,7 @@ import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { loadOrcidConfirmed } from "@/lib/edit/orcid-confirmed.server";
 import {
   adminsPeopleUnit,
+  isOrcidCompareViewEnabled,
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
 } from "@/lib/edit/orcid-queue";
@@ -48,6 +49,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return new NextResponse(null, { status: 403 });
   }
   const view = request.nextUrl.searchParams.get("view") === "all" ? "all" : "recheck";
-  const list = await loadOrcidConfirmed(db.read, orcidQueueScope(session, session.cwid), view);
+  const list = await loadOrcidConfirmed(db.read, orcidQueueScope(session, session.cwid), view, {
+    compare: isOrcidCompareViewEnabled(),
+  });
   return NextResponse.json(list, { headers: { "cache-control": "private, no-store" } });
 }

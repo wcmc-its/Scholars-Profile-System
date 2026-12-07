@@ -86,6 +86,8 @@ import { cn } from "@/lib/utils";
 const COLS = "grid grid-cols-[124px_minmax(0,1fr)_minmax(0,1fr)]";
 /** With the iD on file between What we know and the candidate. */
 const COLS_HELD = "grid grid-cols-[108px_repeat(3,minmax(0,1fr))]";
+/** One side only (the On file tab's table, with no other scholar). */
+const COLS_ONE = "grid grid-cols-[124px_minmax(0,1fr)]";
 /** The candidate table: iD, evidence, name on the record, shared works, the
  *  row's actions. Every column shrinks and wraps, so no row needs a scrollbar. */
 const CANDS =
@@ -107,12 +109,12 @@ const NOT_SCORED = <span className="text-muted-foreground">Not scored yet</span>
 
 /** Whose works a list or a count belongs to: the compared candidate's, or the
  *  iD on file's. */
-type Which = "candidate" | "onfile";
+export type Which = "candidate" | "onfile";
 const sfx = (w: Which) => (w === "onfile" ? "-onfile" : "");
 
 /** The lists under the bar. `byline` has no segment: its papers are in the
  *  other lists too. */
-type ListKey =
+export type ListKey =
   "accepted" | "pending" | "rejected" | "not_retrieved" | "not_in_pubmed" | "other" | "byline";
 
 type WorkGroup = {
@@ -128,7 +130,7 @@ type WorkGroup = {
 /** The record's works by ReCiter status, strongest claim first. Without the
  *  run's status split (an earlier row, or ReCiter unread) the works that are
  *  not accepted are one group. Pure. */
-function workGroups(r: OrcidQueueRow): { groups: WorkGroup[]; split: boolean } {
+export function workGroups(r: OrcidQueueRow): { groups: WorkGroup[]; split: boolean } {
   const ws = r.detail?.workStatus;
   const split = !!ws && ws.reciterRead;
   const sample = (...st: Array<OrcidQueueWork["status"]>) =>
@@ -207,7 +209,7 @@ const pct = (n: number, of: number) => Math.min(100, Math.round((n / of) * 100))
 
 /** A candidate-side fact: a tick when it supports the match, a dash when it
  *  does not, nothing when it is neither. */
-function Fact({
+export function Fact({
   ok,
   children,
   sub,
@@ -231,7 +233,7 @@ function Fact({
   );
 }
 
-function Row({
+export function Row({
   label,
   ours,
   held,
@@ -242,13 +244,17 @@ function Row({
   ours: React.ReactNode;
   /** The iD on file's cell; undefined = no iD on file, so no column. */
   held?: React.ReactNode;
-  theirs: React.ReactNode;
+  /** undefined = one side only (the On file tab, with no other scholar). */
+  theirs?: React.ReactNode;
   testId: string;
 }) {
   return (
     <div
       role="row"
-      className={cn(held === undefined ? COLS : COLS_HELD, "border-apollo-border border-t")}
+      className={cn(
+        theirs === undefined ? COLS_ONE : held === undefined ? COLS : COLS_HELD,
+        "border-apollo-border border-t",
+      )}
       data-testid={testId}
     >
       <span role="rowheader" className="text-muted-foreground px-3.5 py-[9px]">
@@ -262,9 +268,281 @@ function Row({
           {held}
         </span>
       )}
-      <span role="cell" className={CELL}>
-        {theirs}
+      {theirs === undefined ? null : (
+        <span role="cell" className={CELL}>
+          {theirs}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The name on an iD's record and whether it agrees with the scholar's.
+ *  `fallback`: the name ORCID gave when the card loaded, for a row whose
+ *  evidence stores none. */
+export function NameFact({ row: x, fallback }: { row: OrcidQueueRow; fallback?: string | null }) {
+  const n = orcidDisplayName(x);
+  const main = n.main ?? fallback;
+  const verdict = nameVerdict(x);
+  return (
+    <Fact
+      ok={x.nameAgrees}
+      sub={
+        <>
+          <span className={x.nameAgrees ? undefined : "text-apollo-amber"}>
+            {x.nameAgrees
+              ? `${verdict.charAt(0).toUpperCase()}${verdict.slice(1)}`
+              : `Differs: ${verdict}`}
+          </span>
+          {n.aka.length > 0 ? ` · Also known as ${n.aka.join("; ")}` : ""}
+        </>
+      }
+    >
+      <span className="text-foreground">{main ?? "Name not public"}</span>
+    </Fact>
+  );
+}
+
+/** "4 of 19" over a bar: the record's works a scholar shares. `onOpen`: the
+ *  count opens the works it counts. */
+export function SharedOf({
+  row: x,
+  onOpen,
+  openLabel,
+}: {
+  row: Pick<OrcidQueueRow, "shared" | "worksTotal">;
+  onOpen?: (() => void) | null;
+  openLabel?: string;
+}) {
+  return x.worksTotal === 0 ? (
+    <span className="text-muted-foreground">No works on the record</span>
+  ) : (
+    <>
+      <span>
+        {x.shared > 0 && onOpen ? (
+          // The count opens the works it counts, in the compare.
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={openLabel}
+            className={cn(LINK, "font-semibold")}
+          >
+            {fmt(x.shared)}
+          </button>
+        ) : (
+          <span className="font-semibold">{fmt(x.shared)}</span>
+        )}{" "}
+        of {fmt(x.worksTotal)}
       </span>
+      <span className="bg-apollo-rail-border block h-1.5 overflow-hidden rounded-[2px]" aria-hidden>
+        <span
+          className="bg-apollo-slate block h-full"
+          style={{ width: `${pct(x.shared, x.worksTotal)}%` }}
+        />
+      </span>
+    </>
+  );
+}
+
+/** What a count needs to open the list it counts, far below it. */
+export type ListControl = {
+  list: (k: ListKey, w: Which) => void;
+  opens: (k: ListKey, w: Which) => { "aria-expanded": boolean; "aria-controls"?: string };
+};
+
+/** "ReCiter rejected N papers that carry this iD for this person", the count
+ *  a link to Publication Manager, where they are. Nothing when there are none. */
+export function RpmRejected({ row: x, which: w, pm }: { row: OrcidQueueRow; which: Which; pm: string | null }) {
+  const rpmRejected = x.detail?.rpmRejected ?? 0;
+  return rpmRejected > 0 ? (
+    <span
+      className="text-apollo-amber text-[12.5px]"
+      data-testid={`orcid-queue-rpm-rejected${sfx(w)}`}
+    >
+      ReCiter rejected{" "}
+      {pm ? (
+        <a href={pm} target="_blank" rel="noreferrer" className="font-semibold underline">
+          {fmt(rpmRejected)}
+        </a>
+      ) : (
+        fmt(rpmRejected)
+      )}{" "}
+      {rpmRejected === 1 ? "paper that carries" : "papers that carry"} this iD for this person
+    </span>
+  ) : null;
+}
+
+/** The accepted papers that print the iD by the scholar's name. `rpm`: the
+ *  rejected papers that carry it are said underneath. */
+export function BylineFact({
+  row: x,
+  which: w,
+  pm,
+  ctl,
+  rpm = true,
+}: {
+  row: OrcidQueueRow;
+  which: Which;
+  /** The scholar's page in Publication Manager; null = no link. */
+  pm: string | null;
+  ctl: ListControl;
+  rpm?: boolean;
+}) {
+  const byline = x.detail?.byline;
+  const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
+  const contest = byline ? bylineContestText(byline) : "";
+  return (
+    <span className="flex flex-col gap-1">
+      {!byline ? (
+        <span className="text-muted-foreground">Not checked on the last run</span>
+      ) : onByline === 0 ? (
+        <Fact ok={false}>No accepted paper prints this iD</Fact>
+      ) : (
+        <Fact
+          ok={bylineBandPapers(byline) > 0}
+          sub={
+            <>
+              {contest ? (
+                <span
+                  className="text-apollo-amber"
+                  data-testid={`orcid-queue-byline-caveats${sfx(w)}`}
+                >
+                  {contest} The byline papers don&rsquo;t raise the match strength.
+                </span>
+              ) : null}
+              {(byline.uncounted ?? 0) > 0
+                ? ` ${fmt(byline.uncounted!)} only in Crossref, not counted.`
+                : ""}
+            </>
+          }
+        >
+          <button
+            type="button"
+            onClick={() => ctl.list("byline", w)}
+            {...ctl.opens("byline", w)}
+            className={LINK}
+            data-testid={`orcid-compare-byline${sfx(w)}`}
+          >
+            {fmt(onByline)} accepted {onByline === 1 ? "paper" : "papers"}
+          </button>
+        </Fact>
+      )}
+      {rpm ? <RpmRejected row={x} which={w} pm={pm} /> : null}
+    </span>
+  );
+}
+
+/** One iD's works: the bar by ReCiter status, its legend chips, and the lists
+ *  they open. Rejected works are always listed, first. */
+export function WorksBlock({
+  row: x,
+  which: w,
+  heading,
+  cwid,
+  pmBaseUrl,
+  ofTheirs,
+  reciterTotal,
+  listed,
+  onListed,
+  listRef,
+}: {
+  row: OrcidQueueRow;
+  which: Which;
+  /** Whose works these are, when more than one iD or person is on the card. */
+  heading: React.ReactNode;
+  /** The scholar the works are checked against. */
+  cwid: string;
+  pmBaseUrl: string | null;
+  /** How many of the scholar's confirmed publications are on the record; null
+   *  = not known, so not said. */
+  ofTheirs: number | null;
+  reciterTotal: number;
+  /** The list open in this block; null = none (rejected is always open). */
+  listed: ListKey | null;
+  onListed: (k: ListKey | null) => void;
+  /** Takes focus when a count elsewhere on the card opened the list. */
+  listRef: React.Ref<HTMLDivElement>;
+}) {
+  const { groups, split } = workGroups(x);
+  const inBar = groups.reduce((n, g) => n + g.n, 0);
+  const byline = x.detail?.byline;
+  const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
+  const isListed = (k: ListKey) => listed === k;
+  const workList = (g: WorkGroup) => (
+    <WorkList
+      key={g.k}
+      id={listId(g.k, w)}
+      onFile={w === "onfile"}
+      group={g}
+      cwid={cwid}
+      pmBaseUrl={pmBaseUrl}
+      byline={byline}
+      focusRef={isListed(g.k) ? listRef : undefined}
+    />
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5" data-testid={`orcid-compare-works-${w}`}>
+      {heading ? <span className="font-medium">{heading}</span> : null}
+      {x.worksTotal === 0 ? (
+        <span className="text-muted-foreground">No works on the ORCID record.</span>
+      ) : (
+        <>
+          <span className="text-[#3a3532]">
+            The record&rsquo;s <b className="font-semibold">{fmt(x.worksTotal)}</b> works, by what
+            ReCiter says about each
+          </span>
+          <SplitBar groups={groups} className="h-3" />
+          <div className="flex flex-wrap gap-1.5">
+            {groups.map((g) => (
+              <button
+                key={g.k}
+                type="button"
+                aria-pressed={isListed(g.k)}
+                onClick={() => onListed(isListed(g.k) ? null : g.k)}
+                className={cn(
+                  "bg-apollo-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px]",
+                  isListed(g.k) ? "border-[#2a2421] font-medium" : "border-apollo-border-strong",
+                )}
+                data-testid={`orcid-compare-chip-${g.k}${sfx(w)}`}
+              >
+                <span className={cn("size-[9px] rounded-[2px]", g.swatch)} aria-hidden />
+                {g.label}
+                <span className="text-muted-foreground tabular-nums">{fmt(g.n)}</span>
+              </button>
+            ))}
+          </div>
+          {!split ? (
+            <span className={SUB} data-testid={`orcid-compare-no-split${sfx(w)}`}>
+              ReCiter&rsquo;s status for the works that are not accepted was not read on the last
+              run, so they are not split.
+            </span>
+          ) : null}
+          {inBar < x.worksTotal ? (
+            <span className={SUB}>
+              {plural(x.worksTotal - inBar, "more work")} on the record{" "}
+              {x.worksTotal - inBar === 1 ? "repeats" : "repeat"} a paper already counted.
+            </span>
+          ) : null}
+        </>
+      )}
+      <span className={SUB} data-testid={`orcid-compare-pubs-note${sfx(w)}`}>
+        {ofTheirs !== null
+          ? `${fmt(ofTheirs)} of their ${fmt(reciterTotal)} confirmed publications are on the record. `
+          : ""}
+        {x.worksTotal > 0 ? "Click a count to list those works." : ""}
+      </span>
+      {/* Rejected works are always listed, first. */}
+      {groups.filter((g) => g.k === "rejected" && g.n > 0).map(workList)}
+      {isListed("byline") && byline
+        ? workList({
+            k: "byline",
+            label: "iD on byline",
+            n: onByline,
+            swatch: "",
+            works: byline.papers,
+          })
+        : null}
+      {groups.filter((g) => isListed(g.k) && g.k !== "rejected").map(workList)}
     </div>
   );
 }
@@ -319,7 +597,10 @@ export function CompareCard({
   hasNext,
   onDecide,
   onNext,
+  onOpenScholar,
 }: {
+  /** Open another scholar the card names (a competitor), in this page. */
+  onOpenScholar?: (cwid: string) => void;
   card: OrcidQueueCard;
   outcomes: Record<string, Outcome>;
   /** The pairs a confirm on this page retired as the scholar's duplicate records. */
@@ -462,30 +743,9 @@ export function CompareCard({
   const heldCell = (cell: (x: OrcidQueueRow) => React.ReactNode) =>
     held ? (heldRow ? cell(heldRow) : NOT_SCORED) : undefined;
 
-  /** `fallback`: the name ORCID gave when the card loaded, for a row whose
-   *  evidence stores none. */
-  const nameCell = (x: OrcidQueueRow, fallback?: string | null) => {
-    const n = orcidDisplayName(x);
-    const main = n.main ?? fallback;
-    const verdict = nameVerdict(x);
-    return (
-      <Fact
-        ok={x.nameAgrees}
-        sub={
-          <>
-            <span className={x.nameAgrees ? undefined : "text-apollo-amber"}>
-              {x.nameAgrees
-                ? `${verdict.charAt(0).toUpperCase()}${verdict.slice(1)}`
-                : `Differs: ${verdict}`}
-            </span>
-            {n.aka.length > 0 ? ` · Also known as ${n.aka.join("; ")}` : ""}
-          </>
-        }
-      >
-        <span className="text-foreground">{main ?? "Name not public"}</span>
-      </Fact>
-    );
-  };
+  const nameCell = (x: OrcidQueueRow, fallback?: string | null) => (
+    <NameFact row={x} fallback={fallback} />
+  );
   const institutionsCell = (x: OrcidQueueRow) => {
     const institutions = groupInstitutions(x.detail?.institutions ?? []);
     return institutions.length > 0 || x.detail?.institutionEmail ? (
@@ -562,66 +822,10 @@ export function CompareCard({
       </span>
     );
   };
-  const bylineCell = (x: OrcidQueueRow, w: Which) => {
-    const byline = x.detail?.byline;
-    const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
-    const contest = byline ? bylineContestText(byline) : "";
-    const rpmRejected = x.detail?.rpmRejected ?? 0;
-    return (
-      <span className="flex flex-col gap-1">
-        {!byline ? (
-          <span className="text-muted-foreground">Not checked on the last run</span>
-        ) : onByline === 0 ? (
-          <Fact ok={false}>No accepted paper prints this iD</Fact>
-        ) : (
-          <Fact
-            ok={bylineBandPapers(byline) > 0}
-            sub={
-              <>
-                {contest ? (
-                  <span
-                    className="text-apollo-amber"
-                    data-testid={`orcid-queue-byline-caveats${sfx(w)}`}
-                  >
-                    {contest} The byline papers don&rsquo;t raise the match strength.
-                  </span>
-                ) : null}
-                {(byline.uncounted ?? 0) > 0
-                  ? ` ${fmt(byline.uncounted!)} only in Crossref, not counted.`
-                  : ""}
-              </>
-            }
-          >
-            <button
-              type="button"
-              onClick={() => list("byline", w)}
-              {...opens("byline", w)}
-              className={LINK}
-              data-testid={`orcid-compare-byline${sfx(w)}`}
-            >
-              {fmt(onByline)} accepted {onByline === 1 ? "paper" : "papers"}
-            </button>
-          </Fact>
-        )}
-        {rpmRejected > 0 ? (
-          <span
-            className="text-apollo-amber text-[12.5px]"
-            data-testid={`orcid-queue-rpm-rejected${sfx(w)}`}
-          >
-            ReCiter rejected{" "}
-            {pm ? (
-              <a href={pm} target="_blank" rel="noreferrer" className="font-semibold underline">
-                {fmt(rpmRejected)}
-              </a>
-            ) : (
-              fmt(rpmRejected)
-            )}{" "}
-            {rpmRejected === 1 ? "paper that carries" : "papers that carry"} this iD for this person
-          </span>
-        ) : null}
-      </span>
-    );
-  };
+  const ctl: ListControl = { list, opens };
+  const bylineCell = (x: OrcidQueueRow, w: Which) => (
+    <BylineFact row={x} which={w} pm={pm} ctl={ctl} />
+  );
   const emailCell = (x: OrcidQueueRow) =>
     x.emailVerified ? (
       <Fact ok>Listed on the record, verified by ORCID</Fact>
@@ -751,97 +955,27 @@ export function CompareCard({
   const rejected = rows.filter((x) => outcomeOf(x) === "dismissed").length - retired;
 
   /** One iD's works: the bar, its legend chips, and the lists they open. */
-  const pubs = (x: OrcidQueueRow, w: Which) => {
-    const { groups, split } = workGroups(x);
-    const inBar = groups.reduce((n, g) => n + g.n, 0);
-    const byline = x.detail?.byline;
-    const onByline = (byline?.total ?? 0) + (byline?.uncounted ?? 0);
-    const { ofTheirs } = sharesOf(x);
-    const workList = (g: WorkGroup) => (
-      <WorkList
-        key={g.k}
-        id={listId(g.k, w)}
-        onFile={w === "onfile"}
-        group={g}
-        cwid={card.cwid}
-        pmBaseUrl={pmBaseUrl}
-        byline={byline}
-        focusRef={isListed(g.k, w) ? listRef : undefined}
-      />
-    );
-    return (
-      <div className="flex min-w-0 flex-col gap-2.5" data-testid={`orcid-compare-works-${w}`}>
-        {single ? null : (
-          <span className="font-medium">
+  const pubs = (x: OrcidQueueRow, w: Which) => (
+    <WorksBlock
+      row={x}
+      which={w}
+      heading={
+        single ? null : (
+          <>
             {w === "onfile" ? "On file" : "Compared candidate"} ·{" "}
             <span className={cn(MONO, "font-normal")}>{x.orcid}</span>
-          </span>
-        )}
-        {x.worksTotal === 0 ? (
-          <span className="text-muted-foreground">No works on the ORCID record.</span>
-        ) : (
-          <>
-            <span className="text-[#3a3532]">
-              The record&rsquo;s <b className="font-semibold">{fmt(x.worksTotal)}</b> works, by what
-              ReCiter says about each
-            </span>
-            <SplitBar groups={groups} className="h-3" />
-            <div className="flex flex-wrap gap-1.5">
-              {groups.map((g) => (
-                <button
-                  key={g.k}
-                  type="button"
-                  aria-pressed={isListed(g.k, w)}
-                  onClick={() => setListed(isListed(g.k, w) ? null : { k: g.k, w })}
-                  className={cn(
-                    "bg-apollo-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px]",
-                    isListed(g.k, w)
-                      ? "border-[#2a2421] font-medium"
-                      : "border-apollo-border-strong",
-                  )}
-                  data-testid={`orcid-compare-chip-${g.k}${sfx(w)}`}
-                >
-                  <span className={cn("size-[9px] rounded-[2px]", g.swatch)} aria-hidden />
-                  {g.label}
-                  <span className="text-muted-foreground tabular-nums">{fmt(g.n)}</span>
-                </button>
-              ))}
-            </div>
-            {!split ? (
-              <span className={SUB} data-testid={`orcid-compare-no-split${sfx(w)}`}>
-                ReCiter&rsquo;s status for the works that are not accepted was not read on the last
-                run, so they are not split.
-              </span>
-            ) : null}
-            {inBar < x.worksTotal ? (
-              <span className={SUB}>
-                {plural(x.worksTotal - inBar, "more work")} on the record{" "}
-                {x.worksTotal - inBar === 1 ? "repeats" : "repeat"} a paper already counted.
-              </span>
-            ) : null}
           </>
-        )}
-        <span className={SUB} data-testid={`orcid-compare-pubs-note${sfx(w)}`}>
-          {ofTheirs !== null
-            ? `${fmt(ofTheirs)} of their ${fmt(card.reciterTotal)} confirmed publications are on the record. `
-            : ""}
-          {x.worksTotal > 0 ? "Click a count to list those works." : ""}
-        </span>
-        {/* Rejected works are always listed, first. */}
-        {groups.filter((g) => g.k === "rejected" && g.n > 0).map(workList)}
-        {isListed("byline", w) && byline
-          ? workList({
-              k: "byline",
-              label: "iD on byline",
-              n: onByline,
-              swatch: "",
-              works: byline.papers,
-            })
-          : null}
-        {groups.filter((g) => isListed(g.k, w) && g.k !== "rejected").map(workList)}
-      </div>
-    );
-  };
+        )
+      }
+      cwid={card.cwid}
+      pmBaseUrl={pmBaseUrl}
+      ofTheirs={sharesOf(x).ofTheirs}
+      reciterTotal={card.reciterTotal}
+      listed={listed?.w === w ? listed.k : null}
+      onListed={(k) => setListed(k ? { k, w } : null)}
+      listRef={listRef}
+    />
+  );
 
   return (
     <div
@@ -959,40 +1093,18 @@ export function CompareCard({
                   </span>
                 </span>
                 <span role="cell" className="flex min-w-0 flex-col gap-1 tabular-nums">
-                  {x.worksTotal === 0 ? (
-                    <span className="text-muted-foreground">No works on the record</span>
-                  ) : (
-                    <>
-                      <span>
-                        {x.shared > 0 && !o ? (
-                          // The count opens the works it counts, in the compare.
-                          <button
-                            type="button"
-                            onClick={() => {
-                              compareRow(x.orcid);
-                              list("accepted");
-                            }}
-                            aria-label={`${fmt(x.shared)} shared: compare ${x.orcid} and list them`}
-                            className={cn(LINK, "font-semibold")}
-                          >
-                            {fmt(x.shared)}
-                          </button>
-                        ) : (
-                          <span className="font-semibold">{fmt(x.shared)}</span>
-                        )}{" "}
-                        of {fmt(x.worksTotal)}
-                      </span>
-                      <span
-                        className="bg-apollo-rail-border block h-1.5 overflow-hidden rounded-[2px]"
-                        aria-hidden
-                      >
-                        <span
-                          className="bg-apollo-slate block h-full"
-                          style={{ width: `${pct(x.shared, x.worksTotal)}%` }}
-                        />
-                      </span>
-                    </>
-                  )}
+                  <SharedOf
+                    row={x}
+                    onOpen={
+                      o
+                        ? null
+                        : () => {
+                            compareRow(x.orcid);
+                            list("accepted");
+                          }
+                    }
+                    openLabel={`${fmt(x.shared)} shared: compare ${x.orcid} and list them`}
+                  />
                 </span>
                 <span
                   role="cell"
@@ -1205,6 +1317,7 @@ export function CompareCard({
           row={r}
           onOpen={compareRow}
           openLabel="Compare"
+          onOpenScholar={onOpenScholar}
           onShared={live ? (shared) => void onDecide(r, "dismiss", { shared }) : null}
         />
       ) : null}
@@ -1511,7 +1624,7 @@ function SplitBar({ groups, className }: { groups: WorkGroup[]; className?: stri
   );
 }
 
-const listId = (k: ListKey, w: Which) => `orcid-compare-list-${k}${sfx(w)}`;
+export const listId = (k: ListKey, w: Which) => `orcid-compare-list-${k}${sfx(w)}`;
 
 const HEADING: Record<ListKey, string> = {
   accepted: "Accepted in ReCiter",
