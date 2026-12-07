@@ -102,6 +102,7 @@ import {
   resolvePeopleConceptPrecount,
   resolvePeopleMethodFamilyBoost,
   resolvePeopleMethodToolsWeight,
+  resolvePeopleMethodToolsPhrase,
   resolveSearchPeopleTrialEvidence,
   resolveSearchPeopleTrialMeshWeight,
   resolvePeopleMethodFamilyTier,
@@ -2392,7 +2393,15 @@ async function searchPeopleCore(opts: {
   // Method TOOLS (every tool name on file, not just a family's exemplars): off unless
   // SEARCH_PEOPLE_METHOD_TOOLS carries a positive weight.
   const methodToolsWeight = resolvePeopleMethodToolsWeight();
-  const methodToolsFields = methodToolsWeight > 0 ? [`methodTools^${methodToolsWeight}`] : [];
+  const methodToolsPhrase = resolvePeopleMethodToolsPhrase();
+  const methodToolsFields =
+    methodToolsWeight > 0 && !methodToolsPhrase ? [`methodTools^${methodToolsWeight}`] : [];
+  // Phrase mode: scoring-only `should` (never admits), like methodContext. A token match let
+  // "two-photon" lift "single-photon emission computed tomography" users.
+  const methodToolsPhraseShould = (query: string): Record<string, unknown>[] =>
+    methodToolsWeight > 0 && methodToolsPhrase && query.trim().length > 0
+      ? [{ match_phrase: { methodTools: { query, boost: methodToolsWeight } } }]
+      : [];
   const peopleTopicFields = (): string[] => [
     ...PEOPLE_TOPIC_HIGH_EVIDENCE_FIELD_BOOSTS,
     ...(methodBoostOn ? ["methodFamily^4"] : []),
@@ -2563,6 +2572,7 @@ async function searchPeopleCore(opts: {
             },
             // #1119 — methodContext is scoring-only here too (topic-raised boost).
             ...methodContextShould(contentQuery, PEOPLE_TOPIC_METHOD_CONTEXT_BOOST),
+            ...methodToolsPhraseShould(contentQuery),
             // #1344 — scoring-only proximity boost (dark by default).
             ...phraseBoostShould(contentQuery),
           ],
@@ -2597,6 +2607,7 @@ async function searchPeopleCore(opts: {
             },
             // #1119 — methodContext scoring-only should (cannot admit; #1056/#1090).
             ...methodContextShould(trimmed, PEOPLE_METHOD_CONTEXT_BOOST),
+            ...methodToolsPhraseShould(trimmed),
           ],
         },
       };
