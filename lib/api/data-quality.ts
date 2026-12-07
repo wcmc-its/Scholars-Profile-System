@@ -1220,6 +1220,9 @@ export type ParsedDataQualityParams = {
   /** Profiles roster: `?students=1` includes doctoral students / alumni, which
    *  it hides by default. (The COI page keeps the older `hidden=0` switch.) */
   includeStudents: boolean;
+  /** `?students=` was given (`1` or `0`). Absent, the page applies the viewer's
+   *  default: students shown for an educational-program admin, else hidden. */
+  studentsExplicit: boolean;
   /** Profiles roster: `?visibility=hidden` lists only suppressed profiles. */
   hiddenOnly: boolean;
   /** Profiles roster: `?visibility=visible` leaves suppressed profiles out. */
@@ -1261,6 +1264,7 @@ export function parseDataQualityParams(
     overviewAge: parseOverviewAge(first("overviewAge")),
     includeHidden: !(hidden === "0" || hidden === "false"),
     includeStudents: first("students") === "1",
+    studentsExplicit: first("students") === "1" || first("students") === "0",
     hiddenOnly: first("visibility") === "hidden",
     visibleOnly: first("visibility") === "visible",
     orcid: ORCID_FILTERS.find((o) => o === first("orcid")),

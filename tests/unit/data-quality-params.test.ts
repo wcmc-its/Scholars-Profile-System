@@ -35,6 +35,7 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
       overviewAge: "all",
       includeHidden: false,
       includeStudents: false,
+      studentsExplicit: false,
       hiddenOnly: false,
       visibleOnly: false,
       ranks: [],
@@ -114,6 +115,9 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
   it("Profiles: students hidden unless students=1; visibility=hidden → hidden only", () => {
     expect(parseDataQualityParams(new URLSearchParams("")).includeStudents).toBe(false);
     expect(parseDataQualityParams(new URLSearchParams("students=1")).includeStudents).toBe(true);
+    expect(parseDataQualityParams(new URLSearchParams("")).studentsExplicit).toBe(false);
+    expect(parseDataQualityParams(new URLSearchParams("students=0")).studentsExplicit).toBe(true);
+    expect(parseDataQualityParams(new URLSearchParams("students=0")).includeStudents).toBe(false);
     expect(parseDataQualityParams(new URLSearchParams("")).hiddenOnly).toBe(false);
     expect(parseDataQualityParams(new URLSearchParams("visibility=hidden")).hiddenOnly).toBe(true);
   });

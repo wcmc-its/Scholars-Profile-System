@@ -55,6 +55,8 @@ export type ProfilesFiltersProps = {
   overviewAge: OverviewAgeFilter;
   /** Doctoral students / alumni are hidden unless this is set (`?students=1`). */
   includeStudents: boolean;
+  /** Students shown when `?students=` is absent (educational-program admins). */
+  studentsDefault?: boolean;
   /** Only suppressed (not publicly visible) profiles (`?visibility=hidden`). */
   hiddenOnly: boolean;
   /** Suppressed profiles left out (`?visibility=visible`). */
@@ -75,6 +77,7 @@ type FilterState = {
   gap: DataQualityGapFilter;
   overviewAge: OverviewAgeFilter;
   students: boolean;
+  studentsDefault: boolean;
   /** `hidden` = only suppressed profiles, `visible` = none of them. */
   visibility: "all" | "hidden" | "visible";
   orcid: OrcidFilter | "all";
@@ -91,6 +94,7 @@ function hrefFor(s: FilterState): string {
   if (s.gap !== "all") p.set("gap", s.gap);
   if (s.overviewAge !== "all") p.set("overviewAge", s.overviewAge);
   if (s.students) p.set("students", "1");
+  else if (s.studentsDefault) p.set("students", "0");
   if (s.visibility !== "all") p.set("visibility", s.visibility);
   if (s.orcid !== "all") p.set("orcid", s.orcid);
   if (s.college) p.set("college", s.college);
@@ -107,6 +111,7 @@ export function ProfilesFilters({
   gap,
   overviewAge,
   includeStudents,
+  studentsDefault = false,
   hiddenOnly,
   visibleOnly = false,
   orcid,
@@ -140,6 +145,7 @@ export function ProfilesFilters({
     gap: gapVal,
     overviewAge: ageVal,
     students,
+    studentsDefault,
     visibility,
     orcid: orcidVal,
     college: collegeVal,
@@ -178,7 +184,7 @@ export function ProfilesFilters({
     setSelUnits(new Set());
     setGapVal("all");
     setAgeVal("all");
-    setStudents(false);
+    setStudents(studentsDefault);
     setVisibility("all");
     setOrcidVal("all");
     setCollegeVal("");

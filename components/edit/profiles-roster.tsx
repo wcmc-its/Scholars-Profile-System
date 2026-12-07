@@ -60,6 +60,8 @@ export type ProfilesRosterProps = {
   gap: DataQualityGapFilter;
   overviewAge: OverviewAgeFilter;
   includeStudents: boolean;
+  /** Students shown when `?students=` is absent (educational-program admins). */
+  studentsDefault?: boolean;
   hiddenOnly: boolean;
   /** `?visibility=visible`: suppressed profiles left out. */
   visibleOnly?: boolean;
@@ -87,6 +89,7 @@ type FilterState = {
   gap: DataQualityGapFilter;
   overviewAge: OverviewAgeFilter;
   includeStudents: boolean;
+  studentsDefault: boolean;
   hiddenOnly: boolean;
   visibleOnly: boolean;
   orcid: OrcidFilter | undefined;
@@ -104,6 +107,7 @@ function filterParams(f: FilterState): URLSearchParams {
   if (f.gap !== "all") p.set("gap", f.gap);
   if (f.overviewAge !== "all") p.set("overviewAge", f.overviewAge);
   if (f.includeStudents) p.set("students", "1");
+  else if (f.studentsDefault) p.set("students", "0");
   if (f.hiddenOnly) p.set("visibility", "hidden");
   else if (f.visibleOnly) p.set("visibility", "visible");
   if (f.orcid) p.set("orcid", f.orcid);
@@ -158,6 +162,7 @@ export function ProfilesRoster({
   gap,
   overviewAge,
   includeStudents,
+  studentsDefault = false,
   hiddenOnly,
   visibleOnly = false,
   orcid,
@@ -176,6 +181,7 @@ export function ProfilesRoster({
     gap,
     overviewAge,
     includeStudents,
+    studentsDefault,
     hiddenOnly,
     visibleOnly,
     orcid,
@@ -194,6 +200,7 @@ export function ProfilesRoster({
     gap,
     overviewAge,
     includeStudents,
+    studentsDefault,
     hiddenOnly,
     visibleOnly,
     orcid,
@@ -208,7 +215,7 @@ export function ProfilesRoster({
     units.length +
     (gap !== "all" ? 1 : 0) +
     (overviewAge !== "all" ? 1 : 0) +
-    (includeStudents ? 1 : 0) +
+    (includeStudents !== studentsDefault ? 1 : 0) +
     (hiddenOnly || visibleOnly ? 1 : 0) +
     (orcid ? 1 : 0) +
     (college ? 1 : 0);
