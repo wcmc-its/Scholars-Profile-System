@@ -22,6 +22,8 @@ import { cache } from "react";
 import { headshotUrl } from "@/lib/headshot";
 import type { AuthorRole } from "@/lib/search-index-docs";
 import { prisma } from "@/lib/db";
+import { loadMatchaTools } from "@/lib/api/matcha-tools";
+import type { MatchaToolFact } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
 import { isPubliclyDisplayed, publicRoleWhere } from "@/lib/eligibility";
 import { fetchAuthorBylineForPmids, fetchWcmAuthorsForPmids } from "@/lib/api/topics";
@@ -4363,6 +4365,9 @@ async function searchPeopleCore(opts: {
   //     method family actually resolved AND at least one scholar on the page is in
   //     it, so the off path and every non-method query add zero queries.
   const methodPubCountByCwid = new Map<string, number>();
+  //   toolReasonByCwid — the best `scholar_tool` matching the query, for hits with no
+  //     method-family reason, only while SEARCH_PEOPLE_METHOD_TOOLS boosts tool names.
+  const toolReasonByCwid = new Map<string, MatchaToolFact>();
   const matchedTopicSlugs = new Set<string>();
   const topicLabelByMatchedSlug = new Map<string, string>();
   const topicLabelBySlug = new Map<string, string>();
@@ -4431,6 +4436,21 @@ async function searchPeopleCore(opts: {
           });
           for (const [cwid, n] of methodIndexedPubCounts(memberRows, gate))
             methodPubCountByCwid.set(cwid, n);
+        }
+      }
+    }
+
+    // A hit that methodTools lifted but no method family explains gets its best matching tool
+    // as the method line, so the card says why it is there. Same public gate as the index.
+    if (resolvePeopleMethodToolsWeight() > 0) {
+      const unexplained = pageCwids.filter((c) => !methodReasonByCwid.has(c));
+      if (unexplained.length > 0) {
+        const tools = await loadMatchaTools(unexplained, [contentQuery], false, {
+          publicOnly: true,
+        });
+        for (const [cwid, t] of tools) {
+          const best = t.methodTools?.[0];
+          if (best) toolReasonByCwid.set(cwid, best);
         }
       }
     }
@@ -4687,6 +4707,8 @@ async function searchPeopleCore(opts: {
         : clinical;
 
     const methodCount = m ? countOf(methodFamilyCounts?.[m.family]) : undefined;
+    const tool = m ? undefined : toolReasonByCwid.get(cwid);
+    const toolCount = tool ? countOf(tool.papers) : undefined;
     return {
       nameHighlight: hl?.preferredName?.[0],
       bioHighlight: hl?.overview?.[0],
@@ -4696,7 +4718,12 @@ async function searchPeopleCore(opts: {
             tools: refineExemplarTools(m.family, m.rawTools),
             ...(methodCount != null ? { count: methodCount } : {}),
           }
-        : undefined,
+        : tool
+          ? // ponytail: a tool rides the method line (family = tool name); expanding it finds
+            // no family exemplars and shows the "View their methods & tools" link. Give it
+            // its own evidence kind if the tool's papers should open in place.
+            { family: tool.name, tools: [], ...(toolCount != null ? { count: toolCount } : {}) }
+          : undefined,
       topic,
       pub: Object.keys(pub).length > 0 ? pub : undefined,
       clinical: clinicalWithCount ?? undefined,

@@ -8,6 +8,7 @@
  *
  * Server-only.
  */
+import { isFamilyPubliclyVisible, loadFamilyOverlayGate } from "@/lib/api/methods-overlay";
 import { db } from "@/lib/db";
 import type { MatchaToolFact } from "@/lib/edit/matcha-person-facts";
 
@@ -49,7 +50,33 @@ export function methodStems(terms: readonly string[]): string[] {
   return [...stems].filter((s) => s.length >= 3);
 }
 
-type ToolRow = { cwid: string; toolName: string; pmidCount: number; pmids: unknown };
+type ToolRow = {
+  cwid: string;
+  toolName: string;
+  category: string | null;
+  pmidCount: number;
+  pmids: unknown;
+};
+
+/** Per cwid, the family labels a public surface may show (#800 suppressed and #801 sensitive
+ *  families out), the same gate the people index applies to `methodTools`. */
+async function publicFamilyLabels(cwids: readonly string[]): Promise<Map<string, Set<string>>> {
+  const [gate, rows] = await Promise.all([
+    loadFamilyOverlayGate({ forceSensitive: true }),
+    db.read.scholarFamily.findMany({
+      where: { cwid: { in: [...cwids] } },
+      select: { cwid: true, supercategory: true, familyLabel: true },
+    }),
+  ]);
+  const out = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!isFamilyPubliclyVisible(r.supercategory, r.familyLabel, gate)) continue;
+    const set = out.get(r.cwid) ?? new Set<string>();
+    set.add(r.familyLabel.trim());
+    out.set(r.cwid, set);
+  }
+  return out;
+}
 
 /** Each row as a fact, with the newest year among its papers (one batched read). */
 async function withLastYear(
@@ -83,17 +110,25 @@ async function withLastYear(
 
 /** Per cwid: the tools matching `terms` (absent when `terms` names nothing to match) and, with
  *  `listTop` (the one open person), the top tools and every tool's papers. Every cwid gets an
- *  entry. */
+ *  entry. `publicOnly` (public search) also drops tools whose family a public surface may not
+ *  show. */
 export async function loadMatchaTools(
   cwids: readonly string[],
   terms: readonly string[],
   listTop = false,
+  opts: { publicOnly?: boolean } = {},
 ): Promise<Map<string, { methodTools?: MatchaToolFact[]; topTools?: MatchaToolFact[] }>> {
   const ids = [...new Set(cwids)];
   const stems = methodStems(terms);
-  const select = { cwid: true, toolName: true, pmidCount: true, pmids: true } as const;
+  const select = {
+    cwid: true,
+    toolName: true,
+    category: true,
+    pmidCount: true,
+    pmids: true,
+  } as const;
   const orderBy = [{ pmidCount: "desc" as const }, { toolName: "asc" as const }];
-  const [matched, top, hidden] = await Promise.all([
+  const [matched, top, hidden, visible] = await Promise.all([
     stems.length
       ? db.read.scholarTool.findMany({
           where: { cwid: { in: ids }, OR: stems.map((s) => ({ toolName: { contains: s } })) },
@@ -118,10 +153,13 @@ export async function loadMatchaTools(
       },
       select: { entityId: true },
     }),
+    opts.publicOnly ? publicFamilyLabels(ids) : Promise.resolve(null),
   ]);
   const hides = new Set(hidden.map((h) => h.entityId));
+  const shown = (r: ToolRow) =>
+    !hides.has(r.cwid) && (!visible || visible.get(r.cwid)?.has(r.category ?? "") === true);
   const facts = await withLastYear(
-    [...matched, ...top].filter((r) => !hides.has(r.cwid)),
+    [...matched, ...top].filter(shown),
     listTop,
   );
   const out = new Map<string, { methodTools?: MatchaToolFact[]; topTools?: MatchaToolFact[] }>();
