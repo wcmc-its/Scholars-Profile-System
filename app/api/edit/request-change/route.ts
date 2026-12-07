@@ -154,7 +154,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         requestType: attribute === "org-unit" ? "option_general" : "option_change",
         requestor: subject,
         details: text,
-        watchList: realCwid.toLowerCase() === subject.toLowerCase() ? [] : [realCwid],
+        // ServiceNow emails only the watch list, never the requestor: put the scholar on it.
+        watchList: realCwid.toLowerCase() === subject.toLowerCase() ? [subject] : [subject, realCwid],
       });
     } else {
       const sent = await sendMail({

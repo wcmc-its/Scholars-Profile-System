@@ -43,7 +43,8 @@ export type ScholarProfileRequest = {
   /** "Requested for": the scholar the request is about. */
   requestor: string;
   details: string;
-  /** CWIDs notified of updates: the filer, when that isn't the scholar. */
+  /** CWIDs ServiceNow emails about updates (it never emails the requestor):
+   *  the scholar, plus the filer when that is someone else. */
   watchList?: string[];
 };
 
