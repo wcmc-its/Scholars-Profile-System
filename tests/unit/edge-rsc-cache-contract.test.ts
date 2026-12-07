@@ -84,7 +84,11 @@ function originValidationInputs(): { name: string; value: string }[] {
     );
   }
   const block = BASE_SERVER.slice(start, end);
-  const names = [...new Set([...block.matchAll(/_approuterheaders\.([A-Z_]+)/g)].map((m) => m[1]))];
+  const names = [...new Set([...block.matchAll(/_approuterheaders\.([A-Z_]+)/g)].map((m) => m[1]))]
+    // Next 16.5: NEXT_ROUTER_PREFETCH_STATIC / _RUNTIME_* are VALUES ("1".."4") the
+    // origin compares the prefetch header against, not header names. The header
+    // itself (NEXT_ROUTER_PREFETCH_HEADER) is still collected and checked.
+    .filter((n) => !/^NEXT_ROUTER_PREFETCH_(STATIC|RUNTIME_[A-Z_]+)$/.test(n));
   return names.map((name) => ({ name, value: nextConst(name) }));
 }
 

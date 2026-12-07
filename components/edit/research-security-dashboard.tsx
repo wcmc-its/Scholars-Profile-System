@@ -1680,7 +1680,8 @@ function MethodsSection({ doc }: { doc: ResearchSecurityMethodsDoc }) {
           ))}
         </div>
       </MethodsDisclosure>
-      {/* Plain <a>: the target is a download route handler. */}
+      {/* Plain <a>: the target is a download route handler, not a page. */}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a
         href={`${BASE}/export?section=methods`}
         className="text-apollo-slate self-start text-[13px] hover:underline"
