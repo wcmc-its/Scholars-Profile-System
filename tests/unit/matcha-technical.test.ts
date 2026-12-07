@@ -13,9 +13,20 @@ const { read } = vi.hoisted(() => ({
     scholarTool: { findMany: vi.fn() },
     publication: { findMany: vi.fn() },
     fieldOverride: { findMany: vi.fn() },
+    scholarFamily: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/db", () => ({ db: { read } }));
+vi.mock("@/lib/api/methods-overlay", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/api/methods-overlay")>();
+  return {
+    ...real,
+    loadFamilyOverlayGate: async () => ({
+      suppressed: new Set<string>(),
+      sensitive: new Set([real.familyOverlayKey("animal_cell_models", "Mouse models")]),
+    }),
+  };
+});
 
 import { loadMatchaTools, methodStems } from "@/lib/api/matcha-tools";
 import {
@@ -166,6 +177,21 @@ describe("loadMatchaTools", () => {
       { name: "flow cytometry", papers: 5, lastYear: 2022, pmids: ["13"] },
       { name: "patient-derived organoids", papers: 2, lastYear: 2025, pmids: ["11", "12"] },
     ]);
+  });
+
+  it("publicOnly keeps only tools in a family a public surface may show", async () => {
+    read.fieldOverride.findMany.mockResolvedValue([]);
+    read.scholarTool.findMany.mockResolvedValue([
+      { cwid: "aaa1001", toolName: "colon organoids", category: "Organoids", pmidCount: 3, pmids: [] },
+      { cwid: "aaa1001", toolName: "organoid mice", category: "Mouse models", pmidCount: 9, pmids: [] },
+      { cwid: "aaa1001", toolName: "organoid kit", category: null, pmidCount: 1, pmids: [] },
+    ]);
+    read.scholarFamily.findMany.mockResolvedValue([
+      { cwid: "aaa1001", supercategory: "animal_cell_models", familyLabel: "Organoids" },
+      { cwid: "aaa1001", supercategory: "animal_cell_models", familyLabel: "Mouse models" },
+    ]);
+    const out = await loadMatchaTools(["aaa1001"], ["organoids"], false, { publicOnly: true });
+    expect(out.get("aaa1001")?.methodTools?.map((t) => t.name)).toEqual(["colon organoids"]);
   });
 
   it("no terms: method tools unknown, and no tool query", async () => {

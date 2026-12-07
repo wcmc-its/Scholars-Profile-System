@@ -36,6 +36,10 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+// The methodTools reason line's loader; its own gating is covered in matcha-technical.test.ts.
+const { mockLoadMatchaTools } = vi.hoisted(() => ({ mockLoadMatchaTools: vi.fn() }));
+vi.mock("@/lib/api/matcha-tools", () => ({ loadMatchaTools: mockLoadMatchaTools }));
+
 vi.mock("@/lib/profile/methods-lens-flags", () => ({
   isMethodsLensSensitiveGateOn: () => false,
   isMethodPagesEnabled: () => true,
@@ -197,6 +201,42 @@ describe("searchPeople — evidence emission", () => {
       kind: "method",
       family: "Single-cell RNA sequencing",
       tools: ["scRNA-seq", "single-cell transcriptomics", "10x"],
+    });
+  });
+
+  describe("methodTools reason line", () => {
+    afterEach(() => {
+      delete process.env.SEARCH_PEOPLE_METHOD_TOOLS;
+    });
+    const run = () =>
+      searchPeople({
+        q: "crispr screening",
+        relevanceMode: "v3",
+        shape: "topic",
+        matchAwareContext: { methodFamily: null, topics: [] },
+      });
+
+    it("flag on, no family line ⇒ the best matching public tool as the method line", async () => {
+      process.env.SEARCH_PEOPLE_METHOD_TOOLS = "20";
+      mockLoadMatchaTools.mockResolvedValue(
+        new Map([["el1", { methodTools: [{ name: "genome-wide CRISPR screens", papers: 2, lastYear: 2024 }] }]]),
+      );
+      const result = await run();
+      expect(mockLoadMatchaTools).toHaveBeenCalledWith(["el1"], ["crispr screening"], false, {
+        publicOnly: true,
+      });
+      expect(result.hits[0].evidenceLines?.[0]).toEqual({
+        kind: "method",
+        family: "genome-wide CRISPR screens",
+        tools: [],
+        count: 2,
+      });
+    });
+
+    it("flag off ⇒ no tool lookup", async () => {
+      mockLoadMatchaTools.mockClear();
+      await run();
+      expect(mockLoadMatchaTools).not.toHaveBeenCalled();
     });
   });
 
