@@ -45,6 +45,12 @@ export function errorMessage(status: number, code: string | undefined): string {
     return "This person is outside the units you administer, so you can't decide their iD.";
   if (code === "other_not_in_scope")
     return "The other person is outside the units you administer, so this needs a librarian.";
+  if (code === "other_on_file")
+    return "The other scholar already has an iD on file, so nothing was moved. Open them and decide there.";
+  if (code === "other_dismissed")
+    return "This iD is ruled out for the other scholar, so it can't be moved to them.";
+  if (code === "other_not_claimant")
+    return "The other scholar is no longer a strong match for this iD. Reload to see where it stands.";
   if (status === 403)
     return "Only a superuser or a unit administrator, signed in as themselves, can decide this queue.";
   return "We couldn't record that. Please try again.";

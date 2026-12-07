@@ -80,7 +80,7 @@ import {
 import { profilePath } from "@/lib/profile-url";
 import { cn } from "@/lib/utils";
 
-export type RecheckOutcome = "rechecked" | "removed";
+export type RecheckOutcome = "rechecked" | "removed" | "moved";
 
 export const dateOnly = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -94,6 +94,18 @@ export function person(name: string, cwid: string | null): React.ReactNode {
     <>
       {name} <span className={MONO}>{cwid}</span>
     </>
+  );
+}
+
+/** The "Also fits" scholar whose column the card shows: the one picked on this
+ *  card's switch, else the strongest. Move names the same one. */
+export function shownFit(
+  data: OrcidConfirmedCard,
+  picked: { of: string; cwid: string } | null,
+): OrcidAlsoFits | undefined {
+  const fits = data.alsoFits ?? [];
+  return (
+    fits.find((x) => picked?.of === data.card.cwid && x.cwid === picked.cwid) ?? fits[0]
   );
 }
 
@@ -199,6 +211,7 @@ export function OnFileList({
   failed,
   current,
   outcomes,
+  movedTo,
   group,
   onGroup,
   session,
@@ -206,6 +219,8 @@ export function OnFileList({
   onSessionOnly,
   onSelect,
 }: {
+  /** By CWID: the full name of the scholar that person's iD was moved to. */
+  movedTo: Record<string, string>;
   groups: OrcidConfirmedGroupRows[];
   /** The rows the filters leave, whether or not the session's are being shown. */
   n: number;
@@ -325,6 +340,7 @@ export function OnFileList({
               r={r}
               selected={r.cwid === current?.cwid}
               outcome={outcomes[r.cwid] ?? null}
+              movedTo={movedTo[r.cwid] ?? null}
               onSelect={onSelect}
             />
           ));
@@ -355,11 +371,13 @@ const OnFileListRow = memo(function OnFileListRow({
   r,
   selected,
   outcome,
+  movedTo,
   onSelect,
 }: {
   r: OrcidConfirmedRow;
   selected: boolean;
   outcome: RecheckOutcome | null;
+  movedTo: string | null;
   onSelect: (cwid: string) => void;
 }) {
   const why = primaryWhy(r);
@@ -400,6 +418,8 @@ const OnFileListRow = memo(function OnFileListRow({
               <>
                 <Check className="size-3" aria-hidden /> Still correct
               </>
+            ) : outcome === "moved" ? (
+              `Moved to ${movedTo}`
             ) : (
               "Removed"
             )}
@@ -642,11 +662,16 @@ function CwidFact({
  */
 export function OnFileEvidence({
   data,
+  fit,
+  onFit,
   pmBaseUrl,
   onOpenScholar,
   onLookupScholar,
 }: {
   data: OrcidConfirmedCard;
+  /** The other scholar whose column is showing (`shownFit`), and the switch. */
+  fit: OrcidAlsoFits | undefined;
+  onFit: (cwid: string) => void;
   pmBaseUrl: string | null;
   /** Open another scholar who is a strong match: they have an open iD in To review. */
   onOpenScholar: (cwid: string) => void;
@@ -657,8 +682,6 @@ export function OnFileEvidence({
   const f = card.onFile!;
   const scored = card.candidates[0];
   const fits = data.alsoFits ?? [];
-  const [fitCwid, setFitCwid] = useState<string | null>(null);
-  const fit: OrcidAlsoFits | undefined = fits.find((x) => x.cwid === fitCwid) ?? fits[0];
   /** The other scholars a unit administrator may not open: named, as before. */
   const outside = data.reasons
     .flatMap((r) => r.others ?? [])
@@ -783,7 +806,7 @@ export function OnFileEvidence({
                     key={x.cwid}
                     type="button"
                     aria-pressed={x.cwid === fit?.cwid}
-                    onClick={() => setFitCwid(x.cwid)}
+                    onClick={() => onFit(x.cwid)}
                     className={cn(
                       "rounded-full border px-2.5 py-0.5 text-[12.5px]",
                       x.cwid === fit?.cwid

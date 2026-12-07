@@ -175,7 +175,11 @@ export class OrcidQueueRefused extends Error {
       | "not_your_decision"
       | "on_file_now"
       | "undo_unavailable"
-      | "undo_not_ready",
+      | "undo_not_ready"
+      // Move to the other scholar (`moveOnFile`).
+      | "other_not_claimant"
+      | "other_on_file"
+      | "other_dismissed",
     /** `not_bulk_eligible` only: the first floor check that failed. */
     readonly blocker?: OrcidBulkBlocker,
   ) {
@@ -455,8 +459,11 @@ export type WriteMeta = {
   /** The actor is an org-unit administrator, not a superuser: the unit that
    *  gives them this scholar (`queueWriteAccess`). */
   via?: EditableUnit;
-  /** `decideSharedId` only: the unit that gives them the OTHER scholar. */
+  /** `decideSharedId` and `moveOnFile`: the unit that gives them the OTHER scholar. */
   viaOther?: EditableUnit;
+  /** `moveOnFile`: the confirm (or its Undo) is one half of a Move from this
+   *  scholar. Recorded on the audit row, with the Move's time. */
+  movedFrom?: string;
 };
 
 /** The audit values that mark a unit administrator's write (as `/api/edit/orcid`). */
@@ -639,6 +646,9 @@ export async function confirmPair(
       evidence: await evidenceSnapshot(tx, pair, evidence),
       ...(replaced.length > 0 ? { dismissed: replaced } : {}),
       ...(meta.bulkRule ? { bulk: true, bulk_rule: meta.bulkRule } : {}),
+      ...(meta.movedFrom
+        ? { movedFrom: meta.movedFrom, decided_at: meta.ts.toISOString() }
+        : {}),
       ...viaAudit(meta),
     },
     ts: meta.ts,
@@ -1221,6 +1231,7 @@ export async function undoLibrarianDecision(
       ...(pair.confirmed ? { unconfirmed: pair.confirmed } : {}),
       ...(ids.length > 0 ? { undismissed: ids } : {}),
       ...(added.length > 0 ? { unqueued: added } : {}),
+      ...(meta.movedFrom ? { undid: "move", movedFrom: meta.movedFrom } : {}),
       ...viaAudit(meta),
     },
     ts: meta.ts,

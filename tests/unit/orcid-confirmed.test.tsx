@@ -14,6 +14,10 @@
  *   - Undo (`ORCID_COMPARE_VIEW`): the real `recheck` and `undo` routes, each
  *     Undo putting back exactly what was there, every refusal writing nothing,
  *     the audit row; on the page, the Undo button and Z, Remove on one press.
+ *   - Move to the other scholar (`ORCID_COMPARE_VIEW`): the Remove and the
+ *     Confirm in one transaction, each refusal writing nothing, who may be the
+ *     destination, the scope on both people, its Undo; on the page, when the
+ *     button is there, M, and the row, toast and Undo that follow.
  *
  * Every person, CWID and iD here is invented.
  */
@@ -75,6 +79,8 @@ const h = vi.hoisted(() => {
     auditFails: false,
     /** The reader is behind: it has none of the rows the routes wrote. */
     auditBehind: false,
+    /** A transaction that throws leaves nothing behind, as the database's does. */
+    rollback: false,
   };
   return {
     state,
@@ -88,6 +94,8 @@ const h = vi.hoisted(() => {
     revoke: vi.fn(),
     replace: vi.fn(),
     refresh: vi.fn(),
+    /** One call per `db.write.$transaction`. */
+    tx: vi.fn(),
   };
 });
 
@@ -237,6 +245,7 @@ function fakeClient() {
             cwid: string;
             orcid: string | null;
             orcidConfirmMethod?: string | null;
+            orcidConfirmedBy?: string;
             orcidRecheckedBy?: string;
             orcidRecheckedAt?: Date;
           };
@@ -245,6 +254,8 @@ function fakeClient() {
           const s = scholars().get(where.cwid);
           if (!s || s.orcid !== where.orcid) return { count: 0 };
           if ("orcidConfirmMethod" in where && s.orcidConfirmMethod !== where.orcidConfirmMethod)
+            return { count: 0 };
+          if ("orcidConfirmedBy" in where && s.orcidConfirmedBy !== where.orcidConfirmedBy)
             return { count: 0 };
           if ("orcidRecheckedBy" in where && s.orcidRecheckedBy !== where.orcidRecheckedBy)
             return { count: 0 };
@@ -362,7 +373,18 @@ vi.mock("@/lib/db", () => ({
       return client.current;
     },
     write: {
-      $transaction: async (fn: (tx: unknown) => unknown) => fn(client.current),
+      $transaction: async (fn: (tx: unknown) => unknown) => {
+        h.tx();
+        if (!h.state.rollback) return fn(client.current);
+        const { scholars, dismissals, audit } = h.state;
+        const kept = structuredClone({ scholars, dismissals, audit });
+        try {
+          return await fn(client.current);
+        } catch (err) {
+          Object.assign(h.state, kept);
+          throw err;
+        }
+      },
     },
   },
 }));
@@ -541,6 +563,7 @@ function seed() {
   ];
   h.state.auditFails = false;
   h.state.auditBehind = false;
+  h.state.rollback = false;
 }
 
 const byCwid = (l: OrcidConfirmedList) => new Map(l.rows.map((r) => [r.cwid, r]));
@@ -1738,6 +1761,449 @@ describe("POST /api/edit/orcid-queue/undo: decisions made on the On file tab (OR
   });
 });
 
+describe("POST /api/edit/orcid-queue/recheck: Move to the other scholar (ORCID_COMPARE_VIEW)", () => {
+  // Daniel Kimura holds the iD; Dana Kimura is the open Strong match for it.
+  const MOVE = { cwid: "aa0001", orcid: ID_A, action: "move", to: "bb0002" };
+  const UNDO_MOVE = { cwid: "aa0001", moved: ID_A, to: "bb0002" };
+  const OTHER_SUPER = { cwid: "lib0002", isSuperuser: true };
+  const undo = (item: Record<string, unknown>, session: Record<string, unknown> = SUPER) =>
+    undoRoute(post({ items: [item] }, session));
+  const result = async (res: Response) =>
+    ((await res.json()) as { results: Array<{ cwid: string; ok: boolean; code?: string }> })
+      .results[0]!;
+  /** Everything a Move or its Undo may write. */
+  const world = () =>
+    structuredClone({
+      scholars: h.state.scholars as Map<string, Scholar>,
+      dismissals: h.state.dismissals,
+      audit: h.state.audit,
+    });
+  /** The request was refused, and the database is as it was before it. */
+  const refused = async (
+    res: Response,
+    status: number,
+    code: string,
+    before: ReturnType<typeof world>,
+  ) => {
+    expect(res.status).toBe(status);
+    expect((await res.json()).error).toBe(code);
+    expect(world()).toEqual(before);
+    expect(h.reflect).not.toHaveBeenCalled();
+    expect(h.revoke).not.toHaveBeenCalled();
+  };
+  /** A second person who is an open match for an iD someone else holds. */
+  const claim = (cwid: string, orcid: string, band = "strong") =>
+    evidence().push({ cwid, orcid, band });
+
+  beforeEach(() => {
+    vi.stubEnv("ORCID_COMPARE_VIEW", "on");
+    h.state.rollback = true;
+    // The rows the routes write can be read back, as from the audit table.
+    h.appendAuditRow.mockImplementation(
+      async (
+        _tx: unknown,
+        row: {
+          targetEntityId: string;
+          action: string;
+          actorCwid: string;
+          beforeValues: Record<string, unknown>;
+          afterValues: Record<string, unknown>;
+        },
+      ) => {
+        h.state.audit.push({
+          cwid: row.targetEntityId,
+          action: row.action,
+          actor: row.actorCwid,
+          before_values: row.beforeValues,
+          after_values: row.afterValues,
+        });
+      },
+    );
+    return () => h.appendAuditRow.mockReset();
+  });
+
+  it("one transaction: exactly the Remove's rows and the Confirm's rows, and both audit rows", async () => {
+    Object.assign(scholars().get("aa0001")!, {
+      orcidRecheckedAt: new Date("2026-11-20T15:00:00.000Z"),
+      orcidRecheckedBy: "lib0002",
+    });
+    const before = world();
+    const res = await recheck(post(MOVE));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ action: "move" });
+    expect(h.tx).toHaveBeenCalledTimes(1);
+
+    // The Remove: the iD and its confirmation off file, the pair ruled out.
+    expect(scholars().get("aa0001")).toEqual({
+      ...before.scholars.get("aa0001")!,
+      orcid: null,
+      orcidConfirmMethod: null,
+      orcidConfirmedAt: null,
+      orcidConfirmedBy: null,
+      orcidRecheckedAt: null,
+      orcidRecheckedBy: null,
+    });
+    expect(h.state.dismissals).toHaveLength(1);
+    expect(h.state.dismissals[0]).toMatchObject({
+      cwid: "aa0001",
+      orcid: ID_A,
+      dismissedBy: "lib0001",
+      reason: "removed",
+    });
+    const at = h.state.dismissals[0]!.dismissedAt as Date;
+    // The Confirm: made by the actor now, as a To review Confirm records it.
+    expect(scholars().get("bb0002")).toEqual({
+      ...before.scholars.get("bb0002")!,
+      orcid: ID_A,
+      orcidConfirmMethod: "librarian",
+      orcidConfirmedAt: at,
+      orcidConfirmedBy: "lib0001",
+    });
+    // Two writes to `scholar`, and nobody else touched.
+    expect(fake().scholar.updateMany).toHaveBeenCalledTimes(2);
+    for (const [cwid, s] of before.scholars)
+      if (cwid !== "aa0001" && cwid !== "bb0002") expect(scholars().get(cwid)).toEqual(s);
+
+    expect(audits()).toHaveLength(2);
+    expect(audits()[0]).toEqual(
+      expect.objectContaining({
+        action: "orcid_set",
+        actorCwid: "lib0001",
+        targetEntityId: "aa0001",
+        beforeValues: {
+          orcid: ID_A,
+          method: "librarian",
+          confirmed_by: "lib0001",
+          confirmed_at: "2026-11-04T15:00:00.000Z",
+          rechecked_at: "2026-11-20T15:00:00.000Z",
+          rechecked_by: "lib0002",
+        },
+        afterValues: {
+          orcid: null,
+          removed: true,
+          dismissed: [ID_A],
+          recheck_remove: true,
+          method: "librarian",
+          band: "weak",
+          decided_at: at.toISOString(),
+          movedTo: "bb0002",
+        },
+      }),
+    );
+    expect(audits()[1]).toEqual(
+      expect.objectContaining({
+        action: "orcid_librarian_confirm",
+        actorCwid: "lib0001",
+        targetEntityId: "bb0002",
+        beforeValues: { orcid: null, method: null },
+        afterValues: expect.objectContaining({
+          orcid: ID_A,
+          method: "librarian",
+          band: "strong",
+          movedFrom: "aa0001",
+          decided_at: at.toISOString(),
+        }),
+      }),
+    );
+    // Both profiles carry the iD in sameAs: reflected after commit.
+    expect(h.reflect.mock.calls.map((c) => c[0])).toEqual(["aa0001", "bb0002"]);
+  });
+
+  it("the other scholar already has an iD on file: other_on_file, nothing written", async () => {
+    Object.assign(scholars().get("bb0002")!, { orcid: ID_C, orcidConfirmMethod: "librarian" });
+    const before = world();
+    await refused(await recheck(post(MOVE)), 409, "other_on_file", before);
+    expect(scholars().get("aa0001")!.orcid).toBe(ID_A);
+    expect(scholars().get("bb0002")!.orcid).toBe(ID_C);
+  });
+
+  it("the confirm refused AFTER the remove step: the iD is still on file for the first person", async () => {
+    // Ruled out for Dana: the queue's confirm refuses it, once Daniel's Remove has run.
+    h.state.dismissals.push({
+      cwid: "bb0002",
+      orcid: ID_A,
+      dismissedBy: "lib0002",
+      reason: "not_this_person",
+      dismissedAt: new Date("2026-11-01T15:00:00Z"),
+    });
+    const before = world();
+    await refused(await recheck(post(MOVE)), 409, "other_dismissed", before);
+    // The Remove did run inside the transaction, and went back with it.
+    expect(fake().scholar.updateMany).toHaveBeenCalledTimes(1);
+    expect(fake().scholar.updateMany.mock.calls[0]![0]).toMatchObject({
+      where: { cwid: "aa0001", orcid: ID_A },
+      data: { orcid: null },
+    });
+    expect(h.tx).toHaveBeenCalledTimes(1);
+    expect(scholars().get("aa0001")).toEqual(before.scholars.get("aa0001"));
+    expect(scholars().get("bb0002")!.orcid).toBeNull();
+  });
+
+  it("another record holds the iD too: held_by_other after the remove step, nothing written", async () => {
+    Object.assign(scholars().get("cc0003")!, { orcid: ID_A });
+    const before = world();
+    await refused(await recheck(post(MOVE)), 409, "held_by_other", before);
+    expect(fake().scholar.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["self"], ["proxy"], ["authenticated"]])(
+    "an iD the person confirmed (%s) is refused as Remove refuses it, nothing written",
+    async (method) => {
+      Object.assign(scholars().get("aa0001")!, { orcidConfirmMethod: method });
+      const before = world();
+      await refused(await recheck(post(MOVE)), 409, "confirmed_by_person", before);
+      expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("View as is refused, nothing written", async () => {
+    const before = world();
+    await refused(await recheck(post(MOVE, SUPER, "aa0001")), 403, "impersonation_refused", before);
+    expect(h.tx).not.toHaveBeenCalled();
+  });
+
+  it("the person no longer holds that iD: state_changed, nothing written", async () => {
+    Object.assign(scholars().get("aa0001")!, { orcid: ID_C });
+    const before = world();
+    await refused(await recheck(post(MOVE)), 409, "state_changed", before);
+    Object.assign(scholars().get("aa0001")!, { orcid: null });
+    await refused(await recheck(post(MOVE)), 409, "state_changed", world());
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("an arbitrary destination is refused: only an open Strong match in the queue's population", async () => {
+    // A weaker open pair, a scored on-file row, and a Strong pair of someone who has left.
+    scholars().set("ll0012", person("Lucia Moreno"));
+    scholars().set("mm0013", person("Mateo Silva"));
+    claim("ll0012", ID_A, "moderate");
+    evidence().push({ cwid: "mm0013", orcid: ID_A, band: "strong", onFile: true });
+    claim("kk0011", ID_A);
+    const before = world();
+    for (const to of ["cc0003", "lib0001", "zz9999", "ll0012", "mm0013", "kk0011"])
+      await refused(await recheck(post({ ...MOVE, to })), 404, "other_not_claimant", before);
+    for (const to of ["aa0001", "", undefined, 7, "x".repeat(33)])
+      await refused(await recheck(post({ ...MOVE, to })), 400, "invalid_cwid", before);
+    expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+    expect(h.tx).toHaveBeenCalledTimes(6);
+  });
+
+  it("a unit administrator needs BOTH people in their units", async () => {
+    // Dana (Neuroscience) is outside the department.
+    const before = world();
+    await refused(await recheck(post(MOVE, UNIT_ADMIN)), 403, "other_not_in_scope", before);
+    // Jia is outside it; Marisol, inside, is a match for Jia's iD.
+    claim("dd0004", ID_C);
+    await refused(
+      await recheck(post({ cwid: "cc0003", orcid: ID_C, action: "move", to: "dd0004" }, UNIT_ADMIN)),
+      403,
+      "not_in_scope",
+      world(),
+    );
+    expect(h.tx).not.toHaveBeenCalled();
+
+    // Both inside: Daniel's iD moves to Marisol, each row carrying the unit.
+    Object.assign(scholars().get("dd0004")!, {
+      orcid: null,
+      orcidConfirmMethod: null,
+      orcidConfirmedAt: null,
+      orcidConfirmedBy: null,
+    });
+    claim("dd0004", ID_A);
+    const res = await recheck(post({ ...MOVE, to: "dd0004" }, UNIT_ADMIN));
+    expect(res.status).toBe(200);
+    expect(scholars().get("aa0001")!.orcid).toBeNull();
+    expect(scholars().get("dd0004")).toMatchObject({
+      orcid: ID_A,
+      orcidConfirmMethod: "unit_admin",
+      orcidConfirmedBy: "ua00001",
+    });
+    const via = { edited_via: "unit_admin", via_unit_type: "department", via_unit_code: "N1000" };
+    expect(audits().map((a) => [a.action, a.targetEntityId])).toEqual([
+      ["orcid_set", "aa0001"],
+      ["orcid_librarian_confirm", "dd0004"],
+    ]);
+    expect(audits()[0]!.afterValues).toMatchObject({ ...via, movedTo: "dd0004" });
+    expect(audits()[1]!.afterValues).toMatchObject({ ...via, method: "unit_admin", movedFrom: "aa0001" });
+  });
+
+  it("flag off: `move` is a 400 like any unknown action, and the Undo item is not read", async () => {
+    vi.stubEnv("ORCID_COMPARE_VIEW", "off");
+    const before = world();
+    await refused(await recheck(post(MOVE)), 400, "invalid_body", before);
+    await refused(await undo(UNDO_MOVE), 400, "invalid_body", before);
+    expect(h.tx).not.toHaveBeenCalled();
+  });
+
+  describe("Undo", () => {
+    /** The Move is made; the world before it and after it. */
+    const moved = async (session: Record<string, unknown> = SUPER) => {
+      const before = world();
+      expect((await recheck(post(MOVE, session))).status).toBe(200);
+      h.reflect.mockClear();
+      return { before, after: world() };
+    };
+    /** The Undo was refused: both people are as the Move left them. */
+    const kept = async (res: Response, code: string, after: ReturnType<typeof world>) => {
+      expect(await result(res)).toEqual({ cwid: "aa0001", ok: false, code });
+      expect(world()).toEqual(after);
+      expect(h.reflect).not.toHaveBeenCalled();
+    };
+
+    it("both people exactly as they were, and nothing else: one transaction, two undo rows", async () => {
+      Object.assign(scholars().get("aa0001")!, {
+        orcidConfirmMethod: "unit_admin",
+        orcidConfirmedBy: "ua00001",
+        orcidRecheckedAt: new Date("2026-11-20T15:00:00.000Z"),
+        orcidRecheckedBy: "lib0002",
+      });
+      const { before } = await moved();
+      h.tx.mockClear();
+      expect(await result(await undo(UNDO_MOVE))).toEqual({ cwid: "aa0001", ok: true });
+      expect(h.tx).toHaveBeenCalledTimes(1);
+      // Everyone, the dismissals included: as before the Move.
+      expect(h.state.scholars).toEqual(before.scholars);
+      expect(h.state.dismissals).toEqual([]);
+      expect(audits().slice(2)).toEqual([
+        expect.objectContaining({
+          action: "orcid_librarian_undo",
+          actorCwid: "lib0001",
+          targetEntityId: "bb0002",
+          beforeValues: { orcid: ID_A, method: "librarian" },
+          afterValues: { orcid: null, unconfirmed: ID_A, undid: "move", movedFrom: "aa0001" },
+        }),
+        expect.objectContaining({
+          action: "orcid_librarian_undo",
+          actorCwid: "lib0001",
+          targetEntityId: "aa0001",
+          beforeValues: { orcid: null },
+          afterValues: {
+            orcid: ID_A,
+            undid: "move",
+            movedTo: "bb0002",
+            method: "unit_admin",
+            confirmed_by: "ua00001",
+            confirmed_at: "2026-11-04T15:00:00.000Z",
+            rechecked_at: "2026-11-20T15:00:00.000Z",
+            rechecked_by: "lib0002",
+            undismissed: [ID_A],
+          },
+        }),
+      ]);
+      expect(h.reflect.mock.calls.map((c) => c[0])).toEqual(["aa0001", "bb0002"]);
+    });
+
+    it.each([
+      ["has a different iD now", () => Object.assign(scholars().get("bb0002")!, { orcid: ID_C })],
+      [
+        "lost the iD",
+        () =>
+          Object.assign(scholars().get("bb0002")!, {
+            orcid: null,
+            orcidConfirmMethod: null,
+            orcidConfirmedAt: null,
+            orcidConfirmedBy: null,
+          }),
+      ],
+      [
+        "confirmed the same iD themselves",
+        () =>
+          Object.assign(scholars().get("bb0002")!, {
+            orcidConfirmMethod: "self",
+            orcidConfirmedBy: "bb0002",
+            orcidConfirmedAt: new Date(Date.now() + 1000),
+          }),
+      ],
+      [
+        "had it confirmed again by the same reviewer",
+        () => Object.assign(scholars().get("bb0002")!, { orcidConfirmedAt: new Date(Date.now() + 1000) }),
+      ],
+      [
+        "had it confirmed by someone else at that moment",
+        () => Object.assign(scholars().get("bb0002")!, { orcidConfirmedBy: "lib0002" }),
+      ],
+      [
+        "was marked still correct since",
+        () =>
+          Object.assign(scholars().get("bb0002")!, {
+            orcidRecheckedAt: new Date(Date.now() + 1000),
+            orcidRecheckedBy: "lib0002",
+          }),
+      ],
+    ])("refused once the other scholar %s (state_changed), nothing written", async (_n, change) => {
+      await moved();
+      change();
+      fake().scholar.updateMany.mockClear();
+      await kept(await undo(UNDO_MOVE), "state_changed", world());
+      expect(fake().scholar.updateMany).not.toHaveBeenCalled();
+      expect(scholars().get("aa0001")!.orcid).toBeNull();
+    });
+
+    it("the second half refused after the first: the other scholar keeps the iD", async () => {
+      const { after } = await moved();
+      // A third record took the same iD: it cannot go back on file for Daniel.
+      Object.assign(scholars().get("cc0003")!, { orcid: ID_A });
+      fake().scholar.updateMany.mockClear();
+      await kept(await undo(UNDO_MOVE), "held_by_other", world());
+      // Dana's half ran inside the transaction and went back with it.
+      expect(fake().scholar.updateMany).toHaveBeenCalledTimes(1);
+      expect(scholars().get("bb0002")).toEqual(after.scholars.get("bb0002"));
+      expect(scholars().get("aa0001")!.orcid).toBeNull();
+    });
+
+    it("a Move is undone as a Move to that scholar: never as a plain Remove, never to someone else", async () => {
+      const { after } = await moved();
+      await kept(await undo({ cwid: "aa0001", removed: ID_A }), "state_changed", after);
+      await kept(await undo({ ...UNDO_MOVE, to: "cc0003" }), "state_changed", after);
+      // Even once the other scholar no longer has it.
+      Object.assign(scholars().get("bb0002")!, { orcid: null });
+      await kept(await undo({ cwid: "aa0001", removed: ID_A }), "state_changed", world());
+      // And a plain Remove is not undone as a Move.
+      expect((await recheck(post({ cwid: "cc0003", orcid: ID_C, action: "remove" }))).status).toBe(200);
+      claim("dd0004", ID_C);
+      expect(await result(await undo({ cwid: "cc0003", moved: ID_C, to: "dd0004" }))).toEqual({
+        cwid: "cc0003",
+        ok: false,
+        code: "state_changed",
+      });
+      expect(scholars().get("cc0003")!.orcid).toBeNull();
+    });
+
+    it("only the person who moved it, and only inside the 15 minutes", async () => {
+      const { after } = await moved();
+      await kept(await undo(UNDO_MOVE, OTHER_SUPER), "not_your_decision", after);
+      const late = new Date(Date.now() - 16 * 60 * 1000);
+      h.state.dismissals[0]!.dismissedAt = late;
+      scholars().get("bb0002")!.orcidConfirmedAt = late;
+      Object.assign(h.state.audit.find((a) => a.after_values.movedTo)!.after_values, {
+        decided_at: late.toISOString(),
+      });
+      await kept(await undo(UNDO_MOVE), "undo_expired", world());
+    });
+
+    it("a unit administrator: both people in their units, or 403 for the request", async () => {
+      await moved();
+      const after = world();
+      const res = await undo(UNDO_MOVE, UNIT_ADMIN);
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("not_in_scope");
+      expect(world()).toEqual(after);
+    });
+
+    it("400 for a Move item with no destination, its own CWID, or another decision beside it", async () => {
+      const { after } = await moved();
+      for (const item of [
+        { cwid: "aa0001", moved: ID_A },
+        { cwid: "aa0001", moved: ID_A, to: "aa0001" },
+        { cwid: "aa0001", moved: ID_A, to: "bb0002", removed: ID_A },
+        { cwid: "aa0001", moved: ID_A, to: "bb0002", confirmed: ID_A },
+        { cwid: "aa0001", removed: ID_A, to: "bb0002" },
+      ])
+        expect((await undo(item)).status).toBe(400);
+      expect(world()).toEqual(after);
+    });
+  });
+});
+
 describe("GET /api/edit/orcid-queue/confirmed and .../confirmed/scholar", () => {
   it.each([["ORCID_LIBRARIAN_QUEUE"], ["ORCID_CONFIRMED_VIEW"]])(
     "404 with %s off, before the session is read",
@@ -2381,9 +2847,10 @@ describe("client: the Confirmed mode", () => {
       // A shared count opens the list it counts.
       fireEvent.click(within(table).getByRole("button", { name: "11 shared with Dana Kimura: list them" }));
       expect(within(pubs).getByTestId("orcid-compare-list-accepted")).toBeTruthy();
-      // The two existing decisions, and nothing new.
+      // Move first, naming the other scholar in full, then the two decisions.
       const bar = within(card).getByTestId("orcid-confirmed-decision-bar");
       expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual([
+        "Move to Dana Kimura M",
         "Still correct C",
         "Remove: not this person X",
       ]);
@@ -2457,6 +2924,184 @@ describe("client: the Confirmed mode", () => {
       const card = await screen.findByTestId("orcid-confirmed-card-ee0005");
       expect(within(card).getByTestId("orcid-confirmed-read-only")).toBeTruthy();
       expect(within(card).queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+    });
+
+    describe("Move to the other scholar", () => {
+      const RECHECK = "/api/edit/orcid-queue/recheck";
+      const UNDO = "/api/edit/orcid-queue/undo";
+      const MOVE = { cwid: "aa0001", orcid: ID_A, action: "move", to: "bb0002" };
+      const undoOk = (url: string, body: Record<string, unknown>) =>
+        url === UNDO
+          ? Response.json({
+              results: (body.items as Array<{ cwid: string }>).map((i) => ({ cwid: i.cwid, ok: true })),
+            })
+          : null;
+      const outcome = (cwid: string) =>
+        within(screen.getByTestId(`orcid-confirmed-item-${cwid}`)).queryByTestId(
+          "orcid-confirmed-item-outcome",
+        );
+      const moveButton = () => screen.queryByTestId("orcid-confirmed-move");
+
+      it("the button is there only with an Also fits scholar the viewer may see", async () => {
+        await openOnFile();
+        expect(moveButton()!.textContent).toBe("Move to Dana Kimura M");
+        // Jia Zhou's iD fits nobody else.
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-cc0003"));
+        await screen.findByTestId("orcid-confirmed-card-cc0003");
+        expect(screen.getByTestId("orcid-confirmed-decision-bar")).toBeTruthy();
+        expect(moveButton()).toBeNull();
+      });
+
+      it("a unit administrator with the other scholar outside their units: no button, and M does nothing", async () => {
+        const m = await openOnFile({ scoped: true, scope: { all: false, actor: UNIT_ADMIN.cwid } });
+        expect(screen.getByTestId("orcid-confirmed-decision-bar")).toBeTruthy();
+        expect(moveButton()).toBeNull();
+        press("m");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("an iD the person confirmed, and View as: no button", async () => {
+        // Thomas Brandt confirmed his own; Dana is a strong match for it.
+        evidence().push({ cwid: "bb0002", orcid: ID_E, band: "strong" });
+        const m = await openOnFile();
+        fireEvent.click(screen.getByTestId("orcid-confirmed-show-all"));
+        fireEvent.click(await screen.findByTestId("orcid-confirmed-item-ee0005"));
+        const card = await screen.findByTestId("orcid-confirmed-card-ee0005");
+        expect(within(card).getByTestId("orcid-confirmed-also-fits")).toBeTruthy();
+        expect(within(card).getByTestId("orcid-confirmed-read-only")).toBeTruthy();
+        expect(moveButton()).toBeNull();
+        press("m");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("View as: no button", async () => {
+        const m = await openOnFile({ readOnly: true });
+        expect(moveButton()).toBeNull();
+        press("m");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("flag off: no button, and M does nothing", async () => {
+        const m = await mount({ tabs: true });
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+        await screen.findByTestId("orcid-confirmed-card-aa0001");
+        expect(moveButton()).toBeNull();
+        press("m");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("with several, the button names the one whose column is showing, and moves to them", async () => {
+        scholars().set("ll0012", person("Lucia Moreno", { primaryDepartment: "Medicine" }));
+        evidence().push({ cwid: "ll0012", orcid: ID_A, band: "strong", shared: 3, worksTotal: 19 });
+        const m = await openOnFile();
+        expect(moveButton()!.textContent).toBe("Move to Dana Kimura M");
+        fireEvent.click(
+          within(screen.getByTestId("orcid-confirmed-fits")).getByRole("button", { name: /Lucia Moreno/ }),
+        );
+        expect(moveButton()!.textContent).toBe("Move to Lucia Moreno M");
+        fireEvent.click(moveButton()!);
+        await waitFor(() => expect(m.posts()).toEqual([[RECHECK, { ...MOVE, to: "ll0012" }]]));
+        await waitFor(() => expect(outcome("aa0001")!.textContent).toBe("Moved to Lucia Moreno"));
+      });
+
+      it("M moves it: one write, the row marked, the view moves on, the count follows, the toast names both", async () => {
+        const m = await openOnFile();
+        press("m");
+        await waitFor(() => expect(m.posts()).toEqual([[RECHECK, MOVE]]));
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        expect(outcome("aa0001")!.textContent).toBe("Moved to Dana Kimura");
+        expect(text("orcid-confirmed-session")).toBe("1 rechecked this session");
+        expect(text("orcid-queue-status")).toContain(
+          "Moved. The iD is off file for Daniel Kimura and on file for Dana Kimura.",
+        );
+        expect(screen.getByTestId("orcid-queue-status-undo")).toBeTruthy();
+        // The line that replaces the bar: the iD and the other scholar, in full.
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
+        const line = await screen.findByTestId("orcid-confirmed-resolved");
+        expect(line.textContent).toBe(
+          `Moved ${ID_A} to Dana Kimura bb0002. It is off file and ruled out for this person.`,
+        );
+        for (const mono of [ID_A, "bb0002"])
+          expect(within(line).getByText(mono).className).toContain("font-mono");
+        expect(screen.queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+        // Decided: M does nothing more here.
+        press("m");
+        expect(m.posts()).toHaveLength(1);
+      });
+
+      it("Z undoes it for both people, and the toast names both", async () => {
+        const m = await openOnFile({ answer: undoOk });
+        press("m");
+        expect(await screen.findByTestId("orcid-confirmed-card-cc0003")).toBeTruthy();
+        press("z");
+        await waitFor(() =>
+          expect(m.posts().filter(([u]) => u === UNDO)).toEqual([
+            [UNDO, { items: [{ cwid: "aa0001", moved: ID_A, to: "bb0002" }] }],
+          ]),
+        );
+        await screen.findByTestId("orcid-confirmed-card-aa0001");
+        await waitFor(() => expect(outcome("aa0001")).toBeNull());
+        expect(moveButton()!.textContent).toBe("Move to Dana Kimura M");
+        expect(text("orcid-confirmed-session")).toBe("0 rechecked this session");
+        expect(text("orcid-queue-status")).toContain(
+          "Undone. The iD is back on file for Daniel Kimura as it was, and off file for Dana Kimura.",
+        );
+      });
+
+      it("Undo on the outcome line and on the toast send the same item", async () => {
+        const m = await openOnFile({ answer: undoOk });
+        fireEvent.click(moveButton()!);
+        await screen.findByTestId("orcid-confirmed-card-cc0003");
+        fireEvent.click(screen.getByTestId("orcid-queue-status-undo"));
+        await waitFor(() => expect(outcome("aa0001")).toBeNull());
+        fireEvent.click(await screen.findByTestId("orcid-confirmed-move"));
+        await waitFor(() => expect(outcome("aa0001")).not.toBeNull());
+        fireEvent.click(screen.getByTestId("orcid-confirmed-item-aa0001"));
+        fireEvent.click(await screen.findByTestId("orcid-confirmed-undo"));
+        await waitFor(() => expect(m.posts().filter(([u]) => u === UNDO)).toHaveLength(2));
+        for (const [, body] of m.posts().filter(([u]) => u === UNDO))
+          expect(body).toEqual({ items: [{ cwid: "aa0001", moved: ID_A, to: "bb0002" }] });
+      });
+
+      it("M only while the On file tab shows, the look-up is closed and focus is not in a field", async () => {
+        const m = await openOnFile({ lookup: true });
+        // In a field.
+        fireEvent.keyDown(screen.getByTestId("orcid-confirmed-search"), { key: "m" });
+        // On another tab.
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-review"));
+        press("m");
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+        // Under the look-up.
+        fireEvent.change(screen.getByTestId("orcid-lookup-box"), { target: { value: "bb0002" } });
+        fireEvent.click(screen.getByTestId("orcid-lookup-submit"));
+        await waitFor(() =>
+          expect(screen.getByTestId("orcid-queue-tab-confirmed").getAttribute("aria-selected")).toBe("false"),
+        );
+        press("m");
+        expect(m.posts()).toEqual([]);
+        // With a modifier it is the browser's.
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+        act(() => {
+          fireEvent.keyDown(window, { key: "m", metaKey: true });
+        });
+        expect(m.posts()).toEqual([]);
+        press("m");
+        await waitFor(() => expect(m.posts()).toEqual([[RECHECK, MOVE]]));
+      });
+
+      it("a refusal says why and decides nothing", async () => {
+        await openOnFile({
+          answer: (url) =>
+            url === RECHECK ? Response.json({ error: "other_on_file" }, { status: 409 }) : null,
+        });
+        press("m");
+        expect((await screen.findByTestId("orcid-queue-error")).textContent).toContain(
+          "The other scholar already has an iD on file, so nothing was moved. Open them and decide there.",
+        );
+        expect(outcome("aa0001")).toBeNull();
+        expect(moveButton()).toBeTruthy();
+        expect(screen.getByTestId("orcid-confirmed-card-aa0001")).toBeTruthy();
+      });
     });
 
     describe("Undo", () => {

@@ -22,6 +22,17 @@
  * so each audit row also records what its Undo puts back. Off, the rows are as
  * they were.
  *
+ * `ORCID_COMPARE_VIEW` also reads `{ cwid, orcid, action: "move", to }`: "Move to
+ * <the other scholar>" (`moveOnFile`). One transaction: the Remove above for
+ * `cwid`, then the queue's confirm of the same iD for `to` (`confirmPair`), each
+ * with all its checks; a refused confirm takes the Remove back with it. `to`
+ * must be inside the actor's scope as well (403 `other_not_in_scope`), and a
+ * live scholar in the queue's population with an open Strong pair for the iD
+ * (404 `other_not_claimant`). 409 `other_on_file` when they have any iD on
+ * file, `other_dismissed` when the iD is ruled out for them. Two audit rows:
+ * `orcid_set` (`movedTo`) and `orcid_librarian_confirm` (`movedFrom`), one
+ * `decided_at`. With the flag off `move` is a 400 like any unknown action.
+ *
  * Gates, in order, as `decide`: `ORCID_LIBRARIAN_QUEUE` and `ORCID_CONFIRMED_VIEW`
  * (404 when either is off), the shared preamble (session, live superuser
  * re-check, same-origin), View as (403), then the scope: a superuser, or an
@@ -33,7 +44,7 @@ import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { normalizeOrcid } from "@/lib/edit/orcid";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
-import { markStillCorrect, removeOnFile } from "@/lib/edit/orcid-confirmed.server";
+import { markStillCorrect, moveOnFile, removeOnFile } from "@/lib/edit/orcid-confirmed.server";
 import { revokeStoredTokens } from "@/lib/edit/orcid-connect";
 import { isOrcidCompareViewEnabled, isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
 import {
@@ -74,8 +85,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!validCwid) return editError(400, "invalid_cwid", "cwid");
   const orcid = typeof body.orcid === "string" ? normalizeOrcid(body.orcid) : null;
   if (!orcid) return editError(400, "invalid_orcid", "orcid");
-  if (action !== "still_correct" && action !== "remove")
+  const move = action === "move" && isOrcidCompareViewEnabled();
+  if (action !== "still_correct" && action !== "remove" && !move)
     return editError(400, "invalid_body", "action");
+  // A Move writes to the other scholar's record too: they must be in scope as well.
+  const to = move ? body.to : null;
+  if (move && (typeof to !== "string" || to.length === 0 || to.length > 32 || to === cwid))
+    return editError(400, "invalid_cwid", "to");
+  const otherAccess = typeof to === "string" ? await queueWriteAccess(db.read, scope, to) : null;
+  if (typeof to === "string" && !otherAccess?.ok) {
+    logEditDenial({
+      actorCwid: realCwid,
+      targetCwid: to,
+      path: PATH,
+      reason: "other_not_in_scope",
+    });
+    return editError(403, "other_not_in_scope");
+  }
 
   const meta = {
     actor: realCwid,
@@ -84,11 +110,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     ts: new Date(),
     undoable: isOrcidCompareViewEnabled(),
     ...("via" in access && access.via ? { via: access.via } : {}),
+    ...(otherAccess?.ok && otherAccess.via ? { viaOther: otherAccess.via } : {}),
   };
   let dropped: { accessTokenEnc: string; sandbox: boolean }[] = [];
   try {
     await db.write.$transaction(async (tx) => {
-      if (action === "remove") dropped = (await removeOnFile(tx, { cwid, orcid }, meta)).dropped;
+      if (typeof to === "string")
+        dropped = (await moveOnFile(tx, { cwid, orcid, to }, meta)).dropped;
+      else if (action === "remove")
+        dropped = (await removeOnFile(tx, { cwid, orcid }, meta)).dropped;
       else await markStillCorrect(tx, { cwid, orcid }, meta);
     });
   } catch (err) {
@@ -97,15 +127,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(500, "write_failed");
   }
 
-  if (action === "remove") {
+  if (action !== "still_correct") {
     // As the editor's Remove: revoke any dropped sign-in token, and take the iD
-    // off the public profile (JSON-LD sameAs).
+    // off the public profile (JSON-LD sameAs). A Move also puts it on the other
+    // scholar's profile, as a confirm does.
     try {
       if (dropped.length > 0) await revokeStoredTokens(dropped);
-      const s = await db.read.scholar.findUnique({ where: { cwid }, select: { slug: true } });
-      if (s) await reflectOverviewEdit(s.slug);
     } catch (err) {
-      logEditFailure(`${PATH}#reflect`, err);
+      logEditFailure(`${PATH}#revoke`, err);
+    }
+    for (const c of typeof to === "string" ? [cwid, to] : [cwid]) {
+      try {
+        const s = await db.read.scholar.findUnique({ where: { cwid: c }, select: { slug: true } });
+        if (s) await reflectOverviewEdit(s.slug);
+      } catch (err) {
+        logEditFailure(`${PATH}#reflect`, err);
+      }
     }
   }
 
