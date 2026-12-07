@@ -646,6 +646,8 @@ describe("pure rules", () => {
     expect(pick({ q: "kimura" })).toEqual(["aa0001"]);
     expect(pick({ q: "DD0004" })).toEqual(["dd0004"]);
     expect(pick({ q: ID_C.replace(/-/g, "") })).toEqual(["cc0003"]);
+    expect(pick({ departments: ["Surgery"] })).toHaveLength(9);
+    expect(pick({ departments: ["Neuroscience"] })).toEqual([]);
 
     const order = (sort: Parameters<typeof compareConfirmed>[0]) =>
       [...rows].sort(compareConfirmed(sort)).map((r) => r.cwid);
@@ -2284,6 +2286,7 @@ describe("client: the Confirmed mode", () => {
       /** `ORCID_COMPARE_VIEW`: the page's prop, and what the two routes read. */
       compare?: boolean;
       lookup?: boolean;
+      lookupSearch?: boolean;
       /** The viewer the loaders answer for; a superuser by default. */
       scope?: { all: false; actor: string };
       /** A POST's answer; null leaves it to succeed with `{ ok: true }`. */
@@ -2330,6 +2333,7 @@ describe("client: the Confirmed mode", () => {
         notInScholars={opts.notInScholars ?? null}
         compare={opts.compare ?? false}
         lookup={opts.lookup ?? false}
+        lookupSearch={opts.lookupSearch ?? false}
       />,
     );
     const calls = () => fetchMock.mock.calls as unknown as FetchCall[];
@@ -2935,6 +2939,83 @@ describe("client: the Confirmed mode", () => {
       const card = await screen.findByTestId("orcid-confirmed-card-ee0005");
       expect(within(card).getByTestId("orcid-confirmed-read-only")).toBeTruthy();
       expect(within(card).queryByTestId("orcid-confirmed-decision-bar")).toBeNull();
+    });
+
+    describe("Replace with another iD", () => {
+      const replace = () => screen.queryByTestId("orcid-confirmed-replace");
+      const shown = (tab: string) =>
+        screen.getByTestId(`orcid-queue-tab-${tab}`).getAttribute("aria-selected");
+
+      it("other iDs open for the person: R and the button open them in To review, nothing written", async () => {
+        // Daniel has another iD open in the queue.
+        evidence().push({ cwid: "aa0001", orcid: ID_J, band: "moderate" });
+        const m = await openOnFile();
+        const bar = screen.getByTestId("orcid-confirmed-decision-bar");
+        expect(
+          within(bar)
+            .getAllByRole("button")
+            .map((b) => b.textContent),
+        ).toEqual([
+          "Move to Dana Kimura M",
+          "Still correct C",
+          "Remove: not this person X",
+          "Replace with another iD… R",
+        ]);
+        expect(replace()!.getAttribute("data-to")).toBe("review");
+        press("r");
+        expect(shown("review")).toBe("true");
+        expect((screen.getByTestId("orcid-queue-search") as HTMLInputElement).value).toBe("aa0001");
+        expect(m.posts()).toEqual([]);
+        // The button does the same.
+        fireEvent.click(screen.getByTestId("orcid-queue-tab-confirmed"));
+        fireEvent.click(replace()!);
+        expect(shown("review")).toBe("true");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("none open: the look-up on that person, only with ORCID_LOOKUP and ORCID_LOOKUP_SEARCH", async () => {
+        const m = await openOnFile({ lookup: true, lookupSearch: true });
+        expect(replace()!.getAttribute("data-to")).toBe("lookup");
+        press("r");
+        expect(await screen.findByTestId("orcid-queue-tab-lookup")).toBeTruthy();
+        expect(screen.getByTestId("orcid-queue-tab-lookup").textContent).toContain(
+          "Look up: aa0001",
+        );
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("none open and the look-up's search off: not offered, and R does nothing", async () => {
+        const m = await openOnFile({ lookup: true });
+        expect(replace()).toBeNull();
+        press("r");
+        expect(screen.queryByTestId("orcid-queue-tab-lookup")).toBeNull();
+        expect(shown("confirmed")).toBe("true");
+        expect(m.posts()).toEqual([]);
+      });
+
+      it("View as: no bar, so no Replace, and R does nothing", async () => {
+        evidence().push({ cwid: "aa0001", orcid: ID_J, band: "moderate" });
+        await openOnFile({ readOnly: true, lookup: true, lookupSearch: true });
+        expect(replace()).toBeNull();
+        press("r");
+        expect(shown("confirmed")).toBe("true");
+      });
+    });
+
+    it("Department: the scholar's primary department, with the rows each one lists", async () => {
+      scholars().get("cc0003")!.primaryDepartment = "Medicine";
+      await openOnFile();
+      fireEvent.click(screen.getByTestId("orcid-confirmed-filter-dept"));
+      const pop = await screen.findByRole("dialog");
+      expect(pop.textContent).toContain("Surgery3");
+      expect(pop.textContent).toContain("Medicine1");
+      fireEvent.click(within(pop).getByText("Medicine"));
+      await waitFor(() => expect(text("orcid-confirmed-count")).toBe("1 to recheck"));
+      expect(
+        within(screen.getByTestId("orcid-confirmed-list"))
+          .getAllByRole("option")
+          .map((o) => o.getAttribute("data-testid")),
+      ).toEqual(["orcid-confirmed-item-cc0003"]);
     });
 
     describe("Move to the other scholar", () => {

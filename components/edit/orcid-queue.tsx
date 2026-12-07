@@ -918,6 +918,8 @@ export function OrcidQueue({
             active={mode === "confirmed" && !looking}
             focus={confirmedFocus}
             onLookup={lookupOn ? runLookup : undefined}
+            // Replace, for a person with no other iD open: the look-up's ORCID search.
+            onLookupPerson={lookupOn && lookupSearch ? runLookup : undefined}
             canDecide={canDecide}
             pmBaseUrl={pmBaseUrl}
             onError={setError}
