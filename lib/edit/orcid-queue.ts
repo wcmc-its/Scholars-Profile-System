@@ -661,6 +661,10 @@ export type OrcidOnFile = {
   /** The public name on the iD's ORCID record, read live; null when it is
    *  private or ORCID didn't answer. */
   name: string | null;
+  /** Who alone may replace or remove it (the server refuses anyone else):
+   *  `person`, an iD they vouched for; `librarian`, an email auto-confirm seen
+   *  by a unit administrator. Absent = whoever may decide. */
+  lockedTo?: "person" | "librarian";
 };
 
 /** One `orcid_dismissal` row as the card shows it. `reason`/`by` are null on
@@ -1166,4 +1170,13 @@ export function holderList(holders: readonly string[]): string {
     ...named,
     ...(n > 0 ? [n === 1 ? "someone outside your units" : `${n} people outside your units`] : []),
   ].join(", ");
+}
+
+/** Why the iD on file can't be replaced here (`OrcidOnFile.lockedTo`), or null. */
+export function replaceLockedLine(onFile: OrcidOnFile | null): string | null {
+  if (onFile?.lockedTo === "person")
+    return "The person confirmed the iD on file themselves. It can't be replaced here.";
+  if (onFile?.lockedTo === "librarian")
+    return "The iD on file was confirmed from a verified email. Only a librarian can replace it.";
+  return null;
 }

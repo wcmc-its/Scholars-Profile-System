@@ -91,6 +91,8 @@ import {
   scopedCwids,
   namedByEvidence,
   ruledOutOther,
+  assertLibrarianFor,
+  onFileLock,
   viaAudit,
   undoLibrarianDecision,
   type OrcidQueueScope,
@@ -800,6 +802,7 @@ export async function loadOrcidConfirmedCard(
         by,
         byName: by && by !== "ETL" ? staffName(by) : null,
         name: orcidName,
+        ...onFileLock(me.orcidConfirmMethod, scope),
       },
       reciterTotal,
       candidates: evidence
@@ -936,6 +939,7 @@ export async function removeOnFile(
   meta: RecheckMeta,
 ): Promise<OrcidWriteResult> {
   const { held, band } = await readRecheckable(tx, pair);
+  assertLibrarianFor(held.orcidConfirmMethod, meta);
   try {
     return await writeScholarOrcid(tx, {
       cwid: pair.cwid,

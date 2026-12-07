@@ -1316,6 +1316,19 @@ describe("POST /api/edit/orcid-queue/recheck", () => {
       afterValues: { removed: true, edited_via: "unit_admin", via_unit_code: "N1000" },
     });
   });
+
+  it("a unit administrator may not Remove an email auto-confirm; Still correct stands", async () => {
+    Object.assign(scholars().get("aa0001")!, { orcidConfirmMethod: "email_verified" });
+    const n = audits().length;
+    const res = await recheck(post(REMOVE, UNIT_ADMIN));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("librarian_only");
+    expect(scholars().get("aa0001")!.orcid).toBe(ID_A);
+    expect(audits()).toHaveLength(n);
+    expect((await recheck(post(STILL, UNIT_ADMIN))).status).toBe(200);
+    // A librarian may.
+    expect((await recheck(post(REMOVE))).status).toBe(200);
+  });
 });
 
 describe("POST /api/edit/orcid-queue/undo: decisions made on the On file tab (ORCID_COMPARE_VIEW)", () => {
@@ -2899,6 +2912,19 @@ describe("client: the Confirmed mode", () => {
       );
       expect(within(card).getByTestId("orcid-confirmed-onfile-for")).toBeTruthy();
       expect(card.textContent).not.toContain("11 of 19");
+    });
+
+    it("a unit administrator on an email auto-confirm: Still correct only, and why", async () => {
+      Object.assign(scholars().get("aa0001")!, { orcidConfirmMethod: "email_verified" });
+      await openOnFile({ scoped: true, scope: { all: false, actor: UNIT_ADMIN.cwid } });
+      const card = screen.getByTestId("orcid-confirmed-card-aa0001");
+      expect(within(card).getByTestId("orcid-confirmed-still")).toBeTruthy();
+      expect(within(card).queryByTestId("orcid-confirmed-remove")).toBeNull();
+      expect(within(card).queryByTestId("orcid-confirmed-replace")).toBeNull();
+      expect(within(card).queryByTestId("orcid-confirmed-move")).toBeNull();
+      expect(within(card).getByTestId("orcid-confirmed-librarian-only").textContent).toBe(
+        "Confirmed from a verified email. Only a librarian can remove or replace it.",
+      );
     });
 
     it("N rechecked this session opens the iDs it counts; the list count goes back", async () => {

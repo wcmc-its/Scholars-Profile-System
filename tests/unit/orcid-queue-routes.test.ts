@@ -598,7 +598,17 @@ describe("decide", () => {
     expect((await decide(req({ cwid: "jd0001", orcid: OTHER, decision: "confirm" }))).status).toBe(
       404,
     );
-    h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: "self" });
+    // Replace never overwrites an iD the person vouched for, even for a librarian.
+    for (const method of ["self", "proxy", "authenticated"]) {
+      h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: method });
+      const mine = await decide(
+        req({ cwid: "jd0001", orcid: ORCID, decision: "confirm", replace: true }),
+      );
+      expect(mine.status).toBe(409);
+      expect((await mine.json()).error).toBe("confirmed_by_person");
+    }
+    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+    h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: "librarian" });
     const refused = await decide(req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }));
     expect(refused.status).toBe(409);
     expect((await refused.json()).error).toBe("on_file_differs");
@@ -1533,6 +1543,29 @@ describe("org-unit administrator: the scholars their units cover, and no one els
         via_unit_code: "N1000",
       },
     });
+  });
+
+  it("an email auto-confirm is a librarian's: no Undo and no Replace for a unit administrator", async () => {
+    h.state.scholars.set("jd0001", { orcid: ORCID, orcidConfirmMethod: "email_verified" });
+    const undid = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "dismiss" }, UNIT_ADMIN),
+    );
+    expect(undid.status).toBe(409);
+    expect((await undid.json()).error).toBe("librarian_only");
+    h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: "email_verified" });
+    const replaced = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "confirm", replace: true }, UNIT_ADMIN),
+    );
+    expect(replaced.status).toBe(409);
+    expect((await replaced.json()).error).toBe("librarian_only");
+    expect(h.scholarUpdateMany).not.toHaveBeenCalled();
+    expect(audits()).toEqual([]);
+    // A librarian-confirmed iD in their unit: Replace is theirs.
+    h.state.scholars.set("jd0001", { orcid: OTHER, orcidConfirmMethod: "librarian" });
+    const ok = await decide(
+      req({ cwid: "jd0001", orcid: ORCID, decision: "confirm", replace: true }, UNIT_ADMIN),
+    );
+    expect(ok.status).toBe(200);
   });
 
   it("dismiss in scope: a dismissal by the actor, the unit on the audit row", async () => {

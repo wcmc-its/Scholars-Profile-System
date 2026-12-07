@@ -958,3 +958,9 @@ Step 4 of the plan's order of work. It rides on `ORCID_LOOKUP_SEARCH`: no new fl
 - An affiliated hit is listed before a better-agreeing unaffiliated one, by design.
 - Anonymous calls share ORCID's public rate pool. A card costs at most 4 searches and 10 record reads, in two parallel rounds, so up to about 16 seconds when ORCID is slow.
 - Shared works are listed up to 100 per record; the count is the full number.
+
+## Who may change an iD on file (step 6, 2026-12-07)
+
+- **An iD the person vouched for** (`self`, `proxy`, `authenticated`): nobody replaces it here, librarians included. `confirmPair` with `replace` refuses it with 409 `confirmed_by_person`, as Remove already did. The card's `onFile.lockedTo` is `person`, and To review shows the reason in place of "Replace with this iD".
+- **An email auto-confirm** (`email_verified`): a librarian's to undo, replace or remove. For a unit administrator the server refuses To review's Undo (`dismissPair`), Replace (`confirmPair`) and On file's Remove and Move (`removeOnFile`) with 409 `librarian_only`. Still correct is still theirs. `onFile.lockedTo` is `librarian` for a scoped viewer only, and the UI says "Only a librarian can …" in place of the buttons.
+- A unit administrator may Replace any other iD on file for a person in their units.
