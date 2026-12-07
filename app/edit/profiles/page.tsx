@@ -41,6 +41,14 @@ import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { isEmptyScope, loadDataQualityScope } from "@/lib/edit/data-quality";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
+import { loadManageableUnits } from "@/lib/edit/manageable-units";
+import { isOrcidLookupEnabled } from "@/lib/edit/orcid-lookup";
+import {
+  adminsPeopleUnit,
+  isOrcidIdsTabsEnabled,
+  isOrcidQueueTabVisible,
+} from "@/lib/edit/orcid-queue";
+import { loadQueueState, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 
 export const dynamic = "force-dynamic";
 
@@ -145,6 +153,27 @@ export default async function EditScholarsPage({
     db.read,
   );
 
+  // ORCID iD cell: for a viewer who can open the ORCID iDs page (the queue's own
+  // gate) and its look-up, each person with no iD on file links there, with the
+  // number of iDs To review shows them (the queue's own reading, in their scope).
+  let orcidLookup = false;
+  if (isOrcidIdsTabsEnabled() && isOrcidLookupEnabled()) {
+    // Units are read only for a non-superuser, and only once the flags are on.
+    const units = session.isSuperuser ? null : await loadManageableUnits(session.cwid, db.read);
+    orcidLookup = isOrcidQueueTabVisible(session, units !== null && adminsPeopleUnit(units));
+  }
+  const noIdCwids = roster.entries.filter((e) => !e.orcid).map((e) => e.cwid);
+  const orcidToReview: Record<string, number> = {};
+  if (orcidLookup && noIdCwids.length > 0) {
+    const state = await loadQueueState(
+      db.read,
+      orcidQueueScope(session, session.cwid),
+      undefined,
+      noIdCwids,
+    );
+    for (const p of state.open) orcidToReview[p.cwid] = (orcidToReview[p.cwid] ?? 0) + 1;
+  }
+
   // The "URL requests" admin tab + pending-count pill (#497 PR-3c); `null` when
   // the slug-request feature is off, which hides the tab.
   const pendingSlugRequests =
@@ -190,6 +219,8 @@ export default async function EditScholarsPage({
         }
         viewAsReadOnly={!session.isSuperuser}
         viewerCwid={session.cwid}
+        orcidLookup={orcidLookup}
+        orcidToReview={orcidToReview}
       />
     </ConsoleShell>
   );

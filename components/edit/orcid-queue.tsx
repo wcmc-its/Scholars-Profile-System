@@ -139,9 +139,12 @@ export function OrcidQueue({
   compare = false,
   lookup: lookupOn = false,
   lookupSearch = false,
+  initialLookup = null,
 }: {
   /** `ORCID_LOOKUP` is on (with `tabs`): the look-up box and its panel. */
   lookup?: boolean;
+  /** `?lookup=` (the Profiles list's ORCID iD cell): open the look-up on this text. */
+  initialLookup?: string | null;
   /** `ORCID_LOOKUP_SEARCH` is on (with `lookup`): the look-up's person card. */
   lookupSearch?: boolean;
   /** `ORCID_COMPARE_VIEW` is on: the four-label evidence scale, and the compare
@@ -228,8 +231,12 @@ export function OrcidQueue({
   }, []);
   const router = useRouter();
   /** The look-up box's text, and the text being looked up (null = closed). */
-  const [lookupText, setLookupText] = useState("");
-  const [lookup, setLookup] = useState<string | null>(null);
+  const opening =
+    lookupOn && initialLookup !== null && isLookupQuery(initialLookup)
+      ? initialLookup.trim().slice(0, ORCID_LOOKUP_MAX)
+      : null;
+  const [lookupText, setLookupText] = useState(opening ?? "");
+  const [lookup, setLookup] = useState<string | null>(opening);
   const looking = lookup !== null;
   // Focus: the panel replaces the tab body, so the box that had focus (a tab's
   // own search box) or the × can leave the page. Opening and closing put focus

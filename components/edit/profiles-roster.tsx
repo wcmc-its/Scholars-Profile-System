@@ -78,6 +78,10 @@ export type ProfilesRosterProps = {
   viewAsReadOnly?: boolean;
   /** The viewer's own cwid — the "View as" button is hidden on their own row. */
   viewerCwid: string;
+  /** The viewer can open the ORCID iDs look-up: a row with no iD on file links there. */
+  orcidLookup?: boolean;
+  /** cwid → iDs To review shows for that person (no iD on file only). */
+  orcidToReview?: Readonly<Record<string, number>>;
 };
 
 const BASE = "/edit/profiles";
@@ -173,6 +177,8 @@ export function ProfilesRoster({
   canImpersonate,
   viewAsReadOnly = false,
   viewerCwid,
+  orcidLookup = false,
+  orcidToReview = {},
 }: ProfilesRosterProps) {
   const filters: FilterState = {
     roleCategories,
@@ -330,7 +336,20 @@ export function ProfilesRoster({
                             </span>
                           </>
                         ) : (
-                          <span className="text-muted-foreground text-xs">None on file</span>
+                          <>
+                            <span className="text-muted-foreground block text-xs">None on file</span>
+                            {orcidLookup ? (
+                              <Link
+                                href={`/edit/orcid-queue?lookup=${encodeURIComponent(e.cwid)}`}
+                                className="text-apollo-slate text-xs hover:underline"
+                                data-testid={`roster-orcid-lookup-${e.cwid}`}
+                              >
+                                {orcidToReview[e.cwid]
+                                  ? `${orcidToReview[e.cwid]} to review →`
+                                  : "Look up on ORCID →"}
+                              </Link>
+                            ) : null}
+                          </>
                         )}
                       </td>
                       <td className="px-3 py-2 text-right">

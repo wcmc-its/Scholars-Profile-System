@@ -473,6 +473,19 @@ describe("ProfilesRoster — row name links to the editor", () => {
     expect(cell.textContent).toContain("Not confirmed");
   });
 
+  it("no iD, viewer can open the look-up: a count To review shows, else 'Look up on ORCID'", async () => {
+    await renderRoster({ orcidLookup: true, orcidToReview: { [ROW.cwid]: 2 } });
+    const link = screen.getByTestId(`roster-orcid-lookup-${ROW.cwid}`);
+    expect(link.textContent).toBe("2 to review →");
+    expect(link.getAttribute("href")).toBe(`/edit/orcid-queue?lookup=${ROW.cwid}`);
+    cleanup();
+    await renderRoster({ orcidLookup: true });
+    expect(screen.getByTestId(`roster-orcid-lookup-${ROW.cwid}`).textContent).toBe("Look up on ORCID →");
+    cleanup();
+    await renderRoster();
+    expect(screen.queryByTestId(`roster-orcid-lookup-${ROW.cwid}`)).toBeNull();
+  });
+
   it("Cornell college column: only when colleges are offered; the name, or the bare code, and paging keeps the filter", async () => {
     await renderRoster();
     expect(screen.queryByTestId(`roster-college-${ROW.cwid}`)).toBeNull();
