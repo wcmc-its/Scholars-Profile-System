@@ -59,6 +59,8 @@ function fakeClient(pairs = PAIRS) {
   const many = (rows: unknown[]) => ({ findMany: vi.fn(async () => rows) });
   return {
     personOrcidCandidate: many(pairs),
+    personOrcid: many([]),
+    personOrcidDismissal: many([]),
     orcidRegistryRecord: many([
       {
         orcid: ID_1,
@@ -195,6 +197,7 @@ describe("loadOrcidNotInScholars", () => {
         { pmid: "30000001", title: "Cortical maps", journal: "Neuron", year: 2019 },
         { pmid: "SCOPUS:85000000001", title: "A book chapter", journal: null, year: 2018 },
       ],
+      decided: null,
     });
   });
 
@@ -510,5 +513,65 @@ describe("client: the Not in Scholars mode", () => {
     expect(screen.getByTestId("orcid-nis-read-only").textContent).toMatch(/read-only for now/);
     expect(screen.queryByRole("button", { name: /confirm|not them/i })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+});
+
+describe("client: Confirm and Not them (ORCID_NOT_IN_SCHOLARS_DECIDE)", () => {
+  /** The list, with Greta Whitlow's second iD and Yuki Tanabe already confirmed. */
+  async function stub(post: (body: Record<string, string>) => Response) {
+    const list = await load();
+    const greta = list.rows.find((r) => r.cwid === "gwh4055")!;
+    list.rows.unshift({ ...greta, orcid: ID_6, orcidName: "G. Whitlow", givenAgrees: "full" });
+    const yuki = list.rows.find((r) => r.cwid === "ytn9017")!;
+    yuki.decided = { kind: "confirmed", at: "2026-12-01T15:00:00.000Z", by: "lha0001" };
+    const posts: Record<string, string>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!init) return Response.json(list);
+        const body = JSON.parse(String(init.body)) as Record<string, string>;
+        posts.push(body);
+        expect(url).toBe("/api/edit/orcid-queue/not-in-scholars/decide");
+        return post(body);
+      }),
+    );
+    render(<OrcidNotInScholarsView decide />);
+    await waitFor(() => expect(screen.getAllByTestId("orcid-nis-row").length).toBeGreaterThan(0));
+    fireEvent.change(screen.getByTestId("orcid-nis-given"), { target: { value: "" } });
+    return posts;
+  }
+  const rowOf = (orcid: string) =>
+    screen.getAllByTestId("orcid-nis-row").find((r) => r.textContent!.includes(orcid))!;
+
+  it("a pair decided before this visit is not listed; competing iDs cannot be confirmed", async () => {
+    await stub(() => Response.json({ ok: true }));
+    expect(document.body.textContent).not.toContain("ytn9017");
+    expect(screen.getByTestId("orcid-nis-read-only").textContent).toMatch(/never shown on a public page/);
+    const greta = within(rowOf(ID_3)).getByTestId("orcid-nis-confirm") as HTMLButtonElement;
+    expect(greta.disabled).toBe(true);
+    const mira = within(rowOf(ID_1)).getByTestId("orcid-nis-confirm") as HTMLButtonElement;
+    expect(mira.disabled).toBe(false);
+  });
+
+  it("Not them on one iD frees the other to confirm; Undo puts it back", async () => {
+    const posts = await stub(() => Response.json({ ok: true }));
+    fireEvent.click(within(rowOf(ID_6)).getByTestId("orcid-nis-dismiss"));
+    await waitFor(() => expect(within(rowOf(ID_6)).getByTestId("orcid-nis-decision").textContent).toBe("Not them · Undo"));
+    expect(posts).toEqual([{ cwid: "gwh4055", orcid: ID_6, decision: "dismiss" }]);
+    const confirm = within(rowOf(ID_3)).getByTestId("orcid-nis-confirm") as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    expect(screen.queryAllByTestId("orcid-nis-group")).toHaveLength(0);
+
+    fireEvent.click(within(rowOf(ID_6)).getByTestId("orcid-nis-undo"));
+    await waitFor(() => expect(within(rowOf(ID_6)).queryByTestId("orcid-nis-undo")).toBeNull());
+    expect(posts[1]).toEqual({ cwid: "gwh4055", orcid: ID_6, decision: "undo_dismiss" });
+    expect((within(rowOf(ID_3)).getByTestId("orcid-nis-confirm") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a refusal is said in words on the row, and nothing changes", async () => {
+    await stub(() => Response.json({ ok: false, error: "held_by_other" }, { status: 409 }));
+    fireEvent.click(within(rowOf(ID_1)).getByTestId("orcid-nis-confirm"));
+    await waitFor(() => expect(within(rowOf(ID_1)).getByRole("alert").textContent).toMatch(/on file for someone else/));
+    expect(within(rowOf(ID_1)).getByTestId("orcid-nis-confirm")).toBeTruthy();
   });
 });

@@ -353,6 +353,7 @@ function fakeClient() {
       }),
     },
     scholarIdentityLink: { count: vi.fn(async () => 0) },
+    personOrcid: { count: vi.fn(async () => 0) },
     orcidAuthentication: {
       findMany: vi.fn(async () => []),
       deleteMany: vi.fn(async () => ({ count: 0 })),

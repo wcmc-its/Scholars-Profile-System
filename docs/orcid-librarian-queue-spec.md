@@ -996,3 +996,26 @@ A unit administrator sees "Every count is for <unit>." under the intro: the unit
 
 - `orcidVerdict` drops it, so it is no suggestion on the person's own page, in the email campaign or in coverage, and `lib/api/edit-context.ts` does not list it.
 - `isNameOnly`, `isAuthorshipBylineOnly` and the card's "N sources agree" ignore it (`evidenceSources`), so a name-only pair stays out of bulk confirm. The On file reasons ignore it for "no source left".
+
+## Not in Scholars: Confirm and Not them (step 7, 2026-12-08)
+
+`ORCID_NOT_IN_SCHOLARS_DECIDE` (staging on, prod off). Librarians only; unit administrators still do not see this list.
+
+### Where the iD goes
+
+- `person_orcid` (cwid key, `orcid` unique, `confirmed_at`, `confirmed_by`, `method` `librarian`): the iD of a person with no scholar row. Never on a public page, never pushed to WCM Identity (`etl/orcid-push` reads `scholar.orcid` only).
+- `person_orcid_dismissal` (`(cwid, orcid)`, `dismissed_at`, `dismissed_by`, `reason` `not_this_person`): "Not them". `orcid_dismissal` cannot hold these: it has a foreign key to `scholar`.
+- The weekly sweep keeps writing `person_orcid_candidate`; the list reads both tables and leaves out what was decided before the visit.
+
+### The write
+
+- `POST /api/edit/orcid-queue/not-in-scholars/decide { cwid, orcid, decision }`, decision `confirm`, `dismiss`, `undo_confirm` or `undo_dismiss` (`decidePersonOrcid`). A superuser, not View as. One transaction with its audit row: entity `person_orcid`, actions `orcid_librarian_confirm`, `orcid_librarian_dismiss`, `orcid_librarian_undo`.
+- Refused, nothing written: 404 `not_in_queue`; 409 `dismissed`, `already_on_file`, `on_file_differs`, `competing` (another of the person's iDs is still open: rule it out first), `held_by_other`, `on_linked_record`, `undo_expired` (Undo is the actor's own decision inside 15 minutes).
+
+### One iD, one holder
+
+`assertOrcidFree` refuses an iD in `person_orcid` for another CWID, so every scholar confirm path (To review, bulk, the look-up card, Move, ORCID Connect) refuses it as `held_by_other`. `POST /api/edit/orcid` (the `/edit` add) refuses it the same way. The same CWID is not another holder: an alum who comes back keeps their iD (step 7 PR 2 offers it in To review).
+
+### The look-up
+
+A librarian sees "On file, not in Scholars · confirmed by a librarian · <date>" for the holder and "Not them (not in Scholars)" under Ruled out. A unit administrator sees only "On file for someone outside your units".

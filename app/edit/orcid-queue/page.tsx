@@ -84,7 +84,10 @@ import {
 } from "@/lib/edit/orcid-queue";
 import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { isOrcidLookupEnabled, isOrcidLookupSearchEnabled } from "@/lib/edit/orcid-lookup";
-import { isOrcidNotInScholarsViewEnabled } from "@/lib/edit/orcid-not-in-scholars";
+import {
+  isOrcidNotInScholarsDecideEnabled,
+  isOrcidNotInScholarsViewEnabled,
+} from "@/lib/edit/orcid-not-in-scholars";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -276,6 +279,7 @@ export default async function OrcidQueuePage({
           isOrcidIdsTabsEnabled() && isOrcidLookupEnabled() && isOrcidLookupSearchEnabled()
         }
         notInScholars={notInScholars}
+        nisDecide={isOrcidNotInScholarsDecideEnabled()}
         initialLookup={typeof params.lookup === "string" ? params.lookup : null}
       />
     </ConsoleShell>

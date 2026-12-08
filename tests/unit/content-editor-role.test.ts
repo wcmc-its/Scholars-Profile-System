@@ -271,6 +271,7 @@ const VERDICT: Record<string, "allow" | "deny"> = {
   // The ORCID librarian queue: superuser librarians only.
   "orcid-queue/bulk-confirm": "deny",
   "orcid-queue/decide": "deny",
+  "orcid-queue/not-in-scholars/decide": "deny",
   "orcid-queue/recheck": "deny",
   "orcid-queue/undo": "deny",
   "overview/debug-payload": "deny",

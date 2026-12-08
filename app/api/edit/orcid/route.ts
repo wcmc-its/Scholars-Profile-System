@@ -35,7 +35,8 @@
  * self OR superuser OR comms_steward OR granted proxy (#779) OR org-unit
  * owner/curator (#728) — the same set that may edit the bio. The iD is
  * normalized and checksummed (`normalizeOrcid`); a typo is a 400, never a
- * wrong iD on file.
+ * wrong iD on file. An iD in `person_orcid` for another CWID (a person with no
+ * scholar row, ORCID step 7) is a 409 `held_by_other`.
  */
 import { type NextRequest, type NextResponse } from "next/server";
 
@@ -55,6 +56,7 @@ import { type UnitScholarLookup } from "@/lib/edit/unit-scholar-authz";
 const PATH = "/api/edit/orcid";
 /** The card sends at most one competing iD; the cap only bounds a hand-made body. */
 const MAX_DISMISS = 5;
+const HELD_BY_OTHER = new Error("held_by_other");
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isOrcidSuggestionEnabled()) return editError(404, "not_found");
@@ -114,6 +116,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let dropped: { accessTokenEnc: string; sandbox: boolean }[] = [];
   try {
     await db.write.$transaction(async (tx) => {
+      // One iD, one holder: an iD confirmed for a person with no scholar row
+      // (`person_orcid`, the ORCID page's Not in Scholars list) is theirs.
+      if (orcid && (await tx.personOrcid.count({ where: { orcid, cwid: { not: scholar.cwid } } })) > 0)
+        throw HELD_BY_OTHER;
       dropped = (
         await writeScholarOrcid(tx, {
           cwid: scholar.cwid,
@@ -128,6 +134,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       ).dropped;
     });
   } catch (err) {
+    if (err === HELD_BY_OTHER) return editError(409, "held_by_other", "orcid");
     logEditFailure(PATH, err);
     return editError(500, "write_failed");
   }

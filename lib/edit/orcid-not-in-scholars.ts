@@ -1,8 +1,8 @@
 /**
  * ORCID queue, Not in Scholars view (`/edit/orcid-queue`, mode "Not in
  * Scholars"): the registry records name-matched to one former trainee or former
- * scholar who has no Scholars profile (`person_orcid_candidate`). Read-only: the
- * flag, the row type and the pure filter and sort.
+ * scholar who has no Scholars profile (`person_orcid_candidate`). The flags, the
+ * row type and the pure filter and sort.
  *
  * 🔴 CLIENT-BUNDLED: `components/edit/orcid-queue/not-in-scholars.tsx` imports
  * this at runtime. Never import `@/lib/db` or anything that builds a Prisma
@@ -13,6 +13,22 @@
 export function isOrcidNotInScholarsViewEnabled(): boolean {
   return process.env.ORCID_NOT_IN_SCHOLARS_VIEW === "on";
 }
+
+/** `ORCID_NOT_IN_SCHOLARS_DECIDE` (step 7): exactly "on" gives librarians
+ *  Confirm and Not them on the list, and opens its write route. */
+export function isOrcidNotInScholarsDecideEnabled(): boolean {
+  return process.env.ORCID_NOT_IN_SCHOLARS_DECIDE === "on";
+}
+
+/** A decision already made on a pair: the iD confirmed for the person
+ *  (`person_orcid`), or ruled out for them (`person_orcid_dismissal`). */
+export type OrcidNotInScholarsDecided = {
+  kind: "confirmed" | "dismissed";
+  /** ISO time. */
+  at: string;
+  /** Who decided: a cwid. */
+  by: string;
+};
 
 /** `person_orcid_candidate.person_kind`, in the order the Who filter lists them. */
 export const ORCID_PERSON_KINDS = [
@@ -69,6 +85,8 @@ export type OrcidNotInScholarsRow = {
   /** Those papers, newest first: all of them when the full list is on file,
    *  else the most recent few, else none. */
   papers: OrcidMentorPaper[];
+  /** null: still open. */
+  decided: OrcidNotInScholarsDecided | null;
 };
 
 /** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018". */

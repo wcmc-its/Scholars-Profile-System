@@ -1198,6 +1198,35 @@ model PersonOrcidCandidate {
   @@map("person_orcid_candidate")
 }
 
+/// ORCID iDs step 7 (`ORCID_NOT_IN_SCHOLARS_DECIDE`): the confirmed iD of a
+/// person with no scholar row, from the Not in Scholars list. One iD per person
+/// and one person per iD; `assertOrcidFree` also keeps it off every scholar.
+/// Never public, never pushed to WCM Identity.
+model PersonOrcid {
+  cwid        String   @id @db.VarChar(32)
+  orcid       String   @unique @db.VarChar(19)
+  confirmedAt DateTime @default(now()) @map("confirmed_at")
+  confirmedBy String   @map("confirmed_by") @db.VarChar(32)
+  /// librarian
+  method      String   @db.VarChar(16)
+
+  @@map("person_orcid")
+}
+
+/// "Not them" on the Not in Scholars list. `orcid_dismissal` cannot hold these:
+/// it has a foreign key to `scholar`.
+model PersonOrcidDismissal {
+  cwid        String   @db.VarChar(32)
+  orcid       String   @db.VarChar(19)
+  dismissedAt DateTime @default(now()) @map("dismissed_at")
+  dismissedBy String   @map("dismissed_by") @db.VarChar(32)
+  /// not_this_person
+  reason      String   @db.VarChar(32)
+
+  @@id([cwid, orcid])
+  @@map("person_orcid_dismissal")
+}
+
 /// Issue #90 — mapping from a WCM scholar to their NIH RePORTER PI
 /// profile_id, for the outbound "View NIH portfolio on RePORTER" link
 /// in the Funding section header.

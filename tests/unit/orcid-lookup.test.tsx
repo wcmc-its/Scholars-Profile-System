@@ -183,6 +183,8 @@ function fakeClient(scholars = SCHOLARS) {
         reason: "not_this_person",
       },
     ]),
+    personOrcid: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => null) },
+    personOrcidDismissal: table([]),
     personOrcidCandidate: table([
       { cwid: "ngo2031", orcid: ID_NIS, personKind: "phd_alumnus", givenAgrees: "full", mentorCopubs: 0 },
     ]),
@@ -521,6 +523,26 @@ describe("look-up by iD", () => {
       ruledOutFor: [],
       fitsNotInScholars: [],
     });
+  });
+
+  it("step 7: an iD confirmed for a person not in Scholars is on file for them; a unit administrator learns only that it is held", async () => {
+    const c = fakeClient();
+    const held = { cwid: "ngo2031", orcid: ID_NIS, confirmedAt: new Date("2026-12-08T15:00:00Z"), confirmedBy: "lha0001" };
+    c.personOrcid = { findMany: vi.fn(async () => [held]), findUnique: vi.fn(async () => held) } as never;
+    h.client.current = c;
+    const r = await byId(ID_NIS);
+    expect(r.onFileFor).toEqual([
+      expect.objectContaining({ cwid: "ngo2031", name: "Ngozi Okafor", dest: "nis" }),
+    ]);
+    expect(r.onFileFor[0]!.status).toBe("On file, not in Scholars · confirmed by a librarian · Dec 8, 2026");
+    expect(r.fitsNotInScholars).toEqual([]);
+    h.session.mockResolvedValue(UNIT_ADMIN);
+    h.units.mockResolvedValue(ONE_DEPT);
+    const u = await byId(ID_NIS);
+    expect(u.onFileOutside).toBe(true);
+    // The public record's own name stays, as for any held iD; never our CWID or tables.
+    expect(u.onFileFor).toEqual([]);
+    expect(JSON.stringify(u)).not.toContain("ngo2031");
   });
 
   it("a unit administrator is told an iD is on file for someone outside their units, never who", async () => {

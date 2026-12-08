@@ -185,6 +185,7 @@ function database() {
     orcidPairSeen: table([], ["cwid", "orcid"]),
     orcidDismissal: table([], ["cwid", "orcid"]),
     scholarIdentityLink: table([], ["cwid", "netid"]),
+    personOrcid: table([], ["cwid"]),
     education: table([{ cwid: "ano4012", institution: "University of Ibadan" }], ["cwid"]),
     profileAppointment: table([], ["cwid"]),
     publicationAuthor: table(

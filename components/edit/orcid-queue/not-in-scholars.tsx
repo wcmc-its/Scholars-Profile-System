@@ -3,7 +3,10 @@
 /**
  * The ORCID queue's Not in Scholars view (mode "Not in Scholars"): ORCID records
  * name-matched to one former trainee or former scholar who has no Scholars
- * profile. A read-only table: nothing here can be confirmed or ruled out yet.
+ * profile. With `decide` (`ORCID_NOT_IN_SCHOLARS_DECIDE`, a librarian), each row
+ * has Confirm and Not them, and Undo for 15 minutes after
+ * (`POST /api/edit/orcid-queue/not-in-scholars/decide`). A row decided before
+ * this visit is not listed; one decided during it stays, with its Undo.
  *
  * Every row loads once (`GET /api/edit/orcid-queue/not-in-scholars`, a few
  * hundred); the Who and Given name filters, the sort (most papers with a mentor
@@ -13,6 +16,7 @@
  */
 import { Fragment, useEffect, useMemo, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO } from "@/components/edit/orcid-queue/shared";
 import { PubTitle } from "@/components/publication/pub-html";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
@@ -23,6 +27,7 @@ import {
   ORCID_PERSON_KIND_GROUP_LABEL,
   ORCID_PERSON_KINDS,
   type OrcidGivenAgrees,
+  type OrcidNotInScholarsDecided,
   type OrcidNotInScholarsList,
   type OrcidNotInScholarsRow,
   type OrcidPersonKind,
@@ -42,6 +47,20 @@ const GIVEN_TAG: Record<OrcidGivenAgrees, { label: string; tone: string }> = {
     tone: "border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber",
   },
 };
+
+/** The route's refusals, in the librarian's words. */
+const REFUSED: Record<string, string> = {
+  held_by_other: "This iD is on file for someone else. Look it up to see who.",
+  on_linked_record: "This iD is on file for someone else. Look it up to see who.",
+  competing: "Rule out this person's other iDs first.",
+  on_file_differs: "Another iD is already on file for this person.",
+  already_on_file: "This iD is already on file for this person.",
+  dismissed: "This iD was already ruled out for this person.",
+  not_in_queue: "This pair is no longer on the list. Reload the page.",
+  undo_expired: "Too late to undo here.",
+};
+
+type Kind = OrcidNotInScholarsDecided["kind"];
 
 /** How many iDs fit one person, and which of them a later row is. */
 const COUNT_WORD = ["", "", "Two", "Three", "Four", "Five", "Six"];
@@ -105,11 +124,18 @@ function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
 
 export function OrcidNotInScholarsView({
   focus = null,
+  decide = false,
 }: {
   /** The look-up (`ORCID_LOOKUP`) asks for one person: show only their rows,
    *  under no other filter. A new object on every ask. */
   focus?: { cwid: string } | null;
+  /** Confirm and Not them (a librarian, `ORCID_NOT_IN_SCHOLARS_DECIDE`, not View as). */
+  decide?: boolean;
 } = {}) {
+  /** Decisions made on this visit, by pair: null once undone. */
+  const [mine, setMine] = useState<Record<string, Kind | null>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [refused, setRefused] = useState<Record<string, string>>({});
   const [list, setList] = useState<OrcidNotInScholarsList | "error" | null>(null);
   const [kind, setKind] = useState<OrcidPersonKind | null>(null);
   // Null is "Any". Initial-only matches start hidden.
@@ -137,7 +163,47 @@ export function OrcidNotInScholarsView({
     };
   }, []);
 
-  const rows = useMemo(() => (list && list !== "error" ? list.rows : []), [list]);
+  const pk = (r: OrcidNotInScholarsRow) => `${r.cwid}|${r.orcid}`;
+  /** A pair's decision as it stands now. */
+  const now = (r: OrcidNotInScholarsRow): Kind | null =>
+    pk(r) in mine ? mine[pk(r)]! : (r.decided?.kind ?? null);
+  const rows = useMemo(
+    () =>
+      list && list !== "error"
+        ? // Decided before this visit: done, not listed.
+          list.rows.filter((r) => !r.decided || `${r.cwid}|${r.orcid}` in mine)
+        : [],
+    [list, mine],
+  );
+  /** The person's iDs still open, which compete for a Confirm. */
+  const openOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows) if (now(r) === null) m.set(r.cwid, (m.get(r.cwid) ?? 0) + 1);
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  async function send(r: OrcidNotInScholarsRow, decision: string, after: Kind | null) {
+    const k = pk(r);
+    setBusy(k);
+    setRefused((x) => ({ ...x, [k]: "" }));
+    try {
+      const res = await fetch("/api/edit/orcid-queue/not-in-scholars/decide", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cwid: r.cwid, orcid: r.orcid, decision }),
+      });
+      if (res.ok) setMine((m) => ({ ...m, [k]: after }));
+      else {
+        const code = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "";
+        setRefused((x) => ({ ...x, [k]: REFUSED[code] ?? "That didn't save. Try again." }));
+      }
+    } catch {
+      setRefused((x) => ({ ...x, [k]: "That didn't save. Try again." }));
+    } finally {
+      setBusy(null);
+    }
+  }
   /** How many iDs each person has in the whole list, whatever the filters show. */
   const idsOf = useMemo(() => {
     const m = new Map<string, number>();
@@ -172,7 +238,9 @@ export function OrcidNotInScholarsView({
         ORCID records that name Weill Cornell and fit one former trainee or former scholar who has
         no Scholars profile. Each was matched by name alone.{" "}
         <span data-testid="orcid-nis-read-only">
-          This list is read-only for now: nothing here can be confirmed or ruled out yet.
+          {decide
+            ? "A confirmed iD is kept for reporting and is never shown on a public page."
+            : "This list is read-only for now: nothing here can be confirmed or ruled out yet."}
         </span>
       </p>
 
@@ -249,11 +317,16 @@ export function OrcidNotInScholarsView({
               <th scope="col" className={cn(TH, "w-[17%]")}>
                 Evidence
               </th>
+              {decide ? (
+                <th scope="col" className={cn(TH, "w-[13%]")}>
+                  Decision
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {groups.map((g) => {
-              const ids = idsOf.get(g[0].cwid) ?? 1;
+              const ids = decide ? (openOf.get(g[0].cwid) ?? 0) : (idsOf.get(g[0].cwid) ?? 1);
               return (
                 <Fragment key={g[0].cwid}>
                   {ids > 1 ? (
@@ -261,7 +334,7 @@ export function OrcidNotInScholarsView({
                       className="border-apollo-amber-tint-border bg-apollo-amber-tint border-t"
                       data-testid="orcid-nis-group"
                     >
-                      <td colSpan={5} className="px-4 py-1.5">
+                      <td colSpan={decide ? 6 : 5} className="px-4 py-1.5">
                         <span className="font-semibold">
                           {COUNT_WORD[ids] ?? fmt(ids)} iDs fit{" "}
                           {g[0].name ?? (
@@ -359,6 +432,61 @@ export function OrcidNotInScholarsView({
                             Not rated until its works are read.
                           </span>
                         </td>
+                        {decide ? (
+                          <td className={TD} data-testid="orcid-nis-decision">
+                            {now(r) === null ? (
+                              <span className="flex flex-wrap gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={busy !== null || ids > 1}
+                                  title={ids > 1 ? "Rule out this person's other iDs first" : undefined}
+                                  onClick={() => send(r, "confirm", "confirmed")}
+                                  className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
+                                  data-testid="orcid-nis-confirm"
+                                >
+                                  Confirm
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy !== null}
+                                  onClick={() => send(r, "dismiss", "dismissed")}
+                                  className="text-destructive hover:bg-apollo-red-tint hover:text-destructive border-apollo-red-tint-border text-[13px] font-normal"
+                                  data-testid="orcid-nis-dismiss"
+                                >
+                                  Not them
+                                </Button>
+                              </span>
+                            ) : (
+                              <span className="text-[12.5px]">
+                                {now(r) === "confirmed" ? "Confirmed" : "Not them"}
+                                {pk(r) in mine ? (
+                                  <>
+                                    {" · "}
+                                    <button
+                                      type="button"
+                                      disabled={busy !== null}
+                                      onClick={() =>
+                                        send(r, now(r) === "confirmed" ? "undo_confirm" : "undo_dismiss", null)
+                                      }
+                                      className={LINK}
+                                      data-testid="orcid-nis-undo"
+                                    >
+                                      Undo
+                                    </button>
+                                  </>
+                                ) : null}
+                              </span>
+                            )}
+                            {refused[pk(r)] ? (
+                              <span className="text-destructive mt-1 block text-[12px]" role="alert">
+                                {refused[pk(r)]}
+                              </span>
+                            ) : null}
+                          </td>
+                        ) : null}
                       </tr>
                   ))}
                 </Fragment>
