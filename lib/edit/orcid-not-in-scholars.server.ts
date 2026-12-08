@@ -1,7 +1,9 @@
 /**
  * ORCID queue, Not in Scholars view: the loader `GET
  * /api/edit/orcid-queue/not-in-scholars` reads. Server-only and read-only; the
- * client imports the pure sibling `orcid-not-in-scholars.ts`.
+ * client imports the pure sibling `orcid-not-in-scholars.ts`. Each row carries
+ * the decision made on it (`person_orcid`, `person_orcid_dismissal`), if any;
+ * the writes are in `person-orcid.server.ts`.
  *
  * One row per `person_orcid_candidate` pair, all of them (a few hundred): the
  * page filters and sorts. The record's names and institutions are the kept
@@ -24,6 +26,7 @@ import { formatPublishedName } from "@/lib/postnominal";
 
 import type {
   OrcidMentorPaper,
+  OrcidNotInScholarsDecided,
   OrcidNotInScholarsList,
   OrcidNotInScholarsRow,
   OrcidPersonKind,
@@ -36,6 +39,8 @@ type Client = Pick<
   | "menteeCopublication"
   | "orcidRegistryRecord"
   | "personOrcidCandidate"
+  | "personOrcid"
+  | "personOrcidDismissal"
   | "phdMentorRelationship"
   | "postdocMentorRelationship"
   | "scholar"
@@ -99,7 +104,7 @@ export async function loadOrcidNotInScholars(
   const mentee = { menteeCwid: { in: cwids } };
   const mentorName = { mentorCwid: true, mentorFirstName: true, mentorLastName: true } as const;
 
-  const [records, phd, programs, postdoc, aoc, copubs] = await Promise.all([
+  const [records, phd, programs, postdoc, aoc, copubs, confirmed, dismissed] = await Promise.all([
     client.orcidRegistryRecord.findMany({
       where: { orcid: { in: [...new Set(pairs.map((p) => p.orcid))] } },
       select: {
@@ -153,6 +158,25 @@ export async function loadOrcidNotInScholars(
           where: { ...mentee, count: { gt: 0 } },
           select: { mentorCwid: true, menteeCwid: true, count: true, preview: true },
         }),
+    // Step 7: what was decided. The weekly sweep keeps writing these pairs.
+    client.personOrcid.findMany({
+      where: { cwid: { in: cwids } },
+      select: { cwid: true, orcid: true, confirmedAt: true, confirmedBy: true },
+    }),
+    client.personOrcidDismissal.findMany({
+      where: { cwid: { in: cwids } },
+      select: { cwid: true, orcid: true, dismissedAt: true, dismissedBy: true },
+    }),
+  ]);
+  const decidedOf = new Map<string, OrcidNotInScholarsDecided>([
+    ...dismissed.map((d) => [
+      `${key(d.cwid)}|${d.orcid}`,
+      { kind: "dismissed" as const, at: d.dismissedAt.toISOString(), by: d.dismissedBy },
+    ] as const),
+    ...confirmed.map((c) => [
+      `${key(c.cwid)}|${c.orcid}`,
+      { kind: "confirmed" as const, at: c.confirmedAt.toISOString(), by: c.confirmedBy },
+    ] as const),
   ]);
 
   // The mentor each person shares the most papers with (ties: by CWID).
@@ -292,6 +316,7 @@ export async function loadOrcidNotInScholars(
       papers: copub
         ? (papersOf.get(`${key(copub.mentorCwid)}|${k}`) ?? preview(copub.preview))
         : [],
+      decided: decidedOf.get(`${k}|${pair.orcid}`) ?? null,
     };
   });
   return { rows };

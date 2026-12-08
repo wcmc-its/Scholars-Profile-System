@@ -2075,6 +2075,15 @@ export class AppStack extends Stack {
         // Staging on, prod off. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
         ORCID_UNIT_ADMIN_FLAG: envConfig.envName === "staging" ? "on" : "off",
+        // ORCID iDs step 7 -- Confirm and Not them on the Not in Scholars list, for
+        // librarians: POST /api/edit/orcid-queue/not-in-scholars/decide writes
+        // person_orcid / person_orcid_dismissal (never scholar, never Identity), and
+        // assertOrcidFree + POST /api/edit/orcid refuse an iD held there.
+        // isOrcidNotInScholarsDecideEnabled() reads === "on"
+        // (lib/edit/orcid-not-in-scholars.ts); off => read-only list, route 404s.
+        // Staging on, prod off. Takes effect ONLY on a manual
+        // `cdk deploy --exclusively Sps-App-<env>`.
+        ORCID_NOT_IN_SCHOLARS_DECIDE: envConfig.envName === "staging" ? "on" : "off",
         // ORCID queue v2.1 -- the Publication Manager base the queue's "Review in
         // Publication Manager" (/curate/<uid>) and "Add in Publication Manager"
         // (/curate/<uid>?add=external&doi=<doi>, PM #1047) links use.

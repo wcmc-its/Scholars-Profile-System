@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS `scholars_audit`.`manual_edit_audit` (
   -- description writes target, now that the route writes
   -- `OrgUnitRoleAssignment` rows directly. Appended LAST to preserve existing
   -- ENUM ordinals.
-  `target_entity_type` ENUM('scholar','publication','grant','education','appointment','department','division','center','mentee','coi_gap_candidate','method_family','core','reporter_profile_candidate','opportunity_submission','profile_appointment','honor','news_mention','biosketch_generation','cancer_funding_award','dataset_deposit','opportunity','org_unit_role','center_program','mentee_suggestion','report_access','institution','functional_role','honor_list','frt_mentee','orcid_queue_sample','center_publication_relevance','matcha_ask','feedback_submission','training','roster_program','roster_entry') NOT NULL,
+  `target_entity_type` ENUM('scholar','publication','grant','education','appointment','department','division','center','mentee','coi_gap_candidate','method_family','core','reporter_profile_candidate','opportunity_submission','profile_appointment','honor','news_mention','biosketch_generation','cancer_funding_award','dataset_deposit','opportunity','org_unit_role','center_program','mentee_suggestion','report_access','institution','functional_role','honor_list','frt_mentee','orcid_queue_sample','center_publication_relevance','matcha_ask','feedback_submission','training','roster_program','roster_entry','person_orcid') NOT NULL,
   `target_entity_id`   VARCHAR(64)  NOT NULL,
 
   -- WHICH -- the action discriminator (#354). `field_override` is a scalar-field
@@ -598,9 +598,13 @@ ALTER TABLE `scholars_audit`.`manual_edit_audit`
 --   Feedback export: + feedback_submission  (the feedback table as a whole;
 --                    target_entity_id 'export'; only feedback_export uses it).
 --                    Appended LAST.
+--   ORCID Not in Scholars, Confirm and Not them: + person_orcid  (a person with
+--                    no scholar row; target_entity_id their cwid; the
+--                    orcid_librarian_confirm / _dismiss / _undo actions carry
+--                    { orcid }). Appended LAST.
 ALTER TABLE `scholars_audit`.`manual_edit_audit`
   MODIFY COLUMN `target_entity_type`
-    ENUM('scholar','publication','grant','education','appointment','department','division','center','mentee','coi_gap_candidate','method_family','core','reporter_profile_candidate','opportunity_submission','profile_appointment','honor','news_mention','biosketch_generation','cancer_funding_award','dataset_deposit','opportunity','org_unit_role','center_program','mentee_suggestion','report_access','institution','functional_role','honor_list','frt_mentee','orcid_queue_sample','center_publication_relevance','matcha_ask','feedback_submission','training','roster_program','roster_entry')
+    ENUM('scholar','publication','grant','education','appointment','department','division','center','mentee','coi_gap_candidate','method_family','core','reporter_profile_candidate','opportunity_submission','profile_appointment','honor','news_mention','biosketch_generation','cancer_funding_award','dataset_deposit','opportunity','org_unit_role','center_program','mentee_suggestion','report_access','institution','functional_role','honor_list','frt_mentee','orcid_queue_sample','center_publication_relevance','matcha_ask','feedback_submission','training','roster_program','roster_entry','person_orcid')
     NOT NULL;
 
 -- #637 (View-as impersonation): the `impersonated_cwid` attribution column for

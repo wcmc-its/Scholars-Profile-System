@@ -1,0 +1,79 @@
+/**
+ * `POST /api/edit/orcid-queue/not-in-scholars/decide` — ORCID iDs step 7: one
+ * librarian decision on the Not in Scholars list. Body `{ cwid, orcid, decision }`,
+ * decision `confirm` | `dismiss` (Not them) | `undo_confirm` | `undo_dismiss`
+ * (the toast's Undo, the actor's own decision within `ORCID_UNDO_WINDOW_MS`).
+ * The write is `decidePersonOrcid`. Refusals, nothing written: 404
+ * `not_in_queue`; 409 `dismissed`, `already_on_file`, `on_file_differs`,
+ * `competing` (another of the person's iDs is still open), `held_by_other`,
+ * `on_linked_record`, `undo_expired`.
+ *
+ * Gates, in order: `ORCID_LIBRARIAN_QUEUE`, `ORCID_NOT_IN_SCHOLARS_VIEW` and
+ * `ORCID_NOT_IN_SCHOLARS_DECIDE` (404 when any is off), the shared preamble
+ * (session, live superuser re-check, same-origin), View as (403), then a
+ * superuser (403 `not_in_scope`): unit administrators do not see this list yet.
+ */
+import { type NextRequest, NextResponse } from "next/server";
+
+import { db } from "@/lib/db";
+import { logEditDenial } from "@/lib/edit/authz";
+import { normalizeOrcid } from "@/lib/edit/orcid";
+import {
+  isOrcidNotInScholarsDecideEnabled,
+  isOrcidNotInScholarsViewEnabled,
+} from "@/lib/edit/orcid-not-in-scholars";
+import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
+import { OrcidQueueRefused } from "@/lib/edit/orcid-queue.server";
+import { decidePersonOrcid, type PersonOrcidDecision } from "@/lib/edit/person-orcid.server";
+import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
+
+export const dynamic = "force-dynamic";
+
+const PATH = "/api/edit/orcid-queue/not-in-scholars/decide";
+const DECISIONS: readonly string[] = ["confirm", "dismiss", "undo_confirm", "undo_dismiss"];
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (
+    !isOrcidLibrarianQueueEnabled() ||
+    !isOrcidNotInScholarsViewEnabled() ||
+    !isOrcidNotInScholarsDecideEnabled()
+  )
+    return new NextResponse(null, { status: 404 });
+
+  const req = await readEditRequest(request);
+  if (!req.ok) return req.response;
+  const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
+  if (impersonatedCwid !== null) return editError(403, "impersonation_refused");
+  if (!session.isSuperuser) {
+    logEditDenial({
+      actorCwid: realCwid,
+      targetCwid: "orcid-queue",
+      path: PATH,
+      reason: "not_in_scope",
+    });
+    return editError(403, "not_in_scope");
+  }
+  const { cwid, decision } = body;
+  if (typeof cwid !== "string" || cwid.length === 0 || cwid.length > 32)
+    return editError(400, "invalid_cwid", "cwid");
+  const orcid = typeof body.orcid === "string" ? normalizeOrcid(body.orcid) : null;
+  if (!orcid) return editError(400, "invalid_orcid", "orcid");
+  if (typeof decision !== "string" || !DECISIONS.includes(decision))
+    return editError(400, "invalid_body", "decision");
+
+  try {
+    await db.write.$transaction((tx) =>
+      decidePersonOrcid(tx, { cwid, orcid }, decision as PersonOrcidDecision, {
+        actor: realCwid,
+        impersonatedCwid,
+        requestId,
+        ts: new Date(),
+      }),
+    );
+  } catch (err) {
+    if (err instanceof OrcidQueueRefused) return editError(err.status, err.code);
+    logEditFailure(PATH, err);
+    return editError(500, "write_failed");
+  }
+  return editOk({ decision });
+}

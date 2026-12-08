@@ -131,6 +131,7 @@ describe("assertOrcidFree", () => {
     ({
       scholar: { findMany: vi.fn().mockResolvedValue(holders.map((cwid) => ({ cwid }))) },
       scholarIdentityLink: { count: vi.fn().mockResolvedValue(linked) },
+      personOrcid: { count: vi.fn().mockResolvedValue(0) },
     }) as never;
   const code = (p: Promise<void>) =>
     p.then(

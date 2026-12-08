@@ -88,6 +88,8 @@ function errorMessage(code: string): string {
     case "not_self":
     case "proxy_conflict":
       return "You can't edit this scholar's ORCID iD.";
+    case "held_by_other":
+      return "This ORCID iD is already on file for someone else. Check the digits.";
     default:
       return "Couldn't save the ORCID iD. Try again.";
   }

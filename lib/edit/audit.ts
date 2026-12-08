@@ -559,7 +559,12 @@ export type AuditEntityType =
   | "roster_program"
   /** one person's entry on it; `targetEntityId` is `roster_entry.id`. ENUM
    *  extended in scripts/sql/audit-log.sql. */
-  | "roster_entry";
+  | "roster_entry"
+  /** a person with no scholar row on the ORCID Not in Scholars list
+   *  (`person_orcid`, `person_orcid_dismissal`); `targetEntityId` is their cwid.
+   *  Used by `orcid_librarian_confirm` / `_dismiss` / `_undo`. ENUM extended in
+   *  scripts/sql/audit-log.sql. */
+  | "person_orcid";
 
 /** One audit row, before the DB assigns its `id`. */
 export interface AuditRow {

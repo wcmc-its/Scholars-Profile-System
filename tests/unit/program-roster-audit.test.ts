@@ -19,7 +19,7 @@ describe("program roster audit", () => {
     // Later actions are appended after these (ENUM ordinals are kept), so they
     // need not be last.
     for (const e of actions) expect(e).toMatch(/'roster_program_change','roster_entry_change'[,)]/);
-    for (const e of targets) expect(e).toMatch(/'roster_program','roster_entry'\)$/);
+    for (const e of targets) expect(e).toMatch(/'roster_program','roster_entry'[,)]/);
   });
 
   it("every Activity read of the audit log leaves the roster rows out", async () => {

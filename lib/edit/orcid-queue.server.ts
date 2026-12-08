@@ -218,7 +218,9 @@ export class OrcidQueueRefused extends Error {
       | "other_not_claimant"
       | "other_on_file"
       | "other_linked_record"
-      | "other_dismissed",
+      | "other_dismissed"
+      // Step 7, Not in Scholars: another of the person's iDs is still open.
+      | "competing",
     /** `not_bulk_eligible` only: the first floor check that failed. */
     readonly blocker?: OrcidBulkBlocker,
   ) {
@@ -544,7 +546,8 @@ function dismissalWhy(meta: WriteMeta) {
  *  DIFFERENT iD on file (a possible error) is replaced only with `replace`, and
  *  every replaced iD is dismissed. Optimistic: the update re-checks what was read. */
 /**
- * One iD, one person: refuse an iD another live row already holds. When the holder
+ * One iD, one person: refuse an iD another live row, or another person's
+ * `person_orcid` row, already holds. When the holder
  * is the same human's record on the other campus (report 22's `known` band: ED or
  * Cornell's directory asserts the CWID↔NetID pair), the code says so; the iD stays
  * where it is, on the WCM row (Ithaca ORCID plan). `except`: a holder this same
@@ -564,6 +567,13 @@ export async function assertOrcidFree(
       select: { cwid: true },
     })
   ).filter((h) => h.cwid !== except);
+  // Step 7: an iD confirmed for a person with no scholar row (`person_orcid`) is
+  // held too. The same CWID is not another holder: an alum who came back.
+  if (
+    holders.length === 0 &&
+    (await tx.personOrcid.count({ where: { orcid, cwid: { not: cwid } } })) > 0
+  )
+    throw new OrcidQueueRefused(409, "held_by_other");
   if (holders.length === 0) return;
   const linked = await linkedRecords(tx, [cwid, ...holders.map((h) => h.cwid)]);
   throw new OrcidQueueRefused(409, linked ? "on_linked_record" : "held_by_other");

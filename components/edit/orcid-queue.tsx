@@ -136,6 +136,7 @@ export function OrcidQueue({
   header = null,
   confirmedView = false,
   notInScholars = null,
+  nisDecide = false,
   tabs = false,
   compare = false,
   flag = false,
@@ -160,6 +161,8 @@ export function OrcidQueue({
   /** `ORCID_NOT_IN_SCHOLARS_VIEW` is on and the viewer is unscoped: offer the
    *  read-only Not in Scholars mode, with this many rows. null = no mode. */
   notInScholars?: number | null;
+  /** `ORCID_NOT_IN_SCHOLARS_DECIDE` is on: Confirm and Not them on that mode. */
+  nisDecide?: boolean;
   /** `ORCID_CONFIRMED_VIEW` is on: offer the Confirmed mode. */
   confirmedView?: boolean;
   /** The page's title block, set beside the mode toggle. */
@@ -1011,7 +1014,7 @@ export function OrcidQueue({
 
       {notInScholars !== null && nisOpened ? (
         <div className={cn((mode !== "nis" || looking) && "hidden")}>
-          <OrcidNotInScholarsView focus={nisFocus} />
+          <OrcidNotInScholarsView focus={nisFocus} decide={nisDecide && !readOnly} />
         </div>
       ) : null}
 

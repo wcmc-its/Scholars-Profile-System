@@ -2,8 +2,8 @@
  * `GET /api/edit/orcid-queue/not-in-scholars` — the ORCID queue's Not in
  * Scholars list (`/edit/orcid-queue`, mode "Not in Scholars"): every
  * `person_orcid_candidate` pair, an ORCID record name-matched to one former
- * trainee or former scholar with no Scholars profile. Read-only; there is no
- * write route.
+ * trainee or former scholar with no Scholars profile, each with the decision
+ * made on it, if any. The writes are `…/not-in-scholars/decide` (step 7).
  *
  * Gates, in order: `ORCID_LIBRARIAN_QUEUE` and `ORCID_NOT_IN_SCHOLARS_VIEW` (404
  * when either is off), a session (401), then a superuser (403). A unit

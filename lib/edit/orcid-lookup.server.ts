@@ -103,7 +103,10 @@ function nisPeople(rows: OrcidNotInScholarsRow[]): OrcidLookupPerson[] {
       cwid: g[0]!.cwid,
       name: g[0]!.name,
       sub: notInScholarsWhoLine(g[0]!),
-      status: plural(g.length, "name-only candidate"),
+      // Step 7: a confirmed iD ends the search; ruled-out ones are not candidates.
+      status: g.some((r) => r.decided?.kind === "confirmed")
+        ? "iD on file (not in Scholars)"
+        : plural(g.filter((r) => !r.decided).length, "name-only candidate"),
       dest: "nis" as const,
     }))
     .sort((a, b) => (a.name ?? "￿").localeCompare(b.name ?? "￿") || a.cwid.localeCompare(b.cwid));
@@ -196,7 +199,7 @@ async function lookupId(
   orcid: string,
   opts: OrcidLookupOpts,
 ): Promise<OrcidLookupId> {
-  const [holders, evidence, dismissals, nisList, records] = await Promise.all([
+  const [holders, evidence, dismissals, nisList, records, personHolder] = await Promise.all([
     // Any live row, as the confirm's own "held by another" test reads it.
     client.scholar.findMany({ where: { orcid, deletedAt: null }, select: HOLDER_SELECT }),
     client.orcidCandidateEvidence.findMany({
@@ -212,9 +215,20 @@ async function lookupId(
       where: { orcid: { in: [orcid] } },
       select: { orcid: true, givenNames: true, familyNames: true, creditName: true },
     }),
+    // Step 7: confirmed for a person with no scholar row.
+    client.personOrcid.findUnique({
+      where: { orcid },
+      select: { cwid: true, confirmedAt: true },
+    }),
   ]);
+  const nisRows = nisList?.rows ?? [];
   const others = [...new Set([...evidence, ...dismissals].map((r) => r.cwid))];
-  const by = [...new Set(dismissals.flatMap((d) => (d.dismissedBy ? [d.dismissedBy] : [])))];
+  const by = [
+    ...new Set([
+      ...dismissals.flatMap((d) => (d.dismissedBy ? [d.dismissedBy] : [])),
+      ...nisRows.flatMap((r) => (r.decided?.kind === "dismissed" ? [r.decided.by] : [])),
+    ]),
+  ];
   const [reach, st, scholars] = await Promise.all([
     scopedCwids(client, scope, [...new Set([...holders.map((h) => h.cwid), ...others])]),
     // The queue's own rule for an open pair, scope included.
@@ -299,8 +313,33 @@ async function lookupId(
     ];
   });
 
+  // A librarian sees who holds it; anyone else only that it is held (below).
+  if (personHolder && scope.all) {
+    const r = nisRows.find((x) => x.cwid === personHolder.cwid);
+    onFileFor.push({
+      cwid: personHolder.cwid,
+      name: r?.name ?? null,
+      sub: r ? notInScholarsWhoLine(r) : null,
+      status: `On file, not in Scholars · confirmed by a librarian · ${day(personHolder.confirmedAt)}`,
+      dest: r ? "nis" : null,
+    });
+  }
+  for (const r of nisRows) {
+    if (r.decided?.kind !== "dismissed") continue;
+    const who = scholarOf.get(r.decided.by);
+    ruledOutFor.push({
+      cwid: r.cwid,
+      name: r.name,
+      sub: notInScholarsWhoLine(r),
+      status: "Not them (not in Scholars)",
+      dest: "nis",
+      by: { cwid: r.decided.by, name: who ? publishedName(who, who.cwid) : null },
+      on: day(new Date(r.decided.at)),
+    });
+  }
+
   const fitsNotInScholars = nisList
-    ? nisList.rows.map(
+    ? nisRows.filter((r) => !r.decided).map(
         (r): OrcidLookupPerson => ({
           cwid: r.cwid,
           name: r.name,
@@ -313,7 +352,7 @@ async function lookupId(
 
   const record = records[0];
   // Said, never who: the holder is outside a unit administrator's units.
-  const outside = holders.some((h) => !inScope(h.cwid));
+  const outside = holders.some((h) => !inScope(h.cwid)) || (!!personHolder && !scope.all);
   const any =
     outside ||
     onFileFor.length + candidateFor.length + ruledOutFor.length + (fitsNotInScholars?.length ?? 0) >

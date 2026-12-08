@@ -97,6 +97,8 @@ const fakeTx = {
   orcidDismissal: { upsert: mockTxDismissalUpsert, deleteMany: mockTxDismissalDeleteMany },
   orcidAuthentication: { deleteMany: mockTxAuthDeleteMany, findMany: mockTxAuthFindMany },
   $executeRaw: mockTxExecuteRaw,
+  /** ORCID step 7: an iD confirmed for a person with no scholar row. */
+  personOrcid: { count: vi.fn(async () => 0) },
 };
 const ID = "0000-0002-1825-0097";
 const OTHER_ID = "0000-0000-0000-001X"; // synthetic, checksum-valid
@@ -215,6 +217,18 @@ describe("POST /api/edit/orcid", () => {
       orcidRecheckedAt: null,
       orcidRecheckedBy: null,
     });
+  });
+
+  it("409 held_by_other when the iD is confirmed for a person with no scholar row; nothing written", async () => {
+    mockGetEditSession.mockResolvedValue(ADMIN);
+    fakeTx.personOrcid.count.mockResolvedValueOnce(1);
+    const res = await POST(post({ cwid: "self01", orcid: ID }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("held_by_other");
+    expect(fakeTx.personOrcid.count).toHaveBeenCalledWith({
+      where: { orcid: ID, cwid: { not: "self01" } },
+    });
+    expect(mockTxScholarUpdate).not.toHaveBeenCalled();
   });
 
   it("a superuser setting someone else's iD is a proxy confirm by the real actor", async () => {
