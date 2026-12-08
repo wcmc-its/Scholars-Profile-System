@@ -1492,6 +1492,15 @@ describe("ORCID_COMPARE_VIEW: several candidates, or a different iD on file", ()
     expect(cells(`orcid-compare-candidate-${OTHER}`)[4]).toBe("Compare");
   });
 
+  it("an iD another record holds: the banner opens the look-up for that iD", async () => {
+    mount([FOUR(), NEXT], { lookup: true, refuse: { status: 409, error: "held_by_other" } });
+    await ready();
+    fireEvent.click(screen.getByTestId("orcid-queue-confirm"));
+    fireEvent.click(await screen.findByTestId("orcid-queue-error-held-lookup"));
+    expect(screen.queryByTestId("orcid-queue-error")).toBeNull();
+    expect((screen.getByTestId("orcid-lookup-box") as HTMLInputElement).value).toBe(ORCID);
+  });
+
   it("a refused write is reported and nothing is marked decided", async () => {
     const { posts } = mount([FOUR(), NEXT], {
       refuse: { status: 404, error: "other_not_in_queue" },

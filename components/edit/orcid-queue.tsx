@@ -105,7 +105,7 @@ import { cn } from "@/lib/utils";
 
 async function postDecision(
   body: Record<string, unknown>,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true } | { ok: false; message: string; code?: string }> {
   try {
     const res = await fetch("/api/edit/orcid-queue/decide", {
       method: "POST",
@@ -114,7 +114,7 @@ async function postDecision(
     });
     if (res.ok) return { ok: true };
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
-    return { ok: false, message: errorMessage(res.status, data?.error) };
+    return { ok: false, message: errorMessage(res.status, data?.error), code: data?.error };
   } catch {
     return { ok: false, message: "We couldn't record that. Please try again." };
   }
@@ -193,6 +193,9 @@ export function OrcidQueue({
   const [cards, setCards] = useState<Record<string, OrcidQueueCard | "error" | "gone">>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The iD a Confirm was refused for because another record holds it: the banner
+   *  links to the look-up, which names the holder (scoped) and opens it in On file. */
+  const [heldOrcid, setHeldOrcid] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   /** The last decision's undo, while its toast is up. */
   const [undo, setUndo] = useState<{ items: UndoItem[]; select?: string } | null>(null);
@@ -502,6 +505,7 @@ export function OrcidQueue({
       setBusy(false);
       if (!r.ok) {
         setError(r.message);
+        setHeldOrcid(r.code === "held_by_other" ? row.orcid : null);
         return false;
       }
       const undone = decision === "dismiss" && row.autoConfirmed;
@@ -913,6 +917,19 @@ export function OrcidQueue({
           data-testid="orcid-queue-error"
         >
           <span>{error}</span>
+          {lookupOn && heldOrcid && error === errorMessage(409, "held_by_other") ? (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                runLookup(heldOrcid);
+              }}
+              className="font-medium underline"
+              data-testid="orcid-queue-error-held-lookup"
+            >
+              See who holds it →
+            </button>
+          ) : null}
           <button type="button" onClick={() => setError(null)} className="ml-auto text-[13px]">
             Dismiss
           </button>
