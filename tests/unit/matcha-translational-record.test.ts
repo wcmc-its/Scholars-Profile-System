@@ -358,6 +358,11 @@ describe("loadTranslationalRecords", () => {
     nctNumber: "NCT00000001",
     status: "OPEN TO ACCRUAL",
     ctgovStatus: "RECRUITING",
+    phase: "PHASE2",
+    principalSponsor: "Example Devices Inc",
+    startDate: "2023-05",
+    interventions: "Other: Placebo; Device: Example Stent",
+    conditions: "Example Disease; Another Disease",
     sponsorClass: "industry",
     ...over,
   });
@@ -439,7 +444,15 @@ describe("loadTranslationalRecords", () => {
     expect(a.technologies).toEqual([
       { title: "An example assay", url: "https://example.org/t/1", patentStatus: "Issued" },
     ]);
-    expect(a.industryTrials).toEqual([{ title: "An example device trial", nctNumber: "NCT00000001" }]);
+    expect(a.industryTrials).toEqual([{
+        title: "An example device trial",
+        nctNumber: "NCT00000001",
+        shortTitle: "Example Stent in Example Disease",
+        phase: "Phase 2",
+        status: "Recruiting",
+        startYear: 2023,
+        sponsor: "Example Devices Inc",
+      }]);
     expect(a.industryAgreements).toEqual([
       {
         title: "An example research agreement",
@@ -454,7 +467,9 @@ describe("loadTranslationalRecords", () => {
       career: {},
       onTopic: {},
       technologies: [],
-      industryTrials: [{ title: "An example device trial", nctNumber: null }],
+      industryTrials: [
+        expect.objectContaining({ title: "An example device trial", nctNumber: null }),
+      ],
       industryAgreements: [],
     });
   });

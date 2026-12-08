@@ -31,6 +31,7 @@ import {
   type MatchaCitedPapers,
   type MatchaCitedPaper,
   type MatchaDonorReach,
+  type MatchaLedTrial,
   type MatchaPressClip,
   type MatchaPressRecord,
   type MatchaStageMix,
@@ -38,6 +39,7 @@ import {
 } from "@/lib/edit/matcha-person-facts";
 import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
 import { TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
+import { phaseKey, phaseLabel } from "@/lib/edit/clinical-trials-report";
 
 /** A trial is open when the institution has it open to accrual and ClinicalTrials.gov does not
  *  say it has ended. */
@@ -54,6 +56,66 @@ export const INDUSTRY_AGREEMENT_INTAKE_TYPES: readonly string[] = [
 const TRIAL_LEAD_ROLE = "Principal Investigator";
 
 /** Open to accrual here, and not ended on ClinicalTrials.gov. */
+/** The trial columns a led-trial row shows beyond its title. */
+const LED_TRIAL_DETAIL = {
+  phase: true,
+  principalSponsor: true,
+  startDate: true,
+  interventions: true,
+  conditions: true,
+} as const;
+
+const PLACEBO = /placebo|sham|standard of care/i;
+
+/** "Example Stent in Example Disease": the first intervention that is not a placebo or sham, and the
+ *  first condition. Null when either is missing; the row then shows the registered title.
+ *  `interventions` is '; '-joined "Type: Name", `conditions` '; '-joined. */
+export function trialShortTitle(
+  interventions: string | null,
+  conditions: string | null,
+): string | null {
+  const drug = (interventions ?? "")
+    .split(";")
+    .map((x) => x.replace(/^[^:]*:\s*/, "").trim())
+    .find((x) => x && !PLACEBO.test(x));
+  const condition = (conditions ?? "").split(";")[0]?.trim();
+  return drug && condition ? `${drug} in ${condition}` : null;
+}
+
+/** CT.gov's status enum, as words: "ACTIVE_NOT_RECRUITING" → "Active, not recruiting". */
+function ctgovStatusText(s: string | null): string | null {
+  if (!s) return null;
+  const words = s.toLowerCase().replace(/_/g, " ");
+  return (words.charAt(0).toUpperCase() + words.slice(1)).replace(
+    /^Active not recruiting$/,
+    "Active, not recruiting",
+  );
+}
+
+function ledTrial(t: {
+  title: string;
+  nctNumber: string | null;
+  ctgovStatus: string | null;
+  phase: string | null;
+  principalSponsor: string | null;
+  startDate: string | null;
+  interventions: string | null;
+  conditions: string | null;
+}): MatchaLedTrial {
+  const year = Number(t.startDate?.slice(0, 4));
+  return {
+    title: t.title,
+    nctNumber: t.nctNumber,
+    shortTitle: trialShortTitle(t.interventions, t.conditions),
+    // "Not applicable" and "Not reported" say nothing on a row.
+    phase: /^\d|early/.test(phaseKey(t.phase)) ? phaseLabel(phaseKey(t.phase)) : null,
+    // Every led trial here is open to accrual; CT.gov says which way.
+    status: ctgovStatusText(t.ctgovStatus) ?? "Open to accrual",
+    startYear: Number.isFinite(year) && year > 0 ? year : null,
+    sponsor: t.principalSponsor?.trim() || null,
+  };
+}
+
 export function isOpenTrial(t: { status: string | null; ctgovStatus: string | null }): boolean {
   return t.status === OPEN_TRIAL_STATUS && !ENDED_CTGOV_STATUSES.includes(t.ctgovStatus ?? "");
 }
@@ -328,6 +390,7 @@ export async function loadTranslationalRecords(
             status: true,
             ctgovStatus: true,
             sponsorClass: true,
+            ...LED_TRIAL_DETAIL,
           },
         },
       },
@@ -378,7 +441,7 @@ export async function loadTranslationalRecords(
     const key = `${t.cwid}|${t.trial.nctNumber ?? t.protocolNumber}`;
     if (seenTrials.has(key)) continue;
     seenTrials.add(key);
-    pushTo(trialsBy, t.cwid, { title: t.trial.title, nctNumber: t.trial.nctNumber });
+    pushTo(trialsBy, t.cwid, ledTrial(t.trial));
   }
   const agreementsBy = new Map<string, MatchaTranslationalRecord["industryAgreements"]>();
   for (const g of agreements) {
@@ -438,7 +501,15 @@ export async function loadDonorReach(
       select: {
         cwid: true,
         protocolNumber: true,
-        trial: { select: { title: true, nctNumber: true, status: true, ctgovStatus: true } },
+        trial: {
+          select: {
+            title: true,
+            nctNumber: true,
+            status: true,
+            ctgovStatus: true,
+            ...LED_TRIAL_DETAIL,
+          },
+        },
       },
       orderBy: { protocolNumber: "asc" },
     }),
@@ -466,7 +537,7 @@ export async function loadDonorReach(
     const key = `${t.cwid}|${t.trial.nctNumber ?? t.protocolNumber}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    pushTo(trialsBy, t.cwid, { title: t.trial.title, nctNumber: t.trial.nctNumber });
+    pushTo(trialsBy, t.cwid, ledTrial(t.trial));
   }
   const clipBy = new Map<string, NonNullable<MatchaDonorReach["recentClip"]>>();
   for (const c of clips) {

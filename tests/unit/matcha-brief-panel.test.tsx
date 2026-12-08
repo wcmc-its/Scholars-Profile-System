@@ -1119,6 +1119,7 @@ describe("Industry translational record", () => {
   };
   const base = { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: false };
   const empty = { technologies: [], industryTrials: [], industryAgreements: [] };
+  const NEXT_YEAR = new Date().getFullYear() + 1;
   const FACTS: Record<string, MatchaPersonFacts> = {
     p1: {
       ...base,
@@ -1146,14 +1147,32 @@ describe("Industry translational record", () => {
         technologies: [
           { title: "An example assay", url: "https://example.org/t/1", patentStatus: "Issued" },
         ],
-        industryTrials: [{ title: "An example device trial", nctNumber: "NCT00000001" }],
+        industryTrials: [
+          {
+            title: "An example device trial",
+            nctNumber: "NCT00000001",
+            shortTitle: "Example Stent in Example Disease",
+            phase: "Phase 2",
+            status: "Recruiting",
+            startYear: 2023,
+            sponsor: "Example Devices Inc",
+          },
+        ],
+        // Newest first, as loaded; the panel puts the active one first.
         industryAgreements: [
+          {
+            title: "An ended research agreement",
+            funder: "Other Devices",
+            role: "PI",
+            startYear: 2015,
+            endYear: 2018,
+          },
           {
             title: "An example research agreement",
             funder: "Sample Devices",
             role: "PI",
             startYear: 2023,
-            endYear: 2026,
+            endYear: NEXT_YEAR,
           },
         ],
       },
@@ -1226,8 +1245,42 @@ describe("Industry translational record", () => {
     expect(part("matcha-detail-industry-trials").textContent).toMatch(
       /^Industry-sponsored trials led1/,
     );
-    expect(part("matcha-detail-agreements").textContent).toMatch(/^Industry agreements1/);
-    expect(section.textContent).toContain("Sample Devices · PI · 2023 to 2026");
+    expect(part("matcha-detail-agreements").textContent).toMatch(/^Industry agreements2/);
+    // Company first, then role, years and status; active first.
+    expect(
+      [...part("matcha-detail-agreements").querySelectorAll("div.font-medium")].map(
+        (d) => d.textContent,
+      ),
+    ).toEqual([
+      `Sample Devices · PI · 2023 to ${NEXT_YEAR} · active`,
+      "Other Devices · PI · 2015 to 2018 · ended",
+    ]);
+    // The short title is the link; the registered title is its hover. Sponsor leads the meta.
+    const trialLink = within(part("matcha-detail-industry-trials")).getByRole("link");
+    expect(trialLink.textContent).toBe("Example Stent in Example Disease");
+    expect(trialLink.getAttribute("title")).toBe("An example device trial");
+    expect(part("matcha-detail-industry-trials").textContent).toContain(
+      "Example Devices Inc · Phase 2 · NCT00000001",
+    );
+    // The ties line under the actions leads to the sections behind its counts.
+    expect(part("matcha-detail-ties").textContent).toBe(
+      "Industry ties: 1 active agreement · 1 company on file",
+    );
+    // The spec's order: agreements, technologies, trials, cited, relationships, then the rest of
+    // the evidence, closed.
+    expect(
+      [...section.querySelectorAll("section[data-slot]")].map((el) => el.getAttribute("data-slot")),
+    ).toEqual([
+      "matcha-brief",
+      "matcha-detail-agreements",
+      "matcha-detail-technologies",
+      "matcha-detail-industry-trials",
+      "matcha-detail-cited-papers",
+      "matcha-detail-relationships",
+      "matcha-records",
+    ]);
+    expect(part("matcha-detail-evidence").hasAttribute("open")).toBe(false);
+    expect(part("matcha-detail-evidence").textContent).toMatch(/^More evidence/);
     expect(section.textContent).toContain("Company relationships on file");
     expect(section.textContent).toContain("Ownership: Sample Devices");
     // Never Press's disclosures block under Industry.
@@ -1258,7 +1311,17 @@ describe("Industry translational record", () => {
               papers: [{ pmid: "5151", title: "A guideline-cited paper", year: 2020 }],
             },
           },
-          openTrials: [{ title: "An example trial", nctNumber: "NCT00000002" }],
+          openTrials: [
+            {
+              title: "An example trial",
+              nctNumber: "NCT00000002",
+              shortTitle: null,
+              phase: "Phase 2",
+              status: "Recruiting",
+              startYear: 2023,
+              sponsor: null,
+            },
+          ],
           recentClip: {
             title: "An example clip",
             url: "https://example.org/n/1",
@@ -1282,7 +1345,10 @@ describe("Industry translational record", () => {
     const section = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
     expect(
       section.querySelector('[data-slot="matcha-detail-reach"]')!.textContent,
-    ).toMatch(/^Open trials led1An example trial/);
+    ).toMatch(/^Open trials led1An example trialPhase 2 · Recruiting · started 2023 · NCT00000002$/);
+    expect(
+      section.querySelector('[data-slot="matcha-detail-evidence"]')!.hasAttribute("open"),
+    ).toBe(false);
     // On-topic papers only: one list, no control.
     const cited = section.querySelector<HTMLElement>('[data-slot="matcha-detail-cited-papers"]')!;
     expect(cited.textContent).toMatch(/^Cited by guidelines2/);
@@ -1502,22 +1568,32 @@ describe("Press comment", () => {
       '[data-slot="matcha-detail-disclosures"]',
     )!;
     expect(section.textContent).toContain("Ownership: Sample Devices");
-    within(section).getByText("1 possible conflict inferred from their papers");
+    // The gate line under the actions leads to both sections.
+    const ties = detail.querySelector<HTMLElement>('[data-slot="matcha-detail-ties"]')!;
+    expect(ties.textContent).toBe(
+      "Disclosures: 1 company on file · possible conflicts in 1 paper, not confirmed",
+    );
+    // Possible conflicts are their own section, right after, the caveat first.
+    expect(section.nextElementSibling?.getAttribute("data-slot")).toBe("matcha-detail-inferred");
+    const inferred = document.querySelector<HTMLElement>('[data-slot="matcha-detail-inferred"]')!;
+    expect(inferred.querySelector("p")!.textContent).toMatch(
+      /^Not confirmed\. Read automatically from disclosure statements in 1 paper \(2024\)\./,
+    );
+    within(inferred).getByText(/Show the 1 source statement$/);
     // PubMed inline markup renders as markup, never as literal tags.
-    const quote = section.querySelector("blockquote")!;
+    const quote = inferred.querySelector("blockquote")!;
     expect(quote.textContent).toBe("P.O. consults for Example Bio.");
     expect(quote.querySelector("i")?.textContent).toBe("Example Bio");
-    expect(within(section).getByRole("link", { name: "An example paper" }).getAttribute("href")).toBe(
+    expect(within(inferred).getByRole("link", { name: "An example paper" }).getAttribute("href")).toBe(
       "https://pubmed.ncbi.nlm.nih.gov/4242/",
     );
-    expect(section.textContent).toContain("2024 · PMID 4242");
-    within(section).getByText(/Not\s+confirmed, and it may be wrong\./);
-    expect(section.textContent).not.toMatch(/undisclosed|gap|High|tier|status/i);
+    expect(inferred.textContent).toContain("2024 · PMID 4242");
+    expect(inferred.textContent).not.toMatch(/undisclosed|gap|High|tier|status/i);
 
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     const none = document.querySelector<HTMLElement>('[data-slot="matcha-detail-disclosures"]')!;
     expect(none.textContent).toContain("None on file");
-    expect(none.querySelector('[data-slot="matcha-detail-inferred"]')).toBeNull();
+    expect(document.querySelector('[data-slot="matcha-detail-inferred"]')).toBeNull();
   });
 });
 

@@ -96,7 +96,19 @@ export type MatchaCitedBy = {
 export type MatchaCitedKind = keyof MatchaCitedBy;
 
 /** A trial the person leads. */
-export type MatchaLedTrial = { title: string; nctNumber: string | null };
+export type MatchaLedTrial = {
+  /** The registered (official) title: the link text when there is no short title. */
+  title: string;
+  nctNumber: string | null;
+  /** "Example Stent in Example Disease": the first non-placebo intervention and the first
+   *  condition. Absent or null when either is missing, so the row falls back to `title`. */
+  shortTitle?: string | null;
+  /** "Phase 3", "Recruiting", 2023, "Acme Pharma". Absent on facts saved before these fields. */
+  phase?: string | null;
+  status?: string | null;
+  startYear?: number | null;
+  sponsor?: string | null;
+};
 
 /** Donor's facts on how far the person's work reaches. */
 export type MatchaDonorReach = {
