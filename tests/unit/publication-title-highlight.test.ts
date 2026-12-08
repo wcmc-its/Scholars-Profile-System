@@ -23,6 +23,15 @@ describe("highlightedTitleHtml", () => {
     expect(pull).toBe(pad);
   });
 
+  it("keeps a possessive inside one mark", () => {
+    expect(highlightedTitleHtml("Treating <mark>Crohn</mark>'s <mark>disease</mark> early")).toBe(
+      `Treating ${mark("Crohn's disease")} early`,
+    );
+    expect(highlightedTitleHtml("<mark>Crohn</mark>&#39;s colitis")).toBe(
+      `${mark("Crohn&#39;s")} colitis`,
+    );
+  });
+
   it("applies the pale-tint pill and resets the yellow background", () => {
     expect(highlightedTitleHtml("The Traveling <mark>Microbiome</mark>.")).toBe(
       `The Traveling ${mark("Microbiome")}.`,

@@ -120,8 +120,16 @@ function evidenceSummary(
   }
 }
 
+/** The kind tag before an artifact row. The Matcha panel (`panel`) keeps every text at 12px. */
+function kindTag(panel: boolean, tone = "bg-[var(--color-accent-slate)]/10 text-[var(--color-accent-slate)]") {
+  return `h-fit shrink-0 rounded px-1.5 py-0.5 tracking-[0.04em] ${tone} ${panel ? "text-xs" : "text-[10px]"}`;
+}
+
+/** Green is the ownership signal in the Matcha panel, so status there stays in the line's tone. */
+const activeTone = (panel: boolean) => (panel ? undefined : "text-[var(--apollo-green)]");
+
 /** A PI trial tagged under the concept (Matcha). Title links to ClinicalTrials.gov when registered. */
-function TrialRow({ trial }: { trial: EvidenceTrial }) {
+function TrialRow({ trial, panel = false }: { trial: EvidenceTrial; panel?: boolean }) {
   const titleHtml = trial.titleHighlight
     ? highlightedTitleHtml(trial.titleHighlight)
     : sanitizePubmedHtml(trial.title);
@@ -129,7 +137,7 @@ function TrialRow({ trial }: { trial: EvidenceTrial }) {
     trial.nctNumber ?? `WCM protocol ${trial.trialId}`,
     "PI",
     trial.status ? (
-      <span key="status" className={trial.isActive ? "text-[var(--apollo-green)]" : undefined}>
+      <span key="status" className={trial.isActive ? activeTone(panel) : undefined}>
         {trial.status}
       </span>
     ) : null,
@@ -137,11 +145,11 @@ function TrialRow({ trial }: { trial: EvidenceTrial }) {
   ].filter(Boolean);
   return (
     <div className="mt-1.5 flex gap-2.5">
-      <span className="h-fit shrink-0 rounded bg-[var(--color-accent-slate)]/10 px-1.5 py-0.5 text-[10px] tracking-[0.04em] text-[var(--color-accent-slate)]">
+      <span className={kindTag(panel)}>
         TRIAL
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-foreground text-sm leading-snug">
+        <div className={`text-foreground text-sm leading-snug ${panel ? "line-clamp-2" : ""}`}>
           {/* Same pale-red pill as the PUB row: `highlightedTitleHtml` over the index's
               HTML-encoded <mark> fragment; the plain title is escaped by sanitizePubmedHtml. */}
           {trial.nctNumber ? (
@@ -167,7 +175,7 @@ function TrialRow({ trial }: { trial: EvidenceTrial }) {
   );
 }
 
-function GrantRow({ grant }: { grant: EvidenceGrant }) {
+function GrantRow({ grant, panel = false }: { grant: EvidenceGrant; panel?: boolean }) {
   // Absent role renders NOTHING — the scholar is on the grant but the index carries no role for
   // them; a default here would assert a rank in the award we cannot stand behind. (Same rule as
   // an absent authorship role below.)
@@ -182,7 +190,7 @@ function GrantRow({ grant }: { grant: EvidenceGrant }) {
   // (muted). "expired 2020" over a bare "2014–2020" — the end date is the only date that changes
   // the read.
   const status: ReactNode = grant.isActive ? (
-    <span className="text-[var(--apollo-green)]">
+    <span className={activeTone(panel)}>
       {grant.endYear ? `active to ${grant.endYear}` : "active"}
     </span>
   ) : grant.endYear ? (
@@ -220,7 +228,7 @@ function GrantRow({ grant }: { grant: EvidenceGrant }) {
   ].filter(Boolean);
   return (
     <div className="mt-1.5 flex gap-2.5">
-      <span className="h-fit shrink-0 rounded bg-[var(--color-accent-slate)]/10 px-1.5 py-0.5 text-[10px] tracking-[0.04em] text-[var(--color-accent-slate)]">
+      <span className={kindTag(panel)}>
         GRANT
       </span>
       <div className="min-w-0 flex-1">
@@ -268,8 +276,11 @@ function ArtifactLead({
   onToggle,
   panelId,
   pmidLinks,
+  hideTrials,
 }: {
   pmidLinks: boolean;
+  /** NCT numbers already listed elsewhere in the same panel. */
+  hideTrials?: ReadonlySet<string>;
   papers: EvidencePub[];
   grants: EvidenceGrant[];
   trials: EvidenceTrial[];
@@ -282,15 +293,18 @@ function ArtifactLead({
   // it is the one artifact that carries a FORWARD date — a paper says what someone did, an active
   // R01 says what they are doing.
   const [leadPub, ...restPubs] = papers;
-  const hasArtifact = grants.length > 0 || trials.length > 0 || papers.length > 0;
+  const shownTrials = hideTrials?.size
+    ? trials.filter((t) => !t.nctNumber || !hideTrials.has(t.nctNumber))
+    : trials;
+  const hasArtifact = grants.length > 0 || shownTrials.length > 0 || papers.length > 0;
   const years = restPubs.map((p) => p.year).filter((y): y is number => y != null);
   return (
     <div className="mt-1.5" data-slot="evidence-artifact">
       {grants.map((g) => (
-        <GrantRow key={g.projectId} grant={g} />
+        <GrantRow key={g.projectId} grant={g} panel={pmidLinks} />
       ))}
-      {trials.map((t) => (
-        <TrialRow key={t.trialId} trial={t} />
+      {shownTrials.map((t) => (
+        <TrialRow key={t.trialId} trial={t} panel={pmidLinks} />
       ))}
       {leadPub ? <ArtifactRow pub={leadPub} pmidLink={pmidLinks} /> : null}
       {expanded
@@ -348,23 +362,6 @@ function isStaleYear(year: number | null | undefined): boolean {
   return year != null && new Date().getFullYear() - year >= STALE_AFTER_YEARS;
 }
 
-/** The PMID as an outbound link, pinned to the end of a publication's meta line. */
-export function PubmedLink({ pmid }: { pmid: string }) {
-  return (
-    <a
-      href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`PubMed record ${pmid}, opens in a new tab`}
-      title={`PubMed record ${pmid}`}
-      data-slot="pubmed-link"
-      className="shrink-0 whitespace-nowrap text-[var(--color-accent-slate)] tabular-nums underline-offset-4 hover:underline"
-    >
-      {pmid} <span aria-hidden>↗</span>
-    </a>
-  );
-}
-
 function ArtifactRow({ pub, pmidLink = false }: { pub: EvidencePub; pmidLink?: boolean }) {
   return (
     <div className="mt-1.5 flex gap-2.5">
@@ -373,7 +370,7 @@ function ArtifactRow({ pub, pmidLink = false }: { pub: EvidencePub; pmidLink?: b
           behind a prod-off flag whose flip changes the PUBLIC People card. Separate change. */}
       {/* `mt-0.5` drops the badge off the line-box top onto the title's first text line — without
           it the badge floats a couple of pixels high against `leading-snug` title text. */}
-      <span className="text-muted-foreground bg-muted mt-0.5 h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] tracking-[0.04em]">
+      <span className={`mt-0.5 ${kindTag(pmidLink, "text-muted-foreground bg-muted")}`}>
         PUB
       </span>
       <div className="min-w-0 flex-1">
@@ -392,21 +389,20 @@ function ArtifactRow({ pub, pmidLink = false }: { pub: EvidencePub; pmidLink?: b
           rel="noopener noreferrer"
           {...pubTitleProps(
             pub.titleHtml ? highlightedTitleHtml(pub.titleHtml) : sanitizePubmedHtml(pub.title),
-            "text-foreground block text-sm leading-snug underline-offset-4 hover:underline",
+            `text-foreground block text-sm leading-snug underline-offset-4 hover:underline ${pmidLink ? "line-clamp-2" : ""}`,
           )}
         />
         {pub.journal || pub.year != null || pub.role || pmidLink ? (
-          <div
-            className={`text-muted-foreground mt-0.5 text-xs ${pmidLink ? "flex items-baseline gap-2" : ""}`}
-          >
-            <span className={pmidLink ? "min-w-0 grow" : undefined}>
+          <div className="text-muted-foreground mt-0.5 text-xs">
             {[
               pub.journal ? <PubJournal key="j" className="not-italic" value={pub.journal} /> : null,
               // A stale year takes the warning tone; a current one stays grey. Same fact the line
               // always carried — now impossible to skim past when it is the whole case for a match.
               pub.year != null ? (
                 isStaleYear(pub.year) ? (
-                  <span key="y" className="text-[var(--color-facet-position-count)]">{pub.year}</span>
+                  <span key="y" data-stale-year className="text-[var(--color-facet-position-count)]">
+                    {pub.year}
+                  </span>
                 ) : (
                   pub.year
                 )
@@ -415,14 +411,14 @@ function ArtifactRow({ pub, pmidLink = false }: { pub: EvidencePub; pmidLink?: b
               // the `wcmAuthors.role` reindex carries no role, and printing the weakest role on a
               // missing field would quietly demote every senior author on every stale document.
               pub.role ? ROLE_LABEL[pub.role] : null,
+              // The identifier closes the line as text; the title is the link.
+              pmidLink ? <span className="tabular-nums">PMID {pub.pmid}</span> : null,
             ]
               .filter(Boolean)
               .flatMap((part, i) => (i === 0 ? [part] : [" · ", part]))
               .map((part, i) => (
                 <span key={i}>{part}</span>
               ))}
-            </span>
-            {pmidLink ? <PubmedLink pmid={pub.pmid} /> : null}
           </div>
         ) : null}
       </div>
@@ -448,8 +444,11 @@ export function EvidenceLine({
   artifactLead = false,
   onResolved,
   pmidLinks = false,
+  hideTrials,
   onShown,
 }: {
+  /** Artifact lead only: trials (by NCT number) the caller already lists, left out here. */
+  hideTrials?: ReadonlySet<string>;
   /** Artifact lead only: end each paper's meta line with its PMID, linked to PubMed. */
   pmidLinks?: boolean;
   /** Artifact lead only: told which papers and grants this line shows, as they resolve, so a
@@ -805,6 +804,7 @@ export function EvidenceLine({
     return (
       <ArtifactLead
         pmidLinks={pmidLinks}
+        hideTrials={hideTrials}
         papers={repPapers}
         grants={grants}
         trials={trials}

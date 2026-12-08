@@ -907,16 +907,17 @@ describe("purpose picker", () => {
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const panel = document.querySelector('[data-slot="matcha-detail-panel"]')!;
     const rec = panel.querySelector<HTMLElement>('[data-slot="matcha-records"]')!;
-    const toggle = within(rec).getByRole("button", { name: /Other relevant activity/ });
+    const toggle = within(rec).getByRole("button", { name: "Other activity" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    // Counts show while closed only.
-    expect(toggle.textContent).toContain("Methods and tools 12 · Clinical trials 2");
+    // Counts show while closed only, each one a way in.
+    expect(rec.textContent).toContain("Methods and tools 12 · Clinical trials 2");
+    within(rec).getByRole("button", { name: "Clinical trials 2" });
     // Outside the tinted write-up, which no longer carries its own records block.
     expect(rec.closest('[data-slot="matcha-brief"]')).toBeNull();
     expect(document.querySelector('[data-slot="matcha-brief"] [data-slot="matcha-brief-records"]')).toBeNull();
 
     fireEvent.click(toggle);
-    expect(toggle.textContent).not.toContain("Methods and tools 12");
+    expect(within(rec).queryByRole("button", { name: "Methods and tools 12" })).toBeNull();
     expect(rec.textContent).toContain("Sourced from WCM. Not AI-drafted.");
     const chips = rec.querySelectorAll("li");
     expect(chips).toHaveLength(10);
@@ -1071,9 +1072,11 @@ describe("Donor interest", () => {
 
     // The detail panel shows the facts as facts.
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
-    const facts = document.querySelector<HTMLElement>('[data-slot="matcha-detail-person-facts"]')!;
-    expect(facts.textContent).toContain("Chief, Example Division");
-    expect(facts.textContent).toContain("Honors · 1");
+    const leadership = document.querySelector<HTMLElement>('[data-slot="matcha-detail-leadership"]')!;
+    expect(leadership.textContent).toContain("Chief, Example Division");
+    expect(document.querySelector('[data-slot="matcha-detail-honors"]')!.textContent).toMatch(
+      /^Honors1/,
+    );
   });
 
   it("offers briefing pages, the copy list and email, never the sheet", async () => {
@@ -1191,18 +1194,14 @@ describe("Industry translational record", () => {
     expect(flags()).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
-    const section = document.querySelector<HTMLElement>(
-      '[data-slot="matcha-detail-translational"]',
-    )!;
-    const counts = [
-      ...section.querySelectorAll('[data-slot="matcha-detail-cited-papers"] > summary'),
-    ].map((el) => el.textContent);
-    // On topic first, the whole career second; no trials line (there are none).
-    expect(counts).toEqual([
-      "1 paper on this topic cited by patents (2015)",
-      "2 papers cited by patents (2011 to 2015)",
-    ]);
-    expect(section.textContent).not.toContain("cited by trials");
+    const section = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
+    const cited = section.querySelector<HTMLElement>('[data-slot="matcha-detail-cited-papers"]')!;
+    // One section, two views of it: on topic by default; no trials section (there are none).
+    expect(section.querySelectorAll('[data-slot="matcha-detail-cited-papers"]')).toHaveLength(1);
+    const tabs = within(cited).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["On this topic · 1", "All · 2"]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    expect(section.textContent).not.toContain("Cited by trials");
     // The run's facts carry no lists: the open person is asked for again, with them.
     expect(section.textContent).toContain("Loading the papers");
     await waitFor(() => expect(section.textContent).not.toContain("Loading the papers"));
@@ -1210,17 +1209,24 @@ describe("Industry translational record", () => {
       { cwids: ["p1", "p2", "p3"], purpose: "industry", onTopic: ON_TOPIC },
       { cwids: ["p1"], purpose: "industry", onTopic: ON_TOPIC, papers: true },
     ]);
-    const links = [...section.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(links).toEqual([
-      "https://pubmed.ncbi.nlm.nih.gov/4242/",
+    const hrefs = (el: HTMLElement) =>
+      [...el.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(hrefs(cited)).toEqual(["https://pubmed.ncbi.nlm.nih.gov/4242/"]);
+    fireEvent.click(tabs[1]);
+    expect(hrefs(cited)).toEqual([
       "https://pubmed.ncbi.nlm.nih.gov/4242/",
       "https://pubmed.ncbi.nlm.nih.gov/4141/",
-      "https://example.org/t/1",
+    ]);
+    const part = (slot: string) => section.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!;
+    expect(hrefs(part("matcha-detail-technologies"))).toEqual(["https://example.org/t/1"]);
+    expect(hrefs(part("matcha-detail-industry-trials"))).toEqual([
       "https://clinicaltrials.gov/study/NCT00000001",
     ]);
-    expect(section.textContent).toContain("Technologies on file · 1");
-    expect(section.textContent).toContain("Open industry-sponsored trials led · 1");
-    expect(section.textContent).toContain("Industry agreements · 1");
+    expect(part("matcha-detail-technologies").textContent).toMatch(/^Technologies on file1/);
+    expect(part("matcha-detail-industry-trials").textContent).toMatch(
+      /^Industry-sponsored trials led1/,
+    );
+    expect(part("matcha-detail-agreements").textContent).toMatch(/^Industry agreements1/);
     expect(section.textContent).toContain("Sample Devices · PI · 2023 to 2026");
     expect(section.textContent).toContain("Company relationships on file");
     expect(section.textContent).toContain("Ownership: Sample Devices");
@@ -1234,8 +1240,8 @@ describe("Industry translational record", () => {
     for (const who of ["Person 02", "Person 03"]) {
       fireEvent.click(screen.getByRole("button", { name: new RegExp(`Open details for ?${who}`) }));
       const detail = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
-      expect(detail.querySelector('[data-slot="matcha-detail-translational"]')).toBeNull();
-      expect(detail.textContent).not.toMatch(/None on file|cited by|0 papers/);
+      expect(detail.querySelector('[data-slot="matcha-detail-cited-papers"]')).toBeNull();
+      expect(detail.textContent).not.toMatch(/None on file|cited by|0 papers/i);
     }
   });
 
@@ -1273,12 +1279,14 @@ describe("Industry translational record", () => {
     expect(flags()).toEqual(["Leads 1 open trial"]);
 
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
-    const section = document.querySelector<HTMLElement>('[data-slot="matcha-detail-reach"]')!;
-    expect(section.textContent).toContain("Open trials led · 1");
-    expect(section.textContent).toContain("Papers cited in guidelines");
-    expect(section.textContent).toContain(
-      "2 papers on this topic cited in guidelines (2012 to 2020)",
-    );
+    const section = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
+    expect(
+      section.querySelector('[data-slot="matcha-detail-reach"]')!.textContent,
+    ).toMatch(/^Open trials led1An example trial/);
+    // On-topic papers only: one list, no control.
+    const cited = section.querySelector<HTMLElement>('[data-slot="matcha-detail-cited-papers"]')!;
+    expect(cited.textContent).toMatch(/^Cited by guidelines2/);
+    expect(within(cited).queryByRole("tab")).toBeNull();
     expect(section.textContent).toContain("Example News · 2026");
     await waitFor(() =>
       expect(
@@ -1286,7 +1294,7 @@ describe("Industry translational record", () => {
       ).toContainEqual({ cwids: ["p1"], purpose: "donor", onTopic: ON_TOPIC, papers: true }),
     );
     // Never Industry's record under Donor.
-    expect(document.querySelector('[data-slot="matcha-detail-translational"]')).toBeNull();
+    expect(document.querySelector('[data-slot="matcha-detail-technologies"]')).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     expect(document.querySelector('[data-slot="matcha-detail-reach"]')).toBeNull();
@@ -1487,7 +1495,8 @@ describe("Press comment", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const detail = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
-    expect(detail.textContent).toContain(`Published on this in ${since + 1}`);
+    // The header says who this is; years ride the evidence.
+    expect(detail.textContent).not.toContain("Published on this in");
     expect(detail.textContent).not.toMatch(/latest \d{4}/);
     const section = document.querySelector<HTMLElement>(
       '[data-slot="matcha-detail-disclosures"]',
@@ -1498,9 +1507,10 @@ describe("Press comment", () => {
     const quote = section.querySelector("blockquote")!;
     expect(quote.textContent).toBe("P.O. consults for Example Bio.");
     expect(quote.querySelector("i")?.textContent).toBe("Example Bio");
-    expect(within(section).getByRole("link", { name: "PMID 4242" }).getAttribute("href")).toBe(
+    expect(within(section).getByRole("link", { name: "An example paper" }).getAttribute("href")).toBe(
       "https://pubmed.ncbi.nlm.nih.gov/4242/",
     );
+    expect(section.textContent).toContain("2024 · PMID 4242");
     within(section).getByText(/Not\s+confirmed, and it may be wrong\./);
     expect(section.textContent).not.toMatch(/undisclosed|gap|High|tier|status/i);
 

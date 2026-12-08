@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Other relevant activity" in the revised detail panel: the person's records that bear on the
+ * "Other activity" in the revised detail panel: the person's records that bear on the
  * request and are not already shown as evidence above. Every section has the same shape: a
  * small label with a count or note on its right, then the items at full width.
  *
@@ -12,7 +12,6 @@
 import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 
-import { PubmedLink } from "@/components/search/evidence-line";
 import { Caret } from "@/components/ui/caret";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import type { EvidencePub } from "@/lib/api/result-evidence";
@@ -24,7 +23,7 @@ import {
 } from "@/lib/edit/matcha-brief-types";
 import { profilePath } from "@/lib/profile-url";
 
-const CAP = "text-muted-foreground text-[11px] font-semibold tracking-[0.06em] uppercase";
+const CAP = "text-muted-foreground text-xs font-semibold tracking-[0.05em] uppercase";
 const NOTE = "text-muted-foreground text-xs";
 const LINK = "text-[var(--color-accent-slate)] underline-offset-4 hover:underline";
 /** Concept roots sent to the publication search, at most (the URL stays well under 2 KB). */
@@ -61,17 +60,23 @@ function byRelevance<T>(items: readonly T[], name: (t: T) => string, concepts: r
     .map(({ t }) => t);
 }
 
+/** The id a count in the closed line scrolls to. */
+const sectionId = (cwid: string, label: string) =>
+  `matcha-activity-${cwid}-${label.toLowerCase().replace(/\W+/g, "-")}`;
+
 function Section({
+  id,
   label,
   note,
   children,
 }: {
+  id: string;
   label: string;
   note?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
-    <div data-slot="matcha-activity-section" className="flex flex-col gap-2">
+    <div id={id} data-slot="matcha-activity-section" className="flex scroll-mt-4 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <h4 className={CAP}>{label}</h4>
         {note != null ? <span className={`${NOTE} text-right`}>{note}</span> : null}
@@ -81,11 +86,29 @@ function Section({
   );
 }
 
-/** Title, then a muted meta line with an outbound link pinned right. */
-function Item({ title, meta, link }: { title: string; meta: string; link?: React.ReactNode }) {
+/** Title (the link, when given `href`), then a muted meta line with an outbound link pinned right. */
+function Item({
+  title,
+  meta,
+  link,
+  href,
+}: {
+  title: string;
+  meta: string;
+  link?: React.ReactNode;
+  href?: string;
+}) {
   return (
     <div className="text-[13px]">
-      <p className="m-0">{title}</p>
+      <p className="m-0 line-clamp-2">
+        {href ? (
+          <a href={href} target="_blank" rel="noreferrer" className={LINK}>
+            {title}
+          </a>
+        ) : (
+          title
+        )}
+      </p>
       <p className={`${NOTE} mt-px flex items-baseline gap-2`}>
         <span className="min-w-0 grow">{meta}</span>
         {link}
@@ -99,13 +122,23 @@ export function OtherActivity({
   concepts,
   candidate,
   shown,
+  omit = [],
 }: {
   records: BriefRecords;
   concepts: readonly MatchaConcept[];
   candidate: MatchaCandidate;
   shown: ShownEvidence;
+  /** Kinds the panel already shows as a section of their own: left out here. */
+  omit?: readonly ("Technologies" | "Clinical trials")[];
 }) {
   const [open, setOpen] = useState(false);
+  /** A count that was clicked: scrolled to once its section renders. */
+  const [jump, setJump] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !jump) return;
+    document.getElementById(jump)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    setJump(null);
+  }, [open, jump]);
   const [moreMethods, setMoreMethods] = useState(false);
   const [pubs, setPubs] = useState<EvidencePub[] | null>(null);
   const pubTotal = candidate.searchEvidence?.[0]?.pubCount ?? 0;
@@ -165,21 +198,24 @@ export function OtherActivity({
     ),
     ...records.centers.map((c) => [c, "Center"] as const),
   ];
-  const kinds = [
+  const kinds = ([
     ["Publications", pubTotal],
     ["Funding", records.funding.length],
     ["Technologies", records.translation.length],
     ["Appointments", appointments.length],
     ["Methods and tools", methods.length],
     ["Clinical trials", records.trialCount],
-  ] as const;
+  ] as const).filter(([label]) => !(omit as readonly string[]).includes(label));
   if (kinds.every(([, n]) => n === 0)) return null;
+  const showTech = !omit.includes("Technologies");
+  const showTrials = !omit.includes("Clinical trials");
+  const id = (label: string) => sectionId(candidate.cwid, label);
   const empty = [
     records.funding.length === 0 ? "funding" : null,
-    records.trialCount === 0 ? "clinical trials" : null,
+    records.trialCount === 0 && showTrials ? "clinical trials" : null,
     appointments.length === 0 ? "appointments" : null,
     methods.length === 0 ? "methods or tools" : null,
-    records.translation.length === 0 ? "technologies" : null,
+    records.translation.length === 0 && showTech ? "technologies" : null,
   ].filter((k): k is string => k != null);
   const emptyLine =
     empty.length === 0
@@ -189,29 +225,41 @@ export function OtherActivity({
 
   return (
     <section
-      aria-label="Other relevant activity"
+      aria-label="Other activity"
       data-slot="matcha-records"
-      className="border-apollo-border mt-3 flex flex-col gap-4 border-t pt-3"
+      className="border-apollo-border flex flex-col gap-4 border-t pt-4"
     >
       <div className="flex flex-col gap-1.5">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="flex items-baseline gap-2 text-left text-sm"
+          className="flex min-h-8 items-center gap-1.5 text-left text-[13px] font-medium"
         >
-          <Caret dropdown open={open} className="self-center" />
-          <span className="font-semibold">Other relevant activity</span>
-          {/* Counts only while closed; open, the sections say them. */}
-          {open ? null : (
-            <span className={NOTE}>
-              {kinds
-                .filter(([, n]) => n > 0)
-                .map(([label, n]) => `${label} ${n}`)
-                .join(" · ")}
-            </span>
-          )}
+          <Caret open={open} />
+          Other activity
         </button>
+        {/* Counts only while closed; open, the sections say them. Each opens its section. */}
+        {open ? null : (
+          <p className={`${NOTE} m-0 pl-5`}>
+            {kinds
+              .filter(([, n]) => n > 0)
+              .flatMap(([label, n], i) => [
+                i > 0 ? " · " : null,
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    setJump(id(label));
+                    setOpen(true);
+                  }}
+                  className={LINK}
+                >
+                  {label} {n}
+                </button>,
+              ])}
+          </p>
+        )}
         {open ? (
           <>
             <p className={`${NOTE} m-0`}>
@@ -228,7 +276,7 @@ export function OtherActivity({
       {open ? (
         <>
           {pubTotal > 0 ? (
-            <Section label="Publications" note="most relevant first">
+            <Section id={id("Publications")} label="Publications" note="most relevant first">
               {pubs == null ? (
                 <p className={`${NOTE} m-0`}>Loading…</p>
               ) : pubs.length === 0 ? (
@@ -238,8 +286,10 @@ export function OtherActivity({
                   <Item
                     key={p.pmid}
                     title={p.title}
-                    meta={[p.journal, p.year, p.role ? ROLE[p.role] : null].filter(Boolean).join(" · ")}
-                    link={<PubmedLink pmid={p.pmid} />}
+                    href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`}
+                    meta={[p.journal, p.year, p.role ? ROLE[p.role] : null, `PMID ${p.pmid}`]
+                      .filter(Boolean)
+                      .join(" · ")}
                   />
                 ))
               )}
@@ -255,7 +305,7 @@ export function OtherActivity({
           ) : null}
 
           {funding.length > 0 ? (
-            <Section label="Funding" note="most relevant first">
+            <Section id={id("Funding")} label="Funding" note="most relevant first">
               {funding.map((f, i) => (
                 <Item
                   key={`${f.applId ?? f.title}:${i}`}
@@ -275,8 +325,9 @@ export function OtherActivity({
             </Section>
           ) : null}
 
-          {records.trialCount > 0 ? (
+          {records.trialCount > 0 && showTrials ? (
             <Section
+              id={id("Clinical trials")}
               label="Clinical trials"
               note={
                 <a
@@ -292,7 +343,7 @@ export function OtherActivity({
           ) : null}
 
           {appointments.length > 0 ? (
-            <Section label="Appointments" note={appointments.length}>
+            <Section id={id("Appointments")} label="Appointments" note={appointments.length}>
               {appointments.map(([name, kind]) => (
                 <p key={`${kind}:${name}`} className="m-0 text-[13px]">
                   {name} <span className={NOTE}>· {kind}</span>
@@ -301,8 +352,8 @@ export function OtherActivity({
             </Section>
           ) : null}
 
-          {records.translation.length > 0 ? (
-            <Section label="Technologies" note={records.translation.length}>
+          {records.translation.length > 0 && showTech ? (
+            <Section id={id("Technologies")} label="Technologies" note={records.translation.length}>
               {records.translation.map((t, i) => (
                 <Item
                   key={`${t.url}:${i}`}
@@ -320,6 +371,7 @@ export function OtherActivity({
 
           {methods.length > 0 ? (
             <Section
+              id={id("Methods and tools")}
               label="Methods and tools"
               note={multi.length > 0 ? `${multi.length} with 2 or more papers` : undefined}
             >
@@ -347,7 +399,7 @@ export function OtherActivity({
                     onClick={() => setMoreMethods((v) => !v)}
                     className={`${LINK} inline-flex items-center gap-1 self-start text-xs`}
                   >
-                    <Caret dropdown open={moreMethods} className="size-3" />
+                    <Caret open={moreMethods} className="size-3" />
                     {single.length} {multi.length > 0 ? "more " : ""}with 1 paper
                   </button>
                   {moreMethods ? (

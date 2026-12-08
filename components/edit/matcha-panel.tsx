@@ -80,6 +80,7 @@ import {
   Mail,
   Loader2,
   MoreHorizontal,
+  Plus,
   RefreshCw,
   Trash2,
 } from "lucide-react";
@@ -946,18 +947,20 @@ export function peopleSummary(shown: number, inScope: number, fullTimeOnly: bool
 /** The detail panel's rank. With a filter on it gives both: where the person stands among the
  *  rows shown (the row's own number) and among everyone in scope. `numbered` is false under the
  *  A to Z sort, where rows carry no number. */
-export function detailRankText(
+/** The detail panel's two lines about where the person sits: `nav` between its previous and
+ *  next buttons ("1 of 26 shown" when a filter hides some of the scope, else "4 of 89"), and
+ *  `rank` on the fit row ("Ranked 4 of 89 full-time faculty"). */
+export function detailPosition(
   position: number | null,
   shown: number,
   rank: number | null,
   inScope: number,
   noun: string,
-  numbered: boolean,
-): string {
-  if (position == null || rank == null) return "not in the list shown";
-  return numbered && shown < inScope
-    ? `${position} of ${shown} shown · ${rank} of all ${inScope} ${noun}`
-    : `rank ${rank} of ${inScope} ${noun}`;
+): { nav: string | null; rank: string } {
+  return {
+    nav: position == null ? null : `${position} of ${shown}${shown < inScope ? " shown" : ""}`,
+    rank: rank == null ? "Not in the list shown" : `Ranked ${rank} of ${inScope} ${noun}`,
+  };
 }
 
 /** The three marks differ in shape, not only in colour. */
@@ -5583,16 +5586,24 @@ export function MatchaPanel({
                     {detailCandidate ? (
                       <DetailPanel
                         candidate={detailCandidate}
-                        rankText={
-                          detailRankText(
-                            detailRow ? listRows.indexOf(detailRow) + 1 : null,
-                            listRows.length,
-                            detailRow?.rank ?? null,
-                            rankedRows.length,
-                            rankNoun,
-                            sort !== "name",
-                          )
-                        }
+                        position={detailPosition(
+                          detailRow ? listRows.indexOf(detailRow) + 1 : null,
+                          listRows.length,
+                          detailRow?.rank ?? null,
+                          rankedRows.length,
+                          rankNoun,
+                        )}
+                        onStep={(by) => {
+                          const i = detailRow ? listRows.indexOf(detailRow) : -1;
+                          const next = i < 0 ? undefined : listRows[i + by];
+                          if (next) requestDetail(next.c.cwid);
+                        }}
+                        canStep={{
+                          prev: detailRow != null && listRows.indexOf(detailRow) > 0,
+                          next:
+                            detailRow != null &&
+                            listRows.indexOf(detailRow) < listRows.length - 1,
+                        }}
                         concepts={concepts}
                         topScore={topScore}
                         runId={runId}
@@ -6334,6 +6345,15 @@ function RankingLabel() {
 /** Matcha contact — one researcher's email: opens the targeted review dialog for that person
  *  (addresses resolved there, on open, through the gated contacts route). */
 export function EmailPersonButton({ onEmail }: { onEmail: () => void }) {
+  const revised = useContext(RevisedListContext);
+  if (revised) {
+    // The panel's one primary action; the ellipsis says a dialog comes first.
+    return (
+      <Button type="button" variant="apollo" size="sm" data-slot="matcha-email-person" onClick={onEmail}>
+        Email…
+      </Button>
+    );
+  }
   return (
     <button
       type="button"
@@ -6386,6 +6406,27 @@ export function ContactButton({ cwid }: { cwid: string }) {
     );
   }
 
+  const resolve = () => {
+    setState("loading");
+    fetch(`/api/profile/${encodeURIComponent(cwid)}/contact-email`)
+      .then((r) => (r.ok ? r.json() : { email: null }))
+      .then((d: { email?: string | null }) => {
+        if (d?.email) {
+          window.location.href = `mailto:${d.email}`;
+          setState("idle");
+        } else {
+          setState("none");
+        }
+      })
+      .catch(() => setState("none"));
+  };
+  if (revised) {
+    return (
+      <Button type="button" variant="apollo" size="sm" disabled={state === "loading"} onClick={resolve}>
+        {state === "loading" ? "Resolving…" : "Email…"}
+      </Button>
+    );
+  }
   return (
     <button
       type="button"
@@ -6999,7 +7040,10 @@ export function EvidenceBlocks({
   runId,
   inView,
   onShown,
+  listedAbove,
 }: {
+  /** Papers and trials the detail panel already lists above the evidence: not offered again. */
+  listedAbove?: { pmids: readonly string[]; ncts: ReadonlySet<string> };
   /** Told which papers and grants the blocks show, so the records below can leave them out. */
   onShown?: (shown: { pmids: string[]; grantTitles: string[] }) => void;
   candidate: MatchaCandidate;
@@ -7065,8 +7109,12 @@ export function EvidenceBlocks({
    * its own change rather than riding along here.
    */
   const blockTerms = JSON.stringify(evidenceBlocks.map((b) => b.concept.term));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const claimedPmids = useMemo(() => new Set<string>(), [runId, blockTerms]);
+  const listedPmids = (listedAbove?.pmids ?? []).join(",");
+  const claimedPmids = useMemo(
+    () => new Set<string>(listedPmids ? listedPmids.split(",") : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [runId, blockTerms, listedPmids],
+  );
 
   // AUTO-RESOLVE IN ORDER, ONE BLOCK AT A TIME — the de-dup depends on it.
   //
@@ -7138,6 +7186,7 @@ export function EvidenceBlocks({
                   // Re-decide at the staging flip, once the §1 gate reports a non-zero population.
                   artifactLead
                   pmidLinks={revised}
+                  {...(listedAbove ? { hideTrials: listedAbove.ncts } : {})}
                   onShown={onShown}
                   autoResolve={inView && i <= resolvedCount}
                   onResolved={() => setResolvedCount((n) => Math.max(n, i + 1))}
@@ -7252,6 +7301,7 @@ export function EvidenceExtras({
   /** This researcher's conference abstracts and preprints that match the ask. Absent ⇒ none. */
   emergingItems?: MatchaEmergingItem[];
 }) {
+  const revised = useContext(RevisedListContext);
   const papers = candidate.evidence?.papers ?? [];
   const topics = candidate.evidence?.topics ?? [];
   return (
@@ -7317,7 +7367,7 @@ export function EvidenceExtras({
         ) : null}
         {/* Teal, per the mockup — CTL-IP gets its own hue so it does not read as another
             concept chip. Both hexes already ship in globals.css on `.entity-badge--institute`. */}
-        {candidate.technologyCount > 0 ? (
+        {candidate.technologyCount > 0 && !revised ? (
           // `mt-1.5` rides the WRAPPER: it is the inline-level box the surrounding block lays out
           // now, so a margin left on the child would indent inside the wrapper instead of spacing
           // the badge off the block above it.
@@ -7758,6 +7808,9 @@ type ReportPrompt = {
 /** The mockup's `.cap` eyebrow: 10.5px / 600 / .08em uppercase, muted. */
 const BRIEF_CAP =
   "text-muted-foreground text-[10.5px] font-semibold tracking-[0.08em] whitespace-nowrap uppercase";
+/** The revised panel's brief label: nothing there is under 12px. */
+const BRIEF_CAP_PANEL =
+  "text-muted-foreground text-xs font-medium tracking-[0.05em] whitespace-nowrap uppercase";
 
 function formatBriefDate(iso: string, withYear = false): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -7842,7 +7895,7 @@ function BriefSectionHeader({
       {/* Revised: the card's one label already says it is an AI draft. */}
       {revised && !edited ? null : (
         <span
-          className={`text-[11.5px] ${edited ? "text-apollo-green-foreground" : "text-muted-foreground"}`}
+          className={`${revised ? "text-xs" : "text-[11.5px]"} ${edited ? "text-apollo-green-foreground" : "text-muted-foreground"}`}
         >
           {edited ? "Edited by you" : "Generated"}
         </span>
@@ -7933,7 +7986,7 @@ function TopicBasis({ sources }: { sources: readonly BriefSource[] }) {
   const link = (s: BriefSource, text: string, key: number) => {
     const url = briefSourceUrl(s);
     return url ? (
-      <a key={key} href={url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
+      <a key={key} href={url} target="_blank" rel="noreferrer" className="text-apollo-slate underline underline-offset-4">
         {text}
       </a>
     ) : (
@@ -8103,9 +8156,12 @@ export function BriefPanel({
   name,
   brief,
   onDirtyChange,
+  footer,
 }: {
   name: string;
   brief: BriefRowProps;
+  /** A fact line closing the box, above a hairline (General's research-stage line). */
+  footer?: React.ReactNode;
   /** Told when an open editor holds text that differs from what it opened with. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -8163,7 +8219,7 @@ export function BriefPanel({
   if (state.kind === "drafting") {
     body = (
       <div className="flex flex-col gap-2">
-        <span className={BRIEF_CAP}>Drafting brief…</span>
+        <span className={revised ? BRIEF_CAP_PANEL : BRIEF_CAP}>Drafting brief…</span>
         <Skeleton className="h-2.5 w-[92%]" />
         <Skeleton className="h-2.5 w-[70%]" />
       </div>
@@ -8217,7 +8273,7 @@ export function BriefPanel({
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           {revised ? (
             <span data-slot="matcha-brief-meta">
-              <ClickTip className={`${BRIEF_CAP} text-foreground ${TIP_TEXT}`} text={briefTip(b)}>
+              <ClickTip className={`${BRIEF_CAP_PANEL} text-foreground ${TIP_TEXT}`} text={briefTip(b)}>
                 AI draft, fact-checked
               </ClickTip>
             </span>
@@ -8550,9 +8606,19 @@ export function BriefPanel({
     <section
       aria-label={`Brief for ${name}`}
       data-slot="matcha-brief"
-      className="border-apollo-border bg-apollo-surface-2 my-2.5 flex flex-col gap-3 rounded-lg border px-3.5 py-3 text-[14px]"
+      className={`bg-apollo-surface-2 flex flex-col gap-3 rounded-lg border px-3.5 py-3 text-[14px] ${
+        revised ? "border-apollo-border-strong" : "border-apollo-border my-2.5"
+      }`}
     >
       {body}
+      {footer && state.kind === "ready" ? (
+        <p
+          data-slot="matcha-brief-footer"
+          className="border-apollo-border-strong text-muted-foreground border-t pt-2 text-xs"
+        >
+          {footer}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -8594,7 +8660,10 @@ export function BriefNote({
 
   const lock = <Lock className="size-3" aria-hidden />;
   return (
-    <div data-slot="matcha-brief-note" className="border-apollo-border mt-3 border-t pt-2.5">
+    <div
+      data-slot="matcha-brief-note"
+      className={revised ? undefined : "border-apollo-border mt-3 border-t pt-2.5"}
+    >
       {editing || note ? (
         <div className="bg-apollo-lock-bg flex flex-col gap-1.5 rounded-lg px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
@@ -8655,7 +8724,25 @@ export function BriefNote({
               {revised ? "Add a shared note" : "Add a note (never exported)"}
             </button>
           );
-          return revised ? <HoverTooltip text="Never exported">{add}</HoverTooltip> : add;
+          if (revised) {
+            return (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                title="Visible to anyone who opens this search. Never exported."
+                onClick={() => {
+                  setDraft("");
+                  setSaveError(false);
+                  setEditing(true);
+                }}
+              >
+                <Plus aria-hidden />
+                Add a shared note
+              </Button>
+            );
+          }
+          return add;
         })()
       )}
     </div>
