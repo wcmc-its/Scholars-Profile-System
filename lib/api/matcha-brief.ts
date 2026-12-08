@@ -41,7 +41,13 @@ import {
   matchaPurposesFor,
   type MatchaBriefStyle,
 } from "@/lib/edit/matcha-purposes";
-import { honorText, nameSurname, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import {
+  citedPapersText,
+  honorText,
+  ledTrialsText,
+  nameSurname,
+  type MatchaPersonFacts,
+} from "@/lib/edit/matcha-person-facts";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import {
   evidenceMatchCount,
@@ -470,6 +476,22 @@ export const DONOR_BRIEF_SYSTEM_PROMPT = [
   "  - `sources`: 1-2 keys from the facts (P1, P2… for publications, G1, G2… for awards) that",
   "    support this topic. Use only keys that appear in the facts.",
   "",
+  "`outcomes`: 1-2 sentences, at most 40 words, in plain words: what the person's work has",
+  "already produced for patients and medical practice, using ONLY the lines in OUTCOMES_ON_RECORD.",
+  "Keep each count with its years exactly as given. Past and present tense only; never say what",
+  "could, will or might happen. Never mention a gift, donation or funding. Never say what the",
+  "person does not do or has not done. null when OUTCOMES_ON_RECORD is absent.",
+  "",
+  "`questions`: 2-3 questions the gift officer could ask the person in a first conversation, about",
+  "one of: a defined project and its next milestone, the timeline to that milestone, what federal",
+  "funding does not cover (pilot work, equipment, bridge funding), or how trainees take part. Each:",
+  "  - `text`: one question, at most 22 words, starting with What, How, Which, Where, Who, Is, Are,",
+  "    Would, Could, Do or Does, and ending with '?'. Address the person as 'you'.",
+  "  - `concept`: the one term from MATCHED_CONCEPTS the question names, copied verbatim, or null",
+  "    when it names none. Never name any other topic, disease, trial, grant, number or fact.",
+  "  A question asks; it never states or assumes anything about the person (never 'Given your…',",
+  "  'Since you…', 'As the lead…', 'your trial', 'your grant').",
+  "",
   "Output only the structured object.",
 ].join("\n");
 
@@ -591,6 +613,81 @@ export function leadershipAndHonors(facts: MatchaPersonFacts | undefined): strin
   ];
 }
 
+/** Donor: what the work has already produced, as the model and the fact-check are handed it.
+ *  Positive facts only (a no, a zero or an unknown is left out, never stated). Guideline
+ *  citations: the on-topic count when there is one, else the whole career's, always with years. */
+export function donorOutcomeLines(facts: MatchaPersonFacts | undefined): string[] {
+  if (!facts) return [];
+  const r = facts.reach;
+  const onTopic = citedPapersText(r?.onTopic?.guidelines, "guidelines", true);
+  const cited = onTopic ?? citedPapersText(r?.career?.guidelines, "guidelines", false);
+  const trials = ledTrialsText(r?.openTrials.length ?? 0);
+  return [
+    ...(cited ? [`Has ${cited}`] : []),
+    ...(trials ? [trials] : []),
+    ...(facts.seesPatients ? ["Sees patients"] : []),
+  ];
+}
+
+/** Shown when the filter keeps no question: the section is never blank, and these assume nothing. */
+export const GENERIC_DONOR_QUESTIONS: readonly string[] = [
+  "What is the next milestone in this work, and what stands between you and it?",
+  "What part of this work does federal funding not cover today?",
+  "How do trainees and early-career researchers take part in this work?",
+];
+
+const QUESTION_START =
+  /^(?:what|how|which|where|who|is|are|would|could|do|does)\b/i;
+/** A question that assumes a fact about the person: a claim wearing a question mark. */
+const PRESUPPOSES =
+  /\b(?:given\s+your|since\s+you|as\s+(?:the\s+|a\s+)?(?:lead|leader|pi|principal\s+investigator|director|chair|chief|head)\b|your\s+(?:trial|trials|study|studies|grant|grants|award|awards|program|lab'?s|team'?s|patent|patents|discovery|finding|findings))/i;
+const MAX_QUESTION_WORDS = 25;
+
+/**
+ * Donor: keep only questions that ask without claiming. A question survives when it opens with a
+ * question word, ends in "?", runs at most `MAX_QUESTION_WORDS` words, assumes no fact
+ * (`PRESUPPOSES`), names no request concept the person did not match, and has no digit once the
+ * matched-concept terms are taken out ("type 2 diabetes", "IL-6" are fine; "3 trials" is not).
+ * Nothing kept → `GENERIC_DONOR_QUESTIONS`.
+ */
+export function checkDonorQuestions(
+  raw: readonly { text: string; concept: string | null }[] | null | undefined,
+  matched: readonly { term: string }[],
+  requestConcepts: readonly { term: string }[],
+): string[] {
+  const matchedTerms = matched.map((m) => m.term);
+  const matchedNorm = new Set(matchedTerms.map(norm));
+  const unmatched = requestConcepts.map((c) => c.term).filter((t) => !matchedNorm.has(norm(t)));
+  // Longest first, so "type 2 diabetes" is removed before "diabetes" could split it.
+  const byLength = [...matchedTerms].sort((a, b) => b.length - a.length);
+  const kept: string[] = [];
+  for (const q of raw ?? []) {
+    const text = q.text.trim().replace(/\s+/g, " ");
+    const lower = text.toLowerCase();
+    const withoutConcepts = byLength.reduce(
+      (t, term) => t.split(term.toLowerCase()).join(" "),
+      lower,
+    );
+    // ponytail: a topic the model writes in its own words (neither a request nor a matched
+    // concept) is not caught here; the prompt and the presupposition patterns are the backstop.
+    if (
+      !QUESTION_START.test(text) ||
+      !text.endsWith("?") ||
+      text.split(" ").length > MAX_QUESTION_WORDS ||
+      PRESUPPOSES.test(text) ||
+      /\d/.test(withoutConcepts) ||
+      (q.concept !== null && q.concept.trim() !== "" && !matchedNorm.has(norm(q.concept))) ||
+      unmatched.some((u) => lower.includes(u.toLowerCase())) ||
+      kept.includes(text)
+    ) {
+      continue;
+    }
+    kept.push(text);
+    if (kept.length === 3) break;
+  }
+  return kept.length > 0 ? kept : [...GENERIC_DONOR_QUESTIONS];
+}
+
 // Required-but-nullable, not `nullish`: with @ai-sdk/amazon-bedrock 5.0.138 a Sonnet 5.5 call in native structured-output mode returned ONLY the required fields (or ran to max tokens on whitespace) when the rest were optional. A required key the model can set to null keeps the field filled.
 const BriefSchema = z.object({
   why: z.string(),
@@ -620,6 +717,15 @@ const BriefSchema = z.object({
     )
     .nullable(),
 });
+/** Donor interest adds the outcomes line and the conversation questions (required-but-nullable,
+ *  as above). Only the donor call uses it, so the other styles' structured output is unchanged. */
+const DonorBriefSchema = BriefSchema.extend({
+  outcomes: z.string().nullable(),
+  questions: z
+    .array(z.object({ text: z.string(), concept: z.string().nullable() }))
+    .nullable(),
+});
+
 /** What the post-check reads: the model's object, or a partial one (the revise pass hands in
  *  only why / angle / topics). */
 type RawBrief = Partial<z.infer<typeof BriefSchema>> & { why: string };
@@ -648,6 +754,8 @@ export function buildResearcherBlock(
   leadership?: readonly string[],
   /** Donor style: how the summary names the person (`MatchaPersonFacts.referAs`). */
   referAs?: string,
+  /** Donor style: what the work has already produced (`donorOutcomeLines`). */
+  outcomes?: readonly string[],
 ): string {
   const model = toModelFacts(facts);
   // Keys are assigned BEFORE the sort (they index `buildSourceTable`); the stable sort then puts
@@ -693,6 +801,9 @@ export function buildResearcherBlock(
         ]
       : []),
     ...(referAs ? ["", `REFER_AS: ${referAs}`] : []),
+    ...(outcomes && outcomes.length > 0
+      ? ["", "OUTCOMES_ON_RECORD (what the work has already produced):", JSON.stringify(outcomes)]
+      : []),
   ].join("\n");
 }
 
@@ -982,6 +1093,7 @@ function plainStyleReference(
   matched: readonly BriefMatchedConcept[],
   style: "donor" | "press",
   leadership: readonly string[],
+  outcomes: readonly string[] = [],
 ): string {
   return [
     style === "donor"
@@ -997,6 +1109,9 @@ function plainStyleReference(
       ? [
           "LEADERSHIP TITLES AND HONORS ON RECORD (stating these as facts is allowed):",
           ...(leadership.length > 0 ? leadership.map((l) => `- ${l}`) : ["- (none)"]),
+          "",
+          "OUTCOMES ON RECORD (stating these as facts, with their counts and years, is allowed):",
+          ...(outcomes.length > 0 ? outcomes.map((o) => `- ${o}`) : ["- (none)"]),
           "",
         ]
       : []),
@@ -1039,10 +1154,11 @@ export async function generateBrief(
   const plain = input.style === "donor" || input.style === "press" ? input.style : null;
   const leadership = donor ? leadershipAndHonors(input.personFacts) : undefined;
   const referAs = donor ? input.personFacts?.referAs : undefined;
+  const outcomeLines = donor ? donorOutcomeLines(input.personFacts) : [];
 
   const { object } = await generateObject({
     model: bedrockClient()(modelId),
-    schema: BriefSchema,
+    schema: donor ? DonorBriefSchema : BriefSchema,
     system:
       plain === "donor"
         ? DONOR_BRIEF_SYSTEM_PROMPT
@@ -1057,7 +1173,14 @@ export async function generateBrief(
       },
       {
         role: "user",
-        content: buildResearcherBlock(facts, matched, input.records, leadership, referAs),
+        content: buildResearcherBlock(
+          facts,
+          matched,
+          input.records,
+          leadership,
+          referAs,
+          outcomeLines,
+        ),
       },
     ],
     maxOutputTokens: BRIEF_MAX_TOKENS,
@@ -1067,8 +1190,15 @@ export async function generateBrief(
     ...bedrockCallOptions(modelId, { effort: "low" }),
   });
 
-  // Donor and Press: no angle, role or pills, whatever the model returned.
-  const raw = plain ? { ...object, angle: null, angleRole: null, methodPills: null } : object;
+  // Donor and Press: no angle, role or pills, whatever the model returned. Donor's outcomes line
+  // rides in the angle slot through the post-check, fact-check and revise (it has no angle of
+  // its own), and comes back out below. No outcomes on record = no line, whatever the model said.
+  const donorOut = donor ? (object as z.infer<typeof DonorBriefSchema>) : null;
+  const outcomesDraft =
+    donorOut && outcomeLines.length > 0 ? dropGiftSentences(donorOut.outcomes ?? "") : null;
+  const raw = plain
+    ? { ...object, angle: outcomesDraft, angleRole: null, methodPills: null }
+    : object;
   const first = postCheckBrief(raw, matched, sources, input.records.methods);
   // The model said, explicitly, that no laboratory collaboration is evident: an empty STRING. A
   // missing field (null, omitted) is not that statement, and neither is an angle revised away.
@@ -1098,7 +1228,7 @@ export async function generateBrief(
   const ungrounded = await verifyDraftGrounding(facts, combined, {
     model: modelId,
     extraReference: plain
-      ? plainStyleReference(input, matched, plain, leadership ?? [])
+      ? plainStyleReference(input, matched, plain, leadership ?? [], outcomeLines)
       : extraReference,
   });
   const { whySpans, angleSpans, keptTopics } = partitionUngrounded(
@@ -1133,11 +1263,22 @@ export async function generateBrief(
     .filter(Boolean)
     .slice(0, 20);
 
+  const outcomes = donor
+    ? nameAsReferAs(dropGiftSentences(clean.angle), referAs, facts.name).trim()
+    : "";
   return {
     generated: {
       why: donor ? nameAsReferAs(dropGiftSentences(clean.why), referAs, facts.name) : clean.why,
       // A revision may reintroduce the restatement the first pass stripped.
-      angle: noLabAngle ? NO_LAB_ANGLE : stripRoleRestatement(clean.angle, angleRole),
+      angle: donor
+        ? ""
+        : noLabAngle
+          ? NO_LAB_ANGLE
+          : stripRoleRestatement(clean.angle, angleRole),
+      ...(outcomes ? { outcomes } : {}),
+      ...(donorOut
+        ? { questions: checkDonorQuestions(donorOut.questions, matched, input.concepts) }
+        : {}),
       ...(angleRole ? { angleRole } : {}),
       dataSources: first.dataSources,
       ...(first.methodPills.length > 0 ? { methodPills: first.methodPills } : {}),

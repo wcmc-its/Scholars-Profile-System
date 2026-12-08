@@ -224,6 +224,7 @@ export function printCss(
   [data-report-compact] { break-inside: avoid; }
   [data-report-compact]:nth-of-type(2n+1):not(:first-of-type) { break-before: page; page-break-before: always; }
   [data-report-funding-row], [data-report-paper], [data-report-angle], [data-report-tech] { break-inside: avoid; }
+  [data-report-outcomes], [data-report-questions] { break-inside: avoid; }
   [data-report-more-methods], [data-report-row-overflow] { display: none !important; }
   [data-report-footer] { border-top: 0 !important; }
 }`;
@@ -1328,6 +1329,35 @@ function BriefingPage({ pi }: { pi: ReportPi }) {
           </p>
         )}
       </div>
+
+      {pi.brief?.outcomes ? (
+        <div
+          data-report-section
+          data-report-outcomes
+          className="flex max-w-[820px] flex-col gap-1.5"
+        >
+          <SectionLabel>Outcomes so far</SectionLabel>
+          <p className="m-0 text-[14px] leading-[1.6] text-pretty">{pi.brief.outcomes}</p>
+        </div>
+      ) : null}
+
+      {pi.brief && pi.brief.questions.length > 0 ? (
+        <div
+          data-report-section
+          data-report-questions
+          className="flex max-w-[820px] flex-col gap-1.5 rounded border border-dashed border-[var(--evidence-faint)] px-3 py-2.5"
+        >
+          <SectionLabel>Questions for the conversation</SectionLabel>
+          <p className="m-0 text-[12px] text-[var(--evidence-faint)] italic">
+            Internal: prompts for the gift officer, not claims. Not for the donor.
+          </p>
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[14px]">
+            {pi.brief.questions.map((q) => (
+              <li key={q}>{q}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {leadership.length > 0 ? (
         <div data-report-section data-report-leadership className="flex flex-col gap-1.5">

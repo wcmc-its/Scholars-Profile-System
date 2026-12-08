@@ -49,6 +49,14 @@ export type BriefGenerated = {
    *  Absent on older briefs; read it through `briefMethodPills`. When present, `dataSources` is
    *  derived from it (every `from` name of a "data" pill). */
   methodPills?: MethodPill[];
+  /** Donor interest: 1-2 sentences on what the work has already produced (trials led, papers
+   *  cited in guidelines, sees patients), fact-checked. Absent on other styles, on older briefs,
+   *  and when nothing is on record. */
+  outcomes?: string;
+  /** Donor interest: 2-3 questions for the gift officer to ask the person, post-checked to ask
+   *  without claiming (`checkDonorQuestions`). Internal prompts, never facts. Absent on other
+   *  styles and older briefs. */
+  questions?: string[];
   topics: BriefTopic[];
   /** How many unsupported statements the fact-check removed. */
   removedCount: number;

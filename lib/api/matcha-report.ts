@@ -103,6 +103,10 @@ export type ReportPi = {
     /** Method names the brief labelled data sources; [] = no split (all print as Methods). */
     dataSources: string[];
     topics: BriefTopic[];
+    /** Donor interest: what the work has already produced; "" when none or an older brief. */
+    outcomes: string;
+    /** Donor interest: questions for the gift officer (internal); [] on older briefs. */
+    questions: string[];
     draftedAt: Date;
   } | null;
 };
@@ -394,6 +398,8 @@ export async function loadMatchaReport(
           dataSources: briefDataSources(wire),
           // A grant suppressed (or hideFunding set) since drafting must not ride along as a source.
           topics: withLiveSources(briefTopics(wire), rec),
+          outcomes: wire.generated.outcomes?.trim() ?? "",
+          questions: wire.generated.questions ?? [],
           draftedAt: row!.createdAt,
         }
       : null;

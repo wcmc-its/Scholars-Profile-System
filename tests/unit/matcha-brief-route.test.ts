@@ -389,7 +389,7 @@ describe("External Affairs Communications and brief style", () => {
       purpose: "donor",
     });
     await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
-    expect(mockLoadFacts).toHaveBeenCalledWith(["a"]);
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a"], expect.objectContaining({ set: "donor" }));
     expect(mockGenerateBrief.mock.calls[0][0]).toMatchObject({
       style: "donor",
       personFacts: facts,
