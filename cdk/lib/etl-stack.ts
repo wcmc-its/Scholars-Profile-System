@@ -1157,8 +1157,10 @@ export class EtlStack extends Stack {
       // Off in both envs until a staging run's logged moves are reviewed.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       // A pair found by the ORCID name search alone, with fewer than 3 shared papers,
-      // no uncontested byline paper and no verified email, is Weak.
-      ORCID_NAME_ONLY_CAP: env === "prod" ? "off" : "off",
+      // no uncontested byline paper and no verified email, is Weak. On in both envs
+      // since 2026-12-07: the all-Cornell + Ithaca sweep (#3900) added thousands of
+      // name-only pairs; staging logged 3,965 moderate->weak.
+      ORCID_NAME_ONLY_CAP: "on",
       // A paper ReCiter rejected in Publication Manager's inference for the pair keeps
       // the iD out of Strong and Shared papers only.
       ORCID_RPM_REJECTED_CONTESTS: env === "prod" ? "off" : "off",

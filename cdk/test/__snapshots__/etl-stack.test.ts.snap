@@ -2285,7 +2285,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -3174,7 +3174,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -4000,7 +4000,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -4757,7 +4757,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -5953,7 +5953,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -15802,7 +15802,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -16691,7 +16691,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -17517,7 +17517,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -18274,7 +18274,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
@@ -19470,7 +19470,7 @@ exports[`EtlStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NAME_ONLY_CAP",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_RPM_REJECTED_CONTESTS",
