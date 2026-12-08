@@ -471,7 +471,7 @@ describe("Matcha revised results page", () => {
     expect(within(menu).queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
   });
 
-  it("offers no export menu, email or report under General", async () => {
+  it("offers email but no export menu or report under General", async () => {
     stub({ saved: [savedBrief("p1")] });
     await open({ available: ["general", "industry"], opensOn: "general" });
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
@@ -479,12 +479,13 @@ describe("Matcha revised results page", () => {
 
     const bar = screen.getByRole("region", { name: "Selection" });
     expect(bar.textContent).toContain("1 selected");
+    await within(bar).findByRole("button", { name: "Email (BCC)" });
     expect(
       within(bar)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Clear"]);
-    expect(screen.queryByRole("button", { name: /Email|Report|Export/ })).toBeNull();
+    ).toEqual(["Email (BCC)", "Email individually", "Clear"]);
+    expect(screen.queryByRole("button", { name: /Report|Export/ })).toBeNull();
   });
 
   it("offers email, the report and the export for ticked rows under Industry", async () => {

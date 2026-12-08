@@ -5134,7 +5134,7 @@ export function MatchaPanel({
                     />
                     <SelectionBar
                       count={shortlistRows.length}
-                      {...(contactOn && purposeCfg.outputs && purposeCfg.email
+                      {...(contactOn
                         ? {
                             email: {
                               // Over the policy cap the server refuses; so does the page.
@@ -5421,7 +5421,7 @@ export function MatchaPanel({
                       )
                     ) : null}
                     {/* Matcha contact — drafters only; the ticked rows are the recipients. */}
-                    {contactOn && purposeCfg.outputs ? (
+                    {contactOn ? (
                       shortlistRows.length > CONTACT_MAX ? (
                         <HoverTooltip
                           wide
@@ -5447,7 +5447,7 @@ export function MatchaPanel({
                       )
                     ) : null}
                     {/* Matcha targeted messages — same audience and cap as the Bcc action. */}
-                    {contactOn && purposeCfg.outputs ? (
+                    {contactOn ? (
                       shortlistRows.length > CONTACT_MAX ? (
                         <HoverTooltip
                           wide
@@ -7460,7 +7460,7 @@ function ResearcherRow({
           {/* Grant Matcha — the eligibility pill sits INLINE beside the fit tier (mockup §9). */}
           {eligBadge ? <EligBadgePill badge={eligBadge} /> : null}
           <ResearcherTypePill measures={candidate.measures} />
-          {brief?.onEmail && purposeCfg.outputs ? (
+          {brief?.onEmail ? (
             <EmailPersonButton onEmail={brief.onEmail} />
           ) : (
             <ContactButton cwid={candidate.cwid} />

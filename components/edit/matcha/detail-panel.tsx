@@ -363,7 +363,7 @@ function DetailContent({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {/* One or the other, by role and purpose; either way the address is fetched on click. */}
-        {brief?.onEmail && purposeCfg.outputs && purposeCfg.email ? (
+        {brief?.onEmail ? (
           <EmailPersonButton onEmail={brief.onEmail} />
         ) : (
           <ContactButton cwid={candidate.cwid} />
