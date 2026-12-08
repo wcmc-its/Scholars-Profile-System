@@ -1836,8 +1836,9 @@ export class AppStack extends Stack {
         // Industry research partnership and General expertise. A purpose changes who is shown
         // by default and how a person is written up, never the ranking. Read via
         // isMatchaPurposesEnabled() (=== "on") by the page and re-checked by the data route.
-        // Off = Industry only, which is Matcha as it was. Staging first; prod after a look.
-        MATCHA_PURPOSES: env === "staging" ? "on" : "off",
+        // Off = Industry only, which is Matcha as it was. ON in both envs (prod since 2026-12-08,
+        // all tabs; also admits External Affairs Communications, who open on Press).
+        MATCHA_PURPOSES: "on",
         // MATCHA_TECHNICAL — the Technical expertise purpose, an experiment: who can do a method,
         // from the tools named in their papers (`lib/api/matcha-tools.ts`). Read via
         // isMatchaTechnicalEnabled() (=== "on"), only with MATCHA_PURPOSES. Staging only, to
