@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -38,6 +38,24 @@ describe("DegreeField", () => {
     expect(screen.getByTestId("degree-preview").textContent).toContain(
       "Directory default: PhD, MD",
     );
+  });
+
+  it("lists the saved pick in its saved order and moves a degree up", () => {
+    render(
+      <DegreeField
+        cwid="s01"
+        options={["MD", "PhD", "MPH"]}
+        selected={["PhD", "MD"]}
+        directory="PhD, MD"
+        current="PhD, MD"
+      />,
+    );
+    const preview = () => screen.getByTestId("degree-preview").textContent;
+    expect(preview()).toContain("Shown as: PhD, MD");
+    expect((screen.getByLabelText("Move PhD up") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Move MD up"));
+    expect(preview()).toContain("Shown as: MD, PhD");
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
   });
 
   it("renders the plain value when ASMS offers nothing to choose", () => {
