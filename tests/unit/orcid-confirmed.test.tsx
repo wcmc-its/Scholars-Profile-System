@@ -997,7 +997,7 @@ describe("ORCID_COMPARE_VIEW: the On file rules and loaders", () => {
     expect((await row()).why!.other).toEqual({ name: "Dana Kimura", shared: 11, more: 0 });
   });
 
-  it("Record is now empty adds its row to To recheck, with the works it had when the audit row kept them", async () => {
+  it("No works on the record adds its row to To recheck, with the works it had when the audit row kept them", async () => {
     Object.assign(evidence().find((e) => e.cwid === "dd0004")!, { worksTotal: 0 });
     expect((await loadOrcidConfirmed(db(), { all: true }, "all")).counts.worth).toBe(4);
     const without = await loadOrcidConfirmed(db(), { all: true }, "recheck", on);
@@ -2739,7 +2739,7 @@ describe("client: the Confirmed mode", () => {
         ["Any reason4", "true"],
         ["Works belong to another scholar1", "false"],
         ["ReCiter rejected its papers0", "false"],
-        ["Record is now empty0", "false"],
+        ["No works on the record0", "false"],
         ["Found by name search only1", "false"],
         ["Other reasons2", "false"],
       ]);
@@ -2804,7 +2804,7 @@ describe("client: the Confirmed mode", () => {
       await openOnFile();
       expect(text("orcid-confirmed-show-recheck")).toBe("To recheck5");
       expect(text("orcid-confirmed-why-rejected")).toBe("ReCiter rejected its papers1");
-      expect(text("orcid-confirmed-why-empty")).toBe("Record is now empty1");
+      expect(text("orcid-confirmed-why-empty")).toBe("No works on the record1");
       expect(text("orcid-confirmed-item-aa0001")).toContain("6 rejected papers carry this iD");
       expect(text("orcid-confirmed-item-dd0004")).toContain("Had 6 works when confirmed, 0 now");
       fireEvent.click(screen.getByTestId("orcid-confirmed-item-dd0004"));

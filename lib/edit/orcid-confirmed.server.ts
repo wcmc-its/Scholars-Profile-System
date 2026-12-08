@@ -228,7 +228,7 @@ async function loadBulkConfirmed(client: Client): Promise<Set<string>> {
  * confirmed in the queue, as `cwid|orcid`: `after_values.evidence.worksTotal`
  * on the confirm's audit row (kept on decisions made since it was recorded).
  * The latest confirm of a pair wins. Never throws: an unreadable audit table
- * gives none, and "Record is now empty" then says only what the record has now.
+ * gives none, and "No works on the record" then says only what the record has now.
  */
 async function loadWorksThen(client: Client): Promise<Map<string, number>> {
   try {
