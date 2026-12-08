@@ -3,8 +3,8 @@
  *
  * The default is the Enterprise Directory string. The scholar (or anyone who
  * may edit their bio) can instead tick degrees from their own ASMS education
- * record; the display order is fixed (medicine, PhD, other doctorates,
- * master's), so the preview is exactly what the profile will show. Saves
+ * record and move them up or down to set the order (default: medicine, PhD,
+ * other doctorates, master's). The preview is exactly what the profile will show. Saves
  * apply at once — no approval, every option is from ASMS.
  *
  * Imports ONLY the pure `@/lib/degree-picker` — never
@@ -17,6 +17,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ArrowDown, ArrowUp } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { DEGREE_OVERRIDE_FIELD, POSTNOMINAL_MAX, splitTitle } from "@/lib/degree-picker";
 import { cn } from "@/lib/utils";
@@ -44,6 +46,10 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
   // The last saved state — what Cancel returns to.
   const [base, setBase] = React.useState<string[]>(() => selected ?? directoryTicks());
   const [checked, setChecked] = React.useState<Set<string>>(() => new Set(base));
+  // Every option in display order: the saved pick first, in its saved order,
+  // then the rest in rank order.
+  const arrange = (pick: string[]) => [...pick, ...options.filter((o) => !pick.includes(o))];
+  const [order, setOrder] = React.useState<string[]>(() => arrange(base));
   const [shown, setShown] = React.useState(current);
   const [hasPick, setHasPick] = React.useState(selected !== null);
   const [touched, setTouched] = React.useState(false);
@@ -53,7 +59,16 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
 
   if (options.length === 0) return <>{current ?? "—"}</>;
 
-  const preview = options.filter((o) => checked.has(o)).join(", ");
+  const picked = order.filter((o) => checked.has(o));
+  const preview = picked.join(", ");
+
+  function move(i: number, by: -1 | 1) {
+    const next = [...order];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    setOrder(next);
+    setTouched(true);
+    setDone(null);
+  }
   const tooLong = preview.length > POSTNOMINAL_MAX;
   const dirty = touched && checked.size > 0 && !tooLong && preview !== shown;
 
@@ -84,6 +99,7 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
       const saved = value === "" ? directoryTicks() : value;
       setBase(saved);
       setChecked(new Set(saved));
+      setOrder(arrange(saved));
       setTouched(false);
       setDone(note);
       // The identity header above the panel reads the degrees server-side.
@@ -99,17 +115,20 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
     <div className="flex flex-col gap-3">
       <fieldset disabled={busy} className="flex flex-col gap-2">
         <legend className="text-muted-foreground mb-1 text-xs">
-          Choose which degrees from your education record to display.
+          Choose which degrees from your education record to display, and their order.
         </legend>
         <ul className="border-apollo-border-strong flex flex-col overflow-hidden rounded-lg border">
-          {options.map((o, i) => (
+          {order.map((o, i) => (
             <li
               key={o}
-              className={cn("bg-apollo-surface", i > 0 && "border-apollo-border border-t")}
+              className={cn(
+                "bg-apollo-surface flex items-center pr-2",
+                i > 0 && "border-apollo-border border-t",
+              )}
             >
               <label
                 data-testid={`degree-option-${o}`}
-                className="flex cursor-pointer items-center gap-3 px-3.5 py-3 text-sm font-medium text-[#1f1b19]"
+                className="flex flex-1 cursor-pointer items-center gap-3 px-3.5 py-3 text-sm font-medium text-[#1f1b19]"
               >
                 <input
                   type="checkbox"
@@ -126,6 +145,24 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
                 />
                 {o}
               </label>
+              <button
+                type="button"
+                aria-label={`Move ${o} up`}
+                className="text-muted-foreground hover:text-foreground rounded p-1.5 disabled:opacity-30"
+                disabled={i === 0}
+                onClick={() => move(i, -1)}
+              >
+                <ArrowUp className="size-4" aria-hidden />
+              </button>
+              <button
+                type="button"
+                aria-label={`Move ${o} down`}
+                className="text-muted-foreground hover:text-foreground rounded p-1.5 disabled:opacity-30"
+                disabled={i === order.length - 1}
+                onClick={() => move(i, 1)}
+              >
+                <ArrowDown className="size-4" aria-hidden />
+              </button>
             </li>
           ))}
         </ul>
@@ -145,12 +182,7 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
             <Button
               size="sm"
               disabled={busy}
-              onClick={() =>
-                post(
-                  options.filter((o) => checked.has(o)),
-                  "Saved. The profile now shows these degrees.",
-                )
-              }
+              onClick={() => post(picked, "Saved. The profile now shows these degrees.")}
             >
               Save
             </Button>
@@ -161,6 +193,7 @@ export function DegreeField({ cwid, options, selected, directory, current }: Deg
               className="text-[13px] text-[#5c574d] hover:underline"
               onClick={() => {
                 setChecked(new Set(base));
+                setOrder(arrange(base));
                 setTouched(false);
               }}
             >

@@ -80,13 +80,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/edit/field — postnominal (degree picker)", () => {
-  it("stores the pick in display order and writes Scholar.postnominal now", async () => {
+  it("stores the pick in the scholar's chosen order and writes Scholar.postnominal now", async () => {
     const res = await POST(post(["MPH", "PhD", "MD"]));
     expect(res.status).toBe(200);
-    expect(m.txUpsert.mock.calls[0][0].create.value).toBe('["MD","PhD","MPH"]');
+    expect(m.txUpsert.mock.calls[0][0].create.value).toBe('["MPH","PhD","MD"]');
     expect(m.txScholarUpdate).toHaveBeenCalledWith({
       where: { cwid: "s01" },
-      data: { postnominal: "MD, PhD, MPH" },
+      data: { postnominal: "MPH, PhD, MD" },
     });
     expect(m.audit.mock.calls[0][1].action).toBe("field_override");
     expect(m.reflect).toHaveBeenCalledWith("s-slug");

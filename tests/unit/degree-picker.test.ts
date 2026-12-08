@@ -68,8 +68,12 @@ describe("degreeOptions", () => {
 describe("validateDegreePick", () => {
   const options = ["MD", "PhD", "MPH"];
 
-  it("returns the pick in display order, not client order", () => {
-    expect(validateDegreePick(["MPH", "MD"], options)).toEqual(["MD", "MPH"]);
+  it("keeps the scholar's chosen order", () => {
+    expect(validateDegreePick(["MPH", "MD"], options)).toEqual(["MPH", "MD"]);
+  });
+
+  it("rejects a repeated degree", () => {
+    expect(validateDegreePick(["MD", "MD"], options)).toBeNull();
   });
 
   it("rejects empty, non-array, and anything not on offer", () => {
@@ -82,7 +86,7 @@ describe("validateDegreePick", () => {
 
 describe("resolveDegreeOverride", () => {
   it("renders a valid stored pick", () => {
-    expect(resolveDegreeOverride('["MPH","PhD","MD"]', ["MD", "PhD", "MPH"])).toBe("MD, PhD, MPH");
+    expect(resolveDegreeOverride('["MPH","PhD","MD"]', ["MD", "PhD", "MPH"])).toBe("MPH, PhD, MD");
   });
 
   it("returns null when ASMS no longer holds a picked degree, or the value is junk", () => {

@@ -9,8 +9,8 @@
  * displayed that ASMS does not hold, and no approval step is needed.
  *
  * Stored as a `field_override` row (`fieldName = "postnominal"`) whose value
- * is a JSON array of tokens. Display order is always `degreeOptions()` order
- * (fixed rank), never the order the client sent.
+ * is a JSON array of tokens, in the order the scholar chose. `degreeOptions()`
+ * order (fixed rank) is only the starting order the picker offers.
  *
  * Shared by the /edit UI, the write route, and the ED ETL so all three agree.
  */
@@ -124,14 +124,15 @@ export function defaultPostnominal(options: ReadonlyArray<string>): string | nul
 }
 
 /**
- * Validate a pick against the options. Returns the tokens in display order,
- * or null when the pick is empty, malformed, or names anything not on offer.
+ * Validate a pick against the options. Returns the tokens in the order given
+ * (the scholar's chosen order), or null when the pick is empty, malformed,
+ * repeats a degree, or names anything not on offer.
  */
 export function validateDegreePick(pick: unknown, options: ReadonlyArray<string>): string[] | null {
   if (!Array.isArray(pick) || pick.length === 0) return null;
   if (!pick.every((t): t is string => typeof t === "string" && options.includes(t))) return null;
-  const chosen = new Set(pick);
-  const tokens = options.filter((o) => chosen.has(o));
+  if (new Set(pick).size !== pick.length) return null;
+  const tokens = pick as string[];
   // `Scholar.postnominal` is VARCHAR(64); a longer pick would fail the write.
   return tokens.join(", ").length <= POSTNOMINAL_MAX ? tokens : null;
 }
