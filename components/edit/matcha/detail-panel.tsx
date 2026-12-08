@@ -10,7 +10,7 @@
  */
 import { PubHtml, PubTitle } from "@/components/publication/pub-html";
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 
 import {
   BriefNote,
@@ -21,6 +21,7 @@ import {
   EvidenceCountsLine,
   EvidenceExtras,
   PurposeContext,
+  TIER_CLASS_REVISED,
   TIER_LABEL,
   candidateTitleLine,
   showsResearcherType,
@@ -30,11 +31,11 @@ import { OtherActivity, type ShownEvidence } from "@/components/edit/matcha/othe
 import { STALE_AFTER_YEARS } from "@/components/search/evidence-line";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
+import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   RESEARCHER_TYPE_LABEL,
   candidateFitTier,
-  latestEvidenceYear,
   type MatchaCandidate,
   type MatchaConcept,
   type MatchaEmergingItem,
@@ -42,10 +43,7 @@ import {
 import { pubmedUrl } from "@/lib/edit/coi-office-params";
 import type { CoiGroup } from "@/lib/coi-groups";
 import {
-  citedByText,
-  citedPapersText,
   honorText,
-  onTopicYearText,
   quotedText,
   stageMixText,
   toolText,
@@ -57,17 +55,62 @@ import {
 } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
 
-const CAP = "text-muted-foreground text-[11px] font-semibold tracking-[0.08em] uppercase";
+/** A section heading: 12px, semibold, foreground, uppercase. */
+const HEAD = "text-foreground m-0 text-xs font-semibold tracking-[0.05em] uppercase";
 /** Honors listed before "N more on the profile". */
 const HONORS_SHOWN = 3;
+/** Papers a cited-papers list shows before its "N more" row. */
+const PAPERS_SHOWN = 4;
 const LG = "(min-width: 1024px)";
 
 const LINK = "text-apollo-slate hover:underline";
+const META = "text-muted-foreground text-xs";
+const DISCLOSURE = `flex min-h-8 cursor-pointer items-center gap-1.5 text-[13px] select-none ${SUMMARY_NO_MARKER}`;
+
+/** One panel section: a hairline, 16px, the heading with its count in a muted pill. */
+function Section({
+  label,
+  count,
+  slot,
+  id,
+  aside,
+  children,
+}: {
+  label: string;
+  count?: number;
+  slot: string;
+  id?: string;
+  /** Right of the heading (a two-way control). */
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      data-slot={slot}
+      aria-label={label}
+      className="border-apollo-border flex scroll-mt-4 flex-col gap-2.5 border-t pt-4 text-[13px]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={HEAD}>
+          {label}
+          {count != null ? (
+            <span className="bg-apollo-surface-2 text-muted-foreground ml-1.5 rounded-full px-[7px] py-px font-medium tracking-normal">
+              {count}
+            </span>
+          ) : null}
+        </h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 /** Disclosures on file, one line per group, as the profile groups them. */
 function DisclosureList({ groups }: { groups: readonly CoiGroup[] }) {
   return (
-    <ul className="mt-1 flex flex-col gap-0.5">
+    <ul className="flex flex-col gap-0.5">
       {groups.map(({ group, entities }) => (
         <li key={group}>
           <span className="text-muted-foreground">{group}:</span> {entities.join(" · ")}
@@ -77,93 +120,143 @@ function DisclosureList({ groups }: { groups: readonly CoiGroup[] }) {
   );
 }
 
-/** One paper: its PMID, linked, then the title and year. */
-function PaperLine({
-  pmid,
-  title,
-  year,
-}: {
-  pmid: string;
-  title: string | null;
-  year: number | null;
-}) {
+/** One paper: the title is the link, then year and PMID on a muted line. */
+function PaperRow({ pmid, title, year }: { pmid: string; title: string | null; year: number | null }) {
   return (
     <div>
-      <a
-        href={pubmedUrl(pmid)}
-        target="_blank"
-        rel="noreferrer"
-        className={`${LINK} font-mono`}
-      >
-        PMID {pmid}
+      <a href={pubmedUrl(pmid)} target="_blank" rel="noreferrer" className={`${LINK} line-clamp-2`}>
+        {title ? <PubTitle value={title} /> : `PMID ${pmid}`}
       </a>
-      {title ? (
-        <>
-          {" · "}
-          <PubTitle className="text-foreground font-medium" value={title} />
-        </>
-      ) : null}
-      {year != null ? <span className="tabular-nums">{` · ${year}`}</span> : null}
+      <div className={`${META} tabular-nums`}>
+        {[year, `PMID ${pmid}`].filter((x) => x != null).join(" · ")}
+      </div>
     </div>
   );
 }
 
-/** A count of cited papers that opens the papers it counts. Nothing when there are none: a
- *  zero is never written (recent work has not had time to be cited). */
-function CitedPapers({
-  papers,
-  by,
-  onTopic,
-}: {
-  papers: MatchaCitedPapers | undefined;
-  by: MatchaCitedKind;
-  onTopic: boolean;
-}) {
-  const text = citedPapersText(papers, by, onTopic);
-  if (!papers || !text) return null;
+/** A trial the person leads: the title is the link, the NCT number on the meta line. */
+function TrialRows({ trials }: { trials: readonly MatchaLedTrial[] }) {
   return (
-    <details data-slot="matcha-detail-cited-papers" className="text-muted-foreground mt-1">
-      <summary className="cursor-pointer text-xs">{text}</summary>
-      {papers.papers ? (
-        <ol className="mt-2 flex flex-col gap-3">
-          {papers.papers.map((p) => (
-            <li key={p.pmid}>
-              <PaperLine {...p} />
-            </li>
-          ))}
-        </ol>
-      ) : (
-        // The lists are read for the open person only, after the run's counts.
-        <p className="mt-2 text-xs">Loading the papers…</p>
-      )}
-      {papers.papers && papers.count > papers.papers.length ? (
-        <p className="mt-2 text-xs">The newest {papers.papers.length} are listed.</p>
-      ) : null}
-    </details>
-  );
-}
-
-/** Trials the person leads, each linked to ClinicalTrials.gov when registered there. */
-function TrialList({ trials }: { trials: readonly MatchaLedTrial[] }) {
-  return (
-    <ul className="mt-1 flex flex-col gap-0.5">
+    <ul className="flex flex-col gap-2.5">
       {trials.map((t, i) => (
-        <li key={i}>
+        <li key={t.nctNumber ?? i}>
           {t.nctNumber ? (
             <a
               href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
               target="_blank"
               rel="noreferrer"
-              className={LINK}
+              className={`${LINK} line-clamp-2`}
             >
               {t.title}
             </a>
           ) : (
-            t.title
+            <span className="line-clamp-2">{t.title}</span>
           )}
+          {t.nctNumber ? <div className={`${META} tabular-nums`}>{t.nctNumber}</div> : null}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A list of papers, four shown, the rest behind one row. Lists load for the open person only,
+ *  after the run's counts. */
+function PaperList({ papers }: { papers: MatchaCitedPapers }) {
+  const [all, setAll] = useState(false);
+  if (!papers.papers) return <p className={`${META} m-0`}>Loading the papers…</p>;
+  const shown = all ? papers.papers : papers.papers.slice(0, PAPERS_SHOWN);
+  const rest = papers.papers.slice(PAPERS_SHOWN);
+  const restYears = rest.map((p) => p.year).filter((y): y is number => y != null);
+  return (
+    <>
+      <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {shown.map((p) => (
+          <li key={p.pmid}>
+            <PaperRow {...p} />
+          </li>
+        ))}
+      </ol>
+      {rest.length > 0 ? (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+          className="text-muted-foreground flex min-h-8 items-center gap-1.5 text-left text-[13px]"
+        >
+          <Caret open={all} />
+          {all
+            ? "Show fewer"
+            : `${rest.length} more${
+                restYears.length > 0
+                  ? ` (${Math.min(...restYears) === Math.max(...restYears) ? restYears[0] : `${Math.min(...restYears)} to ${Math.max(...restYears)}`})`
+                  : ""
+              }`}
+        </button>
+      ) : null}
+      {all && papers.count > papers.papers.length ? (
+        <p className={`${META} m-0`}>The newest {papers.papers.length} are listed.</p>
+      ) : null}
+    </>
+  );
+}
+
+/** Papers something cites, as one section: "On this topic" and "All" are two views of one list,
+ *  never two stacked lists. When every cited paper is on topic, one list and a note. A zero is
+ *  never written (recent work has not had time to be cited). */
+function CitedSection({
+  by,
+  onTopic,
+  career,
+}: {
+  by: MatchaCitedKind;
+  onTopic: MatchaCitedPapers | undefined;
+  career: MatchaCitedPapers | undefined;
+}) {
+  const [view, setView] = useState<"topic" | "all">(onTopic?.count ? "topic" : "all");
+  const label = `Cited by ${by}`;
+  const topicN = onTopic?.count ?? 0;
+  const allN = career?.count ?? 0;
+  if (topicN === 0 && allN === 0) return null;
+  const both = topicN > 0 && allN > topicN;
+  const papers = both ? (view === "topic" ? onTopic : career) : topicN > 0 ? onTopic : career;
+  const tab = (v: "topic" | "all", text: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={view === v}
+      onClick={() => setView(v)}
+      className={`h-7 rounded-md px-2.5 text-xs ${
+        view === v
+          ? "bg-apollo-surface text-foreground font-medium shadow-[0_0_0_1px_var(--apollo-border-strong)]"
+          : "text-muted-foreground"
+      }`}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <Section
+      label={label}
+      slot="matcha-detail-cited-papers"
+      {...(both ? {} : { count: topicN || allN })}
+      aside={
+        both ? (
+          <div
+            role="tablist"
+            aria-label="Which papers"
+            className="bg-apollo-surface-2 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5 whitespace-nowrap"
+          >
+            {tab("topic", `On this topic · ${topicN}`)}
+            {tab("all", `All · ${allN}`)}
+          </div>
+        ) : null
+      }
+    >
+      {topicN > 0 && topicN === allN ? (
+        <p className={`${META} m-0`}>All {topicN} are on this topic</p>
+      ) : null}
+      {papers ? <PaperList key={view} papers={papers} /> : null}
+    </Section>
   );
 }
 
@@ -173,21 +266,20 @@ function ToolLine({ tool }: { tool: MatchaToolFact }) {
   if (!tool.pmids?.length) return <>{toolText(tool)}</>;
   return (
     <details>
-      <summary className="cursor-pointer">{toolText(tool)}</summary>
-      <ul className="text-muted-foreground mt-1 flex flex-wrap gap-x-2 text-xs">
-        {tool.pmids.map((pmid) => (
-          <li key={pmid}>
-            <a
-              href={pubmedUrl(pmid)}
-              target="_blank"
-              rel="noreferrer"
-              className={`${LINK} font-mono`}
-            >
+      <summary className={DISCLOSURE}>
+        <Caret />
+        {toolText(tool)}
+      </summary>
+      <p className={`${META} m-0 pl-5`}>
+        {tool.pmids.map((pmid, i) => (
+          <span key={pmid}>
+            {i > 0 ? " · " : ""}
+            <a href={pubmedUrl(pmid)} target="_blank" rel="noreferrer" className={LINK}>
               PMID {pmid}
             </a>
-          </li>
+          </span>
         ))}
-      </ul>
+      </p>
     </details>
   );
 }
@@ -208,8 +300,11 @@ function useIsWide(): boolean {
 
 type DetailProps = {
   candidate: MatchaCandidate;
-  /** The rank among everyone in scope: "rank 5 of 156 full-time faculty". */
-  rankText: string;
+  /** Where the person sits: `nav` among the rows shown, `rank` among everyone in scope. */
+  position: { nav: string | null; rank: string };
+  /** Opens the previous (-1) or next (1) person in the list. */
+  onStep: (by: -1 | 1) => void;
+  canStep: { prev: boolean; next: boolean };
   concepts: readonly MatchaConcept[];
   topScore: number;
   runId: number;
@@ -228,7 +323,9 @@ type DetailProps = {
 
 function DetailContent({
   candidate,
-  rankText,
+  position,
+  onStep,
+  canStep,
   concepts,
   topScore,
   runId,
@@ -245,7 +342,7 @@ function DetailContent({
   const purposeCfg = useContext(PurposeContext);
   const [briefDirty, setBriefDirty] = useState(false);
   const [noteDirty, setNoteDirty] = useState(false);
-  // What "Evidence by concept" shows, so "Other relevant activity" can leave it out.
+  // What "Evidence by concept" shows, so "Other activity" can leave it out.
   const [shown, setShown] = useState<ShownEvidence>({ pmids: new Set(), grantTitles: new Set() });
   const onShown = useCallback((next: { pmids: string[]; grantTitles: string[] }) => {
     setShown((prev) => {
@@ -266,19 +363,14 @@ function DetailContent({
   const name = candidate.name;
   const type = candidate.measures?.researcherType;
   const titleLine = candidateTitleLine(candidate);
-  // The year of the person's latest matching work, when the results carry one. Press reads the
-  // newest paper on THIS topic instead (the other is their latest paper on any subject).
-  const latestYear = latestEvidenceYear(candidate);
   const press = purposeCfg.personFacts === "press";
   const donor = purposeCfg.personFacts === "donor";
-  const facts = [
+  // Who this is, and nothing else: fit and rank have their own row.
+  const identity = [
     type && showsResearcherType(purposeCfg, type) ? RESEARCHER_TYPE_LABEL[type] : null,
-    purposeCfg.showFit ? TIER_LABEL[candidateFitTier(candidate, topScore)] : null,
-    rankText,
-    press ? onTopicYearText(candidate) : latestYear != null ? `latest ${latestYear}` : null,
-    // Press: "Quoted N times" opens its clips in the section below.
     (donor || press) && personFacts?.seesPatients ? "sees patients" : null,
   ].filter(Boolean);
+  const tier = purposeCfg.showFit ? candidateFitTier(candidate, topScore) : null;
   const leadership =
     donor && personFacts
       ? [
@@ -311,9 +403,7 @@ function DetailContent({
   const reach = donor ? personFacts?.reach : undefined;
   const hasGuidelines =
     reach?.onTopic?.guidelines != null || reach?.career?.guidelines != null;
-  const hasReach =
-    reach != null && (reach.openTrials.length > 0 || hasGuidelines || reach.recentClip != null);
-  // General: one line on the kind of work, under the write-up.
+  // General: one line on the kind of work, closing the brief.
   const stageMix =
     purposeCfg.personFacts === "general" ? stageMixText(personFacts?.stageMix) : null;
   // Technical: the tools named in their papers, those matching the ask first.
@@ -325,17 +415,59 @@ function DetailContent({
   const pressGuidelines =
     pressRecord?.onTopic?.guidelines != null || pressRecord?.career?.guidelines != null;
   const quoted = press ? quotedText(personFacts) : null;
-  const hasPress = pressRecord?.newestOnTopicPaper != null || pressGuidelines || quoted != null;
-  const hasRecord =
-    record != null &&
-    (citedBlocks.length > 0 ||
-      record.technologies.length > 0 ||
-      record.industryTrials.length > 0 ||
-      record.industryAgreements.length > 0 ||
-      relationships.length > 0);
+  // What the sections above the evidence already list, so the evidence does not repeat it.
+  const listedAbove = {
+    pmids: pressRecord?.newestOnTopicPaper ? [pressRecord.newestOnTopicPaper.pmid] : [],
+    ncts: new Set(
+      [...(record?.industryTrials ?? []), ...(reach?.openTrials ?? [])]
+        .map((t) => t.nctNumber)
+        .filter((n): n is string => n != null),
+    ),
+  };
+  const techShown = (record?.technologies.length ?? 0) > 0;
+
+  const stepButton = (by: -1 | 1) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="text-muted-foreground size-8"
+      aria-label={by < 0 ? "Previous researcher" : "Next researcher"}
+      disabled={!(by < 0 ? canStep.prev : canStep.next)}
+      onClick={() => onStep(by)}
+    >
+      {by < 0 ? <ChevronLeft aria-hidden /> : <ChevronRight aria-hidden />}
+    </Button>
+  );
 
   return (
-    <div data-slot="matcha-detail" className="flex flex-col gap-3.5">
+    <div data-slot="matcha-detail" className="flex flex-col gap-[18px]">
+      <div className="-mb-2 flex items-center justify-between">
+        {position.nav ? (
+          <div className="text-muted-foreground flex items-center gap-0.5 text-xs">
+            {stepButton(-1)}
+            <span data-slot="matcha-detail-position" className="tabular-nums">
+              {position.nav}
+            </span>
+            {stepButton(1)}
+          </div>
+        ) : (
+          <span />
+        )}
+        {closeButton ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close details"
+            onClick={onClose}
+            className="text-muted-foreground size-8"
+          >
+            <X className="size-[18px]" aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+
       <div className="flex items-start gap-3">
         <HeadshotAvatar
           size="md"
@@ -346,21 +478,29 @@ function DetailContent({
         <div className="min-w-0 grow">
           <h2 className="text-[17px] leading-tight font-semibold">{name}</h2>
           {titleLine ? <p className="text-muted-foreground mt-0.5 text-[13px]">{titleLine}</p> : null}
-          <p data-slot="matcha-detail-facts" className="text-muted-foreground mt-0.5 text-xs">
-            {facts.join(" · ")}
-          </p>
+          {identity.length > 0 ? (
+            <p data-slot="matcha-detail-facts" className="text-muted-foreground mt-0.5 text-xs">
+              {identity.join(" · ")}
+            </p>
+          ) : null}
         </div>
-        {closeButton ? (
-          <button
-            type="button"
-            aria-label="Close details"
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground shrink-0 rounded-sm p-1"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        ) : null}
       </div>
+
+      <div data-slot="matcha-detail-fit" className="-mt-2 flex flex-wrap items-center gap-2 text-xs">
+        {tier ? (
+          <span
+            className={`inline-flex h-[22px] items-center rounded-full border px-2 font-medium ${
+              tier === "strong"
+                ? "border-[var(--elig-border)] bg-[var(--elig-fill)] text-[var(--elig-text)]"
+                : TIER_CLASS_REVISED[tier]
+            }`}
+          >
+            {TIER_LABEL[tier]}
+          </span>
+        ) : null}
+        <span className="text-muted-foreground">{position.rank}</span>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
         {/* One or the other, by role and purpose; either way the address is fetched on click. */}
         {brief?.onEmail ? (
@@ -368,166 +508,171 @@ function DetailContent({
         ) : (
           <ContactButton cwid={candidate.cwid} />
         )}
-        <Button asChild variant="ghost" size="sm">
+        <Button asChild variant="outline" size="sm">
           <a
             href={profilePath(encodeURIComponent(candidate.profileSlug))}
             target="_blank"
             rel="noopener noreferrer"
           >
             Open profile
-            <ExternalLink className="size-3.5" aria-hidden />
+            <ExternalLink className="size-3" aria-hidden />
             <span className="sr-only">(opens in a new tab)</span>
           </a>
         </Button>
       </div>
 
-      {leadership.length > 0 || honors.length > 0 ? (
-        <section
-          data-slot="matcha-detail-person-facts"
-          aria-label="Leadership and honors"
-          className="flex flex-col gap-2 text-[13px]"
-        >
-          {leadership.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Leadership</h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {leadership.map((t) => (
-                  <li key={t}>{t}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {honors.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Honors · {honors.length}</h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {honors.slice(0, HONORS_SHOWN).map((h, i) => (
-                  <li key={i}>{honorText(h)}</li>
-                ))}
-              </ul>
-              {honors.length > HONORS_SHOWN ? (
-                <p className="text-muted-foreground mt-0.5 text-xs">
-                  {honors.length - HONORS_SHOWN} more on the profile
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </section>
+      {/* The brief is always the first content block, the shared note right under it. */}
+      {brief ? (
+        brief.state.kind === "none" ? (
+          <div
+            data-slot="matcha-brief-empty"
+            className="border-apollo-border-strong bg-apollo-surface-2 flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3.5 py-1.5 text-[13px]"
+          >
+            <span className="text-muted-foreground">No brief drafted for this purpose</span>
+            {brief.canEdit ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Draft brief for ${name}`}
+                onClick={brief.onDraft}
+              >
+                Draft brief
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <BriefPanel
+              name={name}
+              brief={brief}
+              onDirtyChange={setBriefDirty}
+              footer={stageMix}
+            />
+            <BriefNote name={name} brief={brief} onDirtyChange={setNoteDirty} />
+          </>
+        )
+      ) : stageMix ? (
+        <p data-slot="matcha-detail-stage-mix" className={`${META} m-0`}>
+          {stageMix}
+        </p>
       ) : null}
 
-      {reach && hasReach ? (
-        <section
-          data-slot="matcha-detail-reach"
-          aria-label="Reach"
-          className="flex flex-col gap-2 text-[13px]"
-        >
-          {reach.openTrials.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Open trials led · {reach.openTrials.length}</h3>
-              <TrialList trials={reach.openTrials} />
-            </div>
+      {leadership.length > 0 ? (
+        <Section label="Leadership" slot="matcha-detail-leadership">
+          <ul className="flex flex-col gap-0.5">
+            {leadership.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      {honors.length > 0 ? (
+        <Section label="Honors" count={honors.length} slot="matcha-detail-honors">
+          <ul className="flex flex-col gap-0.5">
+            {honors.slice(0, HONORS_SHOWN).map((h, i) => (
+              <li key={i}>{honorText(h)}</li>
+            ))}
+          </ul>
+          {honors.length > HONORS_SHOWN ? (
+            <a
+              href={`${profilePath(encodeURIComponent(candidate.profileSlug))}#honors`}
+              target="_blank"
+              rel="noreferrer"
+              className={`${LINK} self-start text-xs`}
+            >
+              {honors.length - HONORS_SHOWN} more on the profile
+            </a>
           ) : null}
-          {hasGuidelines ? (
-            <div>
-              <h3 className={CAP}>Papers {citedByText("guidelines")}</h3>
-              <CitedPapers papers={reach.onTopic?.guidelines} by="guidelines" onTopic />
-              <CitedPapers papers={reach.career?.guidelines} by="guidelines" onTopic={false} />
-            </div>
-          ) : null}
-          {reach.recentClip ? (
-            <div>
-              <h3 className={CAP}>Recent press</h3>
-              <p className="mt-1">
-                <a href={reach.recentClip.url} target="_blank" rel="noreferrer" className={LINK}>
-                  {reach.recentClip.title}
-                </a>
-                <span className="text-muted-foreground">
-                  {` · ${reach.recentClip.outlet}`}
-                  {reach.recentClip.year != null ? ` · ${reach.recentClip.year}` : ""}
-                </span>
-              </p>
-            </div>
-          ) : null}
-        </section>
+        </Section>
       ) : null}
 
-      {hasPress ? (
-        <section
-          data-slot="matcha-detail-press"
-          aria-label="On the record"
-          className="flex flex-col gap-2 text-[13px]"
-        >
-          {pressRecord?.newestOnTopicPaper ? (
-            <div>
-              <h3 className={CAP}>Newest paper on this topic</h3>
-              <div className="mt-1">
-                <PaperLine {...pressRecord.newestOnTopicPaper} />
-              </div>
+      {reach && reach.openTrials.length > 0 ? (
+        <Section label="Open trials led" count={reach.openTrials.length} slot="matcha-detail-reach">
+          <TrialRows trials={reach.openTrials} />
+        </Section>
+      ) : null}
+      {reach && hasGuidelines ? (
+        <CitedSection
+          by="guidelines"
+          onTopic={reach.onTopic?.guidelines}
+          career={reach.career?.guidelines}
+        />
+      ) : null}
+      {reach?.recentClip ? (
+        <Section label="Recent press" slot="matcha-detail-recent-press">
+          <div>
+            <a href={reach.recentClip.url} target="_blank" rel="noreferrer" className={LINK}>
+              {reach.recentClip.title}
+            </a>
+            <div className={META}>
+              {reach.recentClip.outlet}
+              {reach.recentClip.year != null ? ` · ${reach.recentClip.year}` : ""}
             </div>
-          ) : null}
-          {pressRecord && pressGuidelines ? (
-            <div>
-              <h3 className={CAP}>Papers {citedByText("guidelines")}</h3>
-              <CitedPapers papers={pressRecord.onTopic?.guidelines} by="guidelines" onTopic />
-              <CitedPapers
-                papers={pressRecord.career?.guidelines}
-                by="guidelines"
-                onTopic={false}
-              />
-            </div>
-          ) : null}
-          {quoted ? (
-            <div>
-              <h3 className={CAP}>Press clips</h3>
-              <details data-slot="matcha-detail-clips" className="text-muted-foreground mt-1">
-                <summary className="cursor-pointer text-xs">{quoted}</summary>
-                {pressRecord?.clips ? (
-                  <ul className="mt-2 flex flex-col gap-1">
-                    {pressRecord.clips.map((c, i) => (
-                      <li key={i}>
-                        <a href={c.url} target="_blank" rel="noreferrer" className={LINK}>
-                          {c.title}{/* pub-html-ok: press clip headline */}
-                        </a>
-                        {` · ${c.outlet}`}
-                        {c.year != null ? ` · ${c.year}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-2 text-xs">Loading the clips…</p>
-                )}
-              </details>
-            </div>
-          ) : null}
-        </section>
+          </div>
+        </Section>
+      ) : null}
+
+      {pressRecord?.newestOnTopicPaper ? (
+        <Section label="Newest paper on this topic" slot="matcha-detail-press">
+          <PaperRow {...pressRecord.newestOnTopicPaper} />
+        </Section>
+      ) : null}
+      {pressRecord && pressGuidelines ? (
+        <CitedSection
+          by="guidelines"
+          onTopic={pressRecord.onTopic?.guidelines}
+          career={pressRecord.career?.guidelines}
+        />
+      ) : null}
+      {quoted ? (
+        <Section label="Press clips" slot="matcha-detail-clips">
+          <details>
+            <summary className={DISCLOSURE}>
+              <Caret />
+              {quoted}
+            </summary>
+            {pressRecord?.clips ? (
+              <ul className="mt-1 flex flex-col gap-2 pl-5">
+                {pressRecord.clips.map((c, i) => (
+                  <li key={i}>
+                    <a href={c.url} target="_blank" rel="noreferrer" className={LINK}>
+                      {c.title}{/* pub-html-ok: press clip headline */}
+                    </a>
+                    <div className={META}>
+                      {c.outlet}
+                      {c.year != null ? ` · ${c.year}` : ""}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={`${META} m-0 pl-5`}>Loading the clips…</p>
+            )}
+          </details>
+        </Section>
       ) : null}
 
       {disclosures ? (
-        <section
-          data-slot="matcha-detail-disclosures"
-          aria-label="Disclosures"
-          className="flex flex-col gap-2 text-[13px]"
-        >
-          <div>
-            <h3 className={CAP}>Disclosures on file</h3>
-            {disclosures.length > 0 ? (
-              <DisclosureList groups={disclosures} />
-            ) : (
-              <p className="text-muted-foreground mt-1">None on file</p>
-            )}
-          </div>
+        <Section label="Disclosures on file" slot="matcha-detail-disclosures">
+          {disclosures.length > 0 ? (
+            <DisclosureList groups={disclosures} />
+          ) : (
+            <p className="text-muted-foreground m-0">None on file</p>
+          )}
           {inferred.length > 0 ? (
-            <details data-slot="matcha-detail-inferred" className="text-muted-foreground">
-              <summary className="cursor-pointer text-xs">
+            <details data-slot="matcha-detail-inferred">
+              <summary className={DISCLOSURE}>
+                <Caret />
                 {inferred.length} possible {inferred.length === 1 ? "conflict" : "conflicts"}{" "}
                 inferred from their papers
               </summary>
               {/* The COI office's rendering rule: the paper and its sentence, verbatim, so the
                   reader judges it. No tier, status or verdict. */}
-              <ol className="mt-2 flex flex-col gap-3">
+              <ol className="mt-1 flex flex-col gap-3 pl-5">
                 {inferred.map((e, i) => (
                   <li key={`${e.pmid}:${i}`}>
-                    <PaperLine pmid={e.pmid} title={e.title} year={e.year} />
+                    <PaperRow pmid={e.pmid} title={e.title} year={e.year} />
                     <PubHtml
                       as="blockquote"
                       className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
@@ -536,162 +681,124 @@ function DetailContent({
                   </li>
                 ))}
               </ol>
-              <p className="mt-2 text-xs">
+              <p className={`${META} mt-2 pl-5`}>
                 Inferred automatically from the disclosure statements in their papers. Not
                 confirmed, and it may be wrong.
               </p>
             </details>
           ) : null}
-        </section>
+        </Section>
       ) : null}
 
-      {record && hasRecord ? (
-        <section
-          data-slot="matcha-detail-translational"
-          aria-label="Translational record"
-          className="flex flex-col gap-2 text-[13px]"
+      {record
+        ? citedBlocks.map((by) => (
+            <CitedSection
+              key={by}
+              by={by}
+              onTopic={record.onTopic?.[by]}
+              career={record.career?.[by]}
+            />
+          ))
+        : null}
+      {record && record.technologies.length > 0 ? (
+        <Section
+          label="Technologies on file"
+          count={record.technologies.length}
+          slot="matcha-detail-technologies"
         >
-          {citedBlocks.map((by) => (
-            <div key={by}>
-              <h3 className={CAP}>Papers {citedByText(by)}</h3>
-              <CitedPapers papers={record.onTopic?.[by]} by={by} onTopic />
-              <CitedPapers papers={record.career?.[by]} by={by} onTopic={false} />
+          {record.technologies.map((t) => (
+            <div key={t.url}>
+              <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
+                {t.title}
+              </a>
+              {t.patentStatus ? <div className={META}>{t.patentStatus}</div> : null}
             </div>
           ))}
-          {record.technologies.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Technologies on file · {record.technologies.length}</h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {record.technologies.map((t) => (
-                  <li key={t.url}>
-                    <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
-                      {t.title}
-                    </a>
-                    {t.patentStatus ? (
-                      <span className="text-muted-foreground">{` · ${t.patentStatus}`}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {record.industryTrials.length > 0 ? (
-            <div>
-              <h3 className={CAP}>
-                Open industry-sponsored trials led · {record.industryTrials.length}
-              </h3>
-              <TrialList trials={record.industryTrials} />
-            </div>
-          ) : null}
-          {record.industryAgreements.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Industry agreements · {record.industryAgreements.length}</h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {record.industryAgreements.map((g, i) => (
-                  <li key={i}>
-                    {g.title}
-                    <span className="text-muted-foreground">
-                      {` · ${g.funder} · ${g.role} · `}
-                      <span className="tabular-nums">
-                        {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {relationships.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Company relationships on file</h3>
-              <DisclosureList groups={relationships} />
-            </div>
-          ) : null}
-        </section>
+        </Section>
       ) : null}
-
-      {brief ? (
-        brief.state.kind === "none" && brief.canEdit ? (
-          <div
-            data-slot="matcha-brief-empty"
-            className="border-apollo-border-strong flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-[13px]"
-          >
-            <span className="text-muted-foreground">Brief · not drafted yet</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              aria-label={`Draft brief for ${name}`}
-              onClick={brief.onDraft}
-            >
-              Draft brief
-            </Button>
-          </div>
-        ) : (
-          <BriefPanel name={name} brief={brief} onDirtyChange={setBriefDirty} />
-        )
-      ) : null}
-
-      {technical && (methodTools.length > 0 || (topTools?.length ?? 0) > 0) ? (
-        <section
-          data-slot="matcha-detail-tools"
-          aria-label="Tools on file"
-          className="flex flex-col gap-2 text-[13px]"
+      {record && record.industryTrials.length > 0 ? (
+        <Section
+          label="Industry-sponsored trials led"
+          count={record.industryTrials.length}
+          slot="matcha-detail-industry-trials"
         >
-          {methodTools.length > 0 ? (
-            <div>
-              <h3 className={CAP}>On this method · {methodTools.length}</h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {methodTools.map((t) => (
-                  <li key={t.name}>
-                    <ToolLine tool={t} />
-                  </li>
-                ))}
-              </ul>
+          <TrialRows trials={record.industryTrials} />
+        </Section>
+      ) : null}
+      {record && record.industryAgreements.length > 0 ? (
+        <Section
+          label="Industry agreements"
+          count={record.industryAgreements.length}
+          slot="matcha-detail-agreements"
+        >
+          {record.industryAgreements.map((g, i) => (
+            <div key={i}>
+              <div className="font-medium">
+                {g.funder}{" "}
+                <span className="text-muted-foreground text-xs font-normal">
+                  {`· ${g.role} · `}
+                  <span className="tabular-nums">
+                    {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
+                  </span>
+                </span>
+              </div>
+              <div className="text-apollo-ink-2 line-clamp-2">{g.title}</div>
             </div>
-          ) : null}
-          {topTools && topTools.length > 0 ? (
-            <div>
-              <h3 className={CAP}>Top tools in their papers</h3>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {topTools.map((t) => (
-                  <li key={t.name}>
-                    <ToolLine tool={t} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </section>
+          ))}
+        </Section>
+      ) : null}
+      {relationships.length > 0 ? (
+        <Section label="Company relationships on file" slot="matcha-detail-relationships">
+          <DisclosureList groups={relationships} />
+        </Section>
       ) : null}
 
-      {stageMix ? (
-        <p data-slot="matcha-detail-stage-mix" className="text-muted-foreground text-xs">
-          {stageMix}
-        </p>
+      {technical && methodTools.length > 0 ? (
+        <Section label="On this method" count={methodTools.length} slot="matcha-detail-tools">
+          <ul className="flex flex-col gap-0.5">
+            {methodTools.map((t) => (
+              <li key={t.name}>
+                <ToolLine tool={t} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      {technical && topTools && topTools.length > 0 ? (
+        <Section label="Top tools in their papers" slot="matcha-detail-top-tools">
+          <ul className="flex flex-col gap-0.5">
+            {topTools.map((t) => (
+              <li key={t.name}>
+                <ToolLine tool={t} />
+              </li>
+            ))}
+          </ul>
+        </Section>
       ) : null}
 
       <section
         aria-label="Evidence by concept"
-        // Evidence marks take the request's blue, translucent so a mark's padding cannot paint
-        // over the hyphen between two marks.
-        className="[&_mark]:bg-[color-mix(in_srgb,var(--color-facet-topic-border)_12%,transparent)]"
+        data-evidence
+        // Marks take the slate tint, translucent so a mark's padding cannot paint over the
+        // hyphen between two marks.
+        className="border-apollo-border flex flex-col gap-1 border-t pt-4 [&_mark]:bg-[color-mix(in_srgb,var(--apollo-slate)_10%,transparent)]"
       >
-        <h3 className={CAP}>Evidence by concept</h3>
-        <div className="mt-1">
-          <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
-        </div>
+        <h3 className={HEAD}>Evidence by concept</h3>
+        <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
         <EvidenceBlocks
           candidate={candidate}
           concepts={concepts}
           runId={runId}
           inView
           onShown={onShown}
+          listedAbove={listedAbove}
         />
-        {/* The one colour here with no other explanation. */}
-        <p data-slot="matcha-year-legend" className="text-muted-foreground mt-2 text-[11px]">
-          <span className="text-[var(--color-facet-position-count)]">Amber year</span>:{" "}
-          {STALE_AFTER_YEARS} or more years old
+        {/* The one colour here with no other explanation: shown only when an amber year is. */}
+        <p
+          data-slot="matcha-year-legend"
+          className="mt-2 hidden text-xs text-[var(--color-facet-position-count)] [[data-evidence]:has([data-stale-year])_&]:block"
+        >
+          Years in amber: {STALE_AFTER_YEARS} or more years ago
         </p>
         <EvidenceExtras candidate={candidate} emergingItems={emergingItems} />
       </section>
@@ -702,10 +809,9 @@ function DetailContent({
           concepts={concepts}
           candidate={candidate}
           shown={shown}
+          omit={techShown ? ["Technologies"] : []}
         />
       ) : null}
-
-      {brief ? <BriefNote name={name} brief={brief} onDirtyChange={setNoteDirty} /> : null}
     </div>
   );
 }

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { MatchaPanel, detailRankText } from "@/components/edit/matcha-panel";
+import { MatchaPanel, detailPosition } from "@/components/edit/matcha-panel";
 import { columnLabel, fittingColumns } from "@/components/edit/matcha/results-list";
 import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 
@@ -400,7 +400,13 @@ describe("Matcha revised results page", () => {
 
     const panel = slot("matcha-detail-panel")!;
     within(panel).getByRole("heading", { name: "Person 02" });
-    expect(slot("matcha-detail-facts", panel)!.textContent).toContain("rank 2 of 12 people");
+    expect(slot("matcha-detail-fit", panel)!.textContent).toMatch(/fitRanked 2 of 12 people$/);
+    expect(slot("matcha-detail-position", panel)!.textContent).toBe("2 of 12");
+    // Previous and next walk the list.
+    fireEvent.click(within(panel).getByRole("button", { name: "Next researcher" }));
+    within(slot("matcha-detail-panel")!).getByRole("heading", { name: "Person 03" });
+    fireEvent.click(within(slot("matcha-detail-panel")!).getByRole("button", { name: "Previous researcher" }));
+    within(slot("matcha-detail-panel")!).getByRole("heading", { name: "Person 02" });
     const link = within(panel).getByRole("link", { name: /Open profile/ });
     expect(link.getAttribute("target")).toBe("_blank");
     expect(row.closest("li")!.getAttribute("data-selected")).toBe("true");
@@ -563,7 +569,7 @@ describe("Matcha revised results page", () => {
     await screen.findAllByRole("img", { name: "Brief drafted" });
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
     const panel = slot("matcha-detail-panel")!;
-    expect(slot("matcha-brief-empty", panel)!.textContent).toContain("Brief · not drafted yet");
+    expect(slot("matcha-brief-empty", panel)!.textContent).toContain("No brief drafted for this purpose");
     fireEvent.click(within(panel).getByRole("button", { name: "Draft brief for Person 02" }));
 
     await waitFor(() =>
@@ -672,7 +678,7 @@ describe("Matcha revised results page", () => {
     expect(slot("matcha-list-legend")!.textContent).not.toMatch(/rank among/);
     // The panel still gives the rank among everyone in scope.
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
-    expect(slot("matcha-detail-facts")!.textContent).toContain("rank 5 of 12 people");
+    expect(slot("matcha-detail-fit")!.textContent).toContain("Ranked 5 of 12 people");
   });
 
   it("numbers the rows shown 1, 2, 3 under a filter, through the fold, and the panel keeps the true rank", async () => {
@@ -700,7 +706,8 @@ describe("Matcha revised results page", () => {
 
     // Both ranks under a filter: the row's own number, then the rank among everyone in scope.
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
-    expect(slot("matcha-detail-facts")!.textContent).toContain("2 of 4 shown · 5 of all 12 people");
+    expect(slot("matcha-detail-position")!.textContent).toBe("2 of 4 shown");
+    expect(slot("matcha-detail-fit")!.textContent).toContain("Ranked 5 of 12 people");
   });
 
   it("gives the true rank among full-time faculty under the default scope, with a filter on", async () => {
@@ -717,18 +724,18 @@ describe("Matcha revised results page", () => {
     expect(rows.map((li) => li.textContent!.match(/^\d+/)?.[0])).toEqual(["1", "2", "3"]);
     // Person 05 is second shown, and fourth of the ten full-time faculty (Person 03 is not one).
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 05/ }));
-    expect(slot("matcha-detail-facts")!.textContent).toContain("2 of 3 shown · 4 of all 10 full-time faculty");
+    expect(slot("matcha-detail-position")!.textContent).toBe("2 of 3 shown");
+    expect(slot("matcha-detail-fit")!.textContent).toContain("Ranked 4 of 10 full-time faculty");
   });
 
-  it("shows the latest matching-work year in the panel header, never on the rows", async () => {
+  it("keeps the latest matching-work year out of the panel header and the rows", async () => {
     stub({ years: { p1: 2019 } });
     await open();
     expect(slot("matcha-list")!.textContent).not.toMatch(/latest \d{4}/i);
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
-    expect(slot("matcha-detail-facts")!.textContent).toMatch(/rank \d+ of 12 people · latest 2019$/);
-    // Unknown year: nothing is said.
-    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
-    expect(slot("matcha-detail-facts")!.textContent).not.toContain("latest");
+    // The header says who this is; the evidence carries the years.
+    expect(slot("matcha-detail-fit")!.textContent).toMatch(/fitRanked \d+ of 12 people$/);
+    expect(slot("matcha-detail-facts")).toBeNull();
   });
 
   it("adding a concept keeps the slider positions and the ticks that survive", async () => {
@@ -843,7 +850,7 @@ describe("Matcha revised results page", () => {
     expect(screen.queryByRole("button", { name: /Open details for ?Person 02/ })).toBeNull();
     const held = slot("matcha-detail-panel")!;
     within(held).getByRole("heading", { name: "Person 02" });
-    expect(slot("matcha-detail-facts", held)!.textContent).toContain("not in the list shown");
+    expect(slot("matcha-detail-fit", held)!.textContent).toContain("Not in the list shown");
     expect((within(held).getByRole("textbox") as HTMLTextAreaElement).value).toBe("Changed.");
 
     // Dropping the edit lets the panel close, as it does for anyone who leaves the list.
@@ -919,14 +926,15 @@ describe("Matcha results page, round 2", () => {
   });
 
   it("writes the panel rank and the column label", () => {
-    expect(detailRankText(1, 78, 2, 156, "full-time faculty", true)).toBe(
-      "1 of 78 shown · 2 of all 156 full-time faculty",
-    );
-    expect(detailRankText(2, 156, 2, 156, "full-time faculty", true)).toBe(
-      "rank 2 of 156 full-time faculty",
-    );
-    expect(detailRankText(1, 78, 2, 156, "people", false)).toBe("rank 2 of 156 people");
-    expect(detailRankText(null, 78, null, 156, "people", true)).toBe("not in the list shown");
+    expect(detailPosition(1, 78, 2, 156, "full-time faculty")).toEqual({
+      nav: "1 of 78 shown",
+      rank: "Ranked 2 of 156 full-time faculty",
+    });
+    expect(detailPosition(4, 89, 4, 89, "full-time faculty").nav).toBe("4 of 89");
+    expect(detailPosition(null, 78, null, 156, "people")).toEqual({
+      nav: null,
+      rank: "Not in the list shown",
+    });
     expect(columnLabel("drug resistance, neoplasm")).toBe("drug resistance");
     expect(columnLabel("Immuno-oncology")).toBe("Immuno-oncology");
   });

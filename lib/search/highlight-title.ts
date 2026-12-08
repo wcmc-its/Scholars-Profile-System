@@ -44,7 +44,11 @@ export function highlightedTitleHtml(fragment: string): string {
   // 2. Merge adjacent marks separated only by whitespace into one pill, so a
   //    contiguous phrase ("Microbiome Research") reads as a single highlight
   //    rather than two abutting tinted boxes.
-  const merged = cleaned.replace(/<\/mark>(\s+)<mark>/gi, "$1");
+  //    A possessive joins the mark it follows first ("Crohn's disease" is one
+  //    phrase; the analyzer marks `Crohn` and `disease` and drops the `'s`).
+  const merged = cleaned
+    .replace(/<\/mark>((?:'|’|&#0?39;|&apos;)s)\b/gi, "$1</mark>")
+    .replace(/<\/mark>(\s+)<mark>/gi, "$1");
   // 3. First-occurrence-only: a title that repeats a matched term shouldn't
   //    strobe. Keep the first <mark> per normalized term, unwrap later repeats,
   //    and apply the pale-tint pill to the survivors.
