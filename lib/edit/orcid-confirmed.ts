@@ -105,7 +105,7 @@ export const ORCID_RECHECK_REASON_LABEL: Record<OrcidRecheckReason, string> = {
   name_only: "found by name only",
   no_candidate: "no source left",
   rejected: "rejected papers",
-  empty: "record now empty",
+  empty: "no works on the record",
 };
 
 /** `ORCID_COMPARE_VIEW`: the order the reasons are given in. A row is listed
@@ -129,7 +129,7 @@ export const ORCID_WHY_LABEL: Record<OrcidWhyChip, string> = {
   flagged: "Flagged by a unit administrator",
   other_strong: "Works belong to another scholar",
   rejected: "ReCiter rejected its papers",
-  empty: "Record is now empty",
+  empty: "No works on the record",
   name_only: "Found by name search only",
 };
 export const ORCID_WHY_OTHER_LABEL = "Other reasons";
