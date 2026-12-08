@@ -26,12 +26,11 @@ export type MatchaPurposeConfig = {
   /** The rest of that line: who is shown and how they are described. */
   blurb: string;
   /** Offer the outputs that leave the page (the report, and those named below). False keeps
-   *  results on screen, and the page says so. */
+   *  results on screen, and the page says so. Email is not one of them: every purpose offers it
+   *  to a sign-in that may email (`canEmail`). */
   outputs: boolean;
   /** With `outputs`: the spreadsheet downloads (the list and the compact sheet). */
   download: boolean;
-  /** With `outputs`: emailing the selected people. */
-  email: boolean;
   /** With `outputs`: copy names, title lines and write-ups to the clipboard as plain text. */
   copyList: boolean;
   /** The person types (raw role categories, `roleCategoryLabel` keys) shown at first, where the
@@ -73,7 +72,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     blurb: "Shows laboratory researchers, adds a fit label and writes a bench partnership angle.",
     outputs: true,
     download: true,
-    email: true,
     copyList: false,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: true,
@@ -94,7 +92,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     blurb: "Shows all full-time faculty, described neutrally, with no fit label.",
     outputs: false,
     download: false,
-    email: false,
     copyList: false,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
@@ -115,10 +112,9 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     label: "Donor interest",
     lead: "For matching a donor's interest to faculty.",
     blurb: "Shows all full-time faculty, clinicians included, with a plain-language summary.",
-    // Briefing pages and the copy list; never the sheet or email under this purpose.
+    // Briefing pages and the copy list; never the sheet under this purpose.
     outputs: true,
     download: false,
-    email: false,
     copyList: true,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
@@ -138,10 +134,9 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     lead: "For finding someone to speak on a news topic.",
     blurb:
       "Shows full-time faculty, clinicians included, who published on the topic in the last five years.",
-    // The copy list only; never briefing pages, the sheet or email under this purpose.
+    // The copy list only; never briefing pages or the sheet under this purpose.
     outputs: true,
     download: false,
-    email: false,
     copyList: true,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
@@ -165,7 +160,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
       "Shows full-time faculty, with the tools named in their papers. An experiment on staging.",
     outputs: false,
     download: false,
-    email: false,
     copyList: false,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,

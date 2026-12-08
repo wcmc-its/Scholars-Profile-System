@@ -80,7 +80,7 @@ describe("matcha purposes", () => {
     expect(briefStyle("press")).toBe("press");
   });
 
-  it("Donor interest: no fit or angle, briefing pages and copy list, never sheet or email", () => {
+  it("Donor interest: no fit or angle, briefing pages and copy list, never the sheet", () => {
     const d = MATCHA_PURPOSES.donor;
     expect([d.showFit, d.defaultLaboratoryOnly, d.angle, d.allTypeLabels]).toEqual([
       false,
@@ -88,13 +88,7 @@ describe("matcha purposes", () => {
       false,
       false,
     ]);
-    expect([d.outputs, d.download, d.email, d.copyList, d.report]).toEqual([
-      true,
-      false,
-      false,
-      true,
-      "briefing",
-    ]);
+    expect([d.outputs, d.download, d.copyList, d.report]).toEqual([true, false, true, "briefing"]);
     expect(d.whyLabel).toBe("What they do, in plain language");
     expect(d.personFacts).toBe("donor");
     expect(d.factFilters).toEqual(["leadership", "patients"]);
@@ -119,14 +113,8 @@ describe("matcha purposes", () => {
       false,
       false,
     ]);
-    // The copy list only: no briefing pages, sheet or email.
-    expect([p.outputs, p.download, p.email, p.copyList, p.report]).toEqual([
-      true,
-      false,
-      false,
-      true,
-      null,
-    ]);
+    // The copy list only: no briefing pages or sheet.
+    expect([p.outputs, p.download, p.copyList, p.report]).toEqual([true, false, true, null]);
     expect(p.whyLabel).toBe("What they can speak to");
     expect(p.personFacts).toBe("press");
     expect(p.factFilters).toEqual(["onTopicRecent", "quoted", "patients"]);

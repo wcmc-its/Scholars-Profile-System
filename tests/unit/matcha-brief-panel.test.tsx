@@ -1076,7 +1076,7 @@ describe("Donor interest", () => {
     expect(facts.textContent).toContain("Honors · 1");
   });
 
-  it("offers briefing pages and the copy list, never the sheet or email", async () => {
+  it("offers briefing pages, the copy list and email, never the sheet", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await searchAndSwitch();
@@ -1099,7 +1099,9 @@ describe("Donor interest", () => {
     const bar = document.querySelector<HTMLElement>('[data-slot="matcha-shortlist"]')!;
     within(bar).getByRole("button", { name: "Briefing pages" });
     within(bar).getByRole("button", { name: "Copy list" });
-    expect(within(bar).queryByRole("button", { name: /Email|Export/ })).toBeNull();
+    // Email is offered under every purpose to a sign-in that may email.
+    within(bar).getByRole("button", { name: "Email (BCC)" });
+    expect(within(bar).queryByRole("button", { name: /Export/ })).toBeNull();
   });
 });
 
