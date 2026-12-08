@@ -153,6 +153,11 @@ describe("loadDonorReach", () => {
     nctNumber: "NCT00000001",
     status: "OPEN TO ACCRUAL",
     ctgovStatus: "RECRUITING",
+    phase: "PHASE2",
+    principalSponsor: "Example Devices Inc",
+    startDate: "2023-05",
+    interventions: "Other: Placebo; Device: Example Stent",
+    conditions: "Example Disease; Another Disease",
     ...over,
   });
   const slice = (count: number, from: number, to: number) => ({
@@ -244,7 +249,17 @@ describe("loadDonorReach", () => {
     expect(out.get("aaa1001")).toEqual({
       career: { guidelines: { count: 5, fromYear: 2008, toYear: 2022 } },
       onTopic: { guidelines: { count: 2, fromYear: 2015, toYear: 2022 } },
-      openTrials: [{ title: "An example device trial", nctNumber: "NCT00000001" }],
+      openTrials: [
+        {
+          title: "An example device trial",
+          nctNumber: "NCT00000001",
+          shortTitle: "Example Stent in Example Disease",
+          phase: "Phase 2",
+          status: "Recruiting",
+          startYear: 2023,
+          sponsor: "Example Devices Inc",
+        },
+      ],
       recentClip: {
         title: "A newer clip",
         url: "https://example.org/n/2",

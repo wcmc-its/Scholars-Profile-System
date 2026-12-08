@@ -9,7 +9,7 @@
  * brief editors never carry from one person to the next.
  */
 import { PubHtml, PubTitle } from "@/components/publication/pub-html";
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 
 import {
@@ -134,29 +134,69 @@ function PaperRow({ pmid, title, year }: { pmid: string; title: string | null; y
   );
 }
 
-/** A trial the person leads: the title is the link, the NCT number on the meta line. */
-function TrialRows({ trials }: { trials: readonly MatchaLedTrial[] }) {
+/** A trial the person leads: the short title is the link (the registered title on hover, and the
+ *  link when there is no short title), then a meta line. Industry leads with the sponsor; Donor
+ *  with phase, status and start year. */
+function TrialRows({
+  trials,
+  meta,
+}: {
+  trials: readonly MatchaLedTrial[];
+  meta: "industry" | "donor";
+}) {
   return (
     <ul className="flex flex-col gap-2.5">
-      {trials.map((t, i) => (
-        <li key={t.nctNumber ?? i}>
-          {t.nctNumber ? (
-            <a
-              href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
-              target="_blank"
-              rel="noreferrer"
-              className={`${LINK} line-clamp-2`}
-            >
-              {t.title}
-            </a>
-          ) : (
-            <span className="line-clamp-2">{t.title}</span>
-          )}
-          {t.nctNumber ? <div className={`${META} tabular-nums`}>{t.nctNumber}</div> : null}
-        </li>
-      ))}
+      {trials.map((t, i) => {
+        const label = t.shortTitle || t.title;
+        const line = (
+          meta === "industry"
+            ? [t.sponsor, t.phase, t.nctNumber]
+            : [t.phase, t.status, t.startYear != null ? `started ${t.startYear}` : null, t.nctNumber]
+        ).filter((x) => x != null && x !== "");
+        return (
+          <li key={t.nctNumber ?? i}>
+            {t.nctNumber ? (
+              <a
+                href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
+                target="_blank"
+                rel="noreferrer"
+                title={label === t.title ? undefined : t.title}
+                className={`${LINK} line-clamp-2`}
+              >
+                {label}
+              </a>
+            ) : (
+              <span className="line-clamp-2" title={label === t.title ? undefined : t.title}>
+                {label}
+              </span>
+            )}
+            {line.length > 0 ? <div className={`${META} tabular-nums`}>{line.join(" · ")}</div> : null}
+          </li>
+        );
+      })}
     </ul>
   );
+}
+
+/** Agreements on file, company first, active ones first (an agreement is active through its end
+ *  year), newest first within each. */
+export function sortedAgreements<T extends { endYear: number }>(
+  agreements: readonly T[],
+  year = new Date().getFullYear(),
+): (T & { active: boolean })[] {
+  return agreements
+    .map((g) => ({ ...g, active: g.endYear >= year }))
+    .sort((a, b) => Number(b.active) - Number(a.active));
+}
+
+/** Distinct companies across disclosure groups. */
+export function companiesOnFile(groups: readonly CoiGroup[] | undefined): number {
+  return new Set((groups ?? []).flatMap((g) => g.entities)).size;
+}
+
+/** "1 active agreement", "8 companies on file". */
+function countText(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 /** A list of papers, four shown, the rest behind one row. Lists load for the open person only,
@@ -425,6 +465,67 @@ function DetailContent({
     ),
   };
   const techShown = (record?.technologies.length ?? 0) > 0;
+  const agreements = record ? sortedAgreements(record.industryAgreements) : [];
+  const inferredPapers = (() => {
+    const years = inferred.map((e) => e.year).filter((y): y is number => y != null);
+    const lo = Math.min(...years);
+    const hi = Math.max(...years);
+    return {
+      count: new Set(inferred.map((e) => e.pmid)).size,
+      years: years.length === 0 ? null : lo === hi ? `${hi}` : `${lo} to ${hi}`,
+    };
+  })();
+  const industry = purposeCfg.personFacts === "industry";
+  const collapseEvidence = industry || donor;
+  const evidenceLabel =
+    purposeCfg.personFacts === "general" ? "Evidence by concept" : "More evidence";
+  // One line under the actions, each part leading to its section. Industry: ties. Press: the
+  // disclosures gate.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const goTo = (slot: string) =>
+    rootRef.current
+      ?.querySelector(`[data-slot="${slot}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const activeAgreements = agreements.filter((g) => g.active).length;
+  const companies = companiesOnFile(industry ? relationships : disclosures);
+  const tieParts: { text: string; slot: string }[] = industry
+    ? [
+        ...(activeAgreements > 0
+          ? [
+              {
+                text: countText(activeAgreements, "active agreement", "active agreements"),
+                slot: "matcha-detail-agreements",
+              },
+            ]
+          : []),
+        ...(companies > 0
+          ? [
+              {
+                text: `${countText(companies, "company", "companies")} on file`,
+                slot: "matcha-detail-relationships",
+              },
+            ]
+          : []),
+      ]
+    : press && disclosures
+      ? [
+          {
+            text:
+              companies > 0
+                ? `${countText(companies, "company", "companies")} on file`
+                : "none on file",
+            slot: "matcha-detail-disclosures",
+          },
+          ...(inferredPapers.count > 0
+            ? [
+                {
+                  text: `possible conflicts in ${countText(inferredPapers.count, "paper", "papers")}, not confirmed`,
+                  slot: "matcha-detail-inferred",
+                },
+              ]
+            : []),
+        ]
+      : [];
 
   const stepButton = (by: -1 | 1) => (
     <Button
@@ -441,7 +542,7 @@ function DetailContent({
   );
 
   return (
-    <div data-slot="matcha-detail" className="flex flex-col gap-[18px]">
+    <div ref={rootRef} data-slot="matcha-detail" className="flex flex-col gap-[18px]">
       <div className="-mb-2 flex items-center justify-between">
         {position.nav ? (
           <div className="text-muted-foreground flex items-center gap-0.5 text-xs">
@@ -521,6 +622,22 @@ function DetailContent({
         </Button>
       </div>
 
+      {tieParts.length > 0 ? (
+        <p data-slot="matcha-detail-ties" className="-mt-2 mb-0 text-xs">
+          <span className="text-muted-foreground">
+            {industry ? "Industry ties" : "Disclosures"}:{" "}
+          </span>
+          {tieParts.map((t, i) => (
+            <span key={t.slot}>
+              {i > 0 ? <span className="text-muted-foreground"> · </span> : null}
+              <button type="button" className={LINK} onClick={() => goTo(t.slot)}>
+                {t.text}
+              </button>
+            </span>
+          ))}
+        </p>
+      ) : null}
+
       {/* The brief is always the first content block, the shared note right under it. */}
       {brief ? (
         brief.state.kind === "none" ? (
@@ -558,6 +675,75 @@ function DetailContent({
         </p>
       ) : null}
 
+      {agreements.length > 0 ? (
+        <Section
+          label="Industry agreements"
+          count={agreements.length}
+          slot="matcha-detail-agreements"
+        >
+          {agreements.map((g, i) => (
+            <div key={i}>
+              <div className="font-medium">
+                {g.funder}{" "}
+                <span className="text-muted-foreground text-xs font-normal">
+                  {`· ${g.role} · `}
+                  <span className="tabular-nums">
+                    {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
+                  </span>
+                  {` · ${g.active ? "active" : "ended"}`}
+                </span>
+              </div>
+              <div className="text-apollo-ink-2 line-clamp-2">{g.title}</div>
+            </div>
+          ))}
+        </Section>
+      ) : null}
+      {record && record.technologies.length > 0 ? (
+        <Section
+          label="Technologies on file"
+          count={record.technologies.length}
+          slot="matcha-detail-technologies"
+        >
+          {record.technologies.map((t) => (
+            <div key={t.url}>
+              <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
+                {t.title}
+              </a>
+              {t.patentStatus ? <div className={META}>{t.patentStatus}</div> : null}
+            </div>
+          ))}
+        </Section>
+      ) : null}
+      {record && record.industryTrials.length > 0 ? (
+        <Section
+          label="Industry-sponsored trials led"
+          count={record.industryTrials.length}
+          slot="matcha-detail-industry-trials"
+        >
+          <TrialRows trials={record.industryTrials} meta="industry" />
+        </Section>
+      ) : null}
+      {record
+        ? citedBlocks.map((by) => (
+            <CitedSection
+              key={by}
+              by={by}
+              onTopic={record.onTopic?.[by]}
+              career={record.career?.[by]}
+            />
+          ))
+        : null}
+      {relationships.length > 0 ? (
+        <Section label="Company relationships on file" slot="matcha-detail-relationships">
+          <DisclosureList groups={relationships} />
+        </Section>
+      ) : null}
+
+      {reach && reach.openTrials.length > 0 ? (
+        <Section label="Open trials led" count={reach.openTrials.length} slot="matcha-detail-reach">
+          <TrialRows trials={reach.openTrials} meta="donor" />
+        </Section>
+      ) : null}
       {leadership.length > 0 ? (
         <Section label="Leadership" slot="matcha-detail-leadership">
           <ul className="flex flex-col gap-0.5">
@@ -587,11 +773,6 @@ function DetailContent({
         </Section>
       ) : null}
 
-      {reach && reach.openTrials.length > 0 ? (
-        <Section label="Open trials led" count={reach.openTrials.length} slot="matcha-detail-reach">
-          <TrialRows trials={reach.openTrials} />
-        </Section>
-      ) : null}
       {reach && hasGuidelines ? (
         <CitedSection
           by="guidelines"
@@ -613,6 +794,46 @@ function DetailContent({
         </Section>
       ) : null}
 
+      {disclosures ? (
+        <Section label="Disclosures on file" slot="matcha-detail-disclosures">
+          {disclosures.length > 0 ? (
+            <DisclosureList groups={disclosures} />
+          ) : (
+            <p className="text-muted-foreground m-0">None on file</p>
+          )}
+        </Section>
+      ) : null}
+
+      {inferred.length > 0 ? (
+        <Section label="Possible conflicts from papers" slot="matcha-detail-inferred">
+          {/* The caveat leads. The COI office's rendering rule holds for what follows: the paper
+              and its sentence, verbatim, so the reader judges it. No tier, status or verdict. */}
+          <p className="border-apollo-border-strong bg-apollo-surface-2 m-0 rounded-md border px-3 py-2 text-xs">
+            Not confirmed. Read automatically from disclosure statements in{" "}
+            {countText(inferredPapers.count, "paper", "papers")}
+            {inferredPapers.years ? ` (${inferredPapers.years})` : ""}. It may be wrong; check
+            before relying on it.
+          </p>
+          <details>
+            <summary className={DISCLOSURE}>
+              <Caret />
+              Show the {countText(inferred.length, "source statement", "source statements")}
+            </summary>
+            <ol className="mt-1 flex flex-col gap-3 pl-5">
+              {inferred.map((e, i) => (
+                <li key={`${e.pmid}:${i}`}>
+                  <PaperRow pmid={e.pmid} title={e.title} year={e.year} />
+                  <PubHtml
+                    as="blockquote"
+                    className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
+                    value={e.sourceSentence}
+                  />
+                </li>
+              ))}
+            </ol>
+          </details>
+        </Section>
+      ) : null}
       {pressRecord?.newestOnTopicPaper ? (
         <Section label="Newest paper on this topic" slot="matcha-detail-press">
           <PaperRow {...pressRecord.newestOnTopicPaper} />
@@ -653,106 +874,6 @@ function DetailContent({
         </Section>
       ) : null}
 
-      {disclosures ? (
-        <Section label="Disclosures on file" slot="matcha-detail-disclosures">
-          {disclosures.length > 0 ? (
-            <DisclosureList groups={disclosures} />
-          ) : (
-            <p className="text-muted-foreground m-0">None on file</p>
-          )}
-          {inferred.length > 0 ? (
-            <details data-slot="matcha-detail-inferred">
-              <summary className={DISCLOSURE}>
-                <Caret />
-                {inferred.length} possible {inferred.length === 1 ? "conflict" : "conflicts"}{" "}
-                inferred from their papers
-              </summary>
-              {/* The COI office's rendering rule: the paper and its sentence, verbatim, so the
-                  reader judges it. No tier, status or verdict. */}
-              <ol className="mt-1 flex flex-col gap-3 pl-5">
-                {inferred.map((e, i) => (
-                  <li key={`${e.pmid}:${i}`}>
-                    <PaperRow pmid={e.pmid} title={e.title} year={e.year} />
-                    <PubHtml
-                      as="blockquote"
-                      className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
-                      value={e.sourceSentence}
-                    />
-                  </li>
-                ))}
-              </ol>
-              <p className={`${META} mt-2 pl-5`}>
-                Inferred automatically from the disclosure statements in their papers. Not
-                confirmed, and it may be wrong.
-              </p>
-            </details>
-          ) : null}
-        </Section>
-      ) : null}
-
-      {record
-        ? citedBlocks.map((by) => (
-            <CitedSection
-              key={by}
-              by={by}
-              onTopic={record.onTopic?.[by]}
-              career={record.career?.[by]}
-            />
-          ))
-        : null}
-      {record && record.technologies.length > 0 ? (
-        <Section
-          label="Technologies on file"
-          count={record.technologies.length}
-          slot="matcha-detail-technologies"
-        >
-          {record.technologies.map((t) => (
-            <div key={t.url}>
-              <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
-                {t.title}
-              </a>
-              {t.patentStatus ? <div className={META}>{t.patentStatus}</div> : null}
-            </div>
-          ))}
-        </Section>
-      ) : null}
-      {record && record.industryTrials.length > 0 ? (
-        <Section
-          label="Industry-sponsored trials led"
-          count={record.industryTrials.length}
-          slot="matcha-detail-industry-trials"
-        >
-          <TrialRows trials={record.industryTrials} />
-        </Section>
-      ) : null}
-      {record && record.industryAgreements.length > 0 ? (
-        <Section
-          label="Industry agreements"
-          count={record.industryAgreements.length}
-          slot="matcha-detail-agreements"
-        >
-          {record.industryAgreements.map((g, i) => (
-            <div key={i}>
-              <div className="font-medium">
-                {g.funder}{" "}
-                <span className="text-muted-foreground text-xs font-normal">
-                  {`· ${g.role} · `}
-                  <span className="tabular-nums">
-                    {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
-                  </span>
-                </span>
-              </div>
-              <div className="text-apollo-ink-2 line-clamp-2">{g.title}</div>
-            </div>
-          ))}
-        </Section>
-      ) : null}
-      {relationships.length > 0 ? (
-        <Section label="Company relationships on file" slot="matcha-detail-relationships">
-          <DisclosureList groups={relationships} />
-        </Section>
-      ) : null}
-
       {technical && methodTools.length > 0 ? (
         <Section label="On this method" count={methodTools.length} slot="matcha-detail-tools">
           <ul className="flex flex-col gap-0.5">
@@ -777,30 +898,42 @@ function DetailContent({
       ) : null}
 
       <section
-        aria-label="Evidence by concept"
+        aria-label={evidenceLabel}
         data-evidence
         // Marks take the slate tint, translucent so a mark's padding cannot paint over the
         // hyphen between two marks.
-        className="border-apollo-border flex flex-col gap-1 border-t pt-4 [&_mark]:bg-[color-mix(in_srgb,var(--apollo-slate)_10%,transparent)]"
+        className="border-apollo-border border-t pt-4 [&_mark]:bg-[color-mix(in_srgb,var(--apollo-slate)_10%,transparent)]"
       >
-        <h3 className={HEAD}>Evidence by concept</h3>
-        <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
-        <EvidenceBlocks
-          candidate={candidate}
-          concepts={concepts}
-          runId={runId}
-          inView
-          onShown={onShown}
-          listedAbove={listedAbove}
-        />
-        {/* The one colour here with no other explanation: shown only when an amber year is. */}
-        <p
-          data-slot="matcha-year-legend"
-          className="mt-2 hidden text-xs text-[var(--color-facet-position-count)] [[data-evidence]:has([data-stale-year])_&]:block"
-        >
-          Years in amber: {STALE_AFTER_YEARS} or more years ago
-        </p>
-        <EvidenceExtras candidate={candidate} emergingItems={emergingItems} />
+        {/* Industry and Donor show their proof above, so the rest starts closed. Closed content
+            still renders, so "Other activity" still leaves out what it lists. */}
+        <details open={!collapseEvidence} data-slot="matcha-detail-evidence">
+          <summary className={`${DISCLOSURE} flex-wrap`}>
+            <Caret />
+            <h3 className={HEAD}>{evidenceLabel}</h3>
+            <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
+          </summary>
+          <div className="flex flex-col gap-1">
+          {collapseEvidence && listedAbove.ncts.size > 0 ? (
+            <p className={`${META} m-0`}>Trials listed above are not repeated here.</p>
+          ) : null}
+          <EvidenceBlocks
+            candidate={candidate}
+            concepts={concepts}
+            runId={runId}
+            inView
+            onShown={onShown}
+            listedAbove={listedAbove}
+          />
+          {/* The one colour here with no other explanation: shown only when an amber year is. */}
+          <p
+            data-slot="matcha-year-legend"
+            className="mt-2 hidden text-xs text-[var(--color-facet-position-count)] [[data-evidence]:has([data-stale-year])_&]:block"
+          >
+            Years in amber: {STALE_AFTER_YEARS} or more years ago
+          </p>
+          <EvidenceExtras candidate={candidate} emergingItems={emergingItems} />
+          </div>
+        </details>
       </section>
 
       {brief?.records && brief.state.kind !== "drafting" ? (
