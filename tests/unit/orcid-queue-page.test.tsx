@@ -108,6 +108,7 @@ import {
   matchesQueueSearch,
   narrowQueueFacets,
   orcidQueueFilterKey,
+  orcidScopeLine,
   holderList,
   orcidQueueHref,
   OUTSIDE_UNITS,
@@ -1647,6 +1648,16 @@ describe("v3 pure rules", () => {
 });
 
 describe("filter and link helpers", () => {
+  it("the scope line names the picked units, else every unit administered", () => {
+    const u = (name: string) => ({ name });
+    expect(orcidScopeLine([u("Medicine")], [])).toBe("Every count is for Medicine.");
+    expect(orcidScopeLine([u("Medicine"), u("Surgery"), u("CTR")], [])).toBe(
+      "Every count is for your 3 units: Medicine, Surgery and CTR.",
+    );
+    expect(orcidScopeLine([u("Medicine"), u("Surgery")], ["Surgery"])).toBe(
+      "Every count is for Surgery.",
+    );
+  });
   it("the unit filter takes center: values; a unit administrator's facets are their own units", () => {
     expect(parseOrcidQueueFilter({ unit: ["center:CTR1", "core:X", "dept:MED"] }).units).toEqual([
       "center:CTR1",

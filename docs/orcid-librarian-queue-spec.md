@@ -965,6 +965,10 @@ Step 4 of the plan's order of work. It rides on `ORCID_LOOKUP_SEARCH`: no new fl
 - **An email auto-confirm** (`email_verified`): a librarian's to undo, replace or remove. For a unit administrator the server refuses To review's Undo (`dismissPair`), Replace (`confirmPair`) and On file's Remove and Move (`removeOnFile`) with 409 `librarian_only`. Still correct is still theirs. `onFile.lockedTo` is `librarian` for a scoped viewer only, and the UI says "Only a librarian can …" in place of the buttons.
 - A unit administrator may Replace any other iD on file for a person in their units.
 
+## Scope line (step 6, 2026-12-07)
+
+A unit administrator sees "Every count is for <unit>." under the intro: the units picked in the Unit filter, else every department, division, center and institution they administer. With a single unit and no divisions under it there is nothing to pick, so the Unit and Institution filters are dropped; with several, the Unit filter is the switcher. Core-only administrators still do not get the page (deferred).
+
 ## Flag for the library (step 6, 2026-12-07)
 
 `ORCID_UNIT_ADMIN_FLAG` (staging on, prod off). A unit administrator asks the librarians to look at an iD tied to someone outside their units, without learning who that is.

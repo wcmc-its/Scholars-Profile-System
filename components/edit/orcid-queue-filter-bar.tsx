@@ -228,8 +228,16 @@ export function OrcidQueueFilterBar({
             search: `Search ${facets.institutions.length} institutions`,
             scope: SERVER_SCOPE,
           },
-          // A unit administrator with no unit of a kind has nothing to pick there.
-        ].filter((d) => !scoped || d.options.length > 0)
+          // A unit administrator with no unit of a kind has nothing to pick there,
+          // and one with a single unit has nothing to pick at all.
+        ].filter(
+          (d) =>
+            !scoped ||
+            (d.key === "type"
+              ? d.options.length > 0
+              : d.options.length > 0 &&
+                deptOptions.length + facets.centers.length + facets.institutions.length > 1),
+        )
       : []),
     {
       key: "source",
