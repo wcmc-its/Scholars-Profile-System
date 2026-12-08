@@ -75,6 +75,9 @@ import {
   DONOR_BRIEF_SYSTEM_PROMPT,
   PRESS_BRIEF_REVISE_SYSTEM_PROMPT,
   PRESS_BRIEF_SYSTEM_PROMPT,
+  GENERIC_DONOR_QUESTIONS,
+  checkDonorQuestions,
+  donorOutcomeLines,
   dropGiftSentences,
   dropMetaSentences,
   briefFacts,
@@ -1109,6 +1112,62 @@ describe("generateBrief, donor style", () => {
     expect(generated.topics.map((t) => t.text)).toEqual(["how blood vessels heal"]);
   });
 
+  it("writes a fact-checked outcomes line and filtered questions, outcomes only from the record", async () => {
+    mockVerify.mockResolvedValue([]);
+    mockGenerateObject.mockResolvedValue({
+      object: {
+        why: "Studies how blood vessels become inflamed.",
+        angle: null,
+        angleRole: null,
+        dataSources: null,
+        methodPills: null,
+        topics: [],
+        outcomes: "Leads 2 open trials and sees patients. A gift could speed this work.",
+        questions: [
+          { text: "What would pilot funding let you test in vascular inflammation?", concept: "vascular inflammation" },
+          { text: "Given your leadership of the trial, what comes next?", concept: null },
+        ],
+      },
+    });
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "donor",
+      personFacts: { ...personFacts, reach: { openTrials: [{ title: "T1", nctNumber: null }, { title: "T2", nctNumber: null }], recentClip: null } },
+    });
+    const researcher = mockGenerateObject.mock.calls[0][0].messages[1].content as string;
+    expect(researcher).toContain("OUTCOMES_ON_RECORD");
+    expect(researcher).toContain("Sees patients");
+    const extra = mockVerify.mock.calls[0][2].extraReference as string;
+    expect(extra).toContain("OUTCOMES ON RECORD");
+    expect(generated.angle).toBe("");
+    expect(generated.outcomes).toBe("Leads 2 open trials and sees patients.");
+    expect(generated.questions).toEqual([
+      "What would pilot funding let you test in vascular inflammation?",
+    ]);
+  });
+
+  it("writes no outcomes line when nothing is on record, whatever the model returned", async () => {
+    mockVerify.mockResolvedValue([]);
+    mockGenerateObject.mockResolvedValue({
+      object: { why: "Studies inflammation.", angle: null, angleRole: null, dataSources: null, methodPills: null, topics: [], outcomes: "Sees patients.", questions: null },
+    });
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "donor",
+      personFacts: { ...personFacts, seesPatients: false },
+    });
+    expect(generated.outcomes).toBeUndefined();
+    expect(generated.questions).toEqual([...GENERIC_DONOR_QUESTIONS]);
+  });
+
   it("names the person as REFER_AS gives it, never by the bare surname", async () => {
     mockRevise.mockResolvedValue("Ellison studies how blood vessels become inflamed.");
     const { generated } = await generateBrief({
@@ -1151,5 +1210,65 @@ describe("generateBrief, donor style", () => {
       "Compares GIFT with in vitro fertilization.",
     ])
       expect(dropGiftSentences(text)).toBe(text);
+  });
+});
+
+describe("donorOutcomeLines", () => {
+  const base = { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: false };
+  it("states only positive facts: no zero, no 'does not see patients'", () => {
+    expect(donorOutcomeLines(base)).toEqual([]);
+    expect(donorOutcomeLines({ ...base, reach: { openTrials: [], recentClip: null } })).toEqual([]);
+    expect(donorOutcomeLines({ ...base, seesPatients: true })).toEqual(["Sees patients"]);
+  });
+  it("prefers the on-topic guideline count, with its years, over the career one", () => {
+    const g = (count: number, fromYear: number, toYear: number) => ({ guidelines: { count, fromYear, toYear } });
+    const lines = donorOutcomeLines({
+      ...base,
+      reach: { career: g(9, 2001, 2020), onTopic: g(3, 2011, 2017), openTrials: [], recentClip: null },
+    });
+    expect(lines).toEqual(["Has 3 papers on this topic cited in guidelines (2011 to 2017)"]);
+    const career = donorOutcomeLines({ ...base, reach: { career: g(9, 2001, 2020), openTrials: [], recentClip: null } });
+    expect(career).toEqual(["Has 9 papers cited in guidelines (2001 to 2020)"]);
+  });
+});
+
+describe("checkDonorQuestions", () => {
+  const matched = [{ term: "type 2 diabetes" }, { term: "IL-6" }];
+  const request = [...matched, { term: "obesity" }];
+  const q = (text: string, concept: string | null = null) => ({ text, concept });
+  it("keeps a question whose only digits sit inside a matched concept", () => {
+    expect(
+      checkDonorQuestions(
+        [q("How would pilot funding advance your type 2 diabetes work?", "type 2 diabetes"), q("What is the next step for IL-6 research?")],
+        matched,
+        request,
+      ),
+    ).toEqual([
+      "How would pilot funding advance your type 2 diabetes work?",
+      "What is the next step for IL-6 research?",
+    ]);
+  });
+  it("drops a digit outside a concept, a presupposition, a non-question and an unmatched topic", () => {
+    const kept = checkDonorQuestions(
+      [
+        q("What would 3 more years of funding let you do?"),
+        q("Given your leadership of the national trial, what comes next?"),
+        q("How does your trial reach patients?"),
+        q("Tell me about the next milestone?"),
+        q("What is the next milestone in this work"),
+        q("How does this work connect to obesity?"),
+        q("What would a pilot gift unlock?", "heart failure"),
+        q("Which milestone matters most to you next?"),
+      ],
+      matched,
+      request,
+    );
+    expect(kept).toEqual(["Which milestone matters most to you next?"]);
+  });
+  it("falls back to the generic questions when nothing survives", () => {
+    expect(checkDonorQuestions([q("Since you lead the program, what is next?")], matched, request)).toEqual([
+      ...GENERIC_DONOR_QUESTIONS,
+    ]);
+    expect(checkDonorQuestions(null, matched, request)).toEqual([...GENERIC_DONOR_QUESTIONS]);
   });
 });

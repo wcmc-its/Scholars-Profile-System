@@ -218,7 +218,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let sub: Awaited<ReturnType<typeof resolveSubmission>>;
   let stored: StoredResult | null;
   let records: Map<string, BriefRecords>;
-  // Donor style only: the leadership titles and honors its summary may state.
+  // Donor style only: the leadership titles, honors and reach its summary and outcomes may state.
   let personFacts = new Map<string, MatchaPersonFacts>();
   try {
     sub = await resolveSubmission(submissionId, session);
@@ -231,7 +231,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
     [records, personFacts] = await Promise.all([
       loadBriefRecords(wanted),
-      sub.style === "donor" ? loadMatchaPersonFacts(wanted) : Promise.resolve(personFacts),
+      sub.style === "donor"
+        ? loadMatchaPersonFacts(wanted, {
+            // The reach record too (the outcomes line): each person's own on-topic concepts, as
+            // the briefing page reads them, never the run's union.
+            set: "donor",
+            descriptorUisByCwid: new Map(
+              wanted.map((cwid) => [
+                cwid,
+                [
+                  ...new Set(
+                    (stored!.candidates.find((k) => k.cwid === cwid)?.searchEvidence ?? []).flatMap(
+                      (e) => e.keyPaper.descriptorUis,
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          })
+        : Promise.resolve(personFacts),
     ]);
   } catch (err) {
     logEditFailure(`${PATH}#resolve`, err);

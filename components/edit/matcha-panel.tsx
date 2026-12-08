@@ -3168,7 +3168,10 @@ export function MatchaPanel({
           name: f?.publishedName ?? c.name,
           titleLine: candidateTitleLine(c),
           hook: newestPaperLine(f),
-          summary: b ? briefWhy(b) : null,
+          // Donor: the outcomes line follows the summary. Never the questions (internal only).
+          summary: b
+            ? [briefWhy(b), b.generated.outcomes].filter((l) => l?.trim()).join("\n")
+            : null,
         };
       }),
     );
@@ -8302,6 +8305,30 @@ export function BriefPanel({
             <p className="text-[14px] text-pretty">{why}</p>
           )}
         </div>
+
+        {/* Donor interest only (other styles never carry them). Read-only: not officer-edited. */}
+        {b.generated.outcomes ? (
+          <div className="flex flex-col gap-1" data-slot="matcha-brief-outcomes">
+            <span className="text-[13px] font-semibold">Outcomes so far</span>
+            <p className="text-[14px] text-pretty">{b.generated.outcomes}</p>
+          </div>
+        ) : null}
+        {b.generated.questions?.length ? (
+          <div
+            className="flex flex-col gap-1 rounded border border-dashed px-2.5 py-2"
+            data-slot="matcha-brief-questions"
+          >
+            <span className="text-[13px] font-semibold">Questions for the conversation</span>
+            <p className="text-muted-foreground text-xs italic">
+              Internal: prompts for the gift officer, not claims.
+            </p>
+            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-[14px]">
+              {b.generated.questions.map((q) => (
+                <li key={q}>{q}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         {purposeCfg.angle ? (
         <div className="flex flex-col gap-1" data-slot="matcha-brief-angle">
