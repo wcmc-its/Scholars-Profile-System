@@ -27,12 +27,14 @@ vi.mock("@/lib/db", () => ({
 // WCM-directory name fallback for grantees/granters/roster/leaders with no
 // Scholar row — mocked so no test reaches LDAP; empty unless a test seeds it.
 const { resolveDirectoryNamesMock, fetchDirectoryPeopleByCwidMock } = vi.hoisted(() => ({
-  resolveDirectoryNamesMock: vi.fn(async (_cwids: string[]) => new Map<string, string>()),
+  resolveDirectoryNamesMock: vi.fn(
+    async (_cwids: string[]) => new Map<string, { name: string; title: string | null; active?: boolean }>(),
+  ),
   fetchDirectoryPeopleByCwidMock: vi.fn(
     async (_cwids: string[]): Promise<Array<{ cwid: string; name: string; title: string | null }>> => [],
   ),
 }));
-vi.mock("@/lib/edit/directory-names", () => ({ resolveDirectoryNames: resolveDirectoryNamesMock }));
+vi.mock("@/lib/edit/directory-names", () => ({ resolveDirectoryPeople: resolveDirectoryNamesMock }));
 vi.mock("@/lib/sources/ldap", () => ({ fetchDirectoryPeopleByCwid: fetchDirectoryPeopleByCwidMock }));
 
 vi.mock("@/lib/edit/cornell-directory-flag", () => ({
@@ -318,8 +320,9 @@ describe("loadUnitEditContext — department", () => {
   it("names non-Scholar grantees and granters from the directory; ED-ETL stays unnamed", async () => {
     resolveDirectoryNamesMock.mockResolvedValue(
       new Map([
-        ["staff9", "Sam Staff"],
-        ["boss7", "Bea Boss"],
+        ["staff9", { name: "Sam Staff", title: "Program Manager" }],
+        ["boss7", { name: "Bea Boss", title: null }],
+        ["cur001", { name: "Casey C.", title: "Ignored", active: false }],
       ]),
     );
     const ctx = await loadUnitEditContext(
@@ -338,9 +341,22 @@ describe("loadUnitEditContext — department", () => {
         }),
       ),
     );
-    expect(resolveDirectoryNamesMock).toHaveBeenCalledWith(["staff9", "boss7"]);
-    expect(ctx!.access![0]).toMatchObject({ name: "Sam Staff", grantedBy: "boss7", grantedByName: "Bea Boss" });
-    expect(ctx!.access![1]).toMatchObject({ grantedBy: "ED-ETL", grantedByName: null });
+    expect(resolveDirectoryNamesMock).toHaveBeenCalledWith(["boss7", "staff9", "cur001"]);
+    expect(ctx!.access![0]).toMatchObject({
+      name: "Sam Staff",
+      title: "Program Manager",
+      inactive: false,
+      grantedBy: "boss7",
+      grantedByName: "Bea Boss",
+    });
+    // Scholar name + title win; ED's active flag still marks the departure.
+    expect(ctx!.access![1]).toMatchObject({
+      name: "Casey Curator",
+      title: "MD",
+      inactive: true,
+      grantedBy: "ED-ETL",
+      grantedByName: null,
+    });
   });
 
   // 2026-08-26 policy widening (decision #3) — a comms_steward with NO
@@ -501,7 +517,7 @@ describe("loadUnitEditContext — roster scholarState (#2324)", () => {
   });
 
   it("a cwid with no scholar row but a directory entry shows the directory name", async () => {
-    resolveDirectoryNamesMock.mockResolvedValue(new Map([["trn1", "Tara Trainee"]]));
+    resolveDirectoryNamesMock.mockResolvedValue(new Map([["trn1", { name: "Tara Trainee", title: null }]]));
     const roster = await rosterFor([{ cwid: "trn1", source: "manual-ui" }], []);
     expect(roster[0].scholarState).toBe("unknown");
     expect(roster[0].name).toBe("Tara Trainee");

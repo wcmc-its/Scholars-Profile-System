@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { ClockIcon, EyeIcon, PencilIcon, SearchIcon, XIcon } from "lucide-react";
 
 import {
@@ -130,9 +130,14 @@ function describe(c: Candidate): string {
 /** `cwid · Owner · Cardiology (Dept)` — the CWID lets the pick be checked
  *  against what was typed. The confirm dialog drops the kind (`withKind`
  *  false); the picker rows keep it, the only Dept-vs-Div cue left there. */
-function subline(c: Candidate, withKind = true): string {
-  if (c.exact) return c.cwid;
-  return `${c.cwid} · ${withKind ? describe(c) : describe({ ...c, unitKind: null })}`;
+function subline(c: Candidate, withKind = true): ReactNode {
+  const cwid = <span className="font-mono">{c.cwid}</span>;
+  if (c.exact) return cwid;
+  return (
+    <>
+      {cwid} · {withKind ? describe(c) : describe({ ...c, unitKind: null })}
+    </>
+  );
 }
 
 /** Client mirror of the server read-time TTL; falls back to 30 min. */

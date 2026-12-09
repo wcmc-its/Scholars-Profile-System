@@ -125,6 +125,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         const has = new Set(scholars.map((s) => s.cwid));
         people = people.filter((p) => has.has(p.cwid));
       }
+      // Active people first, so a departed namesake is never the top pick.
+      people.sort((a, b) => Number(b.active !== false) - Number(a.active !== false));
     } else {
       const cwids = (cwidsParam ?? "")
         .split(",")

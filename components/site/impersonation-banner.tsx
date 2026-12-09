@@ -223,7 +223,8 @@ export function ImpersonationBanner() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-6 py-2.5 text-sm">
         <EyeIcon className="size-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0">
-          Viewing as <strong className="font-semibold">{impersonating.targetName}</strong>
+          Viewing as <strong className="font-semibold">{impersonating.targetName}</strong>{" "}
+          <span className="font-mono text-xs">{impersonating.targetCwid}</span>
           {" · "}
           {subjectDescriptor(impersonating)}
         </span>
