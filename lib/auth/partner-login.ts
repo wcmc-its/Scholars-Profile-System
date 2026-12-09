@@ -53,6 +53,12 @@ export async function hasPartnerCenterGrant(eppn: string): Promise<boolean> {
   return row !== null;
 }
 
+/** Whether a partner eppn holds access to any unit (curator or owner). */
+async function hasPartnerUnitGrant(eppn: string): Promise<boolean> {
+  const row = await db.read.unitAdmin.findFirst({ where: { cwid: eppn }, select: { cwid: true } });
+  return row !== null;
+}
+
 /** Whether a partner eppn holds any manual functional-role grant (today only
  *  observer can be granted to one; `app/api/edit/functional-roles`). */
 async function hasPartnerFunctionalGrant(eppn: string): Promise<boolean> {
@@ -92,11 +98,11 @@ export async function resolvePartnerLogin(eppn: string): Promise<string | null> 
   const ithaca = await db.read.scholar.count({
     where: { cwid: netid, campus: "ithaca", deletedAt: null },
   });
-  // A report, center or functional-role grant also admits (Ithaca staff have
+  // A report, unit or functional-role grant also admits (Ithaca staff have
   // no roster row).
   return ithaca > 0 ||
     (await hasPartnerReportGrant(eppn)) ||
-    (await hasPartnerCenterGrant(eppn)) ||
+    (await hasPartnerUnitGrant(eppn)) ||
     (await hasPartnerFunctionalGrant(eppn))
     ? eppn
     : null;

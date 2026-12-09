@@ -693,6 +693,15 @@ describe("/api/edit/grant — Cornell Ithaca NetID grantee (login step 4)", () =
     );
   });
 
+  it("never on a unit that lists learners (FERPA): institutions, student-program departments", async () => {
+    expect((await POST(post({ ...base, entityType: "institution", entityId: "WCM" }))).status).toBe(400);
+    mockDepartmentFindUnique.mockResolvedValue({ code: "MDP", slug: "md-phd", name: "MD-PhD Program" });
+    const res = await POST(post({ ...base, entityType: "department", entityId: "MDP" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "partner_no_learner_units" });
+    expect(mockTxUnitAdminUpsert).not.toHaveBeenCalled();
+  });
+
   it("a center owner who is not a superuser or steward can't grant one", async () => {
     mockGetEditSession.mockResolvedValue(OWNER);
     mockUnitAdminFindMany.mockResolvedValue([{ entityType: "center", entityId: "MEYER", role: "owner" }]);
