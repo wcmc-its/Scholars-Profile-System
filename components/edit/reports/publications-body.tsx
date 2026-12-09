@@ -34,6 +34,8 @@ import type { ReportableUnitKind } from "@/lib/edit/cancer-center-reports";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 import { resolveSearchPubsTranslationalStageFacet } from "@/lib/api/search-flags";
 import { TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
+import { toSearchParams } from "@/lib/edit/core-report-common";
+import { parsePublicationsParams } from "@/lib/edit/publications-report-filter";
 
 function pct(n: number): string {
   return `${Math.round(n)}%`;
@@ -110,6 +112,7 @@ export async function renderPublicationsReport({
   code,
   kind,
   ctx,
+  searchParams,
 }: UnitReportProps): Promise<ReportRender> {
   const stageEnabled = resolveSearchPubsTranslationalStageFacet();
   const report = await loadUnitPublicationsReport(kind, code, { stage: stageEnabled });
@@ -136,6 +139,8 @@ export async function renderPublicationsReport({
         {report.totalPublications > 0 ? (
           <PublicationsReportTable rows={report.rows} stageEnabled={stageEnabled} everyone={kind === "center" || kind === "core"}
             authorsLabel={kind === "core" ? "WCM authors" : "Investigators"}
+            initialFilter={parsePublicationsParams(toSearchParams(searchParams))}
+            downloadHref={`/api/edit/reports/publications?center=${encodeURIComponent(code)}${kind === "center" ? "" : `&kind=${kind}`}`}
           />
         ) : null}
       </>
