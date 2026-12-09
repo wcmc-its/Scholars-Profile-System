@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getDefaultReturnPath } from "@/lib/auth/config";
 import { safeReturnPath } from "@/lib/auth/return-path";
 import { applySessionCookie, createSessionCookie, isPartnerCwid } from "@/lib/auth/session";
+import { isConsolePartner } from "@/lib/auth/observer";
 import { PARTNER_HOME, resolvePartnerLogin } from "@/lib/auth/partner-login";
 import { validateSamlResponse, type SamlValidationResult } from "@/lib/auth/saml";
 import { markAssertionConsumed } from "@/lib/auth/saml-assertion-store";
@@ -150,7 +151,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // Partner login (ITHACA_LOGIN): a joint-appointment NetID becomes its WCM
   // CWID; otherwise only NetIDs with a live Ithaca roster row are admitted
   // (lib/auth/partner-login.ts). A partner session lands on its home,
-  // /edit/cornell, whatever the RelayState. Fail closed on a DB error.
+  // /edit/cornell, or the console (/edit) when it holds Observer, whatever
+  // the RelayState. Fail closed on a DB error.
   let sessionCwid = result.cwid;
   if (isPartnerCwid(result.cwid)) {
     let resolved: string | null;
@@ -169,7 +171,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const dest = isPartnerCwid(sessionCwid)
-    ? PARTNER_HOME
+    ? (await isConsolePartner(sessionCwid))
+      ? "/edit"
+      : PARTNER_HOME
     : safeReturnPath(form.get("RelayState"), getDefaultReturnPath());
   // Relative Location, NOT new URL(dest, request.url): behind CloudFront -> ALB
   // -> Fargate, request.url is the container's internal address

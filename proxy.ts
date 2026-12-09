@@ -327,11 +327,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // gated is a 403, never the SSO redirect (the IdP would re-sign them in and loop).
   if (session && isPartnerCwid(session.cwid)) {
     const p = request.nextUrl.pathname;
-    if (
-      !PARTNER_PATHS.has(p) &&
-      !p.startsWith(PARTNER_REPORT_PAGE_PREFIX) &&
-      !PARTNER_CENTER_PAGE.test(p)
-    ) {
+    const allowlisted =
+      PARTNER_PATHS.has(p) ||
+      p.startsWith(PARTNER_REPORT_PAGE_PREFIX) ||
+      PARTNER_CENTER_PAGE.test(p);
+    // A Cornell Observer reads the whole console, GET only: every write,
+    // server action included, is refused here before any handler runs.
+    // Loaded lazily so a WCM request never pulls the LDAP/DB code in.
+    const consoleRead =
+      !allowlisted &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      (await (await import("@/lib/auth/observer")).isConsolePartner(session.cwid));
+    if (!allowlisted && !consoleRead) {
       return withSecurityHeaders(new NextResponse(null, { status: 403 }));
     }
     return withSecurityHeaders(await idleRefreshed(request, session));

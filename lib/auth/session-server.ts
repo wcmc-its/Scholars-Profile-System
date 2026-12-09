@@ -12,6 +12,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { getSessionConfig } from "@/lib/auth/config";
+import { isConsolePartner } from "@/lib/auth/observer";
 import { isPartnerCwid, readSessionValue, type SessionData } from "@/lib/auth/session";
 
 /**
@@ -27,7 +28,13 @@ import { isPartnerCwid, readSessionValue, type SessionData } from "@/lib/auth/se
 export const getSession = cache(async (): Promise<SessionData | null> => {
   const cfg = getSessionConfig();
   const store = await cookies();
-  return readSessionValue(store.get(cfg.cookieName)?.value);
+  const s = await readSessionValue(store.get(cfg.cookieName)?.value, { allowPartner: true });
+  // A Cornell partner session is a console session only while it holds
+  // Observer (read-only: the proxy refuses its non-GETs and
+  // `resolveEditIdentityForWrite` refuses its writes). Any other partner
+  // session stays invisible here, as before.
+  if (s && isPartnerCwid(s.cwid) && !(await isConsolePartner(s.cwid))) return null;
+  return s;
 });
 
 export type { SessionData };

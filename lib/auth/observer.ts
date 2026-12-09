@@ -61,6 +61,15 @@ export const isObserver = cache(async (cwid: string): Promise<boolean> => {
   return registryAdmitsObserverSoft(cwid);
 });
 
+/**
+ * Whether a Cornell partner key (`netid@cornell.edu`) gets the read-only
+ * console: `ITHACA_LOGIN` on and an Observer grant. The one test the proxy,
+ * `getSession` and the SAML callback share; a WCM CWID is never one.
+ */
+export async function isConsolePartner(cwid: string): Promise<boolean> {
+  return process.env.ITHACA_LOGIN === "on" && isPartnerCwid(cwid) && (await isObserver(cwid));
+}
+
 /** The registry leg, loaded only when the flag is on so the session path does
  *  not construct the DB client just by importing this module (the
  *  `comms-steward.ts` pattern). */

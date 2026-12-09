@@ -278,6 +278,12 @@ export async function resolveEditIdentityForWrite(): Promise<
 > {
   const id = await resolveEditIdentity();
   if (!id) return { ok: false, response: new NextResponse(null, { status: 401 }) };
+  // A Cornell Observer's console session is read-only. A route on the partner
+  // allowlist still gets its own partner session (`readEditRequest`'s
+  // `allowPartner` fallback), as before.
+  if (id.realCwid.includes("@")) { // isPartnerCwid, inlined: many tests mock @/lib/auth/session
+    return { ok: false, response: editError(403, "partner_readonly") };
+  }
   if (id.impersonatedCwid !== null && (await impersonatedWriteRefused(id.realCwid))) {
     return { ok: false, response: editError(403, "impersonation_readonly") };
   }
