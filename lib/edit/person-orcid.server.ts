@@ -9,11 +9,12 @@
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { ORCID_UNDO_WINDOW_MS } from "@/lib/edit/orcid-queue";
-import { assertOrcidFree, OrcidQueueRefused, type WriteMeta } from "@/lib/edit/orcid-queue.server";
+import { assertOrcidFree, OrcidQueueRefused, viaAudit, type WriteMeta } from "@/lib/edit/orcid-queue.server";
 
 type Tx = Prisma.TransactionClient;
 type Pair = { cwid: string; orcid: string };
-type Meta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts">;
+/** `via`: a unit administrator's write (PR 3), method `unit_admin`. */
+type Meta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via">;
 
 export type PersonOrcidDecision = "confirm" | "dismiss" | "undo_confirm" | "undo_dismiss";
 
@@ -32,7 +33,7 @@ const audit = (
     action,
     fieldsChanged: ["orcid"],
     beforeValues: null,
-    afterValues: { orcid: pair.orcid, ...after },
+    afterValues: { orcid: pair.orcid, ...after, ...viaAudit(meta) },
     ts: meta.ts,
     requestId: meta.requestId,
   });
@@ -70,10 +71,11 @@ export async function decidePersonOrcid(
     if (out < open.length) throw new OrcidQueueRefused(409, "competing");
     // One iD, one holder: a scholar's, or another person's here.
     await assertOrcidFree(tx, pair.cwid, pair.orcid);
+    const method = meta.via ? "unit_admin" : "librarian";
     await tx.personOrcid.create({
-      data: { ...pair, confirmedAt: meta.ts, confirmedBy: meta.actor, method: "librarian" },
+      data: { ...pair, confirmedAt: meta.ts, confirmedBy: meta.actor, method },
     });
-    await audit(tx, pair, meta, "orcid_librarian_confirm", { method: "librarian" });
+    await audit(tx, pair, meta, "orcid_librarian_confirm", { method });
     return;
   }
   if (decision === "dismiss") {

@@ -126,6 +126,19 @@ describe("decidePersonOrcid", () => {
     ]);
   });
 
+  it("a unit administrator's confirm is method unit_admin; the audit row names the unit", async () => {
+    const via = { kind: "department" as const, code: "GS" };
+    await decidePersonOrcid(tx, { cwid: "alm2002", orcid: ID_B }, "confirm", { ...meta("ua00001"), via });
+    expect(h.tx.personOrcid.rows[0]).toMatchObject({ confirmedBy: "ua00001", method: "unit_admin" });
+    expect(h.appendAuditRow.mock.calls[0]![1].afterValues).toEqual({
+      orcid: ID_B,
+      method: "unit_admin",
+      edited_via: "unit_admin",
+      via_unit_type: "department",
+      via_unit_code: "GS",
+    });
+  });
+
   it("one iD, one holder: refused when a scholar or another person holds it", async () => {
     h.tx.scholar.rows = [{ cwid: "sch3003", orcid: ID_B, deletedAt: null }];
     expect(

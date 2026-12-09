@@ -20,6 +20,14 @@ export function isOrcidNotInScholarsDecideEnabled(): boolean {
   return process.env.ORCID_NOT_IN_SCHOLARS_DECIDE === "on";
 }
 
+/** `ORCID_NOT_IN_SCHOLARS_UNIT` (step 7, PR 3): exactly "on" opens the list to
+ *  unit administrators, narrowed to the people their units reach
+ *  (`orcid-not-in-scholars-scope.server.ts`). Confirm and Not them follow
+ *  `ORCID_NOT_IN_SCHOLARS_DECIDE`. */
+export function isOrcidNotInScholarsUnitEnabled(): boolean {
+  return process.env.ORCID_NOT_IN_SCHOLARS_UNIT === "on";
+}
+
 /** A decision already made on a pair: the iD confirmed for the person
  *  (`person_orcid`), or ruled out for them (`person_orcid_dismissal`). */
 export type OrcidNotInScholarsDecided = {
@@ -100,6 +108,20 @@ export const notInScholarsWhoLine = (r: Pick<OrcidNotInScholarsRow, "kind" | "pr
     .join(" · ");
 
 export type OrcidNotInScholarsList = { rows: OrcidNotInScholarsRow[] };
+
+/** A unit administrator's list (PR 3): only the people their units reach, only
+ *  open pairs (a decided row carries the decider's CWID), and a mentor by name
+ *  only: an unnamed mentor's CWID may be outside their units. */
+export function narrowNotInScholarsForUnit(
+  list: OrcidNotInScholarsList,
+  inScope: ReadonlySet<string>,
+): OrcidNotInScholarsList {
+  return {
+    rows: list.rows
+      .filter((r) => !r.decided && inScope.has(r.cwid.trim().toLowerCase()))
+      .map((r) => ({ ...r, mentor: r.mentor?.name ? { cwid: "", name: r.mentor.name } : null })),
+  };
+}
 
 export type OrcidNotInScholarsFilter = {
   kind: OrcidPersonKind | null;

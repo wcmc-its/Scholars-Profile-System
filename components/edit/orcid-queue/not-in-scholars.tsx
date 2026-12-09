@@ -3,7 +3,7 @@
 /**
  * The ORCID queue's Not in Scholars view (mode "Not in Scholars"): ORCID records
  * name-matched to one former trainee or former scholar who has no Scholars
- * profile. With `decide` (`ORCID_NOT_IN_SCHOLARS_DECIDE`, a librarian), each row
+ * profile. With `decide` (`ORCID_NOT_IN_SCHOLARS_DECIDE`, a librarian or unit admin), each row
  * has Confirm and Not them, and Undo for 15 minutes after
  * (`POST /api/edit/orcid-queue/not-in-scholars/decide`). A row decided before
  * this visit is not listed; one decided during it stays, with its Undo.
@@ -129,7 +129,7 @@ export function OrcidNotInScholarsView({
   /** The look-up (`ORCID_LOOKUP`) asks for one person: show only their rows,
    *  under no other filter. A new object on every ask. */
   focus?: { cwid: string } | null;
-  /** Confirm and Not them (a librarian, `ORCID_NOT_IN_SCHOLARS_DECIDE`, not View as). */
+  /** Confirm and Not them (`ORCID_NOT_IN_SCHOLARS_DECIDE`, not View as): a librarian, or a unit administrator for the people their units reach. */
   decide?: boolean;
 } = {}) {
   /** Decisions made on this visit, by pair: null once undone. */
