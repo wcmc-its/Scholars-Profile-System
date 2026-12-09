@@ -100,6 +100,13 @@ export type OrcidNotInScholarsRow = {
 /** An MD alum's `program` when the MD-PhD program office lists them. */
 export const MD_PHD_PROGRAM = "MD-PhD";
 
+/** An MD-PhD marker, however a source spells it: `aoc_mentee.program_type` is
+ *  "MDPHD", Jenzabar's is "MD-PhD"; `student_phd_program` codes are "MDPHD" or
+ *  "MP*" (MD-PhD WGS programs). */
+export const isMdPhdProgramType = (v: string | null | undefined) =>
+  (v ?? "").toLowerCase().replace(/[^a-z]/g, "") === "mdphd";
+export const isMdPhdProgramCode = (v: string | null | undefined) => /^(MDPHD|MP)/i.test(v ?? "");
+
 /** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018",
  *  and an MD-PhD alum reads "MD-PhD alum". */
 export const notInScholarsWhoLine = (r: Pick<OrcidNotInScholarsRow, "kind" | "program" | "year">) =>

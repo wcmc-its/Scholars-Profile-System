@@ -139,7 +139,7 @@ describe("notInScholarsScopedCwids", () => {
           { menteeCwid: "mp00002", mentorCwid: "fa00001", programType: "MD-PhD" },
           { menteeCwid: "gs00002", mentorCwid: "fa00001", programType: "PhD" },
         ],
-        aocMentee: [{ menteeCwid: "mp00003", mentorCwid: "fa00002", programType: "MD-PhD" }],
+        aocMentee: [{ menteeCwid: "mp00003", mentorCwid: "fa00002", programType: "MDPHD" }],
       }) as never,
       "ua00001",
       ["mp00001", "gs00001", "mp00002", "gs00002", "mp00003"],

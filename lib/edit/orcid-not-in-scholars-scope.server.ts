@@ -20,6 +20,7 @@ import {
   scholarsEditableViaUnitAdmin,
   type UnitScholarBatchLookup,
 } from "@/lib/edit/unit-scholar-authz";
+import { isMdPhdProgramCode, isMdPhdProgramType } from "@/lib/edit/orcid-not-in-scholars";
 import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 
 type Client = Pick<
@@ -110,11 +111,11 @@ export async function notInScholarsScopedCwids(
     if (studentDepts.has(d.deptCode)) addKeys(norm(d.name), keysOfDivision(d.code));
 
   for (const p of programs) {
-    const name = /^MP/i.test(p.programCode ?? "") ? MD_PHD : norm(p.program);
+    const name = isMdPhdProgramCode(p.programCode) ? MD_PHD : norm(p.program);
     add(p.cwid, reaches(programKeys.get(name) ?? []));
   }
   for (const a of [...aoc, ...phd])
-    if (norm(a.programType) === "md-phd") add(a.menteeCwid, reaches(programKeys.get(MD_PHD) ?? []));
+    if (isMdPhdProgramType(a.programType)) add(a.menteeCwid, reaches(programKeys.get(MD_PHD) ?? []));
 
   for (const f of former) {
     const keys = [`department:${f.deptCode}`, ...(f.divCode ? keysOfDivision(f.divCode) : [])];
