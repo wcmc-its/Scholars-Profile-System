@@ -44,7 +44,10 @@ import { pubmedUrl } from "@/lib/edit/coi-office-params";
 import type { CoiGroup } from "@/lib/coi-groups";
 import {
   honorText,
+  nameSurname,
   quotedText,
+  rollupConflicts,
+  yearSpan,
   stageMixText,
   toolText,
   type MatchaCitedKind,
@@ -466,15 +469,15 @@ function DetailContent({
   };
   const techShown = (record?.technologies.length ?? 0) > 0;
   const agreements = record ? sortedAgreements(record.industryAgreements) : [];
-  const inferredPapers = (() => {
-    const years = inferred.map((e) => e.year).filter((y): y is number => y != null);
-    const lo = Math.min(...years);
-    const hi = Math.max(...years);
-    return {
-      count: new Set(inferred.map((e) => e.pmid)).size,
-      years: years.length === 0 ? null : lo === hi ? `${hi}` : `${lo} to ${hi}`,
-    };
-  })();
+  const inferredPapers = {
+    count: new Set(inferred.map((e) => e.pmid)).size,
+    years: yearSpan(inferred.map((e) => e.year)),
+  };
+  // Per company, only while the rollup is on (the facts carry companies only then). The first
+  // four, plus any named in more than one paper; the rest, each in one paper, folded together.
+  const inferredCompanies = rollupConflicts(inferred);
+  const companiesShown = inferredCompanies.filter((c, i) => i < 4 || c.papers > 1);
+  const companiesFolded = inferredCompanies.slice(companiesShown.length);
   const industry = purposeCfg.personFacts === "industry";
   const collapseEvidence = industry || donor;
   const evidenceLabel =
@@ -519,7 +522,10 @@ function DetailContent({
           ...(inferredPapers.count > 0
             ? [
                 {
-                  text: `possible conflicts in ${countText(inferredPapers.count, "paper", "papers")}, not confirmed`,
+                  text:
+                    inferredCompanies.length > 0
+                      ? `${inferredCompanies.length}${companies > 0 ? " more" : ""} inferred from papers, not confirmed`
+                      : `possible conflicts in ${countText(inferredPapers.count, "paper", "papers")}, not confirmed`,
                   slot: "matcha-detail-inferred",
                 },
               ]
@@ -811,9 +817,33 @@ function DetailContent({
           <p className="border-apollo-border-strong bg-apollo-surface-2 m-0 rounded-md border px-3 py-2 text-xs">
             Not confirmed. Read automatically from disclosure statements in{" "}
             {countText(inferredPapers.count, "paper", "papers")}
-            {inferredPapers.years ? ` (${inferredPapers.years})` : ""}. It may be wrong; check
-            before relying on it.
+            {inferredPapers.years ? ` (${inferredPapers.years})` : ""}.
+            {inferredCompanies.length > 0 && nameSurname(name)
+              ? ` Only statements naming ${nameSurname(name)} are counted.`
+              : ""}{" "}
+            It may be wrong; check before relying on it.
           </p>
+          {companiesShown.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0" data-slot="matcha-detail-inferred-companies">
+              {companiesShown.map((c) => (
+                <li key={c.company}>
+                  <span className="font-medium">{c.company}</span>
+                  {c.kinds.length > 0 ? `, ${c.kinds.join(", ")}` : ""}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {countText(c.papers, "paper", "papers")}
+                    {c.years ? ` (${c.years})` : ""}
+                  </span>
+                </li>
+              ))}
+              {companiesFolded.length > 0 ? (
+                <li className="text-muted-foreground">
+                  {companiesFolded.length} more named in 1 paper each:{" "}
+                  {companiesFolded.map((c) => c.company).join(", ")}
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
           <details>
             <summary className={DISCLOSURE}>
               <Caret />
