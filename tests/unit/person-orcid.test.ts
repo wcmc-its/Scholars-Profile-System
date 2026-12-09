@@ -208,7 +208,7 @@ describe("POST …/not-in-scholars/decide", () => {
     process.env.ORCID_NOT_IN_SCHOLARS_DECIDE = "on";
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const body = { cwid: "alm2002", orcid: ID_B, decision: "confirm" };
-    expect((await POST(req(body, { isSuperuser: true }, "est4003"))).status).toBe(403);
+    expect((await POST(req(body, { isSuperuser: true }, "vas0001"))).status).toBe(403);
     expect((await POST(req(body, { isSuperuser: false }))).status).toBe(403);
     expect(h.tx.personOrcid.rows).toEqual([]);
   });

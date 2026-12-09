@@ -125,12 +125,15 @@ function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
 export function OrcidNotInScholarsView({
   focus = null,
   decide = false,
+  readOnly = false,
 }: {
   /** The look-up (`ORCID_LOOKUP`) asks for one person: show only their rows,
    *  under no other filter. A new object on every ask. */
   focus?: { cwid: string } | null;
   /** Confirm and Not them (`ORCID_NOT_IN_SCHOLARS_DECIDE`, not View as): a librarian, or a unit administrator for the people their units reach. */
   decide?: boolean;
+  /** View as: the queue's own note already says nothing can be decided here. */
+  readOnly?: boolean;
 } = {}) {
   /** Decisions made on this visit, by pair: null once undone. */
   const [mine, setMine] = useState<Record<string, Kind | null>>({});
@@ -237,11 +240,13 @@ export function OrcidNotInScholarsView({
       <p className="text-muted-foreground m-0 max-w-[86ch] text-[13.5px]">
         ORCID records that name Weill Cornell and fit one former trainee or former scholar who has
         no Scholars profile. Each was matched by name alone.{" "}
-        <span data-testid="orcid-nis-read-only">
-          {decide
-            ? "A confirmed iD is kept for reporting and is never shown on a public page."
-            : "This list is read-only for now: nothing here can be confirmed or ruled out yet."}
-        </span>
+        {readOnly && !decide ? null : (
+          <span data-testid="orcid-nis-read-only">
+            {decide
+              ? "A confirmed iD is kept for reporting and is never shown on a public page."
+              : "This list is read-only for now: nothing here can be confirmed or ruled out yet."}
+          </span>
+        )}
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
