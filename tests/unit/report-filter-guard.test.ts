@@ -111,6 +111,11 @@ describe("report filter guard — download route and page body share one parser"
     return out;
   }
 
+  /** Downloads of reports with no filters at all: nothing to share. */
+  const NO_FILTER_ROUTES = new Set([
+    "app/api/edit/reports/nih-funded-pubs/route.ts", // report 6: the unit's full list, no filters on the page
+  ]);
+
   it("finds the report routes", () => {
     expect(routes).toContain("app/api/edit/reports/article-count/route.ts");
   });
@@ -121,6 +126,7 @@ describe("report filter guard — download route and page body share one parser"
     expect(existsSync(path.join(ROOT, body)), `${route} has no page body at ${body}`).toBe(true);
     const routeParsers = parsers(readFileSync(path.join(ROOT, route), "utf8"));
     const bodyParsers = parsers(readFileSync(path.join(ROOT, body), "utf8"));
+    if (NO_FILTER_ROUTES.has(route)) return;
     expect(routeParsers.size, `${route} calls no parse…Params`).toBeGreaterThan(0);
     for (const [name, from] of routeParsers) expect(bodyParsers.get(name), `${body} must call ${name} from ${from}`).toBe(from);
   });

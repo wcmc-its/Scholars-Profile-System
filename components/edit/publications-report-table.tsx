@@ -8,6 +8,14 @@ import { PubAbstract, PubTitle } from "@/components/publication/pub-html";
 import { StageBadge } from "@/components/publication/stage-badge";
 import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
 import type { PublicationsReportRow } from "@/lib/edit/cancer-center-publications-report";
+import {
+  NO_VALUE,
+  filterPublicationsRows,
+  type PublicationsFilter,
+  publicationsFilterQuery,
+  yearKey,
+} from "@/lib/edit/publications-report-filter";
+import { ReportDownload } from "@/components/edit/reports/report-ui";
 import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translational-stage";
 
 /**
@@ -42,12 +50,6 @@ import { TRANSLATIONAL_STAGES, translationalStageDisplay } from "@/lib/translati
  *  as that module is server-side). */
 const DEFAULT_ROLE = "full_time_faculty";
 
-/** The "No stage" facet value. */
-const NO_STAGE = "none";
-
-/** A row's Year facet key ("none" when the paper has no year). */
-const yearKey = (y: number | null) => (y === null ? NO_STAGE : String(y));
-
 const thClass = "px-3 py-2 font-medium";
 const tdClass = "px-3 py-2";
 
@@ -60,6 +62,8 @@ export function PublicationsReportTable({
   stageEnabled = false,
   everyone = false,
   authorsLabel = "Investigators",
+  downloadHref,
+  initialFilter,
 }: {
   rows: ReadonlyArray<PublicationsReportRow>;
   stageEnabled?: boolean;
@@ -67,22 +71,26 @@ export function PublicationsReportTable({
   everyone?: boolean;
   /** Header of the column listing each row's unit authors. */
   authorsLabel?: string;
+  /** The `.xlsx` route with the unit in its query; the selected filters are appended. */
+  downloadHref?: string;
+  /** Filters from the page URL (`?roles=&years=&stages=`); absent ⇒ the defaults. */
+  initialFilter?: PublicationsFilter;
 }) {
   // Opens on full-time faculty, when a row has one among its authors (else
   // the pick would name no option, and could not be unticked).
-  const [selectedRoles, setSelectedRoles] = React.useState<ReadonlySet<string>>(
-    () => new Set(!everyone && rows.some((r) => r.authorRoleCategories.includes(DEFAULT_ROLE)) ? [DEFAULT_ROLE] : []),
+  const [selectedRoles, setSelectedRoles] = React.useState<ReadonlySet<string>>(() =>
+    initialFilter?.roles.size ? initialFilter.roles : new Set(!everyone && rows.some((r) => r.authorRoleCategories.includes(DEFAULT_ROLE)) ? [DEFAULT_ROLE] : []),
   );
-  const [selectedStages, setSelectedStages] = React.useState<ReadonlySet<string>>(new Set());
-  const [selectedYears, setSelectedYears] = React.useState<ReadonlySet<string>>(new Set());
+  const [selectedStages, setSelectedStages] = React.useState<ReadonlySet<string>>(initialFilter?.stages ?? new Set());
+  const [selectedYears, setSelectedYears] = React.useState<ReadonlySet<string>>(initialFilter?.years ?? new Set());
 
   // Newest first; "No year" last.
   const yearOptions: FacetOption[] = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of rows) counts.set(yearKey(r.year), (counts.get(yearKey(r.year)) ?? 0) + 1);
     return Array.from(counts.entries())
-      .map(([value, count]) => ({ value, label: value === NO_STAGE ? "No year" : value, count }))
-      .sort((a, b) => (a.value === NO_STAGE ? 1 : b.value === NO_STAGE ? -1 : b.value.localeCompare(a.value)));
+      .map(([value, count]) => ({ value, label: value === NO_VALUE ? "No year" : value, count }))
+      .sort((a, b) => (a.value === NO_VALUE ? 1 : b.value === NO_VALUE ? -1 : b.value.localeCompare(a.value)));
   }, [rows]);
 
   const roleOptions: FacetOption[] = React.useMemo(() => {
@@ -100,7 +108,7 @@ export function PublicationsReportTable({
   const stageOptions: FacetOption[] = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of rows) {
-      const key = r.translationalStage ?? NO_STAGE;
+      const key = r.translationalStage ?? NO_VALUE;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return [
@@ -109,7 +117,7 @@ export function PublicationsReportTable({
         label: translationalStageDisplay(st),
         count: counts.get(st) ?? 0,
       })),
-      { value: NO_STAGE, label: "No stage", count: counts.get(NO_STAGE) ?? 0 },
+      { value: NO_VALUE, label: "No stage", count: counts.get(NO_VALUE) ?? 0 },
     ];
   }, [rows]);
 
@@ -124,15 +132,12 @@ export function PublicationsReportTable({
   const toggleRole = toggler(setSelectedRoles);
   const toggleYear = toggler(setSelectedYears);
 
-  const filteredRows = React.useMemo(() => {
-    if (selectedRoles.size === 0 && selectedStages.size === 0 && selectedYears.size === 0) return rows;
-    return rows.filter(
-      (r) =>
-        (selectedRoles.size === 0 || r.authorRoleCategories.some((rc) => selectedRoles.has(rc))) &&
-        (selectedStages.size === 0 || selectedStages.has(r.translationalStage ?? NO_STAGE)) &&
-        (selectedYears.size === 0 || selectedYears.has(yearKey(r.year))),
-    );
-  }, [rows, selectedRoles, selectedStages, selectedYears]);
+  const filter = { roles: selectedRoles, stages: selectedStages, years: selectedYears };
+  const filteredRows = React.useMemo(
+    () => filterPublicationsRows(rows, { roles: selectedRoles, stages: selectedStages, years: selectedYears }),
+    [rows, selectedRoles, selectedStages, selectedYears],
+  );
+  const filterQuery = publicationsFilterQuery(filter);
 
   return (
     <div className="mt-4 grid grid-cols-[220px_1fr] items-start gap-5" data-testid="pubs-report-body">
@@ -162,9 +167,20 @@ export function PublicationsReportTable({
       </div>
 
       <div className="flex flex-col gap-2">
-        <p className="text-muted-foreground text-xs" data-testid="pubs-report-filtered-count">
-          Showing {filteredRows.length.toLocaleString()} of {rows.length.toLocaleString()} matched publications.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-muted-foreground text-xs" data-testid="pubs-report-filtered-count">
+            Showing {filteredRows.length.toLocaleString()} of {rows.length.toLocaleString()} matched publications.
+          </p>
+          {downloadHref ? (
+            <div className="flex items-center gap-3">
+              <ReportDownload
+                href={filterQuery ? `${downloadHref}&${filterQuery}` : downloadHref}
+                note="The rows shown, with a Criteria sheet."
+                testId="pubs-report"
+              />
+            </div>
+          ) : null}
+        </div>
         <div className="border-apollo-border bg-apollo-surface overflow-x-auto rounded-md border">
           <table className="w-full text-sm" data-testid="pubs-report-table">
             <thead className="bg-apollo-surface-2 text-muted-foreground text-left">

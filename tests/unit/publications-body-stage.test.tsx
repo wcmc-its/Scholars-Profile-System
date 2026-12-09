@@ -34,7 +34,7 @@ describe("Publications report body, translational stage", () => {
   it("flag on: asks the loader for stage, states the mix with the unclassified remainder", async () => {
     process.env.SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET = "on";
     hoisted.load.mockResolvedValue(REPORT);
-    const out = await renderPublicationsReport({ code: "C1", kind: "center", ctx } as never);
+    const out = await renderPublicationsReport({ code: "C1", kind: "center", ctx, searchParams: {} } as never);
     render(<>{out.main}</>);
     expect(hoisted.load).toHaveBeenCalledWith("center", "C1", { stage: true });
     expect(screen.getByTestId("pubs-report-stage-line").textContent).toBe(
@@ -45,7 +45,7 @@ describe("Publications report body, translational stage", () => {
 
   it("flag off: no stage line, loader not asked, table without stage", async () => {
     hoisted.load.mockResolvedValue(REPORT);
-    const out = await renderPublicationsReport({ code: "C1", kind: "center", ctx } as never);
+    const out = await renderPublicationsReport({ code: "C1", kind: "center", ctx, searchParams: {} } as never);
     render(<>{out.main}</>);
     expect(hoisted.load).toHaveBeenCalledWith("center", "C1", { stage: false });
     expect(screen.queryByTestId("pubs-report-stage-line")).toBeNull();

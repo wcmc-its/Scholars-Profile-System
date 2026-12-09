@@ -109,3 +109,17 @@ export async function loadCenterActiveGrants(
         a.piName.localeCompare(b.piName),
     );
 }
+
+const ASOF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Parse `?asOf=YYYY-MM-DD` into a UTC-midnight `Date` (matching how the
+ *  `@db.Date` start/end columns come back from Prisma) plus the ISO string the
+ *  date input re-renders with. Missing or unparsable input falls back to
+ *  today — never a 400, since a bad query string is just "show me today." */
+export function parseGrantsParams(sp: URLSearchParams): { date: Date; iso: string } {
+  const raw = sp.get("asOf") ?? undefined;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const iso = raw && ASOF_PATTERN.test(raw) ? raw : todayIso;
+  const date = new Date(`${iso}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) ? { date: new Date(`${todayIso}T00:00:00.000Z`), iso: todayIso } : { date, iso };
+}

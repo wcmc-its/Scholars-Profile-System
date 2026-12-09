@@ -20,23 +20,13 @@ import { db } from "@/lib/db";
 import {
   type CenterActiveGrant,
   loadCenterActiveGrants,
+  parseGrantsParams,
 } from "@/lib/edit/cancer-center-grants-report";
+import { ReportDownload } from "@/components/edit/reports/report-ui";
+import { toSearchParams } from "@/lib/edit/core-report-common";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 import { fundingRoleLabel } from "@/lib/funding-roles";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
-
-const ASOF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Parse `?asOf=YYYY-MM-DD` into a UTC-midnight `Date` (matching how the
- *  `@db.Date` start/end columns come back from Prisma) plus the ISO string the
- *  date input re-renders with. Missing or unparsable input falls back to
- *  today — never a 400, since a bad query string is just "show me today." */
-function resolveAsOf(raw: string | undefined): { date: Date; iso: string } {
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const iso = raw && ASOF_PATTERN.test(raw) ? raw : todayIso;
-  const date = new Date(`${iso}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ? { date: new Date(`${todayIso}T00:00:00.000Z`), iso: todayIso } : { date, iso };
-}
 
 /** UTC-safe date display — avoids the off-by-one a bare `toLocaleDateString()`
  *  risks on a UTC-midnight `@db.Date` value when the server's local zone is
@@ -47,8 +37,7 @@ function formatDate(d: Date): string {
 
 /** Report 4's body: the date form and the members' grants active on that date. */
 export async function renderGrantsReport({ code, searchParams }: UnitReportProps): Promise<ReportRender> {
-  const asOf = typeof searchParams.asOf === "string" ? searchParams.asOf : undefined;
-  const { date: asOfDate, iso: asOfIso } = resolveAsOf(asOf);
+  const { date: asOfDate, iso: asOfIso } = parseGrantsParams(toSearchParams(searchParams));
   const grants: CenterActiveGrant[] = await loadCenterActiveGrants(code, asOfDate, db.read);
 
   return {
@@ -56,6 +45,13 @@ export async function renderGrantsReport({ code, searchParams }: UnitReportProps
       <p>
         This center’s members’ grants active as of the chosen date.
       </p>
+    ),
+    aside: (
+      <ReportDownload
+        href={`/api/edit/reports/grants?center=${encodeURIComponent(code)}&asOf=${asOfIso}`}
+        note="The grants active on the chosen date, with a Criteria sheet."
+        testId="grants-report"
+      />
     ),
     main: (
       <>

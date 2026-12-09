@@ -85,7 +85,8 @@ vi.mock("@/lib/edit/cancer-center-publications-report", () => ({
   HIGH_IMPACT_THRESHOLD: 10,
   loadUnitPublicationsReport: h.mockLoadPubsReport,
 }));
-vi.mock("@/lib/edit/cancer-center-grants-report", () => ({
+vi.mock("@/lib/edit/cancer-center-grants-report", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/cancer-center-grants-report")>()),
   loadCenterActiveGrants: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/lib/center-collaboration/clinical-trials-report", () => ({

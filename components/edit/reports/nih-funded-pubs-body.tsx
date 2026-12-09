@@ -22,6 +22,7 @@ import { LowerConfidenceBadge } from "@/components/funding/expanded-grant";
 import { loadNihFundedPublicationsReport } from "@/lib/edit/nih-funded-publications-report";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
+import { ReportDownload } from "@/components/edit/reports/report-ui";
 
 const thClass = "px-3 py-2 font-medium";
 const tdClass = "px-3 py-2";
@@ -42,6 +43,14 @@ export async function renderNihFundedPubsReport({
           : `Every ${ctx.unit.name} member publication with a matched NIH RePORTER funding link.`}
       </p>
     ),
+    aside:
+      report.totalPublications === 0 ? undefined : (
+        <ReportDownload
+          href={`/api/edit/reports/nih-funded-pubs?center=${encodeURIComponent(code)}${kind === "center" ? "" : `&kind=${kind}`}`}
+          note="Every row below, with a Criteria sheet."
+          testId="nih-pubs-report"
+        />
+      ),
     main:
       report.totalPublications === 0 ? (
         // Kind-aware: a core has no members, so "for a confirmed member
