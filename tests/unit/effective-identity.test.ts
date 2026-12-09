@@ -274,8 +274,8 @@ describe("assertImpersonable — R2 down-only escalation guard", () => {
   });
 
   it("canImpersonate (R1) admits a superuser and refuses a non-superuser non-observer", async () => {
-    // R1 = isSuperuser || isObserver (observer: read-only View as). The observer
-    // leg is dormant here (OBSERVER_ENABLED unset); see observer-role.test.ts.
+    // R1 = isSuperuser || isContentEditor. Observers may not start View as
+    // (Paul, 2026-12-09); see observer-role.test.ts.
     ldapReturnsSuperusersFor(new Set([SUPERUSER_FIXTURE]));
     expect(await canImpersonate(SUPERUSER_FIXTURE)).toBe(true);
     expect(await canImpersonate(ROLE_FIXTURES.owner)).toBe(false);

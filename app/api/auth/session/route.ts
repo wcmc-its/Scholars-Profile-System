@@ -207,15 +207,18 @@ export async function GET(): Promise<NextResponse> {
   const developer = !superuser && developerRaw;
   const canAccessFundingMatcher = superuser || developer;
 
-  // R1 — only a superuser or an observer (read-only "View as") may initiate
-  // impersonation, AND the feature must be enabled. The flag-off short-circuit
+  // R1 — only a superuser or a content editor (read-only "View as") may
+  // initiate impersonation, AND the feature must be enabled. Observers may not
+  // (Paul, 2026-12-09). The flag-off short-circuit
   // (mirrored from `impersonationActive`) keeps a dark deployment from
   // advertising the switcher entry.
   const featureEnabled = process.env.IMPERSONATION_ENABLED === "true";
   // A content editor's verdict also names the role in the account menu, so it
   // is resolved once here (never for a superuser, who outranks it).
   const contentEditor = !superuser && contentEditorRaw;
-  const canImpersonate = featureEnabled && (superuser || contentEditor || observer);
+  const canImpersonate = featureEnabled && (superuser || contentEditor);
+  // Names the role in the account menu (no longer implied by canImpersonate).
+  const observerRole = !superuser && !contentEditor && observer;
 
   // Role-aware console entry points for the account-menu dropdown
   // (`lib/auth/console-links.ts`, role-aware-navigation-entry-points-spec.md).
@@ -390,9 +393,10 @@ export async function GET(): Promise<NextResponse> {
       impersonating,
       canImpersonate,
       // The REAL cwid's superuser verdict: the account menu names the role, and
-      // canImpersonate && !isSuperuser marks an observer's read-only View as.
+      // canImpersonate && !isSuperuser marks a content editor's read-only View as.
       isSuperuser: superuser,
       isContentEditor: contentEditor,
+      isObserver: observerRole,
       canAccessFundingMatcher,
       consoleLinks,
     },

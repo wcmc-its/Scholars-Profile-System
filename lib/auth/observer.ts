@@ -19,10 +19,8 @@
  * OWN roles only. Someone who is faculty + observer still self-edits; a unit
  * curator + observer still curates their unit; a steward-only write 403s.
  *
- * "View as" (#637): an observer may start it (`canImpersonate`), but every
- * write under an overlay a non-superuser started is refused
- * (`impersonation_readonly`) — otherwise viewing as a curator would write as
- * that curator.
+ * "View as" (#637): an observer may NOT start it (`canImpersonate`, Paul
+ * 2026-12-09). A superuser may still view AS an observer.
  *
  * Kill switch `OBSERVER_ENABLED` (exactly `"on"`); group cn
  * `SCHOLARS_OBSERVER_GROUP_CN`. Fail-closed: flag off, cn unset, directory

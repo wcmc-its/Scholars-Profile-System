@@ -23,6 +23,7 @@ function mockProbe(probe: Partial<ImpersonationProbe>): void {
     canImpersonate: false,
     isSuperuser: false,
     isContentEditor: false,
+    isObserver: false,
     consoleLinks: [],
     ...probe,
   });
@@ -267,11 +268,14 @@ describe("AccountMenu — identity and View as", () => {
     expect(screen.getByTestId("account-menu-identity").textContent).toBe("Paul Albertpja2001 · Superuser");
   });
 
-  it("labels canImpersonate without superuser as Observer", () => {
-    mockProbe({ scholar: paul, canImpersonate: true, isSuperuser: false });
+  it("labels an observer as Observer, with no View as row", () => {
+    // Observers lost View as (Paul, 2026-12-09): the label comes from
+    // isObserver, not from canImpersonate.
+    mockProbe({ scholar: paul, isObserver: true });
     render(<AccountMenu scholar={paul} />);
     fireEvent.click(screen.getByLabelText("Account menu"));
     expect(screen.getByTestId("account-menu-identity").textContent).toBe("Paul AlbertObserver");
+    expect(screen.queryByTestId("account-menu-view-as")).toBeNull();
   });
 
   it("labels a content editor as Content Editor, not Observer", () => {

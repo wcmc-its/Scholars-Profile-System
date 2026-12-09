@@ -68,12 +68,15 @@ export type ImpersonationProbe = {
   displayName: string | null;
   impersonating: ProbeImpersonating | null;
   canImpersonate: boolean;
-  /** The REAL cwid is a superuser. `canImpersonate && !isSuperuser` = an
-   *  observer, whose "View as" is read-only (#2946). */
+  /** The REAL cwid is a superuser. `canImpersonate && !isSuperuser` = a
+   *  content editor, whose "View as" is read-only (#2946). */
   isSuperuser: boolean;
   /** The REAL cwid is a content editor (not also a superuser). Names the role
-   *  in the account menu; its "View as" is read-only like an observer's. */
+   *  in the account menu; its "View as" is read-only. */
   isContentEditor: boolean;
+  /** The REAL cwid is an observer (and neither superuser nor content editor).
+   *  Names the role in the account menu; observers have no "View as". */
+  isObserver: boolean;
   /** The role-aware `/edit` console entry points the viewer may open, computed
    *  server-side (`lib/auth/console-links.ts`). Each renders as a row in the
    *  account-menu's "Manage" section. `[]` (the default) renders no section —
@@ -116,6 +119,7 @@ export function useImpersonationProbe(enabled = true): ImpersonationProbe | null
         canImpersonate: data.canImpersonate ?? false,
         isSuperuser: data.isSuperuser ?? false,
         isContentEditor: data.isContentEditor ?? false,
+        isObserver: data.isObserver ?? false,
         consoleLinks: data.consoleLinks ?? [],
       });
     });

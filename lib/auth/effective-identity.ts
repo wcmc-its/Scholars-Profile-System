@@ -148,15 +148,14 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
 }
 
 /**
- * Initiator gate (R1): who may *start* impersonating — a superuser, or an
- * `observer` / `content_editor` (read-only: `readEditRequest` refuses every
- * write under an overlay a non-superuser started). Always evaluated against
- * the REAL `session.cwid`, never the effective cwid (threat T1).
+ * Initiator gate (R1): who may *start* impersonating — a superuser, or a
+ * `content_editor` (read-only: `readEditRequest` refuses every write under an
+ * overlay a non-superuser started). Observers may not (Paul, 2026-12-09).
+ * Always evaluated against the REAL `session.cwid`, never the effective cwid
+ * (threat T1).
  */
 export async function canImpersonate(cwid: string): Promise<boolean> {
-  return (
-    (await isSuperuser(cwid)) || (await isObserver(cwid)) || (await isContentEditor(cwid))
-  );
+  return (await isSuperuser(cwid)) || (await isContentEditor(cwid));
 }
 
 /**

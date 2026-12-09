@@ -7,7 +7,8 @@
  *     come out an observer, and the write strip would leave them unable to
  *     edit anything.
  *   - `canImpersonate` admits a content editor (a read-only View as; write
- *     refusal under a non-superuser's overlay is in observer-role.test.ts).
+ *     refusal under a non-superuser's overlay is in observer-role.test.ts),
+ *     and refuses an observer.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,7 +71,12 @@ describe("canImpersonate — content editor", () => {
     expect(await canImpersonate("cedit1")).toBe(true);
   });
 
-  it("still refuses someone with none of the three roles", async () => {
+  it("still refuses someone with neither role", async () => {
     expect(await canImpersonate("nobody")).toBe(false);
+  });
+
+  it("refuses an observer: observers may not start View as (Paul, 2026-12-09)", async () => {
+    mockIsObserver.mockResolvedValue(true);
+    expect(await canImpersonate("obs1")).toBe(false);
   });
 });
