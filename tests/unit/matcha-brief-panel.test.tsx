@@ -331,9 +331,11 @@ describe("Matcha brief UI", () => {
     expect(
       await screen.findByRole("button", { name: "Edit Why this PI for Person 01" }),
     ).toBeTruthy();
+    // One topic: the singular heading, and a line rather than a one-bullet list.
     expect(
-      screen.getByRole("button", { name: "Edit Discussion topics for Person 01" }),
+      screen.getByRole("button", { name: "Edit Discussion topic for Person 01" }),
     ).toBeTruthy();
+    expect(screen.getByText("Topic for p1").closest("ul")!.className).toContain("list-none");
     expect(screen.getByText(/1 unsupported statement removed/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Draft brief for Person 02" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add a note \(never exported\)/ }));
