@@ -41,7 +41,7 @@ vi.mock("@/lib/edit/manageable-units", async (orig) => ({
 import { GET as route } from "@/app/api/edit/orcid-queue/not-in-scholars/route";
 import { OrcidQueue } from "@/components/edit/orcid-queue";
 import { OrcidNotInScholarsView } from "@/components/edit/orcid-queue/not-in-scholars";
-import type { OrcidNotInScholarsList } from "@/lib/edit/orcid-not-in-scholars";
+import { notInScholarsWhoLine, type OrcidNotInScholarsList } from "@/lib/edit/orcid-not-in-scholars";
 import { loadOrcidNotInScholars } from "@/lib/edit/orcid-not-in-scholars.server";
 import { EMPTY_ORCID_QUEUE_FILTER } from "@/lib/edit/orcid-queue";
 
@@ -245,6 +245,26 @@ describe("loadOrcidNotInScholars", () => {
       orcidName: null,
       institutions: [],
     });
+  });
+
+  it("an MD alum on the MD-PhD program office's list reads MD-PhD alum", async () => {
+    const client = fakeClient();
+    client.aocMentee.findMany.mockResolvedValueOnce([
+      {
+        menteeCwid: "gwh4055",
+        firstName: "Greta",
+        lastName: "Whitlow",
+        graduationYear: 2018,
+        programType: "MD-PhD",
+        ...mentor("pna0003", "Petra", "Nakagawa"),
+      },
+    ]);
+    const row = (await loadOrcidNotInScholars(client as never)).rows.find((r) => r.cwid === "gwh4055")!;
+    expect(row.program).toBe("MD-PhD");
+    expect(notInScholarsWhoLine(row)).toBe("MD-PhD alum · Class of 2018");
+    expect(notInScholarsWhoLine({ kind: "md_alumnus", program: null, year: 2018 })).toBe(
+      "MD alum · Class of 2018",
+    );
   });
 
   it("no pairs: nothing else is read", async () => {
@@ -505,6 +525,14 @@ describe("client: the Not in Scholars mode", () => {
     expect(unnamed.textContent).not.toMatch(/initial only|full name/);
     const folded = rows().find((r) => r.textContent?.includes("A Univ"))!;
     expect(folded.querySelector("details summary")?.textContent).toBe("2 more");
+  });
+
+  it("under View as the queue's own note stands alone: no 'read-only for now'", async () => {
+    await stubFetch();
+    render(<OrcidNotInScholarsView readOnly />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(screen.queryByTestId("orcid-nis-read-only")).toBeNull();
+    expect(screen.queryByRole("button", { name: /confirm|not them/i })).toBeNull();
   });
 
   it("is read-only: a note says so and there is nothing to decide or select", async () => {

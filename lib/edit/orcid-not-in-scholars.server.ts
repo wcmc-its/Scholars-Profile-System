@@ -31,6 +31,7 @@ import type {
   OrcidNotInScholarsRow,
   OrcidPersonKind,
 } from "./orcid-not-in-scholars";
+import { MD_PHD_PROGRAM } from "./orcid-not-in-scholars";
 
 type Client = Pick<
   PrismaClient,
@@ -149,6 +150,7 @@ export async function loadOrcidNotInScholars(
         firstName: true,
         lastName: true,
         graduationYear: true,
+        programType: true,
         ...mentorName,
       },
     }),
@@ -282,7 +284,12 @@ export async function loadOrcidNotInScholars(
               year: pd?.endDate?.getUTCFullYear() ?? null,
             }
           : kind === "md_alumnus"
-            ? { name: names.md, program: null, year: a?.graduationYear ?? null }
+            ? {
+                name: names.md,
+                // The MD-PhD program office's list rides on the AOC sheet.
+                program: a?.programType === "MD-PhD" ? MD_PHD_PROGRAM : null,
+                year: a?.graduationYear ?? null,
+              }
             : { name: published(pair.cwid), program: s?.primaryDepartment ?? null, year: null };
     const record = recordOf.get(pair.orcid);
     const copub = best.get(k);

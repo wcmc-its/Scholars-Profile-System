@@ -97,11 +97,17 @@ export type OrcidNotInScholarsRow = {
   decided: OrcidNotInScholarsDecided | null;
 };
 
-/** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018". */
+/** An MD alum's `program` when the MD-PhD program office lists them. */
+export const MD_PHD_PROGRAM = "MD-PhD";
+
+/** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018",
+ *  and an MD-PhD alum reads "MD-PhD alum". */
 export const notInScholarsWhoLine = (r: Pick<OrcidNotInScholarsRow, "kind" | "program" | "year">) =>
   [
-    ORCID_PERSON_KIND_LABEL[r.kind] ?? r.kind,
-    r.program,
+    r.kind === "md_alumnus" && r.program === MD_PHD_PROGRAM
+      ? "MD-PhD alum"
+      : (ORCID_PERSON_KIND_LABEL[r.kind] ?? r.kind),
+    r.kind === "md_alumnus" && r.program === MD_PHD_PROGRAM ? null : r.program,
     r.year === null ? null : r.kind === "md_alumnus" ? `Class of ${r.year}` : String(r.year),
   ]
     .filter(Boolean)
