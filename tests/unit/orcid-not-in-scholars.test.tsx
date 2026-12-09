@@ -255,7 +255,8 @@ describe("loadOrcidNotInScholars", () => {
         firstName: "Greta",
         lastName: "Whitlow",
         graduationYear: 2018,
-        programType: "MD-PhD",
+        // The AOC sheet spells it MDPHD.
+        programType: "MDPHD",
         ...mentor("pna0003", "Petra", "Nakagawa"),
       },
     ]);
@@ -265,6 +266,22 @@ describe("loadOrcidNotInScholars", () => {
     expect(notInScholarsWhoLine({ kind: "md_alumnus", program: null, year: 2018 })).toBe(
       "MD alum · Class of 2018",
     );
+    // Or known only by an MD-PhD program code.
+    const byCode = fakeClient();
+    byCode.studentPhdProgram.findMany.mockResolvedValueOnce([
+      {
+        cwid: "gwh4055",
+        firstName: "Greta",
+        lastName: "Whitlow",
+        program: "MD-PhD WGS Neuroscience",
+        programCode: "MPNEU",
+        endDate: null,
+      },
+    ]);
+    const viaCode = (await loadOrcidNotInScholars(byCode as never)).rows.find(
+      (r) => r.cwid === "gwh4055",
+    )!;
+    expect(viaCode.program).toBe("MD-PhD");
   });
 
   it("no pairs: nothing else is read", async () => {

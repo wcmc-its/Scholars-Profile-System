@@ -31,7 +31,7 @@ import type {
   OrcidNotInScholarsRow,
   OrcidPersonKind,
 } from "./orcid-not-in-scholars";
-import { MD_PHD_PROGRAM } from "./orcid-not-in-scholars";
+import { isMdPhdProgramCode, isMdPhdProgramType, MD_PHD_PROGRAM } from "./orcid-not-in-scholars";
 
 type Client = Pick<
   PrismaClient,
@@ -130,7 +130,14 @@ export async function loadOrcidNotInScholars(
     }),
     client.studentPhdProgram.findMany({
       where: { cwid: { in: cwids } },
-      select: { cwid: true, firstName: true, lastName: true, program: true, endDate: true },
+      select: {
+        cwid: true,
+        firstName: true,
+        lastName: true,
+        program: true,
+        programCode: true,
+        endDate: true,
+      },
     }),
     client.postdocMentorRelationship.findMany({
       where: mentee,
@@ -255,6 +262,12 @@ export async function loadOrcidNotInScholars(
       return title && pmid ? [{ pmid, title, journal: text(p.journal), year: int(p.year) }] : [];
     });
 
+  // MD-PhD, from any AOC-sheet row or the program table's code.
+  const mdPhd = new Set([
+    ...aoc.filter((r) => isMdPhdProgramType(r.programType)).map((r) => key(r.menteeCwid)),
+    ...programs.filter((r) => isMdPhdProgramCode(r.programCode)).map((r) => key(r.cwid)),
+  ]);
+
   const rows: OrcidNotInScholarsRow[] = pairs.map((pair) => {
     const k = key(pair.cwid);
     const kind = pair.personKind as OrcidPersonKind;
@@ -286,8 +299,7 @@ export async function loadOrcidNotInScholars(
           : kind === "md_alumnus"
             ? {
                 name: names.md,
-                // The MD-PhD program office's list rides on the AOC sheet.
-                program: a?.programType === "MD-PhD" ? MD_PHD_PROGRAM : null,
+                program: mdPhd.has(k) ? MD_PHD_PROGRAM : null,
                 year: a?.graduationYear ?? null,
               }
             : { name: published(pair.cwid), program: s?.primaryDepartment ?? null, year: null };
