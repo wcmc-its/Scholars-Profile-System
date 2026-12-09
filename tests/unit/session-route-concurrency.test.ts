@@ -47,6 +47,8 @@ it("starts every role lookup before any of them resolves", async () => {
   const body = await (await res).json();
   expect(body.isSuperuser).toBe(false);
   expect(body.canAccessFundingMatcher).toBe(true); // developer
-  expect(body.canImpersonate).toBe(true); // observer
+  // Observers may not start View as (Paul, 2026-12-09); the menu still names the role.
+  expect(body.canImpersonate).toBe(false);
+  expect(body.isObserver).toBe(true);
   expect(h.isObserver).toHaveBeenCalledTimes(1);
 });

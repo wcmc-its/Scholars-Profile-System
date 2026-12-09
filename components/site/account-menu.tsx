@@ -181,13 +181,11 @@ export function AccountMenu({
   // (no photo) hides the img and the initials beneath show through.
   const photoCwid = impersonating?.targetCwid ?? probe?.cwid ?? null;
   const photoSrc = initials && photoCwid ? identityImageEndpoint(photoCwid) : null;
-  // canImpersonate without superuser = an observer (read-only View as, #2946),
-  // unless the probe names the viewer a content editor.
   const adminRole = probe?.isSuperuser
     ? "Superuser"
     : probe?.isContentEditor
       ? "Content Editor"
-      : canImpersonate
+      : probe?.isObserver
         ? "Observer"
         : null;
   // In the console the per-role roster link is replaced by "Back to Scholars",
