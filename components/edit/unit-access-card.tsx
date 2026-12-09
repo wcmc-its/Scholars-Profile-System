@@ -86,7 +86,7 @@ export type UnitAccessCardProps = {
   studentProgram?: boolean;
   /** Ithaca login step 4: a center, ITHACA_LOGIN on, and a superuser or comms
    *  steward viewing — the Grant row offers a Cornell (Ithaca) NetID, granted
-   *  as a curator on `netid@cornell.edu`. */
+   *  on `netid@cornell.edu`. */
   cornellGrantable?: boolean;
 };
 
@@ -118,8 +118,7 @@ export function UnitAccessCard({
   const [addRole, setAddRole] = React.useState<"owner" | "curator">("curator");
   const [addSource, setAddSource] = React.useState<"wcm" | "cornell">("wcm");
   // A Cornell pick with a WCM identity is granted on that CWID (they sign in
-  // as it, Ithaca login step 2); any other Cornell pick on its NetID eppn, as
-  // a curator only.
+  // as it, Ithaca login step 2); any other Cornell pick on its NetID eppn.
   const addCwid =
     addValue === null
       ? null
@@ -127,7 +126,7 @@ export function UnitAccessCard({
         ? addValue.cwid
         : (addValue.wcmMatch ?? `${addValue.netid.toLowerCase()}@cornell.edu`);
   const partnerPick = addCwid !== null && addCwid.endsWith("@cornell.edu");
-  const effectiveRole = partnerPick ? "curator" : addRole;
+  const effectiveRole = addRole;
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = React.useState<AccessRow | null>(null);
@@ -432,7 +431,7 @@ export function UnitAccessCard({
               aria-label="Role"
               className="bg-apollo-surface-2 border-apollo-border flex gap-0.5 rounded-[7px] border p-0.5"
             >
-              {(partnerPick ? (["curator"] as const) : (["curator", "owner"] as const)).map((r) => (
+              {(["curator", "owner"] as const).map((r) => (
                 <label
                   key={r}
                   className={cn(

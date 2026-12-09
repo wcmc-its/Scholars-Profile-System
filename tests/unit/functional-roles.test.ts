@@ -193,8 +193,8 @@ describe("scope helpers", () => {
     expect(md?.label).toBe("Mentors and mentees · MD");
   });
 
-  it("the roles are External Affairs, Reporting, Cores director and Observer; EA's scopes are its two functions", () => {
-    expect(FUNCTIONAL_ROLES).toEqual(["external_affairs", "reporting", "core_director", "observer"]);
+  it("the roles are External Affairs, Reporting, Cores director, Observer and Research security; EA's scopes are its two functions", () => {
+    expect(FUNCTIONAL_ROLES).toEqual(["external_affairs", "reporting", "core_director", "observer", "research_security_viewer"]);
     expect(isFunctionalRole("external_communications")).toBe(false);
     expect(isFunctionalRole("development")).toBe(false);
     const opts = functionalRoleScopeOptions();

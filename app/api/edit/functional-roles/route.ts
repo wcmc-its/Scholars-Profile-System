@@ -122,14 +122,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(400, "invalid_role", "role");
   }
   const cwid = typeof body.cwid === "string" ? body.cwid.trim().toLowerCase() : "";
-  // A Cornell NetID grantee (`netid@cornell.edu`, plan 2026-12-09) may hold
-  // observer and nothing else; revoking any role from one stays allowed.
+  // A Cornell NetID grantee (`netid@cornell.edu`) may hold any role.
   const partnerGrantee = PARTNER_GRANTEE_PATTERN.test(cwid);
   if (!GRANTEE_PATTERN.test(cwid) && !partnerGrantee) {
     return editError(400, "invalid_cwid", "cwid");
-  }
-  if (partnerGrantee && op !== "revoke" && role !== "observer") {
-    return editError(400, "partner_observer_only", "role");
   }
   let scopes: string[] = [];
   if (op !== "revoke") {

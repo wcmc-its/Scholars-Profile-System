@@ -232,13 +232,13 @@ describe("SAML callback", () => {
     });
   });
 
-  it("admits a center curator with no roster row", async () => {
+  it("admits a unit curator or owner (any unit) with no roster row", async () => {
     vi.mocked(db.read.scholar.count).mockResolvedValue(0);
     vi.mocked(db.read.unitAdmin.findFirst).mockResolvedValue({ cwid: "zq99@cornell.edu" } as never);
     const res = await callback();
     expect(res.status).toBe(302);
     expect(db.read.unitAdmin.findFirst).toHaveBeenCalledWith({
-      where: { cwid: "zq99@cornell.edu", entityType: "center" },
+      where: { cwid: "zq99@cornell.edu" },
       select: { cwid: true },
     });
   });

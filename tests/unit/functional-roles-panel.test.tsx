@@ -30,6 +30,7 @@ const SCOPES: FunctionalRoleScopeOptions = {
   ],
   core_director: [],
   observer: [],
+  research_security_viewer: [],
 };
 
 const row = (over: Partial<FunctionalRoleRow>): FunctionalRoleRow => ({

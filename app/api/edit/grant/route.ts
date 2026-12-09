@@ -48,6 +48,7 @@ import {
 } from "@/lib/edit/authz";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import { PARTNER_GRANTEE_PATTERN } from "@/lib/edit/report-access";
+import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { reflectUnitChange } from "@/lib/edit/revalidation";
 import { INSTITUTIONS } from "@/lib/institutions";
 import {
@@ -78,17 +79,32 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (typeof entityId !== "string" || entityId.length === 0) {
     return editError(400, "invalid_entity_id", "entityId");
   }
-  // A Cornell Ithaca NetID grantee (`netid@cornell.edu`, Ithaca login step 4):
-  // a center CURATOR only (an Owner manages access), granted by a superuser or
-  // comms steward, and a new grant needs ITHACA_LOGIN. Revoke always works.
+  // A Cornell Ithaca NetID grantee (`netid@cornell.edu`): any role on any unit
+  // that lists no learners, granted by a superuser or comms steward, and a new
+  // grant needs ITHACA_LOGIN. Revoke always works.
   const partnerGrantee = typeof cwid === "string" && PARTNER_GRANTEE_PATTERN.test(cwid);
   if (typeof cwid !== "string" || (!CWID_PATTERN.test(cwid) && !partnerGrantee)) {
     return editError(400, "invalid_cwid", "cwid");
   }
   if (partnerGrantee) {
-    if (entityType !== "center") return editError(400, "partner_center_only", "entityType");
     if (action === "grant") {
-      if (role !== "curator") return editError(400, "partner_curator_only", "role");
+      // Learner rosters stay off NetIDs, as report 7 does (FERPA): no
+      // institution and no student-program department or division.
+      if (entityType === "institution") return editError(400, "partner_no_learner_units", "entityType");
+      if (entityType === "department" || entityType === "division") {
+        const deptName =
+          entityType === "department"
+            ? (await db.read.department.findUnique({ where: { code: entityId }, select: { name: true } }))?.name
+            : (
+                await db.read.division.findUnique({
+                  where: { code: entityId },
+                  select: { department: { select: { name: true } } },
+                })
+              )?.department.name;
+        if (STUDENT_PROGRAM_DEPT_NAMES.has(deptName ?? "")) {
+          return editError(400, "partner_no_learner_units", "entityId");
+        }
+      }
       if (process.env.ITHACA_LOGIN !== "on") return editError(400, "invalid_cwid", "cwid");
       if (!session.isSuperuser && !session.isCommsSteward) {
         return editError(403, "partner_grant_requires_superuser");

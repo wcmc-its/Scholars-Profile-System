@@ -1,7 +1,7 @@
 // @vitest-environment node
 // PR 2 of the NetID-principals plan: a Cornell NetID session that holds
-// Observer reads the console (GET only) and can write nothing. A Cornell
-// session without Observer stays fenced exactly as before.
+// Observer, or another console grant, reads the console (GET only) and can
+// write nothing. A Cornell session with no console grant stays fenced.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cookieJar = vi.hoisted(() => ({ value: undefined as string | undefined }));
@@ -12,6 +12,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@/lib/auth/functional-role-authz", () => ({
   registryAdmitsObserver: vi.fn(),
+  partnerHoldsConsoleGrant: vi.fn(),
 }));
 // No directory in tests: every ED group check answers "not a member".
 vi.mock("@/lib/auth/ldap-group", () => ({
@@ -42,12 +43,13 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { registryAdmitsObserver } from "@/lib/auth/functional-role-authz";
+import { partnerHoldsConsoleGrant, registryAdmitsObserver } from "@/lib/auth/functional-role-authz";
 import { validateSamlResponse } from "@/lib/auth/saml";
 import { createSessionCookie } from "@/lib/auth/session";
 import { getSession } from "@/lib/auth/session-server";
 import { getEditSession } from "@/lib/auth/superuser";
-import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
+import { canImpersonate, getEffectiveEditSession } from "@/lib/auth/effective-identity";
+import { isSuperuser } from "@/lib/auth/superuser";
 import { resolveEditIdentityForWrite } from "@/lib/edit/request";
 import { MENTORED_PUBS_REPORT, getReportScopes } from "@/lib/edit/report-access";
 import { proxy } from "@/proxy";
@@ -62,11 +64,13 @@ beforeEach(async () => {
   vi.stubEnv("OBSERVER_ENABLED", "on");
   vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
   vi.mocked(registryAdmitsObserver).mockResolvedValue(true);
+  vi.mocked(partnerHoldsConsoleGrant).mockResolvedValue(false);
   cookieJar.value = (await createSessionCookie(EPPN)).value;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.mocked(registryAdmitsObserver).mockReset();
+  vi.mocked(partnerHoldsConsoleGrant).mockReset();
 });
 
 async function req(path: string, method = "GET"): Promise<NextRequest> {
@@ -97,7 +101,14 @@ describe("proxy", () => {
     }
   });
 
-  it("fences a Cornell session without Observer exactly as before", async () => {
+  it("lets a Cornell session with another console grant GET the console, and nothing else", async () => {
+    vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
+    vi.mocked(partnerHoldsConsoleGrant).mockResolvedValue(true);
+    for (const p of CONSOLE_READS) expect((await proxy(await req(p))).status, p).not.toBe(403);
+    expect((await proxy(await req("/api/edit/field", "POST"))).status).toBe(403);
+  });
+
+  it("fences a Cornell session with no console grant exactly as before", async () => {
     vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
     for (const p of CONSOLE_READS) expect((await proxy(await req(p))).status, p).toBe(403);
   });
@@ -113,7 +124,16 @@ describe("session readers", () => {
     expect((await getSession())?.cwid).toBe(EPPN);
   });
 
-  it("getSession drops a Cornell session without Observer", async () => {
+  it("a console grant without Observer gets its own roles, not the observer view", async () => {
+    vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
+    vi.mocked(partnerHoldsConsoleGrant).mockResolvedValue(true);
+    expect((await getSession())?.cwid).toBe(EPPN);
+    const s = await getEditSession();
+    expect(s).toMatchObject({ cwid: EPPN, isSuperuser: false, isCommsSteward: false });
+    expect(s?.isObserver).toBeFalsy();
+  });
+
+  it("getSession drops a Cornell session with no console grant", async () => {
     vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
     expect(await getSession()).toBeNull();
   });
@@ -133,6 +153,14 @@ describe("session readers", () => {
       expect(r.response.status).toBe(403);
       expect(await r.response.json()).toMatchObject({ error: "partner_readonly" });
     }
+  });
+});
+
+describe("fences that hold for any NetID", () => {
+  it("never a superuser, even on the allowlist, and never View as", async () => {
+    vi.stubEnv("SCHOLARS_SUPERUSER_CWIDS", EPPN);
+    expect(await isSuperuser(EPPN)).toBe(false);
+    expect(await canImpersonate(EPPN)).toBe(false);
   });
 });
 
@@ -160,6 +188,12 @@ describe("SAML callback", () => {
   }
 
   it("lands a Cornell observer in the console", async () => {
+    expect((await callback()).headers.get("location")).toBe("/edit");
+  });
+
+  it("lands a Cornell session with another console grant in the console", async () => {
+    vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
+    vi.mocked(partnerHoldsConsoleGrant).mockResolvedValue(true);
     expect((await callback()).headers.get("location")).toBe("/edit");
   });
 

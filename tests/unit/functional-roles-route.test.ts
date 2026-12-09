@@ -148,9 +148,7 @@ describe("POST /api/edit/functional-roles — validation", () => {
     [{ ...GRANT, role: "core_director", scopes: ["*"] }, "invalid_scopes"],
     [{ ...GRANT, role: "core_director", scopes: ["article-count"] }, "invalid_scopes"],
     [{ ...GRANT, role: "core_director", scopes: "all" }, "invalid_scopes"],
-    // A Cornell NetID may hold Observer and nothing else (plan 2026-12-09).
-    [{ ...GRANT, cwid: "zz99@cornell.edu" }, "partner_observer_only"],
-    [{ ...GRANT, role: "core_director", cwid: "zz99@cornell.edu", scopes: [] }, "partner_observer_only"],
+    // A Cornell NetID takes the same scope rules as a CWID.
     [{ ...GRANT, role: "observer", cwid: "zz99@cornell.edu", scopes: ["*"] }, "invalid_scopes"],
     [{ ...GRANT, role: "observer", cwid: "zz99@example.edu", scopes: [] }, "invalid_cwid"],
     [{ ...GRANT, role: "observer", cwid: "zz99@cornell.edu.evil", scopes: [] }, "invalid_cwid"],
@@ -240,6 +238,20 @@ describe("POST /api/edit/functional-roles — dispatch", () => {
     expect(res.status).toBe(200);
     expect(h.grant).toHaveBeenCalledWith(
       expect.objectContaining({ role: "observer", cwid: "zz99@cornell.edu", scopes: [] }),
+    );
+  });
+
+  it("grant Reporting to a Cornell NetID", async () => {
+    const res = await POST(post({ ...GRANT, cwid: "zz99@cornell.edu" }));
+    expect(res.status).toBe(200);
+    expect(h.grant).toHaveBeenCalledWith(expect.objectContaining({ role: "reporting", cwid: "zz99@cornell.edu" }));
+  });
+
+  it("grant Research security to a Cornell NetID", async () => {
+    const res = await POST(post({ op: "grant", role: "research_security_viewer", cwid: "zz99@cornell.edu" }));
+    expect(res.status).toBe(200);
+    expect(h.grant).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "research_security_viewer", cwid: "zz99@cornell.edu", scopes: [] }),
     );
   });
 

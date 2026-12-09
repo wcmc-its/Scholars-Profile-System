@@ -62,13 +62,25 @@ export const isObserver = cache(async (cwid: string): Promise<boolean> => {
 });
 
 /**
- * Whether a Cornell partner key (`netid@cornell.edu`) gets the read-only
- * console: `ITHACA_LOGIN` on and an Observer grant. The one test the proxy,
- * `getSession` and the SAML callback share; a WCM CWID is never one.
+ * Whether a Cornell partner key (`netid@cornell.edu`) gets a console session:
+ * `ITHACA_LOGIN` on and Observer or another console grant (`holdsConsoleGrant`).
+ * What it then sees follows its own grants, as for a CWID. The one test the
+ * proxy, `getSession` and the SAML callback share; a WCM CWID is never one.
  */
 export async function isConsolePartner(cwid: string): Promise<boolean> {
-  return process.env.ITHACA_LOGIN === "on" && isPartnerCwid(cwid) && (await isObserver(cwid));
+  if (process.env.ITHACA_LOGIN !== "on" || !isPartnerCwid(cwid)) return false;
+  return (await isObserver(cwid)) || (await holdsConsoleGrant(cwid));
 }
+
+/** Loaded lazily, as `registryAdmitsObserverSoft` is. Fails closed. */
+const holdsConsoleGrant = cache(async (eppn: string): Promise<boolean> => {
+  try {
+    const { partnerHoldsConsoleGrant } = await import("@/lib/auth/functional-role-authz");
+    return await partnerHoldsConsoleGrant(eppn);
+  } catch {
+    return false;
+  }
+});
 
 /** The registry leg, loaded only when the flag is on so the session path does
  *  not construct the DB client just by importing this module (the

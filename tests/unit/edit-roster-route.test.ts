@@ -65,6 +65,13 @@ vi.mock("@/lib/auth/session-server", () => ({
     return s ? { cwid: s.cwid, iat: 0, exp: 0 } : null;
   }),
 }));
+// A Cornell NetID's writes fall back to its partner session (allowPartner).
+vi.mock("@/lib/auth/partner-login", () => ({
+  getPartnerEditSession: vi.fn(async () => {
+    const s = await mockGetEditSession();
+    return s?.cwid.includes("@") ? s : null;
+  }),
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     read: {
@@ -269,6 +276,16 @@ describe("/api/edit/roster — division", () => {
     mockUnitAdminFindMany.mockResolvedValue([
       { entityType: "division", entityId: "CARDIO", role: "curator" },
     ]);
+  });
+
+  it("a Cornell NetID curator can't write a division roster (center only)", async () => {
+    mockGetEditSession.mockResolvedValue({ cwid: "zq99@cornell.edu", isSuperuser: false, isCommsSteward: false });
+    const res = await POST(
+      post({ unitType: "division", unitCode: "CARDIO", cwid: "fac001", action: "add" }),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "partner_readonly" });
+    expect(mockTxDivisionMembershipCreate).not.toHaveBeenCalled();
   });
 
   it("Curator-on-division adds a member to a manually-created division", async () => {

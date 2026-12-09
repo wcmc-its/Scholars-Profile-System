@@ -173,3 +173,32 @@ export async function registryAdmitsObserver(cwid: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Whether the registry gives `cwid` (a CWID or a Cornell eppn) the
+ *  research-security-viewer role (scope-less: any manual row). Added on top of
+ *  the ED group by `isResearchSecurityViewer`. False when the flag is off, the
+ *  key is empty, or the read fails. */
+export async function registryAdmitsResearchSecurityViewer(cwid: string): Promise<boolean> {
+  if (!isFunctionalRolesAuthzEnabled() || !cwid) return false;
+  try {
+    return (await registryScopes("research_security_viewer", cwid)).length > 0;
+  } catch (err) {
+    logReadFailed("research_security_viewer", err);
+    return false;
+  }
+}
+
+/** Whether a Cornell eppn holds a console grant beyond Observer: a unit-access
+ *  (`unit_admin`) row, or, while this flag is on, a manual functional-role
+ *  grant other than observer (observer answers through `isObserver`, so its
+ *  kill switch holds). Keyed on the eppn alone. Throws on a DB error. */
+export async function partnerHoldsConsoleGrant(eppn: string): Promise<boolean> {
+  const unit = await db.read.unitAdmin.findFirst({ where: { cwid: eppn }, select: { cwid: true } });
+  if (unit) return true;
+  if (!isFunctionalRolesAuthzEnabled()) return false;
+  const role = await db.read.functionalRoleGrant.findFirst({
+    where: { cwid: eppn, source: AUTHZ_SOURCE, role: { not: "observer" } },
+    select: { cwid: true },
+  });
+  return role !== null;
+}

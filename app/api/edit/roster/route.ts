@@ -145,6 +145,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (unitType !== "center" && unitType !== "division") {
     return editError(400, "invalid_unit_type", "unitType");
   }
+  // A Cornell NetID writes only a center roster (Ithaca login step 4); its
+  // other unit grants are read-only until NetID writes are opened per surface.
+  if (realCwid.includes("@") && unitType !== "center") {
+    return editError(403, "partner_readonly");
+  }
   if (typeof unitCode !== "string" || unitCode.length === 0) {
     return editError(400, "invalid_unit_code", "unitCode");
   }
