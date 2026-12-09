@@ -148,6 +148,12 @@ describe("POST /api/edit/functional-roles — validation", () => {
     [{ ...GRANT, role: "core_director", scopes: ["*"] }, "invalid_scopes"],
     [{ ...GRANT, role: "core_director", scopes: ["article-count"] }, "invalid_scopes"],
     [{ ...GRANT, role: "core_director", scopes: "all" }, "invalid_scopes"],
+    // A Cornell NetID may hold Observer and nothing else (plan 2026-12-09).
+    [{ ...GRANT, cwid: "zz99@cornell.edu" }, "partner_observer_only"],
+    [{ ...GRANT, role: "core_director", cwid: "zz99@cornell.edu", scopes: [] }, "partner_observer_only"],
+    [{ ...GRANT, role: "observer", cwid: "zz99@cornell.edu", scopes: ["*"] }, "invalid_scopes"],
+    [{ ...GRANT, role: "observer", cwid: "zz99@example.edu", scopes: [] }, "invalid_cwid"],
+    [{ ...GRANT, role: "observer", cwid: "zz99@cornell.edu.evil", scopes: [] }, "invalid_cwid"],
   ])("400 for %j → %s", async (body, error) => {
     const res = await POST(post(body));
     expect(res.status).toBe(400);
@@ -224,6 +230,24 @@ describe("POST /api/edit/functional-roles — dispatch", () => {
     expect(res.status).toBe(200);
     expect(h.setScopes).toHaveBeenCalledWith(
       expect.objectContaining({ role: "reporting", cwid: "fake001", scopes: ["article-count"] }),
+    );
+  });
+
+  it("grant Observer to a Cornell NetID: lowercased eppn, no scopes", async () => {
+    const res = await POST(
+      post({ op: "grant", role: "observer", cwid: "ZZ99@Cornell.edu", name: "Zed Zee" }),
+    );
+    expect(res.status).toBe(200);
+    expect(h.grant).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "observer", cwid: "zz99@cornell.edu", scopes: [] }),
+    );
+  });
+
+  it("revoke any role from a Cornell NetID stays allowed", async () => {
+    const res = await POST(post({ op: "revoke", role: "reporting", cwid: "zz99@cornell.edu" }));
+    expect(res.status).toBe(200);
+    expect(h.revoke).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "reporting", cwid: "zz99@cornell.edu" }),
     );
   });
 

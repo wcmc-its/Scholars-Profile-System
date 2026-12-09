@@ -23,6 +23,11 @@
  *     once per request onto `EditSession.isCoreDirector`
  *     (`lib/auth/core-director.ts`); `getFlatUnitRole` then answers "owner"
  *     for any core and `canViewAllCores` admits the holder.
+ *   - Observer (`observer`): the read-only console role, also held through
+ *     the ED observer group. Scope-less. The only functional role a Cornell
+ *     NetID (`netid@cornell.edu`) may be granted (plan 2026-12-09); a grant
+ *     to a NetID also applies when its holder signs in with a linked CWID
+ *     (`lib/auth/identities.ts`).
  *
  * Authorization: while `FUNCTIONAL_ROLES_AUTHZ` is not "on" (the default in
  * every env), no gate reads `functional_role_grant` and the table is a
@@ -36,7 +41,7 @@
  * only mirror a source that already does, and would outlive a revoke there.
  */
 
-export const FUNCTIONAL_ROLES = ["external_affairs", "reporting", "core_director"] as const;
+export const FUNCTIONAL_ROLES = ["external_affairs", "reporting", "core_director", "observer"] as const;
 export type FunctionalRole = (typeof FUNCTIONAL_ROLES)[number];
 
 export function isFunctionalRole(value: unknown): value is FunctionalRole {
@@ -47,6 +52,7 @@ export const FUNCTIONAL_ROLE_LABEL: Record<FunctionalRole, string> = {
   external_affairs: "External Affairs",
   reporting: "Reporting",
   core_director: "Cores director",
+  observer: "Observer",
 };
 
 /** One line under the role name: what the role is for. */
@@ -55,6 +61,7 @@ export const FUNCTIONAL_ROLE_DESCRIPTION: Record<FunctionalRole, string> = {
     "Communications edits overviews, headshots and Spotlight; Development gets prospect-research tools",
   reporting: "Reports and Insights for the scopes shown",
   core_director: "Owner of every core facility, current and future, plus the all-cores reports",
+  observer: "Read-only view of the console. No edits and no View as",
 };
 
 /** What a role's scope keys are called in the UI: External Affairs records
@@ -63,12 +70,13 @@ export const FUNCTIONAL_ROLE_SCOPE_NOUN: Record<FunctionalRole, string> = {
   external_affairs: "Functions",
   reporting: "Scope",
   core_director: "Scope",
+  observer: "Scope",
 };
 
 /** Roles whose grant carries no scopes (`scopes: []`): the role itself is
  *  the whole grant. The Assign dialog shows no picker for them and the route
  *  accepts only an absent or empty `scopes`. */
-const SCOPELESS_ROLES: ReadonlySet<FunctionalRole> = new Set<FunctionalRole>(["core_director"]);
+const SCOPELESS_ROLES: ReadonlySet<FunctionalRole> = new Set<FunctionalRole>(["core_director", "observer"]);
 
 export function isScopelessRole(role: FunctionalRole): boolean {
   return SCOPELESS_ROLES.has(role);
@@ -77,6 +85,7 @@ export function isScopelessRole(role: FunctionalRole): boolean {
 /** What a scope-less role's row shows in place of scope chips. */
 export const SCOPELESS_ROLE_SCOPE_TEXT: Partial<Record<FunctionalRole, string>> = {
   core_director: "All cores",
+  observer: "Read-only",
 };
 
 /** External Affairs functions: the scope keys an `external_affairs` grant

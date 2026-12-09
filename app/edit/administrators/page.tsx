@@ -13,6 +13,7 @@
  * scope passed to the roster loader — not the UI, is the scope boundary.
  * `force-dynamic` + `noindex`, mirroring the other `/edit/*` pages.
  */
+import { isCornellDirectoryMembersEnabled } from "@/lib/edit/cornell-directory-flag";
 import { redirect } from "next/navigation";
 
 import { ConsoleShell } from "@/components/edit/console-shell";
@@ -63,6 +64,7 @@ async function loadFunctionalRolesTab(): Promise<
       rows: FunctionalRoleRow[];
       scopeOptions: FunctionalRoleScopeOptions;
       authzEnabled: boolean;
+      cornellGrantable: boolean;
       gateHolders?: GateHolder[];
     }
   | undefined
@@ -89,6 +91,7 @@ async function loadFunctionalRolesTab(): Promise<
       rows,
       scopeOptions: functionalRoleScopeOptions(),
       authzEnabled: isFunctionalRolesAuthzEnabled(),
+      cornellGrantable: isCornellDirectoryMembersEnabled(),
       gateHolders,
     };
   } catch (err) {

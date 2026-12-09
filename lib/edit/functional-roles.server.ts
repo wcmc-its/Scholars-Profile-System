@@ -144,6 +144,7 @@ export function functionalRoleScopeOptions(): FunctionalRoleScopeOptions {
     external_affairs: EXTERNAL_AFFAIRS_SCOPE_OPTIONS,
     reporting: reportingScopeOptions(),
     core_director: NO_SCOPE_OPTIONS,
+    observer: NO_SCOPE_OPTIONS,
   };
 }
 

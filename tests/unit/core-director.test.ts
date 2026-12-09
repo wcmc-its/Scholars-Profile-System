@@ -22,7 +22,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   db: {
-    read: { functionalRoleGrant: { findMany: h.frgFindMany } },
+    read: { functionalRoleGrant: { findMany: h.frgFindMany },
+      scholarIdentityLink: { findMany: async () => [] } },
     write: {},
   },
 }));
@@ -53,12 +54,12 @@ type GrantRow = { role: string; cwid: string; scopes: string[]; source?: string 
  *  way MySQL would. A row with no `source` is "manual". */
 function registry(rows: GrantRow[]) {
   h.frgFindMany.mockImplementation(
-    async ({ where }: { where: { role: string; cwid: string; source?: string } }) =>
+    async ({ where }: { where: { role: string; cwid: { in: string[] }; source?: string } }) =>
       rows
         .filter(
           (r) =>
             r.role === where.role &&
-            r.cwid === where.cwid &&
+            where.cwid.in.includes(r.cwid) &&
             (where.source === undefined || (r.source ?? "manual") === where.source),
         )
         .map((r) => ({ scopes: r.scopes })),
@@ -87,7 +88,7 @@ describe("isCoreDirector", () => {
     expect(await isCoreDirector(DIRECTOR.toUpperCase())).toBe(true);
     expect(h.frgFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { role: "core_director", cwid: DIRECTOR, source: "manual" },
+        where: { role: "core_director", cwid: { in: [DIRECTOR] }, source: "manual" },
       }),
     );
   });

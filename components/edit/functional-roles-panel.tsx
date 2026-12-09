@@ -151,6 +151,8 @@ function mapError(code: string | undefined): string {
       return "Only superusers can manage functional roles.";
     case "invalid_cwid":
       return "That person couldn't be found. Try a different search.";
+    case "partner_observer_only":
+      return "A Cornell NetID can only be made an Observer.";
     case "invalid_scopes":
       return "Pick at least one scope or function.";
     case "already_granted":
@@ -206,27 +208,40 @@ function ScopePicker({
   );
 }
 
+/** The only functional roles a Cornell NetID may hold (the route enforces it
+ *  too: `partner_observer_only`). */
+const PARTNER_GRANTABLE_ROLES: ReadonlyArray<FunctionalRole> = ["observer"];
+
 // ─── Assign dialog (the header button on this tab) ───────────────────────────
 
 export function AssignFunctionalRoleDialog({
   scopeOptions,
   onAssigned,
   authzEnabled = false,
+  cornellGrantable = false,
 }: {
   scopeOptions: FunctionalRoleScopeOptions;
   onAssigned: (rows: FunctionalRoleRow[]) => void;
   /** `FUNCTIONAL_ROLES_AUTHZ`: picks the dialog's access note. */
   authzEnabled?: boolean;
+  /** Offer a WCM/Cornell toggle: a Cornell pick is granted on its NetID
+   *  (`netid@cornell.edu`), even when the person also has a CWID, and may
+   *  hold Observer only (plan 2026-12-09). */
+  cornellGrantable?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
+  const [source, setSource] = React.useState<"wcm" | "cornell">("wcm");
   const [grantee, setGrantee] = React.useState<DirectoryValue | null>(null);
   const [role, setRole] = React.useState<FunctionalRole>("reporting");
+  const cornell = cornellGrantable && source === "cornell";
+  const roles = cornell ? PARTNER_GRANTABLE_ROLES : FUNCTIONAL_ROLES;
   const [scopes, setScopes] = React.useState<string[]>(() => defaultScopes(scopeOptions.reporting));
   const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) {
+      setSource("wcm");
       setGrantee(null);
       setRole("reporting");
       setScopes(defaultScopes(scopeOptions.reporting));
@@ -247,7 +262,10 @@ export function AssignFunctionalRoleDialog({
       const data = await postFunctionalRoles({
         op: "grant",
         role,
-        cwid: grantee.cwid,
+        cwid:
+          cornell && grantee.netid !== undefined
+            ? `${grantee.netid.toLowerCase()}@cornell.edu`
+            : grantee.cwid,
         scopes,
         name: grantee.name,
       });
@@ -288,15 +306,51 @@ export function AssignFunctionalRoleDialog({
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Person</span>
+              {cornellGrantable && (
+                <div
+                  role="group"
+                  aria-label="Directory"
+                  className="border-apollo-border-strong inline-flex w-fit overflow-hidden rounded-md border"
+                >
+                  {(
+                    [
+                      ["wcm", "WCM"],
+                      ["cornell", "Cornell"],
+                    ] as ReadonlyArray<readonly ["wcm" | "cornell", string]>
+                  ).map(([value, label], i) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setSource(value);
+                        setGrantee(null);
+                        if (value === "cornell") {
+                          setRole("observer");
+                          setScopes([]);
+                        }
+                      }}
+                      aria-pressed={source === value}
+                      className={`px-3 py-1 text-sm font-medium transition-colors ${i > 0 ? "border-apollo-border border-l" : ""} ${
+                        source === value ? "bg-apollo-maroon text-white" : "text-muted-foreground hover:bg-accent"
+                      }`}
+                      data-testid={`functional-roles-assign-source-${value}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <DirectoryPeopleTypeahead
                 idPrefix="functional-roles-assign"
                 value={grantee}
                 onChange={setGrantee}
+                placeholder={cornell ? "Find a Cornell person by name or NetID" : undefined}
+                source={cornell ? "cornell" : "wcm"}
               />
             </div>
             <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
               <legend className="mb-1 p-0 text-sm font-medium">Role</legend>
-              {FUNCTIONAL_ROLES.map((r) => (
+              {roles.map((r) => (
                 <label key={r} className="flex cursor-pointer items-start gap-2.5 py-1 text-sm">
                   <input
                     type="radio"

@@ -13,6 +13,8 @@
  *     `lib/edit/report-access.ts`) also admits a `reporting` grant, per scope;
  *   - each `/edit` dashboard's gate also admits a `reporting` grant carrying
  *     its `dash:` scope (`registryAdmitsDashboard`).
+ *   - `isObserver` (`lib/auth/observer.ts`) also admits an `observer` grant,
+ *     the only way a Cornell NetID (`netid@cornell.edu`) can hold it;
  *   - `isCoreDirector` (`lib/auth/core-director.ts`) is a `core_director`
  *     grant and nothing else (`registryAdmitsCoreDirector`). It has no
  *     pre-registry source, so here "additive" means: flag off, nobody holds it.
@@ -36,6 +38,7 @@
  * not construct the DB client just by importing them. Never import it from a
  * `"use client"` component or the Edge middleware.
  */
+import { identitiesOf } from "@/lib/auth/identities";
 import { db } from "@/lib/db";
 import {
   dashboardsFromScopes,
@@ -67,10 +70,12 @@ function logReadFailed(check: string, err: unknown): void {
  *  the module comment. */
 export const AUTHZ_SOURCE = "manual";
 
-/** Every scope list `cwid` holds for `role` from a manual grant. */
+/** Every scope list `cwid` holds for `role` from a manual grant, on any of
+ *  its identities (`identitiesOf`: a CWID also holds its linked NetIDs'
+ *  grants). */
 async function registryScopes(role: string, cwid: string): Promise<string[][]> {
   const rows = await db.read.functionalRoleGrant.findMany({
-    where: { role, cwid: cwid.toLowerCase(), source: AUTHZ_SOURCE },
+    where: { role, cwid: { in: await identitiesOf(cwid) }, source: AUTHZ_SOURCE },
     select: { scopes: true },
   });
   return rows.map((r) => scopesFromJson(r.scopes));
@@ -151,6 +156,20 @@ export async function registryAdmitsCoreDirector(cwid: string): Promise<boolean>
     return (await registryScopes("core_director", cwid)).length > 0;
   } catch (err) {
     logReadFailed("core_director", err);
+    return false;
+  }
+}
+
+/** Whether the registry gives `cwid` (a CWID or a Cornell eppn) the observer
+ *  role (scope-less: any manual `observer` row). Added on top of the ED
+ *  observer group by `isObserver`. False when the flag is off, the key is
+ *  empty, or the read fails. */
+export async function registryAdmitsObserver(cwid: string): Promise<boolean> {
+  if (!isFunctionalRolesAuthzEnabled() || !cwid) return false;
+  try {
+    return (await registryScopes("observer", cwid)).length > 0;
+  } catch (err) {
+    logReadFailed("observer", err);
     return false;
   }
 }
