@@ -2283,8 +2283,9 @@ export class AppStack extends Stack {
         // ITHACA_LOGIN -- Cornell Ithaca NetID sign-in through the WCM login
         // proxy, keyed on the full eppn (lib/auth/saml.ts extractPartnerEppn).
         // Admits only NetIDs with a live Ithaca roster row; a partner session
-        // reaches no /edit path yet. Staging only until a real Ithaca login.
-        ITHACA_LOGIN: envConfig.envName === "staging" ? "on" : "off",
+        // reaches only partner pages, plus a read-only console for a NetID
+        // granted Observer (#3922). On in both envs.
+        ITHACA_LOGIN: "on",
         SCHOLARS_OBSERVER_GROUP_CN: "ITS:Library:Scholars/observer-role",
         // `content_editor` role (2026-10-01) -- edits profile and unit content
         // site-wide (bios, Highlights, one-profile hides, units, centers,

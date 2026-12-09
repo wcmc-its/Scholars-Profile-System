@@ -1060,7 +1060,7 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ITHACA_LOGIN",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SCHOLARS_OBSERVER_GROUP_CN",
