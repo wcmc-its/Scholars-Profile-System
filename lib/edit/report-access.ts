@@ -275,6 +275,9 @@ export async function getReportScopes(
   reportKey: string,
 ): Promise<ReadonlySet<string>> {
   if (reportKey === MENTORED_PUBS_REPORT) {
+    // FERPA: never to a Cornell NetID, whatever it holds (a center curator
+    // grant included). Paul, 2026-12-09.
+    if (session.cwid.includes("@")) return new Set(); // isPartnerCwid, inlined (test mocks)
     // FERPA: this report lists MD / MD-PhD / ECR learners by name. An observer's
     // or content editor's synthetic steward READ view must not reach it (their
     // OWN rows / unit roles still do), and neither may a View as a non-superuser started — it would
