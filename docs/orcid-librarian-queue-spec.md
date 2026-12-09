@@ -1019,3 +1019,15 @@ A unit administrator sees "Every count is for <unit>." under the intro: the unit
 ### The look-up
 
 A librarian sees "On file, not in Scholars · confirmed by a librarian · <date>" for the holder and "Not them (not in Scholars)" under Ruled out. A unit administrator sees only "On file for someone outside your units".
+
+## Not in Scholars for unit administrators (step 7 PR 3, 2026-12-09)
+
+`ORCID_NOT_IN_SCHOLARS_UNIT` (staging on, prod off) opens the list to unit administrators, narrowed to the people their units reach (`lib/edit/orcid-not-in-scholars-scope.server.ts`). A person is reached by any of:
+
+- Program: their `student_phd_program` program names a student program unit (by name, inside `STUDENT_PROGRAM_DEPT_NAMES`). An `MP*` program code, or a PhD advisor or AOC row of program type MD-PhD, reaches the MD-PhD Program.
+- Mentor: a PhD, postdoc or AOC mentor the admin reaches as a scholar.
+- Former scholar: the department or division on the soft-deleted scholar row.
+
+A department grant covers its divisions. On staging (12-09) the rule reaches 623 of 696 people; the rest stay with librarians.
+
+A unit administrator sees open pairs only, and a mentor by name only (no CWID). Confirm and Not them follow `ORCID_NOT_IN_SCHOLARS_DECIDE`; the write route re-derives the reach (403 `not_in_scope` otherwise), records method `unit_admin`, and the audit row names the unit (the granted one, or the mentor's). There is no Flag for the library here.

@@ -86,8 +86,10 @@ import { isOrcidConfirmedViewEnabled } from "@/lib/edit/orcid-confirmed";
 import { isOrcidLookupEnabled, isOrcidLookupSearchEnabled } from "@/lib/edit/orcid-lookup";
 import {
   isOrcidNotInScholarsDecideEnabled,
+  isOrcidNotInScholarsUnitEnabled,
   isOrcidNotInScholarsViewEnabled,
 } from "@/lib/edit/orcid-not-in-scholars";
+import { notInScholarsScopedCwids } from "@/lib/edit/orcid-not-in-scholars-scope.server";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -179,11 +181,21 @@ export default async function OrcidQueuePage({
       return null;
     }),
     // Not in Scholars' people count (a person may have several iDs), the view's
-    // "of M". Unscoped viewers only: these people are in no unit.
-    isOrcidNotInScholarsViewEnabled() && scope.all
+    // "of M". A unit administrator (`ORCID_NOT_IN_SCHOLARS_UNIT`) counts the
+    // people their units reach who are not confirmed yet.
+    isOrcidNotInScholarsViewEnabled() && (scope.all || isOrcidNotInScholarsUnitEnabled())
       ? db.read.personOrcidCandidate
           .findMany({ distinct: ["cwid"], select: { cwid: true } })
-          .then((r) => r.length)
+          .then(async (r) => {
+            if (scope.all) return r.length;
+            const reached = await notInScholarsScopedCwids(db.read, session.cwid, r.map((x) => x.cwid));
+            if (reached.size === 0) return null;
+            const confirmed = await db.read.personOrcid.findMany({
+              where: { cwid: { in: [...reached.keys()] } },
+              select: { cwid: true },
+            });
+            return reached.size - confirmed.length;
+          })
       : Promise.resolve(null),
     // Independent of the queue: a failure only drops the link.
     coverageLink(session, filter),
