@@ -348,7 +348,53 @@ export type MatchaInferredConflict = {
   title: string | null;
   year: number | null;
   sourceSentence: string;
+  /** While the conflicts rollup is on: the companies the sentence names, one name across
+   *  spellings, foundations and agencies dropped. Absent = rollup off. */
+  companies?: string[];
+  /** While the rollup is on: the relationship kinds the sentence states ("consulting"). */
+  kinds?: string[];
 };
+
+/** One company across the inferred conflicts: what kind of tie, in how many papers, when. */
+export type MatchaConflictCompany = {
+  company: string;
+  kinds: string[];
+  papers: number;
+  years: string | null;
+};
+
+/** "2019 to 2023", "2023", or null with no years. */
+export function yearSpan(years: readonly (number | null)[]): string | null {
+  const ys = years.filter((y): y is number => y != null);
+  if (ys.length === 0) return null;
+  const lo = Math.min(...ys);
+  const hi = Math.max(...ys);
+  return lo === hi ? `${hi}` : `${lo} to ${hi}`;
+}
+
+/** The inferred conflicts per company, most papers first. Empty while the rollup is off. */
+export function rollupConflicts(items: readonly MatchaInferredConflict[]): MatchaConflictCompany[] {
+  const by = new Map<string, { kinds: string[]; pmids: Set<string>; years: (number | null)[] }>();
+  for (const c of items) {
+    for (const company of c.companies ?? []) {
+      const e = by.get(company) ?? { kinds: [], pmids: new Set<string>(), years: [] };
+      for (const k of c.kinds ?? []) if (!e.kinds.includes(k)) e.kinds.push(k);
+      if (!e.pmids.has(c.pmid)) {
+        e.pmids.add(c.pmid);
+        e.years.push(c.year);
+      }
+      by.set(company, e);
+    }
+  }
+  return [...by]
+    .map(([company, e]) => ({
+      company,
+      kinds: e.kinds,
+      papers: e.pmids.size,
+      years: yearSpan(e.years),
+    }))
+    .sort((a, b) => b.papers - a.papers || a.company.localeCompare(b.company));
+}
 
 /** Where "Quoted N times" starts counting: the clip history's first month. */
 export const QUOTED_SINCE = "Sep 2026";

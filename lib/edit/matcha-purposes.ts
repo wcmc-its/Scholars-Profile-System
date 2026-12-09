@@ -222,6 +222,13 @@ export function isMatchaTechnicalEnabled(): boolean {
   return process.env.MATCHA_TECHNICAL === "on";
 }
 
+/** Press: possible conflicts rolled up per company (`cdk/lib/app-stack.ts`: staging on, prod
+ *  off). Only with `COI_OFFICE_ITEM_LEVEL`. Server-side only: the facts carry companies only
+ *  while it is on, and the panel rolls up when they do. */
+export function isMatchaConflictsRollupEnabled(): boolean {
+  return process.env.MATCHA_CONFLICTS_ROLLUP === "on";
+}
+
 /** The sign-in facts Matcha access reads. `isObserver` is only true on a READ session; a write
  *  route's session has it stripped (`lib/edit/matcha-access.ts` asks the directory instead). */
 export type MatchaSignIn = {

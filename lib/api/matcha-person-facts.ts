@@ -53,6 +53,11 @@ import {
   formatLeadershipTitle,
 } from "@/lib/org-unit-roles";
 import { isEndowed } from "@/lib/scholar-title";
+import { isMatchaConflictsRollupEnabled } from "@/lib/edit/matcha-purposes";
+import { relationshipKinds } from "@/lib/coi-gap/pipeline";
+import { humanizeRelationshipKinds } from "@/lib/coi-gap/mention";
+import { canonicalizeSponsor } from "@/lib/sponsor-canonicalize";
+import { getSponsor } from "@/lib/sponsor-lookup";
 import { leadershipTierRank } from "@/lib/unit-leadership";
 
 /** The unit kinds whose leadership roles are profile titles, in the profile's line order. */
@@ -100,6 +105,7 @@ export async function loadMatchaPersonFacts(
   const general = opts.set === "general";
   const technical = opts.set === "technical";
   const conflictsOn = press && isCoiOfficeItemLevelEnabled();
+  const rollupOn = conflictsOn && isMatchaConflictsRollupEnabled();
 
   const [
     scholars,
@@ -177,7 +183,13 @@ export async function loadMatchaPersonFacts(
       conflictsOn
         ? client.coiGapCandidate.findMany({
             where: { cwid: { in: ids }, status: "new", tier: "High" },
-            select: { cwid: true, pmid: true, sourceSentence: true },
+            select: {
+              cwid: true,
+              pmid: true,
+              sourceSentence: true,
+              entity: true,
+              canonicalEntity: true,
+            },
             orderBy: [{ pmid: "asc" }, { id: "asc" }],
           })
         : Promise.resolve([]),
@@ -330,7 +342,9 @@ export async function loadMatchaPersonFacts(
             pressRecord: pressRecord?.get(s.cwid),
             disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []),
             ...(conflictsOn
-              ? { inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy) }
+              ? {
+                  inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy, rollupOn),
+                }
               : {}),
           }
         : {}),
@@ -346,24 +360,53 @@ export async function loadMatchaPersonFacts(
 }
 
 /** One item per paper and sentence (two companies named in one sentence read as one item),
- *  newest paper first. */
+ *  newest paper first. With the rollup on, each item also carries the companies it names
+ *  (foundations and agencies dropped) and the relationship kinds its sentence states. The
+ *  sentence is already the researcher's own clause: the ETL only rates a row High when the
+ *  clause names them (`lib/coi-gap/pipeline.ts`). */
 function inferredConflicts(
-  rows: readonly { pmid: string; sourceSentence: string }[],
+  rows: readonly {
+    pmid: string;
+    sourceSentence: string;
+    entity: string;
+    canonicalEntity: string | null;
+  }[],
   paperBy: ReadonlyMap<string, { title: string; year: number | null }>,
+  rollup = false,
 ): MatchaInferredConflict[] {
-  const seen = new Set<string>();
-  const out: MatchaInferredConflict[] = [];
+  const byKey = new Map<string, MatchaInferredConflict>();
   for (const r of rows) {
     const key = `${r.pmid}|${r.sourceSentence}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const paper = paperBy.get(r.pmid);
-    out.push({
-      pmid: r.pmid,
-      title: paper?.title ?? null,
-      year: paper?.year ?? null,
-      sourceSentence: r.sourceSentence,
-    });
+    let item = byKey.get(key);
+    if (!item) {
+      const paper = paperBy.get(r.pmid);
+      item = {
+        pmid: r.pmid,
+        title: paper?.title ?? null,
+        year: paper?.year ?? null,
+        sourceSentence: r.sourceSentence,
+        ...(rollup
+          ? { companies: [], kinds: humanizeRelationshipKinds(relationshipKinds(r.sourceSentence)) }
+          : {}),
+      };
+      byKey.set(key, item);
+    }
+    const company = rollup ? conflictCompany(r.entity, r.canonicalEntity) : null;
+    if (company && !item.companies!.includes(company)) item.companies!.push(company);
   }
-  return out.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  return [...byKey.values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+}
+
+/** Not a company: foundations, societies, universities, agencies. */
+const NOT_A_COMPANY =
+  /\b(foundation|society|association|alliance|institutes?|university|college|council|academy|trust|charity|hospital|national|federal|department of)\b/i;
+
+/** The company a row names, one name across spellings ("BMS", "Bristol Myers Squibb Inc."):
+ *  the sponsor lookup's full name, canonicalized at read time so a new alias applies without a
+ *  recompute. Null for a foundation or agency. */
+export function conflictCompany(entity: string, canonicalEntity: string | null): string | null {
+  const sponsor = getSponsor(canonicalizeSponsor(entity) ?? canonicalEntity);
+  if (sponsor) return sponsor.category === "Industry" ? sponsor.full : null;
+  // ponytail: name-shape filter for entities outside the lookup; add lookup entries when one slips.
+  return NOT_A_COMPANY.test(entity) ? null : entity.trim();
 }

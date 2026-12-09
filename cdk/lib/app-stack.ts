@@ -1844,6 +1844,11 @@ export class AppStack extends Stack {
         // isMatchaTechnicalEnabled() (=== "on"), only with MATCHA_PURPOSES. Staging only, to
         // judge whether the tab is useful; no prod plan.
         MATCHA_TECHNICAL: env === "staging" ? "on" : "off",
+        // MATCHA_CONFLICTS_ROLLUP — Press: the possible conflicts inferred from papers, rolled up
+        // per company (relationship kinds, paper count, years), raw statements behind a toggle.
+        // Read via isMatchaConflictsRollupEnabled() (=== "on"), only with COI_OFFICE_ITEM_LEVEL.
+        // Staging on to judge it; prod off.
+        MATCHA_CONFLICTS_ROLLUP: env === "staging" ? "on" : "off",
         // FUNDABLE_WORK — /edit/fundable-work: WCM conference abstracts + preprints scored for
         // private-funding potential (etl/fundable-work, weekly). Read via isFundableWorkEnabled();
         // the page notFound()s while off. ON in BOTH envs since 2026-10-28 — CTL (Bellush) reviews

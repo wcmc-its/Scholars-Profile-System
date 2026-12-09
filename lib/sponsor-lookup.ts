@@ -132,7 +132,7 @@ const INDUSTRY: Sponsor[] = [
   { short: "Johnson & Johnson", full: "Johnson & Johnson", category: "Industry", url: "https://www.jnj.com/", aliases: ["j&j", "jnj"] },
   { short: "Janssen", full: "Janssen Pharmaceuticals", category: "Industry", url: "https://www.janssen.com/" },
   { short: "Bayer", full: "Bayer AG", category: "Industry", url: "https://www.bayer.com/" },
-  { short: "Boehringer Ingelheim", full: "Boehringer Ingelheim", category: "Industry", url: "https://www.boehringer-ingelheim.com/" },
+  { short: "Boehringer Ingelheim", full: "Boehringer Ingelheim", category: "Industry", url: "https://www.boehringer-ingelheim.com/", aliases: ["bi", "boehringer", "boehringer-ingelheim"] },
   { short: "Takeda", full: "Takeda Pharmaceutical Company", category: "Industry", url: "https://www.takeda.com/" },
   { short: "Amgen", full: "Amgen Inc.", category: "Industry", url: "https://www.amgen.com/" },
   { short: "Gilead", full: "Gilead Sciences, Inc.", category: "Industry", url: "https://www.gilead.com/", aliases: ["gilead sciences"] },
