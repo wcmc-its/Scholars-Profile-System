@@ -105,6 +105,7 @@ describe("/edit/administrators — Functional roles tab data", () => {
       rows: [{ role: "reporting", cwid: "fake001" }],
       scopeOptions: { external_affairs: [], reporting: [] },
       authzEnabled: false,
+      cornellGrantable: false,
       gateHolders: [],
     });
   });

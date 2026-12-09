@@ -13,6 +13,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     read: {
       functionalRoleGrant: { findMany: h.frgFindMany },
+      scholarIdentityLink: { findMany: async () => [] },
       unitAdmin: { findFirst: h.unitAdminFindFirst },
     },
     write: {},
@@ -27,8 +28,8 @@ import { toggleScope } from "@/components/edit/functional-roles-panel";
 
 /** One manual Reporting grant for `ann` with these scopes. */
 function grant(scopes: string[]) {
-  h.frgFindMany.mockImplementation(async ({ where }: { where: { role: string; cwid: string } }) =>
-    where.role === "reporting" && where.cwid === "ann" ? [{ scopes }] : [],
+  h.frgFindMany.mockImplementation(async ({ where }: { where: { role: string; cwid: { in: string[] } } }) =>
+    where.role === "reporting" && where.cwid.in.includes("ann") ? [{ scopes }] : [],
   );
 }
 

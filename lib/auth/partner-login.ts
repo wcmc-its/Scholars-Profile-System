@@ -8,8 +8,9 @@
  *    2026-11-19). ponytail: trusts the weekly `scholar_identity_link` snapshot;
  *    a wrong Cornell mapping signs the person in as that WCM CWID. Each such
  *    login logs both IDs.
- * 2. Otherwise a live Ithaca roster row, or a report or center grant to the
- *    eppn → the partner session (`netid@cornell.edu`).
+ * 2. Otherwise a live Ithaca roster row, or a report, center or
+ *    functional-role (observer) grant to the eppn → the partner session
+ *    (`netid@cornell.edu`).
  * 3. Otherwise null: refused.
  *
  * Throws on a DB error; the caller fails closed.
@@ -52,6 +53,16 @@ export async function hasPartnerCenterGrant(eppn: string): Promise<boolean> {
   return row !== null;
 }
 
+/** Whether a partner eppn holds any manual functional-role grant (today only
+ *  observer can be granted to one; `app/api/edit/functional-roles`). */
+async function hasPartnerFunctionalGrant(eppn: string): Promise<boolean> {
+  const row = await db.read.functionalRoleGrant.findFirst({
+    where: { cwid: eppn, source: "manual" },
+    select: { cwid: true },
+  });
+  return row !== null;
+}
+
 /** The live Ithaca roster row a partner NetID signs in to, or null. */
 export async function ithacaScholar(netid: string) {
   return db.read.scholar.findFirst({
@@ -81,8 +92,12 @@ export async function resolvePartnerLogin(eppn: string): Promise<string | null> 
   const ithaca = await db.read.scholar.count({
     where: { cwid: netid, campus: "ithaca", deletedAt: null },
   });
-  // A report or center grant also admits (Ithaca staff have no roster row).
-  return ithaca > 0 || (await hasPartnerReportGrant(eppn)) || (await hasPartnerCenterGrant(eppn))
+  // A report, center or functional-role grant also admits (Ithaca staff have
+  // no roster row).
+  return ithaca > 0 ||
+    (await hasPartnerReportGrant(eppn)) ||
+    (await hasPartnerCenterGrant(eppn)) ||
+    (await hasPartnerFunctionalGrant(eppn))
     ? eppn
     : null;
 }

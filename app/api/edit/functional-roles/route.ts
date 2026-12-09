@@ -7,7 +7,8 @@
  * Body: `{ op, role?, cwid?, scopes?, name? }`.
  *   - `op`: "grant" | "set_scopes" | "revoke" | "import";
  *   - `role`: a `FUNCTIONAL_ROLES` key (not read for "import");
- *   - `cwid`: lowercased, then `/^[a-z][a-z0-9]{1,11}$/` (not for "import");
+ *   - `cwid`: lowercased, then `/^[a-z][a-z0-9]{1,11}$/`, or a Cornell eppn
+ *     `netid@cornell.edu` for the observer role only (not for "import");
  *   - `scopes` ("grant", "set_scopes"): a non-empty string array, each key
  *     one of the role's scope options (External Affairs: its functions,
  *     `communications` / `development`; Reporting: `"*"`, a report key, or
@@ -36,6 +37,7 @@
 import { type NextRequest, type NextResponse } from "next/server";
 
 import { logEditDenial } from "@/lib/edit/authz";
+import { PARTNER_GRANTEE_PATTERN } from "@/lib/edit/report-access";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import {
   isFunctionalRole,
@@ -120,8 +122,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(400, "invalid_role", "role");
   }
   const cwid = typeof body.cwid === "string" ? body.cwid.trim().toLowerCase() : "";
-  if (!GRANTEE_PATTERN.test(cwid)) {
+  // A Cornell NetID grantee (`netid@cornell.edu`, plan 2026-12-09) may hold
+  // observer and nothing else; revoking any role from one stays allowed.
+  const partnerGrantee = PARTNER_GRANTEE_PATTERN.test(cwid);
+  if (!GRANTEE_PATTERN.test(cwid) && !partnerGrantee) {
     return editError(400, "invalid_cwid", "cwid");
+  }
+  if (partnerGrantee && op !== "revoke" && role !== "observer") {
+    return editError(400, "partner_observer_only", "role");
   }
   let scopes: string[] = [];
   if (op !== "revoke") {

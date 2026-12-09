@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   frgFindMany: vi.fn(),
+  linkFindMany: vi.fn(),
   reportAccessFindMany: vi.fn(),
   isGroupMember: vi.fn(),
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     read: {
       functionalRoleGrant: { findMany: h.frgFindMany },
+      scholarIdentityLink: { findMany: h.linkFindMany },
       reportAccess: { findMany: h.reportAccessFindMany },
       unitAdmin: { findMany: async () => [] },
     },
@@ -31,25 +33,27 @@ vi.mock("@/lib/auth/ldap-group", () => ({ isGroupMember: h.isGroupMember }));
 import {
   isFunctionalRolesAuthzEnabled,
   registryAdmitsExternalAffairs,
+  registryAdmitsObserver,
   registryHasAnyReporting,
   registryReportScopes,
 } from "@/lib/auth/functional-role-authz";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isDeveloper } from "@/lib/auth/development";
+import { isObserver } from "@/lib/auth/observer";
 import { hasAnyReportAccess, loadReportScopesForCwid } from "@/lib/edit/report-access";
 
 type GrantRow = { role: string; cwid: string; scopes: string[]; source?: string };
 
-/** The registry as a list; `findMany({ where: { role, cwid, source? } })`
+/** The registry as a list; `findMany({ where: { role, cwid: { in }, source? } })`
  *  filters it the way MySQL would. A row with no `source` is "manual". */
 function registry(rows: GrantRow[]) {
   h.frgFindMany.mockImplementation(
-    async ({ where }: { where: { role: string; cwid: string; source?: string } }) =>
+    async ({ where }: { where: { role: string; cwid: { in: string[] }; source?: string } }) =>
       rows
         .filter(
           (r) =>
             r.role === where.role &&
-            r.cwid === where.cwid &&
+            where.cwid.in.includes(r.cwid) &&
             (where.source === undefined || (r.source ?? "manual") === where.source),
         )
         .map((r) => ({ scopes: r.scopes })),
@@ -61,6 +65,7 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   registry([]);
+  h.linkFindMany.mockResolvedValue([]);
   h.reportAccessFindMany.mockResolvedValue([]);
   h.isGroupMember.mockResolvedValue(false);
   // The roles themselves are enabled (as in both deployed envs); the group cns
@@ -130,7 +135,7 @@ describe("FUNCTIONAL_ROLES_AUTHZ on: External Affairs", () => {
     expect(await isCommsSteward("FAKE001")).toBe(true);
     expect(h.frgFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { role: "external_affairs", cwid: "fake001", source: "manual" },
+        where: { role: "external_affairs", cwid: { in: ["fake001"] }, source: "manual" },
       }),
     );
   });
@@ -244,7 +249,7 @@ describe("FUNCTIONAL_ROLES_AUTHZ on: imported rows never admit", () => {
   it("the gate query asks for manual rows only", async () => {
     await registryHasAnyReporting("fake011");
     expect(h.frgFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { role: "reporting", cwid: "fake011", source: "manual" } }),
+      expect.objectContaining({ where: { role: "reporting", cwid: { in: ["fake011"] }, source: "manual" } }),
     );
   });
 
@@ -289,5 +294,67 @@ describe("FUNCTIONAL_ROLES_AUTHZ on: imported rows never admit", () => {
       "md",
     ]);
     expect([...(await loadReportScopesForCwid("fake014", "article-count"))]).toEqual([]);
+  });
+});
+
+// ─── Observer, and NetID grantees (plan 2026-12-09) ─────────────────────────
+
+describe("observer grants and NetID identities", () => {
+  const NETID_OBS: GrantRow = { role: "observer", cwid: "zz99@cornell.edu", scopes: [] };
+
+  beforeEach(() => {
+    vi.stubEnv("OBSERVER_ENABLED", "on");
+    vi.stubEnv("SCHOLARS_OBSERVER_GROUP_CN", "obs-group");
+  });
+
+  it("flag off: a NetID observer grant admits nobody and nothing is read", async () => {
+    registry([NETID_OBS]);
+    expect(await registryAdmitsObserver("zz99@cornell.edu")).toBe(false);
+    expect(await isObserver("zz99@cornell.edu")).toBe(false);
+    expect(h.frgFindMany).not.toHaveBeenCalled();
+  });
+
+  it("flag on: a Cornell session holding an observer grant is an observer, without asking LDAP", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    registry([NETID_OBS]);
+    expect(await isObserver("zz99@cornell.edu")).toBe(true);
+    expect(h.isGroupMember).not.toHaveBeenCalled();
+    expect(await isObserver("yy11@cornell.edu")).toBe(false);
+  });
+
+  it("a CWID picks up the observer grant on its known-linked NetID", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    registry([NETID_OBS]);
+    h.linkFindMany.mockImplementation(async ({ where }: { where: { cwid: string; band: string } }) =>
+      where.cwid === "fake009" && where.band === "known" ? [{ netid: "ZZ99" }] : [],
+    );
+    expect(await isObserver("fake009")).toBe(true);
+    expect(await isObserver("fake010")).toBe(false);
+  });
+
+  it("the kill switch wins over a grant", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    vi.stubEnv("OBSERVER_ENABLED", "");
+    registry([NETID_OBS]);
+    expect(await isObserver("zz99@cornell.edu")).toBe(false);
+  });
+
+  it("an imported (non-manual) observer row admits nobody", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    registry([{ ...NETID_OBS, source: "allowlist" }]);
+    expect(await isObserver("zz99@cornell.edu")).toBe(false);
+  });
+
+  it("the ED group still admits a CWID with no grant", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    h.isGroupMember.mockResolvedValue(true);
+    expect(await isObserver("fake011")).toBe(true);
+  });
+
+  it("a failed identity read admits nobody (fail closed)", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    registry([NETID_OBS]);
+    h.linkFindMany.mockRejectedValue(new Error("db down"));
+    expect(await isObserver("fake009")).toBe(false);
   });
 });

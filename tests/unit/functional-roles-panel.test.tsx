@@ -29,6 +29,7 @@ const SCOPES: FunctionalRoleScopeOptions = {
     { key: "mentored-publications:md", label: "Mentored publications · MD" },
   ],
   core_director: [],
+  observer: [],
 };
 
 const row = (over: Partial<FunctionalRoleRow>): FunctionalRoleRow => ({

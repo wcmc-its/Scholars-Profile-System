@@ -31,6 +31,7 @@
 import { cache } from "react";
 
 import { isGroupMember } from "@/lib/auth/ldap-group";
+import { isPartnerCwid } from "@/lib/auth/session";
 
 /** Master kill switch. Anything but exactly `"on"` leaves the role dormant. */
 export function isObserverEnabled(): boolean {
@@ -41,11 +42,36 @@ function logCheckFailed(cwid: string, reason: string): void {
   console.warn(JSON.stringify({ event: "observer_check_failed", reason, cwid }));
 }
 
-/** Whether `cwid` is in the observer group. Never throws; request-scoped `cache()`. */
+/**
+ * Whether `cwid` is an observer: in the ED observer group, OR holding a manual
+ * `observer` grant in `functional_role_grant` (`FUNCTIONAL_ROLES_AUTHZ`; the
+ * only way a Cornell eppn `netid@cornell.edu` can hold it, since a NetID is in
+ * no ED group). The kill switch wins over both. Never throws; request-scoped
+ * `cache()`.
+ */
 export const isObserver = cache(async (cwid: string): Promise<boolean> => {
   if (!isObserverEnabled()) return false;
   if (!cwid) return false;
   const groupCn = process.env.SCHOLARS_OBSERVER_GROUP_CN;
-  if (!groupCn) return false;
-  return isGroupMember(groupCn, cwid, (reason) => logCheckFailed(cwid, reason));
+  if (
+    groupCn &&
+    !isPartnerCwid(cwid) &&
+    (await isGroupMember(groupCn, cwid, (reason) => logCheckFailed(cwid, reason)))
+  ) {
+    return true;
+  }
+  return registryAdmitsObserverSoft(cwid);
 });
+
+/** The registry leg, loaded only when the flag is on so the session path does
+ *  not construct the DB client just by importing this module (the
+ *  `comms-steward.ts` pattern). */
+async function registryAdmitsObserverSoft(cwid: string): Promise<boolean> {
+  if (process.env.FUNCTIONAL_ROLES_AUTHZ !== "on") return false;
+  try {
+    const { registryAdmitsObserver } = await import("@/lib/auth/functional-role-authz");
+    return await registryAdmitsObserver(cwid);
+  } catch {
+    return false;
+  }
+}

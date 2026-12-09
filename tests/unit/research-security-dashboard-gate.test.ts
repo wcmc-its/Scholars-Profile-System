@@ -15,6 +15,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     read: {
       functionalRoleGrant: { findMany: h.frgFindMany },
+      scholarIdentityLink: { findMany: async () => [] },
       unitAdmin: { findFirst: h.unitAdminFindFirst },
     },
     write: {},
@@ -47,8 +48,8 @@ const plain = { cwid: "ann", isSuperuser: false, isCommsSteward: false };
 const D = "research-security" as const;
 
 function grant(scopes: string[]) {
-  h.frgFindMany.mockImplementation(async ({ where }: { where: { role: string; cwid: string } }) =>
-    where.role === "reporting" && where.cwid === "ann" ? [{ scopes }] : [],
+  h.frgFindMany.mockImplementation(async ({ where }: { where: { role: string; cwid: { in: string[] } } }) =>
+    where.role === "reporting" && where.cwid.in.includes("ann") ? [{ scopes }] : [],
   );
 }
 

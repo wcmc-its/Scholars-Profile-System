@@ -192,6 +192,8 @@ export type AdministratorsRosterProps = {
     scopeOptions: FunctionalRoleScopeOptions;
     /** `FUNCTIONAL_ROLES_AUTHZ`: whether rows also grant access. */
     authzEnabled?: boolean;
+    /** Offer Cornell NetIDs as Observer grantees (Cornell directory flag). */
+    cornellGrantable?: boolean;
     /** Current holders by the existing gates, for the parity line. */
     gateHolders?: ReadonlyArray<GateHolder>;
   };
@@ -950,6 +952,7 @@ export function AdministratorsRoster({
             scopeOptions={functionalRoles.scopeOptions}
             onAssigned={setFunctionalRows}
             authzEnabled={functionalRoles.authzEnabled}
+            cornellGrantable={functionalRoles.cornellGrantable}
           />
         ) : (
           <AddAdministratorDialog units={unitOptions(roster, allCores)} onGranted={handleGranted} />

@@ -12,13 +12,28 @@ import type { FunctionalRoleScopeOptions } from "@/lib/edit/functional-roles";
 vi.mock("@/components/edit/directory-people-typeahead", () => ({
   DirectoryPeopleTypeahead: ({
     onChange,
+    source,
   }: {
-    onChange: (v: { cwid: string; name: string; title: string | null }) => void;
+    onChange: (v: {
+      cwid: string;
+      name: string;
+      title: string | null;
+      netid?: string;
+      wcmMatch?: string | null;
+    }) => void;
+    source?: "wcm" | "cornell";
   }) => (
     <button
       type="button"
       data-testid="mock-pick-grantee"
-      onClick={() => onChange({ cwid: "fake001", name: "Pat Example", title: null })}
+      onClick={() =>
+        onChange(
+          source === "cornell"
+            ? // A Cornell pick who ALSO has a WCM CWID.
+              { cwid: "zz99", name: "Zed Zee", title: null, netid: "ZZ99", wcmMatch: "fake001" }
+            : { cwid: "fake001", name: "Pat Example", title: null },
+        )
+      }
     >
       pick grantee
     </button>
@@ -35,6 +50,7 @@ const SCOPES: FunctionalRoleScopeOptions = {
     { key: "article-count", label: "Article counts" },
   ],
   core_director: [],
+  observer: [],
 };
 
 function stubRoute(status: number, payload: Record<string, unknown>) {
@@ -125,6 +141,33 @@ describe("AssignFunctionalRoleDialog", () => {
       op: "grant",
       role: "core_director",
       cwid: "fake001",
+      scopes: [],
+    });
+  });
+
+  it("no Cornell toggle unless cornellGrantable", async () => {
+    render(<AssignFunctionalRoleDialog scopeOptions={SCOPES} onAssigned={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("functional-roles-assign-trigger"));
+    await screen.findByTestId("functional-roles-assign-dialog");
+    expect(screen.queryByTestId("functional-roles-assign-source-cornell")).toBeNull();
+  });
+
+  it("Cornell: Observer is the only role, granted on the NetID even when a CWID matches", async () => {
+    const fetchSpy = stubRoute(200, { ok: true, op: "grant", changed: true, rows: [] });
+    const onAssigned = vi.fn();
+    render(<AssignFunctionalRoleDialog scopeOptions={SCOPES} onAssigned={onAssigned} cornellGrantable />);
+    fireEvent.click(screen.getByTestId("functional-roles-assign-trigger"));
+    await screen.findByTestId("functional-roles-assign-dialog");
+    fireEvent.click(screen.getByTestId("functional-roles-assign-source-cornell"));
+    expect(screen.getByTestId("functional-roles-assign-role-observer")).toBeTruthy();
+    expect(screen.queryByTestId("functional-roles-assign-role-reporting")).toBeNull();
+    fireEvent.click(screen.getByTestId("mock-pick-grantee"));
+    fireEvent.click(screen.getByTestId("functional-roles-assign-submit"));
+    await waitFor(() => expect(onAssigned).toHaveBeenCalledWith([]));
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body))).toMatchObject({
+      op: "grant",
+      role: "observer",
+      cwid: "zz99@cornell.edu",
       scopes: [],
     });
   });

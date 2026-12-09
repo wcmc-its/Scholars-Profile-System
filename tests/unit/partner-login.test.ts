@@ -18,6 +18,7 @@ vi.mock("@/lib/db", () => ({
       scholarIdentityLink: { findMany: vi.fn() },
       reportAccess: { findFirst: vi.fn() },
       unitAdmin: { findFirst: vi.fn() },
+      functionalRoleGrant: { findFirst: vi.fn() },
     },
   },
 }));
@@ -47,6 +48,7 @@ beforeEach(() => {
   vi.mocked(db.read.scholarIdentityLink.findMany).mockResolvedValue([]);
   vi.mocked(db.read.reportAccess.findFirst).mockResolvedValue(null);
   vi.mocked(db.read.unitAdmin.findFirst).mockResolvedValue(null);
+  vi.mocked(db.read.functionalRoleGrant.findFirst).mockResolvedValue(null);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -237,6 +239,17 @@ describe("SAML callback", () => {
     expect(res.status).toBe(302);
     expect(db.read.unitAdmin.findFirst).toHaveBeenCalledWith({
       where: { cwid: "zq99@cornell.edu", entityType: "center" },
+      select: { cwid: true },
+    });
+  });
+
+  it("admits a NetID observer (manual functional-role grant) with no roster row", async () => {
+    vi.mocked(db.read.scholar.count).mockResolvedValue(0);
+    vi.mocked(db.read.functionalRoleGrant.findFirst).mockResolvedValue({ cwid: "zq99@cornell.edu" } as never);
+    const res = await callback();
+    expect(res.status).toBe(302);
+    expect(db.read.functionalRoleGrant.findFirst).toHaveBeenCalledWith({
+      where: { cwid: "zq99@cornell.edu", source: "manual" },
       select: { cwid: true },
     });
   });
