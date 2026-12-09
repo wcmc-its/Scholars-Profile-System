@@ -8322,70 +8322,7 @@ export function BriefPanel({
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-1">
-          <BriefSectionHeader
-            label={purposeCfg.whyLabel}
-            edited={whyEdited}
-            editing={editing === "why"}
-            canEdit={canEdit}
-            name={name}
-            onEdit={() => {
-              setDraft(why);
-              setOpened({ draft: why, role: "" });
-              setSaveError(false);
-              setEditing("why");
-            }}
-            onRevert={() => void save({ why: null })}
-          />
-          {editing === "all" ? (
-            <BriefEditor
-              value={all.why}
-              rows={4}
-              label={`${purposeCfg.whyLabel} for ${name}`}
-              saving={saving}
-              error={false}
-              onChange={(v) => setAll((a) => ({ ...a, why: v }))}
-            />
-          ) : editing === "why" ? (
-            <BriefEditor
-              value={draft}
-              rows={4}
-              label={`${purposeCfg.whyLabel} for ${name}`}
-              saving={saving}
-              error={saveError}
-              onChange={setDraft}
-              onSave={() => void save({ why: draft.trim() ? draft : null })}
-              onCancel={() => setEditing(null)}
-            />
-          ) : (
-            <p className="text-[14px] text-pretty">{why}</p>
-          )}
-        </div>
-
-        {/* Donor interest only (other styles never carry them). Read-only: not officer-edited. */}
-        {b.generated.outcomes ? (
-          <div className="flex flex-col gap-1" data-slot="matcha-brief-outcomes">
-            <span className="text-[13px] font-semibold">Outcomes so far</span>
-            <p className="text-[14px] text-pretty">{b.generated.outcomes}</p>
-          </div>
-        ) : null}
-        {b.generated.questions?.length ? (
-          <div
-            className="flex flex-col gap-1 rounded border border-dashed px-2.5 py-2"
-            data-slot="matcha-brief-questions"
-          >
-            <span className="text-[13px] font-semibold">Questions for the conversation</span>
-            <p className="text-muted-foreground text-xs italic">
-              Internal: prompts for the gift officer, not claims.
-            </p>
-            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-[14px]">
-              {b.generated.questions.map((q) => (
-                <li key={q}>{q}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
+        {/* Industry: the angle leads, since "Why this PI" can read like General's paragraph. */}
         {purposeCfg.angle ? (
         <div className="flex flex-col gap-1" data-slot="matcha-brief-angle">
           <BriefSectionHeader
@@ -8479,7 +8416,72 @@ export function BriefPanel({
 
         <div className="flex flex-col gap-1">
           <BriefSectionHeader
-            label="Discussion topics"
+            label={purposeCfg.whyLabel}
+            edited={whyEdited}
+            editing={editing === "why"}
+            canEdit={canEdit}
+            name={name}
+            onEdit={() => {
+              setDraft(why);
+              setOpened({ draft: why, role: "" });
+              setSaveError(false);
+              setEditing("why");
+            }}
+            onRevert={() => void save({ why: null })}
+          />
+          {editing === "all" ? (
+            <BriefEditor
+              value={all.why}
+              rows={4}
+              label={`${purposeCfg.whyLabel} for ${name}`}
+              saving={saving}
+              error={false}
+              onChange={(v) => setAll((a) => ({ ...a, why: v }))}
+            />
+          ) : editing === "why" ? (
+            <BriefEditor
+              value={draft}
+              rows={4}
+              label={`${purposeCfg.whyLabel} for ${name}`}
+              saving={saving}
+              error={saveError}
+              onChange={setDraft}
+              onSave={() => void save({ why: draft.trim() ? draft : null })}
+              onCancel={() => setEditing(null)}
+            />
+          ) : (
+            <p className="text-[14px] text-pretty">{why}</p>
+          )}
+        </div>
+
+        {/* Donor interest only (other styles never carry them). Read-only: not officer-edited. */}
+        {b.generated.outcomes ? (
+          <div className="flex flex-col gap-1" data-slot="matcha-brief-outcomes">
+            <span className="text-[13px] font-semibold">Outcomes so far</span>
+            <p className="text-[14px] text-pretty">{b.generated.outcomes}</p>
+          </div>
+        ) : null}
+        {b.generated.questions?.length ? (
+          <div
+            className="flex flex-col gap-1 rounded border border-dashed px-2.5 py-2"
+            data-slot="matcha-brief-questions"
+          >
+            <span className="text-[13px] font-semibold">Questions for the conversation</span>
+            <p className="text-muted-foreground text-xs italic">
+              Internal: prompts for the gift officer, not claims.
+            </p>
+            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-[14px]">
+              {b.generated.questions.map((q) => (
+                <li key={q}>{q}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+
+        <div className="flex flex-col gap-1">
+          <BriefSectionHeader
+            label={topics.length === 1 ? "Discussion topic" : "Discussion topics"}
             edited={topicsEdited}
             editing={editing === "topics"}
             canEdit={canEdit}
@@ -8522,7 +8524,10 @@ export function BriefPanel({
               onCancel={() => setEditing(null)}
             />
           ) : (
-            <ul className="flex list-disc flex-col gap-[3px] pl-[18px] text-[14px]">
+            // One topic is a line, not a one-bullet list.
+            <ul
+              className={`flex flex-col gap-[3px] text-[14px] ${topics.length === 1 ? "list-none pl-0" : "list-disc pl-[18px]"}`}
+            >
               {topics.map((t, i) =>
                 revised ? (
                   // The topic on its own line, what it rests on beneath it.

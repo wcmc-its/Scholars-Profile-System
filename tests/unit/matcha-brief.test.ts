@@ -80,6 +80,7 @@ import {
   donorOutcomeLines,
   dropGiftSentences,
   dropMetaSentences,
+  dropRequestSentences,
   briefFacts,
   briefMatchedConcepts,
   buildAskBlock,
@@ -553,6 +554,35 @@ describe("no-meta rule in the prompts", () => {
   });
 });
 
+describe("naming and the request, per style", () => {
+  it("names by surname for Industry/General and as REFER_AS for Donor/Press, never 'their'", () => {
+    expect(BRIEF_SYSTEM_PROMPT).toMatch(/surname alone/);
+    for (const p of [BRIEF_SYSTEM_PROMPT, DONOR_BRIEF_SYSTEM_PROMPT, PRESS_BRIEF_SYSTEM_PROMPT]) {
+      expect(p).toMatch(/Never 'they',\s+'them', 'their'|never 'they', 'them', 'their'/);
+      expect(p).not.toMatch(/or say\s+'their'|or 'their'/);
+      expect(p).toMatch(/Never write about the request itself/);
+      expect(p).not.toMatch(/call what the .* sent 'the request'/);
+    }
+    for (const p of [DONOR_BRIEF_SYSTEM_PROMPT, PRESS_BRIEF_SYSTEM_PROMPT]) {
+      expect(p).toMatch(/Name the person exactly as\s+REFER_AS/);
+    }
+  });
+
+  it("drops a sentence about the request, unless it is the only one", () => {
+    expect(
+      dropRequestSentences(
+        "Silva studies gut inflammation. This relates to the request's focus on colitis.",
+      ),
+    ).toBe("Silva studies gut inflammation.");
+    expect(dropRequestSentences("Fits the request on colitis.")).toBe(
+      "Fits the request on colitis.",
+    );
+    expect(dropRequestSentences("Silva studies requests for care.")).toBe(
+      "Silva studies requests for care.",
+    );
+  });
+});
+
 describe("partitionUngrounded", () => {
   const topics: BriefTopic[] = [
     { concept: "obesity", text: "beige fat and blood pressure", sources: [] },
@@ -1016,6 +1046,37 @@ describe("generateBrief, press style", () => {
         ],
       },
     });
+  });
+
+  it("names the person as REFER_AS gives it, as Donor does", async () => {
+    mockVerify.mockResolvedValue([]);
+    mockGenerateObject.mockResolvedValueOnce({
+      object: {
+        why: "Ellison studies how blood vessels become inflamed.",
+        angle: null,
+        angleRole: null,
+        methodPills: [],
+        topics: [],
+      },
+    });
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "press",
+      personFacts: {
+        leadershipTitles: [],
+        namedProfessorship: null,
+        honors: [],
+        seesPatients: false,
+        referAs: "Dr. Ellison",
+      },
+    });
+    const researcher = mockGenerateObject.mock.calls[0][0].messages[1].content as string;
+    expect(researcher).toContain("REFER_AS: Dr. Ellison");
+    expect(generated.why).toBe("Dr. Ellison studies how blood vessels become inflamed.");
   });
 
   it("uses the press prompts, hands over no leadership, and writes no angle", async () => {
