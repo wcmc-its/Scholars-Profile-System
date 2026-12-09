@@ -155,6 +155,8 @@ export async function getEffectiveEditSession(): Promise<EditSession | null> {
  * (threat T1).
  */
 export async function canImpersonate(cwid: string): Promise<boolean> {
+  // A Cornell NetID (`netid@cornell.edu`) never starts View as.
+  if (cwid.includes("@")) return false;
   return (await isSuperuser(cwid)) || (await isContentEditor(cwid));
 }
 

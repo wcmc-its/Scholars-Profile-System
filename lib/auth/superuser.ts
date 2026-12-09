@@ -169,7 +169,8 @@ function logCheckFailed(cwid: string, reason: string): void {
  * each evaluate on their own.
  */
 export const isSuperuser = cache(async (cwid: string): Promise<boolean> => {
-  if (!cwid) return false;
+  // A Cornell NetID (`netid@cornell.edu`) is never a superuser.
+  if (!cwid || cwid.includes("@")) return false;
   // Interim allowlist (#443) — confers superuser WITHOUT LDAP, checked before
   // any directory work. The SPS VPC has no route to the WCM directory yet, so
   // the live group search below times out and fails closed; this keeps the

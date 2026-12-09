@@ -145,6 +145,7 @@ export function functionalRoleScopeOptions(): FunctionalRoleScopeOptions {
     reporting: reportingScopeOptions(),
     core_director: NO_SCOPE_OPTIONS,
     observer: NO_SCOPE_OPTIONS,
+    research_security_viewer: NO_SCOPE_OPTIONS,
   };
 }
 

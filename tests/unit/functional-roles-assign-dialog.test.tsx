@@ -51,6 +51,7 @@ const SCOPES: FunctionalRoleScopeOptions = {
   ],
   core_director: [],
   observer: [],
+  research_security_viewer: [],
 };
 
 function stubRoute(status: number, payload: Record<string, unknown>) {
@@ -152,15 +153,15 @@ describe("AssignFunctionalRoleDialog", () => {
     expect(screen.queryByTestId("functional-roles-assign-source-cornell")).toBeNull();
   });
 
-  it("Cornell: Observer is the only role, granted on the NetID even when a CWID matches", async () => {
+  it("Cornell: every role is offered, granted on the NetID even when a CWID matches", async () => {
     const fetchSpy = stubRoute(200, { ok: true, op: "grant", changed: true, rows: [] });
     const onAssigned = vi.fn();
     render(<AssignFunctionalRoleDialog scopeOptions={SCOPES} onAssigned={onAssigned} cornellGrantable />);
     fireEvent.click(screen.getByTestId("functional-roles-assign-trigger"));
     await screen.findByTestId("functional-roles-assign-dialog");
     fireEvent.click(screen.getByTestId("functional-roles-assign-source-cornell"));
-    expect(screen.getByTestId("functional-roles-assign-role-observer")).toBeTruthy();
-    expect(screen.queryByTestId("functional-roles-assign-role-reporting")).toBeNull();
+    expect(screen.getByTestId("functional-roles-assign-role-reporting")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("functional-roles-assign-role-observer"));
     fireEvent.click(screen.getByTestId("mock-pick-grantee"));
     fireEvent.click(screen.getByTestId("functional-roles-assign-submit"));
     await waitFor(() => expect(onAssigned).toHaveBeenCalledWith([]));

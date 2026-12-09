@@ -78,17 +78,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (typeof entityId !== "string" || entityId.length === 0) {
     return editError(400, "invalid_entity_id", "entityId");
   }
-  // A Cornell Ithaca NetID grantee (`netid@cornell.edu`, Ithaca login step 4):
-  // a center CURATOR only (an Owner manages access), granted by a superuser or
-  // comms steward, and a new grant needs ITHACA_LOGIN. Revoke always works.
+  // A Cornell Ithaca NetID grantee (`netid@cornell.edu`): any unit and role,
+  // granted by a superuser or comms steward, and a new grant needs
+  // ITHACA_LOGIN. Revoke always works.
   const partnerGrantee = typeof cwid === "string" && PARTNER_GRANTEE_PATTERN.test(cwid);
   if (typeof cwid !== "string" || (!CWID_PATTERN.test(cwid) && !partnerGrantee)) {
     return editError(400, "invalid_cwid", "cwid");
   }
   if (partnerGrantee) {
-    if (entityType !== "center") return editError(400, "partner_center_only", "entityType");
     if (action === "grant") {
-      if (role !== "curator") return editError(400, "partner_curator_only", "role");
       if (process.env.ITHACA_LOGIN !== "on") return editError(400, "invalid_cwid", "cwid");
       if (!session.isSuperuser && !session.isCommsSteward) {
         return editError(403, "partner_grant_requires_superuser");

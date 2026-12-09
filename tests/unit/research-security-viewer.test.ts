@@ -15,6 +15,11 @@ vi.mock("@/lib/sources/ldap", () => ({
   DEFAULT_SEARCH_BASE: "ou=people,dc=weill,dc=cornell,dc=edu",
 }));
 
+vi.mock("@/lib/auth/functional-role-authz", () => ({
+  registryAdmitsResearchSecurityViewer: vi.fn(),
+}));
+
+import { registryAdmitsResearchSecurityViewer } from "@/lib/auth/functional-role-authz";
 import { isResearchSecurityViewer, isResearchSecurityViewerEnabled } from "@/lib/auth/research-security-viewer";
 import { openLdap } from "@/lib/sources/ldap";
 
@@ -47,6 +52,7 @@ beforeEach(() => {
   process.env.RESEARCH_SECURITY_VIEWER_ENABLED = "on";
   process.env.SCHOLARS_RESEARCH_SECURITY_VIEWER_GROUP_CN = GROUP_CN;
   delete process.env.SCHOLARS_LDAP_SEARCH_BASE;
+  delete process.env.FUNCTIONAL_ROLES_AUTHZ;
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -146,5 +152,36 @@ describe("isResearchSecurityViewer", () => {
     mockedOpenLdap.mockResolvedValue(asClient(client));
     expect(await isResearchSecurityViewer("abc1234")).toBe(false);
     expect(client.unbind).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isResearchSecurityViewer: manual grant (functional_role_grant)", () => {
+  const registry = vi.mocked(registryAdmitsResearchSecurityViewer);
+
+  it("admits a Cornell NetID with a grant, never asking the directory", async () => {
+    process.env.FUNCTIONAL_ROLES_AUTHZ = "on";
+    registry.mockResolvedValue(true);
+    expect(await isResearchSecurityViewer("zz99@cornell.edu")).toBe(true);
+    expect(mockedOpenLdap).not.toHaveBeenCalled();
+  });
+
+  it("admits a CWID outside the group that holds a grant", async () => {
+    process.env.FUNCTIONAL_ROLES_AUTHZ = "on";
+    registry.mockResolvedValue(true);
+    mockedOpenLdap.mockResolvedValue(asClient(fakeClient({ compare: async () => false })));
+    expect(await isResearchSecurityViewer("abc1234")).toBe(true);
+  });
+
+  it("ignores the registry while FUNCTIONAL_ROLES_AUTHZ is off", async () => {
+    registry.mockResolvedValue(true);
+    expect(await isResearchSecurityViewer("zz99@cornell.edu")).toBe(false);
+    expect(registry).not.toHaveBeenCalled();
+  });
+
+  it("the kill switch beats a grant", async () => {
+    process.env.FUNCTIONAL_ROLES_AUTHZ = "on";
+    process.env.RESEARCH_SECURITY_VIEWER_ENABLED = "off";
+    registry.mockResolvedValue(true);
+    expect(await isResearchSecurityViewer("zz99@cornell.edu")).toBe(false);
   });
 });

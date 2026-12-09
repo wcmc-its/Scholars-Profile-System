@@ -598,7 +598,6 @@ function unitSections(
           studentProgram={ctx.unit.studentProgram}
           readOnly={ctx.accessReadOnly === true}
           cornellGrantable={
-            unitType === "center" &&
             process.env.ITHACA_LOGIN === "on" &&
             isCornellDirectoryMembersEnabled() &&
             ctx.actorGrantsPartners === true

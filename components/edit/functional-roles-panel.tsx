@@ -208,9 +208,6 @@ function ScopePicker({
   );
 }
 
-/** The only functional roles a Cornell NetID may hold (the route enforces it
- *  too: `partner_observer_only`). */
-const PARTNER_GRANTABLE_ROLES: ReadonlyArray<FunctionalRole> = ["observer"];
 
 // ─── Assign dialog (the header button on this tab) ───────────────────────────
 
@@ -234,7 +231,7 @@ export function AssignFunctionalRoleDialog({
   const [grantee, setGrantee] = React.useState<DirectoryValue | null>(null);
   const [role, setRole] = React.useState<FunctionalRole>("reporting");
   const cornell = cornellGrantable && source === "cornell";
-  const roles = cornell ? PARTNER_GRANTABLE_ROLES : FUNCTIONAL_ROLES;
+  const roles = FUNCTIONAL_ROLES;
   const [scopes, setScopes] = React.useState<string[]>(() => defaultScopes(scopeOptions.reporting));
   const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -324,10 +321,6 @@ export function AssignFunctionalRoleDialog({
                       onClick={() => {
                         setSource(value);
                         setGrantee(null);
-                        if (value === "cornell") {
-                          setRole("observer");
-                          setScopes([]);
-                        }
                       }}
                       aria-pressed={source === value}
                       className={`px-3 py-1 text-sm font-medium transition-colors ${i > 0 ? "border-apollo-border border-l" : ""} ${

@@ -28,6 +28,10 @@
  *     NetID (`netid@cornell.edu`) may be granted (plan 2026-12-09); a grant
  *     to a NetID also applies when its holder signs in with a linked CWID
  *     (`lib/auth/identities.ts`).
+ *   - Research security (`research_security_viewer`): the research security
+ *     dashboard, also held through its ED group. Scope-less. A Cornell NetID
+ *     may hold it too, but signs in only with Observer as well (a partner
+ *     session exists only for a console partner, `isConsolePartner`).
  *
  * Authorization: while `FUNCTIONAL_ROLES_AUTHZ` is not "on" (the default in
  * every env), no gate reads `functional_role_grant` and the table is a
@@ -41,7 +45,13 @@
  * only mirror a source that already does, and would outlive a revoke there.
  */
 
-export const FUNCTIONAL_ROLES = ["external_affairs", "reporting", "core_director", "observer"] as const;
+export const FUNCTIONAL_ROLES = [
+  "external_affairs",
+  "reporting",
+  "core_director",
+  "observer",
+  "research_security_viewer",
+] as const;
 export type FunctionalRole = (typeof FUNCTIONAL_ROLES)[number];
 
 export function isFunctionalRole(value: unknown): value is FunctionalRole {
@@ -53,6 +63,7 @@ export const FUNCTIONAL_ROLE_LABEL: Record<FunctionalRole, string> = {
   reporting: "Reporting",
   core_director: "Cores director",
   observer: "Observer",
+  research_security_viewer: "Research security",
 };
 
 /** One line under the role name: what the role is for. */
@@ -62,6 +73,7 @@ export const FUNCTIONAL_ROLE_DESCRIPTION: Record<FunctionalRole, string> = {
   reporting: "Reports and Insights for the scopes shown",
   core_director: "Owner of every core facility, current and future, plus the all-cores reports",
   observer: "Read-only view of the console. No edits and no View as",
+  research_security_viewer: "The research security dashboard and its export",
 };
 
 /** What a role's scope keys are called in the UI: External Affairs records
@@ -71,12 +83,17 @@ export const FUNCTIONAL_ROLE_SCOPE_NOUN: Record<FunctionalRole, string> = {
   reporting: "Scope",
   core_director: "Scope",
   observer: "Scope",
+  research_security_viewer: "Scope",
 };
 
 /** Roles whose grant carries no scopes (`scopes: []`): the role itself is
  *  the whole grant. The Assign dialog shows no picker for them and the route
  *  accepts only an absent or empty `scopes`. */
-const SCOPELESS_ROLES: ReadonlySet<FunctionalRole> = new Set<FunctionalRole>(["core_director", "observer"]);
+const SCOPELESS_ROLES: ReadonlySet<FunctionalRole> = new Set<FunctionalRole>([
+  "core_director",
+  "observer",
+  "research_security_viewer",
+]);
 
 export function isScopelessRole(role: FunctionalRole): boolean {
   return SCOPELESS_ROLES.has(role);
@@ -86,6 +103,7 @@ export function isScopelessRole(role: FunctionalRole): boolean {
 export const SCOPELESS_ROLE_SCOPE_TEXT: Partial<Record<FunctionalRole, string>> = {
   core_director: "All cores",
   observer: "Read-only",
+  research_security_viewer: "Research security dashboard",
 };
 
 /** External Affairs functions: the scope keys an `external_affairs` grant

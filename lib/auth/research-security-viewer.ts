@@ -20,7 +20,9 @@
  * export-controls and research-security office. No existing role has that
  * audience, and `comms_steward`, `observer` and `data_sharing_viewer` must NOT
  * see it: a non-superuser global role is always added via a narrow predicate
- * at its own surface, never by widening a shared one.
+ * at its own surface, never by widening a shared one. A superuser may also
+ * grant it in the app (Functional roles, `research_security_viewer`), to a
+ * CWID or a Cornell NetID; the registry leg below reads that grant.
  *
  * The group is an Enterprise Directory group object under `ou=Groups` (cn env
  * `SCHOLARS_RESEARCH_SECURITY_VIEWER_GROUP_CN`, e.g.
@@ -58,6 +60,24 @@ export const isResearchSecurityViewer = cache(async (cwid: string): Promise<bool
   if (!isResearchSecurityViewerEnabled()) return false;
   if (!cwid) return false;
   const groupCn = process.env.SCHOLARS_RESEARCH_SECURITY_VIEWER_GROUP_CN;
-  if (!groupCn) return false;
-  return isGroupMember(groupCn, cwid, (reason) => logCheckFailed(cwid, reason));
+  if (
+    groupCn &&
+    !cwid.includes("@") && // a Cornell eppn is in no ED group
+    (await isGroupMember(groupCn, cwid, (reason) => logCheckFailed(cwid, reason)))
+  ) {
+    return true;
+  }
+  return registryAdmitsSoft(cwid);
 });
+
+/** The `functional_role_grant` leg (`FUNCTIONAL_ROLES_AUTHZ`), the only way a
+ *  Cornell eppn can hold the role. Loaded lazily, as in `observer.ts`. */
+async function registryAdmitsSoft(cwid: string): Promise<boolean> {
+  if (process.env.FUNCTIONAL_ROLES_AUTHZ !== "on") return false;
+  try {
+    const { registryAdmitsResearchSecurityViewer } = await import("@/lib/auth/functional-role-authz");
+    return await registryAdmitsResearchSecurityViewer(cwid);
+  } catch {
+    return false;
+  }
+}

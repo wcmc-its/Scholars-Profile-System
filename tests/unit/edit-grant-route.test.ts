@@ -683,10 +683,14 @@ describe("/api/edit/grant — Cornell Ithaca NetID grantee (login step 4)", () =
     expect((await POST(post(base))).status).toBe(200);
   });
 
-  it("never as owner, never on a non-center unit", async () => {
-    expect((await POST(post({ ...base, role: "owner" }))).status).toBe(400);
-    expect((await POST(post({ ...base, entityType: "department", entityId: "MED" }))).status).toBe(400);
-    expect(mockTxUnitAdminUpsert).not.toHaveBeenCalled();
+  it("any role on any unit, as for a CWID", async () => {
+    expect((await POST(post({ ...base, role: "owner" }))).status).toBe(200);
+    expect((await POST(post({ ...base, entityType: "department", entityId: "MED", role: "owner" }))).status).toBe(200);
+    expect(mockTxUnitAdminUpsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ entityType: "department", entityId: "MED", cwid: EPPN, role: "owner" }),
+      }),
+    );
   });
 
   it("a center owner who is not a superuser or steward can't grant one", async () => {
