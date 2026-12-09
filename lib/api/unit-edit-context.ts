@@ -91,7 +91,7 @@ import { enabledExternalMemberSources } from "@/lib/edit/external-member-sources
 import { loadExternalMembersByCuid } from "@/lib/api/external-members";
 import type { ExternalMember, PrismaClient } from "@/lib/generated/prisma/client";
 import { fetchDirectoryPeopleByCwid } from "@/lib/sources/ldap";
-import { resolveDirectoryNames } from "@/lib/edit/directory-names";
+import { resolveDirectoryPeople } from "@/lib/edit/directory-names";
 import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 
 /** Non-person `grantedBy` actors (the ED admin import stamps `"ED-ETL"`). */
@@ -152,6 +152,8 @@ export type UnitEditContext = {
     cwid: string;
     name: string;
     title: string | null;
+    /** The grantee has left WCM (ED inactive, or a departed Scholar row). */
+    inactive?: boolean;
     role: "owner" | "curator";
     /** `"manual"` for an in-app grant; `"ED:*"` for an Enterprise-Directory
      *  sync. ED-sourced rows are not removable here (#955) — the route's
@@ -1023,20 +1025,25 @@ export async function loadUnitEditContext(
   const directoryMisses = [
     ...new Set(
       [
-        ...accessRows.map((r) => r.cwid),
         ...granterCwids,
         ...rosterRows.filter((r) => !externalByCuid.has(r.cwid)).map((r) => r.cwid),
       ].filter((c) => !nameMap.get(c)),
     ),
+    // Every grantee, Scholar row or not: the access card shows each one's ED
+    // title and flags anyone ED no longer lists as an active member.
+    ...(canManageAccess ? accessRows.map((r) => r.cwid) : []),
   ];
-  const directoryNames = directoryMisses.length > 0 ? await resolveDirectoryNames(directoryMisses) : new Map();
-  const directoryName = (cwid: string): string | undefined => directoryNames.get(cwid.trim().toLowerCase());
+  const directoryPeople = directoryMisses.length > 0 ? await resolveDirectoryPeople(directoryMisses) : new Map();
+  const directoryPerson = (cwid: string) => directoryPeople.get(cwid.trim().toLowerCase());
+  const directoryName = (cwid: string): string | undefined => directoryPerson(cwid)?.name;
 
   const access = canManageAccess
     ? accessRows.map((r) => ({
         cwid: r.cwid,
         name: nameMap.get(r.cwid)?.name ?? directoryName(r.cwid) ?? r.granteeName ?? r.cwid,
-        title: nameMap.get(r.cwid)?.title ?? null,
+        title: nameMap.get(r.cwid)?.title ?? directoryPerson(r.cwid)?.title ?? null,
+        // ED says not an active member, or the Scholar row is soft-deleted.
+        inactive: directoryPerson(r.cwid)?.active === false || nameMap.get(r.cwid)?.departed === true,
         role: r.role,
         source: r.source,
         grantedBy: r.grantedBy,

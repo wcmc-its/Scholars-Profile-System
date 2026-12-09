@@ -38,6 +38,8 @@ export type DirectoryValue = {
    *  resolved WCM cwid when the Cornell person also holds an active WCM
    *  identity, else `null`. Undefined for a WCM-sourced value. */
   wcmMatch?: string | null;
+  /** WCM directory active flag; `false` = left WCM. Absent for Cornell picks. */
+  active?: boolean;
 };
 
 type DirectoryResult = DirectoryValue & { dept: string | null };
@@ -171,7 +173,7 @@ export function DirectoryPeopleTypeahead({
             netid: result.netid,
             wcmMatch: result.wcmMatch,
           }
-        : { cwid: result.cwid, name: result.name, title: result.title },
+        : { cwid: result.cwid, name: result.name, title: result.title, active: result.active },
     );
     setQuery("");
     setResults([]);
@@ -211,6 +213,7 @@ export function DirectoryPeopleTypeahead({
         <span className="min-w-0 truncate text-sm">
           <span className="font-medium">{value.name}</span>
           {showCwid && <span className="text-muted-foreground ml-1.5 font-mono text-xs">{value.cwid}</span>}
+          {value.active === false && <span className="text-muted-foreground"> · Inactive</span>}
           {value.title && <span className="text-muted-foreground"> · {value.title}</span>}
         </span>
         <button
@@ -285,6 +288,11 @@ export function DirectoryPeopleTypeahead({
                 <span className="font-medium">{result.name}</span>
                 {showCwid && (
                   <span className="text-muted-foreground ml-1.5 font-mono text-xs">{result.cwid}</span>
+                )}
+                {result.active === false && (
+                  <span className="text-muted-foreground bg-apollo-surface-2 ml-1.5 rounded-full px-1.5 py-px text-[11px]">
+                    Inactive
+                  </span>
                 )}
                 {result.title && <span className="text-muted-foreground"> · {result.title}</span>}
                 {result.dept && (

@@ -1489,9 +1489,11 @@ export type DirectoryPerson = {
   firstName: string | null;
   lastName: string | null;
   email: string | null;
+  /** `weillCornellEduActiveMember === "TRUE"`; false for a departed / expired person. */
+  active?: boolean;
 };
 
-/** Narrow per-call attribute list — name + title + department + mail, nothing else. */
+/** Narrow per-call attribute list — name + title + department + mail + active flag. */
 const DIRECTORY_PEOPLE_ATTRS = [
   "weillCornellEduCWID",
   "displayName",
@@ -1500,6 +1502,7 @@ const DIRECTORY_PEOPLE_ATTRS = [
   "weillCornellEduPrimaryTitle",
   "weillCornellEduDepartment",
   "mail",
+  "weillCornellEduActiveMember",
 ] as const;
 
 function projectDirectoryPerson(entry: Record<string, unknown>): DirectoryPerson | null {
@@ -1520,6 +1523,7 @@ function projectDirectoryPerson(entry: Record<string, unknown>): DirectoryPerson
     firstName: given,
     lastName: sn,
     email: firstString(entry.mail),
+    active: firstString(entry.weillCornellEduActiveMember) === "TRUE",
   };
 }
 

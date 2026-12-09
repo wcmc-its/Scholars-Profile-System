@@ -209,7 +209,10 @@ export function AccountMenu({
 
   const identityRow = impersonating ? (
     <div className="flex flex-col gap-0.5 px-3 pt-2 pb-1.5" data-testid="account-menu-identity">
-      <span className="text-sm font-medium">{impersonating.targetName}</span>
+      <span className="text-sm font-medium">
+        {impersonating.targetName}{" "}
+        <span className="font-mono text-xs font-normal text-muted-foreground">{impersonating.targetCwid}</span>
+      </span>
       <span className="text-xs text-muted-foreground">{subjectDescriptor(impersonating)}</span>
     </div>
   ) : adminRole && realName ? (

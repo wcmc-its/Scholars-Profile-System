@@ -39,6 +39,8 @@ type AccessRow = {
   cwid: string;
   name: string;
   title: string | null;
+  /** Left WCM: ED no longer lists them as active, or their Scholar row is departed. */
+  inactive?: boolean;
   role: "owner" | "curator";
   grantedBy: string | null;
   /** Server-resolved display name for `grantedBy`; null/absent ⇒ show the CWID. */
@@ -220,10 +222,11 @@ export function UnitAccessCard({
             cwid: addCwid!,
             name: addValue.name,
             title: addValue.title,
+            inactive: addValue.active === false,
             role: effectiveRole,
             grantedBy: actorCwid,
             grantedByName: actorName,
-            grantedAt: new Date(0), // placeholder; refreshed on next page load
+            grantedAt: new Date(),
           },
         ];
       });
@@ -303,7 +306,19 @@ export function UnitAccessCard({
                   <div className="flex min-w-0 flex-col">
                     {/* No ScholarHoverCard here: this card also mounts on the core
                         editor, whose admins the scholar-card route doesn't admit. */}
-                    <span className="truncate font-[550]">{shown.name}</span>
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="truncate font-[550]">{shown.name}</span>
+                      <span className="text-muted-foreground shrink-0 font-mono text-xs">{row.cwid}</span>
+                      {row.inactive && (
+                        <span
+                          className="bg-apollo-surface-2 text-muted-foreground shrink-0 rounded-full px-2 py-px text-[11.5px]"
+                          title="No longer active in the WCM directory. This access is likely stale."
+                          data-testid={`unit-access-inactive-${row.cwid}`}
+                        >
+                          Inactive
+                        </span>
+                      )}
+                    </span>
                     {shown.title && (
                       <span className="text-muted-foreground truncate text-[12.5px]">{shown.title}</span>
                     )}
@@ -408,6 +423,7 @@ export function UnitAccessCard({
                 value={addValue}
                 onChange={setAddValue}
                 source={cornellGrantable ? addSource : "wcm"}
+                showCwid
               />
             </div>
             <RadioGroup

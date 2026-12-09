@@ -32,7 +32,7 @@ const MAX_CACHE_ENTRIES = 5_000;
 
 const CWID_PATTERN = /^[a-z0-9]{3,16}$/;
 
-type CacheEntry = { name: string | null; title: string | null; expires: number };
+type CacheEntry = { name: string | null; title: string | null; active?: boolean; expires: number };
 const cache = new Map<string, CacheEntry>();
 let backoffUntil = 0;
 
@@ -76,7 +76,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** An ED person as a page renders them. */
-export type DirectoryNameTitle = { name: string; title: string | null };
+/** `active` is ED's `weillCornellEduActiveMember`; absent when unknown. */
+export type DirectoryNameTitle = { name: string; title: string | null; active?: boolean };
 
 /**
  * ED display names for `cwids`, keyed by lowercased CWID. A CWID ED does not
@@ -103,7 +104,7 @@ export async function resolveDirectoryPeople(
     if (!CWID_PATTERN.test(lc)) continue;
     const hit = cache.get(lc);
     if (hit && hit.expires > now) {
-      if (hit.name) out.set(lc, { name: hit.name, title: hit.title });
+      if (hit.name) out.set(lc, { name: hit.name, title: hit.title, active: hit.active });
     } else {
       missing.add(lc);
     }
@@ -123,8 +124,9 @@ export async function resolveDirectoryPeople(
       const p = found.get(lc);
       const name = p ? directoryDisplayName(p) : null;
       const title = p?.title?.trim() || null;
-      cache.set(lc, { name, title, expires: now + DIRECTORY_NAME_TTL_MS });
-      if (name) out.set(lc, { name, title });
+      const active = p?.active;
+      cache.set(lc, { name, title, active, expires: now + DIRECTORY_NAME_TTL_MS });
+      if (name) out.set(lc, { name, title, active });
     }
   } catch (err) {
     backoffUntil = now + DIRECTORY_FAILURE_BACKOFF_MS;
