@@ -948,7 +948,7 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_UNIT_ADMIN_FLAG",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_NOT_IN_SCHOLARS_DECIDE",

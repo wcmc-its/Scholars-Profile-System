@@ -2072,9 +2072,9 @@ export class AppStack extends Stack {
         // the librarians see on the To review card and as the On file reason
         // "flagged". isOrcidUnitAdminFlagEnabled() reads === "on"
         // (lib/edit/orcid-queue.ts); off => no button and the decision 404s.
-        // Staging on, prod off. Takes effect ONLY on a manual
+        // On in both envs since 2026-12-09. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_UNIT_ADMIN_FLAG: envConfig.envName === "staging" ? "on" : "off",
+        ORCID_UNIT_ADMIN_FLAG: "on",
         // ORCID iDs step 7 -- Confirm and Not them on the Not in Scholars list, for
         // librarians: POST /api/edit/orcid-queue/not-in-scholars/decide writes
         // person_orcid / person_orcid_dismissal (never scholar, never Identity), and
