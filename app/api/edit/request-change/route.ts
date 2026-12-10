@@ -219,9 +219,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   //     VPC<->WCM LDAP gap. Skipped on opt-out, or when the actor has no email
   //     (e.g. a superuser not in the scholar table). Never fails the request, and
   //     never delays it: past CloudFront's 30s the dialog would open the mailto:
-  //     for a ticket that already exists. A ticket's receipt does not wait on
-  //     SELF_EDIT_REQUEST_CHANGE_SEND, which governs the office emails. ---
-  if (noReceipt !== true) {
+  //     for a ticket that already exists. None for a ticket: ServiceNow emails
+  //     the watch list (the scholar and the filer) itself (#520). ---
+  if (!ticket && noReceipt !== true) {
     runAfterResponse(async () => {
       try {
         const actor = await db.read.scholar.findUnique({
@@ -237,8 +237,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               itemLabel: typeof itemId === "string" ? itemId : undefined,
               office: resolved.office,
               detail: typeof detail === "string" ? detail : undefined,
-              ritm: ticket?.ritm,
-              ritmUrl: ticket?.ritmUrl ?? undefined,
             }),
           });
         }

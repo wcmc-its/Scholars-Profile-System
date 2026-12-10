@@ -155,9 +155,6 @@ export function composeReceiptBody(opts: {
   itemLabel?: string;
   office: string;
   detail?: string;
-  /** ServiceNow number, when the request was filed as a ticket. */
-  ritm?: string;
-  ritmUrl?: string;
 }): string {
   const lines = [
     "You submitted a change request from your WCM Scholars profile. Here's a copy for your records.",
@@ -166,7 +163,6 @@ export function composeReceiptBody(opts: {
     `Item: ${opts.itemLabel ? oneLine(opts.itemLabel) : "(whole section)"}`,
     `Routed to: ${oneLine(opts.office)}`,
   ];
-  if (opts.ritm) lines.push(`ServiceNow request: ${opts.ritm}${opts.ritmUrl ? ` (${opts.ritmUrl})` : ""}`);
   const detail = (opts.detail ?? "").trim();
   lines.push("", detail.length > 0 ? detail : "(no additional detail provided)", "");
   lines.push(

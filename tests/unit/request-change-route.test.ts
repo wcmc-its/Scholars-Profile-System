@@ -408,7 +408,7 @@ describe("POST /api/edit/request-change", () => {
       for (const [, req] of mockCreateTicket.mock.calls) expect(req.watchList).toHaveLength(1);
     });
 
-    it("under View as, the ticket and the receipt name the person who acted", async () => {
+    it("under View as, the ticket names the person who acted", async () => {
       viewAs.realCwid = "real001";
       mockResolvePersonNames.mockResolvedValue(new Map([["real001", "Rae Real"]]));
       mockScholarFindUnique.mockImplementation(async ({ where }) => ({
@@ -421,7 +421,6 @@ describe("POST /api/edit/request-change", () => {
       expect(req.details).toContain(
         "by Rae Real (real001) on behalf of Pat Persona (self01).",
       );
-      expect(mockSendMail.mock.calls[0][0].to).toBe("real001@example.edu");
     });
 
     it("under View as, an org-unit request belongs to the person who acted", async () => {
@@ -461,11 +460,10 @@ describe("POST /api/edit/request-change", () => {
       expect(mockCreateTicket).not.toHaveBeenCalled();
     });
 
-    it("the receipt carries the RITM", async () => {
+    it("sends no Scholars receipt: ServiceNow emails the watch list", async () => {
       mockScholarFindUnique.mockResolvedValue({ email: "self01@med.cornell.edu" });
       await POST(post(ITS));
-      expect(mockSendMail).toHaveBeenCalledTimes(1);
-      expect(mockSendMail.mock.calls[0][0].text).toContain("ServiceNow request: RITM0000002");
+      expect(mockSendMail).not.toHaveBeenCalled();
     });
   });
 
