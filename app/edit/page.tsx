@@ -11,7 +11,7 @@
 import { redirect, notFound } from "next/navigation";
 
 import { EditPage, visibleAttrKeys } from "@/components/edit/edit-page";
-import { AdminSubnav } from "@/components/edit/admin-subnav";
+import { AdminSubnav, roleHomeTabs } from "@/components/edit/admin-subnav";
 import { ProxyLanding } from "@/components/edit/proxy-landing";
 import { getSession } from "@/lib/auth/session-server";
 import { getEffectiveCwid } from "@/lib/auth/effective-identity";
@@ -474,6 +474,7 @@ export default async function EditSelfPage({
         showConsoleNav ? (
           <AdminSubnav
             active="self"
+            homeTabs={roleHomeTabs(effectiveSession)}
             superuserSurfaces={canBrowseProfiles}
             profilesTab={tabs.profiles}
             unitsTab={tabs.units || hasUnitGrants}
