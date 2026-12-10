@@ -493,6 +493,9 @@ describe("report 8 body — translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE
     h.counts.mockResolvedValue({ rows: [{ year: 2024, count: 5, byStage: SPLIT }], total: 5 });
     const { body } = await renderBody({ f: "1", from: "2024", to: "2024" });
     expect(body.getByTestId("article-count-stage-split").textContent).toBe("T0 1 · T1 0 · T2 2 · T3–4 1 · No stage 1");
+    // Bar stacks by stage; empty stages draw no segment.
+    expect(body.queryByTestId("article-count-stage-seg-T1")).toBeNull();
+    expect(body.getByTestId("article-count-stage-seg-T2").style.flexGrow).toBe("2");
     expect(body.getByTestId("article-count-stage-note").textContent).toMatch(/under No stage, so the parts add up/);
   });
 });
