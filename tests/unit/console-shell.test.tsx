@@ -43,7 +43,10 @@ vi.mock("@/components/site/account-menu", () => ({
 }));
 
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
-vi.mock("@/lib/edit/console-tabs.server", () => ({ loadConsoleTabs: mockLoadConsoleTabs }));
+vi.mock("@/lib/edit/console-tabs.server", () => ({
+  loadConsoleTabs: mockLoadConsoleTabs,
+  loadOwnConsoleTabs: mockLoadConsoleTabs,
+}));
 vi.mock("@/lib/edit/titles-queue", () => ({ countTitlesNeedingReview: mockCountTitles }));
 vi.mock("@/lib/edit/grant-attribution-queue.server", () => ({
   countPendingGrantAttribution: mockCountGrants,

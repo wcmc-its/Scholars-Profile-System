@@ -1748,6 +1748,14 @@ export class AppStack extends Stack {
         // the gate, not CI. Prod stays dark until `cdk deploy --exclusively
         // Sps-App-prod -c env=prod` — env vars live in the task def.
         CONSOLE_SUBNAV_GROUPED: "on",
+        // CONSOLE_OWN_TABS — console wayfinding (plan 2026-12-10): every console
+        // role holder gets an "Admin console" account row that lands on their
+        // own work (`consoleHome`); tabs from a person's own role or grant sit
+        // top-level while the bar stays within 9 entries; a group label opens
+        // its menu on click instead of linking to its first member. Where links
+        // appear only, never what anyone may open. Staging first; prod after
+        // the View-as checks and the session-probe latency comparison.
+        CONSOLE_OWN_TABS: envConfig.envName === "staging" ? "on" : "off",
         // MATCHA* — the /edit/matcha surface (paste a description of an interest → WCM researchers
         // ranked on topical fit alone). Renamed from SPONSOR_MATCH* 2026-07-17 (#1770 deployed the
         // names, #1773 moved the code, this drops the old set). The old names are GONE from the

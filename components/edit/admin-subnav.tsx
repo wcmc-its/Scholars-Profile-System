@@ -22,7 +22,7 @@
  * slug-request feature is flag-gated (`SELF_EDIT_SLUG_REQUEST`), so a queue
  * that doesn't exist isn't advertised. The registry itself always shows.
  */
-import type { EditSession } from "@/lib/auth/superuser";
+import type { ConsoleTabId, ConsoleTabState } from "@/lib/edit/console-tabs.server";
 import Link from "next/link";
 
 import { AdminGroupMenu } from "@/components/edit/admin-group-menu";
@@ -95,36 +95,43 @@ const GROUP_LABEL: Record<GroupId, string> = {
  *  decision (Reports IA redesign, 2026-08-14). */
 const GROUP_ORDER: GroupId[] = ["queues", "registries", "reports", "insights", "tools"];
 
-/**
- * The tabs that are a role's own page (`GLOBAL_ROLE_HOME`). A holder sees
- * theirs as a top-level tab, never only inside a hover menu: a research
- * security viewer once found the console but not the way back to the one page
- * the role is for (12-09, the fifth item under Insights). Superusers have
- * every page and keep the grouped strip.
- */
-export function roleHomeTabs(
-  s: Pick<
-    EditSession,
-    | "isSuperuser"
-    | "isHonorsCurator"
-    | "isDataSharingViewer"
-    | "isResearchSecurityViewer"
-    | "isCoiOffice"
-    | "isCoreDirector"
-    | "isDeveloper"
-  >,
-): AdminSubnavActive[] {
-  if (s.isSuperuser) return [];
-  const homes: [boolean | undefined, AdminSubnavActive][] = [
-    [s.isResearchSecurityViewer, "research-security"],
-    [s.isCoiOffice, "coi"],
-    [s.isDataSharingViewer, "data-sharing"],
-    [s.isHonorsCurator, "honors-queue"],
-    [s.isCoreDirector, "cores"],
-    [s.isDeveloper, "matcha"],
-  ];
-  return homes.filter(([held]) => held === true).map(([, id]) => id);
+/** The bar's own-tab ids for a tab state (`loadOwnConsoleTabs`). One
+ *  console tab can be more than one bar tab (news → newsroom + clips). */
+const SUBNAV_IDS: Record<ConsoleTabId, AdminSubnavActive[]> = {
+  profiles: ["profiles"],
+  units: ["units"],
+  slugRequests: ["slugs"],
+  slugs: ["slugs"],
+  honors: ["honors-queue"],
+  news: ["news-queue", "media-highlights-queue"],
+  administrators: ["administrators"],
+  methods: ["methods"],
+  reports: ["reports"],
+  coi: ["coi"],
+  dataSharing: ["data-sharing"],
+  researchSecurity: ["research-security"],
+  activity: ["activity"],
+  usage: ["usage"],
+  orcidCoverage: ["orcid-coverage"],
+  etlStatus: ["etl-status"],
+  cores: ["cores"],
+  matcha: ["matcha"],
+  grantMatcha: ["grant-matcha"],
+  fundableWork: ["fundable-work"],
+  roleVocabulary: ["role-vocabulary"],
+  titles: ["titles-queue"],
+  grantAttribution: ["grant-attribution-queue"],
+  orcidQueue: ["orcid-queue"],
+};
+
+export function ownSubnavTabs(own: ConsoleTabState): AdminSubnavActive[] {
+  return (Object.keys(SUBNAV_IDS) as ConsoleTabId[]).filter((id) => own[id]).flatMap((id) => SUBNAV_IDS[id]);
 }
+
+/** The most entries the bar shows with own tabs promoted. Over it, nothing is
+ *  promoted and the bar stays grouped: a superuser or steward, whose role is
+ *  the whole console, lands there with no special case. */
+const OWN_TABS_BAR_CAP = 9;
 
 const TAB_GROUP: Record<AdminSubnavActive, GroupId | null> = {
   profiles: null,
@@ -181,7 +188,7 @@ type TabSpec = {
 
 export function AdminSubnav({
   active,
-  homeTabs,
+  ownTabs,
   pendingSlugRequests,
   pendingHonors,
   titlesTab = false,
@@ -213,10 +220,11 @@ export function AdminSubnav({
   matchaTab = false,
 }: {
   active: AdminSubnavActive;
-  /** `roleHomeTabs(session)`: shown top-level, ahead of the groups. REQUIRED
-   *  for the reason `pendingHonors` is: an optional prop would compile clean
-   *  and silently bury a role's page again. */
-  homeTabs: readonly AdminSubnavActive[];
+  /** `ownSubnavTabs(await loadOwnConsoleTabs(...))`: the tabs this person has
+   *  from their own roles and grants, shown top-level (`CONSOLE_OWN_TABS`).
+   *  REQUIRED for the reason `pendingHonors` is: an optional prop would
+   *  compile clean and silently bury someone's own page again. */
+  ownTabs: readonly AdminSubnavActive[];
   pendingSlugRequests: number | null;
   /**
    * #1762 — count of honors awaiting approval. `null` hides the tab: the flag is
@@ -583,20 +591,33 @@ export function AdminSubnav({
   // then `cdk deploy Sps-App-<env>` — env vars live in the task def, so a merged
   // flag is inert until that deploy (the flag-parity rule).
   const grouped = process.env.CONSOLE_SUBNAV_GROUPED === "on";
-  // A role's own page is top-level for its holder (`roleHomeTabs`), not a group member.
-  const groupOf = (id: AdminSubnavActive): GroupId | null =>
-    homeTabs.includes(id) ? null : TAB_GROUP[id];
-  const topLevel = [
-    ...tabs.filter((t) => TAB_GROUP[t.id] === null),
-    ...tabs.filter((t) => TAB_GROUP[t.id] !== null && groupOf(t.id) === null),
-  ];
+  // CONSOLE_OWN_TABS — a tab from the person's own role or grant leaves its
+  // group and sits top-level, so nobody's own page is only inside a menu (a
+  // research security viewer, 12-10, found the console but not the way back
+  // to the fifth item under Insights). All or nothing, and only while the
+  // whole bar stays within OWN_TABS_BAR_CAP entries.
+  const ownTabsOn = grouped && process.env.CONSOLE_OWN_TABS === "on";
+  const layout = (promote: ReadonlySet<AdminSubnavActive>) => {
+    const groupOf = (id: AdminSubnavActive): GroupId | null =>
+      promote.has(id) ? null : TAB_GROUP[id];
+    const topLevel = [
+      ...tabs.filter((t) => TAB_GROUP[t.id] === null),
+      ...tabs.filter((t) => TAB_GROUP[t.id] !== null && groupOf(t.id) === null),
+    ];
+    const groups = GROUP_ORDER.map((id) => ({
+      id,
+      members: tabs.filter((t) => groupOf(t.id) === id),
+    })).filter(
+      // A group with zero visible members is omitted entirely.
+      (g) => g.members.length > 0,
+    );
+    return { groupOf, topLevel, groups };
+  };
+  const promoted = layout(new Set(ownTabsOn ? ownTabs : []));
+  const { groupOf, topLevel, groups: allGroups } =
+    promoted.topLevel.length + promoted.groups.length <= OWN_TABS_BAR_CAP ? promoted : layout(new Set());
   const activeGroup = grouped ? groupOf(active) : null;
-  const groups = grouped
-    ? GROUP_ORDER.map((id) => ({ id, members: tabs.filter((t) => groupOf(t.id) === id) })).filter(
-        // A group with zero visible members is omitted entirely.
-        (g) => g.members.length > 0,
-      )
-    : [];
+  const groups = grouped ? allGroups : [];
 
   const tier1 = grouped
     ? [
@@ -617,6 +638,7 @@ export function AdminSubnav({
             <AdminGroupMenu
               key={g.id}
               groupId={g.id}
+              labelOpensMenu={ownTabsOn}
               label={GROUP_LABEL[g.id]}
               href={g.members[0].href}
               active={activeGroup === g.id}

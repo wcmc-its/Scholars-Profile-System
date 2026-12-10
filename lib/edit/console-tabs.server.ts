@@ -28,7 +28,8 @@
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import type { EditSession } from "@/lib/auth/superuser";
+import type { EditSession, RoleKey } from "@/lib/auth/superuser";
+import { stripContentEditorView, stripObserverView } from "@/lib/auth/observer-view";
 import { isMethodsTabVisible } from "@/lib/auth/comms-steward";
 import {
   isAdministratorsTabVisible,
@@ -46,6 +47,8 @@ import { dashboardVisible } from "@/lib/edit/dashboard-access";
 import type { Dashboard } from "@/lib/edit/functional-roles";
 import { registryDashboards } from "@/lib/auth/functional-role-authz";
 import { hasAnyReportAccess } from "@/lib/edit/report-access";
+import { DASHBOARD_HREF, DASHBOARDS } from "@/lib/edit/functional-roles";
+import { GLOBAL_ROLE_HOME } from "@/lib/auth/global-roles";
 import { isCorePagesEnabled } from "@/lib/profile/cores-flags";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { canOpenMatcha } from "@/lib/edit/matcha-purposes";
@@ -151,22 +154,98 @@ export type TabPredicate = (session: EditSession, grants: ConsoleGrants) => bool
  */
 export function isConsoleRoleHolder(s: EditSession, g: ConsoleGrants): boolean {
   return (
-    s.isSuperuser ||
-    s.isCommsSteward ||
-    s.isObserver === true ||
-    s.isContentEditor === true ||
-    s.isDeveloper === true ||
-    s.isCoreDirector === true ||
-    s.isHonorsCurator === true ||
-    s.isDataSharingViewer === true ||
-    s.isResearchSecurityViewer === true ||
-    s.isProgramRosterEditor === true ||
-    s.isCoiOffice === true ||
-    g.manageableUnitCount > 0 ||
-    g.reportableUnitCount > 0 ||
-    g.reportAccessCount > 0 ||
-    g.dashboards.size > 0
+    ROLE_KEYS.some((k) => CONSOLE_ROLE[k] && s[k] === true) ||
+    (Object.keys(CONSOLE_GRANT) as (keyof ConsoleGrants)[]).some((k) => CONSOLE_GRANT[k]?.(g) === true)
   );
+}
+
+/**
+ * Whether each role flag makes its holder a console user (`isConsoleRoleHolder`:
+ * the Reports audience, the "Admin console" account row, `consoleHome`).
+ * `Record<RoleKey, …>` over a type DERIVED from `EditSession`: a new `is*` flag
+ * fails to compile until someone decides here. That decision used to be a hand
+ * list that compiled clean when a role was missed (console wayfinding plan,
+ * 2026-12-10). `false` rows say why.
+ */
+export const CONSOLE_ROLE: Record<RoleKey, boolean> = {
+  isSuperuser: true,
+  isCommsSteward: true,
+  isObserver: true,
+  isContentEditor: true,
+  isDeveloper: true,
+  isCoreDirector: true,
+  isHonorsCurator: true,
+  isDataSharingViewer: true,
+  isResearchSecurityViewer: true,
+  isProgramRosterEditor: true,
+  isCoiOffice: true,
+  // Opens Matcha only (while MATCHA_PURPOSES is on) and keeps its own
+  // "Matcha" account row. Counting it here would widen the Everyone reports
+  // to every Communications grant holder: a policy call, not a nav fix.
+  isCommunications: false,
+};
+const ROLE_KEYS = Object.keys(CONSOLE_ROLE) as RoleKey[];
+
+/** The same decision for each grant read, `null` where the read is a subset
+ *  of another (every unit kind is already in `manageableUnitCount`).
+ *  `Record<keyof ConsoleGrants, …>`: a new grant read fails to compile until
+ *  placed. */
+export const CONSOLE_GRANT: Record<keyof ConsoleGrants, ((g: ConsoleGrants) => boolean) | null> = {
+  manageableUnitCount: (g) => g.manageableUnitCount > 0,
+  reportableUnitCount: (g) => g.reportableUnitCount > 0,
+  reportAccessCount: (g) => g.reportAccessCount > 0,
+  dashboards: (g) => g.dashboards.size > 0,
+  ownerUnitCount: null,
+  viewerCanViewUsage: null,
+  viewerAdminsScopedUnit: null,
+  viewerAdminsPeopleUnit: null,
+  viewerAdminsInstitution: null,
+};
+
+/** Each role's page, as the tab that gates it, in `resolveGlobalRole`'s order
+ *  (narrow working roles first, Observer last). The tab predicate decides,
+ *  so a dark page or a sensitive role under someone else's "View as" is
+ *  passed over exactly as the bar passes it over. */
+const ROLE_HOME: ReadonlyArray<[RoleKey, ConsoleTabId, string]> = [
+  ["isHonorsCurator", "honors", "/edit/honors-queue"],
+  ["isDataSharingViewer", "dataSharing", "/edit/data-sharing"],
+  ["isDeveloper", "matcha", "/edit/matcha"],
+  ["isContentEditor", "profiles", "/edit/profiles"],
+  ["isCoreDirector", "cores", "/edit/core"],
+  ["isResearchSecurityViewer", "researchSecurity", "/edit/research-security"],
+  ["isCoiOffice", "coi", "/edit/coi"],
+  // Last: a steward, and an Observer through its read-all steward view.
+  ["isCommsSteward", "profiles", "/edit/profiles"],
+];
+
+/**
+ * Where this person's console work is: the one link the account menu's
+ * "Admin console" row and `/edit`'s profile-less landing both use, so the two
+ * never disagree. `null` for someone with no console role. Order: superuser,
+ * a role's page, their unit(s), the program roster, a report grant, a
+ * dashboard grant, then Reports (every console role holder has it). A grant
+ * never outranks a role or a unit.
+ */
+export function consoleHome(
+  s: EditSession,
+  g: ConsoleGrants,
+  units: { href: string }[],
+): string | null {
+  if (!isConsoleRoleHolder(s, g)) return null;
+  if (s.isSuperuser) return "/edit/profiles";
+  for (const [role, tab, href] of ROLE_HOME) {
+    if (s[role] === true && TAB_PREDICATES[tab](s, g)) return href;
+  }
+  // A program roster editor who also administers a unit lands on the unit,
+  // which links the roster (as `/edit` always did).
+  if (units.length > 0) return units.length === 1 ? units[0].href : "/edit/units";
+  if (s.isProgramRosterEditor === true && !s.sensitiveDashboardsBlocked) {
+    return GLOBAL_ROLE_HOME.program_roster_editor.href;
+  }
+  if (g.reportAccessCount > 0) return "/edit/reports";
+  const dashboard = DASHBOARDS.find((d) => g.dashboards.has(d) && dashboardVisible(s, d, g));
+  if (dashboard) return DASHBOARD_HREF[dashboard];
+  return TAB_PREDICATES.reports(s, g) ? "/edit/reports" : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -343,4 +422,19 @@ export async function assertTabAdmits(
   const state = await loadConsoleTabs(session, db);
   if (!state[tab]) notFound();
   return state;
+}
+
+/**
+ * The tabs this person has from their OWN roles and grants: the tab set with
+ * the read-all views (Observer, content editor) taken off, the same split the
+ * write path makes. The bar shows these top-level (`AdminSubnav`'s `ownTabs`).
+ * Only a session carrying a view pays a second set of grant reads; everyone
+ * else gets the same cached tab state back.
+ */
+export async function loadOwnConsoleTabs(
+  session: EditSession,
+  db: PrismaClient,
+): Promise<ConsoleTabState> {
+  const own = stripContentEditorView(stripObserverView(session));
+  return loadConsoleTabs(own === session ? session : own, db);
 }

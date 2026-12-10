@@ -82,6 +82,10 @@ export type ConsoleLinkVerdicts = {
   /** Scholars this viewer serves as an assigned proxy (`scholar_proxy`, #779),
    *  live (non-deleted) rows only. Optional — absent/empty means not a proxy. */
   proxyFor?: { cwid: string; name: string }[];
+  /** `CONSOLE_OWN_TABS` on: `consoleHome(...)` for a non-superuser, `null`
+   *  when they hold no console role. Absent (`undefined`) = flag off, and the
+   *  per-role rows below apply as before. */
+  home?: string | null;
 };
 
 /**
@@ -106,7 +110,12 @@ export function buildConsoleLinks(v: ConsoleLinkVerdicts): ConsoleLink[] {
   // a surface their own console nav already reaches. Checked BEFORE `managesUnits` on purpose: a
   // steward who later also picks up a unit grant must keep this row, never
   // fall back to the narrower Profiles/Org-units pair below.
-  if (v.isSuperuser || v.isCommsSteward) {
+  if (v.home !== undefined && !v.isSuperuser) {
+    // One row for every console role holder, labelled the same for all of
+    // them, landing on their own work (console wayfinding plan, 2026-12-10).
+    // Replaces the steward and the Profiles / Org units rows below.
+    if (v.home) links.push({ id: "manage-profiles", label: "Admin console", href: v.home });
+  } else if (v.isSuperuser || v.isCommsSteward) {
     links.push({
       id: "manage-profiles",
       label: "Admin console",
@@ -126,7 +135,7 @@ export function buildConsoleLinks(v: ConsoleLinkVerdicts): ConsoleLink[] {
     }
   }
 
-  if ((v.isDeveloper || v.isCommunications === true) && !v.isSuperuser) {
+  if ((v.isDeveloper || v.isCommunications === true) && !v.isSuperuser && v.home !== "/edit/matcha") {
     links.push({ id: "matcha", label: "Matcha: Open search", href: "/edit/matcha" });
   }
 

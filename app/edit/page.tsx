@@ -11,10 +11,10 @@
 import { redirect, notFound } from "next/navigation";
 
 import { EditPage, visibleAttrKeys } from "@/components/edit/edit-page";
-import { AdminSubnav, roleHomeTabs } from "@/components/edit/admin-subnav";
+import { AdminSubnav, ownSubnavTabs } from "@/components/edit/admin-subnav";
 import { ProxyLanding } from "@/components/edit/proxy-landing";
 import { getSession } from "@/lib/auth/session-server";
-import { getEffectiveCwid } from "@/lib/auth/effective-identity";
+import { getEffectiveCwid, getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { isSuperuser, type EditSession } from "@/lib/auth/superuser";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isHonorsCurator } from "@/lib/auth/honors-curator";
@@ -24,9 +24,6 @@ import { isContentEditor } from "@/lib/auth/content-editor";
 import { isCoreDirector } from "@/lib/auth/core-director";
 import { isObserver } from "@/lib/auth/observer";
 import { withContentEditorView, withObserverView } from "@/lib/auth/observer-view";
-import { GLOBAL_ROLE_HOME, resolveGlobalRole } from "@/lib/auth/global-roles";
-import { isResearchSecurityDashboardEnabled } from "@/lib/edit/research-security-dashboard";
-import { isDataQualityDashboardEnabled } from "@/lib/edit/data-quality";
 import { isPubliclyDisplayed } from "@/lib/eligibility";
 import { loadEditContext } from "@/lib/api/edit-context";
 import { db } from "@/lib/db";
@@ -35,7 +32,12 @@ import {
   listUnitAdminEditorsForScholar,
   type UnitAdminEditorsLookup,
 } from "@/lib/edit/unit-scholar-authz";
-import { loadConsoleTabs } from "@/lib/edit/console-tabs.server";
+import {
+  consoleHome,
+  loadConsoleGrants,
+  loadConsoleTabs,
+  loadOwnConsoleTabs,
+} from "@/lib/edit/console-tabs.server";
 import { isCoiGapHintEnabled } from "@/lib/edit/coi-gap-hint";
 import { isMenteeSuggestionsEnabled } from "@/lib/edit/mentee-suggestions-flag";
 import { isOrcidSuggestionEnabled } from "@/lib/edit/orcid-suggestion-flag";
@@ -50,10 +52,6 @@ import {
   loadLatestSlugRequest,
 } from "@/lib/edit/slug-request";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
-import { hasAnyReportAccess } from "@/lib/edit/report-access";
-import { registryDashboards } from "@/lib/auth/functional-role-authz";
-import { isDashboardFlagOn } from "@/lib/edit/dashboard-access";
-import { DASHBOARD_HREF, DASHBOARDS, UNGRANTABLE_DASHBOARDS } from "@/lib/edit/functional-roles";
 import { isGrantRecsEnabled } from "@/lib/edit/grant-recs";
 import { isBiosketchGenerateEnabled } from "@/lib/edit/biosketch-generator";
 import { isCvEnabled } from "@/lib/edit/cv-export";
@@ -145,31 +143,27 @@ export default async function EditSelfPage({
     if (await isCommsSteward(editCwid)) {
       redirect("/edit/methods");
     }
-    // A holder of one of the other global LDAP-group roles
-    // (`honors_curator`/`data_sharing_viewer`/`development`/`content_editor`/`observer`,
-    // `lib/auth/global-roles.ts`) has no self-profile either — each has
-    // exactly one console entry point, none of them scholar-specific, so route
-    // there before the proxy fallback below. One `resolveGlobalRole` call
-    // checks them all in parallel (a single bounded LDAPS round trip, not a
-    // chain of four sequential ones) — the same reuse `/api/impersonation`'s
-    // POST route already makes for the identical "which global role, if any"
-    // question. Was a single-role check (#2482); widened 2026-08-19 after
-    // `/edit`'s own "Go to my own profile editor" link 404'd for the other
-    // three roles, the same profile-less trap #2482 had already found once.
-    // A role whose one page is dark has no home to send anyone to, and a
-    // sensitive role is not followed for a non-superuser's "View as".
-    const globalRole = await resolveGlobalRole(editCwid, {
-      viewerCwid: session.cwid,
-      exclude: [
-        ...(isResearchSecurityDashboardEnabled() ? [] : (["research_security_viewer"] as const)),
-        // `/edit/coi` is dark while EDIT_DATA_QUALITY_DASHBOARD is off.
-        ...(isDataQualityDashboardEnabled() ? [] : (["coi_office"] as const)),
-      ],
-    });
-    // A program roster editor who also administers a unit lands on the unit
-    // below, which links the roster.
-    if (globalRole && globalRole !== "program_roster_editor") {
-      redirect(GLOBAL_ROLE_HOME[globalRole].href);
+    // Anyone else with console work lands on it: the SAME answer the account
+    // menu's "Admin console" row links to (`consoleHome`), so the two cannot
+    // disagree. It replaced a hand-kept chain here (role page, units, program
+    // roster, report access, dashboard grant) that had to learn every new role
+    // separately (#2482, the 08-19 widening, #2786). Effective session, so
+    // "View as" lands where the target would, minus the sensitive roles a
+    // non-superuser's overlay never borrows.
+    const effective = await getEffectiveEditSession();
+    if (effective) {
+      const [grants, units] = await Promise.all([
+        loadConsoleGrants(effective, db.read),
+        loadManageableUnits(editCwid, db.read, { allCores: effective.isCoreDirector === true }),
+      ]);
+      const home = consoleHome(effective, grants, [
+        ...units.departments,
+        ...units.divisions,
+        ...units.centers,
+        ...units.cores,
+        ...units.institutions,
+      ]);
+      if (home) redirect(home);
     }
     // A signed-in user with no Scholar row may still be a scholar-assigned proxy
     // editor (#779) — pure administrative staff (Beth Chunn) editing on a
@@ -193,46 +187,6 @@ export default async function EditSelfPage({
       if (scholars.length > 1) {
         return <ProxyLanding scholars={scholars} />;
       }
-    }
-    // A unit Owner/Curator with no Scholar row of their own — e.g. a center's
-    // administrative staff managing its roster. Their console entry point is the
-    // unit they administer (one grant → straight there; several → the
-    // `/edit/units` index that exists for exactly them). Without this they
-    // signed in and hit a 404. Checked before `report_access`: the unit is the
-    // primary job, and its "View reports" link still reaches the reports.
-    // A Cores director owns every core (effective cwid, so "View as" reflects
-    // the target), so they land on the cores they own like a per-core Owner.
-    const units = await loadManageableUnits(editCwid, db.read, {
-      allCores: await isCoreDirector(editCwid),
-    });
-    if (units.total > 0) {
-      const all = [
-        ...units.departments,
-        ...units.divisions,
-        ...units.centers,
-        ...units.cores,
-        ...units.institutions,
-      ];
-      redirect(all.length === 1 ? all[0].href : "/edit/units");
-    }
-    if (globalRole) {
-      redirect(GLOBAL_ROLE_HOME[globalRole].href);
-    }
-    // A `report_access` holder (reports 7–9) — staff with no Scholar row, no
-    // ED-group role and no proxy grant. Their console entry point is the
-    // reports index, which lists exactly the reports they were granted
-    // (`lib/edit/report-access.ts`). An indexed row read, not a directory call.
-    if (await hasAnyReportAccess(editCwid)) {
-      redirect("/edit/reports");
-    }
-    // An ad hoc dashboard grantee (a `dash:` Reporting scope) with nothing
-    // else: land on the first dashboard they hold whose flag is on.
-    const granted = await registryDashboards(editCwid);
-    const dashboard = DASHBOARDS.find(
-      (d) => isDashboardFlagOn(d) && !UNGRANTABLE_DASHBOARDS.has(d) && granted.has(d),
-    );
-    if (dashboard) {
-      redirect(DASHBOARD_HREF[dashboard]);
     }
     notFound();
   }
@@ -443,7 +397,10 @@ export default async function EditSelfPage({
     ),
     observer,
   );
-  const tabs = await loadConsoleTabs(effectiveSession, db.read);
+  const [tabs, ownTabs] = await Promise.all([
+    loadConsoleTabs(effectiveSession, db.read),
+    loadOwnConsoleTabs(effectiveSession, db.read),
+  ]);
   // Nothing to render if every predicate is false — the same "no strip at all"
   // fallback the old `showConsoleNav` gate gave a plain scholar, now derived
   // rather than hand-maintained.
@@ -474,7 +431,7 @@ export default async function EditSelfPage({
         showConsoleNav ? (
           <AdminSubnav
             active="self"
-            homeTabs={roleHomeTabs(effectiveSession)}
+            ownTabs={ownSubnavTabs(ownTabs)}
             superuserSurfaces={canBrowseProfiles}
             profilesTab={tabs.profiles}
             unitsTab={tabs.units || hasUnitGrants}
