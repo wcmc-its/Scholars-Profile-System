@@ -815,6 +815,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "CONSOLE_OWN_TABS",
+                "Value": "off",
+              },
+              {
                 "Name": "MATCHA",
                 "Value": "on",
               },
@@ -6216,6 +6220,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "CONSOLE_SUBNAV_GROUPED",
+                "Value": "on",
+              },
+              {
+                "Name": "CONSOLE_OWN_TABS",
                 "Value": "on",
               },
               {

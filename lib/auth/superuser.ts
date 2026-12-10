@@ -229,25 +229,35 @@ export async function getEditSession(): Promise<EditSession | null> {
     isProgramRosterEditor(session.cwid),
     isCoiOffice(session.cwid),
   ]);
-  // Content editor first: its synthetic steward grant then makes the observer
-  // view a no-op, so someone in both groups edits rather than viewing only.
-  return withObserverView(
-    withContentEditorView(
-      {
-        cwid: session.cwid,
-        isSuperuser: su,
-        isCommsSteward: cs,
-        isDeveloper: dev,
-        isCommunications: comm,
-        isHonorsCurator: hc,
-        isDataSharingViewer: dsv,
-        isResearchSecurityViewer: rsv,
-        isProgramRosterEditor: pre,
-        isCoiOffice: coi,
-        isCoreDirector: cd,
-      },
-      ce,
-    ),
-    obs,
-  );
+  return composeEditSession(session.cwid, {
+    isSuperuser: su,
+    isCommsSteward: cs,
+    isDeveloper: dev,
+    isCommunications: comm,
+    isHonorsCurator: hc,
+    isDataSharingViewer: dsv,
+    isObserver: obs,
+    isContentEditor: ce,
+    isCoreDirector: cd,
+    isResearchSecurityViewer: rsv,
+    isProgramRosterEditor: pre,
+    isCoiOffice: coi,
+  });
+}
+
+/** Every role flag on `EditSession`, derived from the type: a new `is*` flag
+ *  joins this union on its own, so every `Record<RoleKey, …>` (the console's
+ *  `CONSOLE_ROLE` table, its tests) fails to compile until the flag is placed. */
+export type RoleKey = Extract<keyof EditSession, `is${string}`>;
+
+/**
+ * The raw verdicts → an `EditSession`, with the read-all views applied.
+ * Content editor first: its synthetic steward grant then makes the observer
+ * view a no-op, so someone in both groups edits rather than viewing only.
+ * Shared by `getEditSession` and the header probe (`/api/auth/session`), which
+ * resolves the same verdicts itself and must build the same session.
+ */
+export function composeEditSession(cwid: string, raw: Record<RoleKey, boolean>): EditSession {
+  const { isObserver: obs, isContentEditor: ce, ...rest } = raw;
+  return withObserverView(withContentEditorView({ cwid, ...rest }, ce), obs);
 }

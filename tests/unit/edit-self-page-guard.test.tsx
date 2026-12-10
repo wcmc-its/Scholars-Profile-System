@@ -39,6 +39,7 @@ const {
   mockIsCommsSteward,
   mockIsObserver,
   mockIsContentEditor,
+  mockGetEffectiveEditSession,
 } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
   mockGetEffectiveCwid: vi.fn(),
@@ -64,6 +65,7 @@ const {
   mockIsCommsSteward: vi.fn(),
   mockIsObserver: vi.fn(),
   mockIsContentEditor: vi.fn(),
+  mockGetEffectiveEditSession: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -73,7 +75,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth/session-server", () => ({ getSession: mockGetSession }));
 // `getEffectiveCwid` is the impersonation seam — mocked so a test can point the
 // EFFECTIVE editing cwid at a hidden target while `session.cwid` stays the human.
-vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveCwid: mockGetEffectiveCwid }));
+vi.mock("@/lib/auth/effective-identity", () => ({
+  getEffectiveCwid: mockGetEffectiveCwid,
+  // The profile-less landing's roles (`consoleHome`): set per test.
+  getEffectiveEditSession: mockGetEffectiveEditSession,
+}));
+vi.mock("@/lib/auth/functional-role-authz", () => ({ registryDashboards: async () => new Set() }));
 // The guard re-checks the REAL signed-in user's superuser verdict (`session.cwid`).
 vi.mock("@/lib/auth/superuser", () => ({ isSuperuser: mockIsSuperuser }));
 vi.mock("@/lib/auth/comms-steward", () => ({
@@ -146,7 +153,7 @@ vi.mock("@/components/edit/edit-page", () => ({
   EditPage: mockEditPage,
   visibleAttrKeys: () => ["home"],
 }));
-vi.mock("@/components/edit/admin-subnav", () => ({ AdminSubnav: vi.fn(() => null) }));
+vi.mock("@/components/edit/admin-subnav", () => ({ AdminSubnav: vi.fn(() => null), ownSubnavTabs: () => [] }));
 vi.mock("@/components/edit/proxy-landing", () => ({ ProxyLanding: vi.fn(() => null) }));
 
 import EditSelfPage from "@/app/edit/page";
@@ -222,33 +229,45 @@ beforeEach(() => {
   mockResolveGlobalRole.mockResolvedValue(null);
   mockIsCommsSteward.mockResolvedValue(false);
   mockHasAnyReportAccess.mockResolvedValue(false);
+  mockGetEffectiveEditSession.mockResolvedValue({ cwid: "self01", isSuperuser: false, isCommsSteward: false });
 });
 
-describe("/edit (self) — global-role landing (#2482, widened 2026-08-19)", () => {
+describe("/edit (self) — profile-less landing = consoleHome (console wayfinding, 2026-12-10)", () => {
+  const roles = (r: Record<string, boolean>) =>
+    mockGetEffectiveEditSession.mockResolvedValue({ cwid: "self01", isSuperuser: false, isCommsSteward: false, ...r });
+  beforeEach(() => {
+    for (const k of [
+      "HONORS_APPROVAL_QUEUE",
+      "EDIT_DATA_SHARING_DASHBOARD",
+      "EDIT_DATA_QUALITY_DASHBOARD",
+      "MATCHA",
+    ])
+      vi.stubEnv(k, "on");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it.each([
-    ["honors_curator", "/edit/honors-queue"],
-    ["data_sharing_viewer", "/edit/data-sharing"],
-    ["development", "/edit/grant-matcha"],
-    ["program_roster_editor", "/edit/center/meyer_cancer_center/program-roster"],
-    ["coi_office", "/edit/coi"],
+    ["isHonorsCurator", "/edit/honors-queue"],
+    ["isDataSharingViewer", "/edit/data-sharing"],
+    ["isDeveloper", "/edit/matcha"],
+    ["isProgramRosterEditor", "/edit/center/meyer_cancer_center/program-roster"],
+    ["isCoiOffice", "/edit/coi"],
   ] as const)("no self-profile + %s → redirect to %s", async (role, home) => {
     mockLoadEditContext.mockResolvedValue(null);
-    mockResolveGlobalRole.mockResolvedValue(role);
+    roles({ [role]: true });
     await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow(
       `__REDIRECT__:${home}`,
     );
     expect(mockNotFound).not.toHaveBeenCalled();
   });
 
-  it("coi_office is passed over while the COI dashboard is dark, followed when it is on", async () => {
+  it("coi_office is passed over while the COI dashboard is dark (lands on Reports)", async () => {
     mockLoadEditContext.mockResolvedValue(null);
+    roles({ isCoiOffice: true });
     vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "off");
-    await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow("__NOT_FOUND__");
-    expect(mockResolveGlobalRole.mock.calls.at(-1)?.[1]?.exclude).toContain("coi_office");
-    vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "on");
-    await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow("__NOT_FOUND__");
-    expect(mockResolveGlobalRole.mock.calls.at(-1)?.[1]?.exclude).not.toContain("coi_office");
-    vi.unstubAllEnvs();
+    await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow(
+      "__REDIRECT__:/edit/reports",
+    );
   });
 
   it("no global role, no self-profile, no proxy grants → notFound() (unchanged)", async () => {
@@ -285,7 +304,12 @@ describe("/edit (self) — global-role landing (#2482, widened 2026-08-19)", () 
 
   it("a program roster editor with a unit grant lands on the unit, which links the roster", async () => {
     mockLoadEditContext.mockResolvedValue(null);
-    mockResolveGlobalRole.mockResolvedValue("program_roster_editor");
+    mockGetEffectiveEditSession.mockResolvedValue({
+      cwid: "self01",
+      isSuperuser: false,
+      isCommsSteward: false,
+      isProgramRosterEditor: true,
+    });
     mockLoadManageableUnits.mockResolvedValue(units({ centers: [unit("center", "meyer_cancer_center")] }));
     await expect(EditSelfPage({ searchParams: searchParams() })).rejects.toThrow(
       "__REDIRECT__:/edit/center/meyer_cancer_center",

@@ -42,12 +42,17 @@ export type GroupMenuMember = {
  */
 export function AdminGroupMenu({
   groupId,
+  labelOpensMenu = false,
   label,
   href,
   active,
   members,
 }: {
   groupId: string;
+  /** `CONSOLE_OWN_TABS`: the label is a button that opens the menu on click,
+   *  not a link to the first member. A click on "Insights" used to land on
+   *  Usage, never on the page the person came for (12-10). */
+  labelOpensMenu?: boolean;
   label: string;
   /** First visible member's href — the group label's click-through target. */
   href: string;
@@ -97,6 +102,18 @@ export function AdminGroupMenu({
       {label}
       {chevron}
     </span>
+  ) : labelOpensMenu ? (
+    <button
+      type="button"
+      className={BAR_TAB_INACTIVE}
+      data-testid={testId}
+      aria-expanded={open}
+      aria-haspopup="true"
+      onClick={() => setOpen((o) => !o)}
+    >
+      {label}
+      {chevron}
+    </button>
   ) : (
     <Link
       href={href}

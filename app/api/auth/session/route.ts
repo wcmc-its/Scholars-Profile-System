@@ -17,6 +17,13 @@ import {
   type ImpersonationUnitKind,
 } from "@/lib/edit/impersonation-display";
 import { isCoreDirector } from "@/lib/auth/core-director";
+import { isHonorsCurator } from "@/lib/auth/honors-curator";
+import { isDataSharingViewer } from "@/lib/auth/data-sharing-viewer";
+import { isResearchSecurityViewer } from "@/lib/auth/research-security-viewer";
+import { isProgramRosterEditor } from "@/lib/auth/program-roster-editor";
+import { isCoiOffice } from "@/lib/auth/coi-office";
+import { composeEditSession } from "@/lib/auth/superuser";
+import { consoleHome, loadConsoleGrants } from "@/lib/edit/console-tabs.server";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import { db } from "@/lib/db";
 import { fetchDirectoryPeopleByCwid } from "@/lib/sources/ldap";
@@ -158,6 +165,18 @@ export async function GET(): Promise<NextResponse> {
   const communicationsP = isMatchaPurposesEnabled()
     ? isCommunications(session.cwid)
     : Promise.resolve(false);
+  const coreDirectorP = isCoreDirector(session.cwid).catch(() => false);
+  // CONSOLE_OWN_TABS — the "Admin console" row for EVERY console role holder
+  // needs the roles this probe never read before. Started now so they run
+  // alongside the lookups below; skipped entirely with the flag off.
+  const ownTabs = process.env.CONSOLE_OWN_TABS === "on";
+  const narrowRolesP = ownTabs
+    ? Promise.all(
+        [isHonorsCurator, isDataSharingViewer, isResearchSecurityViewer, isProgramRosterEditor, isCoiOffice].map(
+          (check) => check(session.cwid).catch(() => false),
+        ),
+      )
+    : null;
 
   // Every role verdict, against the REAL cwid, resolved CONCURRENTLY. Each is a
   // fresh LDAPS connect + bind + search + compare (~230 ms, `lib/auth/ldap-group.ts`)
@@ -176,7 +195,7 @@ export async function GET(): Promise<NextResponse> {
       // Flag-gated: no directory call when `COMMS_STEWARD_ENABLED` is off.
       isCommsSteward(session.cwid).catch(() => false),
       // A Cores director (flag-gated, fail-closed) manages every core.
-      isCoreDirector(session.cwid)
+      coreDirectorP
         .then((cd) => loadManageableUnits(session.cwid, db.read, { allCores: cd }))
         .catch(() => null),
       // Scholars this cwid serves as an assigned proxy (#779) — one indexed
@@ -239,7 +258,41 @@ export async function GET(): Promise<NextResponse> {
     // steward-shaped read view).
     const commsSteward = commsStewardRaw || contentEditor || observer;
     const managesUnits = manageable !== null && manageable.total > 0;
+    // One link to wherever this person's console work is (`consoleHome`, the
+    // same answer `/edit` lands on). The grant reads run once, here, after the
+    // role verdicts they depend on. Fail-closed: an error hides the row.
+    let home: string | null | undefined;
+    if (narrowRolesP) {
+      const [hc, dsv, rsv, pre, coi] = await narrowRolesP;
+      const editSession = composeEditSession(session.cwid, {
+        isSuperuser: false,
+        isCommsSteward: commsStewardRaw,
+        isDeveloper: developerRaw,
+        isCommunications: communicationsRaw,
+        isHonorsCurator: hc,
+        isDataSharingViewer: dsv,
+        isResearchSecurityViewer: rsv,
+        isProgramRosterEditor: pre,
+        isCoiOffice: coi,
+        isObserver: observer,
+        isContentEditor: contentEditorRaw,
+        isCoreDirector: await coreDirectorP,
+      });
+      const units = manageable
+        ? [
+            ...manageable.departments,
+            ...manageable.divisions,
+            ...manageable.centers,
+            ...manageable.cores,
+            ...manageable.institutions,
+          ]
+        : [];
+      home = await loadConsoleGrants(editSession, db.read)
+        .then((grants) => consoleHome(editSession, grants, units))
+        .catch(() => null);
+    }
     consoleLinks = buildConsoleLinks({
+      home,
       isSuperuser: false,
       isCommsSteward: commsSteward,
       managesUnits,
