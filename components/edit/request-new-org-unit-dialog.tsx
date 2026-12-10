@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { RitmReceipt } from "@/components/edit/ritm-receipt";
 import {
   REQUEST_DETAIL_MAX,
   getChangeConfig,
@@ -184,26 +185,12 @@ export function RequestNewOrgUnitDialog() {
               {sentVia === "server" ? (
                 <>
                   <p className="text-base font-medium">Request sent.</p>
-                  <p className="text-muted-foreground text-sm">
-                    We&apos;ve routed your request to {route.office}. They&apos;ll follow up if they
-                    need more detail.
-                  </p>
-                  {ritm && (
-                    <p className="text-sm">
-                      Your ServiceNow request number is{" "}
-                      {ritmUrl ? (
-                        <a
-                          href={ritmUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-semibold underline"
-                        >
-                          {ritm}
-                        </a>
-                      ) : (
-                        <strong>{ritm}</strong>
-                      )}
-                      .
+                  {ritm ? (
+                    <RitmReceipt ritm={ritm} ritmUrl={ritmUrl} />
+                  ) : (
+                    <p className="text-muted-foreground text-sm">
+                      We&apos;ve routed your request to {route.office}. They&apos;ll follow up if
+                      they need more detail.
                     </p>
                   )}
                 </>

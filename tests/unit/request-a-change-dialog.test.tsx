@@ -182,7 +182,17 @@ describe("RequestAChangeDialog", () => {
     pickIssue("title-wrong");
     fireEvent.click(screen.getByTestId("request-a-change-submit"));
     expect(await screen.findByText("RITM0000002")).toBeTruthy();
+    expect(screen.getByText(/ITS will email you this request number/)).toBeTruthy();
     expect(window.location.href).toBe("");
+  });
+
+  it("an ITS Support route says myHelpdesk and offers no email copy (#520)", () => {
+    render(<RequestAChangeDialog attribute="name-title" cwid="abc1001" scholarName="Jane Scholar" />);
+    open();
+    pickIssue("title-wrong");
+    expect(screen.getByTestId("request-a-change-submit").textContent).toContain("Send to myHelpdesk");
+    expect(screen.getByText(/This goes to myHelpdesk/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /email me a copy/i })).toBeNull();
   });
 
   it("links the ServiceNow number when the response carries its URL", async () => {

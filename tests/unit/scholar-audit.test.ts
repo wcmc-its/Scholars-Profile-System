@@ -62,6 +62,14 @@ describe("detailForAction", () => {
     expect(detailForAction("field_override", { overview: "x" }, { overview: "y" })).toBeNull();
   });
 
+  it("says where a change request went: the myHelpdesk number, else the office emailed (#520)", () => {
+    const after = { office: "ITS Support", servicenow_ritm: "RITM0000002" };
+    expect(detailForAction("request_change", null, after)).toBe("RITM0000002 in myHelpdesk");
+    expect(detailForAction("request_change", null, { office: "Faculty Affairs" })).toBe(
+      "Sent to Faculty Affairs by email",
+    );
+  });
+
   it("names the removed old URL for a slug_redirect_remove", () => {
     expect(labelForAction("slug_redirect_remove")).toBe("Removed old profile URL redirect");
     expect(detailForAction("slug_redirect_remove", { oldSlug: "j-doe", currentSlug: "jane-doe" }, null)).toBe(

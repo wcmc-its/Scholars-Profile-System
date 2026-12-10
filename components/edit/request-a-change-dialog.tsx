@@ -44,9 +44,11 @@ import {
   REQUEST_DETAIL_MAX,
   getChangeConfig,
   resolveSelfServiceHref,
+  SUPPORT_EMAIL,
   type ChangeAction,
   type RequestAttribute,
 } from "@/lib/edit/request-a-change";
+import { RitmReceipt } from "@/components/edit/ritm-receipt";
 import { siteBaseUrl } from "@/lib/site-url";
 
 /** Human label per attribute — drives the email subject + "Regarding" line. */
@@ -67,7 +69,11 @@ const ATTRIBUTE_LABEL: Record<RequestAttribute, string> = {
 /** The footer verb for an action (its config `cta`, else a sensible default). */
 function ctaFor(action: ChangeAction, fallbackRevealed: boolean): string {
   if (action.kind === "self-service") return action.cta ?? `Open ${action.tool}`;
-  if (action.kind === "route") return action.cta ?? `Send to ${action.office}`;
+  // ITS Support routes are filed in myHelpdesk (ServiceNow, #520).
+  if (action.kind === "route")
+    return (
+      action.cta ?? `Send to ${action.email === SUPPORT_EMAIL ? "myHelpdesk" : action.office}`
+    );
   return fallbackRevealed ? "Email us" : (action.cta ?? "Got it");
 }
 
@@ -219,6 +225,12 @@ export function RequestAChangeDialog({
 
   const showRouteBox =
     action?.kind === "route" || (action?.kind === "explain" && revealFallback);
+  // Mirrors the server's `ticketable` (lib/edit/request-change.ts): ServiceNow
+  // emails the scholar itself, so these get no "email me a copy" choice.
+  const ticketable =
+    action?.kind === "route"
+      ? action.email === SUPPORT_EMAIL
+      : action?.kind === "explain" && action.fallbackEmail === SUPPORT_EMAIL;
   const hasUnsavedText = showRouteBox && detail.trim().length > 0 && !submitted;
 
   function selectIssue(id: string) {
@@ -414,27 +426,13 @@ export function RequestAChangeDialog({
                 {sentVia === "server" ? (
                   <>
                     <p className="text-base font-medium">Request sent.</p>
-                    <p className="text-muted-foreground text-sm">
-                      We&apos;ve routed your request
-                      {submitTarget.office ? ` to ${submitTarget.office}` : ""}. They&apos;ll follow
-                      up if they need more detail.
-                    </p>
-                    {ritm && (
-                      <p className="text-sm">
-                        Your ServiceNow request number is{" "}
-                        {ritmUrl ? (
-                          <a
-                            href={ritmUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold underline"
-                          >
-                            {ritm}
-                          </a>
-                        ) : (
-                          <strong>{ritm}</strong>
-                        )}
-                        .
+                    {ritm ? (
+                      <RitmReceipt ritm={ritm} ritmUrl={ritmUrl} />
+                    ) : (
+                      <p className="text-muted-foreground text-sm">
+                        We&apos;ve routed your request
+                        {submitTarget.office ? ` to ${submitTarget.office}` : ""}. They&apos;ll
+                        follow up if they need more detail.
                       </p>
                     )}
                   </>
@@ -566,21 +564,27 @@ export function RequestAChangeDialog({
                                   className="bg-apollo-surface border-apollo-border-strong"
                                 />
                               </div>
-                              <label
-                                htmlFor="rac-receipt"
-                                className="flex items-center gap-2.5 text-sm"
-                              >
-                                <Checkbox
-                                  id="rac-receipt"
-                                  checked={!noReceipt}
-                                  onCheckedChange={(v) => setNoReceipt(v !== true)}
-                                  // A ticked box, not a filled swatch, and not a
-                                  // black control: the row's own fill shows
-                                  // through, with a warm grey rule and tick.
-                                  className="border-apollo-done bg-transparent data-[state=checked]:border-apollo-done data-[state=checked]:bg-transparent data-[state=checked]:text-foreground/70"
-                                />
-                                Email me a copy of this request
-                              </label>
+                              {ticketable ? (
+                                <p className="text-muted-foreground text-sm">
+                                  This goes to myHelpdesk. ITS will email you the request number.
+                                </p>
+                              ) : (
+                                <label
+                                  htmlFor="rac-receipt"
+                                  className="flex items-center gap-2.5 text-sm"
+                                >
+                                  <Checkbox
+                                    id="rac-receipt"
+                                    checked={!noReceipt}
+                                    onCheckedChange={(v) => setNoReceipt(v !== true)}
+                                    // A ticked box, not a filled swatch, and not a
+                                    // black control: the row's own fill shows
+                                    // through, with a warm grey rule and tick.
+                                    className="border-apollo-done bg-transparent data-[state=checked]:border-apollo-done data-[state=checked]:bg-transparent data-[state=checked]:text-foreground/70"
+                                  />
+                                  Email me a copy of this request
+                                </label>
+                              )}
                             </div>
                           )}
                         </div>

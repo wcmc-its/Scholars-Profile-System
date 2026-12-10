@@ -172,6 +172,13 @@ export function detailForAction(action: string, before: unknown, after: unknown)
       const gone = readStr(before, "oldSlug");
       return gone ? `/${gone}` : null;
     }
+    case "request_change": {
+      // Where it went: the myHelpdesk number for a ServiceNow filing (#520), else the office emailed.
+      const ritm = readStr(after, "servicenow_ritm");
+      if (ritm) return `${ritm} in myHelpdesk`;
+      const office = readStr(after, "office");
+      return office ? `Sent to ${office} by email` : null;
+    }
     case "slug_request":
     case "slug_request_approved":
       return readStr(after, "slug") ?? readStr(after, "requestedSlug");
