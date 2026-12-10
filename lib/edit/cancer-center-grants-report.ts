@@ -24,6 +24,7 @@
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { loadActiveCenterMemberCwids } from "@/lib/api/centers";
+import { coreProjectNum } from "@/lib/award-number";
 import { isFundingActiveAsOf } from "@/lib/funding-active";
 import { extractLastNameSort } from "@/lib/name-sort";
 import { canonicalizeSponsor } from "@/lib/sponsor-canonicalize";
@@ -44,8 +45,9 @@ export type CenterActiveGrant = {
   role: string;
   startDate: Date;
   endDate: Date;
-  /** Started inside the chosen window (`startDate` in `[from, to]`). A
-   *  competing renewal that keeps its original InfoEd start is not flagged. */
+  /** Started inside the chosen window (`startDate` in `[from, to]`) AND is
+   *  not a later record of an award this member already held — see
+   *  {@link continuationKeys}. */
   isNew: boolean;
 };
 
@@ -78,6 +80,7 @@ export async function loadCenterActiveGrants(
       primeSponsorRaw: true,
       startDate: true,
       endDate: true,
+      awardNumber: true,
     },
   })) as Array<{
     cwid: string;
@@ -88,7 +91,22 @@ export async function loadCenterActiveGrants(
     primeSponsorRaw: string | null;
     startDate: Date;
     endDate: Date;
+    awardNumber?: string | null;
   }>;
+
+  // Earliest start per (member, continuation key), over ALL their records —
+  // not just the window — so a 2022 segment of a 2019 award is not "new".
+  const firstStart = new Map<string, number>();
+  for (const g of grants) {
+    for (const k of continuationKeys(g)) {
+      const key = `${g.cwid}|${k}`;
+      const t = g.startDate.getTime();
+      const prev = firstStart.get(key);
+      if (prev === undefined || t < prev) firstStart.set(key, t);
+    }
+  }
+  const isContinuation = (g: (typeof grants)[number]) =>
+    continuationKeys(g).some((k) => firstStart.get(`${g.cwid}|${k}`)! < g.startDate.getTime());
 
   const active = grants.filter((g) => isFundingActiveAsOf(g, window.from, window.to));
   if (active.length === 0) return [];
@@ -108,13 +126,31 @@ export async function loadCenterActiveGrants(
       role: g.role,
       startDate: g.startDate,
       endDate: g.endDate,
-      isNew: g.startDate >= window.from && g.startDate <= window.to,
+      isNew: g.startDate >= window.from && g.startDate <= window.to && !isContinuation(g),
     }))
     .sort(
       (a, b) =>
         extractLastNameSort(a.piName).localeCompare(extractLastNameSort(b.piName)) ||
         a.piName.localeCompare(b.piName),
     );
+}
+
+/** Keys that tie one InfoEd record to another of the SAME award: InfoEd
+ *  often holds a project as several records (budget segments, amendments,
+ *  renewals), each with its own start date. Two records of one member share
+ *  an award when they share the NIH core project number (renewals change the
+ *  type prefix, not the core), the normalized award number, or the normalized
+ *  title. ponytail: title match can over-merge two distinct awards with an
+ *  identical title; tighten to award number only if that shows up. */
+export function continuationKeys(g: { title: string; awardNumber?: string | null }): string[] {
+  const keys: string[] = [];
+  const core = coreProjectNum(g.awardNumber);
+  if (core) keys.push(`core:${core}`);
+  const award = g.awardNumber?.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (award) keys.push(`award:${award}`);
+  const title = g.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (title) keys.push(`title:${title}`);
+  return keys;
 }
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

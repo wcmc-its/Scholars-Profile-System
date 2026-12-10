@@ -171,7 +171,7 @@ export async function buildGrantsWorkbook(
     ["Rows", grants.length.toLocaleString()],
     [
       "Scope",
-      "One row per grant record held by a current member, active at any point in the window (12-month no-cost-extension grace after the end date). New in period = project start date inside the window; a renewal that keeps its original start date is not counted as new.",
+      "One row per grant record held by a current member, active at any point in the window (12-month no-cost-extension grace after the end date). New in period = start date inside the window, and no earlier record for the same member shares the award (NIH core project number, award number, or title), so later budget segments, amendments and renewals of an award are not counted as new.",
     ],
     ["Generated", opts.generatedAt.toISOString()],
   ]);
