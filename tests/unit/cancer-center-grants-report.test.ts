@@ -36,6 +36,7 @@ type GrantRow = {
   primeSponsorRaw: string | null;
   startDate: Date;
   endDate: Date;
+  awardNumber?: string | null;
 };
 
 type ScholarRow = { cwid: string; preferredName: string };
@@ -179,6 +180,22 @@ describe("report 4 date window", () => {
       ["Old", false],
       ["New", true],
     ]);
+  });
+
+  it("does not flag a later record of an award the member already held", async () => {
+    loadActiveCenterMemberCwidsMock.mockResolvedValue(["aaa1001"]);
+    const client = clientWith(
+      [
+        grant({ cwid: "aaa1001", title: "Intercepting progression", startDate: day("2019-09-01"), endDate: day("2025-02-28") }),
+        grant({ cwid: "aaa1001", title: "Intercepting  Progression.", startDate: day("2022-09-01"), endDate: day("2025-02-28") }),
+        grant({ cwid: "aaa1001", title: "R01 year one", awardNumber: "1R01CA123456-01", startDate: day("2018-01-01"), endDate: day("2023-01-01") }),
+        grant({ cwid: "aaa1001", title: "R01 renewal", awardNumber: "2R01CA123456-06", startDate: day("2023-01-02"), endDate: day("2028-01-01") }),
+        grant({ cwid: "aaa1001", title: "Truly new", awardNumber: "R21CA999999", startDate: day("2024-01-01"), endDate: day("2026-01-01") }),
+      ],
+      [{ cwid: "aaa1001", preferredName: "Ada Faculty" }],
+    );
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2022-01-01"), to: day("2026-12-31") }, client);
+    expect(rows.filter((r) => r.isNew).map((r) => r.title)).toEqual(["Truly new"]);
   });
 
   it("parses from/to, keeps legacy asOf, swaps a reversed window, and reads pi/new", () => {
