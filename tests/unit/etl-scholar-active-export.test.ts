@@ -5,6 +5,7 @@ import {
   decisionsRefuseReason,
   exportDecisions,
   insertFor,
+  proposalDecisionRows,
   refuseReason,
 } from "@/etl/scholar-active-export/index";
 
@@ -61,6 +62,53 @@ describe("scholars_person_orcid: Not in Scholars decisions", () => {
       { cwid: "alu0001", orcid: A, status: "confirmed", decidedAt: t, decidedBy: "lib0001" },
       { cwid: "alu0002", orcid: B, status: "dismissed", decidedAt: t, decidedBy: "lib0002" },
     ]);
+  });
+
+  it("RPM-sent pairs decided on the To review side: a scholar's dismissal and confirmed iD (Ithaca too)", () => {
+    const sent = [
+      { cwid: "sch0001", orcid: A }, // WCM scholar, dismissed in To review
+      { cwid: "ith0001", orcid: B }, // Cornell Ithaca scholar, confirmed
+      { cwid: "sch0002", orcid: A }, // still undecided
+    ];
+    const side = proposalDecisionRows(
+      sent,
+      [
+        {
+          cwid: "ITH0001",
+          orcid: `https://orcid.org/${B}`,
+          orcidConfirmedAt: t,
+          orcidConfirmedBy: "lib0003",
+        },
+        // A confirmed iD RPM never sent for this person: not exported.
+        { cwid: "sch0003", orcid: B, orcidConfirmedAt: t, orcidConfirmedBy: "sch0003" },
+        // An iD on file but not confirmed: not a decision.
+        { cwid: "sch0002", orcid: A, orcidConfirmedAt: null, orcidConfirmedBy: null },
+      ],
+      [
+        { cwid: "sch0001", orcid: A, dismissedAt: t, dismissedBy: "lib0004" },
+        // A To review dismissal of a pair RPM never sent: not exported.
+        { cwid: "sch0004", orcid: B, dismissedAt: t, dismissedBy: "lib0004" },
+      ],
+    );
+    expect(decisionRows([], [], side)).toEqual([
+      { cwid: "ith0001", orcid: B, status: "confirmed", decidedAt: t, decidedBy: "lib0003" },
+      { cwid: "sch0001", orcid: A, status: "dismissed", decidedAt: t, decidedBy: "lib0004" },
+    ]);
+    // A Not in Scholars decision for the same pair wins over the scholar side.
+    const later = new Date("2026-12-11T12:00:00Z");
+    expect(
+      decisionRows(
+        [{ cwid: "sch0001", orcid: A, confirmedAt: later, confirmedBy: "lib0001" }],
+        [],
+        side,
+      ),
+    ).toContainEqual({
+      cwid: "sch0001",
+      orcid: A,
+      status: "confirmed",
+      decidedAt: later,
+      decidedBy: "lib0001",
+    });
   });
 
   it("the shrink guard: a percentage only from 100 rows, never more than 50 gone; --force overrides", () => {

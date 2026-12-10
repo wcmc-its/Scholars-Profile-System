@@ -33,6 +33,9 @@
  * plan, step 4), in the same run after `scholar_active`: EVERY `person_orcid`
  * (status `confirmed`) and `person_orcid_dismissal` (status `dismissed`) row, not
  * only the pairs RPM sent, so the byline matcher can use alumni confirmations too.
+ * Also the To review decisions on pairs RPM sent for a live scholar (the iD
+ * confirmed on the scholar row, an `orcid_dismissal`), so RPM sees a scholar-side
+ * dismissal and a Cornell Ithaca scholar's decision (`scholar_active` is WCM only).
  * Prod only, full replace (DELETE + INSERT in one transaction). Its own shrink
  * guard: refused when the table held 100 or more rows and the new set is more than
  * 10% smaller, or when more than 50 rows would disappear; `--force` overrides. The
@@ -98,13 +101,72 @@ export type DecisionRow = {
   decidedBy: string | null;
 };
 
-/** Every Not in Scholars decision, one row per pair (cwid lowercased). A pair is
- *  never both (the decide route refuses that); if it were, confirmed wins. Pure. */
+const bareOrcid = (o: string) =>
+  o
+    .trim()
+    .replace(/^https?:\/\/orcid\.org\//i, "")
+    .toUpperCase();
+
+/** Scholar-side (To review) decisions on the pairs RPM sent (Scholars'
+ *  `person_orcid_proposal` mirror) for a live scholar: the iD confirmed on the
+ *  scholar row as `confirmed`, a "Not them" in `orcid_dismissal` as `dismissed`.
+ *  RPM's panel reads only `scholars_person_orcid` and `scholar_active`, which is
+ *  WCM only, so without these a scholar-side dismissal, and any Cornell Ithaca
+ *  scholar's decision, would never reach it. Only RPM-sent pairs, not every To
+ *  review decision. Confirmed wins over a dismissal of the same pair. Pure. */
+export function proposalDecisionRows(
+  proposals: Array<{ cwid: string; orcid: string }>,
+  scholars: Array<{
+    cwid: string;
+    orcid: string | null;
+    orcidConfirmedAt: Date | null;
+    orcidConfirmedBy: string | null;
+  }>,
+  dismissals: Array<{ cwid: string; orcid: string; dismissedAt: Date; dismissedBy: string | null }>,
+): DecisionRow[] {
+  const sent = new Set(proposals.map((p) => `${p.cwid.trim().toLowerCase()}|${p.orcid}`));
+  const out = new Map<string, DecisionRow>();
+  for (const d of dismissals) {
+    const cwid = d.cwid.trim().toLowerCase();
+    const k = `${cwid}|${d.orcid}`;
+    if (!sent.has(k)) continue;
+    out.set(k, {
+      cwid,
+      orcid: d.orcid,
+      status: "dismissed",
+      decidedAt: d.dismissedAt,
+      decidedBy: d.dismissedBy?.slice(0, 64) ?? null,
+    });
+  }
+  for (const sc of scholars) {
+    if (!sc.orcid || !sc.orcidConfirmedAt) continue;
+    const cwid = sc.cwid.trim().toLowerCase();
+    const orcid = bareOrcid(sc.orcid);
+    const k = `${cwid}|${orcid}`;
+    if (!sent.has(k)) continue;
+    out.set(k, {
+      cwid,
+      orcid,
+      status: "confirmed",
+      decidedAt: sc.orcidConfirmedAt,
+      decidedBy: sc.orcidConfirmedBy?.slice(0, 64) ?? null,
+    });
+  }
+  return [...out.values()];
+}
+
+/** Every Not in Scholars decision, one row per pair (cwid lowercased), plus the
+ *  scholar-side decisions on RPM-sent pairs (`proposalDecisionRows`; a Not in
+ *  Scholars decision for the same pair wins). A pair is never both confirmed and
+ *  dismissed on the list (the decide route refuses that); if it were, confirmed
+ *  wins. Pure. */
 export function decisionRows(
   confirmed: Array<{ cwid: string; orcid: string; confirmedAt: Date; confirmedBy: string | null }>,
   dismissed: Array<{ cwid: string; orcid: string; dismissedAt: Date; dismissedBy: string | null }>,
+  scholarSide: DecisionRow[] = [],
 ): DecisionRow[] {
   const out = new Map<string, DecisionRow>();
+  for (const r of scholarSide) out.set(`${r.cwid}|${r.orcid}`, r);
   for (const d of dismissed) {
     const cwid = d.cwid.trim().toLowerCase();
     out.set(`${cwid}|${d.orcid}`, {
@@ -285,15 +347,33 @@ async function main(): Promise<number> {
 }
 
 async function loadDecisions(): Promise<DecisionRow[]> {
-  const [confirmed, dismissed] = await Promise.all([
+  const sent = await db.write.personOrcidProposal.findMany({ select: { cwid: true, orcid: true } });
+  const cwids = [...new Set(sent.map((p) => p.cwid))];
+  const [confirmed, dismissed, scholars, scholarDismissals] = await Promise.all([
     db.write.personOrcid.findMany({
       select: { cwid: true, orcid: true, confirmedAt: true, confirmedBy: true },
     }),
     db.write.personOrcidDismissal.findMany({
       select: { cwid: true, orcid: true, dismissedAt: true, dismissedBy: true },
     }),
+    cwids.length === 0
+      ? []
+      : db.write.scholar.findMany({
+          where: { cwid: { in: cwids }, deletedAt: null },
+          select: { cwid: true, orcid: true, orcidConfirmedAt: true, orcidConfirmedBy: true },
+        }),
+    cwids.length === 0
+      ? []
+      : db.write.orcidDismissal.findMany({
+          where: { cwid: { in: cwids }, scholar: { deletedAt: null } },
+          select: { cwid: true, orcid: true, dismissedAt: true, dismissedBy: true },
+        }),
   ]);
-  return decisionRows(confirmed, dismissed);
+  return decisionRows(
+    confirmed,
+    dismissed,
+    proposalDecisionRows(sent, scholars, scholarDismissals),
+  );
 }
 
 const isDirectInvocation =

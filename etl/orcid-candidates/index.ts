@@ -517,8 +517,10 @@ async function main(): Promise<number> {
           ).map((s) => s.cwid.toLowerCase()),
         )
       : new Set<string>();
+  let scholarProposals = 0;
   if (proposals) {
     const { scholar } = splitProposals(proposals, live);
+    scholarProposals = scholar.length;
     read = { rows: [...read.rows, ...proposalCandidates(scholar)], invalid: read.invalid };
   }
   console.log(
@@ -538,9 +540,13 @@ async function main(): Promise<number> {
   const { keep, noScholar } = mergeForScholars(
     read.rows,
     await rowsOn("wcm"),
-    // authorship_byline matches Cornell Ithaca rows whatever ITHACA_ORCID_CURATION
-    // says; off, the Ithaca-only sources read empty, so the set changes nothing for them.
-    ithacaOn || authorship.length > 0 ? await rowsOn("ithaca") : new Set(),
+    // authorship_byline and rpm_proposal match Cornell Ithaca rows whatever
+    // ITHACA_ORCID_CURATION says (a live Ithaca scholar's proposal must not be
+    // dropped as noScholar); off, the Ithaca-only sources read empty, so the set
+    // changes nothing for them.
+    ithacaOn || authorship.length > 0 || scholarProposals > 0
+      ? await rowsOn("ithaca")
+      : new Set(),
   );
   console.log(
     `${keep.length} rows for known scholars (${noScholar} rows for cwids not in scholar).`,
@@ -661,22 +667,26 @@ export const prismaProposalStore: ProposalStore = {
       ).count;
     return n;
   },
-  async missingRecords(orcids) {
-    const have = new Set<string>();
+  async recordsToFetch(orcids, staleBefore) {
+    const seen = new Map<string, Date>();
     for (let i = 0; i < orcids.length; i += BATCH)
       for (const r of await db.write.orcidRegistryRecord.findMany({
         where: { orcid: { in: orcids.slice(i, i + BATCH) } },
-        select: { orcid: true },
+        select: { orcid: true, lastSeenAt: true },
       }))
-        have.add(r.orcid);
-    return orcids.filter((o) => !have.has(o));
+        seen.set(r.orcid, r.lastSeenAt);
+    return [
+      ...orcids.filter((o) => !seen.has(o)),
+      ...orcids.filter((o) => seen.has(o) && seen.get(o)! < staleBefore),
+    ];
   },
   async saveRecord({ orcid, ...rest }, now) {
-    // Create only: the weekly sweep owns the row once it has seen the record.
+    // The weekly sweep bumps last_seen_at on every record it finds, so a row only
+    // goes stale here when the sweep does not find it; then this run refreshes it.
     await db.write.orcidRegistryRecord.upsert({
       where: { orcid },
       create: { orcid, ...rest, firstSeenAt: now, lastSeenAt: now },
-      update: {},
+      update: { ...rest, lastSeenAt: now },
     });
   },
   fetchRecord,

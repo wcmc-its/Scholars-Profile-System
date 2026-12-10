@@ -22,8 +22,10 @@
  *      became a scholar moves to `orcid_candidate` this way.
  *   4. The record's names: for each such pair whose iD has no
  *      `orcid_registry_record` row, one `/record` fetch with the existing ORCID
- *      client, kept as that iD's registry row. A failed or rate-limited fetch is
- *      logged and tried again the next night; the row still shows.
+ *      client, kept as that iD's registry row. A row the weekly sweep has not seen
+ *      for RECORD_REFRESH_DAYS is fetched again, so the names don't go stale. A
+ *      failed or rate-limited fetch is logged and tried again the next night; the
+ *      row still shows.
  *
  * Decided pairs stay decided: the decision tables are keyed on the pair and are
  * never touched here, and the list reads them on every row.
@@ -45,6 +47,8 @@ export const RECITER_PERSON_KIND = "reciter_person";
 export const PROPOSAL_TABLE = "rpm_orcid_proposal";
 /** ORCID `/record` fetches per run for iDs the registry sweep has not kept. */
 export const MAX_RECORD_FETCHES = 50;
+/** A kept record the weekly sweep has not seen for this long is fetched again. */
+export const RECORD_REFRESH_DAYS = 30;
 const NAME_MAX = 255;
 const COLUMNS = [
   "cwid",
@@ -248,8 +252,9 @@ export type ProposalStore = {
   decidedPairs(pairs: Array<{ cwid: string; orcid: string }>): Promise<Set<string>>;
   createPersonRows(rows: Proposal[], now: Date): Promise<void>;
   removePersonRows(pairs: Array<{ cwid: string; orcid: string }>): Promise<number>;
-  /** The iDs among these with no `orcid_registry_record` row. */
-  missingRecords(orcids: string[]): Promise<string[]>;
+  /** The iDs among these to fetch: no `orcid_registry_record` row first, then rows
+   *  last seen before `staleBefore`. */
+  recordsToFetch(orcids: string[], staleBefore: Date): Promise<string[]>;
   saveRecord(row: RegistryRecordRow, now: Date): Promise<void>;
   fetchRecord(orcid: string): Promise<RecordResponse>;
 };
@@ -277,13 +282,14 @@ export async function mirrorPersonProposals(
   await store.createPersonRows(plan.create, now);
   const removed = plan.remove.length > 0 ? await store.removePersonRows(plan.remove) : 0;
 
-  // The record's names, one fetch per iD the sweep has not kept. Never fatal.
+  // The record's names, one fetch per iD the sweep has not kept (or has not seen
+  // for RECORD_REFRESH_DAYS, so names don't go stale). Never fatal.
   let fetched = 0;
   let fetchFailed = 0;
-  const missing = (await store.missingRecords([...new Set(person.map((p) => p.orcid))])).slice(
-    0,
-    MAX_RECORD_FETCHES,
-  );
+  const staleBefore = new Date(now.getTime() - RECORD_REFRESH_DAYS * 86_400_000);
+  const missing = (
+    await store.recordsToFetch([...new Set(person.map((p) => p.orcid))], staleBefore)
+  ).slice(0, MAX_RECORD_FETCHES);
   for (const orcid of missing) {
     try {
       await store.saveRecord(recordToRegistryRow(orcid, await store.fetchRecord(orcid)), now);

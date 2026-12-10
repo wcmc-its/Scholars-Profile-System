@@ -14,6 +14,7 @@ import {
   mirrorPersonProposals,
   planPersonRows,
   type Proposal,
+  RECORD_REFRESH_DAYS,
   type ProposalStore,
   recordToRegistryRow,
   splitProposals,
@@ -158,7 +159,8 @@ function memStore(opts: { fetchFails?: boolean } = {}) {
     proposals: [] as Proposal[],
     person: [] as Array<{ cwid: string; orcid: string; source: string }>,
     decided: new Set<string>(),
-    records: new Set<string>(),
+    /** iD -> last_seen_at. */
+    records: new Map<string, Date>(),
     fetchRecord: vi.fn(async (orcid: string): Promise<RecordResponse> => {
       if (opts.fetchFails) throw new Error("ORCID HTTP 429");
       return {
@@ -222,8 +224,11 @@ function memStore(opts: { fetchFails?: boolean } = {}) {
       );
       return before - s.person.length;
     },
-    missingRecords: async (orcids) => orcids.filter((o) => !s.records.has(o)),
-    saveRecord: async (row) => void s.records.add(row.orcid),
+    recordsToFetch: async (orcids, staleBefore) => [
+      ...orcids.filter((o) => !s.records.has(o)),
+      ...orcids.filter((o) => s.records.has(o) && s.records.get(o)! < staleBefore),
+    ],
+    saveRecord: async (row, now) => void s.records.set(row.orcid, now),
     fetchRecord: s.fetchRecord,
   };
   return { s, store };
@@ -243,6 +248,18 @@ describe("mirrorPersonProposals", () => {
     s.fetchRecord.mockClear();
     const again = await mirrorPersonProposals(store, [proposal({ cwid: "alm0002" })], new Set(), T);
     expect(again).toMatchObject({ created: 0, removed: 0, fetched: 0 });
+    expect(s.fetchRecord).not.toHaveBeenCalled();
+  });
+
+  it("refetches a kept record the weekly sweep has not seen for RECORD_REFRESH_DAYS", async () => {
+    const { s, store } = memStore();
+    s.records.set(ID_A, new Date(T.getTime() - (RECORD_REFRESH_DAYS + 1) * 86_400_000));
+    const r = await mirrorPersonProposals(store, [proposal({ cwid: "alm0002" })], new Set(), T);
+    expect(r).toMatchObject({ fetched: 1 });
+    expect(s.records.get(ID_A)).toEqual(T);
+    // Seen recently (by the sweep or this run): left alone.
+    s.fetchRecord.mockClear();
+    await mirrorPersonProposals(store, [proposal({ cwid: "alm0002" })], new Set(), T);
     expect(s.fetchRecord).not.toHaveBeenCalled();
   });
 
