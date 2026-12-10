@@ -29,6 +29,8 @@ export function isFundingActive(endDate: Date, now: Date): boolean {
 export function isFundingActiveAsOf(
   grant: { startDate: Date; endDate: Date },
   asOfDate: Date,
+  /** Optional window end: active at ANY point in `[asOfDate, toDate]`. */
+  toDate: Date = asOfDate,
 ): boolean {
-  return grant.startDate <= asOfDate && isFundingActive(grant.endDate, asOfDate);
+  return grant.startDate <= toDate && isFundingActive(grant.endDate, asOfDate);
 }

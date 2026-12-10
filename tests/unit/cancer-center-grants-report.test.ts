@@ -21,6 +21,8 @@ vi.mock("@/lib/api/centers", () => ({
 }));
 
 import {
+  filterGrants,
+  parseGrantsParams,
   loadCenterActiveGrants,
   type CenterActiveGrantsClient,
 } from "@/lib/edit/cancer-center-grants-report";
@@ -79,7 +81,7 @@ describe("loadCenterActiveGrants", () => {
       scholar: { findMany: async () => [] },
     } as unknown as CenterActiveGrantsClient;
 
-    const rows = await loadCenterActiveGrants("meyer", day("2026-06-01"), client);
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
     expect(rows).toEqual([]);
     expect(queried).toBe(false);
   });
@@ -102,7 +104,7 @@ describe("loadCenterActiveGrants", () => {
       ],
     );
 
-    const rows = await loadCenterActiveGrants("meyer", day("2026-06-01"), client);
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
     expect(rows.map((r) => r.title)).toEqual(["Active one"]);
   });
 
@@ -116,7 +118,7 @@ describe("loadCenterActiveGrants", () => {
       ],
     );
 
-    const rows = await loadCenterActiveGrants("meyer", day("2026-06-01"), client);
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
     // Sorted by extracted SURNAME — "Ainsworth" precedes "Bell" — not by the
     // preferredName's leading given-name token ("Amy" precedes "Zack").
     expect(rows.map((r) => r.piName)).toEqual(["Zack Ainsworth", "Amy Bell"]);
@@ -142,7 +144,7 @@ describe("loadCenterActiveGrants", () => {
       ],
     );
 
-    const rows = await loadCenterActiveGrants("meyer", day("2026-06-01"), client);
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
     const sponsorByTitle = new Map(rows.map((r) => [r.title, r.sponsor]));
     expect(sponsorByTitle.get("P1")).toBe("NCI");
     expect(sponsorByTitle.get("P2")).toBe("NSF");
@@ -153,9 +155,46 @@ describe("loadCenterActiveGrants", () => {
     loadActiveCenterMemberCwidsMock.mockResolvedValue(["aaa1001"]);
     const client = clientWith([grant({ cwid: "aaa1001", title: "Orphan grant" })], []);
 
-    const rows = await loadCenterActiveGrants("meyer", day("2026-06-01"), client);
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
     expect(rows).toEqual([
       expect.objectContaining({ cwid: "aaa1001", piName: "aaa1001", title: "Orphan grant" }),
     ]);
+  });
+});
+
+describe("report 4 date window", () => {
+  it("includes a grant active at any point in the window and flags ones that started inside it", async () => {
+    loadActiveCenterMemberCwidsMock.mockResolvedValue(["aaa1001"]);
+    const client = clientWith(
+      [
+        grant({ cwid: "aaa1001", title: "Old", startDate: day("2018-01-01"), endDate: day("2021-06-30") }),
+        grant({ cwid: "aaa1001", title: "New", startDate: day("2023-03-01"), endDate: day("2028-02-28") }),
+        grant({ cwid: "aaa1001", title: "Future", startDate: day("2027-01-01"), endDate: day("2031-01-01") }),
+      ],
+      [{ cwid: "aaa1001", preferredName: "Ada Faculty" }],
+    );
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2022-01-01"), to: day("2026-12-31") }, client);
+    // "Old" ended mid-2021 but its 12-month grace reaches into 2022.
+    expect(rows.map((r) => [r.title, r.isNew])).toEqual([
+      ["Old", false],
+      ["New", true],
+    ]);
+  });
+
+  it("parses from/to, keeps legacy asOf, swaps a reversed window, and reads pi/new", () => {
+    const a = parseGrantsParams(new URLSearchParams("from=2026-12-31&to=2022-01-01&pi=aaa1001&pi=bbb2002&new=1"));
+    expect([a.fromIso, a.toIso, [...a.pis], a.newOnly]).toEqual(["2022-01-01", "2026-12-31", ["aaa1001", "bbb2002"], true]);
+    const b = parseGrantsParams(new URLSearchParams("asOf=2026-06-30"));
+    expect([b.fromIso, b.toIso, b.pis.size, b.newOnly]).toEqual(["2026-06-30", "2026-06-30", 0, false]);
+    const c = parseGrantsParams(new URLSearchParams("from=garbage&to=2026-13-45"));
+    expect(c.fromIso).toBe(c.toIso);
+  });
+
+  it("filters by investigator and by new", () => {
+    const g = (cwid: string, isNew: boolean) =>
+      ({ cwid, isNew, piName: cwid, title: "", sponsor: "", role: "PI", startDate: day("2024-01-01"), endDate: day("2025-01-01") });
+    const rows = [g("aaa1001", true), g("aaa1001", false), g("bbb2002", true)];
+    expect(filterGrants(rows, { pis: new Set(["aaa1001"]), newOnly: false })).toHaveLength(2);
+    expect(filterGrants(rows, { pis: new Set(), newOnly: true }).map((r) => r.cwid)).toEqual(["aaa1001", "bbb2002"]);
   });
 });
