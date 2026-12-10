@@ -28,6 +28,17 @@ export function isOrcidNotInScholarsUnitEnabled(): boolean {
   return process.env.ORCID_NOT_IN_SCHOLARS_UNIT === "on";
 }
 
+/** `ORCID_RPM_PROPOSAL`: exactly "on" lists the pairs a Publication Manager
+ *  curator sent to Scholars (kind `reciter_person`, and the RPM line on any row
+ *  RPM also sent). Superusers only: a unit administrator never sees them. */
+export function isOrcidRpmProposalEnabled(): boolean {
+  return process.env.ORCID_RPM_PROPOSAL === "on";
+}
+
+/** Sent from Publication Manager: someone with no scholar row and no alumni
+ *  match, named by RPM's snapshot (`person_orcid_proposal`). */
+export const RECITER_PERSON_KIND = "reciter_person";
+
 /** A decision already made on a pair: the iD confirmed for the person
  *  (`person_orcid`), or ruled out for them (`person_orcid_dismissal`). */
 export type OrcidNotInScholarsDecided = {
@@ -44,6 +55,7 @@ export const ORCID_PERSON_KINDS = [
   "postdoc_alumnus",
   "md_alumnus",
   "former_scholar",
+  "reciter_person",
 ] as const;
 export type OrcidPersonKind = (typeof ORCID_PERSON_KINDS)[number];
 
@@ -53,6 +65,7 @@ export const ORCID_PERSON_KIND_GROUP_LABEL: Record<OrcidPersonKind, string> = {
   postdoc_alumnus: "Postdoc alumni",
   md_alumnus: "MD alumni",
   former_scholar: "Former scholars",
+  reciter_person: "From Publication Manager",
 };
 
 /** One person's kind, on their row. */
@@ -61,6 +74,7 @@ export const ORCID_PERSON_KIND_LABEL: Record<OrcidPersonKind, string> = {
   postdoc_alumnus: "Postdoc alum",
   md_alumnus: "MD alum",
   former_scholar: "Former scholar",
+  reciter_person: "From Publication Manager",
 };
 
 export type OrcidGivenAgrees = "full" | "initial";
@@ -95,7 +109,23 @@ export type OrcidNotInScholarsRow = {
   papers: OrcidMentorPaper[];
   /** null: still open. */
   decided: OrcidNotInScholarsDecided | null;
+  /** A Publication Manager curator sent this pair (`person_orcid_proposal`),
+   *  whatever the row's kind; null when none did or `ORCID_RPM_PROPOSAL` is off. */
+  rpm?: OrcidRpmProposal | null;
 };
+
+export type OrcidRpmProposal = {
+  /** The curator's uid in Publication Manager. */
+  by: string;
+  /** The paper the iD was printed on; null when RPM sent none. */
+  pmid: string | null;
+  /** ISO time. */
+  at: string;
+};
+
+/** "Sent from RPM by <curator>, PMID <n>". Pure. */
+export const rpmProposalLine = (p: OrcidRpmProposal) =>
+  `Sent from RPM by ${p.by}${p.pmid ? `, PMID ${p.pmid}` : ""}`;
 
 /** An MD alum's `program` when the MD-PhD program office lists them. */
 export const MD_PHD_PROGRAM = "MD-PhD";
@@ -131,8 +161,18 @@ export function narrowNotInScholarsForUnit(
 ): OrcidNotInScholarsList {
   return {
     rows: list.rows
-      .filter((r) => !r.decided && inScope.has(r.cwid.trim().toLowerCase()))
-      .map((r) => ({ ...r, mentor: r.mentor?.name ? { cwid: "", name: r.mentor.name } : null })),
+      .filter(
+        (r) =>
+          !r.decided &&
+          // Sent from Publication Manager: superusers only for the pilot.
+          r.kind !== RECITER_PERSON_KIND &&
+          inScope.has(r.cwid.trim().toLowerCase()),
+      )
+      .map((r) => ({
+        ...r,
+        mentor: r.mentor?.name ? { cwid: "", name: r.mentor.name } : null,
+        rpm: null,
+      })),
   };
 }
 

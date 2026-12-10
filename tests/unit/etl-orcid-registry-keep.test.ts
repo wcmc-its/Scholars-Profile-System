@@ -393,6 +393,22 @@ describe("prismaStore", () => {
     expect(dbMock.tx.personOrcidCandidate.deleteMany).not.toHaveBeenCalled();
   });
 
+  it("alumni evidence takes over an RPM proposal's row for the same pair, and only that", async () => {
+    const now = new Date("2026-12-10T08:00:00Z");
+    await prismaStore.replacePersonCandidates(
+      [{ cwid: "alu2001", orcid: ID_A, personKind: "former_scholar", givenAgrees: "full", mentorCopubs: 0 }],
+      now,
+    );
+    expect(dbMock.tx.personOrcidCandidate.deleteMany).toHaveBeenCalledWith({
+      where: { source: "rpm_proposal", OR: [{ cwid: "alu2001", orcid: ID_A }] },
+    });
+    // The take-over runs before the insert, so the alumni row is never skipped as a duplicate.
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder;
+    expect(Math.max(...order(dbMock.tx.personOrcidCandidate.deleteMany))).toBeLessThan(
+      Math.min(...order(dbMock.tx.personOrcidCandidate.createMany)),
+    );
+  });
+
   it("replaces only this source's person candidates", async () => {
     const now = new Date("2026-12-06T08:00:00Z");
     await prismaStore.replacePersonCandidates(

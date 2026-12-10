@@ -26,6 +26,8 @@ import {
   notInScholarsWhoLine,
   ORCID_PERSON_KIND_GROUP_LABEL,
   ORCID_PERSON_KINDS,
+  RECITER_PERSON_KIND,
+  rpmProposalLine,
   type OrcidGivenAgrees,
   type OrcidNotInScholarsDecided,
   type OrcidNotInScholarsList,
@@ -239,7 +241,11 @@ export function OrcidNotInScholarsView({
     <div className="flex flex-col gap-3.5" data-testid="orcid-nis">
       <p className="text-muted-foreground m-0 max-w-[86ch] text-[13.5px]">
         ORCID records that name Weill Cornell and fit one former trainee or former scholar who has
-        no Scholars profile. Each was matched by name alone.{" "}
+        no Scholars profile. Each was matched by name alone
+        {rows.some((r) => r.kind === RECITER_PERSON_KIND)
+          ? ", except those a Publication Manager curator sent from a paper's byline"
+          : ""}
+        .{" "}
         {readOnly && !decide ? null : (
           <span data-testid="orcid-nis-read-only">
             {decide
@@ -251,7 +257,10 @@ export function OrcidNotInScholarsView({
 
       <div className="flex flex-wrap items-center gap-2">
         <span className={cn(EYEBROW, "text-[11px] font-medium")}>Who</span>
-        {([null, ...ORCID_PERSON_KINDS] as const).map((k) => (
+        {([null, ...ORCID_PERSON_KINDS] as const)
+          // Sent from Publication Manager: a pill only when the list has such a row.
+          .filter((k) => k !== RECITER_PERSON_KIND || rows.some((r) => r.kind === k))
+          .map((k) => (
           <button
             key={k ?? "all"}
             type="button"
@@ -400,11 +409,14 @@ export function OrcidNotInScholarsView({
                             {r.orcidName ? (
                               <>
                                 {r.orcidName}{" "}
-                                <span
-                                  className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}
-                                >
-                                  {GIVEN_TAG[r.givenAgrees].label}
-                                </span>
+                                {/* A curator sent it: matched by hand, so no name-match tag. */}
+                                {r.kind === RECITER_PERSON_KIND ? null : (
+                                  <span
+                                    className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}
+                                  >
+                                    {GIVEN_TAG[r.givenAgrees].label}
+                                  </span>
+                                )}
                               </>
                             ) : (
                               // No kept name to show, so no tag about how it matched either.
@@ -431,8 +443,13 @@ export function OrcidNotInScholarsView({
                         </td>
                         <td className={TD}>
                           <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border text-[11px]")}>
-                            Name only
+                            {r.kind === RECITER_PERSON_KIND ? "From Publication Manager" : "Name only"}
                           </span>
+                          {r.rpm ? (
+                            <span className="mt-0.5 block text-[12px]" data-testid="orcid-nis-rpm">
+                              {rpmProposalLine(r.rpm)}
+                            </span>
+                          ) : null}
                           <span className="text-muted-foreground mt-0.5 block text-[12px]">
                             Not rated until its works are read.
                           </span>

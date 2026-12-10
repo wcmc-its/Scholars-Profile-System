@@ -71,6 +71,11 @@ export function orcidEvidenceLine(e: OrcidEvidence, subject: string | null): str
       return `The ORCID registry record matches ${whose} name`;
     case "web_page_seed":
       return `Recorded on ${e.accepted} papers listed on ${whose} ${e.detail ?? "web pages"}`;
+    case "rpm_proposal":
+      // detail: "PMID <n>", the paper whose byline carried the iD.
+      return e.detail
+        ? `A Publication Manager curator matched this iD to ${who} on ${e.detail}`
+        : `A Publication Manager curator matched this iD to ${who}`;
     case "librarian_lookup":
       return "Added by a librarian after a look at the ORCID record";
     case "authorship_byline":

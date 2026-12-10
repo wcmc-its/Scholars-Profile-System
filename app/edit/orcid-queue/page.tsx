@@ -88,6 +88,8 @@ import {
   isOrcidNotInScholarsDecideEnabled,
   isOrcidNotInScholarsUnitEnabled,
   isOrcidNotInScholarsViewEnabled,
+  isOrcidRpmProposalEnabled,
+  RECITER_PERSON_KIND,
 } from "@/lib/edit/orcid-not-in-scholars";
 import { notInScholarsScopedCwids } from "@/lib/edit/orcid-not-in-scholars-scope.server";
 import { loadOrcidQueue, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
@@ -185,7 +187,15 @@ export default async function OrcidQueuePage({
     // people their units reach who are not confirmed yet.
     isOrcidNotInScholarsViewEnabled() && (scope.all || isOrcidNotInScholarsUnitEnabled())
       ? db.read.personOrcidCandidate
-          .findMany({ distinct: ["cwid"], select: { cwid: true } })
+          .findMany({
+            // Sent from Publication Manager (ORCID_RPM_PROPOSAL): superusers only.
+            where:
+              scope.all && isOrcidRpmProposalEnabled()
+                ? {}
+                : { personKind: { not: RECITER_PERSON_KIND } },
+            distinct: ["cwid"],
+            select: { cwid: true },
+          })
           .then(async (r) => {
             if (scope.all) return r.length;
             const reached = await notInScholarsScopedCwids(db.read, session.cwid, r.map((x) => x.cwid));

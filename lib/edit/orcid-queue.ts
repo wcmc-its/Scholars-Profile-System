@@ -264,6 +264,7 @@ export const ORCID_CANDIDATE_SOURCES = [
   "cornell_affiliation_manager",
   "web_page_seed",
   "authorship_byline",
+  "rpm_proposal",
   "librarian_lookup",
   "unit_admin_flag",
 ] as const;
@@ -304,6 +305,7 @@ export const ORCID_SOURCE_LABEL: Record<OrcidCandidateSource, string> = {
   cornell_affiliation_manager: "Cornell Affiliation Manager",
   web_page_seed: "Faculty web page publications",
   authorship_byline: "Publications waiting for review",
+  rpm_proposal: "Sent from Publication Manager",
   librarian_lookup: "Added by a librarian from look-up",
   unit_admin_flag: "Flagged by a unit administrator",
 };

@@ -1181,9 +1181,11 @@ model OrcidDoiSearched {
 model PersonOrcidCandidate {
   cwid         String   @db.VarChar(32)
   orcid        String   @db.VarChar(19)
-  /// phd_alumnus | postdoc_alumnus | md_alumnus | former_scholar
+  /// phd_alumnus | postdoc_alumnus | md_alumnus | former_scholar |
+  /// reciter_person (sent from Publication Manager, `person_orcid_proposal`)
   personKind   String   @map("person_kind") @db.VarChar(32)
   /// registry_name: a swept registry record whose name matches this one person.
+  /// rpm_proposal: a Publication Manager curator sent the pair (etl/orcid-candidates).
   source       String   @db.VarChar(32)
   /// full: a whole given name in common. initial: initials only.
   givenAgrees  String   @map("given_agrees") @db.VarChar(16)
@@ -1196,6 +1198,31 @@ model PersonOrcidCandidate {
   @@index([orcid])
   @@index([source])
   @@map("person_orcid_candidate")
+}
+
+/// RPM byline ORCID -> Not in Scholars (`ORCID_RPM_PROPOSAL`): a mirror of
+/// reciterdb `rpm_orcid_proposal`, the (cwid, orcid) pairs a Publication
+/// Manager curator sent to Scholars from the /authorships ORCID panel. Full
+/// replace each night by `etl/orcid-candidates`. The `subject_*` columns are the
+/// snapshot RPM took when the curator clicked Send, so a person with no scholar
+/// row and no alumni row can still be named. Read by the Not in Scholars loader
+/// for every row (the RPM line), and as the person's name for kind
+/// `reciter_person`. Never public.
+model PersonOrcidProposal {
+  cwid              String   @db.VarChar(32)
+  orcid             String   @db.Char(19)
+  pmid              BigInt?
+  subjectName       String?  @map("subject_name") @db.VarChar(255)
+  subjectTitle      String?  @map("subject_title") @db.VarChar(255)
+  subjectDepartment String?  @map("subject_department") @db.VarChar(255)
+  /// The curator's uid in Publication Manager.
+  proposedBy        String   @map("proposed_by") @db.VarChar(64)
+  /// UTC.
+  proposedAt        DateTime @map("proposed_at")
+
+  @@id([cwid, orcid])
+  @@index([orcid])
+  @@map("person_orcid_proposal")
 }
 
 /// ORCID iDs step 7 (`ORCID_NOT_IN_SCHOLARS_DECIDE`): the confirmed iD of a

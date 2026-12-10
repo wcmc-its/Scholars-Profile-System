@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   load: vi.fn(),
   decide: vi.fn(),
   readEditRequest: vi.fn(),
+  /** The listed pair's kind, as the decide route reads it in its transaction. */
+  listedKind: { current: null as string | null },
   client: { current: null as unknown },
 }));
 
@@ -31,7 +33,16 @@ vi.mock("@/lib/db", () => ({
     get read() {
       return h.client.current;
     },
-    write: { $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn({})) },
+    write: {
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) =>
+        fn({
+          personOrcidCandidate: {
+            findUnique: async () =>
+              h.listedKind.current ? { personKind: h.listedKind.current } : null,
+          },
+        }),
+      ),
+    },
   },
 }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
@@ -306,6 +317,22 @@ describe("POST decide for a unit administrator", () => {
     });
   });
 
+  it("a pair sent from Publication Manager is for superusers only: 403, nothing written", async () => {
+    vi.stubEnv("ORCID_NOT_IN_SCHOLARS_UNIT", "on");
+    vi.stubEnv("ORCID_RPM_PROPOSAL", "on");
+    h.listedKind.current = "reciter_person";
+    try {
+      const res = await POST(req("aa00001"));
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([
+        403,
+        "not_in_scope",
+      ]);
+      expect(h.decide).not.toHaveBeenCalled();
+    } finally {
+      h.listedKind.current = null;
+    }
+  });
+
   it("in scope by mentor: the write carries the mentor's unit", async () => {
     vi.stubEnv("ORCID_NOT_IN_SCHOLARS_UNIT", "on");
     h.editable.mockResolvedValue(new Set(["fa00001"]));
@@ -313,5 +340,33 @@ describe("POST decide for a unit administrator", () => {
     expect((await POST(req("pd00001"))).status).toBe(200);
     expect(h.resolve).toHaveBeenCalledWith("ua00001", "fa00001", expect.anything());
     expect(h.decide.mock.calls[0]![3]).toMatchObject({ via: { kind: "division", code: "GS-PHA" } });
+  });
+});
+
+describe("narrowNotInScholarsForUnit: pairs sent from Publication Manager", () => {
+  it("drops reciter_person rows and the RPM line, even for a person in scope", () => {
+    const base = {
+      name: "Testa Personne",
+      program: null,
+      year: null,
+      orcidName: null,
+      givenAgrees: "full" as const,
+      institutions: [],
+      copubs: 0,
+      mentor: null,
+      papers: [],
+      decided: null,
+    };
+    const rpm = { by: "cur0001", pmid: "39000001", at: "2026-12-10T15:00:00.000Z" };
+    const out = narrowNotInScholarsForUnit(
+      {
+        rows: [
+          { ...base, cwid: "aa00001", orcid: ID, kind: "reciter_person", rpm },
+          { ...base, cwid: "aa00002", orcid: "0000-0000-0000-0511", kind: "former_scholar", rpm },
+        ] as OrcidNotInScholarsRow[],
+      },
+      new Set(["aa00001", "aa00002"]),
+    );
+    expect(out.rows.map((r) => [r.cwid, r.rpm])).toEqual([["aa00002", null]]);
   });
 });

@@ -15,6 +15,13 @@
  * the mentor's department, end year), `aoc_mentee` (name, graduation year), and
  * the soft-deleted `scholar` row for a former scholar (name, department).
  *
+ * SENT FROM PUBLICATION MANAGER (`ORCID_RPM_PROPOSAL`): every row is joined to
+ * `person_orcid_proposal` for the RPM line (curator, PMID), whatever its kind;
+ * alumni evidence keeps the row's kind when both name the pair. A
+ * `reciter_person` row is named by RPM's snapshot (subject name, title,
+ * department); nothing is read from `identity`. Flag off: those rows are not
+ * listed and no row carries the RPM line.
+ *
  * PAPERS WITH A MENTOR is the person's largest `mentee_copublication` row, the
  * one `mentor_copubs` was computed from, read fresh; the stored count stands in
  * when the row is gone. The papers are the pair's `mentee_copublication_pub`
@@ -31,7 +38,13 @@ import type {
   OrcidNotInScholarsRow,
   OrcidPersonKind,
 } from "./orcid-not-in-scholars";
-import { isMdPhdProgramCode, isMdPhdProgramType, MD_PHD_PROGRAM } from "./orcid-not-in-scholars";
+import {
+  isMdPhdProgramCode,
+  isMdPhdProgramType,
+  isOrcidRpmProposalEnabled,
+  MD_PHD_PROGRAM,
+  RECITER_PERSON_KIND,
+} from "./orcid-not-in-scholars";
 
 type Client = Pick<
   PrismaClient,
@@ -42,6 +55,7 @@ type Client = Pick<
   | "personOrcidCandidate"
   | "personOrcid"
   | "personOrcidDismissal"
+  | "personOrcidProposal"
   | "phdMentorRelationship"
   | "postdocMentorRelationship"
   | "scholar"
@@ -96,8 +110,12 @@ export async function loadOrcidNotInScholars(
   client: Client,
   { orcid, light = false }: { orcid?: string; light?: boolean } = {},
 ): Promise<OrcidNotInScholarsList> {
+  const rpmOn = isOrcidRpmProposalEnabled();
   const pairs = await client.personOrcidCandidate.findMany({
-    ...(orcid ? { where: { orcid } } : {}),
+    where: {
+      ...(orcid ? { orcid } : {}),
+      ...(rpmOn ? {} : { personKind: { not: RECITER_PERSON_KIND } }),
+    },
     select: { cwid: true, orcid: true, personKind: true, givenAgrees: true, mentorCopubs: true },
   });
   if (pairs.length === 0) return { rows: [] };
@@ -105,7 +123,7 @@ export async function loadOrcidNotInScholars(
   const mentee = { menteeCwid: { in: cwids } };
   const mentorName = { mentorCwid: true, mentorFirstName: true, mentorLastName: true } as const;
 
-  const [records, phd, programs, postdoc, aoc, copubs, confirmed, dismissed] = await Promise.all([
+  const [records, phd, programs, postdoc, aoc, copubs, confirmed, dismissed, proposals] = await Promise.all([
     client.orcidRegistryRecord.findMany({
       where: { orcid: { in: [...new Set(pairs.map((p) => p.orcid))] } },
       select: {
@@ -176,7 +194,23 @@ export async function loadOrcidNotInScholars(
       where: { cwid: { in: cwids } },
       select: { cwid: true, orcid: true, dismissedAt: true, dismissedBy: true },
     }),
+    rpmOn
+      ? client.personOrcidProposal.findMany({
+          where: { cwid: { in: cwids } },
+          select: {
+            cwid: true,
+            orcid: true,
+            pmid: true,
+            subjectName: true,
+            subjectTitle: true,
+            subjectDepartment: true,
+            proposedBy: true,
+            proposedAt: true,
+          },
+        })
+      : [],
   ]);
+  const proposalOf = new Map(proposals.map((p) => [`${key(p.cwid)}|${p.orcid}`, p]));
   const decidedOf = new Map<string, OrcidNotInScholarsDecided>([
     ...dismissed.map((d) => [
       `${key(d.cwid)}|${d.orcid}`,
@@ -271,6 +305,7 @@ export async function loadOrcidNotInScholars(
   const rows: OrcidNotInScholarsRow[] = pairs.map((pair) => {
     const k = key(pair.cwid);
     const kind = pair.personKind as OrcidPersonKind;
+    const proposal = proposalOf.get(`${k}|${pair.orcid}`);
     const [p, sp, pd, a, s] = [
       phdOf.get(k),
       programOf.get(k),
@@ -302,7 +337,18 @@ export async function loadOrcidNotInScholars(
                 program: mdPhd.has(k) ? MD_PHD_PROGRAM : null,
                 year: a?.graduationYear ?? null,
               }
-            : { name: published(pair.cwid), program: s?.primaryDepartment ?? null, year: null };
+            : kind === RECITER_PERSON_KIND
+              ? {
+                  // RPM's snapshot from when the curator clicked Send.
+                  name: proposal?.subjectName?.trim() || null,
+                  program:
+                    [proposal?.subjectTitle, proposal?.subjectDepartment]
+                      .map((x) => x?.trim())
+                      .filter(Boolean)
+                      .join(" · ") || null,
+                  year: null,
+                }
+              : { name: published(pair.cwid), program: s?.primaryDepartment ?? null, year: null };
     const record = recordOf.get(pair.orcid);
     const copub = best.get(k);
     return {
@@ -336,6 +382,13 @@ export async function loadOrcidNotInScholars(
         ? (papersOf.get(`${key(copub.mentorCwid)}|${k}`) ?? preview(copub.preview))
         : [],
       decided: decidedOf.get(`${k}|${pair.orcid}`) ?? null,
+      rpm: proposal
+        ? {
+            by: proposal.proposedBy,
+            pmid: proposal.pmid === null ? null : String(proposal.pmid),
+            at: proposal.proposedAt.toISOString(),
+          }
+        : null,
     };
   });
   return { rows };

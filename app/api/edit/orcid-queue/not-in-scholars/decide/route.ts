@@ -14,7 +14,10 @@
  * superuser, or with `ORCID_NOT_IN_SCHOLARS_UNIT` a unit administrator whose
  * units reach the person (`notInScholarsScopedCwids`; 403 `not_in_scope`
  * otherwise). A unit administrator's confirm is method `unit_admin`, and the
- * audit row names the unit: the granted one, or the mentor's.
+ * audit row names the unit: the granted one, or the mentor's. A pair sent from
+ * Publication Manager (kind `reciter_person`, `ORCID_RPM_PROPOSAL`) is for
+ * superusers only: anyone else gets 403 `not_in_scope`, and with the flag off it
+ * is 404 `not_in_queue` for everyone.
  */
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -25,6 +28,8 @@ import {
   isOrcidNotInScholarsDecideEnabled,
   isOrcidNotInScholarsUnitEnabled,
   isOrcidNotInScholarsViewEnabled,
+  isOrcidRpmProposalEnabled,
+  RECITER_PERSON_KIND,
 } from "@/lib/edit/orcid-not-in-scholars";
 import { notInScholarsScopedCwids } from "@/lib/edit/orcid-not-in-scholars-scope.server";
 import { isOrcidLibrarianQueueEnabled } from "@/lib/edit/orcid-queue";
@@ -88,15 +93,34 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(400, "invalid_body", "decision");
 
   try {
-    await db.write.$transaction((tx) =>
-      decidePersonOrcid(tx, { cwid, orcid }, decision as PersonOrcidDecision, {
+    const outOfScope = await db.write.$transaction(async (tx) => {
+      // Sent from Publication Manager: superusers only, and only with the flag on.
+      const listed = await tx.personOrcidCandidate.findUnique({
+        where: { cwid_orcid: { cwid, orcid } },
+        select: { personKind: true },
+      });
+      if (listed?.personKind === RECITER_PERSON_KIND) {
+        if (!isOrcidRpmProposalEnabled()) throw new OrcidQueueRefused(404, "not_in_queue");
+        if (!session.isSuperuser) return true;
+      }
+      await decidePersonOrcid(tx, { cwid, orcid }, decision as PersonOrcidDecision, {
         actor: realCwid,
         impersonatedCwid,
         requestId,
         ts: new Date(),
         via,
-      }),
-    );
+      });
+      return false;
+    });
+    if (outOfScope) {
+      logEditDenial({
+        actorCwid: realCwid,
+        targetCwid: "orcid-queue",
+        path: PATH,
+        reason: "not_in_scope",
+      });
+      return editError(403, "not_in_scope");
+    }
   } catch (err) {
     if (err instanceof OrcidQueueRefused) return editError(err.status, err.code);
     logEditFailure(PATH, err);
