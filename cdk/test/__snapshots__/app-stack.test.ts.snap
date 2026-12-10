@@ -956,11 +956,11 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_NOT_IN_SCHOLARS_DECIDE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_NOT_IN_SCHOLARS_UNIT",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "PUBLICATION_MANAGER_URL",
