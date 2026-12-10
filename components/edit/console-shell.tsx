@@ -1,4 +1,4 @@
-import { AdminSubnav, type AdminSubnavActive } from "@/components/edit/admin-subnav";
+import { AdminSubnav, roleHomeTabs, type AdminSubnavActive } from "@/components/edit/admin-subnav";
 import { ConsoleTopBar } from "@/components/edit/console-top-bar";
 import { db } from "@/lib/db";
 import { loadConsoleTabs } from "@/lib/edit/console-tabs.server";
@@ -112,6 +112,7 @@ export async function ConsoleShell({
         <ConsoleTopBar variant="console">
           <AdminSubnav
             active={active}
+            homeTabs={roleHomeTabs(session)}
             pendingSlugRequests={pendingSlugRequests}
             pendingHonors={pendingHonors}
             titlesTab={tabs.titles}

@@ -22,11 +22,11 @@ vi.mock("@/components/site/account-menu", () => ({
   ),
 }));
 
-import { AdminSubnav } from "@/components/edit/admin-subnav";
+import { AdminSubnav, roleHomeTabs } from "@/components/edit/admin-subnav";
 
 describe("AdminSubnav", () => {
   it("puts the pending-request pill on the one Profile URLs tab when the feature is on", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={3} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={3} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-profiles")).toBeTruthy();
     expect(screen.getByTestId("admin-tab-slugs").textContent).toContain("Profile URLs");
     expect(screen.getByTestId("admin-subnav-pending-count").textContent).toBe("3");
@@ -35,26 +35,26 @@ describe("AdminSubnav", () => {
   });
 
   it("marks the active tab with aria-current and links the inactive one", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={1} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={1} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-profiles").getAttribute("aria-current")).toBe("page");
     // The inactive tab is a link to its surface.
     expect(screen.getByTestId("admin-tab-slugs").getAttribute("href")).toBe("/edit/slugs");
   });
 
   it("drops the pill when the feature is off (pendingSlugRequests null)", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-profiles")).toBeTruthy();
     expect(screen.queryByTestId("admin-subnav-pending-count")).toBeNull();
   });
 
   it("a non-superuser sees Profile URLs only with slugsTab (an observer's read-only grant)", () => {
     const { unmount } = render(
-      <AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces={false} />,
+      <AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces={false} />,
     );
     expect(screen.queryByTestId("admin-tab-slugs")).toBeNull();
     unmount();
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -66,38 +66,38 @@ describe("AdminSubnav", () => {
   });
 
   it("always shows the Profile URLs tab — even when the request feature is off", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     const tab = screen.getByTestId("admin-tab-slugs");
     expect(tab).toBeTruthy();
     expect(tab.getAttribute("href")).toBe("/edit/slugs");
     // it stays visible even when the slug-request feature is on too
-    render(<AdminSubnav active="profiles" pendingSlugRequests={3} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={3} pendingHonors={null} />);
     expect(screen.getAllByTestId("admin-tab-slugs").length).toBeGreaterThan(0);
   });
 
   it("marks the Slug-registry tab active with aria-current", () => {
-    render(<AdminSubnav active="slugs" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="slugs" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-slugs").getAttribute("aria-current")).toBe("page");
   });
 
   it("omits the count pill when zero pending", () => {
-    render(<AdminSubnav active="slugs" pendingSlugRequests={0} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="slugs" pendingSlugRequests={0} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-slugs").getAttribute("aria-current")).toBe("page");
     expect(screen.queryByTestId("admin-subnav-pending-count")).toBeNull();
   });
 
   it("hides the Administrators tab when administratorsTab is null", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} administratorsTab={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} administratorsTab={null} />);
     expect(screen.queryByTestId("admin-tab-administrators")).toBeNull();
   });
 
   it("hides the Administrators tab when administratorsTab is omitted (undefined)", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.queryByTestId("admin-tab-administrators")).toBeNull();
   });
 
   it("shows the Administrators tab when administratorsTab is 0 (no badge)", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} administratorsTab={0} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} administratorsTab={0} />);
     const tab = screen.getByTestId("admin-tab-administrators");
     expect(tab).toBeTruthy();
     expect(tab.getAttribute("href")).toBe("/edit/administrators");
@@ -107,7 +107,7 @@ describe("AdminSubnav", () => {
 
   it("marks the Administrators tab active with aria-current", () => {
     render(
-      <AdminSubnav active="administrators" pendingSlugRequests={null} pendingHonors={null} administratorsTab={0} />,
+      <AdminSubnav homeTabs={[]} active="administrators" pendingSlugRequests={null} pendingHonors={null} administratorsTab={0} />,
     );
     expect(screen.getByTestId("admin-tab-administrators").getAttribute("aria-current")).toBe(
       "page",
@@ -115,27 +115,27 @@ describe("AdminSubnav", () => {
   });
 
   it("hides the Method families tab when methodsTab is null/omitted", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} methodsTab={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} methodsTab={null} />);
     expect(screen.queryByTestId("admin-tab-methods")).toBeNull();
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.queryByTestId("admin-tab-methods")).toBeNull();
   });
 
   it("shows the Method families tab (linking /edit/methods) when methodsTab is 0", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} methodsTab={0} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} methodsTab={0} />);
     const tab = screen.getByTestId("admin-tab-methods");
     expect(tab.getAttribute("href")).toBe("/edit/methods");
     expect(screen.queryByTestId("admin-subnav-pending-count")).toBeNull();
   });
 
   it("marks the Method families tab active with aria-current", () => {
-    render(<AdminSubnav active="methods" pendingSlugRequests={null} pendingHonors={null} methodsTab={0} />);
+    render(<AdminSubnav homeTabs={[]} active="methods" pendingSlugRequests={null} pendingHonors={null} methodsTab={0} />);
     expect(screen.getByTestId("admin-tab-methods").getAttribute("aria-current")).toBe("page");
   });
 
   it("superuserSurfaces=false, no administratorsTab, shows ONLY Method families (a comms_steward who is not a superuser, not a unit Owner)", () => {
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="methods"
         pendingSlugRequests={3} pendingHonors={null}
         methodsTab={0}
@@ -157,7 +157,7 @@ describe("AdminSubnav", () => {
   // administratorsTab={0}... expect ... toBeNull()"); it now asserts the fix.
   it("🔴 shows the Administrators tab to a NON-superuser unit Owner (administratorsTab=0, superuserSurfaces=false) — Gap 3 fix", () => {
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="administrators"
         pendingSlugRequests={null} pendingHonors={null}
         administratorsTab={0}
@@ -176,7 +176,7 @@ describe("AdminSubnav", () => {
   // mounting it here too would render it twice. Profile actions live in that
   // menu, so there is still no "My Profile" tab.
   it("does not mount the account menu itself (the top bar does) — no My Profile tab", () => {
-    render(<AdminSubnav active="self" pendingSlugRequests={null} pendingHonors={null} methodsTab={0} />);
+    render(<AdminSubnav homeTabs={[]} active="self" pendingSlugRequests={null} pendingHonors={null} methodsTab={0} />);
     expect(screen.queryByTestId("admin-subnav-self-edit")).toBeNull();
     expect(screen.queryByTestId("account-menu-stub")).toBeNull();
     // The console tabs themselves are unaffected.
@@ -185,7 +185,7 @@ describe("AdminSubnav", () => {
 
   it('active="self" for a superuser shows the full tab strip (no tab active)', () => {
     render(
-      <AdminSubnav active="self" pendingSlugRequests={0} pendingHonors={null} administratorsTab={0} methodsTab={0} />,
+      <AdminSubnav homeTabs={[]} active="self" pendingSlugRequests={0} pendingHonors={null} administratorsTab={0} methodsTab={0} />,
     );
     // All admin tabs are present and are links (none active — we're on self).
     for (const id of ["profiles", "slugs", "administrators", "methods"]) {
@@ -196,7 +196,7 @@ describe("AdminSubnav", () => {
 
   it('active="self" for a steward-only viewer shows only Method families', () => {
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="self"
         pendingSlugRequests={null} pendingHonors={null}
         methodsTab={0}
@@ -215,13 +215,13 @@ describe("AdminSubnav", () => {
   // hatch. The center editor's header link (`EditShell`'s `reportsHref`,
   // Phase 1 of this redesign) is a SECOND entry point, not a replacement.
   it("shows the Reports tab (linking /edit/reports) to a superuser by default", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-reports").getAttribute("href")).toBe("/edit/reports");
   });
 
   it("hides the Reports tab from a non-superuser without reportsTab", () => {
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -233,7 +233,7 @@ describe("AdminSubnav", () => {
 
   it("shows the Reports tab to a non-superuser unit admin via reportsTab", () => {
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="reports"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -250,7 +250,7 @@ describe("AdminSubnav", () => {
   // while active), Reports stays a real, clickable link back to its home
   // page even while active.
   it("keeps the Reports tab a clickable link back to /edit/reports even while active", () => {
-    render(<AdminSubnav active="reports" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="reports" pendingSlugRequests={null} pendingHonors={null} />);
     const tab = screen.getByTestId("admin-tab-reports");
     expect(tab.tagName).toBe("A");
     expect(tab.getAttribute("href")).toBe("/edit/reports");
@@ -265,21 +265,21 @@ describe("AdminSubnav", () => {
 
     it("shows the COI tab (linking /edit/coi) to a superuser when the flag is on", () => {
       vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "on");
-      render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+      render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
       const tab = screen.getByTestId("admin-tab-coi");
       expect(tab.textContent).toContain("COI");
       expect(tab.getAttribute("href")).toBe("/edit/coi");
     });
 
     it("hides the COI tab from a superuser when the flag is off", () => {
-      render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+      render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
       expect(screen.queryByTestId("admin-tab-coi")).toBeNull();
     });
 
     it("hides the COI tab from a non-superuser regardless of the flag", () => {
       vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "on");
       render(
-        <AdminSubnav
+        <AdminSubnav homeTabs={[]}
           active="profiles"
           pendingSlugRequests={null}
           pendingHonors={null}
@@ -294,17 +294,17 @@ describe("AdminSubnav", () => {
   // comms-steward-profile-editing-spec.md §3b — a steward edits org units, so
   // the Units tab is shown via the `unitsTab` capability.
   it("shows the Units tab (linking /edit/units) when unitsTab is true", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} profilesTab unitsTab />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} profilesTab unitsTab />);
     expect(screen.getByTestId("admin-tab-units").getAttribute("href")).toBe("/edit/units");
   });
 
   it("hides the Units tab when unitsTab is false/omitted", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
     expect(screen.queryByTestId("admin-tab-units")).toBeNull();
   });
 
   it('marks the Units tab active with aria-current when active="units"', () => {
-    render(<AdminSubnav active="units" pendingSlugRequests={null} pendingHonors={null} unitsTab />);
+    render(<AdminSubnav homeTabs={[]} active="units" pendingSlugRequests={null} pendingHonors={null} unitsTab />);
     expect(screen.getByTestId("admin-tab-units").getAttribute("aria-current")).toBe("page");
   });
 
@@ -318,14 +318,14 @@ describe("AdminSubnav", () => {
 
     it("shows the News tab to a superuser by default", () => {
       vi.stubEnv("NEWS_APPROVAL_QUEUE", "on");
-      render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+      render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
       expect(screen.getByTestId("admin-tab-news-queue").getAttribute("href")).toBe("/edit/news-queue");
     });
 
     it("shows the News tab to a non-superuser comms_steward via newsTab", () => {
       vi.stubEnv("NEWS_APPROVAL_QUEUE", "on");
       render(
-        <AdminSubnav
+        <AdminSubnav homeTabs={[]}
           active="news-queue"
           pendingSlugRequests={null}
           pendingHonors={null}
@@ -339,7 +339,7 @@ describe("AdminSubnav", () => {
     it("🔴 does NOT show News to a non-superuser with only profilesTab (e.g. a unit Owner/Curator) — the Gap 2 leak", () => {
       vi.stubEnv("NEWS_APPROVAL_QUEUE", "on");
       render(
-        <AdminSubnav
+        <AdminSubnav homeTabs={[]}
           active="profiles"
           pendingSlugRequests={null}
           pendingHonors={null}
@@ -362,7 +362,7 @@ describe("AdminSubnav", () => {
       vi.resetModules();
       vi.doMock("@/lib/api/matcha", () => ({ isMatchaEnabled: () => true }));
       const { AdminSubnav: Subnav } = await import("@/components/edit/admin-subnav");
-      render(<Subnav active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
+      render(<Subnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
       const tab = screen.getByTestId("admin-tab-matcha");
       expect(tab.textContent).toContain("Matcha");
       // The tab is still a LINK. Wrapping a nav item in a hover trigger that ate its href would
@@ -375,7 +375,7 @@ describe("AdminSubnav", () => {
       vi.resetModules();
       vi.doMock("@/lib/api/matcha", () => ({ isMatchaEnabled: () => true }));
       const { AdminSubnav: Subnav } = await import("@/components/edit/admin-subnav");
-      render(<Subnav active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
+      render(<Subnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
       const tab = screen.getByTestId("admin-tab-matcha");
       // Radix HoverCard opens on pointerenter (200ms) and on focus. Focus is the deterministic
       // path in jsdom and is the accessibility-relevant one besides.
@@ -394,7 +394,7 @@ describe("AdminSubnav", () => {
       vi.resetModules();
       vi.doMock("@/lib/api/matcha", () => ({ isMatchaEnabled: () => true }));
       const { AdminSubnav: Subnav } = await import("@/components/edit/admin-subnav");
-      render(<Subnav active="profiles" pendingSlugRequests={3} pendingHonors={null} superuserSurfaces />);
+      render(<Subnav homeTabs={[]} active="profiles" pendingSlugRequests={3} pendingHonors={null} superuserSurfaces />);
       // Proves the card CAN open in this render — otherwise the negative below is vacuous.
       fireEvent.focus(screen.getByTestId("admin-tab-matcha"));
       await screen.findByText(/Paste the ask\. Get the shortlist\./);
@@ -414,7 +414,7 @@ describe("AdminSubnav", () => {
       vi.resetModules();
       vi.doMock("@/lib/api/matcha", () => ({ isMatchaEnabled: () => true }));
       const { AdminSubnav: Subnav } = await import("@/components/edit/admin-subnav");
-      render(<Subnav active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
+      render(<Subnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} superuserSurfaces />);
       const tab = screen.getByTestId("admin-tab-matcha");
       const clicked: string[] = [];
       tab.addEventListener("click", (ev) => {
@@ -445,7 +445,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
 
   it("renders as a plain link (href /edit/grant-matcha) for a superuser when both flags are on", () => {
     bothFlagsOn();
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     const tab = screen.getByTestId("admin-tab-grant-matcha");
     expect(tab.tagName).toBe("A");
     expect(tab.textContent).toContain("Matcha: Grants");
@@ -456,7 +456,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
 
   it('marks the tab active with aria-current for active="grant-matcha"', () => {
     bothFlagsOn();
-    render(<AdminSubnav active="grant-matcha" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="grant-matcha" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.getByTestId("admin-tab-grant-matcha").getAttribute("aria-current")).toBe(
       "page",
     );
@@ -465,7 +465,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
   it("shows the tab to a pure dev-role viewer via viewerCanUseMatcha", () => {
     bothFlagsOn();
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="grant-matcha"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -481,7 +481,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
   it("matchaTab (Communications) shows Matcha alone, never Grant Matcha", () => {
     bothFlagsOn();
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="matcha"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -496,7 +496,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
   it("hides the tab from a non-superuser, non-developer even with both flags on", () => {
     bothFlagsOn();
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -509,7 +509,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
 
   it("stays hidden while GRANT_MATCHA is off, even with MATCHA on", () => {
     vi.stubEnv("MATCHA", "on");
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.queryByTestId("admin-tab-grant-matcha")).toBeNull();
     // Matcha itself is unaffected — GRANT_MATCHA only layers on top.
     expect(screen.getByTestId("admin-tab-matcha")).toBeTruthy();
@@ -517,14 +517,14 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
 
   it("stays hidden while MATCHA is off, even with GRANT_MATCHA on — the dependency runs one way", () => {
     vi.stubEnv("GRANT_MATCHA", "on");
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.queryByTestId("admin-tab-grant-matcha")).toBeNull();
   });
 
   it("lands in the Tools group menu when CONSOLE_SUBNAV_GROUPED is on", async () => {
     bothFlagsOn();
     vi.stubEnv("CONSOLE_SUBNAV_GROUPED", "on");
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     fireEvent.focus(screen.getByTestId("admin-group-tools"));
     const menu = await screen.findByTestId("admin-group-menu-tools");
     const tab = menu.querySelector('[data-testid="admin-tab-grant-matcha"]');
@@ -536,7 +536,7 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
 describe("AdminSubnav — the Honors tab (#1762)", () => {
   it("shows the tab with its pending count as a pill", () => {
     // Round 4 dropped the pill; restored 2026-09-28 alongside News and Media highlights.
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={7} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={7} />);
     const tab = screen.getByTestId("admin-tab-honors-queue");
     expect(tab.getAttribute("href")).toBe("/edit/honors-queue");
     expect(tab.textContent).toBe("Honors7");
@@ -544,7 +544,7 @@ describe("AdminSubnav — the Honors tab (#1762)", () => {
   });
 
   it("hides the tab when the count is null", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
     expect(screen.queryByTestId("admin-tab-honors-queue")).toBeNull();
   });
 
@@ -557,7 +557,7 @@ describe("AdminSubnav — the Honors tab (#1762)", () => {
     // verbatim. The caller decides visibility by passing a count vs null; this
     // component must not second-guess it with a superuser check.
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         superuserSurfaces={false}
         profilesTab
@@ -573,7 +573,7 @@ describe("AdminSubnav — the Honors tab (#1762)", () => {
     // `superuserSurfaces` from the honors tab must not have leaked to its
     // neighbour.
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         superuserSurfaces={false}
         profilesTab
@@ -587,7 +587,7 @@ describe("AdminSubnav — the Honors tab (#1762)", () => {
   it("renders a zero count rather than hiding an empty queue", () => {
     // 0 is not null: an empty queue is a real, reachable state and the tab must
     // stay put, or a curator with nothing to do concludes the surface vanished.
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={0} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={0} />);
     expect(screen.queryByTestId("admin-tab-honors-queue")).toBeTruthy();
   });
 });
@@ -596,13 +596,13 @@ describe("AdminSubnav — the Titles queue tab (formerly report 10)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("is hidden unless the caller says the viewer has it", () => {
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} pendingTitles={5} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} pendingTitles={5} />);
     expect(screen.queryByTestId("admin-tab-titles-queue")).toBeNull();
   });
 
   it("shows 'Titles' linking to /edit/titles-queue, with the Needs review count as its pill", () => {
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         superuserSurfaces={false}
         pendingSlugRequests={null}
@@ -619,12 +619,12 @@ describe("AdminSubnav — the Titles queue tab (formerly report 10)", () => {
 
   it("a failed count (null) keeps the tab and drops only the pill; zero shows no pill", () => {
     const { unmount } = render(
-      <AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} titlesTab pendingTitles={null} />,
+      <AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} titlesTab pendingTitles={null} />,
     );
     expect(screen.getByTestId("admin-tab-titles-queue").textContent).toBe("Titles");
     expect(screen.queryByTestId("admin-subnav-pending-count")).toBeNull();
     unmount();
-    render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} titlesTab pendingTitles={0} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" pendingSlugRequests={null} pendingHonors={null} titlesTab pendingTitles={0} />);
     expect(screen.getByTestId("admin-tab-titles-queue")).toBeTruthy();
     expect(screen.queryByTestId("admin-subnav-pending-count")).toBeNull();
   });
@@ -633,7 +633,7 @@ describe("AdminSubnav — the Titles queue tab (formerly report 10)", () => {
     vi.stubEnv("NEWS_APPROVAL_QUEUE", "on");
     vi.stubEnv("MEDIA_HIGHLIGHTS_SECTION", "on");
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         superuserSurfaces={false}
         pendingSlugRequests={null}
@@ -650,7 +650,7 @@ describe("AdminSubnav — the Titles queue tab (formerly report 10)", () => {
 
   it("is marked current on its own page", () => {
     render(
-      <AdminSubnav active="titles-queue" pendingSlugRequests={null} pendingHonors={null} titlesTab pendingTitles={3} />,
+      <AdminSubnav homeTabs={[]} active="titles-queue" pendingSlugRequests={null} pendingHonors={null} titlesTab pendingTitles={3} />,
     );
     expect(screen.getByTestId("admin-tab-titles-queue").getAttribute("aria-current")).toBe("page");
   });
@@ -659,7 +659,7 @@ describe("AdminSubnav — the Titles queue tab (formerly report 10)", () => {
     vi.stubEnv("CONSOLE_SUBNAV_GROUPED", "on");
     vi.stubEnv("NEWS_APPROVAL_QUEUE", "on");
     render(
-      <AdminSubnav active="titles-queue" pendingSlugRequests={null} pendingHonors={0} titlesTab pendingTitles={4} />,
+      <AdminSubnav homeTabs={[]} active="titles-queue" pendingSlugRequests={null} pendingHonors={0} titlesTab pendingTitles={4} />,
     );
     const group = screen.getByTestId("admin-group-queues");
     expect(group.getAttribute("aria-current")).toBe("page");
@@ -704,7 +704,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("collapses 15 tabs into a 6-item tier 1", () => {
     grouped();
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     // Profiles + Org units stay top-level; the other thirteen become four groups.
     for (const id of ["profiles", "units"]) expect(screen.getByTestId(`admin-tab-${id}`)).toBeTruthy();
     for (const g of ["queues", "registries", "insights", "tools"])
@@ -718,7 +718,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("links a group entry to its first visible member's existing href — no route moved", () => {
     grouped();
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     // Queues' first visible member is Honors. A group entry is a plain
     // <Link>, never a hover menu or a button (#1783).
     expect(screen.getByTestId("admin-group-queues").getAttribute("href")).toBe("/edit/honors-queue");
@@ -738,7 +738,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     };
     for (const [id, group] of Object.entries(expected)) {
       grouped();
-      const { unmount } = render(<AdminSubnav active={id as never} {...allOn} />);
+      const { unmount } = render(<AdminSubnav homeTabs={[]} active={id as never} {...allOn} />);
       // The collapsed group entry carries the active marker; its members live in the
       // (closed) hover menu, not a persistent tier-2 row.
       expect(screen.getByTestId(`admin-group-${group}`).getAttribute("aria-current")).toBe("page");
@@ -750,7 +750,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("reveals a group's members in a hover menu — not a persistent tier-2 row", async () => {
     grouped();
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     // Closed by default: no member is in the DOM, and there is no tier-2 row.
     expect(screen.queryByTestId("admin-tab-slugs")).toBeNull();
     expect(screen.queryByTestId("admin-subnav-tier2-registries")).toBeNull();
@@ -771,7 +771,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
   // The hover/focus tests above cannot see that: focus is not a tap.
   it("opens a group menu on TOUCH — the tap used to reach nothing at all (#2588)", async () => {
     grouped();
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     const trigger = screen.getByTestId("admin-group-registries");
     // `false` = a handler preventDefaulted, i.e. the tap opens the menu rather than
     // falling through to the first member's href.
@@ -785,7 +785,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("opens the ACTIVE group's menu on touch too — its <span> trigger has no href to fall back on", async () => {
     grouped();
-    render(<AdminSubnav active="slugs" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="slugs" {...allOn} />);
     const trigger = screen.getByTestId("admin-group-registries");
     expect(trigger.getAttribute("href")).toBeNull();
     fireEvent.touchEnd(trigger);
@@ -796,7 +796,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
   it("renders no tier-2 sub-bar in any state — the hover menu replaced it", () => {
     grouped();
     for (const active of ["profiles", "slugs", "honors-queue", "self"]) {
-      const { unmount } = render(<AdminSubnav active={active as never} {...allOn} />);
+      const { unmount } = render(<AdminSubnav homeTabs={[]} active={active as never} {...allOn} />);
       for (const g of ["queues", "registries", "insights", "tools"])
         expect(screen.queryByTestId(`admin-subnav-tier2-${g}`)).toBeNull();
       unmount();
@@ -805,7 +805,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("the sub-xl menu names the current tab and lists every tab under its group heading", () => {
     grouped();
-    render(<AdminSubnav active="usage" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="usage" {...allOn} />);
     const trigger = screen.getByTestId("console-nav-sheet-trigger");
     expect(trigger.textContent).toBe("Usage");
     fireEvent.click(trigger);
@@ -826,7 +826,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("the sub-xl menu's Jump to filters every item into one list, tagged with its group", () => {
     grouped();
-    render(<AdminSubnav active="usage" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="usage" {...allOn} />);
     fireEvent.click(screen.getByTestId("console-nav-sheet-trigger"));
     const dialog = screen.getByRole("dialog");
     fireEvent.change(screen.getByLabelText("Jump to"), { target: { value: "url" } });
@@ -839,7 +839,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it('active="self" renders tier 1 only — no tier 2 row', () => {
     grouped();
-    render(<AdminSubnav active="self" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="self" {...allOn} />);
     expect(screen.getByTestId("admin-group-queues")).toBeTruthy();
     for (const g of ["queues", "registries", "insights", "tools"])
       expect(screen.queryByTestId(`admin-subnav-tier2-${g}`)).toBeNull();
@@ -850,7 +850,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     // A comms_steward: no superuser surfaces, no admin/data-quality props ⇒
     // Registries loses Profile URLs + Administrators, Insights loses everything.
     render(
-      <AdminSubnav
+      <AdminSubnav homeTabs={[]}
         active="profiles"
         pendingSlugRequests={null}
         pendingHonors={null}
@@ -870,7 +870,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     it("honors_curator → Queues={Honors} renders Honors directly in tier 1", () => {
       grouped();
       render(
-        <AdminSubnav active="honors-queue" pendingSlugRequests={null} pendingHonors={3} superuserSurfaces={false} />,
+        <AdminSubnav homeTabs={[]} active="honors-queue" pendingSlugRequests={null} pendingHonors={3} superuserSurfaces={false} />,
       );
       const tab = screen.getByTestId("admin-tab-honors-queue");
       expect(tab.getAttribute("aria-current")).toBe("page");
@@ -881,7 +881,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     it("comms_steward → News and Method families both promoted, under their own labels", () => {
       grouped();
       render(
-        <AdminSubnav
+        <AdminSubnav homeTabs={[]}
           active="news-queue"
           pendingSlugRequests={null}
           pendingHonors={null}
@@ -901,7 +901,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     it("non-superuser unit admin → Insights={Usage} promoted", () => {
       grouped();
       render(
-        <AdminSubnav
+        <AdminSubnav homeTabs={[]}
           active="usage"
           pendingSlugRequests={null}
           pendingHonors={null}
@@ -920,7 +920,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     it("non-superuser unit admin with both usage tabs → Insights grouped, ORCID coverage inside it", async () => {
       grouped();
       render(
-        <AdminSubnav
+        <AdminSubnav homeTabs={[]}
           active="orcid-coverage"
           pendingSlugRequests={null}
           pendingHonors={null}
@@ -938,6 +938,41 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       ]);
     });
 
+    // 12-09: a research security viewer (also an observer) found the console but
+    // not the way back to the dashboard, the fifth item under Insights.
+    it("a role's own page is a top-level tab for its holder, not a group member", async () => {
+      grouped();
+      render(
+        <AdminSubnav
+          homeTabs={roleHomeTabs({ isSuperuser: false, isResearchSecurityViewer: true })}
+          active="profiles"
+          pendingSlugRequests={null}
+          pendingHonors={null}
+          superuserSurfaces={false}
+          profilesTab
+          usageTab
+          orcidCoverageTab
+          coiTab
+          dataSharingTab={0}
+          researchSecurityTab
+        />,
+      );
+      const tier1 = screen.getByTestId("admin-subnav-tier1");
+      expect(tier1.querySelector('[data-testid="admin-tab-research-security"]')).not.toBeNull();
+      fireEvent.focus(screen.getByTestId("admin-group-insights"));
+      expect(order(await screen.findByTestId("admin-group-menu-insights"))).not.toContain(
+        "admin-tab-research-security",
+      );
+    });
+
+    it("roleHomeTabs: each role's page; none for a superuser", () => {
+      expect(roleHomeTabs({ isSuperuser: false, isResearchSecurityViewer: true, isCoiOffice: true })).toEqual([
+        "research-security",
+        "coi",
+      ]);
+      expect(roleHomeTabs({ isSuperuser: true, isResearchSecurityViewer: true })).toEqual([]);
+    });
+
     it("dev-role viewer → Tools={Matcha} promoted while GRANT_MATCHA is off, grouped when on", () => {
       vi.stubEnv("CONSOLE_SUBNAV_GROUPED", "on");
       vi.stubEnv("MATCHA", "on");
@@ -948,13 +983,13 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
         superuserSurfaces: false,
         viewerCanUseMatcha: true,
       } as const;
-      const { unmount } = render(<AdminSubnav {...props} />);
+      const { unmount } = render(<AdminSubnav homeTabs={[]} {...props} />);
       expect(screen.getByTestId("admin-tab-matcha").textContent).toContain("Matcha");
       expect(screen.queryByTestId("admin-group-tools")).toBeNull();
       unmount();
       // Flipping GRANT_MATCHA on gives Tools a second member, so the group appears.
       vi.stubEnv("GRANT_MATCHA", "on");
-      render(<AdminSubnav {...props} />);
+      render(<AdminSubnav homeTabs={[]} {...props} />);
       expect(screen.getByTestId("admin-group-tools").getAttribute("aria-current")).toBe("page");
       expect(screen.queryByTestId("admin-subnav-tier2-tools")).toBeNull();
     });
@@ -969,7 +1004,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     grouped();
     // Tools is inactive here (Profiles is active), so its trigger is a focusable
     // <Link> that opens the menu on focus.
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     fireEvent.focus(screen.getByTestId("admin-group-tools"));
     const menu = await screen.findByTestId("admin-group-menu-tools");
     const matcha = menu.querySelector('[data-testid="admin-tab-matcha"]');
@@ -993,7 +1028,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
 
   it("renders tier 1 in the spec's order", () => {
     grouped();
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     expect(order(screen.getByTestId("admin-subnav-tier1"))).toEqual([
       "admin-tab-profiles",
       "admin-tab-units",
@@ -1011,7 +1046,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
   it("lists a group's menu members in today's left-to-right bar order, with Cores moved into Queues", async () => {
     grouped();
     // Active on Profiles so every group entry is an inactive, focusable <Link>.
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     fireEvent.focus(screen.getByTestId("admin-group-queues"));
     expect(order(await screen.findByTestId("admin-group-menu-queues"))).toEqual([
       "admin-tab-honors-queue",
@@ -1042,7 +1077,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
   it("orders the full Insights menu Activity · Usage · Data sync · ORCID · COI · Data sharing", async () => {
     grouped();
     vi.stubEnv("EDIT_DATA_QUALITY_DASHBOARD", "on");
-    render(<AdminSubnav active="profiles" {...allOn} dataSharingTab={0} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} dataSharingTab={0} />);
     fireEvent.focus(screen.getByTestId("admin-group-insights"));
     const menu = await screen.findByTestId("admin-group-menu-insights");
     expect(order(menu)).toEqual([
@@ -1066,7 +1101,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
   it("is dark by default — the flag off reproduces the flat tab strip", () => {
     vi.stubEnv("NEWS_APPROVAL_QUEUE", "on");
     vi.stubEnv("CORE_PAGES", "on");
-    render(<AdminSubnav active="profiles" {...allOn} />);
+    render(<AdminSubnav homeTabs={[]} active="profiles" {...allOn} />);
     expect(order(screen.getByTestId("admin-subnav-tier1"))).toEqual(
       [
         "profiles", "units", "honors-queue", "news-queue", "slugs",
