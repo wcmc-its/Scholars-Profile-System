@@ -50,7 +50,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   )
     return new NextResponse(null, { status: 404 });
 
-  const req = await readEditRequest(request);
+  // A Cornell console partner writes here on its own unit grants (proxy PARTNER_CONSOLE_WRITES).
+  const req = await readEditRequest(request, { allowPartner: true });
   if (!req.ok) return req.response;
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
   if (impersonatedCwid !== null) return editError(403, "impersonation_refused");

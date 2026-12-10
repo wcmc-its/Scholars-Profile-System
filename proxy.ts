@@ -115,6 +115,19 @@ const PARTNER_PATHS: ReadonlySet<string> = new Set([
   "/api/edit/roster",
 ]);
 
+/**
+ * The writes a console partner (`isConsolePartner`) may POST, beyond
+ * `PARTNER_PATHS`: ORCID curation. Each route takes `allowPartner` and scopes
+ * the write to the NetID's own unit grants (`orcidQueueScope`), as for a CWID.
+ * Bulk confirm stays out: it is superuser-only, which a NetID never is.
+ */
+const PARTNER_CONSOLE_WRITES: ReadonlySet<string> = new Set([
+  "/api/edit/orcid-queue/decide",
+  "/api/edit/orcid-queue/undo",
+  "/api/edit/orcid-queue/recheck",
+  "/api/edit/orcid-queue/not-in-scholars/decide",
+]);
+
 /** A center's edit page (`/edit/center/<code>`, not its `/history`): a partner
  *  curator gets that center's roster there (login step 4). */
 const PARTNER_CENTER_PAGE = /^\/edit\/center\/[^/]+$/;
@@ -331,12 +344,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       PARTNER_PATHS.has(p) ||
       p.startsWith(PARTNER_REPORT_PAGE_PREFIX) ||
       PARTNER_CENTER_PAGE.test(p);
-    // A Cornell Observer reads the whole console, GET only: every write,
-    // server action included, is refused here before any handler runs.
+    // A console partner reads the whole console, GET only, and POSTs only to
+    // PARTNER_CONSOLE_WRITES: every other write, server action included, is
+    // refused here before any handler runs.
     // Loaded lazily so a WCM request never pulls the LDAP/DB code in.
     const consoleRead =
       !allowlisted &&
-      (request.method === "GET" || request.method === "HEAD") &&
+      (request.method === "GET" ||
+        request.method === "HEAD" ||
+        (request.method === "POST" && PARTNER_CONSOLE_WRITES.has(p))) &&
       (await (await import("@/lib/auth/observer")).isConsolePartner(session.cwid));
     if (!allowlisted && !consoleRead) {
       return withSecurityHeaders(new NextResponse(null, { status: 403 }));
