@@ -137,27 +137,42 @@ export async function buildPublicationsWorkbook(
   return workbookBuffer(wb);
 }
 
-/** Report 4: grants active on `asOfIso`, plus Criteria. */
+/** Report 4: grants active during `[fromIso, toIso]`, plus Criteria. */
 export async function buildGrantsWorkbook(
   grants: ReadonlyArray<CenterActiveGrant>,
-  opts: { unitName: string; asOfIso: string; generatedAt: Date },
+  opts: { unitName: string; fromIso: string; toIso: string; investigators: string; newOnly: boolean; generatedAt: Date },
 ): Promise<Buffer> {
   const wb = newWorkbook(opts.generatedAt);
   const ws = addListSheet(
     wb,
     "Grants",
-    ["Investigator", "CWID", "Project title", "Sponsor", "Role", "Start date", "End date"],
-    [28, 10, 80, 36, 16, 12, 12],
+    ["Investigator", "CWID", "Project title", "Sponsor", "Role", "Start date", "End date", "New in period"],
+    [28, 10, 80, 36, 16, 12, 12, 14],
   );
   for (const g of grants) {
-    ws.addRow([g.piName, g.cwid, g.title, g.sponsor, fundingRoleLabel(g.role), isoDate(g.startDate), isoDate(g.endDate)]);
+    ws.addRow([
+      g.piName,
+      g.cwid,
+      g.title,
+      g.sponsor,
+      fundingRoleLabel(g.role),
+      isoDate(g.startDate),
+      isoDate(g.endDate),
+      g.isNew ? "Yes" : "",
+    ]);
   }
   addCriteriaSheet(wb, [
-    ["Report", "4. Grants active as of a date"],
+    ["Report", "4. Grants"],
     ["Unit", opts.unitName],
-    ["Active as of", opts.asOfIso],
+    ["Active from", opts.fromIso],
+    ["Active to", opts.toIso],
+    ["Investigators", opts.investigators],
+    ["Only new in period", opts.newOnly ? "Yes" : "No"],
     ["Rows", grants.length.toLocaleString()],
-    ["Scope", "One row per grant record held by a current member, active on the date above."],
+    [
+      "Scope",
+      "One row per grant record held by a current member, active at any point in the window (12-month no-cost-extension grace after the end date). New in period = project start date inside the window; a renewal that keeps its original start date is not counted as new.",
+    ],
     ["Generated", opts.generatedAt.toISOString()],
   ]);
   return workbookBuffer(wb);

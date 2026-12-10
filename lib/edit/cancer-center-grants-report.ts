@@ -1,5 +1,5 @@
 /**
- * `/edit/reports/4` — "Grants active as of a date" (report 4 of the
+ * `/edit/reports/4` — "Grants" active during a date window (report 4 of the
  * `/edit/reports/*` console, `components/edit/reports/grants-body.tsx`).
  *
  * One row per `Grant` row held by a Cancer Center member — NOT deduped into
@@ -44,10 +44,16 @@ export type CenterActiveGrant = {
   role: string;
   startDate: Date;
   endDate: Date;
+  /** Started inside the chosen window (`startDate` in `[from, to]`). A
+   *  competing renewal that keeps its original InfoEd start is not flagged. */
+  isNew: boolean;
 };
 
+/** The report's date window; `from === to` is the old single "as of" date. */
+export type GrantsWindow = { from: Date; to: Date };
+
 /**
- * Active-as-of-`asOfDate` `Grant` rows for a Cancer Center's members, sorted
+ * `Grant` rows active at any point in `window` for a Cancer Center's members, sorted
  * by the row's member's last name (then full name to break ties) — the DT2A
  * "alphabetical by principal investigator's last name" convention, applied
  * to whichever member the row belongs to since `Grant` carries no separate
@@ -55,7 +61,7 @@ export type CenterActiveGrant = {
  */
 export async function loadCenterActiveGrants(
   centerCode: string,
-  asOfDate: Date,
+  window: GrantsWindow,
   db: CenterActiveGrantsClient,
 ): Promise<CenterActiveGrant[]> {
   const memberCwids = await loadActiveCenterMemberCwids(centerCode);
@@ -84,7 +90,7 @@ export async function loadCenterActiveGrants(
     endDate: Date;
   }>;
 
-  const active = grants.filter((g) => isFundingActiveAsOf(g, asOfDate));
+  const active = grants.filter((g) => isFundingActiveAsOf(g, window.from, window.to));
   if (active.length === 0) return [];
 
   const scholars = await db.scholar.findMany({
@@ -102,6 +108,7 @@ export async function loadCenterActiveGrants(
       role: g.role,
       startDate: g.startDate,
       endDate: g.endDate,
+      isNew: g.startDate >= window.from && g.startDate <= window.to,
     }))
     .sort(
       (a, b) =>
@@ -110,16 +117,55 @@ export async function loadCenterActiveGrants(
     );
 }
 
-const ASOF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Parse `?asOf=YYYY-MM-DD` into a UTC-midnight `Date` (matching how the
- *  `@db.Date` start/end columns come back from Prisma) plus the ISO string the
- *  date input re-renders with. Missing or unparsable input falls back to
- *  today — never a 400, since a bad query string is just "show me today." */
-export function parseGrantsParams(sp: URLSearchParams): { date: Date; iso: string } {
-  const raw = sp.get("asOf") ?? undefined;
+export type GrantsParams = {
+  from: Date;
+  to: Date;
+  fromIso: string;
+  toIso: string;
+  /** `?pi=<cwid>` (repeatable); empty = every member. */
+  pis: Set<string>;
+  /** `?new=1`: only grants that started inside the window. */
+  newOnly: boolean;
+};
+
+function isoOr(raw: string | null, fallback: string): string {
+  return raw && DATE_PATTERN.test(raw) && !Number.isNaN(Date.parse(raw)) ? raw : fallback;
+}
+
+/** Parse `?from=&to=` (or the legacy single `?asOf=`, which sets both) into
+ *  UTC-midnight `Date`s matching how the `@db.Date` columns come back from
+ *  Prisma. Missing or unparsable dates fall back to today — never a 400; a
+ *  reversed window is swapped. Plus the `pi` and `new` filters. */
+export function parseGrantsParams(sp: URLSearchParams): GrantsParams {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const iso = raw && ASOF_PATTERN.test(raw) ? raw : todayIso;
-  const date = new Date(`${iso}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ? { date: new Date(`${todayIso}T00:00:00.000Z`), iso: todayIso } : { date, iso };
+  const asOf = isoOr(sp.get("asOf"), todayIso);
+  let fromIso = isoOr(sp.get("from"), asOf);
+  let toIso = isoOr(sp.get("to"), sp.get("from") && !sp.get("asOf") ? todayIso : asOf);
+  if (fromIso > toIso) [fromIso, toIso] = [toIso, fromIso];
+  return {
+    from: new Date(`${fromIso}T00:00:00.000Z`),
+    to: new Date(`${toIso}T00:00:00.000Z`),
+    fromIso,
+    toIso,
+    pis: new Set(sp.getAll("pi").filter(Boolean)),
+    newOnly: sp.get("new") === "1",
+  };
+}
+
+/** The query string that reproduces `p` (download link, count links). */
+export function grantsQuery(p: Pick<GrantsParams, "fromIso" | "toIso" | "pis" | "newOnly">): string {
+  const q = new URLSearchParams({ from: p.fromIso, to: p.toIso });
+  for (const pi of p.pis) q.append("pi", pi);
+  if (p.newOnly) q.set("new", "1");
+  return q.toString();
+}
+
+/** Apply the `pi` and `new` filters (page and download share this). */
+export function filterGrants(
+  grants: ReadonlyArray<CenterActiveGrant>,
+  p: Pick<GrantsParams, "pis" | "newOnly">,
+): CenterActiveGrant[] {
+  return grants.filter((g) => (p.pis.size === 0 || p.pis.has(g.cwid)) && (!p.newOnly || g.isNew));
 }

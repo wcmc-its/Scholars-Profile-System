@@ -122,9 +122,12 @@ describe("report 4 workbook", () => {
   it("holds the page's grants for the requested date, with Criteria", async () => {
     const res = await grantsGET(req("grants", "center=CC&asOf=2026-06-30"));
     expect(res.status).toBe(200);
-    expect(h.grants.mock.calls[0][1]).toEqual(new Date("2026-06-30T00:00:00.000Z"));
+    expect(h.grants.mock.calls[0][1]).toMatchObject({
+      from: new Date("2026-06-30T00:00:00.000Z"),
+      to: new Date("2026-06-30T00:00:00.000Z"),
+    });
     const rows = await sheet(res.clone(), "Grants");
-    expect(rows[0]).toEqual(["Investigator", "CWID", "Project title", "Sponsor", "Role", "Start date", "End date"]);
+    expect(rows[0]).toEqual(["Investigator", "CWID", "Project title", "Sponsor", "Role", "Start date", "End date", "New in period"]);
     expect(rows[1].slice(0, 4)).toEqual(["Ann Author", "aaa1001", "A study", "NCI"]);
     expect((await sheet(res, "Criteria")).flat()).toContain("2026-06-30");
   });

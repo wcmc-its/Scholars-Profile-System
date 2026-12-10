@@ -168,7 +168,7 @@ export const REPORT_META_DEFAULTS: Record<
   "4": {
     slug: "grants",
     name: "Grants",
-    summary: "Active grants for the center's members, as of a chosen date.",
+    summary: "Grants active for the center's members during a chosen period, with new awards flagged.",
     descriptionHtml: null,
   },
   "5": {
