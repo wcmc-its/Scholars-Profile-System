@@ -716,6 +716,16 @@ describe("loadOrcidCoverage", () => {
   });
 });
 
+describe("orcidVerdict: rpm_proposal", () => {
+  it("a curator's Send to Scholars is not a second witness for a name-only registry hit", () => {
+    expect(orcidVerdict([cand("r1", "rpm_proposal"), cand("r1", "orcid_name")])).toEqual({
+      tier: "weak",
+      orcid: null,
+      accepted: 0,
+    });
+  });
+});
+
 describe("inferenceSourceCounts", () => {
   const row = (
     cwid: string,
