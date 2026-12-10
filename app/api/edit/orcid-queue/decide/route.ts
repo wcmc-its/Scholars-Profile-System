@@ -122,7 +122,8 @@ async function reflect(cwids: string[]): Promise<void> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isOrcidLibrarianQueueEnabled()) return new NextResponse(null, { status: 404 });
 
-  const req = await readEditRequest(request);
+  // A Cornell console partner writes here on its own unit grants (proxy PARTNER_CONSOLE_WRITES).
+  const req = await readEditRequest(request, { allowPartner: true });
   if (!req.ok) return req.response;
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 

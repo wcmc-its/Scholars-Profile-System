@@ -108,6 +108,20 @@ describe("proxy", () => {
     expect((await proxy(await req("/api/edit/field", "POST"))).status).toBe(403);
   });
 
+  it("lets a console partner POST the ORCID curation writes, and no other write", async () => {
+    const writes = [
+      "/api/edit/orcid-queue/decide",
+      "/api/edit/orcid-queue/undo",
+      "/api/edit/orcid-queue/recheck",
+      "/api/edit/orcid-queue/not-in-scholars/decide",
+    ];
+    for (const p of writes) expect((await proxy(await req(p, "POST"))).status, p).not.toBe(403);
+    for (const p of writes) expect((await proxy(await req(p, "DELETE"))).status, p).toBe(403);
+    expect((await proxy(await req("/api/edit/orcid-queue/bulk-confirm", "POST"))).status).toBe(403);
+    vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
+    for (const p of writes) expect((await proxy(await req(p, "POST"))).status, p).toBe(403);
+  });
+
   it("fences a Cornell session with no console grant exactly as before", async () => {
     vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
     for (const p of CONSOLE_READS) expect((await proxy(await req(p))).status, p).toBe(403);
