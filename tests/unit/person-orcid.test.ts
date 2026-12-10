@@ -213,6 +213,22 @@ describe("POST …/not-in-scholars/decide", () => {
     expect(h.tx.personOrcid.rows).toEqual([]);
   });
 
+  it("a pair sent from Publication Manager: 404 with ORCID_RPM_PROPOSAL off; a superuser decides it with it on", async () => {
+    h.tx.personOrcidCandidate.rows = [{ cwid: "rpm7001", orcid: ID_A, personKind: "reciter_person" }];
+    const body = { cwid: "rpm7001", orcid: ID_A, decision: "confirm" };
+    process.env.ORCID_RPM_PROPOSAL = "off";
+    try {
+      const off = await POST(req(body));
+      expect([off.status, ((await off.json()) as { error: string }).error]).toEqual([404, "not_in_queue"]);
+      expect(h.tx.personOrcid.rows).toEqual([]);
+      process.env.ORCID_RPM_PROPOSAL = "on";
+      expect((await POST(req(body))).status).toBe(200);
+      expect(h.tx.personOrcid.rows).toMatchObject([{ cwid: "rpm7001", orcid: ID_A, method: "librarian" }]);
+    } finally {
+      delete process.env.ORCID_RPM_PROPOSAL;
+    }
+  });
+
   it("400 for a bad decision or iD; a refusal keeps its code", async () => {
     expect((await POST(req({ cwid: "alm2002", orcid: ID_B, decision: "queue" }))).status).toBe(400);
     expect((await POST(req({ cwid: "alm2002", orcid: "nope", decision: "confirm" }))).status).toBe(

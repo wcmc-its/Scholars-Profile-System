@@ -295,6 +295,7 @@ describe("authorship_byline: iDs printed on publications waiting for review", ()
         "rpm_admin",
         "cornell_affiliation_manager",
         "web_page_seed",
+        "rpm_proposal",
       ]);
     });
   });

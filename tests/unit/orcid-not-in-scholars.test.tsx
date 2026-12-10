@@ -198,6 +198,7 @@ describe("loadOrcidNotInScholars", () => {
         { pmid: "SCOPUS:85000000001", title: "A book chapter", journal: null, year: 2018 },
       ],
       decided: null,
+      rpm: null,
     });
   });
 
@@ -282,6 +283,95 @@ describe("loadOrcidNotInScholars", () => {
       (r) => r.cwid === "gwh4055",
     )!;
     expect(viaCode.program).toBe("MD-PhD");
+  });
+
+  describe("sent from Publication Manager (ORCID_RPM_PROPOSAL)", () => {
+    const RPM_ID = "0000-0000-0000-087X";
+    const proposals = [
+      // Someone RPM knows and Scholars does not: named by RPM's snapshot.
+      {
+        cwid: "rpm7001",
+        orcid: RPM_ID,
+        pmid: 39000001n,
+        subjectName: "Testa Personne",
+        subjectTitle: "Research Technician",
+        subjectDepartment: "Example Lab",
+        proposedBy: "cur0001",
+        proposedAt: new Date("2026-12-10T15:00:00Z"),
+      },
+      // A former scholar RPM also sent: alumni evidence keeps the row, the RPM line joins it.
+      {
+        cwid: "ytn9017",
+        orcid: ID_4,
+        pmid: null,
+        subjectName: "Someone Else",
+        subjectTitle: null,
+        subjectDepartment: null,
+        proposedBy: "cur0002",
+        proposedAt: new Date("2026-12-09T15:00:00Z"),
+      },
+    ];
+    const withRpm = () => {
+      const client = fakeClient([
+        ...PAIRS,
+        { cwid: "rpm7001", orcid: RPM_ID, personKind: "reciter_person", givenAgrees: "full", mentorCopubs: 0 },
+      ]);
+      return { ...client, personOrcidProposal: { findMany: vi.fn(async () => proposals) } };
+    };
+
+    it("a reciter_person row is named from the snapshot; every row carries its RPM line", async () => {
+      vi.stubEnv("ORCID_RPM_PROPOSAL", "on");
+      const { rows } = await loadOrcidNotInScholars(withRpm() as never);
+      const sent = rows.find((r) => r.cwid === "rpm7001")!;
+      expect(sent).toMatchObject({
+        name: "Testa Personne",
+        kind: "reciter_person",
+        program: "Research Technician · Example Lab",
+        rpm: { by: "cur0001", pmid: "39000001", at: "2026-12-10T15:00:00.000Z" },
+      });
+      expect(notInScholarsWhoLine(sent)).toBe("From Publication Manager · Research Technician · Example Lab");
+      // One row for the former scholar: the alumni kind and name, plus the RPM line.
+      const former = rows.filter((r) => r.cwid === "ytn9017");
+      expect(former).toHaveLength(1);
+      expect(former[0]).toMatchObject({
+        kind: "former_scholar",
+        name: "Yuki Tanabe, MD",
+        rpm: { by: "cur0002", pmid: null },
+      });
+    });
+
+    it("flag off: those rows are not asked for and no row carries the RPM line", async () => {
+      const client = withRpm();
+      await loadOrcidNotInScholars(client as never);
+      expect(client.personOrcidCandidate.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { personKind: { not: "reciter_person" } } }),
+      );
+      expect(client.personOrcidProposal.findMany).not.toHaveBeenCalled();
+    });
+
+    it("a dismissed pair carries its decision; with the dismissal undone it is open again", async () => {
+      vi.stubEnv("ORCID_RPM_PROPOSAL", "on");
+      const client = withRpm();
+      const dismissal = { cwid: "rpm7001", orcid: RPM_ID, dismissedAt: new Date("2026-12-10T16:00:00Z"), dismissedBy: "lib0001" };
+      client.personOrcidDismissal.findMany = vi.fn(async () => [dismissal]) as never;
+      const row = async () => (await loadOrcidNotInScholars(client as never)).rows.find((r) => r.cwid === "rpm7001")!;
+      expect((await row()).decided).toMatchObject({ kind: "dismissed", by: "lib0001" });
+      client.personOrcidDismissal.findMany = vi.fn(async () => []) as never;
+      expect((await row()).decided).toBeNull();
+    });
+
+    it("the list shows the pill and the line", async () => {
+      vi.stubEnv("ORCID_RPM_PROPOSAL", "on");
+      const list = await loadOrcidNotInScholars(withRpm() as never);
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json(list)));
+      render(<OrcidNotInScholarsView />);
+      await waitFor(() => expect(screen.getAllByTestId("orcid-nis-row").length).toBeGreaterThan(0));
+      expect(screen.getByTestId("orcid-nis-who-reciter_person").textContent).toContain(
+        "From Publication Manager1",
+      );
+      const lines = screen.getAllByTestId("orcid-nis-rpm").map((e) => e.textContent);
+      expect(lines).toContain("Sent from RPM by cur0001, PMID 39000001");
+    });
   });
 
   it("no pairs: nothing else is read", async () => {

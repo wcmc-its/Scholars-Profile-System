@@ -32,6 +32,13 @@
  *     removes its rows. Not ready (table, column or grant absent), a failed read or
  *     an empty one: logged, its existing rows are left as they are, and the other
  *     sources still mirror.
+ *   - `rpm_orcid_proposal` (pairs a Publication Manager curator sent to Scholars
+ *     from the /authorships ORCID panel) → `source = 'rpm_proposal'` for a live
+ *     (not soft-deleted) scholar, when ORCID_RPM_PROPOSAL is "on". Anyone else's
+ *     proposal goes to the Not in Scholars list instead (`rpm-proposal.ts`:
+ *     `person_orcid_proposal`, `person_orcid_candidate` kind `reciter_person`).
+ *     Off, the source reads empty and the delete passes remove its undecided
+ *     rows. Not ready or a failed read: logged, its rows are left as they are.
  *
  * Full mirror each run for its own source values (`rpm_inferred` / `rpm_admin`):
  * rows RPM no longer has are deleted, so the table never accumulates a retracted
@@ -57,6 +64,19 @@ import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb
 import { withEtlRun } from "@/lib/etl-run";
 import { assertSourceVolume } from "@/lib/etl-guard";
 import { readAuthorshipReview } from "../orcid-authorship-impact/source-guard";
+import { fetchRecord, initOrcidAuth } from "../orcid-registry/orcid-api";
+import {
+  isRpmProposalEnabled,
+  mirrorPersonProposals,
+  type Proposal,
+  proposalDetail,
+  type ProposalStore,
+  readProposals,
+  RECITER_PERSON_KIND,
+  RPM_PROPOSAL_SOURCE,
+  splitProposals,
+  toProposals,
+} from "./rpm-proposal";
 
 const ORCID_PATTERN = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
 const BATCH = 500;
@@ -67,6 +87,7 @@ const RPM_SOURCES = [
   "cornell_affiliation_manager",
   "web_page_seed",
   "authorship_byline",
+  "rpm_proposal",
 ];
 /** Ithaca sources: matched to `campus = 'ithaca'` rows only. */
 const ITHACA_SOURCES = new Set<string>(["cornell_affiliation_manager", "web_page_seed"]);
@@ -83,7 +104,8 @@ export type SourceRow = {
     | "rpm_admin"
     | "cornell_affiliation_manager"
     | "web_page_seed"
-    | "authorship_byline";
+    | "authorship_byline"
+    | "rpm_proposal";
   articlesAccepted: number;
   articlesRejected: number;
   sourceUpdatedAt: Date | null;
@@ -229,10 +251,28 @@ export function isAuthorshipBylineEnabled(): boolean {
   return process.env.ORCID_AUTHORSHIP_BYLINE === "on";
 }
 
-/** The sources the delete pass covers this run. An authorship_byline read that was
- *  not ready keeps its rows from the last good run. Pure. */
-export function sourcesToPrune(keepAuthorshipByline: boolean): string[] {
-  return keepAuthorshipByline ? RPM_SOURCES.filter((s) => s !== "authorship_byline") : RPM_SOURCES;
+/** The sources the delete pass covers this run. An authorship_byline or
+ *  rpm_proposal read that was not ready keeps its rows from the last good run. Pure. */
+export function sourcesToPrune(keepAuthorshipByline: boolean, keepRpmProposal = false): string[] {
+  return RPM_SOURCES.filter(
+    (s) =>
+      !(keepAuthorshipByline && s === "authorship_byline") &&
+      !(keepRpmProposal && s === RPM_PROPOSAL_SOURCE),
+  );
+}
+
+/** A live scholar's RPM proposals as `orcid_candidate` rows. Pure. */
+export function proposalCandidates(proposals: readonly Proposal[]): SourceRow[] {
+  return proposals.map((p) => ({
+    cwid: p.cwid,
+    orcid: p.orcid,
+    source: "rpm_proposal" as const,
+    // A curator's call on one paper, not a count of accepted papers.
+    articlesAccepted: 0,
+    articlesRejected: 0,
+    sourceUpdatedAt: p.proposedAt,
+    sourceDetail: proposalDetail(p),
+  }));
 }
 
 /** What the card can say about an authorship_byline pair, as words (the counts are
@@ -339,7 +379,7 @@ export function mergeForScholars(
     // space for both campuses (etl/ithaca-roster never writes an Ithaca row over a
     // WCM key), so that source matches a row on either campus.
     const known =
-      r.source === "authorship_byline"
+      r.source === "authorship_byline" || r.source === "rpm_proposal"
         ? scholars.has(r.cwid) || ithaca.has(r.cwid)
         : (ITHACA_SOURCES.has(r.source) ? ithaca : scholars).has(r.cwid);
     if (!known) {
@@ -358,6 +398,9 @@ async function main(): Promise<number> {
   let authorship: AuthorshipGroup[] = [];
   // Set when the authorship_byline read could not be trusted: its rows are kept.
   let keepAuthorshipByline = false;
+  // ORCID_RPM_PROPOSAL: null when the read could not be trusted (rows kept); off reads [].
+  const rpmOn = isRpmProposalEnabled();
+  let proposals: Proposal[] | null = rpmOn ? null : [];
   await withReciterConnection(async (conn) => {
     const inferred = (await conn.query(
       `SELECT personIdentifier, orcid, articles_accepted, articles_rejected, updated_at
@@ -406,6 +449,17 @@ async function main(): Promise<number> {
       });
     }
     read = toCandidates(inferred, admin, netid, webSeed, pageKind);
+    if (rpmOn) {
+      // Never fatal: not ready or failed, this source's rows stay as they are.
+      const got = await readProposals(conn);
+      if (Array.isArray(got)) {
+        const p = toProposals(got);
+        proposals = p.rows;
+        console.log(`rpm_proposal: ${p.rows.length} proposals read (${p.invalid} skipped: malformed or duplicate).`);
+      } else {
+        console.log(`rpm_proposal: SKIPPED (${got.notReady}); its rows are left as they are.`);
+      }
+    }
     if (isAuthorshipBylineEnabled()) {
       // Read last, and any failure (a timeout or a dropped connection, not only
       // "not ready") is this source's alone: the other sources still mirror.
@@ -454,6 +508,21 @@ async function main(): Promise<number> {
       `authorship_byline: ${byline.rows.length} pairs (${byline.alreadyOnFile} iDs already on file, ${byline.severalPeople} pointing at several people, ${byline.noPerson} at nobody).`,
     );
   }
+  // The live-scholar rule: a scholar row that is not soft-deleted (what scholar_active exports).
+  const live =
+    proposals && proposals.length > 0
+      ? new Set(
+          (
+            await db.write.scholar.findMany({ where: { deletedAt: null }, select: { cwid: true } })
+          ).map((s) => s.cwid.toLowerCase()),
+        )
+      : new Set<string>();
+  let scholarProposals = 0;
+  if (proposals) {
+    const { scholar } = splitProposals(proposals, live);
+    scholarProposals = scholar.length;
+    read = { rows: [...read.rows, ...proposalCandidates(scholar)], invalid: read.invalid };
+  }
   console.log(
     `ReciterDB: ${read.rows.length} candidate rows (${read.invalid} skipped: malformed ORCID).`,
   );
@@ -471,9 +540,13 @@ async function main(): Promise<number> {
   const { keep, noScholar } = mergeForScholars(
     read.rows,
     await rowsOn("wcm"),
-    // authorship_byline matches Cornell Ithaca rows whatever ITHACA_ORCID_CURATION
-    // says; off, the Ithaca-only sources read empty, so the set changes nothing for them.
-    ithacaOn || authorship.length > 0 ? await rowsOn("ithaca") : new Set(),
+    // authorship_byline and rpm_proposal match Cornell Ithaca rows whatever
+    // ITHACA_ORCID_CURATION says (a live Ithaca scholar's proposal must not be
+    // dropped as noScholar); off, the Ithaca-only sources read empty, so the set
+    // changes nothing for them.
+    ithacaOn || authorship.length > 0 || scholarProposals > 0
+      ? await rowsOn("ithaca")
+      : new Set(),
   );
   console.log(
     `${keep.length} rows for known scholars (${noScholar} rows for cwids not in scholar).`,
@@ -503,7 +576,7 @@ async function main(): Promise<number> {
     );
   }
   const { count: removed } = await db.write.orcidCandidate.deleteMany({
-    where: { source: { in: sourcesToPrune(keepAuthorshipByline) }, syncedAt: { lt: now } },
+    where: { source: { in: sourcesToPrune(keepAuthorshipByline, proposals === null) }, syncedAt: { lt: now } },
   });
   const bySource = keep.reduce<Record<string, number>>(
     (m, r) => ((m[r.source] = (m[r.source] ?? 0) + 1), m),
@@ -512,8 +585,112 @@ async function main(): Promise<number> {
   console.log(
     `orcid_candidate mirrored: ${keep.length} rows (${JSON.stringify(bySource)}), ${removed} stale rows removed.`,
   );
+  if (proposals) {
+    if (proposals.some((p) => !live.has(p.cwid))) await initOrcidAuth().catch((err: unknown) => {
+      console.warn(`rpm_proposal: ORCID token not fetched (${err instanceof Error ? err.message : String(err)}); reading anonymously.`);
+    });
+    const r = await mirrorPersonProposals(prismaProposalStore, proposals, live, now);
+    console.log(
+      `rpm_proposal: person_orcid_proposal replaced (${proposals.length} rows); person_orcid_candidate ` +
+        `${r.created} created, ${r.removed} removed, ${r.keptDecided} decided kept; ` +
+        `ORCID records ${r.fetched} fetched, ${r.fetchFailed} failed.`,
+    );
+  }
   return keep.length;
 }
+
+const pairWhere = (pairs: Array<{ cwid: string; orcid: string }>) =>
+  pairs.map((p) => ({ cwid: p.cwid, orcid: p.orcid }));
+
+/** The person side of rpm_proposal against Prisma. */
+export const prismaProposalStore: ProposalStore = {
+  async replaceProposals(rows) {
+    await db.write.$transaction(
+      async (tx) => {
+        await tx.personOrcidProposal.deleteMany({});
+        for (let i = 0; i < rows.length; i += BATCH)
+          await tx.personOrcidProposal.createMany({ data: rows.slice(i, i + BATCH) });
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
+  },
+  async personRows(pairs) {
+    const out = await db.write.personOrcidCandidate.findMany({
+      where: { source: RPM_PROPOSAL_SOURCE },
+      select: { cwid: true, orcid: true, source: true },
+    });
+    for (let i = 0; i < pairs.length; i += BATCH)
+      out.push(
+        ...(await db.write.personOrcidCandidate.findMany({
+          where: { OR: pairWhere(pairs.slice(i, i + BATCH)), source: { not: RPM_PROPOSAL_SOURCE } },
+          select: { cwid: true, orcid: true, source: true },
+        })),
+      );
+    return out;
+  },
+  async decidedPairs(pairs) {
+    const out = new Set<string>();
+    for (let i = 0; i < pairs.length; i += BATCH) {
+      const where = { OR: pairWhere(pairs.slice(i, i + BATCH)) };
+      const [held, out2] = await Promise.all([
+        db.write.personOrcid.findMany({ where, select: { cwid: true, orcid: true } }),
+        db.write.personOrcidDismissal.findMany({ where, select: { cwid: true, orcid: true } }),
+      ]);
+      for (const d of [...held, ...out2]) out.add(`${d.cwid.toLowerCase()}|${d.orcid}`);
+    }
+    return out;
+  },
+  async createPersonRows(rows, now) {
+    for (let i = 0; i < rows.length; i += BATCH)
+      await db.write.personOrcidCandidate.createMany({
+        data: rows.slice(i, i + BATCH).map((p) => ({
+          cwid: p.cwid,
+          orcid: p.orcid,
+          personKind: RECITER_PERSON_KIND,
+          source: RPM_PROPOSAL_SOURCE,
+          // A curator matched the person by hand, not by name: never hidden as initial-only.
+          givenAgrees: "full",
+          mentorCopubs: 0,
+          computedAt: now,
+        })),
+        // Alumni evidence that landed since the read wins the row.
+        skipDuplicates: true,
+      });
+  },
+  async removePersonRows(pairs) {
+    let n = 0;
+    for (let i = 0; i < pairs.length; i += BATCH)
+      n += (
+        await db.write.personOrcidCandidate.deleteMany({
+          where: { source: RPM_PROPOSAL_SOURCE, OR: pairWhere(pairs.slice(i, i + BATCH)) },
+        })
+      ).count;
+    return n;
+  },
+  async recordsToFetch(orcids, staleBefore) {
+    const seen = new Map<string, Date>();
+    for (let i = 0; i < orcids.length; i += BATCH)
+      for (const r of await db.write.orcidRegistryRecord.findMany({
+        where: { orcid: { in: orcids.slice(i, i + BATCH) } },
+        select: { orcid: true, lastSeenAt: true },
+      }))
+        seen.set(r.orcid, r.lastSeenAt);
+    return [
+      ...orcids.filter((o) => !seen.has(o)),
+      ...orcids.filter((o) => seen.has(o) && seen.get(o)! < staleBefore),
+    ];
+  },
+  async saveRecord({ orcid, ...rest }, now) {
+    // The weekly sweep bumps last_seen_at on every record it finds, so a row only
+    // goes stale here when the sweep does not find it; then this run refreshes it.
+    await db.write.orcidRegistryRecord.upsert({
+      where: { orcid },
+      create: { orcid, ...rest, firstSeenAt: now, lastSeenAt: now },
+      update: { ...rest, lastSeenAt: now },
+    });
+  },
+  fetchRecord,
+};
 
 // Run only when invoked directly (`npm run etl:orcid-candidates` / the nightly task) — the
 // module is also imported by its unit test for the pure row transforms.

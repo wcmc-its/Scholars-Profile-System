@@ -1204,6 +1204,17 @@ export class EtlStack extends Stack {
       // 2026-12-03, after the staging run and a review of the staging queue.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
       ORCID_AUTHORSHIP_BYLINE: "on",
+      // RPM byline ORCID -> Scholars (Roadmap/rpm-orcid-to-scholars-not-in-scholars-plan.md,
+      // step 3): etl:orcid-candidates reads reciterdb rpm_orcid_proposal (pairs a
+      // Publication Manager curator sent from the /authorships ORCID panel) only when
+      // this is exactly "on". A live scholar's pair -> orcid_candidate source
+      // rpm_proposal; anyone else's -> person_orcid_proposal (mirror) and
+      // person_orcid_candidate kind reciter_person (only when no row holds the pair),
+      // with one ORCID /record fetch per iD the registry sweep has not kept. Off, the
+      // source reads empty and the delete passes remove its undecided rows. Table or
+      // grant not there yet: logged, rows kept. Staging first; prod off.
+      // Applied via cdk deploy --exclusively Sps-Etl-<env>.
+      ORCID_RPM_PROPOSAL: env === "prod" ? "off" : "on",
       // ORCID registry sweep: etl:orcid-registry (OrcidRegistryWeekly) also keeps every
       // swept record (orcid_registry_record) and name-matches the ones with no live
       // scholar row to alumni and former scholars (person_orcid_candidate), only when

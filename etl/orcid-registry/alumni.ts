@@ -14,7 +14,12 @@
  *                                soft-deleted WCM scholar rows the same way
  *                                (`former_scholar`). Full replace per run for this
  *                                source; an empty set is refused when the table
- *                                holds rows from an earlier run.
+ *                                holds rows from an earlier run. Alumni evidence
+ *                                wins the row: a pair that is also an RPM proposal
+ *                                (`rpm_proposal`, kind `reciter_person`, written by
+ *                                etl/orcid-candidates) is taken over, kind and
+ *                                source overwritten; the list still shows the RPM
+ *                                line from `person_orcid_proposal`.
  *
  * Name matching is the sweep's own, unchanged: `fold`, `lastNameKey`,
  * `namesMatch`, and `givenNamesAgree` for full vs initial. Nothing here writes
@@ -32,6 +37,8 @@ import type { ExpandedResult } from "./orcid-api";
 const BATCH = 500;
 const NAME_MAX = 255;
 export const PERSON_SOURCE = "registry_name";
+/** etl/orcid-candidates' source on this table: alumni evidence takes its rows over. */
+export const RPM_PROPOSAL_SOURCE = "rpm_proposal";
 
 /** Alumni kinds in the order one is chosen for a person who is in several tables. */
 export const ALUMNI_KINDS = ["phd_alumnus", "postdoc_alumnus", "md_alumnus"] as const;
@@ -318,6 +325,17 @@ export const prismaStore: KeepStore = {
     await db.write.$transaction(
       async (tx) => {
         await tx.personOrcidCandidate.deleteMany({ where: { source: PERSON_SOURCE } });
+        // Take over an RPM proposal's row for the same pair (the key is the pair),
+        // instead of skipping our row as a duplicate. Decisions are keyed on the
+        // pair in their own tables, so they stand.
+        for (const batch of chunk(rows, BATCH)) {
+          await tx.personOrcidCandidate.deleteMany({
+            where: {
+              source: RPM_PROPOSAL_SOURCE,
+              OR: batch.map((r) => ({ cwid: r.cwid, orcid: r.orcid })),
+            },
+          });
+        }
         for (const batch of chunk(rows, BATCH)) {
           await tx.personOrcidCandidate.createMany({
             data: batch.map((r) => ({ ...r, source: PERSON_SOURCE, computedAt: now })),

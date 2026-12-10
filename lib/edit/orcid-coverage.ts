@@ -541,7 +541,9 @@ export const STRONG_MIN_ACCEPTED = 3;
 export const SUGGEST_MIN_ACCEPTED = 1;
 export type OrcidTier = "asserted" | "strong" | "weak" | "none";
 
-const isRpmSource = (source: string) => source.startsWith("rpm_");
+// rpm_proposal is a curator's "Send to Scholars", not accepted-article evidence:
+// it carries no accepted/rejected counts, so it must not grade a pair.
+const isRpmSource = (source: string) => source.startsWith("rpm_") && source !== "rpm_proposal";
 const isRegistrySource = (source: string) => source.startsWith("orcid_");
 
 /** What one scholar's candidate rows add up to. `orcid` is the iD to show: the
