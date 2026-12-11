@@ -2317,7 +2317,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_RPM_PROPOSAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
@@ -3210,7 +3210,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_RPM_PROPOSAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
@@ -4040,7 +4040,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_RPM_PROPOSAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
@@ -4801,7 +4801,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_RPM_PROPOSAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",
@@ -6001,7 +6001,7 @@ exports[`EtlStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_RPM_PROPOSAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "ORCID_REGISTRY_KEEP",

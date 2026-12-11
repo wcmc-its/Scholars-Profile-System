@@ -1212,9 +1212,9 @@ export class EtlStack extends Stack {
       // person_orcid_candidate kind reciter_person (only when no row holds the pair),
       // with one ORCID /record fetch per iD the registry sweep has not kept. Off, the
       // source reads empty and the delete passes remove its undecided rows. Table or
-      // grant not there yet: logged, rows kept. Staging first; prod off.
+      // grant not there yet: logged, rows kept. On in both envs.
       // Applied via cdk deploy --exclusively Sps-Etl-<env>.
-      ORCID_RPM_PROPOSAL: env === "prod" ? "off" : "on",
+      ORCID_RPM_PROPOSAL: "on",
       // ORCID registry sweep: etl:orcid-registry (OrcidRegistryWeekly) also keeps every
       // swept record (orcid_registry_record) and name-matches the ones with no live
       // scholar row to alumni and former scholars (person_orcid_candidate), only when
