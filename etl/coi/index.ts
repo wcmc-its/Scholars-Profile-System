@@ -10,6 +10,7 @@
  * Usage: `npm run etl:coi`
  */
 import { db } from "../../lib/db";
+import { coiActivityGroup } from "../../lib/coi-groups";
 import { assertSourceVolume } from "../../lib/etl-guard";
 import { closeCoiFrtPool, getCoiFrtPool } from "@/lib/sources/mssql-coi-frt";
 
@@ -81,7 +82,7 @@ async function main() {
       wcmcFacilities: r.wcmc_facilities,
       purchasingProcurement: r.purchasing_procurement,
       chairApproval: r.chair_approval,
-      activityGroup: r.vivo_pops_activity_group,
+      activityGroup: coiActivityGroup(r.activity_type, r.vivo_pops_activity_group),
       description: r.description,
       source: "COI",
     }));
