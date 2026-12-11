@@ -155,7 +155,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
   // exist only for full-time faculty, so it shows only them.
   technical: {
     label: "Technical expertise",
-    lead: "For finding who can do a method, hands-on.",
+    lead: "For finding who has used a method in their published work.",
     blurb:
       "Shows full-time faculty, with the tools named in their papers. An experiment on staging.",
     outputs: false,

@@ -68,6 +68,8 @@ const WIDE = "hidden lg:flex";
 const NARROW = "lg:hidden";
 
 const COL_RANK = "w-6 shrink-0";
+/** Method labels shown on a Technical row before "+N". */
+const ROW_METHODS = 3;
 const COL_AVATAR = "w-8 shrink-0";
 const COL_FIT = "w-14 shrink-0";
 const COL_CONCEPT = "w-[72px] shrink-0";
@@ -146,6 +148,7 @@ function Row({
   onTick,
   briefed,
   facts,
+  methods,
   open,
   panelOpen,
   onOpen,
@@ -164,6 +167,9 @@ function Row({
   briefed: boolean;
   /** The purpose's per-person facts for this person, shown as flags; absent shows none. */
   facts?: MatchaPersonFacts;
+  /** Technical, with a drafted brief: its methods for the request, in place of the type and
+   *  title. Empty: none bears on it. Absent: no brief, or another purpose. */
+  methods?: readonly string[];
   /** This person is the one in the detail panel. */
   open: boolean;
   /** The detail panel is open beside the list, so the row has no room for a title. */
@@ -246,6 +252,26 @@ function Row({
               </span>
             ))}
           </span>
+          {methods ? (
+            // ponytail: labels straight from the brief, not resolved against the tools on file
+            // as the panel does (those load for the open person only).
+            <span
+              data-slot="matcha-row-methods"
+              title={methods.join(" · ") || undefined}
+              className={`truncate text-xs ${methods.length === 0 ? "text-muted-foreground" : ""}`}
+            >
+              {methods.length === 0 ? (
+                "No tools on file bear on this request"
+              ) : (
+                <>
+                  {methods.slice(0, ROW_METHODS).join(" · ")}
+                  {methods.length > ROW_METHODS ? (
+                    <span className="text-muted-foreground"> +{methods.length - ROW_METHODS}</span>
+                  ) : null}
+                </>
+              )}
+            </span>
+          ) : (
           <span className="flex min-w-0 items-center gap-1.5">
             {type && c.measures && showsResearcherType(purposeCfg, type) ? (
               <span
@@ -261,6 +287,7 @@ function Row({
               </span>
             ) : null}
           </span>
+          )}
         </span>
         {purposeCfg.showFit ? (
           <span className={`${COL_FIT} flex justify-center`}>
@@ -332,6 +359,7 @@ export function ResultsList({
   onTick,
   briefed,
   facts = null,
+  methods = null,
   detailCwid,
   onOpen,
   emerging,
@@ -357,6 +385,9 @@ export function ResultsList({
   briefed: ReadonlySet<string> | null;
   /** The purpose's per-person facts, shown as flags on each row; null shows none. */
   facts?: ReadonlyMap<string, MatchaPersonFacts> | null;
+  /** Technical: each drafted person's methods for the request, shown on their row; null
+   *  shows none. */
+  methods?: ReadonlyMap<string, readonly string[]> | null;
   detailCwid: string | null;
   onOpen: (cwid: string) => void;
   emerging: { count: number; body: React.ReactNode } | null;
@@ -399,6 +430,7 @@ export function ResultsList({
       onTick={() => onTick(r.c.cwid)}
       briefed={briefed?.has(r.c.cwid) ?? false}
       {...(facts?.has(r.c.cwid) ? { facts: facts.get(r.c.cwid) } : {})}
+      {...(methods?.has(r.c.cwid) ? { methods: methods.get(r.c.cwid) } : {})}
       open={detailCwid === r.c.cwid}
       panelOpen={detailCwid != null}
       onOpen={() => onOpen(r.c.cwid)}

@@ -601,6 +601,9 @@ describe("Matcha revised results page", () => {
     });
     await open({ available: ["industry", "technical"], opensOn: "technical" });
     await screen.findAllByRole("img", { name: "Brief drafted" });
+    // The drafted person's row carries the methods that bear on the request; nobody else's does.
+    const rowMethods = [...document.querySelectorAll('[data-slot="matcha-row-methods"]')];
+    expect(rowMethods.map((m) => m.textContent)).toEqual(["Mycobiota sequencing"]);
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const panel = slot("matcha-detail-panel")!;
     await waitFor(() =>
@@ -648,6 +651,7 @@ describe("Matcha revised results page", () => {
     stub({ saved: [saved] });
     await open();
     await screen.findAllByRole("img", { name: "Brief drafted" });
+    expect(document.querySelector('[data-slot="matcha-row-methods"]')).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
     const panel = slot("matcha-detail-panel")!;
     expect(panel.textContent).toContain("Discussion topic");

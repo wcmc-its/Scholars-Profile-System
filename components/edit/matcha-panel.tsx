@@ -176,6 +176,7 @@ import {
   hasAngle,
   briefDataSources,
   briefMethodPills,
+  requestMethodLabels,
   METHODS_SHOWN,
   briefSourceLabel,
   briefSourceUrl,
@@ -2489,16 +2490,20 @@ export function MatchaPanel({
     [facetPool],
   );
   // The "For this purpose" rows, by label (what the facet toggles), with their counts.
-  const factFacet = useMemo(
-    () =>
-      purposeCfg.factFilters.map((k) => {
+  const factFacet = useMemo(() => {
+    // "Has this method on file" matches tool names against the request's methods: a request
+    // that names none (no person carries `methodTools`) can only read 0, so it is not offered.
+    const namesMethod = [...(personFacts?.values() ?? [])].some((f) => f.methodTools !== undefined);
+    const offered = (k: MatchaFactFilter) => k !== "hasMethod" || namesMethod;
+    return (
+      purposeCfg.factFilters.filter(offered).map((k) => {
         const n = facetPool.filter((c) =>
           MATCHA_FACT_FILTERS[k].test(personFacts?.get(c.cwid), c),
         ).length;
         return [MATCHA_FACT_FILTERS[k].label, n] as const;
-      }),
-    [purposeCfg, facetPool, personFacts],
-  );
+      })
+    );
+  }, [purposeCfg, facetPool, personFacts]);
 
   // #1654 — the mockup's two remaining groups, now that `measures` has a producer. Both
   // count only rows that actually CARRY the measure: a candidate with no Scholar row is
@@ -3872,6 +3877,14 @@ export function MatchaPanel({
     else setDetailCwid(next);
   }
   const briefedCwids = useMemo(() => new Set(briefMap.keys()), [briefMap]);
+  // Technical: each drafted person's methods for the request, shown on their row.
+  const rowMethods = useMemo(
+    () =>
+      purposeCfg.personFacts === "technical"
+        ? new Map([...briefMap].map(([cwid, b]) => [cwid, requestMethodLabels(b)] as const))
+        : null,
+    [purposeCfg, briefMap],
+  );
   /** The list numbers its rows by position among those shown; the detail panel gives the rank
    *  among everyone in scope (the ticked person types), which no other filter recounts. */
   const rankNoun = fullTimeOnly ? "full-time faculty" : "people";
@@ -5561,6 +5574,7 @@ export function MatchaPanel({
                       ticked={shortlist}
                       onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
                       briefed={briefsOn ? briefedCwids : null}
+                      methods={briefsOn ? rowMethods : null}
                       facts={factSet ? personFacts : null}
                       detailCwid={detailRow?.c.cwid ?? null}
                       onOpen={requestDetail}
