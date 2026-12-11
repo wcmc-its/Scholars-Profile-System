@@ -74,6 +74,10 @@ vi.mock("@/lib/api/matcha-brief", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/api/matcha-person-facts", () => ({ loadMatchaPersonFacts: mockLoadFacts }));
+vi.mock("@/lib/api/matcha-tools", () => ({
+  loadOnTopicToolCounts: async () => new Map(),
+  loadGenericFamilyLabels: async () => new Set<string>(),
+}));
 
 import { GET, PATCH, POST } from "@/app/api/edit/matcha/brief/route";
 import { Prisma } from "@/lib/generated/prisma/client";

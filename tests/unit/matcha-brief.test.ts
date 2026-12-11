@@ -68,6 +68,7 @@ vi.mock("@/lib/db", () => ({
 
 import {
   BRIEF_METHODS_CAP,
+  promptMethods,
   BRIEF_MAX_TOPICS,
   BRIEF_REVISE_SYSTEM_PROMPT,
   BRIEF_SYSTEM_PROMPT,
@@ -660,6 +661,25 @@ describe("briefMatchedConcepts / briefFacts / buildAskBlock / scope", () => {
     expect(matchaSubmissionScope({ cwid: "a", isSuperuser: true, isDeveloper: false })).toBeUndefined();
     expect(matchaSubmissionScope({ cwid: "a", isSuperuser: false, isDeveloper: true })).toBeUndefined();
     expect(matchaSubmissionScope({ cwid: "a", isSuperuser: false, isDeveloper: false })).toEqual({ submittedBy: "a" });
+  });
+});
+
+describe("promptMethods", () => {
+  const m = (name: string, category: string | null = null) => ({ name, category, papers: 1 });
+  it("puts on-topic tools first, most on-topic papers first, and drops generic families", () => {
+    const methods = [m("t-test", "Conventional statistical testing"), m("flow"), m("IgG-seq"), m("pyroseq")];
+    const onTopic = new Map([["pyroseq", 3], ["IgG-seq", 1], ["t-test", 5]]);
+    expect(
+      promptMethods(methods, onTopic, new Set(["Conventional statistical testing"])).map((x) => x.name),
+    ).toEqual(["pyroseq", "IgG-seq", "flow"]);
+  });
+  it("with no topic keeps the most-papers order, and cuts to the cap", () => {
+    const methods = Array.from({ length: 60 }, (_, i) => m(`Tool ${i + 1}`));
+    const out = promptMethods(methods, undefined, new Set());
+    expect(out).toHaveLength(40);
+    expect(out[0].name).toBe("Tool 1");
+    // An on-topic tool past the cap still makes it in.
+    expect(promptMethods(methods, new Map([["Tool 60", 1]]), new Set())[0].name).toBe("Tool 60");
   });
 });
 

@@ -30,7 +30,7 @@ vi.mock("@/lib/api/methods-overlay", async (importOriginal) => {
   };
 });
 
-import { loadMatchaTools, methodStems } from "@/lib/api/matcha-tools";
+import { loadMatchaTools, loadOnTopicToolCounts, methodStems } from "@/lib/api/matcha-tools";
 import {
   MATCHA_FACT_FILTERS,
   methodFlag,
@@ -122,6 +122,25 @@ describe("methodStems", () => {
       "rna sequenc",
       "screening",
     ]);
+  });
+});
+
+describe("loadOnTopicToolCounts", () => {
+  it("counts each tool's on-topic papers, only for people with descriptors", async () => {
+    read.scholarTool.findMany.mockResolvedValue([
+      { cwid: "aaa1001", toolName: "pyrosequencing", category: null, pmidCount: 2, pmids: ["11", "12"] },
+      { cwid: "aaa1001", toolName: "flow cytometry", category: null, pmidCount: 5, pmids: ["13"] },
+    ]);
+    const search = vi.fn(async () => ({
+      body: { hits: { hits: [{ _source: { pmid: "11" } }, { _source: { pmid: "12" } }] } },
+    }));
+    const out = await loadOnTopicToolCounts(
+      ["aaa1001", "bbb2002"],
+      new Map([["aaa1001", ["D003424"]], ["bbb2002", []]]),
+      search,
+    );
+    expect(search).toHaveBeenCalledOnce();
+    expect([...out]).toEqual([["aaa1001", new Map([["pyrosequencing", 2]])]]);
   });
 });
 

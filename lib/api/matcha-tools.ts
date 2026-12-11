@@ -146,6 +146,44 @@ async function loadYears(rows: readonly ToolRow[]): Promise<Map<string, number |
   return new Map(pubs.map((p) => [p.pmid, p.year]));
 }
 
+/** The family labels hidden from every profile (`FamilySuppressionOverlay`: t-tests,
+ *  regression). A tool's `category` is its family label. */
+export async function loadGenericFamilyLabels(): Promise<Set<string>> {
+  const rows = await db.read.familySuppressionOverlay.findMany({ select: { familyLabel: true } });
+  return new Set(rows.map((r) => r.familyLabel.trim()));
+}
+
+/** Per cwid, how many on-topic papers each of their tools is in (tools with none are absent):
+ *  a tool's papers that are also tagged under that person's descriptors. A person with no
+ *  descriptors, or whose lookup failed, has no entry. */
+export async function loadOnTopicToolCounts(
+  cwids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]>,
+  search: SearchFn = (req, o) => searchClient().search(req, o),
+): Promise<Map<string, Map<string, number>>> {
+  const ids = [...new Set(cwids)].filter((c) => (uisByCwid.get(c)?.length ?? 0) > 0);
+  const out = new Map<string, Map<string, number>>();
+  if (ids.length === 0) return out;
+  const [rows, topics] = await Promise.all([
+    db.read.scholarTool.findMany({
+      where: { cwid: { in: ids } },
+      select: { cwid: true, toolName: true, category: true, pmidCount: true, pmids: true },
+    }),
+    Promise.all(ids.map(async (c) => [c, await onTopicPmids(c, uisByCwid.get(c)!, search)] as const)),
+  ]);
+  const topicBy = new Map(topics);
+  for (const r of rows) {
+    const topic = topicBy.get(r.cwid);
+    if (!topic) continue;
+    const n = pmidsOf(r).filter((p) => topic.has(p)).length;
+    if (n === 0) continue;
+    const mine = out.get(r.cwid) ?? new Map<string, number>();
+    mine.set(r.toolName, n);
+    out.set(r.cwid, mine);
+  }
+  return out;
+}
+
 /** Per cwid: the tools matching `terms` (absent when `terms` names nothing to match) and, with
  *  `listTop` (the one open person), the top tools and every tool's papers. Every cwid gets an
  *  entry. `publicOnly` (public search) also drops tools whose family a public surface may not
@@ -198,9 +236,7 @@ export async function loadMatchaTools(
       select: { entityId: true },
     }),
     opts.publicOnly ? publicFamilyLabels(ids) : Promise.resolve(null),
-    listTop
-      ? db.read.familySuppressionOverlay.findMany({ select: { familyLabel: true } })
-      : Promise.resolve([]),
+    listTop ? loadGenericFamilyLabels() : Promise.resolve(new Set<string>()),
     listTop
       ? Promise.all(
           ids
@@ -210,8 +246,7 @@ export async function loadMatchaTools(
       : Promise.resolve(new Map<string, Set<string> | null>()),
   ]);
   // A tool's `category` is its family label (as `publicFamilyLabels` reads it).
-  const genericLabels = new Set(generic.map((g) => g.familyLabel.trim()));
-  const specific = (r: ToolRow) => !genericLabels.has((r.category ?? "").trim());
+  const specific = (r: ToolRow) => !generic.has((r.category ?? "").trim());
   const hides = new Set(hidden.map((h) => h.entityId));
   const shown = (r: ToolRow) =>
     !hides.has(r.cwid) && (!visible || visible.get(r.cwid)?.has(r.category ?? "") === true);

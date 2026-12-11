@@ -180,6 +180,10 @@ export function briefDataSources(b: Pick<BriefWire, "generated">): string[] {
   return b.generated.dataSources ?? [];
 }
 
+/** How many of a person's raw tool rows a reader is shown, and the model is handed. The records
+ *  carry every row (the pills' paper counts are looked up in them). */
+export const METHODS_SHOWN = 40;
+
 /** A method name folded for matching: lowercase, every run of whitespace/punctuation collapsed to
  *  one space. "RNA-seq" and "RNA seq" fold together. */
 export function normalizeMethodName(name: string): string {
