@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { COI_GROUP_ORDER, groupCoiDisclosures } from "@/lib/coi-groups";
+import { COI_GROUP_ORDER, coiActivityGroup, groupCoiDisclosures } from "@/lib/coi-groups";
 
 describe("groupCoiDisclosures", () => {
   it("groups by activityGroup and dedups + alpha-sorts entities within a group", () => {
@@ -70,5 +70,23 @@ describe("groupCoiDisclosures", () => {
 
   it("returns an empty array for no disclosures", () => {
     expect(groupCoiDisclosures([])).toEqual([]);
+  });
+});
+
+describe("coiActivityGroup", () => {
+  it("assigns the COI-office-agreed group to types the view leaves NULL", () => {
+    expect(coiActivityGroup("Consultant or Independent Contractor", null)).toBe("Professional Services");
+    // en dash + stray spacing as the source sends it
+    expect(coiActivityGroup("Speaker \u2013 Company Sponsored, Lecture,  or Panel ", null)).toBe(
+      "Speaker/Lecturer",
+    );
+  });
+  it("overrides the view's group where agreed, otherwise keeps it", () => {
+    expect(coiActivityGroup("Executive or Other Employee Position", "Professional Services")).toBe(
+      "Leadership Roles",
+    );
+    expect(coiActivityGroup("Speaker \u2013 Lecture", "Speaker/Lecturer")).toBe("Speaker/Lecturer");
+    expect(coiActivityGroup("Some New Type", null)).toBeNull();
+    expect(coiActivityGroup(null, null)).toBeNull();
   });
 });

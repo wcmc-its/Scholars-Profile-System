@@ -36,6 +36,39 @@ export const COI_GROUP_ORDER = [
 ] as const;
 
 /**
+ * Activity type → group assignments agreed with the COI office
+ * (2026-12-08). Applied in the COI ETL and they WIN over the source
+ * view's `vivo_pops_activity_group`: these types arrive NULL there (they fell to
+ * "Other"), except "Executive or Other Employee Position", which the view puts
+ * under Professional Services. Keys are compared after `normActivityType`.
+ */
+const ACTIVITY_GROUP_OVERRIDES: Record<string, string> = {
+  "consultant or independent contractor": "Professional Services",
+  "speaker - company sponsored, lecture, or panel": "Speaker/Lecturer",
+  "expert witness/medical legal consulting": "Professional Services",
+  "end point of review committee": "Professional Services",
+  "equity/ownership: owner/founder": "Ownership",
+  "commissioned writing": "Professional Services",
+  cryptocurrency: "Ownership",
+  "propriety interest (patents, trademarks, copyrights, licensing agreements, etc)":
+    "Proprietary Interest",
+  "executive or other employee position": "Leadership Roles",
+};
+
+// Source strings mix en/em dashes and spacing ("Speaker – Lecture").
+const normActivityType = (t: string) =>
+  t.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
+
+/** The group a disclosure should show under: our override for its activity
+ *  type, else the source view's group (null still buckets to "Other"). */
+export function coiActivityGroup(
+  activityType: string | null,
+  sourceGroup: string | null,
+): string | null {
+  return (activityType && ACTIVITY_GROUP_OVERRIDES[normActivityType(activityType)]) || sourceGroup;
+}
+
+/**
  * Group disclosures by `activityGroup`, dedup + alpha-sort entities within each
  * group, and order the groups by `COI_GROUP_ORDER` (then unknown groups alpha,
  * "Other" last). A disclosure with no `entity` is dropped (nothing to show); a
