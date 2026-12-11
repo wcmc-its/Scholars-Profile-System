@@ -87,8 +87,15 @@ export function hasAngle(angle: string | null | undefined): boolean {
 /** Longest role phrase the model or an officer may store. */
 export const MAX_ANGLE_ROLE_CHARS = 60;
 
-/** One curated method pill as stored. */
-export type MethodPill = { label: string; kind: "data" | "method"; from: string[] };
+/** One curated method pill as stored. `onRequest`: the model's verdict on whether the method
+ *  bears on the request itself (false = one the person uses elsewhere). Absent on briefs drafted
+ *  before it existed, and when the model gave none: unknown, not false. */
+export type MethodPill = {
+  label: string;
+  kind: "data" | "method";
+  from: string[];
+  onRequest?: boolean;
+};
 /** At most this many pills per brief. */
 export const MAX_METHOD_PILLS = 12;
 /** Longest pill label kept; a longer one is not a short label and is dropped. */

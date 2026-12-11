@@ -72,6 +72,8 @@ describe("Technical expertise purpose", () => {
     expect(t.personFacts).toBe("technical");
     expect(t.factFilters).toEqual(["hasMethod"]);
     expect(t.defaultFactFilters).toEqual([]);
+    // The picked methods come from the write-up, so it drafts the top rows itself.
+    expect(t.autoDraft).toBe(true);
   });
 });
 

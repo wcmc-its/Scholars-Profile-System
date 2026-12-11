@@ -172,7 +172,8 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     personFacts: "technical",
     factFilters: ["hasMethod"],
     defaultFactFilters: [],
-    autoDraft: false,
+    // The picked methods come from the write-up, so the top of the view drafts itself.
+    autoDraft: true,
     report: null,
   },
 };

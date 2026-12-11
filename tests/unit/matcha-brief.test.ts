@@ -355,6 +355,21 @@ describe("checkMethodPills / derived dataSources", () => {
     ]);
   });
 
+  it("keeps `onRequest` only when the model gave a boolean", () => {
+    const pill = { label: "Mouse models", kind: "method", from: ["Mouse models"] };
+    const pills = checkMethodPills(
+      [
+        { ...pill, onRequest: true },
+        { ...pill, label: "Registry", from: ["State Kidney Registry"], onRequest: false },
+        { ...pill, label: "Unsaid", onRequest: null },
+      ],
+      given,
+    );
+    expect(pills.map((p) => p.onRequest)).toEqual([true, false, undefined]);
+    expect("onRequest" in pills[2]).toBe(false);
+    expect(BRIEF_SYSTEM_PROMPT).toContain("`onRequest`");
+  });
+
   it("drops a pill with no grounded name, an empty or over-long label, and a repeated label", () => {
     const pills = checkMethodPills(
       [
