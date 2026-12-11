@@ -816,7 +816,7 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "CONSOLE_OWN_TABS",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "MATCHA",
