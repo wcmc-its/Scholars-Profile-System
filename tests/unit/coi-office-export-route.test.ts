@@ -398,15 +398,15 @@ describe("workbooks", () => {
   it("follow-through: the three lists as three sheets", async () => {
     const wb = await workbook(await GET(req("tab=followthrough&days=180")));
     expect(wb.worksheets.map((w) => w.name)).toEqual([
-      "Ignored",
+      "No response",
       "Later disclosed",
       "Reopened",
       "Criteria",
     ]);
-    expect(wb.getWorksheet("Ignored")!.rowCount).toBe(2);
+    expect(wb.getWorksheet("No response")!.rowCount).toBe(2);
     expect(wb.getWorksheet("Later disclosed")!.rowCount).toBe(3);
     expect(header(wb.getWorksheet("Reopened")!)).toContain("Status now");
-    expect(criteria(wb).get("Ignored after")).toBe("180 days open with no response");
+    expect(criteria(wb).get("No response after")).toBe("180 days open with no response");
     expect(h.followThrough.mock.calls[0][1].days).toBe(180);
   });
 

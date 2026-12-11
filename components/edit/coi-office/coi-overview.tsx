@@ -14,6 +14,8 @@ import type { ReactNode } from "react";
 
 import type { CoiCount, CoiOverview } from "@/lib/api/coi-office";
 import {
+  COI_ALL_DEPARTMENTS_HREF,
+  COI_BASE,
   COI_AGE_BUCKETS,
   COI_RESOLVED_BY_LABEL,
   OVERVIEW_DEPARTMENTS,
@@ -77,24 +79,89 @@ export type CoiOverviewProps = {
   overview: CoiOverview;
   /** Item-level viewer: counts open the Suggestions tab. */
   itemLevel: boolean;
+  /** `?depts=all`: every department is listed, not the first few. */
+  allDepartments?: boolean;
 };
 
-export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
-  const sugg = (over: Partial<CoiSuggestionParams>) => (itemLevel ? suggestionsHref(over) : null);
-  /** Open High per scholar is exactly what the roster's "Has COI to review" lists. */
-  const rosterHigh = (unit?: string) =>
-    itemLevel ? null : scholarsHref(unit ? { gap: "has-coi", unit } : { gap: "has-coi" });
+function pct(part: number, whole: number): string {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : "0%";
+}
 
-  const tierRows: { label: string; count: CoiCount; href: string | null }[] = [
-    { label: "High", count: overview.open.High, href: sugg({ tier: "High" }) ?? rosterHigh() },
-    { label: "Medium", count: overview.open.Medium, href: sugg({ tier: "Medium" }) },
-    { label: "Any tier", count: overview.open.any, href: sugg({ tier: "all" }) },
+/** A headline figure: the number (a link to its list), what it counts, and
+ *  its share of the whole. */
+function Headline({
+  value,
+  href,
+  label,
+  sub,
+}: {
+  value: number;
+  href: string | null;
+  label: string;
+  sub?: string;
+}) {
+  const text = value.toLocaleString("en-US");
+  // The visible label right under the number names it: no aria-label, which
+  // would duplicate the table row counting the same thing.
+  return (
+    <div className={`${cardClass} px-4 py-3`} data-testid="coi-headline">
+      <div className="text-[28px] leading-tight font-semibold tabular-nums">
+        {href && value > 0 ? (
+          <Link href={href} className={linkClass}>
+            {text}
+          </Link>
+        ) : (
+          text
+        )}
+      </div>
+      <div className="text-[13.5px]">{label}</div>
+      {sub && <div className="text-muted-foreground text-[12.5px]">{sub}</div>}
+    </div>
+  );
+}
+
+export function CoiOverviewView({ overview, itemLevel, allDepartments = false }: CoiOverviewProps) {
+  const sugg = (over: Partial<CoiSuggestionParams>) => (itemLevel ? suggestionsHref(over) : null);
+  /** Open High per scholar is exactly what the roster's "Has COI to review"
+   *  lists, so a count of scholars opens the scholars. */
+  const rosterHigh = (unit?: string) =>
+    scholarsHref(unit ? { gap: "has-coi", unit } : { gap: "has-coi" });
+
+  // `href`: the pairs (with their papers). `scholarsHref`: the scholars, as a
+  // roster where one exists (High), else the pairs in scholar order.
+  const tierRows: { label: string; count: CoiCount; href: string | null; scholarsHref: string | null }[] = [
+    {
+      label: "High",
+      count: overview.open.High,
+      href: sugg({ tier: "High" }) ?? rosterHigh(),
+      scholarsHref: rosterHigh(),
+    },
+    {
+      label: "Medium",
+      count: overview.open.Medium,
+      href: sugg({ tier: "Medium" }),
+      scholarsHref: sugg({ tier: "Medium", sort: "scholar", dir: "asc" }),
+    },
+    {
+      label: "Any tier",
+      count: overview.open.any,
+      href: sugg({ tier: "all" }),
+      scholarsHref: sugg({ tier: "all", sort: "scholar", dir: "asc" }),
+    },
   ];
 
   // No-disclosures: the filtered Suggestions tab for an item-level viewer. The
   // Scholars tab has no disclosure filter, so anyone else gets plain text.
   const nd = overview.noDisclosures;
   const noDiscHref = sugg({ tier: "High", disclosures: "none" });
+  const noDiscScholarsHref = sugg({ tier: "High", disclosures: "none", sort: "scholar", dir: "asc" });
+
+  // Open High papers open 91 days or more: the last two age buckets, which
+  // is exactly what the Suggestions tab lists under `age=gt90`.
+  const high = overview.open.High;
+  const stale = overview.ages
+    .filter((a) => a.bucket === "91-365" || a.bucket === "gt365")
+    .reduce((n, a) => n + a.rows, 0);
 
   const o = overview.outcomes;
   const outcomeRows: { label: string; value: number; href: string | null }[] = [
@@ -132,9 +199,31 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
       href: null,
     });
   }
+  // Largest first, so the outcome most papers ended in leads the list.
+  outcomeRows.sort((a, b) => b.value - a.value);
 
   return (
     <div data-testid="coi-overview">
+      <div className="mb-8 grid gap-3 sm:grid-cols-3" data-testid="coi-overview-headline">
+        <Headline
+          value={high.scholars}
+          href={rosterHigh()}
+          label="scholars with open High suggestions"
+          sub={`${high.rows.toLocaleString("en-US")} papers`}
+        />
+        <Headline
+          value={nd.scholars}
+          href={noDiscScholarsHref}
+          label="of them have no disclosures on file"
+          sub={`${pct(nd.scholars, high.scholars)} of ${high.scholars.toLocaleString("en-US")} scholars`}
+        />
+        <Headline
+          value={stale}
+          href={sugg({ tier: "High", age: "gt90" })}
+          label="open High papers open more than 90 days"
+          sub={`${pct(stale, high.rows)} of ${high.rows.toLocaleString("en-US")} papers`}
+        />
+      </div>
       <Section
         title="Open suggestions"
         note="Suggestions are per paper. A scholar-company pair groups that scholar's papers naming the same company; the Suggestions tab lists one row per pair. Pairs are counted for High only."
@@ -162,7 +251,7 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
                   <td className={`${tdClass} ${numClass}`}>
                     <Count
                       value={r.count.scholars}
-                      href={r.href}
+                      href={r.scholarsHref}
                       label={`scholars with open ${r.label} suggestions`}
                     />
                   </td>
@@ -207,7 +296,7 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
                 <td className={`${tdClass} ${numClass}`}>
                   <Count
                     value={nd.scholars}
-                    href={noDiscHref}
+                    href={noDiscScholarsHref}
                     label="scholars with open High suggestions and no disclosures on file"
                   />
                 </td>
@@ -236,9 +325,13 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
 
       <Section
         title="Open High suggestions by department"
-        note={`By the scholar's primary department: the ${OVERVIEW_DEPARTMENTS} departments with the most open High papers.`}
+        note={
+          allDepartments
+            ? "By the scholar's primary department, most open High papers first."
+            : `By the scholar's primary department: the ${OVERVIEW_DEPARTMENTS} departments with the most open High papers.`
+        }
       >
-        <div className={`${cardClass} overflow-x-auto`}>
+        <div id="coi-overview-departments" className={`${cardClass} scroll-mt-20 overflow-x-auto`}>
           <table className="w-full min-w-[480px] text-sm" data-testid="coi-overview-departments">
             <thead className="bg-apollo-surface-2 text-muted-foreground text-left text-xs uppercase">
               <tr>
@@ -261,7 +354,11 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
                   const href = sugg({ tier: "High", unitValues: [unit] }) ?? rosterHigh(unit);
                   return (
                     <tr key={d.code} className="border-t">
-                      <td className={tdClass}>{d.name}</td>
+                      <td className={tdClass}>
+                        <Link href={href} className="text-apollo-slate hover:underline">
+                          {d.name}
+                        </Link>
+                      </td>
                       <td className={`${tdClass} ${numClass}`}>
                         <Count value={d.rows} href={href} label={`open High papers in ${d.name}`} />
                       </td>
@@ -269,7 +366,11 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
                         <Count value={d.pairs} href={href} label={`open High pairs in ${d.name}`} />
                       </td>
                       <td className={`${tdClass} ${numClass}`}>
-                        <Count value={d.scholars} href={href} label={`scholars in ${d.name}`} />
+                        <Count
+                          value={d.scholars}
+                          href={rosterHigh(unit)}
+                          label={`scholars in ${d.name}`}
+                        />
                       </td>
                     </tr>
                   );
@@ -278,6 +379,17 @@ export function CoiOverviewView({ overview, itemLevel }: CoiOverviewProps) {
             </tbody>
           </table>
         </div>
+        {(allDepartments || overview.departments.length >= OVERVIEW_DEPARTMENTS) && (
+          <p className="mt-2 text-[13px]">
+            <Link
+              href={allDepartments ? `${COI_BASE}#coi-overview-departments` : COI_ALL_DEPARTMENTS_HREF}
+              className="text-apollo-slate hover:underline"
+              data-testid="coi-overview-departments-toggle"
+            >
+              {allDepartments ? `Show the top ${OVERVIEW_DEPARTMENTS}` : "Show all departments"}
+            </Link>
+          </p>
+        )}
       </Section>
 
       <Section

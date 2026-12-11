@@ -149,7 +149,7 @@ function ftLead(r: CoiFollowThroughRow): Cell[] {
 export function followThroughSheets(data: CoiFollowThrough): CoiSheet[] {
   return [
     {
-      name: "Ignored",
+      name: "No response",
       columns: [...FT_LEAD, "Papers", "First seen", "Days open"],
       rows: data.ignored.rows.map((r) => [
         ...ftLead(r),
@@ -278,7 +278,7 @@ export function companyCriteria(p: CoiCompanyParams): Pair[] {
 
 export function followThroughCriteria(days: number): Pair[] {
   return [
-    ["Ignored after", `${days} days open with no response`],
+    ["No response after", `${days} days open with no response`],
     ["Students and alumni", "Not included"],
   ];
 }

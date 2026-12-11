@@ -29,6 +29,7 @@ import "server-only";
 import { LEADERSHIP_TIER } from "@/lib/api/prominence";
 import {
   COI_AGE_BUCKETS,
+  COI_AGE_FILTERS,
   mostActionableStatus,
   OVERVIEW_DEPARTMENTS,
   SUGGESTIONS_PAGE_SIZE,
@@ -167,7 +168,7 @@ export function suggestionWhereSql(
   else if (p.resolvedBy === "other") parts.push(Prisma.sql`c.resolved_by_disclosure = FALSE`);
   else if (p.resolvedBy === "unknown") parts.push(Prisma.sql`c.resolved_by_disclosure IS NULL`);
   if (p.age) {
-    const b = COI_AGE_BUCKETS.find((x) => x.key === p.age)!;
+    const b = COI_AGE_FILTERS.find((x) => x.key === p.age)!;
     parts.push(
       b.max === null
         ? Prisma.sql`${openDaysSql(now)} >= ${b.min}`
@@ -787,8 +788,11 @@ export function foldOpenCounts(
 export async function loadCoiOverview(
   client: CoiOfficeClient,
   now: Date = new Date(),
+  allDepartments = false,
 ): Promise<CoiOverview> {
   const scope = scholarScopeSql(false);
+  // ponytail: "all" is a high LIMIT, not a second query shape (~100 departments exist).
+  const deptLimit = allDepartments ? 1000 : OVERVIEW_DEPARTMENTS;
   const [openRows, outcomeRows, deptRows, ageRows] = await Promise.all([
     client.$queryRaw<OpenCountsRow[]>(Prisma.sql`
       SELECT COUNT(*) AS scholarsAny, SUM(t.n) AS rowsAny,
@@ -828,7 +832,7 @@ export async function loadCoiOverview(
       WHERE c.status = 'new' AND c.tier = 'High' AND s.dept_code IS NOT NULL AND ${scope}
       GROUP BY s.dept_code
       ORDER BY n DESC, name ASC
-      LIMIT ${OVERVIEW_DEPARTMENTS}`),
+      LIMIT ${deptLimit}`),
     client.$queryRaw<{ bucket: string; n: unknown; pairs: unknown }[]>(Prisma.sql`
       SELECT t.bucket AS bucket, COUNT(*) AS n, COUNT(DISTINCT t.cwid, t.companyKey) AS pairs
       FROM (

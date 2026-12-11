@@ -12,6 +12,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { CoiFilters } from "@/components/edit/coi-filters";
+import { CoiExportLink } from "@/components/edit/coi-office/coi-export-link";
+import { CoiHeader } from "@/components/edit/coi-office/coi-header";
 import { formatRoleCategory } from "@/lib/role-display";
 import type {
   DataQualityCounts,
@@ -97,16 +99,24 @@ export function CoiRoster({
 
   return (
     <div data-slot="coi-roster">
-      <h1 className="mb-1 text-xl font-bold">COI</h1>
-      <p className="text-muted-foreground mb-6 text-sm">
-        Every scholar, most prominent first, with unreviewed conflict-of-interest suggestions.
-        Select a row to open that profile&rsquo;s editor.
-      </p>
-      {nav}
+      <CoiHeader
+        nav={nav}
+        note="Scholars, most prominent first, with each one's count of open High suggestions. Set Gap to Any to list scholars with none. Select a row to open that profile's editor."
+        aside={
+          <CoiExportLink
+            href={total > 0 && fullAccess ? exportHref(filters) : null}
+            format="csv"
+            testId="coi-export-link"
+          />
+        }
+      />
 
       <div className="flex flex-col gap-6 lg:flex-row">
         <aside className="lg:w-64 lg:shrink-0">
+          {/* Keyed on the URL's filters: the controls keep their own state, so
+              a tab link that resets the filters must remount them. */}
           <CoiFilters
+            key={[q, gap, includeHidden, ...roleCategories, "|", ...units].join("\u0000")}
             facets={facets}
             roleCategories={roleCategories}
             units={units}
@@ -129,17 +139,10 @@ export function CoiRoster({
             </span>
           </div>
 
-          <div className="mb-2 flex items-center justify-between">
-            <div className="text-muted-foreground text-sm" data-testid="coi-result-count">
-              {total === 0
-                ? "No scholars match these filters."
-                : `Showing ${start}–${end} of ${total}`}
-            </div>
-            {total > 0 && fullAccess && (
-              <a href={exportHref(filters)} className="text-sm hover:underline" data-testid="coi-export-link">
-                Download CSV
-              </a>
-            )}
+          <div className="text-muted-foreground mb-2 text-sm" data-testid="coi-result-count">
+            {total === 0
+              ? "No scholars match these filters."
+              : `Showing ${start.toLocaleString("en-US")}–${end.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`}
           </div>
 
           <div className="border-apollo-border bg-apollo-surface overflow-x-auto rounded-md border">
@@ -169,7 +172,7 @@ export function CoiRoster({
                         {page * pageSize + i + 1}
                       </td>
                       <td className="px-3 py-2">
-                        <Link href={e.editHref} className="text-apollo-maroon font-medium hover:underline">
+                        <Link href={e.editHref} className="text-apollo-slate font-medium hover:underline">
                           {e.name}
                         </Link>
                         {e.leadership && (
