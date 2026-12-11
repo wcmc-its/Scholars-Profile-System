@@ -2110,9 +2110,9 @@ export class AppStack extends Stack {
         // off => those rows are not listed and the decide route refuses them.
         // Superusers only: a unit administrator never sees or decides them. Rows come
         // from etl:orcid-candidates with the same flag (cdk/lib/etl-stack.ts). Staging
-        // first; prod off. Takes effect ONLY on a manual
+        // on in both envs. Takes effect ONLY on a manual
         // `cdk deploy --exclusively Sps-App-<env>`.
-        ORCID_RPM_PROPOSAL: envConfig.envName === "prod" ? "off" : "on",
+        ORCID_RPM_PROPOSAL: "on",
         // ORCID queue v2.1 -- the Publication Manager base the queue's "Review in
         // Publication Manager" (/curate/<uid>) and "Add in Publication Manager"
         // (/curate/<uid>?add=external&doi=<doi>, PM #1047) links use.

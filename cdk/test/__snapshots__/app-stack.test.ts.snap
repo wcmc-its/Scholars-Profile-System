@@ -968,7 +968,7 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "ORCID_RPM_PROPOSAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "PUBLICATION_MANAGER_URL",
