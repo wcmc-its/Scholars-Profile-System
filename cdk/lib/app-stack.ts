@@ -1849,9 +1849,9 @@ export class AppStack extends Stack {
         MATCHA_PURPOSES: "on",
         // MATCHA_TECHNICAL — the Technical expertise purpose, an experiment: who can do a method,
         // from the tools named in their papers (`lib/api/matcha-tools.ts`). Read via
-        // isMatchaTechnicalEnabled() (=== "on"), only with MATCHA_PURPOSES. Staging only, to
-        // judge whether the tab is useful; no prod plan.
-        MATCHA_TECHNICAL: env === "staging" ? "on" : "off",
+        // isMatchaTechnicalEnabled() (=== "on"), only with MATCHA_PURPOSES. ON in both envs
+        // (prod since 2026-12-11).
+        MATCHA_TECHNICAL: "on",
         // MATCHA_CONFLICTS_ROLLUP — Press: the possible conflicts inferred from papers, rolled up
         // per company (relationship kinds, paper count, years), raw statements behind a toggle.
         // Read via isMatchaConflictsRollupEnabled() (=== "on"), only with COI_OFFICE_ITEM_LEVEL.
