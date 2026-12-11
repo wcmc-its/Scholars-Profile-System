@@ -31,6 +31,7 @@ import {
   reporterUrl,
   splitMethods,
   type BriefSource,
+  METHODS_SHOWN,
 } from "@/lib/edit/matcha-brief-types";
 import { htmlToPlainText } from "@/lib/utils";
 import {
@@ -852,7 +853,10 @@ export function methodRows(
     data = pi.methodPills.filter((p) => p.kind === "data").map((p) => p.label);
     methods = pi.methodPills.filter((p) => p.kind === "method").map((p) => p.label);
   } else {
-    const split = splitMethods(mergeMethods(pi.methods), pi.brief?.dataSources ?? []);
+    const split = splitMethods(
+      mergeMethods(pi.methods).slice(0, METHODS_SHOWN),
+      pi.brief?.dataSources ?? [],
+    );
     data = split.dataSources.map((m) => m.name);
     methods = split.methods.map((m) => m.name);
   }

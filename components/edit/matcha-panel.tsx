@@ -176,6 +176,7 @@ import {
   hasAngle,
   briefDataSources,
   briefMethodPills,
+  METHODS_SHOWN,
   briefSourceLabel,
   briefSourceUrl,
   briefTopics,
@@ -8038,7 +8039,7 @@ function BriefRecordsBlock({
   const translation = records?.translation ?? [];
   const secondary = [...new Set((records?.secondaryAppointments ?? []).map((a) => a.organization))];
   const centers = records?.centers ?? [];
-  const methods = dedupeMethods(records?.methods ?? []);
+  const methods = dedupeMethods(records?.methods ?? []).slice(0, METHODS_SHOWN);
   const trialCount = records?.trialCount ?? 0;
   // Curated pills (newer briefs) show their labels; an older brief splits the raw rows by its
   // `dataSources` (or not at all).

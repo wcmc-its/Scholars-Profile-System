@@ -68,6 +68,7 @@ vi.mock("@/lib/db", () => ({
 
 import {
   BRIEF_METHODS_CAP,
+  promptMethods,
   BRIEF_MAX_TOPICS,
   BRIEF_REVISE_SYSTEM_PROMPT,
   BRIEF_SYSTEM_PROMPT,
@@ -663,6 +664,25 @@ describe("briefMatchedConcepts / briefFacts / buildAskBlock / scope", () => {
   });
 });
 
+describe("promptMethods", () => {
+  const m = (name: string, category: string | null = null) => ({ name, category, papers: 1 });
+  it("puts on-topic tools first, most on-topic papers first, and drops generic families", () => {
+    const methods = [m("t-test", "Conventional statistical testing"), m("flow"), m("IgG-seq"), m("pyroseq")];
+    const onTopic = new Map([["pyroseq", 3], ["IgG-seq", 1], ["t-test", 5]]);
+    expect(
+      promptMethods(methods, onTopic, new Set(["Conventional statistical testing"])).map((x) => x.name),
+    ).toEqual(["pyroseq", "IgG-seq", "flow"]);
+  });
+  it("with no topic keeps the most-papers order, and cuts to the cap", () => {
+    const methods = Array.from({ length: 60 }, (_, i) => m(`Tool ${i + 1}`));
+    const out = promptMethods(methods, undefined, new Set());
+    expect(out).toHaveLength(40);
+    expect(out[0].name).toBe("Tool 1");
+    // An on-topic tool past the cap still makes it in.
+    expect(promptMethods(methods, new Map([["Tool 60", 1]]), new Set())[0].name).toBe("Tool 60");
+  });
+});
+
 describe("loadBriefRecords", () => {
   const future = new Date("2099-06-30T00:00:00Z");
   beforeEach(() => {
@@ -685,13 +705,13 @@ describe("loadBriefRecords", () => {
       { cwid: "a", title: "Professor", organization: "Physiology", externalId: "ap-1" },
       { cwid: "a", title: "Adjunct", organization: "Hidden by curator", externalId: "ap-supp" },
     ]);
-    // Already ordered by pmidCount desc (the query's orderBy); 45 for "a" => cut to the cap.
+    // Already ordered by pmidCount desc (the query's orderBy); 255 for "a" => cut to the cap.
     mockToolFindMany.mockResolvedValue([
-      ...Array.from({ length: 45 }, (_, i) => ({
+      ...Array.from({ length: 255 }, (_, i) => ({
         cwid: "a",
         toolName: `Tool ${i + 1}`,
         category: i === 0 ? "imaging" : null,
-        pmidCount: 60 - i,
+        pmidCount: 300 - i,
       })),
       { cwid: "b", toolName: "Flow cytometry", category: null, pmidCount: 1 },
     ]);
@@ -700,13 +720,13 @@ describe("loadBriefRecords", () => {
 
   it("loads every method per PI by papers up to the cap, unfiltered, and the distinct trial count", async () => {
     const out = await loadBriefRecords(["a", "b"]);
-    expect(BRIEF_METHODS_CAP).toBe(40);
+    expect(BRIEF_METHODS_CAP).toBe(250);
     expect(out.get("a")!.methods).toHaveLength(BRIEF_METHODS_CAP);
-    expect(out.get("a")!.methods[0]).toEqual({ name: "Tool 1", category: "imaging", papers: 60 });
+    expect(out.get("a")!.methods[0]).toEqual({ name: "Tool 1", category: "imaging", papers: 300 });
     // Uncategorized rows are kept: no category filter decides what the reader sees.
-    expect(out.get("a")!.methods[1]).toEqual({ name: "Tool 2", category: null, papers: 59 });
-    expect(out.get("a")!.methods.at(-1)!.name).toBe("Tool 40");
-    expect(out.get("a")!.methods.map((m) => m.name)).not.toContain("Tool 41");
+    expect(out.get("a")!.methods[1]).toEqual({ name: "Tool 2", category: null, papers: 299 });
+    expect(out.get("a")!.methods.at(-1)!.name).toBe("Tool 250");
+    expect(out.get("a")!.methods.map((m) => m.name)).not.toContain("Tool 251");
     expect(mockToolFindMany).toHaveBeenCalledTimes(1);
     expect(out.get("b")!.methods).toEqual([{ name: "Flow cytometry", category: null, papers: 1 }]);
     expect(out.get("a")!.trialCount).toBe(4);

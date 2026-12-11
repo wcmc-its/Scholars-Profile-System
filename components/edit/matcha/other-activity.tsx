@@ -17,6 +17,7 @@ import type { MatchaCandidate, MatchaConcept } from "@/lib/api/matcha-contract";
 import type { EvidencePub } from "@/lib/api/result-evidence";
 import {
   dedupeMethods,
+  METHODS_SHOWN,
   normalizeMethodName,
   reporterUrl,
   type BriefRecords,
@@ -185,11 +186,12 @@ export function OtherActivity({
     (f) => f.title,
     concepts,
   );
+  // The most relevant to the ask, then the ones in the most papers.
   const methods = byRelevance(
     dedupeMethods(records.methods),
     (m) => m.name,
     concepts,
-  );
+  ).slice(0, METHODS_SHOWN);
   const multi = methods.filter((m) => m.papers >= 2);
   const single = methods.filter((m) => m.papers < 2);
   const appointments = [

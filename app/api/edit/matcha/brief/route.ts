@@ -34,6 +34,7 @@ import {
   loadBriefRecords,
   loadStoredResult,
   matchaSubmissionScope,
+  promptMethods,
   type StoredResult,
   type BriefEdited,
   type BriefGenerated,
@@ -47,6 +48,7 @@ import { appendAuditRow } from "@/lib/edit/audit";
 import { briefStyle, canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
+import { loadGenericFamilyLabels, loadOnTopicToolCounts } from "@/lib/api/matcha-tools";
 import { MAX_ANGLE_ROLE_CHARS } from "@/lib/edit/matcha-brief-types";
 import { logEditDenial } from "@/lib/edit/authz";
 import {
@@ -220,6 +222,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let records: Map<string, BriefRecords>;
   // Donor style only: the leadership titles, honors and reach its summary and outcomes may state.
   let personFacts = new Map<string, MatchaPersonFacts>();
+  // What the model is handed of each person's tools (`promptMethods`).
+  let onTopicTools = new Map<string, Map<string, number>>();
+  let genericLabels = new Set<string>();
   try {
     sub = await resolveSubmission(submissionId, session);
     if (!sub) return editError(404, "not_found");
@@ -229,27 +234,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!wanted.every((c) => stored!.candidates.some((k) => k.cwid === c))) {
       return editError(400, "cwid_not_in_results", "cwids");
     }
-    [records, personFacts] = await Promise.all([
+    // Each person's own on-topic concepts, as the panel reads them, never the run's union.
+    const uisByCwid = new Map(
+      wanted.map((cwid) => [
+        cwid,
+        [
+          ...new Set(
+            (stored!.candidates.find((k) => k.cwid === cwid)?.searchEvidence ?? []).flatMap(
+              (e) => e.keyPaper.descriptorUis,
+            ),
+          ),
+        ],
+      ]),
+    );
+    [records, personFacts, onTopicTools, genericLabels] = await Promise.all([
       loadBriefRecords(wanted),
       sub.style === "donor"
-        ? loadMatchaPersonFacts(wanted, {
-            // The reach record too (the outcomes line): each person's own on-topic concepts, as
-            // the briefing page reads them, never the run's union.
-            set: "donor",
-            descriptorUisByCwid: new Map(
-              wanted.map((cwid) => [
-                cwid,
-                [
-                  ...new Set(
-                    (stored!.candidates.find((k) => k.cwid === cwid)?.searchEvidence ?? []).flatMap(
-                      (e) => e.keyPaper.descriptorUis,
-                    ),
-                  ),
-                ],
-              ]),
-            ),
-          })
+        ? // The reach record too (the outcomes line).
+          loadMatchaPersonFacts(wanted, { set: "donor", descriptorUisByCwid: uisByCwid })
         : Promise.resolve(personFacts),
+      loadOnTopicToolCounts(wanted, uisByCwid),
+      loadGenericFamilyLabels(),
     ]);
   } catch (err) {
     logEditFailure(`${PATH}#resolve`, err);
@@ -276,7 +281,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         askTitle,
         concepts: answer.concepts,
         candidate: byCwid.get(cwid)!,
-        records: records.get(cwid)!,
+        records: {
+          ...records.get(cwid)!,
+          methods: promptMethods(records.get(cwid)!.methods, onTopicTools.get(cwid), genericLabels),
+        },
         style,
         personFacts: personFacts.get(cwid),
       });

@@ -131,10 +131,15 @@ type Accum = {
  * - Groups by (cwid, canonical tool NAME) — the `@@unique([cwid, toolName])`
  *   identity, matching the legacy mapper which also keys by name, not id — so
  *   two ids that collapse to one display name merge (max pub_count, max tier).
- * - Keeps the top `topNPerScholar` tools per scholar by (pmidCount, maxConfidence),
- *   matching the legacy cap and the reader's orderBy so the bounded table holds
- *   exactly the rows the overview/drawer surface first.
+ * - Keeps the top `topNPerScholar` tools per scholar by (pmidCount, maxConfidence), the
+ *   readers' order. The default (`TOOLS_PER_SCHOLAR_CAP`) is a sanity bound, not a ranking.
  */
+/** A sanity bound: above anyone's count (the most on 2026-12-08 was 206). The old cap of 30 cut
+ *  208 people's lists among their one-paper tools (5,972 of 23,675 rows), so which survived was
+ *  near arbitrary and a topic-specific method could lose its slot to a t-test. Generic families
+ *  stay in the table; readers hide them (`FamilySuppressionOverlay`). */
+export const TOOLS_PER_SCHOLAR_CAP = 250;
+
 export function buildScholarToolWritesFromS3(
   artifact: ToolsArtifactSlice,
   opts: {
@@ -150,7 +155,7 @@ export function buildScholarToolWritesFromS3(
     suppression?: PublicationSuppressions;
   },
 ): BuildScholarToolS3Result {
-  const topN = opts.topNPerScholar ?? 30;
+  const topN = opts.topNPerScholar ?? TOOLS_PER_SCHOLAR_CAP;
   const toolContext = opts.toolContext;
   // Global snippet → exclude only whole-publication takedowns.
   const excludePmid = opts.suppression

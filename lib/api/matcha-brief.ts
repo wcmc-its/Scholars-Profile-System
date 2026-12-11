@@ -58,6 +58,7 @@ import {
 import {
   MAX_ANGLE_ROLE_CHARS,
   MAX_METHOD_PILLS,
+  METHODS_SHOWN,
   MAX_METHOD_PILL_CHARS,
   NO_LAB_ANGLE,
   normalizeMethodName,
@@ -159,7 +160,27 @@ const BRIEF_MAX_MATCHED = 6;
  * to the model (draft and fact-check), and the panel and report show it behind a collapsed
  * "Methods and tools · N" control, so no ranking or filtering decides what a reader may see.
  */
-export const BRIEF_METHODS_CAP = 40;
+// Above anyone's count (`TOOLS_PER_SCHOLAR_CAP`, etl/tools/scholar-tool-mapper-s3.ts): the
+// records carry every tool. The model is handed `promptMethods` of them.
+export const BRIEF_METHODS_CAP = 250;
+
+/** The methods the model drafts from: the tools in the person's on-topic papers first (most
+ *  on-topic papers first), then the ones in the most papers, without the generic families
+ *  (t-tests, regression), `METHODS_SHOWN` in all. `methods` arrives most papers first.
+ *  `onTopic` is the person's `loadOnTopicToolCounts` entry; none = most papers only. */
+export function promptMethods<T extends { name: string; category: string | null }>(
+  methods: readonly T[],
+  onTopic: ReadonlyMap<string, number> | undefined,
+  genericLabels: ReadonlySet<string>,
+): T[] {
+  const hits = (m: T) => onTopic?.get(m.name) ?? 0;
+  return methods
+    .filter((m) => !genericLabels.has((m.category ?? "").trim()))
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => hits(b.m) - hits(a.m) || a.i - b.i)
+    .slice(0, METHODS_SHOWN)
+    .map(({ m }) => m);
+}
 const BRIEF_TIMEOUT_MS = 90_000;
 const BRIEF_MAX_TOKENS = 4096;
 
