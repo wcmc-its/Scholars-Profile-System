@@ -8479,7 +8479,8 @@ export function BriefPanel({
           </div>
         ) : null}
 
-
+        {/* Technical shows no discussion topics (the brief still stores them). */}
+        {purposeCfg.personFacts === "technical" ? null : (
         <div className="flex flex-col gap-1">
           <BriefSectionHeader
             label={topics.length === 1 ? "Discussion topic" : "Discussion topics"}
@@ -8573,6 +8574,7 @@ export function BriefPanel({
             </ul>
           )}
         </div>
+        )}
 
         {editing === "all" ? (
           <div className="flex flex-col gap-1.5">

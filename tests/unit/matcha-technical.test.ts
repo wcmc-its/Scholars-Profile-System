@@ -12,6 +12,7 @@ const { read } = vi.hoisted(() => ({
   read: {
     scholarTool: { findMany: vi.fn() },
     publication: { findMany: vi.fn() },
+    publicationAuthor: { findMany: vi.fn() },
     fieldOverride: { findMany: vi.fn() },
     scholarFamily: { findMany: vi.fn() },
     familySuppressionOverlay: { findMany: vi.fn() },
@@ -179,11 +180,12 @@ describe("loadMatchaTools", () => {
           ],
     );
     read.publication.findMany.mockResolvedValue([
-      { pmid: "11", year: 2019 },
-      { pmid: "12", year: 2025 },
-      { pmid: "13", year: 2022 },
+      { pmid: "11", year: 2019, title: "Organoids from a first cohort", journal: "Invented Gut" },
+      { pmid: "12", year: 2025, title: "Organoids from a second cohort", journal: null },
+      { pmid: "13", year: 2022, title: "Sorting invented cells", journal: "Invented Cytometry" },
       { pmid: "21", year: 2020 },
     ]);
+    read.publicationAuthor.findMany.mockResolvedValue([]);
     read.fieldOverride.findMany.mockResolvedValue([{ entityId: "bbb2002" }]);
     read.familySuppressionOverlay.findMany.mockResolvedValue([]);
   });
@@ -264,6 +266,34 @@ describe("loadMatchaTools", () => {
       { name: "flow cytometry", papers: 5, lastYear: 2022, pmids: ["13"] },
       { name: "patient-derived organoids", papers: 2, lastYear: 2025, pmids: ["11", "12"] },
     ]);
+  });
+
+  it("lists every specific tool with all its papers, and the papers with the person's role", async () => {
+    read.publicationAuthor.findMany.mockResolvedValue([
+      { cwid: "aaa1001", pmid: "11", isFirst: true, isLast: true },
+      { cwid: "aaa1001", pmid: "12", isFirst: false, isLast: true },
+    ]);
+    const mine = (await loadMatchaTools(["aaa1001"], ["organoids"], true)).get("aaa1001")!;
+    expect(mine.allTools).toEqual([
+      { name: "flow cytometry", papers: 5, lastYear: 2022, pmids: ["13"] },
+      { name: "patient-derived organoids", papers: 2, lastYear: 2025, pmids: ["11", "12"] },
+    ]);
+    expect(mine.methodTools?.[0].pmids).toEqual(["11", "12"]);
+    // First wins over last; neither flag is unknown, never "middle".
+    expect(mine.toolPapers).toEqual({
+      "11": { title: "Organoids from a first cohort", journal: "Invented Gut", year: 2019, role: "first" },
+      "12": { title: "Organoids from a second cohort", journal: null, year: 2025, role: "last" },
+      "13": { title: "Sorting invented cells", journal: "Invented Cytometry", year: 2022, role: null },
+    });
+    expect(read.publication.findMany).toHaveBeenCalledOnce();
+    expect(read.publicationAuthor.findMany).toHaveBeenCalledOnce();
+    // The whole run reads neither titles nor roles.
+    vi.clearAllMocks();
+    const run = (await loadMatchaTools(["aaa1001"], ["organoids"])).get("aaa1001")!;
+    expect(run.allTools).toBeUndefined();
+    expect(run.toolPapers).toBeUndefined();
+    expect(read.publication.findMany.mock.calls[0][0].select).toEqual({ pmid: true, year: true });
+    expect(read.publicationAuthor.findMany).not.toHaveBeenCalled();
   });
 
   it("publicOnly keeps only tools in a family a public surface may show", async () => {

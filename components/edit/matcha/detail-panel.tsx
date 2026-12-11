@@ -27,11 +27,18 @@ import {
   showsResearcherType,
   type BriefRowProps,
 } from "@/components/edit/matcha-panel";
+import {
+  DISCLOSURE,
+  HEAD,
+  LINK,
+  META,
+  MethodsSection,
+} from "@/components/edit/matcha/methods-section";
 import { OtherActivity, type ShownEvidence } from "@/components/edit/matcha/other-activity";
 import { STALE_AFTER_YEARS } from "@/components/search/evidence-line";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
-import { Caret, SUMMARY_NO_MARKER } from "@/components/ui/caret";
+import { Caret } from "@/components/ui/caret";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   RESEARCHER_TYPE_LABEL,
@@ -49,26 +56,18 @@ import {
   rollupConflicts,
   yearSpan,
   stageMixText,
-  toolText,
   type MatchaCitedKind,
   type MatchaCitedPapers,
   type MatchaLedTrial,
   type MatchaPersonFacts,
-  type MatchaToolFact,
 } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
 
-/** A section heading: 12px, semibold, foreground, uppercase. */
-const HEAD = "text-foreground m-0 text-xs font-semibold tracking-[0.05em] uppercase";
 /** Honors listed before "N more on the profile". */
 const HONORS_SHOWN = 3;
 /** Papers a cited-papers list shows before its "N more" row. */
 const PAPERS_SHOWN = 4;
 const LG = "(min-width: 1024px)";
-
-const LINK = "text-apollo-slate hover:underline";
-const META = "text-muted-foreground text-xs";
-const DISCLOSURE = `flex min-h-8 cursor-pointer items-center gap-1.5 text-[13px] select-none ${SUMMARY_NO_MARKER}`;
 
 /** One panel section: a hairline, 16px, the heading with its count in a muted pill. */
 function Section({
@@ -303,30 +302,6 @@ function CitedSection({
   );
 }
 
-/** A tool and its paper count, which opens the papers once they are loaded (the open person's
- *  facts carry them). */
-function ToolLine({ tool }: { tool: MatchaToolFact }) {
-  if (!tool.pmids?.length) return <>{toolText(tool)}</>;
-  return (
-    <details>
-      <summary className={DISCLOSURE}>
-        <Caret />
-        {toolText(tool)}
-      </summary>
-      <p className={`${META} m-0 pl-5`}>
-        {tool.pmids.map((pmid, i) => (
-          <span key={pmid}>
-            {i > 0 ? " · " : ""}
-            <a href={pubmedUrl(pmid)} target="_blank" rel="noreferrer" className={LINK}>
-              PMID {pmid}
-            </a>
-          </span>
-        ))}
-      </p>
-    </details>
-  );
-}
-
 /** True at `lg` and up, and wherever the question cannot be asked. */
 function useIsWide(): boolean {
   return useSyncExternalStore(
@@ -449,15 +424,8 @@ function DetailContent({
   // General: one line on the kind of work, closing the brief.
   const stageMix =
     purposeCfg.personFacts === "general" ? stageMixText(personFacts?.stageMix) : null;
-  // Technical: the tools named in their papers, those matching the ask first.
+  // Technical: one methods section under the brief (the brief's picks once one is drafted).
   const technical = purposeCfg.personFacts === "technical";
-  const methodTools = technical ? (personFacts?.methodTools ?? []) : [];
-  const topTools = technical ? personFacts?.topTools : undefined;
-  // Technical: the brief's pick of their tools for this request (none until a brief is drafted).
-  const pickedTools =
-    technical && brief?.state.kind === "ready"
-      ? (brief.state.brief.generated.methodPills ?? [])
-      : [];
   // Press: the hook and what makes them credible. Each part shows only when the person has it.
   const pressRecord = press ? personFacts?.pressRecord : undefined;
   const pressGuidelines =
@@ -686,6 +654,18 @@ function DetailContent({
         </p>
       ) : null}
 
+      {technical ? (
+        <MethodsSection
+          pills={
+            brief?.state.kind === "ready" ? (brief.state.brief.generated.methodPills ?? []) : null
+          }
+          allTools={personFacts?.allTools}
+          methodTools={personFacts?.methodTools}
+          topTools={personFacts?.topTools}
+          toolPapers={personFacts?.toolPapers}
+        />
+      ) : null}
+
       {agreements.length > 0 ? (
         <Section
           label="Industry agreements"
@@ -906,60 +886,6 @@ function DetailContent({
               <p className={`${META} m-0 pl-5`}>Loading the clips…</p>
             )}
           </details>
-        </Section>
-      ) : null}
-
-      {pickedTools.length > 0 ? (
-        <Section
-          label="Methods and tools for this request"
-          count={pickedTools.length}
-          slot="matcha-detail-picked-tools"
-        >
-          <p className={`${META} m-0`}>
-            Picked by the AI draft from the tools named in their papers.
-          </p>
-          <ul className="flex flex-col gap-0.5">
-            {pickedTools.map((p) => (
-              <li key={p.label}>
-                <details>
-                  <summary className={DISCLOSURE}>
-                    <Caret />
-                    {p.label}
-                  </summary>
-                  <p className={`${META} m-0 pl-5`}>{p.from.join(" · ")}</p>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-      {technical && methodTools.length > 0 ? (
-        <Section label="On this method" count={methodTools.length} slot="matcha-detail-tools">
-          <ul className="flex flex-col gap-0.5">
-            {methodTools.map((t) => (
-              <li key={t.name}>
-                <ToolLine tool={t} />
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-      {technical && topTools && topTools.length > 0 ? (
-        <Section
-          label={
-            topTools.some((t) => t.onTopicPapers != null)
-              ? "Top tools in their on-topic papers"
-              : "Top tools in their papers"
-          }
-          slot="matcha-detail-top-tools"
-        >
-          <ul className="flex flex-col gap-0.5">
-            {topTools.map((t) => (
-              <li key={t.name}>
-                <ToolLine tool={t} />
-              </li>
-            ))}
-          </ul>
         </Section>
       ) : null}
 
