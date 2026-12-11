@@ -1,7 +1,7 @@
-import { AdminSubnav, ownSubnavTabs, type AdminSubnavActive } from "@/components/edit/admin-subnav";
+import { AdminSubnav, type AdminSubnavActive } from "@/components/edit/admin-subnav";
 import { ConsoleTopBar } from "@/components/edit/console-top-bar";
 import { db } from "@/lib/db";
-import { loadConsoleTabs, loadOwnConsoleTabs } from "@/lib/edit/console-tabs.server";
+import { loadConsoleTabs } from "@/lib/edit/console-tabs.server";
 import {
   countPendingNews,
   isMediaHighlightsQueueEnabled,
@@ -80,10 +80,7 @@ export async function ConsoleShell({
   reportsTab?: boolean;
   children: React.ReactNode;
 }) {
-  const [tabs, ownTabs] = await Promise.all([
-    loadConsoleTabs(session, db.read),
-    loadOwnConsoleTabs(session, db.read),
-  ]);
+  const tabs = await loadConsoleTabs(session, db.read);
   const titlesPill = !tabs.titles
     ? null
     : pendingTitles !== undefined
@@ -115,7 +112,6 @@ export async function ConsoleShell({
         <ConsoleTopBar variant="console">
           <AdminSubnav
             active={active}
-            ownTabs={ownSubnavTabs(ownTabs)}
             pendingSlugRequests={pendingSlugRequests}
             pendingHonors={pendingHonors}
             titlesTab={tabs.titles}

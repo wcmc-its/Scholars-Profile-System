@@ -11,7 +11,7 @@
 import { redirect, notFound } from "next/navigation";
 
 import { EditPage, visibleAttrKeys } from "@/components/edit/edit-page";
-import { AdminSubnav, ownSubnavTabs } from "@/components/edit/admin-subnav";
+import { AdminSubnav } from "@/components/edit/admin-subnav";
 import { ProxyLanding } from "@/components/edit/proxy-landing";
 import { getSession } from "@/lib/auth/session-server";
 import { getEffectiveCwid, getEffectiveEditSession } from "@/lib/auth/effective-identity";
@@ -36,7 +36,6 @@ import {
   consoleHome,
   loadConsoleGrants,
   loadConsoleTabs,
-  loadOwnConsoleTabs,
 } from "@/lib/edit/console-tabs.server";
 import { isCoiGapHintEnabled } from "@/lib/edit/coi-gap-hint";
 import { isMenteeSuggestionsEnabled } from "@/lib/edit/mentee-suggestions-flag";
@@ -397,10 +396,7 @@ export default async function EditSelfPage({
     ),
     observer,
   );
-  const [tabs, ownTabs] = await Promise.all([
-    loadConsoleTabs(effectiveSession, db.read),
-    loadOwnConsoleTabs(effectiveSession, db.read),
-  ]);
+  const tabs = await loadConsoleTabs(effectiveSession, db.read);
   // Nothing to render if every predicate is false — the same "no strip at all"
   // fallback the old `showConsoleNav` gate gave a plain scholar, now derived
   // rather than hand-maintained.
@@ -431,7 +427,6 @@ export default async function EditSelfPage({
         showConsoleNav ? (
           <AdminSubnav
             active="self"
-            ownTabs={ownSubnavTabs(ownTabs)}
             superuserSurfaces={canBrowseProfiles}
             profilesTab={tabs.profiles}
             unitsTab={tabs.units || hasUnitGrants}

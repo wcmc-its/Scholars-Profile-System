@@ -1750,9 +1750,9 @@ export class AppStack extends Stack {
         CONSOLE_SUBNAV_GROUPED: "on",
         // CONSOLE_OWN_TABS — console wayfinding (plan 2026-12-10): every console
         // role holder gets an "Admin console" account row that lands on their
-        // own work (`consoleHome`); tabs from a person's own role or grant sit
-        // top-level while the bar stays within 9 entries; a group label opens
-        // its menu on click instead of linking to its first member. Where links
+        // own work (`consoleHome`); a group label opens its menu on click
+        // instead of linking to its first member. Tabs stay in their groups
+        // (top-level promotion removed 2026-12-11). Where links
         // appear only, never what anyone may open. Both envs since the staging
         // View-as checks (2026-12-11).
         CONSOLE_OWN_TABS: "on",
