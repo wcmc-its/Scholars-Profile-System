@@ -431,6 +431,9 @@ export const BRIEF_SYSTEM_PROMPT = [
   "    trial datasets and public data systems; 'method' for everything else.",
   "  - `from`: the METHODS_AND_TOOLS names this pill stands for, each copied exactly as",
   "    METHODS_AND_TOOLS spells it. Only names that appear there.",
+  "  - `onRequest`: true when this method or data source bears on the request itself (a method",
+  "    the request names, or one used to study its matched concepts); false for one the person",
+  "    uses elsewhere in their work. Judge each pill on its own: all false is a valid answer.",
   "Merge aliases and synonyms into ONE pill whose `from` lists them all (two names for the same",
   "index or score; the same registry listed twice). Leave out generic statistics and generic",
   "measurements (ANOVA, chi-square, multivariable analysis, BMI and the like): they do not help a",
@@ -733,6 +736,8 @@ const BriefSchema = z.object({
         label: z.string(),
         kind: z.string().nullable(),
         from: z.array(z.string()).nullable(),
+        // Required-but-nullable, as above. Null (the model did not say) stores no mark.
+        onRequest: z.boolean().nullable(),
       }),
     )
     .nullable(),
@@ -757,7 +762,12 @@ const DonorBriefSchema = BriefSchema.extend({
 
 /** What the post-check reads: the model's object, or a partial one (the revise pass hands in
  *  only why / angle / topics). */
-type RawBrief = Partial<z.infer<typeof BriefSchema>> & { why: string };
+/** A pill as the model returns it. `onRequest` may be missing: a reply from before it was asked. */
+type RawPill = { label: string; kind: string | null; from: string[] | null; onRequest?: boolean | null };
+type RawBrief = Omit<Partial<z.infer<typeof BriefSchema>>, "methodPills"> & {
+  why: string;
+  methodPills?: RawPill[] | null;
+};
 
 /** The shared, cacheable prefix: identical for every PI in one search. */
 export function buildAskBlock(askTitle: string | null, concepts: readonly MatchaConcept[]): string {
@@ -913,8 +923,8 @@ export function postCheckBrief(
  * The model's method pills, grounded: each `from` keeps only names that match a given method
  * (`normalizeMethodName`, canonicalized to that method's spelling, deduplicated); a pill left with
  * none is dropped, as is a label that is empty, longer than `MAX_METHOD_PILL_CHARS`, or a
- * case-insensitive repeat of an earlier one. Any `kind` but "data" is a method. At most
- * `MAX_METHOD_PILLS`, in the model's order.
+ * case-insensitive repeat of an earlier one. Any `kind` but "data" is a method. `onRequest` is
+ * kept only when the model gave a boolean. At most `MAX_METHOD_PILLS`, in the model's order.
  */
 export function checkMethodPills(
   raw: RawBrief["methodPills"],
@@ -935,7 +945,12 @@ export function checkMethodPills(
     }
     if (from.length === 0) continue;
     labels.add(key);
-    out.push({ label, kind: p.kind?.trim().toLowerCase() === "data" ? "data" : "method", from });
+    out.push({
+      label,
+      kind: p.kind?.trim().toLowerCase() === "data" ? "data" : "method",
+      from,
+      ...(typeof p.onRequest === "boolean" ? { onRequest: p.onRequest } : {}),
+    });
   }
   return out;
 }
