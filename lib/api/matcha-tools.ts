@@ -4,16 +4,69 @@
  * papers (`ScholarTool`), each with its paper count and the newest of those papers' years.
  * Loaded with the other per-person facts, live, never read by the ranking.
  *
+ * The open person's top tools are the ones in their on-topic papers when the search has a topic
+ * (a tool's papers ∩ the person's papers tagged under the search's descriptors), most on-topic
+ * papers first; otherwise the ones in the most papers. Either way without the generic families
+ * hidden from every profile (`FamilySuppressionOverlay`: t-tests, regression).
+ *
  * A scholar who hid their Methods and Tools section on the profile (`hideMethods`) has none shown.
  *
  * Server-only.
  */
 import { isFamilyPubliclyVisible, loadFamilyOverlayGate } from "@/lib/api/methods-overlay";
+import { TRANSPORT_OPTS } from "@/lib/api/matcha-translational-record";
 import { db } from "@/lib/db";
+import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
 import type { MatchaToolFact } from "@/lib/edit/matcha-person-facts";
 
 /** The open person's top tools listed. */
 export const TOP_TOOLS_LISTED = 10;
+// ponytail: the open person's tools and on-topic papers are read whole, to these caps. Nobody
+// is near either; a tool past the cap only drops out of the on-topic ranking.
+const TOOLS_READ = 2000;
+const ON_TOPIC_PAPERS_READ = 5000;
+
+type SearchFn = (req: { index: string; body: object }, opts: object) => Promise<unknown>;
+
+/** The pmids of `cwid`'s papers tagged under any of `uis`. Null when the query failed (unknown:
+ *  the caller falls back to the plain top tools). */
+async function onTopicPmids(
+  cwid: string,
+  uis: readonly string[],
+  search: SearchFn,
+): Promise<Set<string> | null> {
+  try {
+    const resp = (await search(
+      {
+        index: PUBLICATIONS_INDEX,
+        body: {
+          size: ON_TOPIC_PAPERS_READ,
+          _source: ["pmid"],
+          query: {
+            bool: {
+              filter: [
+                { term: { wcmAuthorCwids: cwid } },
+                { terms: { meshDescriptorUi: [...uis] } },
+              ],
+            },
+          },
+        },
+      },
+      TRANSPORT_OPTS,
+    )) as { body?: { hits?: { hits?: { _source?: { pmid?: unknown } }[] } } };
+    return new Set(
+      (resp.body?.hits?.hits ?? [])
+        .map((h) => h._source?.pmid)
+        .filter((p) => p != null)
+        .map(String),
+    );
+  } catch (err) {
+    console.warn(
+      `[matcha] tools: on-topic papers unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
+}
 
 /** A trailing word that names the kind of method, not the method: "patch-clamp techniques",
  *  "two-photon microscopy". The extracted term carries it (often a MeSH heading); tool names
@@ -78,13 +131,11 @@ async function publicFamilyLabels(cwids: readonly string[]): Promise<Map<string,
   return out;
 }
 
-/** Each row as a fact, with the newest year among its papers (one batched read). */
-async function withLastYear(
-  rows: readonly ToolRow[],
-  listPmids: boolean,
-): Promise<Map<ToolRow, MatchaToolFact>> {
-  const pmidsOf = (r: ToolRow) =>
-    Array.isArray(r.pmids) ? r.pmids.map((p) => String(p)).filter(Boolean) : [];
+const pmidsOf = (r: ToolRow) =>
+  Array.isArray(r.pmids) ? r.pmids.map((p) => String(p)).filter(Boolean) : [];
+
+/** The year of each of the rows' papers (one batched read). */
+async function loadYears(rows: readonly ToolRow[]): Promise<Map<string, number | null>> {
   const pmids = [...new Set(rows.flatMap(pmidsOf))];
   const pubs = pmids.length
     ? await db.read.publication.findMany({
@@ -92,31 +143,23 @@ async function withLastYear(
         select: { pmid: true, year: true },
       })
     : [];
-  const yearBy = new Map(pubs.map((p) => [p.pmid, p.year]));
-  const out = new Map<ToolRow, MatchaToolFact>();
-  for (const r of rows) {
-    const years = pmidsOf(r)
-      .map((p) => yearBy.get(p))
-      .filter((y): y is number => typeof y === "number");
-    out.set(r, {
-      name: r.toolName,
-      papers: r.pmidCount,
-      lastYear: years.length ? Math.max(...years) : null,
-      ...(listPmids ? { pmids: pmidsOf(r) } : {}),
-    });
-  }
-  return out;
+  return new Map(pubs.map((p) => [p.pmid, p.year]));
 }
 
 /** Per cwid: the tools matching `terms` (absent when `terms` names nothing to match) and, with
  *  `listTop` (the one open person), the top tools and every tool's papers. Every cwid gets an
  *  entry. `publicOnly` (public search) also drops tools whose family a public surface may not
- *  show. */
+ *  show. `uisByCwid` (the open person's on-topic descriptors) turns the top tools into the tools
+ *  of their on-topic papers; none on topic, or the lookup failed: the plain top tools. */
 export async function loadMatchaTools(
   cwids: readonly string[],
   terms: readonly string[],
   listTop = false,
-  opts: { publicOnly?: boolean } = {},
+  opts: {
+    publicOnly?: boolean;
+    uisByCwid?: ReadonlyMap<string, readonly string[]>;
+    search?: SearchFn;
+  } = {},
 ): Promise<Map<string, { methodTools?: MatchaToolFact[]; topTools?: MatchaToolFact[] }>> {
   const ids = [...new Set(cwids)];
   const stems = methodStems(terms);
@@ -128,7 +171,8 @@ export async function loadMatchaTools(
     pmids: true,
   } as const;
   const orderBy = [{ pmidCount: "desc" as const }, { toolName: "asc" as const }];
-  const [matched, top, hidden, visible] = await Promise.all([
+  const search: SearchFn = opts.search ?? ((req, o) => searchClient().search(req, o));
+  const [matched, top, hidden, visible, generic, onTopicBy] = await Promise.all([
     stems.length
       ? db.read.scholarTool.findMany({
           where: { cwid: { in: ids }, OR: stems.map((s) => ({ toolName: { contains: s } })) },
@@ -141,7 +185,7 @@ export async function loadMatchaTools(
           where: { cwid: { in: ids } },
           select,
           orderBy,
-          take: TOP_TOOLS_LISTED * ids.length,
+          take: TOOLS_READ * ids.length,
         })
       : Promise.resolve([]),
     db.read.fieldOverride.findMany({
@@ -154,21 +198,59 @@ export async function loadMatchaTools(
       select: { entityId: true },
     }),
     opts.publicOnly ? publicFamilyLabels(ids) : Promise.resolve(null),
+    listTop
+      ? db.read.familySuppressionOverlay.findMany({ select: { familyLabel: true } })
+      : Promise.resolve([]),
+    listTop
+      ? Promise.all(
+          ids
+            .filter((c) => (opts.uisByCwid?.get(c)?.length ?? 0) > 0)
+            .map(async (c) => [c, await onTopicPmids(c, opts.uisByCwid!.get(c)!, search)] as const),
+        ).then((e) => new Map(e))
+      : Promise.resolve(new Map<string, Set<string> | null>()),
   ]);
+  // A tool's `category` is its family label (as `publicFamilyLabels` reads it).
+  const genericLabels = new Set(generic.map((g) => g.familyLabel.trim()));
+  const specific = (r: ToolRow) => !genericLabels.has((r.category ?? "").trim());
   const hides = new Set(hidden.map((h) => h.entityId));
   const shown = (r: ToolRow) =>
     !hides.has(r.cwid) && (!visible || visible.get(r.cwid)?.has(r.category ?? "") === true);
-  const facts = await withLastYear(
-    [...matched, ...top].filter(shown),
-    listTop,
-  );
+  const shownMatched = matched.filter(shown);
+  const shownTop = top.filter((r) => shown(r) && specific(r));
+  const yearBy = await loadYears([...shownMatched, ...shownTop]);
+  /** The row as a fact; `onTopic` narrows its papers to those and says how many there are. */
+  const fact = (r: ToolRow, onTopic?: readonly string[]): MatchaToolFact => {
+    const listed = onTopic ?? pmidsOf(r);
+    const years = listed.map((p) => yearBy.get(p)).filter((y): y is number => typeof y === "number");
+    return {
+      name: r.toolName,
+      papers: r.pmidCount,
+      lastYear: years.length ? Math.max(...years) : null,
+      ...(onTopic ? { onTopicPapers: onTopic.length } : {}),
+      ...(listTop ? { pmids: [...listed] } : {}),
+    };
+  };
+  const topFor = (cwid: string): MatchaToolFact[] => {
+    const rows = shownTop.filter((r) => r.cwid === cwid);
+    const topic = onTopicBy.get(cwid);
+    const onTopic = topic
+      ? rows
+          .map((r) => ({ r, hits: pmidsOf(r).filter((p) => topic.has(p)) }))
+          .filter((x) => x.hits.length > 0)
+          // Stable: ties keep the read's order (most papers, then name).
+          .sort((a, b) => b.hits.length - a.hits.length)
+      : [];
+    return onTopic.length > 0
+      ? onTopic.slice(0, TOP_TOOLS_LISTED).map((x) => fact(x.r, x.hits))
+      : rows.slice(0, TOP_TOOLS_LISTED).map((r) => fact(r));
+  };
   const out = new Map<string, { methodTools?: MatchaToolFact[]; topTools?: MatchaToolFact[] }>();
   for (const cwid of ids) {
-    const mine = (rows: readonly ToolRow[]) =>
-      rows.filter((r) => r.cwid === cwid && facts.has(r)).map((r) => facts.get(r)!);
     out.set(cwid, {
-      ...(stems.length ? { methodTools: mine(matched) } : {}),
-      ...(listTop ? { topTools: mine(top).slice(0, TOP_TOOLS_LISTED) } : {}),
+      ...(stems.length
+        ? { methodTools: shownMatched.filter((r) => r.cwid === cwid).map((r) => fact(r)) }
+        : {}),
+      ...(listTop ? { topTools: topFor(cwid) } : {}),
     });
   }
   return out;

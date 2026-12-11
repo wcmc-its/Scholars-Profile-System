@@ -321,14 +321,22 @@ export function stageMixText(m: MatchaStageMix | undefined): string | null {
 export type MatchaToolFact = {
   name: string;
   papers: number;
+  /** The newest year among the papers counted (the on-topic ones when `onTopicPapers` is set). */
   lastYear: number | null;
-  /** The papers, for the open person only (`papers: true`). */
+  /** Set when the tool is listed for the search's topic: how many of `papers` are on topic. */
+  onTopicPapers?: number;
+  /** The papers, for the open person only (`papers: true`): the on-topic ones when
+   *  `onTopicPapers` is set. */
   pmids?: string[];
 };
 
-/** "Patch-clamp electrophysiology · 3 papers, last in 2024". */
+/** "Patch-clamp electrophysiology · 3 papers, last in 2024", or for the search's topic
+ *  "Pyrosequencing · 4 on-topic papers of 9, last in 2024". */
 export function toolText(t: MatchaToolFact): string {
-  const n = `${t.papers} ${t.papers === 1 ? "paper" : "papers"}`;
+  const n =
+    t.onTopicPapers != null
+      ? `${t.onTopicPapers} on-topic ${t.onTopicPapers === 1 ? "paper" : "papers"} of ${t.papers}`
+      : `${t.papers} ${t.papers === 1 ? "paper" : "papers"}`;
   return `${t.name} · ${t.lastYear != null ? `${n}, last in ${t.lastYear}` : n}`;
 }
 

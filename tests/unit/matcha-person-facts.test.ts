@@ -546,7 +546,9 @@ describe("POST /api/edit/matcha/facts", () => {
       req(dev, { cwids: ["aaa1001"], purpose: "technical", methods: ["Organoids"] }),
     );
     expect(ok.status).toBe(200);
-    expect(mockTools).toHaveBeenCalledExactlyOnceWith(["aaa1001"], ["Organoids"], false);
+    expect(mockTools).toHaveBeenCalledExactlyOnceWith(["aaa1001"], ["Organoids"], false, {
+      uisByCwid: new Map(),
+    });
     const body = (await ok.json()) as { facts: Record<string, MatchaPersonFacts> };
     expect(body.facts.aaa1001.methodTools).toEqual(tools.methodTools);
   });
