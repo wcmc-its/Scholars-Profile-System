@@ -139,15 +139,20 @@ export function methodsView(input: {
   /** The brief's picks; null while no brief is ready. */
   pills: readonly MethodPill[] | null;
   allTools: readonly MatchaToolFact[];
-  /** The tools matching the request's methods; undefined when the request named none. */
+  /** The request names a method (one of its concepts is one). Without it the name match is on
+   *  the topic's own terms: still listed, never marked as named in the request. */
+  namesMethod: boolean;
+  /** The tools whose names match the request's terms. */
   methodTools: readonly MatchaToolFact[] | undefined;
   topTools: readonly MatchaToolFact[];
   toolPapers: Readonly<Record<string, MatchaToolPaper>>;
 }): MethodsView {
-  const { pills, allTools, methodTools, topTools, toolPapers } = input;
-  const heading = methodTools !== undefined ? "Methods for this request" : "How they study this";
+  const { pills, allTools, namesMethod, methodTools, topTools, toolPapers } = input;
+  const heading = namesMethod ? "Methods for this request" : "How they study this";
   const base = { heading, allToolsCount: allTools.length };
-  const namedKeys = new Set((methodTools ?? []).map((t) => normalizeMethodName(t.name)));
+  const namedKeys = new Set(
+    (namesMethod ? (methodTools ?? []) : []).map((t) => normalizeMethodName(t.name)),
+  );
 
   if (pills === null) {
     const seen = new Set<string>();
@@ -163,7 +168,7 @@ export function methodsView(input: {
         papers: toolPaperList(t.pmids ?? [], toolPapers),
       });
     };
-    for (const t of methodTools ?? []) add(t, true);
+    for (const t of methodTools ?? []) add(t, namesMethod);
     for (const t of topTools) if (t.onTopicPapers != null) add(t, false);
     return { ...base, kind: "interim", lines, listedToolNames: [...seen] };
   }
@@ -217,7 +222,7 @@ export function methodsView(input: {
       kind: "methods",
       picked: false,
       listedToolNames: methodTools.map((t) => t.name),
-      lines: methodTools.map((t) => lineOf(t.name, [t], true, toolPapers)),
+      lines: methodTools.map((t) => lineOf(t.name, [t], namesMethod, toolPapers)),
     };
   }
   return { ...base, kind: "none", listedToolNames: [] };

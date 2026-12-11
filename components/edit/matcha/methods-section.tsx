@@ -106,10 +106,13 @@ const PICKED_NOTE = "Picked by the AI draft from the tools named in their papers
 export function MethodsSection({
   pills,
   allTools,
+  namesMethod,
   methodTools,
   topTools,
   toolPapers,
 }: {
+  /** The request names a method, not only a topic. */
+  namesMethod: boolean;
   /** The ready brief's picks; null while no brief is ready. */
   pills: readonly MethodPill[] | null;
   /** Undefined until the open person's facts arrive. */
@@ -122,6 +125,7 @@ export function MethodsSection({
   const view = methodsView({
     pills,
     allTools: allTools ?? [],
+    namesMethod,
     methodTools,
     topTools: topTools ?? [],
     toolPapers: papersBy,

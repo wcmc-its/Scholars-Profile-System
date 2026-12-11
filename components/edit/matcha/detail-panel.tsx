@@ -660,6 +660,7 @@ function DetailContent({
             brief?.state.kind === "ready" ? (brief.state.brief.generated.methodPills ?? []) : null
           }
           allTools={personFacts?.allTools}
+          namesMethod={concepts.some((c) => c.kind === "method")}
           methodTools={personFacts?.methodTools}
           topTools={personFacts?.topTools}
           toolPapers={personFacts?.toolPapers}
