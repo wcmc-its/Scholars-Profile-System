@@ -8,6 +8,7 @@ import {
   briefSourceLabel,
   dedupeMethods,
   normalizeMethodName,
+  requestMethodLabels,
   splitMethods,
 } from "@/lib/edit/matcha-brief-types";
 
@@ -144,5 +145,27 @@ describe("briefMethodPills", () => {
   it("is [] for an older brief with no pills (callers fall back to the split)", () => {
     expect(briefMethodPills({ generated }, methods)).toEqual([]);
     expect(briefMethodPills({ generated: { ...generated, methodPills: [] } }, methods)).toEqual([]);
+  });
+});
+
+describe("requestMethodLabels", () => {
+  const pill = (label: string, onRequest?: boolean) => ({
+    label,
+    kind: "method" as const,
+    from: [label],
+    ...(onRequest === undefined ? {} : { onRequest }),
+  });
+  const brief = (methodPills?: ReturnType<typeof pill>[]) =>
+    ({ generated: { ...(methodPills ? { methodPills } : {}) } }) as Parameters<typeof requestMethodLabels>[0];
+
+  it("keeps the pills that bear on the request, and the ones with no verdict", () => {
+    expect(
+      requestMethodLabels(brief([pill("Glow assay", true), pill("Elsewhere", false), pill("Unsaid")])),
+    ).toEqual(["Glow assay", "Unsaid"]);
+  });
+
+  it("is empty when none bears on the request or the brief has no pills", () => {
+    expect(requestMethodLabels(brief([pill("Elsewhere", false)]))).toEqual([]);
+    expect(requestMethodLabels(brief())).toEqual([]);
   });
 });

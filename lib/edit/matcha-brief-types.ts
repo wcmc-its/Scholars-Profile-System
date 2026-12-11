@@ -182,6 +182,12 @@ export function briefMethodPills(
   }));
 }
 
+/** The labels of a brief's method pills that bear on the request, in the model's order. A pill
+ *  with no verdict (a brief from before `onRequest`) counts: unknown, not ruled out. */
+export function requestMethodLabels(b: Pick<BriefWire, "generated">): string[] {
+  return (b.generated.methodPills ?? []).filter((p) => p.onRequest !== false).map((p) => p.label);
+}
+
 /** The method names the model labelled data sources; [] for an older brief (no split). */
 export function briefDataSources(b: Pick<BriefWire, "generated">): string[] {
   return b.generated.dataSources ?? [];
