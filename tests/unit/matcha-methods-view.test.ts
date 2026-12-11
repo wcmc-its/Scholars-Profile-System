@@ -39,7 +39,15 @@ const pill = (label: string, from: string[], onRequest?: boolean): MethodPill =>
   ...(onRequest === undefined ? {} : { onRequest }),
 });
 const view = (over: Partial<Parameters<typeof methodsView>[0]>) =>
-  methodsView({ pills: null, allTools: ALL, methodTools: undefined, topTools: [], toolPapers: PAPERS, ...over });
+  methodsView({
+    pills: null,
+    allTools: ALL,
+    namesMethod: true,
+    methodTools: undefined,
+    topTools: [],
+    toolPapers: PAPERS,
+    ...over,
+  });
 
 describe("methodMetaText", () => {
   it("writes the count, the years and the roles known", () => {
@@ -86,8 +94,11 @@ describe("interimMetaText", () => {
 
 describe("methodsView", () => {
   it("heads the section by whether the request named a method", () => {
-    expect(view({}).heading).toBe("How they study this");
-    expect(view({ methodTools: [] }).heading).toBe("Methods for this request");
+    expect(view({ namesMethod: false }).heading).toBe("How they study this");
+    expect(view({}).heading).toBe("Methods for this request");
+    // A topic-only request still lists a tool its terms match, never as named in the request.
+    const topic = view({ namesMethod: false, methodTools: [ALL[0]] });
+    expect(topic.kind === "interim" && topic.lines.map((l) => l.named)).toEqual([false]);
   });
 
   it("no ready brief: the name matches, then the on-topic tools, each once", () => {

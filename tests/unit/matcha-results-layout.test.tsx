@@ -610,9 +610,11 @@ describe("Matcha revised results page", () => {
       expect(slot("matcha-detail-methods", panel)!.getAttribute("data-state")).toBe("methods"),
     );
     const methods = slot("matcha-detail-methods", panel)!;
-    expect(methods.querySelector("h3")!.textContent).toBe("Methods for this request");
+    // The stubbed request names a topic and no method.
+    expect(methods.querySelector("h3")!.textContent).toBe("How they study this");
     expect(methods.textContent).toContain("Mycobiota sequencing");
-    expect(methods.textContent).toContain("Named in the request");
+    expect(methods.textContent).not.toContain("Named in the request");
+    expect(document.body.textContent).toContain("Has this method on file");
     expect(methods.textContent).toContain("3 papers · 2020 to 2024 · first author on 1 · last author on 1");
     expect(methods.textContent).toContain("2 spellings on file: ITS sequencing · fungal genomics");
     expect(methods.textContent).toContain("Picked by the AI draft from the tools named in their papers.");
