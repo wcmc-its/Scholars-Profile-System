@@ -453,6 +453,11 @@ function DetailContent({
   const technical = purposeCfg.personFacts === "technical";
   const methodTools = technical ? (personFacts?.methodTools ?? []) : [];
   const topTools = technical ? personFacts?.topTools : undefined;
+  // Technical: the brief's pick of their tools for this request (none until a brief is drafted).
+  const pickedTools =
+    technical && brief?.state.kind === "ready"
+      ? (brief.state.brief.generated.methodPills ?? [])
+      : [];
   // Press: the hook and what makes them credible. Each part shows only when the person has it.
   const pressRecord = press ? personFacts?.pressRecord : undefined;
   const pressGuidelines =
@@ -904,6 +909,30 @@ function DetailContent({
         </Section>
       ) : null}
 
+      {pickedTools.length > 0 ? (
+        <Section
+          label="Methods and tools for this request"
+          count={pickedTools.length}
+          slot="matcha-detail-picked-tools"
+        >
+          <p className={`${META} m-0`}>
+            Picked by the AI draft from the tools named in their papers.
+          </p>
+          <ul className="flex flex-col gap-0.5">
+            {pickedTools.map((p) => (
+              <li key={p.label}>
+                <details>
+                  <summary className={DISCLOSURE}>
+                    <Caret />
+                    {p.label}
+                  </summary>
+                  <p className={`${META} m-0 pl-5`}>{p.from.join(" · ")}</p>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
       {technical && methodTools.length > 0 ? (
         <Section label="On this method" count={methodTools.length} slot="matcha-detail-tools">
           <ul className="flex flex-col gap-0.5">

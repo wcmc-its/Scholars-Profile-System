@@ -563,6 +563,24 @@ describe("Matcha revised results page", () => {
     expect(slot("matcha-list")!.textContent).not.toContain("no publication since");
   });
 
+  it("Technical: the open person's brief pills show as the tools picked for the request", async () => {
+    const saved = savedBrief("p1");
+    (saved.generated as { methodPills?: unknown }).methodPills = [
+      { label: "Mycobiota sequencing", kind: "method", from: ["ITS sequencing", "fungal genomics"] },
+    ];
+    stub({ saved: [saved] });
+    await open({ available: ["industry", "technical"], opensOn: "technical" });
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const picked = slot("matcha-detail-picked-tools", slot("matcha-detail-panel")!)!;
+    expect(picked.textContent).toContain("Methods and tools for this request1");
+    expect(picked.textContent).toContain("Mycobiota sequencing");
+    expect(picked.textContent).toContain("ITS sequencing · fungal genomics");
+    // No brief, no section.
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    expect(slot("matcha-detail-picked-tools", slot("matcha-detail-panel")!)).toBeNull();
+  });
+
   it("drafts a brief for the open person from the detail panel", async () => {
     const calls = stub({ saved: [savedBrief("p1")] });
     await open();
