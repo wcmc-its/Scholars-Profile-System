@@ -1,6 +1,6 @@
 /**
  * `/edit/coi` Follow-through tab: three lists of (scholar, company) pairs —
- * Ignored, Later disclosed, Reopened (definitions in
+ * No response (`ignored` in the code), Later disclosed, Reopened (definitions in
  * `lib/api/coi-office-followthrough.ts`). ITEM-LEVEL: the page renders this
  * only for `canViewCoiItemLevel` and 404s the tab for anyone else.
  *
@@ -129,7 +129,7 @@ const COLUMNS: Record<FollowThroughList, Column[]> = {
 
 const SECTION: Record<FollowThroughList, { title: string; note: (days: number) => string }> = {
   ignored: {
-    title: "Ignored",
+    title: "No response",
     note: (days) =>
       `Open High suggestions the scholar has not responded to, open more than ${days} days. Days open counts from when the suggestion last opened.`,
   },
@@ -188,19 +188,34 @@ function Section({
               </tr>
             </thead>
             <tbody>
-              {section.rows.map((r) => (
-                <tr
-                  key={`${r.cwid}|${r.companyKey}`}
-                  className="border-apollo-border border-t"
-                  data-testid={`coi-ft-${list}-row`}
-                >
-                  {cols.map((c) => (
-                    <td key={c.label} className={cn(tdClass, c.right && "text-right tabular-nums")}>
-                      {c.cell(r)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {section.rows.map((r, i) => {
+                // Same scholar as the row above: the identity block is not
+                // repeated (the name stays for screen readers).
+                const sameScholar = i > 0 && section.rows[i - 1].cwid === r.cwid;
+                return (
+                  <tr
+                    key={`${r.cwid}|${r.companyKey}`}
+                    className={cn(
+                      "border-t",
+                      sameScholar ? "border-apollo-border/50" : "border-apollo-border",
+                    )}
+                    data-testid={`coi-ft-${list}-row`}
+                  >
+                    {cols.map((c) => (
+                      <td
+                        key={c.label}
+                        className={cn(tdClass, c.right && "text-right tabular-nums")}
+                      >
+                        {c === SCHOLAR && sameScholar ? (
+                          <span className="sr-only">{r.scholarName}</span>
+                        ) : (
+                          c.cell(r)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -241,7 +256,7 @@ export function CoiFollowThroughView({ params, data }: CoiFollowThroughProps) {
       >
         <input type="hidden" name="tab" value="followthrough" />
         <label className="flex flex-col gap-1 text-[12.5px]">
-          <span className="text-muted-foreground">Ignored after</span>
+          <span className="text-muted-foreground">No response after</span>
           <select name="days" defaultValue={String(params.days)} className={inputClass}>
             {IGNORED_DAYS.map((d) => (
               <option key={d} value={d}>

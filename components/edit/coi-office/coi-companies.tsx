@@ -30,6 +30,10 @@ const tdClass = "px-3 py-2 align-top";
 const inputClass =
   "border-apollo-border-strong bg-apollo-surface h-8 rounded-md border px-2 text-[13px]";
 const COLS = 7;
+/** Under the default High-only filter "High pairs" is, by definition, the
+ *  same number as "Named, not disclosed" (one pair per scholar), so the
+ *  column shows only under Any tier, where the two differ. */
+const showPairs = (tier: CoiCompanyParams["tier"]) => tier !== "High";
 
 export type CoiCompaniesProps = {
   params: CoiCompanyParams;
@@ -166,13 +170,15 @@ function CompanyRow({ r, tier }: { r: CoiCompanyRow; tier: CoiCompanyParams["tie
           title="Open High papers"
         />
       </td>
-      <td className={`${tdClass} text-right`}>
-        <Count
-          n={r.highPairs}
-          href={suggestionsHref({ ...only, tier: "High" })}
-          title="Open High scholar-company pairs"
-        />
-      </td>
+      {showPairs(tier) && (
+        <td className={`${tdClass} text-right`}>
+          <Count
+            n={r.highPairs}
+            href={suggestionsHref({ ...only, tier: "High" })}
+            title="Open High scholar-company pairs"
+          />
+        </td>
+      )}
       <td className={`${tdClass} text-right`}>
         {r.mediumPapers === null ? (
           <span className="text-muted-foreground">—</span>
@@ -223,11 +229,13 @@ export function CoiCompanies({ params, result }: CoiCompaniesProps) {
                   High papers
                 </SortLink>
               </th>
-              <th className={`${thClass} text-right`}>
-                <SortLink params={params} k="pairs">
-                  High pairs
-                </SortLink>
-              </th>
+              {showPairs(params.tier) && (
+                <th className={`${thClass} text-right`}>
+                  <SortLink params={params} k="pairs">
+                    High pairs
+                  </SortLink>
+                </th>
+              )}
               <th className={`${thClass} text-right`}>
                 <SortLink params={params} k="medium">
                   Medium papers

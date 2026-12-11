@@ -50,7 +50,10 @@ const first = (source: Source, key: string): string | undefined => valuesOf(sour
 
 /** The selected tab: `?tab=`, else Scholars for a pre-tabs roster link, else Overview. */
 export function parseCoiTab(source: Source): CoiTab {
-  const t = first(source, "tab");
+  // Letters only, so a hand-typed `follow-through` or `Data_Quality` still lands.
+  const t = first(source, "tab")
+    ?.toLowerCase()
+    .replace(/[^a-z]/g, "");
   if (t && (COI_TABS as readonly string[]).includes(t)) return t as CoiTab;
   if (ROSTER_PARAMS.some((k) => valuesOf(source, k).length > 0)) return "scholars";
   return "overview";
@@ -133,6 +136,17 @@ export const COI_AGE_BUCKETS = [
 ] as const;
 export type CoiAgeBucket = (typeof COI_AGE_BUCKETS)[number]["key"];
 
+/**
+ * What `?age=` accepts: the buckets, plus "over 90 days" (the last two
+ * buckets together), which the Overview's headline links to. Filter only:
+ * the Overview's age table lists `COI_AGE_BUCKETS`.
+ */
+export const COI_AGE_FILTERS = [
+  ...COI_AGE_BUCKETS,
+  { key: "gt90", label: "Over 90 days", min: 91, max: null },
+] as const;
+export type CoiAgeFilter = (typeof COI_AGE_FILTERS)[number]["key"];
+
 /** The bucket a row `days` old falls in (negative days count as 0). */
 export function coiAgeBucket(days: number): CoiAgeBucket {
   const d = Math.max(0, Math.floor(days));
@@ -166,8 +180,14 @@ export function defaultSuggestionDir(k: SuggestionSort): SortDir {
 
 export const SUGGESTIONS_PAGE_SIZE = 50;
 
-/** Departments listed on the Overview. */
+/** Departments listed on the Overview until `?depts=all`. */
 export const OVERVIEW_DEPARTMENTS = 15;
+
+/** Overview: list every department, not the first `OVERVIEW_DEPARTMENTS`. */
+export function parseCoiAllDepartments(source: Source): boolean {
+  return first(source, "depts") === "all";
+}
+export const COI_ALL_DEPARTMENTS_HREF = `${COI_BASE}?depts=all#coi-overview-departments`;
 
 export type CoiSuggestionParams = {
   /** Tier filter; default High. */
@@ -176,8 +196,8 @@ export type CoiSuggestionParams = {
   status: CoiStatus | "all";
   reason: CoiReasonFilter | null;
   resolvedBy: CoiResolvedByFilter | null;
-  /** Open-age bucket; implies open rows. */
-  age: CoiAgeBucket | null;
+  /** Open-age filter; implies open rows. */
+  age: CoiAgeFilter | null;
   /** Raw encoded unit values (`dept:CODE`, `div:CODE`, …), OR'd. */
   unitValues: string[];
   /** Company search over the raw, normalized and canonical names. */
@@ -243,7 +263,7 @@ export function parseCoiSuggestionParams(source: Source): CoiSuggestionParams {
     resolvedBy: oneOf(first(source, "resolved"), COI_RESOLVED_BY),
     age: oneOf(
       first(source, "age"),
-      COI_AGE_BUCKETS.map((b) => b.key),
+      COI_AGE_FILTERS.map((b) => b.key),
     ),
     unitValues: valuesOf(source, "unit")
       .map((u) => u.trim())
@@ -314,6 +334,9 @@ export function coiExportHref(tabUrl: string): string {
 }
 
 export function tabHref(tab: CoiTab): string {
+  // Scholars opens on the scholars the Overview counts: those with open High
+  // suggestions, students & alumni left out. "Any" in its filter shows everyone.
+  if (tab === "scholars") return scholarsHref({ gap: "has-coi" });
   return tab === "overview" ? COI_BASE : `${COI_BASE}?tab=${tab}`;
 }
 
@@ -460,7 +483,7 @@ export function companiesHref(over: Partial<CoiCompanyParams> = {}): string {
 // Follow-through tab parameters
 // ---------------------------------------------------------------------------
 
-/** "Ignored" thresholds: days open with no response. */
+/** "No response" thresholds: days open with no response. */
 export const IGNORED_DAYS = [30, 90, 180, 365] as const;
 export type IgnoredDays = (typeof IGNORED_DAYS)[number];
 

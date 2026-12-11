@@ -147,3 +147,11 @@ describe("Suggestions params", () => {
     expect(u.searchParams.get("unit")).toBe("dept:D1");
   });
 });
+
+describe("parseCoiTab aliases", () => {
+  it("reads a hyphenated or capitalised tab name, and still falls back to Overview", () => {
+    expect(parseCoiTab({ tab: "follow-through" })).toBe("followthrough");
+    expect(parseCoiTab({ tab: "Data_Quality" })).toBe("dataquality");
+    expect(parseCoiTab({ tab: "nope" })).toBe("overview");
+  });
+});

@@ -26,8 +26,8 @@
  * (no public profile) and the roster CSV export (a bulk scholar export). See
  * `gap` sanitization below and in the export route.
  *
- * Suggestions, Companies, Follow-through and Data quality carry an "Export to
- * Excel" link (the tab under its current filters) for superusers and
+ * Suggestions, Companies, Follow-through and Data quality carry a "Download
+ * .xlsx" button (the tab under its current filters) for superusers and
  * `coi_office` only (`canExportCoiTab`); the route checks the same gate.
  *
  * `force-dynamic` + `noindex`, mirroring the rest of `/edit/*`.
@@ -40,6 +40,7 @@ import { CoiRoster } from "@/components/edit/coi-roster";
 import { CoiCompanies } from "@/components/edit/coi-office/coi-companies";
 import { CoiDataQualityView } from "@/components/edit/coi-office/coi-data-quality";
 import { CoiExportLink } from "@/components/edit/coi-office/coi-export-link";
+import { CoiHeader } from "@/components/edit/coi-office/coi-header";
 import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-through";
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
@@ -64,6 +65,7 @@ import {
   parseCoiDataQualityParams,
   parseCoiFollowThroughParams,
   parseCoiSuggestionParams,
+  parseCoiAllDepartments,
   parseCoiTab,
   type CoiTab,
 } from "@/lib/edit/coi-office-params";
@@ -169,15 +171,25 @@ export default async function EditCoiPage({
         />
       );
     } else {
-      content = <CoiOverviewView overview={await loadCoiOverview(db.read)} itemLevel={itemLevel} />;
+      const allDepartments = parseCoiAllDepartments(raw);
+      content = (
+        <CoiOverviewView
+          overview={await loadCoiOverview(db.read, new Date(), allDepartments)}
+          itemLevel={itemLevel}
+          allDepartments={allDepartments}
+        />
+      );
     }
     body = (
       <div data-slot="coi-office">
-        <h1 className="mb-1 text-xl font-bold">COI</h1>
-        <p className="text-muted-foreground mb-6 max-w-[86ch] text-sm">{TAB_NOTE[tab]}</p>
-        {nav}
-        <CoiExportLink
-          href={tabUrl && canExportCoiTab(session, tab) ? coiExportHref(tabUrl) : null}
+        <CoiHeader
+          nav={nav}
+          note={TAB_NOTE[tab]}
+          aside={
+            <CoiExportLink
+              href={tabUrl && canExportCoiTab(session, tab) ? coiExportHref(tabUrl) : null}
+            />
+          }
         />
         {content}
       </div>

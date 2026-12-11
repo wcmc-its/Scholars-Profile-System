@@ -56,7 +56,21 @@ describe("CoiOverviewView", () => {
     // Every link in the Overview goes to a list; none is a bare action.
     const links = screen.getAllByRole("link");
     expect(links.length).toBeGreaterThan(15);
-    for (const a of links) expect(a.getAttribute("href")).toMatch(/^\/edit\/coi\?tab=suggestions/);
+    for (const a of links) {
+      expect(a.getAttribute("href")).toMatch(/^\/edit\/coi\?tab=(suggestions|scholars)/);
+    }
+    // A count of scholars opens scholars, not pairs.
+    expect(hrefOf("3 scholars with open High suggestions")).toBe(
+      "/edit/coi?tab=scholars&gap=has-coi&hidden=0",
+    );
+    expect(hrefOf("2 scholars in Department of Examples")).toBe(
+      "/edit/coi?tab=scholars&gap=has-coi&unit=dept%3AD1&hidden=0",
+    );
+    // The department's name opens what its papers count opens.
+    expect(screen.getByRole("link", { name: "Department of Examples" }).getAttribute("href")).toBe(
+      "/edit/coi?tab=suggestions&unit=dept%3AD1",
+    );
+    expect(screen.getAllByTestId("coi-headline")).toHaveLength(3);
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -79,7 +93,10 @@ describe("CoiOverviewView", () => {
   it("no disclosures on file: the filtered Suggestions tab for item-level viewers", () => {
     render(<CoiOverviewView overview={OVERVIEW} itemLevel />);
     const want = "/edit/coi?tab=suggestions&disclosures=none";
-    expect(hrefOf("2 scholars with open High suggestions and no disclosures on file")).toBe(want);
+    // Scholars: the same pairs, in scholar order (the roster has no disclosure filter).
+    expect(hrefOf("2 scholars with open High suggestions and no disclosures on file")).toBe(
+      `${want}&sort=scholar`,
+    );
     expect(hrefOf("7 open High papers of scholars with no disclosures on file")).toBe(want);
     expect(hrefOf("3 open High pairs of scholars with no disclosures on file")).toBe(want);
   });
@@ -179,7 +196,7 @@ describe("CoiSuggestions", () => {
     expect(within(row).getByText("Professor of Testing · Department of Examples")).toBeTruthy();
     expect(within(row).getByText("Canonical: Examplecorp Holdings")).toBeTruthy();
     expect(within(row).getByText("Examplecorp Labs")).toBeTruthy();
-    expect(within(row).getByText("Score 0.61")).toBeTruthy();
+    expect(within(row).getByText("Name match 0.61")).toBeTruthy();
     expect(within(row).getByText("120")).toBeTruthy();
     // The papers count opens the evidence list.
     expect(within(row).getByText("2").closest("a")?.getAttribute("href")).toBe("#coi-evidence-0");
@@ -330,6 +347,45 @@ describe("CoiSuggestions", () => {
   });
 });
 
+describe("CoiSuggestions long lists", () => {
+  const facets = { departments: [] };
+  const paper = (i: number) => ({ ...GROUP.evidence[0], id: `p${i}`, pmid: String(200000 + i) });
+
+  it("a scholar's second row in a run does not repeat their name block", () => {
+    const second = { ...GROUP, companyKey: "Otherco", entities: ["Otherco"] };
+    const other = { ...GROUP, cwid: "zz0002", scholarName: "Test Scholar Two" };
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{ groups: [GROUP, second, other], total: 3, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const rows = screen.getAllByTestId("coi-suggestion-row");
+    expect(within(rows[0]).getByTestId("coi-scholar-link")).toBeTruthy();
+    expect(within(rows[1]).queryByTestId("coi-scholar-link")).toBeNull();
+    expect(within(rows[1]).getByTestId("coi-scholar-repeat").className).toContain("sr-only");
+    expect(within(rows[2]).getByTestId("coi-scholar-link").textContent).toBe("Test Scholar Two");
+  });
+
+  it("lists ten papers and keeps the rest behind Show N more", () => {
+    const many = { ...GROUP, evidence: Array.from({ length: 13 }, (_, i) => paper(i)) };
+    render(
+      <CoiSuggestions
+        params={DEFAULT_SUGGESTION_PARAMS}
+        result={{ groups: [many], total: 1, page: 1, totalPages: 1 }}
+        facets={facets as never}
+        canIncludeStudents={false}
+      />,
+    );
+    const more = screen.getByTestId("coi-evidence-more");
+    expect(within(more).getByText("Show 3 more papers")).toBeTruthy();
+    expect(within(more).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getAllByRole("listitem")).toHaveLength(13);
+  });
+});
+
 describe("CoiSuggestions status select under an age filter", () => {
   const facets = { departments: [] };
 
@@ -370,7 +426,7 @@ describe("CoiTabs", () => {
     const links = screen.getAllByRole("link");
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Overview", "/edit/coi"],
-      ["Scholars", "/edit/coi?tab=scholars"],
+      ["Scholars", "/edit/coi?tab=scholars&gap=has-coi&hidden=0"],
     ]);
     expect(links[1].getAttribute("aria-current")).toBe("page");
   });

@@ -65,6 +65,7 @@ import { CoiFollowThroughView } from "@/components/edit/coi-office/coi-follow-th
 import { CoiOverviewView } from "@/components/edit/coi-office/coi-overview";
 import { CoiSuggestions } from "@/components/edit/coi-office/coi-suggestions";
 import { CoiTabs } from "@/components/edit/coi-office/coi-tabs";
+import { CoiHeader } from "@/components/edit/coi-office/coi-header";
 
 type El = { type: unknown; props: Record<string, unknown> };
 const asEl = (v: unknown) => v as El;
@@ -108,7 +109,10 @@ const EMPTY_DATA_QUALITY = {
 function parts(result: unknown) {
   const body = asEl(asEl(result).props.children);
   const kids = (body.props.children as unknown[]).map(asEl);
-  return { body, tabs: kids.find((k) => k.type === CoiTabs), content: kids.at(-1)! };
+  // The header carries the tab bar (`nav`) and the download (`aside`).
+  const header = kids.find((k) => k.type === CoiHeader);
+  const tabs = header ? asEl(header.props.nav) : undefined;
+  return { body, tabs: tabs?.type === CoiTabs ? tabs : undefined, content: kids.at(-1)! };
 }
 
 beforeEach(() => {
@@ -336,7 +340,9 @@ describe("Export to Excel link — only for viewers who pass the export gate", (
   /** The `CoiExportLink` element's `href` (null = no link rendered). */
   function exportHref(result: unknown): string | null {
     const body = asEl(asEl(result).props.children);
-    const link = (body.props.children as unknown[]).map(asEl).find((k) => k.type === CoiExportLink);
+    const header = (body.props.children as unknown[]).map(asEl).find((k) => k.type === CoiHeader);
+    const link = header ? asEl(header.props.aside) : undefined;
+    expect(link?.type).toBe(CoiExportLink);
     expect(link).toBeDefined();
     return link!.props.href as string | null;
   }

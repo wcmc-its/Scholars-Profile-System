@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 import type { CoiEvidence, CoiSuggestionGroup, CoiSuggestionsResult } from "@/lib/api/coi-office";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
-  COI_AGE_BUCKETS,
+  COI_AGE_FILTERS,
   COI_DISCLOSURES,
   COI_DISCLOSURES_LABEL,
   COI_REASON_LABEL,
@@ -264,7 +264,7 @@ function ExtraFilters({ params }: { params: CoiSuggestionParams }) {
     });
   }
   if (params.age) {
-    const b = COI_AGE_BUCKETS.find((x) => x.key === params.age);
+    const b = COI_AGE_FILTERS.find((x) => x.key === params.age);
     chips.push({ label: `Open ${b?.label ?? params.age}`, without: { age: null } });
   }
   if (params.companyKey) {
@@ -294,7 +294,28 @@ function sameName(a: string, b: string): boolean {
 
 /** The papers behind a suggestion: PMID link, title, date, the verbatim
  *  source sentence and each paper's own name, tier and status. */
-export function CoiEvidenceList({ evidence }: { evidence: readonly CoiEvidence[] }) {
+export function CoiEvidenceList({
+  evidence,
+  cap,
+}: {
+  evidence: readonly CoiEvidence[];
+  /** Show this many, the rest behind a nested "Show N more". Omitted: all. */
+  cap?: number;
+}) {
+  if (cap !== undefined && evidence.length > cap) {
+    const rest = evidence.length - cap;
+    return (
+      <>
+        <CoiEvidenceList evidence={evidence.slice(0, cap)} />
+        <details className="mt-3" data-testid="coi-evidence-more">
+          <summary className="text-apollo-slate cursor-pointer text-[13px] hover:underline">
+            Show {rest.toLocaleString("en-US")} more {rest === 1 ? "paper" : "papers"}
+          </summary>
+          <CoiEvidenceList evidence={evidence.slice(cap)} />
+        </details>
+      </>
+    );
+  }
   return (
     <ol className="mt-2 flex flex-col gap-3">
       {evidence.map((e) => (
@@ -330,36 +351,60 @@ export function CoiEvidenceList({ evidence }: { evidence: readonly CoiEvidence[]
   );
 }
 
-function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) {
+/** Papers listed when a row's evidence opens; the rest sit behind "Show N more". */
+const EVIDENCE_CAP = 10;
+
+function SuggestionRows({
+  g,
+  index,
+  sameScholar,
+}: {
+  g: CoiSuggestionGroup;
+  index: number;
+  /** The row above is the same scholar: their name, badge, CWID and title
+   *  are not repeated (the name stays for screen readers). */
+  sameScholar: boolean;
+}) {
   const newest = g.evidence[0];
   const showCanonical =
     g.canonicalEntity !== null && !g.entities.some((e) => sameName(e, g.canonicalEntity!));
   return (
     <>
-      <tr className="border-apollo-border border-t" data-testid="coi-suggestion-row">
+      <tr
+        className={cn("border-t", sameScholar ? "border-apollo-border/50" : "border-apollo-border")}
+        data-testid="coi-suggestion-row"
+      >
         <td className={tdClass}>
-          <div className="font-medium">
-            <Link
-              href={coiScholarHref(g.cwid)}
-              className="text-apollo-slate hover:underline"
-              data-testid="coi-scholar-link"
-            >
+          {sameScholar ? (
+            <span className="sr-only" data-testid="coi-scholar-repeat">
               {g.scholarName}
-            </Link>
-          </div>
-          {!g.hasDisclosures && (
-            <span
-              className="bg-apollo-amber-tint text-apollo-amber border-apollo-amber-tint-border mt-0.5 inline-block rounded-full border px-2 py-px text-[11.5px] whitespace-nowrap"
-              title="This scholar has no disclosure at all on file in WRG"
-              data-testid="coi-no-disclosures-badge"
-            >
-              No disclosures on file
             </span>
+          ) : (
+            <>
+              <div className="font-medium">
+                <Link
+                  href={coiScholarHref(g.cwid)}
+                  className="text-apollo-slate hover:underline"
+                  data-testid="coi-scholar-link"
+                >
+                  {g.scholarName}
+                </Link>
+              </div>
+              {!g.hasDisclosures && (
+                <span
+                  className="bg-apollo-amber-tint text-apollo-amber border-apollo-amber-tint-border mt-0.5 inline-block rounded-full border px-2 py-px text-[11.5px] whitespace-nowrap"
+                  title="This scholar has no disclosure at all on file in WRG"
+                  data-testid="coi-no-disclosures-badge"
+                >
+                  No disclosures on file
+                </span>
+              )}
+              <div className="text-muted-foreground font-mono text-xs">{g.cwid}</div>
+              <div className="text-muted-foreground text-xs">
+                {[g.scholarTitle, g.deptName].filter(Boolean).join(" · ") || "—"}
+              </div>
+            </>
           )}
-          <div className="text-muted-foreground font-mono text-xs">{g.cwid}</div>
-          <div className="text-muted-foreground text-xs">
-            {[g.scholarTitle, g.deptName].filter(Boolean).join(" · ") || "—"}
-          </div>
         </td>
         <td className={tdClass}>
           <div>
@@ -395,8 +440,11 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
             <>
               <div>{g.nearestDisclosedEntity}</div>
               {g.nearestDisclosedScore !== null && (
-                <div className="text-muted-foreground text-xs tabular-nums">
-                  Score {g.nearestDisclosedScore.toFixed(2)}
+                <div
+                  className="text-muted-foreground text-xs tabular-nums"
+                  title="How closely the two names match: 0 is no match, 1 is the same name"
+                >
+                  Name match {g.nearestDisclosedScore.toFixed(2)}
                 </div>
               )}
             </>
@@ -421,7 +469,7 @@ function SuggestionRows({ g, index }: { g: CoiSuggestionGroup; index: number }) 
               {g.evidence.length === 1 ? "1 paper" : `${g.evidence.length} papers`} naming this
               company
             </summary>
-            <CoiEvidenceList evidence={g.evidence} />
+            <CoiEvidenceList evidence={g.evidence} cap={EVIDENCE_CAP} />
           </details>
         </td>
       </tr>
@@ -453,9 +501,11 @@ export function CoiSuggestions({
                 <SortLink params={params} k="scholar">
                   Scholar
                 </SortLink>
-                <span className="mx-1">/</span>
+                <span className="mx-2" aria-hidden>
+                  ·
+                </span>
                 <SortLink params={params} k="dept">
-                  Dept
+                  Department
                 </SortLink>
               </th>
               <th className={thClass}>
@@ -468,7 +518,10 @@ export function CoiSuggestions({
                   Tier
                 </SortLink>
               </th>
-              <th className={thClass}>
+              <th
+                className={thClass}
+                title="Scholar: a paper's statement names this scholar with the company. Unattributed: the statement names the company but no author."
+              >
                 <SortLink params={params} k="attribution">
                   Attribution
                 </SortLink>
@@ -483,7 +536,10 @@ export function CoiSuggestions({
                   Newest paper
                 </SortLink>
               </th>
-              <th className={thClass}>
+              <th
+                className={thClass}
+                title="The company among this scholar's WRG disclosures whose name is closest to this one, where one is close at all"
+              >
                 <SortLink params={params} k="nearest">
                   Nearest disclosed
                 </SortLink>
@@ -509,7 +565,12 @@ export function CoiSuggestions({
               </tr>
             ) : (
               groups.map((g, i) => (
-                <SuggestionRows key={`${g.cwid}|${g.companyKey}`} g={g} index={i} />
+                <SuggestionRows
+                  key={`${g.cwid}|${g.companyKey}`}
+                  g={g}
+                  index={i}
+                  sameScholar={i > 0 && groups[i - 1].cwid === g.cwid}
+                />
               ))
             )}
           </tbody>

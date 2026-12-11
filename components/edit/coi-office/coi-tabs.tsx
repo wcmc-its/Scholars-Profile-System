@@ -9,11 +9,13 @@ import Link from "next/link";
 import { COI_TAB_LABEL, tabHref, type CoiTab } from "@/lib/edit/coi-office-params";
 import { cn } from "@/lib/utils";
 
+import { CoiTabPending } from "./coi-tab-pending";
+
 export function CoiTabs({ active, tabs }: { active: CoiTab; tabs: readonly CoiTab[] }) {
   return (
     <nav
       aria-label="COI views"
-      className="border-apollo-border-strong mb-6 flex gap-1 overflow-x-auto border-b"
+      className="border-apollo-border-strong mb-3 flex gap-1 overflow-x-auto border-b"
       data-testid="coi-tabs"
     >
       {tabs.map((t) => (
@@ -29,6 +31,7 @@ export function CoiTabs({ active, tabs }: { active: CoiTab; tabs: readonly CoiTa
           )}
         >
           {COI_TAB_LABEL[t]}
+          <CoiTabPending />
         </Link>
       ))}
     </nav>
