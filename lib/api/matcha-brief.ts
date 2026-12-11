@@ -159,7 +159,9 @@ const BRIEF_MAX_MATCHED = 6;
  * to the model (draft and fact-check), and the panel and report show it behind a collapsed
  * "Methods and tools · N" control, so no ranking or filtering decides what a reader may see.
  */
-export const BRIEF_METHODS_CAP = 40;
+// Above anyone's count (`TOOLS_PER_SCHOLAR_CAP`, etl/tools/scholar-tool-mapper-s3.ts), so the
+// model picks its pills from every tool on file, never from the 40 in the most papers.
+export const BRIEF_METHODS_CAP = 250;
 const BRIEF_TIMEOUT_MS = 90_000;
 const BRIEF_MAX_TOKENS = 4096;
 

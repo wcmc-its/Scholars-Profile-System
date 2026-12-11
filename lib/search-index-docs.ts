@@ -48,6 +48,9 @@ import { isPiRole } from "@/lib/funding-roles";
 import { hasFundingPiChip } from "@/lib/funding-projection";
 import { extractMeshDescriptorUis } from "@/lib/mesh-descriptor-uis";
 import type { TrialEvidence } from "@/lib/search-trial-evidence";
+
+/** Tool names indexed per person (`methodTools`), the ones in the most papers. */
+const METHOD_TOOLS_INDEXED = 30;
 import { buildClinicalAnchors, loadSpecialtyAnchorMap } from "@/lib/clinical-mesh-anchors";
 import {
   buildMeshAncestorIndex,
@@ -1736,6 +1739,9 @@ export async function buildPeopleDoc(
         where: { cwid: s.cwid, category: { in: [...visibleLabels] } },
         select: { toolName: true },
         orderBy: [{ pmidCount: "desc" }, { toolName: "asc" }],
+        // ponytail: the table used to hold 30 tools a person; keep public search matching on
+        // about what it did. Lift this only with search-eval evidence.
+        take: METHOD_TOOLS_INDEXED,
       });
       const names = [...new Set(toolRows.map((t) => t.toolName.trim()).filter(Boolean))];
       if (names.length > 0) methodToolsField = { methodTools: names.join(" ") };

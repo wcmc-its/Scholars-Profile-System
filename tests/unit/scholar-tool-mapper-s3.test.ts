@@ -140,6 +140,18 @@ describe("buildScholarToolWritesFromS3 — ranking + merge", () => {
     expect(writes.map((w) => w.pmidCount)).toEqual([3, 2]);
   });
 
+  it("keeps every tool by default: the cap is a sanity bound far above 30", () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `t${i}`);
+    const { writes } = buildScholarToolWritesFromS3(
+      artifact(
+        ids.map((id) => ({ canonical_tool_id: id, display_name: id, salience_tier: "B" })),
+        { aog: ids.map((id) => ({ canonical_tool_id: id, pub_count: 1 })) },
+      ),
+      { ourCwidSet: new Set(["aog"]) },
+    );
+    expect(writes).toHaveLength(60);
+  });
+
   it("merges two ids that collapse to one display name (max pub_count, max tier)", () => {
     const { writes } = buildScholarToolWritesFromS3(
       artifact(
