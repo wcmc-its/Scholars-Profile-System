@@ -29,7 +29,6 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import type { EditSession, RoleKey } from "@/lib/auth/superuser";
-import { stripContentEditorView, stripObserverView } from "@/lib/auth/observer-view";
 import { isMethodsTabVisible } from "@/lib/auth/comms-steward";
 import {
   isAdministratorsTabVisible,
@@ -422,19 +421,4 @@ export async function assertTabAdmits(
   const state = await loadConsoleTabs(session, db);
   if (!state[tab]) notFound();
   return state;
-}
-
-/**
- * The tabs this person has from their OWN roles and grants: the tab set with
- * the read-all views (Observer, content editor) taken off, the same split the
- * write path makes. The bar shows these top-level (`AdminSubnav`'s `ownTabs`).
- * Only a session carrying a view pays a second set of grant reads; everyone
- * else gets the same cached tab state back.
- */
-export async function loadOwnConsoleTabs(
-  session: EditSession,
-  db: PrismaClient,
-): Promise<ConsoleTabState> {
-  const own = stripContentEditorView(stripObserverView(session));
-  return loadConsoleTabs(own === session ? session : own, db);
 }

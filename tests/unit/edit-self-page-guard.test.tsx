@@ -153,7 +153,7 @@ vi.mock("@/components/edit/edit-page", () => ({
   EditPage: mockEditPage,
   visibleAttrKeys: () => ["home"],
 }));
-vi.mock("@/components/edit/admin-subnav", () => ({ AdminSubnav: vi.fn(() => null), ownSubnavTabs: () => [] }));
+vi.mock("@/components/edit/admin-subnav", () => ({ AdminSubnav: vi.fn(() => null) }));
 vi.mock("@/components/edit/proxy-landing", () => ({ ProxyLanding: vi.fn(() => null) }));
 
 import EditSelfPage from "@/app/edit/page";
