@@ -1166,8 +1166,9 @@ export class EtlStack extends Stack {
       ORCID_RPM_REJECTED_CONTESTS: env === "prod" ? "off" : "off",
       // A Cornell employment entry whose title and department equal ours, on a record
       // whose name agrees, exempts a pair from the name-only cap. Its only effect.
-      // Staging on 2026-12-11 (prod run logged 68 weak->moderate); prod after review.
-      ORCID_TITLE_SIGNAL: env === "prod" ? "off" : "on",
+      // On in both envs since 2026-12-11: 68 weak->moderate, a 25-pair staging sample all
+      // exact Cornell title + department matches.
+      ORCID_TITLE_SIGNAL: "on",
       // ORCID queue, Confirmed view: etl:orcid-evidence also scores each scholar's iD
       // on file (same facts and band as a candidate) only when this is exactly "on",
       // writing those rows with on_file = true. Every reader of open candidates
