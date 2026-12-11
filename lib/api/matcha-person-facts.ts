@@ -213,7 +213,9 @@ export async function loadMatchaPersonFacts(
         : Promise.resolve(null),
       general ? loadStageMix(ids) : Promise.resolve(null),
       technical
-        ? loadMatchaTools(ids, opts.methodTerms ?? [], opts.listPapers)
+        ? loadMatchaTools(ids, opts.methodTerms ?? [], opts.listPapers, {
+            uisByCwid: opts.descriptorUisByCwid,
+          })
         : Promise.resolve(null),
       press
         ? loadPressRecords(ids, opts.descriptorUisByCwid, opts.listPapers)

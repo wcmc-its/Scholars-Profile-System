@@ -916,7 +916,14 @@ function DetailContent({
         </Section>
       ) : null}
       {technical && topTools && topTools.length > 0 ? (
-        <Section label="Top tools in their papers" slot="matcha-detail-top-tools">
+        <Section
+          label={
+            topTools.some((t) => t.onTopicPapers != null)
+              ? "Top tools in their on-topic papers"
+              : "Top tools in their papers"
+          }
+          slot="matcha-detail-top-tools"
+        >
           <ul className="flex flex-col gap-0.5">
             {topTools.map((t) => (
               <li key={t.name}>

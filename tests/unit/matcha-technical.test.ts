@@ -14,9 +14,11 @@ const { read } = vi.hoisted(() => ({
     publication: { findMany: vi.fn() },
     fieldOverride: { findMany: vi.fn() },
     scholarFamily: { findMany: vi.fn() },
+    familySuppressionOverlay: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/db", () => ({ db: { read } }));
+vi.mock("@/lib/search", () => ({ PUBLICATIONS_INDEX: "pubs", searchClient: () => ({}) }));
 vi.mock("@/lib/api/methods-overlay", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/api/methods-overlay")>();
   return {
@@ -123,6 +125,14 @@ describe("methodStems", () => {
   });
 });
 
+describe("toolText for a topic", () => {
+  it("says how many of the papers are on topic", () => {
+    expect(toolText({ name: "Pyrosequencing", papers: 9, lastYear: 2024, onTopicPapers: 4 })).toBe(
+      "Pyrosequencing · 4 on-topic papers of 9, last in 2024",
+    );
+  });
+});
+
 describe("loadMatchaTools", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -154,6 +164,62 @@ describe("loadMatchaTools", () => {
       { pmid: "21", year: 2020 },
     ]);
     read.fieldOverride.findMany.mockResolvedValue([{ entityId: "bbb2002" }]);
+    read.familySuppressionOverlay.findMany.mockResolvedValue([]);
+  });
+
+  describe("the open person's top tools, for the search's topic", () => {
+    const tools = [
+      {
+        cwid: "aaa1001",
+        toolName: "t-test",
+        category: "Conventional statistical testing",
+        pmidCount: 9,
+        pmids: ["11", "12", "13"],
+      },
+      { cwid: "aaa1001", toolName: "flow cytometry", category: "Cytometry", pmidCount: 5, pmids: ["13"] },
+      {
+        cwid: "aaa1001",
+        toolName: "pyrosequencing",
+        category: "Sequencing",
+        pmidCount: 2,
+        pmids: ["11", "12"],
+      },
+    ];
+    const uisByCwid = new Map([["aaa1001", ["D003424"]]]);
+    const onTopic = (pmids: string[]) =>
+      vi.fn(async () => ({ body: { hits: { hits: pmids.map((pmid) => ({ _source: { pmid } })) } } }));
+    beforeEach(() => {
+      read.scholarTool.findMany.mockResolvedValue(tools);
+      read.fieldOverride.findMany.mockResolvedValue([]);
+      read.familySuppressionOverlay.findMany.mockResolvedValue([
+        { familyLabel: "Conventional statistical testing" },
+      ]);
+    });
+
+    it("lists the tools of their on-topic papers, without the generic families", async () => {
+      const search = onTopic(["11", "12", "99"]);
+      const out = await loadMatchaTools(["aaa1001"], [], true, { uisByCwid, search });
+      expect(out.get("aaa1001")?.topTools).toEqual([
+        { name: "pyrosequencing", papers: 2, lastYear: 2025, onTopicPapers: 2, pmids: ["11", "12"] },
+      ]);
+      expect(JSON.stringify(search.mock.calls[0])).toContain("D003424");
+    });
+
+    it("falls back to the most-used tools when none is on topic or the lookup fails", async () => {
+      const want = [
+        { name: "flow cytometry", papers: 5, lastYear: 2022, pmids: ["13"] },
+        { name: "pyrosequencing", papers: 2, lastYear: 2025, pmids: ["11", "12"] },
+      ];
+      const none = await loadMatchaTools(["aaa1001"], [], true, { uisByCwid, search: onTopic([]) });
+      expect(none.get("aaa1001")?.topTools).toEqual(want);
+      const failed = await loadMatchaTools(["aaa1001"], [], true, {
+        uisByCwid,
+        search: vi.fn(async () => {
+          throw new Error("timeout");
+        }),
+      });
+      expect(failed.get("aaa1001")?.topTools).toEqual(want);
+    });
   });
 
   it("matches tool names on the stems, adds the last year, honors the Methods hide", async () => {
