@@ -83,6 +83,8 @@ function stub(
     idPerSearch?: boolean;
     /** Holds every PATCH reply until the returned `release()` is called. */
     holdPatch?: boolean;
+    /** The per-person facts by cwid; none for everyone else. */
+    facts?: Record<string, unknown>;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -106,7 +108,7 @@ function stub(
         });
       }
       // The Industry facts (the translational record): none for these people.
-      if (url === "/api/edit/matcha/facts") return json({ ok: true, facts: {} });
+      if (url === "/api/edit/matcha/facts") return json({ ok: true, facts: opts.facts ?? {} });
       if (method === "GET") return json({ ok: true, submissions: [], scope: "own" });
       if (method === "PATCH") {
         if (opts.holdPatch) await held;
@@ -563,22 +565,94 @@ describe("Matcha revised results page", () => {
     expect(slot("matcha-list")!.textContent).not.toContain("no publication since");
   });
 
-  it("Technical: the open person's brief pills show as the tools picked for the request", async () => {
+  it("Technical: one methods section under the brief, and no discussion topics", async () => {
     const saved = savedBrief("p1");
-    (saved.generated as { methodPills?: unknown }).methodPills = [
-      { label: "Mycobiota sequencing", kind: "method", from: ["ITS sequencing", "fungal genomics"] },
-    ];
-    stub({ saved: [saved] });
+    Object.assign(saved.generated, {
+      topics: [{ text: "An invented topic to raise", sources: [] }],
+      methodPills: [
+        { label: "Mycobiota sequencing", kind: "method", from: ["ITS sequencing", "fungal genomics"] },
+        { label: "Off the request", kind: "method", from: ["glow assay"], onRequest: false },
+      ],
+    });
+    const base = { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: false };
+    const tool = (name: string, pmids: string[]) => ({ name, papers: pmids.length, lastYear: 2024, pmids });
+    const paper = (year: number, role: string | null) => ({
+      title: `An invented paper of ${year}`,
+      journal: "Invented Mycology",
+      year,
+      role,
+    });
+    stub({
+      saved: [saved],
+      facts: {
+        p1: {
+          ...base,
+          methodTools: [tool("ITS sequencing", ["31", "32"])],
+          topTools: [],
+          allTools: [
+            tool("ITS sequencing", ["31", "32"]),
+            tool("fungal genomics", ["32", "33"]),
+            tool("glow assay", ["34"]),
+          ],
+          toolPapers: { "31": paper(2020, "last"), "32": paper(2022, null), "33": paper(2024, "first"), "34": paper(2019, null) },
+        },
+        p2: { ...base, methodTools: [tool("ITS sequencing", ["41"])] },
+      },
+    });
     await open({ available: ["industry", "technical"], opensOn: "technical" });
     await screen.findAllByRole("img", { name: "Brief drafted" });
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
-    const picked = slot("matcha-detail-picked-tools", slot("matcha-detail-panel")!)!;
-    expect(picked.textContent).toContain("Methods and tools for this request1");
-    expect(picked.textContent).toContain("Mycobiota sequencing");
-    expect(picked.textContent).toContain("ITS sequencing · fungal genomics");
-    // No brief, no section.
+    const panel = slot("matcha-detail-panel")!;
+    await waitFor(() =>
+      expect(slot("matcha-detail-methods", panel)!.getAttribute("data-state")).toBe("methods"),
+    );
+    const methods = slot("matcha-detail-methods", panel)!;
+    expect(methods.querySelector("h3")!.textContent).toBe("Methods for this request");
+    expect(methods.textContent).toContain("Mycobiota sequencing");
+    expect(methods.textContent).toContain("Named in the request");
+    expect(methods.textContent).toContain("3 papers · 2020 to 2024 · first author on 1 · last author on 1");
+    expect(methods.textContent).toContain("2 spellings on file: ITS sequencing · fungal genomics");
+    expect(methods.textContent).toContain("Picked by the AI draft from the tools named in their papers.");
+    expect(methods.textContent).not.toContain("Off the request");
+    // Papers are linked by title, never by a bare PMID.
+    expect(within(methods).getAllByRole("link", { name: "An invented paper of 2024" })[0].getAttribute("href")).toContain("33");
+    expect(methods.textContent).not.toContain("PMID");
+    expect(slot("matcha-detail-all-tools", methods)!.textContent).toContain("All tools on file (3)");
+    // Right after the brief (and its note), before everything else.
+    const order = (a: Element, b: Element) =>
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(order(within(panel).getByText("Why p1. More."), methods)).toBe(true);
+    expect(order(methods, slot("matcha-detail-evidence", panel)!)).toBe(true);
+    // The brief stores a topic; Technical does not show it.
+    expect(panel.textContent).not.toContain("Discussion topic");
+    expect(panel.textContent).not.toContain("An invented topic to raise");
+    for (const old of ["matcha-detail-picked-tools", "matcha-detail-tools", "matcha-detail-top-tools"]) {
+      expect(slot(old, panel)).toBeNull();
+    }
+
+    // No brief: the interim name matches.
     fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
-    expect(slot("matcha-detail-picked-tools", slot("matcha-detail-panel")!)).toBeNull();
+    await waitFor(() =>
+      expect(slot("matcha-detail-methods", slot("matcha-detail-panel")!)!.textContent).toContain(
+        "ITS sequencing",
+      ),
+    );
+    const interim = slot("matcha-detail-methods", slot("matcha-detail-panel")!)!;
+    expect(interim.getAttribute("data-state")).toBe("interim");
+    expect(interim.textContent).toContain("Interim: from name and topic match. AI picks pending.");
+  });
+
+  it("other purposes keep the discussion topics and show no methods section", async () => {
+    const saved = savedBrief("p1");
+    Object.assign(saved.generated, { topics: [{ text: "An invented topic to raise", sources: [] }] });
+    stub({ saved: [saved] });
+    await open();
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const panel = slot("matcha-detail-panel")!;
+    expect(panel.textContent).toContain("Discussion topic");
+    expect(panel.textContent).toContain("An invented topic to raise");
+    expect(slot("matcha-detail-methods", panel)).toBeNull();
   });
 
   it("drafts a brief for the open person from the detail panel", async () => {

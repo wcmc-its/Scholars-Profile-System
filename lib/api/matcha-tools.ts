@@ -17,7 +17,7 @@ import { isFamilyPubliclyVisible, loadFamilyOverlayGate } from "@/lib/api/method
 import { TRANSPORT_OPTS } from "@/lib/api/matcha-translational-record";
 import { db } from "@/lib/db";
 import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
-import type { MatchaToolFact } from "@/lib/edit/matcha-person-facts";
+import type { MatchaToolFact, MatchaToolPaper } from "@/lib/edit/matcha-person-facts";
 
 /** The open person's top tools listed. */
 export const TOP_TOOLS_LISTED = 10;
@@ -134,17 +134,44 @@ async function publicFamilyLabels(cwids: readonly string[]): Promise<Map<string,
 const pmidsOf = (r: ToolRow) =>
   Array.isArray(r.pmids) ? r.pmids.map((p) => String(p)).filter(Boolean) : [];
 
-/** The year of each of the rows' papers (one batched read). */
-async function loadYears(rows: readonly ToolRow[]): Promise<Map<string, number | null>> {
+type PaperRow = { pmid: string; year: number | null; title?: string; journal?: string | null };
+
+/** Each of the rows' papers (one batched read): the year, and with `full` the title and journal. */
+async function loadPapers(rows: readonly ToolRow[], full: boolean): Promise<Map<string, PaperRow>> {
   const pmids = [...new Set(rows.flatMap(pmidsOf))];
-  const pubs = pmids.length
+  const pubs: PaperRow[] = pmids.length
     ? await db.read.publication.findMany({
         where: { pmid: { in: pmids } },
-        select: { pmid: true, year: true },
+        select: { pmid: true, year: true, ...(full ? { title: true, journal: true } : {}) },
       })
     : [];
-  return new Map(pubs.map((p) => [p.pmid, p.year]));
+  return new Map(pubs.map((p) => [p.pmid, p]));
 }
+
+/** Per cwid, their role on each paper where one is flagged: first wins over last. A paper with
+ *  neither flag has no entry: unknown, never "middle" (the ETL loses co-first and co-last). */
+async function loadRoles(cwids: readonly string[]): Promise<Map<string, Map<string, "first" | "last">>> {
+  const rows = await db.read.publicationAuthor.findMany({
+    where: { cwid: { in: [...cwids] }, OR: [{ isFirst: true }, { isLast: true }] },
+    select: { cwid: true, pmid: true, isFirst: true, isLast: true },
+  });
+  const out = new Map<string, Map<string, "first" | "last">>();
+  for (const r of rows) {
+    if (!r.cwid) continue;
+    const mine = out.get(r.cwid) ?? new Map<string, "first" | "last">();
+    if (r.isFirst || !mine.has(r.pmid)) mine.set(r.pmid, r.isFirst ? "first" : "last");
+    out.set(r.cwid, mine);
+  }
+  return out;
+}
+
+/** What `loadMatchaTools` returns per cwid. */
+export type MatchaToolsFacts = {
+  methodTools?: MatchaToolFact[];
+  topTools?: MatchaToolFact[];
+  allTools?: MatchaToolFact[];
+  toolPapers?: Record<string, MatchaToolPaper>;
+};
 
 /** The family labels hidden from every profile (`FamilySuppressionOverlay`: t-tests,
  *  regression). A tool's `category` is its family label. */
@@ -185,9 +212,9 @@ export async function loadOnTopicToolCounts(
 }
 
 /** Per cwid: the tools matching `terms` (absent when `terms` names nothing to match) and, with
- *  `listTop` (the one open person), the top tools and every tool's papers. Every cwid gets an
- *  entry. `publicOnly` (public search) also drops tools whose family a public surface may not
- *  show. `uisByCwid` (the open person's on-topic descriptors) turns the top tools into the tools
+ *  `listTop` (the one open person), the top tools, every tool that is not in a generic family
+ *  (`allTools`, with all its papers) and those papers (`toolPapers`). Every cwid gets an entry.
+ *  `publicOnly` (public search) also drops tools whose family a public surface may not show. `uisByCwid` (the open person's on-topic descriptors) turns the top tools into the tools
  *  of their on-topic papers; none on topic, or the lookup failed: the plain top tools. */
 export async function loadMatchaTools(
   cwids: readonly string[],
@@ -198,7 +225,7 @@ export async function loadMatchaTools(
     uisByCwid?: ReadonlyMap<string, readonly string[]>;
     search?: SearchFn;
   } = {},
-): Promise<Map<string, { methodTools?: MatchaToolFact[]; topTools?: MatchaToolFact[] }>> {
+): Promise<Map<string, MatchaToolsFacts>> {
   const ids = [...new Set(cwids)];
   const stems = methodStems(terms);
   const select = {
@@ -252,11 +279,14 @@ export async function loadMatchaTools(
     !hides.has(r.cwid) && (!visible || visible.get(r.cwid)?.has(r.category ?? "") === true);
   const shownMatched = matched.filter(shown);
   const shownTop = top.filter((r) => shown(r) && specific(r));
-  const yearBy = await loadYears([...shownMatched, ...shownTop]);
+  const [paperBy, roleBy] = await Promise.all([
+    loadPapers([...shownMatched, ...shownTop], listTop),
+    listTop ? loadRoles(ids) : Promise.resolve(new Map<string, Map<string, "first" | "last">>()),
+  ]);
   /** The row as a fact; `onTopic` narrows its papers to those and says how many there are. */
   const fact = (r: ToolRow, onTopic?: readonly string[]): MatchaToolFact => {
     const listed = onTopic ?? pmidsOf(r);
-    const years = listed.map((p) => yearBy.get(p)).filter((y): y is number => typeof y === "number");
+    const years = listed.map((p) => paperBy.get(p)?.year).filter((y): y is number => typeof y === "number");
     return {
       name: r.toolName,
       papers: r.pmidCount,
@@ -279,13 +309,34 @@ export async function loadMatchaTools(
       ? onTopic.slice(0, TOP_TOOLS_LISTED).map((x) => fact(x.r, x.hits))
       : rows.slice(0, TOP_TOOLS_LISTED).map((r) => fact(r));
   };
-  const out = new Map<string, { methodTools?: MatchaToolFact[]; topTools?: MatchaToolFact[] }>();
+  /** The papers of `rows`, by pmid. A paper the read did not return is left out. */
+  const papersFor = (cwid: string, rows: readonly ToolRow[]): Record<string, MatchaToolPaper> => {
+    const papers: Record<string, MatchaToolPaper> = {};
+    for (const pmid of new Set(rows.flatMap(pmidsOf))) {
+      const p = paperBy.get(pmid);
+      if (!p) continue;
+      papers[pmid] = {
+        title: p.title ?? "",
+        journal: p.journal ?? null,
+        year: p.year,
+        role: roleBy.get(cwid)?.get(pmid) ?? null,
+      };
+    }
+    return papers;
+  };
+  const out = new Map<string, MatchaToolsFacts>();
   for (const cwid of ids) {
+    const mineMatched = shownMatched.filter((r) => r.cwid === cwid);
+    const mineAll = listTop ? shownTop.filter((r) => r.cwid === cwid) : [];
     out.set(cwid, {
-      ...(stems.length
-        ? { methodTools: shownMatched.filter((r) => r.cwid === cwid).map((r) => fact(r)) }
+      ...(stems.length ? { methodTools: mineMatched.map((r) => fact(r)) } : {}),
+      ...(listTop
+        ? {
+            topTools: topFor(cwid),
+            allTools: mineAll.map((r) => fact(r)),
+            toolPapers: papersFor(cwid, [...mineMatched, ...mineAll]),
+          }
         : {}),
-      ...(listTop ? { topTools: topFor(cwid) } : {}),
     });
   }
   return out;

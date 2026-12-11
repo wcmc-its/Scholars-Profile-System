@@ -57,6 +57,11 @@ export type MatchaPersonFacts = {
   methodTools?: MatchaToolFact[];
   /** Technical only, for the open person (`papers: true`): their top tools, most papers first. */
   topTools?: MatchaToolFact[];
+  /** Technical only, for the open person: every tool outside the generic families, most papers
+   *  first, each with all its papers. */
+  allTools?: MatchaToolFact[];
+  /** Technical only, for the open person: the papers of the tools above, by pmid. */
+  toolPapers?: Record<string, MatchaToolPaper>;
   /** Press only (absent otherwise): the newest paper on the topic, papers cited in guidelines,
    *  and the clips "Quoted N times" counts. */
   pressRecord?: MatchaPressRecord;
@@ -328,6 +333,15 @@ export type MatchaToolFact = {
   /** The papers, for the open person only (`papers: true`): the on-topic ones when
    *  `onTopicPapers` is set. */
   pmids?: string[];
+};
+
+/** One paper a tool is named in. `role` is the person's: null is unknown, never "middle" (a
+ *  missing first/last flag proves nothing). */
+export type MatchaToolPaper = {
+  title: string;
+  journal: string | null;
+  year: number | null;
+  role: "first" | "last" | null;
 };
 
 /** "Patch-clamp electrophysiology · 3 papers, last in 2024", or for the search's topic

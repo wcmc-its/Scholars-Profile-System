@@ -21,7 +21,7 @@
  * reach record from the same file: open trials led, papers cited in guidelines, newest clip.
  * General (`set: "general"`) adds the stage mix of the person's papers, from the same file.
  * Technical (`set: "technical"`) adds the tools matching the search's methods
- * (`lib/api/matcha-tools.ts`), and the open person's top tools.
+ * (`lib/api/matcha-tools.ts`), and the open person's top tools, every tool and their papers.
  * Press also adds its record from that file: the newest on-topic paper, papers cited in
  * guidelines and (for the open person) the clips it counts.
  *
