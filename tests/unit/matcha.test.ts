@@ -41,7 +41,9 @@ const {
   mockSubmissionUpdateMany,
   mockBriefDeleteMany,
   mockBriefGroupBy,
+  mockUnitAdminFindFirst,
 } = vi.hoisted(() => ({
+  mockUnitAdminFindFirst: vi.fn(),
   mockSubmissionCount: vi.fn(),
   mockSubmissionUpdateMany: vi.fn(),
   mockBriefDeleteMany: vi.fn(),
@@ -100,6 +102,7 @@ vi.mock("@/lib/db", () => {
           findFirst: mockSubmissionFindFirst,
         },
         matchaBrief: { groupBy: mockBriefGroupBy },
+        unitAdmin: { findFirst: mockUnitAdminFindFirst },
       },
       write,
     },
@@ -171,6 +174,7 @@ beforeEach(() => {
   mockSubmissionUpdateMany.mockResolvedValue({ count: 1 });
   mockBriefDeleteMany.mockResolvedValue({ count: 0 });
   mockBriefGroupBy.mockResolvedValue([]);
+  mockUnitAdminFindFirst.mockResolvedValue(null);
 });
 
 describe("rankResearchersForDescription (engine)", () => {
@@ -845,6 +849,73 @@ describe("POST /api/edit/matcha (route)", () => {
       expect(resp.status).toBe(400);
       expect(await resp.json()).toMatchObject({ error: "invalid_purpose" });
       expect(mockSubmissionUpdateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("unit administrators (MATCHA_UNIT_ADMINS)", () => {
+    // A unit_admin grant only: no development role, not an observer, no External Affairs grant.
+    const unitSession = { cwid: "ua1", isSuperuser: false, isDeveloper: false };
+    const unitCtx = { ...developerCtx, session: unitSession, effective: unitSession, realCwid: "ua1" };
+
+    beforeEach(() => {
+      process.env.MATCHA_PURPOSES = "on";
+      process.env.MATCHA_UNIT_ADMINS = "on";
+      mockUnitAdminFindFirst.mockResolvedValue({ cwid: "ua1" });
+    });
+    afterEach(() => {
+      delete process.env.MATCHA_PURPOSES;
+      delete process.env.MATCHA_UNIT_ADMINS;
+    });
+
+    it("admits a unit administrator under General, own rows only, never Industry", async () => {
+      expect((await POST(postRequest(unitCtx, { description: "x", purpose: "general" }))).status).toBe(200);
+      expect(mockUnitAdminFindFirst).toHaveBeenCalledWith({ where: { cwid: "ua1" }, select: { cwid: true } });
+      expect(mockSubmissionCreate.mock.calls[0][0].data.purpose).toBe("general");
+      const industry = await POST(postRequest(unitCtx, { description: "x", purpose: "industry" }));
+      expect(industry.status).toBe(400);
+      expect(await industry.json()).toEqual({ ok: false, error: "invalid_purpose", field: "purpose" });
+      // Leaving the purpose out is checked as Industry.
+      expect((await POST(postRequest(unitCtx, { description: "x" }))).status).toBe(400);
+      expect((await POST(postRequest(unitCtx, { description: "x", purpose: "press" }))).status).toBe(400);
+
+      mockGetEffectiveEditSession.mockResolvedValue(unitSession);
+      mockSubmissionFindMany.mockResolvedValue([]);
+      const listed = await GET();
+      expect(listed.status).toBe(200);
+      expect(mockSubmissionFindMany.mock.calls[0][0].where).toEqual({ submittedBy: "ua1" });
+    });
+
+    it("refuses Grant Matcha and eligibility signals to a unit administrator", async () => {
+      for (const extra of [{ target: "grants" }, { eligibilitySignals: true }]) {
+        const resp = await POST(postRequest(unitCtx, { description: "x", purpose: "general", ...extra }));
+        expect(resp.status).toBe(403);
+        expect(await resp.json()).toEqual({ ok: false, error: "not_grant_matcha_post", field: "target" });
+      }
+      expect(mockSubmissionCreate).not.toHaveBeenCalled();
+    });
+
+    it("refuses a unit administrator while either flag is off, or with no grant", async () => {
+      process.env.MATCHA_UNIT_ADMINS = "off";
+      expect((await POST(postRequest(unitCtx, { description: "x", purpose: "general" }))).status).toBe(403);
+      expect(mockUnitAdminFindFirst).not.toHaveBeenCalled();
+      mockGetEffectiveEditSession.mockResolvedValue(unitSession);
+      expect((await GET()).status).toBe(403);
+
+      process.env.MATCHA_UNIT_ADMINS = "on";
+      process.env.MATCHA_PURPOSES = "off";
+      expect((await POST(postRequest(unitCtx, { description: "x" }))).status).toBe(403);
+
+      process.env.MATCHA_PURPOSES = "on";
+      mockUnitAdminFindFirst.mockResolvedValue(null);
+      expect((await POST(postRequest(unitCtx, { description: "x", purpose: "general" }))).status).toBe(403);
+      // A failed read fails closed.
+      mockUnitAdminFindFirst.mockRejectedValue(new Error("replica down"));
+      expect((await POST(postRequest(unitCtx, { description: "x", purpose: "general" }))).status).toBe(403);
+    });
+
+    it("keeps every purpose for an observer who also administers a unit", async () => {
+      mockIsObserver.mockResolvedValue(true);
+      expect((await POST(postRequest(unitCtx, { description: "x", purpose: "industry" }))).status).toBe(200);
     });
   });
 

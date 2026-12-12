@@ -40,6 +40,7 @@ import {
   isMatchaPurposesEnabled,
   matchaPurposesFor,
   type MatchaBriefStyle,
+  type MatchaSignIn,
 } from "@/lib/edit/matcha-purposes";
 import {
   citedPapersText,
@@ -75,11 +76,12 @@ export function isMatchaBriefEnabled(): boolean {
   return process.env.MATCHA_BRIEF === "on";
 }
 
-/** Drafting and editing briefs (`canDraft`): superuser, developer or External Affairs
- *  Communications, never an observer (who may run searches but must not spend Bedrock or write
- *  rows). Contact addresses are a separate permission (`canEmail`). */
+/** Drafting and editing briefs (`canDraft`): superuser, developer, External Affairs
+ *  Communications or a unit administrator (`isUnitAdmin`, from `withMatchaVerdicts`), never an
+ *  observer (who may run searches but must not spend Bedrock or write rows). Contact addresses are
+ *  a separate permission (`canEmail`). */
 export function canWriteMatchaBriefs(
-  session: Pick<EditSession, "isSuperuser" | "isDeveloper" | "isCommunications">,
+  session: Pick<MatchaSignIn, "isSuperuser" | "isDeveloper" | "isCommunications" | "isUnitAdmin">,
 ): boolean {
   return matchaPurposesFor(session, isMatchaPurposesEnabled()).canDraft;
 }

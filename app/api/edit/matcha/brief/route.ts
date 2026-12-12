@@ -45,6 +45,7 @@ import {
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import type { EditSession } from "@/lib/auth/superuser";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { withMatchaVerdicts } from "@/lib/edit/matcha-access";
 import { briefStyle, canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
@@ -137,7 +138,9 @@ function recordsObject(map: Map<string, BriefRecords>): Record<string, BriefReco
 export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!enabled()) return new NextResponse(null, { status: 404 });
   const session = await getEffectiveEditSession();
-  if (!session || !canOpenMatcha(session)) {
+  // The unit administrator verdict rides only on what the Matcha predicates read.
+  const signIn = session && (await withMatchaVerdicts(session));
+  if (!session || !signIn || !canOpenMatcha(signIn)) {
     return new NextResponse(null, { status: 403 });
   }
   const submissionId = request.nextUrl.searchParams.get("submissionId") ?? "";
@@ -157,7 +160,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       // after drafting must not keep riding on the wire as a brief's source.
       briefs: rows.map((r) => toWire(r, records.get(r.cwid))),
       records: recordsObject(records),
-      canEdit: canWriteBriefs(session),
+      canEdit: canWriteBriefs(signIn),
       // The panel drops a reply whose style is not the one it is showing.
       style: sub.style,
     });
@@ -193,7 +196,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, impersonatedCwid, requestId, body } = req.ctx;
 
-  if (!canWriteBriefs(session)) {
+  if (!canWriteBriefs(await withMatchaVerdicts(session))) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "sponsor-match",
@@ -365,7 +368,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   if (!req.ok) return req.response;
   const { session, realCwid, body } = req.ctx;
 
-  if (!canWriteBriefs(session)) {
+  if (!canWriteBriefs(await withMatchaVerdicts(session))) {
     logEditDenial({
       actorCwid: realCwid,
       targetCwid: "sponsor-match",

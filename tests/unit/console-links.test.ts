@@ -115,6 +115,16 @@ describe("buildConsoleLinks", () => {
     ).toEqual(["manage-profiles", "matcha"]);
   });
 
+  it("unit administrator admitted to Matcha → 'Matcha' after Profiles and Org units", () => {
+    const base = { isSuperuser: false, isCommsSteward: false, managesUnits: true, isDeveloper: false };
+    expect(buildConsoleLinks({ ...base, isMatchaUnitAdmin: true }).map((l) => l.id)).toEqual([
+      "profiles",
+      "units",
+      "matcha",
+    ]);
+    expect(buildConsoleLinks(base).map((l) => l.id)).toEqual(["profiles", "units"]);
+  });
+
   it("superuser who is also a developer → still only 'Admin console'", () => {
     expect(
       buildConsoleLinks({ isSuperuser: true, isCommsSteward: false, managesUnits: false, isDeveloper: true }).map(

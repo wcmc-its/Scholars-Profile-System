@@ -223,6 +223,12 @@ export function isMatchaTechnicalEnabled(): boolean {
   return process.env.MATCHA_TECHNICAL === "on";
 }
 
+/** Unit administrators in Matcha (`cdk/lib/app-stack.ts`: staging on, prod off). Only with
+ *  purposes on. Server-side only. */
+export function isMatchaUnitAdminsEnabled(): boolean {
+  return process.env.MATCHA_UNIT_ADMINS === "on";
+}
+
 /** Press: possible conflicts rolled up per company (`cdk/lib/app-stack.ts`: staging on, prod
  *  off). Only with `COI_OFFICE_ITEM_LEVEL`. Server-side only: the facts carry companies only
  *  while it is on, and the panel rolls up when they do. */
@@ -241,6 +247,9 @@ export type MatchaSignIn = {
   /** That grant carries Development and not Communications: opens on Donor, not Press. Set only
    *  by the page (`matchaAccessFor`); elsewhere absent, which changes nothing but the opening tab. */
   isFundraisingOnly?: boolean;
+  /** Holds any `unit_admin` grant, either role, any source. Not on `EditSession`: resolved
+   *  server-side (`withMatchaVerdicts`, `lib/edit/matcha-access.ts`); absent is false. */
+  isUnitAdmin?: boolean;
 };
 
 /** External Affairs is admitted to Matcha only while purposes are on. */
@@ -251,6 +260,15 @@ export function admitsMatchaCommunications(
   return enabled && session.isCommunications === true;
 }
 
+/** A unit administrator is admitted to Matcha only while purposes AND `MATCHA_UNIT_ADMINS` are
+ *  on. */
+export function admitsMatchaUnitAdmin(
+  session: MatchaSignIn,
+  enabled: boolean = isMatchaPurposesEnabled(),
+): boolean {
+  return enabled && isMatchaUnitAdminsEnabled() && session.isUnitAdmin === true;
+}
+
 /** Whether a READ session may open Matcha (the page, the report, the data and brief GETs, the
  *  nav). Write routes use `canUseMatchaForWrite`, which re-asks the directory for the observer. */
 export function canOpenMatcha(session: MatchaSignIn): boolean {
@@ -258,12 +276,16 @@ export function canOpenMatcha(session: MatchaSignIn): boolean {
     session.isSuperuser ||
     session.isDeveloper === true ||
     session.isObserver === true ||
-    admitsMatchaCommunications(session)
+    admitsMatchaCommunications(session) ||
+    admitsMatchaUnitAdmin(session)
   );
 }
 
 /** What External Affairs (either function) may use when it holds no other Matcha role. */
 export const EXTERNAL_AFFAIRS_PURPOSES: readonly MatchaPurpose[] = ["general", "donor", "press"];
+
+/** What a unit administrator may use when it holds no other Matcha role. */
+export const UNIT_ADMIN_PURPOSES: readonly MatchaPurpose[] = ["general", "technical"];
 
 export type MatchaPurposeAccess = {
   /** In tab order. One entry means no picker. */
@@ -283,7 +305,8 @@ export type MatchaPurposeAccess = {
  * Industry only, which is Matcha as it was, and External Affairs holds nothing. Flag on: every
  * Matcha sign-in gets every purpose (Technical expertise only while `MATCHA_TECHNICAL` is on),
  * except External Affairs alone, which gets `EXTERNAL_AFFAIRS_PURPOSES`: Industry is company
- * partnership scouting for technology licensing, and Technical an experiment of theirs. Purposes
+ * partnership scouting for technology licensing, and Technical an experiment of theirs; and a
+ * unit administrator alone (`MATCHA_UNIT_ADMINS`), which gets `UNIT_ADMIN_PURPOSES`. Purposes
  * are the union over the roles held. Opens on: superuser General; the development LDAP role
  * (technology licensing staff, not EA Development) Industry; External Affairs Press, or Donor
  * for a Development-only grant; everyone else General.
@@ -293,6 +316,7 @@ export type MatchaPurposeAccess = {
  * | Development role | all                     | yes      | yes   | yes    | yes   |
  * | Observer         | all                     | yes      | no    | yes    | no    |
  * | External Affairs | General, Donor, Press   | no       | no    | yes    | yes   |
+ * | Unit admin       | General, Technical      | no       | no    | no     | yes   |
  */
 export function matchaPurposesFor(
   session: MatchaSignIn,
@@ -303,20 +327,24 @@ export function matchaPurposesFor(
   const dev = session.isDeveloper === true;
   const obs = session.isObserver === true;
   const comms = admitsMatchaCommunications(session, enabled);
+  const unitAdmin = admitsMatchaUnitAdmin(session, enabled);
   const permissions = {
     canDownload: su || dev || obs,
     canEmail: su || dev,
     canReport: su || dev || obs || comms,
-    canDraft: su || dev || comms,
+    canDraft: su || dev || comms || unitAdmin,
   };
   if (!enabled) {
     return { available: [DEFAULT_MATCHA_PURPOSE], opensOn: DEFAULT_MATCHA_PURPOSE, ...permissions };
   }
-  const eaOnly = comms && !(su || dev || obs);
+  // Only the restricted roles held: their purposes, unioned.
+  const restricted = (comms || unitAdmin) && !(su || dev || obs);
+  const allowed = (p: MatchaPurpose) =>
+    !restricted ||
+    (comms && EXTERNAL_AFFAIRS_PURPOSES.includes(p)) ||
+    (unitAdmin && UNIT_ADMIN_PURPOSES.includes(p));
   return {
-    available: MATCHA_PURPOSE_ORDER.filter(
-      (p) => (technical || p !== "technical") && (!eaOnly || EXTERNAL_AFFAIRS_PURPOSES.includes(p)),
-    ),
+    available: MATCHA_PURPOSE_ORDER.filter((p) => (technical || p !== "technical") && allowed(p)),
     opensOn: su
       ? "general"
       : dev
