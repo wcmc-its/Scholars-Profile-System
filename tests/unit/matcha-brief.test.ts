@@ -710,7 +710,7 @@ describe("loadBriefRecords", () => {
     mockSuppressionFindMany.mockImplementation(async (args: { where: { entityType: string } }) =>
       args.where.entityType === "grant" ? [{ entityId: "g-supp" }] : [{ entityId: "ap-supp" }],
     );
-    mockOverrideFindMany.mockResolvedValue([{ entityId: "b" }]);
+    mockOverrideFindMany.mockResolvedValue([{ entityId: "b", fieldName: "hideFunding" }]);
     mockTechFindMany.mockResolvedValue([{ cwid: "a", title: "Modulator", patentStatus: "Filed", url: "https://ctl.example/t" }]);
     mockMembershipFindMany.mockResolvedValue([
       { cwid: "a", center: { name: "Cardiovascular Research Institute" } },
@@ -748,6 +748,14 @@ describe("loadBriefRecords", () => {
     expect(out.get("b")!.trialCount).toBe(0);
     expect(mockToolFindMany.mock.calls[0][0].orderBy[0]).toEqual({ pmidCount: "desc" });
     expect(mockTrialGroupBy.mock.calls[0][0]).toMatchObject({ by: ["cwid"], where: { cwid: { in: ["a", "b"] } } });
+  });
+
+  it("counts no trials for a scholar who hid Clinical research on the profile", async () => {
+    mockOverrideFindMany.mockResolvedValue([{ entityId: "a", fieldName: "hideClinicalTrials" }]);
+    const out = await loadBriefRecords(["a", "b"]);
+    expect(out.get("a")!.trialCount).toBe(0);
+    // Hiding trials hides only trials: the funding stays.
+    expect(out.get("a")!.funding.map((g) => g.title)).toEqual(["Kept"]);
   });
 
   it("keeps only active PI awards, minus suppressed grants and hideFunding scholars", async () => {

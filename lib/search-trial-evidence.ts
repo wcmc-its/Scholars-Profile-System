@@ -118,27 +118,52 @@ export function splitTrialList(raw: string | null): string[] {
 }
 
 /**
+ * Scholars who hid Clinical research on their profile (`hideClinicalTrials`). Search carries
+ * none of their trials: no ranking evidence, no card count, no PI listing on the Trials tab.
+ * `cwid` scopes the read to one scholar.
+ */
+export async function loadTrialHiders(
+  client: Pick<PrismaClient, "fieldOverride">,
+  cwid?: string,
+): Promise<Set<string>> {
+  const rows = await client.fieldOverride.findMany({
+    where: {
+      entityType: "scholar",
+      fieldName: "hideClinicalTrials",
+      value: "true",
+      ...(cwid ? { entityId: cwid } : {}),
+    },
+    select: { entityId: true },
+  });
+  return new Set(rows.map((r) => r.entityId));
+}
+
+/**
  * Per-cwid trial evidence for the people doc. `cwid` scopes the read to one
  * scholar (the single-doc fast path); omitted, it loads every PI link (the ETL).
- * Trials the public profile hides (withdrawn / suspended) are excluded.
+ * Trials the public profile hides (withdrawn / suspended, or the scholar hid the
+ * section) are excluded.
  */
 export async function loadTrialEvidenceByCwid(
-  client: Pick<PrismaClient, "personClinicalTrial">,
+  client: Pick<PrismaClient, "personClinicalTrial" | "fieldOverride">,
   cwid?: string,
   resolve: Resolver = resolveMeshDescriptor,
 ): Promise<Map<string, TrialEvidence>> {
-  const rows = await client.personClinicalTrial.findMany({
-    where: cwid ? { cwid } : {},
-    select: {
-      cwid: true,
-      trial: { select: { title: true, status: true, conditions: true, meshTerms: true } },
-    },
-  });
+  const [rows, hiders] = await Promise.all([
+    client.personClinicalTrial.findMany({
+      where: cwid ? { cwid } : {},
+      select: {
+        cwid: true,
+        trial: { select: { title: true, status: true, conditions: true, meshTerms: true } },
+      },
+    }),
+    loadTrialHiders(client, cwid),
+  ]);
 
   const mesh = memoResolver(resolve);
   const acc = new Map<string, { ui: Set<string>; text: string[]; trials: string[][] }>();
   for (const r of rows) {
-    if (isHiddenTrialStatus(r.trial.status)) continue;
+    if (hiders.has(r.cwid) || isHiddenTrialStatus(r.trial.status)) continue;
     let e = acc.get(r.cwid);
     if (!e) acc.set(r.cwid, (e = { ui: new Set(), text: [], trials: [] }));
     const labels = splitTrialList(r.trial.meshTerms);
@@ -188,15 +213,18 @@ export function trialDates(t: {
 
 /**
  * Docs for the `scholars-trials` index: public trials with at least one PI who
- * has a public profile, one doc per NCT number (else per protocol number), PIs
- * merged across the protocol rows that share an NCT.
+ * has a public profile and shows Clinical research on it, one doc per NCT
+ * number (else per protocol number), PIs merged across the protocol rows that
+ * share an NCT.
  */
 export async function loadTrialDocs(
-  client: Pick<PrismaClient, "clinicalTrial">,
+  client: Pick<PrismaClient, "clinicalTrial" | "fieldOverride">,
   resolve: Resolver = resolveMeshDescriptor,
 ): Promise<TrialDoc[]> {
+  const hiders = await loadTrialHiders(client);
+  const shownPi = { scholar: PEOPLE_INDEX_WHERE, cwid: { notIn: [...hiders] } };
   const trials = await client.clinicalTrial.findMany({
-    where: { investigators: { some: { scholar: PEOPLE_INDEX_WHERE } } },
+    where: { investigators: { some: shownPi } },
     select: {
       protocolNumber: true,
       nctNumber: true,
@@ -219,7 +247,7 @@ export async function loadTrialDocs(
       interventionTypes: true,
       firstOtaDate: true,
       investigators: {
-        where: { scholar: PEOPLE_INDEX_WHERE },
+        where: shownPi,
         select: { cwid: true, scholar: { select: { preferredName: true, slug: true, primaryDepartment: true } } },
       },
     },

@@ -244,9 +244,15 @@ export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<st
       orderBy: { title: "asc" },
       select: { cwid: true, title: true, organization: true, externalId: true },
     }),
+    // The profile sections the scholar hid: Funding, and Clinical research (the trial count).
     db.read.fieldOverride.findMany({
-      where: { entityType: "scholar", fieldName: "hideFunding", value: "true", entityId: { in: ids } },
-      select: { entityId: true },
+      where: {
+        entityType: "scholar",
+        fieldName: { in: ["hideFunding", "hideClinicalTrials"] },
+        value: "true",
+        entityId: { in: ids },
+      },
+      select: { entityId: true, fieldName: true },
     }),
     // Every tool row for these PIs (narrow columns), filtered and cut to the top N per PI below.
     db.read.scholarTool.findMany({
@@ -266,7 +272,12 @@ export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<st
     loadEntitySuppressions("grant", grants.map((g) => g.externalId), db.read),
     loadEntitySuppressions("appointment", appointments.map((a) => a.externalId), db.read),
   ]);
-  const hidden = new Set(hideRows.map((r) => r.entityId));
+  const hidden = new Set(
+    hideRows.filter((r) => r.fieldName === "hideFunding").map((r) => r.entityId),
+  );
+  const hidTrials = new Set(
+    hideRows.filter((r) => r.fieldName === "hideClinicalTrials").map((r) => r.entityId),
+  );
   for (const cwid of ids) {
     out.set(cwid, {
       funding: [],
@@ -308,7 +319,7 @@ export async function loadBriefRecords(cwids: readonly string[]): Promise<Map<st
       methods.push({ name: t.toolName, category: t.category, papers: t.pmidCount });
     }
   }
-  for (const t of trials) out.get(t.cwid)!.trialCount = t._count._all;
+  for (const t of trials) if (!hidTrials.has(t.cwid)) out.get(t.cwid)!.trialCount = t._count._all;
   return out;
 }
 
