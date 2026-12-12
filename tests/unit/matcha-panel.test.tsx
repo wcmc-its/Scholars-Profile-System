@@ -27,6 +27,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 import { MatchaPanel, resultsSummary } from "@/components/edit/matcha-panel";
 import { conceptWeight } from "@/lib/api/matcha-contract";
+import { MATCHA_EXAMPLES } from "@/lib/edit/matcha-examples";
 import type { ResultEvidence as ResultEvidenceT } from "@/lib/api/result-evidence";
 import type {
   CulledConcept,
@@ -3359,6 +3360,53 @@ describe("MatchaPanel", () => {
     // The delete icon is a SIBLING of the row's replay button, not nested inside it — clicking it
     // must never also fire a replay (no ranking POST at all here).
     expect(rankCalls(fetchMock)).toBe(0);
+  });
+
+  it("Examples: hidden until asked for, follow the purpose, and fill the box without searching", async () => {
+    const fetchMock = stubFetch({ concepts: CONCEPTS, candidates: THREE });
+    render(
+      <MatchaPanel
+        purposes={{
+          available: ["general", "press"],
+          opensOn: "general",
+          canDownload: true,
+          canEmail: true,
+          canReport: true,
+          canDraft: true,
+        }}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: "Examples" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBe("matcha-examples");
+    expect(screen.queryByText(MATCHA_EXAMPLES.general[0])).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const list = screen.getByRole("list", { name: "Examples: General expertise" });
+    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      ...MATCHA_EXAMPLES.general,
+    ]);
+
+    // The list follows the purpose picker.
+    fireEvent.click(screen.getByRole("radio", { name: "Press comment" }));
+    const pressList = screen.getByRole("list", { name: "Examples: Press comment" });
+    const pick = MATCHA_EXAMPLES.press[1];
+    fireEvent.click(within(pressList).getByRole("button", { name: pick }));
+
+    const box = screen.getByLabelText("Request") as HTMLTextAreaElement;
+    expect(box.value).toBe(pick);
+    expect(document.activeElement).toBe(box);
+    expect(screen.queryByRole("list", { name: /^Examples:/ })).toBeNull();
+    expect(rankCalls(fetchMock)).toBe(0);
+  });
+
+  it("Examples: the legacy Industry-only view offers the Industry examples", () => {
+    render(<MatchaPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Examples" }));
+    const list = screen.getByRole("list", { name: /^Examples:/ });
+    expect(within(list).getAllByRole("button")).toHaveLength(10);
+    expect(within(list).getByText(MATCHA_EXAMPLES.industry[0])).toBeTruthy();
   });
 
   it("revised home table: Delete asks in the row first; Cancel keeps it, Delete erases via the server", async () => {
