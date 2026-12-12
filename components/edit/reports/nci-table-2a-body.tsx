@@ -43,6 +43,7 @@ import {
   nci2aStatTiles,
   nci2aStats,
   parseNci2aParams,
+  piDiseasesIn,
   reviewProgress,
   sortQuery,
   type Nci2aParams,
@@ -218,7 +219,7 @@ export async function renderNciTable2aReport({
   // that no grant carries still shows, so it can be unticked.
   const diseaseCounts = new Map<string, { label: string; count: number }>();
   for (const a of data.awards)
-    for (const d of a.piDiseases) {
+    for (const d of piDiseasesIn(a, params.diseaseScope)) {
       const e = diseaseCounts.get(d.code) ?? { label: d.label, count: 0 };
       e.count++;
       diseaseCounts.set(d.code, e);
@@ -319,7 +320,11 @@ export async function renderNciTable2aReport({
                 className="group flex flex-wrap items-center gap-3"
                 data-testid="nci-2a-filters"
               >
-                <Carry unitQuery={unitQuery} params={params} omit={["program", "peer", "disease", "asOf"]} />
+                <Carry
+                  unitQuery={unitQuery}
+                  params={params}
+                  omit={["program", "peer", "disease", "diseaseScope", "asOf"]}
+                />
                 <select
                   name="program"
                   defaultValue={params.program}
@@ -359,6 +364,30 @@ export async function renderNciTable2aReport({
                     <p className="text-muted-foreground text-xs">
                       The PI&rsquo;s disease areas. Ticking several shows grants matching any.
                     </p>
+                    <fieldset
+                      className="flex flex-col gap-0.5 border-b pb-1"
+                      data-testid="nci-2a-disease-scope"
+                    >
+                      <legend className="sr-only">Which of the PI&rsquo;s disease areas</legend>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="diseaseScope"
+                          value=""
+                          defaultChecked={params.diseaseScope === ""}
+                        />
+                        Any of the PI&rsquo;s areas
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="diseaseScope"
+                          value="primary"
+                          defaultChecked={params.diseaseScope === "primary"}
+                        />
+                        PI&rsquo;s primary area only
+                      </label>
+                    </fieldset>
                     {diseaseOptions.map((d) => (
                       <label key={d.code} className="flex items-center gap-2">
                         <input
