@@ -13,8 +13,8 @@
  *  - Good and weak fit: a compact card (two Why sentences, one topic, one technology line, two
  *    papers, a one-line funding summary). Two per printed page.
  *
- * Donor interest prints the briefing layout instead (`report.layout`): one page per person with
- * the plain-language summary, leadership, honors, whether they see patients, funding, centers and
+ * Donor interest and General expertise print the briefing layout instead (`report.layout`): one
+ * page per person with the summary (plain language for Donor), leadership, honors, whether they see patients, funding, centers and
  * key papers. No fit, coverage table, technology box or angle.
  *
  * Print: US Letter, a running footer ("Matcha scouting report · Weill Cornell Medicine" left,

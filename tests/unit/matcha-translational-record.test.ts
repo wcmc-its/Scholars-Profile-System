@@ -124,7 +124,9 @@ describe("translational record display", () => {
         industryAgreements: [],
       },
     };
-    expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, f, {})).toEqual(["2 papers (2010 to 2012) cited by patents"]);
+    expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, f, {})).toEqual([
+      "2 papers (2010 to 2012) cited by patents",
+    ]);
     expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, none, {})).toEqual([]);
     expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, {})).toEqual(["Chief, Example Division"]);
     expect(personFlags([], f, {})).toEqual([]);

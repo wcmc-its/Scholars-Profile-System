@@ -43,6 +43,7 @@ import {
   MethodsSection,
 } from "@/components/edit/matcha/methods-section";
 import { OtherActivity, type ShownEvidence } from "@/components/edit/matcha/other-activity";
+import { methodsView } from "@/lib/edit/matcha-methods-view";
 import { STALE_AFTER_YEARS } from "@/components/search/evidence-line";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { Button } from "@/components/ui/button";
@@ -429,8 +430,7 @@ function DetailContent({
       : [];
   const technologies = has("technologies") ? (record?.technologies ?? []) : [];
   const industryTrials = has("industryTrials") ? (record?.industryTrials ?? []) : [];
-  const agreements =
-    has("agreements") && record ? sortedAgreements(record.industryAgreements) : [];
+  const agreements = has("agreements") && record ? sortedAgreements(record.industryAgreements) : [];
   // How far the work reaches.
   const reach = personFacts?.reach;
   const openTrials = has("openTrials") ? (reach?.openTrials ?? []) : [];
@@ -535,22 +535,37 @@ function DetailContent({
     </Button>
   );
 
+  const methodPills =
+    brief?.state.kind === "ready" ? (brief.state.brief.generated.methodPills ?? []) : null;
+  // A purpose that drafts on its own (Technical) shows the interim list while its write-up is
+  // pending. Any other (Industry) has nothing pending: methods show from a ready write-up's
+  // picks, and only when there is something to list.
+  const methodsShown =
+    purposeCfg.autoDraft ||
+    (methodPills !== null &&
+      personFacts?.allTools !== undefined &&
+      methodsView({
+        pills: methodPills,
+        allTools: personFacts.allTools,
+        namesMethod: concepts.some((c) => c.kind === "method"),
+        methodTools: personFacts.methodTools,
+        topTools: personFacts.topTools ?? [],
+        toolPapers: personFacts.toolPapers ?? {},
+      }).kind !== "none");
   // Each section's content; the purpose's list sets which show, and in what order.
   const sectionNodes: Record<MatchaSection, React.ReactNode> = {
     // Closes the brief (above), never a section of its own.
     stageMix: null,
-    methods: (
+    methods: methodsShown ? (
       <MethodsSection
-        pills={
-          brief?.state.kind === "ready" ? (brief.state.brief.generated.methodPills ?? []) : null
-        }
+        pills={methodPills}
         allTools={personFacts?.allTools}
         namesMethod={concepts.some((c) => c.kind === "method")}
         methodTools={personFacts?.methodTools}
         topTools={personFacts?.topTools}
         toolPapers={personFacts?.toolPapers}
       />
-    ),
+    ) : null,
     notable:
       notablePapers.length > 0 ? (
         <Section label="Notable papers on this topic" slot="matcha-detail-notable">
@@ -725,7 +740,10 @@ function DetailContent({
             It may be wrong; check before relying on it.
           </p>
           {companiesShown.length > 0 ? (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0" data-slot="matcha-detail-inferred-companies">
+            <ul
+              className="m-0 flex list-none flex-col gap-1 p-0"
+              data-slot="matcha-detail-inferred-companies"
+            >
               {companiesShown.map((c) => (
                 <li key={c.company}>
                   <span className="font-medium">{c.company}</span>

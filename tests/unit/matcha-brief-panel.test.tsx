@@ -1268,8 +1268,6 @@ describe("Industry translational record", () => {
         cwids: ["p1", "p2", "p3"],
         purpose: "industry",
         onTopic: ON_TOPIC,
-        // The methods section's tools.
-        methods: expect.any(Array),
       }),
     );
     // Count and years first: the flag pill cuts long text off at the end.
@@ -1292,7 +1290,8 @@ describe("Industry translational record", () => {
     expect(section.textContent).toContain("Loading the papers");
     await waitFor(() => expect(section.textContent).not.toContain("Loading the papers"));
     expect(calls.filter((c) => c.url === "/api/edit/matcha/facts").map((c) => c.body)).toEqual([
-      { cwids: ["p1", "p2", "p3"], purpose: "industry", onTopic: ON_TOPIC, methods: expect.any(Array) },
+      // The rows read the patents; the methods section's tools only for the open person.
+      { cwids: ["p1", "p2", "p3"], purpose: "industry", onTopic: ON_TOPIC },
       {
         cwids: ["p1"],
         purpose: "industry",
@@ -1340,7 +1339,7 @@ describe("Industry translational record", () => {
       "Industry ties: 1 active agreement · 1 company on file",
     );
     // The spec's order: agreements, technologies, trials, cited, relationships, then the rest of
-    // the evidence, closed.
+    // the evidence, closed. No methods: they come from a write-up, and this person has none.
     expect(
       [...section.querySelectorAll("section[data-slot]")].map((el) => el.getAttribute("data-slot")),
     ).toEqual([
@@ -1350,7 +1349,6 @@ describe("Industry translational record", () => {
       "matcha-detail-industry-trials",
       "matcha-detail-cited-papers",
       "matcha-detail-relationships",
-      "matcha-detail-methods",
       "matcha-records",
     ]);
     expect(part("matcha-detail-evidence").hasAttribute("open")).toBe(false);

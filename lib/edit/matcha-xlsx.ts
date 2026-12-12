@@ -67,7 +67,7 @@ export async function buildMatchaWorkbook(
   return tableWorkbook(buildMatchaRows(rows, opts), generatedAt, {
     linkHeader: "Name",
     urls: rows.map((r) => r.profileUrl),
-    about: MATCHA_ABOUT_ROWS,
+    about: opts.neutral ? MATCHA_ABOUT_ROWS.filter(([col]) => col !== "Fit") : MATCHA_ABOUT_ROWS,
   });
 }
 

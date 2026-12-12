@@ -231,6 +231,7 @@ import {
   type MatchaPurposeAccess,
   MATCHA_PURPOSE_ORDER,
   factPartsFor,
+  rowFactPartsFor,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
 import {
@@ -1205,6 +1206,7 @@ export function MatchaPanel({
   // Sign-in permissions (the server refuses the same); absent `purposes` is Matcha as it was.
   const canDownload = purposes?.canDownload ?? true;
   const canEmail = purposes?.canEmail ?? true;
+  const canReport = purposes?.canReport ?? true;
   const [description, setDescription] = useState(initialDescription ?? "");
   // The purpose's example requests under the box, hidden until asked for. Picking one fills the
   // box and never searches: Press and Technical draft write-ups on their own once results show.
@@ -1451,14 +1453,14 @@ export function MatchaPanel({
         : null,
     [grantPath, target, purpose, purposes, purposeCfg],
   );
-  // On-topic counts (cited papers, the newest on-topic paper) and the method terms, by part.
+  // On-topic counts (cited papers, the newest on-topic paper) and the method terms, by part. The
+  // whole list reads only what its rows show (`rowFactPartsFor`); the open person every section's.
+  const rowParts = factParts ? new Set(rowFactPartsFor(purposeCfg)) : null;
   const factsNeedOnTopic =
-    factParts != null &&
-    (factParts.has("translational") ||
-      factParts.has("reach") ||
-      factParts.has("pressRecord") ||
-      factParts.has("notable"));
-  const factsNeedMethods = factParts?.has("tools") === true;
+    rowParts != null &&
+    (["translational", "reach", "pressRecord"] as const).some((p) => rowParts.has(p));
+  const factsNeedMethods = rowParts?.has("tools") === true;
+  const detailNeedsMethods = factParts?.has("tools") === true;
   const factsKey = `${runId}:${factParts ? purpose : null}`;
   // Industry, Donor and Press: each person's on-topic descriptors, for the cited papers' on-topic
   // counts (and Press's newest on-topic paper): only the concepts THAT person matched on, never the run's union (MeSH Biomarkers
@@ -3109,6 +3111,8 @@ export function MatchaPanel({
           rows: exportRows,
           eligibility: meetsStageRule != null,
           brief: briefsOn,
+          // General: no Fit and no angle on screen, so none in the file.
+          neutral: !purposeCfg.showFit && !purposeCfg.angle,
           shortlist,
           title,
         }),
@@ -3139,7 +3143,7 @@ export function MatchaPanel({
       title: [c.title, c.department].filter(Boolean).join("\n"),
       ...sheetBriefFields(briefMap.get(c.cwid)!),
       // The row flag's text, once the Industry facts are loaded (blank: nothing to show).
-      ...(factParts?.has("translational") && personFacts
+      ...(rowParts?.has("translational") && personFacts
         ? { translationalRecord: translationalFlag(personFacts.get(c.cwid)) ?? "" }
         : {}),
       // Blank = emerging work was not computed for this run; computed-and-empty says so.
@@ -3187,7 +3191,7 @@ export function MatchaPanel({
     const text = copyListText(
       rows.map(({ c }) => {
         const b = briefMap.get(c.cwid);
-        // Press: the name with degrees, as published, and the newest paper on the topic.
+        // The name with degrees, as published; Press: the newest paper on the topic.
         const f = personFacts?.get(c.cwid);
         return {
           name: f?.publishedName ?? c.name,
@@ -3841,13 +3845,14 @@ export function MatchaPanel({
       ? candidates.find((c) => c.cwid === detailCwid)
       : undefined;
   const detailCandidate = detailRow?.c ?? detailHeld;
-  // Industry, Donor and Press: the open person's facts again, this time with the papers each
-  // cited-papers count counts (Press: and the clips). The run's facts carry counts and years only (the lists are too large for a whole
-  // pool); these replace them in the detail panel once they arrive.
+  // Every purpose: the open person's facts again, this time with the papers each
+  // cited-papers count counts (Press: and the clips), and the parts only its sections read. The
+  // run's facts carry what the rows show (the lists are too large for a whole pool); these
+  // replace them in the detail panel once they arrive.
   const [detailFacts, setDetailFacts] = useState<{ key: string; facts: MatchaPersonFacts } | null>(
     null,
   );
-  const detailFactsCwid = factsNeedOnTopic || factsNeedMethods ? (detailCandidate?.cwid ?? null) : null;
+  const detailFactsCwid = factParts ? (detailCandidate?.cwid ?? null) : null;
   const detailFactsKey = `${factsKey}:${detailFactsCwid}`;
   useEffect(() => {
     if (!detailFactsCwid) return;
@@ -3862,7 +3867,7 @@ export function MatchaPanel({
             cwids: [detailFactsCwid],
             purpose,
             onTopic: factOnTopic,
-            ...(factsNeedMethods ? { methods: factMethods } : {}),
+            ...(detailNeedsMethods ? { methods: factMethods } : {}),
             papers: true,
           }),
         });
@@ -5149,7 +5154,7 @@ export function MatchaPanel({
                                   ]
                                 : []),
                               // The whole-list report; the selection bar has the ticked rows'.
-                              ...(purposeCfg.report && briefedReportCwids.length > 0
+                              ...(canReport && purposeCfg.report && briefedReportCwids.length > 0
                                 ? [
                                     {
                                       key: "report",
@@ -5220,7 +5225,7 @@ export function MatchaPanel({
                             },
                           }
                         : {})}
-                      {...(briefsOn && purposeCfg.outputs && purposeCfg.report
+                      {...(briefsOn && canReport && purposeCfg.outputs && purposeCfg.report
                         ? { onReport: () => openReport() }
                         : {})}
                       {...(purposeCfg.report === "briefing" ? { reportLabel: "Briefing pages" } : {})}
@@ -5440,7 +5445,7 @@ export function MatchaPanel({
                         ) : null}
                       </div>
                     ) : null}
-                    {purposeCfg.outputs ? (
+                    {purposeCfg.outputs && canDownload ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -5473,7 +5478,7 @@ export function MatchaPanel({
                       </Button>
                     ) : null}
                     {/* Matcha Phase 4 — the printable report. Same flag as the briefs. */}
-                    {briefsOn && purposeCfg.outputs ? (
+                    {briefsOn && purposeCfg.outputs && canReport ? (
                       reportCwids.length > 0 ? (
                         <Button type="button" variant="outline" size="sm" onClick={() => openReport()}>
                           <FileText className="size-3.5" />
@@ -5584,7 +5589,7 @@ export function MatchaPanel({
                     the surface cannot keep, and this console has shipped enough inert controls.
                     The count is `shortlistRows`, not `shortlist.size`, so it counts what Export
                     will actually write rather than what the Set remembers. */}
-                {shortlistRows.length > 0 && purposeCfg.outputs ? (
+                {shortlistRows.length > 0 && purposeCfg.outputs && canDownload ? (
                   <div
                     data-slot="matcha-shortlist"
                     className="border-apollo-border bg-apollo-surface-2 mb-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2"

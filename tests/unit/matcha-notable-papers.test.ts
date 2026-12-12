@@ -19,7 +19,13 @@ import {
 } from "@/lib/api/matcha-translational-record";
 
 const NOW = new Date("2026-12-01T00:00:00Z");
-const hit = (pmid: string, impact: number, role: string, added = "2023-01-15", type = "Academic Article") => ({
+const hit = (
+  pmid: string,
+  impact: number,
+  role: string,
+  added = "2023-01-15",
+  type = "Academic Article",
+) => ({
   _source: {
     pmid,
     title: `Paper ${pmid}`,
@@ -68,8 +74,9 @@ describe("notablePapersQuery", () => {
 
 describe("loadNotablePapers", () => {
   it("ranks first- and senior-author papers as the profile does, top three, with the person's role", async () => {
-    read.publication.findMany.mockImplementation(async ({ where }: { where: { pmid: { in: string[] } } }) =>
-      where.pmid.in.map((p) => row(p, p === "2" ? { guidelineCount: 2, reviewCount: 1 } : {})),
+    read.publication.findMany.mockImplementation(
+      async ({ where }: { where: { pmid: { in: string[] } } }) =>
+        where.pmid.in.map((p) => row(p, p === "2" ? { guidelineCount: 2, reviewCount: 1 } : {})),
     );
     const out = await loadNotablePapers(
       "aaa1001",
@@ -90,7 +97,9 @@ describe("loadNotablePapers", () => {
       ["3", "first author"],
       ["5", "sole author"],
     ]);
-    expect(out![0].citedIn).toBe("Cited in 2 clinical guidelines · 1 systematic review · 40 citations");
+    expect(out![0].citedIn).toBe(
+      "Cited in 2 clinical guidelines · 1 systematic review · 40 citations",
+    );
     expect(out![1].citedIn).toBe("40 citations");
   });
 
@@ -100,7 +109,9 @@ describe("loadNotablePapers", () => {
       throw new Error("timeout");
     });
     expect(await loadNotablePapers("aaa1001", ["D000001"], failing, NOW)).toBeUndefined();
-    expect(await loadNotablePapers("aaa1001", ["D000001"], search([hit("1", 90, "middle")]), NOW)).toEqual([]);
+    expect(
+      await loadNotablePapers("aaa1001", ["D000001"], search([hit("1", 90, "middle")]), NOW),
+    ).toEqual([]);
     read.publication.findMany.mockRejectedValue(new Error("db down"));
     expect(
       await loadNotablePapers("aaa1001", ["D000001"], search([hit("2", 80, "last")]), NOW),
@@ -120,7 +131,9 @@ describe("citedInText", () => {
           citationCount: 1,
         }),
       ),
-    ).toBe("Cited in 2 WHO guidelines · 1 clinical guideline · 3 clinical trials · 2 systematic reviews · 2 citations");
+    ).toBe(
+      "Cited in 2 WHO guidelines · 1 clinical guideline · 3 clinical trials · 2 systematic reviews · 2 citations",
+    );
     expect(citedInText(row("1", { citationCount: 0 }))).toBeNull();
   });
 

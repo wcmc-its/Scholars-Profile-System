@@ -10,7 +10,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockStageMix, mockPress, mockTools, mockNotable, read } = vi.hoisted(() => ({
+const {
+  mockReadEditRequest,
+  mockLogEditDenial,
+  mockIsObserver,
+  mockRecords,
+  mockReach,
+  mockStageMix,
+  mockPress,
+  mockTools,
+  mockNotable,
+  read,
+} = vi.hoisted(() => ({
   mockTools: vi.fn(),
   mockNotable: vi.fn(),
   mockStageMix: vi.fn(),
@@ -303,7 +314,9 @@ describe("loadMatchaPersonFacts", () => {
 
   it("Press: a scholar who hid their news section is not counted as quoted", async () => {
     read.fieldOverride.findMany.mockResolvedValue([{ entityId: "aaa1001" }]);
-    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["quoted", "disclosures", "conflicts", "pressRecord"] });
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], {
+      parts: ["quoted", "disclosures", "conflicts", "pressRecord"],
+    });
     expect(read.fieldOverride.findMany.mock.calls[0][0].where).toMatchObject({
       fieldName: "hideNews",
       value: "true",
@@ -313,7 +326,9 @@ describe("loadMatchaPersonFacts", () => {
 
   it("Press: times quoted, grouped disclosures, the name with degrees; no inferred conflicts while the item-level switch is off", async () => {
     vi.stubEnv("COI_OFFICE_ITEM_LEVEL", "off");
-    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["quoted", "disclosures", "conflicts", "pressRecord"] });
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], {
+      parts: ["quoted", "disclosures", "conflicts", "pressRecord"],
+    });
     // Outside press clips only, published, shown on the profile, lead copies only.
     expect(read.newsMention.groupBy.mock.calls[0][0].where).toEqual({
       cwid: { in: ["aaa1001", "bbb2002"] },
@@ -338,7 +353,9 @@ describe("loadMatchaPersonFacts", () => {
 
   it("Press, item-level switch on: open High-tier inferred conflicts, one per paper and sentence, newest first", async () => {
     vi.stubEnv("COI_OFFICE_ITEM_LEVEL", "on");
-    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["quoted", "disclosures", "conflicts", "pressRecord"] });
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], {
+      parts: ["quoted", "disclosures", "conflicts", "pressRecord"],
+    });
     expect(read.coiGapCandidate.findMany.mock.calls[0][0].where).toEqual({
       cwid: { in: ["aaa1001", "bbb2002"] },
       status: "new",
@@ -508,18 +525,24 @@ describe("POST /api/edit/matcha/facts", () => {
       ]),
       false,
     );
-    // General: the stage mix and the reach record (open trials led), never the translational
-    // record.
+    // General: its rows read nothing beyond the base facts, so the whole list loads no part. The
+    // open person gets the stage mix and the reach record (open trials led), never the
+    // translational record.
     mockReach.mockClear();
-    // Industry and Donor read the stage mix too.
     mockStageMix.mockClear();
     const mix = { papers: 10, staged: 6, byStage: { T0: 6 } };
     mockStageMix.mockResolvedValue(new Map([["aaa1001", mix]]));
-    const general = await POST(req(dev, { cwids, purpose: "general", onTopic }));
+    const list = await POST(req(dev, { cwids, purpose: "general", onTopic }));
+    expect(list.status).toBe(200);
+    expect(mockReach).not.toHaveBeenCalled();
+    expect(mockStageMix).not.toHaveBeenCalled();
+    const general = await POST(
+      req(dev, { cwids: ["aaa1001"], purpose: "general", onTopic, papers: true }),
+    );
     expect(general.status).toBe(200);
     expect(mockRecords).not.toHaveBeenCalled();
     expect(mockReach).toHaveBeenCalledOnce();
-    expect(mockStageMix).toHaveBeenCalledExactlyOnceWith(cwids);
+    expect(mockStageMix).toHaveBeenCalledExactlyOnceWith(["aaa1001"]);
     const body = (await general.json()) as { facts: Record<string, MatchaPersonFacts> };
     expect(body.facts.aaa1001.stageMix).toEqual(mix);
   });

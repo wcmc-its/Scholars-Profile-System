@@ -97,7 +97,10 @@ describe("Donor reach display", () => {
       leadershipTitles: ["Chief, Example Division"],
       reach: reach({ openTrials: [{ title: "An example trial", nctNumber: null }] }),
     };
-    expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, {})).toEqual(["Chief, Example Division", "Leads 1 open trial"]);
+    expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, {})).toEqual([
+      "Chief, Example Division",
+      "Leads 1 open trial",
+    ]);
     expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, f, {})).toEqual([]);
     expect(personFlags(MATCHA_PURPOSES.press.rowFlags, f, {})).toEqual([]);
   });

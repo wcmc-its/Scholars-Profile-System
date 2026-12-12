@@ -241,8 +241,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
   technical: {
     label: "Technical expertise",
     lead: "For finding who has used a method in their published work.",
-    blurb:
-      "Shows full-time faculty, with the tools named in their papers.",
+    blurb: "Shows full-time faculty, with the tools named in their papers.",
     outputs: false,
     download: false,
     copyList: false,
@@ -307,8 +306,19 @@ const FILTER_PARTS: Record<MatchaFactFilter, readonly MatchaFactPart[]> = {
   hasMethod: ["tools"],
 };
 
-/** What the facts loader reads for a purpose: the parts its sections, row flags and filters
- *  need. */
+/** What the facts loader reads for every person on screen: the parts the row flags and filters
+ *  need. The sections' own parts are read for the open person only (`factPartsFor`). */
+export function rowFactPartsFor(cfg: MatchaPurposeConfig): MatchaFactPart[] {
+  return [
+    ...new Set([
+      ...cfg.rowFlags.flatMap((k) => ROW_FLAG_PARTS[k]),
+      ...cfg.factFilters.flatMap((k) => FILTER_PARTS[k]),
+    ]),
+  ];
+}
+
+/** What the facts loader reads for the open person: the parts its sections, row flags and
+ *  filters need. */
 export function factPartsFor(cfg: MatchaPurposeConfig): MatchaFactPart[] {
   return [
     ...new Set([

@@ -32,6 +32,7 @@ import {
   MATCHA_PURPOSES,
   factPartsFor,
   isMatchaPurposesEnabled,
+  rowFactPartsFor,
   toMatchaPurpose,
 } from "@/lib/edit/matcha-purposes";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
@@ -121,7 +122,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     const facts = await loadMatchaPersonFacts(cwids as string[], {
-      parts: factPartsFor(MATCHA_PURPOSES[toMatchaPurpose(purpose)]),
+      // The whole list reads what its rows show; the open person (`papers`) every section's.
+      parts: (papers ? factPartsFor : rowFactPartsFor)(MATCHA_PURPOSES[toMatchaPurpose(purpose)]),
       descriptorUisByCwid,
       methodTerms: methods as string[],
       listPapers: papers,

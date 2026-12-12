@@ -162,6 +162,19 @@ describe("buildMatchaRows — Matcha Phase 3 brief columns", () => {
     note: "CONFIDENTIAL-NOTE-TEXT",
   };
 
+  it("leaves out Fit and Partnership angle for a neutral purpose (General)", () => {
+    const t = buildMatchaRows([{ ...ROW, ...briefExportFields(BRIEF) }], {
+      brief: true,
+      neutral: true,
+    });
+    expect(t.header).not.toContain("Fit");
+    expect(t.header).not.toContain("Partnership angle");
+    expect(t.header).toContain("Why this PI");
+    expect(t.body[0]).toHaveLength(t.header.length);
+    expect(t.body[0]).not.toContain(ROW.fit);
+    expect(t.body[0]).not.toContain("Edited angle.");
+  });
+
   it("omits the brief columns unless asked (flag off ⇒ master's file)", () => {
     expect(buildMatchaRows([ROW]).header).toEqual(HEADER);
   });

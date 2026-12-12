@@ -113,7 +113,7 @@ export type ReportPi = {
 
 export type MatchaReport = {
   /** The search's purpose decides it: the industry scouting report, or one briefing page per
-   *  person (Donor interest). */
+   *  person (Donor interest, General expertise). */
   layout: "scouting" | "briefing";
   /** Briefing layout: the heading over each summary (the purpose's `whyLabel`). */
   whyLabel: string;

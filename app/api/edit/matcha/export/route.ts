@@ -59,6 +59,7 @@ const ExportBodySchema = z.object({
   rows: z.array(RowSchema).max(EXPORT_MAX_ROWS),
   eligibility: z.boolean().optional(),
   brief: z.boolean().optional(),
+  neutral: z.boolean().optional(),
   shortlist: z.boolean().optional(),
   title: text(500).nullable().optional(),
 });
@@ -130,11 +131,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const parsed = ExportBodySchema.safeParse(body);
   if (!parsed.success) return editError(400, "invalid_export", "rows");
-  const { rows, eligibility, brief, shortlist, title } = parsed.data;
+  const { rows, eligibility, brief, neutral, shortlist, title } = parsed.data;
 
   try {
     const generatedAt = new Date();
-    const buffer = await buildMatchaWorkbook(rows, { eligibility, brief }, generatedAt);
+    const buffer = await buildMatchaWorkbook(rows, { eligibility, brief, neutral }, generatedAt);
     const filename = matchaExportFilename(title, shortlist === true, generatedAt);
     return xlsxResponse(buffer, filename);
   } catch (err) {
