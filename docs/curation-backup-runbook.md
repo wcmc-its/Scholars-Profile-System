@@ -137,6 +137,7 @@ The list lives in one place: `CURATED_TABLES` in [`scripts/backups/export-curate
 | Core facilities | `core_client`, `core_queue_add`, `core_staff` |
 | Program roster (internal) | `roster_program`, `roster_entry`, `roster_entry_mentor` |
 | Method services | `method_service` |
+| Cancer Center disease areas | `cancer_center_disease_decision` (curator confirm, reject and manual add; the evidence rows in `cancer_center_disease_assignment` are rebuilt weekly and left out) |
 
 **Deliberately left out** because the ETL rebuilds them from upstream sources: `scholar_tool`, `scholar_family`, `spotlight`, topics and subtopics, and the search index.
 
