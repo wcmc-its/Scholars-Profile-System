@@ -271,7 +271,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
   // POPS section and a clinical brief style once those decisions are made.
   clinical: {
     label: "Clinical expertise",
-    lead: "For advisory, trial or patient-access asks.",
+    lead: "For advisory board or trial-site asks.",
     blurb:
       "Shows full-time faculty, clinicians included, with their trials and guideline-cited papers.",
     outputs: true,
