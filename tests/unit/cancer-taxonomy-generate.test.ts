@@ -209,7 +209,7 @@ describe("gynecologic split nesting (2026-12)", () => {
     row("topic_subtree", "Endometrial Neoplasms", "uterine-endometrial"),
     row("topic_subtree", "Uterine Cervical Neoplasms", "cervical"),
     row("topic_subtree", "Neoplasms, Germ Cell and Embryonal", "germ-cell-embryonal"),
-    row("topic_subtree", "Trophoblastic Neoplasms", "gynecologic-other"),
+    row("topic_subtree", "Trophoblastic Neoplasms", "gynecologic-rare"),
   ];
   const topicsOf = (ui: string): string[] =>
     generateCancerTaxonomy(rules, descriptors).rows.find((r: GeneratedRow) => r.descriptorUi === ui)?.topics ?? [];
@@ -221,7 +221,7 @@ describe("gynecologic split nesting (2026-12)", () => {
     expect(topicsOf("D_EN_CHILD")).toEqual(["uterine-endometrial"]);
     expect(topicsOf("D_UT")).toEqual(["uterine-endometrial"]);
   });
-  it("a trophoblastic descendant is gynecologic-other only, not germ-cell", () => {
-    expect(topicsOf("D_TR_CHILD")).toEqual(["gynecologic-other"]);
+  it("a trophoblastic descendant is gynecologic-rare only, not germ-cell", () => {
+    expect(topicsOf("D_TR_CHILD")).toEqual(["gynecologic-rare"]);
   });
 });

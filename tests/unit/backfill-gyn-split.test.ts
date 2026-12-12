@@ -52,7 +52,7 @@ describe("planGynSplit", () => {
 
 describe("parseManualMap", () => {
   it("groups codes by cwid and rejects non-split codes", () => {
-    expect(parseManualMap("cwid,code\nb,GYN_CERVICAL\nb,GYN_OTHER\n").get("b")).toEqual(["GYN_CERVICAL", "GYN_OTHER"]);
+    expect(parseManualMap("cwid,code\nb,GYN_CERVICAL\nb,GYN_RARE\n").get("b")).toEqual(["GYN_CERVICAL", "GYN_RARE"]);
     expect(() => parseManualMap("cwid,code\nb,BREAST\n")).toThrow(/not a GYN split code/);
   });
 });

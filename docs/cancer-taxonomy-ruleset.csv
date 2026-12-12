@@ -89,10 +89,10 @@ topic_subtree,Ovarian Neoplasms,ovarian,,,
 topic_subtree,Uterine Cervical Neoplasms,cervical,,,
 topic_subtree,Endometrial Neoplasms,uterine-endometrial,,,
 topic_subtree,Uterine Neoplasms,uterine-endometrial,,,"Parent of Endometrial and Cervical; #2370 most-specific-anchor keeps cervical descriptors out of this bucket."
-topic_subtree,Vulvar Neoplasms,gynecologic-other,,,
-topic_subtree,Vaginal Neoplasms,gynecologic-other,,,
+topic_subtree,Vulvar Neoplasms,gynecologic-rare,,,
+topic_subtree,Vaginal Neoplasms,gynecologic-rare,,,
 topic_subtree,Fallopian Tube Neoplasms,ovarian,,,
-topic_subtree,Trophoblastic Neoplasms,gynecologic-other,,,
+topic_subtree,Trophoblastic Neoplasms,gynecologic-rare,,,
 topic_subtree,Leukemia,leukemia,,,
 topic_subtree,Lymphoma,lymphoma,,,
 topic_subtree,"Neoplasms, Plasma Cell",multiple-myeloma,,,"Raised from Multiple Myeloma; adds plasmacytoma."

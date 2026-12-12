@@ -177,7 +177,7 @@ const SORT_KEYS: Nci2aSortKey[] = ["pi", "dc", "pct", "rel"];
 /** A newly clicked column's first direction: names A–Z, money and percent high first. */
 export const firstDir = (k: Nci2aSortKey): "asc" | "desc" => (k === "pi" ? "asc" : "desc");
 
-const GYN_SPLIT_CODES = ["GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_OTHER"];
+const GYN_SPLIT_CODES = ["GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_RARE"];
 
 export function parseNci2aParams(sp: URLSearchParams): Nci2aParams {
   const status = sp.get("status");
