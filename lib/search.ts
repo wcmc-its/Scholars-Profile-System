@@ -367,16 +367,18 @@ export const peopleIndexMapping = {
       // certifications, primary specialties, and clinical expertise (problem_procedure)
       // by the etl/pops step. All three are OMIT-on-empty (scholars with no POPS data
       // carry none of these fields). The query-time boost and clinical:exact evidence
-      // kind are gated behind SEARCH_PEOPLE_CLINICAL_FN. `clinicalExpertise` is indexed
-      // but no live query path reads it (the removed text-field variant was its only one).
+      // kind are gated behind SEARCH_PEOPLE_CLINICAL_FN. `clinicalExpertise` is not in the
+      // default relevance query (the removed text-field variant was its only scorer); the
+      // exact-word scope (`scope=exact`, lib/api/search.ts) matches against it, and the
+      // clinical reason line reads it back from `_source` (#1367 Gap 2).
       //
       // `clinicalSpecialties` — board-cert ∪ primary specialties, deduped
       // case-insensitively; queried via the cross_fields multi_match at a conservative
       // boost so a specialty query ("cardiology") ranks the clinician. Analyzed
       // `scholar_text` (same analyzer as `areasOfInterest`) for stemming + stopwords.
       clinicalSpecialties: { type: "text", analyzer: "scholar_text" },
-      // `clinicalExpertise` — POPS problem_procedure strings; loose signal only
-      // (contributes to ranking but never earns a clinical reason line). Analyzed
+      // `clinicalExpertise` — POPS problem_procedure strings; a narrowing and reason-line
+      // signal only (exact-word scope admission, "Clinical expertise" clause). Analyzed
       // `scholar_text` so multi-word expertise phrases tokenize consistently.
       clinicalExpertise: { type: "text", analyzer: "scholar_text" },
       // `clinicalBoardSet` — board-certified specialty strings ONLY (raw, keyword).
