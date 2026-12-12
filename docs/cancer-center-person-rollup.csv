@@ -28,8 +28,11 @@ liver-biliary,GI_LIVER,Liver & Bile Duct Cancer,
 esophageal-gastric,GI_UPPER,Esophageal & Stomach Cancer,
 prostate,GU_PROSTATE,Prostate Cancer,
 kidney-bladder-testicular,GU_OTHER,"Kidney, Bladder & Testicular Cancer",
-germ-cell-embryonal,GU_OTHER,"Kidney, Bladder & Testicular Cancer","FLAG: dominant adult germ-cell site is testicular, but OVARIAN germ-cell descriptors arguably belong to Gynecologic. The bucket's descriptors are enumerated, so this can be split at descriptor level if the Center wants."
-gynecologic,GYN,Gynecologic Cancer,
+germ-cell-embryonal,GU_OTHER,"Kidney, Bladder & Testicular Cancer","FLAG: dominant adult germ-cell site is testicular, but OVARIAN germ-cell descriptors arguably belong to Ovarian. The bucket's descriptors are enumerated, so this can be split at descriptor level if the Center wants."
+ovarian,GYN_OVARIAN,Ovarian & Fallopian Tube Cancer,"Split from GYN 2026-12 at MCC's request (DT2A disease filter)."
+uterine-endometrial,GYN_UTERINE,Uterine & Endometrial Cancer,"Split from GYN 2026-12. Uterine fibroid (Leiomyoma) work co-tagged Uterine Neoplasms lands here."
+cervical,GYN_CERVICAL,Cervical Cancer,"Split from GYN 2026-12. CIN (Uterine Cervical Dysplasia) stays in cc-precancerous."
+gynecologic-other,GYN_OTHER,"Vulvar, Vaginal & Trophoblastic Cancer","Split from GYN 2026-12."
 leukemia,HEME_LEUK,Leukemia,
 lymphoma,HEME_LYMPH,Lymphoma,
 multiple-myeloma,HEME_MYELOMA,Multiple Myeloma,

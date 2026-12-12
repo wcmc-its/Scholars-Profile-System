@@ -6,7 +6,7 @@
 # DELIBERATELY UNMAPPED -- high-volume strings that name no cancer:
 #   Internal Medicine (76), Medical Oncology (48), Hematology/Oncology (37),
 #   Surgery (33), Radiology (13), Pathology (13), Radiation Oncology (9).
-#   These reach all 18 codes, so mapping them would corroborate everything and
+#   These reach all 22 codes, so mapping them would corroborate everything and
 #   discriminate nothing.
 #
 # CODES WITH NO BOARD SPECIALTY (#2033) -- these can never reach `match`, and
@@ -22,8 +22,14 @@ Urology,GU_PROSTATE
 Urology,GU_OTHER
 Colon and Rectal Surgery,GI_COLORECTAL
 "Surgery, Colon and Rectal",GI_COLORECTAL
-Gynecologic Oncology,GYN
-Obstetrics and Gynecology,GYN
+Gynecologic Oncology,GYN_OVARIAN
+Gynecologic Oncology,GYN_UTERINE
+Gynecologic Oncology,GYN_CERVICAL
+Gynecologic Oncology,GYN_OTHER
+Obstetrics and Gynecology,GYN_OVARIAN
+Obstetrics and Gynecology,GYN_UTERINE
+Obstetrics and Gynecology,GYN_CERVICAL
+Obstetrics and Gynecology,GYN_OTHER
 Thoracic Surgery,LUNG
 "Surgery, Thoracic",LUNG
 Otolaryngology-Head & Neck Surgery,HEAD_NECK
@@ -34,7 +40,7 @@ Pediatric Neurological Surgery,NEURO
 Neuro-Oncology,NEURO
 Endocrine Surgery,ENDO
 Transplant Hepatology,GI_LIVER
-# Hematology constrains to the four blood-cancer codes -- 4 of 18, so unlike
+# Hematology constrains to the four blood-cancer codes -- 4 of 22, so unlike
 # "Medical Oncology" it genuinely discriminates. It cannot separate leukemia from
 # lymphoma; that is what the publication axis is for.
 Hematology,HEME_LEUK

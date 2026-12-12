@@ -177,6 +177,8 @@ const SORT_KEYS: Nci2aSortKey[] = ["pi", "dc", "pct", "rel"];
 /** A newly clicked column's first direction: names A–Z, money and percent high first. */
 export const firstDir = (k: Nci2aSortKey): "asc" | "desc" => (k === "pi" ? "asc" : "desc");
 
+const GYN_SPLIT_CODES = ["GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_OTHER"];
+
 export function parseNci2aParams(sp: URLSearchParams): Nci2aParams {
   const status = sp.get("status");
   const peer = sp.get("peer");
@@ -188,7 +190,15 @@ export function parseNci2aParams(sp: URLSearchParams): Nci2aParams {
     program: (sp.get("program") ?? "").trim().slice(0, 32),
     peer: peer === "yes" || peer === "no" ? peer : "",
     q: (sp.get("q") ?? "").trim().slice(0, 200),
-    disease: [...new Set(sp.getAll("disease").map((d) => d.trim().slice(0, 32)).filter(Boolean))].slice(0, 30),
+    disease: [
+      ...new Set(
+        sp.getAll("disease").flatMap((d) => {
+          const c = d.trim().slice(0, 32);
+          // GYN was split in 2026-12; keep saved `?disease=GYN` links filtering.
+          return c === "GYN" ? GYN_SPLIT_CODES : c ? [c] : [];
+        }),
+      ),
+    ].slice(0, 30),
     diseaseScope: sp.get("diseaseScope") === "primary" ? "primary" : "",
     asOf: parseIsoDate(sp.get("asOf")),
     sort: s,

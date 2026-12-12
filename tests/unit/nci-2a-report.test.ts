@@ -461,6 +461,11 @@ describe("disease area filter", () => {
     expect(chips.map((c) => c.value)).toEqual(["Lung & Thoracic Cancer", "PI's primary area only"]);
     expect(chips[1].removeQuery).toBe("disease=LUNG");
   });
+  it("a saved ?disease=GYN link expands to the four 2026-12 split codes, de-duplicated", () => {
+    expect(params("disease=GYN&disease=GYN_OVARIAN&disease=BREAST").disease).toEqual([
+      "GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_OTHER", "BREAST",
+    ]);
+  });
 });
 
 describe("a filtered download says so", () => {

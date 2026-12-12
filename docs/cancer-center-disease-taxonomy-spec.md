@@ -242,7 +242,7 @@ The high-volume specialty strings are **deliberately excluded**: Internal
 Medicine, Medical Oncology, Hematology/Oncology, Hematology, Surgery, Pathology
 and Radiology do not discriminate between cancers, and mapping them would assign
 much of the roster to everything. Only specialties that name a site or system
-are mapped. `Hematology` is mapped despite being high-volume: it reaches 4 of 18
+are mapped. `Hematology` is mapped despite being high-volume: it reaches 4 of 22
 codes, so unlike "Medical Oncology" it genuinely narrows. It cannot separate
 leukemia from lymphoma — that is the publication axis's job. Adding it produced
 58 specialty-only rows, all `low`. The existing `etl/clinical-mesh/specialty-anchors.csv` is unsuitable
