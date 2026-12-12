@@ -90,6 +90,7 @@ import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { EvidenceLine } from "@/components/search/evidence-line";
 import type { ResultEvidence } from "@/lib/api/result-evidence";
 import { Button } from "@/components/ui/button";
+import { MATCHA_EXAMPLES } from "@/lib/edit/matcha-examples";
 import { ClickTip, TIP_DOT, TIP_TEXT } from "@/components/ui/click-tip";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { Input } from "@/components/ui/input";
@@ -1204,6 +1205,10 @@ export function MatchaPanel({
   const canDownload = purposes?.canDownload ?? true;
   const canEmail = purposes?.canEmail ?? true;
   const [description, setDescription] = useState(initialDescription ?? "");
+  // The purpose's example requests under the box, hidden until asked for. Picking one fills the
+  // box and never searches: Press and Technical draft write-ups on their own once results show.
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   // Grant Matcha — which corpus this ask searches. "grants" POSTs `{ target: "grants" }` and
   // renders GrantCandidate cards; "people" is the original sponsor→researcher path. Toggle is only
   // reachable when `grantMatcha`, so this is pinned to "people" on the dark surface.
@@ -4515,15 +4520,30 @@ export function MatchaPanel({
               <label htmlFor="matcha-description" className="block text-[13px] font-semibold">
                 {revised ? "Request" : "The ask"}
               </label>
-              {revised && description.length > 0 && !pending ? (
-                <button
-                  type="button"
-                  onClick={() => setDescription("")}
-                  className="text-xs text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
-                >
-                  Clear
-                </button>
-              ) : null}
+              <div className="flex items-baseline gap-3">
+                {!grantPath && target === "people" ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    aria-expanded={examplesOpen}
+                    aria-controls="matcha-examples"
+                    onClick={() => setExamplesOpen((o) => !o)}
+                    className="text-muted-foreground h-auto p-0 text-xs font-normal"
+                  >
+                    Examples
+                  </Button>
+                ) : null}
+                {revised && description.length > 0 && !pending ? (
+                  <button
+                    type="button"
+                    onClick={() => setDescription("")}
+                    className="text-xs text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
             </div>
             {/* Grant Matcha (increment 3) — the corpus toggle, mirroring the increment-1 engine
                 toggle chrome. Switching clears results back to the editable textarea so the officer
@@ -4564,6 +4584,7 @@ export function MatchaPanel({
             ) : null}
             <textarea
               id="matcha-description"
+              ref={descriptionRef}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={revised ? 5 : 6}
@@ -4585,6 +4606,31 @@ export function MatchaPanel({
               className="border-border w-full rounded-md border bg-background px-3 py-2 text-sm focus:border-[var(--color-accent-slate)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-slate)]"
               spellCheck={false}
             />
+            {examplesOpen && !grantPath && target === "people" ? (
+              <ul
+                id="matcha-examples"
+                aria-label={`Examples: ${purposeCfg.label}`}
+                className="mt-2 max-h-64 space-y-0.5 overflow-y-auto"
+              >
+                {MATCHA_EXAMPLES[purpose].map((ex) => (
+                  <li key={ex}>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={() => {
+                        setDescription(ex);
+                        setExamplesOpen(false);
+                        descriptionRef.current?.focus();
+                      }}
+                      className="text-muted-foreground hover:text-foreground h-auto justify-start p-0 text-left text-xs font-normal whitespace-normal"
+                    >
+                      {ex}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {/* Slate, not `variant="apollo"` (maroon) — the whole matcher family (find-researchers,
                 opportunity intake, and the mockup) is slate. */}
             {revised ? (

@@ -9,9 +9,20 @@ import {
   matchaPurposesFor,
   POSITIVE_RESEARCHER_TYPES,
   toMatchaPurpose,
+  type MatchaPurpose,
 } from "@/lib/edit/matcha-purposes";
+import { MATCHA_EXAMPLES } from "@/lib/edit/matcha-examples";
 
 describe("matcha purposes", () => {
+  it("gives every purpose at least 10 non-empty, unique examples", () => {
+    for (const p of Object.keys(MATCHA_PURPOSES) as MatchaPurpose[]) {
+      const examples = MATCHA_EXAMPLES[p];
+      expect(examples.length).toBeGreaterThanOrEqual(10);
+      expect(examples.every((e) => e.trim().length > 0)).toBe(true);
+      expect(new Set(examples).size).toBe(examples.length);
+    }
+  });
+
   it("is Industry only while the flag is off", () => {
     expect(matchaPurposesFor({ isSuperuser: true }, false)).toMatchObject({
       available: ["industry"],
