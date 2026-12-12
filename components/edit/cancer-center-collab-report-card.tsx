@@ -670,7 +670,7 @@ const TOPIC_LABELS: Record<string, string> = {
   ovarian: "Ovarian and fallopian tube",
   "uterine-endometrial": "Uterine and endometrial",
   cervical: "Cervical",
-  "gynecologic-other": "Gynecologic (vulvar, vaginal, trophoblastic)",
+  "gynecologic-rare": "Gynecologic (vulvar, vaginal, trophoblastic)",
   "head-neck": "Head and neck",
   "hematologic-other": "Hematologic (other)",
   "kidney-bladder-testicular": "Kidney, bladder and testicular",

@@ -93,7 +93,7 @@ first post-split run.
 | `GYN_OVARIAN` | Ovarian & Fallopian Tube Cancer | Ovarian Neoplasms; Fallopian Tube Neoplasms |
 | `GYN_UTERINE` | Uterine & Endometrial Cancer | Uterine Neoplasms; Endometrial Neoplasms |
 | `GYN_CERVICAL` | Cervical Cancer | Uterine Cervical Neoplasms |
-| `GYN_OTHER` | Vulvar, Vaginal & Trophoblastic Cancer | Vulvar Neoplasms; Vaginal Neoplasms; Trophoblastic Neoplasms |
+| `GYN_RARE` | Vulvar, Vaginal & Trophoblastic Cancer | Vulvar Neoplasms; Vaginal Neoplasms; Trophoblastic Neoplasms |
 
 `Uterine Neoplasms` is the MeSH parent of both Endometrial and Uterine Cervical
 Neoplasms; the generator's most-specific-anchor rule (#2370) keeps cervical

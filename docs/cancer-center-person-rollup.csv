@@ -32,7 +32,7 @@ germ-cell-embryonal,GU_OTHER,"Kidney, Bladder & Testicular Cancer","FLAG: domina
 ovarian,GYN_OVARIAN,Ovarian & Fallopian Tube Cancer,"Split from GYN 2026-12 at MCC's request (DT2A disease filter)."
 uterine-endometrial,GYN_UTERINE,Uterine & Endometrial Cancer,"Split from GYN 2026-12. Uterine fibroid (Leiomyoma) work co-tagged Uterine Neoplasms lands here."
 cervical,GYN_CERVICAL,Cervical Cancer,"Split from GYN 2026-12. CIN (Uterine Cervical Dysplasia) stays in cc-precancerous."
-gynecologic-other,GYN_OTHER,"Vulvar, Vaginal & Trophoblastic Cancer","Split from GYN 2026-12."
+gynecologic-rare,GYN_RARE,"Vulvar, Vaginal & Trophoblastic Cancer","Split from GYN 2026-12."
 leukemia,HEME_LEUK,Leukemia,
 lymphoma,HEME_LYMPH,Lymphoma,
 multiple-myeloma,HEME_MYELOMA,Multiple Myeloma,

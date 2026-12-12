@@ -29,7 +29,7 @@ const DISEASE_LABELS: Record<string, string> = {
   GYN_OVARIAN: "Ovarian & Fallopian Tube Cancer",
   GYN_UTERINE: "Uterine & Endometrial Cancer",
   GYN_CERVICAL: "Cervical Cancer",
-  GYN_OTHER: "Vulvar, Vaginal & Trophoblastic Cancer",
+  GYN_RARE: "Vulvar, Vaginal & Trophoblastic Cancer",
   HEME_LEUK: "Leukemia",
   HEME_LYMPH: "Lymphoma",
   HEME_MYELOMA: "Multiple Myeloma",

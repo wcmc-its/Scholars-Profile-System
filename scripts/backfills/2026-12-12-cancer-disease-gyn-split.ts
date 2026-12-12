@@ -1,7 +1,7 @@
 /**
  * One-shot: carry curator decisions on the retired `GYN` disease code over to
  * the four 2026-12 split codes (GYN_OVARIAN, GYN_UTERINE, GYN_CERVICAL,
- * GYN_OTHER).
+ * GYN_RARE).
  *
  * Run AFTER `etl:cancer-taxonomy` (so the split buckets exist) and BEFORE
  * `etl:cancer-center-disease-assignments`, with the same `ASSIGNMENTS_AS_OF`
@@ -34,7 +34,7 @@ import { parseCsv } from "@/lib/csv";
 import { type Assignment, runAssignments } from "@/scripts/cancer-center-disease-assignments";
 
 export const LEGACY_CODE = "GYN";
-export const SPLIT_CODES = ["GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_OTHER"];
+export const SPLIT_CODES = ["GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_RARE"];
 const CENTER_CODE = "meyer_cancer_center";
 
 export type Decision = {
