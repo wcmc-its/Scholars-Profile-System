@@ -236,11 +236,14 @@ export type MatchaSignIn = {
   isSuperuser: boolean;
   isDeveloper?: boolean;
   isObserver?: boolean;
-  /** An External Affairs grant with the Communications function (`lib/auth/communications.ts`). */
+  /** An External Affairs grant, either function (`lib/auth/communications.ts`). */
   isCommunications?: boolean;
+  /** That grant carries Development and not Communications: opens on Donor, not Press. Set only
+   *  by the page (`matchaAccessFor`); elsewhere absent, which changes nothing but the opening tab. */
+  isFundraisingOnly?: boolean;
 };
 
-/** External Affairs Communications is admitted to Matcha only while purposes are on. */
+/** External Affairs is admitted to Matcha only while purposes are on. */
 export function admitsMatchaCommunications(
   session: MatchaSignIn,
   enabled: boolean = isMatchaPurposesEnabled(),
@@ -259,6 +262,9 @@ export function canOpenMatcha(session: MatchaSignIn): boolean {
   );
 }
 
+/** What External Affairs (either function) may use when it holds no other Matcha role. */
+export const EXTERNAL_AFFAIRS_PURPOSES: readonly MatchaPurpose[] = ["general", "donor", "press"];
+
 export type MatchaPurposeAccess = {
   /** In tab order. One entry means no picker. */
   available: MatchaPurpose[];
@@ -274,16 +280,19 @@ export type MatchaPurposeAccess = {
 
 /**
  * The purposes a sign-in may use, the one it opens on, and what it may take away. Flag off:
- * Industry only, which is Matcha as it was, and Communications holds nothing. Flag on: everyone
- * with Matcha gets every purpose (Technical expertise only while `MATCHA_TECHNICAL` is on); the
- * development role (how technology licensing staff are admitted today) opens on Industry, External Affairs Communications on Press, everyone else
- * (and a superuser) on General.
+ * Industry only, which is Matcha as it was, and External Affairs holds nothing. Flag on: every
+ * Matcha sign-in gets every purpose (Technical expertise only while `MATCHA_TECHNICAL` is on),
+ * except External Affairs alone, which gets `EXTERNAL_AFFAIRS_PURPOSES`: Industry is company
+ * partnership scouting for technology licensing, and Technical an experiment of theirs. Purposes
+ * are the union over the roles held. Opens on: superuser General; the development LDAP role
+ * (technology licensing staff, not EA Development) Industry; External Affairs Press, or Donor
+ * for a Development-only grant; everyone else General.
  *
- * | Sign-in        | Download | Email | Report | Draft |
- * | Superuser      | yes      | yes   | yes    | yes   |
- * | Development    | yes      | yes   | yes    | yes   |
- * | Observer       | yes      | no    | yes    | no    |
- * | Communications | no       | no    | yes    | yes   |
+ * | Sign-in          | Purposes                | Download | Email | Report | Draft |
+ * | Superuser        | all                     | yes      | yes   | yes    | yes   |
+ * | Development role | all                     | yes      | yes   | yes    | yes   |
+ * | Observer         | all                     | yes      | no    | yes    | no    |
+ * | External Affairs | General, Donor, Press   | no       | no    | yes    | yes   |
  */
 export function matchaPurposesFor(
   session: MatchaSignIn,
@@ -303,9 +312,20 @@ export function matchaPurposesFor(
   if (!enabled) {
     return { available: [DEFAULT_MATCHA_PURPOSE], opensOn: DEFAULT_MATCHA_PURPOSE, ...permissions };
   }
+  const eaOnly = comms && !(su || dev || obs);
   return {
-    available: MATCHA_PURPOSE_ORDER.filter((p) => technical || p !== "technical"),
-    opensOn: su ? "general" : dev ? "industry" : comms ? "press" : "general",
+    available: MATCHA_PURPOSE_ORDER.filter(
+      (p) => (technical || p !== "technical") && (!eaOnly || EXTERNAL_AFFAIRS_PURPOSES.includes(p)),
+    ),
+    opensOn: su
+      ? "general"
+      : dev
+        ? "industry"
+        : comms
+          ? session.isFundraisingOnly === true
+            ? "donor"
+            : "press"
+          : "general",
     ...permissions,
   };
 }

@@ -1,5 +1,5 @@
 /**
- * `isCommunications`: an External Affairs grant with the Communications function, read from the
+ * `isCommunications`: an External Affairs grant with either function, read from the
  * registry only while `FUNCTIONAL_ROLES_AUTHZ` is on, fail-closed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ vi.mock("@/lib/auth/functional-role-authz", () => ({
   registryAdmitsExternalAffairs: mockRegistryAdmits,
 }));
 
-import { isCommunications } from "@/lib/auth/communications";
+import { isCommunications, isFundraisingOnly } from "@/lib/auth/communications";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -30,6 +30,15 @@ describe("isCommunications", () => {
     mockRegistryAdmits.mockResolvedValue(true);
     expect(await isCommunications("com2")).toBe(true);
     expect(mockRegistryAdmits).toHaveBeenCalledWith("com2", "communications");
+  });
+
+  it("admits the Development function too, and flags it alone as fundraising-only", async () => {
+    vi.stubEnv("FUNCTIONAL_ROLES_AUTHZ", "on");
+    mockRegistryAdmits.mockImplementation(async (_c: string, fn: string) => fn === "development");
+    expect(await isCommunications("dev1")).toBe(true);
+    expect(await isFundraisingOnly("dev1")).toBe(true);
+    mockRegistryAdmits.mockResolvedValue(true);
+    expect(await isFundraisingOnly("both1")).toBe(false);
   });
 
   it("fails closed when the registry read throws", async () => {
