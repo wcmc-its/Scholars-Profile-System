@@ -405,6 +405,30 @@ describe("External Affairs Communications and brief style", () => {
       descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "a", style: "donor" },
     });
   });
+
+  it("drafts a Press comment brief with the person's facts, so REFER_AS reaches the prompt", async () => {
+    const facts = {
+      leadershipTitles: [],
+      namedProfessorship: null,
+      honors: [],
+      seesPatients: false,
+      referAs: "Dr. Example",
+    };
+    mockLoadFacts.mockResolvedValue(new Map([["a", facts]]));
+    mockSubFindUnique.mockResolvedValue({
+      descriptionHash: "h1",
+      title: "t",
+      titleOverride: null,
+      purpose: "press",
+    });
+    await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
+    // The base facts only: Press reads no reach, honors or other parts.
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a"]);
+    expect(mockGenerateBrief.mock.calls[0][0]).toMatchObject({
+      style: "press",
+      personFacts: { referAs: "Dr. Example" },
+    });
+  });
 });
 
 describe("PATCH (edit)", () => {

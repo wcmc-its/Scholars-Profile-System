@@ -1129,7 +1129,8 @@ export type BriefInput = {
   records: BriefRecords;
   /** How the brief is written; absent is the industry brief. */
   style?: MatchaBriefStyle;
-  /** Donor style: the person's facts (`loadMatchaPersonFacts`), for its leadership and honors. */
+  /** Donor and Press styles: the person's facts (`loadMatchaPersonFacts`), for REFER_AS; Donor
+   *  also reads its leadership and honors. */
   personFacts?: MatchaPersonFacts;
 };
 
