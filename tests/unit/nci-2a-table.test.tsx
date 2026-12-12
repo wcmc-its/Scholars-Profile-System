@@ -240,6 +240,7 @@ describe("report 2 body", () => {
       dir: "asc",
       program: "CB",
       peer: "",
+      diseaseScope: "",
       asOf: "",
     });
     const sfd = new FormData(q.getByTestId("nci-2a-search") as HTMLFormElement);
