@@ -107,6 +107,7 @@ describe("matcha purposes", () => {
     expect(briefStyle("general")).toBe("industry");
     expect(briefStyle("donor")).toBe("donor");
     expect(briefStyle("press")).toBe("press");
+    expect(briefStyle("clinical")).toBe("industry");
   });
 
   it("Donor interest: no fit or angle, briefing pages and copy list, never the sheet", () => {
@@ -224,13 +225,14 @@ describe("matcha purposes", () => {
         "clips",
       ],
       technical: ["methods", "notable"],
+      clinical: ["stageMix", "guidelines", "openTrials", "notable", "leadership", "honors"],
     });
     // "sees patients" everywhere but Technical.
     expect(
       Object.entries(MATCHA_PURPOSES)
         .filter(([, cfg]) => cfg.seesPatients)
         .map(([k]) => k),
-    ).toEqual(["industry", "general", "donor", "press"]);
+    ).toEqual(["industry", "general", "donor", "press", "clinical"]);
   });
 
   it("loads only the parts a purpose's sections, row flags and filters read", () => {
@@ -323,5 +325,61 @@ describe("Matcha for unit administrators (MATCHA_UNIT_ADMINS)", () => {
     const obs = matchaPurposesFor({ ...unitAdmin, isObserver: true }, true, true);
     expect(obs.available).toEqual(all);
     expect(perms(obs)).toEqual([true, false, true, true]);
+  });
+});
+
+describe("Clinical expertise purpose (MATCHA_CLINICAL)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is offered only while MATCHA_CLINICAL is on, last in the tabs", () => {
+    const su = { isSuperuser: true };
+    expect(matchaPurposesFor(su, true, true).available).not.toContain("clinical");
+    vi.stubEnv("MATCHA_CLINICAL", "on");
+    expect(matchaPurposesFor(su, true, true).available).toEqual([
+      "general",
+      "industry",
+      "donor",
+      "press",
+      "technical",
+      "clinical",
+    ]);
+    // Never while purposes are off.
+    expect(matchaPurposesFor(su, false, true, true).available).toEqual(["industry"]);
+  });
+
+  it("is offered to External Affairs and to unit administrators", () => {
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "on");
+    const ea = { isSuperuser: false, isCommunications: true };
+    const ua = { isSuperuser: false, isUnitAdmin: true };
+    expect(matchaPurposesFor(ea, true, true, true).available).toEqual([
+      "general",
+      "donor",
+      "press",
+      "clinical",
+    ]);
+    expect(matchaPurposesFor(ua, true, true, true).available).toEqual([
+      "general",
+      "technical",
+      "clinical",
+    ]);
+    expect(matchaPurposesFor(ea, true, true, false).available).not.toContain("clinical");
+    expect(matchaPurposesFor(ua, true, true, false).available).not.toContain("clinical");
+  });
+
+  it("shows full-time faculty with no fit, no default filter, and the evidence open", () => {
+    const c = MATCHA_PURPOSES.clinical;
+    expect([c.showFit, c.defaultLaboratoryOnly, c.angle, c.allTypeLabels]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect([c.outputs, c.download, c.copyList, c.report]).toEqual([true, true, true, "briefing"]);
+    expect(c.rowFlags).toEqual(["reach", "onTopicYear"]);
+    expect(c.factFilters).toEqual(["patients", "onTopicRecent", "leadership"]);
+    expect(c.defaultFactFilters).toEqual([]);
+    // Open, so the board certification and specialty match lines show.
+    expect(c.evidenceOpen).toBe(true);
+    expect(new Set(factPartsFor(c))).toEqual(new Set(["stageMix", "reach", "notable"]));
   });
 });
