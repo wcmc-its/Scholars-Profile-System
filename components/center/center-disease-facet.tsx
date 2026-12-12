@@ -15,7 +15,7 @@ export type DiseaseFocusMode = "any" | "primary";
 // confirmation, and the center's auto-publish of high-confidence inferences
 // (no human review). Placeholder until the product owner supplies copy.
 const INFO_COPY =
-  "Disease areas identified from each member's research and reviewed or approved for publication by the center. Any counts every published disease; Primary counts only a member's primary disease areas.";
+  "Disease areas come from each member's own papers, grants and clinical trials, ranked by publications, with papers they led counting most. A primary area is a member's top-ranked area with a paper in the last eight years. The center can confirm, remove or add any area. Any involvement counts every area shown; Primary focus counts primary areas only.";
 
 /**
  * The public center roster's "Disease focus" facet (D1 — curated diseases sit

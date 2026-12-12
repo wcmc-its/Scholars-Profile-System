@@ -440,7 +440,15 @@ export type RosterDiseaseRow = {
 
 /** One canonical disease code — for the "Add a disease" picker (manual-add
  *  extension) and for validating a curator-supplied code server-side. */
-export type DiseaseCodeOption = { code: string; label: string };
+export type DiseaseCodeOption = {
+  code: string;
+  label: string;
+  /** NIH RCDC categories and registry sites for this code: the union over its
+   *  rollup rows (`rcdc_categories` / `registry_sites`), in CSV order. Feeds
+   *  the "How disease areas are assigned" crosswalk tab. */
+  rcdc: string[];
+  registry: string[];
+};
 
 /** `docs/cancer-center-person-rollup.csv`, read via a cwd-relative path — the
  *  same file `scripts/cancer-center-disease-assignments.ts`'s CLI entrypoint
@@ -473,15 +481,19 @@ export function loadDiseaseCodeOptions(
   csvPath: string = DISEASE_ROLLUP_CSV_PATH,
 ): ReadonlyArray<DiseaseCodeOption> {
   const rows = parseCsv(readFileSync(/*turbopackIgnore: true*/ csvPath, "utf8"));
-  const seen = new Set<string>();
-  const options: DiseaseCodeOption[] = [];
+  const byCode = new Map<string, DiseaseCodeOption>();
+  const add = (into: string[], cell: string | undefined) => {
+    for (const v of (cell ?? "").split(";").map((s) => s.trim())) if (v && !into.includes(v)) into.push(v);
+  };
   for (const r of rows) {
     const code = r.person_code;
-    if (!code || seen.has(code)) continue;
-    seen.add(code);
-    options.push({ code, label: r.display_label });
+    if (!code) continue;
+    let o = byCode.get(code);
+    if (!o) byCode.set(code, (o = { code, label: r.display_label, rcdc: [], registry: [] }));
+    add(o.rcdc, r.rcdc_categories);
+    add(o.registry, r.registry_sites);
   }
-  return options.sort((a, b) => a.label.localeCompare(b.label));
+  return [...byCode.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /**

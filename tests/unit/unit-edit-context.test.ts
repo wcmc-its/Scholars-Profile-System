@@ -1222,7 +1222,23 @@ describe("loadUnitEditContext — diseaseOptions (manual-add extension)", () => 
     expect(ctx!.diseaseOptions).not.toBeNull();
     expect(ctx!.diseaseOptions!.length).toBeGreaterThan(0);
     // One real, known code from `docs/cancer-center-person-rollup.csv`.
-    expect(ctx!.diseaseOptions).toContainEqual({ code: "BREAST", label: "Breast Cancer" });
+    expect(ctx!.diseaseOptions).toContainEqual({
+      code: "BREAST",
+      label: "Breast Cancer",
+      rcdc: ["Breast Cancer"],
+      registry: ["Male and Female Breast"],
+    });
+    // A code fed by several article buckets carries the union of their
+    // crosswalk values, deduped, in CSV order.
+    const gi = ctx!.diseaseOptions!.find((o) => o.code === "GI_COLORECTAL")!;
+    expect(gi.rcdc).toEqual(["Colorectal Cancer"]);
+    expect(gi.registry).toEqual([
+      "Colon and Rectum",
+      "Anus, Anal Canal and Anorectum",
+      "Small Intestine",
+      "Peritoneum, Omentum and Mesentery",
+      "Retroperitoneum",
+    ]);
     // Sorted by label — every entry's label is <= the next one's.
     const labels = ctx!.diseaseOptions!.map((o) => o.label);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
