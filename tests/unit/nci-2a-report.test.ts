@@ -158,6 +158,7 @@ describe("params", () => {
       peer: "",
       q: "",
       disease: [],
+      diseaseScope: "",
       asOf: "",
       sort: "pi",
       dir: "asc",
@@ -168,7 +169,7 @@ describe("params", () => {
 
   it("round-trips, leaving defaults out", () => {
     expect(nci2aQueryString(params())).toBe("");
-    const p = params("status=needs&program=CB&peer=yes&q=lung&disease=BREAST&disease=LUNG&asOf=2026-06-30&sort=rel&dir=asc");
+    const p = params("status=needs&program=CB&peer=yes&q=lung&disease=BREAST&disease=LUNG&diseaseScope=primary&asOf=2026-06-30&sort=rel&dir=asc");
     expect(parseNci2aParams(new URLSearchParams(nci2aQueryString(p)))).toEqual(p);
   });
 
@@ -425,8 +426,16 @@ describe("unit in links", () => {
 });
 
 describe("disease area filter", () => {
-  const breast = award({ id: "b", piDiseases: [{ code: "BREAST", label: "Breast Cancer" }] });
-  const lung = award({ id: "l", piDiseases: [{ code: "LUNG", label: "Lung & Thoracic Cancer" }] });
+  const breast = award({ id: "b", piDiseases: [{ code: "BREAST", label: "Breast Cancer", primary: true }] });
+  const lung = award({ id: "l", piDiseases: [{ code: "LUNG", label: "Lung & Thoracic Cancer", primary: true }] });
+  // Primary Lung, secondary Breast: under "any" it shows for both; under "primary" only Lung.
+  const both = award({
+    id: "x",
+    piDiseases: [
+      { code: "LUNG", label: "Lung & Thoracic Cancer", primary: true },
+      { code: "BREAST", label: "Breast Cancer", primary: false },
+    ],
+  });
   const none = award({ id: "n" });
   it("keeps grants whose PI has ANY ticked area", () => {
     const ids = (q: string) => filterNci2a([breast, lung, none], params(q)).rows.map((a) => a.id);
@@ -438,6 +447,19 @@ describe("disease area filter", () => {
     const chips = nci2aChips(params("disease=BREAST&disease=LUNG"), []);
     expect(chips.map((c) => c.value)).toEqual(["Breast Cancer", "Lung & Thoracic Cancer"]);
     expect(chips[0].removeQuery).toBe("disease=LUNG");
+  });
+  it("primary scope matches only the PI's primary area, so a grant lands under one area", () => {
+    const ids = (q: string) => filterNci2a([breast, lung, both], params(q)).rows.map((a) => a.id);
+    expect(ids("disease=BREAST")).toEqual(["b", "x"]);
+    expect(ids("disease=BREAST&diseaseScope=primary")).toEqual(["b"]);
+    expect(ids("disease=LUNG&diseaseScope=primary")).toEqual(["l", "x"]);
+    expect(ids("diseaseScope=primary")).toEqual(["b", "l", "x"]);
+  });
+  it("primary scope gets a chip only alongside an area, and removing it keeps the areas", () => {
+    expect(nci2aChips(params("diseaseScope=primary"), [])).toEqual([]);
+    const chips = nci2aChips(params("disease=LUNG&diseaseScope=primary"), []);
+    expect(chips.map((c) => c.value)).toEqual(["Lung & Thoracic Cancer", "PI's primary area only"]);
+    expect(chips[1].removeQuery).toBe("disease=LUNG");
   });
   it("a saved ?disease=GYN link expands to the four 2026-12 split codes, de-duplicated", () => {
     expect(params("disease=GYN&disease=GYN_OVARIAN&disease=BREAST").disease).toEqual([

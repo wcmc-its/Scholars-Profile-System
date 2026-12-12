@@ -163,6 +163,7 @@ export async function loadNci2aReport(
       piDiseases: (a.grantCwid ? (diseasesByCwid.get(a.grantCwid) ?? []) : []).map((d) => ({
         code: d.diseaseCode,
         label: d.label,
+        primary: d.focus === "primary",
       })),
       applId: applIdByAwardNumber.get(normalizeAwardNumber(a.projectNumber)) ?? null,
       programFrom: live ? "membership" : "stored",
