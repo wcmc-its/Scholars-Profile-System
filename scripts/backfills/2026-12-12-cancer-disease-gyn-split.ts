@@ -124,7 +124,7 @@ async function main() {
     throw new Error("computed assignments still carry GYN or no GYN_* code -- run `npm run etl:cancer-taxonomy` first");
   }
 
-  const { db } = await import("@/lib/db");
+  const { db, disconnect } = await import("@/lib/db");
   const { appendAuditRow } = await import("@/lib/edit/audit");
   const oldRows = await db.write.cancerCenterDiseaseAssignment.findMany();
   const decisions: Decision[] = await db.write.cancerCenterDiseaseDecision.findMany();
@@ -241,7 +241,7 @@ async function main() {
 
   if (opts.dryRun) {
     console.log("\nDry run: nothing written.");
-    await db.write.$disconnect();
+    await disconnect();
     return;
   }
 
@@ -273,7 +273,7 @@ async function main() {
     });
   }
   console.log(`\nDone: ${summary.deletes} GYN decisions replaced, ${summary.unresolvedManual} left unresolved.`);
-  await db.write.$disconnect();
+  await disconnect();
 }
 
 const invokedDirectly =
