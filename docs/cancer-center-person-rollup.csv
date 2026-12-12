@@ -17,38 +17,56 @@
 # display_label is what a public surface shows. It is deliberately plainer than
 # the clinical label -- "Myelodysplastic and Myeloproliferative Cancer" is not
 # something to put on a hover card.
-article_bucket,person_code,display_label,note
-breast,BREAST,Breast Cancer,
-lung-thoracic,LUNG,Lung & Thoracic Cancer,
-colorectal,GI_COLORECTAL,Colorectal & Anal Cancer,
-gi-other,GI_COLORECTAL,Colorectal & Anal Cancer,"Anal and small-bowel. Anal cancer sits with colorectal clinically."
-peritoneal-abdominal,GI_COLORECTAL,Colorectal & Anal Cancer,"Peritoneal surface malignancy is surgical-onc / appendiceal territory. CONFIRM: could equally be its own code if WCM has a HIPEC practice."
-pancreatic,GI_PANCREAS,Pancreatic Cancer,
-liver-biliary,GI_LIVER,Liver & Bile Duct Cancer,
-esophageal-gastric,GI_UPPER,Esophageal & Stomach Cancer,
-prostate,GU_PROSTATE,Prostate Cancer,
-kidney-bladder-testicular,GU_OTHER,"Kidney, Bladder & Testicular Cancer",
-germ-cell-embryonal,GU_OTHER,"Kidney, Bladder & Testicular Cancer","FLAG: dominant adult germ-cell site is testicular, but OVARIAN germ-cell descriptors arguably belong to Ovarian. The bucket's descriptors are enumerated, so this can be split at descriptor level if the Center wants."
-ovarian,GYN_OVARIAN,Ovarian & Fallopian Tube Cancer,"Split from GYN 2026-12 at MCC's request (DT2A disease filter)."
-uterine-endometrial,GYN_UTERINE,Uterine & Endometrial Cancer,"Split from GYN 2026-12. Uterine fibroid (Leiomyoma) work co-tagged Uterine Neoplasms lands here."
-cervical,GYN_CERVICAL,Cervical Cancer,"Split from GYN 2026-12. CIN (Uterine Cervical Dysplasia) stays in cc-precancerous."
-gynecologic-rare,GYN_RARE,"Vulvar, Vaginal & Trophoblastic Cancer","Split from GYN 2026-12."
-leukemia,HEME_LEUK,Leukemia,
-lymphoma,HEME_LYMPH,Lymphoma,
-multiple-myeloma,HEME_MYELOMA,Multiple Myeloma,
-mds-mpn,HEME_MDS_MPN,"Blood Cancers (MDS, MPN & Other)",
-hematologic-other,HEME_MDS_MPN,"Blood Cancers (MDS, MPN & Other)","Rescues histiocytic and rare heme without creating a junk-drawer code."
-brain-cns,NEURO,Brain & Nervous System Cancer,
-head-neck,HEAD_NECK,Head & Neck Cancer,
-melanoma-skin,SKIN,Melanoma & Skin Cancer,
-eye,SKIN,Melanoma & Skin Cancer,"Adult eye cancer is overwhelmingly ocular melanoma, treated by melanoma teams."
-sarcoma-bone,SARCOMA,Sarcoma & Bone Cancer,"Only 2 members hold this as primary against 72 carrying it. That shape is a finding about consult practice, not a vocabulary defect -- keep the code."
-thyroid-neuroendocrine,ENDO,Thyroid & Endocrine Cancer,
-endocrine-other,ENDO,Thyroid & Endocrine Cancer,"Adrenal, pituitary. Same endocrine practice."
-unknown-primary,,,"NO person code. Cancer of unknown primary is a diagnostic category, not an identity; a CUP-focused oncologist surfaces through their site work anyway."
-cc-biology,,,"NO person code. Mechanism-of-work already has a curated person-level answer at Meyer: Program (CB/CGE/CPC/CT). A derived mechanism label would publish a second, noisier answer beside a hand-curated one."
-cc-therapeutics,,,"NO person code -- see cc-biology. Program CT is the curated answer."
-cc-control-survivorship,,,"NO person code -- see cc-biology. Program CPC is the curated answer."
-cc-experimental-models,,,"NO person code. A model system is not a disease."
-cc-precancerous,,,"NO person code. Sits under the site code its lesion belongs to."
-cc-hereditary,HEREDITARY,Hereditary Cancer & Genetics,"PROPOSED, 19th code -- the Center should accept or strike it. Unlike the other cc-* buckets this names an actual clinical practice (cancer genetics clinic, genetic counselling) that is invisible on the site axis. Risk: every BRCA-adjacent breast researcher carries it as secondary noise. Rank and confidence already exist to handle that."
+#
+# rcdc_categories / registry_sites: a crosswalk to the two outside vocabularies
+# WCM reports cancer by, so a Scholars area can be read against them. Several
+# values are separated by "; ". Empty = that vocabulary has no matching entry.
+#   rcdc_categories  NIH RCDC spending categories, spelled as in NIH's table
+#                    (report.nih.gov/funding/categorical-spending, published
+#                    2026-06-23, FY2008-FY2025). RCDC has NO category for head
+#                    and neck, thyroid, kidney, bladder, sarcoma, myeloma, MDS/MPN
+#                    or adult leukemia ("Childhood Leukemia" only). "Hematology",
+#                    "Cancer Genomics" and "Genetic Testing" exist but are not
+#                    sites, so they are not mapped.
+#   registry_sites   Site names from CDC's US Cancer Statistics (1999-2023
+#                    release), the federal registry figures that combine CDC
+#                    NPCR and NCI SEER data.
+# The methods differ, not only the labels: RCDC is NIH's text mining of award
+# text, a registry site is where a patient's tumor started, and a Scholars area
+# is a ranked claim about a person from their own papers, grants and trials.
+# Counts from the three will not agree, by construction.
+article_bucket,person_code,display_label,note,rcdc_categories,registry_sites
+breast,BREAST,Breast Cancer,,Breast Cancer,Male and Female Breast
+lung-thoracic,LUNG,Lung & Thoracic Cancer,,Lung Cancer,"Lung and Bronchus; Mesothelioma; Pleura; Trachea, Mediastinum and Other Respiratory Organs"
+colorectal,GI_COLORECTAL,Colorectal & Anal Cancer,,Colorectal Cancer,"Colon and Rectum; Anus, Anal Canal and Anorectum"
+gi-other,GI_COLORECTAL,Colorectal & Anal Cancer,"Anal and small-bowel. Anal cancer sits with colorectal clinically.",,Small Intestine
+peritoneal-abdominal,GI_COLORECTAL,Colorectal & Anal Cancer,"Peritoneal surface malignancy is surgical-onc / appendiceal territory. CONFIRM: could equally be its own code if WCM has a HIPEC practice.",,"Peritoneum, Omentum and Mesentery; Retroperitoneum"
+pancreatic,GI_PANCREAS,Pancreatic Cancer,,Pancreatic Cancer,Pancreas
+liver-biliary,GI_LIVER,Liver & Bile Duct Cancer,,Liver Cancer,Liver and Intrahepatic Bile Duct; Gallbladder; Other Biliary
+esophageal-gastric,GI_UPPER,Esophageal & Stomach Cancer,,Esophageal Cancer; Stomach Cancer,Esophagus; Stomach
+prostate,GU_PROSTATE,Prostate Cancer,,Prostate Cancer,Prostate
+kidney-bladder-testicular,GU_OTHER,"Kidney, Bladder & Testicular Cancer",,Testicular Cancer,Kidney and Renal Pelvis; Urinary Bladder; Testis; Ureter; Other Urinary Organs; Penis
+germ-cell-embryonal,GU_OTHER,"Kidney, Bladder & Testicular Cancer","FLAG: dominant adult germ-cell site is testicular, but OVARIAN germ-cell descriptors arguably belong to Ovarian. The bucket's descriptors are enumerated, so this can be split at descriptor level if the Center wants.",Testicular Cancer; Neuroblastoma,Testis
+ovarian,GYN_OVARIAN,Ovarian & Fallopian Tube Cancer,"Split from GYN 2026-12 at MCC's request (DT2A disease filter).",Ovarian Cancer,Ovary
+uterine-endometrial,GYN_UTERINE,Uterine & Endometrial Cancer,"Split from GYN 2026-12. Uterine fibroid (Leiomyoma) work co-tagged Uterine Neoplasms lands here.",Uterine Cancer,"Corpus and Uterus, NOS"
+cervical,GYN_CERVICAL,Cervical Cancer,"Split from GYN 2026-12. CIN (Uterine Cervical Dysplasia) stays in cc-precancerous.",Cervical Cancer,Cervix
+gynecologic-rare,GYN_RARE,"Vulvar, Vaginal & Trophoblastic Cancer","Split from GYN 2026-12.",Vaginal Cancer,Vulva; Vagina
+leukemia,HEME_LEUK,Leukemia,,Childhood Leukemia,Leukemias
+lymphoma,HEME_LYMPH,Lymphoma,,Lymphoma; Hodgkin's Disease,Hodgkin Lymphoma; Non-Hodgkin Lymphoma
+multiple-myeloma,HEME_MYELOMA,Multiple Myeloma,,,Myeloma
+mds-mpn,HEME_MDS_MPN,"Blood Cancers (MDS, MPN & Other)",,,
+hematologic-other,HEME_MDS_MPN,"Blood Cancers (MDS, MPN & Other)","Rescues histiocytic and rare heme without creating a junk-drawer code.",,
+brain-cns,NEURO,Brain & Nervous System Cancer,,Brain Cancer,Brain and Other Nervous System
+head-neck,HEAD_NECK,Head & Neck Cancer,,,"Oral Cavity and Pharynx; Larynx; Nose, Nasal Cavity and Middle Ear"
+melanoma-skin,SKIN,Melanoma & Skin Cancer,,Skin Cancer,Melanomas of the Skin; Other Non-Epithelial Skin
+eye,SKIN,Melanoma & Skin Cancer,"Adult eye cancer is overwhelmingly ocular melanoma, treated by melanoma teams.",,Eye and Orbit
+sarcoma-bone,SARCOMA,Sarcoma & Bone Cancer,"Only 2 members hold this as primary against 72 carrying it. That shape is a finding about consult practice, not a vocabulary defect -- keep the code.",,Bones and Joints; Soft Tissue including Heart; Kaposi Sarcoma
+thyroid-neuroendocrine,ENDO,Thyroid & Endocrine Cancer,,,Thyroid
+endocrine-other,ENDO,Thyroid & Endocrine Cancer,"Adrenal, pituitary. Same endocrine practice.",,Other Endocrine including Thymus
+unknown-primary,,,"NO person code. Cancer of unknown primary is a diagnostic category, not an identity; a CUP-focused oncologist surfaces through their site work anyway.",,
+cc-biology,,,"NO person code. Mechanism-of-work already has a curated person-level answer at Meyer: Program (CB/CGE/CPC/CT). A derived mechanism label would publish a second, noisier answer beside a hand-curated one.",,
+cc-therapeutics,,,"NO person code -- see cc-biology. Program CT is the curated answer.",,
+cc-control-survivorship,,,"NO person code -- see cc-biology. Program CPC is the curated answer.",,
+cc-experimental-models,,,"NO person code. A model system is not a disease.",,
+cc-precancerous,,,"NO person code. Sits under the site code its lesion belongs to.",,
+cc-hereditary,HEREDITARY,Hereditary Cancer & Genetics,"PROPOSED, 19th code -- the Center should accept or strike it. Unlike the other cc-* buckets this names an actual clinical practice (cancer genetics clinic, genetic counselling) that is invisible on the site axis. Risk: every BRCA-adjacent breast researcher carries it as secondary noise. Rank and confidence already exist to handle that.",,
