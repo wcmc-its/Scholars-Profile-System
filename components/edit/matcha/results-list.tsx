@@ -190,9 +190,8 @@ function Row({
   const rest = marks.slice(cols);
   const restHit = rest.filter((r) => r.mark !== "none").length;
   const covered = marks.filter((m) => m.mark !== "none").length;
-  // Facts, not a ranking, each cut to fit: Donor, the first leadership title and the newest
-  // honor; Press, the newest on-topic year and the times quoted.
-  const flags = personFlags(purposeCfg.personFacts, facts, c);
+  // Facts, not a ranking, each cut to fit (`purposeCfg.rowFlags`).
+  const flags = personFlags(purposeCfg.rowFlags, facts, c);
   return (
     <li
       data-slot="matcha-compact-row"

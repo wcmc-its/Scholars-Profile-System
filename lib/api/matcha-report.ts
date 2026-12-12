@@ -89,7 +89,7 @@ export type ReportPi = {
   trialCount: number;
   fit: MatchaFitTier;
   keyPapers: ReportPaper[];
-  /** Briefing layout only (`loadMatchaPersonFacts`, Donor set): leadership, honors, sees
+  /** Briefing layout only (`loadMatchaPersonFacts`, with the reach record): leadership, honors, sees
    *  patients, reach. Null under the scouting layout, and for a person with no Scholar row. */
   facts: MatchaPersonFacts | null;
   /** Edited text when present, else generated. Null = no brief drafted for this PI. */
@@ -348,7 +348,7 @@ export async function loadMatchaReport(
     cwids.length ? loadReportThemes(sub.descriptionHash, stored.concepts ?? []) : Promise.resolve(null),
     layout === "briefing"
       ? loadMatchaPersonFacts(cwids, {
-          set: "donor",
+          parts: ["reach"],
           // Each person's own concepts, as the panel sends them: never the run's union.
           descriptorUisByCwid: new Map(
             cwids.map((cwid) => [

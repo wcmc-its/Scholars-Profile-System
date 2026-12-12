@@ -254,7 +254,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       loadBriefRecords(wanted),
       sub.style === "donor"
         ? // The reach record too (the outcomes line).
-          loadMatchaPersonFacts(wanted, { set: "donor", descriptorUisByCwid: uisByCwid })
+          loadMatchaPersonFacts(wanted, { parts: ["reach"], descriptorUisByCwid: uisByCwid })
         : Promise.resolve(personFacts),
       loadOnTopicToolCounts(wanted, uisByCwid),
       loadGenericFamilyLabels(),

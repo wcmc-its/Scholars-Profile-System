@@ -39,7 +39,7 @@ import {
   toolText,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
-import { MATCHA_PURPOSES, matchaPurposesFor } from "@/lib/edit/matcha-purposes";
+import { MATCHA_PURPOSES, factPartsFor, matchaPurposesFor } from "@/lib/edit/matcha-purposes";
 
 const none: MatchaPersonFacts = {
   leadershipTitles: [],
@@ -70,7 +70,9 @@ describe("Technical expertise purpose", () => {
     const t = MATCHA_PURPOSES.technical;
     expect(t.defaultPersonTypes).toEqual(["full_time_faculty"]);
     expect([t.showFit, t.angle, t.outputs, t.report]).toEqual([false, false, false, null]);
-    expect(t.personFacts).toBe("technical");
+    expect(t.sections).toEqual(["methods"]);
+    expect(t.discussionTopics).toBe(false);
+    expect(new Set(factPartsFor(t))).toEqual(new Set(["tools"]));
     expect(t.factFilters).toEqual(["hasMethod"]);
     expect(t.defaultFactFilters).toEqual([]);
     // The picked methods come from the write-up, so it drafts the top rows itself.
@@ -87,7 +89,7 @@ describe("Technical display", () => {
       methodTools: [tool, { name: "patch clamping", papers: 1, lastYear: null }],
     };
     expect(methodFlag(f)).toBe("Uses patch-clamp electrophysiology in 3 papers, last in 2024");
-    expect(personFlags("technical", f, {})).toEqual([methodFlag(f)]);
+    expect(personFlags(MATCHA_PURPOSES.technical.rowFlags, f, {})).toEqual([methodFlag(f)]);
     expect(methodFlag({ ...none, methodTools: [] })).toBeNull();
     expect(toolText({ name: "organoids", papers: 1, lastYear: null })).toBe("organoids · 1 paper");
   });

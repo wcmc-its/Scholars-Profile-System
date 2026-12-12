@@ -9,7 +9,15 @@
  * brief editors never carry from one person to the next.
  */
 import { PubHtml, PubTitle } from "@/components/publication/pub-html";
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 
 import {
@@ -62,6 +70,7 @@ import {
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { profilePath } from "@/lib/profile-url";
+import type { MatchaSection } from "@/lib/edit/matcha-purposes";
 
 /** Honors listed before "N more on the profile". */
 const HONORS_SHOWN = 3;
@@ -381,16 +390,18 @@ function DetailContent({
   const name = candidate.name;
   const type = candidate.measures?.researcherType;
   const titleLine = candidateTitleLine(candidate);
-  const press = purposeCfg.personFacts === "press";
-  const donor = purposeCfg.personFacts === "donor";
+  const has = (k: MatchaSection) => purposeCfg.sections.includes(k);
   // Who this is, and nothing else: fit and rank have their own row.
   const identity = [
     type && showsResearcherType(purposeCfg, type) ? RESEARCHER_TYPE_LABEL[type] : null,
-    (donor || press) && personFacts?.seesPatients ? "sees patients" : null,
+    purposeCfg.seesPatients && personFacts?.seesPatients ? "sees patients" : null,
   ].filter(Boolean);
   const tier = purposeCfg.showFit ? candidateFitTier(candidate, topScore) : null;
+  // Each section's data, only under a purpose that shows the section (`purposeCfg.sections`).
+  // Each part shows only when the person has it; nothing says "none" (Press's disclosures
+  // aside), and nothing here is a fit.
   const leadership =
-    donor && personFacts
+    has("leadership") && personFacts
       ? [
           ...personFacts.leadershipTitles,
           ...(personFacts.namedProfessorship
@@ -402,46 +413,48 @@ function DetailContent({
             : []),
         ]
       : [];
-  const honors = donor ? (personFacts?.honors ?? []) : [];
-  // Press: disclosures on file (absent until the facts load) and possible conflicts inferred from
-  // their papers (absent while the COI item-level switch is off).
-  const disclosures = press ? personFacts?.disclosures : undefined;
-  const inferred = press ? (personFacts?.inferredConflicts ?? []) : [];
-  // Industry: the translational record. Each part shows only when the person has it; nothing
-  // here says "none", and nothing here is a fit.
-  const record = purposeCfg.personFacts === "industry" ? personFacts?.translational : undefined;
-  const relationships =
-    purposeCfg.personFacts === "industry" ? (personFacts?.disclosures ?? []) : [];
-  const citedBlocks = record
-    ? (["patents", "trials"] as const).filter(
-        (by) => record.onTopic?.[by] != null || record.career?.[by] != null,
-      )
-    : [];
-  // Donor: how far the work reaches. Each part shows only when the person has it.
-  const reach = donor ? personFacts?.reach : undefined;
+  const honors = has("honors") ? (personFacts?.honors ?? []) : [];
+  // Disclosures on file (absent until the facts load) and possible conflicts inferred from their
+  // papers (absent while the COI item-level switch is off).
+  const disclosures = has("disclosures") ? personFacts?.disclosures : undefined;
+  const inferred = has("conflicts") ? (personFacts?.inferredConflicts ?? []) : [];
+  // The translational record.
+  const record = personFacts?.translational;
+  const relationships = has("relationships") ? (personFacts?.disclosures ?? []) : [];
+  const citedBlocks =
+    has("patentsTrials") && record
+      ? (["patents", "trials"] as const).filter(
+          (by) => record.onTopic?.[by] != null || record.career?.[by] != null,
+        )
+      : [];
+  const technologies = has("technologies") ? (record?.technologies ?? []) : [];
+  const industryTrials = has("industryTrials") ? (record?.industryTrials ?? []) : [];
+  const agreements =
+    has("agreements") && record ? sortedAgreements(record.industryAgreements) : [];
+  // How far the work reaches.
+  const reach = personFacts?.reach;
+  const openTrials = has("openTrials") ? (reach?.openTrials ?? []) : [];
+  const recentClip = has("recentPress") ? (reach?.recentClip ?? null) : null;
+  // Papers cited in guidelines: the reach record's, else Press's record (the same counts).
+  const pressRecord = personFacts?.pressRecord;
+  const guidelinesFrom = has("guidelines") ? (reach ?? pressRecord) : undefined;
   const hasGuidelines =
-    reach?.onTopic?.guidelines != null || reach?.career?.guidelines != null;
-  // General: one line on the kind of work, closing the brief.
-  const stageMix =
-    purposeCfg.personFacts === "general" ? stageMixText(personFacts?.stageMix) : null;
-  // Technical: one methods section under the brief (the brief's picks once one is drafted).
-  const technical = purposeCfg.personFacts === "technical";
-  // Press: the hook and what makes them credible. Each part shows only when the person has it.
-  const pressRecord = press ? personFacts?.pressRecord : undefined;
-  const pressGuidelines =
-    pressRecord?.onTopic?.guidelines != null || pressRecord?.career?.guidelines != null;
-  const quoted = press ? quotedText(personFacts) : null;
+    guidelinesFrom?.onTopic?.guidelines != null || guidelinesFrom?.career?.guidelines != null;
+  // One line on the kind of work, closing the brief.
+  const stageMix = has("stageMix") ? stageMixText(personFacts?.stageMix) : null;
+  // Press: the hook and what makes them credible.
+  const newestPaper = has("newestPaper") ? pressRecord?.newestOnTopicPaper : undefined;
+  const quoted = has("clips") ? quotedText(personFacts) : null;
   // What the sections above the evidence already list, so the evidence does not repeat it.
   const listedAbove = {
-    pmids: pressRecord?.newestOnTopicPaper ? [pressRecord.newestOnTopicPaper.pmid] : [],
+    pmids: newestPaper ? [newestPaper.pmid] : [],
     ncts: new Set(
-      [...(record?.industryTrials ?? []), ...(reach?.openTrials ?? [])]
+      [...industryTrials, ...openTrials]
         .map((t) => t.nctNumber)
         .filter((n): n is string => n != null),
     ),
   };
-  const techShown = (record?.technologies.length ?? 0) > 0;
-  const agreements = record ? sortedAgreements(record.industryAgreements) : [];
+  const techShown = technologies.length > 0;
   const inferredPapers = {
     count: new Set(inferred.map((e) => e.pmid)).size,
     years: yearSpan(inferred.map((e) => e.year)),
@@ -451,10 +464,10 @@ function DetailContent({
   const inferredCompanies = rollupConflicts(inferred);
   const companiesShown = inferredCompanies.filter((c, i) => i < 4 || c.papers > 1);
   const companiesFolded = inferredCompanies.slice(companiesShown.length);
-  const industry = purposeCfg.personFacts === "industry";
-  const collapseEvidence = industry || donor;
-  const evidenceLabel =
-    purposeCfg.personFacts === "general" ? "Evidence by concept" : "More evidence";
+  // The ties line: Industry's ties, or Press's disclosures gate.
+  const industryTies = has("agreements") || has("relationships");
+  const collapseEvidence = !purposeCfg.evidenceOpen;
+  const evidenceLabel = purposeCfg.evidenceLabel;
   // One line under the actions, each part leading to its section. Industry: ties. Press: the
   // disclosures gate.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -463,8 +476,8 @@ function DetailContent({
       ?.querySelector(`[data-slot="${slot}"]`)
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   const activeAgreements = agreements.filter((g) => g.active).length;
-  const companies = companiesOnFile(industry ? relationships : disclosures);
-  const tieParts: { text: string; slot: string }[] = industry
+  const companies = companiesOnFile(industryTies ? relationships : disclosures);
+  const tieParts: { text: string; slot: string }[] = industryTies
     ? [
         ...(activeAgreements > 0
           ? [
@@ -483,7 +496,7 @@ function DetailContent({
             ]
           : []),
       ]
-    : press && disclosures
+    : disclosures
       ? [
           {
             text:
@@ -519,6 +532,244 @@ function DetailContent({
       {by < 0 ? <ChevronLeft aria-hidden /> : <ChevronRight aria-hidden />}
     </Button>
   );
+
+  // Each section's content; the purpose's list sets which show, and in what order.
+  const sectionNodes: Record<MatchaSection, React.ReactNode> = {
+    // Closes the brief (above), never a section of its own.
+    stageMix: null,
+    methods: (
+      <MethodsSection
+        pills={
+          brief?.state.kind === "ready" ? (brief.state.brief.generated.methodPills ?? []) : null
+        }
+        allTools={personFacts?.allTools}
+        namesMethod={concepts.some((c) => c.kind === "method")}
+        methodTools={personFacts?.methodTools}
+        topTools={personFacts?.topTools}
+        toolPapers={personFacts?.toolPapers}
+      />
+    ),
+    agreements:
+      agreements.length > 0 ? (
+        <Section
+          label="Industry agreements"
+          count={agreements.length}
+          slot="matcha-detail-agreements"
+        >
+          {agreements.map((g, i) => (
+            <div key={i}>
+              <div className="font-medium">
+                {g.funder}{" "}
+                <span className="text-muted-foreground text-xs font-normal">
+                  {`· ${g.role} · `}
+                  <span className="tabular-nums">
+                    {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
+                  </span>
+                  {` · ${g.active ? "active" : "ended"}`}
+                </span>
+              </div>
+              <div className="text-apollo-ink-2 line-clamp-2">{g.title}</div>
+            </div>
+          ))}
+        </Section>
+      ) : null,
+    technologies:
+      technologies.length > 0 ? (
+        <Section
+          label="Technologies on file"
+          count={technologies.length}
+          slot="matcha-detail-technologies"
+        >
+          {technologies.map((t) => (
+            <div key={t.url}>
+              <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
+                {t.title}
+              </a>
+              {t.patentStatus ? <div className={META}>{t.patentStatus}</div> : null}
+            </div>
+          ))}
+        </Section>
+      ) : null,
+    industryTrials:
+      industryTrials.length > 0 ? (
+        <Section
+          label="Industry-sponsored trials led"
+          count={industryTrials.length}
+          slot="matcha-detail-industry-trials"
+        >
+          <TrialRows trials={industryTrials} meta="industry" />
+        </Section>
+      ) : null,
+    patentsTrials: record
+      ? citedBlocks.map((by) => (
+          <CitedSection
+            key={by}
+            by={by}
+            onTopic={record.onTopic?.[by]}
+            career={record.career?.[by]}
+          />
+        ))
+      : null,
+    relationships:
+      relationships.length > 0 ? (
+        <Section label="Company relationships on file" slot="matcha-detail-relationships">
+          <DisclosureList groups={relationships} />
+        </Section>
+      ) : null,
+    openTrials:
+      openTrials.length > 0 ? (
+        <Section label="Open trials led" count={openTrials.length} slot="matcha-detail-reach">
+          <TrialRows trials={openTrials} meta="donor" />
+        </Section>
+      ) : null,
+    leadership:
+      leadership.length > 0 ? (
+        <Section label="Leadership" slot="matcha-detail-leadership">
+          <ul className="flex flex-col gap-0.5">
+            {leadership.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </Section>
+      ) : null,
+    honors:
+      honors.length > 0 ? (
+        <Section label="Honors" count={honors.length} slot="matcha-detail-honors">
+          <ul className="flex flex-col gap-0.5">
+            {honors.slice(0, HONORS_SHOWN).map((h, i) => (
+              <li key={i}>{honorText(h)}</li>
+            ))}
+          </ul>
+          {honors.length > HONORS_SHOWN ? (
+            <a
+              href={`${profilePath(encodeURIComponent(candidate.profileSlug))}#honors`}
+              target="_blank"
+              rel="noreferrer"
+              className={`${LINK} self-start text-xs`}
+            >
+              {honors.length - HONORS_SHOWN} more on the profile
+            </a>
+          ) : null}
+        </Section>
+      ) : null,
+    guidelines:
+      guidelinesFrom && hasGuidelines ? (
+        <CitedSection
+          by="guidelines"
+          onTopic={guidelinesFrom.onTopic?.guidelines}
+          career={guidelinesFrom.career?.guidelines}
+        />
+      ) : null,
+    recentPress: recentClip ? (
+      <Section label="Recent press" slot="matcha-detail-recent-press">
+        <div>
+          <a href={recentClip.url} target="_blank" rel="noreferrer" className={LINK}>
+            {recentClip.title}
+          </a>
+          <div className={META}>
+            {recentClip.outlet}
+            {recentClip.year != null ? ` · ${recentClip.year}` : ""}
+          </div>
+        </div>
+      </Section>
+    ) : null,
+    disclosures: disclosures ? (
+      <Section label="Disclosures on file" slot="matcha-detail-disclosures">
+        {disclosures.length > 0 ? (
+          <DisclosureList groups={disclosures} />
+        ) : (
+          <p className="text-muted-foreground m-0">None on file</p>
+        )}
+      </Section>
+    ) : null,
+    conflicts:
+      inferred.length > 0 ? (
+        <Section label="Possible conflicts from papers" slot="matcha-detail-inferred">
+          {/* The caveat leads. The COI office's rendering rule holds for what follows: the paper
+              and its sentence, verbatim, so the reader judges it. No tier, status or verdict. */}
+          <p className="border-apollo-border-strong bg-apollo-surface-2 m-0 rounded-md border px-3 py-2 text-xs">
+            Not confirmed. Read automatically from disclosure statements in{" "}
+            {countText(inferredPapers.count, "paper", "papers")}
+            {inferredPapers.years ? ` (${inferredPapers.years})` : ""}.
+            {inferredCompanies.length > 0 && nameSurname(name)
+              ? ` Only statements naming ${nameSurname(name)} are counted.`
+              : ""}{" "}
+            It may be wrong; check before relying on it.
+          </p>
+          {companiesShown.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0" data-slot="matcha-detail-inferred-companies">
+              {companiesShown.map((c) => (
+                <li key={c.company}>
+                  <span className="font-medium">{c.company}</span>
+                  {c.kinds.length > 0 ? `, ${c.kinds.join(", ")}` : ""}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {countText(c.papers, "paper", "papers")}
+                    {c.years ? ` (${c.years})` : ""}
+                  </span>
+                </li>
+              ))}
+              {companiesFolded.length > 0 ? (
+                <li className="text-muted-foreground">
+                  {companiesFolded.length} more named in 1 paper each:{" "}
+                  {companiesFolded.map((c) => c.company).join(", ")}
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
+          <details>
+            <summary className={DISCLOSURE}>
+              <Caret />
+              Show the {countText(inferred.length, "source statement", "source statements")}
+            </summary>
+            <ol className="mt-1 flex flex-col gap-3 pl-5">
+              {inferred.map((e, i) => (
+                <li key={`${e.pmid}:${i}`}>
+                  <PaperRow pmid={e.pmid} title={e.title} year={e.year} />
+                  <PubHtml
+                    as="blockquote"
+                    className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
+                    value={e.sourceSentence}
+                  />
+                </li>
+              ))}
+            </ol>
+          </details>
+        </Section>
+      ) : null,
+    newestPaper: newestPaper ? (
+      <Section label="Newest paper on this topic" slot="matcha-detail-press">
+        <PaperRow {...newestPaper} />
+      </Section>
+    ) : null,
+    clips: quoted ? (
+      <Section label="Press clips" slot="matcha-detail-clips">
+        <details>
+          <summary className={DISCLOSURE}>
+            <Caret />
+            {quoted}
+          </summary>
+          {pressRecord?.clips ? (
+            <ul className="mt-1 flex flex-col gap-2 pl-5">
+              {pressRecord.clips.map((c, i) => (
+                <li key={i}>
+                  <a href={c.url} target="_blank" rel="noreferrer" className={LINK}>
+                    {c.title}{/* pub-html-ok: press clip headline */}
+                  </a>
+                  <div className={META}>
+                    {c.outlet}
+                    {c.year != null ? ` · ${c.year}` : ""}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={`${META} m-0 pl-5`}>Loading the clips…</p>
+          )}
+        </details>
+      </Section>
+    ) : null,
+  };
 
   return (
     <div ref={rootRef} data-slot="matcha-detail" className="flex flex-col gap-[18px]">
@@ -604,7 +855,7 @@ function DetailContent({
       {tieParts.length > 0 ? (
         <p data-slot="matcha-detail-ties" className="-mt-2 mb-0 text-xs">
           <span className="text-muted-foreground">
-            {industry ? "Industry ties" : "Disclosures"}:{" "}
+            {industryTies ? "Industry ties" : "Disclosures"}:{" "}
           </span>
           {tieParts.map((t, i) => (
             <span key={t.slot}>
@@ -654,241 +905,9 @@ function DetailContent({
         </p>
       ) : null}
 
-      {technical ? (
-        <MethodsSection
-          pills={
-            brief?.state.kind === "ready" ? (brief.state.brief.generated.methodPills ?? []) : null
-          }
-          allTools={personFacts?.allTools}
-          namesMethod={concepts.some((c) => c.kind === "method")}
-          methodTools={personFacts?.methodTools}
-          topTools={personFacts?.topTools}
-          toolPapers={personFacts?.toolPapers}
-        />
-      ) : null}
-
-      {agreements.length > 0 ? (
-        <Section
-          label="Industry agreements"
-          count={agreements.length}
-          slot="matcha-detail-agreements"
-        >
-          {agreements.map((g, i) => (
-            <div key={i}>
-              <div className="font-medium">
-                {g.funder}{" "}
-                <span className="text-muted-foreground text-xs font-normal">
-                  {`· ${g.role} · `}
-                  <span className="tabular-nums">
-                    {g.startYear === g.endYear ? g.endYear : `${g.startYear} to ${g.endYear}`}
-                  </span>
-                  {` · ${g.active ? "active" : "ended"}`}
-                </span>
-              </div>
-              <div className="text-apollo-ink-2 line-clamp-2">{g.title}</div>
-            </div>
-          ))}
-        </Section>
-      ) : null}
-      {record && record.technologies.length > 0 ? (
-        <Section
-          label="Technologies on file"
-          count={record.technologies.length}
-          slot="matcha-detail-technologies"
-        >
-          {record.technologies.map((t) => (
-            <div key={t.url}>
-              <a href={t.url} target="_blank" rel="noreferrer" className={LINK}>
-                {t.title}
-              </a>
-              {t.patentStatus ? <div className={META}>{t.patentStatus}</div> : null}
-            </div>
-          ))}
-        </Section>
-      ) : null}
-      {record && record.industryTrials.length > 0 ? (
-        <Section
-          label="Industry-sponsored trials led"
-          count={record.industryTrials.length}
-          slot="matcha-detail-industry-trials"
-        >
-          <TrialRows trials={record.industryTrials} meta="industry" />
-        </Section>
-      ) : null}
-      {record
-        ? citedBlocks.map((by) => (
-            <CitedSection
-              key={by}
-              by={by}
-              onTopic={record.onTopic?.[by]}
-              career={record.career?.[by]}
-            />
-          ))
-        : null}
-      {relationships.length > 0 ? (
-        <Section label="Company relationships on file" slot="matcha-detail-relationships">
-          <DisclosureList groups={relationships} />
-        </Section>
-      ) : null}
-
-      {reach && reach.openTrials.length > 0 ? (
-        <Section label="Open trials led" count={reach.openTrials.length} slot="matcha-detail-reach">
-          <TrialRows trials={reach.openTrials} meta="donor" />
-        </Section>
-      ) : null}
-      {leadership.length > 0 ? (
-        <Section label="Leadership" slot="matcha-detail-leadership">
-          <ul className="flex flex-col gap-0.5">
-            {leadership.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-      {honors.length > 0 ? (
-        <Section label="Honors" count={honors.length} slot="matcha-detail-honors">
-          <ul className="flex flex-col gap-0.5">
-            {honors.slice(0, HONORS_SHOWN).map((h, i) => (
-              <li key={i}>{honorText(h)}</li>
-            ))}
-          </ul>
-          {honors.length > HONORS_SHOWN ? (
-            <a
-              href={`${profilePath(encodeURIComponent(candidate.profileSlug))}#honors`}
-              target="_blank"
-              rel="noreferrer"
-              className={`${LINK} self-start text-xs`}
-            >
-              {honors.length - HONORS_SHOWN} more on the profile
-            </a>
-          ) : null}
-        </Section>
-      ) : null}
-
-      {reach && hasGuidelines ? (
-        <CitedSection
-          by="guidelines"
-          onTopic={reach.onTopic?.guidelines}
-          career={reach.career?.guidelines}
-        />
-      ) : null}
-      {reach?.recentClip ? (
-        <Section label="Recent press" slot="matcha-detail-recent-press">
-          <div>
-            <a href={reach.recentClip.url} target="_blank" rel="noreferrer" className={LINK}>
-              {reach.recentClip.title}
-            </a>
-            <div className={META}>
-              {reach.recentClip.outlet}
-              {reach.recentClip.year != null ? ` · ${reach.recentClip.year}` : ""}
-            </div>
-          </div>
-        </Section>
-      ) : null}
-
-      {disclosures ? (
-        <Section label="Disclosures on file" slot="matcha-detail-disclosures">
-          {disclosures.length > 0 ? (
-            <DisclosureList groups={disclosures} />
-          ) : (
-            <p className="text-muted-foreground m-0">None on file</p>
-          )}
-        </Section>
-      ) : null}
-
-      {inferred.length > 0 ? (
-        <Section label="Possible conflicts from papers" slot="matcha-detail-inferred">
-          {/* The caveat leads. The COI office's rendering rule holds for what follows: the paper
-              and its sentence, verbatim, so the reader judges it. No tier, status or verdict. */}
-          <p className="border-apollo-border-strong bg-apollo-surface-2 m-0 rounded-md border px-3 py-2 text-xs">
-            Not confirmed. Read automatically from disclosure statements in{" "}
-            {countText(inferredPapers.count, "paper", "papers")}
-            {inferredPapers.years ? ` (${inferredPapers.years})` : ""}.
-            {inferredCompanies.length > 0 && nameSurname(name)
-              ? ` Only statements naming ${nameSurname(name)} are counted.`
-              : ""}{" "}
-            It may be wrong; check before relying on it.
-          </p>
-          {companiesShown.length > 0 ? (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0" data-slot="matcha-detail-inferred-companies">
-              {companiesShown.map((c) => (
-                <li key={c.company}>
-                  <span className="font-medium">{c.company}</span>
-                  {c.kinds.length > 0 ? `, ${c.kinds.join(", ")}` : ""}
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {countText(c.papers, "paper", "papers")}
-                    {c.years ? ` (${c.years})` : ""}
-                  </span>
-                </li>
-              ))}
-              {companiesFolded.length > 0 ? (
-                <li className="text-muted-foreground">
-                  {companiesFolded.length} more named in 1 paper each:{" "}
-                  {companiesFolded.map((c) => c.company).join(", ")}
-                </li>
-              ) : null}
-            </ul>
-          ) : null}
-          <details>
-            <summary className={DISCLOSURE}>
-              <Caret />
-              Show the {countText(inferred.length, "source statement", "source statements")}
-            </summary>
-            <ol className="mt-1 flex flex-col gap-3 pl-5">
-              {inferred.map((e, i) => (
-                <li key={`${e.pmid}:${i}`}>
-                  <PaperRow pmid={e.pmid} title={e.title} year={e.year} />
-                  <PubHtml
-                    as="blockquote"
-                    className="border-apollo-border-strong text-apollo-ink-2 mt-1 border-l-2 pl-3 italic"
-                    value={e.sourceSentence}
-                  />
-                </li>
-              ))}
-            </ol>
-          </details>
-        </Section>
-      ) : null}
-      {pressRecord?.newestOnTopicPaper ? (
-        <Section label="Newest paper on this topic" slot="matcha-detail-press">
-          <PaperRow {...pressRecord.newestOnTopicPaper} />
-        </Section>
-      ) : null}
-      {pressRecord && pressGuidelines ? (
-        <CitedSection
-          by="guidelines"
-          onTopic={pressRecord.onTopic?.guidelines}
-          career={pressRecord.career?.guidelines}
-        />
-      ) : null}
-      {quoted ? (
-        <Section label="Press clips" slot="matcha-detail-clips">
-          <details>
-            <summary className={DISCLOSURE}>
-              <Caret />
-              {quoted}
-            </summary>
-            {pressRecord?.clips ? (
-              <ul className="mt-1 flex flex-col gap-2 pl-5">
-                {pressRecord.clips.map((c, i) => (
-                  <li key={i}>
-                    <a href={c.url} target="_blank" rel="noreferrer" className={LINK}>
-                      {c.title}{/* pub-html-ok: press clip headline */}
-                    </a>
-                    <div className={META}>
-                      {c.outlet}
-                      {c.year != null ? ` · ${c.year}` : ""}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className={`${META} m-0 pl-5`}>Loading the clips…</p>
-            )}
-          </details>
-        </Section>
-      ) : null}
+      {purposeCfg.sections.map((k) => (
+        <Fragment key={k}>{sectionNodes[k]}</Fragment>
+      ))}
 
       <section
         aria-label={evidenceLabel}
@@ -906,7 +925,7 @@ function DetailContent({
             <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
           </summary>
           <div className="flex flex-col gap-1">
-          {collapseEvidence && listedAbove.ncts.size > 0 ? (
+          {listedAbove.ncts.size > 0 ? (
             <p className={`${META} m-0`}>Trials listed above are not repeated here.</p>
           ) : null}
           <EvidenceBlocks

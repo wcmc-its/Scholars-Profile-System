@@ -319,7 +319,7 @@ describe("Matcha report page", () => {
     // The Donor set by name, with the lists, and each person's own on-topic descriptors (none
     // in this stored run).
     expect(mockLoadFacts).toHaveBeenCalledWith(["a", "b"], {
-      set: "donor",
+      parts: ["reach"],
       descriptorUisByCwid: new Map([
         ["a", []],
         ["b", []],

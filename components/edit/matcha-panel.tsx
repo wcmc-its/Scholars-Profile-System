@@ -230,6 +230,7 @@ import {
   type MatchaPurpose,
   type MatchaPurposeAccess,
   MATCHA_PURPOSE_ORDER,
+  factPartsFor,
   type MatchaPurposeConfig,
 } from "@/lib/edit/matcha-purposes";
 import {
@@ -1431,23 +1432,31 @@ export function MatchaPanel({
   // `eligibility` and must render exactly as before.
   const grantPath = eligibility != null;
 
-  // The per-person facts of the run on screen (`purposeCfg.personFacts` names the set), read live
-  // and tagged with the run and set they belong to, so a newer run, or a switch to a purpose with
-  // another set, never shows the older one's.
+  // The per-person facts of the run on screen (the parts `factPartsFor` names for the purpose),
+  // read live and tagged with the run and purpose they belong to, so a newer run, or a switch to
+  // another purpose, never shows the older one's.
   const [personFactsRun, setPersonFactsRun] = useState<{
     key: string;
     facts: ReadonlyMap<string, MatchaPersonFacts>;
   } | null>(null);
   const factsRequestedRef = useRef("");
-  // The Industry set (the translational record) only while purposes are on: with them off the
-  // facts route is dark and the page is Matcha as it was.
-  const factSet =
-    !grantPath &&
-    target === "people" &&
-    (purposeCfg.personFacts !== "industry" || (purposes?.available.length ?? 0) > 1)
-      ? purposeCfg.personFacts
-      : null;
-  const factsKey = `${runId}:${factSet}`;
+  // Industry's facts only while purposes are on: with them off the facts route is dark and the
+  // page is Matcha as it was.
+  const factParts = useMemo(
+    () =>
+      !grantPath &&
+      target === "people" &&
+      (purpose !== DEFAULT_MATCHA_PURPOSE || (purposes?.available.length ?? 0) > 1)
+        ? new Set(factPartsFor(purposeCfg))
+        : null,
+    [grantPath, target, purpose, purposes, purposeCfg],
+  );
+  // On-topic counts (cited papers, the newest on-topic paper) and the method terms, by part.
+  const factsNeedOnTopic =
+    factParts != null &&
+    (factParts.has("translational") || factParts.has("reach") || factParts.has("pressRecord"));
+  const factsNeedMethods = factParts?.has("tools") === true;
+  const factsKey = `${runId}:${factParts ? purpose : null}`;
   // Industry, Donor and Press: each person's on-topic descriptors, for the cited papers' on-topic
   // counts (and Press's newest on-topic paper): only the concepts THAT person matched on, never the run's union (MeSH Biomarkers
   // alone carries every CD antigen, which made colitis papers "on topic" for liver fibrosis).
@@ -1483,7 +1492,7 @@ export function MatchaPanel({
     ].slice(0, 60);
   }, [concepts]);
   useEffect(() => {
-    if (!factSet || candidates.length === 0 || factsRequestedRef.current === factsKey) return;
+    if (!factParts || candidates.length === 0 || factsRequestedRef.current === factsKey) return;
     factsRequestedRef.current = factsKey;
     const key = factsKey;
     void (async () => {
@@ -1495,10 +1504,8 @@ export function MatchaPanel({
           body: JSON.stringify({
             cwids: candidates.map((c) => c.cwid),
             purpose,
-            ...(factSet === "industry" || factSet === "donor" || factSet === "press"
-              ? { onTopic: factOnTopic }
-              : {}),
-            ...(factSet === "technical" ? { methods: factMethods } : {}),
+            ...(factsNeedOnTopic ? { onTopic: factOnTopic } : {}),
+            ...(factsNeedMethods ? { methods: factMethods } : {}),
           }),
         });
         if (!r.ok) return;
@@ -1510,7 +1517,7 @@ export function MatchaPanel({
     })();
     // The method terms are fixed by the run (`factsKey`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [factSet, factsKey, candidates, purpose, factOnTopic]);
+  }, [factParts, factsKey, candidates, purpose, factOnTopic]);
   const personFacts = personFactsRun?.key === factsKey ? personFactsRun.facts : null;
 
   // #6d — the retained searches, from the SERVER. This REPLACES the old localStorage history
@@ -3129,7 +3136,7 @@ export function MatchaPanel({
       title: [c.title, c.department].filter(Boolean).join("\n"),
       ...sheetBriefFields(briefMap.get(c.cwid)!),
       // The row flag's text, once the Industry facts are loaded (blank: nothing to show).
-      ...(factSet === "industry" && personFacts
+      ...(factParts?.has("translational") && personFacts
         ? { translationalRecord: translationalFlag(personFacts.get(c.cwid)) ?? "" }
         : {}),
       // Blank = emerging work was not computed for this run; computed-and-empty says so.
@@ -3837,13 +3844,7 @@ export function MatchaPanel({
   const [detailFacts, setDetailFacts] = useState<{ key: string; facts: MatchaPersonFacts } | null>(
     null,
   );
-  const detailFactsCwid =
-    factSet === "industry" ||
-    factSet === "donor" ||
-    factSet === "press" ||
-    factSet === "technical"
-      ? (detailCandidate?.cwid ?? null)
-      : null;
+  const detailFactsCwid = factsNeedOnTopic || factsNeedMethods ? (detailCandidate?.cwid ?? null) : null;
   const detailFactsKey = `${factsKey}:${detailFactsCwid}`;
   useEffect(() => {
     if (!detailFactsCwid) return;
@@ -3858,7 +3859,7 @@ export function MatchaPanel({
             cwids: [detailFactsCwid],
             purpose,
             onTopic: factOnTopic,
-            ...(factSet === "technical" ? { methods: factMethods } : {}),
+            ...(factsNeedMethods ? { methods: factMethods } : {}),
             papers: true,
           }),
         });
@@ -3870,7 +3871,7 @@ export function MatchaPanel({
         /* the counts stay; reopening the person asks again */
       }
     })();
-    // `purpose` and the descriptors are fixed by `factsKey` (the run and its fact set).
+    // `purpose` and the descriptors are fixed by `factsKey` (the run and its purpose).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailFactsKey]);
   useEffect(() => {
@@ -3886,7 +3887,7 @@ export function MatchaPanel({
   // Technical: each drafted person's methods for the request, shown on their row.
   const rowMethods = useMemo(
     () =>
-      purposeCfg.personFacts === "technical"
+      purposeCfg.rowFlags.includes("method")
         ? new Map([...briefMap].map(([cwid, b]) => [cwid, requestMethodLabels(b)] as const))
         : null,
     [purposeCfg, briefMap],
@@ -5622,7 +5623,7 @@ export function MatchaPanel({
                       onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
                       briefed={briefsOn ? briefedCwids : null}
                       methods={briefsOn ? rowMethods : null}
-                      facts={factSet ? personFacts : null}
+                      facts={factParts ? personFacts : null}
                       detailCwid={detailRow?.c.cwid ?? null}
                       onOpen={requestDetail}
                       emerging={
@@ -5671,7 +5672,7 @@ export function MatchaPanel({
                         runId={runId}
                         {...(briefsOn ? { brief: briefPropsFor(detailCandidate.cwid) } : {})}
                         emergingItems={emerging?.byCwid[detailCandidate.cwid]}
-                        {...(factSet
+                        {...(factParts
                           ? {
                               facts:
                                 (detailFacts?.key === detailFactsKey
@@ -8541,7 +8542,7 @@ export function BriefPanel({
         ) : null}
 
         {/* Technical shows no discussion topics (the brief still stores them). */}
-        {purposeCfg.personFacts === "technical" ? null : (
+        {!purposeCfg.discussionTopics ? null : (
         <div className="flex flex-col gap-1">
           <BriefSectionHeader
             label={topics.length === 1 ? "Discussion topic" : "Discussion topics"}

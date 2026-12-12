@@ -41,6 +41,7 @@ import {
   type MatchaDonorReach,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
+import { MATCHA_PURPOSES } from "@/lib/edit/matcha-purposes";
 
 const none: MatchaPersonFacts = {
   leadershipTitles: [],
@@ -96,9 +97,9 @@ describe("Donor reach display", () => {
       leadershipTitles: ["Chief, Example Division"],
       reach: reach({ openTrials: [{ title: "An example trial", nctNumber: null }] }),
     };
-    expect(personFlags("donor", f, {})).toEqual(["Chief, Example Division", "Leads 1 open trial"]);
-    expect(personFlags("industry", f, {})).toEqual([]);
-    expect(personFlags("press", f, {})).toEqual([]);
+    expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, {})).toEqual(["Chief, Example Division", "Leads 1 open trial"]);
+    expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, f, {})).toEqual([]);
+    expect(personFlags(MATCHA_PURPOSES.press.rowFlags, f, {})).toEqual([]);
   });
 });
 

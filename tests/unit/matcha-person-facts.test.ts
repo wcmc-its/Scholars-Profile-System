@@ -55,6 +55,7 @@ vi.mock("@/lib/api/matcha-tools", () => ({ loadMatchaTools: mockTools }));
 
 import { POST } from "@/app/api/edit/matcha/facts/route";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
+import { MATCHA_PURPOSES } from "@/lib/edit/matcha-purposes";
 import {
   MATCHA_FACT_FILTERS,
   hasLeadershipRole,
@@ -134,21 +135,21 @@ describe("person facts display", () => {
       leadershipTitles: ["Chair, Department of Example"],
       timesQuoted: 3,
     };
-    expect(personFlags("donor", f, { latestOnTopicYear: 2024 })).toEqual([
+    expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, { latestOnTopicYear: 2024 })).toEqual([
       "Chair, Department of Example",
     ]);
-    expect(personFlags("press", f, { latestOnTopicYear: 2024 })).toEqual([
+    expect(personFlags(MATCHA_PURPOSES.press.rowFlags, f, { latestOnTopicYear: 2024 })).toEqual([
       "Published on this in 2024",
       "Quoted 3 times since Sep 2026",
     ]);
-    expect(personFlags("press", { ...none, timesQuoted: 1 }, {})).toEqual([
+    expect(personFlags(MATCHA_PURPOSES.press.rowFlags, { ...none, timesQuoted: 1 }, {})).toEqual([
       "Quoted 1 time since Sep 2026",
     ]);
     // The on-topic year needs no facts; nothing for a purpose without a fact set.
-    expect(personFlags("press", undefined, { latestOnTopicYear: 2023 })).toEqual([
+    expect(personFlags(MATCHA_PURPOSES.press.rowFlags, undefined, { latestOnTopicYear: 2023 })).toEqual([
       "Published on this in 2023",
     ]);
-    expect(personFlags(null, f, { latestOnTopicYear: 2024 })).toEqual([]);
+    expect(personFlags([], f, { latestOnTopicYear: 2024 })).toEqual([]);
   });
 });
 
@@ -285,21 +286,22 @@ describe("loadMatchaPersonFacts", () => {
     expect(b.seesPatients).toBe(false);
   });
 
-  it("reads no Press facts unless asked for the Press set", async () => {
+  it("reads no Press facts unless asked for their parts", async () => {
     mockReach.mockResolvedValue(new Map());
-    const facts = await loadMatchaPersonFacts(["aaa1001"], { set: "donor" });
+    const facts = await loadMatchaPersonFacts(["aaa1001"], { parts: ["reach"] });
     expect(read.newsMention.groupBy).not.toHaveBeenCalled();
     expect(read.coiActivity.findMany).not.toHaveBeenCalled();
     expect(read.coiGapCandidate.findMany).not.toHaveBeenCalled();
     const a = facts.get("aaa1001")!;
     expect(a.timesQuoted).toBeUndefined();
     expect(a.disclosures).toBeUndefined();
-    expect(a.publishedName).toBeUndefined();
+    // The name with degrees comes with every person.
+    expect(a.publishedName).toBe("Ann Example, MD");
   });
 
   it("Press: a scholar who hid their news section is not counted as quoted", async () => {
     read.fieldOverride.findMany.mockResolvedValue([{ entityId: "aaa1001" }]);
-    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["quoted", "disclosures", "conflicts", "pressRecord"] });
     expect(read.fieldOverride.findMany.mock.calls[0][0].where).toMatchObject({
       fieldName: "hideNews",
       value: "true",
@@ -309,7 +311,7 @@ describe("loadMatchaPersonFacts", () => {
 
   it("Press: times quoted, grouped disclosures, the name with degrees; no inferred conflicts while the item-level switch is off", async () => {
     vi.stubEnv("COI_OFFICE_ITEM_LEVEL", "off");
-    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["quoted", "disclosures", "conflicts", "pressRecord"] });
     // Outside press clips only, published, shown on the profile, lead copies only.
     expect(read.newsMention.groupBy.mock.calls[0][0].where).toEqual({
       cwid: { in: ["aaa1001", "bbb2002"] },
@@ -334,7 +336,7 @@ describe("loadMatchaPersonFacts", () => {
 
   it("Press, item-level switch on: open High-tier inferred conflicts, one per paper and sentence, newest first", async () => {
     vi.stubEnv("COI_OFFICE_ITEM_LEVEL", "on");
-    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { set: "press" });
+    const facts = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["quoted", "disclosures", "conflicts", "pressRecord"] });
     expect(read.coiGapCandidate.findMany.mock.calls[0][0].where).toEqual({
       cwid: { in: ["aaa1001", "bbb2002"] },
       status: "new",
@@ -361,7 +363,7 @@ describe("loadMatchaPersonFacts", () => {
     const record = { technologies: [], industryTrials: [], industryAgreements: [] };
     mockRecords.mockResolvedValue(new Map([["aaa1001", record]]));
     const out = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], {
-      set: "industry",
+      parts: ["translational", "disclosures"],
       descriptorUisByCwid: new Map([["aaa1001", ["D000001"]]]),
     });
     expect(mockRecords).toHaveBeenCalledExactlyOnceWith(
@@ -375,14 +377,13 @@ describe("loadMatchaPersonFacts", () => {
     expect(a.translational).toBe(record);
     expect(a.disclosures!.length).toBeGreaterThan(0);
     expect(a.timesQuoted).toBeUndefined();
-    expect(a.publishedName).toBeUndefined();
     expect(out.get("bbb2002")!.translational).toBeUndefined();
   });
 
   it("reads no translational record for Donor or Press", async () => {
     await loadMatchaPersonFacts(["aaa1001"]);
     await loadMatchaPersonFacts(["aaa1001"], {
-      set: "press",
+      parts: ["quoted", "disclosures", "conflicts", "pressRecord"],
       descriptorUisByCwid: new Map([["aaa1001", ["D000001"]]]),
     });
     expect(mockRecords).not.toHaveBeenCalled();

@@ -45,6 +45,7 @@ import {
   type MatchaCitedPapers,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
+import { MATCHA_PURPOSES } from "@/lib/edit/matcha-purposes";
 
 const none: MatchaPersonFacts = {
   leadershipTitles: [],
@@ -123,10 +124,10 @@ describe("translational record display", () => {
         industryAgreements: [],
       },
     };
-    expect(personFlags("industry", f, {})).toEqual(["2 papers (2010 to 2012) cited by patents"]);
-    expect(personFlags("industry", none, {})).toEqual([]);
-    expect(personFlags("donor", f, {})).toEqual(["Chief, Example Division"]);
-    expect(personFlags(null, f, {})).toEqual([]);
+    expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, f, {})).toEqual(["2 papers (2010 to 2012) cited by patents"]);
+    expect(personFlags(MATCHA_PURPOSES.industry.rowFlags, none, {})).toEqual([]);
+    expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, {})).toEqual(["Chief, Example Division"]);
+    expect(personFlags([], f, {})).toEqual([]);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   briefStyle,
   canOpenMatcha,
   MATCHA_PURPOSES,
+  factPartsFor,
   matchaPurposesFor,
   POSITIVE_RESEARCHER_TYPES,
   toMatchaPurpose,
@@ -118,7 +119,8 @@ describe("matcha purposes", () => {
     ]);
     expect([d.outputs, d.download, d.copyList, d.report]).toEqual([true, false, true, "briefing"]);
     expect(d.whyLabel).toBe("What they do, in plain language");
-    expect(d.personFacts).toBe("donor");
+    expect(d.rowFlags).toEqual(["leadership", "honor", "reach"]);
+    expect(new Set(factPartsFor(d))).toEqual(new Set(["reach"]));
     expect(d.factFilters).toEqual(["leadership", "patients"]);
     expect(d.defaultFactFilters).toEqual([]);
     expect(d.autoDraft).toBe(false);
@@ -144,7 +146,10 @@ describe("matcha purposes", () => {
     // The copy list only: no briefing pages or sheet.
     expect([p.outputs, p.download, p.copyList, p.report]).toEqual([true, false, true, null]);
     expect(p.whyLabel).toBe("What they can speak to");
-    expect(p.personFacts).toBe("press");
+    expect(p.sections.slice(0, 2)).toEqual(["disclosures", "conflicts"]);
+    expect(new Set(factPartsFor(p))).toEqual(
+      new Set(["disclosures", "conflicts", "pressRecord", "reach", "quoted"]),
+    );
     expect(p.factFilters).toEqual(["onTopicRecent", "quoted", "patients"]);
     expect(p.defaultFactFilters).toEqual(["onTopicRecent"]);
     expect(p.autoDraft).toBe(true);
@@ -170,7 +175,8 @@ describe("matcha purposes", () => {
       false,
       false,
     ]);
-    expect(g.personFacts).toBe("general");
+    expect(g.rowFlags).toEqual([]);
+    expect(g.evidenceLabel).toBe("Evidence by concept");
     expect(POSITIVE_RESEARCHER_TYPES.has("unclassified")).toBe(false);
     expect(POSITIVE_RESEARCHER_TYPES.has("basic_scientist")).toBe(true);
   });

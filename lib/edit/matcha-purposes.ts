@@ -10,7 +10,11 @@
  * nobody picks a role.
  */
 import type { ResearcherType } from "@/lib/api/matcha-contract";
-import type { MatchaFactFilter, MatchaFactSet } from "@/lib/edit/matcha-person-facts";
+import type {
+  MatchaFactFilter,
+  MatchaFactPart,
+  MatchaRowFlag,
+} from "@/lib/edit/matcha-person-facts";
 
 export type MatchaPurpose = "industry" | "general" | "donor" | "press" | "technical";
 
@@ -18,6 +22,27 @@ export type MatchaPurpose = "industry" | "general" | "donor" | "press" | "techni
  *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
  *  the other style's write-ups. */
 export type MatchaBriefStyle = "industry" | "donor" | "press";
+
+/** A detail-panel section after the brief. Each shows only when the person has its data, and
+ *  never says "none" (except Press's disclosures, a gate). `stageMix` is one line that closes the
+ *  brief, not a section of its own. */
+export type MatchaSection =
+  | "stageMix"
+  | "methods"
+  | "agreements"
+  | "technologies"
+  | "industryTrials"
+  | "patentsTrials"
+  | "relationships"
+  | "openTrials"
+  | "leadership"
+  | "honors"
+  | "guidelines"
+  | "recentPress"
+  | "disclosures"
+  | "conflicts"
+  | "newestPaper"
+  | "clips";
 
 export type MatchaPurposeConfig = {
   label: string;
@@ -50,9 +75,19 @@ export type MatchaPurposeConfig = {
   whyLabel: string;
   /** The style its briefs are written and stored in. */
   briefStyle: MatchaBriefStyle;
-  /** Which per-person facts to load (`lib/edit/matcha-person-facts.ts`) and show on the row and
-   *  in the detail panel, as facts, never as a fit. Null loads none. */
-  personFacts: MatchaFactSet | null;
+  /** The detail panel's sections after the brief, in order (`MatchaSection`). Facts, never a
+   *  fit. */
+  sections: readonly MatchaSection[];
+  /** The row's facts, in order, cut to fit. */
+  rowFlags: readonly MatchaRowFlag[];
+  /** "sees patients" beside the researcher type, in the panel's header. */
+  seesPatients: boolean;
+  /** The heading over the evidence in the detail panel. */
+  evidenceLabel: string;
+  /** The evidence starts open. Closed where the sections above already make the case. */
+  evidenceOpen: boolean;
+  /** Show the brief's discussion topics (the brief stores them either way). */
+  discussionTopics: boolean;
   /** The rail's "For this purpose" filters. */
   factFilters: readonly MatchaFactFilter[];
   /** The ones of them that start on (a new run and a purpose switch return to these). */
@@ -80,7 +115,12 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: true,
     whyLabel: "Why this PI",
     briefStyle: "industry",
-    personFacts: "industry",
+    sections: ["agreements", "technologies", "industryTrials", "patentsTrials", "relationships"],
+    rowFlags: ["patents"],
+    seesPatients: false,
+    evidenceLabel: "More evidence",
+    evidenceOpen: false,
+    discussionTopics: true,
     factFilters: [],
     defaultFactFilters: [],
     autoDraft: false,
@@ -101,8 +141,12 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle.
     briefStyle: "industry",
-    // The stage mix only (the line under the write-up).
-    personFacts: "general",
+    sections: ["stageMix"],
+    rowFlags: [],
+    seesPatients: false,
+    evidenceLabel: "Evidence by concept",
+    evidenceOpen: true,
+    discussionTopics: true,
     factFilters: [],
     defaultFactFilters: [],
     autoDraft: false,
@@ -123,7 +167,12 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: false,
     whyLabel: "What they do, in plain language",
     briefStyle: "donor",
-    personFacts: "donor",
+    sections: ["openTrials", "leadership", "honors", "guidelines", "recentPress"],
+    rowFlags: ["leadership", "honor", "reach"],
+    seesPatients: true,
+    evidenceLabel: "More evidence",
+    evidenceOpen: false,
+    discussionTopics: true,
     factFilters: ["leadership", "patients"],
     defaultFactFilters: [],
     autoDraft: false,
@@ -145,7 +194,13 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: false,
     whyLabel: "What they can speak to",
     briefStyle: "press",
-    personFacts: "press",
+    // Disclosures right after the brief: a gate (2026-12-08).
+    sections: ["disclosures", "conflicts", "newestPaper", "guidelines", "clips"],
+    rowFlags: ["onTopicYear", "quoted", "pressGuidelines"],
+    seesPatients: true,
+    evidenceLabel: "More evidence",
+    evidenceOpen: true,
+    discussionTopics: true,
     factFilters: ["onTopicRecent", "quoted", "patients"],
     defaultFactFilters: ["onTopicRecent"],
     autoDraft: true,
@@ -169,7 +224,12 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle, as for General.
     briefStyle: "industry",
-    personFacts: "technical",
+    sections: ["methods"],
+    rowFlags: ["method"],
+    seesPatients: false,
+    evidenceLabel: "More evidence",
+    evidenceOpen: true,
+    discussionTopics: false,
     factFilters: ["hasMethod"],
     defaultFactFilters: [],
     // The picked methods come from the write-up, so the top of the view drafts itself.
@@ -177,6 +237,56 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     report: null,
   },
 };
+
+/** The loader parts each section reads. Leadership, honors and sees patients come with every
+ *  person. Guidelines read the reach record (Press's record carries the same counts). */
+const SECTION_PARTS: Record<MatchaSection, readonly MatchaFactPart[]> = {
+  stageMix: ["stageMix"],
+  methods: ["tools"],
+  agreements: ["translational"],
+  technologies: ["translational"],
+  industryTrials: ["translational"],
+  patentsTrials: ["translational"],
+  relationships: ["disclosures"],
+  openTrials: ["reach"],
+  leadership: [],
+  honors: [],
+  guidelines: ["reach"],
+  recentPress: ["reach"],
+  disclosures: ["disclosures"],
+  conflicts: ["conflicts"],
+  newestPaper: ["pressRecord"],
+  clips: ["pressRecord", "quoted"],
+};
+const ROW_FLAG_PARTS: Record<MatchaRowFlag, readonly MatchaFactPart[]> = {
+  leadership: [],
+  honor: [],
+  reach: ["reach"],
+  onTopicYear: [],
+  quoted: ["quoted"],
+  pressGuidelines: ["pressRecord"],
+  patents: ["translational"],
+  method: ["tools"],
+};
+const FILTER_PARTS: Record<MatchaFactFilter, readonly MatchaFactPart[]> = {
+  leadership: [],
+  patients: [],
+  onTopicRecent: [],
+  quoted: ["quoted"],
+  hasMethod: ["tools"],
+};
+
+/** What the facts loader reads for a purpose: the parts its sections, row flags and filters
+ *  need. */
+export function factPartsFor(cfg: MatchaPurposeConfig): MatchaFactPart[] {
+  return [
+    ...new Set([
+      ...cfg.sections.flatMap((k) => SECTION_PARTS[k]),
+      ...cfg.rowFlags.flatMap((k) => ROW_FLAG_PARTS[k]),
+      ...cfg.factFilters.flatMap((k) => FILTER_PARTS[k]),
+    ]),
+  ];
+}
 
 /** Tab order, the same for everyone. */
 export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = [

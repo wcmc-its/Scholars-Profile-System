@@ -2,8 +2,8 @@
  * POST /api/edit/matcha/facts `{ cwids[], purpose?, onTopic?, papers? }`
  *   → `{ facts: { [cwid]: MatchaPersonFacts } }`: the per-person facts a purpose shows beside the
  * ranked people (`lib/api/matcha-person-facts.ts`), read live for the people on screen. The
- * purpose names the fact set (absent or unknown reads as Industry, like everywhere else; every
- * set includes the Donor facts).
+ * purpose decides the parts read (`factPartsFor`; absent or unknown reads as Industry, like
+ * everywhere else).
  * Read-only: no audit row.
  *
  * 404 unless `MATCHA` and `MATCHA_PURPOSES` are on (only a purpose asks for facts). Gate = the
@@ -30,6 +30,7 @@ import { logEditDenial } from "@/lib/edit/authz";
 import { canUseMatchaForWrite } from "@/lib/edit/matcha-access";
 import {
   MATCHA_PURPOSES,
+  factPartsFor,
   isMatchaPurposesEnabled,
   toMatchaPurpose,
 } from "@/lib/edit/matcha-purposes";
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     const facts = await loadMatchaPersonFacts(cwids as string[], {
-      set: MATCHA_PURPOSES[toMatchaPurpose(purpose)].personFacts,
+      parts: factPartsFor(MATCHA_PURPOSES[toMatchaPurpose(purpose)]),
       descriptorUisByCwid,
       methodTerms: methods as string[],
       listPapers: papers,
