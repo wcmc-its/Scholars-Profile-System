@@ -8,9 +8,25 @@ why each rule is the way it is) and the generated sheet
 `cancer-center-disease-assignments.csv` (not checked in — it names individual
 faculty).
 
-Status: **proposal.** Nothing is wired into the app, the ETL, or the search
-index. The work sits on the unmerged branch `feat/cancer-center-disease-taxonomy`
-(6 commits). All figures are from **staging**.
+## Status, 2026-12-12: live in both environments
+
+| Piece | State |
+|---|---|
+| Public center page | "Disease focus" facet and a DISEASES row on member cards, `CENTER_DISEASE_FACET` on in prod since 2026-09-30 (D1) |
+| /edit | Curators confirm, reject or manually add a disease per member (audited as `disease_assignment_decision`); a drift flag marks decisions whose evidence has since changed; a per-center auto-publish switch (`Center.diseaseAutoPublish`) |
+| Reports | NCI Table 2A filters by the PI's published diseases (#3896), optionally primary area only (#3954) |
+| Data | Weekly step `CancerCenterDiseaseAssignmentsWeekly` (Sundays) fully replaces `cancer_center_disease_assignment` |
+| Vocabulary | 22 person codes after the 2026-12 GYN split (see below) |
+| Prod, 12-12 run | 1,563 assignment rows; **0 curator decisions**; auto-publish on, so only high-confidence undecided rows publish |
+| Taxonomy | 878 cancer-relevant descriptors from 165 ruleset rows, MeSH 2026, 0 unresolved |
+
+**Not yet recorded:** any Cancer Center answer to the asks in "From the Cancer
+Center" below, who at the Center owns the vocabulary, and whether Hereditary
+Cancer & Genetics is accepted. It is live, but still a proposal.
+
+The sections after "The question this answers" are the design record. Figures in
+"What the Center reviewed" are from the 2026-08 staging run, and are kept as
+that record.
 
 ## The question this answers
 
@@ -18,7 +34,7 @@ index. The work sits on the unmerged branch `feat/cancer-center-disease-taxonomy
 may hold several, ordered by importance, each labelled with how much evidence
 stands behind it and whether it is current.
 
-## What exists today
+## What the Center reviewed (2026-08)
 
 A deterministic script — same database state and same curated inputs produce
 byte-identical output, verified by running twice and diffing. No model, no
@@ -40,13 +56,43 @@ rows.** By display band: **243 primary, 438 secondary, 607 peripheral.** 44
 members are in the directory with no disease evidence; 9 roster CWIDs have no
 scholar record at all.
 
-## The vocabulary: 18 codes
+## The vocabulary: 22 codes
 
-`docs/cancer-center-disease-taxonomy.csv`. Human-facing labels read "Cancer"; the
-descriptor column keeps NLM's own wording because it is the join key into
-`mesh_descriptor`. Counts are from the current staging run — *primary* is how
-many members hold the code as their headline disease, *any* is how many carry it
-at any focus band.
+Defined by `docs/cancer-center-person-rollup.csv`, which maps article buckets to
+person codes (see "The two-layer model"). Labels are the `display_label` column.
+
+| Code | Label | Article buckets |
+|---|---|---|
+| `BREAST` | Breast Cancer | breast |
+| `LUNG` | Lung & Thoracic Cancer | lung-thoracic |
+| `GI_COLORECTAL` | Colorectal & Anal Cancer | colorectal, gi-other, peritoneal-abdominal |
+| `GI_UPPER` | Esophageal & Stomach Cancer | esophageal-gastric |
+| `GI_PANCREAS` | Pancreatic Cancer | pancreatic |
+| `GI_LIVER` | Liver & Bile Duct Cancer | liver-biliary |
+| `GU_PROSTATE` | Prostate Cancer | prostate |
+| `GU_OTHER` | Kidney, Bladder & Testicular Cancer | kidney-bladder-testicular, germ-cell-embryonal |
+| `GYN_OVARIAN` | Ovarian & Fallopian Tube Cancer | ovarian |
+| `GYN_UTERINE` | Uterine & Endometrial Cancer | uterine-endometrial |
+| `GYN_CERVICAL` | Cervical Cancer | cervical |
+| `GYN_RARE` | Vulvar, Vaginal & Trophoblastic Cancer | gynecologic-rare |
+| `HEME_LEUK` | Leukemia | leukemia |
+| `HEME_LYMPH` | Lymphoma | lymphoma |
+| `HEME_MYELOMA` | Multiple Myeloma | multiple-myeloma |
+| `HEME_MDS_MPN` | Blood Cancers (MDS, MPN & Other) | mds-mpn, hematologic-other |
+| `NEURO` | Brain & Nervous System Cancer | brain-cns |
+| `HEAD_NECK` | Head & Neck Cancer | head-neck |
+| `ENDO` | Thyroid & Endocrine Cancer | thyroid-neuroendocrine, endocrine-other |
+| `SKIN` | Melanoma & Skin Cancer | melanoma-skin, eye |
+| `SARCOMA` | Sarcoma & Bone Cancer | sarcoma-bone |
+| `HEREDITARY` | Hereditary Cancer & Genetics | cc-hereditary (**proposed; pending the Center**) |
+
+### As reviewed in 2026-08: the original 18 codes
+
+This is the list the Center reviewed, from the since-retired
+`docs/cancer-center-disease-taxonomy.csv`. The descriptor column is NLM's own
+wording. Counts are from the staging run of that time. *Primary* is how many
+members held the code as their headline disease, *any* is how many carried it at
+any focus band.
 
 | Code | Label | NLM MeSH descriptors | Primary | Any |
 |---|---|---|---:|---:|
@@ -81,7 +127,10 @@ matching zero diseases is a real finding, not a gap to paper over).
 ## Amendment 2026-12: GYN split into four
 
 Meyer asked (2026-12) for the DT2A grants table's disease filter to tell
-gynecologic cancers apart. `GYN` is retired and replaced by four codes. The
+gynecologic cancers apart. The four codes line up with the outside
+vocabularies: NIH RCDC has separate Ovarian, Uterine, Cervical and Vaginal
+Cancer categories, and the registries report Ovary, Corpus and Uterus, Cervix,
+Vulva and Vagina separately (see "Outside vocabularies"). `GYN` is retired and replaced by four codes. The
 split is at the article-bucket layer, not only the rollup: the ruleset's eight
 gynecologic `topic_subtree` anchors now point at four buckets, each rolled up to
 its own code, the same way the `GI_*` codes were built. No anchor was added or
@@ -328,8 +377,8 @@ high confidence and undecided. A rejected disease never publishes. The rule is
 one shared predicate, `isDiseasePublished` in
 `lib/cancer-center-disease-publish.ts`, read by both /edit and the public page.
 
-Shipped behind the `CENTER_DISEASE_FACET` flag (staging on, prod off until
-sign-off on staging). A curator decision or an auto-publish flip revalidates the
+Shipped behind the `CENTER_DISEASE_FACET` flag, on in prod since 2026-09-30
+after the staging soak was signed off. A curator decision or an auto-publish flip revalidates the
 center page and every one of its program pages, since each program page renders
 the same roster.
 
@@ -355,14 +404,65 @@ Program for mechanism. If disease management teams are the target, the Center
 states that as edits to the rollup map — which is a review they can do without
 designing anything.
 
-### D6. Production has no Meyer roster
+### D6. Production has no Meyer roster — RESOLVED
 
-Every figure here is staging. The production membership load is tracked
-separately (#906 / #552).
+Prod has the roster now; its 2026-12-12 weekly run wrote 1,563 assignment rows.
+The membership load was tracked as #906 / #552.
+
+## How the vocabulary is maintained
+
+| Piece | Where | Who changes it | When it takes effect |
+|---|---|---|---|
+| Which MeSH headings count as cancer, and which article bucket each goes to | `docs/cancer-taxonomy-ruleset.csv` | Engineering, by PR | The next weekly `CancerTaxonomyWeekly` step (#3962), which skips itself when neither the ruleset nor MeSH changed |
+| Article bucket to person code, and the public label | `docs/cancer-center-person-rollup.csv` | Engineering, by PR | At deploy, plus the next weekly assignments run |
+| Label shown in the app | `lib/cancer-center-disease-labels.ts` | Engineering | At deploy. `tests/unit/cancer-center-person-rollup.test.ts` fails if it drifts from the rollup |
+| Specialty corroboration | `docs/cancer-center-specialty-map.csv` | Engineering | Next weekly run |
+| Per-person ranking and confidence | `scripts/cancer-center-disease-assignments.ts`, weekly | Engineering | Weekly full replace |
+| Per-person yes or no | `cancer_center_disease_decision`, set on /edit | Center curators | At once; audited; in the daily curated backup (#3962) |
+| Auto-publish switch | `Center.diseaseAutoPublish` | Center admins | At once |
+
+**Who owns the vocabulary: not decided.** Nobody at the Center is named to
+approve changes to the 22 codes, and nothing prompts a review; the GYN split
+happened because a reviewer asked. Proposed: one named owner at the Center
+signs off on vocabulary changes, and the list is reviewed whenever a curator
+asks for a change, plus once per CCSG cycle. Record the owner here once named.
+
+## Outside vocabularies (NIH RCDC, cancer registries)
+
+The people who use these areas also work with NIH RCDC spending categories (on
+every NIH award) and cancer registry sites (burden and catchment). The rollup
+carries a crosswalk to both: columns `rcdc_categories` and `registry_sites` in
+`docs/cancer-center-person-rollup.csv` (#3963). RCDC names follow NIH's table
+published 2026-06-23; registry names follow CDC US Cancer Statistics.
+
+What the crosswalk shows:
+
+- **The method differs, not just the labels.** RCDC is NIH's text mining of
+  award text; a registry site is where a patient's tumor started; a Scholars
+  area is an evidence-ranked claim about a person from their own papers, grants
+  and trials. Counts from the three will not agree, by construction.
+- **RCDC has no category** for head and neck, thyroid, kidney, bladder,
+  sarcoma, myeloma, MDS/MPN or adult leukemia (only "Childhood Leukemia").
+  The registries do report all of these except MDS/MPN.
+- **Scholars-only choices:** `HEREDITARY` has no site in either vocabulary, and
+  `SARCOMA` has no RCDC category.
+- **Scholars is coarser in one place:** `GU_OTHER` bundles kidney, bladder and
+  testis, which the registries report separately. It is split only on request,
+  the same way GYN was (decided 2026-12-12).
+- **Scholars stays finer than the FY27 designation case's own 14 disease
+  groups** (upper GI, the four heme codes, thyroid, the four GYN codes). Rolling
+  up is easy and splitting is not, so the Scholars codes stay as they are and
+  the crosswalk explains the differences (decided 2026-12-12).
+- **Not covered:** NCI CCSG Data Table 3 and 4 site codes. No copy of the
+  current CCSG Data Guide site list has been checked; get it from the Center or
+  OSRA before mapping to it.
 
 ## What is needed, and from whom
 
 ### From the Cancer Center
+
+**As of 2026-12-12 none of these has a recorded answer.** Prod has 0 curator
+decisions.
 
 0. **Red-pen `cancer-center-person-rollup.csv`.** This is the main ask and the
    only one that requires domain judgement rather than a preference. It is a
@@ -383,6 +483,9 @@ separately (#906 / #552).
 3. **Curate upstream where useful.** 9 roster CWIDs have no scholar record —
    these are indistinguishable from incoming hires by design, so only a human can
    say which are typos.
+4. **Name an owner for the vocabulary** (see "How the vocabulary is
+   maintained"), and accept or strike **Hereditary Cancer & Genetics**, which is
+   live but still a proposal.
 
 ### From Sydney
 
@@ -390,6 +493,10 @@ Nothing outstanding. D0 was resolved by #2361; D1 was decided 2026-09-30 by the
 product owner via the Meyer mockup (see D1).
 
 ### From engineering, now that D0 and D1 have landed
+
+All four are done: the tables and the curator UI (#2379, #2385, #2802), the audit
+action, the review sheet on the roster editor, and the drift flag in both
+directions (`isDiseaseDecisionDrifted`, `lib/api/unit-edit-context.ts`).
 
 1. Assignment and human-decision tables. **A curator's rejection must be a stored
    decision, never an absent row** — the methods-family work shipped that bug
