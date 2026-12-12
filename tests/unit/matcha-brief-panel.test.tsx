@@ -876,7 +876,8 @@ describe("purpose picker", () => {
 
     fireEvent.change(picker, { target: { value: "general" } });
     expect(tiers()).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
+    // General keeps the outputs; its report is the briefing pages, never the scouting report.
+    expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
     expect(screen.queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
     screen.getByText("Person 03"); // still listed: a purpose never removes anyone by rank
     await waitFor(() =>
@@ -1081,6 +1082,34 @@ describe("Donor interest", () => {
     );
   });
 
+  it("shows leadership under Press and General too, honors under Press only", async () => {
+    stub({ candidates: pool(3), facts: FACTS, saved: [brief("p1")] });
+    render(
+      <MatchaPanel
+        matchaBrief
+        purposes={{ ...ALL, available: ["general", "industry", "donor", "press"] }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "heart failure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    for (const [purpose, honors] of [
+      ["press", true],
+      ["general", false],
+    ] as const) {
+      const picker = screen.getByLabelText("Purpose") as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: purpose } });
+      expect(picker.value).toBe(purpose);
+      fireEvent.click(await screen.findByRole("button", { name: /Open details for ?Person 01/ }));
+      await waitFor(() =>
+        expect(
+          document.querySelector('[data-slot="matcha-detail-leadership"]')?.textContent,
+        ).toContain("Chief, Example Division"),
+      );
+      expect(document.querySelector('[data-slot="matcha-detail-honors"]') != null).toBe(honors);
+    }
+  });
+
   it("offers briefing pages, the copy list and email, never the sheet", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -1205,6 +1234,8 @@ describe("Industry translational record", () => {
         cwids: ["p1", "p2", "p3"],
         purpose: "industry",
         onTopic: ON_TOPIC,
+        // The methods section's tools.
+        methods: expect.any(Array),
       }),
     );
     // Count and years first: the flag pill cuts long text off at the end.
@@ -1227,8 +1258,14 @@ describe("Industry translational record", () => {
     expect(section.textContent).toContain("Loading the papers");
     await waitFor(() => expect(section.textContent).not.toContain("Loading the papers"));
     expect(calls.filter((c) => c.url === "/api/edit/matcha/facts").map((c) => c.body)).toEqual([
-      { cwids: ["p1", "p2", "p3"], purpose: "industry", onTopic: ON_TOPIC },
-      { cwids: ["p1"], purpose: "industry", onTopic: ON_TOPIC, papers: true },
+      { cwids: ["p1", "p2", "p3"], purpose: "industry", onTopic: ON_TOPIC, methods: expect.any(Array) },
+      {
+        cwids: ["p1"],
+        purpose: "industry",
+        onTopic: ON_TOPIC,
+        methods: expect.any(Array),
+        papers: true,
+      },
     ]);
     const hrefs = (el: HTMLElement) =>
       [...el.querySelectorAll("a")].map((a) => a.getAttribute("href"));
@@ -1279,6 +1316,7 @@ describe("Industry translational record", () => {
       "matcha-detail-industry-trials",
       "matcha-detail-cited-papers",
       "matcha-detail-relationships",
+      "matcha-detail-methods",
       "matcha-records",
     ]);
     expect(part("matcha-detail-evidence").hasAttribute("open")).toBe(false);

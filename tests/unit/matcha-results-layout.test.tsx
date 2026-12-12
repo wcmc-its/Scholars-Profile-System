@@ -479,10 +479,10 @@ describe("Matcha revised results page", () => {
     expect(within(menu).queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
   });
 
-  it("offers email but no export menu or report under General", async () => {
+  it("offers email, briefing pages, the copy list and the export under General", async () => {
     stub({ saved: [savedBrief("p1")] });
     await open({ available: ["general", "industry"], opensOn: "general" });
-    expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
     fireEvent.click(screen.getByLabelText("Select Person 01"));
 
     const bar = screen.getByRole("region", { name: "Selection" });
@@ -492,8 +492,16 @@ describe("Matcha revised results page", () => {
       within(bar)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Email (BCC)", "Email individually", "Clear"]);
-    expect(screen.queryByRole("button", { name: /Report|Export/ })).toBeNull();
+    ).toEqual([
+      "Email (BCC)",
+      "Email individually",
+      "Briefing pages",
+      "Copy list",
+      "Export selected (1)",
+      "Clear",
+    ]);
+    // Never the fit-tiered scouting report.
+    expect(screen.queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
   });
 
   it("offers email, the report and the export for ticked rows under Industry", async () => {
@@ -647,7 +655,7 @@ describe("Matcha revised results page", () => {
     expect(interim.textContent).toContain("Interim: from name and topic match. AI picks pending.");
   });
 
-  it("other purposes keep the discussion topics and show no methods section", async () => {
+  it("Industry keeps the discussion topics and adds the methods section, but no row methods", async () => {
     const saved = savedBrief("p1");
     Object.assign(saved.generated, { topics: [{ text: "An invented topic to raise", sources: [] }] });
     stub({ saved: [saved] });
@@ -658,7 +666,7 @@ describe("Matcha revised results page", () => {
     const panel = slot("matcha-detail-panel")!;
     expect(panel.textContent).toContain("Discussion topic");
     expect(panel.textContent).toContain("An invented topic to raise");
-    expect(slot("matcha-detail-methods", panel)).toBeNull();
+    expect(slot("matcha-detail-methods", panel)).not.toBeNull();
   });
 
   it("drafts a brief for the open person from the detail panel", async () => {

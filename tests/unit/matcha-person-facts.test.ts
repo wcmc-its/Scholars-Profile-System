@@ -506,14 +506,17 @@ describe("POST /api/edit/matcha/facts", () => {
       ]),
       false,
     );
-    // General: accepted, read by neither; the stage mix instead.
+    // General: the stage mix and the reach record (open trials led), never the translational
+    // record.
     mockReach.mockClear();
+    // Industry and Donor read the stage mix too.
+    mockStageMix.mockClear();
     const mix = { papers: 10, staged: 6, byStage: { T0: 6 } };
     mockStageMix.mockResolvedValue(new Map([["aaa1001", mix]]));
     const general = await POST(req(dev, { cwids, purpose: "general", onTopic }));
     expect(general.status).toBe(200);
     expect(mockRecords).not.toHaveBeenCalled();
-    expect(mockReach).not.toHaveBeenCalled();
+    expect(mockReach).toHaveBeenCalledOnce();
     expect(mockStageMix).toHaveBeenCalledExactlyOnceWith(cwids);
     const body = (await general.json()) as { facts: Record<string, MatchaPersonFacts> };
     expect(body.facts.aaa1001.stageMix).toEqual(mix);

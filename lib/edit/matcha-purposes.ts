@@ -115,9 +115,17 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: true,
     whyLabel: "Why this PI",
     briefStyle: "industry",
-    sections: ["agreements", "technologies", "industryTrials", "patentsTrials", "relationships"],
+    sections: [
+      "stageMix",
+      "agreements",
+      "technologies",
+      "industryTrials",
+      "patentsTrials",
+      "relationships",
+      "methods",
+    ],
     rowFlags: ["patents"],
-    seesPatients: false,
+    seesPatients: true,
     evidenceLabel: "More evidence",
     evidenceOpen: false,
     discussionTopics: true,
@@ -130,9 +138,10 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     label: "General expertise",
     lead: "For finding who works on a topic.",
     blurb: "Shows all full-time faculty, described neutrally, with no fit label.",
-    outputs: false,
-    download: false,
-    copyList: false,
+    // Every output, as for the other purposes; sign-in still decides who may take each.
+    outputs: true,
+    download: true,
+    copyList: true,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
@@ -141,16 +150,17 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle.
     briefStyle: "industry",
-    sections: ["stageMix"],
+    sections: ["stageMix", "leadership", "openTrials"],
     rowFlags: [],
-    seesPatients: false,
+    seesPatients: true,
     evidenceLabel: "Evidence by concept",
     evidenceOpen: true,
     discussionTopics: true,
     factFilters: [],
     defaultFactFilters: [],
     autoDraft: false,
-    report: "scouting",
+    // One page per person: the scouting report is built on fit tiers, and General has no fit.
+    report: "briefing",
   },
   donor: {
     label: "Donor interest",
@@ -167,7 +177,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: false,
     whyLabel: "What they do, in plain language",
     briefStyle: "donor",
-    sections: ["openTrials", "leadership", "honors", "guidelines", "recentPress"],
+    sections: ["stageMix", "openTrials", "leadership", "honors", "guidelines", "recentPress"],
     rowFlags: ["leadership", "honor", "reach"],
     seesPatients: true,
     evidenceLabel: "More evidence",
@@ -195,7 +205,16 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "What they can speak to",
     briefStyle: "press",
     // Disclosures right after the brief: a gate (2026-12-08).
-    sections: ["disclosures", "conflicts", "newestPaper", "guidelines", "clips"],
+    sections: [
+      "disclosures",
+      "conflicts",
+      "newestPaper",
+      "guidelines",
+      "openTrials",
+      "leadership",
+      "honors",
+      "clips",
+    ],
     rowFlags: ["onTopicYear", "quoted", "pressGuidelines"],
     seesPatients: true,
     evidenceLabel: "More evidence",
@@ -206,13 +225,13 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     autoDraft: true,
     report: null,
   },
-  // An experiment, staging only (`MATCHA_TECHNICAL`): who can do this method, hands-on. Tools
+  // Behind `MATCHA_TECHNICAL` (on in both envs): who can do this method, hands-on. Tools
   // exist only for full-time faculty, so it shows only them.
   technical: {
     label: "Technical expertise",
     lead: "For finding who has used a method in their published work.",
     blurb:
-      "Shows full-time faculty, with the tools named in their papers. An experiment on staging.",
+      "Shows full-time faculty, with the tools named in their papers.",
     outputs: false,
     download: false,
     copyList: false,
@@ -327,7 +346,7 @@ export function isMatchaPurposesEnabled(): boolean {
   return process.env.MATCHA_PURPOSES === "on";
 }
 
-/** The Technical expertise experiment (`cdk/lib/app-stack.ts`: staging on, prod off). Only
+/** The Technical expertise purpose (`cdk/lib/app-stack.ts`: on in both envs). Only
  *  with purposes on. Server-side only. */
 export function isMatchaTechnicalEnabled(): boolean {
   return process.env.MATCHA_TECHNICAL === "on";

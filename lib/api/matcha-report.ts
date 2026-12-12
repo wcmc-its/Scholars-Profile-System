@@ -115,6 +115,10 @@ export type MatchaReport = {
   /** The search's purpose decides it: the industry scouting report, or one briefing page per
    *  person (Donor interest). */
   layout: "scouting" | "briefing";
+  /** Briefing layout: the heading over each summary (the purpose's `whyLabel`). */
+  whyLabel: string;
+  /** Briefing layout: the summaries are Donor's plain-language ones. */
+  plainLanguage: boolean;
   title: string;
   generatedAt: Date;
   officer: { name: string; email: string | null; dept: string | null };
@@ -465,8 +469,11 @@ export async function loadMatchaReport(
       )
     : null;
 
+  const cfg = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)];
   return {
     layout,
+    whyLabel: cfg.whyLabel,
+    plainLanguage: cfg.briefStyle === "donor",
     title: sub.titleOverride ?? sub.title ?? "Untitled search",
     generatedAt: new Date(),
     officer,

@@ -120,7 +120,7 @@ describe("matcha purposes", () => {
     expect([d.outputs, d.download, d.copyList, d.report]).toEqual([true, false, true, "briefing"]);
     expect(d.whyLabel).toBe("What they do, in plain language");
     expect(d.rowFlags).toEqual(["leadership", "honor", "reach"]);
-    expect(new Set(factPartsFor(d))).toEqual(new Set(["reach"]));
+    expect(new Set(factPartsFor(d))).toEqual(new Set(["stageMix", "reach"]));
     expect(d.factFilters).toEqual(["leadership", "patients"]);
     expect(d.defaultFactFilters).toEqual([]);
     expect(d.autoDraft).toBe(false);
@@ -179,6 +179,57 @@ describe("matcha purposes", () => {
     expect(g.evidenceLabel).toBe("Evidence by concept");
     expect(POSITIVE_RESEARCHER_TYPES.has("unclassified")).toBe(false);
     expect(POSITIVE_RESEARCHER_TYPES.has("basic_scientist")).toBe(true);
+  });
+
+  it("General keeps every output; its report is the briefing pages (no fit to tier by)", () => {
+    const g = MATCHA_PURPOSES.general;
+    expect([g.outputs, g.download, g.copyList, g.report]).toEqual([true, true, true, "briefing"]);
+  });
+
+  it("lists each purpose's panel sections, in order", () => {
+    const sections = Object.fromEntries(
+      Object.entries(MATCHA_PURPOSES).map(([k, cfg]) => [k, cfg.sections]),
+    );
+    expect(sections).toEqual({
+      general: ["stageMix", "leadership", "openTrials"],
+      industry: [
+        "stageMix",
+        "agreements",
+        "technologies",
+        "industryTrials",
+        "patentsTrials",
+        "relationships",
+        "methods",
+      ],
+      donor: ["stageMix", "openTrials", "leadership", "honors", "guidelines", "recentPress"],
+      // Disclosures stay right after the brief: a gate.
+      press: [
+        "disclosures",
+        "conflicts",
+        "newestPaper",
+        "guidelines",
+        "openTrials",
+        "leadership",
+        "honors",
+        "clips",
+      ],
+      technical: ["methods"],
+    });
+    // "sees patients" everywhere but Technical.
+    expect(
+      Object.entries(MATCHA_PURPOSES)
+        .filter(([, cfg]) => cfg.seesPatients)
+        .map(([k]) => k),
+    ).toEqual(["industry", "general", "donor", "press"]);
+  });
+
+  it("loads only the parts a purpose's sections, row flags and filters read", () => {
+    expect(new Set(factPartsFor(MATCHA_PURPOSES.general))).toEqual(new Set(["stageMix", "reach"]));
+    expect(new Set(factPartsFor(MATCHA_PURPOSES.industry))).toEqual(
+      new Set(["stageMix", "translational", "disclosures", "tools"]),
+    );
+    // Press's disclosures and conflicts, never Industry's translational record.
+    expect(factPartsFor(MATCHA_PURPOSES.press)).not.toContain("translational");
   });
 });
 

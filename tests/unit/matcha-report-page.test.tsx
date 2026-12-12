@@ -77,7 +77,7 @@ vi.mock("@/lib/api/matcha-brief", async (importOriginal) => ({
 vi.mock("@/lib/api/matcha-person-facts", () => ({ loadMatchaPersonFacts: mockLoadFacts }));
 
 import MatchaReportPage, { generateMetadata } from "@/app/edit/matcha/report/page";
-import { printCss, themeColWidth } from "@/components/edit/matcha-report";
+import { briefingSubtitle, printCss, themeColWidth } from "@/components/edit/matcha-report";
 import { curatedMethodPills } from "@/lib/api/matcha-report";
 
 const OFFICER = { cwid: "off1", isSuperuser: false, isDeveloper: true };
@@ -1404,5 +1404,16 @@ describe("Matcha report tab title", () => {
     expect(mockSubFindUnique).not.toHaveBeenCalled();
     mockSubFindUnique.mockResolvedValue(null);
     expect((await meta({ submissionId: "s2" })).title).toBe("Scouting report — Scholars Console");
+  });
+});
+
+describe("briefingSubtitle", () => {
+  it("says plain language for Donor's summaries only", () => {
+    expect(briefingSubtitle(3)).toBe(
+      "Three Weill Cornell faculty members whose work relates to this interest, one page each, with a plain-language summary of their work.",
+    );
+    expect(briefingSubtitle(1, false)).toBe(
+      "One Weill Cornell faculty member whose work relates to this topic, one page each, with a summary of their work.",
+    );
   });
 });
