@@ -13,8 +13,8 @@
  *  - Good and weak fit: a compact card (two Why sentences, one topic, one technology line, two
  *    papers, a one-line funding summary). Two per printed page.
  *
- * Donor interest prints the briefing layout instead (`report.layout`): one page per person with
- * the plain-language summary, leadership, honors, whether they see patients, funding, centers and
+ * Donor interest and General expertise print the briefing layout instead (`report.layout`): one
+ * page per person with the summary (plain language for Donor), leadership, honors, whether they see patients, funding, centers and
  * key papers. No fit, coverage table, technology box or angle.
  *
  * Print: US Letter, a running footer ("Matcha scouting report · Weill Cornell Medicine" left,
@@ -130,11 +130,14 @@ export function reportSubtitle(n: number): string {
   );
 }
 
-/** "Three Weill Cornell faculty members whose work relates to …", for the briefing layout. */
-export function briefingSubtitle(n: number): string {
+/** "Three Weill Cornell faculty members whose work relates to …", for the briefing layout.
+ *  `plainLanguage`: Donor's summaries (General's are not written for a lay reader). */
+export function briefingSubtitle(n: number, plainLanguage = true): string {
   return (
     `${capitalize(numberWord(n))} Weill Cornell faculty ${plural(n, "member", "members")} whose ` +
-    "work relates to this interest, one page each, with a plain-language summary of their work."
+    (plainLanguage
+      ? "work relates to this interest, one page each, with a plain-language summary of their work."
+      : "work relates to this topic, one page each, with a summary of their work.")
   );
 }
 
@@ -1269,8 +1272,8 @@ function BriefingReach({ reach, profileUrl }: { reach: MatchaDonorReach; profile
   );
 }
 
-/** One person on the briefing layout (Donor interest): one printed page each. */
-function BriefingPage({ pi }: { pi: ReportPi }) {
+/** One person on the briefing layout (Donor interest, General expertise): one printed page each. */
+function BriefingPage({ pi, whyLabel }: { pi: ReportPi; whyLabel: string }) {
   const titleLine = [pi.title, pi.department].filter(Boolean).join(" · ");
   const f = pi.facts;
   const leadership = f
@@ -1322,7 +1325,7 @@ function BriefingPage({ pi }: { pi: ReportPi }) {
       </header>
 
       <div data-report-section className="flex max-w-[820px] flex-col gap-1.5">
-        <SectionLabel>What they do, in plain language</SectionLabel>
+        <SectionLabel>{whyLabel}</SectionLabel>
         {pi.brief?.why.trim() ? (
           <p data-report-why className="m-0 text-[15px] leading-[1.6] text-pretty">
             {pi.brief.why}
@@ -1492,7 +1495,9 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
             {titleWithoutRequester(report.title, report.requester)}
           </h1>
           <p className="m-0 max-w-[720px] text-[16px] leading-[1.55] text-pretty text-[var(--evidence-body)]">
-            {briefing ? briefingSubtitle(report.pis.length) : reportSubtitle(report.pis.length)}
+            {briefing
+              ? briefingSubtitle(report.pis.length, report.plainLanguage)
+              : reportSubtitle(report.pis.length)}
           </p>
           <div className="border-apollo-border-strong flex flex-col gap-4 border-t pt-4 text-[14px]">
             <div className="flex flex-wrap gap-x-10 gap-y-3">
@@ -1548,7 +1553,7 @@ export function MatchaReportView({ report }: { report: MatchaReport }) {
         ) : briefing ? (
           <section data-report-briefing className="flex flex-col gap-5">
             {report.pis.map((pi) => (
-              <BriefingPage key={pi.cwid} pi={pi} />
+              <BriefingPage key={pi.cwid} pi={pi} whyLabel={report.whyLabel} />
             ))}
           </section>
         ) : (

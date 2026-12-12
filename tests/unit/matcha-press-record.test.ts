@@ -35,6 +35,7 @@ import {
   pressGuidelineFlag,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
+import { MATCHA_PURPOSES } from "@/lib/edit/matcha-purposes";
 
 const none: MatchaPersonFacts = {
   leadershipTitles: [],
@@ -68,12 +69,12 @@ describe("Press record display", () => {
       timesQuoted: 2,
       pressRecord: { career: { guidelines: { count: 1, fromYear: 2020, toYear: 2020 } } },
     };
-    expect(personFlags("press", f, { latestOnTopicYear: 2025 })).toEqual([
+    expect(personFlags(MATCHA_PURPOSES.press.rowFlags, f, { latestOnTopicYear: 2025 })).toEqual([
       "Published on this in 2025",
       "Quoted 2 times since Sep 2026",
       "1 paper (2020) cited in guidelines",
     ]);
-    expect(personFlags("donor", f, {})).toEqual([]);
+    expect(personFlags(MATCHA_PURPOSES.donor.rowFlags, f, {})).toEqual([]);
   });
 
   it("writes the newest paper as a plain-text hook line in the copy list", () => {

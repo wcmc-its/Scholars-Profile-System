@@ -28,7 +28,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined): string =>
   Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
 
-/** The tab says what the page holds: Donor interest prints briefing pages, not a scouting report. */
+/** The tab says what the page holds: Donor interest and General expertise print briefing pages,
+ *  not a scouting report. */
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }) {
   const submissionId = one((await searchParams).submissionId);
   const on = isMatchaEnabled() && isMatchaBriefEnabled();

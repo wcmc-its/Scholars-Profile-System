@@ -89,7 +89,7 @@ export type ReportPi = {
   trialCount: number;
   fit: MatchaFitTier;
   keyPapers: ReportPaper[];
-  /** Briefing layout only (`loadMatchaPersonFacts`, Donor set): leadership, honors, sees
+  /** Briefing layout only (`loadMatchaPersonFacts`, with the reach record): leadership, honors, sees
    *  patients, reach. Null under the scouting layout, and for a person with no Scholar row. */
   facts: MatchaPersonFacts | null;
   /** Edited text when present, else generated. Null = no brief drafted for this PI. */
@@ -113,8 +113,12 @@ export type ReportPi = {
 
 export type MatchaReport = {
   /** The search's purpose decides it: the industry scouting report, or one briefing page per
-   *  person (Donor interest). */
+   *  person (Donor interest, General expertise). */
   layout: "scouting" | "briefing";
+  /** Briefing layout: the heading over each summary (the purpose's `whyLabel`). */
+  whyLabel: string;
+  /** Briefing layout: the summaries are Donor's plain-language ones. */
+  plainLanguage: boolean;
   title: string;
   generatedAt: Date;
   officer: { name: string; email: string | null; dept: string | null };
@@ -348,7 +352,7 @@ export async function loadMatchaReport(
     cwids.length ? loadReportThemes(sub.descriptionHash, stored.concepts ?? []) : Promise.resolve(null),
     layout === "briefing"
       ? loadMatchaPersonFacts(cwids, {
-          set: "donor",
+          parts: ["reach"],
           // Each person's own concepts, as the panel sends them: never the run's union.
           descriptorUisByCwid: new Map(
             cwids.map((cwid) => [
@@ -465,8 +469,11 @@ export async function loadMatchaReport(
       )
     : null;
 
+  const cfg = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)];
   return {
     layout,
+    whyLabel: cfg.whyLabel,
+    plainLanguage: cfg.briefStyle === "donor",
     title: sub.titleOverride ?? sub.title ?? "Untitled search",
     generatedAt: new Date(),
     officer,

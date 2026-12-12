@@ -127,7 +127,9 @@ export const MATCHA_LONG_TEXT_HEADERS: ReadonlySet<string> = new Set([
   "Need to verify",
 ]);
 
-export type MatchaExportOpts = { eligibility?: boolean; brief?: boolean };
+/** `neutral: true` (a purpose with no fit and no angle, General expertise) leaves out the Fit and
+ *  Partnership angle columns. */
+export type MatchaExportOpts = { eligibility?: boolean; brief?: boolean; neutral?: boolean };
 export type MatchaExportTable = {
   header: string[];
   body: (string | number)[][];
@@ -140,11 +142,14 @@ export function buildMatchaRows(
    *  `brief: true` (MATCHA_BRIEF) appends the three brief columns, same rule. */
   opts: MatchaExportOpts = {},
 ): MatchaExportTable {
+  const neutral = opts.neutral === true;
   return {
     header: [
-      ...HEADERS,
+      ...HEADERS.filter((h) => !(neutral && h === "Fit")),
       ...(opts.eligibility ? ["Eligible"] : []),
-      ...(opts.brief ? ["Why this PI", "Partnership angle", "Discussion topics"] : []),
+      ...(opts.brief
+        ? ["Why this PI", ...(neutral ? [] : ["Partnership angle"]), "Discussion topics"]
+        : []),
     ],
     body: rows.map((r) => [
       r.rank,
@@ -152,7 +157,7 @@ export function buildMatchaRows(
       r.name,
       r.title ?? "",
       r.department ?? "",
-      r.fit,
+      ...(neutral ? [] : [r.fit]),
       r.matchedConcepts.join("; "),
       r.personType,
       r.careerStage,
@@ -162,7 +167,9 @@ export function buildMatchaRows(
       r.technologyCount,
       r.profileUrl,
       ...(opts.eligibility ? [r.eligible ?? ""] : []),
-      ...(opts.brief ? [r.briefWhy ?? "", r.briefAngle ?? "", r.briefTopics ?? ""] : []),
+      ...(opts.brief
+        ? [r.briefWhy ?? "", ...(neutral ? [] : [r.briefAngle ?? ""]), r.briefTopics ?? ""]
+        : []),
     ]),
   };
 }

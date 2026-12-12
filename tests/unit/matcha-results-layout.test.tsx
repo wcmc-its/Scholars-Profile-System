@@ -479,10 +479,10 @@ describe("Matcha revised results page", () => {
     expect(within(menu).queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
   });
 
-  it("offers email but no export menu or report under General", async () => {
+  it("offers email, briefing pages, the copy list and the export under General", async () => {
     stub({ saved: [savedBrief("p1")] });
     await open({ available: ["general", "industry"], opensOn: "general" });
-    expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeNull();
     fireEvent.click(screen.getByLabelText("Select Person 01"));
 
     const bar = screen.getByRole("region", { name: "Selection" });
@@ -492,8 +492,44 @@ describe("Matcha revised results page", () => {
       within(bar)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Email (BCC)", "Email individually", "Clear"]);
-    expect(screen.queryByRole("button", { name: /Report|Export/ })).toBeNull();
+    ).toEqual([
+      "Email (BCC)",
+      "Email individually",
+      "Briefing pages",
+      "Copy list",
+      "Export selected (1)",
+      "Clear",
+    ]);
+    // Never the fit-tiered scouting report.
+    expect(screen.queryByRole("button", { name: /Report \(PDF\)/ })).toBeNull();
+  });
+
+  it("offers a unit administrator on General the copy list only: no report, download or email", async () => {
+    stub({ saved: [savedBrief("p1")] });
+    await open({
+      available: ["general", "technical"],
+      opensOn: "general",
+      canDownload: false,
+      canEmail: false,
+      canReport: false,
+      canDraft: true,
+    } as never);
+    await screen.findAllByRole("img", { name: "Brief drafted" });
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const menu = slot("matcha-export-menu", document.body)!;
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([expect.stringMatching(/^Copy list/)]);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    fireEvent.click(screen.getByLabelText("Select Person 01"));
+    const bar = screen.getByRole("region", { name: "Selection" });
+    expect(
+      within(bar)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Copy list", "Clear"]);
   });
 
   it("offers email, the report and the export for ticked rows under Industry", async () => {
@@ -647,10 +683,24 @@ describe("Matcha revised results page", () => {
     expect(interim.textContent).toContain("Interim: from name and topic match. AI picks pending.");
   });
 
-  it("other purposes keep the discussion topics and show no methods section", async () => {
+  it("Industry keeps the discussion topics and shows a write-up's methods, never pending, and no row methods", async () => {
     const saved = savedBrief("p1");
-    Object.assign(saved.generated, { topics: [{ text: "An invented topic to raise", sources: [] }] });
-    stub({ saved: [saved] });
+    Object.assign(saved.generated, {
+      topics: [{ text: "An invented topic to raise", sources: [] }],
+      methodPills: [{ label: "Mycobiota sequencing", kind: "method", from: ["ITS sequencing"] }],
+    });
+    const tool = { name: "ITS sequencing", papers: 1, lastYear: 2024, pmids: ["31"] };
+    const facts = {
+      leadershipTitles: [],
+      namedProfessorship: null,
+      honors: [],
+      seesPatients: false,
+      methodTools: [tool],
+      topTools: [],
+      allTools: [tool],
+      toolPapers: {},
+    };
+    stub({ saved: [saved], facts: { p1: facts, p2: facts } });
     await open();
     await screen.findAllByRole("img", { name: "Brief drafted" });
     expect(document.querySelector('[data-slot="matcha-row-methods"]')).toBeNull();
@@ -658,7 +708,14 @@ describe("Matcha revised results page", () => {
     const panel = slot("matcha-detail-panel")!;
     expect(panel.textContent).toContain("Discussion topic");
     expect(panel.textContent).toContain("An invented topic to raise");
-    expect(slot("matcha-detail-methods", panel)).toBeNull();
+    await waitFor(() => expect(slot("matcha-detail-methods", panel)).not.toBeNull());
+    expect(slot("matcha-detail-methods", panel)!.textContent).toContain("Mycobiota sequencing");
+    // No write-up: Industry never drafts on its own, so nothing is pending and nothing shows.
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 02/ }));
+    await waitFor(() =>
+      expect(slot("matcha-brief-empty", slot("matcha-detail-panel")!)).not.toBeNull(),
+    );
+    expect(slot("matcha-detail-methods", slot("matcha-detail-panel")!)).toBeNull();
   });
 
   it("drafts a brief for the open person from the detail panel", async () => {

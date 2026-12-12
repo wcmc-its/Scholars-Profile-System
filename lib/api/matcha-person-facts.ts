@@ -9,21 +9,23 @@
  * are titles, all four unit kinds) and Vice Chair roles (`UnitLeadershipRole`, behind its flag);
  * honors that are published and shown on the profile; `hasClinicalProfile`.
  *
- * Press comment (`set: "press"`) adds, for the same people: the name with degrees; times quoted
- * (outside press clips, published and shown on the profile, lead copies only); disclosures on
- * file (`coi_activity`, public on the profile, grouped as the profile groups them); and, only
- * while `COI_OFFICE_ITEM_LEVEL` is on, the open High-tier possible conflicts inferred from their
- * papers (`coi_gap_candidate` with `status='new' AND tier='High'`, the data-quality predicate),
- * each as its paper and verbatim sentence.
- *
- * Industry (`set: "industry"`) adds the same disclosures on file and the translational record
- * (`lib/api/matcha-translational-record.ts`). Donor (`set: "donor"`, only when named) adds the
- * reach record from the same file: open trials led, papers cited in guidelines, newest clip.
- * General (`set: "general"`) adds the stage mix of the person's papers, from the same file.
- * Technical (`set: "technical"`) adds the tools matching the search's methods
- * (`lib/api/matcha-tools.ts`), and the open person's top tools, every tool and their papers.
- * Press also adds its record from that file: the newest on-topic paper, papers cited in
- * guidelines and (for the open person) the clips it counts.
+ * Every person also gets the name with degrees. The rest comes in parts (`MatchaFactPart`), which
+ * a purpose asks for through its sections, row flags and filters (`factPartsFor`):
+ *  - `quoted`: times quoted (outside press clips, published and shown on the profile, lead copies
+ *    only).
+ *  - `disclosures`: disclosures on file (`coi_activity`, public on the profile, grouped as the
+ *    profile groups them).
+ *  - `conflicts`: only while `COI_OFFICE_ITEM_LEVEL` is on, the open High-tier possible conflicts
+ *    inferred from their papers (`coi_gap_candidate` with `status='new' AND tier='High'`, the
+ *    data-quality predicate), each as its paper and verbatim sentence.
+ *  - `translational`, `reach`, `stageMix`, `pressRecord`: records from
+ *    `lib/api/matcha-translational-record.ts` (what became of the work; open trials led, papers
+ *    cited in guidelines and the newest clip; the stage mix of the person's papers; the newest
+ *    on-topic paper, papers cited in guidelines and, for the open person, the clips counted).
+ *  - `notable`: for the open person only, their notable papers on the search's topic
+ *    (`loadNotablePapers`), ranked as the profile's Selected highlights.
+ *  - `tools`: the tools matching the search's methods (`lib/api/matcha-tools.ts`), and the open
+ *    person's top tools, every tool and their papers.
  *
  * Server-only.
  */
@@ -32,7 +34,7 @@ import { isCoiOfficeItemLevelEnabled } from "@/lib/auth/coi-office";
 import { groupCoiDisclosures } from "@/lib/coi-groups";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
 import type {
-  MatchaFactSet,
+  MatchaFactPart,
   MatchaHonorFact,
   MatchaInferredConflict,
   MatchaPersonFacts,
@@ -40,6 +42,7 @@ import type {
 import { formatPublishedName } from "@/lib/postnominal";
 import {
   loadDonorReach,
+  loadNotablePapers,
   loadStageMix,
   loadPressRecords,
   loadTranslationalRecords,
@@ -84,13 +87,13 @@ function byYearDesc(a: MatchaHonorFact, b: MatchaHonorFact): number {
 export async function loadMatchaPersonFacts(
   cwids: readonly string[],
   opts: {
-    set?: MatchaFactSet | null;
-    /** Industry, Donor and Press: each person's own on-topic MeSH descriptor UIs; absent or empty =
-     *  unknown. */
+    /** The parts to read beyond the facts every person gets (`factPartsFor`). */
+    parts?: readonly MatchaFactPart[];
+    /** Each person's own on-topic MeSH descriptor UIs; absent or empty = unknown. */
     descriptorUisByCwid?: ReadonlyMap<string, readonly string[]>;
-    /** Technical: the search's method terms, matched against each person's tools. */
+    /** With `tools`: the search's method terms, matched against each person's tools. */
     methodTerms?: readonly string[];
-    /** Industry, Donor and Press: also list the papers (Press: and the clips) each cited-papers count counts. */
+    /** Also list the papers (and Press's clips) each cited-papers count counts. */
     listPapers?: boolean;
   } = {},
 ): Promise<Map<string, MatchaPersonFacts>> {
@@ -98,13 +101,17 @@ export async function loadMatchaPersonFacts(
   const ids = [...new Set(cwids)];
   if (ids.length === 0) return out;
   const client = db.read;
-  const press = opts.set === "press";
-  const industry = opts.set === "industry";
-  // Only when asked for by name: the brief route reads the Donor facts without a set.
-  const donor = opts.set === "donor";
-  const general = opts.set === "general";
-  const technical = opts.set === "technical";
-  const conflictsOn = press && isCoiOfficeItemLevelEnabled();
+  const parts = new Set(opts.parts ?? []);
+  const quotedOn = parts.has("quoted");
+  const disclosuresOn = parts.has("disclosures");
+  const translationalOn = parts.has("translational");
+  const reachOn = parts.has("reach");
+  const stageMixOn = parts.has("stageMix");
+  const toolsOn = parts.has("tools");
+  const pressRecordOn = parts.has("pressRecord");
+  // The open person only: one index read and one ranking per person.
+  const notableOn = parts.has("notable") && opts.listPapers === true && ids.length === 1;
+  const conflictsOn = parts.has("conflicts") && isCoiOfficeItemLevelEnabled();
   const rollupOn = conflictsOn && isMatchaConflictsRollupEnabled();
 
   const [
@@ -121,6 +128,7 @@ export async function loadMatchaPersonFacts(
     stageMix,
     tools,
     pressRecord,
+    notable,
   ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -161,7 +169,7 @@ export async function loadMatchaPersonFacts(
         select: { cwid: true, name: true, organization: true, year: true },
         orderBy: [{ year: "desc" }, { name: "asc" }],
       }),
-      press
+      quotedOn
         ? client.newsMention.groupBy({
             by: ["cwid"],
             where: {
@@ -174,7 +182,7 @@ export async function loadMatchaPersonFacts(
             _count: { _all: true },
           })
         : Promise.resolve([]),
-      press || industry
+      disclosuresOn
         ? client.coiActivity.findMany({
             where: { cwid: { in: ids } },
             select: { cwid: true, entity: true, activityGroup: true },
@@ -194,7 +202,7 @@ export async function loadMatchaPersonFacts(
           })
         : Promise.resolve([]),
       // A scholar who hid their news section on the profile (`hideNews`) is not counted as quoted.
-      press
+      quotedOn
         ? client.fieldOverride.findMany({
             where: {
               entityType: "scholar",
@@ -205,21 +213,24 @@ export async function loadMatchaPersonFacts(
             select: { entityId: true },
           })
         : Promise.resolve([]),
-      industry
+      translationalOn
         ? loadTranslationalRecords(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
-      donor
+      reachOn
         ? loadDonorReach(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
-      general ? loadStageMix(ids) : Promise.resolve(null),
-      technical
+      stageMixOn ? loadStageMix(ids) : Promise.resolve(null),
+      toolsOn
         ? loadMatchaTools(ids, opts.methodTerms ?? [], opts.listPapers, {
             uisByCwid: opts.descriptorUisByCwid,
           })
         : Promise.resolve(null),
-      press
+      pressRecordOn
         ? loadPressRecords(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
+      notableOn
+        ? loadNotablePapers(ids[0], opts.descriptorUisByCwid?.get(ids[0]) ?? [])
+        : Promise.resolve(undefined),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -334,28 +345,22 @@ export async function loadMatchaPersonFacts(
         .sort(byYearDesc),
       seesPatients: s.hasClinicalProfile,
       referAs: referAsName(s.preferredName, s.postnominal),
-      ...(donor ? { reach: reach?.get(s.cwid) } : {}),
-      ...(general ? { stageMix: stageMix?.get(s.cwid) } : {}),
-      ...(technical ? tools?.get(s.cwid) : {}),
-      ...(press
+      publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),
+      ...(reachOn ? { reach: reach?.get(s.cwid) } : {}),
+      ...(stageMixOn ? { stageMix: stageMix?.get(s.cwid) } : {}),
+      ...(toolsOn ? tools?.get(s.cwid) : {}),
+      ...(quotedOn ? { timesQuoted: quotedBy.get(s.cwid) ?? 0 } : {}),
+      ...(pressRecordOn ? { pressRecord: pressRecord?.get(s.cwid) } : {}),
+      ...(disclosuresOn
+        ? { disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []) }
+        : {}),
+      ...(conflictsOn
         ? {
-            publishedName: formatPublishedName(s.preferredName, s.postnominal, s.roleCategory),
-            timesQuoted: quotedBy.get(s.cwid) ?? 0,
-            pressRecord: pressRecord?.get(s.cwid),
-            disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []),
-            ...(conflictsOn
-              ? {
-                  inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy, rollupOn),
-                }
-              : {}),
+            inferredConflicts: inferredConflicts(conflictsBy.get(s.cwid) ?? [], paperBy, rollupOn),
           }
         : {}),
-      ...(industry
-        ? {
-            disclosures: groupCoiDisclosures(disclosuresBy.get(s.cwid) ?? []),
-            translational: translational?.get(s.cwid),
-          }
-        : {}),
+      ...(translationalOn ? { translational: translational?.get(s.cwid) } : {}),
+      ...(notable ? { notablePapers: notable } : {}),
     });
   }
   return out;

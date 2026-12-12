@@ -17,8 +17,30 @@ import {
 import { pubmedUrl } from "@/lib/edit/coi-office-params";
 import { htmlToPlainText } from "@/lib/utils";
 
-/** Which purpose's facts a page shows (`MatchaPurposeConfig.personFacts`). */
-export type MatchaFactSet = "donor" | "press" | "industry" | "general" | "technical";
+/** What the loader reads beyond the facts every person gets (leadership, honors, sees patients,
+ *  names). A purpose asks for the parts its sections, row flags and filters need
+ *  (`factPartsFor`, `lib/edit/matcha-purposes.ts`). */
+export type MatchaFactPart =
+  | "translational"
+  | "disclosures"
+  | "conflicts"
+  | "quoted"
+  | "reach"
+  | "stageMix"
+  | "tools"
+  | "pressRecord"
+  | "notable";
+
+/** A fact on a person's row, cut to fit (`personFlags`). */
+export type MatchaRowFlag =
+  | "leadership"
+  | "honor"
+  | "reach"
+  | "onTopicYear"
+  | "quoted"
+  | "pressGuidelines"
+  | "patents"
+  | "method";
 
 /** One published honor, as the profile shows it. The curator's tier is never part of it. */
 export type MatchaHonorFact = { name: string; organization: string; year: number | null };
@@ -33,41 +55,55 @@ export type MatchaPersonFacts = {
   honors: MatchaHonorFact[];
   /** `Scholar.hasClinicalProfile`. */
   seesPatients: boolean;
-  /** Press only (absent otherwise): the name with degrees, as published (`formatPublishedName`). */
+  /** The name with degrees, as published (`formatPublishedName`). */
   publishedName?: string;
-  /** Press only: outside press clips naming the person (published, shown on the profile, lead
+  /** With `quoted` (absent otherwise): outside press clips naming the person (published, shown on the profile, lead
    *  copies only). Clip history starts around Sep 2026, so the count runs low. */
   timesQuoted?: number;
-  /** Press and Industry: disclosures on file, grouped as the profile groups them; empty = none
+  /** With `disclosures`: disclosures on file, grouped as the profile groups them; empty = none
    *  on file. */
   disclosures?: CoiGroup[];
-  /** Press only, and only while the COI item-level switch is on: possible conflicts inferred
+  /** With `conflicts`, and only while the COI item-level switch is on: possible conflicts inferred
    *  from the disclosure statements in their papers. Absent = not shown. */
   inferredConflicts?: MatchaInferredConflict[];
-  /** Industry only (absent otherwise): what became of the person's work. */
+  /** With `translational` (absent otherwise): what became of the person's work. */
   translational?: MatchaTranslationalRecord;
-  /** Donor only, and only when the Donor set is asked for by name (absent otherwise): trials they
+  /** With `reach` (absent otherwise): trials they
    *  lead that are open, papers cited in guidelines, their newest press clip. */
   reach?: MatchaDonorReach;
-  /** General only (absent otherwise): the translational stages of the person's papers. Absent:
+  /** With `stageMix` (absent otherwise): the translational stages of the person's papers. Absent:
    *  unknown (the index could not be read). */
   stageMix?: MatchaStageMix;
-  /** Technical only (absent otherwise): the person's tools whose names match the search's
+  /** With `tools` (absent otherwise): the person's tools whose names match the search's
    *  methods, most papers first. Absent: the search named no terms to match. */
   methodTools?: MatchaToolFact[];
-  /** Technical only, for the open person (`papers: true`): their top tools, most papers first. */
+  /** With `tools`, for the open person (`papers: true`): their top tools, most papers first. */
   topTools?: MatchaToolFact[];
-  /** Technical only, for the open person: every tool outside the generic families, most papers
+  /** With `tools`, for the open person: every tool outside the generic families, most papers
    *  first, each with all its papers. */
   allTools?: MatchaToolFact[];
-  /** Technical only, for the open person: the papers of the tools above, by pmid. */
+  /** With `tools`, for the open person: the papers of the tools above, by pmid. */
   toolPapers?: Record<string, MatchaToolPaper>;
-  /** Press only (absent otherwise): the newest paper on the topic, papers cited in guidelines,
+  /** With `pressRecord` (absent otherwise): the newest paper on the topic, papers cited in guidelines,
    *  and the clips "Quoted N times" counts. */
   pressRecord?: MatchaPressRecord;
+  /** With `notable`, for the open person only (`papers: true`): their notable papers on the
+   *  search's topic, ranked as the profile's Selected highlights. Absent: not asked for, the topic
+   *  is unknown, or the index could not be read. */
+  notablePapers?: MatchaNotablePaper[];
   /** How a written summary names the person: "Dr. Silva" when their degrees include a doctorate,
    *  else the full name (`referAsName`). */
   referAs?: string;
+};
+
+/** A notable paper: the person's role on it, and the profile's "Cited in" line as text. */
+export type MatchaNotablePaper = {
+  pmid: string;
+  title: string | null;
+  journal: string | null;
+  year: number | null;
+  role: "first author" | "senior author" | "sole author" | null;
+  citedIn: string | null;
 };
 
 /** One paper in a cited-papers list. */
@@ -465,26 +501,28 @@ export function honorFlag(f: MatchaPersonFacts): string | null {
   return more > 0 ? `${honorText(newest)} (+${more} more)` : honorText(newest);
 }
 
-/** The row's flags for a purpose's facts: Donor, the first leadership title, the newest honor
- *  and the reach flag; Press, the newest on-topic year, the times quoted and papers cited in
- *  guidelines; Industry, papers
- *  cited by patents. */
+const ROW_FLAG_TEXT: Record<
+  MatchaRowFlag,
+  (f: MatchaPersonFacts | null | undefined, c: { latestOnTopicYear?: number }) => string | null
+> = {
+  leadership: (f) => (f ? leadershipFlag(f) : null),
+  honor: (f) => (f ? honorFlag(f) : null),
+  reach: (f) => reachFlag(f),
+  onTopicYear: (_f, c) => onTopicYearText(c),
+  quoted: (f) => quotedText(f),
+  pressGuidelines: (f) => pressGuidelineFlag(f),
+  patents: (f) => translationalFlag(f),
+  method: (f) => methodFlag(f),
+};
+
+/** The row's flags (`MatchaPurposeConfig.rowFlags`), in order; a flag with nothing to say is left
+ *  out. */
 export function personFlags(
-  set: MatchaFactSet | null,
+  flags: readonly MatchaRowFlag[],
   f: MatchaPersonFacts | null | undefined,
   c: { latestOnTopicYear?: number },
 ): string[] {
-  const flags =
-    set === "donor"
-      ? [f ? leadershipFlag(f) : null, f ? honorFlag(f) : null, reachFlag(f)]
-      : set === "press"
-        ? [onTopicYearText(c), quotedText(f), pressGuidelineFlag(f)]
-        : set === "industry"
-          ? [translationalFlag(f)]
-          : set === "technical"
-            ? [methodFlag(f)]
-            : [];
-  return flags.filter((t): t is string => t != null);
+  return flags.map((k) => ROW_FLAG_TEXT[k](f, c)).filter((t): t is string => t != null);
 }
 
 /** A "For this purpose" filter in the rail. It hides people, never re-ranks. */
