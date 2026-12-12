@@ -28,7 +28,8 @@ export type MatchaFactPart =
   | "reach"
   | "stageMix"
   | "tools"
-  | "pressRecord";
+  | "pressRecord"
+  | "notable";
 
 /** A fact on a person's row, cut to fit (`personFlags`). */
 export type MatchaRowFlag =
@@ -86,9 +87,23 @@ export type MatchaPersonFacts = {
   /** With `pressRecord` (absent otherwise): the newest paper on the topic, papers cited in guidelines,
    *  and the clips "Quoted N times" counts. */
   pressRecord?: MatchaPressRecord;
+  /** With `notable`, for the open person only (`papers: true`): their notable papers on the
+   *  search's topic, ranked as the profile's Selected highlights. Absent: not asked for, the topic
+   *  is unknown, or the index could not be read. */
+  notablePapers?: MatchaNotablePaper[];
   /** How a written summary names the person: "Dr. Silva" when their degrees include a doctorate,
    *  else the full name (`referAsName`). */
   referAs?: string;
+};
+
+/** A notable paper: the person's role on it, and the profile's "Cited in" line as text. */
+export type MatchaNotablePaper = {
+  pmid: string;
+  title: string | null;
+  journal: string | null;
+  year: number | null;
+  role: "first author" | "senior author" | "sole author" | null;
+  citedIn: string | null;
 };
 
 /** One paper in a cited-papers list. */

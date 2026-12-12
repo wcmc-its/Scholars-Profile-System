@@ -8,7 +8,7 @@
  * The content is keyed by person and run, so lazily fetched evidence, the paper de-dup and the
  * brief editors never carry from one person to the next.
  */
-import { PubHtml, PubTitle } from "@/components/publication/pub-html";
+import { PubHtml, PubJournal, PubTitle } from "@/components/publication/pub-html";
 import {
   Fragment,
   useCallback,
@@ -444,10 +444,12 @@ function DetailContent({
   const stageMix = has("stageMix") ? stageMixText(personFacts?.stageMix) : null;
   // Press: the hook and what makes them credible.
   const newestPaper = has("newestPaper") ? pressRecord?.newestOnTopicPaper : undefined;
+  // The open person's notable papers on this topic (the profile's highlights ranking).
+  const notablePapers = has("notable") ? (personFacts?.notablePapers ?? []) : [];
   const quoted = has("clips") ? quotedText(personFacts) : null;
   // What the sections above the evidence already list, so the evidence does not repeat it.
   const listedAbove = {
-    pmids: newestPaper ? [newestPaper.pmid] : [],
+    pmids: [...(newestPaper ? [newestPaper.pmid] : []), ...notablePapers.map((p) => p.pmid)],
     ncts: new Set(
       [...industryTrials, ...openTrials]
         .map((t) => t.nctNumber)
@@ -549,6 +551,32 @@ function DetailContent({
         toolPapers={personFacts?.toolPapers}
       />
     ),
+    notable:
+      notablePapers.length > 0 ? (
+        <Section label="Notable papers on this topic" slot="matcha-detail-notable">
+          <p className={`${META} m-0`}>
+            First- or senior-author papers since 2020, ranked as on the profile: impact, then
+            publication type and age.
+          </p>
+          {notablePapers.map((p) => (
+            <div key={p.pmid}>
+              <a
+                href={pubmedUrl(p.pmid)}
+                target="_blank"
+                rel="noreferrer"
+                className={`${LINK} line-clamp-2`}
+              >
+                {p.title ? <PubTitle value={p.title} /> : `PMID ${p.pmid}`}
+              </a>
+              <div className={`${META} tabular-nums`}>
+                {p.journal ? <PubJournal value={p.journal} /> : null}
+                {[p.journal ? "" : null, p.year, p.role].filter((x) => x != null).join(" · ")}
+              </div>
+              {p.citedIn ? <div className={`${META} tabular-nums`}>{p.citedIn}</div> : null}
+            </div>
+          ))}
+        </Section>
+      ) : null,
     agreements:
       agreements.length > 0 ? (
         <Section

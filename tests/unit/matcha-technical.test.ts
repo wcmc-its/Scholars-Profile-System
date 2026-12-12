@@ -70,9 +70,9 @@ describe("Technical expertise purpose", () => {
     const t = MATCHA_PURPOSES.technical;
     expect(t.defaultPersonTypes).toEqual(["full_time_faculty"]);
     expect([t.showFit, t.angle, t.outputs, t.report]).toEqual([false, false, false, null]);
-    expect(t.sections).toEqual(["methods"]);
+    expect(t.sections).toEqual(["methods", "notable"]);
     expect(t.discussionTopics).toBe(false);
-    expect(new Set(factPartsFor(t))).toEqual(new Set(["tools"]));
+    expect(new Set(factPartsFor(t))).toEqual(new Set(["tools", "notable"]));
     expect(t.factFilters).toEqual(["hasMethod"]);
     expect(t.defaultFactFilters).toEqual([]);
     // The picked methods come from the write-up, so it drafts the top rows itself.

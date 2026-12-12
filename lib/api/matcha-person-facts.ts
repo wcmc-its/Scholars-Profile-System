@@ -22,6 +22,8 @@
  *    `lib/api/matcha-translational-record.ts` (what became of the work; open trials led, papers
  *    cited in guidelines and the newest clip; the stage mix of the person's papers; the newest
  *    on-topic paper, papers cited in guidelines and, for the open person, the clips counted).
+ *  - `notable`: for the open person only, their notable papers on the search's topic
+ *    (`loadNotablePapers`), ranked as the profile's Selected highlights.
  *  - `tools`: the tools matching the search's methods (`lib/api/matcha-tools.ts`), and the open
  *    person's top tools, every tool and their papers.
  *
@@ -40,6 +42,7 @@ import type {
 import { formatPublishedName } from "@/lib/postnominal";
 import {
   loadDonorReach,
+  loadNotablePapers,
   loadStageMix,
   loadPressRecords,
   loadTranslationalRecords,
@@ -106,6 +109,8 @@ export async function loadMatchaPersonFacts(
   const stageMixOn = parts.has("stageMix");
   const toolsOn = parts.has("tools");
   const pressRecordOn = parts.has("pressRecord");
+  // The open person only: one index read and one ranking per person.
+  const notableOn = parts.has("notable") && opts.listPapers === true && ids.length === 1;
   const conflictsOn = parts.has("conflicts") && isCoiOfficeItemLevelEnabled();
   const rollupOn = conflictsOn && isMatchaConflictsRollupEnabled();
 
@@ -123,6 +128,7 @@ export async function loadMatchaPersonFacts(
     stageMix,
     tools,
     pressRecord,
+    notable,
   ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -222,6 +228,9 @@ export async function loadMatchaPersonFacts(
       pressRecordOn
         ? loadPressRecords(ids, opts.descriptorUisByCwid, opts.listPapers)
         : Promise.resolve(null),
+      notableOn
+        ? loadNotablePapers(ids[0], opts.descriptorUisByCwid?.get(ids[0]) ?? [])
+        : Promise.resolve(undefined),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -351,6 +360,7 @@ export async function loadMatchaPersonFacts(
           }
         : {}),
       ...(translationalOn ? { translational: translational?.get(s.cwid) } : {}),
+      ...(notable ? { notablePapers: notable } : {}),
     });
   }
   return out;

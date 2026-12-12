@@ -10,8 +10,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockStageMix, mockPress, mockTools, read } = vi.hoisted(() => ({
+const { mockReadEditRequest, mockLogEditDenial, mockIsObserver, mockRecords, mockReach, mockStageMix, mockPress, mockTools, mockNotable, read } = vi.hoisted(() => ({
   mockTools: vi.fn(),
+  mockNotable: vi.fn(),
   mockStageMix: vi.fn(),
   mockPress: vi.fn(),
   mockReadEditRequest: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock("@/lib/api/matcha-translational-record", () => ({
   loadDonorReach: mockReach,
   loadStageMix: mockStageMix,
   loadPressRecords: mockPress,
+  loadNotablePapers: mockNotable,
 }));
 
 vi.mock("@/lib/api/matcha-tools", () => ({ loadMatchaTools: mockTools }));
@@ -532,9 +534,28 @@ describe("POST /api/edit/matcha/facts", () => {
       expect(await res.json()).toMatchObject({ error: "invalid_papers" });
     }
     expect(mockRecords).not.toHaveBeenCalled();
+    expect(mockNotable).not.toHaveBeenCalled();
     const ok = await POST(req(dev, { cwids: ["aaa1001"], purpose: "industry", papers: true }));
     expect(ok.status).toBe(200);
     expect(mockRecords).toHaveBeenCalledExactlyOnceWith(["aaa1001"], new Map(), true);
+    // Notable papers for the open person only, under their own descriptors (none here).
+    expect(mockNotable).toHaveBeenCalledExactlyOnceWith("aaa1001", []);
+  });
+
+  it("reads notable papers only for one person with the lists", async () => {
+    mockNotable.mockResolvedValue([
+      { pmid: "1", title: "T", journal: "J", year: 2023, role: "senior author", citedIn: null },
+    ]);
+    const run = await loadMatchaPersonFacts(["aaa1001", "bbb2002"], { parts: ["notable"] });
+    expect(mockNotable).not.toHaveBeenCalled();
+    expect(run.get("aaa1001")!.notablePapers).toBeUndefined();
+    const one = await loadMatchaPersonFacts(["aaa1001"], {
+      parts: ["notable"],
+      listPapers: true,
+      descriptorUisByCwid: new Map([["aaa1001", ["D000001"]]]),
+    });
+    expect(mockNotable).toHaveBeenCalledExactlyOnceWith("aaa1001", ["D000001"]);
+    expect(one.get("aaa1001")!.notablePapers).toHaveLength(1);
   });
 
   it("checks the method terms, and passes them to the Technical tools", async () => {

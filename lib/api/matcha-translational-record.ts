@@ -32,12 +32,20 @@ import {
   type MatchaCitedPaper,
   type MatchaDonorReach,
   type MatchaLedTrial,
+  type MatchaNotablePaper,
   type MatchaPressClip,
   type MatchaPressRecord,
   type MatchaStageMix,
   type MatchaTranslationalRecord,
 } from "@/lib/edit/matcha-person-facts";
 import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
+import {
+  authorityBadgeLabel,
+  policyCitationBadgesOn,
+  toPolicyRollup,
+} from "@/lib/citations/policy-rollup";
+import { trialCitationsModalOn } from "@/lib/citations/trials-patents";
+import { rankForSelectedHighlights, type RankablePublication } from "@/lib/ranking";
 import { TRANSLATIONAL_STAGES } from "@/lib/translational-stage";
 import { phaseKey, phaseLabel } from "@/lib/edit/clinical-trials-report";
 
@@ -772,4 +780,175 @@ export async function loadPressRecords(
     });
   }
   return out;
+}
+
+/** On-topic papers read per person before the highlights ranking, highest Impact first. The
+ *  ranking multiplies Impact by weights of at most 1, so the top three come from this pool. */
+// ponytail: a person with more than 200 scored on-topic papers could miss a lower-Impact paper
+// that the weights would lift; raise the pool if one shows up.
+const NOTABLE_POOL = 200;
+/** Notable papers listed, as many as the profile's Selected highlights. */
+export const NOTABLE_PAPERS_SHOWN = 3;
+
+/** One person's papers on the search's topic (`uis`, never empty) that carry an Impact score
+ *  (ReciterAI scores research articles from 2020 on), highest Impact first. */
+export function notablePapersQuery(
+  cwid: string,
+  uis: readonly string[],
+): { index: string; body: object } {
+  return {
+    index: PUBLICATIONS_INDEX,
+    body: {
+      size: NOTABLE_POOL,
+      query: {
+        bool: {
+          filter: [
+            { term: { wcmAuthorCwids: cwid } },
+            { terms: { meshDescriptorUi: [...uis] } },
+            { exists: { field: "impactScore" } },
+          ],
+        },
+      },
+      sort: [{ impactScore: { order: "desc" } }],
+      _source: [
+        "pmid",
+        "title",
+        "journal",
+        "year",
+        "publicationType",
+        "dateAddedToEntrez",
+        "impactScore",
+        "wcmAuthors",
+      ],
+    },
+  };
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The profile row's "Cited in" line as text, in its order: health authorities, clinical
+ *  guidelines, registered trials, systematic reviews, then citations (never fewer than the
+ *  reviews). The citation count alone when nothing ranked cites the paper; null for nothing. The
+ *  profile's own switches gate the same parts. */
+export function citedInText(row: {
+  citationCount: number | null;
+  authorityBodies: unknown;
+  guidelineCount: number;
+  reviewCount: number;
+  trialCount: number;
+}): string | null {
+  const rollup = policyCitationBadgesOn()
+    ? toPolicyRollup({ ...row, trialCount: trialCitationsModalOn() ? row.trialCount : 0 })
+    : null;
+  const ranked = rollup
+    ? [
+        ...rollup.authority.map((a) => authorityBadgeLabel(a.body, a.count)),
+        ...(rollup.guidelines > 0
+          ? [plural(rollup.guidelines, "clinical guideline", "clinical guidelines")]
+          : []),
+        ...(rollup.trials > 0 ? [plural(rollup.trials, "clinical trial", "clinical trials")] : []),
+        ...(rollup.reviews > 0
+          ? [plural(rollup.reviews, "systematic review", "systematic reviews")]
+          : []),
+      ]
+    : [];
+  const citations = Math.max(row.citationCount ?? 0, rollup?.reviews ?? 0);
+  const parts = [...ranked, ...(citations > 0 ? [plural(citations, "citation", "citations")] : [])];
+  if (parts.length === 0) return null;
+  return `${ranked.length > 0 ? "Cited in " : ""}${parts.join(" · ")}`;
+}
+
+const NOTABLE_ROLE: Record<string, MatchaNotablePaper["role"]> = {
+  first: "first author",
+  last: "senior author",
+  sole: "sole author",
+};
+
+/** The person's notable papers on the search's topic: the profile's Selected highlights ranking
+ *  (`rankForSelectedHighlights`: Impact, first- or senior-author only, publication type, age)
+ *  over their on-topic papers. Undefined when the topic is unknown (no `uis`) or the index could
+ *  not be read; empty when nothing qualifies. */
+export async function loadNotablePapers(
+  cwid: string,
+  uis: readonly string[],
+  search: SearchFn = (req, opts) => searchClient().search(req, opts),
+  now: Date = new Date(),
+): Promise<MatchaNotablePaper[] | undefined> {
+  if (uis.length === 0) return undefined;
+  type Src = {
+    pmid?: string | number;
+    title?: unknown;
+    journal?: unknown;
+    year?: unknown;
+    publicationType?: unknown;
+    dateAddedToEntrez?: unknown;
+    impactScore?: unknown;
+    wcmAuthors?: { cwid?: string; role?: string }[];
+  };
+  // An add-on: a failed read leaves the section out, never the person's other facts.
+  try {
+    const resp = (await search(notablePapersQuery(cwid, uis), TRANSPORT_OPTS)) as {
+      body?: { hits?: { hits?: { _source?: Src }[] } };
+    };
+    const hits = resp.body?.hits?.hits ?? [];
+    const pubs = hits.flatMap(({ _source: s }) => {
+      const role = s?.wcmAuthors?.find((a) => a.cwid === cwid)?.role;
+      if (s?.pmid == null || !role) return [];
+      const pub: RankablePublication & {
+        title: string | null;
+        journal: string | null;
+        year: number | null;
+        role: string;
+      } = {
+        pmid: String(s.pmid),
+        publicationType: typeof s.publicationType === "string" ? s.publicationType : null,
+        reciteraiImpact: Number(s.impactScore) || 0,
+        dateAddedToEntrez:
+          typeof s.dateAddedToEntrez === "string" ? new Date(s.dateAddedToEntrez) : null,
+        authorship: {
+          isFirst: role === "first" || role === "sole",
+          isLast: role === "last" || role === "sole",
+          isPenultimate: false,
+        },
+        // The index holds only the authorships the profile shows.
+        isConfirmed: true,
+        title: typeof s.title === "string" ? s.title : null,
+        journal: typeof s.journal === "string" ? s.journal : null,
+        year: typeof s.year === "number" ? s.year : null,
+        role,
+      };
+      return [pub];
+    });
+    const top = rankForSelectedHighlights(pubs, now).slice(0, NOTABLE_PAPERS_SHOWN);
+    if (top.length === 0) return [];
+    // The "Cited in" counts from the same columns the profile row reads.
+    const rows = await db.read.publication.findMany({
+      where: { pmid: { in: top.map((p) => p.pmid) } },
+      select: {
+        pmid: true,
+        citationCount: true,
+        authorityBodies: true,
+        guidelineCount: true,
+        reviewCount: true,
+        trialCount: true,
+      },
+    });
+    const by = new Map(rows.map((r) => [r.pmid, r]));
+    return top.map((p) => {
+      const row = by.get(p.pmid);
+      return {
+        pmid: p.pmid,
+        title: p.title,
+        journal: p.journal,
+        year: p.year,
+        role: NOTABLE_ROLE[p.role] ?? null,
+        citedIn: row ? citedInText(row) : null,
+      };
+    });
+  } catch (err) {
+    console.warn(
+      `[matcha] notable papers unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return undefined;
+  }
 }

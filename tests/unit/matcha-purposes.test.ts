@@ -120,7 +120,7 @@ describe("matcha purposes", () => {
     expect([d.outputs, d.download, d.copyList, d.report]).toEqual([true, false, true, "briefing"]);
     expect(d.whyLabel).toBe("What they do, in plain language");
     expect(d.rowFlags).toEqual(["leadership", "honor", "reach"]);
-    expect(new Set(factPartsFor(d))).toEqual(new Set(["stageMix", "reach"]));
+    expect(new Set(factPartsFor(d))).toEqual(new Set(["stageMix", "notable", "reach"]));
     expect(d.factFilters).toEqual(["leadership", "patients"]);
     expect(d.defaultFactFilters).toEqual([]);
     expect(d.autoDraft).toBe(false);
@@ -148,7 +148,7 @@ describe("matcha purposes", () => {
     expect(p.whyLabel).toBe("What they can speak to");
     expect(p.sections.slice(0, 2)).toEqual(["disclosures", "conflicts"]);
     expect(new Set(factPartsFor(p))).toEqual(
-      new Set(["disclosures", "conflicts", "pressRecord", "reach", "quoted"]),
+      new Set(["disclosures", "conflicts", "pressRecord", "notable", "reach", "quoted"]),
     );
     expect(p.factFilters).toEqual(["onTopicRecent", "quoted", "patients"]);
     expect(p.defaultFactFilters).toEqual(["onTopicRecent"]);
@@ -191,9 +191,10 @@ describe("matcha purposes", () => {
       Object.entries(MATCHA_PURPOSES).map(([k, cfg]) => [k, cfg.sections]),
     );
     expect(sections).toEqual({
-      general: ["stageMix", "leadership", "openTrials"],
+      general: ["stageMix", "notable", "leadership", "openTrials"],
       industry: [
         "stageMix",
+        "notable",
         "agreements",
         "technologies",
         "industryTrials",
@@ -201,19 +202,28 @@ describe("matcha purposes", () => {
         "relationships",
         "methods",
       ],
-      donor: ["stageMix", "openTrials", "leadership", "honors", "guidelines", "recentPress"],
+      donor: [
+        "stageMix",
+        "notable",
+        "openTrials",
+        "leadership",
+        "honors",
+        "guidelines",
+        "recentPress",
+      ],
       // Disclosures stay right after the brief: a gate.
       press: [
         "disclosures",
         "conflicts",
         "newestPaper",
+        "notable",
         "guidelines",
         "openTrials",
         "leadership",
         "honors",
         "clips",
       ],
-      technical: ["methods"],
+      technical: ["methods", "notable"],
     });
     // "sees patients" everywhere but Technical.
     expect(
@@ -224,9 +234,11 @@ describe("matcha purposes", () => {
   });
 
   it("loads only the parts a purpose's sections, row flags and filters read", () => {
-    expect(new Set(factPartsFor(MATCHA_PURPOSES.general))).toEqual(new Set(["stageMix", "reach"]));
+    expect(new Set(factPartsFor(MATCHA_PURPOSES.general))).toEqual(
+      new Set(["stageMix", "notable", "reach"]),
+    );
     expect(new Set(factPartsFor(MATCHA_PURPOSES.industry))).toEqual(
-      new Set(["stageMix", "translational", "disclosures", "tools"]),
+      new Set(["stageMix", "notable", "translational", "disclosures", "tools"]),
     );
     // Press's disclosures and conflicts, never Industry's translational record.
     expect(factPartsFor(MATCHA_PURPOSES.press)).not.toContain("translational");

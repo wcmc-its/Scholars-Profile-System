@@ -1454,7 +1454,10 @@ export function MatchaPanel({
   // On-topic counts (cited papers, the newest on-topic paper) and the method terms, by part.
   const factsNeedOnTopic =
     factParts != null &&
-    (factParts.has("translational") || factParts.has("reach") || factParts.has("pressRecord"));
+    (factParts.has("translational") ||
+      factParts.has("reach") ||
+      factParts.has("pressRecord") ||
+      factParts.has("notable"));
   const factsNeedMethods = factParts?.has("tools") === true;
   const factsKey = `${runId}:${factParts ? purpose : null}`;
   // Industry, Donor and Press: each person's on-topic descriptors, for the cited papers' on-topic

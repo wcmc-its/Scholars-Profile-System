@@ -29,6 +29,7 @@ export type MatchaBriefStyle = "industry" | "donor" | "press";
 export type MatchaSection =
   | "stageMix"
   | "methods"
+  | "notable"
   | "agreements"
   | "technologies"
   | "industryTrials"
@@ -117,6 +118,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     briefStyle: "industry",
     sections: [
       "stageMix",
+      "notable",
       "agreements",
       "technologies",
       "industryTrials",
@@ -150,7 +152,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle.
     briefStyle: "industry",
-    sections: ["stageMix", "leadership", "openTrials"],
+    sections: ["stageMix", "notable", "leadership", "openTrials"],
     rowFlags: [],
     seesPatients: true,
     evidenceLabel: "Evidence by concept",
@@ -177,7 +179,15 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     angle: false,
     whyLabel: "What they do, in plain language",
     briefStyle: "donor",
-    sections: ["stageMix", "openTrials", "leadership", "honors", "guidelines", "recentPress"],
+    sections: [
+      "stageMix",
+      "notable",
+      "openTrials",
+      "leadership",
+      "honors",
+      "guidelines",
+      "recentPress",
+    ],
     rowFlags: ["leadership", "honor", "reach"],
     seesPatients: true,
     evidenceLabel: "More evidence",
@@ -209,6 +219,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
       "disclosures",
       "conflicts",
       "newestPaper",
+      "notable",
       "guidelines",
       "openTrials",
       "leadership",
@@ -243,7 +254,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle, as for General.
     briefStyle: "industry",
-    sections: ["methods"],
+    sections: ["methods", "notable"],
     rowFlags: ["method"],
     seesPatients: false,
     evidenceLabel: "More evidence",
@@ -262,6 +273,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
 const SECTION_PARTS: Record<MatchaSection, readonly MatchaFactPart[]> = {
   stageMix: ["stageMix"],
   methods: ["tools"],
+  notable: ["notable"],
   agreements: ["translational"],
   technologies: ["translational"],
   industryTrials: ["translational"],

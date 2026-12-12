@@ -1082,6 +1082,40 @@ describe("Donor interest", () => {
     );
   });
 
+  it("lists the open person's notable papers on the topic, with the profile's cited-in line", async () => {
+    await searchAndSwitch({
+      facts: {
+        ...FACTS,
+        p1: {
+          ...FACTS.p1,
+          notablePapers: [
+            {
+              pmid: "777",
+              title: "An invented notable paper",
+              journal: "Example Journal",
+              year: 2023,
+              role: "senior author",
+              citedIn: "Cited in 2 clinical guidelines · 40 citations",
+            },
+          ],
+        },
+      },
+    });
+    await screen.findByText("Chief, Example Division");
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const notable = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="matcha-detail-notable"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(notable.textContent).toContain("An invented notable paper");
+    expect(notable.textContent).toContain("Example Journal · 2023 · senior author");
+    expect(notable.textContent).toContain("Cited in 2 clinical guidelines · 40 citations");
+    expect(within(notable).getByRole("link").getAttribute("href")).toBe(
+      "https://pubmed.ncbi.nlm.nih.gov/777/",
+    );
+  });
+
   it("shows leadership under Press and General too, honors under Press only", async () => {
     stub({ candidates: pool(3), facts: FACTS, saved: [brief("p1")] });
     render(
