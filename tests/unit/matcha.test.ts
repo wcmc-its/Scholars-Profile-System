@@ -777,8 +777,11 @@ describe("POST /api/edit/matcha (route)", () => {
 
     it("admits Communications only while MATCHA_PURPOSES is on, own rows only", async () => {
       process.env.MATCHA_PURPOSES = "on";
-      expect((await POST(postRequest(commsCtx, { description: "x" }))).status).toBe(200);
+      expect((await POST(postRequest(commsCtx, { description: "x", purpose: "press" }))).status).toBe(200);
       expect(mockIsObserver).not.toHaveBeenCalled();
+      // No Industry for External Affairs alone, named or reached by leaving the purpose out.
+      expect((await POST(postRequest(commsCtx, { description: "x", purpose: "industry" }))).status).toBe(400);
+      expect((await POST(postRequest(commsCtx, { description: "x" }))).status).toBe(400);
       mockGetEffectiveEditSession.mockResolvedValue(commsSession);
       mockSubmissionFindMany.mockResolvedValue([]);
       const listed = await GET();
@@ -796,13 +799,13 @@ describe("POST /api/edit/matcha (route)", () => {
     it("refuses Grant Matcha and eligibility signals to a Communications-only sign-in", async () => {
       process.env.MATCHA_PURPOSES = "on";
       for (const extra of [{ target: "grants" }, { eligibilitySignals: true }]) {
-        const resp = await POST(postRequest(commsCtx, { description: "x", ...extra }));
+        const resp = await POST(postRequest(commsCtx, { description: "x", purpose: "press", ...extra }));
         expect(resp.status).toBe(403);
         expect(await resp.json()).toEqual({ ok: false, error: "not_grant_matcha_post", field: "target" });
       }
       expect(mockSubmissionCreate).not.toHaveBeenCalled();
       // A plain people search is still theirs.
-      expect((await POST(postRequest(commsCtx, { description: "x" }))).status).toBe(200);
+      expect((await POST(postRequest(commsCtx, { description: "x", purpose: "press" }))).status).toBe(200);
     });
 
     it("POST refuses a purpose the sign-in may not use (invalid_purpose), never swapping it", async () => {

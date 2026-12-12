@@ -72,6 +72,22 @@ describe("matcha purposes", () => {
     expect([su.opensOn, dev.opensOn, observer.opensOn]).toEqual(["general", "industry", "general"]);
   });
 
+  it("gives External Affairs alone General, Donor and Press; any other role adds the rest", () => {
+    const ea = (s: Partial<Parameters<typeof matchaPurposesFor>[0]>) =>
+      matchaPurposesFor({ isSuperuser: false, isCommunications: true, ...s }, true, true);
+    expect(ea({}).available).toEqual(["general", "donor", "press"]);
+    expect(ea({}).opensOn).toBe("press");
+    expect(ea({ isFundraisingOnly: true }).opensOn).toBe("donor");
+    expect(ea({ isFundraisingOnly: true }).available).toEqual(["general", "donor", "press"]);
+    const all = ["general", "industry", "donor", "press", "technical"];
+    expect(ea({ isObserver: true }).available).toEqual(all);
+    expect(ea({ isDeveloper: true }).available).toEqual(all);
+    expect(ea({ isSuperuser: true }).available).toEqual(all);
+    expect(
+      matchaPurposesFor({ isSuperuser: false, isDeveloper: true }, true, true).available,
+    ).toEqual(all);
+  });
+
   it("writes briefs in the industry style, except Donor interest and Press comment", () => {
     expect(briefStyle(null)).toBe("industry");
     expect(briefStyle("industry")).toBe("industry");

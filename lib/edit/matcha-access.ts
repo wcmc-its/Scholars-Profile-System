@@ -4,8 +4,9 @@
  * false here; ask the directory for the EFFECTIVE cwid (a superuser viewing as an observer sees
  * what the observer sees). An observer's own View-as overlay never reaches this:
  * `readEditRequest` refuses writes under it. External Affairs Communications is admitted while
- * `MATCHA_PURPOSES` is on.
+ * `MATCHA_PURPOSES` is on, as is External Affairs Development.
  */
+import { isFundraisingOnly } from "@/lib/auth/communications";
 import { isObserver } from "@/lib/auth/observer";
 import type { EditSession } from "@/lib/auth/superuser";
 import {
@@ -38,5 +39,10 @@ export async function canUseGrantMatchaForWrite(session: EditSession): Promise<b
 export async function matchaAccessFor(session: EditSession): Promise<MatchaPurposeAccess> {
   const privileged = session.isSuperuser || session.isDeveloper === true;
   const observer = !privileged && (session.isObserver === true || (await isObserver(session.cwid)));
-  return matchaPurposesFor({ ...session, isObserver: observer }, isMatchaPurposesEnabled());
+  const fundraisingOnly =
+    !privileged && session.isCommunications === true && (await isFundraisingOnly(session.cwid));
+  return matchaPurposesFor(
+    { ...session, isObserver: observer, isFundraisingOnly: fundraisingOnly },
+    isMatchaPurposesEnabled(),
+  );
 }

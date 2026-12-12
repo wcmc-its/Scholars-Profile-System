@@ -130,6 +130,7 @@ import { canUseGrantMatchaForWrite, canUseMatchaForWrite } from "@/lib/edit/matc
 import {
   briefStyle,
   canOpenMatcha,
+  DEFAULT_MATCHA_PURPOSE,
   isMatchaPurpose,
   isMatchaPurposesEnabled,
   matchaPurposesFor,
@@ -336,15 +337,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return editError(400, "invalid_description", "description");
   }
   // The purpose the search is run for. Absent = a client from before purposes (stored as NULL,
-  // read as Industry). One the session may not use is refused, never silently swapped.
+  // read as Industry), so it is checked as Industry: External Affairs, which has no Industry,
+  // cannot reach it by leaving the purpose out. One the session may not use is refused, never
+  // silently swapped.
   const purposeAccess = matchaPurposesFor(session, isMatchaPurposesEnabled());
-  if (
-    body.purpose !== undefined &&
-    !(isMatchaPurpose(body.purpose) && purposeAccess.available.includes(body.purpose))
-  ) {
+  const asked = body.purpose ?? DEFAULT_MATCHA_PURPOSE;
+  if (!(isMatchaPurpose(asked) && purposeAccess.available.includes(asked))) {
     return editError(400, "invalid_purpose", "purpose");
   }
-  const purpose: MatchaPurpose | null = body.purpose ?? null;
+  const purpose: MatchaPurpose | null = body.purpose === undefined ? null : asked;
 
   // Grant Matcha (increment 2) — target the funding-OPPORTUNITIES corpus instead of people. Dark
   // behind GRANT_MATCHA. Fully isolated from the people path below: its own cache namespace, its own
