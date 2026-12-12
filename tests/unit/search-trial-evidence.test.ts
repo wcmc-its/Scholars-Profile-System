@@ -4,12 +4,23 @@ import type { MeshResolution } from "@/lib/api/search-taxonomy";
 
 type Trial = { title: string; status: string | null; conditions: string | null; meshTerms: string | null };
 
-function client(rows: Array<{ cwid: string; trial: Trial }>) {
+/** `hiders` hid Clinical research on their profile (`hideClinicalTrials`). */
+const overrides = (hiders: string[]) => ({
+  findMany: async ({ where }: { where: { fieldName: string; entityId?: string } }) =>
+    where.fieldName === "hideClinicalTrials"
+      ? hiders
+          .filter((c) => !where.entityId || c === where.entityId)
+          .map((entityId) => ({ entityId }))
+      : [],
+});
+
+function client(rows: Array<{ cwid: string; trial: Trial }>, hiders: string[] = []) {
   return {
     personClinicalTrial: {
       findMany: async ({ where }: { where: { cwid?: string } }) =>
         rows.filter((r) => !where.cwid || r.cwid === where.cwid),
     },
+    fieldOverride: overrides(hiders),
   } as never;
 }
 
@@ -60,6 +71,25 @@ describe("loadTrialEvidenceByCwid", () => {
       loadTrialEvidenceByCwid(client([{ cwid: "a", trial: t({ meshTerms: "Leukemia" }) }]), undefined, resolver({})),
     ).rejects.toThrow(/none of 1 MeSH labels resolved/);
   });
+
+  it("carries nothing for a scholar who hid Clinical research on the profile", async () => {
+    const rows = [
+      { cwid: "a", trial: t({ meshTerms: "Leukemia" }) },
+      { cwid: "b", trial: t({ meshTerms: "Leukemia" }) },
+    ];
+    const all = await loadTrialEvidenceByCwid(
+      client(rows, ["b"]),
+      undefined,
+      resolver({ Leukemia: "D007938" }),
+    );
+    expect([...all.keys()]).toEqual(["a"]);
+    const one = await loadTrialEvidenceByCwid(
+      client(rows, ["b"]),
+      "b",
+      resolver({ Leukemia: "D007938" }),
+    );
+    expect(one.size).toBe(0);
+  });
 });
 
 describe("loadTrialDocs", () => {
@@ -94,7 +124,26 @@ describe("loadTrialDocs", () => {
     cwid,
     scholar: { preferredName: `Dr ${cwid}`, slug: cwid, primaryDepartment: dept },
   });
-  const clientOf = (rows: unknown[]) => ({ clinicalTrial: { findMany: async () => rows } }) as never;
+  const clientOf = (rows: unknown[], hiders: string[] = [], seen: unknown[] = []) =>
+    ({
+      clinicalTrial: {
+        findMany: async (args: unknown) => {
+          seen.push(args);
+          return rows;
+        },
+      },
+      fieldOverride: overrides(hiders),
+    }) as never;
+
+  it("lists no PI who hid Clinical research, and no trial with only such PIs", async () => {
+    const seen: Array<{
+      where: { investigators: { some: { cwid: { notIn: string[] } } } };
+      select: { investigators: { where: { cwid: { notIn: string[] } } } };
+    }> = [];
+    await loadTrialDocs(clientOf([], ["b"], seen), resolver({}));
+    expect(seen[0].where.investigators.some.cwid).toEqual({ notIn: ["b"] });
+    expect(seen[0].select.investigators.where.cwid).toEqual({ notIn: ["b"] });
+  });
 
   it("dedupes protocols sharing an NCT, merges PIs, maps phase/sponsor/status", async () => {
     const docs = await loadTrialDocs(
