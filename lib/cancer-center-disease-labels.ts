@@ -23,7 +23,13 @@ const DISEASE_LABELS: Record<string, string> = {
   GI_UPPER: "Esophageal & Stomach Cancer",
   GU_PROSTATE: "Prostate Cancer",
   GU_OTHER: "Kidney, Bladder & Testicular Cancer",
+  // Retired 2026-12 (split into the four GYN_* codes below). Kept so audit
+  // history and any unresolved manual add still render.
   GYN: "Gynecologic Cancer",
+  GYN_OVARIAN: "Ovarian & Fallopian Tube Cancer",
+  GYN_UTERINE: "Uterine & Endometrial Cancer",
+  GYN_CERVICAL: "Cervical Cancer",
+  GYN_OTHER: "Vulvar, Vaginal & Trophoblastic Cancer",
   HEME_LEUK: "Leukemia",
   HEME_LYMPH: "Lymphoma",
   HEME_MYELOMA: "Multiple Myeloma",

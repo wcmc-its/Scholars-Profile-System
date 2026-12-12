@@ -111,6 +111,25 @@ export function rollupCodeByUi(
   return codeByUi;
 }
 
+/**
+ * Fail loud when the taxonomy carries a topic bucket the rollup has no row for
+ * (mapped OR explicitly empty). Without it, `rollupCodeByUi` silently drops
+ * that bucket's evidence -- e.g. the GYN split deploys the new rollup before
+ * `etl:cancer-taxonomy` regenerates, and a weekly run in between would erase
+ * every gynecologic assignment with nothing to replace it.
+ */
+export function assertRollupCoversTopics(topicsByUi: Map<string, string[]>, rollup: RollupRow[]): void {
+  const known = new Set(rollup.map((r) => r.article_bucket));
+  const missing = new Set<string>();
+  for (const topics of topicsByUi.values()) for (const t of topics) if (!known.has(t)) missing.add(t);
+  if (missing.size > 0) {
+    throw new Error(
+      `cancer taxonomy topic(s) with no row in cancer-center-person-rollup.csv: ${[...missing].sort().join(", ")} ` +
+        "-- run `npm run etl:cancer-taxonomy` if the ruleset changed, or add a rollup row",
+    );
+  }
+}
+
 /** Trials store MeSH as descriptor NAMES (`clinical_trial.mesh_terms`), not
  *  UIs, so they need a name -> UI lookup before they can reuse `codeByUi`.
  *  Sort by UI before inverting so a name collision resolves deterministically
@@ -674,6 +693,7 @@ export async function runAssignments(
     if (!taxonomyRunId) {
       throw new Error("cancer_taxonomy_descriptor query never ran -- unable to determine taxonomy_run_id");
     }
+    assertRollupCoversTopics(topicsByUi, rollup);
     const codeByUi = rollupCodeByUi(topicsByUi, rollup);
     const uiByName = invertNameByUi(nameByUi);
 

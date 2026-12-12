@@ -163,7 +163,7 @@ describe("topic anchor specificity (#2370)", () => {
     { rule: "rel_include_subtree", descriptor: "Ovarian Neoplasms", topic: "", fallback: "", flag: "", note: "" },
     { rule: "topic_subtree", descriptor: "Neuroendocrine Tumors", topic: "thyroid-neuroendocrine", fallback: "", flag: "", note: "" },
     { rule: "topic_subtree", descriptor: "Melanoma", topic: "melanoma-skin", fallback: "", flag: "", note: "" },
-    { rule: "topic_subtree", descriptor: "Ovarian Neoplasms", topic: "gynecologic", fallback: "", flag: "", note: "" },
+    { rule: "topic_subtree", descriptor: "Ovarian Neoplasms", topic: "ovarian", fallback: "", flag: "", note: "" },
   ];
   const topicsOf = (ui: string): string[] => {
     const { rows } = generateCancerTaxonomy(rules, descriptors);
@@ -181,6 +181,47 @@ describe("topic anchor specificity (#2370)", () => {
   it("anchors on unrelated branches do NOT suppress each other", () => {
     // Neither C04.557.465 nor C04.588.322 is a prefix of the other, so a
     // descriptor genuinely under both keeps both buckets.
-    expect(topicsOf("D_BOTH").sort()).toEqual(["gynecologic", "thyroid-neuroendocrine"]);
+    expect(topicsOf("D_BOTH").sort()).toEqual(["ovarian", "thyroid-neuroendocrine"]);
+  });
+});
+
+/**
+ * The 2026-12 GYN split leans on #2370: Uterine Neoplasms is the MeSH parent of
+ * both Endometrial and Uterine Cervical Neoplasms, and Trophoblastic Neoplasms
+ * also sits under the germ-cell branch. Tree numbers are NLM's (checked 12-12).
+ */
+describe("gynecologic split nesting (2026-12)", () => {
+  const descriptors: DescriptorInput[] = [
+    { ui: "D_UT", name: "Uterine Neoplasms", treeNumbers: ["C04.588.945.418.948"] },
+    { ui: "D_EN", name: "Endometrial Neoplasms", treeNumbers: ["C04.588.945.418.948.585"] },
+    { ui: "D_CX", name: "Uterine Cervical Neoplasms", treeNumbers: ["C04.588.945.418.948.850"] },
+    { ui: "D_CX_CHILD", name: "Cervical child", treeNumbers: ["C04.588.945.418.948.850.1"] },
+    { ui: "D_EN_CHILD", name: "Endometrial child", treeNumbers: ["C04.588.945.418.948.585.1"] },
+    { ui: "D_GC", name: "Neoplasms, Germ Cell and Embryonal", treeNumbers: ["C04.557.465"] },
+    { ui: "D_TR", name: "Trophoblastic Neoplasms", treeNumbers: ["C04.557.465.955"] },
+    { ui: "D_TR_CHILD", name: "Trophoblastic child", treeNumbers: ["C04.557.465.955.1"] },
+  ];
+  const row = (rule: string, descriptor: string, topic = "") => ({ rule, descriptor, topic, fallback: "", flag: "", note: "" });
+  const rules = [
+    row("rel_include_subtree", "Uterine Neoplasms"),
+    row("rel_include_subtree", "Neoplasms, Germ Cell and Embryonal"),
+    row("topic_subtree", "Uterine Neoplasms", "uterine-endometrial"),
+    row("topic_subtree", "Endometrial Neoplasms", "uterine-endometrial"),
+    row("topic_subtree", "Uterine Cervical Neoplasms", "cervical"),
+    row("topic_subtree", "Neoplasms, Germ Cell and Embryonal", "germ-cell-embryonal"),
+    row("topic_subtree", "Trophoblastic Neoplasms", "gynecologic-other"),
+  ];
+  const topicsOf = (ui: string): string[] =>
+    generateCancerTaxonomy(rules, descriptors).rows.find((r: GeneratedRow) => r.descriptorUi === ui)?.topics ?? [];
+
+  it("a cervical descendant is cervical only, not also uterine", () => {
+    expect(topicsOf("D_CX_CHILD")).toEqual(["cervical"]);
+  });
+  it("an endometrial descendant and bare Uterine Neoplasms are uterine-endometrial", () => {
+    expect(topicsOf("D_EN_CHILD")).toEqual(["uterine-endometrial"]);
+    expect(topicsOf("D_UT")).toEqual(["uterine-endometrial"]);
+  });
+  it("a trophoblastic descendant is gynecologic-other only, not germ-cell", () => {
+    expect(topicsOf("D_TR_CHILD")).toEqual(["gynecologic-other"]);
   });
 });

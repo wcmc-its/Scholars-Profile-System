@@ -78,6 +78,32 @@ Deliberately absent: **no pediatric code** (an age axis, not a site, with no
 clean MeSH descriptor), and **no pan-cancer catch-all** (a basic scientist
 matching zero diseases is a real finding, not a gap to paper over).
 
+## Amendment 2026-12: GYN split into four
+
+Meyer asked (2026-12) for the DT2A grants table's disease filter to tell
+gynecologic cancers apart. `GYN` is retired and replaced by four codes. The
+split is at the article-bucket layer, not only the rollup: the ruleset's eight
+gynecologic `topic_subtree` anchors now point at four buckets, each rolled up to
+its own code, the same way the `GI_*` codes were built. No anchor was added or
+removed, so cancer relevance does not move. Primary and any counts land with the
+first post-split run.
+
+| Code | Label | NLM MeSH descriptors |
+|---|---|---|
+| `GYN_OVARIAN` | Ovarian & Fallopian Tube Cancer | Ovarian Neoplasms; Fallopian Tube Neoplasms |
+| `GYN_UTERINE` | Uterine & Endometrial Cancer | Uterine Neoplasms; Endometrial Neoplasms |
+| `GYN_CERVICAL` | Cervical Cancer | Uterine Cervical Neoplasms |
+| `GYN_OTHER` | Vulvar, Vaginal & Trophoblastic Cancer | Vulvar Neoplasms; Vaginal Neoplasms; Trophoblastic Neoplasms |
+
+`Uterine Neoplasms` is the MeSH parent of both Endometrial and Uterine Cervical
+Neoplasms; the generator's most-specific-anchor rule (#2370) keeps cervical
+descriptors out of the uterine bucket. Curator decisions on `GYN` were carried
+to the new codes by `scripts/backfills/2026-12-12-cancer-disease-gyn-split.ts`.
+A confirmed manual add with no sub-code evidence keeps its `GYN` row (the label
+still renders) until MCC re-picks. Out of scope, each to be sized first:
+primary peritoneal, CIN (`Uterine Cervical Dysplasia`), and a
+`Genital Neoplasms, Female` fallback.
+
 ## The two-layer model
 
 Settled after review. **One base vocabulary, two views with different jobs.**
