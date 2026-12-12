@@ -2491,9 +2491,10 @@ export function MatchaPanel({
   );
   // The "For this purpose" rows, by label (what the facet toggles), with their counts.
   const factFacet = useMemo(() => {
-    // "Has this method on file" matches tool names against the request's methods. A request
-    // that names none is matched on its topic terms instead, and is offered only if that hits.
-    const namesMethod = concepts.some((c) => c.kind === "method");
+    // "Has this method on file" matches tool names against the request's methods (or, when
+    // it names none, its topic terms). Offered only when it matches someone: a filter that
+    // keeps nobody is a dead end, and the extractor can call a topic ("translational
+    // research") a method.
     return purposeCfg.factFilters
       .map((k) => {
         const n = facetPool.filter((c) =>
@@ -2501,9 +2502,9 @@ export function MatchaPanel({
         ).length;
         return [k, MATCHA_FACT_FILTERS[k].label, n] as const;
       })
-      .filter(([k, , n]) => k !== "hasMethod" || namesMethod || n > 0)
+      .filter(([k, , n]) => k !== "hasMethod" || n > 0)
       .map(([, label, n]) => [label, n] as const);
-  }, [purposeCfg, facetPool, personFacts, concepts]);
+  }, [purposeCfg, facetPool, personFacts]);
 
   // #1654 — the mockup's two remaining groups, now that `measures` has a producer. Both
   // count only rows that actually CARRY the measure: a candidate with no Scholar row is
