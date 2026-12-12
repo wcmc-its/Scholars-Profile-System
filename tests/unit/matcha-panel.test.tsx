@@ -3405,7 +3405,7 @@ describe("MatchaPanel", () => {
     render(<MatchaPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Examples" }));
     const list = screen.getByRole("list", { name: /^Examples:/ });
-    expect(within(list).getAllByRole("button")).toHaveLength(10);
+    expect(within(list).getAllByRole("button")).toHaveLength(MATCHA_EXAMPLES.industry.length);
     expect(within(list).getByText(MATCHA_EXAMPLES.industry[0])).toBeTruthy();
   });
 
