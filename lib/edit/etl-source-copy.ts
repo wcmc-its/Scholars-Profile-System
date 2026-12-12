@@ -456,6 +456,12 @@ export const SOURCE_COPY: Readonly<Record<string, EtlSourceCopy>> = {
     origin: "internal", // SPS-DB taxonomy + person rollup only
     subject: "cancer",
   },
+  CancerTaxonomy: {
+    label: "Cancer Taxonomy",
+    description: "Works out which MeSH headings count as cancer, and which disease area each belongs to.",
+    origin: "internal", // checked-in ruleset + SPS-DB MeSH table only
+    subject: "cancer",
+  },
   JournalImpactFactor: {
     label: "Journal Impact Factors",
     description: "Journal impact factors used in publication reports.",

@@ -130,6 +130,10 @@ export const CURATED_TABLES: readonly string[] = [
   // A unit's services for a research method (Method services section of the
   // department and core edit pages). Hand-entered, no upstream.
   "method_service",
+  // A Cancer Center curator's confirm/reject (or manual add) of a member's
+  // disease area, made on /edit. `cancer_center_disease_assignment` is NOT
+  // here: the weekly ETL regenerates it; this table is what it can't.
+  "cancer_center_disease_decision",
 ];
 
 interface ColumnMeta {

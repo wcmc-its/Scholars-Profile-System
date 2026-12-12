@@ -372,6 +372,9 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
   },
   HeadshotMissing: { cadence: "nightly" }, // HeadshotMissingNightly
   CancerCenterDiseaseAssignment: { cadence: "weekly" }, // CancerCenterDiseaseAssignmentsWeekly
+  // CancerTaxonomyWeekly. A short-circuit run still records success, so a
+  // failure here is a ruleset row MeSH no longer resolves.
+  CancerTaxonomy: { cadence: "weekly" },
   JournalImpactFactor: { cadence: "weekly" }, // JournalImpactFactorWeekly
   FundableWork: { cadence: "weekly" }, // FundableWorkWeekly
   PolicyCitations: { cadence: "weekly" }, // PolicyCitationsWeekly
@@ -619,7 +622,6 @@ export const UNSCHEDULED: Readonly<Record<string, string>> = {
   "Jenzabar-GS-Faculty": "hand-run (etl:jenzabar:import-gs-faculty)",
   "COI-Statements-Import": "hand-run (etl:reciter:import-coi-statements)",
   "HonorsSeed-Import": "hand-run seed (etl:honors:import-seed)",
-  CancerTaxonomy: "hand-run (etl:cancer-taxonomy)",
   MeSH: "hand-run descriptor load (etl:mesh)",
   "iLab-Import": "hand-run quarterly import (etl:ilab:import)",
   "RCR-Import": "hand-run bridge import (etl:reciter-rcr:import)",

@@ -2420,6 +2420,13 @@ export class EtlStack extends Stack {
       // a scholar who gained a photo stayed listed as missing for five weeks.
       // Measured cost of a full wave in prod (2026-07-06): 9,389 probes in 3m21s.
       { id: "HeadshotPresence", npmScript: "etl:headshot", external: false, tier: "continue" },
+      // Regenerates cancer_taxonomy_descriptor from docs/cancer-taxonomy-ruleset.csv,
+      // so a merged ruleset PR takes effect without a hand run. Otherwise it only
+      // ran chained after the annual etl:mesh. Short-circuits (no write) when
+      // neither the ruleset sha nor the MeSH release changed, so weekly is near-free.
+      // BEFORE both consumers below. `continue`: on failure (an unresolved ruleset
+      // row) they read last week's table, and freshness flags the source.
+      { id: "CancerTaxonomyWeekly", npmScript: "etl:cancer-taxonomy", external: false, tier: "continue" },
       // Cancer Center collaboration-recommendations v2 Reports tab
       // (`/edit/reports/1`) — precomputes both axes (PubMed collaboration +
       // cancer-relevance) for every full-time faculty member against each
