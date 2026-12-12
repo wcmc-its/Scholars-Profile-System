@@ -43,6 +43,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { DiseaseAreasExplainer } from "@/components/edit/disease-areas-explainer";
 import type { DiseaseCodeOption, RosterDiseaseRow } from "@/lib/api/unit-edit-context";
 import { diseaseRowStatus, isDiseasePublished } from "@/lib/cancer-center-disease-publish";
 import {
@@ -537,7 +538,8 @@ function SheetBody({
           </ul>
         )}
         <p className="text-muted-foreground mt-3 text-xs">
-          Ranked by evidence. Your decision is kept even if the evidence is later re-seeded.
+          Ranked by evidence. Your decision is kept even if the evidence is later re-seeded.{" "}
+          <DiseaseAreasExplainer options={diseaseOptions} />
         </p>
         <AddDisease
           cwid={cwid}

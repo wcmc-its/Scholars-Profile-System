@@ -84,8 +84,8 @@ function diseaseRow(over: Partial<RosterDiseaseRow>): RosterDiseaseRow {
 }
 
 const DISEASE_OPTIONS = [
-  { code: "BREAST", label: "Breast Cancer" },
-  { code: "GI_COLORECTAL", label: "Colorectal & Anal Cancer" },
+  { code: "BREAST", label: "Breast Cancer", rcdc: [], registry: [] },
+  { code: "GI_COLORECTAL", label: "Colorectal & Anal Cancer", rcdc: [], registry: [] },
 ];
 
 beforeEach(() => {
