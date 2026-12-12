@@ -320,9 +320,11 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
 
   // Gap 1b: developers get these from the `/edit` landing page too, because
   // visibility no longer depends on which page you're standing on.
-  // External Affairs Communications too, while MATCHA_PURPOSES is on (`canOpenMatcha`); not
-  // Grant Matcha or Fundable work below.
-  matcha: (s) => canOpenMatcha(s) && isMatchaEnabled(),
+  // External Affairs Communications too, while MATCHA_PURPOSES is on (`canOpenMatcha`), and a
+  // unit administrator while MATCHA_UNIT_ADMINS is on too (its grants read as here); not Grant
+  // Matcha or Fundable work below.
+  matcha: (s, g) =>
+    canOpenMatcha({ ...s, isUnitAdmin: g.manageableUnitCount > 0 }) && isMatchaEnabled(),
   // GRANT_MATCHA depends on MATCHA (the Matcha spine is what it seeds), so the
   // tab needs BOTH flags — mirroring the page's own `notFound()` gate
   // (`app/edit/grant-matcha/page.tsx`). Same audience as `matcha`.

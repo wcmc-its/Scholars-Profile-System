@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   admitsMatchaCommunications,
+  admitsMatchaUnitAdmin,
   briefStyle,
   canOpenMatcha,
   MATCHA_PURPOSES,
@@ -183,5 +184,64 @@ describe("Matcha admission", () => {
     expect(canOpenMatcha({ isSuperuser: false, isDeveloper: true })).toBe(true);
     expect(canOpenMatcha({ isSuperuser: false, isObserver: true })).toBe(true);
     expect(canOpenMatcha({ isSuperuser: false })).toBe(false);
+  });
+});
+
+describe("Matcha for unit administrators (MATCHA_UNIT_ADMINS)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const unitAdmin = { isSuperuser: false, isUnitAdmin: true };
+  const perms = (a: ReturnType<typeof matchaPurposesFor>) => [
+    a.canDownload,
+    a.canEmail,
+    a.canReport,
+    a.canDraft,
+  ];
+
+  it("gives a unit administrator alone General and Technical, opens on General, draft only", () => {
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "on");
+    const a = matchaPurposesFor(unitAdmin, true, true);
+    expect(a.available).toEqual(["general", "technical"]);
+    expect(a.opensOn).toBe("general");
+    expect(perms(a)).toEqual([false, false, false, true]);
+    // Technical only while MATCHA_TECHNICAL is on.
+    expect(matchaPurposesFor(unitAdmin, true, false).available).toEqual(["general"]);
+  });
+
+  it("admits a unit administrator only while MATCHA_PURPOSES and MATCHA_UNIT_ADMINS are on", () => {
+    vi.stubEnv("MATCHA_PURPOSES", "on");
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "on");
+    expect(admitsMatchaUnitAdmin(unitAdmin)).toBe(true);
+    expect(canOpenMatcha(unitAdmin)).toBe(true);
+    expect(canOpenMatcha({ isSuperuser: false, isUnitAdmin: false })).toBe(false);
+
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "off");
+    expect(canOpenMatcha(unitAdmin)).toBe(false);
+    expect(perms(matchaPurposesFor(unitAdmin, true, true))).toEqual([false, false, false, false]);
+
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "on");
+    vi.stubEnv("MATCHA_PURPOSES", "off");
+    expect(canOpenMatcha(unitAdmin)).toBe(false);
+    expect(perms(matchaPurposesFor(unitAdmin, false, true))).toEqual([false, false, false, false]);
+  });
+
+  it("unions with External Affairs; superuser, developer and observer keep every purpose", () => {
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "on");
+    const both = matchaPurposesFor({ ...unitAdmin, isCommunications: true }, true, true);
+    expect(both.available).toEqual(["general", "donor", "press", "technical"]);
+    // External Affairs' opening tab wins.
+    expect(both.opensOn).toBe("press");
+    expect(perms(both)).toEqual([false, false, true, true]);
+
+    const all = ["general", "industry", "donor", "press", "technical"];
+    const su = matchaPurposesFor({ isSuperuser: true, isUnitAdmin: true }, true, true);
+    expect(su.available).toEqual(all);
+    expect(su.opensOn).toBe("general");
+    expect(perms(su)).toEqual([true, true, true, true]);
+    const dev = matchaPurposesFor({ ...unitAdmin, isDeveloper: true }, true, true);
+    expect([dev.available, dev.opensOn]).toEqual([all, "industry"]);
+    const obs = matchaPurposesFor({ ...unitAdmin, isObserver: true }, true, true);
+    expect(obs.available).toEqual(all);
+    expect(perms(obs)).toEqual([true, false, true, true]);
   });
 });

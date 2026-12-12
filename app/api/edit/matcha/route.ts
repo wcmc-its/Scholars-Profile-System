@@ -126,7 +126,11 @@ import type { EditSession } from "@/lib/auth/superuser";
 import { loadStoredResult, matchaSubmissionScope } from "@/lib/api/matcha-brief";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
-import { canUseGrantMatchaForWrite, canUseMatchaForWrite } from "@/lib/edit/matcha-access";
+import {
+  canUseGrantMatchaForWrite,
+  canUseMatchaForWrite,
+  withMatchaVerdicts,
+} from "@/lib/edit/matcha-access";
 import {
   briefStyle,
   canOpenMatcha,
@@ -340,7 +344,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // read as Industry), so it is checked as Industry: External Affairs, which has no Industry,
   // cannot reach it by leaving the purpose out. One the session may not use is refused, never
   // silently swapped.
-  const purposeAccess = matchaPurposesFor(session, isMatchaPurposesEnabled());
+  const purposeAccess = matchaPurposesFor(await withMatchaVerdicts(session), isMatchaPurposesEnabled());
   const asked = body.purpose ?? DEFAULT_MATCHA_PURPOSE;
   if (!(isMatchaPurpose(asked) && purposeAccess.available.includes(asked))) {
     return editError(400, "invalid_purpose", "purpose");
@@ -655,7 +659,7 @@ const submissionScope = matchaSubmissionScope;
 export async function GET(): Promise<NextResponse> {
   if (!isMatchaEnabled()) return new NextResponse(null, { status: 404 });
   const session = await getEffectiveEditSession();
-  if (!session || !canOpenMatcha(session)) {
+  if (!session || !canOpenMatcha(await withMatchaVerdicts(session))) {
     return new NextResponse(null, { status: 403 });
   }
   try {
@@ -956,7 +960,7 @@ async function patchPurpose(
   submissionId: string,
   purpose: unknown,
 ): Promise<NextResponse> {
-  const access = matchaPurposesFor(session, isMatchaPurposesEnabled());
+  const access = matchaPurposesFor(await withMatchaVerdicts(session), isMatchaPurposesEnabled());
   if (!(isMatchaPurpose(purpose) && access.available.includes(purpose))) {
     return editError(400, "invalid_purpose", "purpose");
   }

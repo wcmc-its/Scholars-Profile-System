@@ -7,7 +7,7 @@ import { isSuperuser } from "@/lib/auth/superuser";
 import { isDeveloper } from "@/lib/auth/development";
 import { isCommsSteward } from "@/lib/auth/comms-steward";
 import { isCommunications } from "@/lib/auth/communications";
-import { isMatchaPurposesEnabled } from "@/lib/edit/matcha-purposes";
+import { isMatchaPurposesEnabled, isMatchaUnitAdminsEnabled } from "@/lib/edit/matcha-purposes";
 import { buildConsoleLinks, type ConsoleLink } from "@/lib/auth/console-links";
 import { impersonationActive } from "@/lib/auth/effective-identity";
 import { resolveGlobalRole, type GlobalRole } from "@/lib/auth/global-roles";
@@ -298,6 +298,7 @@ export async function GET(): Promise<NextResponse> {
       managesUnits,
       isDeveloper: developer,
       isCommunications: communicationsRaw,
+      isMatchaUnitAdmin: managesUnits && isMatchaPurposesEnabled() && isMatchaUnitAdminsEnabled(),
       proxyFor,
     });
   }

@@ -20,7 +20,7 @@ import {
   type ConsoleTabId,
   type ConsoleGrants,
 } from "@/lib/edit/console-tabs.server";
-import { ALL_TABS, INTENDED_MATRIX, type MatrixRow } from "./console-tab-matrix.fixture";
+import { ALL_TABS, INTENDED_MATRIX, grants, sess, type MatrixRow } from "./console-tab-matrix.fixture";
 import type { EditSession } from "@/lib/auth/superuser";
 
 const ALL_FLAGS_ON: Record<string, string> = {
@@ -152,5 +152,22 @@ describe("feature flags", () => {
 
     for (const tab of tabs) expect(off.has(tab), `"${tab}" still visible`).toBe(false);
     expect([...off, ...tabs].sort()).toEqual([...on].sort());
+  });
+});
+
+describe("Matcha tab for a unit administrator (MATCHA_UNIT_ADMINS)", () => {
+  it("shows only with a unit grant while MATCHA, MATCHA_PURPOSES and MATCHA_UNIT_ADMINS are on", () => {
+    const unitAdmin = sess();
+    const withUnit = grants({ manageableUnitCount: 1 });
+    vi.stubEnv("MATCHA", "on");
+    vi.stubEnv("MATCHA_PURPOSES", "on");
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "on");
+    expect(TAB_PREDICATES.matcha(unitAdmin, withUnit)).toBe(true);
+    expect(TAB_PREDICATES.matcha(unitAdmin, grants())).toBe(false);
+    // Never Grant Matcha or Fundable work.
+    expect(TAB_PREDICATES.grantMatcha(unitAdmin, withUnit)).toBe(false);
+    expect(TAB_PREDICATES.fundableWork(unitAdmin, withUnit)).toBe(false);
+    vi.stubEnv("MATCHA_UNIT_ADMINS", "off");
+    expect(TAB_PREDICATES.matcha(unitAdmin, withUnit)).toBe(false);
   });
 });

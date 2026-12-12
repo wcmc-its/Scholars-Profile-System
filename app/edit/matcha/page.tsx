@@ -21,7 +21,7 @@ import { MatchaPanel } from "@/components/edit/matcha-panel";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { isMatchaBriefEnabled } from "@/lib/api/matcha-brief";
-import { matchaAccessFor } from "@/lib/edit/matcha-access";
+import { matchaAccessFor, withMatchaVerdicts } from "@/lib/edit/matcha-access";
 import { canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import { logEditDenial } from "@/lib/edit/authz";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -42,8 +42,9 @@ export default async function MatchaPage() {
     redirect("/api/auth/saml/login?return=/edit/matcha");
   }
   // Superuser OR development role OR observer OR External Affairs Communications (while
-  // MATCHA_PURPOSES is on) — the same verdict the data route reads.
-  if (!canOpenMatcha(session)) {
+  // MATCHA_PURPOSES is on) OR a unit administrator (with MATCHA_UNIT_ADMINS too) — the same verdict
+  // the data route reads.
+  if (!canOpenMatcha(await withMatchaVerdicts(session))) {
     logEditDenial({
       actorCwid: session.cwid,
       targetCwid: "sponsor-match",
