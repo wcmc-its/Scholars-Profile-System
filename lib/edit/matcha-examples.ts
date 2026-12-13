@@ -1,321 +1,460 @@
 /**
- * Tested example requests per Matcha purpose, revealed under the request box by "Examples".
- * Picking one fills the box; it never runs the search. CLIENT-SAFE (the panel bundles this file);
- * never import `@/lib/db` or anything server-only here.
+ * Example requests, revealed under the request box by "Examples": raw text of the kind staff
+ * paste from an email, an announcement or a call, each tied to the purpose it opens. Picking one
+ * fills the box and switches to that purpose; it never runs the search. A sign-in without the
+ * purpose gets the next one listed that it has (Donor falls back to General, ...), or does not
+ * see the example. Every text was run on staging before it was added.
+ * CLIENT-SAFE (the panel bundles this file); never import `@/lib/db` or anything server-only here.
+ * Names, companies and addresses in the texts are made up.
  */
 import type { MatchaPurpose } from "@/lib/edit/matcha-purposes";
 
-export const MATCHA_EXAMPLES: Record<MatchaPurpose, readonly string[]> = {
-  general: [
-    "The gut microbiome in inflammatory bowel disease",
-    "Translational research in Crohn's disease and immune-mediated inflammatory diseases",
-    "Researchers studying long COVID and post-acute sequelae of SARS-CoV-2 infection",
-    "Machine learning and artificial intelligence applied to medical imaging",
-    "Who works on the tumor microenvironment and resistance to cancer immunotherapy?",
-    "Treatment of opioid use disorder and overdose prevention",
-    "Antimicrobial resistance and the search for new antibiotics",
-    "Kidney transplantation and organ rejection",
-    "Stem cells and regenerative medicine",
-    "Sepsis in the intensive care unit",
-    "Hypertension and blood pressure control",
-    "Atrial fibrillation",
-    "HIV prevention and treatment",
-    "Tuberculosis",
-    "Multiple sclerosis",
-    "Epilepsy",
-    "Autism spectrum disorder",
-    "Depression and anxiety in older adults",
-    "Suicide prevention",
-    "Palliative care and end-of-life decision making",
-    "Breast cancer",
-    "Prostate cancer",
-    "Leukemia and lymphoma",
-    "Lung cancer surgery",
-    "Melanoma and skin cancer",
-    "Liver disease and cirrhosis",
-    "Type 2 diabetes and insulin resistance",
-    "Obesity and bariatric surgery",
-    "Asthma and COPD",
-    "Pulmonary hypertension",
-    "Heart failure",
-    "Congenital heart disease in children",
-    "Preterm birth",
-    "Infertility and IVF",
-    "Endometriosis",
-    "Glaucoma and retinal disease",
-    "Hearing loss",
-    "Chronic pain",
-    "Traumatic brain injury",
-    "Spinal cord injury",
-    "Stroke",
-    "Parkinson's disease",
-    "ALS and motor neuron disease",
-    "Sleep apnea",
-    "Health equity and structural racism",
-    "Cancer genomics",
-    "Mitochondrial biology",
-    "Malaria and parasitic diseases",
-    "Liver transplantation",
-    "Mucosal immunology of the gut",
-  ],
-  technical: [
-    "Cryo-electron microscopy of membrane proteins",
-    "Patient-derived organoids for drug testing",
-    "Mass spectrometry proteomics",
-    "Pooled genome-wide CRISPR-Cas9 knockout screens",
-    "Spatial transcriptomics",
-    "Flow cytometry and immunophenotyping",
-    "Whole-genome sequencing of tumors",
-    "Functional MRI of the human brain",
-    "Using electronic health record data for clinical research",
-    "Metabolomics",
-    "Long-read sequencing",
-    "ChIP-seq and chromatin profiling",
-    "ATAC-seq",
-    "Single-cell ATAC sequencing",
-    "Bulk RNA-seq differential expression analysis",
-    "Mendelian randomization",
-    "Genome-wide association studies",
-    "Polygenic risk scores",
-    "Machine learning on clinical data",
-    "Natural language processing of clinical notes",
-    "Large language models in medicine",
-    "Deep learning for medical image segmentation",
-    "Radiomics",
-    "PET imaging",
-    "Diffusion tensor imaging",
-    "Magnetic resonance spectroscopy",
-    "Amyloid PET imaging",
-    "Live-cell confocal imaging",
-    "Atomic force microscopy",
-    "Molecular dynamics simulations",
-    "High-throughput small-molecule screening",
-    "Shotgun metagenomics",
-    "Induced pluripotent stem cells",
-    "Directed differentiation of human embryonic stem cells",
-    "Zebrafish models",
-    "Xenograft mouse models of cancer",
-    "Gene therapy with AAV vectors",
-    "Base editing and prime editing",
-    "Electroencephalography (EEG)",
-    "Deep brain stimulation",
-    "Transcranial magnetic stimulation",
-    "Calcium imaging of neurons",
-    "Target trial emulation",
-    "Cost-effectiveness analysis",
-    "Qualitative interviews and focus groups",
-    "Nanoparticle drug delivery",
-    "Echocardiography",
-    "Cardiac MRI",
-    "Immunohistochemistry",
-    "Optical coherence tomography",
-  ],
-  industry: [
-    "A biotech company developing antibody-drug conjugates for solid tumors wants academic partners in tumor antigen discovery and preclinical models.",
-    "An AI startup wants clinical and research partners to validate deep learning models for digital pathology.",
-    "A diagnostics company wants to partner on liquid biopsy and circulating tumor DNA for early cancer detection.",
-    "A pharmaceutical company seeks partners in antibiotic discovery against drug-resistant bacteria.",
-    "A biotech focused on personalized cancer vaccines and neoantigens seeks collaborators.",
-    "A company developing gene therapies for inherited diseases of the eye wants research partners.",
-    "A medical device company wants collaborators in transcatheter heart valve procedures.",
-    "A biotech developing CAR-T cell therapies for blood cancers seeks academic collaborators.",
-    "A biotech developing treatments for treatment-resistant depression seeks academic partners.",
-    "A pharmaceutical company developing GLP-1 based therapies wants partners studying obesity and metabolic disease.",
-    "A company developing KRAS inhibitors wants collaborators in lung and pancreatic cancer biology.",
-    "A biotech developing therapies for Parkinson's disease targeting alpha-synuclein seeks collaborators.",
-    "A biotech developing lipid-lowering therapies wants collaborators in cardiovascular prevention.",
-    "A company developing anticoagulants wants partners in atrial fibrillation and stroke prevention.",
-    "A biotech seeks academic partners in idiopathic pulmonary fibrosis.",
-    "A company developing inhaled therapies for asthma and COPD seeks collaborators.",
-    "A biotech developing treatments for fatty liver disease and NASH wants liver disease partners.",
-    "A company developing long-acting HIV prevention seeks clinical research partners.",
-    "A biotech developing T cell engagers for prostate cancer wants partners.",
-    "A company developing PARP inhibitors seeks collaborators in ovarian and breast cancer.",
-    "A radiopharmaceutical company developing PSMA-targeted therapy wants prostate cancer partners.",
-    "A biotech developing therapies for acute myeloid leukemia seeks academic collaborators.",
-    "A company developing epigenetic cancer therapies seeks collaborators.",
-    "A biotech developing immune checkpoint inhibitors beyond PD-1 seeks collaborators.",
-    "A company developing tumor-infiltrating lymphocyte therapy wants partners in melanoma.",
-    "A biotech developing treatments for glioblastoma seeks academic collaborators.",
-    "A medical device company developing focused ultrasound for brain disorders seeks partners.",
-    "A neurotechnology company developing brain-computer interfaces wants research collaborators.",
-    "A company developing deep brain stimulation devices wants clinical partners.",
-    "A biotech developing treatments for epilepsy seeks partners.",
-    "A company developing CRISPR-based therapies wants academic partners in genome editing.",
-    "A medical device company developing robotic surgery tools wants surgical partners.",
-    "A company developing endoscopic treatments for obesity seeks clinical collaborators.",
-    "A biotech developing beta cell replacement therapy for type 1 diabetes seeks partners.",
-    "A company developing treatments for age-related macular degeneration seeks collaborators.",
-    "A biotech developing therapies for hearing loss seeks academic partners.",
-    "A company developing fertility treatments seeks partners in reproductive medicine.",
-    "A biotech developing therapies for mitochondrial disease seeks partners.",
-    "A diagnostics company developing rapid sepsis tests seeks clinical partners.",
-    "A company using real-world electronic health record data for drug safety studies seeks partners.",
-    "A company developing antibody therapies for multiple myeloma seeks collaborators.",
-    "A biotech developing treatments for tuberculosis seeks academic partners.",
-    "A company developing new treatments for heart failure seeks clinical research partners.",
-    "A diagnostics company developing urine tests to detect kidney transplant rejection seeks partners.",
-    "A company developing treatments for long COVID seeks clinical partners.",
-    "A biotech developing CAR-T cell therapies for solid tumors seeks collaborators.",
-    "A company developing therapies for stroke recovery seeks clinical partners.",
-    "A biotech developing drugs for inflammatory bowel disease that target the gut microbiome seeks collaborators.",
-    "A company developing new treatments for multiple sclerosis seeks academic partners.",
-    "A company developing organoid-based drug screening platforms seeks academic partners.",
-  ],
-  donor: [
-    "Early detection and care in heart failure",
-    "A donor whose family was affected by pancreatic cancer wants to support research toward earlier diagnosis.",
-    "A donor who wants to fund research on healthy aging and preventing dementia.",
-    "A grateful patient wants to support breast cancer research.",
-    "A donor passionate about women's heart health.",
-    "A donor who wants to support research on Parkinson's disease.",
-    "A donor interested in stroke prevention and recovery.",
-    "A donor focused on lung cancer screening and early detection.",
-    "A donor interested in better care for premature babies.",
-    "A family who lost a parent to ALS wants to fund research.",
-    "A donor who wants to support research on ovarian cancer.",
-    "A family affected by glioblastoma wants to fund brain tumor research.",
-    "A donor interested in prostate cancer research.",
-    "A donor who wants to support leukemia research.",
-    "A donor interested in melanoma.",
-    "A donor interested in colon cancer prevention.",
-    "A grateful patient wants to support liver transplant research.",
-    "A donor who wants to fund research on multiple sclerosis.",
-    "A donor interested in epilepsy in children.",
-    "A donor who wants to support families caring for someone with Alzheimer's disease.",
-    "A donor interested in maternal health and safe childbirth.",
-    "A donor interested in infertility research.",
-    "A donor who wants to support research on depression.",
-    "A donor focused on veterans and PTSD.",
-    "A donor interested in addiction and recovery.",
-    "A donor focused on suicide prevention.",
-    "A donor focused on asthma in city children.",
-    "A donor interested in childhood obesity.",
-    "A donor interested in sickle cell disease.",
-    "A donor interested in HIV and AIDS research.",
-    "A donor interested in fighting tuberculosis worldwide.",
-    "A donor interested in hearing loss.",
-    "A donor interested in spinal cord injury.",
-    "A donor interested in traumatic brain injury.",
-    "A donor interested in chronic pain.",
-    "A donor interested in sleep health.",
-    "A donor interested in diabetes prevention.",
-    "A donor interested in atrial fibrillation.",
-    "A donor interested in lung disease and COPD.",
-    "A donor interested in Crohn's disease and colitis.",
-    "A donor interested in palliative care and dignity at the end of life.",
-    "A donor interested in health equity in New York City.",
-    "A donor interested in precision medicine and genomics.",
-    "A donor interested in immunotherapy for cancer.",
-    "A donor interested in stem cell research.",
-    "A donor interested in organ transplantation.",
-    "A donor interested in the microbiome and health.",
-    "A donor interested in emergency medicine and trauma care.",
-    "A donor interested in multiple myeloma.",
-    "A donor interested in autism in adults.",
-  ],
-  press: [
-    "GLP-1 drugs like Ozempic and Wegovy for weight loss: benefits and risks",
-    "Measles outbreaks and vaccine hesitancy",
-    "Bird flu (H5N1) spreading in dairy cattle and the risk to people",
-    "Rising rates of colorectal cancer in young adults",
-    "New RSV vaccines for older adults and infants",
-    "New Alzheimer's drugs like lecanemab and donanemab",
-    "Fentanyl overdoses and access to naloxone",
-    "Long-term brain effects of concussions in football players",
-    "Cannabis use during pregnancy",
-    "Alcohol and cancer risk: should drinks carry warning labels?",
-    "New guidance on aspirin for preventing heart attacks",
-    "Treatments for long COVID",
-    "Mpox outbreaks",
-    "Superbugs and antibiotic resistance",
-    "Weight-loss drugs for teenagers",
-    "Blood pressure targets for older adults",
-    "Statins and muscle pain",
-    "Breast cancer screening starting at age 40",
-    "Prostate cancer screening with PSA tests",
-    "Lung cancer screening for smokers",
-    "Colonoscopy versus stool tests for colon cancer",
-    "HPV vaccine and cervical cancer",
-    "Side effects of cancer immunotherapy",
-    "Gene therapy for sickle cell disease",
-    "Brain implants that let paralyzed people communicate",
-    "Psilocybin therapy for depression",
-    "Ketamine for depression",
-    "Loneliness and health",
-    "Suicide among young people",
-    "Opioid settlement money and addiction treatment",
-    "Marijuana legalization and health",
-    "Sleep and memory",
-    "Health effects of daylight saving time",
-    "Sudden cardiac arrest in young athletes",
-    "Hip fractures in older adults",
-    "Menopause hormone therapy",
-    "Delays in diagnosing endometriosis",
-    "IVF and genetic testing of embryos",
-    "Maternal deaths in the United States",
-    "Postpartum depression treatment",
-    "Survival of very premature babies",
-    "Rising autism diagnoses",
-    "Food allergies in children",
-    "Hearing loss and dementia",
-    "Risk factors for dementia",
-    "Pesticides and Parkinson's disease",
-    "Strokes in young adults",
-    "Smartwatches detecting atrial fibrillation",
-    "Fatty liver disease",
-    "Rising rates of early-onset breast cancer",
-  ],
-  clinical: [
-    "Clinicians who treat atrial fibrillation and run ablation trials",
-    "A cardiologist to advise on a heart failure device trial",
-    "Sites for a phase 3 trial in metastatic breast cancer",
-    "Oncologists who lead immunotherapy trials in lung cancer",
-    "An advisory board on multiple myeloma treatment",
-    "Physicians who treat inflammatory bowel disease and run biologic trials",
-    "Clinicians who manage type 2 diabetes and study GLP-1 drugs",
-    "Hepatologists who treat fatty liver disease",
-    "Physicians who care for patients with epilepsy and run drug trials",
-    "Clinicians who treat migraine",
-    "Stroke neurologists who run acute stroke trials",
-    "Psychiatrists who treat treatment-resistant depression",
-    "Dermatologists who treat psoriasis and atopic dermatitis",
-    "Clinicians who treat chronic kidney disease",
-    "Transplant physicians who care for kidney transplant recipients",
-    "Pulmonologists who treat COPD",
-    "Clinicians who treat asthma and run biologic trials",
-    "Physicians who treat pulmonary hypertension",
-    "Clinicians who treat cystic fibrosis",
-    "Infectious disease physicians who treat HIV",
-    "Clinicians who treat sepsis in the ICU",
-    "Hematologists who treat sickle cell disease",
-    "Clinicians who treat leukemia and lead CAR-T trials",
-    "Lymphoma specialists running clinical trials",
-    "Oncologists who treat prostate cancer",
-    "Gynecologic oncologists who treat ovarian cancer",
-    "Surgeons and oncologists who treat pancreatic cancer",
-    "Clinicians who treat colorectal cancer",
-    "Neuro-oncologists who treat glioblastoma",
-    "Pediatric oncologists treating childhood cancers",
-    "Radiation oncologists studying proton therapy",
-    "Endocrinologists who treat thyroid disease",
-    "Clinicians who treat obesity, including bariatric surgery",
-    "Interventional cardiologists studying TAVR and valve disease",
-    "Obstetricians who manage high-risk pregnancy and preeclampsia",
-    "Reproductive endocrinologists who treat infertility",
-    "Pediatric cardiologists caring for congenital heart disease",
-    "Urologists who treat kidney stones",
-    "Otolaryngologists who treat hearing loss and cochlear implants",
-    "Spine surgeons and pain physicians who treat back pain",
-    "Geriatricians who care for older adults with frailty",
-    "Physicians who treat sleep apnea",
-    "Gastroenterologists who perform colonoscopy screening",
-    "Physicians who treat long COVID",
-    "Vascular surgeons who treat aortic aneurysm",
-    "Cardiac surgeons studying coronary bypass outcomes",
-    "Clinicians who treat amyloidosis",
-    "Clinicians who treat eating disorders",
-    "Emergency physicians studying cardiac arrest resuscitation",
-    "Critical care physicians who study acute respiratory distress syndrome",
-  ],
+export type MatchaExample = {
+  /** One line in the list. */
+  label: string;
+  /** The purpose it opens, then the ones to fall back to, in order. */
+  purposes: readonly [MatchaPurpose, ...MatchaPurpose[]];
+  /** Pasted into the request box as it is. */
+  text: string;
 };
+
+/** The examples this sign-in may use, each with the purpose it opens: the current purpose's own
+ *  first, then the rest in list order. */
+export function examplesFor(
+  available: readonly MatchaPurpose[],
+  current: MatchaPurpose,
+): { example: MatchaExample; purpose: MatchaPurpose }[] {
+  const usable = MATCHA_EXAMPLES.flatMap((example) => {
+    const purpose = example.purposes.find((p) => available.includes(p));
+    return purpose ? [{ example, purpose }] : [];
+  });
+  return [
+    ...usable.filter((e) => e.purpose === current),
+    ...usable.filter((e) => e.purpose !== current),
+  ];
+}
+
+const GENERAL = ["general"] as const;
+const INDUSTRY = ["industry", "general"] as const;
+const DONOR = ["donor", "general"] as const;
+const PRESS = ["press", "general"] as const;
+const TECHNICAL = ["technical", "general"] as const;
+const CLINICAL = ["clinical", "general"] as const;
+
+export const MATCHA_EXAMPLES: readonly MatchaExample[] = [
+  // General expertise
+  {
+    label: "Visiting delegation: dementia and healthy aging",
+    purposes: GENERAL,
+    text: `Hi all,
+
+A delegation of six faculty from a university medical school in Seoul will be on campus the week of March 9. Their group studies Alzheimer's disease and healthy brain aging, mostly cohort studies of cognitive decline and blood biomarkers of neurodegeneration. They would like 30-minute meetings with WCM faculty doing related work.
+
+Could you suggest four or five people? Their visit coordinator needs names by Friday.
+
+Thanks,
+Dana
+Office of Global Engagement`,
+  },
+  {
+    label: "New recruit looking for collaborators: microbiome and IBD",
+    purposes: GENERAL,
+    text: `From the Dean's office:
+
+Please welcome our newest Assistant Professor of Medicine, who joins us from a West Coast institution. Her lab studies how gut bacteria shape mucosal immunity, with a focus on Crohn's disease and ulcerative colitis, using gnotobiotic mice and patient-derived samples.
+
+She has asked to be introduced to colleagues working on the intestinal microbiome, inflammatory bowel disease and gut immunology. Suggestions welcome.`,
+  },
+  {
+    label: "Conference organizers seeking speakers: sepsis",
+    purposes: GENERAL,
+    text: `Dear colleagues,
+
+The program committee for the regional critical care symposium (Boston, October) is seeking two speakers for a session titled "Sepsis: from early recognition to recovery". Topics of interest include early warning scores, fluid and vasopressor strategies, and long-term outcomes after sepsis survival.
+
+Please send nominations of faculty active in sepsis research to the committee by June 1.`,
+  },
+  {
+    label: "Chair building a working group: AI in radiology",
+    purposes: GENERAL,
+    text: `Team,
+
+I'd like to pull together an informal working group on artificial intelligence in medical imaging: deep learning for CT and MRI interpretation, radiomics, and how these models perform once deployed in the clinic. Could you find me the faculty who are publishing in this space, inside and outside Radiology? First meeting in about a month.
+
+Sent from my iPhone`,
+  },
+  {
+    label: "Student asking for a mentor: tuberculosis",
+    purposes: GENERAL,
+    text: `Hello,
+
+I am a second-year medical student hoping to spend the summer on a research project in global health. I am especially interested in tuberculosis: diagnosis, drug-resistant TB, and TB and HIV coinfection in low-resource settings. Could you point me to faculty who work on this and might take a student?
+
+Thank you so much,
+Priya`,
+  },
+  {
+    label: "Program officer's newsletter: long COVID",
+    purposes: GENERAL,
+    text: `FW: Funder update, new initiative
+
+Our foundation is launching a three-year initiative on long COVID (post-acute sequelae of SARS-CoV-2 infection), including persistent fatigue, dysautonomia and cognitive symptoms. We hope to fund groups that combine patient cohorts with mechanistic work on immune dysregulation and viral persistence.
+
+Letters of intent are due in the spring. Who at Weill Cornell is working on this?`,
+  },
+  {
+    label: "Collaborator abroad: kidney transplant rejection",
+    purposes: GENERAL,
+    text: `Dear Dr. Albert,
+
+Our nephrology group in Milan studies noninvasive biomarkers of kidney transplant rejection, including urinary mRNA signatures and donor-derived cell-free DNA. We would welcome a collaboration with transplant nephrologists or immunologists at Weill Cornell who work on allograft rejection and tolerance.
+
+With best regards,
+Prof. M. Rossi`,
+  },
+  {
+    label: "Internal announcement: opioid use disorder",
+    purposes: GENERAL,
+    text: `ANNOUNCEMENT
+
+The Office of Research is forming a cross-department initiative on opioid use disorder: medications for addiction treatment such as buprenorphine and methadone, overdose prevention and naloxone, and care for people with addiction in emergency and hospital settings. Faculty with active research in these areas are invited to a kickoff lunch. Please help us build the invitation list.`,
+  },
+
+  // Industry research partnership
+  {
+    label: "Pharma BD email: ADC targets in solid tumors",
+    purposes: INDUSTRY,
+    text: `Hi,
+
+I lead external innovation for oncology at a mid-size pharma company. We are building our antibody-drug conjugate pipeline and are looking for academic partners to help validate new tumor-surface targets in solid tumors, particularly breast, lung and gastric cancer. Areas of interest: target expression and heterogeneity in patient tissue, mechanisms of ADC resistance, and payload toxicity.
+
+Would anyone at Weill Cornell be open to a call?
+
+Best regards,
+Head of Oncology Search & Evaluation`,
+  },
+  {
+    label: "Medtech startup: wearable ECG for atrial fibrillation",
+    purposes: INDUSTRY,
+    text: `Hello WCM team,
+
+We're a seed-stage medtech startup with a patch-based wearable ECG and an algorithm for detecting atrial fibrillation and other arrhythmias. We are looking for a clinical research partner to run a validation study against Holter monitoring and to advise on detection of silent AF after cryptogenic stroke.
+
+Happy to share our deck.
+Thanks, Sam (CEO)`,
+  },
+  {
+    label: "Partnering meeting request: RNA therapies for rare liver disease",
+    purposes: INDUSTRY,
+    text: `Partnering meeting request, BIO International Convention
+
+Our company develops siRNA and antisense oligonucleotide therapies delivered to the liver. We are expanding into rare metabolic liver diseases and alpha-1 antitrypsin deficiency and are seeking investigators with patient cohorts, natural history data and disease models.
+
+Requested meeting: 30 minutes, Tuesday or Wednesday.`,
+  },
+  {
+    label: "Diagnostics company: liquid biopsy for early cancer detection",
+    purposes: INDUSTRY,
+    text: `Dear colleagues,
+
+We develop blood-based tests that detect cancer from circulating tumor DNA and cell-free DNA methylation patterns. We are interested in collaborations on early detection of pancreatic and colorectal cancer, including access to well-annotated biobanked plasma, and on minimal residual disease monitoring after surgery.
+
+Please let us know if there are investigators we should speak with.`,
+  },
+  {
+    label: "Pharma call for proposals: obesity and metabolic disease",
+    purposes: INDUSTRY,
+    text: `RFP SUMMARY
+
+Therapeutic area: Cardiometabolic
+Scope: Novel mechanisms in obesity beyond GLP-1 receptor agonists, including energy expenditure, adipose tissue biology, appetite regulation in the hypothalamus, and preservation of lean mass during weight loss. Human genetics and translational studies preferred.
+Award: up to $250K per year for two years.
+Deadline: January 31`,
+  },
+  {
+    label: "AI company: pathology foundation models",
+    purposes: INDUSTRY,
+    text: `Hi there,
+
+We build foundation models for computational pathology. We are looking for academic collaborators with expertise in digital pathology and deep learning on whole-slide images, ideally with cancer cohorts that have outcome data, to co-develop models that predict treatment response and molecular subtypes from H&E slides.
+
+Best,
+Partnerships team`,
+  },
+  {
+    label: "Biotech: microbiome therapeutics for C. difficile",
+    purposes: INDUSTRY,
+    text: `Hello,
+
+Our company is developing defined bacterial consortia as live biotherapeutics. Our lead program targets recurrent Clostridioides difficile infection, with a second program in ulcerative colitis. We are looking for investigators studying colonization resistance, bile acid metabolism and the gut microbiome in infection to collaborate on mechanism-of-action studies.
+
+Thanks for any introductions.`,
+  },
+  {
+    label: "Gene therapy company: inherited retinal disease",
+    purposes: INDUSTRY,
+    text: `Dear Technology Licensing team,
+
+We are a gene therapy company with AAV vectors for inherited retinal degenerations, including retinitis pigmentosa. We would like to connect with ophthalmology investigators who study retinal degeneration, photoreceptor biology and gene therapy, both for preclinical collaboration and possible future trials.
+
+Kind regards,
+VP, Research`,
+  },
+
+  // Donor interest
+  {
+    label: "Gift officer note: pancreatic cancer early detection",
+    purposes: DONOR,
+    text: `Contact report
+
+Met with the prospect and her husband over lunch. Her father died of pancreatic cancer two years ago, diagnosed late. She wants any gift to go toward finding pancreatic cancer earlier, and asked whether we have anyone working on screening high-risk families or on blood tests. Capacity rated $1M+. Next step: propose a visit with a faculty member.`,
+  },
+  {
+    label: "Donor letter: research on autism",
+    purposes: DONOR,
+    text: `Dear friends at Weill Cornell,
+
+Our grandson was diagnosed with autism when he was three. He is a joy, and we have learned so much from his therapists. We would like to support research that helps children like him, especially work on early diagnosis and on understanding the brain differences in autism. Could someone tell us about the work being done there?
+
+Warmly,
+Ruth and Alan`,
+  },
+  {
+    label: "Prospect profile: women's heart health",
+    purposes: DONOR,
+    text: `PROSPECT SUMMARY
+
+Family foundation, two trustees. Giving history centers on women's health. Trustees have expressed strong interest in heart disease in women: under-diagnosis of heart attacks, pregnancy-related heart conditions, and heart disease after menopause. They would like to fund a named research effort and meet the physicians leading it.`,
+  },
+  {
+    label: "Donor email after a Parkinson's diagnosis",
+    purposes: DONOR,
+    text: `Hi Jen,
+
+Thanks again for the dinner. As I mentioned, I was diagnosed with Parkinson's last year. I'm doing well, but I want to put my resources behind research. I'm curious about anything that might slow the disease down, and about deep brain stimulation. Who should I talk to?
+
+Best,
+Mark`,
+  },
+  {
+    label: "Event follow-up: childhood leukemia",
+    purposes: DONOR,
+    text: `Follow-up from the spring gala
+
+The couple at table 12 were very moved by the talk on childhood cancer. Their niece was treated for acute lymphoblastic leukemia as a child. They asked about research on pediatric leukemia, especially making treatment less toxic and CAR-T cell therapy for children whose leukemia comes back. They would like a tour and to meet researchers.`,
+  },
+  {
+    label: "Family foundation: youth mental health",
+    purposes: DONOR,
+    text: `Hello,
+
+Our family foundation would like to make a multi-year commitment to mental health in teenagers and young adults. We care about depression, anxiety and suicide prevention, and about getting young people into care early. We would love to learn which researchers at Weill Cornell work in this area before we put together a proposal.
+
+All the best,
+Executive Director`,
+  },
+  {
+    label: "Planned giving conversation: macular degeneration",
+    purposes: DONOR,
+    text: `Notes from planned giving visit
+
+Donor (late 80s) has age-related macular degeneration and is losing central vision. She is including Weill Cornell in her estate plans and would like the bequest to support research on vision loss, particularly macular degeneration and retinal disease. She asked for a letter from a researcher describing current work.`,
+  },
+  {
+    label: "Board member's interest: ALS",
+    purposes: DONOR,
+    text: `From a board member:
+
+A close friend of mine has ALS and it has been devastating to watch. I'd like to see what we are doing on ALS and motor neuron disease and whether a gift could make a real difference. Can you set up a conversation with the people leading that work?`,
+  },
+
+  // Press comment
+  {
+    label: "Reporter on deadline: measles and vaccine hesitancy",
+    purposes: PRESS,
+    text: `Hi, I'm a health reporter at a national outlet working on a story about the rise in measles cases and declining childhood vaccination rates. I'm looking for a physician or researcher who can speak to measles complications, herd immunity and vaccine hesitancy among parents. Deadline is 3pm tomorrow. Phone or Zoom is fine.`,
+  },
+  {
+    label: "Podcast producer: weight-loss drugs",
+    purposes: PRESS,
+    text: `Hello! I produce a weekly health podcast and we're doing an episode on GLP-1 drugs like semaglutide and tirzepatide: how they work, what happens when people stop taking them, and effects beyond weight loss such as on heart disease. Is there an obesity or diabetes researcher who could join us for a 40-minute taped conversation next week?`,
+  },
+  {
+    label: "TV segment: breast cancer screening at 40",
+    purposes: PRESS,
+    text: `URGENT – morning show segment
+
+We're booking a guest for a live segment Thursday on the new recommendation that women start mammograms at 40: why the age changed, what women with dense breasts should know about extra imaging such as ultrasound or MRI, and how breast cancer risk is assessed. Looking for a breast imaging doctor or breast cancer researcher. Please reply ASAP.`,
+  },
+  {
+    label: "Health reporter: Alzheimer's blood test",
+    purposes: PRESS,
+    text: `Hi there,
+
+I'm writing about the new blood tests for Alzheimer's disease that measure p-tau and amyloid. I'd like to talk with a neurologist or researcher about how accurate they are, who should get tested, and what a positive result means now that anti-amyloid drugs are available. My deadline is end of week.
+
+Thanks,
+Science desk`,
+  },
+  {
+    label: "Journalist: RSV vaccines for infants and older adults",
+    purposes: PRESS,
+    text: `Media inquiry
+
+Reporter is writing about respiratory syncytial virus (RSV) ahead of the winter season: the new RSV vaccines for older adults and in pregnancy, the monoclonal antibody given to infants, and how much they have reduced hospitalizations. Wants an infectious disease physician or vaccine researcher for a phone interview today.`,
+  },
+  {
+    label: "Magazine writer: teens, screens and sleep",
+    purposes: PRESS,
+    text: `Hi,
+
+I'm a freelance writer working on a feature for a parenting magazine about teenagers and sleep: how smartphones and social media at night affect sleep, mood and school performance, and what parents can actually do. I'd love to interview a sleep researcher or adolescent psychiatrist. Flexible on timing over the next two weeks.`,
+  },
+  {
+    label: "Wire service: colorectal cancer in young adults",
+    purposes: PRESS,
+    text: `Request from a wire service reporter:
+
+Story on why colorectal cancer is rising among adults under 50. Looking for a gastroenterologist or cancer researcher to explain possible causes (diet, obesity, the microbiome), warning signs younger people miss, and the move to start screening at 45. Interview by phone, deadline Monday.`,
+  },
+  {
+    label: "Newspaper: teen vaping",
+    purposes: PRESS,
+    text: `Good afternoon,
+
+I cover education and health for a metro newspaper. I'm reporting on vaping among high school students, including nicotine addiction, flavored e-cigarettes and effects on the lungs. Could you connect me with a pediatrician or researcher who studies adolescent tobacco and e-cigarette use?
+
+Regards`,
+  },
+
+  // Technical expertise
+  {
+    label: "Lab needs help: single-cell RNA-seq of tumors",
+    purposes: TECHNICAL,
+    text: `Hi,
+
+My lab has generated single-cell RNA sequencing data from about 30 tumor biopsies (10x Genomics) and we are struggling with batch correction, cell type annotation of the immune compartment, and trajectory analysis. Is there anyone at WCM with deep experience in single-cell transcriptomics analysis who might consult or collaborate?
+
+Thanks,
+Postdoc, Medicine`,
+  },
+  {
+    label: "Structural biology ask: cryo-EM of a membrane protein",
+    purposes: TECHNICAL,
+    text: `Dear colleagues,
+
+We have purified a multi-pass membrane transporter in detergent and nanodiscs and want to determine its structure by cryo-electron microscopy. We need help with grid optimization, data collection and processing. Who here does single-particle cryo-EM of membrane proteins?`,
+  },
+  {
+    label: "Spatial transcriptomics in brain tissue",
+    purposes: TECHNICAL,
+    text: `Hello,
+
+We are planning a spatial transcriptomics study of human postmortem brain tissue from people with neurodegenerative disease. We'd like to talk to anyone who has run spatial transcriptomic or in situ sequencing platforms on brain sections, and to people who analyze spatial gene expression data.`,
+  },
+  {
+    label: "CRISPR screens in primary T cells",
+    purposes: TECHNICAL,
+    text: `Quick question for the group:
+
+We want to run pooled CRISPR knockout screens in primary human T cells to find regulators of T cell exhaustion. Is anyone at WCM doing genome-wide or targeted CRISPR screens in primary immune cells who might share protocols or collaborate on library design and analysis?`,
+  },
+  {
+    label: "Plasma proteomics by mass spectrometry",
+    purposes: TECHNICAL,
+    text: `Hi all,
+
+We have plasma samples from 400 patients in a cardiovascular cohort and want to do untargeted proteomics by mass spectrometry to find biomarkers of disease progression. Looking for expertise in plasma proteomics, sample preparation and depletion, and proteomic data analysis.`,
+  },
+  {
+    label: "Patient-derived intestinal organoids",
+    purposes: TECHNICAL,
+    text: `Hello,
+
+Our group would like to establish organoid cultures from patient intestinal biopsies and use them to study epithelial barrier function and responses to inflammatory cytokines. Who at Weill Cornell has experience growing and differentiating intestinal organoids?`,
+  },
+  {
+    label: "High-parameter flow cytometry",
+    purposes: TECHNICAL,
+    text: `Dear colleagues,
+
+We are profiling immune cells in blood and tumor samples from a clinical trial and want to move from 8-color flow cytometry to high-parameter spectral flow cytometry or mass cytometry (CyTOF). We need advice on panel design and on analysis of high-dimensional cytometry data. Who at WCM does this?`,
+  },
+  {
+    label: "Two-photon imaging of neural activity",
+    purposes: TECHNICAL,
+    text: `Hi,
+
+We study cortical circuits in mice and want to add in vivo two-photon calcium imaging of neuronal activity in awake, behaving animals. We are looking for people with experience in two-photon microscopy, cranial window surgery and analysis of calcium imaging data.`,
+  },
+
+  // Clinical expertise
+  {
+    label: "Sponsor seeking trial sites: ulcerative colitis",
+    purposes: CLINICAL,
+    text: `Site feasibility request
+
+Protocol: Phase 3, randomized, placebo-controlled study of an oral small molecule in adults with moderately to severely active ulcerative colitis.
+We are identifying US sites with gastroenterologists experienced in inflammatory bowel disease trials and access to UC patients who have failed biologic therapy. Please indicate interest by completing the attached questionnaire.`,
+  },
+  {
+    label: "Advisory board invitation: heart failure",
+    purposes: CLINICAL,
+    text: `Dear Doctor,
+
+We are convening a clinical advisory board for an implantable device in heart failure with preserved ejection fraction. We seek cardiologists who treat heart failure and have led device or drug trials in HFpEF. The board will meet twice a year.
+
+Sincerely,
+Medical Affairs`,
+  },
+  {
+    label: "CRO feasibility: prostate cancer",
+    purposes: CLINICAL,
+    text: `Hello,
+
+On behalf of a sponsor, our CRO is assessing sites for a phase 3 trial of a PSMA-targeted radioligand therapy in men with metastatic prostate cancer. Sites need urologic oncologists or medical oncologists who treat advanced prostate cancer, access to PSMA PET imaging, and experience with prostate cancer trials. Can you suggest investigators?`,
+  },
+  {
+    label: "Patient group forming an advisory board: sickle cell disease",
+    purposes: CLINICAL,
+    text: `Hi,
+
+Our patient advocacy organization is forming a medical advisory board for sickle cell disease. We are looking for hematologists who care for adults and children with sickle cell disease, ideally with research on pain crises, gene therapy or transition from pediatric to adult care.
+
+Thank you!`,
+  },
+  {
+    label: "Advisory board: migraine prevention",
+    purposes: CLINICAL,
+    text: `Invitation to advise
+
+A pharmaceutical company is assembling a scientific advisory board on migraine prevention, including CGRP-targeted therapies and treatment of chronic migraine. They are looking for headache specialists and neurologists who see migraine patients and have published or run trials in this area.`,
+  },
+  {
+    label: "Advisory board: multiple sclerosis",
+    purposes: CLINICAL,
+    text: `Dear Doctor,
+
+We are forming a medical advisory board for a new treatment for relapsing and progressive multiple sclerosis. We are looking for neurologists who care for patients with MS, ideally with experience running MS clinical trials and with research on disease progression and MRI outcomes.
+
+Sincerely,
+Medical Affairs`,
+  },
+  {
+    label: "Device company: transcatheter valve advisory panel",
+    purposes: CLINICAL,
+    text: `Hi,
+
+We're a structural heart company developing a new transcatheter aortic valve for patients with aortic stenosis. We'd like to recruit interventional cardiologists and cardiac surgeons with TAVR experience for a clinical advisory panel and as potential investigators in our pivotal trial.
+
+Regards,
+Clinical Affairs`,
+  },
+  {
+    label: "Trial sites: children with type 1 diabetes",
+    purposes: CLINICAL,
+    text: `Study recruitment of sites
+
+A multicenter trial of an automated insulin delivery (closed-loop) system in children aged 2 to 6 with type 1 diabetes is seeking pediatric endocrinologists who care for young children with diabetes and have experience with insulin pumps and continuous glucose monitoring.`,
+  },
+];

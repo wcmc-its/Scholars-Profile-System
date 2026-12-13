@@ -27,7 +27,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 import { MatchaPanel, resultsSummary } from "@/components/edit/matcha-panel";
 import { conceptWeight } from "@/lib/api/matcha-contract";
-import { MATCHA_EXAMPLES } from "@/lib/edit/matcha-examples";
+import { MATCHA_EXAMPLES, examplesFor } from "@/lib/edit/matcha-examples";
 import type { ResultEvidence as ResultEvidenceT } from "@/lib/api/result-evidence";
 import type {
   CulledConcept,
@@ -3362,7 +3362,7 @@ describe("MatchaPanel", () => {
     expect(rankCalls(fetchMock)).toBe(0);
   });
 
-  it("Examples: hidden until asked for, follow the purpose, and fill the box without searching", async () => {
+  it("Examples: one list over the sign-in's purposes; a pick fills the box and switches purpose without searching", async () => {
     const fetchMock = stubFetch({ concepts: CONCEPTS, candidates: THREE });
     render(
       <MatchaPanel
@@ -3379,34 +3379,49 @@ describe("MatchaPanel", () => {
     const toggle = screen.getByRole("button", { name: "Examples" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe("matcha-examples");
-    expect(screen.queryByText(MATCHA_EXAMPLES.general[0])).toBeNull();
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const list = screen.getByRole("list", { name: "Examples: General expertise" });
-    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      ...MATCHA_EXAMPLES.general,
-    ]);
+    const list = screen.getByRole("list", { name: "Examples" });
+    const shown = within(list).getAllByRole("button").map((b) => b.textContent);
+    expect(shown).toEqual(
+      examplesFor(["general", "press"], "general").map((e) => e.example.label),
+    );
+    // Every example falls back to General at worst, so this sign-in sees them all.
+    expect(shown).toHaveLength(MATCHA_EXAMPLES.length);
 
-    // The list follows the purpose picker.
-    fireEvent.click(screen.getByRole("radio", { name: "Press comment" }));
-    const pressList = screen.getByRole("list", { name: "Examples: Press comment" });
-    const pick = MATCHA_EXAMPLES.press[1];
-    fireEvent.click(within(pressList).getByRole("button", { name: pick }));
-
+    const pick = MATCHA_EXAMPLES.find((e) => e.purposes[0] === "press")!;
+    fireEvent.click(within(list).getByRole("button", { name: pick.label }));
     const box = screen.getByLabelText("Request") as HTMLTextAreaElement;
-    expect(box.value).toBe(pick);
+    expect(box.value).toBe(pick.text);
     expect(document.activeElement).toBe(box);
-    expect(screen.queryByRole("list", { name: /^Examples:/ })).toBeNull();
+    expect((screen.getByRole("radio", { name: "Press comment" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(screen.queryByRole("list", { name: "Examples" })).toBeNull();
+
+    // A Donor example, for a sign-in without Donor, opens General.
+    fireEvent.click(toggle);
+    const donor = MATCHA_EXAMPLES.find((e) => e.purposes[0] === "donor")!;
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Examples" })).getByRole("button", {
+        name: donor.label,
+      }),
+    );
+    expect(
+      (screen.getByRole("radio", { name: "General expertise" }) as HTMLInputElement).checked,
+    ).toBe(true);
     expect(rankCalls(fetchMock)).toBe(0);
   });
 
-  it("Examples: the legacy Industry-only view offers the Industry examples", () => {
+  it("Examples: the legacy Industry-only view offers only the Industry examples", () => {
     render(<MatchaPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Examples" }));
-    const list = screen.getByRole("list", { name: /^Examples:/ });
-    expect(within(list).getAllByRole("button")).toHaveLength(MATCHA_EXAMPLES.industry.length);
-    expect(within(list).getByText(MATCHA_EXAMPLES.industry[0])).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Examples" });
+    const industry = MATCHA_EXAMPLES.filter((e) => e.purposes.includes("industry"));
+    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      industry.map((e) => e.label),
+    );
   });
 
   it("revised home table: Delete asks in the row first; Cancel keeps it, Delete erases via the server", async () => {

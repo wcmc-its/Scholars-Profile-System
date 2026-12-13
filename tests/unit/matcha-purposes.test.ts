@@ -5,6 +5,7 @@ import {
   admitsMatchaUnitAdmin,
   briefStyle,
   canOpenMatcha,
+  EXTERNAL_AFFAIRS_PURPOSES,
   MATCHA_PURPOSES,
   factPartsFor,
   matchaPurposesFor,
@@ -12,16 +13,31 @@ import {
   toMatchaPurpose,
   type MatchaPurpose,
 } from "@/lib/edit/matcha-purposes";
-import { MATCHA_EXAMPLES } from "@/lib/edit/matcha-examples";
+import { MATCHA_EXAMPLES, examplesFor } from "@/lib/edit/matcha-examples";
 
 describe("matcha purposes", () => {
-  it("gives every purpose at least 10 non-empty, unique examples", () => {
+  it("gives every purpose raw examples with unique labels, each opening a purpose that exists", () => {
     for (const p of Object.keys(MATCHA_PURPOSES) as MatchaPurpose[]) {
-      const examples = MATCHA_EXAMPLES[p];
-      expect(examples.length).toBeGreaterThanOrEqual(10);
-      expect(examples.every((e) => e.trim().length > 0)).toBe(true);
-      expect(new Set(examples).size).toBe(examples.length);
+      expect(MATCHA_EXAMPLES.filter((e) => e.purposes[0] === p).length).toBeGreaterThanOrEqual(6);
     }
+    expect(new Set(MATCHA_EXAMPLES.map((e) => e.label)).size).toBe(MATCHA_EXAMPLES.length);
+    for (const e of MATCHA_EXAMPLES) {
+      expect(e.purposes.every((p) => Object.hasOwn(MATCHA_PURPOSES, p))).toBe(true);
+      expect(e.text.trim().length).toBeGreaterThan(150);
+    }
+  });
+
+  it("examplesFor: falls back to the next purpose held, hides the rest, current purpose first", () => {
+    const ea = examplesFor(EXTERNAL_AFFAIRS_PURPOSES, "press");
+    expect(ea[0].purpose).toBe("press");
+    expect(new Set(ea.map((e) => e.purpose))).toEqual(new Set(EXTERNAL_AFFAIRS_PURPOSES));
+    // Industry and Technical examples open General for External Affairs.
+    const industry = MATCHA_EXAMPLES.find((e) => e.purposes[0] === "industry")!;
+    expect(ea.find((e) => e.example === industry)?.purpose).toBe("general");
+    // Nothing falls back to Industry: the Industry-only view sees only Industry's own.
+    expect(
+      examplesFor(["industry"], "industry").every((e) => e.example.purposes[0] === "industry"),
+    ).toBe(true);
   });
 
   it("is Industry only while the flag is off", () => {
