@@ -108,7 +108,7 @@ model Scholar {
   /// URL on weillcornell.org/doctors-directory. Normalized to https:// at
   /// ETL time even when LDAP returns http://.
   clinicalProfileUrl      String?   @map("clinical_profile_url") @db.VarChar(512)
-  /// POPS clinical enrichment — nightly backfill via etl/pops/index.ts for
+  /// POPS clinical enrichment — weekly backfill via etl/pops/index.ts for
   /// scholars where hasClinicalProfile = true. These columns feed the
   /// clinicalSpecialties / clinicalExpertise / clinicalBoardSet fields on
   /// the OpenSearch people document (search-index ETL layer). All nullable
@@ -1833,9 +1833,9 @@ model ClinicalTrial {
 
 /// A scholar's association with a clinical trial (the cwid spine). One row per
 /// (cwid, protocolNumber) — a trial with several WCM investigators yields one
-/// `ClinicalTrial` and several of these. `role` is derived by name-matching the
-/// scholar against the institutional `piName` (PI vs Investigator) — heuristic
-/// until a structured role lands upstream.
+/// `ClinicalTrial` and several of these. The institutional feed lists only the
+/// active PI, so the ETL writes every link as 'Principal Investigator'
+/// (etl/clinical-trials/shared.ts); no name-matching is done.
 model PersonClinicalTrial {
   cwid            String        @db.VarChar(32)
   scholar         Scholar       @relation(fields: [cwid], references: [cwid], onDelete: Cascade)
@@ -1843,8 +1843,7 @@ model PersonClinicalTrial {
   trial           ClinicalTrial @relation(fields: [protocolNumber], references: [protocolNumber], onDelete: Cascade)
   /// 'Principal Investigator' | 'Investigator'.
   role            String        @db.VarChar(48)
-  /// Raw institutional `piName` for the trial, kept for audit/debugging of the
-  /// role heuristic.
+  /// Raw institutional `piName` for the trial, kept for audit/debugging.
   piNameRaw       String?       @map("pi_name_raw") @db.VarChar(255)
   lastRefreshedAt DateTime      @default(now()) @map("last_refreshed_at")
 
