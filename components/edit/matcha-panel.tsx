@@ -90,7 +90,7 @@ import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { EvidenceLine } from "@/components/search/evidence-line";
 import type { ResultEvidence } from "@/lib/api/result-evidence";
 import { Button } from "@/components/ui/button";
-import { MATCHA_EXAMPLES } from "@/lib/edit/matcha-examples";
+import { examplesFor } from "@/lib/edit/matcha-examples";
 import { ClickTip, TIP_DOT, TIP_TEXT } from "@/components/ui/click-tip";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { Input } from "@/components/ui/input";
@@ -4631,26 +4631,34 @@ export function MatchaPanel({
             {examplesOpen && !grantPath && target === "people" ? (
               <ul
                 id="matcha-examples"
-                aria-label={`Examples: ${purposeCfg.label}`}
+                aria-label="Examples"
                 className="mt-2 max-h-64 space-y-0.5 overflow-y-auto"
               >
-                {MATCHA_EXAMPLES[purpose].map((ex) => (
-                  <li key={ex}>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      onClick={() => {
-                        setDescription(ex);
-                        setExamplesOpen(false);
-                        descriptionRef.current?.focus();
-                      }}
-                      className="text-muted-foreground hover:text-foreground h-auto justify-start p-0 text-left text-xs font-normal whitespace-normal"
-                    >
-                      {ex}
-                    </Button>
-                  </li>
-                ))}
+                {/* Each example opens its own purpose, or the fallback this sign-in has. Not
+                    switchPurpose: nothing has run, so there is no saved search to re-label. */}
+                {examplesFor(purposes?.available ?? [purpose], purpose).map(
+                  ({ example, purpose: opens }) => (
+                    <li key={example.label} className="flex items-baseline justify-between gap-3">
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={() => {
+                          setDescription(example.text);
+                          if (opens !== purpose) setPurpose(opens);
+                          setExamplesOpen(false);
+                          descriptionRef.current?.focus();
+                        }}
+                        className="text-muted-foreground hover:text-foreground h-auto justify-start p-0 text-left text-xs font-normal whitespace-normal"
+                      >
+                        {example.label}
+                      </Button>
+                      <span className="text-muted-foreground shrink-0 text-[11px]">
+                        {MATCHA_PURPOSES[opens].label}
+                      </span>
+                    </li>
+                  ),
+                )}
               </ul>
             ) : null}
             {/* Slate, not `variant="apollo"` (maroon) — the whole matcher family (find-researchers,
