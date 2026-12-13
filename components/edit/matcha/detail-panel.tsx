@@ -61,6 +61,7 @@ import type { CoiGroup } from "@/lib/coi-groups";
 import {
   honorText,
   nameSurname,
+  otherSpecialties as otherSpecialtiesOf,
   quotedText,
   rollupConflicts,
   yearSpan,
@@ -437,13 +438,8 @@ function DetailContent({
   // Clinical: trials led on this topic, and the public physician directory's listing.
   const topicTrials = has("topicTrials") ? (personFacts?.topicTrials ?? []) : [];
   const clinical = has("clinicalProfile") ? personFacts?.clinicalProfile : undefined;
-  const boardSpecialties = new Set(
-    (clinical?.boardCertifications ?? []).map((b) => b.specialty.toLowerCase()),
-  );
   // Specialties the board certifications above do not already name.
-  const otherSpecialties = (clinical?.specialties ?? []).filter(
-    (x) => !boardSpecialties.has(x.toLowerCase()),
-  );
+  const otherSpecialties = otherSpecialtiesOf(clinical);
   const recentClip = has("recentPress") ? (reach?.recentClip ?? null) : null;
   // Papers cited in guidelines: the reach record's, else Press's record (the same counts).
   const pressRecord = personFacts?.pressRecord;

@@ -134,6 +134,8 @@ function setup(opts: {
   scores?: Record<string, number>;
   /** The search's stored purpose (default none: Industry). */
   purpose?: string;
+  /** Each candidate's key-paper descriptors, one list per evidence row. */
+  descriptorUis?: Record<string, string[][]>;
   scholars?: Record<
     string,
     { preferredName?: string; postnominal?: string | null; hasHeadshot?: boolean | null }
@@ -160,6 +162,13 @@ function setup(opts: {
               candidates: opts.candidates.map((c, i) => ({
                 ...candidate(c, opts.scores?.[c] ?? 10 - i),
                 ...(opts.contributions?.[c] ? { contributions: opts.contributions[c] } : {}),
+                ...(opts.descriptorUis?.[c]
+                  ? {
+                      searchEvidence: opts.descriptorUis[c].map((descriptorUis) => ({
+                        keyPaper: { descriptorUis },
+                      })),
+                    }
+                  : {}),
               })),
             },
           },
@@ -344,12 +353,114 @@ describe("Matcha report page", () => {
     expect(html).toContain("An example clip");
     expect((html.match(/data-report-reach/g) ?? []).length).toBe(1);
     expect(html).toContain("Award for a");
+    // Donor reads no clinical record, so prints no clinical section.
+    expect(html).not.toMatch(/data-report-clinical|data-report-topic-trials/);
     // b has no brief and no facts: the page says so and lists nothing it does not know.
     expect(html).toContain("No brief drafted.");
     // No fit, coverage table, technology or angle.
     const body = html.split("</style>")[1];
     expect(body).not.toMatch(/Strong fit|Coverage and fit|data-report-coverage|data-report-angle/);
     expect(html).toContain("Matcha briefing pages · Weill Cornell Medicine");
+  });
+
+  it("reads only the reach record for General expertise briefing pages", async () => {
+    setup({ candidates: ["a"], briefs: [brief("a")], purpose: "general" });
+    mockLoadFacts.mockResolvedValue(new Map());
+    const html = await renderPage({ submissionId: "s1", cwids: "a" });
+    expect(mockLoadFacts.mock.calls[0][1].parts).toEqual(["reach"]);
+    expect(html).not.toMatch(/data-report-clinical|data-report-topic-trials/);
+  });
+
+  it("prints Clinical expertise's profile and trials led on the topic, from each person's own descriptors", async () => {
+    setup({
+      candidates: ["a", "b"],
+      briefs: [brief("a"), brief("b")],
+      purpose: "clinical",
+      descriptorUis: {
+        a: [
+          ["D001", "D002"],
+          ["D002", "D003"],
+        ],
+        b: [["D009"]],
+      },
+    });
+    mockLoadFacts.mockResolvedValue(
+      new Map([
+        [
+          "a",
+          {
+            leadershipTitles: [],
+            namedProfessorship: null,
+            honors: [],
+            seesPatients: true,
+            clinicalProfile: {
+              specialties: ["Example Cardiology", "Example Imaging"],
+              boardCertifications: [
+                { board: "American Board of Example Medicine", specialty: "Example Cardiology" },
+              ],
+              url: "https://clinical.example.org/doctors/a",
+            },
+            topicTrials: [
+              {
+                title: "A Randomized Study of an Example Stent",
+                shortTitle: "Example Stent in Example Disease",
+                nctNumber: "NCT00000003",
+                phase: "Phase 3",
+                status: "Recruiting",
+                startYear: 2023,
+                sponsor: "Acme Pharma",
+              },
+              { title: "An unregistered example trial", nctNumber: null },
+            ],
+          },
+        ],
+        // b: a clinical profile with only the link, and no trials on the topic.
+        [
+          "b",
+          {
+            leadershipTitles: [],
+            namedProfessorship: null,
+            honors: [],
+            seesPatients: true,
+            clinicalProfile: {
+              specialties: [],
+              boardCertifications: [],
+              url: "https://clinical.example.org/doctors/b",
+            },
+            topicTrials: [],
+          },
+        ],
+      ]),
+    );
+    const html = await renderPage({ submissionId: "s1", cwids: "a,b" });
+    // The clinical record too, with each person's own de-duplicated descriptors.
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a", "b"], {
+      parts: ["reach", "clinical"],
+      descriptorUisByCwid: new Map([
+        ["a", ["D001", "D002", "D003"]],
+        ["b", ["D009"]],
+      ]),
+      listPapers: true,
+    });
+    expect(mockBriefFindMany.mock.calls[0][0].where.style).toBe("clinical");
+    const body = html.split("</style>")[1];
+    expect((body.match(/data-report-clinical/g) ?? []).length).toBe(2);
+    // The specialty only, never the certifying board; other specialties exclude the boarded one.
+    expect(body).toContain("Board certified in Example Cardiology");
+    expect(body).not.toContain("American Board of Example Medicine");
+    expect(body).toContain("Specialties: Example Imaging");
+    expect(body).not.toContain("Specialties: Example Cardiology");
+    expect(body).toContain('href="https://clinical.example.org/doctors/a"');
+    expect(body).toContain('href="https://clinical.example.org/doctors/b"');
+    expect(body).toContain("Clinical profile on weillcornell.org");
+    // Trials led on the topic: the short title links to the registry, with phase, status, start.
+    expect((body.match(/data-report-topic-trials/g) ?? []).length).toBe(1);
+    expect(body).toContain("Trials led on this topic · 2");
+    expect(body).toContain("Open, or completed in the last five years.");
+    expect(body).toContain("https://clinicaltrials.gov/study/NCT00000003");
+    expect(body).toContain("Example Stent in Example Disease");
+    expect(body).toContain("Phase 3 · Recruiting · started 2023 · NCT00000003");
+    expect(body).toContain("An unregistered example trial");
   });
 
   it("reads no person facts for the scouting report", async () => {

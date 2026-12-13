@@ -40,8 +40,13 @@ import {
   type Coverage,
   type ReportTheme,
 } from "@/lib/edit/matcha-report-coverage";
-import { MATCHA_PURPOSES, briefStyle, toMatchaPurpose } from "@/lib/edit/matcha-purposes";
-import type { MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
+import {
+  MATCHA_PURPOSES,
+  briefStyle,
+  toMatchaPurpose,
+  type MatchaPurposeConfig,
+} from "@/lib/edit/matcha-purposes";
+import type { MatchaFactPart, MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 import { loadMatchaPersonFacts } from "@/lib/api/matcha-person-facts";
 import { headshotUrl } from "@/lib/headshot";
 import { profilePath } from "@/lib/profile-url";
@@ -89,8 +94,9 @@ export type ReportPi = {
   trialCount: number;
   fit: MatchaFitTier;
   keyPapers: ReportPaper[];
-  /** Briefing layout only (`loadMatchaPersonFacts`, with the reach record): leadership, honors, sees
-   *  patients, reach. Null under the scouting layout, and for a person with no Scholar row. */
+  /** Briefing layout only (`loadMatchaPersonFacts`, `briefingFactParts`): leadership, honors, sees
+   *  patients, reach, and Clinical's specialties and trials led on the topic. Null under the
+   *  scouting layout, and for a person with no Scholar row. */
   facts: MatchaPersonFacts | null;
   /** Edited text when present, else generated. Null = no brief drafted for this PI. */
   brief: {
@@ -274,6 +280,14 @@ export function curatedMethodPills(
   return out;
 }
 
+/** The facts a briefing page reads: the reach record for every purpose, and the clinical record
+ *  (specialties, trials led on the topic) when the purpose's panel shows it. */
+export function briefingFactParts(cfg: MatchaPurposeConfig): MatchaFactPart[] {
+  return cfg.sections.some((k) => k === "clinicalProfile" || k === "topicTrials")
+    ? ["reach", "clinical"]
+    : ["reach"];
+}
+
 /** The layout a submission's report takes, for the page's tab title; null when the submission is
  *  not in the caller's scope or its purpose has no report. */
 export async function matchaReportLayout(
@@ -316,7 +330,8 @@ export async function loadMatchaReport(
   const cwids = requested.filter((c) => byCwid.has(c)).slice(0, MATCHA_REPORT_CAP);
   const topScore = stored.candidates.reduce((m, c) => Math.max(m, c.fusedScore), 0);
 
-  const layout = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)].report;
+  const cfg = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)];
+  const layout = cfg.report;
   // A purpose with no report (Press comment) has no report page either.
   if (!layout) return null;
   const [briefRows, records, scholars, officer, themes, personFacts] = await Promise.all([
@@ -352,7 +367,7 @@ export async function loadMatchaReport(
     cwids.length ? loadReportThemes(sub.descriptionHash, stored.concepts ?? []) : Promise.resolve(null),
     layout === "briefing"
       ? loadMatchaPersonFacts(cwids, {
-          parts: ["reach"],
+          parts: briefingFactParts(cfg),
           // Each person's own concepts, as the panel sends them: never the run's union.
           descriptorUisByCwid: new Map(
             cwids.map((cwid) => [
@@ -469,7 +484,6 @@ export async function loadMatchaReport(
       )
     : null;
 
-  const cfg = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)];
   return {
     layout,
     whyLabel: cfg.whyLabel,

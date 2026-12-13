@@ -55,7 +55,9 @@ import {
   citedByText,
   citedPapersText,
   honorText,
+  otherSpecialties,
   type MatchaDonorReach,
+  type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { MatchaPrintButton } from "@/components/edit/matcha-print-button";
 import { PubTitle } from "@/components/publication/pub-html";
@@ -1272,7 +1274,82 @@ function BriefingReach({ reach, profileUrl }: { reach: MatchaDonorReach; profile
   );
 }
 
-/** One person on the briefing layout (Donor interest, General expertise): one printed page each. */
+/** Clinical expertise on a briefing page, as its panel shows it: the clinical profile (each board
+ *  certification by specialty only, never the board; the other specialties; the profile link),
+ *  then the trials led on the topic. Nothing for a purpose that does not read the clinical record,
+ *  or a person with neither. */
+function BriefingClinical({ facts }: { facts: MatchaPersonFacts }) {
+  const clinical = facts.clinicalProfile;
+  const others = otherSpecialties(clinical);
+  const trials = facts.topicTrials ?? [];
+  return (
+    <>
+      {clinical ? (
+        <div data-report-section data-report-clinical className="flex flex-col gap-1.5">
+          <SectionLabel>Clinical profile</SectionLabel>
+          <div className="flex flex-col gap-1 text-[14px]">
+            {clinical.boardCertifications.length > 0 ? (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {clinical.boardCertifications.map((b, i) => (
+                  <li key={i}>Board certified in {b.specialty}</li>
+                ))}
+              </ul>
+            ) : null}
+            {others.length > 0 ? <div>Specialties: {others.join(", ")}</div> : null}
+            {clinical.url ? (
+              <ExtLink
+                href={clinical.url}
+                className="text-apollo-slate hover:text-apollo-maroon w-fit text-[12px] font-semibold hover:underline"
+              >
+                Clinical profile on weillcornell.org ↗
+              </ExtLink>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {trials.length > 0 ? (
+        <div data-report-section data-report-topic-trials className="flex flex-col gap-1.5">
+          <SectionLabel>Trials led on this topic · {trials.length}</SectionLabel>
+          <p className="m-0 text-[12px] text-[var(--evidence-faint)]">
+            Open, or completed in the last five years.
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[14px]">
+            {trials.map((t, i) => {
+              const label = t.shortTitle || t.title;
+              const meta = [
+                t.phase,
+                t.status,
+                t.startYear != null ? `started ${t.startYear}` : null,
+                t.nctNumber,
+              ].filter((x) => x != null && x !== "");
+              return (
+                <li key={t.nctNumber ?? i}>
+                  {t.nctNumber ? (
+                    <ExtLink
+                      href={`https://clinicaltrials.gov/study/${encodeURIComponent(t.nctNumber)}`}
+                    >
+                      {label}
+                    </ExtLink>
+                  ) : (
+                    label
+                  )}
+                  {meta.length > 0 ? (
+                    <div className="text-[12px] text-[var(--evidence-faint)] tabular-nums">
+                      {meta.join(" · ")}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** One person on the briefing layout (Donor interest, General expertise, Clinical expertise): one
+ *  printed page each. */
 function BriefingPage({ pi, whyLabel }: { pi: ReportPi; whyLabel: string }) {
   const titleLine = [pi.title, pi.department].filter(Boolean).join(" · ");
   const f = pi.facts;
@@ -1365,6 +1442,8 @@ function BriefingPage({ pi, whyLabel }: { pi: ReportPi; whyLabel: string }) {
           </ul>
         </div>
       ) : null}
+
+      {f ? <BriefingClinical facts={f} /> : null}
 
       {leadership.length > 0 ? (
         <div data-report-section data-report-leadership className="flex flex-col gap-1.5">

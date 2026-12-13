@@ -523,6 +523,12 @@ export function topicTrialsText(n: number): string | null {
   return n > 0 ? `Led ${n} ${n === 1 ? "trial" : "trials"} on this topic` : null;
 }
 
+/** The directory's specialties that its board certifications do not already name. */
+export function otherSpecialties(c: MatchaClinicalProfile | null | undefined): string[] {
+  const boarded = new Set((c?.boardCertifications ?? []).map((b) => b.specialty.toLowerCase()));
+  return (c?.specialties ?? []).filter((x) => !boarded.has(x.toLowerCase()));
+}
+
 /** The Clinical reach flag: trials led on this topic, else papers on this topic cited in
  *  guidelines. */
 export function clinicalReachFlag(f: MatchaPersonFacts | null | undefined): string | null {
