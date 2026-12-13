@@ -877,6 +877,91 @@ describe("rankResearchersForDescriptionSpine", () => {
   });
 
 
+  describe("MATCHA_CLINICAL_MESH_CLOSURE (#1836 parity with /search)", () => {
+    const CLOSURE = ["C14", "C14.280", "C14.280.647"];
+    const withAncestors = () => {
+      const r = meshRes("D_MI", ["D_MI"]);
+      return { ...r, meshResolution: { ...r.meshResolution, ancestorTreeNumbers: CLOSURE } };
+    };
+    afterEach(() => {
+      delete process.env.MATCHA_CLINICAL_MESH_CLOSURE;
+    });
+
+    it("off (default): never passes clinicalMeshTreeClosure — the key is ABSENT, args byte-identical", async () => {
+      mockTopicFindMany.mockResolvedValue([{ label: "infarction" }]);
+      mockMatchQueryToTaxonomy.mockResolvedValue(withAncestors());
+      mockSearchPeople.mockResolvedValue(people(["x"]));
+      await rankResearchersForDescriptionSpine("infarction work");
+      expect(mockSearchPeople.mock.calls.length).toBeGreaterThan(0);
+      for (const [args] of mockSearchPeople.mock.calls) {
+        expect("clinicalMeshTreeClosure" in args).toBe(false);
+      }
+    });
+
+    it("on: passes the representative resolution's ancestorTreeNumbers, as /search does", async () => {
+      process.env.MATCHA_CLINICAL_MESH_CLOSURE = "on";
+      mockTopicFindMany.mockResolvedValue([{ label: "infarction" }]);
+      mockMatchQueryToTaxonomy.mockResolvedValue(withAncestors());
+      mockSearchPeople.mockResolvedValue(people(["x"]));
+      await rankResearchersForDescriptionSpine("infarction work");
+      expect(mockSearchPeople.mock.calls.length).toBeGreaterThan(0);
+      for (const [args] of mockSearchPeople.mock.calls) {
+        expect(args.clinicalMeshTreeClosure).toEqual(CLOSURE);
+      }
+    });
+
+    it("on, LLM path: each cluster gets ITS OWN representative's closure", async () => {
+      process.env.MATCHA_CLINICAL_MESH_CLOSURE = "on";
+      mockExtractSponsorConcepts.mockResolvedValue([
+        { term: "myocardial infarction", kind: "concept", centrality: 0.9 },
+        { term: "asthma", kind: "concept", centrality: 0.8 },
+      ]);
+      mockMatchQueryToTaxonomy.mockImplementation(async (term: string) => {
+        const ui = term === "asthma" ? "D_ASTHMA" : "D_MI";
+        const r = meshRes(ui, [ui]);
+        const closure = ui === "D_ASTHMA" ? ["C08", "C08.127"] : CLOSURE;
+        return { ...r, meshResolution: { ...r.meshResolution, ancestorTreeNumbers: closure } };
+      });
+      mockSearchPeople.mockResolvedValue(people(["x"]));
+      await rankResearchersForDescriptionSpine("heart attack and asthma");
+      const byQuery = new Map(
+        mockSearchPeople.mock.calls.map(([args]) => [args.q, args.clinicalMeshTreeClosure]),
+      );
+      expect(byQuery.get("myocardial infarction")).toEqual(CLOSURE);
+      expect(byQuery.get("asthma")).toEqual(["C08", "C08.127"]);
+    });
+
+    it("on, but no closure to pass (unresolved term, or a resolution without ancestors): key absent", async () => {
+      process.env.MATCHA_CLINICAL_MESH_CLOSURE = "on";
+      mockExtractSponsorConcepts.mockResolvedValue([
+        { term: "unresolved thing", kind: "concept", centrality: 0.9 },
+        { term: "no ancestors", kind: "concept", centrality: 0.8 },
+      ]);
+      mockMatchQueryToTaxonomy.mockImplementation(async (term: string) =>
+        term === "no ancestors"
+          ? meshRes("D_NA", ["D_NA"])
+          : { state: "none", meshResolution: null },
+      );
+      mockSearchPeople.mockResolvedValue(people(["x"]));
+      await rankResearchersForDescriptionSpine("unresolved thing and no ancestors");
+      expect(mockSearchPeople.mock.calls.length).toBe(2);
+      for (const [args] of mockSearchPeople.mock.calls) {
+        expect("clinicalMeshTreeClosure" in args).toBe(false);
+      }
+    });
+
+    it("only the exact value \"on\" enables it", async () => {
+      process.env.MATCHA_CLINICAL_MESH_CLOSURE = "true";
+      mockTopicFindMany.mockResolvedValue([{ label: "infarction" }]);
+      mockMatchQueryToTaxonomy.mockResolvedValue(withAncestors());
+      mockSearchPeople.mockResolvedValue(people(["x"]));
+      await rankResearchersForDescriptionSpine("infarction work");
+      for (const [args] of mockSearchPeople.mock.calls) {
+        expect("clinicalMeshTreeClosure" in args).toBe(false);
+      }
+    });
+  });
+
   // ── Measures producer (#1654) ──────────────────────────────────────────────
   it("hydrates career stage + clinician from Scholar; a cwid with no row carries NO measures", async () => {
     // `searchPeople`'s headless shape has neither signal, so the spine reads them for the

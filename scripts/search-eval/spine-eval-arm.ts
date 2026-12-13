@@ -27,3 +27,12 @@ export function depthArmEnv(
   const m = /^depth-([0-9]*\.?[0-9]+)$/.exec(arm);
   return m ? { SEARCH_CONCEPT_DEPTH: "on", SEARCH_CONCEPT_DEPTH_ALPHA: m[1] } : {};
 }
+
+// Arm → env for the MATCHA_CLINICAL_MESH_CLOSURE A/B (`base` vs `closure`). `closure` makes the spine
+// pass each cluster's MeSH ancestor tree-number closure to searchPeople, as /search does; any other
+// arm leaves it off. Both arms run with SEARCH_PEOPLE_CLINICAL_FN + _CLINICAL_MESH_ANCHOR seeded on
+// by spine-eval-run.ts (the deployed app has both on); without them the closure is inert and the
+// two arms would rank identically — a false "no effect".
+export function clinicalClosureArmEnv(arm: string): { MATCHA_CLINICAL_MESH_CLOSURE?: string } {
+  return arm === "closure" ? { MATCHA_CLINICAL_MESH_CLOSURE: "on" } : {};
+}

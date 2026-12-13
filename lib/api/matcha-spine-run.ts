@@ -77,7 +77,7 @@ import { resolveMeshEntryTierParityEnabled } from "@/lib/api/search-flags";
 // gloss term is dropped iff it stem-collides with the canonical concept (see distinctiveGlossTerms).
 import { stemmer } from "stemmer";
 import { matchQueryToTaxonomy, type MeshResolution } from "@/lib/api/search-taxonomy";
-import { normalizeDescription } from "@/lib/api/matcha";
+import { isMatchaClinicalMeshClosureEnabled, normalizeDescription } from "@/lib/api/matcha";
 
 /**
  * NO DEFAULT TRUNCATION — the candidate universe shipped to the client is the FULL fused
@@ -417,6 +417,10 @@ async function retrieveCluster(
   rescoreWeight?: number,
   // SEARCH_CONCEPT_DEPTH — α for searchPeople's concept-depth re-order; 0 ⇒ option not passed.
   conceptDepthAlpha = 0,
+  // MATCHA_CLINICAL_MESH_CLOSURE — the representative's MeSH ancestor tree-number closure, the
+  // same argument /search passes (#1836). Undefined/empty ⇒ option not passed ⇒ off-path args
+  // byte-identical.
+  clinicalMeshTreeClosure?: string[],
 ): Promise<{ ranked: string[]; hits: PeopleHit[] }> {
   // ONE request for the whole TERM_DEPTH pool (was a 5-page loop) — a perf simplification with
   // BYTE-IDENTICAL output (the 2026-07-22 eval proved single-request == paged, byte-for-byte).
@@ -524,6 +528,9 @@ async function retrieveCluster(
       ? { rescoreQuery, rescoreWeight, rescoreWindow: TERM_DEPTH }
       : {}),
     ...(conceptDepthAlpha > 0 ? { conceptDepth: { alpha: conceptDepthAlpha } } : {}),
+    ...(clinicalMeshTreeClosure && clinicalMeshTreeClosure.length > 0
+      ? { clinicalMeshTreeClosure }
+      : {}),
   });
   // size == TERM_DEPTH caps the response, so slice is a defensive no-op.
   const ranked = result.hits.map((h) => h.cwid).slice(0, TERM_DEPTH);
@@ -776,6 +783,15 @@ export async function rankResearchersForDescriptionSpine(
     const parsed = Number.parseFloat(process.env.SEARCH_CONCEPT_DEPTH_ALPHA ?? "");
     return Number.isFinite(parsed) ? Math.max(0, parsed) : 1;
   })();
+  // MATCHA_CLINICAL_MESH_CLOSURE — extend the POPS clinical-specialty boost down the MeSH disease
+  // tree, as public /search already does (search/page.tsx, api/search/route.ts pass
+  // `meshResolution.ancestorTreeNumbers`). A ranking change ⇒ eval-gated; off everywhere at merge.
+  // searchPeople still gates the closure on SEARCH_PEOPLE_CLINICAL_FN +
+  // SEARCH_PEOPLE_CLINICAL_MESH_ANCHOR, so this flag alone moves nothing where those are off.
+  // The closure is the REPRESENTATIVE's, not the cluster union's: /search resolves one
+  // descriptor, and a union would be a second, unmeasured lever (a specialty anchored above a
+  // merged sibling would fire for the whole cluster).
+  const clinicalMeshClosureOn = isMatchaClinicalMeshClosureEnabled();
   for (const cluster of clusters) {
     // MAX member coverage ≈ the broadest merged synonym = a lower bound on the cluster's true
     // union corpus coverage (the exact union-coverage is an ETL upgrade). Display-only: 0 here
@@ -871,6 +887,7 @@ export async function rankResearchersForDescriptionSpine(
       glossRerankOn && clusterGloss ? clusterGloss : undefined,
       glossRerankLambda,
       conceptDepthAlpha,
+      clinicalMeshClosureOn ? rep?.ancestorTreeNumbers : undefined,
     );
     for (const h of hits) if (!hitByCwid.has(h.cwid)) hitByCwid.set(h.cwid, h);
     // #1689 — evidence is CONCEPT-SCOPED, so it is stored per (concept, cwid) and read back

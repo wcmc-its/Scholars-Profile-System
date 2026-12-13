@@ -1808,6 +1808,13 @@ export class AppStack extends Stack {
         // docs/2026-07-22-gloss-mechanism-cognitive-probe-and-inwords-evidence-handoff.md §5). Flip
         // staging on via a deliberate cdk deploy once that measurement clears.
         MATCHA_GLOSS_INWORDS: "off",
+        // MATCHA_CLINICAL_MESH_CLOSURE — pass each cluster's MeSH ancestor tree-number closure to
+        // searchPeople (`clinicalMeshTreeClosure`), as public /search already does, so the POPS
+        // clinical-specialty boost reaches the MeSH disease subtree for Matcha too. A RANKING change
+        // ⇒ eval-gated: OFF in both envs until the in-VPC sponsor-gold A/B (spine-eval-arm.ts arms
+        // clin-base vs clin-closure) clears. Inert unless SEARCH_PEOPLE_CLINICAL_FN and
+        // SEARCH_PEOPLE_CLINICAL_MESH_ANCHOR are also on (both are, in both envs).
+        MATCHA_CLINICAL_MESH_CLOSURE: "off",
         // GRANT_MATCHA — the Grant Matcha convergence surfaces: /edit/grant-matcha (opportunity →
         // researchers via the spine, #1866; the find-researchers sunset made it the only mount) AND
         // the /edit/matcha people|grants target toggle + query→grants result cards (#1867 route + #1870 UI). Read via

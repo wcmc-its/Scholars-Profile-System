@@ -12,7 +12,7 @@ import { cachedReasonAgg } from "@/lib/api/reason-agg-cache";
 import { extractMatchaConcepts, type MatchaExtraction } from "@/lib/api/matcha-extract";
 import { normalizeDescription } from "@/lib/api/matcha";
 import { PINNED_MODEL } from "./spine-eval-extract";
-import { depthArmEnv, glossArmEnv } from "./spine-eval-arm";
+import { clinicalClosureArmEnv, depthArmEnv, glossArmEnv } from "./spine-eval-arm";
 
 // A term no extractor would ever emit — if we get it back, the value came from OUR seed and
 // nothing else. Bedrock is never reached, so this also passes with no AWS credentials.
@@ -53,6 +53,11 @@ async function main() {
   assert.deepEqual(depthArmEnv("depth-1.0"), { SEARCH_CONCEPT_DEPTH: "on", SEARCH_CONCEPT_DEPTH_ALPHA: "1.0" });
   assert.deepEqual(glossArmEnv("depth-1.0"), {});
   console.log("✓ arm→env: depth-<α> turns the concept-depth re-order on at α, and only that");
+  assert.deepEqual(clinicalClosureArmEnv("base"), {}, "base arm must leave the closure off");
+  assert.deepEqual(clinicalClosureArmEnv("closure"), { MATCHA_CLINICAL_MESH_CLOSURE: "on" });
+  assert.deepEqual(glossArmEnv("closure"), {});
+  assert.deepEqual(depthArmEnv("closure"), {});
+  console.log("✓ arm→env: closure turns MATCHA_CLINICAL_MESH_CLOSURE on, and only that");
 
   console.log("\nALL SELF-CHECKS PASSED — safe to dispatch");
 }
