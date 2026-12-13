@@ -5,7 +5,10 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/db", () => ({ db: { read: {} } }));
+const { read } = vi.hoisted(() => ({
+  read: { fieldOverride: { findMany: vi.fn(async () => [] as { entityId: string }[]) } },
+}));
+vi.mock("@/lib/db", () => ({ db: { read } }));
 vi.mock("@/lib/search", () => ({
   PUBLICATIONS_INDEX: "pubs",
   TRIALS_INDEX: "trials",
@@ -184,7 +187,10 @@ describe("Clinical expertise: trials led on the topic", () => {
     expect(topicTrialsSinceMonth(now)).toBe("2021-12");
     const q = JSON.stringify(topicTrialsQuery(["a"], ["D1"], "2021-12").body);
     expect(q).toContain('"statusBucket":"active"');
+    // Completed only, never terminated, and ended in the window.
+    expect(q).toContain('"statusKey":"completed"');
     expect(q).toContain('"endDate":{"gte":"2021-12"}');
+    expect(q).toContain('"track_total_hits":true');
   });
 
   it("matches each person's trials under their OWN descriptors, once per trial", async () => {
@@ -230,6 +236,34 @@ describe("Clinical expertise: trials led on the topic", () => {
     const body = JSON.stringify(search.mock.calls[0]);
     expect(body).toContain('"piCwids":["a","b"]');
     expect(body).toContain('"meshDescriptorUi":["D1","D2"]');
+  });
+
+  it("leaves out a scholar who hides Clinical research, read live", async () => {
+    read.fieldOverride.findMany.mockResolvedValueOnce([{ entityId: "a" }]);
+    const search = vi.fn(async () => ({
+      body: { hits: { total: { value: 1 }, hits: [hit({})] } },
+    }));
+    const out = await loadTopicTrials(
+      ["a", "b"],
+      new Map([
+        ["a", ["D1"]],
+        ["b", ["D1"]],
+      ]),
+      search,
+      now,
+    );
+    expect(out!.has("a")).toBe(false);
+    expect(out!.get("b")).toEqual([]);
+    expect(JSON.stringify(search.mock.calls[0])).toContain('"piCwids":["b"]');
+  });
+
+  it("is unknown, not empty, when the page does not hold every hit", async () => {
+    const search = vi.fn(async () => ({
+      body: { hits: { total: { value: 1001 }, hits: [hit({})] } },
+    }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await loadTopicTrials(["a"], new Map([["a", ["D1"]]]), search, now)).toBeNull();
+    warn.mockRestore();
   });
 
   it("is unknown, not empty, when the index cannot be read", async () => {

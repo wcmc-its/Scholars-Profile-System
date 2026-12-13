@@ -673,11 +673,9 @@ function DetailContent({
       <Section label="Clinical profile" slot="matcha-detail-clinical">
         {clinical.boardCertifications.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
+            {/* The specialty only, as public search cards show it. */}
             {clinical.boardCertifications.map((b, i) => (
-              <li key={i}>
-                Board certified in {b.specialty}
-                {b.board ? <div className={META}>{b.board}</div> : null}
-              </li>
+              <li key={i}>Board certified in {b.specialty}</li>
             ))}
           </ul>
         ) : null}

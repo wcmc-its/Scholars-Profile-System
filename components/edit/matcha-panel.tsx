@@ -2243,6 +2243,9 @@ export function MatchaPanel({
   // exports it. Hiding only at the render layer would leave a "Neurology · 12" facet that filters
   // down to 9, and would export scholars the officer had just excluded.
   const yearCutoff = hiddenBefore(recency);
+  // Clinical's fit reads the facts; every other purpose's list never re-derives when they load.
+  const clinicalFacts =
+    purposeCfg.showFit && purposeCfg.fitRule === "clinical" ? personFacts : undefined;
   const rankedInYear = useMemo(() => {
     const kept =
       yearCutoff == null
@@ -2250,10 +2253,10 @@ export function MatchaPanel({
         : ranked.filter((c) => c.mostRecentYear == null || c.mostRecentYear >= yearCutoff);
     // Clinical expertise: a "strong" fit needs a trial or a guideline-cited paper on the topic.
     // Set here, once, so every fit label downstream (rows, panel, export) reads the same rule.
-    return purposeCfg.showFit && purposeCfg.fitRule === "clinical"
-      ? kept.map((c) => ({ ...c, clinicalBacked: clinicalBacking(personFacts?.get(c.cwid)) }))
+    return clinicalFacts !== undefined
+      ? kept.map((c) => ({ ...c, clinicalBacked: clinicalBacking(clinicalFacts?.get(c.cwid)) }))
       : kept;
-  }, [ranked, yearCutoff, purposeCfg, personFacts]);
+  }, [ranked, yearCutoff, clinicalFacts]);
   const hiddenByYear = ranked.length - rankedInYear.length;
 
   // D3 — the dial only means anything when the payload carries years (MATCHA_RECENCY on).
@@ -3845,10 +3848,15 @@ export function MatchaPanel({
   const detailRow = detailCwid ? listRows.find(({ c }) => c.cwid === detailCwid) : undefined;
   /** The open person after a filter, sort or purpose change took them out of the list while
    *  their brief or note has unsaved edits: the panel stays until the edit is saved or dropped. */
-  const detailHeld =
+  const heldRaw =
     detailCwid && !detailRow && detailDirty
       ? candidates.find((c) => c.cwid === detailCwid)
       : undefined;
+  // Read under the same fit rule as the rows (`clinicalBacked`, set on the ranked list).
+  const detailHeld =
+    heldRaw && clinicalFacts !== undefined
+      ? { ...heldRaw, clinicalBacked: clinicalBacking(clinicalFacts?.get(heldRaw.cwid)) }
+      : heldRaw;
   const detailCandidate = detailRow?.c ?? detailHeld;
   // Every purpose: the open person's facts again, this time with the papers each
   // cited-papers count counts (Press: and the clips), and the parts only its sections read. The

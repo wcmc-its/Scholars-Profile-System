@@ -1802,7 +1802,8 @@ describe("Clinical expertise", () => {
     const detail = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
     const clinical = detail.querySelector<HTMLElement>('[data-slot="matcha-detail-clinical"]')!;
     expect(clinical.textContent).toContain("Board certified in Cardiology");
-    expect(clinical.textContent).toContain("Example Board of Medicine");
+    // The specialty only, as public search cards show it: never the certifying board.
+    expect(clinical.textContent).not.toContain("Example Board of Medicine");
     // A specialty the board certification already names is not repeated.
     expect(clinical.textContent).toContain("Specialties: Example Electrophysiology");
     expect(

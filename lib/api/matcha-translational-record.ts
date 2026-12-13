@@ -502,8 +502,10 @@ type TopicTrialHit = Pick<
   | "principalSponsor"
 >;
 
-/** Trials any of `cwids` lead, tagged under any of `uis`, open or ended since `sinceMonth`. The
- *  index holds only public trials of PIs who show Clinical research on their profile. */
+const TOPIC_TRIALS_PAGE = 1000;
+
+/** Trials any of `cwids` lead, tagged under any of `uis`: open, or completed (not terminated)
+ *  since `sinceMonth`. */
 export function topicTrialsQuery(
   cwids: readonly string[],
   uis: readonly string[],
@@ -512,8 +514,9 @@ export function topicTrialsQuery(
   return {
     index: TRIALS_INDEX,
     body: {
-      // ponytail: one page; a pool's on-topic led trials sit far below it. Page if one ever fills it.
-      size: 1000,
+      // One page; a page that does not hold every hit reads as unknown (`loadTopicTrials`).
+      size: TOPIC_TRIALS_PAGE,
+      track_total_hits: true,
       _source: [
         "trialId",
         "nctNumber",
@@ -534,7 +537,14 @@ export function topicTrialsQuery(
               bool: {
                 should: [
                   { term: { statusBucket: "active" } },
-                  { range: { endDate: { gte: sinceMonth } } },
+                  {
+                    bool: {
+                      filter: [
+                        { term: { statusKey: "completed" } },
+                        { range: { endDate: { gte: sinceMonth } } },
+                      ],
+                    },
+                  },
                 ],
                 minimum_should_match: 1,
               },
@@ -550,14 +560,30 @@ export function topicTrialsQuery(
 
 /** Each person's trials on the search's topic (under their OWN on-topic descriptors, as for the
  *  cited papers), open or completed in the last five years. Only people whose topic is known get
- *  an entry. Null when the index could not be read (unknown, not none). */
+ *  an entry; a scholar who hides Clinical research gets none (read live: the index is rebuilt
+ *  nightly). Null when the index could not be read in full (unknown, not none). */
 export async function loadTopicTrials(
   cwids: readonly string[],
   uisByCwid: ReadonlyMap<string, readonly string[]>,
   search: SearchFn = (req, opts) => searchClient().search(req, opts),
   now: Date = new Date(),
 ): Promise<Map<string, MatchaLedTrial[]> | null> {
-  const known = [...new Set(cwids)].filter((c) => (uisByCwid.get(c)?.length ?? 0) > 0);
+  const withTopic = [...new Set(cwids)].filter((c) => (uisByCwid.get(c)?.length ?? 0) > 0);
+  if (withTopic.length === 0) return new Map();
+  const hidden = new Set(
+    (
+      await db.read.fieldOverride.findMany({
+        where: {
+          entityType: "scholar",
+          entityId: { in: withTopic },
+          fieldName: "hideClinicalTrials",
+          value: "true",
+        },
+        select: { entityId: true },
+      })
+    ).map((h) => h.entityId),
+  );
+  const known = withTopic.filter((c) => !hidden.has(c));
   const out = new Map<string, MatchaLedTrial[]>(known.map((c) => [c, []]));
   if (known.length === 0) return out;
   const union = [...new Set(known.flatMap((c) => uisByCwid.get(c) ?? []))];
@@ -565,7 +591,16 @@ export async function loadTopicTrials(
     const resp = (await search(
       topicTrialsQuery(known, union, topicTrialsSinceMonth(now)),
       TRANSPORT_OPTS,
-    )) as { body?: { hits?: { hits?: { _source: TopicTrialHit }[] } } };
+    )) as {
+      body?: {
+        hits?: { total?: { value?: number }; hits?: { _source: TopicTrialHit }[] };
+      };
+    };
+    // A cut page would read a person's missing trials as none.
+    if ((resp.body?.hits?.total?.value ?? 0) > TOPIC_TRIALS_PAGE) {
+      console.warn(`[matcha] trials on topic: more than ${TOPIC_TRIALS_PAGE} hits, left unknown`);
+      return null;
+    }
     const seen = new Set<string>();
     for (const { _source: t } of resp.body?.hits?.hits ?? []) {
       const tags = new Set(t.meshDescriptorUi ?? []);
