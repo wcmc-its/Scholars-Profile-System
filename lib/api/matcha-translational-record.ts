@@ -38,7 +38,9 @@ import {
   type MatchaStageMix,
   type MatchaTranslationalRecord,
 } from "@/lib/edit/matcha-person-facts";
-import { PUBLICATIONS_INDEX, searchClient } from "@/lib/search";
+import { PUBLICATIONS_INDEX, TRIALS_INDEX, searchClient } from "@/lib/search";
+import type { TrialDoc } from "@/lib/search-trial-evidence";
+import { TRIAL_STATUS_LABEL } from "@/components/search/trial-result-row";
 import {
   authorityBadgeLabel,
   policyCitationBadgesOn,
@@ -480,6 +482,152 @@ export async function loadTranslationalRecords(
     });
   }
   return out;
+}
+
+/** The first month a completed trial still counts on the topic: five years back. */
+export function topicTrialsSinceMonth(now: Date = new Date()): string {
+  return `${now.getFullYear() - 5}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+type TopicTrialHit = Pick<
+  TrialDoc,
+  | "trialId"
+  | "nctNumber"
+  | "title"
+  | "piCwids"
+  | "meshDescriptorUi"
+  | "statusKey"
+  | "phase"
+  | "startYear"
+  | "principalSponsor"
+>;
+
+const TOPIC_TRIALS_PAGE = 1000;
+
+/** Trials any of `cwids` lead, tagged under any of `uis`: open, or completed (not terminated)
+ *  since `sinceMonth`. */
+export function topicTrialsQuery(
+  cwids: readonly string[],
+  uis: readonly string[],
+  sinceMonth: string,
+): { index: string; body: object } {
+  return {
+    index: TRIALS_INDEX,
+    body: {
+      // One page; a page that does not hold every hit reads as unknown (`loadTopicTrials`).
+      size: TOPIC_TRIALS_PAGE,
+      track_total_hits: true,
+      _source: [
+        "trialId",
+        "nctNumber",
+        "title",
+        "piCwids",
+        "meshDescriptorUi",
+        "statusKey",
+        "phase",
+        "startYear",
+        "principalSponsor",
+      ],
+      query: {
+        bool: {
+          filter: [
+            { terms: { piCwids: [...cwids] } },
+            { terms: { meshDescriptorUi: [...uis] } },
+            {
+              bool: {
+                should: [
+                  { term: { statusBucket: "active" } },
+                  {
+                    bool: {
+                      filter: [
+                        { term: { statusKey: "completed" } },
+                        { range: { endDate: { gte: sinceMonth } } },
+                      ],
+                    },
+                  },
+                ],
+                minimum_should_match: 1,
+              },
+            },
+          ],
+        },
+      },
+      // Recruiting first, then newest.
+      sort: [{ statusRank: "asc" }, { startYear: { order: "desc", missing: "_last" } }],
+    },
+  };
+}
+
+/** Each person's trials on the search's topic (under their OWN on-topic descriptors, as for the
+ *  cited papers), open or completed in the last five years. Only people whose topic is known get
+ *  an entry; a scholar who hides Clinical research gets none (read live: the index is rebuilt
+ *  nightly). Null when the index could not be read in full (unknown, not none). */
+export async function loadTopicTrials(
+  cwids: readonly string[],
+  uisByCwid: ReadonlyMap<string, readonly string[]>,
+  search: SearchFn = (req, opts) => searchClient().search(req, opts),
+  now: Date = new Date(),
+): Promise<Map<string, MatchaLedTrial[]> | null> {
+  const withTopic = [...new Set(cwids)].filter((c) => (uisByCwid.get(c)?.length ?? 0) > 0);
+  if (withTopic.length === 0) return new Map();
+  const hidden = new Set(
+    (
+      await db.read.fieldOverride.findMany({
+        where: {
+          entityType: "scholar",
+          entityId: { in: withTopic },
+          fieldName: "hideClinicalTrials",
+          value: "true",
+        },
+        select: { entityId: true },
+      })
+    ).map((h) => h.entityId),
+  );
+  const known = withTopic.filter((c) => !hidden.has(c));
+  const out = new Map<string, MatchaLedTrial[]>(known.map((c) => [c, []]));
+  if (known.length === 0) return out;
+  const union = [...new Set(known.flatMap((c) => uisByCwid.get(c) ?? []))];
+  try {
+    const resp = (await search(
+      topicTrialsQuery(known, union, topicTrialsSinceMonth(now)),
+      TRANSPORT_OPTS,
+    )) as {
+      body?: {
+        hits?: { total?: { value?: number }; hits?: { _source: TopicTrialHit }[] };
+      };
+    };
+    // A cut page would read a person's missing trials as none.
+    if ((resp.body?.hits?.total?.value ?? 0) > TOPIC_TRIALS_PAGE) {
+      console.warn(`[matcha] trials on topic: more than ${TOPIC_TRIALS_PAGE} hits, left unknown`);
+      return null;
+    }
+    const seen = new Set<string>();
+    for (const { _source: t } of resp.body?.hits?.hits ?? []) {
+      const tags = new Set(t.meshDescriptorUi ?? []);
+      for (const cwid of t.piCwids ?? []) {
+        const mine = out.get(cwid);
+        if (!mine || !(uisByCwid.get(cwid) ?? []).some((ui) => tags.has(ui))) continue;
+        const key = `${cwid}|${t.nctNumber ?? t.trialId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const phase = phaseKey(t.phase);
+        mine.push({
+          title: t.title,
+          nctNumber: t.nctNumber,
+          phase: /^\d|early/.test(phase) ? phaseLabel(phase) : null,
+          status: TRIAL_STATUS_LABEL[t.statusKey] ?? null,
+          startYear: t.startYear ?? null,
+          sponsor: t.principalSponsor?.trim() || null,
+        });
+      }
+    }
+    return out;
+  } catch (err) {
+    console.warn(
+      `[matcha] trials on topic unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
 }
 
 /** The clips the profile shows: published, kept on the profile, lead copies with an outlet. */

@@ -43,7 +43,9 @@ export type MatchaSection =
   | "disclosures"
   | "conflicts"
   | "newestPaper"
-  | "clips";
+  | "clips"
+  | "clinicalProfile"
+  | "topicTrials";
 
 export type MatchaPurposeConfig = {
   label: string;
@@ -66,6 +68,9 @@ export type MatchaPurposeConfig = {
   defaultLaboratoryOnly: boolean;
   /** Show the fit label ("Strong fit") and fold weak fits under a divider. */
   showFit: boolean;
+  /** With `showFit`: what a "strong" fit needs beyond the score. Partnership: a research award
+   *  as PI or a CTL technology. Clinical: a trial or a guideline-cited paper on the topic. */
+  fitRule: "partnership" | "clinical";
   /** Show every researcher type. False shows only the types that say what a person does
    *  (`POSITIVE_RESEARCHER_TYPES`); a label such as "Unclassified" is a triage note for an
    *  officer, not a description of the person. */
@@ -112,6 +117,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: true,
     showFit: true,
+    fitRule: "partnership",
     allTypeLabels: true,
     angle: true,
     whyLabel: "Why this PI",
@@ -147,6 +153,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
+    fitRule: "partnership",
     allTypeLabels: false,
     angle: false,
     whyLabel: "Why this person",
@@ -175,6 +182,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
+    fitRule: "partnership",
     allTypeLabels: false,
     angle: false,
     whyLabel: "What they do, in plain language",
@@ -210,6 +218,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
+    fitRule: "partnership",
     allTypeLabels: false,
     angle: false,
     whyLabel: "What they can speak to",
@@ -248,6 +257,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
     showFit: false,
+    fitRule: "partnership",
     allTypeLabels: false,
     angle: false,
     whyLabel: "Why this person",
@@ -265,33 +275,42 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     autoDraft: true,
     report: null,
   },
-  // Behind `MATCHA_CLINICAL` (staging on, prod off): a first cut built only from existing
-  // sections. The board certification and specialty match lines show because the evidence
-  // starts open. ponytail: no clinical-profile section and an industry-style write-up; add a
-  // POPS section and a clinical brief style once those decisions are made.
+  // Behind `MATCHA_CLINICAL` (staging on, prod off): advisory board and trial-site asks. Trials
+  // led on the topic (open, or completed in five years) and the public physician directory's
+  // specialties. ponytail: industry-style write-up until a clinical brief style lands.
   clinical: {
     label: "Clinical expertise",
     lead: "For advisory board or trial-site asks.",
     blurb:
-      "Shows full-time faculty, clinicians included, with their trials and guideline-cited papers.",
+      "Shows full-time faculty, clinicians included, with their specialties, trials on the topic and guideline-cited papers.",
     outputs: true,
     download: true,
     copyList: true,
     defaultPersonTypes: ["full_time_faculty"],
     defaultLaboratoryOnly: false,
-    showFit: false,
+    // Strong needs a trial or a guideline-cited paper on the topic (`clinicalBacking`).
+    showFit: true,
+    fitRule: "clinical",
     allTypeLabels: false,
     angle: false,
     whyLabel: "Why this person",
     // Its write-up is the industry `why`, shown without the angle, as for General.
     briefStyle: "industry",
-    sections: ["stageMix", "guidelines", "openTrials", "notable", "leadership", "honors"],
-    rowFlags: ["reach", "onTopicYear"],
+    sections: [
+      "stageMix",
+      "clinicalProfile",
+      "topicTrials",
+      "guidelines",
+      "notable",
+      "leadership",
+      "honors",
+    ],
+    rowFlags: ["clinicalReach", "board", "onTopicYear"],
     seesPatients: true,
     evidenceLabel: "Evidence by concept",
     evidenceOpen: true,
     discussionTopics: true,
-    factFilters: ["patients", "onTopicRecent", "leadership"],
+    factFilters: ["patients", "board", "onTopicRecent", "leadership"],
     // None on by default: a facts filter treats not-yet-loaded facts as failing.
     defaultFactFilters: [],
     autoDraft: false,
@@ -319,6 +338,8 @@ const SECTION_PARTS: Record<MatchaSection, readonly MatchaFactPart[]> = {
   conflicts: ["conflicts"],
   newestPaper: ["pressRecord"],
   clips: ["pressRecord", "quoted"],
+  clinicalProfile: ["clinical"],
+  topicTrials: ["clinical"],
 };
 const ROW_FLAG_PARTS: Record<MatchaRowFlag, readonly MatchaFactPart[]> = {
   leadership: [],
@@ -329,6 +350,10 @@ const ROW_FLAG_PARTS: Record<MatchaRowFlag, readonly MatchaFactPart[]> = {
   pressGuidelines: ["pressRecord"],
   patents: ["translational"],
   method: ["tools"],
+  // Trials on the topic, else guideline-cited papers on it.
+  clinicalReach: ["clinical", "reach"],
+  // The search's own match line.
+  board: [],
 };
 const FILTER_PARTS: Record<MatchaFactFilter, readonly MatchaFactPart[]> = {
   leadership: [],
@@ -336,6 +361,7 @@ const FILTER_PARTS: Record<MatchaFactFilter, readonly MatchaFactPart[]> = {
   onTopicRecent: [],
   quoted: ["quoted"],
   hasMethod: ["tools"],
+  board: ["clinical"],
 };
 
 /** What the facts loader reads for every person on screen: the parts the row flags and filters

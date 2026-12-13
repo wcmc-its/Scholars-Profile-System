@@ -26,6 +26,9 @@
  *    (`loadNotablePapers`), ranked as the profile's Selected highlights.
  *  - `tools`: the tools matching the search's methods (`lib/api/matcha-tools.ts`), and the open
  *    person's top tools, every tool and their papers.
+ *  - `clinical`: trials they lead on the search's topic (`loadTopicTrials`), and, for a person
+ *    with a clinical profile, the public physician directory's specialties and board
+ *    certifications (POPS, already printed on public search cards) and the profile link.
  *
  * Server-only.
  */
@@ -34,6 +37,7 @@ import { isCoiOfficeItemLevelEnabled } from "@/lib/auth/coi-office";
 import { groupCoiDisclosures } from "@/lib/coi-groups";
 import { isUnitLeadershipEnabled } from "@/lib/edit/unit-leadership-flags";
 import type {
+  MatchaClinicalProfile,
   MatchaFactPart,
   MatchaHonorFact,
   MatchaInferredConflict,
@@ -43,6 +47,7 @@ import { formatPublishedName } from "@/lib/postnominal";
 import {
   loadDonorReach,
   loadNotablePapers,
+  loadTopicTrials,
   loadStageMix,
   loadPressRecords,
   loadTranslationalRecords,
@@ -109,6 +114,7 @@ export async function loadMatchaPersonFacts(
   const stageMixOn = parts.has("stageMix");
   const toolsOn = parts.has("tools");
   const pressRecordOn = parts.has("pressRecord");
+  const clinicalOn = parts.has("clinical");
   // The open person only: one index read and one ranking per person.
   const notableOn = parts.has("notable") && opts.listPapers === true && ids.length === 1;
   const conflictsOn = parts.has("conflicts") && isCoiOfficeItemLevelEnabled();
@@ -129,6 +135,7 @@ export async function loadMatchaPersonFacts(
     tools,
     pressRecord,
     notable,
+    topicTrials,
   ] = await Promise.all([
       client.scholar.findMany({
         where: { cwid: { in: ids } },
@@ -141,6 +148,13 @@ export async function loadMatchaPersonFacts(
           workingTitle: true,
           edPrimaryTitle: true,
           hasClinicalProfile: true,
+          ...(clinicalOn
+            ? {
+                clinicalProfileUrl: true,
+                popsSpecialties: true,
+                popsBoardCertifications: true,
+              }
+            : {}),
         },
       }),
       client.orgUnitRoleAssignment.findMany({
@@ -231,6 +245,9 @@ export async function loadMatchaPersonFacts(
       notableOn
         ? loadNotablePapers(ids[0], opts.descriptorUisByCwid?.get(ids[0]) ?? [])
         : Promise.resolve(undefined),
+      clinicalOn
+        ? loadTopicTrials(ids, opts.descriptorUisByCwid ?? new Map())
+        : Promise.resolve(null),
     ]);
   // The inferred conflicts' papers, for the title and year beside each PMID.
   const conflictPmids = [...new Set(conflicts.map((c) => c.pmid))];
@@ -361,9 +378,46 @@ export async function loadMatchaPersonFacts(
         : {}),
       ...(translationalOn ? { translational: translational?.get(s.cwid) } : {}),
       ...(notable ? { notablePapers: notable } : {}),
+      ...(clinicalOn
+        ? {
+            clinicalProfile: clinicalProfile(s),
+            topicTrials: topicTrials?.get(s.cwid),
+          }
+        : {}),
     });
   }
   return out;
+}
+
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+}
+
+/** The public physician directory's specialties and board certifications, and the clinical
+ *  profile link, as the profile and search cards show them: only for a person with a clinical
+ *  profile, and only when there is something to show. */
+export function clinicalProfile(s: {
+  hasClinicalProfile: boolean;
+  clinicalProfileUrl?: string | null;
+  popsSpecialties?: unknown;
+  popsBoardCertifications?: unknown;
+}): MatchaClinicalProfile | undefined {
+  if (!s.hasClinicalProfile) return undefined;
+  const boards = Array.isArray(s.popsBoardCertifications)
+    ? s.popsBoardCertifications.flatMap((b) => {
+        const r = (b ?? {}) as { board?: unknown; specialty?: unknown };
+        const specialty = typeof r.specialty === "string" ? r.specialty.trim() : "";
+        return specialty
+          ? [{ board: typeof r.board === "string" ? r.board.trim() : "", specialty }]
+          : [];
+      })
+    : [];
+  const out = {
+    specialties: strings(s.popsSpecialties),
+    boardCertifications: boards,
+    url: s.clinicalProfileUrl ?? null,
+  };
+  return out.specialties.length || out.boardCertifications.length || out.url ? out : undefined;
 }
 
 /** One item per paper and sentence (two companies named in one sentence read as one item),

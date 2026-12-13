@@ -810,6 +810,10 @@ export type MatchaCandidate = {
   contributions: MatchaContribution[];
   /** Licensable CTL technologies this researcher already holds. 0 when none. */
   technologyCount: number;
+  /** CLIENT-ONLY, never sent by the server: set by the panel under Clinical expertise (a trial
+   *  or a guideline-cited paper on the topic; null = facts not loaded). Read by
+   *  `candidateFitTier`. */
+  clinicalBacked?: boolean | null;
   /**
    * The scholar's headshot URL, for `HeadshotAvatar`. Same field, same producer
    * (`identityImageEndpoint(cwid)`) and same fallback as every other person surface.
@@ -1478,14 +1482,21 @@ export function fitTier(score: number, topScore: number): MatchaFitTier {
  * The tier a PERSON is labelled with: `fitTier`, except that "strong" is capped at "good" for
  * a candidate whose measures were computed and show neither a research award as PI nor CTL
  * technology. Topical fit alone should not read as the strongest partnership signal. A
- * candidate without computed measures keeps the plain tier (absent is not none).
+ * candidate without computed measures keeps the plain tier (absent is not none). Under Clinical
+ * expertise the panel sets `clinicalBacked`, which replaces that rule.
  */
 export function candidateFitTier(
-  candidate: Pick<MatchaCandidate, "fusedScore" | "measures"> & { technologyCount?: number },
+  candidate: Pick<MatchaCandidate, "fusedScore" | "measures"> & {
+    technologyCount?: number;
+    clinicalBacked?: boolean | null;
+  },
   topScore: number,
 ): MatchaFitTier {
   const tier = fitTier(candidate.fusedScore, topScore);
   if (tier !== "strong") return tier;
+  // Clinical expertise: "strong" needs a trial or a guideline-cited paper on the topic
+  // (`clinicalBacking`). Null = its facts have not loaded: the plain tier (absent is not none).
+  if (candidate.clinicalBacked !== undefined) return candidate.clinicalBacked === false ? "good" : tier;
   const m = candidate.measures;
   // `fundedAsPi` covers a scholar who hides their Funding section; "funded_investigator" covers
   // a stored run from before that flag.
