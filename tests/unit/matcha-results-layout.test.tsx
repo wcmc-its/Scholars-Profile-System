@@ -223,6 +223,23 @@ describe("Matcha revised results page", () => {
     expect(slot("matcha-ask")!.textContent).toBe("immune metabolism partners");
   });
 
+  it("New request goes back to an empty box with Try an example, keeps the purpose, and never searches", async () => {
+    const calls = stub();
+    await open();
+    expect(slot("matcha-request-strip")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New request" }));
+
+    const box = screen.getByLabelText("Request") as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    expect(slot("matcha-request-strip")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try an example" })).not.toBeNull();
+    expect(
+      (screen.getByRole("radio", { name: "Industry research partnership" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(searches(calls)).toHaveLength(1);
+  });
+
   it("shows the topic as the title, and the original text has no edit link of its own", async () => {
     stub();
     await open();

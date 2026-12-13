@@ -4181,18 +4181,34 @@ export function MatchaPanel({
         {!showAskCard && recentButton && !revised ? (
           <div className="ml-auto">{recentButton}</div>
         ) : null}
-        {/* Revised results: it leads to other searches, so it sits on the title row, not in the
-            request strip. */}
-        {showAskCard && revised && history.length > 0 ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            onClick={() => setDrawerOpen(true)}
-          >
-            Recent searches ({history.length})
-          </Button>
+        {/* Revised results: these lead to other searches, so they sit on the title row, not in
+            the request strip. New request goes back to an empty box (where "Try an example"
+            lives), keeping the purpose, as editRecent does with a recent search's text. */}
+        {showAskCard && revised ? (
+          <div className="ml-auto flex items-center gap-1">
+            {history.length > 0 ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDrawerOpen(true)}>
+                Recent searches ({history.length})
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                guardUnsaved(() => {
+                  setDescription("");
+                  setLoadedExample(null);
+                  setEditing(true);
+                  setStatus({ kind: "idle" });
+                })
+              }
+            >
+              <Plus aria-hidden />
+              New request
+            </Button>
+          </div>
         ) : null}
       </div>
 
