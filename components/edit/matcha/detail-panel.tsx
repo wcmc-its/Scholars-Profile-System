@@ -434,6 +434,16 @@ function DetailContent({
   // How far the work reaches.
   const reach = personFacts?.reach;
   const openTrials = has("openTrials") ? (reach?.openTrials ?? []) : [];
+  // Clinical: trials led on this topic, and the public physician directory's listing.
+  const topicTrials = has("topicTrials") ? (personFacts?.topicTrials ?? []) : [];
+  const clinical = has("clinicalProfile") ? personFacts?.clinicalProfile : undefined;
+  const boardSpecialties = new Set(
+    (clinical?.boardCertifications ?? []).map((b) => b.specialty.toLowerCase()),
+  );
+  // Specialties the board certifications above do not already name.
+  const otherSpecialties = (clinical?.specialties ?? []).filter(
+    (x) => !boardSpecialties.has(x.toLowerCase()),
+  );
   const recentClip = has("recentPress") ? (reach?.recentClip ?? null) : null;
   // Papers cited in guidelines: the reach record's, else Press's record (the same counts).
   const pressRecord = personFacts?.pressRecord;
@@ -451,7 +461,7 @@ function DetailContent({
   const listedAbove = {
     pmids: [...(newestPaper ? [newestPaper.pmid] : []), ...notablePapers.map((p) => p.pmid)],
     ncts: new Set(
-      [...industryTrials, ...openTrials]
+      [...industryTrials, ...openTrials, ...topicTrials]
         .map((t) => t.nctNumber)
         .filter((n): n is string => n != null),
     ),
@@ -657,6 +667,44 @@ function DetailContent({
       relationships.length > 0 ? (
         <Section label="Company relationships on file" slot="matcha-detail-relationships">
           <DisclosureList groups={relationships} />
+        </Section>
+      ) : null,
+    clinicalProfile: clinical ? (
+      <Section label="Clinical profile" slot="matcha-detail-clinical">
+        {clinical.boardCertifications.length > 0 ? (
+          <ul className="flex flex-col gap-0.5">
+            {clinical.boardCertifications.map((b, i) => (
+              <li key={i}>
+                Board certified in {b.specialty}
+                {b.board ? <div className={META}>{b.board}</div> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {otherSpecialties.length > 0 ? (
+          <div>Specialties: {otherSpecialties.join(", ")}</div>
+        ) : null}
+        {clinical.url ? (
+          <a
+            href={clinical.url}
+            target="_blank"
+            rel="noreferrer"
+            className={`${LINK} self-start text-xs`}
+          >
+            Clinical profile on weillcornell.org
+          </a>
+        ) : null}
+      </Section>
+    ) : null,
+    topicTrials:
+      topicTrials.length > 0 ? (
+        <Section
+          label="Trials led on this topic"
+          count={topicTrials.length}
+          slot="matcha-detail-topic-trials"
+        >
+          <p className={`${META} m-0`}>Open, or completed in the last five years.</p>
+          <TrialRows trials={topicTrials} meta="donor" />
         </Section>
       ) : null,
     openTrials:

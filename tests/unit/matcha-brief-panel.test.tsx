@@ -1721,3 +1721,100 @@ describe("gridColumnCount", () => {
     expect([1, 4, 5, 6, 9].map(gridColumnCount)).toEqual([1, 4, 5, 4, 4]);
   });
 });
+
+describe("Clinical expertise", () => {
+  const CLINICAL = {
+    available: ["general", "clinical"] as ("general" | "clinical")[],
+    opensOn: "clinical" as const,
+    canDownload: true,
+    canEmail: true,
+    canReport: true,
+    canDraft: true,
+  };
+  const base = { leadershipTitles: [], namedProfessorship: null, honors: [], seesPatients: true };
+  const noReach = { onTopic: {}, career: {}, openTrials: [], recentClip: null };
+  const FACTS: Record<string, MatchaPersonFacts> = {
+    p1: {
+      ...base,
+      reach: noReach,
+      clinicalProfile: {
+        specialties: ["Cardiology", "Example Electrophysiology"],
+        boardCertifications: [{ board: "Example Board of Medicine", specialty: "Cardiology" }],
+        url: "https://example.org/doctors/1",
+      },
+      topicTrials: [
+        {
+          title: "An example ablation trial",
+          nctNumber: "NCT00000009",
+          phase: "Phase 3",
+          status: "Completed",
+          startYear: 2019,
+          sponsor: null,
+        },
+      ],
+    },
+    p2: {
+      ...base,
+      reach: {
+        ...noReach,
+        onTopic: { guidelines: { count: 2, fromYear: 2012, toYear: 2020 } },
+      },
+      topicTrials: [],
+    },
+    // Known, and nothing: no flag, no section.
+    p3: { ...base, reach: noReach, topicTrials: [] },
+  };
+  const flags = () =>
+    [...document.querySelectorAll('[data-slot="matcha-row-flag"]')].map((f) => f.textContent);
+
+  it("flags trials led on the topic, guideline-cited papers and the matched board, and shows the clinical sections", async () => {
+    const candidates = pool(3);
+    candidates[2].searchEvidence = [
+      ...(candidates[2].searchEvidence ?? []),
+      {
+        term: "__match__",
+        evidence: { kind: "clinical", specialty: "Cardiology", boardCertified: true },
+        pubCount: 10,
+        keyPaper: { descriptorUis: ["D_x"], contentQuery: "__match__" },
+      } as NonNullable<MatchaCandidate["searchEvidence"]>[number],
+    ];
+    const { calls } = stub({ candidates, facts: FACTS, saved: [brief("p1")] });
+    render(<MatchaPanel matchaBrief purposes={CLINICAL} />);
+    fireEvent.change(screen.getByLabelText("Request"), { target: { value: "atrial fibrillation" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find researchers" }));
+    await screen.findByText("Person 01");
+    await screen.findByText("Led 1 trial on this topic", {
+      selector: '[data-slot="matcha-row-flag"]',
+    });
+    expect(flags()).toContain("Board certified in Cardiology");
+    expect(flags()).toContain("2 papers (2012 to 2020) cited in guidelines, on this topic");
+    // The rows' facts ask for each person's on-topic descriptors (trials on the topic).
+    expect(
+      calls.some(
+        (c) =>
+          c.url === "/api/edit/matcha/facts" &&
+          c.body?.purpose === "clinical" &&
+          c.body?.onTopic != null,
+      ),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 01/ }));
+    const detail = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
+    const clinical = detail.querySelector<HTMLElement>('[data-slot="matcha-detail-clinical"]')!;
+    expect(clinical.textContent).toContain("Board certified in Cardiology");
+    expect(clinical.textContent).toContain("Example Board of Medicine");
+    // A specialty the board certification already names is not repeated.
+    expect(clinical.textContent).toContain("Specialties: Example Electrophysiology");
+    expect(
+      within(clinical).getByRole("link", { name: "Clinical profile on weillcornell.org" }),
+    ).toHaveProperty("href", "https://example.org/doctors/1");
+    expect(
+      detail.querySelector('[data-slot="matcha-detail-topic-trials"]')!.textContent,
+    ).toMatch(/Trials led on this topic1.*An example ablation trialPhase 3 · Completed · started 2019 · NCT00000009/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Open details for ?Person 03/ }));
+    const empty = document.querySelector<HTMLElement>('[data-slot="matcha-detail"]')!;
+    expect(empty.querySelector('[data-slot="matcha-detail-clinical"]')).toBeNull();
+    expect(empty.querySelector('[data-slot="matcha-detail-topic-trials"]')).toBeNull();
+  });
+});

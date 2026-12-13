@@ -225,7 +225,15 @@ describe("matcha purposes", () => {
         "clips",
       ],
       technical: ["methods", "notable"],
-      clinical: ["stageMix", "guidelines", "openTrials", "notable", "leadership", "honors"],
+      clinical: [
+        "stageMix",
+        "clinicalProfile",
+        "topicTrials",
+        "guidelines",
+        "notable",
+        "leadership",
+        "honors",
+      ],
     });
     // "sees patients" everywhere but Technical.
     expect(
@@ -366,20 +374,21 @@ describe("Clinical expertise purpose (MATCHA_CLINICAL)", () => {
     expect(matchaPurposesFor(ua, true, true, false).available).not.toContain("clinical");
   });
 
-  it("shows full-time faculty with no fit, no default filter, and the evidence open", () => {
+  it("shows full-time faculty with a clinical fit, no default filter, and the evidence open", () => {
     const c = MATCHA_PURPOSES.clinical;
-    expect([c.showFit, c.defaultLaboratoryOnly, c.angle, c.allTypeLabels]).toEqual([
-      false,
+    expect([c.showFit, c.fitRule, c.defaultLaboratoryOnly, c.angle, c.allTypeLabels]).toEqual([
+      true,
+      "clinical",
       false,
       false,
       false,
     ]);
     expect([c.outputs, c.download, c.copyList, c.report]).toEqual([true, true, true, "briefing"]);
-    expect(c.rowFlags).toEqual(["reach", "onTopicYear"]);
-    expect(c.factFilters).toEqual(["patients", "onTopicRecent", "leadership"]);
+    expect(c.rowFlags).toEqual(["clinicalReach", "board", "onTopicYear"]);
+    expect(c.factFilters).toEqual(["patients", "board", "onTopicRecent", "leadership"]);
     expect(c.defaultFactFilters).toEqual([]);
     // Open, so the board certification and specialty match lines show.
     expect(c.evidenceOpen).toBe(true);
-    expect(new Set(factPartsFor(c))).toEqual(new Set(["stageMix", "reach", "notable"]));
+    expect(new Set(factPartsFor(c))).toEqual(new Set(["stageMix", "clinical", "reach", "notable"]));
   });
 });

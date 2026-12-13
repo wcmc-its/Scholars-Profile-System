@@ -16,6 +16,7 @@ import {
 } from "@/lib/translational-stage";
 import { pubmedUrl } from "@/lib/edit/coi-office-params";
 import { htmlToPlainText } from "@/lib/utils";
+import type { MatchaSearchEvidence } from "@/lib/api/matcha-contract";
 
 /** What the loader reads beyond the facts every person gets (leadership, honors, sees patients,
  *  names). A purpose asks for the parts its sections, row flags and filters need
@@ -29,7 +30,8 @@ export type MatchaFactPart =
   | "stageMix"
   | "tools"
   | "pressRecord"
-  | "notable";
+  | "notable"
+  | "clinical";
 
 /** A fact on a person's row, cut to fit (`personFlags`). */
 export type MatchaRowFlag =
@@ -40,7 +42,9 @@ export type MatchaRowFlag =
   | "quoted"
   | "pressGuidelines"
   | "patents"
-  | "method";
+  | "method"
+  | "clinicalReach"
+  | "board";
 
 /** One published honor, as the profile shows it. The curator's tier is never part of it. */
 export type MatchaHonorFact = { name: string; organization: string; year: number | null };
@@ -91,6 +95,12 @@ export type MatchaPersonFacts = {
    *  search's topic, ranked as the profile's Selected highlights. Absent: not asked for, the topic
    *  is unknown, or the index could not be read. */
   notablePapers?: MatchaNotablePaper[];
+  /** With `clinical`: the public physician directory's specialties and board certifications
+   *  (POPS) and the clinical profile link; absent for a person without a clinical profile. */
+  clinicalProfile?: MatchaClinicalProfile;
+  /** With `clinical`: trials they lead on the search's topic, open or completed in the last five
+   *  years. Absent when the topic is unknown or the index could not be read. */
+  topicTrials?: MatchaLedTrial[];
   /** How a written summary names the person: "Dr. Silva" when their degrees include a doctorate,
    *  else the full name (`referAsName`). */
   referAs?: string;
@@ -135,6 +145,13 @@ export type MatchaCitedBy = {
 
 /** What cites a person's papers. */
 export type MatchaCitedKind = keyof MatchaCitedBy;
+
+/** What the public physician directory (POPS) lists, and the clinical profile link. */
+export type MatchaClinicalProfile = {
+  specialties: string[];
+  boardCertifications: { board: string; specialty: string }[];
+  url: string | null;
+};
 
 /** A trial the person leads. */
 export type MatchaLedTrial = {
@@ -501,9 +518,50 @@ export function honorFlag(f: MatchaPersonFacts): string | null {
   return more > 0 ? `${honorText(newest)} (+${more} more)` : honorText(newest);
 }
 
+/** "Led 2 trials on this topic". */
+export function topicTrialsText(n: number): string | null {
+  return n > 0 ? `Led ${n} ${n === 1 ? "trial" : "trials"} on this topic` : null;
+}
+
+/** The Clinical reach flag: trials led on this topic, else papers on this topic cited in
+ *  guidelines. */
+export function clinicalReachFlag(f: MatchaPersonFacts | null | undefined): string | null {
+  return (
+    topicTrialsText(f?.topicTrials?.length ?? 0) ??
+    citedPapersText(f?.reach?.onTopic?.guidelines, "guidelines", true, true)
+  );
+}
+
+/** "Board certified in Cardiovascular Disease": the board certification the search matched (the
+ *  search's own clinical match line), else nothing. */
+export function boardFlag(c: { searchEvidence?: readonly MatchaSearchEvidence[] }): string | null {
+  for (const e of c.searchEvidence ?? []) {
+    const ev = e.evidence;
+    if (ev.kind === "clinical" && ev.boardCertified && ev.specialty) {
+      return `Board certified in ${ev.specialty}`;
+    }
+  }
+  return null;
+}
+
+/** Clinical expertise's backing for a "strong" fit: a trial or a guideline-cited paper on the
+ *  topic. Null while the facts that say so have not loaded. */
+export function clinicalBacking(f: MatchaPersonFacts | null | undefined): boolean | null {
+  if ((f?.topicTrials?.length ?? 0) > 0) return true;
+  // The person's topic unknown (no on-topic descriptors), or not loaded yet: no verdict.
+  if (f?.topicTrials == null || f.reach?.onTopic == null) return null;
+  return (f.reach.onTopic.guidelines?.count ?? 0) > 0;
+}
+
+/** What a row flag or filter reads from the candidate itself. */
+type RowCandidate = {
+  latestOnTopicYear?: number;
+  searchEvidence?: readonly MatchaSearchEvidence[];
+};
+
 const ROW_FLAG_TEXT: Record<
   MatchaRowFlag,
-  (f: MatchaPersonFacts | null | undefined, c: { latestOnTopicYear?: number }) => string | null
+  (f: MatchaPersonFacts | null | undefined, c: RowCandidate) => string | null
 > = {
   leadership: (f) => (f ? leadershipFlag(f) : null),
   honor: (f) => (f ? honorFlag(f) : null),
@@ -513,6 +571,8 @@ const ROW_FLAG_TEXT: Record<
   pressGuidelines: (f) => pressGuidelineFlag(f),
   patents: (f) => translationalFlag(f),
   method: (f) => methodFlag(f),
+  clinicalReach: (f) => clinicalReachFlag(f),
+  board: (_f, c) => boardFlag(c),
 };
 
 /** The row's flags (`MatchaPurposeConfig.rowFlags`), in order; a flag with nothing to say is left
@@ -520,13 +580,14 @@ const ROW_FLAG_TEXT: Record<
 export function personFlags(
   flags: readonly MatchaRowFlag[],
   f: MatchaPersonFacts | null | undefined,
-  c: { latestOnTopicYear?: number },
+  c: RowCandidate,
 ): string[] {
   return flags.map((k) => ROW_FLAG_TEXT[k](f, c)).filter((t): t is string => t != null);
 }
 
 /** A "For this purpose" filter in the rail. It hides people, never re-ranks. */
-export type MatchaFactFilter = "leadership" | "patients" | "onTopicRecent" | "quoted" | "hasMethod";
+export type MatchaFactFilter =
+  "leadership" | "patients" | "onTopicRecent" | "quoted" | "hasMethod" | "board";
 
 /** A filter reads the person's facts (null: not loaded, which fails a facts filter, like a
  *  missing measure) and the candidate's own on-topic year. */
@@ -534,7 +595,7 @@ export const MATCHA_FACT_FILTERS: Record<
   MatchaFactFilter,
   {
     label: string;
-    test: (f: MatchaPersonFacts | null | undefined, c: { latestOnTopicYear?: number }) => boolean;
+    test: (f: MatchaPersonFacts | null | undefined, c: RowCandidate) => boolean;
   }
 > = {
   leadership: { label: "Has a leadership role", test: (f) => f != null && hasLeadershipRole(f) },
@@ -549,5 +610,9 @@ export const MATCHA_FACT_FILTERS: Record<
   hasMethod: {
     label: "Has this method on file",
     test: (f) => (f?.methodTools?.length ?? 0) > 0,
+  },
+  board: {
+    label: "Board certified",
+    test: (f) => (f?.clinicalProfile?.boardCertifications.length ?? 0) > 0,
   },
 };
