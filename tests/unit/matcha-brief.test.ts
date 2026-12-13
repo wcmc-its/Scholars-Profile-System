@@ -76,6 +76,9 @@ import {
   DONOR_BRIEF_SYSTEM_PROMPT,
   PRESS_BRIEF_REVISE_SYSTEM_PROMPT,
   PRESS_BRIEF_SYSTEM_PROMPT,
+  CLINICAL_BRIEF_REVISE_SYSTEM_PROMPT,
+  CLINICAL_BRIEF_SYSTEM_PROMPT,
+  clinicalRecordLines,
   GENERIC_DONOR_QUESTIONS,
   checkDonorQuestions,
   donorOutcomeLines,
@@ -1152,6 +1155,106 @@ describe("generateBrief, press style", () => {
     expect(PRESS_BRIEF_SYSTEM_PROMPT).toMatch(/Never say what the person\s+thinks, believes/);
     expect(PRESS_BRIEF_SYSTEM_PROMPT).toMatch(/never state a view, prediction or\s+opinion/);
     expect(PRESS_BRIEF_REVISE_SYSTEM_PROMPT).toMatch(/Never add what the person thinks/);
+  });
+});
+
+describe("generateBrief, clinical style", () => {
+  const personFacts = {
+    leadershipTitles: [],
+    namedProfessorship: null,
+    honors: [],
+    seesPatients: true,
+    referAs: "Dr. Ellison",
+    clinicalProfile: {
+      specialties: ["Cardiology", "Example Electrophysiology"],
+      boardCertifications: [{ board: "Example Board of Medicine", specialty: "Cardiology" }],
+      url: null,
+    },
+    topicTrials: [
+      {
+        title: "A registered trial title",
+        nctNumber: "NCT00000009",
+        shortTitle: "Example Drug in Example Disease",
+        phase: "Phase 3",
+        status: "Recruiting",
+        startYear: 2024,
+        sponsor: null,
+      },
+    ],
+    reach: {
+      onTopic: { guidelines: { count: 2, fromYear: 2018, toYear: 2021 } },
+      career: {},
+      openTrials: [],
+      recentClip: null,
+    },
+  };
+  beforeEach(() => {
+    mockAssemble.mockResolvedValue(facts);
+    mockVerify.mockResolvedValue([
+      { span: "Ellison would be a strong advisor.", category: "c", reason: "r" },
+    ]);
+    mockRevise.mockResolvedValue("Ellison leads a trial on vascular inflammation.");
+    mockGenerateObject.mockResolvedValue({
+      object: {
+        why: "Ellison leads a trial on vascular inflammation. Ellison would be a strong advisor.",
+        angle: "Could validate candidates in mouse models.",
+        angleRole: "Animal-model validation partner",
+        methodPills: [{ label: "Mouse models", kind: "method", from: ["Mouse models"] }],
+        topics: [
+          { concept: "vascular inflammation", text: "how blood vessels heal", sources: ["P1"] },
+        ],
+      },
+    });
+  });
+
+  it("lists the clinical record: patients, boards, other specialties, trials and guidelines", () => {
+    expect(clinicalRecordLines(personFacts)).toEqual([
+      "Sees patients (has a clinical profile)",
+      "Board certified in Cardiology",
+      "Specialty: Example Electrophysiology",
+      "Leads a trial on this topic: Example Drug in Example Disease (Phase 3, Recruiting, started 2024)",
+      "2 papers on this topic cited in guidelines (2018 to 2021)",
+    ]);
+    expect(clinicalRecordLines(undefined)).toEqual([]);
+  });
+
+  it("uses the clinical prompts, hands over the clinical record, and writes no angle", async () => {
+    const { generated } = await generateBrief({
+      cwid: "abc1001",
+      askTitle: null,
+      concepts: CONCEPTS,
+      candidate,
+      records,
+      style: "clinical",
+      personFacts,
+    });
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(call.system).toBe(CLINICAL_BRIEF_SYSTEM_PROMPT);
+    const researcher = call.messages[1].content as string;
+    expect(researcher).toContain("CLINICAL_RECORD");
+    expect(researcher).toContain("Board certified in Cardiology");
+    expect(researcher).toContain("REFER_AS: Dr. Ellison");
+    expect(researcher).not.toContain("LEADERSHIP_AND_HONORS");
+    // The fact-check allows the clinical record and refuses vouching for the person.
+    const extra = mockVerify.mock.calls[0][2].extraReference as string;
+    expect(extra).toContain("CLINICAL RECORD");
+    expect(extra).toContain("- 2 papers on this topic cited in guidelines (2018 to 2021)");
+    expect(extra).toContain("what the advisory or trial request is about");
+    expect(extra).toMatch(/available, willing or interested/);
+    expect(extra).not.toMatch(/gift|role the researcher could play/);
+    for (const c of mockRevise.mock.calls)
+      expect(c[2].system).toBe(CLINICAL_BRIEF_REVISE_SYSTEM_PROMPT);
+    expect(generated.angle).toBe("");
+    expect(generated.angleRole).toBeUndefined();
+    expect(generated.methodPills).toBeUndefined();
+    // Named as REFER_AS gives it.
+    expect(generated.why).toBe("Dr. Ellison leads a trial on vascular inflammation.");
+  });
+
+  it("bans vouching in the draft prompt and the reviser", () => {
+    expect(CLINICAL_BRIEF_SYSTEM_PROMPT).toMatch(/Never say the person is available,\s+willing/);
+    expect(CLINICAL_BRIEF_SYSTEM_PROMPT).toMatch(/never judge\s+the quality/);
+    expect(CLINICAL_BRIEF_REVISE_SYSTEM_PROMPT).toMatch(/Never add that the person is available/);
   });
 });
 

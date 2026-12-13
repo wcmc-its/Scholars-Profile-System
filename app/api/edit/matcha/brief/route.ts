@@ -223,8 +223,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let sub: Awaited<ReturnType<typeof resolveSubmission>>;
   let stored: StoredResult | null;
   let records: Map<string, BriefRecords>;
-  // Donor and Press styles: the name the summary uses (REFER_AS). Donor also reads the leadership
-  // titles, honors and reach its summary and outcomes may state.
+  // Donor, Press and Clinical styles: the name the summary uses (REFER_AS). Donor also reads the
+  // leadership titles, honors and reach its summary and outcomes may state; Clinical the clinical
+  // record.
   let personFacts = new Map<string, MatchaPersonFacts>();
   // What the model is handed of each person's tools (`promptMethods`).
   let onTopicTools = new Map<string, Map<string, number>>();
@@ -259,7 +260,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         : sub.style === "press"
           ? // REFER_AS only: the base facts, no extra parts.
             loadMatchaPersonFacts(wanted)
-          : Promise.resolve(personFacts),
+          : sub.style === "clinical"
+            ? // The clinical record: specialties, trials led on the topic, guideline citations.
+              loadMatchaPersonFacts(wanted, {
+                parts: ["clinical", "reach"],
+                descriptorUisByCwid: uisByCwid,
+              })
+            : Promise.resolve(personFacts),
       loadOnTopicToolCounts(wanted, uisByCwid),
       loadGenericFamilyLabels(),
     ]);

@@ -107,7 +107,7 @@ describe("matcha purposes", () => {
     expect(briefStyle("general")).toBe("industry");
     expect(briefStyle("donor")).toBe("donor");
     expect(briefStyle("press")).toBe("press");
-    expect(briefStyle("clinical")).toBe("industry");
+    expect(briefStyle("clinical")).toBe("clinical");
   });
 
   it("Donor interest: no fit or angle, briefing pages and copy list, never the sheet", () => {

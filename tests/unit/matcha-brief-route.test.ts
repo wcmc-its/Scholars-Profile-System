@@ -429,6 +429,36 @@ describe("External Affairs Communications and brief style", () => {
       personFacts: { referAs: "Dr. Example" },
     });
   });
+
+  it("drafts a Clinical expertise brief with the clinical record, under each person's own descriptors", async () => {
+    const facts = {
+      leadershipTitles: [],
+      namedProfessorship: null,
+      honors: [],
+      seesPatients: true,
+      referAs: "Dr. Example",
+      topicTrials: [],
+    };
+    mockLoadFacts.mockResolvedValue(new Map([["a", facts]]));
+    mockSubFindUnique.mockResolvedValue({
+      descriptionHash: "h1",
+      title: "t",
+      titleOverride: null,
+      purpose: "clinical",
+    });
+    await readStream(await POST(req(devSession, { submissionId: "s1", cwids: ["a"] })));
+    expect(mockLoadFacts).toHaveBeenCalledWith(["a"], {
+      parts: ["clinical", "reach"],
+      descriptorUisByCwid: expect.any(Map),
+    });
+    expect(mockGenerateBrief.mock.calls[0][0]).toMatchObject({
+      style: "clinical",
+      personFacts: { referAs: "Dr. Example" },
+    });
+    expect(mockBriefUpsert.mock.calls[0][0].where).toEqual({
+      descriptionHash_cwid_style: { descriptionHash: "h1", cwid: "a", style: "clinical" },
+    });
+  });
 });
 
 describe("PATCH (edit)", () => {

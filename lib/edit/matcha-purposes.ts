@@ -21,7 +21,7 @@ export type MatchaPurpose = "industry" | "general" | "donor" | "press" | "techni
 /** How a brief is written. A purpose names its style; briefs are stored per style
  *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
  *  the other style's write-ups. */
-export type MatchaBriefStyle = "industry" | "donor" | "press";
+export type MatchaBriefStyle = "industry" | "donor" | "press" | "clinical";
 
 /** A detail-panel section after the brief. Each shows only when the person has its data, and
  *  never says "none" (except Press's disclosures, a gate). `stageMix` is one line that closes the
@@ -277,7 +277,7 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
   },
   // Behind `MATCHA_CLINICAL` (staging on, prod off): advisory board and trial-site asks. Trials
   // led on the topic (open, or completed in five years) and the public physician directory's
-  // specialties. ponytail: industry-style write-up until a clinical brief style lands.
+  // specialties, written up in the clinical style.
   clinical: {
     label: "Clinical expertise",
     lead: "For advisory board or trial-site asks.",
@@ -294,8 +294,8 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     allTypeLabels: false,
     angle: false,
     whyLabel: "Why this person",
-    // Its write-up is the industry `why`, shown without the angle, as for General.
-    briefStyle: "industry",
+    // Its own style: clinical standing on the topic, never vouching for the person.
+    briefStyle: "clinical",
     sections: [
       "stageMix",
       "clinicalProfile",
