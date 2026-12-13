@@ -458,3 +458,35 @@ Clinical Affairs`,
 A multicenter trial of an automated insulin delivery (closed-loop) system in children aged 2 to 6 with type 1 diabetes is seeking pediatric endocrinologists who care for young children with diabetes and have experience with insulin pumps and continuous glucose monitoring.`,
   },
 ];
+
+/** The "Try an example" menu: `examplesFor` grouped by the purpose each opens, the current
+ *  purpose first, then the others in `available` order. Each label splits at its first ": " into
+ *  who is asking and the topic; a label with no colon is all topic. */
+export function exampleGroups(
+  available: readonly MatchaPurpose[],
+  current: MatchaPurpose,
+): {
+  purpose: MatchaPurpose;
+  items: { example: MatchaExample; topic: string; role: string; preview: string }[];
+}[] {
+  const all = examplesFor(available, current);
+  const order = [current, ...available.filter((p) => p !== current)];
+  return order
+    .map((purpose) => ({
+      purpose,
+      items: all
+        .filter((e) => e.purpose === purpose)
+        .map(({ example }) => {
+          const at = example.label.indexOf(": ");
+          const topic = at < 0 ? example.label : example.label.slice(at + 2);
+          const flat = example.text.replace(/\s+/g, " ").trim();
+          return {
+            example,
+            topic: topic.charAt(0).toUpperCase() + topic.slice(1),
+            role: at < 0 ? "" : example.label.slice(0, at),
+            preview: flat.length > 110 ? `${flat.slice(0, 110).trimEnd()}…` : flat,
+          };
+        }),
+    }))
+    .filter((g) => g.items.length > 0);
+}

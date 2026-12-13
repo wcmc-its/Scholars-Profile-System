@@ -27,7 +27,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 import { MatchaPanel, resultsSummary } from "@/components/edit/matcha-panel";
 import { conceptWeight } from "@/lib/api/matcha-contract";
-import { MATCHA_EXAMPLES, examplesFor } from "@/lib/edit/matcha-examples";
+import { MATCHA_EXAMPLES, exampleGroups } from "@/lib/edit/matcha-examples";
 import type { ResultEvidence as ResultEvidenceT } from "@/lib/api/result-evidence";
 import type {
   CulledConcept,
@@ -3362,7 +3362,7 @@ describe("MatchaPanel", () => {
     expect(rankCalls(fetchMock)).toBe(0);
   });
 
-  it("Examples: one list over the sign-in's purposes; a pick fills the box and switches purpose without searching", async () => {
+  it("Try an example: grouped by purpose, current first; a pick fills the box, switches purpose and shows the loaded note without searching", async () => {
     const fetchMock = stubFetch({ concepts: CONCEPTS, candidates: THREE });
     render(
       <MatchaPanel
@@ -3376,52 +3376,79 @@ describe("MatchaPanel", () => {
         }}
       />,
     );
-    const toggle = screen.getByRole("button", { name: "Examples" });
+    const toggle = screen.getByRole("button", { name: "Try an example" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe("matcha-examples");
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const list = screen.getByRole("list", { name: "Examples" });
-    const shown = within(list).getAllByRole("button").map((b) => b.textContent);
-    expect(shown).toEqual(
-      examplesFor(["general", "press"], "general").map((e) => e.example.label),
+    const menu = screen.getByRole("group", { name: "Examples" });
+    const groups = exampleGroups(["general", "press"], "general");
+    // The current purpose's examples are open; Press is one click away.
+    const general = within(menu).getByRole("list", { name: "General expertise" });
+    expect(within(general).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(
+      groups[0].items.map((i) => i.example.label),
     );
+    expect(within(menu).queryByRole("list", { name: "Press comment" })).toBeNull();
+    fireEvent.click(within(menu).getByRole("button", { name: "Press comment" }));
+    const press = within(menu).getByRole("list", { name: "Press comment" });
     // Every example falls back to General at worst, so this sign-in sees them all.
-    expect(shown).toHaveLength(MATCHA_EXAMPLES.length);
+    expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(MATCHA_EXAMPLES.length);
 
     const pick = MATCHA_EXAMPLES.find((e) => e.purposes[0] === "press")!;
-    fireEvent.click(within(list).getByRole("button", { name: pick.label }));
+    fireEvent.click(within(press).getByRole("button", { name: pick.label }));
     const box = screen.getByLabelText("Request") as HTMLTextAreaElement;
     expect(box.value).toBe(pick.text);
     expect(document.activeElement).toBe(box);
     expect((screen.getByRole("radio", { name: "Press comment" }) as HTMLInputElement).checked).toBe(
       true,
     );
-    expect(screen.queryByRole("list", { name: "Examples" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    expect(screen.getByText(/Example loaded:/)).toBeTruthy();
 
-    // A Donor example, for a sign-in without Donor, opens General.
+    // A Donor example, for a sign-in without Donor, sits under General and opens it.
     fireEvent.click(toggle);
     const donor = MATCHA_EXAMPLES.find((e) => e.purposes[0] === "donor")!;
+    const menu2 = screen.getByRole("group", { name: "Examples" });
+    fireEvent.click(within(menu2).getByRole("button", { name: "General expertise" }));
     fireEvent.click(
-      within(screen.getByRole("list", { name: "Examples" })).getByRole("button", {
+      within(within(menu2).getByRole("list", { name: "General expertise" })).getByRole("button", {
         name: donor.label,
       }),
     );
     expect(
       (screen.getByRole("radio", { name: "General expertise" }) as HTMLInputElement).checked,
     ).toBe(true);
+
+    // Clear in the note empties the box and drops the note.
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(box.value).toBe("");
+    expect(screen.queryByText(/Example loaded:/)).toBeNull();
     expect(rankCalls(fetchMock)).toBe(0);
   });
 
-  it("Examples: the legacy Industry-only view offers only the Industry examples", () => {
+  it("Try an example: the legacy Industry-only view offers only the Industry examples", () => {
     render(<MatchaPanel />);
-    fireEvent.click(screen.getByRole("button", { name: "Examples" }));
-    const list = screen.getByRole("list", { name: "Examples" });
+    fireEvent.click(screen.getByRole("button", { name: "Try an example" }));
+    const list = within(screen.getByRole("group", { name: "Examples" })).getByRole("list");
     const industry = MATCHA_EXAMPLES.filter((e) => e.purposes.includes("industry"));
-    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual(
+    expect(within(list).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(
       industry.map((e) => e.label),
     );
+  });
+
+  it("exampleGroups: splits labels into topic and who is asking, previews the text", () => {
+    const [g] = exampleGroups(["press"], "press");
+    const first = g.items[0];
+    expect(first.role).toBe(first.example.label.split(": ")[0]);
+    expect(first.topic.toLowerCase()).toBe(first.example.label.split(": ")[1].toLowerCase());
+    expect(first.preview.length).toBeLessThanOrEqual(111);
+    expect(first.preview).not.toMatch(/\n/);
+    const noColon = exampleGroups(["technical", "general"], "technical")[0].items.find(
+      (i) => !i.example.label.includes(": "),
+    )!;
+    expect(noColon.role).toBe("");
+    expect(noColon.topic).toBe(noColon.example.label);
   });
 
   it("revised home table: Delete asks in the row first; Cancel keeps it, Delete erases via the server", async () => {
