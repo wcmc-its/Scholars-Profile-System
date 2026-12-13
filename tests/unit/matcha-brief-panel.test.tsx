@@ -1351,8 +1351,8 @@ describe("Industry translational record", () => {
       "matcha-detail-relationships",
       "matcha-records",
     ]);
-    expect(part("matcha-detail-evidence").hasAttribute("open")).toBe(false);
-    expect(part("matcha-detail-evidence").textContent).toMatch(/^More evidence/);
+    expect(part("matcha-detail-evidence").hasAttribute("open")).toBe(true);
+    expect(part("matcha-detail-evidence").textContent).toMatch(/^Evidence by concept/);
     expect(section.textContent).toContain("Company relationships on file");
     expect(section.textContent).toContain("Ownership: Sample Devices");
     // Never Press's disclosures block under Industry.
@@ -1420,7 +1420,7 @@ describe("Industry translational record", () => {
     ).toMatch(/^Open trials led1An example trialPhase 2 · Recruiting · started 2023 · NCT00000002$/);
     expect(
       section.querySelector('[data-slot="matcha-detail-evidence"]')!.hasAttribute("open"),
-    ).toBe(false);
+    ).toBe(true);
     // On-topic papers only: one list, no control.
     const cited = section.querySelector<HTMLElement>('[data-slot="matcha-detail-cited-papers"]')!;
     expect(cited.textContent).toMatch(/^Cited by guidelines2/);

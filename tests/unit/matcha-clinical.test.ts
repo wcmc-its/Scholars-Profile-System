@@ -287,3 +287,14 @@ describe("Clinical expertise: trials led on the topic", () => {
     warn.mockRestore();
   });
 });
+
+describe("fitAnchorScore", () => {
+  it("is the third best in a real-sized pool, the top in a small one, 0 for none", async () => {
+    const { fitAnchorScore, FIT_ANCHOR_MIN_POOL } = await import("@/lib/api/matcha-contract");
+    // Two outliers, then the pack: the pack is measured against the third, not the outliers.
+    const pool = [0.31, 1, 0.26, 0.98, ...Array.from({ length: FIT_ANCHOR_MIN_POOL }, () => 0.1)];
+    expect(fitAnchorScore(pool)).toBe(0.31);
+    expect(fitAnchorScore([0.3, 0.9, 0.1])).toBe(0.9);
+    expect(fitAnchorScore([])).toBe(0);
+  });
+});

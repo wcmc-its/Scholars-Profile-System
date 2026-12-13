@@ -453,7 +453,7 @@ function DetailContent({
   // The open person's notable papers on this topic (the profile's highlights ranking).
   const notablePapers = has("notable") ? (personFacts?.notablePapers ?? []) : [];
   const quoted = has("clips") ? quotedText(personFacts) : null;
-  // What the sections above the evidence already list, so the evidence does not repeat it.
+  // What the purpose sections below the evidence list, so the evidence does not repeat it.
   const listedAbove = {
     pmids: [...(newestPaper ? [newestPaper.pmid] : []), ...notablePapers.map((p) => p.pmid)],
     ncts: new Set(
@@ -474,8 +474,6 @@ function DetailContent({
   const companiesFolded = inferredCompanies.slice(companiesShown.length);
   // The ties line: Industry's ties, or Press's disclosures gate.
   const industryTies = has("agreements") || has("relationships");
-  const collapseEvidence = !purposeCfg.evidenceOpen;
-  const evidenceLabel = purposeCfg.evidenceLabel;
   // One line under the actions, each part leading to its section. Industry: ties. Press: the
   // disclosures gate.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -993,28 +991,23 @@ function DetailContent({
         </p>
       ) : null}
 
-      {purposeCfg.sections.map((k) => (
-        <Fragment key={k}>{sectionNodes[k]}</Fragment>
-      ))}
-
+      {/* Right under the brief in every purpose (Paul, 12-13); the purpose sections follow. */}
       <section
-        aria-label={evidenceLabel}
+        aria-label="Evidence by concept"
         data-evidence
         // Marks take the slate tint, translucent so a mark's padding cannot paint over the
         // hyphen between two marks.
         className="border-apollo-border border-t pt-4 [&_mark]:bg-[color-mix(in_srgb,var(--apollo-slate)_10%,transparent)]"
       >
-        {/* Industry and Donor show their proof above, so the rest starts closed. Closed content
-            still renders, so "Other activity" still leaves out what it lists. */}
-        <details open={!collapseEvidence} data-slot="matcha-detail-evidence">
+        <details open data-slot="matcha-detail-evidence">
           <summary className={`${DISCLOSURE} flex-wrap`}>
             <Caret />
-            <h3 className={HEAD}>{evidenceLabel}</h3>
+            <h3 className={HEAD}>Evidence by concept</h3>
             <EvidenceCountsLine candidate={candidate} concepts={concepts} labelled />
           </summary>
           <div className="flex flex-col gap-1">
           {listedAbove.ncts.size > 0 ? (
-            <p className={`${META} m-0`}>Trials listed above are not repeated here.</p>
+            <p className={`${META} m-0`}>Trials listed below are not repeated here.</p>
           ) : null}
           <EvidenceBlocks
             candidate={candidate}
@@ -1035,6 +1028,11 @@ function DetailContent({
           </div>
         </details>
       </section>
+
+      {purposeCfg.sections.map((k) => (
+        <Fragment key={k}>{sectionNodes[k]}</Fragment>
+      ))}
+
 
       {brief?.records && brief.state.kind !== "drafting" ? (
         <OtherActivity

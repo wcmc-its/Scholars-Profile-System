@@ -659,11 +659,12 @@ describe("Matcha revised results page", () => {
     expect(within(methods).getAllByRole("link", { name: "An invented paper of 2024" })[0].getAttribute("href")).toContain("33");
     expect(methods.textContent).not.toContain("PMID");
     expect(slot("matcha-detail-all-tools", methods)!.textContent).toContain("All tools on file (3)");
-    // Right after the brief (and its note), before everything else.
+    // The brief (and its note), then the evidence, then the methods.
     const order = (a: Element, b: Element) =>
       (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(order(within(panel).getByText("Why p1. More."), methods)).toBe(true);
-    expect(order(methods, slot("matcha-detail-evidence", panel)!)).toBe(true);
+    const evidence = slot("matcha-detail-evidence", panel)!;
+    expect(order(within(panel).getByText("Why p1. More."), evidence)).toBe(true);
+    expect(order(evidence, methods)).toBe(true);
     // The brief stores a topic; Technical does not show it.
     expect(panel.textContent).not.toContain("Discussion topic");
     expect(panel.textContent).not.toContain("An invented topic to raise");

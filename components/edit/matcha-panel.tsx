@@ -121,6 +121,7 @@ import {
   evidenceMatchCount,
   evidenceProvenance,
   candidateFitTier,
+  fitAnchorScore,
   fitTier,
   hasMatchEvidence,
   latestEvidenceYear,
@@ -2277,7 +2278,11 @@ export function MatchaPanel({
   // `ranked[0]` would let a hidden scholar set the bar for a list they are not in — and if the top
   // match were filtered out, every remaining row could read "weak" against someone the officer
   // cannot see. Identical under "any"/"recent", where nothing is hidden.
-  const topScore = rankedInYear[0]?.fusedScore ?? 0;
+  // `fitAnchorScore`: the third best, so one or two outliers at the top do not make everyone Weak.
+  const topScore = useMemo(
+    () => fitAnchorScore(rankedInYear.map((c) => c.fusedScore)),
+    [rankedInYear],
+  );
 
   // Grant Matcha — the denominator fed to `fitTier` for grant cards. Server returns them sorted, so
   // `[0]` is usually the max, but reduce to be robust to an unsorted response.
@@ -3685,7 +3690,7 @@ export function MatchaPanel({
             <span className="text-muted-foreground">
               Relevance floor · {collapsedWeak.length} weaker match
               {collapsedWeak.length === 1 ? "" : "es"}, below {Math.round(TIER_GOOD * 100)}% of
-              the top result
+              the third-best result
             </span>
             <span className="text-apollo-slate shrink-0 font-medium">
               {showWeak ? "Hide" : "Show"}
@@ -3709,7 +3714,7 @@ export function MatchaPanel({
               <span className="text-muted-foreground">
                 {`${collapsedWeak.length} weaker match${
                   collapsedWeak.length === 1 ? "" : "es"
-                } — below ${Math.round(TIER_GOOD * 100)}% of the top result`}
+                } — below ${Math.round(TIER_GOOD * 100)}% of the third-best result`}
               </span>
               <span className="shrink-0 font-medium text-[var(--color-accent-slate)]">
                 {showWeak ? "Hide ↑" : "Show ↓"}
