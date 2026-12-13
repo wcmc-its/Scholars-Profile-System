@@ -16,7 +16,7 @@ import type {
   MatchaRowFlag,
 } from "@/lib/edit/matcha-person-facts";
 
-export type MatchaPurpose = "industry" | "general" | "donor" | "press" | "technical";
+export type MatchaPurpose = "industry" | "general" | "donor" | "press" | "technical" | "clinical";
 
 /** How a brief is written. A purpose names its style; briefs are stored per style
  *  (`MatchaBrief.style`), so switching to a purpose with another style never shows or overwrites
@@ -265,6 +265,38 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     autoDraft: true,
     report: null,
   },
+  // Behind `MATCHA_CLINICAL` (staging on, prod off): a first cut built only from existing
+  // sections. The board certification and specialty match lines show because the evidence
+  // starts open. ponytail: no clinical-profile section and an industry-style write-up; add a
+  // POPS section and a clinical brief style once those decisions are made.
+  clinical: {
+    label: "Clinical expertise",
+    lead: "For advisory board or trial-site asks.",
+    blurb:
+      "Shows full-time faculty, clinicians included, with their trials and guideline-cited papers.",
+    outputs: true,
+    download: true,
+    copyList: true,
+    defaultPersonTypes: ["full_time_faculty"],
+    defaultLaboratoryOnly: false,
+    showFit: false,
+    allTypeLabels: false,
+    angle: false,
+    whyLabel: "Why this person",
+    // Its write-up is the industry `why`, shown without the angle, as for General.
+    briefStyle: "industry",
+    sections: ["stageMix", "guidelines", "openTrials", "notable", "leadership", "honors"],
+    rowFlags: ["reach", "onTopicYear"],
+    seesPatients: true,
+    evidenceLabel: "Evidence by concept",
+    evidenceOpen: true,
+    discussionTopics: true,
+    factFilters: ["patients", "onTopicRecent", "leadership"],
+    // None on by default: a facts filter treats not-yet-loaded facts as failing.
+    defaultFactFilters: [],
+    autoDraft: false,
+    report: "briefing",
+  },
 };
 
 /** The loader parts each section reads. Leadership, honors and sees patients come with every
@@ -336,6 +368,7 @@ export const MATCHA_PURPOSE_ORDER: readonly MatchaPurpose[] = [
   "donor",
   "press",
   "technical",
+  "clinical",
 ];
 
 /** What every search was before purposes existed, and what a stored row with no purpose means. */
@@ -372,6 +405,12 @@ export function isMatchaPurposesEnabled(): boolean {
  *  with purposes on. Server-side only. */
 export function isMatchaTechnicalEnabled(): boolean {
   return process.env.MATCHA_TECHNICAL === "on";
+}
+
+/** The Clinical expertise purpose (`cdk/lib/app-stack.ts`: staging on, prod off). Only with
+ *  purposes on. Server-side only. */
+export function isMatchaClinicalEnabled(): boolean {
+  return process.env.MATCHA_CLINICAL === "on";
 }
 
 /** Unit administrators in Matcha (`cdk/lib/app-stack.ts`: staging on, prod off). Only with
@@ -433,10 +472,15 @@ export function canOpenMatcha(session: MatchaSignIn): boolean {
 }
 
 /** What External Affairs (either function) may use when it holds no other Matcha role. */
-export const EXTERNAL_AFFAIRS_PURPOSES: readonly MatchaPurpose[] = ["general", "donor", "press"];
+export const EXTERNAL_AFFAIRS_PURPOSES: readonly MatchaPurpose[] = [
+  "general",
+  "donor",
+  "press",
+  "clinical",
+];
 
 /** What a unit administrator may use when it holds no other Matcha role. */
-export const UNIT_ADMIN_PURPOSES: readonly MatchaPurpose[] = ["general", "technical"];
+export const UNIT_ADMIN_PURPOSES: readonly MatchaPurpose[] = ["general", "technical", "clinical"];
 
 export type MatchaPurposeAccess = {
   /** In tab order. One entry means no picker. */
@@ -454,7 +498,8 @@ export type MatchaPurposeAccess = {
 /**
  * The purposes a sign-in may use, the one it opens on, and what it may take away. Flag off:
  * Industry only, which is Matcha as it was, and External Affairs holds nothing. Flag on: every
- * Matcha sign-in gets every purpose (Technical expertise only while `MATCHA_TECHNICAL` is on),
+ * Matcha sign-in gets every purpose (Technical expertise only while `MATCHA_TECHNICAL` is on,
+ * Clinical expertise only while `MATCHA_CLINICAL` is on),
  * except External Affairs alone, which gets `EXTERNAL_AFFAIRS_PURPOSES`: Industry is company
  * partnership scouting for technology licensing, and Technical an experiment of theirs; and a
  * unit administrator alone (`MATCHA_UNIT_ADMINS`), which gets `UNIT_ADMIN_PURPOSES`. Purposes
@@ -466,13 +511,16 @@ export type MatchaPurposeAccess = {
  * | Superuser        | all                     | yes      | yes   | yes    | yes   |
  * | Development role | all                     | yes      | yes   | yes    | yes   |
  * | Observer         | all                     | yes      | no    | yes    | no    |
- * | External Affairs | General, Donor, Press   | no       | no    | yes    | yes   |
- * | Unit admin       | General, Technical      | no       | no    | no     | yes   |
+ * | External Affairs | General, Donor, Press,  | no       | no    | yes    | yes   |
+ * |                  | Clinical                |          |       |        |       |
+ * | Unit admin       | General, Technical,     | no       | no    | no     | yes   |
+ * |                  | Clinical                |          |       |        |       |
  */
 export function matchaPurposesFor(
   session: MatchaSignIn,
   enabled: boolean,
   technical: boolean = isMatchaTechnicalEnabled(),
+  clinical: boolean = isMatchaClinicalEnabled(),
 ): MatchaPurposeAccess {
   const su = session.isSuperuser;
   const dev = session.isDeveloper === true;
@@ -495,7 +543,9 @@ export function matchaPurposesFor(
     (comms && EXTERNAL_AFFAIRS_PURPOSES.includes(p)) ||
     (unitAdmin && UNIT_ADMIN_PURPOSES.includes(p));
   return {
-    available: MATCHA_PURPOSE_ORDER.filter((p) => (technical || p !== "technical") && allowed(p)),
+    available: MATCHA_PURPOSE_ORDER.filter(
+      (p) => (technical || p !== "technical") && (clinical || p !== "clinical") && allowed(p),
+    ),
     opensOn: su
       ? "general"
       : dev
