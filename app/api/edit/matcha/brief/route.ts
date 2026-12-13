@@ -223,7 +223,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let sub: Awaited<ReturnType<typeof resolveSubmission>>;
   let stored: StoredResult | null;
   let records: Map<string, BriefRecords>;
-  // Donor style only: the leadership titles, honors and reach its summary and outcomes may state.
+  // Donor and Press styles: the name the summary uses (REFER_AS). Donor also reads the leadership
+  // titles, honors and reach its summary and outcomes may state.
   let personFacts = new Map<string, MatchaPersonFacts>();
   // What the model is handed of each person's tools (`promptMethods`).
   let onTopicTools = new Map<string, Map<string, number>>();
@@ -255,7 +256,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       sub.style === "donor"
         ? // The reach record too (the outcomes line).
           loadMatchaPersonFacts(wanted, { parts: ["reach"], descriptorUisByCwid: uisByCwid })
-        : Promise.resolve(personFacts),
+        : sub.style === "press"
+          ? // REFER_AS only: the base facts, no extra parts.
+            loadMatchaPersonFacts(wanted)
+          : Promise.resolve(personFacts),
       loadOnTopicToolCounts(wanted, uisByCwid),
       loadGenericFamilyLabels(),
     ]);

@@ -75,7 +75,7 @@ Pattern: clone `methodFamily` (cheap, indexed, query-time `multi_match` boost). 
   - ponytail: two `text` fields, not keyword facets — no faceting was requested. Add keyword sub-fields only if a specialty filter UI lands later.
 - **Mapping** (`lib/search.ts` `peopleIndexMapping`): both as `type: text, analyzer: scholar_text` (same as `areasOfInterest`). Adds ~0.5–2 KB/doc — within the ~53 KB/doc budget but **verify against the byte-aware 8 MB chunker** (#485/#626); keep expertise a single short blob, don't repeat it.
 - **Query** — ~~add the two fields to the people `cross_fields multi_match` field set~~. **Superseded.** An in-VPC A/B proved the text-field path inert: `cross_fields` blends the clinical field into the same blob as publication text, so a clinician who also publishes on the topic gets no lift. The shipped mechanism is an additive **`function_score`** weight on docs whose board-derived `clinicalSpecialties` match the query (Track B / B2). The `SEARCH_PEOPLE_CLINICAL` flag, its `^N` field boost, and the `clinicalFields` spread have all been removed.
-- **Flag:** `SEARCH_PEOPLE_CLINICAL_FN` (function_score weight, prod-on since 2026-07-05). **Reindex must land before the flag flips** (field has to be in the doc first). `clinicalExpertise` remains indexed but is read by no live query path.
+- **Flag:** `SEARCH_PEOPLE_CLINICAL_FN` (function_score weight, prod-on since 2026-07-05). **Reindex must land before the flag flips** (field has to be in the doc first). `clinicalExpertise` remains indexed but is not part of the default relevance query; the exact-word scope (`scope=exact`) matches against it, and the clinical reason line reads it back from `_source` (#1367 Gap 2).
 
 ## 4. Deliverable 3 — search explanation (match reason only)
 
