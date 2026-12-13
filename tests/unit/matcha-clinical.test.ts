@@ -27,6 +27,7 @@ import {
   clinicalBacking,
   clinicalReachFlag,
   MATCHA_FACT_FILTERS,
+  otherSpecialties,
   type MatchaPersonFacts,
 } from "@/lib/edit/matcha-person-facts";
 import { MATCHA_PURPOSES, factPartsFor, rowFactPartsFor } from "@/lib/edit/matcha-purposes";
@@ -163,6 +164,17 @@ describe("Clinical expertise: the physician directory listing", () => {
         popsBoardCertifications: null,
       }),
     ).toBeUndefined();
+  });
+
+  it("lists as other specialties only those no board certification names, case aside", () => {
+    expect(
+      otherSpecialties({
+        specialties: ["cardiology", "Imaging"],
+        boardCertifications: [{ board: "Example Board", specialty: "Cardiology" }],
+        url: null,
+      }),
+    ).toEqual(["Imaging"]);
+    expect(otherSpecialties(undefined)).toEqual([]);
   });
 });
 
