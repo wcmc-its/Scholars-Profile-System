@@ -193,7 +193,6 @@ describe("matcha purposes", () => {
       false,
     ]);
     expect(g.rowFlags).toEqual([]);
-    expect(g.evidenceLabel).toBe("Evidence by concept");
     expect(POSITIVE_RESEARCHER_TYPES.has("unclassified")).toBe(false);
     expect(POSITIVE_RESEARCHER_TYPES.has("basic_scientist")).toBe(true);
   });
@@ -403,8 +402,6 @@ describe("Clinical expertise purpose (MATCHA_CLINICAL)", () => {
     expect(c.rowFlags).toEqual(["clinicalReach", "board", "onTopicYear"]);
     expect(c.factFilters).toEqual(["patients", "board", "onTopicRecent", "leadership"]);
     expect(c.defaultFactFilters).toEqual([]);
-    // Open, so the board certification and specialty match lines show.
-    expect(c.evidenceOpen).toBe(true);
     expect(new Set(factPartsFor(c))).toEqual(new Set(["stageMix", "clinical", "reach", "notable"]));
   });
 });

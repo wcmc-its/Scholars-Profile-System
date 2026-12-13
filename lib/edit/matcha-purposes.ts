@@ -88,10 +88,6 @@ export type MatchaPurposeConfig = {
   rowFlags: readonly MatchaRowFlag[];
   /** "sees patients" beside the researcher type, in the panel's header. */
   seesPatients: boolean;
-  /** The heading over the evidence in the detail panel. */
-  evidenceLabel: string;
-  /** The evidence starts open. Closed where the sections above already make the case. */
-  evidenceOpen: boolean;
   /** Show the brief's discussion topics (the brief stores them either way). */
   discussionTopics: boolean;
   /** The rail's "For this purpose" filters. */
@@ -134,8 +130,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     ],
     rowFlags: ["patents"],
     seesPatients: true,
-    evidenceLabel: "More evidence",
-    evidenceOpen: false,
     discussionTopics: true,
     factFilters: [],
     defaultFactFilters: [],
@@ -162,8 +156,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     sections: ["stageMix", "notable", "leadership", "openTrials"],
     rowFlags: [],
     seesPatients: true,
-    evidenceLabel: "Evidence by concept",
-    evidenceOpen: true,
     discussionTopics: true,
     factFilters: [],
     defaultFactFilters: [],
@@ -198,8 +190,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     ],
     rowFlags: ["leadership", "honor", "reach"],
     seesPatients: true,
-    evidenceLabel: "More evidence",
-    evidenceOpen: false,
     discussionTopics: true,
     factFilters: ["leadership", "patients"],
     defaultFactFilters: [],
@@ -237,8 +227,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     ],
     rowFlags: ["onTopicYear", "quoted", "pressGuidelines"],
     seesPatients: true,
-    evidenceLabel: "More evidence",
-    evidenceOpen: true,
     discussionTopics: true,
     factFilters: ["onTopicRecent", "quoted", "patients"],
     defaultFactFilters: ["onTopicRecent"],
@@ -266,8 +254,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     sections: ["methods", "notable"],
     rowFlags: ["method"],
     seesPatients: false,
-    evidenceLabel: "More evidence",
-    evidenceOpen: true,
     discussionTopics: false,
     factFilters: ["hasMethod"],
     defaultFactFilters: [],
@@ -307,8 +293,6 @@ export const MATCHA_PURPOSES: Record<MatchaPurpose, MatchaPurposeConfig> = {
     ],
     rowFlags: ["clinicalReach", "board", "onTopicYear"],
     seesPatients: true,
-    evidenceLabel: "Evidence by concept",
-    evidenceOpen: true,
     discussionTopics: true,
     factFilters: ["patients", "board", "onTopicRecent", "leadership"],
     // None on by default: a facts filter treats not-yet-loaded facts as failing.

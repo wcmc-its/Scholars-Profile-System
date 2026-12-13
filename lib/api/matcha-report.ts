@@ -23,7 +23,7 @@ import {
   type BriefRecords,
   type BriefTopic,
 } from "@/lib/api/matcha-brief";
-import { candidateFitTier, type MatchaCandidate, type MatchaFitTier } from "@/lib/api/matcha-contract";
+import { candidateFitTier, fitAnchorScore, type MatchaCandidate, type MatchaFitTier } from "@/lib/api/matcha-contract";
 import { loadReportThemes } from "@/lib/api/matcha-report-themes";
 import {
   briefAngle,
@@ -328,7 +328,7 @@ export async function loadMatchaReport(
 
   const byCwid = new Map(stored.candidates.map((c) => [c.cwid, c]));
   const cwids = requested.filter((c) => byCwid.has(c)).slice(0, MATCHA_REPORT_CAP);
-  const topScore = stored.candidates.reduce((m, c) => Math.max(m, c.fusedScore), 0);
+  const topScore = fitAnchorScore(stored.candidates.map((c) => c.fusedScore));
 
   const cfg = MATCHA_PURPOSES[toMatchaPurpose(sub.purpose)];
   const layout = cfg.report;

@@ -1470,6 +1470,29 @@ export function conceptCoverage(
  * raw fused number is never rendered (it is a query-scaled RRF sum and means nothing to a
  * reader on its own). A non-positive top score means nothing matched: everything is weak.
  */
+/**
+ * The score the fit tiers are a fraction of: the THIRD best in the pool, not the best. One or two
+ * outliers at the top (a heavily weighted concept matched by only two people) otherwise push
+ * everyone below them to Weak: a prostate-cancer trial-site ask scored 1.00, 0.98, then 0.31, so
+ * urologic oncologists leading five trials on the topic read Weak.
+ * Measured 2026-12-13 on the sponsor gold set on staging (15 prompts, full-time faculty, 152
+ * people graded 2-3, 40 graded 0). Grade 2-3 people marked Weak, grade-0 people marked Good or
+ * better, size of the Good-or-better list:
+ * top at 33% = 24, 12, 400. Top at 25% = 18, 17, 541. Third best at 33% = 19, 14, 473.
+ */
+export const FIT_ANCHOR_RANK = 3;
+
+/** Below this many people the top score stays the anchor: in a pool of three, the third best is
+ *  the weakest, and nobody could read Weak. Real pools run to hundreds. */
+export const FIT_ANCHOR_MIN_POOL = 10;
+
+/** The fit anchor for `scores` (any order): `FIT_ANCHOR_RANK`'s score, or the top in a small pool. */
+export function fitAnchorScore(scores: readonly number[]): number {
+  if (scores.length === 0) return 0;
+  const sorted = [...scores].sort((a, b) => b - a);
+  return sorted.length < FIT_ANCHOR_MIN_POOL ? sorted[0] : sorted[FIT_ANCHOR_RANK - 1];
+}
+
 export function fitTier(score: number, topScore: number): MatchaFitTier {
   if (topScore <= 0) return "weak";
   const share = score / topScore;
