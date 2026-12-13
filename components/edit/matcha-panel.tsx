@@ -76,6 +76,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Info,
   Lock,
   Mail,
   Loader2,
@@ -90,7 +91,7 @@ import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { EvidenceLine } from "@/components/search/evidence-line";
 import type { ResultEvidence } from "@/lib/api/result-evidence";
 import { Button } from "@/components/ui/button";
-import { examplesFor } from "@/lib/edit/matcha-examples";
+import { exampleGroups } from "@/lib/edit/matcha-examples";
 import { ClickTip, TIP_DOT, TIP_TEXT } from "@/components/ui/click-tip";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { Input } from "@/components/ui/input";
@@ -1209,9 +1210,13 @@ export function MatchaPanel({
   const canEmail = purposes?.canEmail ?? true;
   const canReport = purposes?.canReport ?? true;
   const [description, setDescription] = useState(initialDescription ?? "");
-  // The purpose's example requests under the box, hidden until asked for. Picking one fills the
-  // box and never searches: Press and Technical draft write-ups on their own once results show.
+  // "Try an example": a menu over the box, grouped by purpose (the current one open, the others
+  // one click away). Picking one fills the box and never searches: Press and Technical draft
+  // write-ups on their own once results show. `loadedExample` is the picked topic, for the
+  // "Example loaded" note; emptying the box drops it.
   const [examplesOpen, setExamplesOpen] = useState(false);
+  const [examplesGroup, setExamplesGroup] = useState<MatchaPurpose | null>(null);
+  const [loadedExample, setLoadedExample] = useState<string | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   // Grant Matcha — which corpus this ask searches. "grants" POSTs `{ target: "grants" }` and
   // renders GrantCandidate cards; "people" is the original sponsor→researcher path. Toggle is only
@@ -3240,6 +3245,7 @@ export function MatchaPanel({
     guardUnsaved(() => {
       closeRecentDrawer();
       setDescription(h.description);
+      setLoadedExample(null);
       void runSearch(h.description, { purpose: h.purpose, ...(opts.fresh ? { fresh: true } : {}) });
     });
   }
@@ -3282,6 +3288,7 @@ export function MatchaPanel({
     guardUnsaved(() => {
       closeRecentDrawer();
       setDescription(h.description);
+      setLoadedExample(null);
       setEditing(true);
       setStatus({ kind: "idle" });
     });
@@ -3543,6 +3550,7 @@ export function MatchaPanel({
                 type="button"
                 onClick={() => {
                   setDescription(h.description);
+                  setLoadedExample(null);
                   void runSearch(h.description, { purpose: h.purpose });
                 }}
                 className="border-apollo-border hover:bg-apollo-rail block w-full border-b px-5 py-[13px] pr-10 text-left transition-colors last:border-b-0"
@@ -4538,31 +4546,33 @@ export function MatchaPanel({
               corpus toggle, textarea, footer) in the file's standard apollo card chrome; the
               recents section below stays a SIBLING, outside this card. */}
           <div className="border-apollo-border bg-apollo-surface rounded-xl border px-[22px] py-5 shadow-[var(--apollo-shadow-card)]">
-            <div className="mb-1.5 flex items-baseline justify-between gap-3">
+            <div className="mb-1.5 flex items-center justify-between gap-3">
               <label htmlFor="matcha-description" className="block text-[13px] font-semibold">
                 {revised ? "Request" : "The ask"}
               </label>
-              <div className="flex items-baseline gap-3">
-                {!grantPath && target === "people" ? (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    aria-expanded={examplesOpen}
-                    aria-controls="matcha-examples"
-                    onClick={() => setExamplesOpen((o) => !o)}
-                    className="text-muted-foreground h-auto p-0 text-xs font-normal"
-                  >
-                    Examples
-                  </Button>
-                ) : null}
-                {revised && description.length > 0 && !pending ? (
+              <div className="flex items-center gap-3">
+                {revised && description.length > 0 && !pending && !loadedExample ? (
                   <button
                     type="button"
                     onClick={() => setDescription("")}
                     className="text-xs text-[var(--color-accent-slate)] underline-offset-4 hover:underline"
                   >
                     Clear
+                  </button>
+                ) : null}
+                {!grantPath && target === "people" ? (
+                  <button
+                    type="button"
+                    aria-expanded={examplesOpen}
+                    aria-controls="matcha-examples"
+                    onClick={() => {
+                      setExamplesOpen((o) => !o);
+                      setExamplesGroup(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#d5e0ec] bg-[#ecf1f6] px-2.5 py-1 text-[13px] font-medium text-[var(--color-accent-slate)] hover:bg-[#dfe8f1] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-slate)] focus-visible:outline-none"
+                  >
+                    Try an example
+                    <Caret dropdown open={examplesOpen} />
                   </button>
                 ) : null}
               </div>
@@ -4604,62 +4614,150 @@ export function MatchaPanel({
                 })}
               </div>
             ) : null}
-            <textarea
-              id="matcha-description"
-              ref={descriptionRef}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={revised ? 5 : 6}
-              disabled={revised && pending}
-              onKeyDown={(e) => {
-                // Ctrl or Cmd plus Enter runs the search, like the button.
-                if (revised && e.key === "Enter" && (e.metaKey || e.ctrlKey) && description.trim()) {
-                  e.preventDefault();
-                  guardUnsaved(() => void runSearch(description));
+            <div className="relative">
+              <textarea
+                id="matcha-description"
+                ref={descriptionRef}
+                value={description}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  if (!e.target.value) setLoadedExample(null);
+                }}
+                rows={revised ? 5 : 6}
+                disabled={revised && pending}
+                onKeyDown={(e) => {
+                  // Ctrl or Cmd plus Enter runs the search, like the button.
+                  if (revised && e.key === "Enter" && (e.metaKey || e.ctrlKey) && description.trim()) {
+                    e.preventDefault();
+                    guardUnsaved(() => void runSearch(description));
+                  }
+                }}
+                placeholder={
+                  revised
+                    ? "Paste an email or a description of what you are looking for."
+                    : target === "grants"
+                      ? "Describe the research to find matching funding opportunities…"
+                      : "Paste the opportunity's description of their interest…"
                 }
-              }}
-              placeholder={
-                revised
-                  ? "Paste an email or a description of what you are looking for."
-                  : target === "grants"
-                    ? "Describe the research to find matching funding opportunities…"
-                    : "Paste the opportunity's description of their interest…"
-              }
-              className="border-border w-full rounded-md border bg-background px-3 py-2 text-sm focus:border-[var(--color-accent-slate)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-slate)]"
-              spellCheck={false}
-            />
-            {examplesOpen && !grantPath && target === "people" ? (
-              <ul
-                id="matcha-examples"
-                aria-label="Examples"
-                className="mt-2 max-h-64 space-y-0.5 overflow-y-auto"
+                className="border-border w-full rounded-md border bg-background px-3 py-2 text-sm focus:border-[var(--color-accent-slate)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-slate)]"
+                spellCheck={false}
+              />
+              {examplesOpen && !grantPath && target === "people" ? (
+                <div
+                  id="matcha-examples"
+                  role="group"
+                  aria-label="Examples"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setExamplesOpen(false);
+                  }}
+                  className="border-border absolute top-[-2px] right-0 z-20 w-[480px] max-w-full overflow-hidden rounded-xl border bg-background shadow-[0_12px_32px_rgba(42,36,33,0.16),0_2px_6px_rgba(42,36,33,0.08)]"
+                >
+                  {(() => {
+                    const groups = exampleGroups(purposes?.available ?? [purpose], purpose);
+                    const several = groups.length > 1;
+                    return (
+                      <>
+                        <div className="border-apollo-border flex items-center justify-between gap-3 border-b px-4 py-2.5">
+                          <span className="text-sm font-medium">Examples</span>
+                          {several ? (
+                            <span className="text-muted-foreground text-xs">
+                              Picking one also sets the purpose
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="max-h-[420px] overflow-y-auto pt-1.5 pb-2">
+                          {groups.map((g) =>
+                            g.purpose === purpose || g.purpose === examplesGroup ? (
+                              <div key={g.purpose}>
+                                <div className="flex items-center gap-2 px-4 pt-2 pb-1">
+                                  <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                                    {MATCHA_PURPOSES[g.purpose].label}
+                                  </span>
+                                  {several && g.purpose === purpose ? (
+                                    <span className="rounded-full border border-[#d5e0ec] bg-[#ecf1f6] px-2 text-xs text-[var(--color-accent-slate)]">
+                                      Current purpose
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <ul aria-label={MATCHA_PURPOSES[g.purpose].label}>
+                                  {/* Each example opens its own purpose, or the fallback this
+                                      sign-in has. Not switchPurpose: nothing has run, so there is
+                                      no saved search to re-label. */}
+                                  {g.items.map(({ example, topic, role, preview }) => (
+                                    <li key={example.label}>
+                                      <button
+                                        type="button"
+                                        aria-label={example.label}
+                                        onClick={() => {
+                                          setDescription(example.text);
+                                          setLoadedExample(topic);
+                                          if (g.purpose !== purpose) setPurpose(g.purpose);
+                                          setExamplesOpen(false);
+                                          descriptionRef.current?.focus();
+                                        }}
+                                        className="group mx-2 flex w-[calc(100%-16px)] flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left hover:bg-[#f4f1ed] focus-visible:bg-[#f4f1ed] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-slate)] focus-visible:outline-none"
+                                      >
+                                        <span className="flex w-full items-baseline justify-between gap-3">
+                                          <span className="text-sm">{topic}</span>
+                                          <span className="text-muted-foreground text-xs whitespace-nowrap">
+                                            {role}
+                                          </span>
+                                        </span>
+                                        {/* ponytail: preview on hover/focus only, so the list stays scannable */}
+                                        <span className="text-muted-foreground hidden text-xs leading-snug group-hover:block group-focus-visible:block">
+                                          {`\u201c${preview}\u201d`}
+                                        </span>
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                                <div className="bg-apollo-border mx-4 my-1.5 h-px" />
+                              </div>
+                            ) : (
+                              <button
+                                key={g.purpose}
+                                type="button"
+                                aria-expanded={false}
+                                onClick={() => setExamplesGroup(g.purpose)}
+                                className="mx-2 flex w-[calc(100%-16px)] items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-[#f4f1ed] focus-visible:bg-[#f4f1ed] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-slate)] focus-visible:outline-none"
+                              >
+                                <span>{MATCHA_PURPOSES[g.purpose].label}</span>
+                                <span className="text-muted-foreground" aria-hidden="true">
+                                  ›
+                                </span>
+                              </button>
+                            ),
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : null}
+            </div>
+            {loadedExample && description ? (
+              <div
+                role="status"
+                className="mt-2 flex flex-wrap items-center gap-3 rounded-md border border-[#d5e0ec] bg-[#ecf1f6] px-3.5 py-2 text-[13px] text-[var(--color-accent-slate)]"
               >
-                {/* Each example opens its own purpose, or the fallback this sign-in has. Not
-                    switchPurpose: nothing has run, so there is no saved search to re-label. */}
-                {examplesFor(purposes?.available ?? [purpose], purpose).map(
-                  ({ example, purpose: opens }) => (
-                    <li key={example.label} className="flex items-baseline justify-between gap-3">
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        onClick={() => {
-                          setDescription(example.text);
-                          if (opens !== purpose) setPurpose(opens);
-                          setExamplesOpen(false);
-                          descriptionRef.current?.focus();
-                        }}
-                        className="text-muted-foreground hover:text-foreground h-auto justify-start p-0 text-left text-xs font-normal whitespace-normal"
-                      >
-                        {example.label}
-                      </Button>
-                      <span className="text-muted-foreground shrink-0 text-[11px]">
-                        {MATCHA_PURPOSES[opens].label}
-                      </span>
-                    </li>
-                  ),
-                )}
-              </ul>
+                <Info className="size-3.5 shrink-0" aria-hidden />
+                <span className="flex-[1_1_300px]">
+                  Example loaded: <span className="font-medium">{loadedExample}</span>. Edit it to
+                  fit your real request, or run it as is to see how Matcha reads it.
+                </span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    setDescription("");
+                    setLoadedExample(null);
+                    descriptionRef.current?.focus();
+                  }}
+                  className="underline underline-offset-2"
+                >
+                  Clear
+                </button>
+              </div>
             ) : null}
             {/* Slate, not `variant="apollo"` (maroon) — the whole matcher family (find-researchers,
                 opportunity intake, and the mockup) is slate. */}
@@ -4725,6 +4823,7 @@ export function MatchaPanel({
             onOpen={(h) =>
               guardUnsaved(() => {
                 setDescription(h.description);
+                setLoadedExample(null);
                 void runSearch(h.description, { purpose: h.purpose });
               })
             }
