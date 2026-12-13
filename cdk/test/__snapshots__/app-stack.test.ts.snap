@@ -843,6 +843,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "off",
               },
               {
+                "Name": "MATCHA_CLINICAL_MESH_CLOSURE",
+                "Value": "off",
+              },
+              {
                 "Name": "GRANT_MATCHA",
                 "Value": "on",
               },
@@ -6256,6 +6260,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "MATCHA_GLOSS_INWORDS",
+                "Value": "off",
+              },
+              {
+                "Name": "MATCHA_CLINICAL_MESH_CLOSURE",
                 "Value": "off",
               },
               {

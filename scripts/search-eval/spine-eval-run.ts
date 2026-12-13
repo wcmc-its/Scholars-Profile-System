@@ -32,7 +32,7 @@ import { rankResearchersForDescriptionSpine } from "@/lib/api/matcha-spine-run";
 import { fetchKeyPaper } from "@/lib/api/search";
 import { normalizeDescription } from "@/lib/api/matcha";
 import type { MatchaExtraction } from "@/lib/api/matcha-extract";
-import { depthArmEnv, glossArmEnv } from "./spine-eval-arm";
+import { clinicalClosureArmEnv, depthArmEnv, glossArmEnv } from "./spine-eval-arm";
 
 /** The arm to run: `base` (rescore off, the ablation) or `gloss-<λ>`. Echoed into the artifact AND
  *  mapped to the gloss-rescore env below — one arm per process (the memo cache has no clear). */
@@ -67,6 +67,10 @@ async function main() {
   delete process.env.SEARCH_CONCEPT_DEPTH;
   delete process.env.SEARCH_CONCEPT_DEPTH_ALPHA;
   Object.assign(process.env, depthArmEnv(ARM));
+  // Same for the clinical-closure arm.
+  delete process.env.MATCHA_CLINICAL_MESH_CLOSURE;
+  Object.assign(process.env, clinicalClosureArmEnv(ARM));
+  console.error(`MATCHA_CLINICAL_MESH_CLOSURE=${process.env.MATCHA_CLINICAL_MESH_CLOSURE ?? "(off)"}`);
   console.error(`SEARCH_CONCEPT_DEPTH=${process.env.SEARCH_CONCEPT_DEPTH ?? "(off)"} α=${process.env.SEARCH_CONCEPT_DEPTH_ALPHA ?? "-"}`);
   console.error(`arm=${ARM} MATCHA_GLOSS_RERANK=${process.env.MATCHA_GLOSS_RERANK ?? "(off)"} λ=${process.env.MATCHA_GLOSS_RERANK_LAMBDA ?? "-"}`);
 
@@ -104,11 +108,24 @@ async function main() {
   // here would change nothing, and seeding it "on" would misrepresent the shipped spine.
   // Enabling the ladder for the spine is a separate decision needing a sponsor gold
   // re-baseline (and that gold is nDCG@20-graded).
-  for (const f of ["SEARCH_PEOPLE_CONCEPT_HINT", "SEARCH_PEOPLE_PHRASE_BOOST"]) {
+  //
+  // SEARCH_PEOPLE_CLINICAL_FN + SEARCH_PEOPLE_CLINICAL_MESH_ANCHOR joined it on 2026-12-13 for the
+  // MATCHA_CLINICAL_MESH_CLOSURE A/B. Both are `on` in both deployed envs and both are read from
+  // the env inside `searchPeople` on the spine's topic shape (the clinical function_score is an
+  // addend of the spine's outer prominence sum), so every arm before this measured a spine with NO
+  // clinical boost, which is not the shipped path. The closure is gated on both, so without them
+  // the `base` and `closure` arms would be identical by construction. Same caveat as above:
+  // absolute nDCG is not comparable to earlier arms; the paired within-draw difference is.
+  for (const f of [
+    "SEARCH_PEOPLE_CONCEPT_HINT",
+    "SEARCH_PEOPLE_PHRASE_BOOST",
+    "SEARCH_PEOPLE_CLINICAL_FN",
+    "SEARCH_PEOPLE_CLINICAL_MESH_ANCHOR",
+  ]) {
     if (process.env[f] == null) process.env[f] = "on";
   }
   console.error(
-    `SEARCH_PEOPLE_CONCEPT_HINT=${process.env.SEARCH_PEOPLE_CONCEPT_HINT} PHRASE_BOOST=${process.env.SEARCH_PEOPLE_PHRASE_BOOST}`,
+    `SEARCH_PEOPLE_CONCEPT_HINT=${process.env.SEARCH_PEOPLE_CONCEPT_HINT} PHRASE_BOOST=${process.env.SEARCH_PEOPLE_PHRASE_BOOST} CLINICAL_FN=${process.env.SEARCH_PEOPLE_CLINICAL_FN} CLINICAL_MESH_ANCHOR=${process.env.SEARCH_PEOPLE_CLINICAL_MESH_ANCHOR}`,
   );
 
   // REASON_AGG_BYPASS makes cachedReasonAgg call through instead of caching, which would send

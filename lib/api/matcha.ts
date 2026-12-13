@@ -75,6 +75,18 @@ export function isMatchaSpineEnabled(): boolean {
   return process.env.MATCHA_SPINE === "on";
 }
 
+/** Ranking sub-flag (default off, dark in BOTH envs, eval-gated). When on, the spine
+ *  passes each cluster's representative MeSH ancestor tree-number closure to
+ *  `searchPeople` as `clinicalMeshTreeClosure`, the argument public /search already
+ *  passes (#1836). That extends the POPS clinical-specialty boost down the MeSH disease
+ *  tree for Matcha too. Inert unless `SEARCH_PEOPLE_CLINICAL_FN` and
+ *  `SEARCH_PEOPLE_CLINICAL_MESH_ANCHOR` are also on (searchPeople gates the closure on
+ *  both). Flip only after the in-VPC sponsor-gold A/B (`spine-eval-arm.ts`, arms
+ *  `clin-base` / `clin-closure`) clears. */
+export function isMatchaClinicalMeshClosureEnabled(): boolean {
+  return process.env.MATCHA_CLINICAL_MESH_CLOSURE === "on";
+}
+
 /** One evidence paper on a ranked row: PubMed-linkable, with the normalized
  *  BM25 relevance ((0–1], query-max-normalized) that weighted its contribution. */
 export type MatchaPaper = {
