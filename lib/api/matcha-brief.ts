@@ -668,9 +668,8 @@ export function clinicalRecordLines(facts: MatchaPersonFacts | undefined): strin
   const guidelines = citedPapersText(facts.reach?.onTopic?.guidelines, "guidelines", true);
   return [
     ...(facts.seesPatients ? ["Sees patients (has a clinical profile)"] : []),
-    ...(p?.boardCertifications ?? []).map(
-      (b) => `Board certified in ${b.specialty}${b.board ? ` (${b.board})` : ""}`,
-    ),
+    // The specialty only, as public search cards show it.
+    ...(p?.boardCertifications ?? []).map((b) => `Board certified in ${b.specialty}`),
     ...(p?.specialties ?? [])
       .filter((x) => !boards.has(x.toLowerCase()))
       .map((x) => `Specialty: ${x}`),

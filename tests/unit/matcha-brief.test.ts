@@ -1210,7 +1210,7 @@ describe("generateBrief, clinical style", () => {
   it("lists the clinical record: patients, boards, other specialties, trials and guidelines", () => {
     expect(clinicalRecordLines(personFacts)).toEqual([
       "Sees patients (has a clinical profile)",
-      "Board certified in Cardiology (Example Board of Medicine)",
+      "Board certified in Cardiology",
       "Specialty: Example Electrophysiology",
       "Leads a trial on this topic: Example Drug in Example Disease (Phase 3, Recruiting, started 2024)",
       "2 papers on this topic cited in guidelines (2018 to 2021)",
@@ -1232,7 +1232,7 @@ describe("generateBrief, clinical style", () => {
     expect(call.system).toBe(CLINICAL_BRIEF_SYSTEM_PROMPT);
     const researcher = call.messages[1].content as string;
     expect(researcher).toContain("CLINICAL_RECORD");
-    expect(researcher).toContain("Board certified in Cardiology (Example Board of Medicine)");
+    expect(researcher).toContain("Board certified in Cardiology");
     expect(researcher).toContain("REFER_AS: Dr. Ellison");
     expect(researcher).not.toContain("LEADERSHIP_AND_HONORS");
     // The fact-check allows the clinical record and refuses vouching for the person.
