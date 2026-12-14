@@ -67,9 +67,13 @@ export type SeedHeld = {
   evalPcts: Array<number | null>;
 };
 
-const NCE_TAG = /\s*#\s*NCE\s*$/i;
-const isNceNumber = (n: string) => NCE_TAG.test(n);
-const numberKey = (n: string) => normalizeAwardNumber(n.replace(NCE_TAG, "")).replace(/\s+/g, "");
+// EVAL appends its own tags after a "#": "#NCE", "#NCE1", "#2", "#Year3",
+// "#Project 1", "#CORE B"... Everything from the first "#" is a tag, not part
+// of the sponsor number. ponytail: a number that itself contains "#"
+// ("CCFA #878684") loses its tail and stays unmatched.
+const evalNumber = (n: string) => n.replace(/#.*$/, "").trim();
+const isNceNumber = (n: string) => /#.*\bNCE\d*\b/i.test(n);
+const numberKey = (n: string) => normalizeAwardNumber(evalNumber(n)).replace(/\s+/g, "");
 
 /** The EVAL rows that describe `award`: same number, else same NIH grant key,
  *  narrowed to those whose period overlaps the award's when any do. */
@@ -79,7 +83,7 @@ export function evalMatches(award: SeedAward, rows: ReadonlyArray<EvalRow>): Eva
   const hits = exact.length
     ? exact
     : key
-      ? rows.filter((r) => nihGrantKey(r.sponsorNumber.replace(NCE_TAG, "")) === key)
+      ? rows.filter((r) => nihGrantKey(evalNumber(r.sponsorNumber)) === key)
       : [];
   const overlapping = hits.filter(
     (r) => r.start <= award.projectEndDate && award.projectStartDate <= r.end,

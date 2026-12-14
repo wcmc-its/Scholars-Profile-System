@@ -49,7 +49,18 @@ export type CenterActiveGrant = {
    *  not a later record of an award this member already held — see
    *  {@link continuationKeys}. */
   isNew: boolean;
+  /** Sponsor award number as InfoEd holds it (e.g. "5 R01 HL158965-04"). */
+  awardNumber: string | null;
+  /** Other center members on the same InfoEd account in this window, so a
+   *  multi-investigator grant isn't counted once per member. */
+  otherMembers: string[];
 };
+
+/** InfoEd account from `INFOED-{account}-{cwid}`; null for other sources. */
+export function infoedAccount(externalId: string, cwid: string): string | null {
+  const m = externalId.match(/^INFOED-(.+)-([^-]+)$/);
+  return m && m[2] === cwid ? m[1] : null;
+}
 
 /** The report's date window; `from === to` is the old single "as of" date. */
 export type GrantsWindow = { from: Date; to: Date };
@@ -81,9 +92,11 @@ export async function loadCenterActiveGrants(
       startDate: true,
       endDate: true,
       awardNumber: true,
+      externalId: true,
     },
   })) as Array<{
     cwid: string;
+    externalId: string;
     title: string;
     role: string;
     funder: string;
@@ -116,6 +129,11 @@ export async function loadCenterActiveGrants(
     select: { cwid: true, preferredName: true },
   });
   const nameByCwid = new Map(scholars.map((s) => [s.cwid, s.preferredName]));
+  const cwidsByAccount = new Map<string, Set<string>>();
+  for (const g of active) {
+    const acct = infoedAccount(g.externalId, g.cwid);
+    if (acct) cwidsByAccount.set(acct, (cwidsByAccount.get(acct) ?? new Set()).add(g.cwid));
+  }
 
   return active
     .map((g) => ({
@@ -127,6 +145,11 @@ export async function loadCenterActiveGrants(
       startDate: g.startDate,
       endDate: g.endDate,
       isNew: g.startDate >= window.from && g.startDate <= window.to && !isContinuation(g),
+      awardNumber: g.awardNumber ?? null,
+      otherMembers: [...(cwidsByAccount.get(infoedAccount(g.externalId, g.cwid) ?? "") ?? [])]
+        .filter((c) => c !== g.cwid)
+        .map((c) => nameByCwid.get(c) ?? c)
+        .sort((a, b) => extractLastNameSort(a).localeCompare(extractLastNameSort(b))),
     }))
     .sort(
       (a, b) =>

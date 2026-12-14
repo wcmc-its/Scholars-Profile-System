@@ -38,6 +38,17 @@ describe("EVAL seed matching", () => {
     ).toHaveLength(1);
   });
 
+  it("drops every EVAL '#' tag (#NCE1, #2, #Project 1) and flags numbered NCEs", () => {
+    const a = award({ id: "a", projectNumber: "5 R01 DK132244-04" });
+    expect(evalMatches(a, [row({ sponsorNumber: "5 R01 DK132244-04 #NCE1" })])).toHaveLength(1);
+    expect(evalMatches(a, [row({ sponsorNumber: "5 R01 DK132244-04 #2" })])).toHaveLength(1);
+    expect(evalMatches(a, [row({ sponsorNumber: "5 R01 DK132244-04 #Project 1" })])).toHaveLength(1);
+    const plan = planEvalSeed([a], [row({ sponsorNumber: "5 R01 DK132244-04 #NCE1", pct: 0 })]);
+    expect(plan.writes).toMatchObject([{ pct: 0, isNce: true }]);
+    const notNce = planEvalSeed([a], [row({ sponsorNumber: "5 R01 DK132244-04 #Year3", pct: 0 })]);
+    expect(notNce.writes).toMatchObject([{ pct: 0, isNce: false }]);
+  });
+
   it("prefers EVAL periods overlapping the award, latest end first", () => {
     const a = award({ id: "a", projectNumber: "R01 CA123456" });
     const old = row({

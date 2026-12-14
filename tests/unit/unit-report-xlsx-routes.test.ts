@@ -86,6 +86,9 @@ beforeEach(() => {
       role: "PI",
       startDate: new Date("2025-01-01T00:00:00Z"),
       endDate: new Date("2027-12-31T00:00:00Z"),
+      isNew: false,
+      awardNumber: "5 R01 CA123456-04",
+      otherMembers: ["Bo Faculty"],
     },
   ]);
   h.pubs.mockResolvedValue({
@@ -127,8 +130,9 @@ describe("report 4 workbook", () => {
       to: new Date("2026-06-30T00:00:00.000Z"),
     });
     const rows = await sheet(res.clone(), "Grants");
-    expect(rows[0]).toEqual(["Investigator", "CWID", "Project title", "Sponsor", "Role", "Start date", "End date", "New in period"]);
-    expect(rows[1].slice(0, 4)).toEqual(["Ann Author", "aaa1001", "A study", "NCI"]);
+    expect(rows[0]).toEqual(["Investigator", "CWID", "Award number", "Project title", "Sponsor", "Role", "Start date", "End date", "New in period", "Also on this grant"]);
+    expect(rows[1].slice(0, 5)).toEqual(["Ann Author", "aaa1001", "5 R01 CA123456-04", "A study", "NCI"]);
+    expect(rows[1][9]).toBe("Bo Faculty");
     expect((await sheet(res, "Criteria")).flat()).toContain("2026-06-30");
   });
 });

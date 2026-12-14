@@ -127,16 +127,18 @@ export async function renderGrantsReport({ code, searchParams }: UnitReportProps
           </p>
         ) : (
           <div className="border-apollo-border bg-apollo-surface mt-4 overflow-x-auto rounded-md border">
-            <table className="w-full min-w-[900px] border-collapse text-sm">
+            <table className="w-full min-w-[1100px] border-collapse text-sm">
               <thead className="bg-apollo-surface-2">
                 <tr className="border-apollo-border border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <th className="py-1.5 pr-2">PI</th>
+                  <th className="py-1.5 pr-2">Award number</th>
                   <th className="py-1.5 pr-2">Project title</th>
                   <th className="py-1.5 pr-2">Sponsor</th>
                   <th className="py-1.5 pr-2">Role</th>
                   <th className="py-1.5 pr-2">Start date</th>
                   <th className="py-1.5 pr-2">End date</th>
                   <th className="py-1.5 pr-2">New in period</th>
+                  <th className="py-1.5 pr-2">Also on this grant</th>
                 </tr>
               </thead>
               <tbody>
@@ -147,12 +149,14 @@ export async function renderGrantsReport({ code, searchParams }: UnitReportProps
                         <span className="hover:underline">{g.piName}</span>
                       </ScholarHoverCard>
                     </td>
+                    <td className="whitespace-nowrap py-1.5 pr-2">{g.awardNumber ?? ""}</td>
                     <td className="py-1.5 pr-2">{g.title}</td>
                     <td className="py-1.5 pr-2">{g.sponsor}</td>
                     <td className="py-1.5 pr-2">{fundingRoleLabel(g.role)}</td>
                     <td className="py-1.5 pr-2">{formatDate(g.startDate)}</td>
                     <td className="py-1.5 pr-2">{formatDate(g.endDate)}</td>
                     <td className="py-1.5 pr-2">{g.isNew ? "New" : ""}</td>
+                    <td className="py-1.5 pr-2">{g.otherMembers.join("; ")}</td>
                   </tr>
                 ))}
               </tbody>

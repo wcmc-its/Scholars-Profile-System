@@ -146,19 +146,21 @@ export async function buildGrantsWorkbook(
   const ws = addListSheet(
     wb,
     "Grants",
-    ["Investigator", "CWID", "Project title", "Sponsor", "Role", "Start date", "End date", "New in period"],
-    [28, 10, 80, 36, 16, 12, 12, 14],
+    ["Investigator", "CWID", "Award number", "Project title", "Sponsor", "Role", "Start date", "End date", "New in period", "Also on this grant"],
+    [28, 10, 22, 80, 36, 16, 12, 12, 14, 40],
   );
   for (const g of grants) {
     ws.addRow([
       g.piName,
       g.cwid,
+      g.awardNumber ?? "",
       g.title,
       g.sponsor,
       fundingRoleLabel(g.role),
       isoDate(g.startDate),
       isoDate(g.endDate),
       g.isNew ? "Yes" : "",
+      g.otherMembers.join("; "),
     ]);
   }
   addCriteriaSheet(wb, [
