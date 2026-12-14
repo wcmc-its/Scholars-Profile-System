@@ -480,10 +480,13 @@ describe("EdgeStack", () => {
                 Properties: { CachePolicyConfig: { Name: "sps-bearer-api-nostore-prod" } },
               }),
             );
-            expect(
-              (bearer.Properties as any).CachePolicyConfig.ParametersInCacheKeyAndForwardedToOrigin
-                .HeadersConfig,
-            ).toEqual({ HeaderBehavior: "whitelist", Headers: ["Authorization"] });
+            expect(bearer.Properties).toMatchObject({
+              CachePolicyConfig: {
+                ParametersInCacheKeyAndForwardedToOrigin: {
+                  HeadersConfig: { HeaderBehavior: "whitelist", Headers: ["Authorization"] },
+                },
+              },
+            });
             expect(behavior.CachePolicyId).toMatchObject({ Ref: expect.any(String) });
           } else if (path === "/api/scholars/*/popover-context") {
             // Public, cookie-free hover JSON: origin-driven TTL capped at 5 min.
