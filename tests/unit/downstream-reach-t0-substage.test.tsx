@@ -152,13 +152,18 @@ afterEach(() => {
 describe("the URL", () => {
   it("drops the parts and the therapy filter for a viewer who cannot see the split", () => {
     // Read as any stray value is: no stage named, so the default, and nothing echoed.
-    const p = parse("stage=T0-mech&stage=T0-animal&therapy=1");
+    const p = parse("stage=T0-mech&therapy=1");
     expect(p).toEqual(parse("stage=bogus&bogus=1"));
     expect("substage" in p).toBe(false);
     expect(p.stages).toEqual(["T0", "T1"]);
     expect(reachQueryString(p)).not.toMatch(/T0-|therapy/);
     // Beside a real stage, the stage stands and the part is dropped.
     expect(parse("stage=T1&stage=T0-animal").stages).toEqual(["T1"]);
+    // Both parts are plain T0 for anyone (the rail's own URL, shared): no part, nothing echoed.
+    const both = parse("stage=T0-mech&stage=T0-animal&therapy=1");
+    expect(both).toEqual(parse("stage=T0"));
+    expect(parse("stage=T0-mech&stage=T0-animal&stage=T1")).toEqual(parse("stage=T0&stage=T1"));
+    expect(reachQueryString(both)).not.toMatch(/T0-|therapy/);
   });
 
   it("reads one part as T0 narrowed, and plain T0 or both parts as all of T0", () => {

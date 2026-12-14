@@ -78,12 +78,12 @@ describe("the tile's rows by T0 part", () => {
       expect(qsOf(r.citedHref).getAll("unit")).toEqual(["dept:N1"]);
       expect([qsOf(r.citedHref).get("from"), qsOf(r.citedHref).get("to")]).toEqual(["2020", "2024"]);
     }
-    // Each count was taken under what its link parses back to, for a viewer who can see the split.
+    // Each T0 count was taken under what its link parses back to, for a viewer
+    // who can see the split; T1 is the headline less the two parts, not a third read.
     const counted = h.citedOfTotal.mock.calls.map((c) => c[0]);
     expect(counted.map((p) => [p.stages, p.substage?.part ?? null])).toEqual([
       [["T0"], "mech"],
       [["T0"], "animal"],
-      [["T1"], null],
     ]);
     const back = parseReachParams(qsOf(t.byPart![1].citedHref), { t0Substage: true });
     expect([back.stages, back.substage?.part]).toEqual([["T0"], "animal"]);

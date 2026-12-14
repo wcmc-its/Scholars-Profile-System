@@ -221,7 +221,10 @@ export async function loadPortfolioReachTile(
   const params = await resolveReachParams(want);
   const split = opts.byPart === true && canSeeT0Substage(session);
   // Each row is report 27's own count under the params its links carry: one stage-filter value.
-  const stageRow = async (key: PortfolioReachStageRow["key"]): Promise<PortfolioReachStageRow | null> => {
+  const stageRow = async (
+    key: PortfolioReachStageRow["key"],
+    known?: { cited: number; total: number },
+  ): Promise<PortfolioReachStageRow | null> => {
     const rowParams = reachStageParams(params, key === "T1" ? "T1" : T0_SUBSTAGE_STAGE_KEYS[key]);
     // The link must carry the part: read back as the report reads it for a viewer who can see the split.
     const qs = reachQueryString(rowParams);
@@ -230,15 +233,25 @@ export async function loadPortfolioReachTile(
     return {
       key,
       label: key === "T1" ? "T1" : `T0 ${T0_SUBSTAGE_LABELS[key]}`,
-      ...(await loadReachCitedOfTotal(rowParams)),
+      ...(known ?? (await loadReachCitedOfTotal(rowParams))),
       citedHref: reachHref(rowLinks.group("reach")),
       totalHref: reachHref(rowLinks.scope()),
     };
   };
-  const [data, rows] = await Promise.all([
+  const [data, parts2] = await Promise.all([
     loadReach(params, { views: [], limit: 0 }),
-    split ? Promise.all(([...T0_SUBSTAGES, "T1"] as const).map(stageRow)) : null,
+    split ? Promise.all(T0_SUBSTAGES.map((s) => stageRow(s))) : null,
   ]);
+  // T1 is the headline less the two T0 parts (the tile's scope is T0 and T1,
+  // and the parts are all of T0): two fewer scans, and the rows add up.
+  const t0 = parts2?.every((r) => r !== null) ? parts2 : null;
+  const t1 = t0
+    ? await stageRow("T1", {
+        cited: Math.max(0, data.groups.reach - t0.reduce((n, r) => n + r.cited, 0)),
+        total: Math.max(0, data.scopeTotal - t0.reduce((n, r) => n + r.total, 0)),
+      })
+    : null;
+  const rows = t0 && t1 ? [...t0, t1] : null;
   const links = reachLinks(params);
   const types = tickedTypes(params);
   const byPart = rows?.every((r) => r !== null) ? rows : undefined;

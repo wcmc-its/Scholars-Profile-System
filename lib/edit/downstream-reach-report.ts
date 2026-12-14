@@ -706,7 +706,10 @@ export function parseReachParams(sp: URLSearchParams, opts: { t0Substage?: boole
   // One part alone narrows T0; plain `T0`, or both parts, is all of T0, so
   // the canonical URL never carries `T0` beside a part.
   const staged = among("stage", STAGE_KEYS);
-  const partsGiven = opts.t0Substage ? T0_SUBSTAGES.filter((s) => sp.getAll("stage").includes(T0_SUBSTAGE_STAGE_KEYS[s])) : [];
+  const partsAsked = T0_SUBSTAGES.filter((s) => sp.getAll("stage").includes(T0_SUBSTAGE_STAGE_KEYS[s]));
+  // Both parts together are plain T0 for anyone (the rail's own default URL,
+  // opened by a viewer who cannot see the split): that reveals nothing.
+  const partsGiven = opts.t0Substage || partsAsked.length === T0_SUBSTAGES.length ? partsAsked : [];
   const part = partsGiven.length === 1 && !staged.includes("T0") ? partsGiven[0] : null;
   const withT0 = partsGiven.length > 0 ? STAGE_KEYS.filter((k) => k === "T0" || staged.includes(k)) : staged;
   // Every stage with T0 narrowed to a part is still a filter.
