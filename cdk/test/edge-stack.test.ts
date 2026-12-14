@@ -312,7 +312,7 @@ describe("EdgeStack", () => {
         // Function only, never reaches the origin)
         // + `/_sps-errors/*`, the #2503 origin-down page (S3 origin, direct)
         // + `/api/topics/*/activity`, the topic grants and trials feed.
-        expect(cacheBehaviors).toHaveLength(37);
+        expect(cacheBehaviors).toHaveLength(38);
       });
 
       it("evaluates additional behaviors in the spec-defined order (static first, then uncacheable, then #634 query-keyed)", () => {
@@ -352,6 +352,8 @@ describe("EdgeStack", () => {
           // #634 Group A -- dynamic query-string routes that must never cache.
           "/api/directory/people",
           "/api/nih-portfolio",
+          // #3889 ED profile list -- bearer-gated, forwards Authorization.
+          "/api/scholars",
           "/api/scholars/*/popover-context",
           // #967 method-badge representative-paper hover -- reads `?family=`.
           "/api/scholar/*/method-exemplar",
@@ -470,6 +472,22 @@ describe("EdgeStack", () => {
             expect(behavior.CachePolicyId).toEqual({
               Ref: searchPolicyLogicalId,
             });
+          } else if (path === "/api/scholars") {
+            // #3889 bearer API: Authorization in the key so CloudFront
+            // forwards it; the origin's no-store keeps it uncached.
+            const [bearer] = Object.values(
+              template.findResources("AWS::CloudFront::CachePolicy", {
+                Properties: { CachePolicyConfig: { Name: "sps-bearer-api-nostore-prod" } },
+              }),
+            );
+            expect(bearer.Properties).toMatchObject({
+              CachePolicyConfig: {
+                ParametersInCacheKeyAndForwardedToOrigin: {
+                  HeadersConfig: { HeaderBehavior: "whitelist", Headers: ["Authorization"] },
+                },
+              },
+            });
+            expect(behavior.CachePolicyId).toMatchObject({ Ref: expect.any(String) });
           } else if (path === "/api/scholars/*/popover-context") {
             // Public, cookie-free hover JSON: origin-driven TTL capped at 5 min.
             expect(behavior.CachePolicyId).toEqual({
@@ -715,6 +733,7 @@ describe("EdgeStack", () => {
         for (const p of [
           "/api/directory/people",
           "/api/nih-portfolio",
+          "/api/scholars",
           "/api/scholars/*/popover-context",
           // #967 method-badge representative-paper hover -- GET-only read.
           "/api/scholar/*/method-exemplar",
@@ -1056,8 +1075,9 @@ describe("EdgeStack", () => {
 
       it("synthesizes the env-named default policy alongside the query-keyed + search ones", () => {
         // Four custom policies: default RSC-aware, #634 query-keyed, the
-        // search-API no-store-but-compressible policy, and the popover-context one.
-        template.resourceCountIs("AWS::CloudFront::CachePolicy", 4);
+        // search-API no-store-but-compressible policy, the popover-context one,
+        // and the #3889 bearer-API one.
+        template.resourceCountIs("AWS::CloudFront::CachePolicy", 5);
         expect(defaultCacheConfig().Name).toBe("sps-default-rsc-prod");
       });
 

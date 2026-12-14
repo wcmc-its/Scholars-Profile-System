@@ -802,12 +802,30 @@ export class EdgeStack extends Stack {
       defaultTtl: Duration.seconds(0),
       maxTtl: Duration.seconds(300),
     });
+    // Enterprise Directory profile list (GET /api/scholars, #3889): a bearer
+    // API. CloudFront forwards `Authorization` to the origin ONLY when it is in
+    // the cache key, and a policy can carry headers only with a non-zero TTL,
+    // so maxTtl is 1s. The route answers `private, no-store`, so nothing is
+    // stored; the token in the key would keep callers apart even if it were.
+    const bearerApiNoStore = new cloudfront.CachePolicy(this, "BearerApiNoStore", {
+      cachePolicyName: `sps-bearer-api-nostore-${env}`,
+      comment: `SPS bearer-token API (${env}) -- forwards Authorization; origin no-store.`,
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+      headerBehavior: cloudfront.CacheHeaderBehavior.allowList("Authorization"),
+      enableAcceptEncodingGzip: true,
+      enableAcceptEncodingBrotli: true,
+      minTtl: Duration.seconds(0),
+      defaultTtl: Duration.seconds(0),
+      maxTtl: Duration.seconds(1),
+    });
     // Per-path cache-policy override (mirrors `orpOverrides`): only these
     // paths swap off Managed-CachingDisabled; every other uncacheable behavior
     // keeps it.
     const cachePolicyOverrides: ReadonlyMap<string, cloudfront.ICachePolicy> = new Map([
       ["/api/search*", searchApiNoStoreCompressible],
       ["/api/scholars/*/popover-context", popoverContextCache],
+      ["/api/scholars", bearerApiNoStore],
     ]);
 
     // Next.js App Router serves two representations at the SAME URL: the
@@ -984,6 +1002,9 @@ export class EdgeStack extends Stack {
       ["/api/directory/people", cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS],
       // RePORTER click-through proxy -- reads `cwid` / `profile_id`, 302s.
       ["/api/nih-portfolio", cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS],
+      // Enterprise Directory profile list (#3889) -- bearer-gated; forwards
+      // `Authorization` via `bearerApiNoStore` (cachePolicyOverrides).
+      ["/api/scholars", cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS],
       // Person-popover context -- reads `surface` + `context*` params. Cached
       // briefly via `popoverContextCache` (cachePolicyOverrides), not disabled.
       ["/api/scholars/*/popover-context", cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS],
