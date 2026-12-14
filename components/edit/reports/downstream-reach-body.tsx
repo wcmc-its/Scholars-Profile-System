@@ -196,6 +196,16 @@ import {
 } from "@/lib/edit/patent-citations-report";
 import { appendPersonTypes, unitLabels } from "@/lib/edit/person-filter";
 import {
+  canSeeT0Substage,
+  T0_SUBSTAGE_DEFINITIONS,
+  T0_SUBSTAGE_INTERNAL_NOTE,
+  T0_SUBSTAGE_LABELS,
+  T0_SUBSTAGE_LIMIT,
+  T0_SUBSTAGES,
+  THERAPY_DEFINITION,
+  THERAPY_LABEL,
+} from "@/lib/edit/t0-substage";
+import {
   canViewPolicyCitationsReport,
   loadPersonNames,
   parsePolicyCitationParams,
@@ -288,6 +298,16 @@ function PubRowView({
     r.stage !== "none" && (
       <span data-testid="pub-row-stage">
         <StageTag stage={r.stage} />
+        {/* The T0 part and the therapy tag (internal only): set only for a viewer who can see the split. */}
+        {(r.part === "mech" || r.part === "animal") && <> · {T0_SUBSTAGE_LABELS[r.part]}</>}
+      </span>
+    ),
+    r.therapy === true && (
+      <span
+        className="text-apollo-ink-2 border-apollo-border inline-flex rounded-full border bg-white px-2 py-px text-xs leading-normal"
+        data-testid="pub-row-therapy"
+      >
+        {THERAPY_LABEL}
       </span>
     ),
     areas.length > 0 && <AreaList areas={areas} />,
@@ -519,7 +539,10 @@ export async function renderDownstreamReachReport({
   // The page gate (`canViewDownstreamReachReport`) is the access check; this
   // only repeats its flag half, so with the flag off nothing below runs.
   if (!isDownstreamReachReportEnabled()) notFound();
-  const params = await resolveReachParams(parseReachParams(toSearchParams(searchParams)));
+  // The T0 split is for WCM sign-ins with its flag on: anyone else's `stage=T0-mech` or `therapy` is dropped here.
+  const params = await resolveReachParams(
+    parseReachParams(toSearchParams(searchParams), { t0Substage: canSeeT0Substage(session) }),
+  );
   const { view } = params;
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
@@ -1005,6 +1028,15 @@ export async function renderDownstreamReachReport({
           ["Authors' own work", REACH_OWN_WORK_RULE],
           ["People tab", REACH_PEOPLE_RULE],
           ["Stages", REACH_STAGE_RULE],
+          // The T0 split (internal only): its entries, the known limit and the staff-use note.
+          ...(params.substage
+            ? ([
+                ...T0_SUBSTAGES.map((s): [string, ReactNode] => [T0_SUBSTAGE_LABELS[s], T0_SUBSTAGE_DEFINITIONS[s]]),
+                [THERAPY_LABEL, THERAPY_DEFINITION],
+                ["Known limit of these labels", T0_SUBSTAGE_LIMIT],
+                ["Staff use", T0_SUBSTAGE_INTERNAL_NOTE],
+              ] as [string, ReactNode][])
+            : []),
           ...(wider.length > 0
             ? [
                 [

@@ -39,6 +39,7 @@ import {
   withReachDocDetails,
   withReachPublicationDetails,
 } from "@/lib/edit/downstream-reach-report";
+import { canSeeT0Substage } from "@/lib/edit/t0-substage";
 import { unitLabels } from "@/lib/edit/person-filter";
 import { canViewDownstreamReachReport } from "@/lib/edit/downstream-reach-report";
 
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
   if (!isDownstreamReachReportEnabled()) return new NextResponse("Not found", { status: 404 });
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
-  const parsed = parseReachParams(new URL(request.url).searchParams);
+  const parsed = parseReachParams(new URL(request.url).searchParams, { t0Substage: canSeeT0Substage(session) });
   // `show=all` (the uncited toggle) adds the papers not cited to the Publications sheet.
   // The reviews-only group is never folded in the sheet, from whichever tab.
   if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });

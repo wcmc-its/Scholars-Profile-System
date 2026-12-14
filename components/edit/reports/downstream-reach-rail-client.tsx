@@ -403,3 +403,82 @@ export function TagPicker({
     </div>
   );
 }
+
+/**
+ * The Stage checklist with T0 in two parts (the T0 split, internal only:
+ * rendered only for a viewer who can see it). The parts carry T0's value
+ * (`stage=T0-mech`, `stage=T0-animal`; both = all of T0), so the T0 box has no
+ * name: ticking it ticks both parts, unticking it clears them, and a part
+ * ticked or unticked sets it to "any part ticked". Each handler runs before
+ * the `change` reaches the rail's `AutoSubmitForm`, so the form submits what
+ * the boxes show. `RailChecklist`'s roomy rows.
+ */
+export function T0StageChecklist({
+  name,
+  options,
+  selected,
+  parts,
+}: {
+  name: string;
+  /** The stage keys, T0 among them. */
+  options: ReadonlyArray<{ value: string; label: string }>;
+  selected: ReadonlyArray<string>;
+  /** T0's parts, in order. */
+  parts: ReadonlyArray<{ value: string; label: string; checked: boolean }>;
+}) {
+  const root = useRef<HTMLUListElement>(null);
+  const t0 = useRef<HTMLInputElement>(null);
+  const partBoxes = () => [...root.current!.querySelectorAll<HTMLInputElement>("input[data-t0-part]")];
+  const row = "hover:bg-apollo-rail-hover -mx-1.5 flex cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-[5px] text-sm";
+  const box = "accent-apollo-maroon mt-0.5 size-4 shrink-0";
+  return (
+    <ul ref={root} className="m-0 flex list-none flex-col gap-0.5 p-0">
+      {options.map((o) =>
+        o.value === "T0" ? (
+          <li key={o.value}>
+            <label className={row}>
+              <input
+                ref={t0}
+                type="checkbox"
+                defaultChecked={parts.some((p) => p.checked)}
+                onChange={(e) => {
+                  for (const b of partBoxes()) b.checked = e.currentTarget.checked;
+                }}
+                className={box}
+                data-testid="stage-t0"
+              />
+              <span className="min-w-0 flex-1 leading-[1.35]">{o.label}</span>
+            </label>
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pl-[26px]">
+              {parts.map((p) => (
+                <li key={p.value}>
+                  <label className={row}>
+                    <input
+                      type="checkbox"
+                      name={name}
+                      value={p.value}
+                      defaultChecked={p.checked}
+                      data-t0-part=""
+                      onChange={() => {
+                        t0.current!.checked = partBoxes().some((b) => b.checked);
+                      }}
+                      className={box}
+                    />
+                    <span className="min-w-0 flex-1 leading-[1.35]">{p.label}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ) : (
+          <li key={o.value}>
+            <label className={row}>
+              <input type="checkbox" name={name} value={o.value} defaultChecked={selected.includes(o.value)} className={box} />
+              <span className="min-w-0 flex-1 leading-[1.35]">{o.label}</span>
+            </label>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}

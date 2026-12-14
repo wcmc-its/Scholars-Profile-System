@@ -25,7 +25,8 @@ const ALLOWED = new Set([
   // Report 26 (console, signed in): raw SQL, and only when `canSeeT0Substage(session)`.
   "lib/edit/translational-portfolio-activities.ts",
   "lib/edit/translational-portfolio-report.ts",
-  "lib/edit/downstream-reach-entry.ts",
+  // Report 27 (console only): the columns in raw SQL, for a viewer who can see the split.
+  "lib/edit/downstream-reach-report.ts",
 ]);
 
 describe("T0 substage labels stay internal", () => {

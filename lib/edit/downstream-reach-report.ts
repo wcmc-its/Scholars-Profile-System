@@ -81,6 +81,20 @@ import { issuingBody } from "@/lib/citations/issuing-bodies";
 import { trialDisplay } from "@/lib/citations/trials-patents";
 import { db } from "@/lib/db";
 import { NO_STAGE_LABEL, STAGE_NOT_LOW, type AuthorPosition } from "@/lib/edit/article-count-report";
+import {
+  T0_SUBSTAGE_DEFINITIONS,
+  T0_SUBSTAGE_INTERNAL_NOTE,
+  T0_SUBSTAGE_LABELS,
+  T0_SUBSTAGE_LIMIT,
+  T0_SUBSTAGE_STAGE_KEYS,
+  T0_SUBSTAGES,
+  t0PartOf,
+  THERAPY_DEFINITION,
+  THERAPY_LABEL,
+  THERAPY_PARAM,
+  type T0Part,
+  type T0Substage,
+} from "@/lib/edit/t0-substage";
 import { parseRep } from "@/lib/edit/patent-citations-report";
 import {
   appendPersonTypes,
@@ -226,6 +240,17 @@ export const DEFAULT_STAGES: readonly StageKey[] = ["T0", "T1"];
 export const STAGE_ANY = "any";
 
 export const stageKeyLabel = (k: StageKey): string => (k === "none" ? NO_STAGE_LABEL : translationalStageDisplay(k));
+
+/** The one part of T0 the stage filter is narrowed to; null = all of T0, T0
+ *  not picked, or a viewer who cannot see the split. */
+export const reachT0Part = (p: Pick<ReachParams, "stages" | "substage">): T0Substage | null =>
+  p.stages.includes("T0") ? (p.substage?.part ?? null) : null;
+/** A picked stage as the chips and the Criteria sheet name it: T0 narrowed to
+ *  a part is "T0 Animal models". */
+export const reachStageLabel = (p: Pick<ReachParams, "stages" | "substage">, k: StageKey): string => {
+  const part = reachT0Part(p);
+  return k === "T0" && part ? `T0 ${T0_SUBSTAGE_LABELS[part]}` : stageKeyLabel(k);
+};
 
 /** A paper's stage key under the display rule: a stage counts only under
  *  `displayStage`; everything else is "none". */
@@ -476,6 +501,13 @@ export type ReachDocRef = { id: number; level: string; type: ReachType; dedupKey
 export type ReachParams = WhoParams & {
   /** `stage`; empty = every stage. */
   stages: StageKey[];
+  /** The T0 split (`lib/edit/t0-substage.ts`), INTERNAL ONLY. Present only
+   *  for a viewer who can see it (`parseReachParams`' `t0Substage`); absent,
+   *  the report is exactly as it was. `part` (`stage=T0-mech` or
+   *  `stage=T0-animal`) narrows T0 to one part and counts only while `stages`
+   *  holds T0 (`reachT0Part`); `therapy` (`therapy=1`) narrows whatever
+   *  stages are picked to papers that test a therapy. */
+  substage?: { part: T0Substage | null; therapy: boolean };
   /** `ctype`; empty = all five. An old link's `ctype=policy` alone now means
    *  guidelines and policy without systematic reviews (decision 10). */
   ctypes: ReachType[];
@@ -662,13 +694,23 @@ const VIEW_KEYS = new Set([
  * is. `area` and `inst` repeat (any of them); an old link's `unit=inst:CODE`
  * becomes an `inst`.
  */
-export function parseReachParams(sp: URLSearchParams): ReachParams {
+export function parseReachParams(sp: URLSearchParams, opts: { t0Substage?: boolean } = {}): ReachParams {
   const bare = ![...sp.keys()].some((k) => !VIEW_KEYS.has(k));
   const { among, one, range, units: unitsGiven, people, basis, q, page } = citationParamReader(sp);
   const [from, to] = range("from", "to");
   // Every option ticked is the same as no filter (spec E2): one URL, no chips.
   const full = <T>(xs: T[], all: readonly T[]): T[] => (xs.length === all.length ? [] : xs);
-  const stages = full(among("stage", STAGE_KEYS), STAGE_KEYS);
+  // The T0 split, only for a viewer who can see it (`opts.t0Substage`, the
+  // caller's `canSeeT0Substage(session)`): otherwise `stage=T0-mech`,
+  // `stage=T0-animal` and `therapy` are stray values, dropped like any other.
+  // One part alone narrows T0; plain `T0`, or both parts, is all of T0, so
+  // the canonical URL never carries `T0` beside a part.
+  const staged = among("stage", STAGE_KEYS);
+  const partsGiven = opts.t0Substage ? T0_SUBSTAGES.filter((s) => sp.getAll("stage").includes(T0_SUBSTAGE_STAGE_KEYS[s])) : [];
+  const part = partsGiven.length === 1 && !staged.includes("T0") ? partsGiven[0] : null;
+  const withT0 = partsGiven.length > 0 ? STAGE_KEYS.filter((k) => k === "T0" || staged.includes(k)) : staged;
+  // Every stage with T0 narrowed to a part is still a filter.
+  const stages = part ? withT0 : full(withT0, STAGE_KEYS);
   const positions = REACH_POS_POSITIONS[
     reachPos(
       sp.getAll("pos").flatMap((v): Position[] =>
@@ -734,6 +776,7 @@ export function parseReachParams(sp: URLSearchParams): ReachParams {
       stages.length > 0 || sp.getAll("stage").some((v) => v === STAGE_ANY || (STAGE_KEYS as readonly string[]).includes(v))
         ? stages
         : [...DEFAULT_STAGES],
+    ...(opts.t0Substage ? { substage: { part, therapy: sp.get(THERAPY_PARAM) === "1" } } : {}),
     ctypes,
     includeOwn: own.includes("in") && !own.includes("out"),
     areas,
@@ -770,7 +813,9 @@ export function reachQueryString(p: ReachParams, over: Partial<ReachParams> = {}
   for (const c of x.people) q.append("person", c);
   if (reachPos(x.positions) !== "any") q.set("pos", reachPos(x.positions));
   if (x.stages.length === 0) q.set("stage", STAGE_ANY);
-  for (const s of x.stages) q.append("stage", s);
+  const part = reachT0Part(x);
+  for (const s of x.stages) q.append("stage", s === "T0" && part ? T0_SUBSTAGE_STAGE_KEYS[part] : s);
+  if (x.substage?.therapy) q.set(THERAPY_PARAM, "1");
   for (const t of x.ctypes) q.append("ctype", t);
   if (x.includeOwn) q.set("own", "in");
   for (const a of x.areas) q.append("area", a);
@@ -1033,17 +1078,52 @@ const UNIT_SQL = Prisma.sql`IF(d.level = 'clinical', CAST(d.id AS CHAR), d.dedup
 const stagedSql = (): Prisma.Sql =>
   Prisma.sql`COALESCE(p.translational_stage IN (${Prisma.join([...TRANSLATIONAL_STAGES])}) AND ${STAGE_NOT_LOW}, 0)`;
 
-/** The stage filter, on `p`. Every key ticked is no filter at all. */
-function stageSql(stages: readonly StageKey[]): Prisma.Sql {
-  if (stages.length === 0 || STAGE_KEYS.every((k) => stages.includes(k))) return Prisma.empty;
-  const shown = stages.filter((s): s is TranslationalStage => s !== "none");
+/** The stage filter, on `p`. Every key ticked is no filter at all. With the
+ *  T0 split (`substage`, internal only): T0 narrowed to a part reads the
+ *  paper's label, an unlabelled T0 paper (NULL: not labelled, never "no")
+ *  going with Mechanism and discovery as the page draws it; and "tests a
+ *  therapy" narrows whatever stages are picked. */
+function stageSql(p: Pick<ReachParams, "stages" | "substage">): Prisma.Sql {
+  const therapy = p.substage?.therapy ? Prisma.sql`AND p.therapeutic_intervention = 1` : Prisma.empty;
+  const part = reachT0Part(p);
+  const { stages } = p;
+  if (stages.length === 0 || (part === null && STAGE_KEYS.every((k) => stages.includes(k)))) return therapy;
+  const shown = stages.filter((s): s is TranslationalStage => s !== "none" && !(part !== null && s === "T0"));
   const parts: Prisma.Sql[] = [];
   if (shown.length > 0) {
     parts.push(Prisma.sql`(p.translational_stage IN (${Prisma.join(shown)}) AND ${STAGE_NOT_LOW})`);
   }
+  if (part !== null) {
+    parts.push(
+      Prisma.sql`(p.translational_stage = ${"T0"} AND ${STAGE_NOT_LOW} AND ${
+        part === "animal" ? Prisma.sql`p.in_vivo = 1` : Prisma.sql`(p.in_vivo = 0 OR p.in_vivo IS NULL)`
+      })`,
+    );
+  }
   if (stages.includes("none")) parts.push(Prisma.sql`${stagedSql()} = 0`);
-  return Prisma.sql`AND (${Prisma.join(parts, " OR ")})`;
+  const stage = Prisma.sql`AND (${Prisma.join(parts, " OR ")})`;
+  return p.substage?.therapy ? Prisma.sql`${stage} ${therapy}` : stage;
 }
+
+/** The paper's T0 label columns, aggregated on `alias`, under neutral names:
+ *  only for a viewer who can see the split (`substage`), else nothing. */
+const substageCols = (p: Pick<ReachParams, "substage">, alias: "p" | "ok" = "p"): Prisma.Sql =>
+  !p.substage
+    ? Prisma.empty
+    : alias === "p"
+      ? Prisma.sql`, MAX(p.in_vivo) AS t0_animal, MAX(p.therapeutic_intervention) AS therapy`
+      : Prisma.sql`, MAX(ok.t0_animal) AS t0_animal, MAX(ok.therapy) AS therapy`;
+type SubstageCols = { t0_animal?: Num | boolean | null; therapy?: Num | boolean | null };
+/** A row's part and therapy marker, for that viewer only. */
+const substageOf = (
+  p: Pick<ReachParams, "substage">,
+  stage: StageKey,
+  r: SubstageCols,
+): Pick<ReachPubCounts, "part" | "therapy"> => {
+  if (!p.substage) return {};
+  const flag = (v: Num | boolean | null | undefined) => (v === null || v === undefined ? null : Boolean(Number(v)));
+  return { part: t0PartOf(stage, flag(r.t0_animal)), therapy: flag(r.therapy) };
+};
 
 /** One `doc` filter, on `p`: the papers that citing document cites, under the
  *  own-work rule (`ownLinkSql`). A clinical study is found by the links' index on its id; any
@@ -1066,9 +1146,11 @@ function docFilterSql(p: Pick<ReachParams, "includeOwn" | "window" | "basis">, r
 
 /** The paper's own filters, as conditions on `p` (`publication`): years,
  *  stage and research area. */
-export function citedPaperSql(p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "areas">): Prisma.Sql {
+export function citedPaperSql(
+  p: Pick<ReachParams, "basis" | "from" | "to" | "stages" | "areas" | "substage">,
+): Prisma.Sql {
   return Prisma.sql`${pubYearSql(p)}
-       ${stageSql(p.stages)}
+       ${stageSql(p)}
        ${
          p.areas.length > 0
            ? Prisma.sql`AND p.pmid IN (SELECT pt_a.pmid FROM publication_topic pt_a WHERE pt_a.parent_topic_id IN (${Prisma.join(p.areas)}) AND pt_a.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR})`
@@ -1182,6 +1264,11 @@ export type ReachPubCounts = ReachCounts & {
   year: number | null;
   /** The displayed stage, or "none". */
   stage: StageKey;
+  /** A T0 paper's part (null for any other stage), and whether the paper
+   *  tests a therapy (null: not labelled). Internal only: set only for a
+   *  viewer who can see the T0 split (`ReachParams.substage`). */
+  part?: T0Part | null;
+  therapy?: boolean | null;
 };
 
 /**
@@ -1203,11 +1290,11 @@ export type ReachPubCounts = ReachCounts & {
  * (`docGroupsSql`).
  */
 export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]> {
-  type Row = CountCols & { pmid: string; year: Num | null; stage: string | null; confidence: string | null };
+  type Row = CountCols & SubstageCols & { pmid: string; year: Num | null; stage: string | null; confidence: string | null };
   const raw = usesRollups(p)
     ? await db.read.$queryRaw<Row[]>`
     SELECT STRAIGHT_JOIN p.pmid AS pmid, MAX(p.year) AS year, MAX(p.translational_stage) AS stage,
-           MAX(p.translational_stage_confidence) AS confidence,
+           MAX(p.translational_stage_confidence) AS confidence${substageCols(p)},
            ${Prisma.join(REACH_TYPES.map((t) => Prisma.sql`MAX(${ROLLUP_COL[t]}) AS ${Prisma.raw(`n_${t}`)}`), ", ")}
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
@@ -1218,10 +1305,10 @@ export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]>
      GROUP BY p.pmid`
     : await db.read.$queryRaw<Row[]>`
     SELECT STRAIGHT_JOIN ok.pmid AS pmid, MAX(ok.year) AS year, MAX(ok.stage) AS stage,
-           MAX(ok.confidence) AS confidence,
+           MAX(ok.confidence) AS confidence${substageCols(p, "ok")},
            ${Prisma.join(REACH_TYPES.map((t) => Prisma.sql`${LIVE_COUNT[t]} AS ${Prisma.raw(`n_${t}`)}`), ", ")}
       FROM ${okSql(p, {
-        cols: Prisma.sql`, MAX(p.year) AS year, MAX(p.translational_stage) AS stage, MAX(p.translational_stage_confidence) AS confidence${okWindowCol(p)}`,
+        cols: Prisma.sql`, MAX(p.year) AS year, MAX(p.translational_stage) AS stage, MAX(p.translational_stage_confidence) AS confidence${substageCols(p)}${okWindowCol(p)}`,
       })}
       JOIN publication_citing_document l ON l.pmid = ok.pmid
       JOIN citing_document d ON d.id = l.citing_document_id
@@ -1229,12 +1316,10 @@ export async function loadReachCounts(p: ReachParams): Promise<ReachPubCounts[]>
        ${countedLinkSql(p)}
        ${windowLinkSql(p, "d", OK_WYEAR)}
      GROUP BY ok.pmid`;
-  return raw.map((r) => ({
-    pmid: r.pmid,
-    year: num(r.year),
-    stage: stageKeyOf(r.stage, r.confidence),
-    ...toCounts(r),
-  }));
+  return raw.map((r) => {
+    const stage = stageKeyOf(r.stage, r.confidence);
+    return { pmid: r.pmid, year: num(r.year), stage, ...substageOf(p, stage, r), ...toCounts(r) };
+  });
 }
 
 /** The rows cited by a document of one of these types: what the Publications
@@ -1314,9 +1399,28 @@ export type ReachBaseline = { reach: number; scope: number };
  *  `scope()`. null when not shown. */
 export async function loadReachBaseline(p: ReachParams): Promise<ReachBaseline | null> {
   if (!hasReachBaseline(p)) return null;
-  const b = reachBaselineParams(p);
-  const [counts, scope] = await Promise.all([loadReachCounts(b), loadScopeTotal(b)]);
-  return { reach: listedFor(counts, reachBeyondTypes(tickedTypes(b))).length, scope };
+  const { cited, total } = await loadReachCitedOfTotal(reachBaselineParams(p));
+  return { reach: cited, scope: total };
+}
+
+/** "Cited / total" under exactly these params: the papers cited beyond
+ *  reviews (the headline's rule) of the papers in scope. For one stage key,
+ *  give it `reachStageParams`. */
+export async function loadReachCitedOfTotal(p: ReachParams): Promise<{ cited: number; total: number }> {
+  const [counts, total] = await Promise.all([loadReachCounts(p), loadScopeTotal(p)]);
+  return { cited: listedFor(counts, reachBeyondTypes(tickedTypes(p))).length, total };
+}
+
+/** The params narrowed to one stage-filter value: a stage key, or one part of
+ *  T0 (`T0_SUBSTAGE_STAGE_KEYS`, which needs a viewer who can see the split:
+ *  parse the link back with `t0Substage`). */
+export function reachStageParams(
+  p: ReachParams,
+  key: StageKey | (typeof T0_SUBSTAGE_STAGE_KEYS)[T0Substage],
+): ReachParams {
+  const part = T0_SUBSTAGES.find((s) => T0_SUBSTAGE_STAGE_KEYS[s] === key) ?? null;
+  if (part) return { ...p, stages: ["T0"], substage: { part, therapy: p.substage?.therapy ?? false } };
+  return { ...p, stages: [key as StageKey], ...(p.substage ? { substage: { ...p.substage, part: null } } : {}) };
 }
 
 /** "39%": a share of a selection, rounded; "0%" of nothing. */
@@ -1431,12 +1535,12 @@ export async function loadScopePage(
   offset: number,
   /** Only the papers not cited by a ticked type (`notCitedSql`). */
   uncited = false,
-): Promise<Pick<ReachPubCounts, "pmid" | "year" | "stage">[]> {
+): Promise<Pick<ReachPubCounts, "pmid" | "year" | "stage" | "part" | "therapy">[]> {
   const raw = await db.read.$queryRaw<
-    { pmid: string; year: Num | null; stage: string | null; confidence: string | null }[]
+    (SubstageCols & { pmid: string; year: Num | null; stage: string | null; confidence: string | null })[]
   >`
     SELECT STRAIGHT_JOIN p.pmid AS pmid, MAX(p.year) AS year, MAX(p.translational_stage) AS stage,
-           MAX(p.translational_stage_confidence) AS confidence
+           MAX(p.translational_stage_confidence) AS confidence${substageCols(p)}
       FROM publication p
       JOIN publication_author pa ON pa.pmid = p.pmid
       JOIN scholar s ON s.cwid = pa.cwid
@@ -1446,7 +1550,10 @@ export async function loadScopePage(
      GROUP BY p.pmid
      ORDER BY year DESC, p.pmid DESC
      LIMIT ${limit} OFFSET ${offset}`;
-  return raw.map((r) => ({ pmid: r.pmid, year: num(r.year), stage: stageKeyOf(r.stage, r.confidence) }));
+  return raw.map((r) => {
+    const stage = stageKeyOf(r.stage, r.confidence);
+    return { pmid: r.pmid, year: num(r.year), stage, ...substageOf(p, stage, r) };
+  });
 }
 
 /**
@@ -2556,7 +2663,10 @@ export function reachChips(
   const chips = whoChips(p, qs, unitLabel, personName);
   chips.push(
     ...(p.stages.length > 0
-      ? facetChips("Stage", p.stages, stageKeyLabel, (keep) => qs({ stages: p.stages.filter(keep) }))
+      ? facetChips("Stage", p.stages, (k) => reachStageLabel(p, k), (keep) => qs({ stages: p.stages.filter(keep) }))
+      : []),
+    ...(p.substage?.therapy
+      ? [{ group: THERAPY_LABEL, value: "Only", removeQuery: qs({ substage: { ...p.substage, therapy: false } }) }]
       : []),
     ...facetChips("Citing type", inTypeOrder(p.ctypes), (t) => REACH_TYPE_LABEL[t], (keep) => qs({ ctypes: p.ctypes.filter(keep) })),
   );
@@ -2625,6 +2735,10 @@ export const REACH_OWN_WORK_RULE =
 export const REACH_STAGE_RULE =
   "ReCiterAI assigns a translational stage from the abstract or summary, and nobody reviews the stages by hand. A stage counts only when the model was not unsure; everything else is under No stage. A later stage is not a better one.";
 
+/** The T0 split, for the Criteria sheet of a download that carries it
+ *  (internal only): the About panel's entries in one line. */
+export const REACH_T0_SUBSTAGE_RULE = `${T0_SUBSTAGES.map((s) => `${T0_SUBSTAGE_LABELS[s]}: ${T0_SUBSTAGE_DEFINITIONS[s]}`).join(" ")} ${THERAPY_LABEL}: ${THERAPY_DEFINITION} A T0 paper with no label is listed as Not labelled, and filtered with ${T0_SUBSTAGE_LABELS.mech}. ${T0_SUBSTAGE_LIMIT} ${T0_SUBSTAGE_INTERNAL_NOTE}`;
+
 export const REACH_PEOPLE_RULE = `The People tab counts papers where the person is first or senior author, and lists only people with at least ${MIN_REACH_PAPERS} such papers cited downstream by a checked type. Papers in scope are all their first- or senior-author papers under the filters, cited or not. Cited beyond reviews is the headline's rule: at least one guidelines and policy document, registered trial, patent or clinical study cites the paper. The share is those papers out of the papers in scope, shown only with ${REACH_SHARE_MIN_PAPERS} or more papers in scope; Highest share lists everyone else last.`;
 
 export const REACH_SOURCES =
@@ -2649,7 +2763,8 @@ export function describeReachCriteria(
       `${p.insts.length > 1 ? "Any of: " : ""}${list(p.insts.map((i) => labels.get(`${INST_PREFIX}${i}`) ?? institutionDisplayName(i)))}`,
     ],
     ...pubYearCriteria(p),
-    ["Translational stage of the cited paper", list(p.stages.map(stageKeyLabel))],
+    ["Translational stage of the cited paper", list(p.stages.map((k) => reachStageLabel(p, k)))],
+    ...(p.substage ? ([[THERAPY_LABEL, p.substage.therapy ? "Only papers that test a therapy" : "All"]] as [string, string][]) : []),
     ["Citing type", list(inTypeOrder(p.ctypes).map((t) => REACH_TYPE_LABEL[t]))],
     ["Authors' own work", p.includeOwn ? "Counted" : "Left out"],
     [
@@ -2696,6 +2811,7 @@ export function describeReachCriteria(
     ["Citing types", REACH_REVIEW_RULE],
     ["Own work", REACH_OWN_WORK_RULE],
     ["Stage rule", REACH_STAGE_RULE],
+    ...(p.substage ? ([["T0 parts", REACH_T0_SUBSTAGE_RULE]] as [string, string][]) : []),
     ["People rule", REACH_PEOPLE_RULE],
     ["Sources", REACH_SOURCES.replace(/^Sources: /, "")],
   ];
@@ -2759,6 +2875,8 @@ export async function buildReachWorkbook(
   // The reach group's part (the headline's split line, Paul, 2026-11-30),
   // when both parts have a ticked type.
   const split = hasReachSplit(types);
+  // The T0 part and the therapy marker: internal only, for a viewer who can see the split.
+  const sub = p.substage !== undefined;
   const pubs = sheet(
     "Publications",
     [
@@ -2767,6 +2885,7 @@ export async function buildReachWorkbook(
       "Journal",
       "Year",
       "Stage",
+      ...(sub ? ["T0 part", THERAPY_LABEL] : []),
       "Research areas",
       "WCM authors",
       "Cited downstream",
@@ -2777,7 +2896,7 @@ export async function buildReachWorkbook(
       "Top citing document",
       "DOI",
     ],
-    [12, 70, 30, 8, 30, 36, 40, 10, 36, ...(split ? [36] : []), 10, ...types.map(() => 14), 60, 28],
+    [12, 70, 30, 8, 30, ...(sub ? [26, 14] : []), 36, 40, 10, 36, ...(split ? [36] : []), 10, ...types.map(() => 14), 60, 28],
   );
   const part = (r: ReachCounts) => {
     const s = reachSubOf(r, types);
@@ -2790,6 +2909,12 @@ export async function buildReachWorkbook(
       r.journal ? plain(r.journal) : r.journal,
       r.year,
       stageKeyLabel(r.stage),
+      ...(sub
+        ? [
+            r.part ? (r.part === "unlabelled" ? "Not labelled" : T0_SUBSTAGE_LABELS[r.part]) : null,
+            r.therapy == null ? null : r.therapy ? "Y" : "N",
+          ]
+        : []),
       // Every area, highest score first (`loadPubAreas`).
       (r.areas ?? []).map((a) => a.label).join("; ") || null,
       r.authors.map((a) => `${a.name} (${a.position} author)`).join("; "),
@@ -2803,7 +2928,7 @@ export async function buildReachWorkbook(
     ]);
   }
   pubs.getColumn(2).alignment = { wrapText: true, vertical: "top" };
-  pubs.getColumn(7).alignment = { wrapText: true, vertical: "top" };
+  pubs.getColumn(sub ? 9 : 7).alignment = { wrapText: true, vertical: "top" };
 
   const docs = sheet(
     "Citing documents",

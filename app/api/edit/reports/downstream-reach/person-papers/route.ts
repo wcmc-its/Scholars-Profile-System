@@ -32,6 +32,7 @@ import {
   tickedTypes,
   type ReachPersonPapers,
 } from "@/lib/edit/downstream-reach-report";
+import { canSeeT0Substage } from "@/lib/edit/t0-substage";
 import { loadPublicationDetails } from "@/lib/edit/policy-citations-report";
 import { htmlToPlainText } from "@/lib/utils";
 
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });
-  const parsed = parseReachParams(new URL(request.url).searchParams);
+  const parsed = parseReachParams(new URL(request.url).searchParams, { t0Substage: canSeeT0Substage(session) });
   const params = await resolveReachParams({ ...parsed, view: "publications", page: 1, q: "", showAll: false });
   const type = params.cby;
   if (params.people.length !== 1 || type === null)
