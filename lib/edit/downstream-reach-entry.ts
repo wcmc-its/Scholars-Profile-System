@@ -14,25 +14,22 @@
  *   - nothing is shown unless the viewer can open the report
  *     (`canViewDownstreamReachReport`: the flag, and report 24's gate).
  *
- * Server-only (`@/lib/db`).
+ * Server-only (`@/lib/db`, through the report's loader).
  */
-import { db } from "@/lib/db";
 import {
   canViewDownstreamReachReport,
   hasReachSplit,
-  listedFor,
   loadReach,
+  loadReachCitedOfTotal,
   loadReachCounts,
   papersByType,
   parseReachParams,
   REACH_TYPE_LABEL,
   REACH_SUBS,
   REACH_TYPES,
-  reachGroupOf,
-  reachInstSql,
   reachLinks,
-  reachPubSql,
   reachQueryString,
+  reachStageParams,
   reachSubLabel,
   resolveReachParams,
   tickedTypes,
@@ -40,7 +37,6 @@ import {
   type ReachSub,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
-import { policyScopeSql } from "@/lib/edit/policy-citations-report";
 import { canSeeT0Substage, T0_SUBSTAGE_LABELS, T0_SUBSTAGE_STAGE_KEYS, T0_SUBSTAGES } from "@/lib/edit/t0-substage";
 import type { PortfolioParams } from "@/lib/edit/translational-portfolio-report";
 
@@ -211,8 +207,8 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
  * `byPart` (report 26's own page): also the three rows under the headline, for
  * a viewer who can see the T0 split (`canSeeT0Substage`); for anyone else, and
  * without it, the tile and its queries are as before. A T0 publication with no
- * label counts with Mechanism and discovery, as on Stage mix, so the two T0
- * rows add up to T0 and report 27's `stage=T0-mech` must list them too.
+ * label counts with Mechanism and discovery there as on Stage mix, so the two
+ * T0 rows add up to T0.
  */
 export async function loadPortfolioReachTile(
   p: PortfolioParams,
@@ -224,52 +220,28 @@ export async function loadPortfolioReachTile(
   if (!want) return null;
   const params = await resolveReachParams(want);
   const split = opts.byPart === true && canSeeT0Substage(session);
-  const t0 = { ...params, stages: ["T0" as const] };
-  // ponytail: with the split, the cited rows are read a second time (`loadReach` reads them too and
-  // returns only their totals). One exported per-stage fold in the report's loader would save the query.
-  const [data, cited, animal] = await Promise.all([
+  // Each row is report 27's own count under the params its links carry: one stage-filter value.
+  const stageRow = async (key: PortfolioReachStageRow["key"]): Promise<PortfolioReachStageRow | null> => {
+    const rowParams = reachStageParams(params, key === "T1" ? "T1" : T0_SUBSTAGE_STAGE_KEYS[key]);
+    // The link must carry the part: read back as the report reads it for a viewer who can see the split.
+    const qs = reachQueryString(rowParams);
+    if (reachQueryString(parseReachParams(new URLSearchParams(qs), { t0Substage: true })) !== qs) return null;
+    const rowLinks = reachLinks(rowParams);
+    return {
+      key,
+      label: key === "T1" ? "T1" : `T0 ${T0_SUBSTAGE_LABELS[key]}`,
+      ...(await loadReachCitedOfTotal(rowParams)),
+      citedHref: reachHref(rowLinks.group("reach")),
+      totalHref: reachHref(rowLinks.scope()),
+    };
+  };
+  const [data, rows] = await Promise.all([
     loadReach(params, { views: [], limit: 0 }),
-    split ? loadReachCounts(params) : null,
-    // Every T0 publication in scope (`loadScopeTotal`'s query, one row each) with its in-vivo label.
-    split
-      ? db.read.$queryRaw<{ pmid: string; a: unknown }[]>`
-    SELECT STRAIGHT_JOIN p.pmid AS pmid, MAX(p.in_vivo) AS a
-      FROM publication p
-      JOIN publication_author pa ON pa.pmid = p.pmid
-      JOIN scholar s ON s.cwid = pa.cwid
-     WHERE ${policyScopeSql(t0)} ${reachInstSql(t0)}
-       ${reachPubSql(t0)}
-     GROUP BY p.pmid`
-      : null,
+    split ? Promise.all(([...T0_SUBSTAGES, "T1"] as const).map(stageRow)) : null,
   ]);
   const links = reachLinks(params);
   const types = tickedTypes(params);
-  let byPart: PortfolioReachStageRow[] | undefined;
-  if (cited && animal) {
-    const isAnimal = new Set(animal.filter((r) => r.a != null && Number(r.a) === 1).map((r) => r.pmid));
-    // The headline's own fold (`loadReach`): the reach group of the cited rows.
-    const reach = listedFor(cited, types).filter((r) => reachGroupOf(r, types) === "reach");
-    const keyOf = (r: (typeof reach)[number]) => (r.stage === "T0" ? (isAnimal.has(r.pmid) ? "animal" : "mech") : r.stage === "T1" ? "T1" : null);
-    const total = { mech: animal.length - isAnimal.size, animal: isAnimal.size, T1: Math.max(0, data.scopeTotal - animal.length) };
-    // The headline's links with the row's stage in place of T0 and T1.
-    const staged = (qs: string, stage: string) => {
-      const q = new URLSearchParams(qs);
-      q.delete("stage");
-      q.append("stage", stage);
-      return reachHref(q.toString());
-    };
-    byPart = ([...T0_SUBSTAGES, "T1"] as const).map((key) => {
-      const stage = key === "T1" ? "T1" : T0_SUBSTAGE_STAGE_KEYS[key];
-      return {
-        key,
-        label: key === "T1" ? "T1" : `T0 ${T0_SUBSTAGE_LABELS[key]}`,
-        cited: reach.filter((r) => keyOf(r) === key).length,
-        total: total[key],
-        citedHref: staged(links.group("reach"), stage),
-        totalHref: staged(links.scope(), stage),
-      };
-    });
-  }
+  const byPart = rows?.every((r) => r !== null) ? rows : undefined;
   return {
     ...(byPart ? { byPart } : {}),
     cited: data.groups.reach,
