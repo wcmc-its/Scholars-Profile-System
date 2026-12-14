@@ -16,6 +16,10 @@
  *   dt2aComment: string (trimmed, at most NCI2A_COMMENT_MAX chars) or null;
  *     blank clears it. Sets `dt2aCommentSource: "human"` either way, so the
  *     draft script never refills a comment a reviewer cleared.
+ *   grantDisease: { codes: string[], primary: string } — the grant's own
+ *     disease areas (`cleanGrantDisease`: known codes; primary one of them,
+ *     MULTI with two or more, NONE with none). Sets `diseaseSource: "human"`,
+ *     so the draft script never overwrites it.
  *   allocations: [{ programCode: string | null, programPercent: number }]
  *     — programPercent MUST sum to 100 (±0.01 for rounding); a programCode
  *       MUST be null or one of this center's live `CenterProgram` codes —
@@ -37,6 +41,7 @@ import { type NextRequest, type NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { cleanGrantDisease, type GrantDisease } from "@/lib/edit/grant-disease";
 import { logEditDenial } from "@/lib/edit/authz";
 import { authorizeNci2aWrite } from "@/lib/edit/unit-leader-access";
 import { NCI2A_COMMENT_MAX, NCI2A_NOTE_MAX, NCI2A_TRAINEE_SLOTS_MAX } from "@/lib/edit/nci-2a-report";
@@ -102,8 +107,19 @@ export async function PATCH(
   const wantsSlots = "traineeSlots" in body;
   const wantsNce = "isNce" in body;
   const wantsComment = "dt2aComment" in body;
-  if (!wantsPercent && !wantsAllocations && !wantsNote && !wantsSlots && !wantsNce && !wantsComment) {
-    return editError(400, "invalid_value", "cancerRelevantPercent|allocations|reviewerNote|traineeSlots|isNce|dt2aComment");
+  const wantsDisease = "grantDisease" in body;
+  if (!wantsPercent && !wantsAllocations && !wantsNote && !wantsSlots && !wantsNce && !wantsComment && !wantsDisease) {
+    return editError(
+      400,
+      "invalid_value",
+      "cancerRelevantPercent|allocations|reviewerNote|traineeSlots|isNce|dt2aComment|grantDisease",
+    );
+  }
+  let grantDisease: GrantDisease | null = null;
+  if (wantsDisease) {
+    const v = body.grantDisease as { codes?: unknown; primary?: unknown } | null;
+    grantDisease = v && typeof v === "object" ? cleanGrantDisease(v.codes, v.primary) : null;
+    if (!grantDisease) return editError(400, "invalid_value", "grantDisease");
   }
   if (wantsNce && typeof body.isNce !== "boolean") return editError(400, "invalid_value", "isNce");
   const isNce = body.isNce === true;
@@ -202,6 +218,11 @@ export async function PATCH(
     after.dt2aComment = dt2aComment;
     fieldsChanged.push("dt2aComment");
   }
+  if (wantsDisease && grantDisease) {
+    before.grantDisease = { codes: existing.diseaseCodes ?? null, primary: existing.diseasePrimary };
+    after.grantDisease = grantDisease;
+    fieldsChanged.push("grantDisease");
+  }
 
   try {
     await db.write.$transaction(async (tx) => {
@@ -215,6 +236,9 @@ export async function PATCH(
           ...(wantsSlots ? { traineeSlots } : {}),
           ...(wantsNce ? { isNce } : {}),
           ...(wantsComment ? { dt2aComment, dt2aCommentSource: "human" } : {}),
+          ...(grantDisease
+            ? { diseaseCodes: grantDisease.codes, diseasePrimary: grantDisease.primary, diseaseSource: "human" }
+            : {}),
           ...(wantsAllocations
             ? {
                 allocations: {

@@ -62,6 +62,7 @@ function award(over: Partial<Nci2aAward> & { id: string }): Nci2aAward {
     isPeerReviewed: true,
     grantCwid: `zzz${over.id}`,
     piDiseases: [],
+    grantDisease: null,
     applId: null,
     programFrom: "membership",
     allocations: [
@@ -240,6 +241,8 @@ describe("report 2 body", () => {
       dir: "asc",
       program: "CB",
       peer: "",
+      // No grant in the fixture is classified, so the filter reads the PI's areas.
+      diseaseBy: "pi",
       diseaseScope: "",
       asOf: "",
     });
@@ -475,6 +478,36 @@ describe("report 2 table", () => {
     r.rerender(tableEl([drafted])); // replica still has the AI draft
     expect((r.q.getByTestId("nci-2a-comment") as HTMLTextAreaElement).value).toBe("Aim 2: colon cancer");
     expect(r.q.queryByTestId("nci-2a-comment-ai")).toBeNull();
+  });
+
+  it("the grant's disease line: AI tag, the editor saves areas + primary, it holds through a lagged refresh", async () => {
+    const f = stubFetch();
+    const drafted = {
+      ...AI,
+      grantDisease: { codes: ["BREAST", "SKIN"], primary: "SKIN", source: "llm" as const, rationale: "Melanoma aims." },
+    };
+    const r = renderTable([drafted]);
+    const line = r.q.getByTestId("nci-2a-disease-line");
+    expect(line.textContent).toContain("Melanoma & Skin Cancer");
+    expect(line.textContent).toContain("also Breast Cancer");
+    expect(r.q.getByTestId("nci-2a-disease-ai").getAttribute("title")).toBe("Melanoma aims.");
+    fireEvent.click(r.q.getByTestId("nci-2a-disease-edit"));
+    const editor = r.q.getByTestId("nci-2a-disease-editor");
+    fireEvent.click(within(editor).getByLabelText("Pancreatic Cancer"));
+    fireEvent.change(r.q.getByTestId("nci-2a-disease-primary"), { target: { value: "MULTI" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    expect(f.mock.calls[0]).toEqual([
+      `/api/edit/center/${CENTER}/nci-2a/1`,
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ grantDisease: { codes: ["BREAST", "GI_PANCREAS", "SKIN"], primary: "MULTI" } }),
+      }),
+    ]);
+    await waitFor(() => expect(r.q.queryByTestId("nci-2a-disease-editor")).toBeNull());
+    r.rerender(tableEl([drafted])); // replica still has the AI draft
+    expect(r.q.getByTestId("nci-2a-disease-line").textContent).toContain("Multiple cancers");
+    expect(r.q.queryByTestId("nci-2a-disease-ai")).toBeNull();
   });
 
   it("only a training award gets a trainee-slots field; blur saves, it holds through a lagged refresh", async () => {

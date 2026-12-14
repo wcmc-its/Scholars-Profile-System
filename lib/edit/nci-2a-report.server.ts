@@ -25,9 +25,27 @@
 import { normalizeAwardNumber } from "@/lib/award-number";
 import { db } from "@/lib/db";
 import { buildPublishedDiseasesByCwid } from "@/lib/center-member-diseases";
+import { cleanGrantDisease } from "@/lib/edit/grant-disease";
 import { latestCycleOf, type Nci2aAllocation, type Nci2aAward, type Nci2aData } from "@/lib/edit/nci-2a-report";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The stored areas as the table reads them; null when unclassified or unusable. */
+function grantDiseaseOf(a: {
+  diseaseCodes: unknown;
+  diseasePrimary: string | null;
+  diseaseSource: string | null;
+  diseaseRationale: string | null;
+}): Nci2aAward["grantDisease"] {
+  const clean = cleanGrantDisease(a.diseaseCodes, a.diseasePrimary);
+  if (!clean) return null;
+  return {
+    ...clean,
+    source: a.diseaseSource === "human" ? "human" : "llm",
+    // The rationale explains the model's answer; a reviewer's may differ.
+    rationale: a.diseaseSource === "human" ? null : a.diseaseRationale,
+  };
+}
 
 export async function loadNci2aReport(
   centerCode: string,
@@ -165,6 +183,7 @@ export async function loadNci2aReport(
         label: d.label,
         primary: d.focus === "primary",
       })),
+      grantDisease: grantDiseaseOf(a),
       applId: applIdByAwardNumber.get(normalizeAwardNumber(a.projectNumber)) ?? null,
       programFrom: live ? "membership" : "stored",
       allocations,

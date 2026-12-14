@@ -39,6 +39,11 @@
  * CSV's "T" section; MCC takes the number from the Graduate School or the
  * Postdoc Office.
  *
+ * Disease area: the grant's own areas (`grantDisease`, same PATCH) on a line
+ * under the title: the primary, then any other areas. "AI" marks Sonnet's
+ * draft (its reason on hover). The pencil opens an editor row: tick the areas,
+ * pick the primary (or Multiple cancers / Not site-specific), Save.
+ *
  * Program is read-only here: the PI's center membership, edited in the
  * center roster. Nothing here reaches `@/lib/db`.
  */
@@ -68,6 +73,14 @@ import {
   type Nci2aSortKey,
   type Nci2aStatus,
 } from "@/lib/edit/nci-2a-report";
+import { diseaseLabel } from "@/lib/cancer-center-disease-labels";
+import {
+  cleanGrantDisease,
+  GRANT_DISEASE_CODES,
+  GRANT_DISEASE_MULTI,
+  GRANT_DISEASE_NONE,
+  type GrantDisease,
+} from "@/lib/edit/grant-disease";
 import { nihReporterProjectUrl } from "@/lib/nih-reporter";
 import { cn } from "@/lib/utils";
 
@@ -131,6 +144,146 @@ type SaveNote = (awardId: string, note: string | null) => Promise<boolean>;
 type SaveSlots = (awardId: string, slots: number | null) => Promise<boolean>;
 type SaveNce = (awardId: string, isNce: boolean) => Promise<boolean>;
 type SaveComment = (awardId: string, comment: string | null) => Promise<boolean>;
+type SaveDisease = (awardId: string, disease: GrantDisease) => Promise<boolean>;
+
+const sameDisease = (a: GrantDisease | null, b: GrantDisease | null) =>
+  a?.primary === b?.primary && (a?.codes ?? []).join() === (b?.codes ?? []).join();
+
+/** The grant's areas, and the editor's open state, for one row. */
+function useDisease(award: Nci2aAward, save: SaveDisease) {
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  // The areas this row saved, shown until the (possibly lagging) replica has them.
+  const [saved, setSaved] = React.useState<GrantDisease | undefined>(undefined);
+  const server = award.grantDisease;
+  if (saved !== undefined && server?.source === "human" && sameDisease(saved, server)) setSaved(undefined);
+  const current: GrantDisease | null = saved ?? server;
+  const aiDraft = saved === undefined && server?.source === "llm";
+  async function commit(next: GrantDisease) {
+    setBusy(true);
+    const ok = await save(award.id, next);
+    setBusy(false);
+    if (ok) {
+      setSaved(next);
+      setOpen(false);
+    }
+  }
+  return { open, setOpen, busy, current, aiDraft, commit };
+}
+
+type DiseaseState = ReturnType<typeof useDisease>;
+
+/** The line under the title: primary in bold, then the other areas. */
+function DiseaseLine({
+  award,
+  disease,
+  readOnly,
+}: {
+  award: Nci2aAward;
+  disease: DiseaseState;
+  readOnly: boolean;
+}) {
+  const d = disease.current;
+  const relevant = award.cancerRelevantPercent !== 0;
+  if (!d && (readOnly || !relevant)) return null;
+  const others = d ? d.codes.filter((c) => c !== d.primary) : [];
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs leading-snug" data-testid="nci-2a-disease-line">
+      {d ? (
+        <>
+          <span className="font-semibold">{diseaseLabel(d.primary)}</span>
+          {others.length > 0 && (
+            <span className="text-muted-foreground">
+              {d.primary === GRANT_DISEASE_MULTI ? ": " : "· also "}
+              {others.map(diseaseLabel).join(", ")}
+            </span>
+          )}
+          {disease.aiDraft && (
+            <span
+              className={cn("rounded border px-1 text-[10px] font-semibold", AMBER)}
+              title={award.grantDisease?.rationale ?? undefined}
+              data-testid="nci-2a-disease-ai"
+            >
+              AI
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="text-muted-foreground">No disease area yet</span>
+      )}
+      {!readOnly && !disease.open && (
+        <button
+          type="button"
+          onClick={() => disease.setOpen(true)}
+          className="text-apollo-slate cursor-pointer hover:underline"
+          aria-label={`Edit disease areas, ${award.projectNumber}`}
+          data-testid="nci-2a-disease-edit"
+        >
+          <Pencil className="size-[12px]" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Tick the grant's areas, pick its primary, Save. */
+function DiseaseEditor({ award, disease }: { award: Nci2aAward; disease: DiseaseState }) {
+  const [codes, setCodes] = React.useState<string[]>(disease.current?.codes ?? []);
+  const [primary, setPrimary] = React.useState<string>(disease.current?.primary ?? GRANT_DISEASE_NONE);
+  const primaries = [
+    ...codes,
+    ...(codes.length >= 2 ? [GRANT_DISEASE_MULTI] : []),
+    ...(codes.length === 0 ? [GRANT_DISEASE_NONE] : []),
+  ];
+  // Keep the primary valid as boxes are ticked: a lone code leads by default.
+  const effective = primaries.includes(primary) ? primary : codes.length === 1 ? codes[0] : (primaries[0] ?? "");
+  const next = cleanGrantDisease(codes, effective);
+  return (
+    <div className="bg-apollo-surface-2 flex flex-col gap-3 rounded-lg p-3" data-testid="nci-2a-disease-editor">
+      <fieldset className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs md:grid-cols-4">
+        <legend className="mb-1 text-xs font-semibold">Disease areas this grant studies</legend>
+        {GRANT_DISEASE_CODES.map((c) => (
+          <label key={c} className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={codes.includes(c)}
+              disabled={disease.busy}
+              onChange={(e) =>
+                setCodes((cur) => (e.currentTarget.checked ? [...cur, c] : cur.filter((x) => x !== c)))
+              }
+            />
+            {diseaseLabel(c)}
+          </label>
+        ))}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <label className="flex items-center gap-1.5">
+          Primary
+          <select
+            value={effective}
+            disabled={disease.busy}
+            onChange={(e) => setPrimary(e.currentTarget.value)}
+            className="border-apollo-border-strong rounded border bg-white px-1.5 py-1"
+            aria-label={`Primary disease area, ${award.projectNumber}`}
+            data-testid="nci-2a-disease-primary"
+          >
+            {primaries.map((c) => (
+              <option key={c} value={c}>
+                {diseaseLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button size="sm" disabled={disease.busy || !next} onClick={() => next && void disease.commit(next)}>
+          Save
+        </Button>
+        <Button variant="outline" size="sm" disabled={disease.busy} onClick={() => disease.setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** The DT2A Comment, on a row under 100% (above 0) or one that already has one. */
 function CommentField({ award, save, readOnly }: { award: Nci2aAward; save: SaveComment; readOnly: boolean }) {
@@ -592,6 +745,7 @@ function Nci2aRow({
   saveSlots,
   saveNce,
   saveComment,
+  saveDisease,
   rosterHref,
   readOnly,
 }: {
@@ -601,14 +755,17 @@ function Nci2aRow({
   saveSlots: SaveSlots;
   saveNce: SaveNce;
   saveComment: SaveComment;
+  saveDisease: SaveDisease;
   rosterHref: string | null;
   readOnly: boolean;
 }) {
   const note = useNote(a, saveNote);
+  const disease = useDisease(a, saveDisease);
+  const editing = (note.open || disease.open) && !readOnly;
   return (
     <>
       <tr
-        className={cn("border-apollo-border align-top", !note.open && "border-b")}
+        className={cn("border-apollo-border align-top", !editing && "border-b")}
         data-testid="nci-2a-row"
       >
         <td className="py-3 pr-3 pl-5">
@@ -648,6 +805,7 @@ function Nci2aRow({
           >
             {a.projectTitle}
           </div>
+          <DiseaseLine award={a} disease={disease} readOnly={readOnly} />
           <div className="text-muted-foreground mt-0.5 text-xs tabular-nums">
             {a.projectStartDate} – {a.projectEndDate}
             <NceField award={a} save={saveNce} readOnly={readOnly} />
@@ -673,6 +831,14 @@ function Nci2aRow({
           <ProgramCell award={a} rosterHref={rosterHref} />
         </td>
       </tr>
+      {disease.open && !readOnly && (
+        <tr className={cn("border-apollo-border", !note.open && "border-b")} data-testid="nci-2a-disease-row">
+          <td />
+          <td colSpan={7} className="pr-5 pb-4">
+            <DiseaseEditor award={a} disease={disease} />
+          </td>
+        </tr>
+      )}
       {note.open && !readOnly && (
         <tr className="border-apollo-border border-b" data-testid="nci-2a-note-row">
           <td />
@@ -846,6 +1012,8 @@ export function Nci2aTable({
     patchField(awardId, { traineeSlots: slots }, "trainee-slots value");
   const saveNce: SaveNce = (awardId, isNce) => patchField(awardId, { isNce }, "NCE flag");
   const saveComment: SaveComment = (awardId, dt2aComment) => patchField(awardId, { dt2aComment }, "comment");
+  const saveDisease: SaveDisease = (awardId, grantDisease) =>
+    patchField(awardId, { grantDisease }, "disease area");
 
   const sortHeader = (k: Nci2aSortKey, label: string) => (
     <Link
@@ -948,6 +1116,7 @@ export function Nci2aTable({
                   saveSlots={saveSlots}
                   saveNce={saveNce}
                   saveComment={saveComment}
+                  saveDisease={saveDisease}
                   rosterHref={rosterHref}
                   readOnly={readOnly}
                 />

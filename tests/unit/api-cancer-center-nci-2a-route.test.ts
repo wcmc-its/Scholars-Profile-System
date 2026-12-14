@@ -433,6 +433,23 @@ describe("PATCH /api/edit/center/[code]/nci-2a/[awardId]", () => {
     expect(mockTxAwardUpdate).toHaveBeenCalledTimes(2);
   });
 
+  it("saves the grant's disease areas as human, audited; an invalid pair 400s", async () => {
+    const res = await PATCH(patch({ grantDisease: { codes: ["SKIN", "GI_PANCREAS"], primary: "GI_PANCREAS" } }), {
+      params: params(),
+    });
+    expect(res.status).toBe(200);
+    expect(mockTxAwardUpdate.mock.calls[0][0].data).toEqual({
+      diseaseCodes: ["GI_PANCREAS", "SKIN"],
+      diseasePrimary: "GI_PANCREAS",
+      diseaseSource: "human",
+    });
+    expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+    for (const bad of [null, "SKIN", { codes: ["SKIN"], primary: "MULTI" }, { codes: ["NOPE"], primary: "NOPE" }, { codes: [] }]) {
+      expect((await PATCH(patch({ grantDisease: bad }), { params: params() })).status).toBe(400);
+    }
+    expect(mockTxAwardUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it("saves a percent and a note together", async () => {
     const res = await PATCH(patch({ cancerRelevantPercent: 60, reviewerNote: "Aim 2 only" }), { params: params() });
     expect(res.status).toBe(200);

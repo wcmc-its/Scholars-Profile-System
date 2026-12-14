@@ -3504,6 +3504,23 @@ model CancerCenterFundingAward {
   /// goes on the submitted table. Carried forward with a carried reviewer percent.
   dt2aComment                 String?   @map("dt2a_comment") @db.VarChar(60)
   dt2aCommentSource           String?   @map("dt2a_comment_source") @db.VarChar(16)
+  /// The grant's OWN disease areas (MCC, 12-14), read from its title, abstract
+  /// and PHR by Sonnet (`2026-12-14-nci-2a-grant-disease.ts`, source "llm") or
+  /// set by a reviewer on `/edit/reports` (source "human", never overwritten).
+  /// `diseaseCodes` = every area the grant is about (string[], [] = no site);
+  /// `diseasePrimary` = one of them, or MULTI (several, none leads) or NONE (no
+  /// site named). Null = not classified (a 0% award, or not run yet).
+  diseaseCodes                Json?     @map("disease_codes")
+  diseasePrimary              String?   @map("disease_primary") @db.VarChar(32)
+  diseaseSource               String?   @map("disease_source") @db.VarChar(16)
+  /// What the model said, kept when a reviewer corrects it.
+  diseaseCodesAi              Json?     @map("disease_codes_ai")
+  diseasePrimaryAi            String?   @map("disease_primary_ai") @db.VarChar(32)
+  diseaseRationale            String?   @map("disease_rationale") @db.Text
+  diseaseModel                String?   @map("disease_model") @db.VarChar(128)
+  diseasePromptHash           String?   @map("disease_prompt_hash") @db.VarChar(12)
+  diseaseInputHash            String?   @map("disease_input_hash") @db.VarChar(64)
+  diseaseInferredAt           DateTime? @map("disease_inferred_at")
   /// DT2A rule #4 (CCSG Data Guide p.7): "Only grant and contracts from NCI,
   /// NIH, or organizations listed in [the closed allowlist] are considered
   /// peer-reviewed." Fully deterministic — no Bedrock call, no `source`
