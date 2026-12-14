@@ -30,6 +30,9 @@ export type ImpactStageInput = {
   pmid?: string | number;
   translational_stage?: unknown;
   translational_stage_confidence?: unknown;
+  in_vivo?: unknown;
+  therapeutic_intervention?: unknown;
+  substage_confidence?: unknown;
 };
 
 export type TranslationalStageWrite = {
@@ -151,6 +154,57 @@ export function groupTranslationalStageWrites(
       groups.set(key, g);
     }
     g.pmids.push(w.pmid);
+  }
+  return [...groups.values()];
+}
+
+/** T0 substage labels as stored. INTERNAL ONLY; see `SUBSTAGE_OMIT` in lib/db.ts. */
+export type SubstageLabels = {
+  inVivo: boolean;
+  therapeuticIntervention: boolean;
+  substageConfidence: TranslationalStageConfidence | null;
+};
+
+/**
+ * The substage labels on one ReciterAI item (IMPACT# or AREASIGNAL#), or null
+ * when either answer is not a real boolean. Null means "write nothing": an
+ * unlabelled or content-filtered item never overwrites a stored label, and a
+ * string "true" is never guessed at.
+ */
+export function readSubstage(
+  inVivoRaw: unknown,
+  therapyRaw: unknown,
+  confidenceRaw: unknown,
+): SubstageLabels | null {
+  if (typeof inVivoRaw !== "boolean" || typeof therapyRaw !== "boolean") return null;
+  return {
+    inVivo: inVivoRaw,
+    therapeuticIntervention: therapyRaw,
+    substageConfidence: parseTranslationalStageConfidence(confidenceRaw),
+  };
+}
+
+/**
+ * Labelled IMPACT# items whose pmid we have, grouped by their label triple so
+ * the caller issues one `updateMany` per group and chunk (at most 16 groups).
+ * A pmid seen twice keeps its last item.
+ */
+export function groupSubstageWrites(
+  items: readonly ImpactStageInput[],
+  knownPmids: ReadonlySet<string>,
+): Array<SubstageLabels & { pmids: string[] }> {
+  const byPmid = new Map<string, SubstageLabels>();
+  for (const it of items) {
+    const labels = readSubstage(it.in_vivo, it.therapeutic_intervention, it.substage_confidence);
+    const pmid = impactRecordPmid(it);
+    if (labels && pmid && knownPmids.has(pmid)) byPmid.set(pmid, labels);
+  }
+  const groups = new Map<string, SubstageLabels & { pmids: string[] }>();
+  for (const [pmid, l] of byPmid) {
+    const key = `${l.inVivo}|${l.therapeuticIntervention}|${l.substageConfidence ?? ""}`;
+    const g = groups.get(key) ?? { ...l, pmids: [] };
+    g.pmids.push(pmid);
+    groups.set(key, g);
   }
   return [...groups.values()];
 }
