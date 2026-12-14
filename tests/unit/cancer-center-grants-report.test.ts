@@ -37,6 +37,7 @@ type GrantRow = {
   startDate: Date;
   endDate: Date;
   awardNumber?: string | null;
+  externalId: string;
 };
 
 type ScholarRow = { cwid: string; preferredName: string };
@@ -59,6 +60,7 @@ const day = (iso: string) => new Date(iso);
 
 function grant(overrides: Partial<GrantRow> & { cwid: string; title: string }): GrantRow {
   return {
+    externalId: `MANUAL-${overrides.title}-${overrides.cwid}`,
     role: "PI",
     funder: "NIH",
     primeSponsor: null,
@@ -85,6 +87,28 @@ describe("loadCenterActiveGrants", () => {
     const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
     expect(rows).toEqual([]);
     expect(queried).toBe(false);
+  });
+
+  it("shows the award number and the other members on the same InfoEd account", async () => {
+    loadActiveCenterMemberCwidsMock.mockResolvedValue(["aaa1001", "bbb2002", "ccc3003"]);
+    const client = clientWith(
+      [
+        grant({ cwid: "aaa1001", title: "Shared", awardNumber: "5 R01 HL158965-04", externalId: "INFOED-12345-aaa1001" }),
+        grant({ cwid: "bbb2002", title: "Shared", awardNumber: "5 R01 HL158965-04", externalId: "INFOED-12345-bbb2002" }),
+        grant({ cwid: "ccc3003", title: "Solo", externalId: "INFOED-99999-ccc3003" }),
+      ],
+      [
+        { cwid: "aaa1001", preferredName: "Ada Faculty" },
+        { cwid: "bbb2002", preferredName: "Bo Faculty" },
+        { cwid: "ccc3003", preferredName: "Cy Faculty" },
+      ],
+    );
+    const rows = await loadCenterActiveGrants("meyer", { from: day("2026-06-01"), to: day("2026-06-01") }, client);
+    expect(rows.map((r) => [r.piName, r.awardNumber, r.otherMembers])).toEqual([
+      ["Ada Faculty", "5 R01 HL158965-04", ["Bo Faculty"]],
+      ["Bo Faculty", "5 R01 HL158965-04", ["Ada Faculty"]],
+      ["Cy Faculty", null, []],
+    ]);
   });
 
   it("keeps only grants active as of the chosen date", async () => {
@@ -209,7 +233,7 @@ describe("report 4 date window", () => {
 
   it("filters by investigator and by new", () => {
     const g = (cwid: string, isNew: boolean) =>
-      ({ cwid, isNew, piName: cwid, title: "", sponsor: "", role: "PI", startDate: day("2024-01-01"), endDate: day("2025-01-01") });
+      ({ cwid, isNew, piName: cwid, title: "", sponsor: "", role: "PI", startDate: day("2024-01-01"), endDate: day("2025-01-01"), awardNumber: null, otherMembers: [] });
     const rows = [g("aaa1001", true), g("aaa1001", false), g("bbb2002", true)];
     expect(filterGrants(rows, { pis: new Set(["aaa1001"]), newOnly: false })).toHaveLength(2);
     expect(filterGrants(rows, { pis: new Set(), newOnly: true }).map((r) => r.cwid)).toEqual(["aaa1001", "bbb2002"]);
