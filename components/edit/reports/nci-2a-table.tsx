@@ -77,6 +77,7 @@ import { diseaseLabel } from "@/lib/cancer-center-disease-labels";
 import {
   cleanGrantDisease,
   GRANT_DISEASE_CODES,
+  byLabel,
   GRANT_DISEASE_MULTI,
   GRANT_DISEASE_NONE,
   type GrantDisease,
@@ -186,7 +187,7 @@ function DiseaseLine({
   const d = disease.current;
   const relevant = award.cancerRelevantPercent !== 0;
   if (!d && (readOnly || !relevant)) return null;
-  const others = d ? d.codes.filter((c) => c !== d.primary) : [];
+  const others = d ? byLabel(d.codes.filter((c) => c !== d.primary)) : [];
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs leading-snug" data-testid="nci-2a-disease-line">
       {d ? (
@@ -231,7 +232,7 @@ function DiseaseEditor({ award, disease }: { award: Nci2aAward; disease: Disease
   const [codes, setCodes] = React.useState<string[]>(disease.current?.codes ?? []);
   const [primary, setPrimary] = React.useState<string>(disease.current?.primary ?? GRANT_DISEASE_NONE);
   const primaries = [
-    ...codes,
+    ...byLabel(codes),
     ...(codes.length >= 2 ? [GRANT_DISEASE_MULTI] : []),
     ...(codes.length === 0 ? [GRANT_DISEASE_NONE] : []),
   ];
@@ -242,7 +243,7 @@ function DiseaseEditor({ award, disease }: { award: Nci2aAward; disease: Disease
     <div className="bg-apollo-surface-2 flex flex-col gap-3 rounded-lg p-3" data-testid="nci-2a-disease-editor">
       <fieldset className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs md:grid-cols-4">
         <legend className="mb-1 text-xs font-semibold">Disease areas this grant studies</legend>
-        {GRANT_DISEASE_CODES.map((c) => (
+        {byLabel(GRANT_DISEASE_CODES).map((c) => (
           <label key={c} className="flex items-center gap-1.5">
             <input
               type="checkbox"

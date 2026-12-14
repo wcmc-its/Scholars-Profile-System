@@ -21,6 +21,7 @@
  */
 import { parseNihAward } from "@/lib/award-number";
 import { diseaseLabel } from "@/lib/cancer-center-disease-labels";
+import { byLabel } from "@/lib/edit/grant-disease";
 
 export type Nci2aProgram = { code: string; label: string };
 
@@ -645,7 +646,7 @@ export const NCI2A_T_CSV_HEADER = [...NCI2A_CSV_HEADER.slice(0, -2), "Trainee Sl
 /** The grant's areas for the CSV: primary label, then every area's, "; "-joined. */
 const diseaseCells = (a: Nci2aAward): [string, string] =>
   a.grantDisease
-    ? [diseaseLabel(a.grantDisease.primary), a.grantDisease.codes.map(diseaseLabel).join("; ")]
+    ? [diseaseLabel(a.grantDisease.primary), byLabel(a.grantDisease.codes).map(diseaseLabel).join("; ")]
     : ["", ""];
 
 /** The Notes cell: the reviewer note, then on a 25 or 50 row the reason for

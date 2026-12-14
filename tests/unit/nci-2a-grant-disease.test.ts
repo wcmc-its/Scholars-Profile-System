@@ -9,6 +9,7 @@ import {
   piMatches,
   relevantByPrimary,
   settleAnswer,
+  subprojectParent,
 } from "@/scripts/backfills/2026-12-14-nci-2a-grant-disease";
 
 describe("cleanGrantDisease", () => {
@@ -89,5 +90,18 @@ describe("grant disease draft script", () => {
       { primary: "LUNG", dc: 100, pct: null },
     ]);
     expect(Object.fromEntries(m)).toEqual({ SKIN: 150, "—": 25 });
+  });
+});
+
+describe("subprojectParent", () => {
+  it("reads the parent row's institution number from a subaward title", () => {
+    expect(subprojectParent("Subproject for Institution # 251335")).toBe(251335);
+    expect(subprojectParent("Subproject for Biomedicine # 251335")).toBe(251335);
+    expect(subprojectParent(" subproject for institution #224033 ")).toBe(224033);
+  });
+  it("is null for a real title", () => {
+    expect(subprojectParent("Mechanisms of cAMP-dependent regulation of melanosome pH")).toBeNull();
+    expect(subprojectParent("Project 2")).toBeNull();
+    expect(subprojectParent("Subproject for Institution # 221284 and more")).toBeNull();
   });
 });

@@ -15,6 +15,12 @@
  * are unchanged since its last draft is skipped, so re-runs only pay for new
  * or changed awards.
  *
+ * Subprojects: InfoEd titles a subaward row "Subproject for Institution #
+ * 251335", naming its parent row's institution number and nothing else, so the
+ * model saw no research and said NONE while the parent got a real answer. Such
+ * a row now copies its parent row's areas (a reviewer's included). Rows whose
+ * prompts are identical get one answer, asked once.
+ *
  * Carry-forward: a reviewer's areas on an earlier cycle's row for the same
  * award (same InfoEd institution number, or the same NIH core project number
  * plus supplement) are copied, as "human", instead of asking the model.
@@ -76,6 +82,7 @@ export type DiseaseAward = {
   cancerRelevantPercent: number | null;
   diseaseSource: string | null;
   diseasePrimary: string | null;
+  diseaseCodes?: unknown;
   diseasePromptHash: string | null;
   diseaseInputHash: string | null;
 };
@@ -200,6 +207,13 @@ export function carriedDisease(a: Pick<DiseaseAward, "institutionNumber" | "proj
   return hit ? cleanGrantDisease(hit.codes, hit.primary) : null;
 }
 
+/** The parent row's institution number a subaward row's title names
+ *  ("Subproject for Institution # 251335"), else null. */
+export function subprojectParent(title: string): number | null {
+  const m = title.trim().match(/^Subproject for [^#]*#\s*(\d+)$/i);
+  return m ? Number(m[1]) : null;
+}
+
 /** Relevant direct costs (DC x percent) by primary area; an award without one is "—". */
 export function relevantByPrimary(rows: Array<{ primary: string | null; dc: number; pct: number | null }>) {
   const out = new Map<string, number>();
@@ -256,6 +270,7 @@ async function main() {
       cancerRelevantPercent: true,
       diseaseSource: true,
       diseasePrimary: true,
+      diseaseCodes: true,
       diseasePromptHash: true,
       diseaseInputHash: true,
     },
@@ -302,18 +317,42 @@ async function main() {
     const prompt = buildDiseasePrompt(a, text, hint);
     return { a, prompt, inputHash: sha256(prompt), titleOnly: !text?.abstract && !text?.phrText, carried: carriedDisease(a, prior) };
   });
-  const unchanged = plans.filter(
-    (p) => !p.carried && p.a.diseasePrimary != null && p.a.diseasePromptHash === GRANT_DISEASE_PROMPT_HASH && p.a.diseaseInputHash === p.inputHash,
-  );
+  // A subaward row follows its parent row when the parent will have areas.
+  const byInst = new Map(awards.map((a) => [a.institutionNumber, a]));
+  const planIds = new Set(plans.map((p) => p.a.id));
+  const parentOf = (a: DiseaseAward) => {
+    const n = subprojectParent(a.projectTitle);
+    const parent = n != null ? byInst.get(n) : undefined;
+    // ponytail: one level only; a subproject of a subproject classifies on its own.
+    if (!parent || parent.id === a.id || subprojectParent(parent.projectTitle) != null) return undefined;
+    return planIds.has(parent.id) || parent.diseasePrimary != null ? parent : undefined;
+  };
+  const followers = plans.filter((p) => !p.carried && parentOf(p.a));
+  const own = plans.filter((p) => !p.carried && !followers.includes(p));
+
+  // Identical prompts form one group. A group is unchanged only when every row
+  // is fresh and they agree; otherwise all its rows are asked again, once.
+  const fresh = (p: (typeof plans)[number]) =>
+    p.a.diseasePrimary != null && p.a.diseasePromptHash === GRANT_DISEASE_PROMPT_HASH && p.a.diseaseInputHash === p.inputHash;
+  const stored = (a: DiseaseAward) => `${a.diseasePrimary}|${JSON.stringify(jsonArray(a.diseaseCodes))}`;
+  const byPrompt = new Map<string, typeof plans>();
+  for (const p of own) byPrompt.set(p.inputHash, [...(byPrompt.get(p.inputHash) ?? []), p]);
+  const unchanged = [...byPrompt.values()]
+    .filter((g) => g.every(fresh) && new Set(g.map((p) => stored(p.a))).size === 1)
+    .flat();
   const carried = plans.filter((p) => p.carried);
-  const toRun = plans.filter((p) => !p.carried && !unchanged.includes(p));
+  const toRun = own.filter((p) => !unchanged.includes(p));
   const todo = opts.limit != null ? toRun.slice(0, opts.limit) : toRun;
   console.log(
     `Grant disease${opts.dryRun ? " [DRY RUN]" : ""}: cycle=${latest} awards=${awards.length} eligible=${eligible.length} ` +
-      `carried=${carried.length} unchanged=${unchanged.length} classifying=${todo.length} prompt=${GRANT_DISEASE_PROMPT_HASH}`,
+      `carried=${carried.length} unchanged=${unchanged.length} classifying=${todo.length} subprojects=${followers.length} prompt=${GRANT_DISEASE_PROMPT_HASH}`,
   );
 
-  const results = await mapWithConcurrency(todo, opts.concurrency, async (p) => ({ p, r: await classify(p.prompt) }));
+  const prompts = [...new Map(todo.map((p) => [p.inputHash, p.prompt])).entries()];
+  const answers = new Map(
+    await mapWithConcurrency(prompts, opts.concurrency, async ([h, prompt]) => [h, await classify(prompt)] as const),
+  );
+  const results = todo.map((p) => ({ p, r: answers.get(p.inputHash) ?? null }));
 
   const fmt = (d: GrantDisease) =>
     `${d.primary}${d.codes.length ? ` [${d.codes.join(", ")}]` : ""}`;
@@ -360,6 +399,43 @@ async function main() {
     written += res.count;
   }
 
+  // Subaward rows take the parent row's final areas.
+  const finalOf = new Map<string, GrantDisease>();
+  for (const { p, r } of results) if (r) finalOf.set(p.a.id, r.disease);
+  for (const p of carried) finalOf.set(p.a.id, p.carried!);
+  let followed = 0;
+  for (const p of followers) {
+    const parent = parentOf(p.a)!;
+    const d = finalOf.get(parent.id) ?? (parent.diseasePrimary ? cleanGrantDisease(parent.diseaseCodes, parent.diseasePrimary) : null);
+    if (!d) {
+      outcome.failed += 1;
+      console.log(`  ${p.a.projectNumber} | ${p.a.pi} | [parent ${parent.projectNumber} has no areas]`);
+      continue;
+    }
+    finalOf.set(p.a.id, d);
+    const followHash = sha256(`follow:${parent.id}:${fmt(d)}`);
+    if (p.a.diseasePromptHash === GRANT_DISEASE_PROMPT_HASH && p.a.diseaseInputHash === followHash) continue;
+    followed += 1;
+    console.log(`  ${p.a.projectNumber} | ${p.a.pi} | ${fmt(d)} | subproject of ${parent.projectNumber} (${parent.pi})`);
+    if (opts.dryRun) continue;
+    const res = await w.cancerCenterFundingAward.updateMany({
+      where: { id: p.a.id, OR: [{ diseaseSource: null }, { diseaseSource: { not: "human" } }] },
+      data: {
+        diseaseCodes: d.codes,
+        diseasePrimary: d.primary,
+        diseaseSource: "llm",
+        diseaseCodesAi: d.codes,
+        diseasePrimaryAi: d.primary,
+        diseaseRationale: `Subproject of ${parent.projectNumber} (${parent.pi}); uses that row's areas.`,
+        diseaseModel: "parent-row",
+        diseasePromptHash: GRANT_DISEASE_PROMPT_HASH,
+        diseaseInputHash: followHash,
+        diseaseInferredAt: now,
+      },
+    });
+    written += res.count;
+  }
+
   // Before (the PI's primary, what the filter read) vs after (the grant's).
   const cwids = [...new Set(awards.map((a) => a.grantCwid).filter((c): c is string => !!c))];
   const [center, assignments, decisions] = await Promise.all([
@@ -375,6 +451,7 @@ async function main() {
   for (const { p, r } of results) if (r) newPrimary.set(p.a.id, r.disease.primary);
   for (const p of carried) newPrimary.set(p.a.id, p.carried!.primary);
   for (const p of unchanged) newPrimary.set(p.a.id, p.a.diseasePrimary!);
+  for (const p of followers) if (finalOf.has(p.a.id)) newPrimary.set(p.a.id, finalOf.get(p.a.id)!.primary);
   const scope = opts.pi ? awards.filter((a) => piMatches(a.pi, opts.pi!)) : awards;
   const before = relevantByPrimary(
     scope.map((a) => ({
@@ -393,7 +470,7 @@ async function main() {
 
   console.log(
     `\nDone${opts.dryRun ? " (dry run)" : ""}. one-area=${outcome.single} multiple=${outcome.multi} not-site-specific=${outcome.none} ` +
-      `failed=${outcome.failed} title-only=${outcome.titleOnly} carried=${carried.length} written=${written}`,
+      `failed=${outcome.failed} title-only=${outcome.titleOnly} carried=${carried.length} subprojects-changed=${followed} written=${written}`,
   );
 }
 
