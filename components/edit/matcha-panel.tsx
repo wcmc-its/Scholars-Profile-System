@@ -2273,16 +2273,6 @@ export function MatchaPanel({
   // recent", and null under "Any" — where nothing is weighing recency, so nothing claims stale.
   const staleYear = useMemo(() => staleBefore(recency, currentYear), [recency, currentYear]);
 
-  // Tiers are a share of the top of the POOL the officer is actually looking at, so they re-tier
-  // against a year-restricted pool the same way D2 re-tiers against a re-ranked one. Reading
-  // `ranked[0]` would let a hidden scholar set the bar for a list they are not in — and if the top
-  // match were filtered out, every remaining row could read "weak" against someone the officer
-  // cannot see. Identical under "any"/"recent", where nothing is hidden.
-  // `fitAnchorScore`: the third best, so one or two outliers at the top do not make everyone Weak.
-  const topScore = useMemo(
-    () => fitAnchorScore(rankedInYear.map((c) => c.fusedScore)),
-    [rankedInYear],
-  );
 
   // Grant Matcha — the denominator fed to `fitTier` for grant cards. Server returns them sorted, so
   // `[0]` is usually the max, but reduce to be robust to an unsorted response.
@@ -2478,6 +2468,31 @@ export function MatchaPanel({
     () =>
       roleSel ?? (!grantPath && defaultRoleKey ? new Set(defaultRoleKey.split("\n")) : new Set()),
     [roleSel, grantPath, defaultRoleKey],
+  );
+
+  // Tiers are a share of the top of the POOL the officer is actually looking at, so they re-tier
+  // against a year-restricted pool the same way D2 re-tiers against a re-ranked one. Reading
+  // `ranked[0]` would let a hidden scholar set the bar for a list they are not in — and if the top
+  // match were filtered out, every remaining row could read "weak" against someone the officer
+  // cannot see. Identical under "any"/"recent", where nothing is hidden.
+  // `fitAnchorScore`: the third best, so one or two outliers at the top do not make everyone Weak.
+  // The pool is also cut to the ticked person types: on the PSMA trial-site ask (staging, 12-14)
+  // the third best overall was affiliated faculty, hidden by the full-time default, and only 3 of
+  // 167 full-time faculty cleared Weak (28 against the full-time third best). The gold-set
+  // calibration above `FIT_ANCHOR_RANK` was measured on full-time faculty too.
+  // ponytail: person type only, not every facet — a department or fact filter does not re-tier.
+  const topScore = useMemo(
+    () =>
+      fitAnchorScore(
+        rankedInYear
+          .filter(
+            (c) =>
+              roleSelEffective.size === 0 ||
+              roleSelEffective.has(roleCategoryLabel(c.measures?.roleCategory)),
+          )
+          .map((c) => c.fusedScore),
+      ),
+    [rankedInYear, roleSelEffective],
   );
 
   // Revised list: the other groups count the people in scope, so no count can exceed the list.
