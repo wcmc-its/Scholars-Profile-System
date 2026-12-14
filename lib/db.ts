@@ -40,7 +40,12 @@ function createPrismaClient(url: string): PrismaClient {
   // while at runtime they are absent (undefined). That fails closed.
   return new PrismaClient({
     adapter,
-    omit: { publication: SUBSTAGE_OMIT, areaSignalText: SUBSTAGE_OMIT },
+    omit: {
+      publication: SUBSTAGE_OMIT,
+      areaSignalText: SUBSTAGE_OMIT,
+      // Report 26's nightly copy of the publication labels (no confidence column).
+      translationalPortfolioAuthorPub: { inVivo: true, therapeuticIntervention: true },
+    },
   }) as unknown as PrismaClient;
 }
 
