@@ -27,6 +27,7 @@ import {
 } from "@/components/edit/matcha-panel";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { ClickTip, TIP_TEXT } from "@/components/ui/click-tip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   RESEARCHER_TYPE_LABEL,
   candidateFitTier,
@@ -240,16 +241,23 @@ function Row({
                 className="size-[13px] shrink-0 text-[var(--apollo-slate)]"
               />
             ) : null}
-            {flags.map((f) => (
-              <span
-                key={f}
-                title={f}
-                data-slot="matcha-row-flag"
-                className="border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate max-w-[14rem] min-w-0 shrink truncate rounded-full border px-2 py-px text-[11px]"
-              >
-                {f}
-              </span>
-            ))}
+            {/* Instant tooltip, not `title`: the chips truncate beside the open panel, and the
+                native tip waits about a second before showing the full text. */}
+            <TooltipProvider delayDuration={0}>
+              {flags.map((f) => (
+                <Tooltip key={f}>
+                  <TooltipTrigger asChild>
+                    <span
+                      data-slot="matcha-row-flag"
+                      className="border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate max-w-[14rem] min-w-0 shrink truncate rounded-full border px-2 py-px text-[11px]"
+                    >
+                      {f}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{f}</TooltipContent>
+                </Tooltip>
+              ))}
+            </TooltipProvider>
           </span>
           {methods ? (
             // ponytail: labels straight from the brief, not resolved against the tools on file
