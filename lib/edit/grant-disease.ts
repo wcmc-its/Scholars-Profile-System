@@ -4,6 +4,8 @@
  * draft script, the PATCH route and the table, so all three agree. Pure and
  * client-safe.
  */
+import { diseaseLabel } from "@/lib/cancer-center-disease-labels";
+
 export const GRANT_DISEASE_MULTI = "MULTI";
 export const GRANT_DISEASE_NONE = "NONE";
 
@@ -34,6 +36,10 @@ export const GRANT_DISEASE_CODES = [
 ] as const;
 
 const KNOWN = new Set<string>(GRANT_DISEASE_CODES);
+
+/** Codes in the order people read them: alphabetical by label. */
+export const byLabel = (codes: readonly string[]) =>
+  [...codes].sort((a, b) => diseaseLabel(a).localeCompare(diseaseLabel(b)));
 
 export type GrantDisease = { codes: string[]; primary: string };
 
