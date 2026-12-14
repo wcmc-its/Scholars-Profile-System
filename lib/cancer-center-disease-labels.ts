@@ -40,6 +40,9 @@ const DISEASE_LABELS: Record<string, string> = {
   SARCOMA: "Sarcoma & Bone Cancer",
   ENDO: "Thyroid & Endocrine Cancer",
   HEREDITARY: "Hereditary Cancer & Genetics",
+  // A grant's primary when it has no single site (report 2, `diseasePrimary`).
+  MULTI: "Multiple cancers",
+  NONE: "Not site-specific",
 };
 
 export function diseaseLabel(code: string): string {

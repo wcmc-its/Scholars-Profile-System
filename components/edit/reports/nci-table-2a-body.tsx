@@ -43,7 +43,8 @@ import {
   nci2aStatTiles,
   nci2aStats,
   parseNci2aParams,
-  piDiseasesIn,
+  diseaseBasis,
+  diseasesIn,
   reviewProgress,
   sortQuery,
   type Nci2aParams,
@@ -195,7 +196,8 @@ export async function renderNciTable2aReport({
   const progress = reviewProgress(data.awards);
   const filtered = nci2aFiltered(params);
   const note = nci2aDownloadNote(cycle, stats, filtered);
-  const chips = nci2aChips(params, data.programs);
+  const basis = diseaseBasis(data.awards, params);
+  const chips = nci2aChips(params, data.programs, basis);
   const narrowed =
     params.program !== "" ||
     params.peer !== "" ||
@@ -215,11 +217,12 @@ export async function renderNciTable2aReport({
     params.status === "needs" && !narrowed
       ? "Nothing left to review. Every percentage is confirmed or corrected."
       : "No projects match these filters.";
-  // Every PI disease area in the cycle, with its grant count; a code in the URL
-  // that no grant carries still shows, so it can be unticked.
+  // Every disease area in the cycle (the grants' or their PIs'), with its grant
+  // count; a code in the URL that no grant carries still shows, so it can be unticked.
   const diseaseCounts = new Map<string, { label: string; count: number }>();
+  const pi = basis === "pi";
   for (const a of data.awards)
-    for (const d of piDiseasesIn(a, params.diseaseScope)) {
+    for (const d of diseasesIn(a, basis, params.diseaseScope)) {
       const e = diseaseCounts.get(d.code) ?? { label: d.label, count: 0 };
       e.count++;
       diseaseCounts.set(d.code, e);
@@ -323,7 +326,7 @@ export async function renderNciTable2aReport({
                 <Carry
                   unitQuery={unitQuery}
                   params={params}
-                  omit={["program", "peer", "disease", "diseaseScope", "asOf"]}
+                  omit={["program", "peer", "disease", "diseaseScope", "diseaseBy", "asOf"]}
                 />
                 <select
                   name="program"
@@ -361,14 +364,29 @@ export async function renderNciTable2aReport({
                       : `Disease areas (${params.disease.length})`}
                   </summary>
                   <div className="border-apollo-border bg-apollo-surface absolute z-10 mt-1 flex max-h-80 w-72 flex-col gap-1 overflow-y-auto rounded-md border p-2 text-sm shadow">
+                    <fieldset
+                      className="flex flex-col gap-0.5 border-b pb-1"
+                      data-testid="nci-2a-disease-by"
+                    >
+                      <legend className="text-muted-foreground text-xs">Based on</legend>
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="diseaseBy" value="grant" defaultChecked={!pi} />
+                        The grant&rsquo;s own areas
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="diseaseBy" value="pi" defaultChecked={pi} />
+                        The PI&rsquo;s areas
+                      </label>
+                    </fieldset>
                     <p className="text-muted-foreground text-xs">
-                      The PI&rsquo;s disease areas. Ticking several shows grants matching any.
+                      Ticking several shows grants matching any.
+                      {params.diseaseScope === "" && " A grant with several areas counts under each."}
                     </p>
                     <fieldset
                       className="flex flex-col gap-0.5 border-b pb-1"
                       data-testid="nci-2a-disease-scope"
                     >
-                      <legend className="sr-only">Which of the PI&rsquo;s disease areas</legend>
+                      <legend className="sr-only">Which disease areas</legend>
                       <label className="flex items-center gap-2">
                         <input
                           type="radio"
@@ -376,7 +394,7 @@ export async function renderNciTable2aReport({
                           value=""
                           defaultChecked={params.diseaseScope === ""}
                         />
-                        Any of the PI&rsquo;s areas
+                        {pi ? "Any of the PI\u2019s areas" : "Any of the grant\u2019s areas"}
                       </label>
                       <label className="flex items-center gap-2">
                         <input
@@ -385,7 +403,7 @@ export async function renderNciTable2aReport({
                           value="primary"
                           defaultChecked={params.diseaseScope === "primary"}
                         />
-                        PI&rsquo;s primary area only
+                        {pi ? "PI\u2019s primary area only" : "Grant\u2019s primary area only"}
                       </label>
                     </fieldset>
                     {diseaseOptions.map((d) => (

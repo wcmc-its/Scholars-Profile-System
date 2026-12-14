@@ -65,6 +65,16 @@ export type Nci2aAward = {
   /** The PI's published disease areas (`buildPublishedDiseasesByCwid`), primary
    *  first. The PI's, not the grant's: SPS has no per-grant disease area. */
   piDiseases: ReadonlyArray<{ code: string; label: string; primary: boolean }>;
+  /** The grant's OWN disease areas (`diseaseCodes` / `diseasePrimary`); null =
+   *  not classified (a 0% award, or the draft script hasn't reached it). */
+  grantDisease: {
+    codes: string[];
+    /** One of `codes`, or MULTI / NONE (`lib/edit/grant-disease.ts`). */
+    primary: string;
+    /** "llm" = Sonnet's draft, "human" = a reviewer's. */
+    source: "llm" | "human";
+    rationale: string | null;
+  } | null;
   applId: number | null;
   /** Where `allocations` came from: `membership` = the PI's CURRENT
    *  `CenterMembership.programCode`, read at request time; `stored` = the
@@ -130,11 +140,14 @@ export type Nci2aParams = {
   program: string;
   peer: Nci2aPeerFilter;
   q: string;
-  /** Disease-area codes; a row matches when its PI has ANY of them. [] = all. */
+  /** Disease-area codes; a row matches when it has ANY of them. [] = all. */
   disease: string[];
-  /** "" = any of the PI's published areas; "primary" = only the PI's primary
-   *  area (generator focus `primary`), so a grant lands under one area at most. */
+  /** "" = any of the row's areas; "primary" = only its primary, so a grant
+   *  lands under one area at most. */
   diseaseScope: "" | "primary";
+  /** Whose areas: the grant's own or its PI's. "" = the grant's when the
+   *  cycle has any classified grant, else the PI's (`diseaseBasis`). */
+  diseaseBy: "" | "grant" | "pi";
   /** "" = every row in the cycle; else YYYY-MM-DD, keeping rows whose project
    *  period covers that day (start ≤ date ≤ end). It can only narrow the
    *  cycle's snapshot: awards that ended before the import aren't in it. */
@@ -200,6 +213,7 @@ export function parseNci2aParams(sp: URLSearchParams): Nci2aParams {
       ),
     ].slice(0, 30),
     diseaseScope: sp.get("diseaseScope") === "primary" ? "primary" : "",
+    diseaseBy: sp.get("diseaseBy") === "grant" ? "grant" : sp.get("diseaseBy") === "pi" ? "pi" : "",
     asOf: parseIsoDate(sp.get("asOf")),
     sort: s,
     dir: dir === "asc" || dir === "desc" ? dir : firstDir(s),
@@ -216,6 +230,7 @@ export function nci2aQueryString(p: Nci2aParams, over: Partial<Nci2aParams> = {}
   if (m.q) out.set("q", m.q);
   for (const d of m.disease) out.append("disease", d);
   if (m.diseaseScope) out.set("diseaseScope", m.diseaseScope);
+  if (m.diseaseBy) out.set("diseaseBy", m.diseaseBy);
   if (m.asOf) out.set("asOf", m.asOf);
   if (m.sort !== "pi" || m.dir !== firstDir(m.sort)) {
     out.set("sort", m.sort);
@@ -278,6 +293,33 @@ export const piDiseasesIn = (
   scope: Nci2aParams["diseaseScope"],
 ) => (scope === "primary" ? a.piDiseases.filter((d) => d.primary) : a.piDiseases);
 
+/** The grant's areas the filter reads. "Any": every code, or NONE when it
+ *  names no site. "Primary only": the primary (a code, MULTI or NONE). */
+export function grantDiseasesIn(
+  a: Pick<Nci2aAward, "grantDisease">,
+  scope: Nci2aParams["diseaseScope"],
+): Array<{ code: string; label: string }> {
+  const g = a.grantDisease;
+  if (!g) return [];
+  const codes = scope === "primary" || g.codes.length === 0 ? [g.primary] : g.codes;
+  return codes.map((code) => ({ code, label: diseaseLabel(code) }));
+}
+
+/** Whose areas the filter reads: the URL's choice, else the grant's once any
+ *  grant in the cycle is classified (before that, the PI's, as it always was). */
+export const diseaseBasis = (
+  awards: ReadonlyArray<Pick<Nci2aAward, "grantDisease">>,
+  p: Pick<Nci2aParams, "diseaseBy">,
+): "grant" | "pi" => p.diseaseBy || (awards.some((a) => a.grantDisease) ? "grant" : "pi");
+
+/** A row's areas under the filter's basis and scope. */
+export const diseasesIn = (
+  a: Pick<Nci2aAward, "piDiseases" | "grantDisease">,
+  basis: "grant" | "pi",
+  scope: Nci2aParams["diseaseScope"],
+): ReadonlyArray<{ code: string; label: string }> =>
+  basis === "grant" ? grantDiseasesIn(a, scope) : piDiseasesIn(a, scope);
+
 const sortValue: Record<Nci2aSortKey, (a: Nci2aAward) => string | number | null> = {
   pi: (a) => a.pi,
   dc: (a) => a.annualProjectDirectCosts,
@@ -291,13 +333,14 @@ const sortValue: Record<Nci2aSortKey, (a: Nci2aAward) => string | number | null>
  * last in either direction; ties fall back to PI, then project number.
  */
 export function filterNci2a(awards: ReadonlyArray<Nci2aAward>, p: Nci2aParams) {
+  const basis = diseaseBasis(awards, p);
   const base = awards.filter(
     (a) =>
       matchesProgram(a, p.program) &&
       (p.peer === "" || (p.peer === "yes") === a.isPeerReviewed) &&
       matchesQuery(a, p.q) &&
       (p.disease.length === 0 ||
-        piDiseasesIn(a, p.diseaseScope).some((d) => p.disease.includes(d.code))) &&
+        diseasesIn(a, basis, p.diseaseScope).some((d) => p.disease.includes(d.code))) &&
       activeOn(a, p.asOf),
   );
   const needs = base.filter(needsReview).length;
@@ -428,7 +471,11 @@ export function nci2aDownloadNote(
 
 // ── Chips ────────────────────────────────────────────────────────────────
 
-export function nci2aChips(p: Nci2aParams, programs: ReadonlyArray<Nci2aProgram>) {
+export function nci2aChips(
+  p: Nci2aParams,
+  programs: ReadonlyArray<Nci2aProgram>,
+  basis: "grant" | "pi" = "pi",
+) {
   const chips: { group: string; value: string; removeQuery: string }[] = [];
   if (p.program) {
     const label =
@@ -458,8 +505,14 @@ export function nci2aChips(p: Nci2aParams, programs: ReadonlyArray<Nci2aProgram>
   if (p.diseaseScope === "primary" && p.disease.length > 0)
     chips.push({
       group: "Disease area",
-      value: "PI's primary area only",
+      value: basis === "grant" ? "Grant's primary area only" : "PI's primary area only",
       removeQuery: nci2aQueryString(p, { diseaseScope: "" }),
+    });
+  if (p.diseaseBy === "pi" && p.disease.length > 0)
+    chips.push({
+      group: "Disease area",
+      value: "By the PI's areas",
+      removeQuery: nci2aQueryString(p, { diseaseBy: "" }),
     });
   if (p.asOf)
     chips.push({
@@ -576,6 +629,8 @@ export const NCI2A_CSV_HEADER = [
   "Program Code",
   "Program Percent",
   "Annual Program Direct Costs",
+  "Disease Area",
+  "All Disease Areas",
   "Comment",
   "Notes",
 ] as const;
@@ -586,6 +641,12 @@ export const nci2aCsvFilename = (cycle: string, filtered: boolean) =>
 
 /** The "T" section's header: the DT2A columns plus Trainee Slots before Comment. */
 export const NCI2A_T_CSV_HEADER = [...NCI2A_CSV_HEADER.slice(0, -2), "Trainee Slots", "Comment", "Notes"] as const;
+
+/** The grant's areas for the CSV: primary label, then every area's, "; "-joined. */
+const diseaseCells = (a: Nci2aAward): [string, string] =>
+  a.grantDisease
+    ? [diseaseLabel(a.grantDisease.primary), a.grantDisease.codes.map(diseaseLabel).join("; ")]
+    : ["", ""];
 
 /** The Notes cell: the reviewer note, then on a 25 or 50 row the reason for
  *  the partial percent (MCC, 10-29), when the percent is still the one the
@@ -642,6 +703,7 @@ function nci2aCsvLines(awards: ReadonlyArray<Nci2aAward>, t: boolean): string[] 
           al?.programCode ?? "",
           al?.programPercent ?? "",
           al?.annualProgramDirectCosts ?? "",
+          ...(first ? diseaseCells(a) : ["", ""]),
           ...(t ? [first ? (a.traineeSlots ?? "") : ""] : []),
           first ? (csvText(a.dt2aComment) ?? "") : "",
           first ? (notesCell(a) ?? "") : "",

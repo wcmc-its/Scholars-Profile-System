@@ -13,6 +13,8 @@ import {
   isTrainingAward,
   NCI2A_CSV_HEADER,
   NCI2A_T_CSV_HEADER,
+  diseaseBasis,
+  grantDiseasesIn,
   nci2aCsvFilename,
   nci2aFiltered,
   nci2aHref,
@@ -64,6 +66,7 @@ function award(over: Partial<Nci2aAward> & { id: string }): Nci2aAward {
     isPeerReviewed: true,
     grantCwid: `zzz${over.id}`,
     piDiseases: [],
+    grantDisease: null,
     applId: null,
     programFrom: "membership",
     allocations: [
@@ -159,6 +162,7 @@ describe("params", () => {
       q: "",
       disease: [],
       diseaseScope: "",
+      diseaseBy: "",
       asOf: "",
       sort: "pi",
       dir: "asc",
@@ -376,7 +380,7 @@ describe("nci2aCsv", () => {
     expect(lines).toHaveLength(4);
     expect(lines[1].startsWith('"Beta, Bob"')).toBe(true);
     expect(lines[2].startsWith('"Quote, ""Q"""')).toBe(true);
-    expect(lines[3]).toBe(",,,,,,,,,,,CT,40,20000,,");
+    expect(lines[3]).toBe(",,,,,,,,,,,CT,40,20000,,,,");
   });
 
   it("a 25 or 50 row's Notes: the reviewer note, then the relevance reason", () => {
@@ -461,6 +465,56 @@ describe("disease area filter", () => {
     expect(chips.map((c) => c.value)).toEqual(["Lung & Thoracic Cancer", "PI's primary area only"]);
     expect(chips[1].removeQuery).toBe("disease=LUNG");
   });
+  describe("by the grant's own areas", () => {
+    const g = (id: string, codes: string[], primary: string, piCode = "SKIN") =>
+      award({
+        id,
+        piDiseases: [{ code: piCode, label: piCode, primary: true }],
+        grantDisease: { codes, primary, source: "llm", rationale: null },
+      });
+    const panc = g("p", ["GI_PANCREAS"], "GI_PANCREAS");
+    const multi = g("m", ["BREAST", "SKIN"], "MULTI");
+    const none = g("n", [], "NONE");
+    const unclassified = award({ id: "u", piDiseases: [{ code: "SKIN", label: "SKIN", primary: true }] });
+    const all = [panc, multi, none, unclassified];
+    const ids = (q: string) => filterNci2a(all, params(q)).rows.map((a) => a.id);
+
+    it("defaults to the grant once any grant is classified, else the PI", () => {
+      expect(diseaseBasis(all, params())).toBe("grant");
+      expect(diseaseBasis([unclassified], params())).toBe("pi");
+      expect(diseaseBasis(all, params("diseaseBy=pi"))).toBe("pi");
+    });
+    it("matches the grant's areas, not the melanoma PI's", () => {
+      expect(ids("disease=SKIN")).toEqual(["m"]);
+      expect(ids("disease=GI_PANCREAS")).toEqual(["p"]);
+      expect(ids("disease=NONE")).toEqual(["n"]);
+      expect(ids("disease=SKIN&diseaseBy=pi")).toEqual(["m", "n", "p", "u"]);
+    });
+    it("primary only puts each grant in one place, MULTI included", () => {
+      expect(ids("disease=SKIN&diseaseScope=primary")).toEqual([]);
+      expect(ids("disease=MULTI&diseaseScope=primary")).toEqual(["m"]);
+      expect(grantDiseasesIn(multi, "")).toEqual([
+        { code: "BREAST", label: "Breast Cancer" },
+        { code: "SKIN", label: "Melanoma & Skin Cancer" },
+      ]);
+      expect(grantDiseasesIn(unclassified, "")).toEqual([]);
+    });
+    it("chips name the basis; an explicit PI choice can be removed", () => {
+      expect(nci2aChips(params("disease=SKIN&diseaseScope=primary"), [], "grant").map((c) => c.value)).toEqual([
+        "Melanoma & Skin Cancer",
+        "Grant's primary area only",
+      ]);
+      const pi = nci2aChips(params("disease=SKIN&diseaseBy=pi"), [], "pi");
+      expect(pi.map((c) => c.value)).toEqual(["Melanoma & Skin Cancer", "By the PI's areas"]);
+      expect(pi[1].removeQuery).toBe("disease=SKIN");
+    });
+    it("the CSV gives the primary and every area before Comment", () => {
+      const [header, line] = nci2aCsv([{ ...multi, pi: "Pi" }]).split("\n");
+      const col = header.split(",").indexOf("Disease Area");
+      expect(line.split(",").slice(col, col + 2)).toEqual(["Multiple cancers", "Breast Cancer; Melanoma & Skin Cancer"]);
+    });
+  });
+
   it("a saved ?disease=GYN link expands to the four 2026-12 split codes, de-duplicated", () => {
     expect(params("disease=GYN&disease=GYN_OVARIAN&disease=BREAST").disease).toEqual([
       "GYN_OVARIAN", "GYN_UTERINE", "GYN_CERVICAL", "GYN_RARE", "BREAST",
