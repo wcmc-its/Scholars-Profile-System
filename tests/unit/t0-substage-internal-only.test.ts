@@ -22,6 +22,8 @@ const ALLOWED = new Set([
   "etl/dynamodb/index.ts",
   "etl/translational-portfolio/index.ts",
   "lib/edit/t0-substage.ts",
+  // Report 27 (console only): the columns in raw SQL, for a viewer who can see the split.
+  "lib/edit/downstream-reach-report.ts",
 ]);
 
 describe("T0 substage labels stay internal", () => {

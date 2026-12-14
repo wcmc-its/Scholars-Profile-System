@@ -38,7 +38,12 @@ import {
   YearRange,
 } from "@/components/edit/reports/citation-report-parts";
 import { AtLeastOneChecklist } from "@/components/edit/reports/downstream-reach-client";
-import { RailOpenMemory, RailToggleSection, TagPicker } from "@/components/edit/reports/downstream-reach-rail-client";
+import {
+  RailOpenMemory,
+  RailToggleSection,
+  T0StageChecklist,
+  TagPicker,
+} from "@/components/edit/reports/downstream-reach-rail-client";
 import { personFacetOptions, summarize } from "@/components/edit/reports/person-facets";
 import { RailChecklist } from "@/components/edit/reports/rail-checklist";
 import { type FilterChip, RAIL_GROUP_BODY, RailSection, ReportRail } from "@/components/edit/reports/report-ui";
@@ -57,6 +62,8 @@ import {
   reachCurrentYear,
   reachPos,
   reachQueryString,
+  reachStageLabel,
+  reachT0Part,
   reachSubLabel,
   reachWindowLabel,
   STAGE_ANY,
@@ -67,6 +74,7 @@ import {
   type ReachParams,
 } from "@/lib/edit/downstream-reach-report";
 import { isDefaultPersonTypes } from "@/lib/edit/person-filter";
+import { T0_SUBSTAGE_LABELS, T0_SUBSTAGE_STAGE_KEYS, T0_SUBSTAGES, THERAPY_LABEL, THERAPY_PARAM } from "@/lib/edit/t0-substage";
 import { fiscalLabel, UNKNOWN_PERSON, yearSpan } from "@/lib/edit/policy-citations-report";
 import { institutionDisplayName } from "@/lib/institutions";
 import { formatRoleCategory } from "@/lib/role-display";
@@ -143,7 +151,8 @@ export function reachScopeItems(
   if (p.insts.length > 0) add("Primary affiliation", p.insts.map((i) => instLabel(i, units)).join("; "), { insts: [] });
   const published = yearSpan(p.from, p.to, fiscalLabel(p));
   if (published) add("Published", published, { from: null, to: null });
-  if (p.stages.length > 0) add("Stage", p.stages.map(stageKeyLabel).join("; "), { stages: [] });
+  if (p.stages.length > 0) add("Stage", p.stages.map((k) => reachStageLabel(p, k)).join("; "), { stages: [] });
+  if (p.substage?.therapy) add(THERAPY_LABEL, "Only", { substage: { ...p.substage, therapy: false } });
   if (p.areas.length > 0) {
     add(p.areas.length === 1 ? "Research area" : "Research areas", p.areas.map((a) => areas.get(a) ?? a).join("; "), { areas: [] });
   }
@@ -203,12 +212,14 @@ export function reachRailSummaries(
       : []),
   ];
   const pos = reachPos(p.positions);
+  const part = reachT0Part(p);
   const papers = [
     pos === "any" ? "any author position" : inline(AUTHOR_POSITION_LABEL[pos]),
     yearSpan(p.from, p.to, fiscalLabel(p)) ?? "any year",
     p.stages.length > 0
-      ? `stage ${p.stages.map((k) => (k === "none" ? "no stage" : k)).join(", ")}`
+      ? `stage ${p.stages.map((k) => (k === "none" ? "no stage" : k === "T0" && part ? `T0 ${T0_SUBSTAGE_LABELS[part]}` : k)).join(", ")}`
       : "all stages",
+    ...(p.substage?.therapy ? ["tests a therapy"] : []),
     ...(p.areas.length > 0
       ? [
           count(
@@ -246,6 +257,8 @@ export function reachRailSummaries(
         p.from !== d.from ||
         p.to !== d.to ||
         !same(p.stages, d.stages) ||
+        part !== null ||
+        p.substage?.therapy === true ||
         !same(p.areas, d.areas),
     },
     citations: {
@@ -273,7 +286,8 @@ export function reachActiveFilters(p: ReachParams): number {
     !same(p.insts, d.insts),
     !same(p.positions, d.positions),
     p.basis !== d.basis || p.from !== d.from || p.to !== d.to,
-    !same(p.stages, d.stages),
+    !same(p.stages, d.stages) || reachT0Part(p) !== null,
+    p.substage?.therapy === true,
     !same(p.areas, d.areas),
     !same(p.ctypes, d.ctypes),
     p.includeOwn !== d.includeOwn,
@@ -342,6 +356,7 @@ export function DownstreamReachRail({
   const unitNames = (prefixes: string[]) =>
     params.units.filter((u) => prefixes.some((x) => u.startsWith(x))).map((u) => labels.units.get(u) ?? u);
   const pos = reachPos(params.positions);
+  const part = reachT0Part(params);
   const sum = reachRailSummaries(params, labels);
   return (
     <ReportRail
@@ -558,16 +573,43 @@ export function DownstreamReachRail({
             <RailSection
               wrapSummary
               label="Stage of the cited paper"
-              summary={summarize(params.stages.map(stageKeyLabel))}
+              summary={summarize(params.stages.map((k) => reachStageLabel(params, k)))}
               testId={`${TEST}-stage`}
             >
-              <RailChecklist
-                name="stage"
-                roomy
-                options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
-                selected={params.stages}
-              />
+              {params.substage ? (
+                // The T0 split (internal only, a viewer who can see it): T0's two parts carry its value.
+                <T0StageChecklist
+                  name="stage"
+                  options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
+                  selected={params.stages}
+                  parts={T0_SUBSTAGES.map((s) => ({
+                    value: T0_SUBSTAGE_STAGE_KEYS[s],
+                    label: T0_SUBSTAGE_LABELS[s],
+                    checked: params.stages.includes("T0") && (part === null || part === s),
+                  }))}
+                />
+              ) : (
+                <RailChecklist
+                  name="stage"
+                  roomy
+                  options={STAGE_KEYS.map((k) => ({ value: k, label: stageKeyLabel(k) }))}
+                  selected={params.stages}
+                />
+              )}
               <span className="text-muted-foreground text-xs">None checked = all.</span>
+              {params.substage && (
+                <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name={THERAPY_PARAM}
+                    value="1"
+                    defaultChecked={params.substage.therapy}
+                    className="accent-apollo-maroon size-4"
+                    data-testid={`${TEST}-therapy`}
+                  />
+                  {THERAPY_LABEL} only
+                </label>
+              )}
             </RailSection>
           </div>
         </RailToggleSection>

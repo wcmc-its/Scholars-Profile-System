@@ -26,6 +26,7 @@ import {
   REACH_PAGE_SIZE,
   resolveReachParams,
 } from "@/lib/edit/downstream-reach-report";
+import { canSeeT0Substage } from "@/lib/edit/t0-substage";
 import { loadPublicationDetails } from "@/lib/edit/policy-citations-report";
 import type { PortfolioItemRow } from "@/lib/edit/translational-portfolio-report";
 
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
   const session = await getEffectiveEditSession();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });
-  const parsed = parseReachParams(new URL(request.url).searchParams);
+  const parsed = parseReachParams(new URL(request.url).searchParams, { t0Substage: canSeeT0Substage(session) });
   const params = await resolveReachParams({ ...parsed, view: "publications", q: "" });
 
   const data = await loadReach(params, {
