@@ -14,6 +14,7 @@ import { NextResponse } from "next/server";
 
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { getPartnerEditSession } from "@/lib/auth/partner-login";
+import { canSeeT0Substage } from "@/lib/edit/t0-substage";
 import {
   buildPortfolioWorkbook,
   canViewTranslationalPortfolioReport,
@@ -36,7 +37,8 @@ export async function GET(request: Request) {
   const params = parsePortfolioReportParams(new URL(request.url).searchParams);
   const generatedAt = new Date();
   const choices = await loadPortfolioChoices();
-  const data = await loadPortfolio(params, choices, { forExport: true });
+  // The T0 split's columns: only in the download of a viewer who can see the split.
+  const data = await loadPortfolio(params, choices, canSeeT0Substage(session) ? { forExport: true, split: true } : { forExport: true });
   const buffer = await buildPortfolioWorkbook(params, choices, data, generatedAt);
   const filename = `Translational portfolio ${params.from}-${params.to} ${generatedAt.toISOString().slice(0, 10)}.xlsx`;
 

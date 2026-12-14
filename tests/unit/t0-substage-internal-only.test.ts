@@ -22,6 +22,10 @@ const ALLOWED = new Set([
   "etl/dynamodb/index.ts",
   "etl/translational-portfolio/index.ts",
   "lib/edit/t0-substage.ts",
+  // Report 26 (console, signed in): raw SQL, and only when `canSeeT0Substage(session)`.
+  "lib/edit/translational-portfolio-activities.ts",
+  "lib/edit/translational-portfolio-report.ts",
+  "lib/edit/downstream-reach-entry.ts",
 ]);
 
 describe("T0 substage labels stay internal", () => {

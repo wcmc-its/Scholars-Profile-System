@@ -76,10 +76,24 @@ import {
   utcToday,
 } from "@/lib/edit/person-filter";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
+import {
+  T0_SUBSTAGE_DEFINITIONS,
+  T0_SUBSTAGE_INTERNAL_NOTE,
+  T0_SUBSTAGE_LABELS,
+  T0_SUBSTAGE_LIMIT,
+  T0_SUBSTAGES,
+  t0PartOf,
+  THERAPY_DEFINITION,
+  THERAPY_LABEL,
+  type T0Part,
+  type T0Substage,
+} from "@/lib/edit/t0-substage";
 import { institutionDisplayName } from "@/lib/institutions";
 import { extractLastNameSort } from "@/lib/name-sort";
 import {
   ACTIVITY_AREA_RULE,
+  addToT0Split,
+  emptyT0Split,
   GRANT_RULE,
   loadPortfolioGrants,
   loadPortfolioTrials,
@@ -87,12 +101,15 @@ import {
   peopleOf,
   stageCountsOfItems,
   stageTally,
+  substageFlag,
+  t0Tally,
   tally,
   TRIAL_RULE,
   unitKeys,
   type ActivityScope,
   type PortfolioGrant,
   type PortfolioTrial,
+  type T0Split,
 } from "@/lib/edit/translational-portfolio-activities";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { loadUnitFieldOverrides } from "@/lib/api/manual-layer";
@@ -555,11 +572,13 @@ function extraSql(p: PortfolioParams, opts: { insts?: boolean } = {}): Prisma.Sq
  *  (`publication(year)`) instead of a full `publication_author` scan: about 2x
  *  faster on staging (3.4 s → 1.6 s), the same rows. Off when the scope is a
  *  handful of CWIDs, where the `publication_author(cwid)` index wins. */
-function scopedSelect(ac: ArticleCountParams, extra: Prisma.Sql, byYear = true, table = false): Prisma.Sql {
-  if (table) return tableSelect(ac, extra);
+function scopedSelect(ac: ArticleCountParams, extra: Prisma.Sql, byYear = true, table = false, split = false): Prisma.Sql {
+  if (table) return tableSelect(ac, extra, split);
   const { fromWhere } = scopeSql(ac, extra);
   const hint = byYear ? Prisma.raw("/*+ JOIN_PREFIX(p) */") : Prisma.empty;
-  return Prisma.sql`SELECT ${hint} DISTINCT pa.pmid, pa.cwid, p.year AS y, s.dept_code AS dc, ${stageCase()} AS st ${fromWhere}`;
+  return Prisma.sql`SELECT ${hint} DISTINCT pa.pmid, pa.cwid, p.year AS y, s.dept_code AS dc, ${stageCase()} AS st${
+    split ? Prisma.sql`, p.in_vivo AS iv, p.therapeutic_intervention AS ti` : Prisma.empty
+  } ${fromWhere}`;
 }
 
 /** Whether the nightly tables hold this scope: what report 26 asks for
@@ -581,14 +600,16 @@ function tableHolds(ac: ArticleCountParams): boolean {
  *  displayed stage, so only `scopeSql`'s who, stage, position and year clauses
  *  remain, on its columns. Same rows (staging parity probe, 11-28: 0 differences
  *  over 11 views), about 0.26 s instead of about 1.6 s to build. */
-function tableSelect(ac: ArticleCountParams, extra: Prisma.Sql): Prisma.Sql {
+function tableSelect(ac: ArticleCountParams, extra: Prisma.Sql, split = false): Prisma.Sql {
   const pos = {
     any: Prisma.empty,
     first: Prisma.sql`AND pa.is_first = 1`,
     last: Prisma.sql`AND pa.is_last = 1`,
     either: Prisma.sql`AND (pa.is_first = 1 OR pa.is_last = 1)`,
   }[ac.pos];
-  return Prisma.sql`SELECT DISTINCT pa.pmid, pa.cwid, pa.year AS y, s.dept_code AS dc, pa.stage AS st
+  return Prisma.sql`SELECT DISTINCT pa.pmid, pa.cwid, pa.year AS y, s.dept_code AS dc, pa.stage AS st${
+    split ? Prisma.sql`, pa.in_vivo AS iv, pa.therapeutic_intervention AS ti` : Prisma.empty
+  }
       FROM translational_portfolio_author_pub pa
       JOIN scholar s ON s.cwid = pa.cwid
      WHERE s.deleted_at IS NULL AND s.status = 'active'
@@ -666,7 +687,13 @@ function groupSql(g: Grouping): { key: Prisma.Sql; join: Prisma.Sql } {
  *  the win (default view: 4 queries ~18 s → 1 query ~3 s on staging). An article
  *  has one stage, so a group's buckets are disjoint and sum to its count.
  *  Cached (`cachedRead`, keyed by the SQL itself): aggregates only, the data
- *  changes nightly, and paging re-asks the same counts. */
+ *  changes nightly, and paging re-asks the same counts.
+ *
+ *  `t0` (a viewer who can see the T0 split, `canSeeT0Substage`): the same query
+ *  also carries the two substage labels, and each group's T0 parts and "Tests a
+ *  therapy" counts are added to it under `grouping:key`. A publication has one
+ *  pair of labels, so the finer groups are still disjoint. Without it the SQL,
+ *  and so the cache key, is exactly as before. */
 async function stageCounts<G extends Grouping>(
   ac: ArticleCountParams,
   extra: Prisma.Sql,
@@ -674,11 +701,13 @@ async function stageCounts<G extends Grouping>(
   byYear = true,
   /** `areaPeople` only: the stages a scholar's papers must be in (`rankScholars`). */
   pick: readonly TranslationalStage[] = TRANSLATIONAL_STAGES,
+  t0?: Map<string, T0Split>,
 ): Promise<Map<G, Map<string, StageCounts>>> {
+  const labels = t0 ? Prisma.sql`, x.iv, x.ti` : Prisma.empty;
   const branches = gs.map((g) => {
     const { key, join } = groupSql(g);
     if (g === "areaPeople")
-      return Prisma.sql`SELECT ${g} AS k, t.g, NULL AS st, COUNT(*) AS n FROM (
+      return Prisma.sql`SELECT ${g} AS k, t.g, NULL AS st${t0 ? Prisma.sql`, NULL AS iv, NULL AS ti` : Prisma.empty}, COUNT(*) AS n FROM (
           SELECT ${key} AS g, x.cwid FROM x ${join}
            WHERE x.st IN (${Prisma.join([...pick])})
            GROUP BY ${key}, x.cwid
@@ -686,7 +715,7 @@ async function stageCounts<G extends Grouping>(
         ) t GROUP BY t.g`;
     // Area counts publications: the distinct (pmid, stage) set `u`, not every authorship.
     const from = g === "area" ? Prisma.sql`u x` : Prisma.sql`x`;
-    return Prisma.sql`SELECT ${g} AS k, ${key} AS g, x.st, COUNT(DISTINCT x.pmid) AS n FROM ${from} ${join} GROUP BY g, x.st`;
+    return Prisma.sql`SELECT ${g} AS k, ${key} AS g, x.st${labels}, COUNT(DISTINCT x.pmid) AS n FROM ${from} ${join} GROUP BY g, x.st${labels}`;
   });
   // publication_topic has a row per (pmid, author, area): dedupe it to `v` once,
   // or read the pairs the nightly fill already deduplicated.
@@ -694,12 +723,12 @@ async function stageCounts<G extends Grouping>(
   const v = table
     ? Prisma.sql`SELECT a.pmid, a.area AS g FROM u JOIN translational_portfolio_pub_area a ON a.pmid = u.pmid`
     : Prisma.sql`SELECT DISTINCT pt.pmid, pt.parent_topic_id AS g FROM u JOIN publication_topic pt ON pt.pmid = u.pmid AND pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}`;
-  const sql = Prisma.sql`WITH x AS (${scopedSelect(ac, extra, byYear, table)}),
-    u AS (SELECT DISTINCT pmid, st FROM x),
+  const sql = Prisma.sql`WITH x AS (${scopedSelect(ac, extra, byYear, table, t0 !== undefined)}),
+    u AS (SELECT DISTINCT pmid, st${t0 ? Prisma.sql`, iv, ti` : Prisma.empty} FROM x),
     v AS (${v})
     ${Prisma.join(branches, " UNION ALL ")}`;
   const raw = await cachedRead(`tp26:${sql.sql}:${JSON.stringify(sql.values)}`, () =>
-    db.read.$queryRaw<{ k: string; g: string | number | null; st: string | null; n: bigint | number }[]>(sql),
+    db.read.$queryRaw<{ k: string; g: string | number | null; st: string | null; iv?: unknown; ti?: unknown; n: bigint | number }[]>(sql),
   );
   const out = new Map<G, Map<string, StageCounts>>(gs.map((g) => [g, new Map()]));
   for (const r of raw) {
@@ -709,6 +738,11 @@ async function stageCounts<G extends Grouping>(
     const c = m.get(k) ?? emptyCounts();
     c[isTranslationalStage(r.st) ? r.st : "none"] += Number(r.n);
     m.set(k, c);
+    if (t0 && r.k !== "areaPeople") {
+      const s = t0.get(`${r.k}:${k}`) ?? emptyT0Split();
+      addToT0Split(s, r.st, r.iv, r.ti, Number(r.n));
+      t0.set(`${r.k}:${k}`, s);
+    }
   }
   return out;
 }
@@ -833,7 +867,15 @@ export type UnitTableRow = TableRow & {
   /** This row's trials and grants by stage (`act=trials`, `act=grants`). */
   trialCounts: StageCounts;
   grantCounts: StageCounts;
+  /** This row's T0 parts and "Tests a therapy" counts; only with `split`. */
+  t0?: T0Pair;
 };
+
+/** Publications' and grants' T0 parts and "Tests a therapy" counts for one scope
+ *  (trials have none: ReciterAI does not read them). Internal
+ *  (`lib/edit/t0-substage.ts`): present only for a viewer who can see the split. */
+export type T0Pair = { pubs: T0Split; grants: T0Split };
+export type { T0Split };
 
 /** One page of the Grants or Clinical trials list, with its investigators' names. */
 export type ActivityListPage<T> = { total: number; rows: (T & { names: Map<string, string> })[] };
@@ -853,7 +895,11 @@ export type PortfolioData = {
     grantCounts: StageCounts;
     /** Trials by stage counted by START year, each trial once (spec J4's year rows). */
     trialStarts: StageCounts;
+    t0?: T0Pair;
   }[];
+  /** The scope's T0 parts and "Tests a therapy" counts, and all of WCM's for the
+   *  download's baseline row; only with `split`. */
+  t0?: T0Pair & { baseline: T0Pair | null };
   /** Trials by stage in scope, and for all of WCM (the baseline; filled on a unit view under
    *  `act=trials` and for the download, else the scope's own). */
   trialStages: { all: StageCounts; baseline: StageCounts };
@@ -889,7 +935,7 @@ export type PortfolioPage = {
   /** All of WCM (no unit, institution or research area; same people types
    *  and years) for the table's second pinned row; null on the WCM page with
    *  no institution filter, where the scope is all of WCM already. */
-  reference: { pubs: StageCounts; grants: StageCounts; trials: StageCounts } | null;
+  reference: { pubs: StageCounts; grants: StageCounts; trials: StageCounts; t0?: T0Pair } | null;
   /** One unit's chair, chief or director, when they have a scholar row. */
   leader: PortfolioLeader | null;
   /** Scholars with `MIN_SCHOLAR_ACTIVITIES` or more staged papers in scope,
@@ -974,12 +1020,21 @@ export async function lookupScholars(q: string): Promise<PortfolioScholar[]> {
 }
 
 /** Everything the page draws, in one parallel batch. `forExport` skips the
- *  page-only parts (lookup, the Activities page, the person card). */
+ *  page-only parts (lookup, the Activities page, the person card). `split`
+ *  (the caller's `canSeeT0Substage(session)`): also T0 in two parts and the
+ *  "Tests a therapy" counts; off, every query and the result are as before. */
 export async function loadPortfolio(
   p: PortfolioParams,
   choices: PortfolioChoices,
-  opts: { forExport?: boolean } = {},
+  opts: { forExport?: boolean; split?: boolean } = {},
 ): Promise<PortfolioData> {
+  const split = opts.split === true;
+  // Filled by `stageCounts` under `grouping:key`: the scope, all of WCM for the
+  // download's baseline row, and the table's All of WCM row.
+  const pubT0 = split ? new Map<string, T0Split>() : undefined;
+  const baseT0 = split && opts.forExport ? new Map<string, T0Split>() : undefined;
+  const refT0 = split ? new Map<string, T0Split>() : undefined;
+  const grantOpts = split ? { split } : undefined;
   const extra = extraSql(p);
   const ac = articleScope(p);
   const acPicked = articleScope(p, { stages: p.stages });
@@ -1010,27 +1065,27 @@ export async function loadPortfolio(
     });
   const refP = { ...p, units: [], insts: [], areas: [] };
   const refScope: ActivityScope = { ...wcmScope, areas: [] };
-  const refGrants = needRef ? soft(loadPortfolioGrants(refScope)) : Promise.resolve(null);
+  const refGrants = needRef ? soft(loadPortfolioGrants(refScope, grantOpts)) : Promise.resolve(null);
   const refTrials = needRef ? soft(loadPortfolioTrials(refScope)) : Promise.resolve(null);
   const [counts, baselineMap, centers, scholarCounts, person, grants, trials, wcmGrants, wcmTrials, refPubs, refG, refT, leader] = await Promise.all([
-    stageCounts(ac, extra, ["all", "year", "area", ...(p.by === "area" ? [] : [p.by])], byYear),
+    stageCounts(ac, extra, ["all", "year", "area", ...(p.by === "area" ? [] : [p.by])], byYear, undefined, pubT0),
     p.units.length > 0
-      ? stageCounts(articleScope(p, { units: [] }), extraSql(p, { insts: false }), ["all"], byYear).then((m) => m.get("all")!)
+      ? stageCounts(articleScope(p, { units: [] }), extraSql(p, { insts: false }), ["all"], byYear, undefined, baseT0).then((m) => m.get("all")!)
       : Promise.resolve(null),
     p.by === "center" ? centerSizes() : Promise.resolve(new Map<string, { members: number; departments: number }>()),
     scholarGroups.length > 0
       ? stageCounts(acScholars, extra, scholarGroups, byYear, p.stages.length > 0 ? p.stages : TRANSLATIONAL_STAGES)
       : Promise.resolve(new Map<"cwid" | "areaPeople", Map<string, StageCounts>>()),
     p.cwid && !opts.forExport ? loadScholars([p.cwid]) : Promise.resolve(new Map<string, PortfolioScholar>()),
-    loadPortfolioGrants(activityScope),
+    loadPortfolioGrants(activityScope, grantOpts),
     loadPortfolioTrials(activityScope),
     // All of WCM: the download's baseline row, and the stage-mix baseline on a unit view
     // (the reference row's own load when no area is set: the same scope).
     // (The reference loads drop institutions as well; the baseline keeps none either.)
-    wcmGrantsWanted ? loadPortfolioGrants(wcmScope) : Promise.resolve(null),
+    wcmGrantsWanted ? loadPortfolioGrants(wcmScope, grantOpts) : Promise.resolve(null),
     wcmTrialsWanted ? loadPortfolioTrials(wcmScope) : Promise.resolve(null),
     needRef
-      ? soft(stageCounts(articleScope(refP), extraSql(refP), ["all"], true).then((m) => m.get("all")!.get("all") ?? emptyCounts()))
+      ? soft(stageCounts(articleScope(refP), extraSql(refP), ["all"], true, undefined, refT0).then((m) => m.get("all")!.get("all") ?? emptyCounts()))
       : Promise.resolve(null),
     refGrants,
     refTrials,
@@ -1056,6 +1111,10 @@ export async function loadPortfolio(
   const grantsByYear = stageTally(grants, (g) => g.years);
   const trialsByYear = stageTally(trials, (t) => t.years);
   const trialsByStart = stageTally(trials, (t) => [t.startYear]);
+  // The T0 split of one group: publications from the counting query, grants tallied like their stages.
+  const grantT0ByYear = split ? t0Tally(grants, (g) => g.years) : null;
+  const t0Of = (pubKey: string, grantT0: Map<string, T0Split> | null, key: string): { t0?: T0Pair } =>
+    pubT0 && grantT0 ? { t0: { pubs: pubT0.get(pubKey) ?? emptyT0Split(), grants: grantT0.get(key) ?? emptyT0Split() } } : {};
   const years = [];
   for (let y = p.from; y <= p.to; y++)
     years.push({
@@ -1066,6 +1125,7 @@ export async function loadPortfolio(
       trialCounts: trialsByYear.get(String(y)) ?? emptyCounts(),
       grantCounts: grantsByYear.get(String(y)) ?? emptyCounts(),
       trialStarts: trialsByStart.get(String(y)) ?? emptyCounts(),
+      ...t0Of(`year:${y}`, grantT0ByYear, String(y)),
     });
   const memberships =
     p.by === "div" || p.by === "center"
@@ -1073,6 +1133,7 @@ export async function loadPortfolio(
       : new Map<string, string[]>();
   const grantsByUnit = stageTally(grants, (g) => unitKeys(g, p.by, memberships));
   const trialsByUnit = stageTally(trials, (t) => unitKeys(t, p.by, memberships));
+  const grantT0ByUnit = split ? t0Tally(grants, (g) => unitKeys(g, p.by, memberships)) : null;
   const grantsByCwid = tally(grants, peopleOf);
   const stagedGrantsByCwid = tally(grants.filter((g) => g.stage !== null), peopleOf);
   const trialsByCwid = tally(trials, peopleOf);
@@ -1133,6 +1194,7 @@ export async function loadPortfolio(
       trials: countsTotal(trialsByUnit.get(code) ?? emptyCounts()),
       trialCounts: trialsByUnit.get(code) ?? emptyCounts(),
       grantCounts: grantsByUnit.get(code) ?? emptyCounts(),
+      ...t0Of(`${p.by}:${code}`, grantT0ByUnit, code),
     };
   });
   const shownTable = p.by === "area" && p.gaps ? table.filter((r) => r.gaps.length > 0) : table;
@@ -1187,11 +1249,24 @@ export async function loadPortfolio(
           .map(({ id, label, n }) => ({ id, label, share: Math.round((n / areaTotal) * 100) }))
       : [];
 
+  const allT0 = (items: PortfolioGrant[]) => t0Tally(items, () => ["all"]).get("all") ?? emptyT0Split();
+  const scopeT0: T0Pair | null = pubT0 ? { pubs: pubT0.get("all:all") ?? emptyT0Split(), grants: allT0(grants) } : null;
   return {
     all: allCounts,
     grants: grants.length,
     trials: trials.length,
     byYear: years,
+    ...(scopeT0
+      ? {
+          t0: {
+            ...scopeT0,
+            // As `baseline` and `baselineActivities` below: all of WCM on a unit view, else the scope's own.
+            baseline: opts.forExport
+              ? { pubs: baselineMap ? (baseT0?.get("all:all") ?? emptyT0Split()) : scopeT0.pubs, grants: wcmGrants ? allT0(wcmGrants) : scopeT0.grants }
+              : null,
+          },
+        }
+      : {}),
     baseline: baselineMap ? (baselineMap.get("all") ?? emptyCounts()) : allCounts,
     baselineActivities: opts.forExport ? { grants: (wcmGrants ?? grants).length, trials: (wcmTrials ?? trials).length } : null,
     trialStages: { all: stageCountsOfItems(trials), baseline: stageCountsOfItems(wcmTrials ?? trials) },
@@ -1224,7 +1299,15 @@ export async function loadPortfolio(
     person: personRow ? { ...personRow, works: personWorks.get(personRow.cwid) ?? [] } : null,
     page: {
       state,
-      reference: refPubs && refG && refT ? { pubs: refPubs, grants: stageCountsOfItems(refG), trials: stageCountsOfItems(refT) } : null,
+      reference:
+        refPubs && refG && refT
+          ? {
+              pubs: refPubs,
+              grants: stageCountsOfItems(refG),
+              trials: stageCountsOfItems(refT),
+              ...(refT0 ? { t0: { pubs: refT0.get("all:all") ?? emptyT0Split(), grants: allT0(refG) } } : {}),
+            }
+          : null,
       leader,
       scholarCount: rankScholars(byCwid, []).length,
       overlap,
@@ -1274,9 +1357,25 @@ export type PortfolioItemKind = (typeof PORTFOLIO_ITEM_KINDS)[number];
 
 /** One row of a side-panel list: what the panel draws, nothing more. */
 export type PortfolioItemRow =
-  | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null; areas?: PaperArea[] }
-  | { kind: "grant"; id: string; title: string; meta: string; people: string; stage: TranslationalStage | null }
+  | { kind: "paper"; id: string; title: string; journal: string | null; year: number; stage: TranslationalStage | null; href: string | null; areas?: PaperArea[] } & ItemLabels
+  | { kind: "grant"; id: string; title: string; meta: string; people: string; stage: TranslationalStage | null } & ItemLabels
   | { kind: "trial"; id: string; title: string; nct: string | null; meta: string; people: string; href: string | null };
+
+/** A T0 item's part and the "Tests a therapy" marker: only on rows served to a
+ *  viewer who can see the T0 split (`PortfolioItemSplit`). */
+type ItemLabels = { part?: T0Part | null; therapy?: boolean };
+
+/**
+ * What the items route passes for a viewer who can see the T0 split
+ * (`canSeeT0Substage`), and only for them: the rows then carry their part and
+ * marker, and the list can be narrowed to one T0 part (`part`; "mech" keeps the
+ * T0 items with no label, as the bar draws them) or to the T0 and T1 items that
+ * test a therapy (`therapy`). One at a time: a part wins. Trials have neither.
+ */
+export type PortfolioItemSplit = { part?: T0Substage | null; therapy?: boolean };
+
+/** `part=` as the items route reads it. */
+export const parseT0Part = (v: string | null): T0Substage | null => T0_SUBSTAGES.find((k) => k === v) ?? null;
 
 const span = (a: number | string, b: number | string | null) => `${a}–${b ?? ""}`;
 
@@ -1289,6 +1388,7 @@ export function grantItemRow(g: PortfolioGrant, people: string): PortfolioItemRo
     meta: [g.funder, g.awardNumber, span(g.start.slice(0, 4), g.end.slice(0, 4))].filter(Boolean).join(" · "),
     people,
     stage: g.stage,
+    ...(g.part !== undefined ? { part: g.part, therapy: g.therapy } : {}),
   };
 }
 
@@ -1367,29 +1467,66 @@ export function mixTrend(
  * senior-author papers, and the grants and trials they are on. `total` is
  * the count the clicked number shows, from the same scope. `byStart`: trials
  * that START in the years, as Stage mix's trial year rows count them.
+ * `split`: see `PortfolioItemSplit`; absent, the queries and rows are as before.
  */
 export async function loadPortfolioItems(
   p: PortfolioParams,
   kind: PortfolioItemKind,
   staged = false,
   byStart = false,
+  split?: PortfolioItemSplit,
 ): Promise<{ total: number; pageSize: number; rows: PortfolioItemRow[] }> {
   const pageSize = PORTFOLIO_PAGE_SIZE;
+  const part = split?.part ?? null;
+  const therapy = !part && split?.therapy === true;
+  // A part is within T0; the marker is counted at T0 and T1 (the picked ones of the two, else both).
+  const narrowStages: TranslationalStage[] | null = part
+    ? ["T0"]
+    : therapy
+      ? ((own) => (own.length > 0 ? own : (["T0", "T1"] as TranslationalStage[])))(p.stages.filter((k) => k === "T0" || k === "T1"))
+      : null;
   if (kind === "papers") {
-    const stages = p.stages.length > 0 ? p.stages : staged ? [...TRANSLATIONAL_STAGES] : [];
+    const stages = narrowStages ?? (p.stages.length > 0 ? p.stages : staged ? [...TRANSLATIONAL_STAGES] : []);
     const q = { ...p, stages };
     const extra = extraSql(q);
+    const narrow =
+      part === "animal"
+        ? Prisma.sql`${extra} AND p.in_vivo = 1`
+        : part === "mech"
+          ? Prisma.sql`${extra} AND (p.in_vivo = 0 OR p.in_vivo IS NULL)`
+          : therapy
+            ? Prisma.sql`${extra} AND p.therapeutic_intervention = 1`
+            : extra;
+    const t0 = split ? new Map<string, T0Split>() : undefined;
     const [counts, pmids] = await Promise.all([
-      stageCounts(articleScope(q), extra, ["all"], !q.cwid && q.areas.length === 0),
-      activityPage(q, articleScope(q, { stages }), extra),
+      stageCounts(articleScope(q), extra, ["all"], !q.cwid && q.areas.length === 0, undefined, t0),
+      activityPage(q, articleScope(q, { stages }), narrow),
     ]);
     const all = counts.get("all")!.get("all") ?? emptyCounts();
+    const allT0 = t0?.get("all:all") ?? emptyT0Split();
+    // The labels of the page's papers, for their tags (`loadArticleList` is report 8's and has none).
+    const labels = new Map(
+      (split && pmids.length > 0
+        ? await db.read.$queryRaw<{ pmid: string; iv: unknown; ti: unknown }[]>`
+            SELECT pmid, in_vivo AS iv, therapeutic_intervention AS ti FROM publication WHERE pmid IN (${Prisma.join(pmids)})`
+        : []
+      ).map((r) => [r.pmid, r]),
+    );
     const { params, extra: listExtra } = activityListScope(q, pmids);
     const order = new Map(pmids.map((id, i) => [id, i]));
     const rows = pmids.length === 0 ? [] : (await loadArticleList(params, { extra: listExtra })).sort((a, b) => (order.get(a.pmid) ?? 0) - (order.get(b.pmid) ?? 0));
     const areas = await loadPaperAreas(rows.map((a) => a.pmid));
     return {
-      total: stages.length > 0 ? countsIn(all, stages) : countsTotal(all),
+      total:
+        part === "animal"
+          ? allT0.parts.animal
+          : part === "mech"
+            ? allT0.parts.mech + allT0.parts.unlabelled
+            : therapy
+              ? stages.reduce((n, k) => n + (k === "T0" || k === "T1" ? allT0.therapy[k] : 0), 0)
+              : stages.length > 0
+                ? countsIn(all, stages)
+                : countsTotal(all),
       pageSize,
       rows: rows.map((a) => ({
         kind: "paper" as const,
@@ -1400,16 +1537,24 @@ export async function loadPortfolioItems(
         stage: a.stage,
         href: a.id.href,
         areas: areas.get(a.pmid) ?? [],
+        ...(split ? { part: t0PartOf(a.stage, substageFlag(labels.get(a.pmid)?.iv)), therapy: substageFlag(labels.get(a.pmid)?.ti) === true } : {}),
       })),
     };
   }
   const scope: ActivityScope = { from: p.from, to: p.to, types: p.types, units: p.units, insts: p.insts, areas: p.areas };
-  const all: (PortfolioGrant | PortfolioTrial)[] = kind === "grants" ? await loadPortfolioGrants(scope) : await loadPortfolioTrials(scope);
+  const all: (PortfolioGrant | PortfolioTrial)[] =
+    kind === "grants" ? await loadPortfolioGrants(scope, split ? { split: true } : undefined) : await loadPortfolioTrials(scope);
   const who = p.cwid?.toLowerCase();
+  // Grants only: a trial has no part and no marker.
+  const grantStages = kind === "grants" ? narrowStages : null;
   const kept = all.filter(
     (x) =>
       (!who || peopleOf(x).some((c) => c.toLowerCase() === who)) &&
-      (p.stages.length === 0 || (x.stage !== null && p.stages.includes(x.stage))) &&
+      (grantStages
+        ? x.stage !== null &&
+          grantStages.includes(x.stage) &&
+          (part ? ((x as PortfolioGrant).part === "animal") === (part === "animal") : (x as PortfolioGrant).therapy === true)
+        : p.stages.length === 0 || (x.stage !== null && p.stages.includes(x.stage))) &&
       (!byStart || kind !== "trials" || ((x as PortfolioTrial).startYear >= p.from && (x as PortfolioTrial).startYear <= p.to)),
   );
   const page = kept.slice((p.page - 1) * pageSize, p.page * pageSize);
@@ -1441,6 +1586,8 @@ export function describePortfolioCriteria(
   p: PortfolioParams,
   choices: PortfolioChoices,
   generatedAt: Date,
+  /** The download carries the T0 split (its viewer can see it): say what the extra columns are. */
+  split = false,
 ): [string, string][] {
   const areas = p.areas.length > 0 ? p.areas.map((id) => choices.areas.find((a) => a.id === id)?.label ?? id).join("; ") : "All";
   return [
@@ -1464,6 +1611,13 @@ export function describePortfolioCriteria(
     ["Trial stage rule", TRIAL_STAGE_RULE],
     ["Grant stage rule", GRANT_STAGE_RULE],
     ...(p.areas.length > 0 ? ([["Grants and trials under an area", ACTIVITY_AREA_RULE]] as [string, string][]) : []),
+    ...(split
+      ? ([
+          ...T0_SUBSTAGES.map((k) => [`T0: ${T0_SUBSTAGE_LABELS[k]}`, T0_SUBSTAGE_DEFINITIONS[k]]),
+          [THERAPY_LABEL, THERAPY_DEFINITION],
+          ["T0 parts and Tests a therapy", `${T0_SUBSTAGE_LIMIT} A T0 item with no label is counted as not labelled. ${T0_SUBSTAGE_INTERNAL_NOTE}`],
+        ] as [string, string][])
+      : []),
   ];
 }
 
@@ -1479,6 +1633,18 @@ const shareCells = (c: StageCounts) => {
   const s = stagedShares(c);
   return [Math.round(stageAssignedShare(c)), ...TRANSLATIONAL_STAGES.map((k) => s[k])];
 };
+/** The T0 split's columns, last on a row and only in a download whose viewer can
+ *  see the split: T0 by part (not labelled apart, so the three add up to T0), then
+ *  the "Tests a therapy" counts at T0 and T1; publications, then grants. */
+const t0Heads = () =>
+  ["Publications", "Grants"].flatMap((series) => [
+    ...T0_SUBSTAGES.map((k) => `${series}: T0 ${T0_SUBSTAGE_LABELS[k]}`),
+    `${series}: T0 not labelled`,
+    `${series}: T0 ${THERAPY_LABEL}`,
+    `${series}: T1 ${THERAPY_LABEL}`,
+  ]);
+const t0Cells = (t: T0Pair | null | undefined): (number | string)[] =>
+  [t?.pubs, t?.grants].flatMap<number | string>((s) => (s ? [s.parts.mech, s.parts.animal, s.parts.unlabelled, s.therapy.T0, s.therapy.T1] : ["", "", "", "", ""]));
 
 export async function buildPortfolioWorkbook(
   p: PortfolioParams,
@@ -1488,9 +1654,13 @@ export async function buildPortfolioWorkbook(
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const counts = (c: StageCounts) => STAGE_BUCKETS.map((k) => c[k]);
+  // Empty unless the data carries the T0 split: the sheets are then exactly as before.
+  const split = data.t0 !== undefined;
+  const t0Head = split ? t0Heads() : [];
+  const t0Row = (t: T0Pair | null | undefined) => (split ? t0Cells(t) : []);
 
   const years = wb.addWorksheet("By year");
-  years.addRow(["Year", "Publications", ...bucketHeads(), ...shareHeads(), "Grants", "Clinical trials", ...trialHeads(), ...grantHeads()]);
+  years.addRow(["Year", "Publications", ...bucketHeads(), ...shareHeads(), "Grants", "Clinical trials", ...trialHeads(), ...grantHeads(), ...t0Head]);
   boldRow(years, 1);
   for (const r of data.byYear)
     years.addRow([
@@ -1502,6 +1672,7 @@ export async function buildPortfolioWorkbook(
       r.trials,
       ...counts(r.trialCounts),
       ...counts(r.grantCounts),
+      ...t0Row(r.t0),
     ]);
   // A grant or trial active in several years counts once in the total.
   years.addRow([
@@ -1513,6 +1684,7 @@ export async function buildPortfolioWorkbook(
     data.trials,
     ...counts(data.trialStages.all),
     ...counts(data.grantStages.all),
+    ...t0Row(data.t0),
   ]);
   boldRow(years, years.rowCount);
 
@@ -1528,6 +1700,7 @@ export async function buildPortfolioWorkbook(
     "Clinical trials",
     ...trialHeads(),
     ...grantHeads(),
+    ...t0Head,
   ]);
   boldRow(table, 1);
   table.addRow([
@@ -1541,6 +1714,7 @@ export async function buildPortfolioWorkbook(
     data.baselineActivities?.trials ?? "",
     ...counts(data.trialStages.baseline),
     ...counts(data.grantStages.baseline),
+    ...t0Row(data.t0?.baseline),
   ]);
   for (const r of data.table)
     table.addRow([
@@ -1554,6 +1728,7 @@ export async function buildPortfolioWorkbook(
       r.trials,
       ...counts(r.trialCounts),
       ...counts(r.grantCounts),
+      ...t0Row(r.t0),
     ]);
   table.getColumn(1).width = 44;
   table.getColumn(2).width = 40;
@@ -1574,6 +1749,6 @@ export async function buildPortfolioWorkbook(
   }
   people.getColumn(1).width = 34;
 
-  addCriteriaSheet(wb, describePortfolioCriteria(p, choices, generatedAt));
+  addCriteriaSheet(wb, split ? describePortfolioCriteria(p, choices, generatedAt, true) : describePortfolioCriteria(p, choices, generatedAt));
   return workbookBuffer(wb);
 }

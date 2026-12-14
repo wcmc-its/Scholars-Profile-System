@@ -19,6 +19,7 @@ import Link from "next/link";
 
 import { MoreAreas } from "@/components/edit/reports/translational-portfolio-client";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
+import { T0_SUBSTAGE_LABELS, THERAPY_LABEL, type T0Part, type T0Substage } from "@/lib/edit/t0-substage";
 import {
   isAdjacentRun,
   NO_STAGE_DEFINITION,
@@ -60,6 +61,42 @@ export function stageMark(k: StageBucket, unselected = false): React.CSSProperti
   const edge = k === "none" ? NO_STAGE_EDGE : STAGE_FILL[k].bg;
   if (unselected) return { background: UNSELECTED_BG, boxShadow: `inset 0 -3px 0 ${edge}` };
   return k === "none" ? { background: "#ffffff", boxShadow: `inset 0 0 0 1px ${edge}` } : { background: edge };
+}
+
+/** The hatch lines that mark T0's Animal models part, over T0's own colour. */
+export const T0_HATCH = "#7fa5bd";
+
+/**
+ * How a part of T0 is painted (report 26's T0 split, staff only): Mechanism
+ * and discovery is T0's own mark; Animal models adds a diagonal hatch over it,
+ * so the four-stage ramp is unchanged. Left out by the filter, both keep the
+ * neutral fill and T0's edge, as `stageMark` paints an unselected stage.
+ */
+export function t0PartMark(part: T0Substage, unselected = false): React.CSSProperties {
+  const mark = stageMark("T0", unselected);
+  if (part === "mech") return mark;
+  return { ...mark, background: `repeating-linear-gradient(135deg, ${unselected ? UNSELECTED_BG : STAGE_FILL.T0.bg} 0 5px, ${T0_HATCH} 5px 7px)` };
+}
+
+const SUBSTAGE_TAG = "text-apollo-ink-2 border-apollo-border bg-apollo-surface-2 inline-flex rounded-full border px-2 py-px text-xs leading-normal";
+
+/** A list row's T0 part and its "Tests a therapy" marker, after the stage tag.
+ *  Rows carry them only for a viewer who can see the T0 split; else nothing. */
+export function SubstageTags({ part, therapy }: { part?: T0Part | null; therapy?: boolean }) {
+  return (
+    <>
+      {part ? (
+        <span className={SUBSTAGE_TAG} data-testid="t0-part-tag">
+          {part === "unlabelled" ? "T0 part not labelled" : T0_SUBSTAGE_LABELS[part]}
+        </span>
+      ) : null}
+      {therapy ? (
+        <span className={SUBSTAGE_TAG} data-testid="therapy-tag">
+          {THERAPY_LABEL}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 /** "T3–4", or "No stage". */

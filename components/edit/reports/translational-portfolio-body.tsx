@@ -60,8 +60,10 @@ import {
   StageSwatch,
   PaperAreas,
   StageTag,
+  SubstageTags,
   selectionLabel,
   stageName,
+  t0PartMark,
   TipBody,
 } from "@/components/edit/reports/translational-portfolio-parts";
 import { PublicationModalProvider } from "@/components/publication/publication-modal";
@@ -75,6 +77,19 @@ import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
 import { REACH_TYPES, reachPhrase } from "@/lib/edit/downstream-reach-report";
 import { isDefaultPersonTypes, PERSON_TYPE_SENT } from "@/lib/edit/person-filter";
 import type { AdminReportProps, ReportRender } from "@/lib/edit/report-registry";
+import {
+  canSeeT0Substage,
+  T0_SUBSTAGE_DEFINITIONS,
+  T0_SUBSTAGE_INTERNAL_NOTE,
+  T0_SUBSTAGE_LABELS,
+  T0_SUBSTAGE_LIMIT,
+  T0_SUBSTAGES,
+  THERAPY_DEFINITION,
+  THERAPY_LABEL,
+  THERAPY_PARAM,
+  type T0PartCounts,
+  type T0Substage,
+} from "@/lib/edit/t0-substage";
 import {
   activityListScope,
   COUNTING_RULE,
@@ -111,6 +126,8 @@ import {
   type PortfolioParams,
   type RecentWork,
   type StageCounts,
+  type T0Pair,
+  type T0Split,
   type UnitTab,
 } from "@/lib/edit/translational-portfolio-report";
 import { scholarPortfolioHref } from "@/lib/edit/translational-portfolio-scholar";
@@ -246,6 +263,10 @@ function ThinBar({ share, color, tick }: { share: number; color: string; tick?: 
  * fits; where it does not, it is a white flag on the pick's end, edged in the
  * pick's colour. With `pickLabel` off (Stage mix, whose own column carries the
  * combined share) nothing sits over the bar: each picked segment keeps its own.
+ *
+ * With `t0` (the T0 split, staff only): the T0 segment keeps its place, colour
+ * and total width and is drawn in two parts, Mechanism and discovery (with the
+ * T0 items that have no label) then Animal models, hatched (`t0PartMark`).
  */
 function MixBar({
   counts,
@@ -257,8 +278,11 @@ function MixBar({
   minLabel = 7,
   notch,
   segment,
+  t0,
 }: {
   counts: StageCounts;
+  /** T0 by part: draws the T0 segment in two parts. */
+  t0?: T0PartCounts;
   picked: readonly TranslationalStage[];
   height?: number;
   labels?: boolean;
@@ -270,8 +294,9 @@ function MixBar({
   /** A reference's combined share of the picked run: marks at the bar's top and bottom edges (spec J6). */
   notch?: number;
   /** Draws a segment as a control (a tooltip and a side-panel button), given
-   *  its width and its fill; the bar is then no longer hidden from readers. */
-  segment?: (k: TranslationalStage, width: string, fill: React.ReactNode) => React.ReactNode;
+   *  its width and its fill; the bar is then no longer hidden from readers.
+   *  `part`: the segment is that part of T0, its width a share of T0's own. */
+  segment?: (k: TranslationalStage, width: string, fill: React.ReactNode, part?: T0Substage) => React.ReactNode;
 }) {
   const ex = exactStagedShares(counts);
   const shown = stagedShares(counts);
@@ -294,6 +319,37 @@ function MixBar({
         .filter((k) => ex[k] > 0)
         .map((k) => {
           const faded = pick.length > 0 && !pick.includes(k);
+          if (k === "T0" && t0) {
+            const animal = Math.min(t0.animal, counts.T0);
+            // The parts' labels add up to T0's own.
+            const animalPct = Math.min(shown.T0, Math.round((ex.T0 * animal) / counts.T0));
+            const parts = (
+              [
+                ["mech", counts.T0 - animal, shown.T0 - animalPct],
+                ["animal", animal, animalPct],
+              ] as const
+            ).filter(([, n]) => n > 0);
+            return (
+              <span key={k} className="flex" style={{ width: `${ex[k]}%` }} data-stage={k}>
+                {parts.map(([part, n, label], i) => {
+                  const width = `${(n / counts.T0) * 100}%`;
+                  const partFill = (
+                    <>
+                      <span className="absolute inset-0" style={{ ...t0PartMark(part, faded), ...(i > 0 ? { borderLeft: "1px solid #fff" } : {}) }} />
+                      {labels && !(run && pickLabel) && !faded && (ex.T0 * n) / counts.T0 >= minLabel ? <span className="relative">{label}%</span> : null}
+                    </>
+                  );
+                  return segment ? (
+                    <Fragment key={part}>{segment(k, width, partFill, part)}</Fragment>
+                  ) : (
+                    <span key={part} className="relative flex items-center justify-center text-xs font-medium tabular-nums" style={{ width, color: STAGE_FILL[k].ink }} data-part={part}>
+                      {partFill}
+                    </span>
+                  );
+                })}
+              </span>
+            );
+          }
           const fill = (
             <>
               <span className="absolute inset-0" style={stageMark(k, faded)} />
@@ -354,12 +410,14 @@ export async function renderTranslationalPortfolioReport({
   // it before this body runs, so the report itself never scopes to a scholar.
   const p = parsePortfolioReportParams(sp);
   const choices = await loadPortfolioChoices();
+  // T0 in two parts and "Tests a therapy": WCM sign-ins only, while the flag is on.
+  const split = canSeeT0Substage(session);
   const [data, reach] = await Promise.all([
-    loadPortfolio(p, choices),
+    split ? loadPortfolio(p, choices, { split }) : loadPortfolio(p, choices),
     // A door into report 27, counted by that report: null unless it is on, the
     // viewer can open it, and it has a form for this page's filters. Its
     // failure leaves the page as it was.
-    loadPortfolioReachTile(p, session).catch((err: unknown) => {
+    (split ? loadPortfolioReachTile(p, session, { byPart: true }) : loadPortfolioReachTile(p, session)).catch((err: unknown) => {
       console.error("[translational-portfolio] downstream reach tile failed", err);
       return null;
     }),
@@ -587,6 +645,8 @@ export async function renderTranslationalPortfolioReport({
     pending: boolean;
     /** All of WCM, on a unit's page (publications: the benchmark the page loads). */
     base: StageCounts | null;
+    /** The T0 split of the activity (`y` null) or of one of its years; none for trials, or without the split. */
+    t0: (y: PortfolioData["byYear"][number] | null) => T0Split | undefined;
     trend: ReturnType<typeof mixTrend>;
   };
   const mixActivity = (a: Omit<MixActivity, "trend" | "pending">): MixActivity => ({
@@ -600,9 +660,9 @@ export async function renderTranslationalPortfolioReport({
     ),
   });
   const mixActivities: MixActivity[] = [
-    mixActivity({ k: "pubs", name: "Publications", kind: "papers", view: "activities", noun: ["publication", "publications"], counts: data.all, yearOf: (y) => y.counts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: wcmBaseline ? data.baseline : null }),
-    mixActivity({ k: "trials", name: "Clinical trials", kind: "trials", view: "trials", noun: ["clinical trial", "clinical trials"], counts: data.trialStages.all, yearOf: (y) => y.trialStarts, segName: (k) => `${code(k)} (${PHASE_OF_STAGE[k]})`, base: null }),
-    mixActivity({ k: "grants", name: "Grants", kind: "grants", view: "grants", noun: ["grant", "grants"], counts: data.grantStages.all, yearOf: (y) => y.grantCounts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: null }),
+    mixActivity({ k: "pubs", name: "Publications", kind: "papers", view: "activities", noun: ["publication", "publications"], counts: data.all, yearOf: (y) => y.counts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: wcmBaseline ? data.baseline : null, t0: (y) => (y ? y.t0 : data.t0)?.pubs }),
+    mixActivity({ k: "trials", name: "Clinical trials", kind: "trials", view: "trials", noun: ["clinical trial", "clinical trials"], counts: data.trialStages.all, yearOf: (y) => y.trialStarts, segName: (k) => `${code(k)} (${PHASE_OF_STAGE[k]})`, base: null, t0: () => undefined }),
+    mixActivity({ k: "grants", name: "Grants", kind: "grants", view: "grants", noun: ["grant", "grants"], counts: data.grantStages.all, yearOf: (y) => y.grantCounts, segName: (k) => `${code(k)} ${TRANSLATIONAL_STAGE_LABELS[k]}`, base: null, t0: (y) => (y ? y.t0 : data.t0)?.grants }),
   ];
   /** A row's "Selected stages" cell: "All stages" with no pick; else the picked
    *  stages and, where they are one unbroken run, their combined share (the
@@ -624,7 +684,43 @@ export async function renderTranslationalPortfolioReport({
     const when = y ? String(y.year) : yearsLabel;
     const narrowed = y !== null && p.from === y.year && p.to === y.year;
     const scope = y ? { from: y.year, to: y.year } : {};
-    const segment = (k: TranslationalStage, width: string, fill: React.ReactNode) => {
+    const t0 = a.t0(y);
+    const segment = (k: TranslationalStage, width: string, fill: React.ReactNode, part?: T0Substage) => {
+      if (part && t0) {
+        // A part of T0: its own count, hover and list. T0 items with no label are drawn with Mechanism and discovery.
+        const n = part === "animal" ? t0.parts.animal : c.T0 - t0.parts.animal;
+        const name = `${code(k)} ${T0_SUBSTAGE_LABELS[part]}`;
+        const share = pct((n / staged) * 100);
+        const partLines = [
+          `${n.toLocaleString()} ${n === 1 ? a.noun[0] : a.noun[1]} (${share} of staged), ${when}`,
+          T0_SUBSTAGE_DEFINITIONS[part],
+          ...(part === "mech" && t0.parts.unlabelled > 0 ? [`Includes not labelled: ${t0.parts.unlabelled.toLocaleString()}`] : []),
+        ];
+        return (
+          <HoverTooltip wide text={`${name}: ${partLines[0]}`} body={<TipBody title={name} lines={partLines} action="Click for the list" />} triggerStyle={{ width }}>
+            <PanelCount
+              n={n}
+              className="relative flex size-full items-center justify-center text-xs font-medium no-underline hover:no-underline"
+              style={{ color: STAGE_FILL[k].ink }}
+              label={`${name}, ${when}: ${n.toLocaleString()} ${n === 1 ? a.noun[0] : a.noun[1]}, ${share}`}
+              testId={`portfolio-mix-${a.k}-${y ? y.year : "all"}-${k}-${part}`}
+              spec={{
+                key: `mix-${a.k}-${y ? y.year : "all"}-${k}-${part}`,
+                title: `${a.name}, ${when}: ${name}`,
+                note: when,
+                kind: "items",
+                n,
+                noun: a.noun,
+                url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [k], ...scope })}&kind=${a.kind}&part=${part}`,
+                // The list tabs filter by stage, not by part: no tab lists exactly these.
+                link: null,
+              }}
+            >
+              {fill}
+            </PanelCount>
+          </HoverTooltip>
+        );
+      }
       const lines = [
         `${a.name}${y ? `${a.k === "trials" ? " starting in" : ","} ${y.year}` : `, ${yearsLabel}`}: ${pct(ex[k])} of ${staged.toLocaleString()} with a stage (${c[k].toLocaleString()})`,
         ...(a.base && stagedTotal(a.base) > 0
@@ -710,7 +806,7 @@ export async function renderTranslationalPortfolioReport({
               {a.k === "grants" ? "Grant stages are on the way" : `No ${a.noun[1]} with a stage`}
             </span>
           ) : staged > 0 ? (
-            <MixBar counts={c} picked={p.stages} height={y ? 18 : 28} pickLabel={false} segment={segment} />
+            <MixBar counts={c} picked={p.stages} height={y ? 18 : 28} pickLabel={false} segment={segment} t0={t0?.parts} />
           ) : (
             <span className="text-muted-foreground text-[13px]">No {a.noun[1]} with a stage</span>
           )}
@@ -737,12 +833,55 @@ export async function renderTranslationalPortfolioReport({
     );
   };
 
+  /** "Tests a therapy" under an activity's row (the T0 split): a marker, not a
+   *  stage, so a count of the T0 and of the T1 items, each opening its list. */
+  const therapyLine = (a: MixActivity) => {
+    const t = a.t0(null);
+    if (!t || a.pending || a.counts.T0 + a.counts.T1 === 0) return null;
+    const count = (k: "T0" | "T1") => (
+      <PanelCount
+        n={t.therapy[k]}
+        className=""
+        label={`${t.therapy[k].toLocaleString()} of ${a.counts[k].toLocaleString()} ${k} ${a.noun[1]} test a therapy, ${yearsLabel}`}
+        testId={`portfolio-therapy-${a.k}-${k}`}
+        spec={{
+          key: `therapy-${a.k}-${k}`,
+          title: `${a.name}, ${yearsLabel}: ${k}, ${THERAPY_LABEL.toLowerCase()}`,
+          note: yearsLabel,
+          kind: "items",
+          n: t.therapy[k],
+          noun: a.noun,
+          url: `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [k] })}&kind=${a.kind}&${THERAPY_PARAM}=1`,
+          link: null,
+        }}
+      />
+    );
+    return (
+      <div className="text-apollo-ink-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] sm:pl-[166px]" data-testid={`portfolio-therapy-${a.k}`}>
+        <HoverTooltip wide text={`${THERAPY_LABEL}: ${THERAPY_DEFINITION}`}>
+          <span tabIndex={0} className="rounded-full">
+            <SubstageTags therapy />
+          </span>
+        </HoverTooltip>
+        <span>
+          {count("T0")} of {a.counts.T0.toLocaleString()} T0 {a.noun[1]}
+        </span>
+        <span aria-hidden>·</span>
+        <span>
+          {count("T1")} of {a.counts.T1.toLocaleString()} T1
+        </span>
+      </div>
+    );
+  };
+
   // The unit table.
   const tab = UNIT_TABS[p.by];
   const state = data.page.state;
   const disabledTabs = disabledUnitTabs(p);
   const actOf = (pubs: StageCounts, grants: StageCounts, trials: StageCounts) =>
     p.act === "trials" ? trials : p.act === "grants" ? grants : pubs;
+  /** The T0 split of the series the table shows; trials have none. */
+  const actT0 = (t: T0Pair | undefined) => (p.act === "grants" ? t?.grants : p.act === "pubs" ? t?.pubs : undefined);
   // The pinned rows (spec M): the page's own scope first, then all of WCM for comparison.
   const scopeLabel =
     state.kind === "unit"
@@ -763,6 +902,7 @@ export async function renderTranslationalPortfolioReport({
       grants: data.grants,
       trials: data.trials,
       counts: actOf(data.all, data.grantStages.all, data.trialStages.all),
+      t0: actT0(data.t0)?.parts,
       muted: false,
       listHref: (v) => href({ view: v, stages: [] }, "#items"),
       itemsUrl: (kind) => `${ITEMS_PATH}?${portfolioQueryString({ ...p, page: 1, stages: [] })}&kind=${kind}`,
@@ -778,6 +918,7 @@ export async function renderTranslationalPortfolioReport({
             grants: countsTotal(data.page.reference.grants),
             trials: countsTotal(data.page.reference.trials),
             counts: actOf(data.page.reference.pubs, data.page.reference.grants, data.page.reference.trials),
+            t0: actT0(data.page.reference.t0)?.parts,
             muted: true,
             listHref: (v: "activities" | "grants" | "trials") =>
               // All of WCM lists under its own default breakdown, not this page's.
@@ -976,6 +1117,25 @@ export async function renderTranslationalPortfolioReport({
               </a>
             </>,
           ],
+          ...(split
+            ? ([
+                [
+                  "T0 in two parts",
+                  <>
+                    {T0_SUBSTAGES.map((k) => (
+                      <span key={k} className="block">
+                        <b className="text-foreground font-semibold">{T0_SUBSTAGE_LABELS[k]}:</b> {T0_SUBSTAGE_DEFINITIONS[k]}
+                      </span>
+                    ))}
+                    <span className="block">
+                      <b className="text-foreground font-semibold">{THERAPY_LABEL}:</b> {THERAPY_DEFINITION}
+                    </span>
+                    <span className="block">{T0_SUBSTAGE_LIMIT}</span>
+                    <span className="block">{T0_SUBSTAGE_INTERNAL_NOTE}</span>
+                  </>,
+                ],
+              ] as [string, React.ReactNode][])
+            : []),
           // The entry's own term is the label, and the stage rule says where a trial's stage comes from.
           ["Clinical trials", `${unlabelled(TRIAL_RULE).replace(/ Its stage [^.]*\.$/, "")} ${TRIAL_STAGE_RULE}`],
           ["Grants", `${unlabelled(GRANT_RULE)} ${GRANT_STAGE_RULE}`],
@@ -1160,8 +1320,39 @@ export async function renderTranslationalPortfolioReport({
                   }
                   sub={
                     <span className="flex flex-col gap-0.5">
+                      {/* The T0 split: T0's two parts and T1, each cited of total, in place of the split line. */}
+                      {reach.byPart && (
+                        <span className="grid grid-cols-[auto_auto_auto] justify-start gap-x-3.5 gap-y-0.5 tabular-nums" data-testid="portfolio-reach-parts">
+                          {reach.byPart.map((x) => (
+                            <Fragment key={x.key}>
+                              <span>{x.label}</span>
+                              <span className="text-right whitespace-nowrap">
+                                <Link
+                                  href={x.citedHref}
+                                  aria-label={`${x.cited.toLocaleString()} ${x.label} publications cited downstream, in the Downstream reach report`}
+                                  className={LINK}
+                                  data-testid={`portfolio-reach-part-${x.key}-cited`}
+                                >
+                                  {x.cited.toLocaleString()}
+                                </Link>{" "}
+                                of{" "}
+                                <Link
+                                  href={x.totalHref}
+                                  aria-label={`${x.total.toLocaleString()} ${x.label} publications in scope, in the Downstream reach report`}
+                                  className={LINK}
+                                  data-testid={`portfolio-reach-part-${x.key}-total`}
+                                >
+                                  {x.total.toLocaleString()}
+                                </Link>
+                              </span>
+                              <span className="text-right">{x.total > 0 ? pct((x.cited / x.total) * 100) : "–"}</span>
+                            </Fragment>
+                          ))}
+                        </span>
+                      )}
+                      {reach.byPart && <span>Each number opens its list in Downstream reach.</span>}
                       {/* Report 27's split line (Paul, 2026-11-30): each number opens its part there. */}
-                      {reach.parts.length > 0 && (
+                      {!reach.byPart && reach.parts.length > 0 && (
                         <span data-testid="portfolio-reach-split">
                           {reach.parts.map((x, i) => (
                             <Fragment key={x.sub}>
@@ -1206,17 +1397,28 @@ export async function renderTranslationalPortfolioReport({
                 </div>
                 <span className="text-muted-foreground text-[13px]">
                   Each row is 100% of its own items with a stage. Hover a segment for its count; click it for the list. Open &ldquo;By year&rdquo; to see whether a row is shifting.
+                  {split && " T0 is shown in two parts."}
                 </span>
               </div>
               {/* The card's one legend: full stage colours whatever the filter. */}
               <span className="text-apollo-ink-2 flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid="portfolio-mix-legend">
-                {TRANSLATIONAL_STAGES.map((k) => (
+                {TRANSLATIONAL_STAGES.flatMap((k) =>
+                  k === "T0" && split
+                    ? // The T0 split: T0's two parts in place of its one entry.
+                      T0_SUBSTAGES.map((part) => (
+                        <span key={part} className="inline-flex items-center gap-1.5" data-testid={`portfolio-mix-legend-${part}`}>
+                          <span aria-hidden className="inline-block size-3 shrink-0 rounded-[3px]" style={t0PartMark(part)} />
+                          {stageName(k)}: {T0_SUBSTAGE_LABELS[part]}
+                        </span>
+                      ))
+                    : [
                   <span key={k} className="inline-flex items-center gap-1.5">
                     <StageSwatch k={k} />
                     {/* Stage names, not trial phases: the legend serves every row. Trial phases stay on the trials row's hovers and trend. */}
                     {stageName(k)}
-                  </span>
-                ))}
+                  </span>,
+                      ],
+                )}
                 {p.stages.length > 0 && (
                   <span className="inline-flex items-center gap-1.5" data-testid="portfolio-mix-legend-unselected">
                     <StageSwatch k="T2" unselected />
@@ -1234,6 +1436,7 @@ export async function renderTranslationalPortfolioReport({
                 {mixActivities.map((a) => (
                   <div key={a.k} className="flex flex-col gap-1.5 border-t pt-3 first-of-type:border-t-0" data-testid={`portfolio-activity-${a.k}`}>
                     {mixRow(a, null)}
+                    {therapyLine(a)}
                     {a.pending ? (
                       <span className="text-muted-foreground text-[13px]">By year opens here too once stages arrive.</span>
                     ) : (
@@ -1339,36 +1542,47 @@ export async function renderTranslationalPortfolioReport({
                       const staged = stagedTotal(rc);
                       const cov = stageAssignedShare(rc);
                       const small = stagedTotal(r.counts) < SMALL_UNIT_STAGED;
-                      const segment = (k: TranslationalStage, width: string, fill: React.ReactNode) => {
+                      const t0 = actT0(r.t0)?.parts;
+                      const segment = (k: TranslationalStage, width: string, fill: React.ReactNode, part?: T0Substage) => {
+                        // A part of T0 (the T0 split): its own count, hover and list; the stage's otherwise.
+                        const inPart = part && t0 ? { part, n: part === "animal" ? t0.animal : rc.T0 - t0.animal } : null;
+                        const n = inPart ? inPart.n : rc[k];
+                        const name = inPart ? `${code(k)} ${T0_SUBSTAGE_LABELS[inPart.part]}` : code(k);
+                        const id = inPart ? `${k}-${inPart.part}` : k;
                         const d = Math.round(ex[k] - overall[k]);
-                        const line = `${pct(ex[k])} of ${staged.toLocaleString()} staged ${actNoun} are ${code(k)}`;
-                        const cmp = `${scopeLabel} ${pct(overall[k])} (${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)} points)`;
+                        const line = inPart
+                          ? `${n.toLocaleString()} ${n === 1 ? actNouns[0] : actNouns[1]} (${pct((n / staged) * 100)} of staged), ${yearsLabel}`
+                          : `${pct(ex[k])} of ${staged.toLocaleString()} staged ${actNoun} are ${code(k)}`;
+                        const cmp = inPart
+                          ? [T0_SUBSTAGE_DEFINITIONS[inPart.part], ...(inPart.part === "mech" && t0 && t0.unlabelled > 0 ? [`Includes not labelled: ${t0.unlabelled.toLocaleString()}`] : [])]
+                          : [`${scopeLabel} ${pct(overall[k])} (${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)} points)`];
                         const cls = "relative flex size-full items-center justify-center text-xs font-medium tabular-nums";
-                        const label = `${r.label}: ${rc[k].toLocaleString()} ${code(k)} ${rc[k] === 1 ? actNouns[0] : actNouns[1]}, ${pct(ex[k])}`;
+                        const label = `${r.label}: ${n.toLocaleString()} ${name} ${n === 1 ? actNouns[0] : actNouns[1]}, ${pct(inPart ? (n / staged) * 100 : ex[k])}`;
                         return (
-                          <HoverTooltip wide text={`${r.label}: ${line}; ${cmp}`} body={<TipBody title={r.label} lines={[line, cmp]} action="Click for the list" />} triggerStyle={{ width }}>
+                          <HoverTooltip wide text={`${r.label}: ${line}; ${cmp.join("; ")}`} body={<TipBody title={inPart ? `${r.label}: ${name}` : r.label} lines={[line, ...cmp]} action="Click for the list" />} triggerStyle={{ width }}>
                             {rowPanel ? (
                               <PanelCount
-                                n={rc[k]}
+                                n={n}
                                 className={cn(cls, "no-underline hover:no-underline")}
                                 style={{ color: STAGE_FILL[k].ink }}
                                 label={label}
-                                testId={`portfolio-table-seg-${r.key}-${k}`}
+                                testId={`portfolio-table-seg-${r.key}-${id}`}
                                 spec={{
-                                  key: `unit-${r.key}-seg-${k}`,
-                                  title: `${r.label}: ${code(k)} ${actNouns[1]}`,
+                                  key: `unit-${r.key}-seg-${id}`,
+                                  title: `${r.label}: ${name} ${actNouns[1]}`,
                                   note: yearsLabel,
                                   kind: "items",
-                                  n: rc[k],
+                                  n,
                                   noun: actNouns,
-                                  url: `${rowItemsUrl(actKind, r.href)}&stage=${k}`,
-                                  link: { href: stageListLink(k, r.href), label: `Open the ${actNouns[1]} list` },
+                                  url: `${rowItemsUrl(actKind, r.href)}&stage=${k}${inPart ? `&part=${inPart.part}` : ""}`,
+                                  // The list tabs filter by stage, not by part.
+                                  link: inPart ? null : { href: stageListLink(k, r.href), label: `Open the ${actNouns[1]} list` },
                                 }}
                               >
                                 {fill}
                               </PanelCount>
                             ) : (
-                              <Link href={stageListLink(k, r.href)} aria-label={label} className={cls} style={{ color: STAGE_FILL[k].ink }} data-testid={`portfolio-table-seg-${r.key}-${k}`}>
+                              <Link href={stageListLink(k, r.href)} aria-label={label} className={cls} style={{ color: STAGE_FILL[k].ink }} data-testid={`portfolio-table-seg-${r.key}-${id}`}>
                                 {fill}
                               </Link>
                             )}
@@ -1448,7 +1662,7 @@ export async function renderTranslationalPortfolioReport({
                           ))}
                           <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:px-0 max-[860px]:pt-2 max-[860px]:pb-1">
                             {staged > 0 ? (
-                              <MixBar counts={rc} picked={p.stages} height={22} named={false} minLabel={10} notch={notch} segment={segment} />
+                              <MixBar counts={rc} picked={p.stages} height={22} named={false} minLabel={10} notch={notch} segment={segment} t0={t0} />
                             ) : (
                               <span className="text-muted-foreground">No {actNoun} with a stage</span>
                             )}
@@ -1689,6 +1903,8 @@ type RefRowProps = {
   trials: number;
   /** The stage counts of the series the table shows (`act`). */
   counts: StageCounts;
+  /** Its T0 by part (the T0 split). */
+  t0?: T0PartCounts;
   /** All of WCM on a unit or area page: muted, under the page's own row. */
   muted: boolean;
   listHref: (v: "activities" | "grants" | "trials") => string;
@@ -1710,6 +1926,7 @@ function ReferenceRow({
   grants,
   trials,
   counts,
+  t0,
   muted,
   listHref,
   itemsUrl,
@@ -1765,7 +1982,7 @@ function ReferenceRow({
       <td className="px-2.5 py-2.5 max-[860px]:block max-[860px]:px-0 max-[860px]:pt-2 max-[860px]:pb-1">
         {stagedTotal(counts) > 0 ? (
           // The scope's own row carries its notch's share as its label; all of WCM is marked against it.
-          <MixBar counts={counts} picked={stages} height={22} minLabel={10} notch={muted ? notch : undefined} />
+          <MixBar counts={counts} picked={stages} height={22} minLabel={10} notch={muted ? notch : undefined} t0={t0} />
         ) : (
           <span className="text-muted-foreground font-normal">None with a stage</span>
         )}
@@ -2020,6 +2237,11 @@ function GrantItem({ g, staged }: { g: PortfolioGrant & { names: Map<string, str
       </span>
       <span className="text-xs">{investigators(g.people, g.names, true)}</span>
       {staged && <ItemStage stage={g.stage} />}
+      {(g.part || g.therapy) && (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <SubstageTags part={g.part} therapy={g.therapy} />
+        </span>
+      )}
     </li>
   );
 }

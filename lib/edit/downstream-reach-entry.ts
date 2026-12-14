@@ -14,11 +14,13 @@
  *   - nothing is shown unless the viewer can open the report
  *     (`canViewDownstreamReachReport`: the flag, and report 24's gate).
  *
- * Server-only (`@/lib/db`, through the report's loader).
+ * Server-only (`@/lib/db`).
  */
+import { db } from "@/lib/db";
 import {
   canViewDownstreamReachReport,
   hasReachSplit,
+  listedFor,
   loadReach,
   loadReachCounts,
   papersByType,
@@ -26,7 +28,10 @@ import {
   REACH_TYPE_LABEL,
   REACH_SUBS,
   REACH_TYPES,
+  reachGroupOf,
+  reachInstSql,
   reachLinks,
+  reachPubSql,
   reachQueryString,
   reachSubLabel,
   resolveReachParams,
@@ -35,6 +40,8 @@ import {
   type ReachSub,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
+import { policyScopeSql } from "@/lib/edit/policy-citations-report";
+import { canSeeT0Substage, T0_SUBSTAGE_LABELS, T0_SUBSTAGE_STAGE_KEYS, T0_SUBSTAGES } from "@/lib/edit/t0-substage";
 import type { PortfolioParams } from "@/lib/edit/translational-portfolio-report";
 
 type SessionLike = Parameters<typeof canViewDownstreamReachReport>[0];
@@ -140,6 +147,21 @@ export type PortfolioReachTile = {
   totalHref: string;
   /** Report 27 under the same filters, as it opens (spec J3's "Open in Downstream reach"). */
   openHref: string;
+  /** `cited` and `total` by T0 part, then T1: only when asked for (`byPart`)
+   *  and the viewer can see the T0 split. The rows sum to the headline. */
+  byPart?: PortfolioReachStageRow[];
+};
+
+/** One row under the tile's headline: a T0 part or T1, cited of total, each a
+ *  list in report 27 (`stage=T0-mech`, `stage=T0-animal`, `stage=T1`). */
+export type PortfolioReachStageRow = {
+  key: "mech" | "animal" | "T1";
+  /** "T0 Mechanism and discovery", "T0 Animal models", "T1". */
+  label: string;
+  cited: number;
+  total: number;
+  citedHref: string;
+  totalHref: string;
 };
 
 /**
@@ -185,16 +207,71 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
  * cannot open report 27, or a filter has no report 27 form. Both reports show
  * every unit to anyone who can open them, so the tile counts what the page
  * around it does.
+ *
+ * `byPart` (report 26's own page): also the three rows under the headline, for
+ * a viewer who can see the T0 split (`canSeeT0Substage`); for anyone else, and
+ * without it, the tile and its queries are as before. A T0 publication with no
+ * label counts with Mechanism and discovery, as on Stage mix, so the two T0
+ * rows add up to T0 and report 27's `stage=T0-mech` must list them too.
  */
-export async function loadPortfolioReachTile(p: PortfolioParams, session: SessionLike): Promise<PortfolioReachTile | null> {
+export async function loadPortfolioReachTile(
+  p: PortfolioParams,
+  session: SessionLike,
+  opts: { byPart?: boolean } = {},
+): Promise<PortfolioReachTile | null> {
   if (!(await canViewDownstreamReachReport(session))) return null;
   const want = portfolioReachParams(p);
   if (!want) return null;
   const params = await resolveReachParams(want);
-  const data = await loadReach(params, { views: [], limit: 0 });
+  const split = opts.byPart === true && canSeeT0Substage(session);
+  const t0 = { ...params, stages: ["T0" as const] };
+  // ponytail: with the split, the cited rows are read a second time (`loadReach` reads them too and
+  // returns only their totals). One exported per-stage fold in the report's loader would save the query.
+  const [data, cited, animal] = await Promise.all([
+    loadReach(params, { views: [], limit: 0 }),
+    split ? loadReachCounts(params) : null,
+    // Every T0 publication in scope (`loadScopeTotal`'s query, one row each) with its in-vivo label.
+    split
+      ? db.read.$queryRaw<{ pmid: string; a: unknown }[]>`
+    SELECT STRAIGHT_JOIN p.pmid AS pmid, MAX(p.in_vivo) AS a
+      FROM publication p
+      JOIN publication_author pa ON pa.pmid = p.pmid
+      JOIN scholar s ON s.cwid = pa.cwid
+     WHERE ${policyScopeSql(t0)} ${reachInstSql(t0)}
+       ${reachPubSql(t0)}
+     GROUP BY p.pmid`
+      : null,
+  ]);
   const links = reachLinks(params);
   const types = tickedTypes(params);
+  let byPart: PortfolioReachStageRow[] | undefined;
+  if (cited && animal) {
+    const isAnimal = new Set(animal.filter((r) => r.a != null && Number(r.a) === 1).map((r) => r.pmid));
+    // The headline's own fold (`loadReach`): the reach group of the cited rows.
+    const reach = listedFor(cited, types).filter((r) => reachGroupOf(r, types) === "reach");
+    const keyOf = (r: (typeof reach)[number]) => (r.stage === "T0" ? (isAnimal.has(r.pmid) ? "animal" : "mech") : r.stage === "T1" ? "T1" : null);
+    const total = { mech: animal.length - isAnimal.size, animal: isAnimal.size, T1: Math.max(0, data.scopeTotal - animal.length) };
+    // The headline's links with the row's stage in place of T0 and T1.
+    const staged = (qs: string, stage: string) => {
+      const q = new URLSearchParams(qs);
+      q.delete("stage");
+      q.append("stage", stage);
+      return reachHref(q.toString());
+    };
+    byPart = ([...T0_SUBSTAGES, "T1"] as const).map((key) => {
+      const stage = key === "T1" ? "T1" : T0_SUBSTAGE_STAGE_KEYS[key];
+      return {
+        key,
+        label: key === "T1" ? "T1" : `T0 ${T0_SUBSTAGE_LABELS[key]}`,
+        cited: reach.filter((r) => keyOf(r) === key).length,
+        total: total[key],
+        citedHref: staged(links.group("reach"), stage),
+        totalHref: staged(links.scope(), stage),
+      };
+    });
+  }
   return {
+    ...(byPart ? { byPart } : {}),
     cited: data.groups.reach,
     // Every citing type is ticked here, so the split always has both parts.
     parts: hasReachSplit(types)
