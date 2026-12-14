@@ -57,6 +57,7 @@ import { isHiddenTrialStatus } from "@/lib/clinical-trial-status";
 import { db } from "@/lib/db";
 import { phaseKey, phaseLabel } from "@/lib/edit/clinical-trials-report";
 import { currentCenterMembershipSql, MANUAL_DIVISION_SOURCE, personFilterSql, utcToday } from "@/lib/edit/person-filter";
+import { emptyT0Parts, t0PartOf, type T0Part, type T0PartCounts } from "@/lib/edit/t0-substage";
 import { groupGrantsByProject } from "@/lib/funding-projection";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { trialDates } from "@/lib/search-trial-evidence";
@@ -106,7 +107,26 @@ export type PortfolioGrant = {
   areas: string[];
   /** ReciterAI's stage of the project's newest staged row (`grantProjectStage`); null = no stage. */
   stage: TranslationalStage | null;
+  /** The T0 part and "Tests a therapy" marker of the row the stage came from. Internal
+   *  (`lib/edit/t0-substage.ts`): set only when the grants are loaded with `split`. */
+  part?: T0Part | null;
+  therapy?: boolean;
 };
+
+/** A group's T0 items by part and its "Tests a therapy" items at T0 and at T1. Internal, as above. */
+export type T0Split = { parts: T0PartCounts; therapy: { T0: number; T1: number } };
+export const emptyT0Split = (): T0Split => ({ parts: emptyT0Parts(), therapy: { T0: 0, T1: 0 } });
+
+/** A raw label column as yes, no or not labelled (NULL). */
+export const substageFlag = (v: unknown): boolean | null => (v == null ? null : Number(v) === 1);
+
+/** Adds `n` items of one displayed stage and raw label pair to a split. A NULL
+ *  label is "not labelled", never "no" (`t0PartOf`). */
+export function addToT0Split(s: T0Split, stage: string | null, inVivo: unknown, therapy: unknown, n = 1): void {
+  const part = t0PartOf(stage, substageFlag(inVivo));
+  if (part) s.parts[part] += n;
+  if ((stage === "T0" || stage === "T1") && substageFlag(therapy)) s.therapy[stage] += n;
+}
 
 export type PortfolioTrial = {
   key: string;
@@ -218,6 +238,9 @@ type GrantRaw = {
   /** The grant text's raw ReciterAI stage and confidence (`area_signal_text`); null when none. */
   stage: string | null;
   stage_confidence: string | null;
+  /** The same text's T0 substage labels, read only with `split`. */
+  iv?: unknown;
+  ti?: unknown;
   dc: string | null;
 };
 
@@ -228,22 +251,31 @@ export type GrantStageRow = { start_date: unknown; end_date: unknown; stage: str
  *  whose text has a displayed stage; a low-confidence, NA or title-only row
  *  never wins, so an older staged row does. Null when no row has one. */
 export function grantProjectStage(rows: readonly GrantStageRow[]): TranslationalStage | null {
-  let best: { end: string; start: string; stage: TranslationalStage } | null = null;
+  return grantStageWinner(rows)?.stage ?? null;
+}
+
+/** The row `grantProjectStage` takes the stage from, with that stage. */
+function grantStageWinner<R extends GrantStageRow>(rows: readonly R[]): { row: R; stage: TranslationalStage } | null {
+  let best: { end: string; start: string; stage: TranslationalStage; row: R } | null = null;
   for (const r of rows) {
     const stage = displayStage(r.stage, r.stage_confidence);
     if (!stage) continue;
     const end = isoDay(r.end_date);
     const start = isoDay(r.start_date);
-    if (!best || end > best.end || (end === best.end && start > best.start)) best = { end, start, stage };
+    if (!best || end > best.end || (end === best.end && start > best.start)) best = { end, start, stage, row: r };
   }
-  return best?.stage ?? null;
+  return best;
 }
 
-export async function loadPortfolioGrants(s: ActivityScope): Promise<PortfolioGrant[]> {
+/** `split`: also read each grant text's T0 substage labels (a viewer who can see the
+ *  split, `canSeeT0Substage`); off, the query and the rows are as they were. */
+export async function loadPortfolioGrants(s: ActivityScope, opts: { split?: boolean } = {}): Promise<PortfolioGrant[]> {
   const raw = await db.read.$queryRaw<GrantRaw[]>(Prisma.sql`
     SELECT g.id, g.cwid, g.title, g.role, g.funder, g.award_number, g.external_id, g.intake_type,
            g.start_date, g.end_date, g.area_text_key, s.dept_code AS dc,
-           ast.translational_stage AS stage, ast.translational_stage_confidence AS stage_confidence
+           ast.translational_stage AS stage, ast.translational_stage_confidence AS stage_confidence${
+             opts.split ? Prisma.sql`, ast.in_vivo AS iv, ast.therapeutic_intervention AS ti` : Prisma.empty
+           }
       FROM \`grant\` g
       JOIN scholar s ON s.cwid = g.cwid
       LEFT JOIN area_signal_text ast ON ast.text_key = g.area_text_key
@@ -278,6 +310,7 @@ export async function loadPortfolioGrants(s: ActivityScope): Promise<PortfolioGr
     if (years.length === 0) continue;
     // The newest row names the project (titles drift across renewals).
     const lead = [...group].sort((a, b) => isoDay(b.start_date).localeCompare(isoDay(a.start_date)))[0];
+    const win = grantStageWinner(group);
     out.push({
       key,
       title: lead.title,
@@ -289,7 +322,9 @@ export async function loadPortfolioGrants(s: ActivityScope): Promise<PortfolioGr
       people: group.map((r) => ({ cwid: r.cwid, role: r.role })),
       deptCodes: [...new Set(group.flatMap((r) => (r.dc ? [r.dc] : [])))],
       areas,
-      stage: grantProjectStage(group),
+      stage: win?.stage ?? null,
+      // The labels of the row the stage came from, so a project's part goes with its stage.
+      ...(opts.split ? { part: t0PartOf(win?.stage, substageFlag(win?.row.iv)), therapy: substageFlag(win?.row.ti) === true } : {}),
     });
   }
   return out.sort((a, b) => b.start.localeCompare(a.start) || a.key.localeCompare(b.key));
@@ -397,6 +432,22 @@ export function stageTally<T extends { stage: TranslationalStage | null }>(
       const c = out.get(k) ?? emptyCounts();
       c[it.stage ?? "none"] += 1;
       out.set(k, c);
+    }
+  return out;
+}
+
+/** T0 parts and "Tests a therapy" counts per key, each item once per key it has (`stageTally`'s twin). */
+export function t0Tally<T extends { stage: TranslationalStage | null; part?: T0Part | null; therapy?: boolean }>(
+  items: readonly T[],
+  keysOf: (item: T) => Iterable<string | number>,
+): Map<string, T0Split> {
+  const out = new Map<string, T0Split>();
+  for (const it of items)
+    for (const k of new Set([...keysOf(it)].map(String))) {
+      const s = out.get(k) ?? emptyT0Split();
+      if (it.stage === "T0") s.parts[it.part ?? "unlabelled"] += 1;
+      if ((it.stage === "T0" || it.stage === "T1") && it.therapy) s.therapy[it.stage] += 1;
+      out.set(k, s);
     }
   return out;
 }

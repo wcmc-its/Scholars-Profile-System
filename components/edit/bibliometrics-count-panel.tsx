@@ -28,7 +28,7 @@ import { createPortal } from "react-dom";
 import { Download } from "lucide-react";
 
 import { CopyPmid } from "@/components/edit/reports/policy-citations-client";
-import { NoStageTag, PaperAreas, StageTag } from "@/components/edit/reports/translational-portfolio-parts";
+import { NoStageTag, PaperAreas, StageTag, SubstageTags } from "@/components/edit/reports/translational-portfolio-parts";
 import { PubJournal, pubTitleProps } from "@/components/publication/pub-html";
 import { PublicationModalProvider, usePublicationModal } from "@/components/publication/publication-modal";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
@@ -887,6 +887,7 @@ function ItemLine({ row }: { row: ItemRow }) {
           {/* Always its own line, so rows match whatever the journal name's length. */}
           <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1">
             {row.stage ? <StageTag stage={row.stage} /> : <NoStageTag />}
+            <SubstageTags part={row.part} therapy={row.therapy} />
             <PaperAreas areas={row.areas ?? []} />
           </span>
         </div>
@@ -913,6 +914,7 @@ function ItemLine({ row }: { row: ItemRow }) {
         <span>{row.meta}</span>
         {/* A grant's stage once it has one (spec L): never a "No stage" on every award while staging is pending. */}
         {row.kind === "grant" && row.stage ? <StageTag stage={row.stage} /> : null}
+        {row.kind === "grant" ? <SubstageTags part={row.part} therapy={row.therapy} /> : null}
       </div>
       {row.people ? <div className="text-[13px]">{row.people}</div> : null}
     </>

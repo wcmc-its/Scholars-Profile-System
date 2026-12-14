@@ -20,6 +20,7 @@ import {
   canViewDownstreamReachReport,
   hasReachSplit,
   loadReach,
+  loadReachCitedOfTotal,
   loadReachCounts,
   papersByType,
   parseReachParams,
@@ -28,6 +29,7 @@ import {
   REACH_TYPES,
   reachLinks,
   reachQueryString,
+  reachStageParams,
   reachSubLabel,
   resolveReachParams,
   tickedTypes,
@@ -35,6 +37,7 @@ import {
   type ReachSub,
   type ReachType,
 } from "@/lib/edit/downstream-reach-report";
+import { canSeeT0Substage, T0_SUBSTAGE_LABELS, T0_SUBSTAGE_STAGE_KEYS, T0_SUBSTAGES } from "@/lib/edit/t0-substage";
 import type { PortfolioParams } from "@/lib/edit/translational-portfolio-report";
 
 type SessionLike = Parameters<typeof canViewDownstreamReachReport>[0];
@@ -140,6 +143,21 @@ export type PortfolioReachTile = {
   totalHref: string;
   /** Report 27 under the same filters, as it opens (spec J3's "Open in Downstream reach"). */
   openHref: string;
+  /** `cited` and `total` by T0 part, then T1: only when asked for (`byPart`)
+   *  and the viewer can see the T0 split. The rows sum to the headline. */
+  byPart?: PortfolioReachStageRow[];
+};
+
+/** One row under the tile's headline: a T0 part or T1, cited of total, each a
+ *  list in report 27 (`stage=T0-mech`, `stage=T0-animal`, `stage=T1`). */
+export type PortfolioReachStageRow = {
+  key: "mech" | "animal" | "T1";
+  /** "T0 Mechanism and discovery", "T0 Animal models", "T1". */
+  label: string;
+  cited: number;
+  total: number;
+  citedHref: string;
+  totalHref: string;
 };
 
 /**
@@ -185,16 +203,60 @@ export function portfolioReachParams(p: PortfolioParams): ReachParams | null {
  * cannot open report 27, or a filter has no report 27 form. Both reports show
  * every unit to anyone who can open them, so the tile counts what the page
  * around it does.
+ *
+ * `byPart` (report 26's own page): also the three rows under the headline, for
+ * a viewer who can see the T0 split (`canSeeT0Substage`); for anyone else, and
+ * without it, the tile and its queries are as before. A T0 publication with no
+ * label counts with Mechanism and discovery there as on Stage mix, so the two
+ * T0 rows add up to T0.
  */
-export async function loadPortfolioReachTile(p: PortfolioParams, session: SessionLike): Promise<PortfolioReachTile | null> {
+export async function loadPortfolioReachTile(
+  p: PortfolioParams,
+  session: SessionLike,
+  opts: { byPart?: boolean } = {},
+): Promise<PortfolioReachTile | null> {
   if (!(await canViewDownstreamReachReport(session))) return null;
   const want = portfolioReachParams(p);
   if (!want) return null;
   const params = await resolveReachParams(want);
-  const data = await loadReach(params, { views: [], limit: 0 });
+  const split = opts.byPart === true && canSeeT0Substage(session);
+  // Each row is report 27's own count under the params its links carry: one stage-filter value.
+  const stageRow = async (
+    key: PortfolioReachStageRow["key"],
+    known?: { cited: number; total: number },
+  ): Promise<PortfolioReachStageRow | null> => {
+    const rowParams = reachStageParams(params, key === "T1" ? "T1" : T0_SUBSTAGE_STAGE_KEYS[key]);
+    // The link must carry the part: read back as the report reads it for a viewer who can see the split.
+    const qs = reachQueryString(rowParams);
+    if (reachQueryString(parseReachParams(new URLSearchParams(qs), { t0Substage: true })) !== qs) return null;
+    const rowLinks = reachLinks(rowParams);
+    return {
+      key,
+      label: key === "T1" ? "T1" : `T0 ${T0_SUBSTAGE_LABELS[key]}`,
+      ...(known ?? (await loadReachCitedOfTotal(rowParams))),
+      citedHref: reachHref(rowLinks.group("reach")),
+      totalHref: reachHref(rowLinks.scope()),
+    };
+  };
+  const [data, parts2] = await Promise.all([
+    loadReach(params, { views: [], limit: 0 }),
+    split ? Promise.all(T0_SUBSTAGES.map((s) => stageRow(s))) : null,
+  ]);
+  // T1 is the headline less the two T0 parts (the tile's scope is T0 and T1,
+  // and the parts are all of T0): two fewer scans, and the rows add up.
+  const t0 = parts2?.every((r) => r !== null) ? parts2 : null;
+  const t1 = t0
+    ? await stageRow("T1", {
+        cited: Math.max(0, data.groups.reach - t0.reduce((n, r) => n + r.cited, 0)),
+        total: Math.max(0, data.scopeTotal - t0.reduce((n, r) => n + r.total, 0)),
+      })
+    : null;
+  const rows = t0 && t1 ? [...t0, t1] : null;
   const links = reachLinks(params);
   const types = tickedTypes(params);
+  const byPart = rows?.every((r) => r !== null) ? rows : undefined;
   return {
+    ...(byPart ? { byPart } : {}),
     cited: data.groups.reach,
     // Every citing type is ticked here, so the split always has both parts.
     parts: hasReachSplit(types)

@@ -32,6 +32,7 @@ import {
   withReachDocDetails,
   type ReachPaperDocsGroup,
 } from "@/lib/edit/downstream-reach-report";
+import { canSeeT0Substage } from "@/lib/edit/t0-substage";
 import { htmlToPlainText } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   if (!(await canViewDownstreamReachReport(session))) return new NextResponse("Forbidden", { status: 403 });
   const sp = new URL(request.url).searchParams;
-  const parsed = parseReachParams(sp);
+  const parsed = parseReachParams(sp, { t0Substage: canSeeT0Substage(session) });
   const params = await resolveReachParams({ ...parsed, view: "documents", docSort: "recent", page: 1 });
   if (!params.pmid) return new NextResponse("Bad request", { status: 400 });
 
