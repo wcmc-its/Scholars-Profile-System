@@ -21,6 +21,7 @@ const ALLOWED = new Set([
   "etl/dynamodb/area-signal-mapper.ts",
   "etl/dynamodb/index.ts",
   "etl/translational-portfolio/index.ts",
+  "lib/edit/t0-substage.ts",
 ]);
 
 describe("T0 substage labels stay internal", () => {

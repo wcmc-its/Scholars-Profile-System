@@ -2307,6 +2307,14 @@ export class AppStack extends Stack {
         // both envs (owner decision, 2026-12-01).
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         DOWNSTREAM_REACH_REPORT: "on",
+        // REPORT_T0_SUBSTAGE -- reports 26 and 27 show T0 in two parts
+        // (Mechanism and discovery / Animal models) plus a "Tests a therapy"
+        // marker, read via isT0SubstageEnabled() (=== "on"); off = both reports
+        // exactly as before. INTERNAL ONLY: WCM sign-ins only, never a partner
+        // session (canSeeT0Substage). Staging on for review; prod off until the
+        // owner asks.
+        // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        REPORT_T0_SUBSTAGE: env === "staging" ? "on" : "off",
         SCHOLARS_PROGRAM_ROSTER_EDITOR_GROUP_CN: "ITS:Library:Scholars/program-roster-editor-role",
         // `observer` role (2026-09-30) -- read-only view of the whole /edit
         // console (steward parity) plus read-only "View as", for trusted staff
