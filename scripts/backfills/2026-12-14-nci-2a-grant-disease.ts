@@ -27,7 +27,7 @@
  * primary next to the PI's primary (what the filter read before), so the
  * change is visible before anything is written.
  *
- *   npx tsx scripts/backfills/2026-12-14-nci-2a-grant-disease.ts [--dry-run] [--limit=N] [--pi=REGEX] [--concurrency=5]
+ *   npx tsx scripts/backfills/2026-12-14-nci-2a-grant-disease.ts [--dry-run] [--limit=N] [--pi=Name1,Name2] [--concurrency=5]
  */
 import "dotenv/config";
 import { createHash } from "node:crypto";
@@ -211,12 +211,18 @@ export function relevantByPrimary(rows: Array<{ primary: string | null; dc: numb
   return out;
 }
 
+/** The PI's name contains any of `names` (lowercased), as plain text. */
+export const piMatches = (pi: string, names: string[]) => names.some((n) => pi.toLowerCase().includes(n));
+
 function parseArgs(argv: string[]) {
   const val = (k: string) => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
   return {
     dryRun: argv.includes("--dry-run"),
     limit: val("limit") ? Number(val("limit")) : null,
-    pi: val("pi") ? new RegExp(val("pi")!, "i") : null,
+    // Plain text, case-insensitive, any of the comma-separated names.
+    pi: val("pi")
+      ? val("pi")!.toLowerCase().split(",").map((x) => x.trim()).filter(Boolean)
+      : null,
     concurrency: Number(val("concurrency") ?? 5),
   };
 }
@@ -289,7 +295,7 @@ async function main() {
     })
   ).map((p) => ({ ...p, codes: p.diseaseCodes, primary: p.diseasePrimary }));
 
-  const eligible = awards.filter(needsDisease).filter((a) => !opts.pi || opts.pi.test(a.pi));
+  const eligible = awards.filter(needsDisease).filter((a) => !opts.pi || piMatches(a.pi, opts.pi));
   const plans = eligible.map((a) => {
     const text = textOf(a);
     const hint = meshCodes(text?.meshUis ?? [], codeByUi);
@@ -369,7 +375,7 @@ async function main() {
   for (const { p, r } of results) if (r) newPrimary.set(p.a.id, r.disease.primary);
   for (const p of carried) newPrimary.set(p.a.id, p.carried!.primary);
   for (const p of unchanged) newPrimary.set(p.a.id, p.a.diseasePrimary!);
-  const scope = opts.pi ? awards.filter((a) => opts.pi!.test(a.pi)) : awards;
+  const scope = opts.pi ? awards.filter((a) => piMatches(a.pi, opts.pi!)) : awards;
   const before = relevantByPrimary(
     scope.map((a) => ({
       primary: (a.grantCwid ? piDiseases.get(a.grantCwid) : undefined)?.find((d) => d.focus === "primary")?.diseaseCode ?? null,

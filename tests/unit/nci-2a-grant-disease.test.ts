@@ -6,6 +6,7 @@ import {
   carriedDisease,
   meshCodes,
   needsDisease,
+  piMatches,
   relevantByPrimary,
   settleAnswer,
 } from "@/scripts/backfills/2026-12-14-nci-2a-grant-disease";
@@ -71,6 +72,12 @@ describe("grant disease draft script", () => {
     // Same NIH core project after renewal, new institution number.
     expect(carriedDisease({ institutionNumber: 1, projectNumber: "2 R01 CA123456-05" }, prior)?.primary).toBe("LUNG");
     expect(carriedDisease({ institutionNumber: 1, projectNumber: "R01 CA999999" }, prior)).toBeNull();
+  });
+
+  it("--pi matches names as plain text, case-insensitive", () => {
+    expect(piMatches("Wolchok, Jedd", ["merghoub", "wolchok"])).toBe(true);
+    expect(piMatches("Smith, A", ["merghoub", "wolchok"])).toBe(false);
+    expect(piMatches("a.b", ["a*"])).toBe(false);
   });
 
   it("sums relevant direct costs by primary, skipping 0% and unknown percents", () => {
