@@ -16,11 +16,32 @@ declare global {
  * Missing-DATABASE_URL errors surface at query time instead, which only
  * happens when an actual request hits a route that talks to the DB.
  */
+/**
+ * INTERNAL-ONLY columns, left out of every Prisma read unless the query asks
+ * for them by name (`select`, or `omit: { inVivo: false }`). Raw SQL is not
+ * covered: a `$queryRaw` that names these columns is a deliberate read. The T0 substage
+ * labels say who works in living animals, which Scholars hides from external
+ * viewers, so the default has to be "not returned": a public route that reads
+ * a whole publication row must not pick them up by accident.
+ */
+const SUBSTAGE_OMIT = {
+  inVivo: true,
+  therapeuticIntervention: true,
+  substageConfidence: true,
+} as const;
+
 function createPrismaClient(url: string): PrismaClient {
   // DB_TLS=on swaps the URL for a PoolConfig carrying verified TLS settings
   // (lib/db-tls.ts); off, the URL passes through unchanged.
   const adapter = new PrismaMariaDb(mariadbPoolConfig(url));
-  return new PrismaClient({ adapter });
+  // Typed as the plain client on purpose: the omit-aware type is not assignable
+  // to the `Pick<PrismaClient, ...>` parameters used across lib/ and scripts/.
+  // The cost is that a default read is typed as carrying these three fields
+  // while at runtime they are absent (undefined). That fails closed.
+  return new PrismaClient({
+    adapter,
+    omit: { publication: SUBSTAGE_OMIT, areaSignalText: SUBSTAGE_OMIT },
+  }) as unknown as PrismaClient;
 }
 
 const PLACEHOLDER_URL = "mysql://_unset:_unset@localhost:3306/_unset";

@@ -301,6 +301,17 @@ describe("projectAreaSignals", () => {
 describe("translational stage on AREASIGNAL# (grant texts)", () => {
   const one = (over: Record<string, unknown>) => buildAreaSignalWrites([rec(K1, over)], TOPICS);
 
+  it("carries T0 substage labels when both are booleans, and leaves the keys out otherwise", () => {
+    const m = one({ in_vivo: true, therapeutic_intervention: false, substage_confidence: "high" });
+    expect(m.texts[0]).toMatchObject({
+      inVivo: true,
+      therapeuticIntervention: false,
+      substageConfidence: "high",
+    });
+    expect(one({ in_vivo: "true" }).texts[0]).not.toHaveProperty("inVivo");
+    expect(one({}).texts[0]).not.toHaveProperty("therapeuticIntervention");
+  });
+
   it("writes a valid stage and confidence as a pair", () => {
     const m = one({ translational_stage: "T3-4", translational_stage_confidence: "medium" });
     expect(m.texts[0]).toMatchObject({ translationalStage: "T3-4", translationalStageConfidence: "medium" });

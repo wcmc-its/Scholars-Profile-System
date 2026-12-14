@@ -13,8 +13,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTranslationalStageWrites,
+  groupSubstageWrites,
   groupTranslationalStageWrites,
   impactRecordPmid,
+  readSubstage,
   type ImpactStageInput,
 } from "@/etl/dynamodb/translational-stage-mapper";
 
@@ -137,6 +139,34 @@ describe("groupTranslationalStageWrites", () => {
       { translationalStage: "T1", translationalStageConfidence: "high", pmids: ["1001", "1003"] },
       { translationalStage: "T1", translationalStageConfidence: null, pmids: ["1002"] },
       { translationalStage: "NA", translationalStageConfidence: "high", pmids: ["1004"] },
+    ]);
+  });
+});
+
+describe("T0 substage labels", () => {
+  it("reads only real booleans; confidence is optional", () => {
+    expect(readSubstage(true, false, "high")).toEqual({
+      inVivo: true,
+      therapeuticIntervention: false,
+      substageConfidence: "high",
+    });
+    expect(readSubstage(false, false, "certain")?.substageConfidence).toBeNull();
+    expect(readSubstage("true", false, "high")).toBeNull();
+    expect(readSubstage(true, undefined, "high")).toBeNull();
+    expect(readSubstage(1, 0, null)).toBeNull();
+  });
+
+  it("groups labelled, known pmids and writes nothing for an unlabelled item", () => {
+    const items: ImpactStageInput[] = [
+      { PK: "IMPACT#pmid_1001", in_vivo: true, therapeutic_intervention: true, substage_confidence: "high" },
+      { PK: "IMPACT#pmid_1002", in_vivo: true, therapeutic_intervention: true, substage_confidence: "high" },
+      { PK: "IMPACT#pmid_1003", in_vivo: false, therapeutic_intervention: false },
+      { PK: "IMPACT#pmid_1004", translational_stage: "T0" }, // staged, not labelled
+      { PK: "IMPACT#pmid_9999", in_vivo: true, therapeutic_intervention: false }, // not ours
+    ];
+    expect(groupSubstageWrites(items, KNOWN)).toEqual([
+      { inVivo: true, therapeuticIntervention: true, substageConfidence: "high", pmids: ["1001", "1002"] },
+      { inVivo: false, therapeuticIntervention: false, substageConfidence: null, pmids: ["1003"] },
     ]);
   });
 });

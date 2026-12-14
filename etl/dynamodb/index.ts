@@ -68,6 +68,7 @@ import { planPublicationTopicPrune } from "./publication-topic-prune";
 import { buildPublicationTopicWrites } from "./publication-topic-mapper";
 import {
   buildTranslationalStageWrites,
+  groupSubstageWrites,
   groupTranslationalStageWrites,
   impactRecordPmid,
 } from "./translational-stage-mapper";
@@ -788,6 +789,22 @@ async function main() {
     console.log(
       `publication translational stage: ${stageRowsWritten} rows written from ${stagePlan.writes.length} IMPACT# items with a stage (skipped: ${stagePlan.skippedMissingPublication} missing publication, ${stagePlan.skippedUnrecognized} unrecognized stage or confidence value).`,
     );
+
+    // Block 4c: T0 substage labels (in vivo, tests a therapy), from the same
+    // IMPACT# items. INTERNAL ONLY columns. Same rule as 4b: only a labelled
+    // item writes, so an unlabelled one never clears a stored label.
+    let substageRowsWritten = 0;
+    for (const g of groupSubstageWrites(impactItems, knownPmidSet)) {
+      const { pmids, ...labels } = g;
+      for (let i = 0; i < pmids.length; i += STAGE_BATCH) {
+        const res = await db.write.publication.updateMany({
+          where: { pmid: { in: pmids.slice(i, i + STAGE_BATCH) } },
+          data: labels,
+        });
+        substageRowsWritten += res.count;
+      }
+    }
+    console.log(`publication T0 substage labels: ${substageRowsWritten} rows written.`);
 
     // ===================================================================
     // Block 5: TOOL# → scholar_tool  (#742 v3.1 C3)

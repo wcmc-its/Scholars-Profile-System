@@ -2349,6 +2349,13 @@ model Publication {
   /// what is shown is decided by `displayStage` in lib/translational-stage.ts.
   translationalStage           String? @map("translational_stage") @db.VarChar(8)
   translationalStageConfidence String? @map("translational_stage_confidence") @db.VarChar(8)
+  /// ReCiterAI T0 substage labels (items staged T0 or T1): the work includes
+  /// experiments in living animals; the work tests a treatment. Null = not
+  /// labelled. INTERNAL ONLY: omitted from every read by default (lib/db.ts);
+  /// never select them on a public route, an export or a search-index build.
+  inVivo                  Boolean? @map("in_vivo")
+  therapeuticIntervention Boolean? @map("therapeutic_intervention")
+  substageConfidence      String?  @map("substage_confidence") @db.VarChar(8)
   /// NIH iCite Relative Citation Ratio (field- and time-normalized citation
   /// influence; ~1.0 = NIH-funded median for the field/year). Sourced from
   /// `reciterdb.analysis_nih.relative_citation_ratio`, keyed by pmid, refreshed
@@ -3926,6 +3933,13 @@ model AreaSignalText {
   /// decides what is shown.
   translationalStage           String? @map("translational_stage") @db.VarChar(8)
   translationalStageConfidence String? @map("translational_stage_confidence") @db.VarChar(8)
+  /// ReCiterAI T0 substage labels (items staged T0 or T1): the work includes
+  /// experiments in living animals; the work tests a treatment. Null = not
+  /// labelled. INTERNAL ONLY: omitted from every read by default (lib/db.ts);
+  /// never select them on a public route, an export or a search-index build.
+  inVivo                  Boolean? @map("in_vivo")
+  therapeuticIntervention Boolean? @map("therapeutic_intervention")
+  substageConfidence      String?  @map("substage_confidence") @db.VarChar(8)
 
   topics AreaSignalTopic[]
 

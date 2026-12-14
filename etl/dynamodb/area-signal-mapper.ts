@@ -41,7 +41,13 @@
 import { Prisma } from "@/lib/generated/prisma/client";
 import type { AreaSignalRecord } from "./partition";
 import { replaceFloor } from "./projection-replace";
-import { present, readStagePair, type StagePair } from "./translational-stage-mapper";
+import {
+  present,
+  readStagePair,
+  readSubstage,
+  type StagePair,
+  type SubstageLabels,
+} from "./translational-stage-mapper";
 
 export const AREA_SIGNAL_PK_PREFIX = "AREASIGNAL#";
 const PK_SHAPE = /^AREASIGNAL#(grant|trial):([A-Za-z0-9]{8,64})$/;
@@ -53,7 +59,8 @@ export type AreaSignalTextWrite = {
   synopsisModel: string | null;
   taxonomyVersion: string | null;
   scoredAt: Date | null;
-} & Partial<StagePair>;
+} & Partial<StagePair> &
+  Partial<SubstageLabels>;
 
 /** SQL NULL for an absent Json? column (Prisma.JsonNull would write JSON `null`). */
 type JsonOrDbNull = Prisma.InputJsonValue | typeof Prisma.DbNull;
@@ -178,6 +185,8 @@ export function buildAreaSignalWrites(
       // Absent keys, not nulls: Prisma leaves an undefined field untouched on
       // update, which is the keep-when-absent rule above.
       ...(stage && stage !== "unrecognized" ? stage : {}),
+      // T0 substage labels (INTERNAL ONLY), same keep-when-absent rule.
+      ...(readSubstage(r.in_vivo, r.therapeutic_intervention, r.substage_confidence) ?? {}),
     });
     // Best score per area, with the subareas of the entry that gave it.
     const best = new Map<string, { score: number; subareas: Subareas }>();
