@@ -1072,7 +1072,7 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "REPORT_T0_SUBSTAGE",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "SCHOLARS_PROGRAM_ROSTER_EDITOR_GROUP_CN",
