@@ -5862,6 +5862,10 @@ model TranslationalPortfolioAuthorPub {
   stage   String? @db.VarChar(8)
   isFirst Boolean @map("is_first")
   isLast  Boolean @map("is_last")
+  /// The publication's T0 substage labels, copied as they are. INTERNAL ONLY:
+  /// lib/db.ts leaves them out of Prisma reads by default.
+  inVivo                  Boolean? @map("in_vivo")
+  therapeuticIntervention Boolean? @map("therapeutic_intervention")
 
   @@id([cwid, pmid])
   @@index([year, stage, isFirst, isLast], map: "translational_portfolio_author_pub_year_idx")

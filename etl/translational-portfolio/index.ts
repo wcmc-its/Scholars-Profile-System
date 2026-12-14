@@ -32,8 +32,9 @@ import { Prisma } from "@/lib/generated/prisma/client";
 export const MIN_KEEP = 0.5;
 
 export const FILL_SQL = Prisma.sql`
-  INSERT INTO translational_portfolio_author_pub (cwid, pmid, year, stage, is_first, is_last)
-  SELECT pa.cwid, pa.pmid, p.year, ${stageCase()}, MAX(pa.is_first), MAX(pa.is_last)
+  INSERT INTO translational_portfolio_author_pub (cwid, pmid, year, stage, is_first, is_last, in_vivo, therapeutic_intervention)
+  SELECT pa.cwid, pa.pmid, p.year, ${stageCase()}, MAX(pa.is_first), MAX(pa.is_last),
+         MAX(p.in_vivo), MAX(p.therapeutic_intervention)
     FROM publication_author pa
     JOIN publication p ON p.pmid = pa.pmid
    WHERE pa.is_confirmed = 1

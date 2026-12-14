@@ -68,6 +68,8 @@ describe("FILL_SQL", () => {
     expect(text).toContain("p.publication_type IN (?)");
     expect(text).toContain("p.translational_stage_confidence <> 'low'");
     expect(text).toContain("MAX(pa.is_first), MAX(pa.is_last)");
+    expect(text).toContain("is_last, in_vivo, therapeutic_intervention)");
+    expect(text).toContain("MAX(p.in_vivo), MAX(p.therapeutic_intervention)");
     expect(FILL_SQL.values).toEqual(["T0", "T1", "T2", "T3-4", "Academic Article"]);
   });
 });

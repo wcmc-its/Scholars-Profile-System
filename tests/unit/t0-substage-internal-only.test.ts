@@ -20,13 +20,15 @@ const ALLOWED = new Set([
   "etl/dynamodb/translational-stage-mapper.ts",
   "etl/dynamodb/area-signal-mapper.ts",
   "etl/dynamodb/index.ts",
+  "etl/translational-portfolio/index.ts",
 ]);
 
 describe("T0 substage labels stay internal", () => {
   it("are omitted from Prisma reads by default", () => {
     const src = readFileSync(join(ROOT, "lib/db.ts"), "utf8");
     expect(src).toMatch(/inVivo: true,\s+therapeuticIntervention: true,\s+substageConfidence: true/);
-    expect(src).toContain("omit: { publication: SUBSTAGE_OMIT, areaSignalText: SUBSTAGE_OMIT }");
+    expect(src).toMatch(/publication: SUBSTAGE_OMIT,\s+areaSignalText: SUBSTAGE_OMIT,/);
+    expect(src).toContain("translationalPortfolioAuthorPub: { inVivo: true, therapeuticIntervention: true }");
   });
 
   it("are named only in the allowlisted files", () => {
