@@ -1672,7 +1672,7 @@ describe("unit lens", () => {
   ]);
 
   const lens = (shown: string[]) => {
-    const units = lensUnits(shown, PROGRAMS, DEPT_OF);
+    const units = lensUnits(shown, PROGRAMS, DEPT_OF, new Set(["dept:GS1"]));
     return [orcidUnitLens(units, PROGRAMS), units];
   };
 
@@ -1704,17 +1704,22 @@ describe("unit lens", () => {
     expect(lens(["dept:AA1", "div:AA2", "div:BB2"])).toEqual(["unit", ["dept:AA1", "div:BB2"]]);
   });
 
-  it("several programs: one row each, and a department of programs stands for the programs in it", () => {
+  it("several programs: one row each, and a school stands for the programs in it", () => {
     const programs = new Set(["dept:GS1", "div:GS2", "div:GS3", "dept:MP1"]);
     const deptOf = new Map([
       ["div:GS2", "dept:GS1"],
       ["div:GS3", "dept:GS1"],
+      ["div:MP2", "dept:MP1"],
+      ["div:MP3", "dept:MP1"],
     ]);
-    const units = (shown: string[]) => lensUnits(shown, programs, deptOf);
+    const units = (shown: string[]) => lensUnits(shown, programs, deptOf, new Set(["dept:GS1"]));
     expect(units(["div:GS2", "dept:MP1"])).toEqual(["div:GS2", "dept:MP1"]);
     expect(units(["dept:GS1"])).toEqual(["div:GS2", "div:GS3"]);
     expect(units(["dept:GS1", "div:GS2", "div:GS3"])).toEqual(["div:GS2", "div:GS3"]);
     expect(orcidUnitLens(["div:GS2", "div:GS3"], programs)).toBe("unit");
+    // The MD-PhD program has divisions too, and is still one program: class years.
+    expect(units(["dept:MP1", "div:MP2", "div:MP3"])).toEqual(["dept:MP1"]);
+    expect(orcidUnitLens(["dept:MP1"], programs)).toBe("program");
     // Beside a department of faculty it stays one row.
     expect(units(["dept:GS1", "dept:AA1"])).toEqual(["dept:GS1", "dept:AA1"]);
   });

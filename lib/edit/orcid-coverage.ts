@@ -445,20 +445,23 @@ export type OrcidUnitLens =
 
 /**
  * The separate units on screen: `shown` less each division whose department is
- * there too. When everything shown is an educational program, a department of
- * programs (the Graduate School) stands for the programs in it. `programs` = the
- * educational-program `unit` values; `deptOfDivision` = each `div:` value's
- * `dept:` value. Pure.
+ * there too. When everything shown is an educational program, a school (the
+ * Graduate School) stands for the programs in it; the MD-PhD program, which also
+ * has divisions, is one program. `programs` = the educational-program `unit`
+ * values; `deptOfDivision` = each `div:` value's `dept:` value; `schools` = the
+ * `dept:` values that hold separate programs. Pure.
  */
 export function lensUnits(
   shown: readonly string[],
   programs: ReadonlySet<string>,
   deptOfDivision: ReadonlyMap<string, string>,
+  schools: ReadonlySet<string>,
 ): string[] {
   const all = new Set(shown);
   const tops = [...all].filter((u) => !all.has(deptOfDivision.get(u) ?? ""));
   if (!tops.every((u) => programs.has(u))) return tops;
   return tops.flatMap((u) => {
+    if (!schools.has(u)) return [u];
     const inside = [...deptOfDivision].filter(([, dept]) => dept === u).map(([div]) => div);
     return inside.length > 1 ? inside : [u];
   });
