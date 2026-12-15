@@ -31,8 +31,13 @@ export async function GET(request: Request) {
     return new NextResponse("Not found", { status: 404 });
 
   const scope = await loadOrcidCoverageScope(session);
-  const params = parseScopedOrcidCoverageParams(new URL(request.url).searchParams, scope);
-  const { people } = await loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope]));
+  const asked = parseScopedOrcidCoverageParams(new URL(request.url).searchParams, scope);
+  // `params`: the person types settled, as the page shows them.
+  const { people, params } = await loadOrcidCoverage(
+    db.read,
+    asked,
+    ...(scope.all ? [] : [scope]),
+  );
   if (people.length > DATA_QUALITY_EXPORT_CAP) {
     return new NextResponse(orcidPeopleCapSentence(), {
       status: 413,

@@ -38,14 +38,15 @@ export async function GET(request: Request) {
     return new NextResponse("Not found", { status: 404 });
 
   const scope = await loadOrcidCoverageScope(session);
-  const params = parseScopedOrcidCoverageParams(new URL(request.url).searchParams, scope);
+  const asked = parseScopedOrcidCoverageParams(new URL(request.url).searchParams, scope);
   const generatedAt = new Date();
-  const [{ byDept, impact }, labels] = await Promise.all([
+  // `params`: the person types settled, as the page shows them.
+  const [{ byDept, impact, params }, labels] = await Promise.all([
     // Site-wide: the loader's own default, the call it always was.
-    loadOrcidCoverage(db.read, params, ...(scope.all ? [] : [scope])),
+    loadOrcidCoverage(db.read, asked, ...(scope.all ? [] : [scope])),
     // Labels only prettify the criteria block + filename; a facet-load failure
     // falls back to raw unit values (as the page captions do), not a 500.
-    params.units.length > 0
+    asked.units.length > 0
       ? loadDataQualityFacets(db.read).then(unitLabels).catch(() => undefined)
       : undefined,
   ]);

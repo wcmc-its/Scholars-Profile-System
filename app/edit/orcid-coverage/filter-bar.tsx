@@ -4,10 +4,10 @@
  * selections as removable chips beneath it, and "Clear all".
  *
  * A client island for the popovers only. Every change navigates to the new
- * `?type=…&unit=…&nih=…` and the server recomputes; `nih` is always sent, so
- * an empty type selection means "every type", not the bare-visit default
- * (`orcidCoverageQuery` in lib/edit/orcid-coverage — mirrored here because
- * that module pulls Prisma into the client bundle).
+ * `?type=…&unit=…&nih=…` and the server recomputes. No type = the server's default
+ * person types; `type=any` = every type (`orcidCoverageQuery` in
+ * lib/edit/orcid-coverage — mirrored here because that module pulls Prisma into
+ * the client bundle).
  *
  * Campus is a three-way choice: Weill Cornell Medicine (the default, no
  * `campus` param), Cornell Ithaca, or Both (`campus=all`; the option's own value
@@ -17,7 +17,7 @@
  * unit leaves Both: a unit names its own people (`pickUnits`). Person type offers
  * the six Cornell Ithaca roles whenever Ithaca people are in view. A person-type
  * selection belongs to the campus it was made on, so a switch to Both starts
- * with none (`campusSwitch`): the department table then lists both campuses.
+ * with none (`campusSwitch`).
  */
 "use client";
 
@@ -45,11 +45,13 @@ const ITHACA_TYPE_OPTIONS = ITHACA_ROLES.map((value) => ({
   count: -1,
 }));
 
+/** `PERSON_TYPE_ANY` in lib/edit/person-filter: every type, the default's left-out ones too. */
+const ANY = "any";
+
 /** A campus switch keeps only the selections that still mean something there.
  *  To Both from one campus, the person types are dropped: they are that campus's
- *  roles (the bare visit's full-time faculty among them) and would leave the
- *  other campus with no department at all. The units go too: they name their own
- *  people. Same as opening `?campus=all`. Pure. */
+ *  roles and would leave the other campus empty. The units go too: they name their
+ *  own people. Same as opening `?campus=all`. Pure. */
 export function campusSwitch(sel: Sel, campus: CampusView): Sel {
   if (campus === "ithaca")
     return { nih: "all", units: [], types: sel.types.filter(isIthacaRole), campus };
@@ -57,17 +59,10 @@ export function campusSwitch(sel: Sel, campus: CampusView): Sel {
   return sel.campus === "all" ? sel : { ...sel, types: [], units: [], campus };
 }
 
-/** `DEFAULT_ROLE` in lib/edit/orcid-coverage: a bare visit's only person type. */
-const BARE_VISIT_TYPE = "full_time_faculty";
-
-/** The selection with `units`. The first unit leaves the two-campus view, and drops
- *  the bare visit's person type: it stands for "nobody chose", and would empty a
- *  program of students. Pure. */
+/** The selection with `units`. The first unit leaves the two-campus view. Pure. */
 export function pickUnits(sel: Sel, units: string[]): Sel {
   if (units.length === 0 || sel.units.length > 0) return { ...sel, units };
-  const wcm = campusSwitch(sel, "wcm");
-  const bare = wcm.types.length === 1 && wcm.types[0] === BARE_VISIT_TYPE;
-  return { ...wcm, units, types: bare ? [] : wcm.types };
+  return { ...campusSwitch(sel, "wcm"), units };
 }
 
 function query(s: Sel) {
@@ -142,7 +137,7 @@ export function CoverageFilterBar({
         : sel.campus === "all"
           ? [...facets.roleCategories, ...ITHACA_TYPE_OPTIONS]
           : facets.roleCategories,
-      scope: "Narrows every number except the person-type table, which lists every type.",
+      scope: BOTH,
     },
     {
       key: "dept",
@@ -196,7 +191,9 @@ export function CoverageFilterBar({
       return apply(toCampus(value === "ithaca" ? "ithaca" : value === "both" ? "all" : "wcm"));
     if (d.key === "nih") return apply({ ...sel, nih: value as FundingFilter });
     const list = d.key === "type" ? sel.types : sel.units;
-    const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+    const next = list.includes(value)
+      ? list.filter((v) => v !== value)
+      : [...list.filter((v) => v !== ANY), value];
     apply(d.key === "type" ? { ...sel, types: next } : pickUnits(sel, next));
   };
   const clear = (d: FacetDef) => {
@@ -207,7 +204,8 @@ export function CoverageFilterBar({
     apply({ ...sel, units: sel.units.filter((u) => !mine.has(u)) });
   };
 
-  const labelOf = (d: FacetDef, v: string) => d.options.find((o) => o.value === v)?.label ?? v;
+  const labelOf = (d: FacetDef, v: string) =>
+    d.key === "type" && v === ANY ? "Everyone" : d.options.find((o) => o.value === v)?.label ?? v;
   const chips = defs.flatMap((d) => selected(d).map((v) => ({ d, v, label: labelOf(d, v) })));
 
   return (
@@ -256,9 +254,6 @@ export function CoverageFilterBar({
               </button>
             </span>
           ))}
-          <span className="text-muted-foreground ml-1.5 min-w-0 flex-[1_1_260px] text-[12.5px]">
-            The person-type table always lists every type.
-          </span>
         </div>
       ) : null}
     </div>

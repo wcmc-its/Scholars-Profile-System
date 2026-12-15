@@ -144,7 +144,7 @@ export function buildOrcidPersonRow(
   // Any pair the queue still lists for review, also beside a held iD (a competing
   // iD), so the rows with a Suggested iD are the queue's "To review" people. An
   // email-confirmed iD sits outside "To review", as on the queue's tile. The unit
-  // table's "Suggested iD waiting" counts the same rule.
+  // page's `suggested` count is the same rule.
   const waiting = isSuggestionWaiting({ ...s, orcid }, f.suggestion !== undefined)
     ? f.suggestion
     : undefined;
