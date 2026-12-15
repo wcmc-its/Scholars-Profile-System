@@ -931,7 +931,7 @@ export default async function EditOrcidCoveragePage({
   const queueFilter = orcidQueueFilterFromCoverage(params, !scope.all);
   const facetsP = loadDataQualityFacets(db.read, {
     ithacaRoles: true,
-    selection: { types: params.types, unitValues: params.units },
+    selection: { types: params.types, unitValues: params.units, scope },
   });
   // Unit mode: the lens decides what coverage reads, so it comes from the facets
   // first. A facet failure leaves today's department table.
