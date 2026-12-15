@@ -891,6 +891,7 @@ export function OrcidQueue({
           setSticky(null);
         }}
         summaries={summaries}
+        facetSummaries={data.facetSummaries}
         // The counts' Unassigned is what "N left" counts: not yet decided here.
         isOpen={(s) => s.candidates.length > 0 && !isResolved(s, outcomes)}
         bulk={mode === "bulk"}

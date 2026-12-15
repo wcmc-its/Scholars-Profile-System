@@ -2496,7 +2496,7 @@ export function MatchaPanel({
   );
 
   // Revised list: the other groups count the people in scope, so no count can exceed the list.
-  // Person type itself still counts everyone, since its unticked rows say who ticking would add.
+  // These pools set each group's options; the numbers shown are `facetCounts` (below).
   const facetPool = useMemo(
     () =>
       revised && roleSelEffective.size > 0
@@ -2535,10 +2535,6 @@ export function MatchaPanel({
     return [...counts].sort((a, b) => b[1] - a[1]).slice(0, CONCEPT_FACET_MAX);
   }, [facetPool, concepts]);
 
-  const ctlHolderCount = useMemo(
-    () => facetPool.filter((c) => c.technologyCount > 0).length,
-    [facetPool],
-  );
   // The "For this purpose" rows, by label (what the facet toggles), with their counts.
   const factFacet = useMemo(() => {
     // "Has this method on file" matches tool names against the request's methods (or, when
@@ -2603,6 +2599,97 @@ export function MatchaPanel({
         : new Set()),
     [researchSel, grantPath, purposeCfg, defaultResearchLeavesSomeone, clinicianAsk],
   );
+
+  // The rail's filters as one predicate; `skip` leaves one group out, for that group's counts.
+  // `filtered` below reads it with no skip, so the counts and the list cannot disagree.
+  const passesFacets = useCallback(
+    (c: (typeof ranked)[number], skip?: MatchaFacetGroup) =>
+      (skip === "dept" ||
+        deptSel.size === 0 ||
+        (c.department != null && deptSel.has(c.department))) &&
+      (skip === "concept" ||
+        conceptSel.size === 0 ||
+        c.contributions.some((x) => conceptSel.has(x.term))) &&
+      (skip === "ctl" || !ctlOnly || c.technologyCount > 0) &&
+      // A person whose facts have not loaded fails a facts filter, like a missing measure.
+      (skip === "fact" ||
+        [...factSelEffective].every((k) =>
+          MATCHA_FACT_FILTERS[k].test(personFacts?.get(c.cwid), c),
+        )) &&
+      // A row with no measure fails a measure filter — it cannot be shown to satisfy a
+      // constraint we have no evidence it meets.
+      (skip === "stage" ||
+        stageSel.size === 0 ||
+        (c.measures?.careerStage != null &&
+          stageSel.has(careerStageLabel(c.measures.careerStage)))) &&
+      (skip === "research" ||
+        researchSelEffective.size === 0 ||
+        researchKeys(c.measures).some((k) => researchSelEffective.has(k))) &&
+      (skip === "role" ||
+        roleSelEffective.size === 0 ||
+        roleSelEffective.has(roleCategoryLabel(c.measures?.roleCategory))),
+    [
+      deptSel,
+      conceptSel,
+      ctlOnly,
+      factSelEffective,
+      personFacts,
+      stageSel,
+      researchSelEffective,
+      roleSelEffective,
+    ],
+  );
+  // Disjunctive counts: each group counts the rows that pass every OTHER group's selection (over
+  // the same pool as above), so an unticked option says who ticking it would add. The options and
+  // their order stay those of the facets above, so a ticked option never drops out of the rail;
+  // only the numbers change.
+  const facetCounts = useMemo(() => {
+    type Row = (typeof ranked)[number];
+    const tally = <K,>(rows: readonly Row[], keys: (c: Row) => Iterable<K>) => {
+      const counts = new Map<K, number>();
+      for (const c of rows) for (const k of keys(c)) counts.set(k, (counts.get(k) ?? 0) + 1);
+      return counts;
+    };
+    const pool = (rows: readonly Row[], g: MatchaFacetGroup) =>
+      rows.filter((c) => passesFacets(c, g));
+    const factPool = pool(facetPool, "fact");
+    return {
+      role: tally(pool(ranked, "role"), (c) => [roleCategoryLabel(c.measures?.roleCategory)]),
+      dept: tally(pool(facetPoolInYear, "dept"), (c) => (c.department ? [c.department] : [])),
+      concept: tally(
+        pool(facetPool, "concept"),
+        (c) => new Set(c.contributions.map((x) => x.term)),
+      ),
+      ctl: pool(facetPool, "ctl").filter((c) => c.technologyCount > 0).length,
+      // Facts are ALL-of within the group, so a fact counts under the other ticked facts too.
+      fact: new Map(
+        purposeCfg.factFilters.map((k) => [
+          MATCHA_FACT_FILTERS[k].label,
+          factPool.filter((c) =>
+            [...factSelEffective, k].every((f) =>
+              MATCHA_FACT_FILTERS[f].test(personFacts?.get(c.cwid), c),
+            ),
+          ).length,
+        ]),
+      ),
+      stage: tally(pool(facetPool, "stage"), (c) =>
+        c.measures?.careerStage ? [careerStageLabel(c.measures.careerStage)] : [],
+      ),
+      research: tally<string>(pool(facetPool, "research"), (c) =>
+        c.measures?.researchKinds ? researchKeys(c.measures) : [],
+      ),
+    };
+  }, [ranked, facetPool, facetPoolInYear, passesFacets, purposeCfg, factSelEffective, personFacts]);
+  const recount = <T extends readonly (readonly [string, number])[]>(
+    facet: T,
+    counts: ReadonlyMap<string, number>,
+  ) => facet.map(([v]) => [v, counts.get(v) ?? 0] as const);
+  const roleFacetShown = recount(roleFacet, facetCounts.role);
+  const deptFacetShown = recount(deptFacet, facetCounts.dept);
+  const conceptFacetShown = recount(conceptFacet, facetCounts.concept);
+  const factFacetShown = recount(factFacet, facetCounts.fact);
+  const stageFacetShown = recount(stageFacet, facetCounts.stage);
+  const researchCountsShown = researchCounts ? facetCounts.research : null;
 
   const hasFilters =
     deptSel.size > 0 ||
@@ -2687,7 +2774,7 @@ export function MatchaPanel({
     roleFacet.length > 0 ? (
       <FacetGroup
         label="Person type"
-        options={roleFacet}
+        options={roleFacetShown}
         selected={roleSelEffective}
         onToggle={(v) => setRoleSel(toggled(roleSelEffective, v))}
         title="The Enterprise Directory's person type — faculty, postdoc, doctoral student, and so on."
@@ -2697,37 +2784,8 @@ export function MatchaPanel({
   // Uncapped, and deliberately: this is every candidate that matches the filters, and it is
   // what the export sends. `visible` below is the same list with the render cap applied.
   const filtered = useMemo(
-    () =>
-      rankedRows.filter(
-        ({ c }) =>
-          (deptSel.size === 0 || (c.department != null && deptSel.has(c.department))) &&
-          (conceptSel.size === 0 || c.contributions.some((x) => conceptSel.has(x.term))) &&
-          (!ctlOnly || c.technologyCount > 0) &&
-          // A person whose facts have not loaded fails a facts filter, like a missing measure.
-          [...factSelEffective].every((k) =>
-            MATCHA_FACT_FILTERS[k].test(personFacts?.get(c.cwid), c),
-          ) &&
-          // A row with no measure fails a measure filter — it cannot be shown to satisfy a
-          // constraint we have no evidence it meets.
-          (stageSel.size === 0 ||
-            (c.measures?.careerStage != null &&
-              stageSel.has(careerStageLabel(c.measures.careerStage)))) &&
-          (researchSelEffective.size === 0 ||
-            researchKeys(c.measures).some((k) => researchSelEffective.has(k))) &&
-          (roleSelEffective.size === 0 ||
-            roleSelEffective.has(roleCategoryLabel(c.measures?.roleCategory))),
-      ),
-    [
-      rankedRows,
-      deptSel,
-      conceptSel,
-      ctlOnly,
-      factSelEffective,
-      personFacts,
-      stageSel,
-      researchSelEffective,
-      roleSelEffective,
-    ],
+    () => rankedRows.filter(({ c }) => passesFacets(c)),
+    [rankedRows, passesFacets],
   );
 
   // Grant Matcha — the HARD eligibility gate, applied CLIENT-SIDE over already-fetched
@@ -4984,24 +5042,24 @@ export function MatchaPanel({
                   onTogglePref={(label) => setActivePrefs(toggled(activePrefs, label))}
                   hasFilters={hasFilters}
                   onClearFilters={clearFilters}
-                  roleFacet={roleFacet}
+                  roleFacet={roleFacetShown}
                   roleSel={roleSelEffective}
                   onToggleRole={(v) => setRoleSel(toggled(roleSelEffective, v))}
-                  researchCounts={researchCounts}
+                  researchCounts={researchCountsShown}
                   researchSel={researchSelEffective}
                   onToggleResearch={(k) =>
                     setResearchSel(toggledResearch(researchSelEffective, k))
                   }
-                  stageFacet={stageFacet}
+                  stageFacet={stageFacetShown}
                   stageSel={stageSel}
                   onToggleStage={(v) => setStageSel(toggled(stageSel, v))}
-                  deptFacet={deptFacet}
+                  deptFacet={deptFacetShown}
                   deptSel={deptSel}
                   onToggleDept={(v) => setDeptSel(toggled(deptSel, v))}
-                  ctlHolderCount={ctlHolderCount}
+                  ctlHolderCount={facetCounts.ctl}
                   ctlOnly={ctlOnly}
                   onToggleCtl={() => setCtlOnly(!ctlOnly)}
-                  factFacet={factFacet}
+                  factFacet={factFacetShown}
                   factSel={
                     new Set([...factSelEffective].map((k) => MATCHA_FACT_FILTERS[k].label))
                   }
@@ -5221,7 +5279,7 @@ export function MatchaPanel({
                   {deptFacet.length > 0 ? (
                     <FacetGroup
                       label="Department"
-                      options={deptFacet}
+                      options={deptFacetShown}
                       selected={deptSel}
                       onToggle={(v) => setDeptSel(toggled(deptSel, v))}
                     />
@@ -5229,7 +5287,7 @@ export function MatchaPanel({
                   {conceptFacet.length > 0 ? (
                     <FacetGroup
                       label="Matched concept"
-                      options={conceptFacet}
+                      options={conceptFacetShown}
                       selected={conceptSel}
                       onToggle={(v) => setConceptSel(toggled(conceptSel, v))}
                     />
@@ -5237,16 +5295,16 @@ export function MatchaPanel({
                   {stageFacet.length > 0 ? (
                     <FacetGroup
                       label="Career stage"
-                      options={stageFacet}
+                      options={stageFacetShown}
                       selected={stageSel}
                       onToggle={(v) => setStageSel(toggled(stageSel, v))}
                       title="Years since terminal degree, bucketed — the same derivation the funding matcher ranks on."
                     />
                   ) : null}
                   {personTypeGroup}
-                  {researchCounts ? (
+                  {researchCountsShown ? (
                     <ResearchFacetGroup
-                      counts={researchCounts}
+                      counts={researchCountsShown}
                       selected={researchSelEffective}
                       onToggle={(k) => setResearchSel(toggledResearch(researchSelEffective, k))}
                     />
@@ -5254,7 +5312,7 @@ export function MatchaPanel({
                   <FacetGroup
                     label="CTL portfolio"
                     title="Only researchers who already hold licensable technology in the CTL portfolio."
-                    options={[["Holds a licensed technology", ctlHolderCount]]}
+                    options={[["Holds a licensed technology", facetCounts.ctl]]}
                     selected={ctlOnly ? new Set(["Holds a licensed technology"]) : new Set()}
                     onToggle={() => setCtlOnly(!ctlOnly)}
                   />
@@ -6273,6 +6331,9 @@ function ConceptRail({
     </div>
   );
 }
+
+/** A filter group of the rail, for `passesFacets`' skip. */
+type MatchaFacetGroup = "dept" | "concept" | "ctl" | "fact" | "stage" | "research" | "role";
 
 /**
  * One checkbox facet group — the mockup's `.facet` shape.

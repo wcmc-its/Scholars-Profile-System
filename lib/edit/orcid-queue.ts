@@ -880,6 +880,9 @@ export type OrcidQueueSummary = {
 export type OrcidQueueData = {
   summaries: OrcidQueueSummary[];
   filter: OrcidQueueFilter;
+  /** The queue without the How discovered (`source`) or Campus (`campus`) pick,
+   *  for that facet's counts; set only when that facet has a pick. */
+  facetSummaries?: { source?: OrcidQueueSummary[]; campus?: OrcidQueueSummary[] };
   /** A unit administrator's queue: only the people in their units, one at a
    *  time (no Bulk review). Absent = every scholar (a superuser). */
   scoped?: true;
