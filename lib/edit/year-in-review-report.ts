@@ -275,12 +275,13 @@ export async function loadYearInReview(kind: ReportableUnitKind, code: string, y
        WHERE is_wcm = 1 AND award_type = ${COMPETING_RENEWAL}
          AND award_notice_date >= ${new Date(Date.UTC(year, 0, 1))} AND award_notice_date < ${new Date(Date.UTC(year + 1, 0, 1))}`,
     db.read.$queryRaw<MentionRow[]>`
-      SELECT nm.cwid, s.preferred_name AS name, nm.url, lead.url AS lead_url, nm.title, nm.outlet,
-             COALESCE(lead.credited_outlet, lead.outlet) AS lead_outlet,
-             COALESCE(lead.published_at, nm.published_at) AS published_at
+      SELECT nm.cwid, s.preferred_name AS name, nm.url, ld.url AS lead_url, nm.title, nm.outlet,
+             COALESCE(ld.credited_outlet, ld.outlet) AS lead_outlet,
+             COALESCE(ld.published_at, nm.published_at) AS published_at
         FROM news_mention nm
         JOIN scholar s ON s.cwid = nm.cwid
-        LEFT JOIN news_mention lead ON lead.id = nm.duplicate_of
+        -- \`ld\`, not \`lead\`: LEAD is a reserved word in MySQL 8.
+        LEFT JOIN news_mention ld ON ld.id = nm.duplicate_of
        WHERE nm.cwid IN (${inCohort}) AND nm.status = 'published' AND nm.show_on_profile = 1`,
     db.read.$queryRaw<Array<{ n: bigint }>>`
       SELECT COUNT(*) AS n FROM news_mention WHERE cwid IN (${inCohort}) AND status = 'pending'`,
