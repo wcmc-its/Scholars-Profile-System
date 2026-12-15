@@ -608,8 +608,8 @@ export function orcidQueueHref(basePath: string, f: OrcidQueueFilter): string {
  * (`lib/edit/person-filter.ts`: raw `role_category` values, `dept:` / `div:` /
  * `center:` / `inst:` units), so they carry over as they are; `nih` has no queue
  * counterpart and is dropped. Coverage's campus view maps to the queue's campus
- * filter (absent = WCM, `ithaca`, `all` = no narrowing). `unitMode` (a unit
- * administrator's coverage ignores `campus` and counts every campus in their
+ * filter (absent = WCM, `ithaca`, `all` = no narrowing). `unitMode` (coverage
+ * with units on screen, picked or administered, counts every campus in those
  * units) leaves the campus open too. The coverage params arrive already cut to
  * the viewer's units, and the queue re-scopes from the session on every GET
  * (`orcidQueueScope`), so a unit outside the viewer's reach never widens

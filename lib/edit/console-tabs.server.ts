@@ -314,7 +314,7 @@ export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
   // WCM-wide aggregates stay internal), from any page. `canViewUsage`
   // already ORs in `isSuperuser`.
   usage: (s, g) => dashboardVisible(s, "usage", g),
-  // `/edit/orcid-coverage` — Usage's audience plus institution admins; a unit
+  // `/edit/orcid-coverage` — Usage's audience less core-only admins, plus institution admins; a unit
   // admin sees their own people only (`loadOrcidCoverageScope`).
   orcidCoverage: (s, g) => dashboardVisible(s, "orcid-coverage", g),
 

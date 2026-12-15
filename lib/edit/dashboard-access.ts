@@ -26,7 +26,6 @@ import { db } from "@/lib/db";
 import {
   type DataQualityScope,
   isDataQualityDashboardEnabled,
-  isEmptyScope,
   loadDataQualityScope,
 } from "@/lib/edit/data-quality";
 import { isDataSharingDashboardEnabled } from "@/lib/edit/data-sharing-dashboard";
@@ -77,13 +76,15 @@ export function dashboardBlocked(s: DashboardViewer, d: Dashboard): boolean {
 const SCOPED_GRANT_KINDS = ["department", "division", "center"] as const;
 
 /** True if `cwid` holds a department / division / center `UnitAdmin` grant
- *  (owner OR curator). */
+ *  (owner OR curator), or an institution one when `institution` is set. */
 export async function adminsScopedUnit(
   cwid: string,
   client: Pick<PrismaClient, "unitAdmin">,
+  institution = false,
 ): Promise<boolean> {
+  const kinds = [...SCOPED_GRANT_KINDS, ...(institution ? (["institution"] as const) : [])];
   const grant = await client.unitAdmin.findFirst({
-    where: { cwid, entityType: { in: [...SCOPED_GRANT_KINDS] } },
+    where: { cwid, entityType: { in: kinds } },
     select: { cwid: true },
   });
   return grant !== null;
@@ -94,7 +95,8 @@ export async function adminsScopedUnit(
  * already-resolved `canViewUsage` verdict and `viewerAdminsScopedUnit` the
  * already-resolved {@link adminsScopedUnit} one (each needs a DB read).
  * `viewerAdminsInstitution`: holds an institution grant, which opens ORCID
- * coverage (scoped to that institution) and nothing else here.
+ * coverage (scoped to that institution) and nothing else here. A core grant alone
+ * does not open ORCID coverage: a core has no people (decision 2026-12-15).
  *
  * COI is public data (decision 2026-10-01), so observers and content editors
  * see it like every other dashboard; its page is read-only. The `coi_office`
@@ -118,7 +120,13 @@ export function dashboardBirthright(
     case "usage":
       return viewerCanViewUsage;
     case "orcid-coverage":
-      return viewerCanViewUsage || viewerAdminsInstitution;
+      return (
+        s.isSuperuser ||
+        s.isObserver === true ||
+        s.isContentEditor === true ||
+        viewerAdminsScopedUnit ||
+        viewerAdminsInstitution
+      );
     case "etl-status":
       return s.isSuperuser;
     case "activity":
@@ -206,12 +214,12 @@ export function dashboardVisible(
 /** The page / route form: resolves the reads it needs. */
 export async function canViewDashboard(s: DashboardViewer, d: Dashboard): Promise<boolean> {
   if (!isDashboardFlagOn(d) || dashboardBlocked(s, d)) return false;
-  const usage =
-    d === "usage" || d === "orcid-coverage"
-      ? await canViewUsage(s, db.read, { institution: d === "orcid-coverage" })
-      : false;
+  const usage = d === "usage" ? await canViewUsage(s, db.read) : false;
+  // Institution grants count for ORCID coverage only, as in `dashboardBirthright`.
   const scoped =
-    d === "activity" && !s.isSuperuser ? await adminsScopedUnit(s.cwid, db.read) : false;
+    (d === "activity" || d === "orcid-coverage") && !s.isSuperuser
+      ? await adminsScopedUnit(s.cwid, db.read, d === "orcid-coverage")
+      : false;
   if (dashboardBirthright(s, d, usage, scoped)) return true;
   if (UNGRANTABLE_DASHBOARDS.has(d)) return false;
   return registryAdmitsDashboard(s.cwid, d);
@@ -277,14 +285,13 @@ export async function loadDashboardScope(
 
 /**
  * What a viewer who passed the ORCID coverage gate sees. Site-wide (`all`), as
- * before: a superuser, an observer, a content editor, a comms steward, an ad
- * hoc `dash:` grantee, and a core-only admin (a core has no people to scope
- * to; checked positively, by a `core` grant). Anyone else is there as a department / division / center / institution
+ * before: a superuser, an observer, a content editor, a comms steward and an ad
+ * hoc `dash:` grantee. Anyone else is there as a department / division / center / institution
  * admin (owner or curator) and sees those units' people only: the scope the
  * Profiles roster gives them (`loadDataQualityScope`), so a count on that page
  * and its list in Profiles are about the same people. A viewer with no
- * people-scoped unit and no core grant gets the EMPTY scope, which matches
- * nobody: never site-wide by default. Resolved from the session, never from a
+ * people-scoped unit (a core-only admin, whom the gate already turns away) gets
+ * the EMPTY scope, which matches nobody: never site-wide by default. Resolved from the session, never from a
  * request parameter.
  */
 export async function loadOrcidCoverageScope(s: EditSession): Promise<DataQualityScope> {
@@ -297,13 +304,7 @@ export async function loadOrcidCoverageScope(s: EditSession): Promise<DataQualit
   ) {
     return { all: true };
   }
-  const scope = await loadDataQualityScope(s, db.read);
-  if (!isEmptyScope(scope)) return scope;
-  const core = await db.read.unitAdmin.findFirst({
-    where: { cwid: s.cwid, entityType: { in: ["core"] } },
-    select: { cwid: true },
-  });
-  return core !== null ? { all: true } : scope;
+  return loadDataQualityScope(s, db.read);
 }
 
 /**

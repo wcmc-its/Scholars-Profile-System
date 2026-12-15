@@ -17,16 +17,13 @@
  * department table gains a Campus column, and a Cornell Ithaca row shows "—" in
  * the WCM-only columns rather than a zero.
  *
- * `waiting` (the server has fresh open-authorship counts) appends one column to
- * both tables on every campus; absent, the tables are exactly as before.
- *
- * `lens` (unit mode, `orcidUnitLens`): the department table becomes the lens's
- * breakdown (title, first header, filter), gains "Without an iD" and "Suggested
- * iD waiting" (program: "On file, not confirmed"; college: no iD by Cornell
- * Ithaca role) and a total row, and its aggregate CSV link goes unless the lens
- * is `department` (the export groups by department). Division / department: the
- * NIH-funded-without-iD parenthetical counts suggestions waiting, not strong
- * inferences. Absent (site-wide), nothing here changes.
+ * `lens` (units on screen, `orcidUnitLens`): the department table becomes the
+ * lens's breakdown (title, first header, filter), gains "Without an iD" and
+ * "Suggested iD waiting" (program: "On file, not confirmed"; college: no iD by
+ * Cornell Ithaca role) and a total row, and its aggregate CSV link goes unless the
+ * lens is `department` (the export groups by department). Division / department /
+ * unit: the NIH-funded-without-iD parenthetical counts suggestions waiting, not
+ * strong inferences. Absent (no unit on screen), nothing here changes.
  */
 "use client";
 
@@ -72,7 +69,6 @@ type ColKey =
   | "nihNo"
   | "pi"
   | "piNoEra"
-  | "waiting"
   | "without"
   | "suggested"
   | "unconfirmed"
@@ -85,14 +81,6 @@ type Col = { key: ColKey; label: string; tip?: string; width: string };
 
 const NAME_COL: Col = { key: "name", label: "", width: "min-w-[150px]" };
 const CAMPUS_COL: Col = { key: "campus", label: "Campus", width: "" };
-
-/** Appended to either column set when the server sent open-authorship counts. */
-const WAITING_COL: Col = {
-  key: "waiting",
-  label: "Open rows waiting",
-  tip: "Open authorship rows carrying an ORCID iD these people have not yet confirmed",
-  width: "w-[104px]",
-};
 
 /** The unit lens's breakdown: section title, first header, filter noun, total label. */
 type LensKind = Exclude<OrcidUnitLens, "role">;
@@ -118,6 +106,8 @@ const LENS_TEXT: Record<LensKind, { title: string; header: string; noun: string;
     },
     center: { title: "By program", header: "Program", noun: "programs", total: "All programs" },
     college: { title: "By college", header: "College", noun: "colleges", total: "All colleges" },
+    // Not "All units": someone in two of them counts in both rows, once in the total.
+    unit: { title: "By unit", header: "Unit", noun: "units", total: "Everyone, counted once" },
   };
 
 /** Inserted after the share column of the unit lens's table. */
@@ -252,8 +242,6 @@ function value(r: CoverageRow, key: Exclude<ColKey, "name" | "campus">): number 
       return r.nihPi;
     case "piNoEra":
       return piNoEra(r);
-    case "waiting":
-      return r.waitingRows ?? 0;
     case "without":
       return r.people - r.orcid;
     case "suggested":
@@ -368,11 +356,6 @@ function Cell({
   return (
     <td
       className={cn(base, v === 0 ? "text-apollo-border-strong" : "text-foreground")}
-      title={
-        key === "waiting"
-          ? `${v.toLocaleString()} open ${v === 1 ? "row" : "rows"} across ${(r.waitingPeople ?? 0).toLocaleString()} ${r.waitingPeople === 1 ? "person" : "people"}`
-          : undefined
-      }
     >
       {href === undefined ? (
         v.toLocaleString()
@@ -557,22 +540,13 @@ function Table({
 
 const TOP_DEPTS = 15;
 
-/** Table min-widths, [without, with] the open-rows column. Wide enough to read;
- *  the table scrolls inside its own container below that. */
+/** Table min-widths. Wide enough to read; the table scrolls inside its own container
+ *  below that. */
 const MIN_WIDTH = {
-  ithaca: {
-    summary: ["min-w-[480px]", "min-w-[590px]"],
-    all: ["min-w-[640px]", "min-w-[750px]"],
-  },
-  wcm: {
-    summary: ["min-w-[760px]", "min-w-[870px]"],
-    all: ["min-w-[1180px]", "min-w-[1290px]"],
-  },
+  ithaca: { summary: "min-w-[480px]", all: "min-w-[640px]" },
+  wcm: { summary: "min-w-[760px]", all: "min-w-[1180px]" },
   /** The two-campus department table: one more (Campus) column. */
-  bothDept: {
-    summary: ["min-w-[920px]", "min-w-[1030px]"],
-    all: ["min-w-[1340px]", "min-w-[1450px]"],
-  },
+  bothDept: { summary: "min-w-[920px]", all: "min-w-[1340px]" },
 } as const;
 
 export function CoverageTables({
@@ -587,7 +561,6 @@ export function CoverageTables({
   defaultSort,
   campus,
   campuses,
-  waiting = false,
   hideDept = false,
   hideRole = false,
   lens,
@@ -596,16 +569,15 @@ export function CoverageTables({
 }: {
   /** No person-type table (the college lens: its columns already split by role). */
   hideRole?: boolean;
-  /** Unit mode: the department table is this lens's breakdown. */
+  /** The department table is this lens's breakdown. */
   lens?: LensKind;
-  /** The breakdown's total row (`OrcidCoverage.byDeptTotal`). */
+  /** The breakdown's total row (`OrcidCoverage.selected`). */
   lensTotal?: CoverageRow;
   /** The lists the total row's "Without an iD" and "Suggested iD waiting" open; per-row
    *  counts stay plain: a row's group (a division by `div_code`, a class year, a center
    *  program, a college) is not a filter the Profiles roster or the queue can express. */
   totalHrefs?: { without: string | null; suggested: string | null };
-  /** No department table: the people shown are an educational program's
-   *  students, and a program is not a department. */
+  /** No department table: nothing to break the people shown down by. */
   hideDept?: boolean;
   byRole: CoverageRow[];
   byDept: CoverageRow[];
@@ -626,8 +598,6 @@ export function CoverageTables({
   campus?: "ithaca" | "all";
   /** `campus = "all"`: each campus's label and person-type subtotal. */
   campuses?: CampusCoverage[];
-  /** The rows carry fresh open-authorship counts: show that column. */
-  waiting?: boolean;
 }) {
   // One row per person the department table counts. Over the cap the sentence
   // replaces the button: never a truncated file.
@@ -652,11 +622,10 @@ export function CoverageTables({
   });
   const [query, setQuery] = React.useState("");
   const [showAll, setShowAll] = React.useState(false);
-  const forCampus = (set: Col[]) => [
-    ...(campus === "ithaca" ? set.filter((c) => !WCM_ONLY.has(c.key)) : set),
-    ...(waiting ? [WAITING_COL] : []),
-  ];
-  const nihParen = lens === "division" || lens === "department" ? "waiting" : "strong";
+  const forCampus = (set: Col[]) =>
+    campus === "ithaca" ? set.filter((c) => !WCM_ONLY.has(c.key)) : set;
+  const nihParen =
+    lens === "division" || lens === "department" || lens === "unit" ? "waiting" : "strong";
   // Both tables pass `nihParen`, so both carry the tip that matches it.
   const cols = forCampus(colset === "summary" ? SUMMARY_COLS : ALL_COLS).map((c) =>
     c.key === "nihNo" && nihParen === "waiting"
@@ -681,14 +650,13 @@ export function CoverageTables({
   const deptCols = campus === "all" ? [tableCols[0], CAMPUS_COL, ...tableCols.slice(1)] : tableCols;
   const text = lens ? LENS_TEXT[lens] : LENS_TEXT.department;
   const allCount = forCampus(ALL_COLS).length - 1;
-  const w = waiting ? 1 : 0;
-  const minWidth = MIN_WIDTH[campus === "ithaca" ? "ithaca" : "wcm"][colset][w];
+  const minWidth = MIN_WIDTH[campus === "ithaca" ? "ithaca" : "wcm"][colset];
   const deptMinWidth = lens
     ? colset === "summary"
       ? "min-w-[1040px]"
       : "min-w-[1500px]"
     : campus === "all"
-      ? MIN_WIDTH.bothDept[colset][w]
+      ? MIN_WIDTH.bothDept[colset]
       : minWidth;
 
   // Full-time faculty first: it is the population the tiles and the default

@@ -13,7 +13,8 @@
  * `campus` param), Cornell Ithaca, or Both (`campus=all`; the option's own value
  * is "both" because `FacetPopover` reads a single-select "all" as "nothing
  * selected"). NIH funding and the unit facets are WCM concepts: hidden on
- * Cornell Ithaca, and on Both they narrow the WCM half only. Person type offers
+ * Cornell Ithaca. On Both, NIH funding narrows the WCM half only, and picking a
+ * unit leaves Both: a unit names its own people (`pickUnits`). Person type offers
  * the six Cornell Ithaca roles whenever Ithaca people are in view. A person-type
  * selection belongs to the campus it was made on, so a switch to Both starts
  * with none (`campusSwitch`): the department table then lists both campuses.
@@ -32,8 +33,8 @@ import { formatRoleCategory } from "@/lib/role-display";
 
 type Sel = { nih: NihFilter; types: string[]; units: string[]; campus?: CampusView };
 
-const BOTH = "Narrows both tables.";
-const WCM_HALF = "Narrows Weill Cornell Medicine only, in both tables.";
+const BOTH = "Narrows every number on the page.";
+const WCM_HALF = "Narrows Weill Cornell Medicine only.";
 
 const isIthacaRole = (t: string) => (ITHACA_ROLES as readonly string[]).includes(t);
 /** The Cornell Ithaca person types, in roster order. No counts: the facet load is WCM's. */
@@ -46,12 +47,26 @@ const ITHACA_TYPE_OPTIONS = ITHACA_ROLES.map((value) => ({
 /** A campus switch keeps only the selections that still mean something there.
  *  To Both from one campus, the person types are dropped: they are that campus's
  *  roles (the bare visit's full-time faculty among them) and would leave the
- *  other campus with no department at all. Same as opening `?campus=all`. Pure. */
+ *  other campus with no department at all. The units go too: they name their own
+ *  people. Same as opening `?campus=all`. Pure. */
 export function campusSwitch(sel: Sel, campus: CampusView): Sel {
   if (campus === "ithaca")
     return { nih: "all", units: [], types: sel.types.filter(isIthacaRole), campus };
   if (campus === "wcm") return { ...sel, types: sel.types.filter((t) => !isIthacaRole(t)), campus };
-  return sel.campus === "all" ? sel : { ...sel, types: [], campus };
+  return sel.campus === "all" ? sel : { ...sel, types: [], units: [], campus };
+}
+
+/** `DEFAULT_ROLE` in lib/edit/orcid-coverage: a bare visit's only person type. */
+const BARE_VISIT_TYPE = "full_time_faculty";
+
+/** The selection with `units`. The first unit leaves the two-campus view, and drops
+ *  the bare visit's person type: it stands for "nobody chose", and would empty a
+ *  program of students. Pure. */
+export function pickUnits(sel: Sel, units: string[]): Sel {
+  if (units.length === 0 || sel.units.length > 0) return { ...sel, units };
+  const wcm = campusSwitch(sel, "wcm");
+  const bare = wcm.types.length === 1 && wcm.types[0] === BARE_VISIT_TYPE;
+  return { ...wcm, units, types: bare ? [] : wcm.types };
 }
 
 function query(s: Sel) {
@@ -71,10 +86,10 @@ export function CoverageFilterBar({
   hideType = false,
   hideNih = false,
 }: {
-  /** Unit mode, Cornell Ithaca colleges: no NIH data, so no NIH filter. */
+  /** Cornell Ithaca colleges: no NIH data, so no NIH filter unless one is already on. */
   hideNih?: boolean;
-  /** No department table on the page (an educational program), so nothing for
-   *  the person-type filter to narrow. */
+  /** An educational program: all students, so no person-type filter unless one is
+   *  already on (it must stay removable). */
   hideType?: boolean;
   facets: DataQualityFacets;
   /** Unit mode: `facets` are the viewer's own units, and there is no campus
@@ -102,7 +117,6 @@ export function CoverageFilterBar({
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
   ];
   const ithaca = sel.campus === "ithaca";
-  const wcmScope = sel.campus === "all" ? WCM_HALF : BOTH;
   const allDefs: FacetDef[] = [
     {
       key: "campus",
@@ -120,7 +134,7 @@ export function CoverageFilterBar({
       label: "NIH funding",
       single: true,
       options: nihOptions.map(({ value, label }) => ({ value, label, count: -1 })),
-      scope: wcmScope,
+      scope: sel.campus === "all" ? WCM_HALF : BOTH,
     },
     {
       key: "type",
@@ -130,14 +144,14 @@ export function CoverageFilterBar({
         : sel.campus === "all"
           ? [...facets.roleCategories, ...ITHACA_TYPE_OPTIONS]
           : facets.roleCategories,
-      scope: "Narrows the department table only.",
+      scope: "Narrows every number except the person-type table, which lists every type.",
     },
     {
       key: "dept",
       label: "Department",
       options: deptOptions,
       search: `Search ${deptOptions.length} departments and divisions`,
-      scope: wcmScope,
+      scope: BOTH,
     },
     {
       key: "center",
@@ -145,25 +159,24 @@ export function CoverageFilterBar({
       // A memberless center can only return zero — hidden unless already selected.
       options: facets.centers.filter((c) => c.count > 0 || units.has(c.value)),
       search: `Search ${facets.centers.length} centers`,
-      scope: wcmScope,
+      scope: BOTH,
     },
     {
       key: "inst",
       label: "Institution",
       options: facets.institutions,
       search: `Search ${facets.institutions.length} institutions`,
-      scope: wcmScope,
+      scope: BOTH,
     },
   ];
   // NIH awards and WCM org units do not exist for Cornell Ithaca people.
-  const defs = scoped
-    ? allDefs.filter(
-        (d) =>
-          d.key !== "campus" && !(hideType && d.key === "type") && !(hideNih && d.key === "nih"),
-      )
-    : ithaca
-      ? allDefs.filter((d) => d.key === "campus" || d.key === "type")
-      : allDefs;
+  const defs = allDefs.filter(
+    (d) =>
+      !(scoped && d.key === "campus") &&
+      !(ithaca && d.key !== "campus" && d.key !== "type") &&
+      !(hideType && d.key === "type" && sel.types.length === 0) &&
+      !(hideNih && d.key === "nih" && sel.nih === "all"),
+  );
 
   const selected = (d: FacetDef): string[] =>
     d.key === "campus"
@@ -186,7 +199,7 @@ export function CoverageFilterBar({
     if (d.key === "nih") return apply({ ...sel, nih: value as NihFilter });
     const list = d.key === "type" ? sel.types : sel.units;
     const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-    apply(d.key === "type" ? { ...sel, types: next } : { ...sel, units: next });
+    apply(d.key === "type" ? { ...sel, types: next } : pickUnits(sel, next));
   };
   const clear = (d: FacetDef) => {
     if (d.key === "campus") return apply(toCampus("wcm"));
@@ -198,7 +211,6 @@ export function CoverageFilterBar({
 
   const labelOf = (d: FacetDef, v: string) => d.options.find((o) => o.value === v)?.label ?? v;
   const chips = defs.flatMap((d) => selected(d).map((v) => ({ d, v, label: labelOf(d, v) })));
-  const onlyType = chips.length > 0 && chips.every((c) => c.d.key === "type");
 
   return (
     <div
@@ -247,9 +259,7 @@ export function CoverageFilterBar({
             </span>
           ))}
           <span className="text-muted-foreground ml-1.5 min-w-0 flex-[1_1_260px] text-[12.5px]">
-            {onlyType
-              ? "Person type applies to the department table only."
-              : "Person type applies to the department table only; other filters apply to both."}
+            The person-type table always lists every type.
           </span>
         </div>
       ) : null}
