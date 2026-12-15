@@ -231,7 +231,9 @@ async function scholarsTab(
       },
       db.read,
     ),
-    loadDataQualityFacets(db.read),
+    loadDataQualityFacets(db.read, {
+      selection: { types: params.roleCategories, unitValues: params.unitValues },
+    }),
   ]);
 
   return (

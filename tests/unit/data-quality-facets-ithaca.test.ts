@@ -48,3 +48,46 @@ describe("loadDataQualityFacets person types", () => {
     ]);
   });
 });
+
+// Disjunctive counts (Paul, 12-15): Anesthesiology must not show every
+// full-time faculty member. Each group honors the others, never itself.
+describe("loadDataQualityFacets selection", () => {
+  const whereOf = (groupBy: ReturnType<typeof fakeClient>["groupBy"], by: string) =>
+    groupBy.mock.calls.find(([a]) => a.by[0] === by)![0].where;
+
+  function clientWithDivisions() {
+    const f = fakeClient();
+    const c = f.client as unknown as Record<string, unknown>;
+    c.divisionMembership = { findMany: vi.fn(async () => []) };
+    (c.scholar as Record<string, unknown>).findMany = vi.fn(async () => [{ cwid: "abc1001" }]);
+    return f;
+  }
+
+  it("person types honor the unit selection, departments honor the type selection", async () => {
+    const { client, groupBy } = clientWithDivisions();
+    await loadDataQualityFacets(client, {
+      selection: { types: ["full_time_faculty"], unitValues: ["dept:N1140"] },
+    });
+    const role = JSON.stringify(whereOf(groupBy, "roleCategory"));
+    expect(role).toContain("N1140");
+    expect(role).not.toContain("full_time_faculty");
+    const dept = JSON.stringify(whereOf(groupBy, "deptCode"));
+    expect(dept).toContain("full_time_faculty");
+    expect(dept).not.toContain("N1140");
+  });
+
+  it("`any` is no type selection", async () => {
+    const { client, groupBy } = clientWithDivisions();
+    await loadDataQualityFacets(client, { selection: { types: ["any"], unitValues: [] } });
+    expect(whereOf(groupBy, "deptCode")).toEqual({ deletedAt: null, status: "active" });
+  });
+
+  it("a separate institution group (reports 26 / 27) narrows units and is narrowed by them", async () => {
+    const { client, groupBy } = clientWithDivisions();
+    await loadDataQualityFacets(client, {
+      selection: { types: [], unitValues: ["dept:N1140"], insts: ["WCMC"] },
+    });
+    expect(JSON.stringify(whereOf(groupBy, "deptCode"))).toContain("WCMC");
+    expect(JSON.stringify(whereOf(groupBy, "primaryOrgCode"))).toContain("N1140");
+  });
+});

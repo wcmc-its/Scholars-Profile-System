@@ -929,7 +929,10 @@ export default async function EditOrcidCoveragePage({
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const queueFilter = orcidQueueFilterFromCoverage(params, !scope.all);
-  const facetsP = loadDataQualityFacets(db.read, { ithacaRoles: true });
+  const facetsP = loadDataQualityFacets(db.read, {
+    ithacaRoles: true,
+    selection: { types: params.types, unitValues: params.units },
+  });
   // Unit mode: the lens decides what coverage reads, so it comes from the facets
   // first. A facet failure leaves today's department table.
   const lensP: Promise<OrcidUnitLens | null> = scope.all

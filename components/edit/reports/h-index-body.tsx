@@ -64,7 +64,9 @@ export async function renderHIndexReport({
 }: AdminReportProps): Promise<ReportRender> {
   const sp = toSearchParams(searchParams);
   const { params, defaulted } = await resolveHIndexParams(parseHIndexParams(sp), sp, session);
-  const [rows, facets] = await Promise.all([loadHIndexRows(params), loadDataQualityFacets(db.read)]);
+  const [rows, facets] = await Promise.all([loadHIndexRows(params), loadDataQualityFacets(db.read, {
+    selection: { types: params.types, unitValues: params.units },
+  })]);
   const shown = rows.slice(0, H_INDEX_PAGE_CAP);
   const mayOpenBibliometrics = await loadBibliometricsAccess(shown.map((r) => r.cwid));
   const labels = unitLabels(facets);

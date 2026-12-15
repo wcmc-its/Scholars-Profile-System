@@ -705,7 +705,7 @@ export async function renderPolicyCitationsReport({
   const { view } = params;
   const offset = (params.page - 1) * POLICY_PAGE_SIZE;
   const [facets, data, documents, patents, reach] = await Promise.all([
-    loadDataQualityFacets(db.read),
+    loadDataQualityFacets(db.read, { selection: { types: params.types, unitValues: params.units } }),
     loadPolicyCitations(params, view === "publications" ? POLICY_PAGE_SIZE : 0, offset),
     loadPolicyDocuments(params),
     // Report 25, for the link beside "All reports": only while its flag is on.
