@@ -186,6 +186,31 @@ describe("buildCoreUsers", () => {
     expect(no.people.map((p) => p.cwid)).toEqual(["x1"]);
   });
 
+  it("facet counts honor the other facet and the client/min-papers filters, never their own", () => {
+    const rows = [
+      a("x1", "1", 2020),
+      a("x1", "2", 2021),
+      a("y2", "1", 2020, { roleCategory: "postdoc", deptCode: "PED", department: "Pediatrics" }),
+      a("z3", "3", 2020, { roleCategory: "postdoc" }),
+      a("w4", "3", 2020, { deptCode: "PED", department: "Pediatrics" }),
+    ];
+    const r = buildCoreUsers(rows, {
+      whoMatch: new Set(["y2"]),
+      typeMatch: new Set(["y2", "z3"]),
+      unitMatch: new Set(["y2", "w4"]),
+      clientCwids: new Set(["y2", "w4", "x1"]),
+      params: { ...ANY, client: "yes" },
+    });
+    expect(r.people.map((p) => p.cwid)).toEqual(["y2"]);
+    // Types over unit-matched known clients (y2, w4); the type selection itself ignored.
+    expect(r.typeOptions).toEqual([
+      { value: "full_time_faculty", label: expect.any(String), count: 1 },
+      { value: "postdoc", label: expect.any(String), count: 1 },
+    ]);
+    // Departments over type-matched known clients (y2 only; z3 is not a client).
+    expect(r.deptOptions).toEqual([{ value: "dept:PED", label: "Pediatrics", count: 1 }]);
+  });
+
   it("an empty who-match set matches nobody (never everyone)", () => {
     const r = buildCoreUsers([a("x1", "1", 2020)], {
       whoMatch: new Set(),

@@ -156,22 +156,24 @@ export async function loadViceChairReport(
     fullTimeFaculty: isFullTimeFaculty(r.scholar.roleCategory, r.scholar.primaryTitle, r.scholar.edPrimaryTitle),
   }));
 
+  const q = p.q.toLowerCase();
+  // Every filter but the department one: the select's counts apply it.
+  const passesRest = (r: ViceChairReportRow) =>
+    (q === "" || r.name.toLowerCase().includes(q) || r.displayTitle.toLowerCase().includes(q)) &&
+    (p.area === "all" ||
+      (p.area === "general" ? r.functions.length === 0 : r.functions.includes(p.area))) &&
+    (p.site === "all" || (p.site === "any" ? r.site !== null : r.site === p.site));
+
   const counts = new Map<string, number>();
-  for (const r of all) counts.set(r.departmentCode, (counts.get(r.departmentCode) ?? 0) + 1);
+  for (const r of all) {
+    counts.set(r.departmentCode, (counts.get(r.departmentCode) ?? 0) + (passesRest(r) ? 1 : 0));
+  }
   const departments = [...counts]
     .map(([code, count]) => ({ code, name: deptName.get(code) ?? code, count }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const q = p.q.toLowerCase();
   const rows = all
-    .filter(
-      (r) =>
-        (q === "" || r.name.toLowerCase().includes(q) || r.displayTitle.toLowerCase().includes(q)) &&
-        (p.area === "all" ||
-          (p.area === "general" ? r.functions.length === 0 : r.functions.includes(p.area))) &&
-        (p.dept === "all" || r.departmentCode === p.dept) &&
-        (p.site === "all" || (p.site === "any" ? r.site !== null : r.site === p.site)),
-    )
+    .filter((r) => passesRest(r) && (p.dept === "all" || r.departmentCode === p.dept))
     .sort(
       (a, b) =>
         a.departmentName.localeCompare(b.departmentName) ||

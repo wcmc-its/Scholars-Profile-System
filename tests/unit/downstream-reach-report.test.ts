@@ -3489,11 +3489,13 @@ describe("loadReachAreas: the rail's research areas", () => {
       { id: "area_c", label: "Gamma area" },
       { id: "area_d", label: "Delta area" },
     ]);
-    h.queryRaw.mockImplementationOnce(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const text = strings.join("?").replace(/\s+/g, " ");
+    h.queryRaw.mockImplementationOnce(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
+      const sql = Prisma.sql(strings, ...vals);
+      const text = sql.sql.replace(/\s+/g, " ");
       expect(text).toContain("COUNT(DISTINCT pt.pmid)");
       expect(text).toContain("pt.score >= ?");
-      expect(values).toEqual([TOPIC_ACTIVITY_SCORE_FLOOR]);
+      expect(text).not.toContain("JOIN");
+      expect(sql.values).toEqual([TOPIC_ACTIVITY_SCORE_FLOOR]);
       return [
         { id: "area_a", n: 5n },
         { id: "area_b", n: 40n },
@@ -3506,5 +3508,26 @@ describe("loadReachAreas: the rail's research areas", () => {
       { id: "area_c", label: "Gamma area", count: 5 },
       { id: "area_d", label: "Delta area", count: 0 },
     ]);
+  });
+
+  it("given the params, counts over the report's scope (people, years, stage) but never the area filter itself", async () => {
+    h.topics.mockResolvedValueOnce([{ id: "area_a", label: "Alpha area" }]);
+    let text = "";
+    let values: unknown[] = [];
+    h.queryRaw.mockImplementationOnce(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
+      const sql = Prisma.sql(strings, ...vals);
+      text = sql.sql.replace(/\s+/g, " ");
+      values = sql.values;
+      return [{ id: "area_a", n: 3n }];
+    });
+    const p = parse("area=area_b&unit=dept%3AN1&from=2020&stage=T2");
+    expect(await loadReachAreas(p)).toEqual([{ id: "area_a", label: "Alpha area", count: 3 }]);
+    expect(text).toContain("FROM publication_topic pt JOIN (SELECT STRAIGHT_JOIN p.pmid");
+    expect(text).toContain("ON ok.pmid = pt.pmid");
+    expect(text).toContain("JOIN scholar s ON s.cwid = pa.cwid");
+    expect(text).toContain("p.translational_stage IN (?)");
+    expect(values).toEqual(expect.arrayContaining(["N1", 2020, "T2"]));
+    expect(text).not.toContain("pt_a.parent_topic_id");
+    expect(values).not.toContain("area_b");
   });
 });

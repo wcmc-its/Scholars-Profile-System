@@ -201,6 +201,10 @@ export function buildCoreUsers(
   authorships: readonly CoreAuthorship[],
   opts: {
     whoMatch: ReadonlySet<string> | null;
+    /** The person-type and unit halves of `whoMatch` (null = that half unset).
+     *  Each facet's counts apply the OTHER half, never its own. */
+    typeMatch?: ReadonlySet<string> | null;
+    unitMatch?: ReadonlySet<string> | null;
     clientCwids: ReadonlySet<string>;
     params: Pick<CoreUsersParams, "client" | "minPapers" | "from" | "to">;
   },
@@ -236,11 +240,16 @@ export function buildCoreUsers(
     knownClient: opts.clientCwids.has(rest.cwid.toLowerCase()),
   }));
 
+  const passesRest = (r: CoreUserRow) =>
+    (params.client === "any" || r.knownClient === (params.client === "yes")) &&
+    r.papers >= params.minPapers;
   const typeCounts = new Map<string, number>();
   const deptCounts = new Map<string, { label: string; count: number }>();
   for (const r of all) {
-    if (r.roleCategory) typeCounts.set(r.roleCategory, (typeCounts.get(r.roleCategory) ?? 0) + 1);
-    if (r.deptCode) {
+    if (!passesRest(r)) continue;
+    if (r.roleCategory && (!opts.unitMatch || opts.unitMatch.has(r.cwid)))
+      typeCounts.set(r.roleCategory, (typeCounts.get(r.roleCategory) ?? 0) + 1);
+    if (r.deptCode && (!opts.typeMatch || opts.typeMatch.has(r.cwid))) {
       const d = deptCounts.get(r.deptCode) ?? { label: r.department ?? r.deptCode, count: 0 };
       d.count++;
       deptCounts.set(r.deptCode, d);
@@ -261,8 +270,7 @@ export function buildCoreUsers(
 
   const people = all
     .filter((r) => opts.whoMatch === null || opts.whoMatch.has(r.cwid))
-    .filter((r) => params.client === "any" || r.knownClient === (params.client === "yes"))
-    .filter((r) => r.papers >= params.minPapers)
+    .filter(passesRest)
     .sort((a, b) => b.papers - a.papers || a.name.localeCompare(b.name));
 
   const depts = new Map<string, CoreUserDepartmentRow>();
@@ -382,8 +390,23 @@ export async function loadCoreUsersReport(
       ? loadAllCoreIds().then(loadActiveClientCwids)
       : loadActiveClientCwids(coreId),
   ]);
-  const whoMatch = await loadWhoMatch(p, [...new Set(authorships.map((a) => a.cwid))]);
-  return buildCoreUsers(authorships, { whoMatch, clientCwids, params: p });
+  const cwids = [...new Set(authorships.map((a) => a.cwid))];
+  const whoMatch = await loadWhoMatch(p, cwids);
+  // Facet counts: the type half is the row's own role category; the unit half
+  // needs its own query only when both halves are set.
+  const typeMatch =
+    p.types.length > 0
+      ? new Set(
+          authorships.filter((a) => p.types.includes(a.roleCategory ?? "")).map((a) => a.cwid),
+        )
+      : null;
+  const unitMatch =
+    p.units.length === 0
+      ? null
+      : p.types.length === 0
+        ? whoMatch
+        : await loadWhoMatch({ ...p, types: [] }, cwids);
+  return buildCoreUsers(authorships, { whoMatch, typeMatch, unitMatch, clientCwids, params: p });
 }
 
 export function yearWindowLabel(p: Pick<CoreUsersParams, "from" | "to">): string {

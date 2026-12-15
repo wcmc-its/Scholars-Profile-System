@@ -2635,17 +2635,21 @@ export type ReachArea = { id: string; label: string; count: number };
 
 /**
  * The research areas the rail offers, most papers first: each with its count
- * of distinct WCM papers in the area at the score the filter uses
- * (`TOPIC_ACTIVITY_SCORE_FLOOR`, `citedPaperSql`). WCM-wide, like report 9's
- * people counts beside the other facets, not narrowed by the other filters.
+ * of distinct papers in the area at the score the filter uses
+ * (`TOPIC_ACTIVITY_SCORE_FLOOR`, `citedPaperSql`). Given the report's params,
+ * the papers in its scope (`okSql`: people, types, units, institutions, years,
+ * stage, citing documents) under every filter but the area one, so an
+ * unticked area shows the papers ticking it would add. Without them (the
+ * download's labels), WCM-wide.
  */
-export async function loadReachAreas(): Promise<ReachArea[]> {
-  // ponytail: one grouped scan of publication_topic per page load (67 areas); cache it if it shows up in timings.
+export async function loadReachAreas(p?: ReachParams): Promise<ReachArea[]> {
+  // ponytail: one grouped query per page load (67 areas), joined to the same scope `loadScopeTotal` counts; cache it if it shows up in timings.
   const [topics, counts] = await Promise.all([
     db.read.topic.findMany({ select: { id: true, label: true } }),
     db.read.$queryRaw<{ id: string; n: Num }[]>`
       SELECT pt.parent_topic_id AS id, COUNT(DISTINCT pt.pmid) AS n
         FROM publication_topic pt
+        ${p ? Prisma.sql`JOIN ${okSql({ ...p, areas: [] })} ON ok.pmid = pt.pmid` : Prisma.empty}
        WHERE pt.score >= ${TOPIC_ACTIVITY_SCORE_FLOOR}
        GROUP BY pt.parent_topic_id`,
   ]);
