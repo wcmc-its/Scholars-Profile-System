@@ -162,7 +162,9 @@ export async function renderMyncbiDiscrepanciesReport({
   basePath,
 }: SuperuserReportProps): Promise<ReportRender> {
   const p = parseMyncbiDiscrepancyParams(searchParams);
-  const [r, facets] = await Promise.all([loadMyncbiDiscrepancyReport(db.read, p), loadDataQualityFacets(db.read)]);
+  const [r, facets] = await Promise.all([loadMyncbiDiscrepancyReport(db.read, p), loadDataQualityFacets(db.read, {
+    selection: { types: p.types, unitValues: p.unitValues },
+  })]);
   // The people default is full-time faculty, any unit (a bare URL).
   const peopleDefault = isDefaultPersonTypes(p.types, p.unitValues) && p.unitValues.length === 0;
   const filtered = p.q !== "" || p.show !== "missing" || !peopleDefault;

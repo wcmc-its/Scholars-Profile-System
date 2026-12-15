@@ -988,9 +988,13 @@ export type PortfolioChoices = {
   areas: { id: string; label: string }[];
 };
 
-export async function loadPortfolioChoices(): Promise<PortfolioChoices> {
+/** `selection` narrows each person facet's counts by the other groups (the
+ *  report's rail); omit it for labels only. */
+export async function loadPortfolioChoices(
+  selection?: { types: readonly string[]; unitValues: readonly string[]; insts: readonly string[] },
+): Promise<PortfolioChoices> {
   const [facets, areas] = await Promise.all([
-    loadDataQualityFacets(db.read),
+    loadDataQualityFacets(db.read, { selection }),
     db.read.topic.findMany({ select: { id: true, label: true }, orderBy: { label: "asc" } }),
   ]);
   return { facets, labels: unitLabels(facets), areas };

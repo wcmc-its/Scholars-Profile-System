@@ -547,7 +547,9 @@ export async function renderDownstreamReachReport({
   const types = tickedTypes(params);
   const offset = (params.page - 1) * REACH_PAGE_SIZE;
   const [facets, areas, data, baseline, sisters] = await Promise.all([
-    loadDataQualityFacets(db.read),
+    loadDataQualityFacets(db.read, {
+      selection: { types: params.types, unitValues: params.units, insts: params.insts },
+    }),
     loadReachAreas(),
     loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true, tabCounts: true }),
     // A research area or unit set: the same figure without them (spec D3).

@@ -380,14 +380,17 @@ export async function canViewArticleCountReport(session: EditSession): Promise<b
 }
 
 /** The rail's facets: person type and the four unit groups are the Profiles
- *  roster's own (`loadDataQualityFacets`, static active-scholar counts);
- *  article type is what `publication` actually holds. */
-export async function loadArticleCountChoices(): Promise<{
+ *  roster's own (`loadDataQualityFacets`, active-scholar counts, each group
+ *  narrowed by the other's `selection`); article type is what `publication`
+ *  actually holds. */
+export async function loadArticleCountChoices(
+  selection?: { types: readonly string[]; unitValues: readonly string[] },
+): Promise<{
   facets: DataQualityFacets;
   atypes: string[];
 }> {
   const [facets, atypes] = await Promise.all([
-    loadDataQualityFacets(db.read),
+    loadDataQualityFacets(db.read, { selection }),
     db.read.publication.groupBy({ by: ["publicationType"] }),
   ]);
   return {

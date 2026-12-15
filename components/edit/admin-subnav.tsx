@@ -76,14 +76,13 @@ export type AdminSubnavActive =
  * console pages. `Record<AdminSubnavActive, …>` is the point: a new id fails to
  * compile until it is placed, rather than silently landing ungrouped.
  */
-type GroupId = "queues" | "registries" | "reports" | "insights" | "tools";
+type GroupId = "queues" | "registries" | "reports" | "insights";
 
 const GROUP_LABEL: Record<GroupId, string> = {
   queues: "Queues",
   registries: "Registries",
   reports: "Reports",
   insights: "Insights",
-  tools: "Tools",
 };
 
 /** Tier-1 order after the top-level tabs. `reports` is always a single-member
@@ -92,7 +91,7 @@ const GROUP_LABEL: Record<GroupId, string> = {
  *  entry is really just "where in the strip does Reports sit": left of
  *  Insights, per direct feedback overturning the 2026-08-12 exclusivity
  *  decision (Reports IA redesign, 2026-08-14). */
-const GROUP_ORDER: GroupId[] = ["queues", "registries", "reports", "insights", "tools"];
+const GROUP_ORDER: GroupId[] = ["queues", "registries", "reports", "insights"];
 
 const TAB_GROUP: Record<AdminSubnavActive, GroupId | null> = {
   profiles: null,
@@ -129,10 +128,11 @@ const TAB_GROUP: Record<AdminSubnavActive, GroupId | null> = {
   // Reports keeps a SECOND entry point too (the center editor's header link,
   // `EditShell`'s `reportsHref` — Phase 1 of this redesign).
   reports: "reports",
-  /** Paste an input, get a ranked result. */
-  matcha: "tools",
-  "grant-matcha": "tools",
-  "fundable-work": "tools",
+  /** The matchers, under Insights (Paul, 12-15: the old one-group Tools
+   *  promoted Matcha to a top-level tab for a unit admin). */
+  matcha: "insights",
+  "grant-matcha": "insights",
+  "fundable-work": "insights",
   /** The viewer's own `/edit` — no group is active, so tier 2 does not render. */
   self: null,
 };
@@ -567,12 +567,11 @@ export function AdminSubnav({
     ? [
         ...topLevel.map(renderTab),
         ...groups.map((g) =>
-          // Single-member promotion. Not a nicety: narrow roles are common here
-          // (`honors_curator` → Queues={Honors}; a comms_steward → Registries={Method
-          // families}), and
-          // wrapping one tab in a group turns their entire console into a pointless
-          // extra hop.
-          g.members.length === 1 ? (
+          // Only Reports (a group of one by design) renders as a plain tab. Every
+          // other tab stays in its group even when it is the group's only visible
+          // member, so the bar reads the same for every role (Paul, 12-11 and
+          // 12-15: a unit admin's lone ORCID queue / Matcha must not float out).
+          g.id === "reports" ? (
             renderTab(g.members[0])
           ) : (
             // A multi-member group reveals its members in a hover/focus menu
@@ -620,7 +619,7 @@ export function AdminSubnav({
   if (grouped) {
     addSection(null, topLevel.map(navItem));
     for (const g of groups)
-      addSection(g.members.length === 1 ? null : GROUP_LABEL[g.id], g.members.map(navItem));
+      addSection(g.id === "reports" ? null : GROUP_LABEL[g.id], g.members.map(navItem));
   } else {
     addSection(null, tabs.map(navItem));
   }

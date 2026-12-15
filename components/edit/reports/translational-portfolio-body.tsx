@@ -409,7 +409,7 @@ export async function renderTranslationalPortfolioReport({
   // One scholar is a page of its own now: the registry redirects `?cwid=` to
   // it before this body runs, so the report itself never scopes to a scholar.
   const p = parsePortfolioReportParams(sp);
-  const choices = await loadPortfolioChoices();
+  const choices = await loadPortfolioChoices({ types: p.types, unitValues: p.units, insts: p.insts });
   // T0 in two parts and "Tests a therapy": WCM sign-ins only, while the flag is on.
   const split = canSeeT0Substage(session);
   const [data, reach] = await Promise.all([

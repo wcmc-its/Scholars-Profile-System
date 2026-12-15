@@ -222,7 +222,7 @@ describe("loadArticleCountChoices / unitLabels", () => {
     h.facets.mockResolvedValue(FACETS);
     h.groupBy.mockResolvedValue([{ publicationType: "Review" }, { publicationType: null }, { publicationType: "Journal Article" }]);
     const choices = await loadArticleCountChoices();
-    expect(h.facets).toHaveBeenCalledWith(db.read);
+    expect(h.facets).toHaveBeenCalledWith(db.read, { selection: undefined });
     expect(choices).toEqual({ facets: FACETS, atypes: ["Journal Article", "Review"] });
     expect([...unitLabels(FACETS)]).toEqual([
       ["dept:MED", "Medicine"],

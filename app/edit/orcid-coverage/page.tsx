@@ -960,7 +960,10 @@ export default async function EditOrcidCoveragePage({
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const unitsShown = !scope.all || params.units.length > 0;
-  const facetsP = loadDataQualityFacets(db.read, { ithacaRoles: true });
+  const facetsP = loadDataQualityFacets(db.read, {
+    ithacaRoles: true,
+    selection: { types: params.types, unitValues: params.units, scope },
+  });
   // The view decides what coverage reads, so it comes from the facets first. A facet
   // failure leaves the plain department table.
   const viewP: Promise<View> = facetsP.then(

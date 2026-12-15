@@ -391,7 +391,7 @@ export async function renderPatentCitationsReport({
   const { view } = params;
   const offset = (params.page - 1) * PATENT_PAGE_SIZE;
   const [facets, data, policy, reach] = await Promise.all([
-    loadDataQualityFacets(db.read),
+    loadDataQualityFacets(db.read, { selection: { types: params.types, unitValues: params.units } }),
     loadPatentCitations(params),
     // Report 24, for the link beside "All reports".
     reportMetaFor("24"),

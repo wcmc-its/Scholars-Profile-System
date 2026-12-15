@@ -521,12 +521,12 @@ describe("AdminSubnav — the Grant Matcha tab", () => {
     expect(screen.queryByTestId("admin-tab-grant-matcha")).toBeNull();
   });
 
-  it("lands in the Tools group menu when CONSOLE_SUBNAV_GROUPED is on", async () => {
+  it("lands in the Insights group menu when CONSOLE_SUBNAV_GROUPED is on", async () => {
     bothFlagsOn();
     vi.stubEnv("CONSOLE_SUBNAV_GROUPED", "on");
     render(<AdminSubnav active="profiles" pendingSlugRequests={null} pendingHonors={null} />);
-    fireEvent.focus(screen.getByTestId("admin-group-tools"));
-    const menu = await screen.findByTestId("admin-group-menu-tools");
+    fireEvent.focus(screen.getByTestId("admin-group-insights"));
+    const menu = await screen.findByTestId("admin-group-menu-insights");
     const tab = menu.querySelector('[data-testid="admin-tab-grant-matcha"]');
     expect(tab).toBeTruthy();
     expect(tab!.getAttribute("href")).toBe("/edit/grant-matcha");
@@ -702,12 +702,12 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     vi.stubEnv("GRANT_MATCHA", "on");
   }
 
-  it("collapses 15 tabs into a 6-item tier 1", () => {
+  it("collapses 15 tabs into a 5-item tier 1", () => {
     grouped();
     render(<AdminSubnav active="profiles" {...allOn} />);
-    // Profiles + Org units stay top-level; the other thirteen become four groups.
+    // Profiles + Org units stay top-level; the other thirteen become three groups (+ Reports).
     for (const id of ["profiles", "units"]) expect(screen.getByTestId(`admin-tab-${id}`)).toBeTruthy();
-    for (const g of ["queues", "registries", "insights", "tools"])
+    for (const g of ["queues", "registries", "insights"])
       expect(screen.getByTestId(`admin-group-${g}`)).toBeTruthy();
     // …and the grouped members are NOT in tier 1 — no group is active here, so
     // they are not in the DOM at all. This is the assertion that would fail if
@@ -724,7 +724,6 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     expect(screen.getByTestId("admin-group-queues").getAttribute("href")).toBe("/edit/honors-queue");
     expect(screen.getByTestId("admin-group-registries").getAttribute("href")).toBe("/edit/slugs");
     expect(screen.getByTestId("admin-group-insights").getAttribute("href")).toBe("/edit/activity");
-    expect(screen.getByTestId("admin-group-tools").getAttribute("href")).toBe("/edit/matcha");
   });
 
   it("derives the active group correctly for every grouped id", () => {
@@ -734,7 +733,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       "honors-queue": "queues", "news-queue": "queues", "titles-queue": "queues", cores: "queues",
       slugs: "registries", administrators: "registries", methods: "registries",
       activity: "insights", usage: "insights", "etl-status": "insights",
-      matcha: "tools", "grant-matcha": "tools",
+      matcha: "insights", "grant-matcha": "insights",
     };
     for (const [id, group] of Object.entries(expected)) {
       grouped();
@@ -797,7 +796,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     grouped();
     for (const active of ["profiles", "slugs", "honors-queue", "self"]) {
       const { unmount } = render(<AdminSubnav active={active as never} {...allOn} />);
-      for (const g of ["queues", "registries", "insights", "tools"])
+      for (const g of ["queues", "registries", "insights"])
         expect(screen.queryByTestId(`admin-subnav-tier2-${g}`)).toBeNull();
       unmount();
     }
@@ -810,7 +809,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     expect(trigger.textContent).toBe("Usage");
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog");
-    for (const h of ["Queues", "Registries", "Insights", "Tools"]) expect(dialog.textContent).toContain(h);
+    for (const h of ["Queues", "Registries", "Insights"]) expect(dialog.textContent).toContain(h);
     const usage = [...dialog.querySelectorAll("a")].find((a) => a.textContent === "Usage")!;
     expect(usage.getAttribute("href")).toBe("/edit/usage");
     expect(usage.getAttribute("aria-current")).toBe("page");
@@ -841,7 +840,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     grouped();
     render(<AdminSubnav active="self" {...allOn} />);
     expect(screen.getByTestId("admin-group-queues")).toBeTruthy();
-    for (const g of ["queues", "registries", "insights", "tools"])
+    for (const g of ["queues", "registries", "insights"])
       expect(screen.queryByTestId(`admin-subnav-tier2-${g}`)).toBeNull();
   });
 
@@ -863,55 +862,52 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
     expect(screen.queryByTestId("admin-tab-usage")).toBeNull();
   });
 
-  // Single-member promotion. Narrow roles are the common case here, and without
-  // this each one's entire console becomes a two-click funnel through a group
-  // wrapper that only ever contains the one tab they can reach.
-  describe("single-member promotion", () => {
-    it("honors_curator → Queues={Honors} renders Honors directly in tier 1", () => {
+  // No single-member promotion (Paul, 12-11 and 12-15): a group with one
+  // visible member is still a group, so the bar reads the same for every role.
+  describe("a group of one stays a group", () => {
+    it("honors_curator → Honors stays under Queues", () => {
       grouped();
       render(
         <AdminSubnav active="honors-queue" pendingSlugRequests={null} pendingHonors={3} superuserSurfaces={false} />,
       );
-      const tab = screen.getByTestId("admin-tab-honors-queue");
-      expect(tab.getAttribute("aria-current")).toBe("page");
-      expect(screen.queryByTestId("admin-group-queues")).toBeNull();
-      expect(screen.queryByTestId("admin-subnav-tier2-queues")).toBeNull();
+      expect(screen.getByTestId("admin-group-queues").getAttribute("aria-current")).toBe("page");
+      expect(screen.queryByTestId("admin-tab-honors-queue")).toBeNull();
     });
 
-    it("comms_steward → News and Method families both promoted, under their own labels", () => {
+    // The 12-15 screenshot: a unit admin saw ORCID queue and Matcha as top-level tabs.
+    it("unit admin → ORCID queue under Queues, Matcha under Insights", async () => {
       grouped();
+      vi.stubEnv("MATCHA", "on");
       render(
         <AdminSubnav
-          active="news-queue"
+          active="profiles"
           pendingSlugRequests={null}
           pendingHonors={null}
-          methodsTab={0}
           superuserSurfaces={false}
           profilesTab
           unitsTab
-          newsTab
-        />,
-      );
-      expect(screen.getByTestId("admin-tab-news-queue").textContent).toContain("News");
-      expect(screen.getByTestId("admin-tab-methods").textContent).toContain("Method families");
-      expect(screen.queryByTestId("admin-group-queues")).toBeNull();
-      expect(screen.queryByTestId("admin-group-registries")).toBeNull();
-    });
-
-    it("non-superuser unit admin → Insights={Usage} promoted", () => {
-      grouped();
-      render(
-        <AdminSubnav
-          active="usage"
-          pendingSlugRequests={null}
-          pendingHonors={null}
-          superuserSurfaces={false}
-          unitsTab
+          reportsTab
           usageTab
+          orcidCoverageTab
+          orcidQueueTab
+          matchaTab
         />,
       );
-      expect(screen.getByTestId("admin-tab-usage").getAttribute("aria-current")).toBe("page");
-      expect(screen.queryByTestId("admin-group-insights")).toBeNull();
+      expect(order(screen.getByTestId("admin-subnav-tier1"))).toEqual([
+        "admin-tab-profiles",
+        "admin-tab-units",
+        "admin-group-queues",
+        "admin-tab-reports",
+        "admin-group-insights",
+      ]);
+      fireEvent.focus(screen.getByTestId("admin-group-queues"));
+      expect(order(await screen.findByTestId("admin-group-menu-queues"))).toEqual(["admin-tab-orcid-queue"]);
+      fireEvent.focus(screen.getByTestId("admin-group-insights"));
+      expect(order(await screen.findByTestId("admin-group-menu-insights"))).toEqual([
+        "admin-tab-usage",
+        "admin-tab-orcid-coverage",
+        "admin-tab-matcha",
+      ]);
     });
 
     // The real unit-admin shape: `usage` and `orcidCoverage` share one predicate
@@ -983,7 +979,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       expect(label.getAttribute("aria-expanded")).toBe("true");
     });
 
-    it("dev-role viewer → Tools={Matcha} promoted while GRANT_MATCHA is off, grouped when on", () => {
+    it("dev-role viewer → Matcha under Insights, with or without GRANT_MATCHA", () => {
       vi.stubEnv("CONSOLE_SUBNAV_GROUPED", "on");
       vi.stubEnv("MATCHA", "on");
       const props = {
@@ -994,14 +990,12 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
         viewerCanUseMatcha: true,
       } as const;
       const { unmount } = render(<AdminSubnav {...props} />);
-      expect(screen.getByTestId("admin-tab-matcha").textContent).toContain("Matcha");
-      expect(screen.queryByTestId("admin-group-tools")).toBeNull();
+      expect(screen.getByTestId("admin-group-insights").getAttribute("aria-current")).toBe("page");
+      expect(screen.queryByTestId("admin-tab-matcha")).toBeNull();
       unmount();
-      // Flipping GRANT_MATCHA on gives Tools a second member, so the group appears.
       vi.stubEnv("GRANT_MATCHA", "on");
       render(<AdminSubnav {...props} />);
-      expect(screen.getByTestId("admin-group-tools").getAttribute("aria-current")).toBe("page");
-      expect(screen.queryByTestId("admin-subnav-tier2-tools")).toBeNull();
+      expect(screen.getByTestId("admin-group-insights").getAttribute("aria-current")).toBe("page");
     });
   });
 
@@ -1012,11 +1006,11 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
   // members render (Matcha included, now a plain link — no nested HoverCard).
   it("opens a group's hover menu and renders its members — the #1783 guard", async () => {
     grouped();
-    // Tools is inactive here (Profiles is active), so its trigger is a focusable
+    // Insights is inactive here (Profiles is active), so its trigger is a focusable
     // <Link> that opens the menu on focus.
     render(<AdminSubnav active="profiles" {...allOn} />);
-    fireEvent.focus(screen.getByTestId("admin-group-tools"));
-    const menu = await screen.findByTestId("admin-group-menu-tools");
+    fireEvent.focus(screen.getByTestId("admin-group-insights"));
+    const menu = await screen.findByTestId("admin-group-menu-insights");
     const matcha = menu.querySelector('[data-testid="admin-tab-matcha"]');
     expect(matcha).toBeTruthy();
     expect(matcha!.getAttribute("href")).toBe("/edit/matcha");
@@ -1049,7 +1043,6 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       // it: left of Insights.
       "admin-tab-reports",
       "admin-group-insights",
-      "admin-group-tools",
     ]);
   });
 
@@ -1078,6 +1071,8 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       "admin-tab-usage",
       "admin-tab-etl-status",
       "admin-tab-orcid-coverage",
+      "admin-tab-matcha",
+      "admin-tab-grant-matcha",
     ]);
   });
 
@@ -1097,6 +1092,8 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
       "admin-tab-orcid-coverage",
       "admin-tab-coi",
       "admin-tab-data-sharing",
+      "admin-tab-matcha",
+      "admin-tab-grant-matcha",
     ]);
     const sync = menu.querySelector('[data-testid="admin-tab-etl-status"]');
     expect(sync!.textContent).toContain("Data sync");
@@ -1118,7 +1115,7 @@ describe("AdminSubnav — two-tier grouping (CONSOLE_SUBNAV_GROUPED)", () => {
         "administrators", "methods", "reports", "activity", "usage", "etl-status", "orcid-coverage", "cores",
       ].map((id) => `admin-tab-${id}`),
     );
-    for (const g of ["queues", "registries", "insights", "tools"])
+    for (const g of ["queues", "registries", "insights"])
       expect(screen.queryByTestId(`admin-group-${g}`)).toBeNull();
   });
 });
