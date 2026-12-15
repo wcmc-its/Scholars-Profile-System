@@ -26,7 +26,9 @@ import {
   orcidCoverageCsv,
   orcidCoverageExportCsv,
   orcidCoverageFilename,
-  orcidCoverageActiveFilters,
+  defaultCoverageTypes,
+  loadStartWith,
+  nextClassYear,
   orcidCoverageQuery,
   orcidCoverageRosterHref,
   orcidTiers,
@@ -308,9 +310,8 @@ describe("buildOrcidCoverage", () => {
     ]);
   });
 
-  it("department table defaults to full-time faculty, sorted by NIH-funded-without-ORCID, then people, then label", () => {
-    const r = build(parseOrcidCoverageParams({}));
-    expect(r.params.types).toEqual(["full_time_faculty"]);
+  it("department table: sorted by NIH-funded-without-ORCID, then people, then label", () => {
+    const r = build(parseOrcidCoverageParams({ type: "full_time_faculty" }));
     expect(r.byDept.map((x) => [x.label, x.people, nihNoOrcid(x)])).toEqual([
       ["Dept C", 2, 1],
       ["Dept B", 1, 1],
@@ -332,7 +333,7 @@ describe("buildOrcidCoverage", () => {
     expect(of("none")).toBe(4);
   });
 
-  it("the unit match narrows BOTH tables; `type` narrows the department table only", () => {
+  it("the unit match and `type` narrow both tables", () => {
     // The unit selection resolves (in SQL) to u1 / p1 / f3 — the fold only sees the cwid set.
     const unitMatch = new Set(["u1", "p1", "f3"]);
     const r = buildOrcidCoverage(
@@ -346,9 +347,7 @@ describe("buildOrcidCoverage", () => {
       unitMatch,
     );
     expect(r.byRole.map((x) => [x.key, x.people])).toEqual([
-      ["full_time_faculty", 1],
       ["postdoc", 1],
-      [null, 1],
     ]);
     expect(r.byDept.map((x) => [x.label, x.people])).toEqual([["Dept B", 1]]);
     expect(r.selected.people).toBe(1);
@@ -361,7 +360,7 @@ describe("buildOrcidCoverage", () => {
 
   it("legacy `role=X&dept=NAME` link: role reads as type=X, dept is ignored", () => {
     const r = build(parseOrcidCoverageParams({ role: "postdoc", dept: "Dept B" }));
-    expect(r.byRole.reduce((n, x) => n + x.people, 0)).toBe(9);
+    expect(r.byRole.map((x) => [x.key, x.people])).toEqual([["postdoc", 2]]);
     expect(r.byDept.map((x) => [x.label, x.people])).toEqual([
       ["Dept A", 1],
       ["Dept B", 1],
@@ -370,24 +369,16 @@ describe("buildOrcidCoverage", () => {
 });
 
 describe("parseOrcidCoverageParams / orcidCoverageQuery", () => {
-  it("a bare visit defaults to full-time faculty; junk nih falls back to all", () => {
-    expect(parseOrcidCoverageParams({})).toEqual({
-      types: ["full_time_faculty"],
-      units: [],
-      nih: "all",
-      ignoredLegacyDept: false,
-    });
-    // `dept` alone is not a filter param any more, so it is still a bare visit.
-    expect(parseOrcidCoverageParams({ dept: "Dept A" }).types).toEqual(["full_time_faculty"]);
-    expect(parseOrcidCoverageParams(new URLSearchParams("nih=junk"))).toEqual({
-      types: [],
-      units: [],
-      nih: "all",
-      ignoredLegacyDept: false,
-    });
+  it("no type = the default, to be settled; `any` = every type; junk nih falls back to all", () => {
+    const bare = { types: [], defaultTypes: true, units: [], nih: "all", ignoredLegacyDept: false };
+    expect(parseOrcidCoverageParams({})).toEqual(bare);
+    expect(parseOrcidCoverageParams(new URLSearchParams("nih=junk"))).toEqual(bare);
+    const every = parseOrcidCoverageParams({ type: "any" });
+    expect(every.types).toEqual([]);
+    expect(every.defaultTypes).toBeUndefined();
   });
 
-  it("repeated type / unit via the shared parser; a submitted form with no type = every type", () => {
+  it("repeated type / unit via the shared parser; a unit or funding filter keeps the default types", () => {
     expect(
       parseOrcidCoverageParams(
         new URLSearchParams("type=postdoc&type=full_time_faculty&unit=dept:AB1&unit=center:C9&nih=current"),
@@ -398,8 +389,8 @@ describe("parseOrcidCoverageParams / orcidCoverageQuery", () => {
       nih: "current",
       ignoredLegacyDept: false,
     });
-    expect(parseOrcidCoverageParams({ nih: "ever" }).types).toEqual([]);
-    expect(parseOrcidCoverageParams({ unit: "div:X1" }).types).toEqual([]);
+    expect(parseOrcidCoverageParams({ nih: "ever" }).defaultTypes).toBe(true);
+    expect(parseOrcidCoverageParams({ unit: "div:X1" }).defaultTypes).toBe(true);
   });
 
   it("legacy dept=: ignored as a filter, but flagged for the page's notice", () => {
@@ -414,22 +405,10 @@ describe("parseOrcidCoverageParams / orcidCoverageQuery", () => {
     expect(parseOrcidCoverageParams({ unit: "dept:AB1" }).ignoredLegacyDept).toBe(false);
   });
 
-  it("active filter count: one per type / unit, one for a non-all nih", () => {
-    expect(orcidCoverageActiveFilters({ types: [], units: [], nih: "all" })).toBe(0);
-    expect(
-      orcidCoverageActiveFilters({
-        types: ["postdoc"],
-        units: ["dept:AB1", "center:C9"],
-        nih: "ever",
-      }),
-    ).toBe(4);
-    // The bare-visit default (full-time faculty) is a real filter, so it counts.
-    expect(orcidCoverageActiveFilters(parseOrcidCoverageParams({}))).toBe(1);
-  });
-
   it("legacy role: `role=X` → type X, `role=all` → every type, `type` wins over `role`", () => {
     expect(parseOrcidCoverageParams({ role: "postdoc" }).types).toEqual(["postdoc"]);
-    expect(parseOrcidCoverageParams({ role: "all" }).types).toEqual([]);
+    expect(parseOrcidCoverageParams({ role: "all" })).toMatchObject({ types: [] });
+    expect(parseOrcidCoverageParams({ role: "all" }).defaultTypes).toBeUndefined();
     expect(parseOrcidCoverageParams({ role: "postdoc", type: "fellow" }).types).toEqual(["fellow"]);
   });
 
@@ -441,7 +420,9 @@ describe("parseOrcidCoverageParams / orcidCoverageQuery", () => {
       ignoredLegacyDept: false,
     });
     const all = { types: [], units: [], nih: "all" as const };
-    expect(orcidCoverageQuery(all)).toBe("?nih=all");
+    expect(orcidCoverageQuery(all)).toBe("?type=any&nih=all");
+    // The default stays the default.
+    expect(orcidCoverageQuery({ ...all, defaultTypes: true })).toBe("?nih=all");
     expect(parseOrcidCoverageParams(new URLSearchParams(orcidCoverageQuery(all).slice(1)))).toEqual(
       { ...all, ignoredLegacyDept: false },
     );
@@ -849,12 +830,7 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     });
 
   it("parse: absent campus is exactly the pre-campus parse; ithaca and all opt in; unknown → WCM", () => {
-    expect(parseOrcidCoverageParams({})).toEqual({
-      types: ["full_time_faculty"],
-      units: [],
-      nih: "all",
-      ignoredLegacyDept: false,
-    });
+    expect(parseOrcidCoverageParams({})).not.toHaveProperty("campus");
     expect(parseOrcidCoverageParams({ type: "postdoc", unit: "dept:AB1", nih: "ever" })).toEqual({
       types: ["postdoc"],
       units: ["dept:AB1"],
@@ -870,6 +846,7 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     // A unit names its own people: "both campuses" beside it is dropped.
     expect(parseOrcidCoverageParams({ campus: "all", nih: "ever", unit: "dept:AB1" })).toEqual({
       types: [],
+      defaultTypes: true,
       units: ["dept:AB1"],
       nih: "ever",
       ignoredLegacyDept: false,
@@ -877,6 +854,7 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     // NIH and unit are WCM concepts: an Ithaca-only view drops them.
     expect(parseOrcidCoverageParams({ campus: "ithaca", nih: "ever", unit: "dept:AB1" })).toEqual({
       types: [],
+      defaultTypes: true,
       units: [],
       nih: "all",
       campus: "ithaca",
@@ -891,30 +869,10 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     expect(parseOrcidCoverageParams(new URLSearchParams("campus=all")).campus).toBe("all");
   });
 
-  it("parse: an unknown campus on an otherwise bare visit is the bare visit, default person type included", () => {
-    const bare = parseOrcidCoverageParams({});
-    expect(bare.types).toEqual(["full_time_faculty"]);
-    for (const junk of ["bogus", "ALL", "wcm", ""]) {
-      expect(parseOrcidCoverageParams({ campus: junk })).toEqual(bare);
-      expect(parseOrcidCoverageParams(new URLSearchParams({ campus: junk }))).toEqual(bare);
-    }
-    // The first value decides, as for every other parameter here.
-    expect(parseOrcidCoverageParams({ campus: ["", "ithaca"] })).toEqual(bare);
-    // A recognized campus is a choice: every person type, as on the base branch.
-    expect(parseOrcidCoverageParams({ campus: "ithaca" }).types).toEqual([]);
-    expect(parseOrcidCoverageParams({ campus: "all" }).types).toEqual([]);
-    // An unknown campus beside a real filter changes nothing either.
-    expect(parseOrcidCoverageParams({ campus: "bogus", type: "postdoc" })).toEqual(
-      parseOrcidCoverageParams({ type: "postdoc" }),
-    );
-  });
-
-  it("query, active-filter count, criteria and filename carry the campus view", () => {
+  it("query, criteria and filename carry the campus view", () => {
     const all = parseOrcidCoverageParams({ campus: "all", nih: "ever" });
     expect(orcidCoverageQuery(all)).toBe("?nih=ever&campus=all");
     expect(parseOrcidCoverageParams(new URLSearchParams(orcidCoverageQuery(all).slice(1)))).toMatchObject(all);
-    expect(orcidCoverageActiveFilters(all)).toBe(2);
-    expect(orcidCoverageActiveFilters(parseOrcidCoverageParams({ nih: "ever" }))).toBe(1);
     const at = new Date("2026-11-18T12:00:00Z");
     expect(orcidCoverageCriteria(all, at).map(([k]) => k)).toEqual([
       ...orcidCoverageCriteria(parseOrcidCoverageParams({ nih: "ever" }), at).map(([k]) => k),
@@ -960,13 +918,13 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
         0, 0, 0, 0, 0, 0, 0,
       ]);
     }
-    // `type` narrows the department table only, as at WCM.
+    // `type` narrows both tables, as at WCM.
     const fac = fold(ITHACA, { campus: "ithaca", type: "ithaca_faculty" });
     expect(fac.byDept.map((x) => [x.label, x.people])).toEqual([
       ["Dept A", 1],
       ["Physics", 1],
     ]);
-    expect(fac.byRole).toEqual(r.byRole);
+    expect(fac.byRole).toEqual(r.byRole.filter((x) => x.key === "ithaca_faculty"));
     // The Ithaca CSV keeps the one-campus columns.
     expect(orcidCoverageCsv(r.byDept).split("\r\n")[0]).toBe(orcidCoverageCsv([]).trimEnd());
   });
@@ -974,35 +932,25 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
   it("both: each half is exactly its one-campus fold, and the totals are WCM + Ithaca", () => {
     const wcm = fold(WCM, {});
     const ithaca = fold(ITHACA, { campus: "ithaca" });
-    const all = fold([...ITHACA, ...WCM], { campus: "all", type: "full_time_faculty" });
-    const [w, i] = all.campuses!;
-    expect([w.campus, w.label, i.campus, i.label]).toEqual([
-      "wcm",
-      "Weill Cornell Medicine",
-      "ithaca",
-      "Cornell Ithaca",
+    const all = fold([...ITHACA, ...WCM], { campus: "all" });
+    expect(all.campuses).toEqual([
+      { campus: "wcm", label: "Weill Cornell Medicine", selected: wcm.selected },
+      { campus: "ithaca", label: "Cornell Ithaca", selected: ithaca.selected },
     ]);
-    expect(w.selected).toEqual(wcm.selected);
-    expect(w.total.people + i.total.people).toBe(WCM.length + ITHACA.length);
-    // `type` is WCM's alone here, so the Ithaca half has nobody under it.
-    expect(i.selected.people).toBe(0);
-    expect(all.selected).toEqual(wcm.selected);
-    const every = fold([...ITHACA, ...WCM], { campus: "all" });
-    expect(every.campuses!.map((c) => c.selected.people)).toEqual([WCM.length, ITHACA.length]);
-    expect(every.campuses![1].selected).toEqual(ithaca.selected);
-    expect(every.selected.people).toBe(WCM.length + ITHACA.length);
-    // Person types: WCM's rows then Ithaca's, each tagged; the subtotal is their sum.
+    expect(all.selected.people).toBe(WCM.length + ITHACA.length);
+    // Person types: WCM's rows then Ithaca's, each tagged.
     expect(all.byRole.map((r) => r.campus)).toEqual([
       ...wcm.byRole.map(() => "wcm"),
       ...ithaca.byRole.map(() => "ithaca"),
     ]);
     expect(strip(all.byRole)).toEqual([...wcm.byRole, ...ithaca.byRole]);
-    expect(w.total.people).toBe(wcm.byRole.reduce((n, r) => n + r.people, 0));
-    expect(i.total.people).toBe(9);
-    // Departments: `type` is literal, so a WCM-only type leaves no Ithaca department.
-    expect(all.byDept.every((r) => r.campus === "wcm")).toBe(true);
-    expect(strip(all.byDept).sort((a, b) => a.label.localeCompare(b.label))).toEqual(
-      [...wcm.byDept].sort((a, b) => a.label.localeCompare(b.label)),
+    // `type` is literal: a WCM-only type leaves nobody on the Ithaca half.
+    const fac = fold([...ITHACA, ...WCM], { campus: "all", type: "full_time_faculty" });
+    const one = fold(WCM, { type: "full_time_faculty" });
+    expect(fac.campuses!.map((c) => c.selected.people)).toEqual([one.selected.people, 0]);
+    expect([...fac.byRole, ...fac.byDept].every((r) => r.campus === "wcm")).toBe(true);
+    expect(strip(fac.byDept).sort((a, b) => a.label.localeCompare(b.label))).toEqual(
+      [...one.byDept].sort((a, b) => a.label.localeCompare(b.label)),
     );
   });
 
@@ -1022,11 +970,10 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
   it("both: the NIH and unit filters narrow the WCM half only", () => {
     const all = fold([...WCM, ...ITHACA], { campus: "all", nih: "current" }, new Set(["f2", "f5", "ig1"]));
     const [w, i] = all.campuses!;
-    expect(w.total.people).toBe(2); // f2 + f5: current AND in the unit
-    expect(i.total.people).toBe(9); // untouched
     expect(all.byRole.filter((r) => r.campus === "ithaca").map((r) => r.people)).toEqual([
       2, 1, 1, 1, 1, 3,
     ]);
+    // f2 + f5: current AND in the unit. Ithaca untouched.
     expect([w.selected.people, i.selected.people]).toEqual([2, 9]);
   });
 
@@ -1078,7 +1025,12 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
       select: { ...select, campus: true },
     });
     expect(findMany).toHaveBeenCalledTimes(3);
-    expect(r.campuses!.map((c) => c.total.people)).toEqual([9, 9]);
+    // The default leaves out u1 (no person type) and ie1 (emeritus).
+    expect(r.campuses!.map((c) => c.selected.people)).toEqual([8, 8]);
+    expect(r.leftOut).toEqual([
+      { label: "Unclassified", people: 1 },
+      { label: "Cornell Ithaca emeritus", people: 1 },
+    ]);
   });
 });
 
@@ -1266,7 +1218,7 @@ describe("open authorship rows waiting", () => {
       );
     expect(fold([y1, y2], { nih: "all" }).impact).toMatchObject({ rows: 0, people: 0 });
     const both = fold([y1, y2, n1], { campus: "all" });
-    expect(both.campuses!.map((x) => [x.total.waitingRows, x.total.waitingPeople])).toEqual([
+    expect(both.campuses!.map((x) => [x.selected.waitingRows, x.selected.waitingPeople])).toEqual([
       [0, 0],
       [0, 0],
     ]);
@@ -1305,9 +1257,9 @@ describe("open authorship rows waiting", () => {
       IMPACT,
     );
     const [w, i] = r.campuses!;
-    expect([w.total.waitingRows, w.total.waitingPeople]).toEqual([19, 3]);
+    expect([w.selected.waitingRows, w.selected.waitingPeople]).toEqual([19, 3]);
     // n1 → D (2); n2 is confirmed → 0.
-    expect([i.total.waitingRows, i.total.waitingPeople]).toEqual([2, 1]);
+    expect([i.selected.waitingRows, i.selected.waitingPeople]).toEqual([2, 1]);
     // D is held on both campuses (w4, n1): 2 in each subtotal, once in the total.
     expect(r.impact).toMatchObject({ rows: 19, people: 4 });
     const one = buildOrcidCoverage(
@@ -1486,8 +1438,8 @@ describe("unit mode", () => {
     expect(orcidCoverageRosterHref({ ...none, units: ["dept:AB1", "div:AB2"] }, "missing")).toBe(
       "/edit/profiles?unit=dept%3AAB1&unit=div%3AAB2&orcid=missing&students=1&visibility=visible",
     );
-    expect(orcidCoverageRosterHref({ ...none, types: ["postdoc"] }, "unconfirmed")).toBe(
-      "/edit/profiles?type=postdoc&orcid=unconfirmed&students=1&visibility=visible",
+    expect(orcidCoverageRosterHref({ ...none, types: ["postdoc"] }, "ask")).toBe(
+      "/edit/profiles?type=postdoc&orcid=ask&students=1&visibility=visible",
     );
     expect(orcidCoverageRosterHref(none)).toBe("/edit/profiles?students=1&visibility=visible");
     expect(orcidCoverageRosterHref({ ...none, units: ["dept:AB1"], nih: "federal" }, "missing")).toBe(
@@ -1689,7 +1641,7 @@ describe("queue <-> coverage links", () => {
     expect(orcidCoverageHrefFromQueue(f, SCOPE)).toBe(
       "/edit/orcid-coverage?type=postdoc&unit=dept%3AAA1&unit=center%3ACC1&nih=all",
     );
-    expect(orcidCoverageHrefFromQueue({ ...f, types: [] }, SCOPE)).not.toContain("type=");
+    expect(orcidCoverageHrefFromQueue({ ...f, types: [] }, SCOPE)).toContain("?type=any&");
     // The same URL parses to the same who-filter on the coverage side.
     const params = parseOrcidCoverageParams(
       new URL(orcidCoverageHrefFromQueue(f, SCOPE), "http://x").searchParams,
@@ -1701,7 +1653,7 @@ describe("queue <-> coverage links", () => {
   it("queue -> coverage: campus only for a site-wide viewer (WCM = absent, none or both = all)", () => {
     const f = { types: [], units: [] };
     const all = { all: true as const };
-    expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["wcm"] }, all)).toBe("/edit/orcid-coverage?nih=all");
+    expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["wcm"] }, all)).toBe("/edit/orcid-coverage?type=any&nih=all");
     expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["ithaca"] }, all)).toContain("campus=ithaca");
     expect(orcidCoverageHrefFromQueue({ ...f, campuses: [] }, all)).toContain("campus=all");
     expect(orcidCoverageHrefFromQueue({ ...f, campuses: ["wcm", "ithaca"] }, all)).toContain("campus=all");
@@ -1815,7 +1767,7 @@ describe("unit lens", () => {
   ];
   const SUGGESTED = new Set(["abc0002", "abc0003", "abc0004"]);
 
-  it("division: rows by division, the department-level row for no division, NIH outreach order, waiting counts", () => {
+  it("division: rows by division, the department-level row for no division, most without an iD first", () => {
     const r = fold(
       ROWS,
       {
@@ -1827,15 +1779,13 @@ describe("unit lens", () => {
         ]),
         suggestions: SUGGESTED,
       },
-      ["abc0002", "abc0003"],
     );
-    expect(r.byDept.map((x) => [x.label, x.key, x.people, x.suggested, x.nihNoSuggested])).toEqual([
-      ["Div Y", "Div Y", 2, 1, 1],
-      ["Department level (no division)", null, 1, 1, 1],
-      ["Div X", "Div X", 1, 0, 0],
+    expect(r.byDept.map((x) => [x.label, x.key, x.people, x.review])).toEqual([
+      ["Div Y", "Div Y", 2, 1],
+      ["Department level (no division)", null, 1, 1],
+      ["Div X", "Div X", 1, 0],
     ]);
-    expect(r.selected).toMatchObject({ people: 4, orcid: 2, suggested: 2, nihNoSuggested: 2 });
-    expect(r.selected.ithacaNoId).toBeUndefined();
+    expect(r.selected).toMatchObject({ people: 4, orcid: 2, suggested: 2 });
     // The people CSV still lists exactly the table's people.
     expect(r.people.length).toBe(r.byDept.reduce((n, x) => n + x.people, 0));
   });
@@ -1880,7 +1830,7 @@ describe("unit lens", () => {
     ]);
   });
 
-  it("college: colleges by people without an iD, and the four role columns add up to it", () => {
+  it("college: colleges by people without an iD; no grad students", () => {
     const ith = (cwid: string, role: string, orcid = false): ScholarRow => ({
       ...row(cwid, role, { orcid: orcid ? `iD-${cwid}` : null }),
       campus: "ithaca",
@@ -1908,15 +1858,11 @@ describe("unit lens", () => {
       suggestions: new Set(),
     });
     // A tie on people without an iD: more people first.
-    expect(r.byDept.map((x) => [x.label, x.campus, x.people - x.orcid, x.ithacaNoId])).toEqual([
-      ["College B", "ithaca", 2, { faculty: 0, postdoc: 1, staff: 0, emeritus: 1 }],
-      ["College A", "ithaca", 2, { faculty: 2, postdoc: 0, staff: 0, emeritus: 0 }],
-      ["No college on file", "ithaca", 1, { faculty: 0, postdoc: 0, staff: 1, emeritus: 0 }],
+    expect(r.byDept.map((x) => [x.label, x.campus, x.people - x.orcid])).toEqual([
+      ["College B", "ithaca", 2],
+      ["College A", "ithaca", 2],
+      ["No college on file", "ithaca", 1],
     ]);
-    for (const x of [...r.byDept, r.selected]) {
-      const n = x.ithacaNoId!;
-      expect(n.faculty + n.postdoc + n.staff + n.emeritus).toBe(x.people - x.orcid);
-    }
     expect(r.people.map((s) => s.cwid)).not.toContain("ab7");
   });
 
@@ -1944,7 +1890,7 @@ describe("unit lens", () => {
     const r = fold(ROWS, null);
     for (const x of [...r.byDept, ...r.byRole, r.selected]) {
       expect(x.suggested).toBeUndefined();
-      expect(x.nihNoSuggested).toBeUndefined();
+      expect(x.ask).toBeUndefined();
     }
   });
 
@@ -2031,18 +1977,13 @@ describe("unit lens", () => {
     expect(r.selected.people).toBe(3);
   });
 
-  it("loader: no lens reads with no unit on screen or for the role lens; each lens reads only what it groups on", async () => {
+  it("loader: no lens reads without a lens (the CSVs); each lens reads only what it groups on", async () => {
     q.best.mockClear();
     const site = client(LROWS);
-    await loadOrcidCoverage(site.db, ALL_TYPES, { all: true }, "division");
+    const r0 = await loadOrcidCoverage(site.db, ALL_TYPES, { all: true });
     expect(q.best).not.toHaveBeenCalled();
-    expect(site.fake.division.findMany).not.toHaveBeenCalled();
+    expect(r0.selected.ask).toBeUndefined();
     expect(site.scholarFind.mock.calls[0][0].select).not.toHaveProperty("orcidConfirmMethod");
-
-    const role = client(LROWS);
-    const r0 = await loadOrcidCoverage(role.db, ALL_TYPES, SCOPE, "role");
-    expect(q.best).not.toHaveBeenCalled();
-    expect(r0.selected.suggested).toBeUndefined();
 
     q.best.mockResolvedValue(new Map([["abc0002", { orcid: "iD-x", band: "strong" }]]));
     const div = client(LROWS);
@@ -2093,5 +2034,144 @@ describe("unit lens", () => {
       ["Johnson College of Business", 2],
       ["College of Engineering", 1],
     ]);
+  });
+
+  it("have an iD, ask and review add up to everyone; a competing suggestion stays under have an iD", () => {
+    const held = row("abc0005", "postdoc", { orcid: "iD-5", orcidConfirmedAt: at, orcidConfirmMethod: "librarian" });
+    const r = fold([...ROWS, held, row("abc0006", "postdoc")], {
+      kind: "department",
+      keyOf: new Map(),
+      suggestions: new Set([...SUGGESTED, "abc0005"]),
+      urgent: { group: { kind: "nih" }, cwids: new Set(["abc0001", "abc0003", "abc0006"]) },
+    });
+    // abc0005 is in the queue but not "to review"; abc0001 is urgent but has an iD.
+    expect(r.selected).toMatchObject({ people: 6, orcid: 3, ask: 1, review: 2, suggested: 3, urgent: 2 });
+    for (const x of [...r.byRole, ...r.byDept]) expect(x.orcid + x.ask! + x.review!).toBe(x.people);
+    expect(r.missing).toEqual([
+      { cwid: "abc0002", urgent: false, review: true },
+      { cwid: "abc0003", urgent: true, review: true },
+      { cwid: "abc0006", urgent: true, review: false },
+    ]);
+  });
+
+  it("the comparison counts WCM outside the selection under the same types and funding, dismissed iDs not held", () => {
+    const elsewhere = [
+      row("zz1", "postdoc", { orcid: "iD-a" }),
+      row("zz2", "postdoc", { orcid: "iD-b" }), // removed that iD
+      row("zz3", "postdoc"), // not funded
+      row("zz4", "full_time_faculty", { orcid: "iD-c" }), // another type
+      row("zz5", "postdoc", { orcid: "iD-d", campus: "ithaca" }),
+    ];
+    const of = (lens: Partial<OrcidLensInput>) =>
+      buildOrcidCoverage(
+        ROWS, [], [], { types: ["postdoc"], units: ["dept:AA1"], nih: "federal" },
+        new Set(["abc0003", "zz1", "zz2", "zz4", "zz5"]), [], [{ cwid: "zz2", orcid: "iD-b" }], null, null,
+        { kind: "division", keyOf: new Map(), suggestions: new Set(), ...lens },
+      ).elsewhere;
+    expect(of({ elsewhere })).toEqual({ people: 2, orcid: 1 });
+    expect(of({})).toBeUndefined();
+    expect(of({ elsewhere: [] })).toBeUndefined();
+  });
+
+  it("loader: the comparison is everyone outside the unit, only when asked for and only with a unit", async () => {
+    q.best.mockResolvedValue(new Map());
+    const params = { ...ALL_TYPES, units: ["dept:AA1"] };
+    const load = async (p: typeof params, compare: boolean) => {
+      const c = client(LROWS);
+      c.scholarFind.mockImplementation(async (args: { select: Record<string, unknown> }) =>
+        Object.keys(args.select).length === 1 ? [{ cwid: "abc0001" }] : LROWS,
+      );
+      return loadOrcidCoverage(c.db, p, { all: true }, "division", [], { compare });
+    };
+    expect((await load(params, true)).elsewhere).toEqual({ people: 2, orcid: 0 });
+    expect((await load(params, false)).elsewhere).toBeUndefined();
+    expect((await load({ ...params, units: [] }, true)).elsewhere).toBeUndefined();
+  });
+
+  it("loader: a unit with people outside the selection is marked, so its count is not linked", async () => {
+    q.best.mockResolvedValue(new Map());
+    const rows = [row("abc0001", "postdoc", { divCode: "DX" }), row("abc0002", "postdoc", { divCode: "DY" })];
+    const c = client(rows);
+    c.fake.divisionMembership.findMany.mockResolvedValue([{ divisionCode: "DX", cwid: "abc0009" }]);
+    c.scholarFind.mockImplementation(async (args: { select: Record<string, unknown> }) =>
+      Object.keys(args.select).length === 1
+        ? rows.map((r) => ({ cwid: r.cwid }))
+        : [...rows, row("abc0009", "postdoc")],
+    );
+    const r = await loadOrcidCoverage(
+      c.db, { ...ALL_TYPES, units: ["dept:AA1"] }, { all: true }, "division",
+      [{ value: "div:DX", label: "Div X" }, { value: "div:DY", label: "Div Y" }],
+    );
+    expect(r.byDept.map((x) => [x.key, x.people, x.partial ?? false])).toEqual([
+      ["div:DX", 1, true],
+      ["div:DY", 1, false],
+    ]);
+  });
+});
+
+describe("defaults and names", () => {
+  const of = (o: Record<string, number>) =>
+    Object.entries(o).flatMap(([t, n]) =>
+      Array.from({ length: n }, () => ({ roleCategory: t === "null" ? null : t })),
+    );
+
+  it("affiliated and emeritus faculty are left out and named, unless they are most of a unit", () => {
+    expect(defaultCoverageTypes(of({ full_time_faculty: 5, postdoc: 1, affiliated_faculty: 2, emeritus: 1 }), true)).toEqual({
+      types: ["full_time_faculty", "postdoc"],
+      leftOut: [
+        { label: "Affiliated faculty", people: 2 },
+        { label: "Faculty emeritus", people: 1 },
+      ],
+    });
+    const mostly = of({ full_time_faculty: 2, affiliated_faculty: 3 });
+    expect(defaultCoverageTypes(mostly, true)).toEqual({ types: [], leftOut: [] });
+    // Site-wide they stay out even when they are the majority.
+    expect(defaultCoverageTypes(mostly, false).types).toEqual(["full_time_faculty"]);
+    expect(defaultCoverageTypes(of({ postdoc: 2 }), true)).toEqual({ types: [], leftOut: [] });
+    expect(defaultCoverageTypes([], true)).toEqual({ types: [], leftOut: [] });
+    expect(defaultCoverageTypes(of({ affiliated_faculty: 2 }), false).types).toEqual([]);
+  });
+
+  it("the next class is this year's until June ends", () => {
+    const years = [2025, 2026, 2027, 2029];
+    expect(nextClassYear(years, new Date("2026-06-30T12:00:00Z"))).toBe(2026);
+    expect(nextClassYear(years, new Date("2026-07-01T12:00:00Z"))).toBe(2027);
+    expect(nextClassYear([2025], new Date("2026-07-01T12:00:00Z"))).toBeNull();
+  });
+
+  it("at most ten names: the urgent group first, then class year, then surname", async () => {
+    const person = (cwid: string, preferredName: string) => ({
+      cwid, preferredName, roleCategory: "doctoral_student", primaryDepartment: "Program P", division: null,
+    });
+    const people = [
+      person("ab1", "Ann Zeta"),
+      person("ab2", "Zed Alpha"),
+      person("ab3", "Moe Beta"),
+      ...Array.from({ length: 10 }, (_, i) => person(`zz${i}`, `Late Yy${i}`)),
+    ];
+    const db = {
+      scholar: {
+        findMany: vi.fn(async (a: { where: { cwid: { in: string[] } } }) =>
+          people.filter((p) => a.where.cwid.in.includes(p.cwid)),
+        ),
+      },
+      studentPhdProgram: {
+        findMany: vi.fn().mockResolvedValue([
+          { cwid: "ab1", expectedGradYear: 2027 },
+          { cwid: "ab2", expectedGradYear: 2029 },
+          { cwid: "ab3", expectedGradYear: 2028 },
+        ]),
+      },
+    } as unknown as Parameters<typeof loadStartWith>[0];
+    const missing = people.map((p) => ({ cwid: p.cwid, urgent: p.cwid === "ab1", review: p.cwid === "ab2" }));
+    const r = await loadStartWith(db, { missing }, true);
+    expect(r).toHaveLength(10);
+    expect(r.slice(0, 4).map((p) => [p.cwid, p.year, p.urgent, p.review])).toEqual([
+      ["ab1", 2027, true, false],
+      ["ab3", 2028, false, false],
+      ["ab2", 2029, false, true],
+      ["zz0", null, false, false],
+    ]);
+    expect(await loadStartWith(db, { missing: [] })).toEqual([]);
   });
 });

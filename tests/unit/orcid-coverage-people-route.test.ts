@@ -33,13 +33,20 @@ import { DATA_QUALITY_EXPORT_CAP } from "@/lib/api/data-quality";
 const req = (qs = "") => new Request(`http://localhost/edit/orcid-coverage/export/people${qs}`);
 const people = (n: number) => Array.from({ length: n }, (_, i) => ({ cwid: `p${i}` }));
 
+/** The loader: `data`, beside the params it was asked for with the person types settled. */
+const loads = (data: object) =>
+  h.load.mockImplementation(async (_db: unknown, { defaultTypes, ...params }: { defaultTypes?: true }) => ({
+    ...data,
+    params: defaultTypes ? { ...params, types: ["postdoc"] } : params,
+  }));
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "log").mockImplementation(() => {});
   h.session.mockResolvedValue({ cwid: "abc0001", isSuperuser: true });
   h.canView.mockResolvedValue(true);
   h.scope.mockResolvedValue({ all: true });
-  h.load.mockResolvedValue({ people: people(2) });
+  loads({ people: people(2) });
   h.rows.mockResolvedValue([]);
 });
 
@@ -75,11 +82,11 @@ describe("response", () => {
   });
 
   it("exactly the cap is served; one over is a 413 with the sentence and no row read", async () => {
-    h.load.mockResolvedValue({ people: people(DATA_QUALITY_EXPORT_CAP) });
+    loads({ people: people(DATA_QUALITY_EXPORT_CAP) });
     expect((await GET(req())).status).toBe(200);
 
     h.rows.mockClear();
-    h.load.mockResolvedValue({ people: people(DATA_QUALITY_EXPORT_CAP + 1) });
+    loads({ people: people(DATA_QUALITY_EXPORT_CAP + 1) });
     const res = await GET(req());
     expect(res.status).toBe(413);
     expect(res.headers.get("Content-Type")).toMatch(/text\/plain/);

@@ -526,7 +526,7 @@ describe("page gate", () => {
     h.units.mockResolvedValue({ ...NO_UNITS, departments: [unit("department", "MED", "Medicine")], total: 1 });
     h.coverageScope.mockResolvedValue({ all: false, unitCodes: ["MED"], centerCodes: [], institutionCodes: [] });
     const scoped = (await header({ unit: ["dept:MED", "dept:SURG"] })).getByTestId("orcid-queue-coverage-link");
-    expect(scoped.getAttribute("href")).toBe("/edit/orcid-coverage?unit=dept%3AMED&nih=all");
+    expect(scoped.getAttribute("href")).toBe("/edit/orcid-coverage?type=any&unit=dept%3AMED&nih=all");
   });
 
   it("a core-only administrator has no people to scope to: the 403 page", async () => {
@@ -966,29 +966,6 @@ describe("loaders", () => {
     expect(by("c00001")).toMatchObject({ conflict: true });
     expect(by("e00001")).toMatchObject({ autoConfirmed: true });
     expect(by("e00001").candidates[0]).toMatchObject({ band: "email_verified" });
-  });
-
-  it("countOrcidQueueWaiting counts the scholars with an open suggestion, the list's own predicate", async () => {
-    const { loadOrcidQueue, countOrcidQueueWaiting } = await actual();
-    const full = await loadOrcidQueue(client());
-    // Decided-only (b00001) and email-confirmed-only (e00001) scholars are listed but wait on nothing.
-    expect(cwidsOf(full)).toEqual(["a00001", "b00001", "c00001", "d00001", "e00001", "f00001"]);
-    expect(await countOrcidQueueWaiting(client(), EMPTY_ORCID_QUEUE_FILTER, { all: true })).toBe(4);
-    const filter = { types: ["postdoc"], units: [], sources: [], campuses: [] };
-    const narrowed = await loadOrcidQueue(client(), filter);
-    expect(await countOrcidQueueWaiting(client(), filter, { all: true })).toBeLessThanOrEqual(
-      narrowed.summaries.length,
-    );
-  });
-
-  it("countOrcidQueueWaiting skips an email-confirmed scholar who has a competing candidate", async () => {
-    const { loadOrcidQueue, countOrcidQueueWaiting } = await actual();
-    const c = client({ autoConfirmedToo: ["c00001"] });
-    const full = await loadOrcidQueue(c);
-    const unassigned = full.summaries.filter((s) => !s.autoConfirmed && s.candidates.length > 0);
-    expect(full.summaries.find((s) => s.cwid === "c00001")).toMatchObject({ autoConfirmed: true });
-    expect(unassigned.length).toBe(3);
-    expect(await countOrcidQueueWaiting(c, EMPTY_ORCID_QUEUE_FILTER, { all: true })).toBe(3);
   });
 
   it("an rpm_admin iD is a candidate, not on file: that scholar's other candidate is not a conflict", async () => {
