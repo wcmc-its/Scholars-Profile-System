@@ -269,7 +269,6 @@ describe("Suggested iD waiting = the CSV's rows with a Suggested iD", () => {
       people.flatMap(([sc, , dismissed]) => (dismissed ? [{ cwid: sc.cwid!, orcid: sc.orcid! }] : [])),
       null,
       null,
-      true,
       {
         kind: "department",
         keyOf: new Map(),
@@ -277,7 +276,7 @@ describe("Suggested iD waiting = the CSV's rows with a Suggested iD", () => {
       },
     );
     expect(csvCount).toBe(4);
-    expect(c.byDeptTotal?.suggested).toBe(csvCount);
+    expect(c.selected.suggested).toBe(csvCount);
     expect(c.people.length).toBe(people.length);
   });
 });

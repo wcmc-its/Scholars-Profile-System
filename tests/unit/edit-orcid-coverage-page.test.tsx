@@ -1,5 +1,5 @@
 /**
- * `app/edit/orcid-coverage/page.tsx` — gate (`canViewUsage`, like `/edit/usage`)
+ * `app/edit/orcid-coverage/page.tsx` — gate (`canViewDashboard`: a unit that has people)
  * and a render scoped to the page root, not `document.body`.
  */
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   mockGetEditSession: vi.fn(),
-  mockCanViewUsage: vi.fn(),
+  mockGrant: vi.fn(),
   mockLoad: vi.fn(),
   mockScope: vi.fn(),
   mockFacets: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: h.mockReplace }),
 }));
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.mockGetEditSession }));
-vi.mock("@/lib/edit/usage-access", () => ({ canViewUsage: h.mockCanViewUsage }));
+vi.mock("@/lib/auth/functional-role-authz", () => ({ registryAdmitsDashboard: async () => false }));
 vi.mock("@/lib/edit/dashboard-access", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/dashboard-access")>()),
   loadOrcidCoverageScope: h.mockScope,
@@ -57,10 +57,10 @@ vi.mock("@/lib/edit/slug-request", () => ({
   countPendingSlugRequests: vi.fn(),
 }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: vi.fn() }));
-vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
+vi.mock("@/lib/db", () => ({ db: { read: { unitAdmin: { findFirst: h.mockGrant } }, write: {} } }));
 vi.mock("@/lib/api/data-quality", () => ({ DATA_QUALITY_EXPORT_CAP: 5000, loadDataQualityFacets: h.mockFacets }));
 
-import { campusSwitch } from "@/app/edit/orcid-coverage/filter-bar";
+import { campusSwitch, pickUnits } from "@/app/edit/orcid-coverage/filter-bar";
 import EditOrcidCoveragePage from "@/app/edit/orcid-coverage/page";
 import {
   buildOrcidCoverage,
@@ -73,6 +73,8 @@ import {
 const ADMIN = { cwid: "adm001", isSuperuser: true, isCommsSteward: false };
 const sp = (o: Record<string, string> = {}) => Promise.resolve(o);
 const TODAY = new Date("2026-09-18T00:00:00Z");
+/** The mocked `db.read`, the loader's first argument. */
+const DB = expect.anything();
 
 const FACETS = {
   roleCategories: [
@@ -98,7 +100,7 @@ beforeEach(() => {
   h.mockUnits.mockResolvedValue({ departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 });
   h.mockFacets.mockResolvedValue(FACETS);
   h.mockGetEditSession.mockResolvedValue(ADMIN);
-  h.mockCanViewUsage.mockResolvedValue(true);
+  h.mockGrant.mockResolvedValue({ cwid: "cur001" });
   h.mockScope.mockResolvedValue({ all: true });
   h.mockLoad.mockImplementation(
     async (_db: unknown, params: ReturnType<typeof parseOrcidCoverageParams>) =>
@@ -164,8 +166,9 @@ describe("/edit/orcid-coverage", () => {
     expect(h.mockLoad).not.toHaveBeenCalled();
   });
 
-  it("not canViewUsage → forbidden page, no data read", async () => {
-    h.mockCanViewUsage.mockResolvedValue(false);
+  it("no unit that has people → forbidden page, no data read", async () => {
+    h.mockGetEditSession.mockResolvedValue({ cwid: "cur001", isSuperuser: false, isCommsSteward: false });
+    h.mockGrant.mockResolvedValue(null);
     const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
     expect(getByTestId("forbidden")).toBeTruthy();
     expect(h.mockLoad).not.toHaveBeenCalled();
@@ -176,12 +179,12 @@ describe("/edit/orcid-coverage", () => {
       await EditOrcidCoveragePage({ searchParams: sp({ nih: "ever" }) }),
     );
     const page = within(getByTestId("orcid-coverage-page"));
-    expect(h.mockLoad).toHaveBeenCalledWith({}, { types: [], units: [], nih: "ever" });
+    expect(h.mockLoad).toHaveBeenCalledWith(DB, { types: [], units: [], nih: "ever" });
     const tiles = page.getByTestId("orcid-coverage-tiles").textContent;
-    expect(tiles).toContain("50.0%asserted · 75.0% with strong inference");
-    // The asserted split: f1 confirmed its iD here, f3's came from Identity.
-    expect(tiles).toContain("2 of 4 asserted (1 confirmed here, 1 unconfirmed, from Identity)");
-    expect(tiles).toContain("+1 more by strong inference");
+    // nih=ever drops p1: f1 confirmed its iD, f3's is on file, f2 has none.
+    expect(tiles).toContain("2 of 3 have an iD on file");
+    expect(tiles).toContain("1 of 3 confirmed their iD here");
+    expect(tiles).not.toContain("strong inference");
     const byRole = within(page.getByTestId("orcid-coverage-by-role"));
     expect(byRole.getByText("Full-time faculty")).toBeTruthy();
     expect(byRole.queryByText("Postdoc")).toBeNull(); // nih=ever drops p1
@@ -239,7 +242,7 @@ describe("/edit/orcid-coverage", () => {
   });
 
   it("names where inferences come from, with people per rule", async () => {
-    const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp() }));
+    const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) }));
     const sources = within(getByTestId("orcid-coverage-page")).getByTestId(
       "orcid-coverage-sources",
     );
@@ -276,7 +279,7 @@ describe("/edit/orcid-coverage", () => {
     });
     h.mockLoad.mockResolvedValue({
       params: { types: [], units: [], nih: "all" },
-      tiles: { overall: depts[0], fullTime: depts[0], nihFullTime: depts[0] },
+      selected: depts[0],
       byRole: [
         role("affiliated", "Affiliated faculty", 50),
         role("full_time_faculty", "Full-time faculty", 9),
@@ -330,8 +333,14 @@ describe("/edit/orcid-coverage", () => {
       }),
     );
     expect(h.mockLoad).toHaveBeenCalledWith(
-      {},
+      DB,
       { types: ["postdoc"], units: ["dept:AA1", "center:CC1"], nih: "all" },
+      { all: true },
+      "unit",
+      [
+        { value: "dept:AA1", label: "Dept A" },
+        { value: "center:CC1", label: "Center Q" },
+      ],
     );
     const page = within(getByTestId("orcid-coverage-page"));
     const chips = page.getByTestId("orcid-coverage-chips");
@@ -347,8 +356,12 @@ describe("/edit/orcid-coverage", () => {
     expect(
       page.getByTestId("orcid-coverage-by-dept").querySelector("caption")?.textContent,
     ).toMatch(/^Postdoc in Dept A or Center Q, sorted by/);
-    expect(page.getByTestId("orcid-coverage-download").getAttribute("href")).toBe(
-      "/edit/orcid-coverage/export?type=postdoc&unit=dept%3AAA1&unit=center%3ACC1&nih=all",
+    expect(page.getByTestId("orcid-coverage-download-people").getAttribute("href")).toBe(
+      "/edit/orcid-coverage/export/people?type=postdoc&unit=dept%3AAA1&unit=center%3ACC1&nih=all",
+    );
+    // The tiles follow the person type too: the one postdoc.
+    expect(page.getByTestId("orcid-coverage-unit-people").textContent).toContain(
+      "People1Postdoc in Dept A or Center Q.",
     );
   });
 
@@ -370,8 +383,11 @@ describe("/edit/orcid-coverage", () => {
     const page = within(getByTestId("orcid-coverage-page"));
     // The selection is still applied: the loader got the URL's params.
     expect(h.mockLoad).toHaveBeenCalledWith(
-      {},
+      DB,
       { types: ["postdoc"], units: ["dept:AA1"], nih: "all" },
+      { all: true },
+      "department",
+      [],
     );
     expect(page.queryByTestId("orcid-coverage-unavailable")).toBeNull();
     expect(page.getByTestId("orcid-coverage-tiles")).toBeTruthy();
@@ -395,7 +411,7 @@ describe("/edit/orcid-coverage", () => {
       await EditOrcidCoveragePage({ searchParams: sp({ dept: "Dept A", nih: "ever" }) }),
     );
     const page = within(legacy.getByTestId("orcid-coverage-page"));
-    expect(h.mockLoad).toHaveBeenCalledWith({}, { types: [], units: [], nih: "ever" });
+    expect(h.mockLoad).toHaveBeenCalledWith(DB, { types: [], units: [], nih: "ever" });
     const note = page.getByTestId("orcid-coverage-legacy-dept");
     expect(note.textContent).toBe(
       "A department filter from an older link was ignored — pick it under Department.",
@@ -523,7 +539,7 @@ describe("/edit/orcid-coverage — campus", () => {
     const { getByTestId } = render(
       await EditOrcidCoveragePage({ searchParams: sp({ nih: "all", campus: "mars" }) }),
     );
-    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: [], nih: "all" });
+    expect(h.mockLoad).toHaveBeenLastCalledWith(DB, { types: [], units: [], nih: "all" });
     expect(getByTestId("orcid-coverage-page").innerHTML).toBe(plainHtml);
     const page = within(getByTestId("orcid-coverage-page"));
     expect(page.getByTestId("orcid-coverage-download").getAttribute("href")).toBe(
@@ -533,18 +549,19 @@ describe("/edit/orcid-coverage — campus", () => {
     expect(headerTexts(page, "orcid-coverage-by-dept")).not.toContain("Campus");
   });
 
-  it("Cornell Ithaca: two tiles, the six-role order, no eRA / NIH columns or filters", async () => {
+  it("Cornell Ithaca: the six-role order, no eRA / NIH columns or filters", async () => {
     const { getByTestId } = render(
       await EditOrcidCoveragePage({ searchParams: sp({ campus: "ithaca", nih: "ever" }) }),
     );
     // `nih` is a WCM concept: dropped, not applied.
-    expect(h.mockLoad).toHaveBeenCalledWith({}, { types: [], units: [], nih: "all", campus: "ithaca" });
+    expect(h.mockLoad).toHaveBeenCalledWith(DB, { types: [], units: [], nih: "all", campus: "ithaca" });
     const page = within(getByTestId("orcid-coverage-page"));
     const tiles = page.getByTestId("orcid-coverage-tiles").textContent!;
-    expect(tiles).toContain("All Cornell Ithaca people");
-    expect(tiles).toContain("Cornell Ithaca faculty");
-    expect(tiles).not.toMatch(/NIH|Identity/);
-    expect(tiles).toContain("1 of 4 asserted (1 confirmed here, 0 unconfirmed)");
+    expect(tiles).not.toMatch(/NIH/);
+    expect(tiles).toContain("People4Every person type.");
+    expect(tiles).toContain("1 of 4 have an iD on file");
+    // Profiles has no campus filter, so no count here can promise the same list.
+    expect(page.getByTestId("orcid-coverage-tiles").querySelector("a")).toBeNull();
     expect(bodyRows(page, "orcid-coverage-by-role").map((r) => r[0])).toEqual([
       "Cornell Ithaca faculty",
       "Cornell Ithaca RTE faculty",
@@ -595,17 +612,17 @@ describe("/edit/orcid-coverage — campus", () => {
       }),
     );
     expect(h.mockLoad).toHaveBeenCalledWith(
-      {},
+      DB,
       { types: ["full_time_faculty", "ithaca_faculty"], units: [], nih: "all", campus: "all" },
     );
     const page = within(getByTestId("orcid-coverage-page"));
     const wcm = page.getByTestId("orcid-coverage-tiles-wcm").textContent!;
     const ithaca = page.getByTestId("orcid-coverage-tiles-ithaca").textContent!;
-    expect(wcm).toMatch(/^Weill Cornell MedicineAll active people.*Full-time faculty.*NIH-funded full-time faculty/);
-    expect(wcm).toContain("1 of 3 asserted (1 confirmed here, 0 unconfirmed, from Identity)");
-    expect(ithaca).toMatch(/^Cornell IthacaAll Cornell Ithaca people.*Cornell Ithaca faculty/);
-    expect(ithaca).not.toMatch(/NIH/);
-    expect(ithaca).toContain("1 of 4 asserted (1 confirmed here, 0 unconfirmed)");
+    // Each half under the person types picked: f1 + f2, and i1.
+    expect(wcm).toMatch(/^Weill Cornell MedicinePeople2/);
+    expect(wcm).toContain("1 of 2 have an iD on file");
+    expect(ithaca).toMatch(/^Cornell IthacaPeople1/);
+    expect(ithaca).toContain("1 of 1 have an iD on file");
     // Stacks on a phone: one column until `md`.
     expect(page.getByTestId("orcid-coverage-tiles").className).toContain("md:grid-cols-2");
 
@@ -670,7 +687,7 @@ describe("/edit/orcid-coverage — campus", () => {
     );
     // The bare visit: full-time faculty in the department table.
     expect(h.mockLoad).toHaveBeenLastCalledWith(
-      {},
+      DB,
       { types: ["full_time_faculty"], units: [], nih: "all" },
     );
     fireEvent.click(
@@ -687,13 +704,29 @@ describe("/edit/orcid-coverage — campus", () => {
     expect(new Set(depts.map((d) => d.campus))).toEqual(new Set(["wcm", "ithaca"]));
   });
 
-  it("campusSwitch: Both starts with no person type; unit and NIH stay (WCM half); one campus keeps its own types", () => {
+  it("pickUnits: the first unit leaves Both and drops the bare visit's person type; a chosen type stays", () => {
+    const bare = { nih: "ever" as const, units: [], types: ["full_time_faculty"] };
+    expect(pickUnits({ ...bare, campus: "all" }, ["dept:AA1"])).toEqual({
+      nih: "ever",
+      units: ["dept:AA1"],
+      types: [],
+      campus: "wcm",
+    });
+    expect(pickUnits(bare, ["dept:AA1"]).types).toEqual([]);
+    expect(pickUnits({ ...bare, types: ["postdoc"] }, ["dept:AA1"]).types).toEqual(["postdoc"]);
+    // Full-time faculty picked with a unit on screen is a choice.
+    expect(pickUnits({ ...bare, units: ["dept:AA1"] }, ["dept:AA1", "dept:BB1"]).types).toEqual([
+      "full_time_faculty",
+    ]);
+  });
+
+  it("campusSwitch: Both starts with no person type or unit; NIH stays (WCM half); one campus keeps its own types", () => {
     const sel = {
       nih: "ever" as const,
       units: ["dept:AA1"],
       types: ["full_time_faculty", "ithaca_postdoc"],
     };
-    expect(campusSwitch(sel, "all")).toEqual({ ...sel, types: [], campus: "all" });
+    expect(campusSwitch(sel, "all")).toEqual({ ...sel, types: [], units: [], campus: "all" });
     expect(campusSwitch({ ...sel, campus: "ithaca" }, "all").types).toEqual([]);
     // Already on Both: a deliberate selection there is kept.
     const onBoth = { ...sel, campus: "all" as const };
@@ -717,7 +750,7 @@ describe("/edit/orcid-coverage — campus", () => {
     );
     const page = within(getByTestId("orcid-coverage-page"));
     expect(page.getByTestId("orcid-coverage-by-role").querySelector("caption")?.textContent).toBe(
-      "Every person type · NIH-funded (any award on file), by campus. Unit and NIH funding filters narrow Weill Cornell Medicine only.",
+      "Every person type · NIH-funded (any award on file), by campus. The NIH funding filter narrows Weill Cornell Medicine only.",
     );
     // f2 is the one NIH-funded WCM person; every Ithaca row stays.
     expect(
@@ -731,8 +764,8 @@ describe("/edit/orcid-coverage — campus", () => {
   });
 });
 
-/** Open authorship rows waiting on an ORCID confirmation: one tile, one column in
- *  each table, a definition; all absent when the fold has no fresh counts. */
+/** Open authorship rows waiting on an ORCID confirmation: one tile in the library's
+ *  panel and a definition; both absent when the fold has no fresh counts. */
 describe("/edit/orcid-coverage — open authorship rows waiting", () => {
   const A = "0000-0002-1825-0097";
   const B = "0000-0001-0000-000X";
@@ -797,13 +830,7 @@ describe("/edit/orcid-coverage — open authorship rows waiting", () => {
   };
   const headers = (page: ReturnType<typeof within>, testId: string) =>
     [...page.getByTestId(testId).querySelectorAll("thead th")].map((th) => th.textContent);
-  const lastCells = (page: ReturnType<typeof within>, testId: string) =>
-    [...page.getByTestId(testId).querySelectorAll("tbody tr")].map((tr) => [
-      tr.firstElementChild?.textContent,
-      tr.lastElementChild?.textContent,
-    ]);
-
-  it("with fresh counts: the tile, the definition, and a last column in both tables", async () => {
+  it("with fresh counts: a tile in the library's closed panel at the bottom, and the definition", async () => {
     withRows(REFRESHED);
     const { getByTestId } = render(
       await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) }),
@@ -814,47 +841,48 @@ describe("/edit/orcid-coverage — open authorship rows waiting", () => {
     expect(tile).toContain("1,312rows across 2 people");
     expect(tile).toContain("Every person type.");
     expect(tile).toContain("as of Nov 17, 2026");
-    // Inside the tile grid, after the three WCM tiles.
-    expect(page.getByTestId("orcid-coverage-tiles").lastElementChild).toBe(
-      page.getByTestId("orcid-coverage-waiting"),
-    );
-    expect(headers(page, "orcid-coverage-by-role").at(-1)).toBe("Open rows waiting");
-    expect(headers(page, "orcid-coverage-by-dept").at(-1)).toBe("Open rows waiting");
-    expect(lastCells(page, "orcid-coverage-by-role")).toEqual([
-      ["Full-time faculty", "12"],
-      ["Postdoc", "1,300"],
-    ]);
-    // The loader's order (people desc here) until the column is clicked.
-    expect(lastCells(page, "orcid-coverage-by-dept")).toEqual([
-      ["Dept A", "12"],
-      ["Dept B", "1,300"],
-    ]);
-    // The column is sortable like the others, and is in the full set too.
-    fireEvent.click(
-      within(page.getByTestId("orcid-coverage-by-dept")).getByText("Open rows waiting"),
-    );
-    expect(lastCells(page, "orcid-coverage-by-dept")[0]).toEqual(["Dept B", "1,300"]);
-    const cell = page.getByTestId("orcid-coverage-by-dept").querySelector("tbody tr td:last-child");
-    expect(cell?.getAttribute("title")).toBe("1,300 open rows across 1 person");
-    fireEvent.click(page.getByTestId("orcid-coverage-columns-all"));
-    expect(page.getByTestId("orcid-coverage-columns-all").textContent).toBe("All 15");
-    expect(headers(page, "orcid-coverage-by-role").at(-1)).toBe("Open rows waiting");
+    const panel = page.getByTestId("orcid-coverage-matching");
+    expect(panel.contains(page.getByTestId("orcid-coverage-waiting"))).toBe(true);
+    expect(panel.contains(page.getByTestId("orcid-coverage-sources"))).toBe(true);
+    expect(panel.hasAttribute("open")).toBe(false);
+    expect(
+      page.getByTestId("orcid-coverage-by-dept").compareDocumentPosition(panel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    for (const t of ["orcid-coverage-by-role", "orcid-coverage-by-dept"])
+      expect(headers(page, t)).not.toContain("Open rows waiting");
     expect(getByTestId("orcid-coverage-page").textContent).toContain(
       "A person whose iD is already confirmed counts zero.",
     );
     expect(getByTestId("orcid-coverage-page").textContent).toContain(
-      "Each row is counted once in a line and once in a total, even when two people hold its iD",
+      "Each row is counted once, even when two people hold its iD.",
     );
   });
 
-  it("empty or stale table: no tile, no column, no definition; the page is what it is without the feature", async () => {
+  it("not for anyone else: no panel and no definition, whatever the counts", async () => {
+    withRows(REFRESHED);
+    for (const viewer of [
+      { cwid: "obs001", isSuperuser: false, isCommsSteward: true, isObserver: true },
+      { cwid: "cur001", isSuperuser: false, isCommsSteward: false },
+    ]) {
+      h.mockGetEditSession.mockResolvedValue(viewer);
+      const { getByTestId, unmount } = render(
+        await EditOrcidCoveragePage({ searchParams: sp({ unit: "dept:AA1", nih: "all" }) }),
+      );
+      const page = within(getByTestId("orcid-coverage-page"));
+      expect(page.queryByTestId("orcid-coverage-matching")).toBeNull();
+      expect(page.queryByTestId("orcid-coverage-sources")).toBeNull();
+      expect(getByTestId("orcid-coverage-page").textContent).not.toMatch(/Open authorship rows|orcid_candidate/);
+      unmount();
+    }
+  });
+
+  it("empty or stale table: no tile, no definition; the page is what it is without the feature", async () => {
     withRows(null);
     const none = render(await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) }));
     const html = none.getByTestId("orcid-coverage-page").innerHTML;
     const page = within(none.getByTestId("orcid-coverage-page"));
     expect(page.queryByTestId("orcid-coverage-waiting")).toBeNull();
-    expect(headers(page, "orcid-coverage-by-role")).not.toContain("Open rows waiting");
-    expect(headers(page, "orcid-coverage-by-dept")).not.toContain("Open rows waiting");
     expect(html).not.toContain("Open authorship rows");
     expect(page.getByTestId("orcid-coverage-columns-all").textContent).toBe("All 14");
     none.unmount();
@@ -865,54 +893,17 @@ describe("/edit/orcid-coverage — open authorship rows waiting", () => {
     expect(stale.getByTestId("orcid-coverage-page").innerHTML).toBe(html);
   });
 
-  it("follows the campus: Cornell Ithaca alone, and a tile per campus side by side", async () => {
+  it("follows the campus: Cornell Ithaca alone; over both, a shared iD's rows count once", async () => {
     withRows(REFRESHED);
-    const one = render(await EditOrcidCoveragePage({ searchParams: sp({ campus: "ithaca" }) }));
-    const ithaca = within(one.getByTestId("orcid-coverage-page"));
-    expect(ithaca.getByTestId("orcid-coverage-waiting").textContent).toContain(
-      "1,300rows across 1 person",
-    );
-    expect(headers(ithaca, "orcid-coverage-by-dept")).toEqual([
-      "Department",
-      "People ↓",
-      "Coverage",
-      "Asserted",
-      "Open rows waiting",
-    ]);
-    one.unmount();
-
-    const { getByTestId } = render(
-      await EditOrcidCoveragePage({ searchParams: sp({ campus: "all", nih: "all" }) }),
-    );
-    const page = within(getByTestId("orcid-coverage-page"));
-    expect(page.queryByTestId("orcid-coverage-waiting")).toBeNull();
-    expect(page.getByTestId("orcid-coverage-waiting-wcm").textContent).toContain(
-      "1,312rows across 2 people",
-    );
-    expect(page.getByTestId("orcid-coverage-waiting-ithaca").textContent).toContain(
-      "1,300rows across 1 person",
-    );
-    expect(
-      within(page.getByTestId("orcid-coverage-tiles-ithaca")).getByTestId(
-        "orcid-coverage-waiting-ithaca",
-      ),
-    ).toBeTruthy();
-    expect(headers(page, "orcid-coverage-by-dept").slice(0, 2)).toEqual(["Department", "Campus"]);
-    expect(headers(page, "orcid-coverage-by-dept").at(-1)).toBe("Open rows waiting");
-    // The Cornell Ithaca row shows its count, not the "—" of a WCM-only column.
-    const physics = lastCells(page, "orcid-coverage-by-dept").find(
-      ([label]) => label === "Physics",
-    );
-    expect(physics).toEqual(["Physics", "1,300"]);
-    // Subtotal rows carry each campus's total.
-    expect(lastCells(page, "orcid-coverage-by-role")).toContainEqual([
-      "Weill Cornell Medicine subtotal",
-      "1,312",
-    ]);
-    expect(lastCells(page, "orcid-coverage-by-role")).toContainEqual([
-      "Cornell Ithaca subtotal",
-      "1,300",
-    ]);
+    const tile = async (q: Record<string, string>) => {
+      const { getByTestId, unmount } = render(await EditOrcidCoveragePage({ searchParams: sp(q) }));
+      const text = getByTestId("orcid-coverage-waiting").textContent;
+      unmount();
+      return text;
+    };
+    expect(await tile({ campus: "ithaca" })).toContain("1,300rows across 1 person");
+    // p1 and n1 both hold B.
+    expect(await tile({ campus: "all", nih: "all" })).toContain("1,312rows across 3 people");
   });
 
   it("the tile's scope names the unit and NIH filters it follows", async () => {
@@ -936,17 +927,22 @@ describe("/edit/orcid-coverage — unit mode", () => {
   });
 
   it("the loader gets the scope; another unit in the URL is dropped; a bare visit is every person type", async () => {
-    // A department beside a center is mixed: today's department table (`department` lens).
+    // A department beside a center: one row per unit.
+    const BOTH_UNITS = [
+      { value: "dept:AA1", label: "Dept A" },
+      { value: "center:CC1", label: "Center Q" },
+    ];
     render(await EditOrcidCoveragePage({ searchParams: sp({ unit: "inst:II1", campus: "all" }) }));
-    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: [], nih: "all" }, SCOPE, "department");
+    expect(h.mockLoad).toHaveBeenLastCalledWith(DB, { types: [], units: [], nih: "all" }, SCOPE, "unit", BOTH_UNITS);
     render(await EditOrcidCoveragePage({ searchParams: sp() }));
-    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: [], nih: "all" }, SCOPE, "department");
+    expect(h.mockLoad).toHaveBeenLastCalledWith(DB, { types: [], units: [], nih: "all" }, SCOPE, "unit", BOTH_UNITS);
     render(await EditOrcidCoveragePage({ searchParams: sp({ unit: "div:AA2", nih: "all" }) }));
     expect(h.mockLoad).toHaveBeenLastCalledWith(
-      {},
+      DB,
       { types: [], units: ["div:AA2"], nih: "all" },
       SCOPE,
-      "department",
+      "unit",
+      [{ value: "div:AA2", label: "Div X (Dept A)" }],
     );
   });
 
@@ -963,6 +959,8 @@ describe("/edit/orcid-coverage — unit mode", () => {
     );
     expect(page.getByTestId("orcid-coverage-unit-orcid").textContent).toContain("2 of 4 have an iD on file");
     expect(page.getByTestId("orcid-coverage-unit-confirmed").textContent).toContain("1 of 4 confirmed");
+    // No pipeline internals for a unit administrator.
+    expect(page.queryByTestId("orcid-coverage-matching")).toBeNull();
     const list = "unit=dept%3AAA1";
     const tail = "students=1&visibility=visible";
     const missing = page.getByTestId("orcid-coverage-unit-missing");
@@ -1023,7 +1021,7 @@ describe("/edit/orcid-coverage — unit mode", () => {
     const row = (campus: "wcm" | "ithaca", key: string) => ({ key, label: key, campus, ...counts, ...nih });
     const data = (rows: ReturnType<typeof row>[]) => ({
       params: { types: [], units: [], nih: "all" },
-      tiles: {},
+      selected: { ...counts, ...nih },
       sources: { rpmStrong: 0, rpmWeak: 0, registryEmail: 0, registryWorks: 0, registryCrossref: 0, registryDoiSearch: 0, registryWeak: 0 },
       byRole: rows,
       byDept: rows,
@@ -1125,20 +1123,18 @@ describe("/edit/orcid-coverage — links to the ORCID queue", () => {
     expect(link.getAttribute("href")).toBe("/edit/orcid-queue?unit=dept%3AAA1");
     // The count runs the queue's own predicate, scoped to the viewer, under the same filter.
     expect(h.mockCount).toHaveBeenCalledWith(
-      {},
+      DB,
       { types: [], units: ["dept:AA1"], sources: [], campuses: [] },
       { all: false, actor: "cur001" },
     );
   });
 
-  it("the tile counts every person type, like its neighbours, and is left out under an NIH filter", async () => {
+  it("the tile follows the person type, like its neighbours, and is left out under an NIH filter", async () => {
     let page = await unitPage({ unit: "dept:AA1", type: "postdoc", nih: "all" });
     expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe(
-      "/edit/orcid-queue?unit=dept%3AAA1",
+      "/edit/orcid-queue?type=postdoc&unit=dept%3AAA1",
     );
-    expect(h.mockCount.mock.calls[0]![1].types).toEqual([]);
-    // The plain link still carries the person type.
-    expect(page.getByTestId("orcid-coverage-queue-link").getAttribute("href")).toContain("type=postdoc");
+    expect(h.mockCount.mock.calls[0]![1].types).toEqual(["postdoc"]);
     cleanup();
     h.mockCount.mockClear();
     page = await unitPage({ unit: "dept:AA1", nih: "ever" });
@@ -1180,18 +1176,26 @@ describe("/edit/orcid-coverage — links to the ORCID queue", () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("orcid_coverage_queue_count_failed"));
   });
 
-  it("any viewer who can open the queue gets the plain link with the filters; a superuser gets no tile", async () => {
-    const page = within(
-      render(await EditOrcidCoveragePage({ searchParams: sp({ type: "postdoc", unit: "dept:AA1", nih: "ever" }) })).getByTestId(
-        "orcid-coverage-page",
-      ),
-    );
-    const link = page.getByTestId("orcid-coverage-queue-link");
-    expect(link.textContent).toBe("Review suggested iDs in the ORCID queue");
-    expect(link.getAttribute("href")).toBe("/edit/orcid-queue?type=postdoc&unit=dept%3AAA1&campus=wcm");
-    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
-    expect(h.mockCount).not.toHaveBeenCalled();
+  it("a superuser gets the same tile and links for the same unit; with no unit, WCM's", async () => {
+    const admin = await unitPage();
+    const href = (p: typeof admin, id: string) => p.getByTestId(id).getAttribute("href");
+    const ids = ["orcid-coverage-queue-link", "orcid-coverage-unit-queue-link", "orcid-coverage-unit-missing"];
+    const theirs = ids.map((id) => href(admin, id));
+    cleanup();
+    h.mockGetEditSession.mockResolvedValue(ADMIN);
+    h.mockScope.mockResolvedValue({ all: true });
+    h.mockUnits.mockClear();
+    const site = async (q: Record<string, string>) =>
+      within(render(await EditOrcidCoveragePage({ searchParams: sp(q) })).getByTestId("orcid-coverage-page"));
+    const picked = await site({ unit: "dept:AA1", nih: "all" });
+    expect(ids.map((id) => href(picked, id))).toEqual(theirs);
     expect(h.mockUnits).not.toHaveBeenCalled();
+    cleanup();
+    const none = await site({ type: "postdoc", nih: "all" });
+    expect(href(none, "orcid-coverage-unit-queue-link")).toBe("/edit/orcid-queue?type=postdoc&campus=wcm");
+    cleanup();
+    // One count cannot be split over two campuses.
+    expect((await site({ campus: "all" })).queryByTestId("orcid-coverage-unit-queue")).toBeNull();
   });
 });
 
@@ -1220,7 +1224,6 @@ describe("/edit/orcid-coverage — unit lens", () => {
         [],
         null,
         null,
-        true,
         lens,
       ),
     );
@@ -1261,10 +1264,11 @@ describe("/edit/orcid-coverage — unit lens", () => {
     );
     const page = await unitPage({ all: false, unitCodes: ["AA1", "AA2"], centerCodes: [], institutionCodes: [] });
     expect(h.mockLoad).toHaveBeenLastCalledWith(
-      {},
+      DB,
       { types: [], units: [], nih: "all" },
       expect.objectContaining({ unitCodes: ["AA1", "AA2"] }),
       "division",
+      [{ value: "dept:AA1", label: "Dept A" }],
     );
     const section = page.getByTestId("orcid-coverage-by-dept-section");
     expect(section.querySelector("h2")?.textContent).toBe("By division");
@@ -1489,12 +1493,98 @@ describe("/edit/orcid-coverage — unit lens", () => {
     expect(page.getByTestId("orcid-coverage-by-dept-section").querySelector("h2")?.textContent).toBe("By department");
   });
 
-  it("site-wide is unchanged: (n) strong, no lens columns, no total row, the loader call it always was", async () => {
+  /** The page as `viewer` sees it, less the library's panel. */
+  const seenBy = async (viewer: object, scope: object, q: Record<string, string | string[]>) => {
+    h.mockGetEditSession.mockResolvedValue(viewer);
+    h.mockScope.mockResolvedValue(scope);
+    const { getByTestId, unmount } = render(
+      await EditOrcidCoveragePage({ searchParams: Promise.resolve(q) }),
+    );
+    const el = getByTestId("orcid-coverage-page");
+    el.querySelector('[data-testid="orcid-coverage-matching"]')?.remove();
+    // The filter bar differs on purpose: it offers each viewer what they can pick.
+    el.querySelector('[data-testid="orcid-coverage-filters"]')?.remove();
+    const html = el.innerHTML;
+    unmount();
+    return html;
+  };
+
+  it("same selection, same view: a superuser and the units' own administrator get the same page", async () => {
+    lensLoad([row("abc0001", "full_time_faculty"), row("abc0002", "postdoc")], {
+      kind: "unit",
+      keyOf: new Map(),
+      groups: [
+        { value: "dept:AA1", label: "Dept A", cwids: new Set(["abc0001", "abc0002"]) },
+        { value: "center:CC1", label: "Center Q", cwids: new Set(["abc0002"]) },
+      ],
+      suggestions: new Set(["abc0002"]),
+    });
+    const own = { all: false, unitCodes: ["AA1", "AA2"], centerCodes: ["CC1"], institutionCodes: [] };
+    const q = { unit: ["dept:AA1", "center:CC1"], nih: "all" };
+    const site = await seenBy(ADMIN, { all: true }, q);
+    expect(site).toBe(await seenBy(CURATOR, own, q));
+    expect(site).toContain("By unit");
+  });
+
+  it("several units: one row each, sorted by people without an iD, and a total that counts people once", async () => {
+    lensLoad([row("abc0001", "full_time_faculty"), row("abc0002", "full_time_faculty")], {
+      kind: "unit",
+      keyOf: new Map(),
+      groups: [
+        { value: "div:AA2", label: "Div X (Dept A)", cwids: new Set(["abc0002"]) },
+        { value: "center:CC1", label: "Center Q", cwids: new Set(["abc0001", "abc0002"]) },
+      ],
+      suggestions: new Set(),
+    });
+    const page = await unitPage({ all: false, unitCodes: ["AA2"], centerCodes: ["CC1"], institutionCodes: [] });
+    expect(h.mockLoad.mock.lastCall?.[3]).toBe("unit");
+    expect(page.getByTestId("orcid-coverage-by-dept-section").querySelector("h2")?.textContent).toBe("By unit");
+    expect(headers(page, "orcid-coverage-by-dept")[0]).toBe("Unit");
+    expect(headers(page, "orcid-coverage-by-dept")).toContain("Without an iD ↓");
+    expect(body(page, "orcid-coverage-by-dept").map((r) => r.slice(0, 2))).toEqual([
+      ["Center Q", "2"],
+      ["Div X (Dept A)", "1"],
+    ]);
+    const total = page.getByTestId("orcid-coverage-by-dept-total").querySelectorAll("td");
+    expect([total[0].textContent, total[1].textContent]).toEqual(["Everyone, counted once", "2"]);
+    expect(page.queryByTestId("orcid-coverage-download")).toBeNull();
+  });
+
+  it("one division: no breakdown table, never its whole department's row", async () => {
+    const page = await unitPage({ all: false, unitCodes: ["AA2"], centerCodes: [], institutionCodes: [] });
+    expect(h.mockLoad.mock.lastCall?.[4]).toEqual([{ value: "div:AA2", label: "Div X (Dept A)" }]);
+    expect(page.queryByTestId("orcid-coverage-by-dept-section")).toBeNull();
+    expect(page.getByTestId("orcid-coverage-by-role")).toBeTruthy();
+    expect(getComputedText(page)).toContain("NIH-funded people without one are the outreach list.");
+  });
+
+  it("a filter the page would hide stays while it is on, so it can be removed", async () => {
+    h.mockFacets.mockResolvedValue({
+      ...FACETS,
+      departments: [{ value: "dept:MP1", label: "MD-PhD Program", count: 5, divisions: [] }],
+    });
+    const own = { all: false, unitCodes: ["MP1"], centerCodes: [], institutionCodes: [] };
+    const typed = await unitPage(own, { type: "postdoc", nih: "all" });
+    expect(h.mockLoad.mock.lastCall?.[3]).toBe("program");
+    expect(typed.getByLabelText("Remove Person type: Postdoc")).toBeTruthy();
+    cleanup();
+    expect((await unitPage(own)).queryByTestId("orcid-coverage-filter-type")).toBeNull();
+  });
+
+  it("an ad hoc grantee gets plain counts: Profiles would not show them the same people", async () => {
+    h.mockGetEditSession.mockResolvedValue(CURATOR);
+    h.mockScope.mockResolvedValue({ all: true });
+    const { getByTestId } = render(await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) }));
+    expect(getByTestId("orcid-coverage-tiles").querySelector('a[href^="/edit/profiles"]')).toBeNull();
+    expect(getByTestId("orcid-coverage-unit-missing").tagName).toBe("SPAN");
+  });
+
+  it("no unit on screen: (n) strong, no lens columns, no total row, the loader call it always was", async () => {
     const el = render(await EditOrcidCoveragePage({ searchParams: sp({ nih: "all" }) })).getByTestId(
       "orcid-coverage-page",
     );
     const page = Object.assign(within(el), { el });
-    expect(h.mockLoad).toHaveBeenLastCalledWith({}, { types: [], units: [], nih: "all" });
+    expect(h.mockLoad).toHaveBeenLastCalledWith(DB, { types: [], units: [], nih: "all" });
     expect(headers(page, "orcid-coverage-by-dept")).not.toContain("Without an iD");
     expect(page.queryByTestId("orcid-coverage-by-dept-total")).toBeNull();
     // Dept A: f2 is NIH-funded without an iD; no strong inference.

@@ -7,20 +7,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
-  canView: vi.fn(),
   facets: vi.fn(),
   load: vi.fn(),
   scope: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/effective-identity", () => ({ getEffectiveEditSession: h.session }));
-vi.mock("@/lib/edit/usage-access", () => ({ canViewUsage: h.canView }));
 vi.mock("@/lib/edit/dashboard-access", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/dashboard-access")>()),
   loadOrcidCoverageScope: h.scope,
 }));
 vi.mock("@/lib/api/data-quality", () => ({ loadDataQualityFacets: h.facets }));
-vi.mock("@/lib/db", () => ({ db: { read: {} } }));
+vi.mock("@/lib/db", () => ({
+  db: { read: { unitAdmin: { findFirst: async () => ({ cwid: "abc1234" }) } } },
+}));
 vi.mock("@/lib/edit/orcid-coverage", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/orcid-coverage")>()),
   loadOrcidCoverage: h.load,
@@ -34,7 +34,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "log").mockImplementation(() => {});
   h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: true });
-  h.canView.mockResolvedValue(true);
   h.load.mockResolvedValue({ byDept: [] });
   h.scope.mockResolvedValue({ all: true });
 });
@@ -122,7 +121,7 @@ describe("GET /edit/orcid-coverage/export — unit mode", () => {
     const res = await GET(req("?unit=dept:N1234&unit=dept:N9999&campus=all"));
     expect(res.status).toBe(200);
     expect(h.load).toHaveBeenCalledWith(
-      {},
+      expect.anything(),
       expect.objectContaining({ units: ["dept:N1234"], types: [], nih: "all" }),
       scope,
     );
@@ -132,7 +131,7 @@ describe("GET /edit/orcid-coverage/export — unit mode", () => {
     expect(text).not.toContain("N9999");
     // With no unit in the URL the scope still reaches the loader.
     await GET(req(""));
-    expect(h.load).toHaveBeenLastCalledWith({}, expect.objectContaining({ units: [] }), scope);
+    expect(h.load).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ units: [] }), scope);
   });
 
   it("Cornell Ithaca rows a unit brought in: a Campus column, their eRA / NIH cells blank", async () => {

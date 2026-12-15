@@ -237,12 +237,13 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     // the one remaining divergence case, not department/division anymore.
     name: "unit Owner of a core only (0 reportable units)",
     session: sess(),
-    grants: grants({ ownerUnitCount: 1, manageableUnitCount: 1 }),
-    expect: ["profiles", "units", "administrators", "reports"],
+    grants: grants({ ownerUnitCount: 1, manageableUnitCount: 1, viewerCanViewUsage: true }),
+    expect: ["profiles", "units", "administrators", "reports", "usage"],
     pins:
       "reportableUnitCount vs manageableUnitCount divergence, Part B §4; " +
       "2026-11-17 — a core-only admin gets no Activity tab (a core has no people to scope to); " +
-      "2026-12-03 — and no ORCID queue, for the same reason",
+      "2026-12-03 — and no ORCID queue, for the same reason; " +
+      "2026-12-15 — nor ORCID coverage, while Usage stays",
   },
   {
     name: "unit Curator (1 manageable center, nothing else)",
@@ -250,10 +251,11 @@ export const INTENDED_MATRIX: MatrixRow[] = [
     grants: grants({
       manageableUnitCount: 1,
       reportableUnitCount: 1,
+      viewerCanViewUsage: true,
       viewerAdminsScopedUnit: true,
       viewerAdminsPeopleUnit: true,
     }),
-    expect: ["profiles", "units", "reports", "activity", "orcidQueue"],
+    expect: ["profiles", "units", "reports", "usage", "orcidCoverage", "activity", "orcidQueue"],
     pins:
       "D5 by-design exclusion — curators never see Administrators (ownerUnitCount stays 0); " +
       "2026-11-17 — a curator gets the unit-scoped Activity tab like an owner; " +
@@ -306,8 +308,12 @@ export const INTENDED_MATRIX: MatrixRow[] = [
       manageableUnitCount: 1,
       reportableUnitCount: 1,
       viewerCanViewUsage: true,
+      viewerAdminsScopedUnit: true,
+      viewerAdminsPeopleUnit: true,
     }),
     expect: [
+      "activity",
+      "orcidQueue",
       "profiles",
       "units",
       "news",
