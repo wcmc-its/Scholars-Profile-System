@@ -60,6 +60,12 @@ import {
 } from "@/lib/api/prominence";
 import { buildScholarNameClauses } from "@/lib/api/scholar-name-search";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
+import {
+  FUNDING_PARAM,
+  type FundingFilter,
+  fundingScholarWhere,
+  parseFunding,
+} from "@/lib/edit/funding-filter";
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { INVITED_ROLE_KEY } from "@/lib/org-unit-roles";
 import {
@@ -88,6 +94,13 @@ export type DataQualityClient = Pick<
   | "divisionMembership"
   | "overviewProvenance"
   | "orgUnitRoleAssignment"
+  // `orcid: "ask"` only: the ORCID queue's open suggestions.
+  | "orcidCandidate"
+  | "orcidCandidateEvidence"
+  | "orcidDismissal"
+  | "orcidPairSeen"
+  | "publicationAuthor"
+  | "unitAdmin"
 >;
 
 /** A single org-unit filter (department / division / center / institution);
@@ -214,9 +227,10 @@ export type DataQualityEntry = {
   editHref: string;
 };
 
-/** The Profiles roster's ORCID filter (`?orcid=`): no iD on file, or an iD on
- *  file that the person has not confirmed. Plain `scholar` columns. */
-export const ORCID_FILTERS = ["missing", "unconfirmed"] as const;
+/** The Profiles roster's ORCID filter (`?orcid=`): no iD on file; `ask`, no iD
+ *  and nothing in the ORCID queue to review either, so someone has to ask them; or
+ *  an iD on file that the person has not confirmed. */
+export const ORCID_FILTERS = ["missing", "ask", "unconfirmed"] as const;
 export type OrcidFilter = (typeof ORCID_FILTERS)[number];
 
 export type DataQualityOptions = {
@@ -247,6 +261,8 @@ export type DataQualityOptions = {
   visibleOnly?: boolean;
   /** ORCID filter (`OrcidFilter`). Profiles-only. */
   orcid?: OrcidFilter;
+  /** Awards (`lib/edit/funding-filter.ts`). Profiles-only. */
+  funding?: FundingFilter;
   /** Cornell college code (`scholar.collegeCode`). Only Cornell Ithaca rows have
    *  one, so it matches nothing unless those rows are admitted (`asksForIthaca`). */
   college?: string;
@@ -459,6 +475,8 @@ function buildWhere(
   filterCenterCwids: readonly string[],
   scopeRosterCwids: readonly string[],
   filterRosterCwids: readonly string[] = [],
+  /** `orcid: "ask"`: the people with an open suggestion in the ORCID queue. */
+  suggestedCwids: readonly string[] = [],
 ): Prisma.ScholarWhereInput {
   const and: Prisma.ScholarWhereInput[] = [];
   // WCM rows only, except when the request is about the Cornell University
@@ -502,10 +520,15 @@ function buildWhere(
   if (opts.visibleOnly) and.push(COUNTED_STATUS_WHERE);
   // Plain column predicates, so the DB-paged path counts and pages them.
   if (opts.orcid === "missing") where.orcid = null;
-  else if (opts.orcid === "unconfirmed") {
+  else if (opts.orcid === "ask") {
+    where.orcid = null;
+    and.push({ cwid: { notIn: [...suggestedCwids] } });
+  } else if (opts.orcid === "unconfirmed") {
     where.orcid = { not: null };
     where.orcidConfirmedAt = null;
   }
+  const funding = fundingScholarWhere(opts.funding ?? "all");
+  if (funding) and.push(funding);
   if (opts.college) where.collegeCode = opts.college;
   if (opts.ranks && opts.ranks.length > 0) and.push({ OR: opts.ranks.map((r) => RANK_WHERE[r]) });
 
@@ -536,7 +559,10 @@ function buildWhere(
  */
 export async function resolveCandidateWhere(
   opts: DataQualityOptions,
-  client: Pick<DataQualityClient, "division" | "divisionMembership" | "centerMembership">,
+  client: Omit<
+    DataQualityClient,
+    "department" | "center" | "grant" | "coiGapCandidate" | "fieldOverride" | "overviewProvenance" | "orgUnitRoleAssignment"
+  >,
 ): Promise<Prisma.ScholarWhereInput> {
   // Manual DIVISION-roster membership, viewer's granted divisions only. Amendment
   // 4 derives a scholar's editable units as deptCode ∪ divCode ∪ `DivisionMembership`
@@ -590,7 +616,24 @@ export async function resolveCandidateWhere(
   }
 
   const filterRosterCwids = await loadSelectedDivisionRosterCwids(client, opts.unitValues ?? []);
-  return buildWhere(opts, scopeCenterCwids, filterCenterCwids, scopeRosterCwids, filterRosterCwids);
+  // Loaded on demand: the queue module opens the app's own pool, and this file is
+  // reached from ETL entrypoints that must not (tests/unit/etl-disconnect-guard.test.ts).
+  const suggestedCwids =
+    opts.orcid === "ask"
+      ? [
+          ...(
+            await (await import("@/lib/edit/orcid-queue.server")).loadBestOpenSuggestions(client)
+          ).keys(),
+        ]
+      : [];
+  return buildWhere(
+    opts,
+    scopeCenterCwids,
+    filterCenterCwids,
+    scopeRosterCwids,
+    filterRosterCwids,
+    suggestedCwids,
+  );
 }
 
 /**
@@ -1227,8 +1270,10 @@ export type ParsedDataQualityParams = {
   hiddenOnly: boolean;
   /** Profiles roster: `?visibility=visible` leaves suppressed profiles out. */
   visibleOnly: boolean;
-  /** Profiles roster: `?orcid=missing|unconfirmed`; anything else = no filter. */
+  /** Profiles roster: `?orcid=missing|ask|unconfirmed`; anything else = no filter. */
   orcid?: OrcidFilter;
+  /** Profiles roster: `?nih=`, the funding filter. */
+  funding: FundingFilter;
   /** Profiles roster: `?college=<code>`, a Cornell college code. */
   college?: string;
   ranks: RankFilter[];
@@ -1268,6 +1313,7 @@ export function parseDataQualityParams(
     hiddenOnly: first("visibility") === "hidden",
     visibleOnly: first("visibility") === "visible",
     orcid: ORCID_FILTERS.find((o) => o === first("orcid")),
+    funding: parseFunding(first(FUNDING_PARAM)),
     college: /^[A-Za-z0-9]{1,16}$/.test(first("college") ?? "") ? first("college") : undefined,
     ranks: RANK_FILTERS.filter((r) => valuesOf("rank").includes(r)),
     page: Math.max(Number.parseInt(first("page") ?? "0", 10) || 0, 0),

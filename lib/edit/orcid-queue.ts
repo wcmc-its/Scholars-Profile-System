@@ -19,6 +19,7 @@
  */
 
 import type { DataQualityFacets } from "@/lib/api/data-quality";
+import { FUNDING_PARAM, type FundingFilter, parseFunding } from "@/lib/edit/funding-filter";
 import { PUBLICATION_MANAGER_URL } from "@/lib/edit/request-a-change";
 
 /** `ORCID_LIBRARIAN_QUEUE`: exactly "on" shows the page, the tab and the routes. */
@@ -567,6 +568,8 @@ export type OrcidQueueFilter = {
   units: string[];
   sources: OrcidCandidateSource[];
   campuses: OrcidQueueCampus[];
+  /** `nih`: the scholar's awards (`lib/edit/funding-filter.ts`); absent = everyone. */
+  funding?: Exclude<FundingFilter, "all">;
 };
 
 export const EMPTY_ORCID_QUEUE_FILTER: OrcidQueueFilter = {
@@ -587,12 +590,17 @@ export function orcidQueueFilterKey(f: OrcidQueueFilter): string {
   for (const u of [...f.units].sort()) q.append("unit", u);
   for (const s of [...f.sources].sort()) q.append("source", s);
   for (const c of [...f.campuses].sort()) q.append("campus", c);
+  if (f.funding) q.set(FUNDING_PARAM, f.funding);
   return q.toString();
 }
 
 export function isEmptyOrcidQueueFilter(f: OrcidQueueFilter): boolean {
   return (
-    f.types.length === 0 && f.units.length === 0 && f.sources.length === 0 && f.campuses.length === 0
+    f.types.length === 0 &&
+    f.units.length === 0 &&
+    f.sources.length === 0 &&
+    f.campuses.length === 0 &&
+    !f.funding
   );
 }
 
@@ -606,17 +614,22 @@ export function orcidQueueHref(basePath: string, f: OrcidQueueFilter): string {
  * The queue filter that selects the people `/edit/orcid-coverage` is showing.
  * `type` and `unit` are the same shared who-filter on both pages
  * (`lib/edit/person-filter.ts`: raw `role_category` values, `dept:` / `div:` /
- * `center:` / `inst:` units), so they carry over as they are; `nih` has no queue
- * counterpart and is dropped. Coverage's campus view maps to the queue's campus
- * filter (absent = WCM, `ithaca`, `all` = no narrowing). `unitMode` (a unit
- * administrator's coverage ignores `campus` and counts every campus in their
+ * `center:` / `inst:` units), so they carry over as they are, and so does the
+ * funding filter (`nih`). Coverage's campus view maps to the queue's campus
+ * filter (absent = WCM, `ithaca`, `all` = no narrowing). `unitMode` (coverage
+ * with units on screen, picked or administered, counts every campus in those
  * units) leaves the campus open too. The coverage params arrive already cut to
  * the viewer's units, and the queue re-scopes from the session on every GET
  * (`orcidQueueScope`), so a unit outside the viewer's reach never widens
  * anything. Pure.
  */
 export function orcidQueueFilterFromCoverage(
-  params: { types: string[]; units: string[]; campus?: "wcm" | "ithaca" | "all" },
+  params: {
+    types: string[];
+    units: string[];
+    nih?: FundingFilter;
+    campus?: "wcm" | "ithaca" | "all";
+  },
   unitMode = false,
 ): OrcidQueueFilter {
   const campuses: OrcidQueueCampus[] = unitMode
@@ -629,6 +642,7 @@ export function orcidQueueFilterFromCoverage(
     units: params.units.filter((u) => QUEUE_UNIT.test(u)),
     sources: [],
     campuses,
+    ...(params.nih && params.nih !== "all" ? { funding: params.nih } : {}),
   };
 }
 
@@ -1009,7 +1023,9 @@ export function parseOrcidQueueFilter(
     return (Array.isArray(v) ? v : v === undefined ? [] : [v]).map((x) => x.trim()).filter(Boolean);
   };
   const uniq = <T extends string>(xs: T[]) => [...new Set(xs)].sort() as T[];
+  const funding = parseFunding(list(FUNDING_PARAM)[0]);
   return {
+    ...(funding === "all" ? {} : { funding }),
     types: uniq(list("type").filter((t) => t.length <= 72)).slice(0, MAX_FILTER_VALUES),
     units: uniq(list("unit").filter((u) => QUEUE_UNIT.test(u))).slice(0, MAX_FILTER_VALUES),
     sources: uniq(list("source").filter(isOrcidCandidateSource)),

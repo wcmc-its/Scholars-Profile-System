@@ -156,8 +156,8 @@ const WHO_FILTER_ALLOWLIST: Record<string, { hits: number; reason: string }> = {
     reason: "the center-membership read that resolves personFilterWhere's selected centers to current members (the queue's unit filter), as the Profiles roster does",
   },
   "lib/edit/orcid-coverage.ts": {
-    hits: 1,
-    reason: "loadCurrentCenterMemberships: center program / membership type for the people CSV's lens columns and the center lens's rows, over people the coverage loader already selected, not a person filter",
+    hits: 2,
+    reason: "loadLensGroups: each shown unit's current center members, the unit lens's rows (personFilterWhere resolves one selection, not each unit apart). loadCurrentCenterMemberships: center program / membership type for the people CSV's lens columns and the center lens's rows, over people the coverage loader already selected, not a person filter",
   },
   "lib/edit/administrators.ts": {
     hits: 1,

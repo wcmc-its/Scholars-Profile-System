@@ -206,7 +206,9 @@ describe("the CSV's people are the department table's people", () => {
     sc("i1", { campus: "ithaca", roleCategory: "ithaca_faculty", primaryDepartment: "Cornell Dept" }),
     sc("i2", { campus: "ithaca", roleCategory: "ithaca_staff", primaryDepartment: "Cornell Dept" }),
   ];
-  const nih = [{ cwid: "a1", latestEnd: new Date("2099-01-01"), pi: true }];
+  const nih = [{ cwid: "a1", pi: true }];
+  const fundedFor = (f: string) =>
+    f === "all" ? null : new Set(f === "none" ? ["a2", "a3", "a4"] : ["a1"]);
 
   it.each([
     "",
@@ -220,14 +222,14 @@ describe("the CSV's people are the department table's people", () => {
     const params = parseOrcidCoverageParams(new URLSearchParams(qs));
     const unitMatch = new Set(["a1", "a2", "i1"]);
     for (const um of [null, unitMatch]) {
-      const c = buildOrcidCoverage(pop, nih, [], params, new Date("2026-12-04"), [], [], um);
+      const c = buildOrcidCoverage(pop, nih, [], params, fundedFor(params.nih), [], [], um);
       expect(c.people.length).toBe(c.byDept.reduce((n, r) => n + r.people, 0));
     }
   });
 
   it("the unit and nih filters narrow it the way they narrow the table", () => {
     const params = parseOrcidCoverageParams(new URLSearchParams("nih=ever&type=full_time_faculty"));
-    const c = buildOrcidCoverage(pop, nih, [], params, new Date("2026-12-04"));
+    const c = buildOrcidCoverage(pop, nih, [], params, fundedFor(params.nih));
     expect(c.people.map((p) => p.cwid)).toEqual(["a1"]);
   });
 });
@@ -264,12 +266,11 @@ describe("Suggested iD waiting = the CSV's rows with a Suggested iD", () => {
       [],
       [],
       parseOrcidCoverageParams(new URLSearchParams("nih=all")),
-      new Date("2026-12-04"),
+      null,
       [],
       people.flatMap(([sc, , dismissed]) => (dismissed ? [{ cwid: sc.cwid!, orcid: sc.orcid! }] : [])),
       null,
       null,
-      true,
       {
         kind: "department",
         keyOf: new Map(),
@@ -277,7 +278,7 @@ describe("Suggested iD waiting = the CSV's rows with a Suggested iD", () => {
       },
     );
     expect(csvCount).toBe(4);
-    expect(c.byDeptTotal?.suggested).toBe(csvCount);
+    expect(c.selected.suggested).toBe(csvCount);
     expect(c.people.length).toBe(people.length);
   });
 });

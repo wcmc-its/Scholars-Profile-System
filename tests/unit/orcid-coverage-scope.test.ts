@@ -82,23 +82,25 @@ describe("loadOrcidCoverageScope", () => {
     });
   });
 
-  it("a core-only admin has no people to scope to and keeps the site-wide page; a core beside a unit does not widen it", async () => {
+  it("a core grant adds nothing: alone it is the empty scope, beside a unit it does not widen it", async () => {
     h.grants = [grant("core", "7")];
-    expect(await loadOrcidCoverageScope(session())).toEqual({ all: true });
-    h.grants = [grant("core", "7"), grant("center", "C1")];
-    expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false, centerCodes: ["C1"] });
-  });
-
-  it("fails closed: no people-scoped unit and no core grant is the empty scope, never site-wide", async () => {
     expect(await loadOrcidCoverageScope(session())).toEqual({
       all: false,
       unitCodes: [],
       centerCodes: [],
       institutionCodes: [],
     });
-    // Someone else's core grant changes nothing.
-    h.grants = [{ cwid: "zzz9999", entityType: "core", entityId: "7" }];
-    expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false });
+    h.grants = [grant("core", "7"), grant("center", "C1")];
+    expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false, centerCodes: ["C1"] });
+  });
+
+  it("fails closed: no people-scoped unit is the empty scope, never site-wide", async () => {
+    expect(await loadOrcidCoverageScope(session())).toEqual({
+      all: false,
+      unitCodes: [],
+      centerCodes: [],
+      institutionCodes: [],
+    });
   });
 });
 
@@ -119,6 +121,22 @@ describe("canViewDashboard — institution admins", () => {
     expect(dashboardVisible(session(), "orcid-coverage", g)).toBe(true);
     expect(dashboardVisible(session(), "usage", g)).toBe(false);
     expect(dashboardVisible(session(), "orcid-coverage", { ...g, viewerAdminsInstitution: false })).toBe(false);
+  });
+
+  it("a core-only admin keeps Usage and not ORCID coverage, page and tab (decision 2026-12-15)", async () => {
+    h.grants = [grant("core", "7")];
+    expect(await canViewDashboard(session(), "orcid-coverage")).toBe(false);
+    expect(await canViewDashboard(session(), "usage")).toBe(true);
+    const g = { viewerCanViewUsage: true, viewerAdminsScopedUnit: false, dashboards: new Set<never>() };
+    expect(dashboardVisible(session(), "orcid-coverage", g)).toBe(false);
+    expect(dashboardVisible(session(), "usage", g)).toBe(true);
+    // A center beside the core opens it again; so does a site-wide role or an ad hoc grant.
+    h.grants = [grant("core", "7"), grant("center", "C1")];
+    expect(await canViewDashboard(session(), "orcid-coverage")).toBe(true);
+    h.grants = [grant("core", "7")];
+    expect(await canViewDashboard(session({ isObserver: true }), "orcid-coverage")).toBe(true);
+    h.registry.mockResolvedValue(true);
+    expect(await canViewDashboard(session(), "orcid-coverage")).toBe(true);
   });
 
   it("no grant opens neither; a department grant opens both", async () => {

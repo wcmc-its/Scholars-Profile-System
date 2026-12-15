@@ -29,6 +29,13 @@ import { RosterFacet, type FacetOption } from "@/components/center/center-roster
 import { FiltersSheet } from "@/components/edit/filters-sheet";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  FUNDING_PARAM,
+  fundingApplies,
+  type FundingFilter,
+  fundingOptions,
+  parseFunding,
+} from "@/lib/edit/funding-filter";
 import type {
   DataQualityFacets,
   DataQualityGapFilter,
@@ -63,6 +70,8 @@ export type ProfilesFiltersProps = {
   visibleOnly?: boolean;
   /** No iD on file / an iD on file that is not confirmed (`?orcid=`). */
   orcid?: OrcidFilter;
+  /** Awards (`?nih=`). */
+  funding?: FundingFilter;
   /** Cornell college code (`?college=`). */
   college?: string;
   /** Currently-applied ranks (`?rank=`). */
@@ -81,6 +90,7 @@ type FilterState = {
   /** `hidden` = only suppressed profiles, `visible` = none of them. */
   visibility: "all" | "hidden" | "visible";
   orcid: OrcidFilter | "all";
+  funding: FundingFilter;
   /** "" = any college. */
   college: string;
 };
@@ -97,6 +107,7 @@ function hrefFor(s: FilterState): string {
   else if (s.studentsDefault) p.set("students", "0");
   if (s.visibility !== "all") p.set("visibility", s.visibility);
   if (s.orcid !== "all") p.set("orcid", s.orcid);
+  if (s.funding !== "all") p.set(FUNDING_PARAM, s.funding);
   if (s.college) p.set("college", s.college);
   // No `page` → any filter change resets to the first page.
   const qs = p.toString();
@@ -115,6 +126,7 @@ export function ProfilesFilters({
   hiddenOnly,
   visibleOnly = false,
   orcid,
+  funding = "all",
   college,
   ranks,
 }: ProfilesFiltersProps) {
@@ -134,6 +146,7 @@ export function ProfilesFilters({
     hiddenOnly ? "hidden" : visibleOnly ? "visible" : "all",
   );
   const [orcidVal, setOrcidVal] = useState<FilterState["orcid"]>(orcid ?? "all");
+  const [fundingVal, setFundingVal] = useState<FundingFilter>(funding);
   const [collegeVal, setCollegeVal] = useState(college ?? "");
 
   // The search box lives above the table; `q` arrives fresh on every soft nav.
@@ -148,6 +161,7 @@ export function ProfilesFilters({
     studentsDefault,
     visibility,
     orcid: orcidVal,
+    funding: fundingVal,
     college: collegeVal,
   });
 
@@ -187,6 +201,7 @@ export function ProfilesFilters({
     setStudents(studentsDefault);
     setVisibility("all");
     setOrcidVal("all");
+    setFundingVal("all");
     setCollegeVal("");
     startTransition(() => router.replace(BASE, { scroll: false }));
   };
@@ -297,9 +312,35 @@ export function ProfilesFilters({
         >
           <option value="all">Any</option>
           <option value="missing">No iD on file</option>
+          <option value="ask">No iD and no suggestion</option>
           <option value="unconfirmed">On file, not confirmed</option>
         </select>
       </div>
+
+      {(fundingApplies(facets) || fundingVal !== "all") && (
+        <div className="mb-4 flex flex-col gap-1">
+          <label htmlFor={`${id}-funding`} className="text-apollo-ink-2 text-xs">
+            Funding
+          </label>
+          <select
+            id={`${id}-funding`}
+            value={fundingVal}
+            onChange={(e) => {
+              const v = parseFunding(e.target.value);
+              setFundingVal(v);
+              apply({ funding: v });
+            }}
+            className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+            data-testid="profiles-funding-filter"
+          >
+            {fundingOptions(fundingVal).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {(facets.colleges?.length ?? 0) > 0 && (
         <div className="mb-4 flex flex-col gap-1">
