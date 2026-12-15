@@ -30,11 +30,18 @@ import { GET } from "@/app/edit/orcid-coverage/export/route";
 
 const req = (qs: string) => new Request(`http://localhost/edit/orcid-coverage/export${qs}`);
 
+/** The loader: `data`, beside the params it was asked for with the person types settled. */
+const loads = (data: object) =>
+  h.load.mockImplementation(async (_db: unknown, { defaultTypes, ...params }: { defaultTypes?: true }) => ({
+    ...data,
+    params: defaultTypes ? { ...params, types: ["postdoc"] } : params,
+  }));
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "log").mockImplementation(() => {});
   h.session.mockResolvedValue({ cwid: "abc1234", isSuperuser: true });
-  h.load.mockResolvedValue({ byDept: [] });
+  loads({ byDept: [] });
   h.scope.mockResolvedValue({ all: true });
 });
 
@@ -63,13 +70,13 @@ describe("GET /edit/orcid-coverage/export — unit labels", () => {
     const nih = { nihPeople: 0, nihOrcid: 0, nihStrong: 0, nihPi: 0, nihPiEra: 0 };
     // A one-campus fold does not tag its rows; only `campus=all` (or a unit that
     // brought Cornell Ithaca rows in, below) does.
-    h.load.mockResolvedValue({ byDept: [{ key: "Physics", label: "Physics", ...row, ...nih }] });
+    loads({ byDept: [{ key: "Physics", label: "Physics", ...row, ...nih }] });
     const table = async (qs: string) => (await (await GET(req(qs))).text()).split("\r\n\r\n")[1];
     const header = (await table("")).split("\r\n")[0];
     expect(header.startsWith("Department,People,")).toBe(true);
     expect((await table("?campus=ithaca")).split("\r\n")[0]).toBe(header);
     expect((await table("?campus=mars")).split("\r\n")[0]).toBe(header);
-    h.load.mockResolvedValue({
+    loads({
       byDept: [{ key: "Physics", label: "Physics", campus: "ithaca", ...row, ...nih }],
     });
     const both = (await table("?campus=all")).split("\r\n");
@@ -87,13 +94,13 @@ describe("GET /edit/orcid-coverage/export — unit labels", () => {
     ];
     const parts = async () => (await (await GET(req("?nih=all"))).text()).split("\r\n\r\n");
 
-    h.load.mockResolvedValue({ byDept });
+    loads({ byDept });
     const [criteria, table] = await parts();
     expect(criteria).not.toContain("Open authorship rows");
     expect(table.split("\r\n")[0].endsWith("NIH PI without eRA account")).toBe(true);
     expect(table.split("\r\n")[1]).toBe("Dept A,1,0,0,0.0,0,0,0,0,1,0,0,0,0,0,0");
 
-    h.load.mockResolvedValue({
+    loads({
       byDept,
       impact: { refreshedAt: new Date("2026-11-17T15:00:00Z"), rows: 7, people: 2 },
     });
@@ -103,6 +110,11 @@ describe("GET /edit/orcid-coverage/export — unit labels", () => {
       `${table.split("\r\n")[0]},Open authorship rows waiting on ORCID confirmation`,
     );
     expect(table2.split("\r\n")[1]).toBe("Dept A,1,0,0,0.0,0,0,0,0,1,0,0,0,0,0,0,7");
+  });
+
+  it("says which person types the default settled on, not All", async () => {
+    expect(await (await GET(req(""))).text()).toContain("Person type,Postdoc");
+    expect(await (await GET(req("?type=any"))).text()).toContain("Person type,All");
   });
 
   it("skips the facet load when no unit is selected", async () => {
@@ -137,7 +149,7 @@ describe("GET /edit/orcid-coverage/export — unit mode", () => {
   it("Cornell Ithaca rows a unit brought in: a Campus column, their eRA / NIH cells blank", async () => {
     const row = { people: 1, orcid: 0, confirmed: 0, strong: 0, weak: 0, era: 0, both: 0 };
     const nih = { nihPeople: 0, nihOrcid: 0, nihStrong: 0, nihPi: 0, nihPiEra: 0 };
-    h.load.mockResolvedValue({
+    loads({
       byDept: [
         { key: "Physics", label: "Physics", campus: "ithaca", ...row, ...nih },
         { key: "Physics", label: "Physics", campus: "wcm", ...row, ...nih },
