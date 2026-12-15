@@ -166,8 +166,23 @@ export default async function OrcidQueuePage({
   const filter = parseOrcidQueueFilter(params);
   const scope = orcidQueueScope(session, session.cwid);
   const codes = (us: Array<{ code: string }>) => us.map((u) => u.code);
-  const [data, rawSession, pendingSlugRequests, pendingHonors, allFacets, notInScholars, coverageHref] = await Promise.all([
+  const [queue, facetSummaries, rawSession, pendingSlugRequests, pendingHonors, allFacets, notInScholars, coverageHref] = await Promise.all([
     loadOrcidQueue(db.read, filter, { scope }),
+    // How discovered and Campus count the queue without their own pick, so an
+    // unpicked source or campus shows who picking it would add. Read only for a
+    // facet with a pick (else `summaries` is that list).
+    Promise.all(
+      (["sources", "campuses"] as const).map((k) =>
+        filter[k].length > 0
+          ? loadOrcidQueue(db.read, { ...filter, [k]: [] }, { bylines: false, scope }).then(
+              (d) => d.summaries,
+            )
+          : undefined,
+      ),
+    ).then(([source, campus]) => ({
+      ...(source ? { source } : {}),
+      ...(campus ? { campus } : {}),
+    })),
     getSession(),
     isSlugRequestEnabled() ? countPendingSlugRequests(db.read) : Promise.resolve(null),
     isHonorsQueueTabVisible(session) ? countPendingHonors(db.read) : Promise.resolve(null),
@@ -213,6 +228,7 @@ export default async function OrcidQueuePage({
     // Independent of the queue: a failure only drops the link.
     coverageLink(session, filter),
   ]);
+  const data = { ...queue, facetSummaries };
   // A unit administrator filters by their own units only.
   const facets =
     allFacets && units

@@ -372,6 +372,26 @@ describe("AllUnitsDirectory", () => {
     expect(rowIds(container)).toHaveLength(5);
   });
 
+  it("Type and Source counts honor every other active filter, not their own", () => {
+    render(<AllUnitsDirectory units={[...allFour, fakeCore]} />);
+    const facetText = (id: string) => screen.getByTestId(id).parentElement!.textContent;
+    const ed = "all-units-facet-sources-Enterprise Directory-rail";
+    const seed = "all-units-facet-sources-Seed-rail";
+    expect(facetText(ed)).toBe("Enterprise Directory2");
+    expect(facetText(seed)).toBe("Seed2");
+
+    fireEvent.click(screen.getByTestId("all-units-facet-kinds-center-rail"));
+    expect(facetText(ed)).toBe("Enterprise Directory0");
+    expect(facetText(seed)).toBe("Seed2");
+
+    // Picking a type narrows the Source counts; a source keeps its siblings' counts.
+    fireEvent.click(screen.getByTestId("all-units-facet-types-Institute-rail"));
+    expect(facetText(seed)).toBe("Seed1");
+    fireEvent.click(screen.getByTestId(seed));
+    expect(facetText("all-units-facet-types-Institute-rail")).toBe("Institute1");
+    expect(facetText(seed)).toBe("Seed1");
+  });
+
   it("labels source codes in plain words", () => {
     render(<AllUnitsDirectory units={[curatedDept, interimCenter, fakeCore]} />);
     expect(screen.getByTestId("all-units-row-department-N1280").textContent).toContain(

@@ -142,24 +142,29 @@ function toggleIn(set: ReadonlySet<string>, value: string): Set<string> {
 type Filters = { cert: ReadonlySet<string>; type: ReadonlySet<string>; dup: boolean };
 const NO_FILTERS: Filters = { cert: new Set(), type: new Set(), dup: false };
 
-function rowPasses(r: NewsQueueRow, f: Filters): boolean {
+type FacetKey = keyof Filters;
+
+/** `except` leaves one facet out, so the rail counts its options as if unticked. */
+function rowPasses(r: NewsQueueRow, f: Filters, except?: FacetKey): boolean {
   return (
-    (f.cert.size === 0 || f.cert.has(r.likelihood ?? "")) &&
-    (f.type.size === 0 || f.type.has(typeOf(r))) &&
-    (!f.dup || isDuplicate(r))
+    (except === "cert" || f.cert.size === 0 || f.cert.has(r.likelihood ?? "")) &&
+    (except === "type" || f.type.size === 0 || f.type.has(typeOf(r))) &&
+    (except === "dup" || !f.dup || isDuplicate(r))
   );
 }
 
 /** Keep a group when ANY candidate passes: on a contested group the reviewer
  *  must still see the rivals of the one they searched for. */
 function groupPasses(g: NewsQueueGroup, f: Filters, query: string): boolean {
+  return g.rows.some((r) => rowPasses(r, f) && rowMatchesQuery(r, query));
+}
+
+function rowMatchesQuery(r: NewsQueueRow, query: string): boolean {
   const q = query.trim().toLowerCase();
-  return g.rows.some(
-    (r) =>
-      rowPasses(r, f) &&
-      (!q ||
-        r.scholarName.toLowerCase().includes(q) ||
-        (r.detectedName ?? "").toLowerCase().includes(q)),
+  return (
+    !q ||
+    r.scholarName.toLowerCase().includes(q) ||
+    (r.detectedName ?? "").toLowerCase().includes(q)
   );
 }
 
@@ -542,6 +547,7 @@ export function MediaHighlightsQueue({
       }}
       clearable={filtered}
       baseRows={baseRows}
+      query={query}
       typeOptions={typeOptions}
     />
   );
@@ -811,6 +817,7 @@ function FilterRail({
   clear,
   clearable,
   baseRows,
+  query,
   typeOptions,
 }: {
   filters: Filters;
@@ -818,9 +825,13 @@ function FilterRail({
   clear: () => void;
   clearable: boolean;
   baseRows: ReadonlyArray<NewsQueueRow>;
+  query: string;
   typeOptions: ReadonlyArray<string>;
 }) {
-  const count = (pred: (r: NewsQueueRow) => boolean) => baseRows.filter(pred).length;
+  // Each group counts over the rows passing every OTHER group and the search.
+  const count = (facet: FacetKey, pred: (r: NewsQueueRow) => boolean) =>
+    baseRows.filter((r) => pred(r) && rowPasses(r, filters, facet) && rowMatchesQuery(r, query))
+      .length;
   const groups: ReadonlyArray<{
     label: string;
     items: ReadonlyArray<{
@@ -836,7 +847,7 @@ function FilterRail({
       items: TIERS.map((t) => ({
         id: `cert-${t}`,
         label: TIER_LABEL[t]!,
-        count: count((r) => r.likelihood === t),
+        count: count("cert", (r) => r.likelihood === t),
         on: filters.cert.has(t),
         toggle: () => setFilters({ ...filters, cert: toggleIn(filters.cert, t) }),
       })),
@@ -846,7 +857,7 @@ function FilterRail({
       items: typeOptions.map((t) => ({
         id: `type-${t}`,
         label: t,
-        count: count((r) => typeOf(r) === t),
+        count: count("type", (r) => typeOf(r) === t),
         on: filters.type.has(t),
         toggle: () => setFilters({ ...filters, type: toggleIn(filters.type, t) }),
       })),
@@ -857,7 +868,7 @@ function FilterRail({
         {
           id: "dup",
           label: "Possible duplicate",
-          count: count(isDuplicate),
+          count: count("dup", isDuplicate),
           on: filters.dup,
           toggle: () => setFilters({ ...filters, dup: !filters.dup }),
         },

@@ -377,8 +377,10 @@ export function AdministratorsRoster({
     if (group === "n") return grantBucket(entry.grants.length) === value;
     return entry.grants.some((g) => grantMatches(group, value, g));
   }
-  function passesRail(entry: AdminRosterEntry): boolean {
+  // `except` leaves one group out, so the rail counts its options as if unticked.
+  function passesRail(entry: AdminRosterEntry, except?: FilterGroup): boolean {
     return (["role", "src", "kind", "n"] as const).every((group) => {
+      if (group === except) return true;
       const values = filterValues(group);
       return values.length === 0 || values.some((v) => personMatchesValue(group, v, entry));
     });
@@ -388,14 +390,13 @@ export function AdministratorsRoster({
   // Person rows: keep ALL of a person's grants when ANY of name / CWID / any
   // grant's unitName matches (substring, case-insensitive) — grants within a
   // kept person are never individually filtered out.
+  const personMatchesQuery = ({ entry, person }: (typeof resolved)[number]) =>
+    filterQueryTrimmed.length === 0 ||
+    person.name.toLowerCase().includes(filterQueryTrimmed) ||
+    entry.cwid.toLowerCase().includes(filterQueryTrimmed) ||
+    entry.grants.some((g) => g.unitName.toLowerCase().includes(filterQueryTrimmed));
   const personGroups = railPassing
-    .filter(
-      ({ entry, person }) =>
-        filterQueryTrimmed.length === 0 ||
-        person.name.toLowerCase().includes(filterQueryTrimmed) ||
-        entry.cwid.toLowerCase().includes(filterQueryTrimmed) ||
-        entry.grants.some((g) => g.unitName.toLowerCase().includes(filterQueryTrimmed)),
-    )
+    .filter(personMatchesQuery)
     .sort(
       (a, b) =>
         (sortMode === "grants" ? b.entry.grants.length - a.entry.grants.length : 0) ||
@@ -458,9 +459,15 @@ export function AdministratorsRoster({
   const grantedHere = allGrants.filter((g) => !isEdSourced(g.source)).length;
   const shownGrants = personGroups.reduce((sum, r) => sum + r.entry.grants.length, 0);
 
-  // Rail options, counted in PEOPLE over the whole (unfiltered) roster.
+  // Rail options, counted in PEOPLE passing every OTHER rail group and the
+  // search — never the option's own group, so its unticked options stay live.
   const countPeople = (group: FilterGroup, value: string) =>
-    resolved.filter(({ entry }) => personMatchesValue(group, value, entry)).length;
+    resolved.filter(
+      (r) =>
+        personMatchesValue(group, value, r.entry) &&
+        passesRail(r.entry, group) &&
+        personMatchesQuery(r),
+    ).length;
   const railGroups: ReadonlyArray<{
     group: FilterGroup;
     label: string;
@@ -494,7 +501,7 @@ export function AdministratorsRoster({
         // Core / Institution appear only when someone holds one (or it's ticked).
         .filter(
           (o) =>
-            o.count > 0 ||
+            resolved.some(({ entry }) => personMatchesValue("kind", o.value, entry)) ||
             filters.has(`kind:${o.value}`) ||
             ["department", "division", "center"].includes(o.value),
         ),

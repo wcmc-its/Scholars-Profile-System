@@ -283,14 +283,22 @@ export async function loadDecidedPage(
   }
 
   const needle = params.q.toLowerCase();
-  const matching = entries.filter(
-    (e) =>
-      e.tab === params.tab &&
-      (params.by === "all" || e.by === params.by) &&
-      (!params.changed || e.changed) &&
-      (params.level === "all" || evidenceLevel(e.score, e.cues) === params.level) &&
-      (!needle || e.haystack.includes(needle)),
-  );
+  const keeps = (e: Entry, f: Pick<DecidedParams, "by" | "changed">) =>
+    e.tab === params.tab &&
+    (f.by === "all" || e.by === f.by) &&
+    (!f.changed || e.changed) &&
+    (params.level === "all" || evidenceLevel(e.score, e.cues) === params.level) &&
+    (!needle || e.haystack.includes(needle));
+  const matching = entries.filter((e) => keeps(e, params));
+  // Each facet's counts apply every other filter but its own.
+  const byPool = entries.filter((e) => keeps(e, { ...params, by: "all" }));
+  const facets: DecidedPage["facets"] = {
+    by: {
+      curator: byPool.filter((e) => e.by === "curator").length,
+      auto: byPool.filter((e) => e.by === "auto").length,
+    },
+    changed: entries.filter((e) => keeps(e, { ...params, changed: true })).length,
+  };
   const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name);
   matching.sort(
     params.sort === "name"
@@ -308,6 +316,7 @@ export async function loadDecidedPage(
     params,
     counts,
     changed: changedCounts,
+    facets,
     matched: matching.length,
     unprovenIds: entries.filter((e) => e.tab === "unproven").map((e) => e.grantId),
     rows: opts.hydrate === false ? [] : await hydrate(client, pageEntries),

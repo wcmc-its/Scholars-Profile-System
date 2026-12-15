@@ -52,7 +52,7 @@
  * User asserted's Verify is `/api/edit/honor/verify`. Sources links its counts
  * into Possible.
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -416,56 +416,71 @@ export function HonorsQueue({
     [undecided, approved, rejected, userAsserted, sources],
   );
 
+  const levels = useMemo(() => new Map(groups.map((g) => [g.key, groupMatchLevel(g)])), [groups]);
+  // One line predicate for the list and every facet count. `except` leaves one
+  // facet out, so its options count as if unselected — each select's counts
+  // honor every OTHER filter and the search, never its own selection.
+  const passes = useCallback(
+    (g: HonorQueueGroup, except?: "person" | "tier" | "source" | "match") =>
+      (except === "person" || groupMatchesFilter(g, filter)) &&
+      (except === "tier" || tierFilter === "all" || g.rows[0].tier === tierFilter) &&
+      (tab !== "pending" ||
+        except === "source" ||
+        sourceFilter === "all" ||
+        lineSource(g.rows[0]) === sourceFilter) &&
+      (tab !== "pending" ||
+        except === "match" ||
+        matchFilter === "all" ||
+        (matchFilter === "strong") === (levels.get(g.key) === "strong")) &&
+      !(tab === "pending" && hideDecided && decided[g.key]) &&
+      g.rows.some((r) => rowMatchesQuery(r, q)),
+    [filter, tierFilter, sourceFilter, tab, matchFilter, levels, hideDecided, decided, q],
+  );
+
   // Option counts follow the ACTIVE tab (round 4: the filters are on every tab).
+  // Record tabs list rows by person + search alone, so that is their pool.
   const counts = useMemo(() => {
     const c = { faculty: 0, affiliated: 0, other: 0, all: 0 };
-    for (const g of source)
-      for (const r of g.rows) {
-        c.all += 1;
-        c[personBucket(r.roleCategory)] += 1;
-      }
+    for (const g of source) {
+      if (tab === "pending" && !passes(g, "person")) continue;
+      for (const r of g.rows)
+        if (tab === "pending" || rowMatchesQuery(r, q)) {
+          c.all += 1;
+          c[personBucket(r.roleCategory)] += 1;
+        }
+    }
     return c;
-  }, [source]);
+  }, [source, tab, passes, q]);
   const tierCounts = useMemo(() => {
     const c: Record<TierFilter, number> = { all: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     for (const g of source)
-      for (const r of g.rows)
-        if (filter === "all" || personBucket(r.roleCategory) === filter) {
+      if (passes(g, "tier"))
+        for (const r of g.rows) {
           c.all += 1;
           c[r.tier] += 1;
         }
     return c;
-  }, [source, filter]);
+  }, [source, passes]);
   const sourceCounts = useMemo(() => {
     const c = new Map<string, number>();
     for (const g of undecided) {
       const k = lineSource(g.rows[0]);
-      if (k) c.set(k, (c.get(k) ?? 0) + 1);
+      if (k && passes(g, "source")) c.set(k, (c.get(k) ?? 0) + 1);
     }
     return c;
-  }, [undecided]);
-  const levels = useMemo(() => new Map(groups.map((g) => [g.key, groupMatchLevel(g)])), [groups]);
+  }, [undecided, passes]);
   const matchCounts = useMemo(() => {
     let strong = 0;
-    for (const g of undecided) if (levels.get(g.key) === "strong") strong += 1;
-    return { strong, review: undecided.length - strong, all: undecided.length };
-  }, [undecided, levels]);
+    let all = 0;
+    for (const g of undecided)
+      if (passes(g, "match")) {
+        all += 1;
+        if (levels.get(g.key) === "strong") strong += 1;
+      }
+    return { strong, review: all - strong, all };
+  }, [undecided, levels, passes]);
 
-  const filtered = useMemo(
-    () =>
-      source.filter(
-        (g) =>
-          groupMatchesFilter(g, filter) &&
-          (tierFilter === "all" || g.rows[0].tier === tierFilter) &&
-          (tab !== "pending" || sourceFilter === "all" || lineSource(g.rows[0]) === sourceFilter) &&
-          (tab !== "pending" ||
-            matchFilter === "all" ||
-            (matchFilter === "strong") === (levels.get(g.key) === "strong")) &&
-          !(tab === "pending" && hideDecided && decided[g.key]) &&
-          g.rows.some((r) => rowMatchesQuery(r, q)),
-      ),
-    [source, filter, tierFilter, sourceFilter, tab, matchFilter, levels, hideDecided, decided, q],
-  );
+  const filtered = useMemo(() => source.filter((g) => passes(g)), [source, passes]);
   const sections = useMemo(
     () =>
       buildSections(filtered, groupBy)
@@ -1142,7 +1157,7 @@ export function HonorsQueue({
           kind={tab}
           sections={listSections}
           shown={listRows.length}
-          total={counts.all}
+          total={tabTotals[tab]}
           narrowing={filter !== "all" ? `${PERSON_LABEL[filter]} only` : null}
           empty={emptyMessage(tab, source.length === 0)}
           readOnly={readOnly}

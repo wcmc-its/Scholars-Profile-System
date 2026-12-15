@@ -182,13 +182,10 @@ export function AllUnitsDirectory({
   });
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(new Set());
 
-  // Everything but the gap + kind filters: the pool the Gap and Kind counts
-  // are computed over, so each count says what clicking it would show.
-  const base = React.useMemo(() => {
+  // Units matching the search box only.
+  const searched = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return units.filter((u) => {
-      if (filters.types.size && !filters.types.has(unitTypeLabel(u) ?? "")) return false;
-      if (filters.sources.size && !filters.sources.has(sourceLabel(u.source))) return false;
       if (!q) return true;
       return [
         u.officialName,
@@ -202,7 +199,21 @@ export function AllUnitsDirectory({
         .toLowerCase()
         .includes(q);
     });
-  }, [units, query, filters.types, filters.sources]);
+  }, [units, query]);
+
+  const typeOk = (u: UnitDirectoryEntry) =>
+    !filters.types.size || filters.types.has(unitTypeLabel(u) ?? "");
+  const sourceOk = (u: UnitDirectoryEntry) =>
+    !filters.sources.size || filters.sources.has(sourceLabel(u.source));
+  const gapKindOk = (u: UnitDirectoryEntry) =>
+    GAP_TEST[filters.gap](u) && (!filters.kinds.size || filters.kinds.has(unitSectionKind(u)));
+
+  // Everything but the gap + kind filters: the pool the Gap and Kind counts
+  // are computed over, so each count says what clicking it would show.
+  const base = searched.filter((u) => typeOk(u) && sourceOk(u));
+  // Type and Source counts likewise apply every filter but their own.
+  const typePool = searched.filter((u) => gapKindOk(u) && sourceOk(u));
+  const sourcePool = searched.filter((u) => gapKindOk(u) && typeOk(u));
 
   const gapped = base.filter(GAP_TEST[filters.gap]);
   const list = gapped.filter((u) => !filters.kinds.size || filters.kinds.has(unitSectionKind(u)));
@@ -241,11 +252,14 @@ export function AllUnitsDirectory({
     typeOptions: orderedOptions(
       units.map((u) => unitTypeLabel(u)).filter((t): t is string => !!t),
       TYPE_ORDER,
-    ).map((t) => ({ value: t, count: units.filter((u) => unitTypeLabel(u) === t).length })),
+    ).map((t) => ({ value: t, count: typePool.filter((u) => unitTypeLabel(u) === t).length })),
     sourceOptions: orderedOptions(
       units.map((u) => sourceLabel(u.source)),
       SOURCE_ORDER,
-    ).map((s) => ({ value: s, count: units.filter((u) => sourceLabel(u.source) === s).length })),
+    ).map((s) => ({
+      value: s,
+      count: sourcePool.filter((u) => sourceLabel(u.source) === s).length,
+    })),
   };
 
   return (

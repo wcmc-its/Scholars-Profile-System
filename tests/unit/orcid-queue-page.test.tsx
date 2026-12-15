@@ -415,6 +415,13 @@ describe("page gate", () => {
       },
       { scope: { all: true } },
     );
+    // How discovered's counts: the same queue without its own pick.
+    expect(h.load).toHaveBeenCalledWith(
+      {},
+      { types: ["faculty"], units: ["center:X", "div:CARD"], sources: [], campuses: [] },
+      { bylines: false, scope: { all: true } },
+    );
+    expect(h.load).toHaveBeenCalledTimes(2);
     expect(h.shell).toHaveBeenCalledWith(expect.objectContaining({ active: "orcid-queue" }));
     // A superuser's grants are never read, and the copy is unchanged.
     expect(h.units).not.toHaveBeenCalled();
@@ -1812,6 +1819,37 @@ describe("client", () => {
     expect(opt("ORCID shared works")).toMatch(/2$/);
     expect(opt("ORCID name only")).toMatch(/1$/);
     expect(opt("Crossref deposit")).toMatch(/0$/);
+  });
+
+  it("How discovered and Campus count without their own pick, under the browser filters", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+    const jane = summaryOf(CARD({}, [ROW, SECOND]));
+    const john = summaryOf(JOHN, { campus: "ithaca" });
+    // The server list carries both picks (WCM, ORCID name only): John is in neither.
+    render(
+      <OrcidQueue
+        data={{
+          summaries: [jane],
+          filter: { ...EMPTY_ORCID_QUEUE_FILTER, sources: ["orcid_name"], campuses: ["wcm"] },
+          facetSummaries: { source: [jane], campus: [jane, john] },
+        }}
+        basePath="/edit/orcid-queue"
+        readOnly={false}
+        pmBaseUrl={null}
+      />,
+    );
+    const opt = (label: string) =>
+      screen.getByRole("checkbox", { name: new RegExp(`^${label}`) }).textContent;
+    fireEvent.click(screen.getByTestId("orcid-queue-filter-campus"));
+    // An unpicked campus says who picking it would add.
+    expect(opt("Cornell Ithaca")).toMatch(/1$/);
+    expect(opt("Weill Cornell Medicine")).toMatch(/1$/);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    // Search narrows the counts too.
+    fireEvent.change(screen.getByTestId("orcid-queue-search"), { target: { value: "jane" } });
+    fireEvent.click(screen.getByTestId("orcid-queue-filter-campus"));
+    expect(opt("Cornell Ithaca")).toMatch(/0$/);
+    expect(opt("Weill Cornell Medicine")).toMatch(/1$/);
   });
 
   it("v2.1: each new work shows its ReCiter status and the Publication Manager link that acts on it", async () => {

@@ -444,11 +444,15 @@ export type TitlesQueueData = {
   counts: Record<TitleTab, number>;
 };
 
+function countTitleTabs(rows: readonly TitleDashboardRow[]): Record<TitleTab, number> {
+  const counts: Record<TitleTab, number> = { review: 0, pinned: 0, fyi: 0, all: rows.length };
+  for (const r of rows) counts[titleTabOf(r)] += 1;
+  return counts;
+}
+
 export async function loadTitlesQueue(): Promise<TitlesQueueData> {
   const all = await loadTitleDashboard(db.read);
-  const counts: Record<TitleTab, number> = { review: 0, pinned: 0, fyi: 0, all: all.length };
-  for (const r of all) counts[titleTabOf(r)] += 1;
-  return { all, counts };
+  return { all, counts: countTitleTabs(all) };
 }
 
 export function TitlesQueue({
@@ -471,6 +475,11 @@ export function TitlesQueue({
   // The page opens on "Needs review"; the export keeps unset = every tab.
   const params: TitleDashboardParams = { ...parsed, tab: parsed.tab ?? "review" };
   const inTab = params.tab === "all" ? all.length : counts[params.tab!];
+  // Each tab's pill applies every filter but the tab (and the reason chip a
+  // tab switch drops), so it says what clicking the tab would show.
+  const tabCounts = countTitleTabs(
+    filterTitleDashboard(all, { ...params, tab: null, reason: null }),
+  );
   const base = filterTitleDashboard(all, { ...params, reason: null });
   const rows = params.reason ? base.filter((r) => r.reasons.includes(params.reason!)) : base;
   const canSet = !readOnly && canPinTitles(session);
@@ -481,7 +490,7 @@ export function TitlesQueue({
     <div className="flex flex-col gap-5">
       <Rubric />
       <div className="flex flex-col gap-2.5">
-        <Tabs basePath={basePath} params={params} counts={counts} />
+        <Tabs basePath={basePath} params={params} counts={tabCounts} />
         <p className="text-muted-foreground text-[13.5px]" data-testid="display-titles-tab-note">
           {canSet ? TITLE_TAB_NOTE[params.tab!] : TITLE_TAB_NOTE_READ_ONLY[params.tab!]}
         </p>

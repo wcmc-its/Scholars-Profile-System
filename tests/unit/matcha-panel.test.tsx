@@ -1161,6 +1161,23 @@ describe("MatchaPanel", () => {
     expect(shown(ALL_KIND_RUN)).toEqual(["Bob Beta", "Erin Epsilon"]);
   });
 
+  it("each group counts under the other groups' selections, never its own", async () => {
+    await searchKindRun();
+    const n = (name: RegExp) =>
+      box(name).closest("label")!.querySelector("span.tabular-nums")!.textContent;
+    // Department honors the Laboratory default: of the lab people, Erin is in Surgery, Alice in
+    // Medicine.
+    expect(n(/^Surgery/)).toBe("1");
+    expect(n(/^Medicine/)).toBe("1");
+    fireEvent.click(box(/^Surgery/));
+    // Surgery's own tick leaves its group alone: Medicine still says who ticking would add.
+    expect(n(/^Medicine/)).toBe("1");
+    // Research honors Surgery (Bob and Erin), but not its own default.
+    expect(n(/^Laboratory researcher ?\d/)).toBe("1");
+    expect(n(/^Clinical researcher ?\d/)).toBe("2");
+    expect(n(/^No research activity found/)).toBe("0");
+  });
+
   it("applies no Research default when the ask states a clinician preference", async () => {
     await searchKindRun([
       {

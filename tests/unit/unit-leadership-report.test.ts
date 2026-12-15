@@ -72,6 +72,18 @@ describe("loadViceChairReport", () => {
   ])("filters %j", async (sp, ids) => {
     expect((await run(sp as Record<string, string>)).rows.map((x) => x.id)).toEqual(ids);
   });
+
+  it("department counts apply the other filters but not the department one; a zero-count department stays listed", async () => {
+    const r = await run({ area: "research", dept: "N2", site: "all", q: "" });
+    expect(r.departments).toEqual([
+      { code: "N2", name: "Anesthesiology", count: 1 },
+      { code: "N1", name: "Medicine", count: 1 },
+    ]);
+    expect((await run({ q: "abe" })).departments).toEqual([
+      { code: "N2", name: "Anesthesiology", count: 1 },
+      { code: "N1", name: "Medicine", count: 0 },
+    ]);
+  });
 });
 
 describe("viceChairScopeItems (filter chips)", () => {

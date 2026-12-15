@@ -223,6 +223,34 @@ describe("NewsApprovalQueue", () => {
     expect(screen.getByTestId("news-queue-filter-count").textContent).toBe("1 mention in 1 story");
   });
 
+  it("rail counts honor the other facets' ticks, never their own", () => {
+    render(
+      <NewsApprovalQueue
+        pending={[lab1, lab2, other]}
+        approved={[]}
+        rejected={[]}
+        counts={COUNTS}
+      />,
+    );
+    const rail = screen.getAllByTestId("news-queue-rail")[0];
+    const count = (name: RegExp) =>
+      within(rail).getByRole("checkbox", { name }).closest("label")!.lastElementChild!.textContent;
+    fireEvent.click(within(rail).getByRole("checkbox", { name: /Name in text/ }));
+    // Published and Scholar type count only the BODY mention (lab2)...
+    expect(count(/^2025/)).toBe("1");
+    expect(count(/^2024/)).toBe("0");
+    expect(count(/^Doctoral student/)).toBe("0");
+    // ...while Match keeps counting every match basis, ticked or not.
+    const body = within(rail)
+      .getByRole("checkbox", { name: /Name in text/ })
+      .closest("label")!;
+    expect(body.lastElementChild!.textContent).toBe("1");
+    const matchCounts = [...body.parentElement!.querySelectorAll("label")].map(
+      (l) => l.lastElementChild!.textContent,
+    );
+    expect(matchCounts).toEqual(["2", "1"]);
+  });
+
   it("Show only these narrows Pending to contested names", () => {
     render(
       <NewsApprovalQueue pending={[lab1, contested]} approved={[]} rejected={[]} counts={COUNTS} />,

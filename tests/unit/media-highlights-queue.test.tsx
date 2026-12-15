@@ -120,6 +120,24 @@ describe("MediaHighlightsQueue", () => {
     );
   });
 
+  it("rail counts honor the other groups and the search, never their own ticks", () => {
+    const { container } = renderQueue();
+    const rail = within(container.querySelector("[data-testid=mh-queue-rail]") as HTMLElement);
+    const count = (id: string) =>
+      rail.getByTestId(`mh-queue-filter-${id}`).closest("label")!.lastElementChild!.textContent;
+    fireEvent.click(rail.getByTestId("mh-queue-filter-cert-MEDIUM"));
+    // Scholar type and Duplicates count only the MEDIUM clip (clip-2)...
+    expect(count("type-Full-time faculty")).toBe("0");
+    expect(count("type-Affiliated faculty")).toBe("1");
+    expect(count("dup")).toBe("1");
+    // ...while certainty still counts both tiers.
+    expect(count("cert-HIGH")).toBe("1");
+    expect(count("cert-MEDIUM")).toBe("1");
+    fireEvent.change(screen.getByTestId("mh-queue-search"), { target: { value: "invented" } });
+    expect(count("cert-HIGH")).toBe("1");
+    expect(count("cert-MEDIUM")).toBe("0");
+  });
+
   it("searches scholar and detected names", () => {
     renderQueue();
     fireEvent.change(screen.getByTestId("mh-queue-search"), { target: { value: "madeup" } });

@@ -570,7 +570,10 @@ export function GrantAttributionBoard({
     run,
   ]);
 
-  const changedCount = p ? (server?.changed ?? 0) : rows.filter((r) => r.changed !== null).length;
+  // Every filter but the toggle itself, so the count says what turning it on shows.
+  const changedCount = p
+    ? (server?.changed ?? 0)
+    : filterRows(rows, { ...filters, q, changed: true }).length;
   const allChecked = list.length > 0 && selIds.length === list.length;
   const filtered =
     filters.q.trim() !== "" || filters.level !== "all" || filters.by !== "all" || filters.changed;

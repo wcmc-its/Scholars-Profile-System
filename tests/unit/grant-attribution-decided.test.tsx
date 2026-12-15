@@ -315,6 +315,25 @@ describe("loadDecidedPage", () => {
     expect(page.rows[1]!.changed).toBe(false);
   });
 
+  it("facet counts apply every other filter but their own", async () => {
+    const c = client(data);
+    const load = (q: Record<string, string>, tab: "confirmed" | "rejected") =>
+      loadDecidedPage(c, parseDecidedParams(q, tab), RUNS, { hydrate: false });
+    // Picking a "Decided by" option keeps its sibling's count.
+    expect((await load({ by: "curator" }, "rejected")).facets.by).toEqual({ curator: 1, auto: 1 });
+    // Search narrows both facets.
+    const searched = await load({ q: "G3" }, "rejected");
+    expect(searched.facets.by).toEqual({ curator: 0, auto: 1 });
+    expect((await load({ q: "G2" }, "confirmed")).facets.changed).toBe(0);
+    // The changed toggle narrows "Decided by" but not its own count.
+    const changed = await load({ changed: "1" }, "confirmed");
+    expect(changed.facets).toEqual({ by: { curator: 0, auto: 1 }, changed: 1 });
+    // Decided by narrows the changed count.
+    expect((await load({ by: "curator" }, "confirmed")).facets.changed).toBe(0);
+    // The per-tab totals are untouched.
+    expect(searched.counts.rejected).toEqual({ all: 2, curator: 1, auto: 1 });
+  });
+
   it("marks an award the latest check hid as changed on Not this person", async () => {
     const hid = (at: string) => ({
       ...data,
@@ -530,6 +549,7 @@ const page = (over: Partial<DecidedPage> = {}): DecidedPage => ({
     unproven: { all: 0, curator: 0, auto: 0 },
   },
   changed: { confirmed: 1, rejected: 0, unproven: 0 },
+  facets: { by: { curator: 0, auto: 1 }, changed: 1 },
   matched: 1,
   rows: [ROW],
   unprovenIds: [],

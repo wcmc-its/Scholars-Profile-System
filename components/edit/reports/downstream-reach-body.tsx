@@ -550,7 +550,7 @@ export async function renderDownstreamReachReport({
     loadDataQualityFacets(db.read, {
       selection: { types: params.types, unitValues: params.units, insts: params.insts },
     }),
-    loadReachAreas(),
+    loadReachAreas(params),
     loadReach(params, { views: [view], limit: REACH_PAGE_SIZE, offset, docCites: true, tabCounts: true }),
     // A research area or unit set: the same figure without them (spec D3).
     loadReachBaseline(params),

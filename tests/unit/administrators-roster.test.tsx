@@ -799,6 +799,27 @@ describe("AdministratorsRoster — table redesign", () => {
     expect(screen.getByTestId("administrators-person-mul001")).toBeTruthy();
   });
 
+  it("rail counts honor the other groups and the search, never their own ticks", () => {
+    stubRouter();
+    renderIt();
+    const count = (id: string) =>
+      screen.getByTestId(`administrators-filter-${id}`).closest("label")!.lastElementChild!
+        .textContent;
+    fireEvent.click(screen.getByTestId("administrators-filter-src-manual"));
+    // Other groups count only the manual-source person (Oscar)...
+    expect(count("role-owner")).toBe("1");
+    expect(count("role-curator")).toBe("0");
+    expect(count("n-2-5")).toBe("0");
+    // ...while Source still counts both of its options.
+    expect(count("src-ed")).toBe("1");
+    expect(count("src-manual")).toBe("1");
+    fireEvent.change(screen.getByTestId("administrators-filter-input"), {
+      target: { value: "morgan" },
+    });
+    expect(count("src-ed")).toBe("1");
+    expect(count("src-manual")).toBe("0");
+  });
+
   it("OR within a group: Owner + Curator keeps both people", () => {
     stubRouter();
     renderIt();

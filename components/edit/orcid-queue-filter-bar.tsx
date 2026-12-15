@@ -13,7 +13,9 @@
  * Search, Confidence (the best iD's band), Decision and Possible errors (a
  * different iD on file) run in the browser over the loaded summaries
  * (`matchesQueueView`); the Confidence and Decision counts follow the faceting
- * rule (every other browser filter applied, not the facet's own).
+ * rule (every other browser filter applied, not the facet's own). How discovered
+ * and Campus count the page's queue loaded without their own pick
+ * (`facetSummaries`), through every browser filter.
  *
  * Under `ORCID_COMPARE_VIEW` the Confidence options are the four-label scale:
  * one option per label, each covering the stored bands that read that way
@@ -50,6 +52,7 @@ import {
   type OrcidCandidateSource,
   type OrcidQueueBand,
   type OrcidQueueCampus,
+  type OrcidQueueData,
   type OrcidQueueFilter,
   type OrcidQueueSummary,
 } from "@/lib/edit/orcid-queue";
@@ -118,6 +121,7 @@ export function OrcidQueueFilterBar({
   view,
   onView,
   summaries,
+  facetSummaries,
   isOpen = isUnassigned,
   bulk = false,
   children,
@@ -137,6 +141,10 @@ export function OrcidQueueFilterBar({
   onView: (v: OrcidQueueClientFilter) => void;
   /** For the Confidence, Decision and Possible errors counts. */
   summaries: OrcidQueueSummary[];
+  /** How discovered / Campus counts: the queue loaded without that facet's own
+   *  pick (`OrcidQueueData.facetSummaries`). Absent = nothing picked there, so
+   *  `summaries` is that list already. */
+  facetSummaries?: OrcidQueueData["facetSummaries"];
   /** Unassigned, counting the decisions made on this page. */
   isOpen?: (s: OrcidQueueSummary) => boolean;
   /** Bulk review: no Confidence or Decision filter. */
@@ -173,6 +181,14 @@ export function OrcidQueueFilterBar({
   const count = (pred: (s: OrcidQueueSummary) => boolean) => summaries.filter(pred).length;
   const forBands = summaries.filter((s) => matchesQueueView(s, view, isOpen, "bands"));
   const forDecision = summaries.filter((s) => matchesQueueView(s, view, isOpen, "decision"));
+  // How discovered and Campus are server facets: each counts its own unfiltered
+  // list, through every browser filter.
+  const forSource = (facetSummaries?.source ?? summaries).filter((s) =>
+    matchesQueueView(s, view, isOpen),
+  );
+  const forCampus = (facetSummaries?.campus ?? summaries).filter((s) =>
+    matchesQueueView(s, view, isOpen),
+  );
   const deptOptions = facets
     ? [
         ...facets.departments,
@@ -262,7 +278,7 @@ export function OrcidQueueFilterBar({
       options: ORCID_CANDIDATE_SOURCES.map((s) => ({
         value: s,
         label: ORCID_SOURCE_LABEL[s],
-        count: count((x) => x.candidates.some((c) => c.sources.includes(s))),
+        count: forSource.filter((x) => x.candidates.some((c) => c.sources.includes(s))).length,
       })),
       scope: "Scholars with an iD found this way.",
     },
@@ -272,7 +288,7 @@ export function OrcidQueueFilterBar({
       options: ORCID_QUEUE_CAMPUSES.map((c) => ({
         value: c,
         label: ORCID_QUEUE_CAMPUS_LABEL[c],
-        count: count((x) => (x.campus ?? "wcm") === c),
+        count: forCampus.filter((x) => (x.campus ?? "wcm") === c).length,
       })),
       scope: SERVER_SCOPE,
     },
