@@ -137,13 +137,13 @@ beforeEach(() => {
           },
         ],
         [
-          { cwid: "f1", latestEnd: new Date("2027-01-01T00:00:00Z"), pi: false },
-          { cwid: "f2", latestEnd: new Date("2027-01-01T00:00:00Z"), pi: true },
-          { cwid: "f3", latestEnd: new Date("2027-01-01T00:00:00Z"), pi: false },
+          { cwid: "f1", pi: false },
+          { cwid: "f2", pi: true },
+          { cwid: "f3", pi: false },
         ],
         ["f2"],
         params,
-        TODAY,
+        params.nih === "ever" ? new Set(["f1", "f2", "f3"]) : null,
         [
           {
             cwid: "p1",
@@ -224,7 +224,7 @@ describe("/edit/orcid-coverage", () => {
     );
     const bar = page.getByTestId("orcid-coverage-filters");
     expect(within(bar).getByTestId("orcid-coverage-filter-nih").textContent).toBe(
-      "NIH funding:NIH-funded (any award on file)",
+      "Funding:Any NIH award, past or current",
     );
     // Never a per-person cell.
     expect(getByTestId("orcid-coverage-page").textContent).not.toMatch(/f1|0000-0002/);
@@ -524,10 +524,10 @@ describe("/edit/orcid-coverage — campus", () => {
       async (_db: unknown, params: ReturnType<typeof parseOrcidCoverageParams>) =>
         buildOrcidCoverage(
           params.campus === "all" ? [...WCM, ...ITHACA] : params.campus === "ithaca" ? ITHACA : WCM,
-          [{ cwid: "f2", latestEnd: new Date("2027-01-01T00:00:00Z"), pi: true }],
+          [{ cwid: "f2", pi: true }],
           [],
           params,
-          TODAY,
+          params.nih === "ever" ? new Set(["f2"]) : null,
         ),
     );
   });
@@ -700,7 +700,7 @@ describe("/edit/orcid-coverage — campus", () => {
     // That URL is what a hand-typed ?campus=all parses to, and it lists Ithaca departments.
     const viaBar = parseOrcidCoverageParams(new URLSearchParams("nih=all&campus=all"));
     expect(viaBar).toEqual(parseOrcidCoverageParams({ campus: "all" }));
-    const depts = buildOrcidCoverage([...WCM, ...ITHACA], [], [], viaBar, TODAY).byDept;
+    const depts = buildOrcidCoverage([...WCM, ...ITHACA], [], [], viaBar, null).byDept;
     expect(new Set(depts.map((d) => d.campus))).toEqual(new Set(["wcm", "ithaca"]));
   });
 
@@ -750,7 +750,7 @@ describe("/edit/orcid-coverage — campus", () => {
     );
     const page = within(getByTestId("orcid-coverage-page"));
     expect(page.getByTestId("orcid-coverage-by-role").querySelector("caption")?.textContent).toBe(
-      "Every person type · NIH-funded (any award on file), by campus. The NIH funding filter narrows Weill Cornell Medicine only.",
+      "Every person type · Any NIH award, past or current, by campus. The funding filter narrows Weill Cornell Medicine only.",
     );
     // f2 is the one NIH-funded WCM person; every Ithaca row stays.
     expect(
@@ -820,7 +820,7 @@ describe("/edit/orcid-coverage — open authorship rows waiting", () => {
           [],
           [],
           params,
-          TODAY,
+          null,
           [cand("p1"), cand("n1")],
           [],
           null,
@@ -985,12 +985,14 @@ describe("/edit/orcid-coverage — unit mode", () => {
     );
   });
 
-  it("under an NIH filter the counts are plain text: the roster cannot list that population", async () => {
+  it("under a funding filter the counts still open their list, filtered the same way", async () => {
     const { getByTestId } = render(
       await EditOrcidCoveragePage({ searchParams: sp({ nih: "ever" }) }),
     );
     const missing = within(getByTestId("orcid-coverage-page")).getByTestId("orcid-coverage-unit-missing");
-    expect(missing.tagName).toBe("SPAN");
+    expect(missing.getAttribute("href")).toBe(
+      "/edit/profiles?nih=ever&orcid=missing&students=1&visibility=visible",
+    );
     expect(missing.textContent).toBe("1 without an iD");
   });
 
@@ -1129,7 +1131,7 @@ describe("/edit/orcid-coverage — links to the ORCID queue", () => {
     );
   });
 
-  it("the tile follows the person type, like its neighbours, and is left out under an NIH filter", async () => {
+  it("the tile follows the person type and the funding filter, like its neighbours", async () => {
     let page = await unitPage({ unit: "dept:AA1", type: "postdoc", nih: "all" });
     expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe(
       "/edit/orcid-queue?type=postdoc&unit=dept%3AAA1",
@@ -1138,9 +1140,10 @@ describe("/edit/orcid-coverage — links to the ORCID queue", () => {
     cleanup();
     h.mockCount.mockClear();
     page = await unitPage({ unit: "dept:AA1", nih: "ever" });
-    expect(page.queryByTestId("orcid-coverage-unit-queue")).toBeNull();
-    expect(page.getByTestId("orcid-coverage-queue-link")).toBeTruthy();
-    expect(h.mockCount).not.toHaveBeenCalled();
+    expect(page.getByTestId("orcid-coverage-unit-queue-link").getAttribute("href")).toBe(
+      "/edit/orcid-queue?unit=dept%3AAA1&nih=ever",
+    );
+    expect(h.mockCount.mock.calls[0]![1].funding).toBe("ever");
   });
 
   it("a unit outside the viewer's scope is dropped before the link and the count", async () => {
@@ -1194,6 +1197,11 @@ describe("/edit/orcid-coverage — links to the ORCID queue", () => {
     const none = await site({ type: "postdoc", nih: "all" });
     expect(href(none, "orcid-coverage-unit-queue-link")).toBe("/edit/orcid-queue?type=postdoc&campus=wcm");
     cleanup();
+    // The college view leaves grad students out, so the tile's queue does too.
+    const cornell = href(await site({ unit: "inst:Cornell", nih: "all" }), "orcid-coverage-unit-queue-link");
+    expect(cornell).toContain("type=ithaca_faculty");
+    expect(cornell).not.toContain("ithaca_student_grad");
+    cleanup();
     // One count cannot be split over two campuses.
     expect((await site({ campus: "all" })).queryByTestId("orcid-coverage-unit-queue")).toBeNull();
   });
@@ -1216,10 +1224,10 @@ describe("/edit/orcid-coverage — unit lens", () => {
     h.mockLoad.mockImplementation(async (_db: unknown, params: ReturnType<typeof parseOrcidCoverageParams>) =>
       buildOrcidCoverage(
         rows,
-        nih.map((cwid) => ({ cwid, latestEnd: new Date("2030-01-01T00:00:00Z"), pi: false })),
+        nih.map((cwid) => ({ cwid, pi: false })),
         [],
         params,
-        TODAY,
+        null,
         [],
         [],
         null,

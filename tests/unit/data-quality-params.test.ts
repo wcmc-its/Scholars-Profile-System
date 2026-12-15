@@ -38,6 +38,7 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
       studentsExplicit: false,
       hiddenOnly: false,
       visibleOnly: false,
+      funding: "all",
       ranks: [],
       page: 2,
     });
@@ -48,6 +49,13 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
     expect(parseDataQualityParams(new URLSearchParams("college=TECH")).college).toBe("TECH");
     expect(parseDataQualityParams({ college: "CVM' OR 1" }).college).toBeUndefined();
     expect(parseDataQualityParams({}).college).toBeUndefined();
+  });
+
+  it("nih: the funding filter, older links included; anything else is everyone", () => {
+    expect(parseDataQualityParams({ nih: "federal" }).funding).toBe("federal");
+    expect(parseDataQualityParams(new URLSearchParams("nih=none")).funding).toBe("none");
+    expect(parseDataQualityParams({ nih: "bogus" }).funding).toBe("all");
+    expect(parseDataQualityParams({ orcid: "ask" }).orcid).toBe("ask");
   });
 
   it("orcid: missing / unconfirmed, anything else no filter; visibility: hidden or visible", () => {

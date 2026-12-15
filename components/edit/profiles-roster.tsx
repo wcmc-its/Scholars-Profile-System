@@ -43,6 +43,7 @@ import type {
   OverviewAgeFilter,
   RankFilter,
 } from "@/lib/api/data-quality";
+import { FUNDING_PARAM, type FundingFilter } from "@/lib/edit/funding-filter";
 import { cornellCollegeName } from "@/lib/institutions";
 
 export type ProfilesRosterProps = {
@@ -67,6 +68,8 @@ export type ProfilesRosterProps = {
   visibleOnly?: boolean;
   /** `?orcid=`: no iD on file, or an iD on file that is not confirmed. */
   orcid?: OrcidFilter;
+  /** `?nih=`: the funding filter. */
+  funding?: FundingFilter;
   /** `?college=`: a Cornell college code. */
   college?: string;
   ranks: RankFilter[];
@@ -97,6 +100,7 @@ type FilterState = {
   hiddenOnly: boolean;
   visibleOnly: boolean;
   orcid: OrcidFilter | undefined;
+  funding: FundingFilter;
   college: string | undefined;
   ranks: RankFilter[];
 };
@@ -115,6 +119,7 @@ function filterParams(f: FilterState): URLSearchParams {
   if (f.hiddenOnly) p.set("visibility", "hidden");
   else if (f.visibleOnly) p.set("visibility", "visible");
   if (f.orcid) p.set("orcid", f.orcid);
+  if (f.funding !== "all") p.set(FUNDING_PARAM, f.funding);
   if (f.college) p.set("college", f.college);
   return p;
 }
@@ -170,6 +175,7 @@ export function ProfilesRoster({
   hiddenOnly,
   visibleOnly = false,
   orcid,
+  funding = "all",
   college,
   ranks,
   page,
@@ -191,6 +197,7 @@ export function ProfilesRoster({
     hiddenOnly,
     visibleOnly,
     orcid,
+    funding,
     college,
     ranks,
   };
@@ -210,6 +217,7 @@ export function ProfilesRoster({
     hiddenOnly,
     visibleOnly,
     orcid,
+    funding,
     college,
     ranks,
   };
@@ -224,6 +232,7 @@ export function ProfilesRoster({
     (includeStudents !== studentsDefault ? 1 : 0) +
     (hiddenOnly || visibleOnly ? 1 : 0) +
     (orcid ? 1 : 0) +
+    (funding !== "all" ? 1 : 0) +
     (college ? 1 : 0);
   // Only a list that includes Cornell Ithaca people has colleges to show.
   const showCollege = (facets.colleges?.length ?? 0) > 0;
