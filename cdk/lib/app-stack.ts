@@ -1862,14 +1862,14 @@ export class AppStack extends Stack {
         // MATCHA_CLINICAL — the Clinical expertise purpose, a first cut built from existing
         // sections (trials, guideline-cited papers, stage mix): for advisory, trial or
         // patient-access asks. Read via isMatchaClinicalEnabled() (=== "on"), only with
-        // MATCHA_PURPOSES. Staging on to judge it; prod off.
-        MATCHA_CLINICAL: env === "staging" ? "on" : "off",
+        // MATCHA_PURPOSES. ON in both envs (prod since 2026-12-15, owner decision).
+        MATCHA_CLINICAL: "on",
         // MATCHA_UNIT_ADMINS — admits anyone holding a unit_admin grant (either role, any source)
         // to /edit/matcha, General and Technical only, draft but no download, email or report;
         // never Grant Matcha. Read via isMatchaUnitAdminsEnabled() (=== "on"), only with
         // MATCHA_PURPOSES (`lib/edit/matcha-purposes.ts`, `lib/edit/matcha-access.ts`).
-        // Staging on to judge it; prod off.
-        MATCHA_UNIT_ADMINS: env === "staging" ? "on" : "off",
+        // ON in both envs (prod since 2026-12-15, owner decision).
+        MATCHA_UNIT_ADMINS: "on",
         // MATCHA_CONFLICTS_ROLLUP — Press: the possible conflicts inferred from papers, rolled up
         // per company (relationship kinds, paper count, years), raw statements behind a toggle.
         // Read via isMatchaConflictsRollupEnabled() (=== "on"), only with COI_OFFICE_ITEM_LEVEL.

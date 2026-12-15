@@ -868,11 +868,11 @@ exports[`AppStack prod matches the snapshot 1`] = `
               },
               {
                 "Name": "MATCHA_CLINICAL",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "MATCHA_UNIT_ADMINS",
-                "Value": "off",
+                "Value": "on",
               },
               {
                 "Name": "MATCHA_CONFLICTS_ROLLUP",
