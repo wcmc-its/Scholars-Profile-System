@@ -331,6 +331,9 @@ function shownUnits(params: OrcidCoverageParams, facets: DataQualityFacets | nul
       ].map((o) => o.value);
 }
 
+/** The one department whose divisions are separate programs. */
+const GRADUATE_SCHOOL = "Graduate School";
+
 /** The units on screen as the lens reads them (`lensUnits`), labelled, from the full
  *  facets: a scoped viewer's own when none is picked. */
 function unitsOnScreen(
@@ -343,6 +346,7 @@ function unitsOnScreen(
     shownUnits(params, scope.all ? null : scopeFacets(all, scope)),
     programUnitValues(all),
     new Map(all.departments.flatMap((d) => d.divisions.map((v) => [v.value, d.value] as const))),
+    new Set(all.departments.filter((d) => d.label === GRADUATE_SCHOOL).map((d) => d.value)),
   ).map((value) => ({ value, label: labels.get(value) ?? value }));
 }
 

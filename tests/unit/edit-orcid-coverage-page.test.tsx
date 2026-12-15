@@ -544,6 +544,18 @@ describe("/edit/orcid-coverage — units on screen", () => {
     expect(await of({ unit: "inst:II1" })).toEqual(["role", [], false]);
     expect(await of({ unit: "dept:MP1" })).toEqual(["program", [], true]);
     expect(await of({ unit: ["dept:AA1", "dept:MP1"] })).toEqual(["unit", ["dept:AA1", "dept:MP1"], false]);
+    // Divisions split the Graduate School, never the MD-PhD program.
+    const divisions = (code: string) =>
+      ["2", "3"].map((n) => ({ value: `div:${code}${n}`, label: `${code} ${n}`, count: 2 }));
+    h.mockFacets.mockResolvedValue({
+      ...FACETS,
+      departments: [
+        { value: "dept:MP1", label: "MD-PhD Program", count: 5, divisions: divisions("MP") },
+        { value: "dept:GS1", label: "Graduate School", count: 5, divisions: divisions("GS") },
+      ],
+    });
+    expect(await of({ unit: "dept:MP1" })).toEqual(["program", [], true]);
+    expect(await of({ unit: "dept:GS1" })).toEqual(["unit", ["div:GS2", "div:GS3"], true]);
   });
 
   it("the comparison line: for units, never for an institution or its administrators", async () => {
