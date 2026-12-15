@@ -90,4 +90,19 @@ describe("loadDataQualityFacets selection", () => {
     expect(JSON.stringify(whereOf(groupBy, "deptCode"))).toContain("WCMC");
     expect(JSON.stringify(whereOf(groupBy, "primaryOrgCode"))).toContain("N1140");
   });
+
+  // #4000: an `inst:` value in `unit` is the same AND'd group as `insts`
+  // (Anesthesiology + WCM = Anesthesiology people at WCM).
+  it("an inst: unit value is its own group: it narrows the units and they narrow it", async () => {
+    const { client, groupBy } = clientWithDivisions();
+    await loadDataQualityFacets(client, {
+      selection: { types: [], unitValues: ["dept:N1140", "inst:WCMC"] },
+    });
+    const dept = JSON.stringify(whereOf(groupBy, "deptCode"));
+    expect(dept).toContain("WCMC");
+    expect(dept).not.toContain("N1140");
+    const inst = JSON.stringify(whereOf(groupBy, "primaryOrgCode"));
+    expect(inst).toContain("N1140");
+    expect(inst).not.toContain("WCMC");
+  });
 });
