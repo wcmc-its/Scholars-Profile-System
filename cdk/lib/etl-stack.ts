@@ -2374,6 +2374,11 @@ export class EtlStack extends Stack {
       // affiliations for the collab matrix. Aurora + Bedrock + public EFetch, so
       // external:false. After Reciter (the pub load); `continue` keeps prior rows.
       { id: "CenterPubRelevanceNightly", npmScript: "etl:center-pub-relevance", external: false, tier: "continue" },
+      // NCI 2A grant disease areas (etl/nci2a-grant-disease): Sonnet classifies each
+      // report 2 award's own areas on the latest cycle, skipping rows whose input is
+      // unchanged, so most nights ask nothing. Aurora + Bedrock only, so external:false.
+      // `continue`: a missed night leaves last night's areas, still valid.
+      { id: "Nci2aGrantDiseaseNightly", npmScript: "etl:nci2a-grant-disease", external: false, tier: "continue" },
       // Report 26's scoped row set (etl/translational-portfolio): rebuilds
       // translational_portfolio_author_pub from publication_author + publication
       // in one transaction, refusing an empty or >50% shrunk fill. After Reciter

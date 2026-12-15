@@ -95,6 +95,7 @@
     "etl:gates": "tsx etl/gates/index.ts",
     "etl:fundable-work": "tsx etl/fundable-work/index.ts",
     "etl:center-pub-relevance": "tsx etl/center-pub-relevance/index.ts",
+    "etl:nci2a-grant-disease": "tsx etl/nci2a-grant-disease/index.ts",
     "etl:translational-portfolio": "tsx etl/translational-portfolio/index.ts",
     "etl:nih-profile": "tsx etl/nih-profile/index.ts",
     "etl:completeness": "tsx etl/completeness/index.ts",

@@ -371,6 +371,16 @@ export const TRACKED: Readonly<Record<string, TrackedSpec>> = {
     },
   },
   HeadshotMissing: { cadence: "nightly" }, // HeadshotMissingNightly
+  // Nci2aGrantDiseaseNightly. Acked until its step is deployed (cdk deploy
+  // Sps-Etl-<env>) and has run in each env; remove the ack after that.
+  Nci2aGrantDisease: {
+    cadence: "nightly",
+    ack: {
+      until: "2026-12-29",
+      reason:
+        "etl:nci2a-grant-disease is new: no run on record until its step is deployed and has run in each env; remove once both envs have a successful run",
+    },
+  },
   CancerCenterDiseaseAssignment: { cadence: "weekly" }, // CancerCenterDiseaseAssignmentsWeekly
   // CancerTaxonomyWeekly. A short-circuit run still records success, so a
   // failure here is a ruleset row MeSH no longer resolves.
