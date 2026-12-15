@@ -112,6 +112,23 @@ describe("HonorsQueue — split review", () => {
     expect(listRows(container)).toEqual(["unsure"]);
   });
 
+  it("each select counts honor the other filters, never their own", () => {
+    const { container } = renderQueue();
+    const opts = (slot: string) => [...sel(container, slot).options].map((o) => o.textContent);
+    // Strong only (the default) leaves just the tier-1 line in Tier and Scholars.
+    expect(opts("honors-tier-filter")).toContain("All tiers (1)");
+    const tier5 = sel(container, "honors-tier-filter").querySelector('option[value="5"]')!;
+    expect(tier5.textContent).toMatch(/\(0\)$/);
+    expect(opts("honors-person-filter")[0]).toMatch(/\(1\)$/);
+    // Tier 5 narrows Match's counts, but Match still counts both of its options.
+    fireEvent.change(sel(container, "honors-tier-filter"), { target: { value: "5" } });
+    expect(opts("honors-match-filter")).toEqual([
+      "Strong only (0)",
+      "Needs a closer look (1)",
+      "All matches (1)",
+    ]);
+  });
+
   it("shows the match checklist and highlights the quote", () => {
     const { container } = renderQueue();
     const signals = container.querySelector('[data-slot="honor-signals"]')!.textContent;

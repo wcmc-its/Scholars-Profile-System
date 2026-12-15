@@ -131,11 +131,13 @@ function passesFilters(
   f: NewsFilters,
   q: string,
   onlyContested: boolean,
+  except?: keyof NewsFilters,
 ): boolean {
   const k = facetsOf(g);
-  if (f.match.length && !f.match.includes(k.match)) return false;
-  if (f.type.length && k.type !== null && !f.type.includes(k.type)) return false;
-  if (f.year.length && !f.year.includes(k.year)) return false;
+  if (except !== "match" && f.match.length && !f.match.includes(k.match)) return false;
+  if (except !== "type" && f.type.length && k.type !== null && !f.type.includes(k.type))
+    return false;
+  if (except !== "year" && f.year.length && !f.year.includes(k.year)) return false;
   if (onlyContested && !g.contested) return false;
   if (!q) return true;
   return g.rows.some((r) =>
@@ -219,21 +221,25 @@ export function NewsApprovalQueue({
     return m;
   }, [pending]);
 
+  // Each facet counts over the groups passing every OTHER facet, the search and
+  // the contested toggle — never its own ticks. Every option the tab holds is
+  // seeded at 0 so a ticked option never drops out of the rail.
   const facetCounts = useMemo(() => {
     const c = {
       match: new Map<string, number>(),
       type: new Map<string, number>(),
       year: new Map<string, number>(),
     };
-    for (const g of tabGroups) {
-      const k = facetsOf(g);
-      const n = g.rows.length;
-      c.match.set(k.match, (c.match.get(k.match) ?? 0) + n);
-      if (k.type !== null) c.type.set(k.type, (c.type.get(k.type) ?? 0) + n);
-      c.year.set(k.year, (c.year.get(k.year) ?? 0) + n);
-    }
+    const contested = tab === "pending" && onlyContested;
+    for (const facet of ["match", "type", "year"] as const)
+      for (const g of tabGroups) {
+        const v = facetsOf(g)[facet];
+        if (v === null) continue;
+        const n = passesFilters(g, filters, q, contested, facet) ? g.rows.length : 0;
+        c[facet].set(v, (c[facet].get(v) ?? 0) + n);
+      }
     return c;
-  }, [tabGroups]);
+  }, [tabGroups, filters, q, tab, onlyContested]);
 
   const visible = useMemo(
     () => tabGroups.filter((g) => passesFilters(g, filters, q, tab === "pending" && onlyContested)),
