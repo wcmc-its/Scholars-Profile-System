@@ -5,8 +5,10 @@
  *
  * URL vocabulary (`PERSON_FILTER_PARAMS`): repeated `type` (raw roleCategory)
  * and repeated `unit` (`dept:CODE` / `div:CODE` / `center:CODE` / `inst:CODE`).
- * A selection is: role_category IN types AND (any selected unit matches), units
- * OR'd together, AND (when a pasted CWID list is applied) cwid IN the list.
+ * A selection is: role_category IN types AND (any selected dept / division /
+ * center matches, OR'd together) AND (any selected institution matches) AND
+ * (when a pasted CWID list is applied) cwid IN the list. Institution narrows,
+ * like a separate facet; it never widens the unit group.
  * dept / institution are scholar columns; a division is its scholar column PLUS
  * its hand-added members (`division_membership`, counted when the division's
  * `source = 'manual'` — the same union `loadDivisionMemberCwids` gives a
@@ -67,6 +69,10 @@ export const UNIT_KINDS = {
 export const MANUAL_DIVISION_SOURCE = "manual";
 
 const KIND_ORDER = Object.keys(UNIT_KINDS) as UnitKind[];
+/** The kinds that OR together (one "unit" facet). Institution is its own
+ *  facet, AND'd with them: "Anesthesiology + Weill Cornell Medicine" is
+ *  Anesthesiology people at WCM, never everyone at WCM. */
+const OR_KINDS = KIND_ORDER.filter((k) => k !== "institution");
 
 /** Decode a unit-filter value (`dept:CODE` / `div:CODE` / `center:CODE` / `inst:CODE`). */
 export function parseUnitValue(v: string): EditRosterUnitFilter | null {
@@ -305,7 +311,7 @@ export function personFilterSql(
   if (f.unitValues.length > 0) {
     const units = decodeUnitValues(f.unitValues);
     const ors: Prisma.Sql[] = [];
-    for (const kind of KIND_ORDER) {
+    for (const kind of OR_KINDS) {
       const codes = unitCodes(units, kind);
       if (codes.length === 0) continue;
       const column = UNIT_KINDS[kind].sql;
@@ -324,7 +330,12 @@ export function personFilterSql(
            AND ${currentCenterMembershipSql(cm, today)})`);
       }
     }
-    parts.push(ors.length > 0 ? Prisma.sql`AND (${Prisma.join(ors, " OR ")})` : Prisma.sql`AND 1 = 0`);
+    const insts = unitCodes(units, "institution");
+    if (ors.length > 0) parts.push(Prisma.sql`AND (${Prisma.join(ors, " OR ")})`);
+    if (insts.length > 0) {
+      parts.push(Prisma.sql`AND (${col(UNIT_KINDS.institution.sql)} IN (${Prisma.join(insts)}))`);
+    }
+    if (ors.length === 0 && insts.length === 0) parts.push(Prisma.sql`AND 1 = 0`);
   }
   if (f.listCwids) {
     parts.push(
@@ -356,19 +367,27 @@ export function personFilterWhere(
   if (f.unitValues.length > 0) {
     const units = decodeUnitValues(f.unitValues);
     const ors: Prisma.ScholarWhereInput[] = [];
-    for (const kind of KIND_ORDER) {
+    // A unit group selected but resolving to nobody (an empty center) still
+    // counts as selected: it must match nothing, not drop out of the AND.
+    let unitSelected = false;
+    for (const kind of OR_KINDS) {
       const field = UNIT_KINDS[kind].prisma;
+      const codes = unitCodes(units, kind);
+      if (codes.length > 0) unitSelected = true;
       if (field) {
-        const codes = unitCodes(units, kind);
         if (codes.length > 0) ors.push({ [field]: { in: codes } });
         if (codes.length > 0 && UNIT_KINDS[kind].roster && divisionRosterCwids.length > 0) {
           ors.push({ cwid: { in: [...divisionRosterCwids] } });
         }
-      } else if (unitCodes(units, kind).length > 0 && centerMemberCwids.length > 0) {
+      } else if (codes.length > 0 && centerMemberCwids.length > 0) {
         ors.push({ cwid: { in: [...centerMemberCwids] } });
       }
     }
-    out.unit = ors.length > 0 ? { OR: ors } : { cwid: { in: [] } };
+    const insts = unitCodes(units, "institution");
+    const and: Prisma.ScholarWhereInput[] = [];
+    if (unitSelected) and.push(ors.length > 0 ? { OR: ors } : { cwid: { in: [] } });
+    if (insts.length > 0) and.push({ [UNIT_KINDS.institution.prisma]: { in: insts } });
+    out.unit = and.length === 0 ? { cwid: { in: [] } } : and.length === 1 ? and[0] : { AND: and };
   }
   if (f.listCwids) out.list = { cwid: { in: [...f.listCwids] } };
   return out;

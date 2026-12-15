@@ -284,11 +284,11 @@ export async function canViewPolicyCitationsReport(session: EditSession): Promis
 
 /** Where a bare first visit lands (the registry's `landing`, asked only for
  *  the report URL with no query string at all): the report's defaults with
- *  `unit` set to every unit the viewer administers, as a query string. `unit`
- *  values are OR-ed (`personFilterSql`) and cover institutions (`inst:`), so
- *  this is exactly the viewer's units, however many grants and of whatever
- *  kind. null = no units (a superuser, a comms steward): the bare URL renders
- *  as it is, every unit. */
+ *  `unit` set to every unit the viewer administers, as a query string.
+ *  Departments / divisions / centers are OR-ed and institutions AND-ed with
+ *  them (`personFilterSql`); `articleCountDefaultUnits` gives no units to a
+ *  viewer holding both kinds. null = no units (a superuser, a comms steward,
+ *  that mixed viewer): the bare URL renders as it is, every unit. */
 export async function policyCitationLanding(session: SessionLike): Promise<string | null> {
   const units = await loadViewerUnits(session);
   if (units === null || units.length === 0) return null;

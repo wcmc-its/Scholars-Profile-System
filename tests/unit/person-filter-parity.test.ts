@@ -94,10 +94,15 @@ function fromPrisma(qs: string, listCwids?: string[]): Normalized {
     if (inList.length === 0) out.matchNothing = true;
     else out.list = inList;
   }
-  const ors = (w.unit?.OR ?? []) as Record<string, { in: string[] }>[];
-  if (w.unit && !w.unit.OR) {
-    expect(w.unit).toEqual({ cwid: { in: [] } });
-    out.matchNothing = true;
+  // The unit clause: one OR group, a bare institution clause, or both AND'd.
+  const groups = (w.unit ? (w.unit.AND as Prisma.ScholarWhereInput[] | undefined) ?? [w.unit] : []);
+  const ors: Record<string, { in: string[] }>[] = [];
+  for (const g of groups) {
+    if (g.OR) ors.push(...(g.OR as Record<string, { in: string[] }>[]));
+    else if (g.cwid) {
+      expect(g).toEqual({ cwid: { in: [] } });
+      out.matchNothing = true;
+    } else ors.push(g as Record<string, { in: string[] }>);
   }
   for (const clause of ors) {
     const [[field, filter]] = Object.entries(clause);
@@ -207,6 +212,30 @@ describe("person filter — SQL and Prisma builders agree", () => {
     // No roster resolved (no manual division selected): the column alone.
     expect(personFilterWhere(parsePersonFilter(new URLSearchParams("unit=div:CARD")), [], [])).toEqual({
       unit: { OR: [{ divCode: { in: ["CARD"] } }] },
+    });
+  });
+
+  // Institution is its own facet: it NARROWS the dept / division / center
+  // group, never widens it ("Anesthesiology + WCM" was all of WCM, 12-15).
+  it("an institution ANDs with the other units on both sides", () => {
+    const qs = "unit=dept:ANES&unit=center:CC&unit=inst:WCMC";
+    const text = personFilterSql(parsePersonFilter(new URLSearchParams(qs)), { scholar: "s", centerMembership: "cm" }, TODAY).sql.replace(/\s+/g, " ");
+    expect(text).toMatch(/^AND \(s\.dept_code IN \(\?\) OR s\.cwid IN \(SELECT .*\)\) AND \(s\.primary_org_code IN \(\?\)\)$/);
+    expect(personFilterWhere(parsePersonFilter(new URLSearchParams(qs)), CENTER_MEMBERS)).toEqual({
+      unit: {
+        AND: [
+          { OR: [{ deptCode: { in: ["ANES"] } }, { cwid: { in: CENTER_MEMBERS } }] },
+          { primaryOrgCode: { in: ["WCMC"] } },
+        ],
+      },
+    });
+    // Institutions alone still OR among themselves.
+    expect(personFilterWhere(parsePersonFilter(new URLSearchParams("unit=inst:A&unit=inst:B")), [])).toEqual({
+      unit: { primaryOrgCode: { in: ["A", "B"] } },
+    });
+    // An empty center AND an institution: still nothing, never the whole institution.
+    expect(personFilterWhere(parsePersonFilter(new URLSearchParams("unit=center:CC&unit=inst:WCMC")), [])).toEqual({
+      unit: { AND: [{ cwid: { in: [] } }, { primaryOrgCode: { in: ["WCMC"] } }] },
     });
   });
 
