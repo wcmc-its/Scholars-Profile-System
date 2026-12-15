@@ -261,11 +261,11 @@ describe("loadArticleCounts", () => {
     // plus a manual division's hand-added roster; a center is its date-active
     // members; the institution binds the ED CODE; an undecodable value is dropped.
     expect(text).toContain(
-      "AND (s.dept_code IN (?) OR (s.div_code IN (?) OR s.cwid IN (SELECT pf_dm.cwid FROM division_membership pf_dm JOIN division pf_d ON pf_d.code = pf_dm.division_code WHERE pf_dm.division_code IN (?) AND pf_d.source = 'manual')) OR s.primary_org_code IN (?,?) OR s.cwid IN (SELECT cm.cwid FROM center_membership cm WHERE cm.center_code IN (?) AND (cm.start_date IS NULL OR cm.start_date <= ?) AND (cm.end_date IS NULL OR cm.end_date >= ?) AND (cm.membership_role_key IS NULL OR cm.membership_role_key <> 'invited')))",
+      "AND (s.dept_code IN (?) OR (s.div_code IN (?) OR s.cwid IN (SELECT pf_dm.cwid FROM division_membership pf_dm JOIN division pf_d ON pf_d.code = pf_dm.division_code WHERE pf_dm.division_code IN (?) AND pf_d.source = 'manual')) OR s.cwid IN (SELECT cm.cwid FROM center_membership cm WHERE cm.center_code IN (?) AND (cm.start_date IS NULL OR cm.start_date <= ?) AND (cm.end_date IS NULL OR cm.end_date >= ?) AND (cm.membership_role_key IS NULL OR cm.membership_role_key <> 'invited'))) AND (s.primary_org_code IN (?,?))",
     );
     expect(text).toContain("AND p.publication_type IN (?)");
     expect(text).toContain("AND (pa.is_first = 1 OR pa.is_last = 1)");
-    expect(values).toEqual(["full_time_faculty", "MED", "CARD", "CARD", "HSS", "MSKCC", "CC", today, today, "Review", 10, 2025, 2025]);
+    expect(values).toEqual(["full_time_faculty", "MED", "CARD", "CARD", "CC", today, today, "HSS", "MSKCC", "Review", 10, 2025, 2025]);
   });
 
   it("units given but none decode match nothing, never everyone", async () => {
@@ -569,7 +569,18 @@ describe("unit default (bare URL)", () => {
     h.names.mockImplementation(async (args: { where: { code?: { in: string[] }; id?: { in: string[] } } }) =>
       args.where.code ? args.where.code.in.map((code) => ({ code, name: code })) : args.where.id!.in.map((id) => ({ id, name: id })),
     );
-    expect(await articleCountDefaultUnits(unitAdmin)).toEqual(["dept:MED", "div:CARD", "center:CC", "inst:HMC"]);
+    // Institutions AND with the other units, so a viewer holding both kinds
+    // has no "any of mine" selection: no default (all of WCM).
+    expect(await articleCountDefaultUnits(unitAdmin)).toEqual([]);
+    h.unitAdmins.mockResolvedValue([
+      { entityType: "department", entityId: "MED", role: "owner" },
+      { entityType: "division", entityId: "CARD", role: "curator" },
+      { entityType: "center", entityId: "CC", role: "owner" },
+      { entityType: "core", entityId: "7", role: "owner" },
+    ]);
+    expect(await articleCountDefaultUnits(unitAdmin)).toEqual(["dept:MED", "div:CARD", "center:CC"]);
+    h.unitAdmins.mockResolvedValue([{ entityType: "institution", entityId: "HMC", role: "owner" }]);
+    expect(await articleCountDefaultUnits(unitAdmin)).toEqual(["inst:HMC"]);
     h.unitAdmins.mockClear();
     expect(await articleCountDefaultUnits({ ...unitAdmin, isSuperuser: true })).toEqual([]);
     expect(await articleCountDefaultUnits({ ...unitAdmin, isCommsSteward: true })).toEqual([]);

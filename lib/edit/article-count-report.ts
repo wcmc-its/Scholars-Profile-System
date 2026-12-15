@@ -261,16 +261,22 @@ type SessionLike = Pick<EditSession, "cwid" | "isSuperuser" | "isCommsSteward">;
  *  `loadManageableUnits` (direct `unit_admin` grants): department → `dept:`,
  *  division → `div:`, center → `center:`, institution → `inst:`. Cores are
  *  skipped (a core's publications come from core usage, not people).
- *  Superusers and comms stewards see the whole institution: no default. */
+ *  Superusers and comms stewards see the whole institution: no default, and
+ *  so does a viewer holding an institution AND another unit. */
 export async function articleCountDefaultUnits(session: SessionLike): Promise<string[]> {
   if (session.isSuperuser || session.isCommsSteward) return [];
   const mine = await loadManageableUnits(session.cwid, db.read);
-  return [
+  const units = [
     ...mine.departments.map((u) => `dept:${u.code}`),
     ...mine.divisions.map((u) => `div:${u.code}`),
     ...mine.centers.map((u) => `center:${u.code}`),
-    ...mine.institutions.map((u) => `inst:${u.code}`),
   ];
+  const insts = mine.institutions.map((u) => `inst:${u.code}`);
+  // Institutions AND with the other units (`personFilterSql`), so a viewer
+  // with both has no selection meaning "any of mine": no default (all of WCM),
+  // as report 26 does (`portfolioLanding`), never the narrower overlap.
+  if (units.length > 0 && insts.length > 0) return [];
+  return [...units, ...insts];
 }
 
 /** What the page and the download both do after parsing: a bare URL gets the

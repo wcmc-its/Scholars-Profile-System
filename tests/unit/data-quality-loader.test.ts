@@ -445,7 +445,7 @@ describe("loadDataQualityRoster — filters + pagination", () => {
     });
   });
 
-  it("a unit multi-select ORs departments / divisions / institutions / center members together", async () => {
+  it("a unit multi-select ORs departments / divisions / center members; an institution ANDs with them", async () => {
     const { client, scholarFindMany } = fakeClient({ scholars: [], centerMembers: ["c1", "c2"] });
     await loadDataQualityRoster(
       {
@@ -455,18 +455,19 @@ describe("loadDataQualityRoster — filters + pagination", () => {
       asClient(client),
     );
     const where = scholarFindMany.mock.calls[0][0].where;
-    const unitClause = where.AND?.find(
-      (c: { OR?: Array<Record<string, unknown>> }) =>
-        Array.isArray(c.OR) && c.OR.some((o) => "deptCode" in o),
-    );
+    const unitClause = where.AND?.find((c: { AND?: unknown[] }) => Array.isArray(c.AND));
     // An institution is a scholar column — no membership expansion, so the
-    // center-membership read is the only extra query.
+    // center-membership read is the only extra query. It narrows, never widens.
     expect(unitClause).toEqual({
-      OR: [
-        { deptCode: { in: ["MED"] } },
-        { divCode: { in: ["CARD"] } },
+      AND: [
+        {
+          OR: [
+            { deptCode: { in: ["MED"] } },
+            { divCode: { in: ["CARD"] } },
+            { cwid: { in: ["c1", "c2"] } },
+          ],
+        },
         { primaryOrgCode: { in: ["HSS"] } },
-        { cwid: { in: ["c1", "c2"] } },
       ],
     });
   });
@@ -508,7 +509,7 @@ describe("loadDataQualityRoster — filters + pagination", () => {
     );
     expect(client.centerMembership.findMany).not.toHaveBeenCalled();
     const where = scholarFindMany.mock.calls[0][0].where;
-    expect(where.AND).toContainEqual({ OR: [{ primaryOrgCode: { in: ["MSKCC"] } }] });
+    expect(where.AND).toContainEqual({ primaryOrgCode: { in: ["MSKCC"] } });
   });
 
   it("a center filter excludes pending / expired memberships (active by date only)", async () => {

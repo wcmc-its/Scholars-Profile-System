@@ -346,15 +346,20 @@ describe("access: open to every unit, landing on your own", () => {
     expect(one).toBe("type=full_time_faculty&unit=div%3AN5&basis=cy");
     expect(parse(one!)).toEqual({ ...parse(), units: ["div:N5"] });
 
-    h.manageable.mockResolvedValue(
-      units({ departments: [{ code: "N1" }], centers: [{ code: "C7" }], institutions: [{ code: "Q1" }, { code: "Q2" }] }),
-    );
+    h.manageable.mockResolvedValue(units({ departments: [{ code: "N1" }], centers: [{ code: "C7" }] }));
     const many = parse((await patentCitationLanding(ADMIN))!);
-    expect(many.units).toEqual(["dept:N1", "center:C7", "inst:Q1", "inst:Q2"]);
+    expect(many.units).toEqual(["dept:N1", "center:C7"]);
     // One OR group over all of them.
     await loadPatentPublicationCounts(many);
-    expect(call(0).text).toMatch(/AND \(s\.dept_code IN \(\?\) OR .*s\.primary_org_code IN \(\?,\?\).*\)/);
-    expect(call(0).values).toEqual(expect.arrayContaining(["N1", "C7", "Q1", "Q2"]));
+    expect(call(0).text).toMatch(/AND \(s\.dept_code IN \(\?\) OR .*\)/);
+    expect(call(0).values).toEqual(expect.arrayContaining(["N1", "C7"]));
+
+    // Institutions AND with the other units, so a viewer holding both kinds
+    // has no "any of mine" selection: no landing (all of WCM).
+    h.manageable.mockResolvedValue(
+      units({ departments: [{ code: "N1" }], institutions: [{ code: "Q1" }, { code: "Q2" }] }),
+    );
+    expect(await patentCitationLanding(ADMIN)).toBeNull();
 
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }] }));
     expect(parse((await patentCitationLanding(ADMIN))!).units).toEqual(["inst:Q1"]);

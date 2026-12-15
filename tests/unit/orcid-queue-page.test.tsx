@@ -705,16 +705,20 @@ describe("loaders", () => {
       d00001: { deptCode: "SURG", divCode: null, primaryOrgCode: "WCM" },
       f00001: { deptCode: "PEDS", divCode: null, primaryOrgCode: "HSS" },
     };
-    // personFilterWhere's unit clause: { OR: [{ deptCode: { in } } | { cwid: { in } } | …] }.
-    const inUnit = (c: string, w?: { OR?: Array<Record<string, { in: string[] }>> }) =>
-      !w?.OR ||
-      w.OR.some((o) =>
-        Object.entries(o).some(([field, v]) =>
-          field === "cwid"
-            ? v.in.includes(c)
-            : v.in.includes((units[c] as Record<string, string | null> | undefined)?.[field] ?? ""),
-        ),
-      );
+    // personFilterWhere's unit clause: { OR: [leaf…] }, a bare leaf
+    // ({ primaryOrgCode: { in } }), or { AND: [those] } (institution narrows).
+    type UnitW = { OR?: UnitW[]; AND?: UnitW[] } & Record<string, unknown>;
+    const inUnit = (c: string, w?: UnitW): boolean => {
+      if (!w) return true;
+      if (w.AND) return w.AND.every((x) => inUnit(c, x));
+      if (w.OR) return w.OR.some((x) => inUnit(c, x));
+      return Object.entries(w).every(([field, v]) => {
+        const vin = (v as { in: string[] }).in;
+        return field === "cwid"
+          ? vin.includes(c)
+          : vin.includes((units[c] as Record<string, string | null> | undefined)?.[field] ?? "");
+      });
+    };
     const person = (c: string) => ({
       cwid: c,
       orcid: held[c] ?? null,
@@ -775,7 +779,7 @@ describe("loaders", () => {
               orcidConfirmMethod?: string | { in: string[] };
               cwid?: string | { in: string[] };
               roleCategory?: { in: string[] };
-              AND?: Array<{ OR?: Array<Record<string, { in: string[] }>> }>;
+              AND?: UnitW[];
             };
           }) => {
             const w = args.where;

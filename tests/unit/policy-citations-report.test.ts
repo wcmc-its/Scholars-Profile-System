@@ -513,21 +513,22 @@ describe("access: open to every unit, landing on your own", () => {
     // It is the bare URL's own defaults, plus the unit filter, and nothing else.
     expect(parse(one!)).toEqual({ ...parse(), units: ["dept:N1"] });
 
-    // Several grants, of every kind: all of them together, an institution included (`inst:`).
+    // Several grants of the OR'd kinds: all of them together, one OR group.
     h.manageable.mockResolvedValue(
-      units({
-        departments: [{ code: "N1" }],
-        divisions: [{ code: "N5" }],
-        centers: [{ code: "C7" }],
-        institutions: [{ code: "Q1" }, { code: "Q2" }],
-      }),
+      units({ departments: [{ code: "N1" }], divisions: [{ code: "N5" }], centers: [{ code: "C7" }] }),
     );
     const many = parse((await policyCitationLanding(ADMIN))!);
-    expect(many.units).toEqual(["dept:N1", "div:N5", "center:C7", "inst:Q1", "inst:Q2"]);
-    // One OR group: the people the old pinned scope selected.
+    expect(many.units).toEqual(["dept:N1", "div:N5", "center:C7"]);
     const { text, values } = flat(policyScopeSql(many));
-    expect(text).toMatch(/AND \(s\.dept_code IN \(\?\) OR .*s\.primary_org_code IN \(\?,\?\).*\)/);
-    expect(values).toEqual(expect.arrayContaining(["N1", "N5", "C7", "Q1", "Q2"]));
+    expect(text).toMatch(/AND \(s\.dept_code IN \(\?\) OR .*\)/);
+    expect(values).toEqual(expect.arrayContaining(["N1", "N5", "C7"]));
+
+    // Institutions AND with the other units, so a viewer holding both kinds
+    // has no "any of mine" selection: no landing (all of WCM).
+    h.manageable.mockResolvedValue(
+      units({ departments: [{ code: "N1" }], institutions: [{ code: "Q1" }, { code: "Q2" }] }),
+    );
+    expect(await policyCitationLanding(ADMIN)).toBeNull();
 
     // An institution grant alone.
     h.manageable.mockResolvedValue(units({ institutions: [{ code: "Q1" }] }));
