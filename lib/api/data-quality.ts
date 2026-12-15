@@ -1368,10 +1368,10 @@ const byCountDesc = (a: DataQualityFacetOption, b: DataQualityFacetOption) =>
  * Counts are disjunctive when `selection` is passed (Paul, 12-15: Anesthesiology
  * must not show 2,506 full-time faculty): each facet group is counted with the
  * OTHER groups' selections applied, never its own, so its options stay pickable.
- * The groups: person type; units (`unit`, one OR'd group,
- * `lib/edit/person-filter.ts`, which on most pages includes `inst:`); and, on
- * reports 26 / 27 only, a separate AND'd institution group (`insts`). Rank
- * counts honor every group. No `selection` = static counts.
+ * The groups: person type; units (dept / division / center, one OR'd group,
+ * `lib/edit/person-filter.ts`); and institutions, AND'd with the units, from
+ * `inst:` in `unit` or a report's separate `insts` (26 / 27). Rank counts
+ * honor every group. No `selection` = static counts.
  *
  * Dept / division / role counts are active scholars (`ACTIVE_WHERE`). Center
  * counts are date-active MEMBERSHIPS (pending / expired excluded, matching the
@@ -1392,7 +1392,7 @@ export async function loadDataQualityFacets(
       types?: readonly string[];
       unitValues?: readonly string[];
       /** Bare institution codes of a SEPARATE `inst` param (reports 26 / 27),
-       *  AND'd with `unitValues`. Leave undefined where `inst:` rides `unit`. */
+       *  AND'd with `unitValues`, the same as an `inst:` value in `unit`. */
       insts?: readonly string[];
       /** The Profiles roster's Rank facet (AND'd). */
       ranks?: readonly RankFilter[];
@@ -1404,7 +1404,16 @@ export async function loadDataQualityFacets(
   // Same UTC calendar day as the filter (isCurrentCenterMembership), so option counts match results.
   const today = new Date(utcToday());
   const types = (opts.selection?.types ?? []).filter((t) => t !== "any");
-  const unitValues = [...(opts.selection?.unitValues ?? [])];
+  // Institutions are their own AND'd group (`personFilterWhere`), whether they
+  // ride `unit` as `inst:` or a report's separate `insts`.
+  const rawUnits = opts.selection?.unitValues ?? [];
+  const unitValues = rawUnits.filter((u) => parseUnitValue(u)?.kind !== "institution");
+  const insts = [
+    ...new Set([
+      ...(opts.selection?.insts ?? []),
+      ...unitCodes(decodeUnitValues(rawUnits), "institution"),
+    ]),
+  ];
   // Through the shared rule (`personFilterWhere`), never a hand-written who-filter.
   const typeRule = personFilterWhere({ types, unitValues: [] }, []).roleCategory;
   const byType: Prisma.ScholarWhereInput = typeRule ? { roleCategory: typeRule } : {};
@@ -1418,14 +1427,12 @@ export async function loadDataQualityFacets(
   const scope = opts.selection?.scope;
   const byScope: Prisma.ScholarWhereInput =
     scope && !scope.all ? await resolveCandidateWhere({ scope }, client) : {};
-  const instGroup = opts.selection?.insts !== undefined;
-  const insts = [...(opts.selection?.insts ?? [])];
   const byInst: Prisma.ScholarWhereInput =
     personFilterWhere({ types: [], unitValues: insts.map((c) => `inst:${c}`) }, []).unit ?? {};
-  // What a unit (dept / division / center) count honors; institutions too
-  // unless they are a member of the unit group.
+  // A unit (dept / division / center) count honors the institutions, and an
+  // institution count honors the units: two facets, each ignoring only itself.
   const forUnits = allOf(byType, byInst, byRank, byScope);
-  const forInsts = instGroup ? allOf(byType, byUnit, byRank, byScope) : allOf(byType, byRank, byScope);
+  const forInsts = allOf(byType, byUnit, byRank, byScope);
   // A center count is a membership count with no scholar relation to filter on,
   // so the other groups narrow it by the matching people's CWIDs.
   const memberCwids =
