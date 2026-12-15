@@ -422,7 +422,9 @@ describe("REPORT_NUMBERS_BY_KIND", () => {
   it("a core gets reports 3 and 6 plus the core-only 11–13 — 1/2/4/5 stay center-only", () => {
     expect(REPORT_NUMBERS_BY_KIND.core).toEqual([3, 6, 11, 12, 13]);
     // 3/6 follow the department/division precedent; 11–13 are core-only.
-    expect(REPORT_NUMBERS_BY_KIND.core.filter((n) => n < 10)).toEqual(REPORT_NUMBERS_BY_KIND.department);
+    expect(REPORT_NUMBERS_BY_KIND.core.filter((n) => n < 10)).toEqual(
+      REPORT_NUMBERS_BY_KIND.department.filter((n) => n < 10),
+    );
     for (const kind of ["center", "department", "division"] as const) {
       for (const n of [11, 12, 13] as const) expect(REPORT_NUMBERS_BY_KIND[kind]).not.toContain(n);
     }

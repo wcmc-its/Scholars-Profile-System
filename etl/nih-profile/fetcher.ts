@@ -636,6 +636,12 @@ export type ReporterGrantProject = {
   project_start_date: string | null;
   project_end_date: string | null;
   award_amount: number | null;
+  /** NIH award type ("1" new, "2" competing renewal, "5" non-competing, …)
+   *  and notice date — report 29 counts a fiscal year's new awards by these,
+   *  since a renewal keeps its original project start date. */
+  award_type?: string | null;
+  award_notice_date?: string | null;
+  activity_code?: string | null;
   org_name: string | null;
   project_title: string | null;
   /** Every PI on this fiscal year's award, contact and multi-PI alike. Feeds
@@ -672,6 +678,9 @@ export async function fetchGrantProjectsByProfileIds(
           "ProjectStartDate",
           "ProjectEndDate",
           "AwardAmount",
+          "AwardType",
+          "AwardNoticeDate",
+          "ActivityCode",
           "Organization",
           "ProjectTitle",
           "PrincipalInvestigators",
@@ -697,6 +706,9 @@ export async function fetchGrantProjectsByProfileIds(
         project_start_date: string | null;
         project_end_date: string | null;
         award_amount: number | null;
+        award_type?: string | null;
+        award_notice_date?: string | null;
+        activity_code?: string | null;
         organization?: { org_name?: string | null } | null;
         project_title: string | null;
         principal_investigators?: ReporterPI[] | null;
@@ -712,6 +724,9 @@ export async function fetchGrantProjectsByProfileIds(
         project_start_date: r.project_start_date,
         project_end_date: r.project_end_date,
         award_amount: r.award_amount,
+        award_type: r.award_type ?? null,
+        award_notice_date: r.award_notice_date ?? null,
+        activity_code: r.activity_code ?? null,
         org_name: r.organization?.org_name ?? null,
         project_title: r.project_title,
         principal_investigators: r.principal_investigators ?? [],

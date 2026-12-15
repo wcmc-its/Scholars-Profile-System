@@ -44,12 +44,14 @@ import {
 import { reflectGrantSuppressions } from "@/lib/edit/search-suppression";
 import {
   fetchGrantProjectsByProfileIds,
+  type ReporterGrantProject,
   fetchPublicationsByCoreProjectNums,
   PAGE_LIMIT as PI_NAME_PAGE_LIMIT,
   searchProjectsByPiName,
   sleepBetweenRequests,
 } from "../nih-profile/fetcher";
 import { reporterPiName } from "../nih-profile/resolver";
+import { writeNihAwardYears } from "./award-years";
 import {
   SYSTEM_RESCORED,
   attributionGate,
@@ -837,6 +839,10 @@ async function main() {
   // `searchReflectedAt`, which is the #2204 defect.
   const minted: Array<{ suppressionId: string; entityId: string }> = [];
 
+  // Report 29: every fetched award-year, keyed by appl_id (a multi-PI award
+  // comes back once per in-scope PI; the map keeps one).
+  const awardYears = new Map<number, ReporterGrantProject>();
+
   const scholars = [...profilesByCwid.entries()];
   for (const [cwid, profileIds] of scholars) {
     let fetched;
@@ -849,6 +855,7 @@ async function main() {
       await sleepBetweenRequests();
       continue;
     }
+    for (const p of fetched) awardYears.set(p.appl_id, p);
 
     const grouped = groupProjectsByCore(fetched);
     const byCore = new Map(grouped.map((g) => [g.coreProjectNum, g]));
@@ -1242,6 +1249,8 @@ async function main() {
     );
     console.log(`#3071 attribution cues fired: ${cues || "none"}.`);
   }
+
+  await writeNihAwardYears([...awardYears.values()]);
 
   // 4. Reconcile (ADR-005). Delete RePORTER rows no longer returned — a
   //    profile_id was unlinked, or a grant aged out of fetch. Suppressions are
