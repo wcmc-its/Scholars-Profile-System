@@ -21,7 +21,7 @@
  * authorship rows), for the library (superusers) only.
  *
  * Order: filters, tiles, tables. Filters are one sticky bar of dropdowns
- * (`./filter-bar`): NIH funding plus the shared who-filter facets (person type
+ * (`./filter-bar`): funding plus the shared who-filter facets (person type
  * / department-division / centers / institution, `type` + `unit` params,
  * `lib/edit/person-filter.ts`); each change navigates and the server recomputes.
  * Every number follows every filter, except that the person-type table always
@@ -70,6 +70,7 @@ import {
 } from "@/lib/api/data-quality";
 import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { canViewDashboard, loadOrcidCoverageScope } from "@/lib/edit/dashboard-access";
+import { FUNDING_FILTER_LABELS } from "@/lib/edit/funding-filter";
 import { loadManageableUnits } from "@/lib/edit/manageable-units";
 import {
   adminsPeopleUnit,
@@ -89,8 +90,6 @@ import {
   type InferenceSourceCounts,
   type OrcidCoverage,
   CAMPUS_LABELS,
-  NIH_FILTER_LABELS,
-  NIH_FILTERS,
   OPEN_AUTHORSHIP_MAX_AGE_HOURS,
   STRONG_MIN_ACCEPTED,
   SUGGEST_MIN_ACCEPTED,
@@ -603,11 +602,11 @@ function Body({
   const yourUnits = facets
     ? [...facets.departments, ...facets.centers, ...facets.institutions].map((o) => o.label)
     : [];
-  const nihLabel = params.nih === "all" ? "" : ` · ${NIH_FILTER_LABELS[params.nih]}`;
-  // On both campuses the NIH filter narrows the WCM half only.
+  const nihLabel = params.nih === "all" ? "" : ` · ${FUNDING_FILTER_LABELS[params.nih]}`;
+  // On both campuses the funding filter narrows the WCM half only.
   const wcmOnlyNote =
-    both && params.nih !== "all" ? ` The NIH funding filter narrows ${CAMPUS_LABELS.wcm} only.` : "";
-  const byPeople = ithaca || both || params.nih === "none";
+    both && params.nih !== "all" ? ` The funding filter narrows ${CAMPUS_LABELS.wcm} only.` : "";
+  const byPeople = ithaca || both || params.nih === "none" || params.nih === "unfunded";
   // A unit brought Cornell Ithaca rows into the WCM view (`inst:Cornell`): all
   // of them → no eRA / NIH columns; some → a Campus column, "—" in those cells.
   const ithacaRows = data.byRole.filter((r) => r.campus === "ithaca").length;
@@ -622,11 +621,7 @@ function Body({
   const { impact } = data;
   const lens = view?.lens;
   const who = `${params.types.length === 0 ? "Every person type" : RoleLabel}${unitText}${nihLabel}`;
-  // The college lens leaves Cornell Ithaca grad students out, so its lists must too.
-  const listed =
-    lens === "college" && params.types.length === 0
-      ? { ...params, types: ITHACA_ROLES.filter((t) => t !== "ithaca_student_grad") }
-      : params;
+  const listed = listedParams(params, lens);
   const roster = (orcid?: "missing" | "unconfirmed") =>
     rosterLinks ? orcidCoverageRosterHref(listed, orcid) : null;
   const deptCaption =
@@ -660,7 +655,6 @@ function Body({
         <CoverageFilterBar
           facets={facets}
           initial={params}
-          nihOptions={NIH_FILTERS.map((value) => ({ value, label: NIH_FILTER_LABELS[value] }))}
           scoped={view?.own ?? false}
           hideType={lens === "program"}
           hideNih={lens === "college"}
@@ -751,8 +745,7 @@ function Body({
               lensTotal: { key: null, label: "Total", ...data.selected },
               totalHrefs: {
                 without: roster("missing"),
-                // The queue has no NIH filter.
-                suggested: params.nih === "all" ? queueHref : null,
+                suggested: queueHref,
               },
             }
           : {})}
@@ -780,6 +773,14 @@ function Body({
       ) : null}
     </>
   );
+}
+
+/** The people on screen, as another page's filter: the college lens leaves Cornell
+ *  Ithaca grad students out, so the lists it opens must too. */
+function listedParams(params: OrcidCoverageParams, lens?: OrcidUnitLens | null): OrcidCoverageParams {
+  return lens === "college" && params.types.length === 0
+    ? { ...params, types: ITHACA_ROLES.filter((t) => t !== "ithaca_student_grad") }
+    : params;
 }
 
 /** The queue page's own gate (flag, then `isOrcidQueueTabVisible` with the viewer's
@@ -852,7 +853,6 @@ export default async function EditOrcidCoveragePage({
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const unitsShown = !scope.all || params.units.length > 0;
-  const queueFilter = orcidQueueFilterFromCoverage(params, unitsShown);
   const facetsP = loadDataQualityFacets(db.read, { ithacaRoles: true });
   // The lens decides what coverage reads, so it comes from the facets first. A
   // facet failure leaves the plain department table.
@@ -875,8 +875,9 @@ export default async function EditOrcidCoveragePage({
         () => ({ lens: "department" as const, units: [], allPrograms: false }),
       )
     : Promise.resolve(null);
-  // The queue has no NIH filter, and one count cannot be split over two campuses.
-  const tileFilter = params.nih === "all" && params.campus !== "all" ? queueFilter : null;
+  const queueFilterP = viewP.then((v) =>
+    orcidQueueFilterFromCoverage(listedParams(params, v?.lens), unitsShown),
+  );
   const [coverageR, facetsR, queueR] = await Promise.allSettled([
     viewP.then((v) =>
       v === null
@@ -884,7 +885,8 @@ export default async function EditOrcidCoveragePage({
         : loadOrcidCoverage(db.read, params, scope, v.lens, v.units),
     ),
     facetsP,
-    queueAccess(session, tileFilter),
+    // One count cannot be split over two campuses.
+    queueFilterP.then((f) => queueAccess(session, params.campus === "all" ? null : f)),
   ]);
   const view = await viewP;
   const lens = view?.lens ?? null;
@@ -901,11 +903,9 @@ export default async function EditOrcidCoveragePage({
   if (queueR.status === "rejected") logFailure("orcid_coverage_queue_gate_failed", queueR.reason);
   // null = the viewer cannot open the queue (or the gate failed): no link, no tile.
   const queue = queueR.status === "fulfilled" ? queueR.value : null;
-  const queueHref = orcidQueueHref("/edit/orcid-queue", queueFilter);
+  const queueHref = orcidQueueHref("/edit/orcid-queue", await queueFilterP);
   const queueWaiting =
-    queue && queue.count !== null && tileFilter
-      ? { count: queue.count, href: queueHref }
-      : null;
+    queue && queue.count !== null ? { count: queue.count, href: queueHref } : null;
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;

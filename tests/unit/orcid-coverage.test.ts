@@ -78,13 +78,23 @@ const SCHOLARS: ScholarRow[] = [
 // NIH: u1 + f3 expired, f4 ends today, f2 + f5 current. f2 is the one NIH-funded person WITH
 // an ORCID. u1 + f4 are non-PI (Co-I) — NIH-funded but never resolvable from RePORTER.
 const NIH = [
-  { cwid: "u1", latestEnd: new Date("2021-01-01T00:00:00Z"), pi: false },
-  { cwid: "f3", latestEnd: new Date("2020-01-01T00:00:00Z"), pi: true },
-  { cwid: "f4", latestEnd: new Date("2026-09-18T00:00:00Z"), pi: false },
-  { cwid: "f2", latestEnd: new Date("2027-01-01T00:00:00Z"), pi: true },
-  { cwid: "f5", latestEnd: new Date("2028-01-01T00:00:00Z"), pi: true },
+  { cwid: "u1", pi: false },
+  { cwid: "f3", pi: true },
+  { cwid: "f4", pi: false },
+  { cwid: "f2", pi: true },
+  { cwid: "f5", pi: true },
 ];
 const ERA = ["f1", "f3"];
+/** What `fundingScholarWhere` would keep of the fixture: u1 + f3's awards have
+ *  ended, f4's ends today. (The rule itself: tests/unit/funding-filter.test.ts.) */
+const fundedFor = (nih: string): Set<string> | null =>
+  nih === "all"
+    ? null
+    : nih === "ever"
+      ? new Set(NIH.map((r) => r.cwid))
+      : nih === "current"
+        ? new Set(["f4", "f2", "f5"])
+        : new Set(SCHOLARS.map((r) => r.cwid).filter((c) => !NIH.some((r) => r.cwid === c)));
 // RPM candidates: f3 strong; f4 thin; f5 two candidate iDs; u1 contradicted; f6 admin-entered
 // (asserted); p1 already asserted via Identity so its inference must not double count.
 // Candidate iDs are opaque tokens ("iD-a", "iD-b"), never real ORCIDs. `(cwid, orcid, source)`
@@ -116,7 +126,8 @@ const CANDIDATES: CandidateRow[] = [
   cand("p1", "rpm_inferred", 20),
 ];
 const ALL = parseOrcidCoverageParams({ role: "all" });
-const build = (params = ALL) => buildOrcidCoverage(SCHOLARS, NIH, ERA, params, TODAY, CANDIDATES);
+const build = (params = ALL) => 
+  buildOrcidCoverage(SCHOLARS, NIH, ERA, params, fundedFor(params.nih), CANDIDATES);
 
 describe("orcidTiers", () => {
   it("an admin iD is a strong candidate, never asserted; strong inferred needs one candidate, ≥3 accepted, 0 rejected; everything else inferred is weak", () => {
@@ -282,7 +293,7 @@ describe("buildOrcidCoverage", () => {
       { cwid: "f5", orcid: "iD-b" },
       { cwid: "f2", orcid: "0000-0002-1825-0097" },
     ];
-    const r = buildOrcidCoverage(SCHOLARS, NIH, ERA, ALL, TODAY, CANDIDATES, dismissals);
+    const r = buildOrcidCoverage(SCHOLARS, NIH, ERA, ALL, null, CANDIDATES, dismissals);
     expect(r.selected).toMatchObject({ people: 9, orcid: 2, confirmed: 0, strong: 2, weak: 2 });
     // Without the dismissals the same rows are 3 asserted / 1 confirmed / 2 strong / 3 weak.
     expect(build().selected).toMatchObject({ orcid: 3, confirmed: 1, strong: 2, weak: 3 });
@@ -310,7 +321,7 @@ describe("buildOrcidCoverage", () => {
     expect(all.byDept.find((x) => x.label === "Dept B")?.people).toBe(3);
   });
 
-  it("nih=ever / current / none partition on the grant end date", () => {
+  it("the funding filter keeps exactly the people its rule matched", () => {
     const of = (nih: "ever" | "current" | "none") =>
       build(parseOrcidCoverageParams({ role: "all", nih })).byRole.reduce(
         (n, x) => n + x.people,
@@ -329,7 +340,7 @@ describe("buildOrcidCoverage", () => {
       NIH,
       ERA,
       parseOrcidCoverageParams({ type: "postdoc", unit: "dept:B" }),
-      TODAY,
+      null,
       CANDIDATES,
       [],
       unitMatch,
@@ -468,7 +479,7 @@ describe("orcid coverage export — criteria block + filename", () => {
       ["Generated", "2026-09-22T12:00:00.000Z"],
       ["Person type", "All"],
       ["Department / division / center / institution", "All"],
-      ["NIH funding", "Everyone"],
+      ["Funding", "Everyone"],
     ]);
     const c = orcidCoverageCriteria(
       { types: ["full_time_faculty"], units: ["dept:AB1", "center:C9", "inst:ZZ"], nih: "current" },
@@ -476,7 +487,7 @@ describe("orcid coverage export — criteria block + filename", () => {
       labels,
     );
     expect(c).toContainEqual(["Department / division / center / institution", "Any of: Medicine; Cancer Center; inst:ZZ"]);
-    expect(c).toContainEqual(["NIH funding", "NIH-funded (award ending today or later)"]);
+    expect(c).toContainEqual(["Funding", "Current NIH award"]);
     expect(c.find(([k]) => k === "Person type")?.[1]).not.toBe("All");
   });
 
@@ -787,11 +798,11 @@ describe("inferenceSourceCounts", () => {
     const cands = [row("b1", "orcid_email", 0, 0, "iD-x")];
     const today = new Date("2026-09-18T00:00:00Z");
     const params = parseOrcidCoverageParams({ nih: "all" });
-    expect(buildOrcidCoverage(scholars, [], [], params, today, cands).sources.registryEmail).toBe(
+    expect(buildOrcidCoverage(scholars, [], [], params, null, cands).sources.registryEmail).toBe(
       1,
     );
     expect(
-      buildOrcidCoverage(scholars, [], [], params, today, cands, [{ cwid: "b1", orcid: "iD-x" }])
+      buildOrcidCoverage(scholars, [], [], params, null, cands, [{ cwid: "b1", orcid: "iD-x" }])
         .sources.registryEmail,
     ).toBe(0);
   });
@@ -817,10 +828,19 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
   ];
   const WCM = SCHOLARS.map((r) => ({ ...r, campus: "wcm" }));
   // An Ithaca cwid string on a grant and an eRA row: nothing WCM-only may count it.
-  const NIH_X = [...NIH, { cwid: "if1", latestEnd: new Date("2030-01-01T00:00:00Z"), pi: true }];
+  const NIH_X = [...NIH, { cwid: "if1", pi: true }];
   const ERA_X = [...ERA, "if1"];
   const fold = (rows: ScholarRow[], raw: Record<string, string | string[]>, unit: Set<string> | null = null) =>
-    buildOrcidCoverage(rows, NIH_X, ERA_X, parseOrcidCoverageParams(raw), TODAY, CANDIDATES, [], unit);
+    buildOrcidCoverage(
+      rows,
+      NIH_X,
+      ERA_X,
+      parseOrcidCoverageParams(raw),
+      fundedFor(parseOrcidCoverageParams(raw).nih),
+      CANDIDATES,
+      [],
+      unit,
+    );
   const strip = <T extends { campus?: string }>(rows: T[]) =>
     rows.map((r) => {
       const copy = { ...r };
@@ -1110,7 +1130,7 @@ describe("open authorship rows waiting", () => {
     params = ALL_TYPES,
     scholars = PEOPLE,
     dismissals = DISMISSED,
-  ) => buildOrcidCoverage(scholars, [], [], params, TODAY, CANDS, dismissals, null, impact);
+  ) => buildOrcidCoverage(scholars, [], [], params, null, CANDS, dismissals, null, impact);
 
   it("openAuthorshipImpact: an empty table or a copy older than 48 hours is nothing to show", () => {
     expect(openAuthorshipImpact([], NOW)).toBeNull();
@@ -1158,7 +1178,7 @@ describe("open authorship rows waiting", () => {
   });
 
   it("no impact data (empty or stale table): no waiting fields anywhere, and the result is what it was", () => {
-    const without = buildOrcidCoverage(PEOPLE, [], [], ALL_TYPES, TODAY, CANDS, DISMISSED);
+    const without = buildOrcidCoverage(PEOPLE, [], [], ALL_TYPES, null, CANDS, DISMISSED);
     const stale = run(openAuthorshipImpact([open(A, 10, new Date("2026-11-15T00:00:00Z"))], NOW));
     expect(JSON.stringify(stale)).toBe(JSON.stringify(without));
     expect(stale).not.toHaveProperty("impact");
@@ -1183,7 +1203,7 @@ describe("open authorship rows waiting", () => {
       [],
       [],
       ALL_TYPES,
-      TODAY,
+      null,
       CANDS,
       DISMISSED,
       new Set(["w2"]),
@@ -1204,7 +1224,7 @@ describe("open authorship rows waiting", () => {
       [],
       [],
       ALL_TYPES,
-      TODAY,
+      null,
       [c("x1", B, "orcid_name"), c("x2", B, "orcid_name"), c("x3", B, "orcid_name")],
       [],
       null,
@@ -1238,7 +1258,7 @@ describe("open authorship rows waiting", () => {
         [],
         [],
         parseOrcidCoverageParams(raw),
-        TODAY,
+        null,
         cands,
         [],
         null,
@@ -1274,7 +1294,7 @@ describe("open authorship rows waiting", () => {
       [],
       [],
       parseOrcidCoverageParams({ campus: "all", nih: "all" }),
-      TODAY,
+      null,
       [
         ...CANDS,
         c("n1", D, "cornell_affiliation_manager"),
@@ -1295,7 +1315,7 @@ describe("open authorship rows waiting", () => {
       [],
       [],
       parseOrcidCoverageParams({ campus: "ithaca" }),
-      TODAY,
+      null,
       [c("n1", D, "cornell_affiliation_manager")],
       [],
       null,
@@ -1309,7 +1329,7 @@ describe("open authorship rows waiting", () => {
     const plain = orcidCoverageCsv(r.byDept);
     expect(plain).toBe(
       orcidCoverageCsv(
-        buildOrcidCoverage(PEOPLE, [], [], ALL_TYPES, TODAY, CANDS, DISMISSED).byDept,
+        buildOrcidCoverage(PEOPLE, [], [], ALL_TYPES, null, CANDS, DISMISSED).byDept,
       ),
     );
     expect(plain.split("\r\n")[0]).not.toContain(CSV_WAITING_HEADER);
@@ -1461,7 +1481,7 @@ describe("unit mode", () => {
     expect(parseScopedOrcidCoverageParams({ type: "postdoc" }, DEPT_ADMIN).types).toEqual(["postdoc"]);
   });
 
-  it("the roster link carries the units and person types and no suppressed profile; none under an NIH filter or a campus view", () => {
+  it("the roster link carries the units and person types and no suppressed profile; none under a campus view", () => {
     const none = { types: [], units: [], nih: "all" as const };
     expect(orcidCoverageRosterHref({ ...none, units: ["dept:AB1", "div:AB2"] }, "missing")).toBe(
       "/edit/profiles?unit=dept%3AAB1&unit=div%3AAB2&orcid=missing&students=1&visibility=visible",
@@ -1470,7 +1490,9 @@ describe("unit mode", () => {
       "/edit/profiles?type=postdoc&orcid=unconfirmed&students=1&visibility=visible",
     );
     expect(orcidCoverageRosterHref(none)).toBe("/edit/profiles?students=1&visibility=visible");
-    expect(orcidCoverageRosterHref({ ...none, units: ["dept:AB1"], nih: "ever" }, "missing")).toBeNull();
+    expect(orcidCoverageRosterHref({ ...none, units: ["dept:AB1"], nih: "federal" }, "missing")).toBe(
+      "/edit/profiles?unit=dept%3AAB1&nih=federal&orcid=missing&students=1&visibility=visible",
+    );
     expect(orcidCoverageRosterHref({ ...none, campus: "ithaca" })).toBeNull();
     expect(orcidCoverageRosterHref({ ...none, campus: "all" })).toBeNull();
   });
@@ -1775,10 +1797,10 @@ describe("unit lens", () => {
   const fold = (rows: ScholarRow[], lens: OrcidLensInput | null, nih: string[] = []) =>
     buildOrcidCoverage(
       rows,
-      nih.map((cwid) => ({ cwid, latestEnd: null, pi: false })),
+      nih.map((cwid) => ({ cwid, pi: false })),
       [],
       ALL_TYPES,
-      TODAY,
+      null,
       [],
       [],
       null,

@@ -12,8 +12,8 @@
  * Campus is a three-way choice: Weill Cornell Medicine (the default, no
  * `campus` param), Cornell Ithaca, or Both (`campus=all`; the option's own value
  * is "both" because `FacetPopover` reads a single-select "all" as "nothing
- * selected"). NIH funding and the unit facets are WCM concepts: hidden on
- * Cornell Ithaca. On Both, NIH funding narrows the WCM half only, and picking a
+ * selected"). Funding and the unit facets are WCM concepts: hidden on
+ * Cornell Ithaca. On Both, funding narrows the WCM half only, and picking a
  * unit leaves Both: a unit names its own people (`pickUnits`). Person type offers
  * the six Cornell Ithaca roles whenever Ithaca people are in view. A person-type
  * selection belongs to the campus it was made on, so a switch to Both starts
@@ -27,11 +27,12 @@ import * as React from "react";
 
 import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
-import type { CampusView, NihFilter } from "@/lib/edit/orcid-coverage";
+import { type FundingFilter, fundingOptions } from "@/lib/edit/funding-filter";
+import type { CampusView } from "@/lib/edit/orcid-coverage";
 import { ITHACA_ROLES } from "@/lib/eligibility";
 import { formatRoleCategory } from "@/lib/role-display";
 
-type Sel = { nih: NihFilter; types: string[]; units: string[]; campus?: CampusView };
+type Sel = { nih: FundingFilter; types: string[]; units: string[]; campus?: CampusView };
 
 const BOTH = "Narrows every number on the page.";
 const WCM_HALF = "Narrows Weill Cornell Medicine only.";
@@ -81,7 +82,6 @@ function query(s: Sel) {
 export function CoverageFilterBar({
   facets,
   initial,
-  nihOptions,
   scoped = false,
   hideType = false,
   hideNih = false,
@@ -96,8 +96,6 @@ export function CoverageFilterBar({
    *  choice (the server ignores `campus` for them). */
   scoped?: boolean;
   initial: Sel;
-  /** NIH filter values and labels, "all" first. */
-  nihOptions: Array<{ value: NihFilter; label: string }>;
 }) {
   const router = useRouter();
   const [sel, setSel] = React.useState<Sel>(initial);
@@ -131,9 +129,9 @@ export function CoverageFilterBar({
     },
     {
       key: "nih",
-      label: "NIH funding",
+      label: "Funding",
       single: true,
-      options: nihOptions.map(({ value, label }) => ({ value, label, count: -1 })),
+      options: fundingOptions(sel.nih).map((o) => ({ ...o, count: -1 })),
       scope: sel.campus === "all" ? WCM_HALF : BOTH,
     },
     {
@@ -196,7 +194,7 @@ export function CoverageFilterBar({
   const toggle = (d: FacetDef, value: string) => {
     if (d.key === "campus")
       return apply(toCampus(value === "ithaca" ? "ithaca" : value === "both" ? "all" : "wcm"));
-    if (d.key === "nih") return apply({ ...sel, nih: value as NihFilter });
+    if (d.key === "nih") return apply({ ...sel, nih: value as FundingFilter });
     const list = d.key === "type" ? sel.types : sel.units;
     const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
     apply(d.key === "type" ? { ...sel, types: next } : pickUnits(sel, next));

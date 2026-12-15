@@ -23,6 +23,7 @@
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { fundingScholarWhere } from "@/lib/edit/funding-filter";
 import {
   decodeUnitValues,
   isCurrentCenterMembership,
@@ -315,7 +316,8 @@ async function matchPeople(
   cwids: string[],
   filter: OrcidQueueFilter,
 ): Promise<Set<string> | null> {
-  if (filter.types.length === 0 && filter.units.length === 0) return null;
+  const funding = fundingScholarWhere(filter.funding ?? "all");
+  if (filter.types.length === 0 && filter.units.length === 0 && !funding) return null;
   if (cwids.length === 0) return new Set();
   const roster = await loadSelectedDivisionRosterCwids(client, filter.units);
   const centers = unitCodes(decodeUnitValues(filter.units), "center");
@@ -336,7 +338,7 @@ async function matchPeople(
     where: {
       cwid: { in: cwids },
       ...(w.roleCategory ? { roleCategory: w.roleCategory } : {}),
-      ...(w.unit ? { AND: [w.unit] } : {}),
+      AND: [...(w.unit ? [w.unit] : []), ...(funding ? [funding] : [])],
     },
     select: { cwid: true },
   });

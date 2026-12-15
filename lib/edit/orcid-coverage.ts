@@ -63,8 +63,9 @@
  *    NIH-funded person. The eRA Commons *username* has no source anywhere
  *    (Identity, InfoEd, RePORTER all probed 2026-09-18) and is not a column.
  *  - "NIH-funded" = any `grant` row for the cwid with `nih_ic` set (`nihIc` is
- *    populated only for NIH awards); "current" additionally needs an award
- *    whose `end_date` is today or later.
+ *    populated only for NIH awards). The funding FILTER (`nih=`) is wider and is
+ *    `fundingScholarWhere` (`lib/edit/funding-filter.ts`), shared with Profiles
+ *    and the ORCID queue.
  *
  * Who is counted: the shared person filter (`lib/edit/person-filter.ts`) —
  * repeated `type` (raw roleCategory) and repeated `unit` (`dept:` / `div:` /
@@ -156,6 +157,12 @@ import {
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { toCsv } from "@/lib/csv";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
+import {
+  FUNDING_FILTER_LABELS,
+  type FundingFilter,
+  fundingScholarWhere,
+  parseFunding,
+} from "@/lib/edit/funding-filter";
 import type { OrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import { loadBestOpenSuggestions } from "@/lib/edit/orcid-queue.server";
 import {
@@ -173,16 +180,6 @@ import { ITHACA_ROLES, isEnrolledDoctoralStudent } from "@/lib/eligibility";
 import { PI_ROLES } from "@/lib/funding-roles";
 import { ITHACA_INSTITUTION_CODE, cornellCollegeName } from "@/lib/institutions";
 import { formatRoleCategory } from "@/lib/role-display";
-
-export const NIH_FILTERS = ["all", "ever", "current", "none"] as const;
-export type NihFilter = (typeof NIH_FILTERS)[number];
-
-export const NIH_FILTER_LABELS: Record<NihFilter, string> = {
-  all: "Everyone",
-  ever: "NIH-funded (any award on file)",
-  current: "NIH-funded (award ending today or later)",
-  none: "No NIH award on file",
-};
 
 /** The department table's default population on a bare visit — the outreach
  *  list NIH's ORCID-for-SciENcv rule is about. The person-type table ignores
@@ -205,7 +202,7 @@ export type OrcidCoverageParams = {
   /** Raw `unit` values (`dept:CODE` / `div:CODE` / `center:CODE` / `inst:CODE`);
    *  empty = everyone. Undecodable-only values match nothing (`personFilterWhere`). */
   units: string[];
-  nih: NihFilter;
+  nih: FundingFilter;
   /** `scholar.campus`: WCM (absent = WCM), Cornell Ithaca, or `all` = both. */
   campus?: CampusView;
 };
@@ -229,7 +226,6 @@ export function parseOrcidCoverageParams(
   };
   const person = parsePersonFilter(raw);
   const role = first("role");
-  const nih = first("nih") ?? "all";
   // Absent or unknown = WCM, so a WCM parse is exactly what it was before the Ithaca step.
   const rawCampus = first("campus");
   const campus = rawCampus === "ithaca" || rawCampus === "all" ? rawCampus : undefined;
@@ -253,8 +249,7 @@ export function parseOrcidCoverageParams(
             ? [DEFAULT_ROLE]
             : [],
     units,
-    nih:
-      wcmFilters && (NIH_FILTERS as readonly string[]).includes(nih) ? (nih as NihFilter) : "all",
+    nih: wcmFilters ? parseFunding(first("nih")) : "all",
     ...(view ? { campus: view } : {}),
     ignoredLegacyDept: first("dept") !== undefined,
   };
@@ -312,8 +307,10 @@ export function parseScopedOrcidCoverageParams(
  * links). Coverage never lists people; the roster does, under its
  * own access rules.
  *
- * Null when the list could not equal the count: an NIH funding filter is on (the
- * roster has none), or a campus view is (the roster has no campus filter). Where they can still differ:
+ * The funding filter is the roster's own too (`lib/edit/funding-filter.ts`).
+ *
+ * Null when the list could not equal the count: a campus view is on (the roster
+ * has no campus filter). Where they can still differ:
  *  - a person who removed the very iD still in `scholar.orcid` (a dismissal the
  *    nightly push has not yet cleared) counts as without an iD here, and is
  *    listed there as holding one;
@@ -323,10 +320,11 @@ export function orcidCoverageRosterHref(
   params: Pick<OrcidCoverageParams, "types" | "units" | "nih" | "campus">,
   orcid?: "missing" | "unconfirmed",
 ): string | null {
-  if (params.nih !== "all" || params.campus === "ithaca" || params.campus === "all") return null;
+  if (params.campus === "ithaca" || params.campus === "all") return null;
   const q = new URLSearchParams();
   for (const t of params.types) q.append("type", t);
   for (const u of params.units) q.append("unit", u);
+  if (params.nih !== "all") q.set("nih", params.nih);
   if (orcid) q.set("orcid", orcid);
   q.set("students", "1");
   q.set("visibility", "visible");
@@ -336,7 +334,7 @@ export function orcidCoverageRosterHref(
 /**
  * `/edit/orcid-coverage` carrying a queue filter's people (the queue page's
  * "See ORCID coverage for these people" link). `type` / `unit` are the shared
- * who-filter, identical on both pages; `nih` is always sent (as `all`) so an
+ * who-filter, identical on both pages, as is `nih` (funding), always sent so an
  * empty type selection means every type rather than the bare-visit default.
  * `unit` values outside `scope` are dropped here, as the coverage page would
  * drop them (`parseScopedOrcidCoverageParams`), so the link never names a unit
@@ -345,7 +343,7 @@ export function orcidCoverageRosterHref(
  * none or both is `all`, or absent beside units, as the parser reads it. Pure.
  */
 export function orcidCoverageHrefFromQueue(
-  filter: Pick<OrcidQueueFilter, "types" | "units" | "campuses">,
+  filter: Pick<OrcidQueueFilter, "types" | "units" | "campuses" | "funding">,
   scope: DataQualityScope,
 ): string {
   const one = filter.campuses.length === 1 ? filter.campuses[0] : "all";
@@ -355,7 +353,7 @@ export function orcidCoverageHrefFromQueue(
   return `/edit/orcid-coverage${orcidCoverageQuery({
     types: filter.types,
     units,
-    nih: "all",
+    nih: filter.funding ?? "all",
     ...(campus ? { campus } : {}),
   })}`;
 }
@@ -796,9 +794,8 @@ export function openAuthorshipImpact(
   return { byOrcid, refreshedAt };
 }
 
-/** One row per NIH-funded cwid; `latestEnd` = MAX(grant.end_date) among its NIH
- *  awards, `pi` = holds a `PI_ROLES` role on at least one of them. */
-export type NihRow = { cwid: string; latestEnd: Date | null; pi: boolean };
+/** One row per NIH-funded cwid; `pi` = PI on any of those awards. */
+export type NihRow = { cwid: string; pi: boolean };
 
 export type CoverageCounts = {
   people: number;
@@ -963,7 +960,8 @@ export function buildOrcidCoverage(
   nih: NihRow[],
   eraCwids: Iterable<string>,
   params: OrcidCoverageParams,
-  today: Date,
+  /** cwids the funding filter keeps (`fundingScholarWhere`); null = no filter. */
+  funded: ReadonlySet<string> | null = null,
   candidates: CandidateRow[] = [],
   dismissals: DismissalRow[] = [],
   /** cwids the `unit` selection (and a scoped viewer's scope) matches; null = neither. */
@@ -1015,7 +1013,7 @@ export function buildOrcidCoverage(
   // A confirmed iD means nothing is waiting on this person, whatever else is on file.
   const waitingIdsOf = (s: ScholarRow) =>
     isConfirmed(s) ? undefined : waitingIds.get(s.cwid.toLowerCase());
-  const nihEnd = new Map(nih.map((r) => [r.cwid, r.latestEnd]));
+  const nihAny = new Set(nih.map((r) => r.cwid));
   const nihPi = new Set(nih.filter((r) => r.pi).map((r) => r.cwid));
   const era = new Set(eraCwids);
   // A Cornell Ithaca row in a WCM fold is there through the unit selection alone
@@ -1024,19 +1022,8 @@ export function buildOrcidCoverage(
   // cells read "not tracked" rather than zero and a department name the two
   // campuses share stays two rows.
   const notIthaca = (s: ScholarRow) => s.campus !== "ithaca";
-  const isNih = (s: ScholarRow) => notIthaca(s) && nihEnd.has(s.cwid);
-  const isCurrent = (s: ScholarRow) => {
-    const end = isNih(s) ? nihEnd.get(s.cwid) : null;
-    return end != null && end.getTime() >= today.getTime();
-  };
-  const nihOk = (s: ScholarRow) =>
-    params.nih === "all"
-      ? true
-      : params.nih === "ever"
-        ? isNih(s)
-        : params.nih === "current"
-          ? isCurrent(s)
-          : !isNih(s);
+  const isNih = (s: ScholarRow) => notIthaca(s) && nihAny.has(s.cwid);
+  const nihOk = (s: ScholarRow) => funded === null || funded.has(s.cwid);
 
   // `wcmFacts` = count the eRA and NIH columns; false for Cornell Ithaca rows, where
   // nothing feeds them (a cwid string shared with an old WCM grant must not either).
@@ -1342,8 +1329,9 @@ export async function loadOrcidCoverage(
   const ithacaUnit = params.campus === undefined && asksForIthaca(scope, params.units);
   // Lens inputs: only with units on screen, and only what the lens in use groups on.
   const unitsShown = !scope.all || params.units.length > 0;
+  const fundingWhere = fundingScholarWhere(params.nih);
   const kind = unitsShown && lens !== undefined && lens !== "role" ? lens : null;
-  const [allScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads] = await Promise.all([
+  const [allScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads, fundedRows] = await Promise.all([
     // Same population the Identity ETL writes to (`etl/identity/index.ts`),
     // narrowed to status=active like every other console aggregate.
     db.scholar.findMany({
@@ -1375,7 +1363,6 @@ export async function loadOrcidCoverage(
     db.grant.groupBy({
       by: ["cwid", "role"],
       where: { nihIc: { not: null } },
-      _max: { endDate: true },
     }),
     db.personNihProfile.findMany({ where: { isPreferred: true }, select: { cwid: true } }),
     db.orcidCandidate.findMany({
@@ -1417,6 +1404,12 @@ export async function loadOrcidCoverage(
             : new Map<string, { programCode: string | null }>(),
           kind === "unit" ? loadLensGroups(db, units) : null,
         ]),
+    fundingWhere === null
+      ? null
+      : db.scholar.findMany({
+          where: { AND: [{ deletedAt: null }, COUNTED_STATUS_WHERE, fundingWhere] },
+          select: { cwid: true },
+        }),
   ]);
   const unitMatch = unitRows === null ? null : new Set(unitRows.map((r) => r.cwid));
   // Nothing outside the scope and the units reaches the fold, so no tile, table or
@@ -1426,14 +1419,10 @@ export async function loadOrcidCoverage(
       ? allScholars
       : allScholars.filter((s) => unitMatch.has(s.cwid));
   const now = new Date();
-  const today = new Date(now);
-  today.setUTCHours(0, 0, 0, 0);
   // (cwid, role) rows → one NihRow per cwid.
   const byCwid = new Map<string, NihRow>();
   for (const r of nih) {
-    const cur = byCwid.get(r.cwid) ?? { cwid: r.cwid, latestEnd: null, pi: false };
-    const end = r._max.endDate;
-    if (end && (cur.latestEnd === null || end > cur.latestEnd)) cur.latestEnd = end;
+    const cur = byCwid.get(r.cwid) ?? { cwid: r.cwid, pi: false };
     if ((PI_ROLES as readonly string[]).includes(r.role)) cur.pi = true;
     byCwid.set(r.cwid, cur);
   }
@@ -1476,7 +1465,7 @@ export async function loadOrcidCoverage(
     [...byCwid.values()],
     era.map((r) => r.cwid),
     params,
-    today,
+    fundedRows === null ? null : new Set(fundedRows.map((r) => r.cwid)),
     candidates,
     dismissals,
     unitMatch,
@@ -1563,14 +1552,14 @@ export function orcidCoverageCriteria(
     ["Report", "ORCID coverage by department"],
     ["Generated", generatedAt.toISOString()],
     ...personFilterCriteria({ types: params.types, unitValues: params.units }, labels, (t) => roleLabel(t)),
-    ["NIH funding", NIH_FILTER_LABELS[params.nih]],
+    ["Funding", FUNDING_FILTER_LABELS[params.nih]],
     ...(params.campus === "ithaca" ? [["Campus", "Cornell Ithaca"] as [string, string]] : []),
     ...(params.campus === "all"
       ? ([
           ["Campus", `Both: ${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`],
           [
             "Campus note",
-            "Unit and NIH funding filters narrow Weill Cornell Medicine only; eRA and NIH columns are blank for Cornell Ithaca (not tracked)",
+            "Unit and funding filters narrow Weill Cornell Medicine only; eRA and NIH columns are blank for Cornell Ithaca (not tracked)",
           ],
         ] as [string, string][])
       : []),
@@ -1592,6 +1581,15 @@ export function orcidCoverageExportCsv(
 }
 
 const FILENAME_SUMMARY_MAX = 60;
+const FUNDING_SLUG: Record<FundingFilter, string> = {
+  all: "",
+  federal: "federal-award",
+  current: "nih-current",
+  ever: "nih-ever",
+  any: "current-award",
+  unfunded: "no-current-award",
+  none: "no-nih",
+};
 
 /** `orcid-coverage-by-department-<filter summary>-<YYYY-MM-DD>.csv`. The
  *  summary (person types, units, NIH filter; "all" when none) is reduced to
@@ -1605,7 +1603,7 @@ export function orcidCoverageFilename(
   const parts = [
     ...params.types.map((t) => roleLabel(t)),
     ...params.units.map((u) => labels.get(u) ?? u),
-    ...(params.nih === "all" ? [] : [params.nih === "none" ? "no-nih" : `nih-${params.nih}`]),
+    ...(params.nih === "all" ? [] : [FUNDING_SLUG[params.nih]]),
     ...(params.campus === "ithaca" ? ["cornell-ithaca"] : []),
     ...(params.campus === "all" ? ["both-campuses"] : []),
   ];
