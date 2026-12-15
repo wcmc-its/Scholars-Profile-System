@@ -33,11 +33,11 @@ const NIH_ICS: Sponsor[] = [
   { short: "NIA", full: "National Institute on Aging", category: "NIH IC", url: "https://www.nia.nih.gov/" },
   { short: "NIAAA", full: "National Institute on Alcohol Abuse and Alcoholism", category: "NIH IC", url: "https://www.niaaa.nih.gov/" },
   { short: "NIAID", full: "National Institute of Allergy and Infectious Diseases", category: "NIH IC", url: "https://www.niaid.nih.gov/" },
-  { short: "NIAMS", full: "National Institute of Arthritis and Musculoskeletal and Skin Diseases", category: "NIH IC", url: "https://www.niams.nih.gov/" },
+  { short: "NIAMS", full: "National Institute of Arthritis and Musculoskeletal and Skin Diseases", category: "NIH IC", url: "https://www.niams.nih.gov/", aliases: ["national inst of arthritis & musculoskeletal & skin diseases"] },
   { short: "NIBIB", full: "National Institute of Biomedical Imaging and Bioengineering", category: "NIH IC", url: "https://www.nibib.nih.gov/" },
   { short: "NICHD", full: "Eunice Kennedy Shriver National Institute of Child Health and Human Development", category: "NIH IC", url: "https://www.nichd.nih.gov/", aliases: ["national institute of child health and human development"] },
   { short: "NIDA", full: "National Institute on Drug Abuse", category: "NIH IC", url: "https://nida.nih.gov/" },
-  { short: "NIDCD", full: "National Institute on Deafness and Other Communication Disorders", category: "NIH IC", url: "https://www.nidcd.nih.gov/" },
+  { short: "NIDCD", full: "National Institute on Deafness and Other Communication Disorders", category: "NIH IC", url: "https://www.nidcd.nih.gov/", aliases: ["national inst on deafness & other communication disorders"] },
   { short: "NIDCR", full: "National Institute of Dental and Craniofacial Research", category: "NIH IC", url: "https://www.nidcr.nih.gov/" },
   { short: "NIDDK", full: "National Institute of Diabetes and Digestive and Kidney Diseases", category: "NIH IC", url: "https://www.niddk.nih.gov/" },
   { short: "NIEHS", full: "National Institute of Environmental Health Sciences", category: "NIH IC", url: "https://www.niehs.nih.gov/" },
@@ -58,7 +58,7 @@ const NIH_ICS: Sponsor[] = [
 ];
 
 const FEDERAL: Sponsor[] = [
-  { short: "NIH", full: "National Institutes of Health", category: "Federal", url: "https://www.nih.gov/" },
+  { short: "NIH", full: "National Institutes of Health", category: "Federal", url: "https://www.nih.gov/", aliases: ["national institutes of health, clinical center"] },
   { short: "NSF", full: "National Science Foundation", category: "Federal", url: "https://www.nsf.gov/" },
   { short: "DOD", full: "U.S. Department of Defense", category: "Federal", url: "https://www.defense.gov/", aliases: ["dept of defense", "department of defense"] },
   { short: "CDMRP", full: "Congressionally Directed Medical Research Programs", category: "Federal", url: "https://cdmrp.health.mil/" },
@@ -69,9 +69,15 @@ const FEDERAL: Sponsor[] = [
   { short: "AHRQ", full: "Agency for Healthcare Research and Quality", category: "Federal", url: "https://www.ahrq.gov/" },
   { short: "CDC", full: "Centers for Disease Control and Prevention", category: "Federal", url: "https://www.cdc.gov/" },
   { short: "NASA", full: "National Aeronautics and Space Administration", category: "Federal", url: "https://www.nasa.gov/" },
-  { short: "FDA", full: "U.S. Food and Drug Administration", category: "Federal", url: "https://www.fda.gov/" },
+  { short: "FDA", full: "U.S. Food and Drug Administration", category: "Federal", url: "https://www.fda.gov/", aliases: ["food and drug administration"] },
   { short: "HRSA", full: "Health Resources and Services Administration", category: "Federal", url: "https://www.hrsa.gov/" },
   { short: "SAMHSA", full: "Substance Abuse and Mental Health Services Administration", category: "Federal", url: "https://www.samhsa.gov/" },
+  { short: "ARPA-H", full: "Advanced Research Projects Agency for Health", category: "Federal", url: "https://arpa-h.gov/" },
+  { short: "ACL", full: "Administration for Community Living", category: "Federal", url: "https://acl.gov/" },
+  { short: "HHS", full: "U.S. Department of Health and Human Services", category: "Federal", url: "https://www.hhs.gov/", aliases: ["department of health and human services", "department of health and human services (hhs)"] },
+  { short: "OPA", full: "Office of Population Affairs", category: "Federal", url: "https://opa.hhs.gov/" },
+  { short: "NIST", full: "National Institute of Standards and Technology", category: "Federal", url: "https://www.nist.gov/" },
+  { short: "USUHS", full: "Uniformed Services University of the Health Sciences", category: "Federal", url: "https://www.usuhs.edu/", aliases: ["uniformed services university of health sciences"] },
   { short: "PCORI", full: "Patient-Centered Outcomes Research Institute", category: "Federal", url: "https://www.pcori.org/" },
 ];
 

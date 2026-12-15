@@ -1,59 +1,36 @@
 /**
- * `/edit/orcid-coverage` — what share of our people have an ORCID iD on file
- * in WCM Identity (and an eRA profile), by person type and by department, and
- * where the gaps are. NIH has required an ORCID iD linked to eRA Commons for
- * every SciENcv biosketch since May 2026; the department table sorted by
- * "NIH-funded without ORCID" is the outreach list.
+ * `/edit/orcid-coverage` — one person's part of the organization: how many of their
+ * people have an ORCID iD, how many still need one, and where the gaps are.
  *
- * Standalone console page like `/edit/usage`, with its own gate (`canViewDashboard`:
- * the site-wide roles and every administrator of a unit that has people; not a
- * core-only admin, decision 2026-12-15), auth re-checked on every GET, aggregate
- * tables, two CSVs: the department table (aggregates) and one row per person the
- * table counts (`/edit/orcid-coverage/export/people`, capped at
- * `DATA_QUALITY_EXPORT_CAP`; over it the button gives way to a "Narrow the filters"
- * sentence).
+ * Its own gate (`canViewDashboard`: the site-wide roles and every administrator of a
+ * unit that has people; not a core-only admin, decision 2026-12-15), re-checked on
+ * every GET. Access limits who a viewer can see (`loadOrcidCoverageScope`); the
+ * selection decides what the page shows, so with the same units on screen a superuser
+ * and the unit's own administrator get the same numbers, tables and links. Two
+ * exceptions: "How matching is performing" is for the library (superusers), and the
+ * comparison line is left out for institution administrators.
  *
- * Access limits who a viewer can see (`loadOrcidCoverageScope`: everyone, or a
- * department / division / center / institution admin's own people). The selection
- * decides what the page shows: with the same units on screen, a superuser and the
- * unit's own administrator get the same tiles, breakdown and links. The one
- * exception is "How matching is performing" at the bottom (match sources and open
- * authorship rows), for the library (superusers) only.
+ * Order: units on screen, filters, four numbers, by person type, by the group that
+ * fits the selection (`orcidUnitLens`; only with two or more groups), ten names.
+ * Every number follows every filter (`type`, `unit`, `nih`). "Have an iD", "Needs
+ * asking" and "Suggestion to review" add up to everyone; the fourth, the urgent group,
+ * overlaps them. A count links to Profiles or the ORCID queue only when that list has
+ * the same number of people. This is not a second Profiles: ten names, no paging or
+ * search.
  *
- * Order: filters, tiles, tables. Filters are one sticky bar of dropdowns
- * (`./filter-bar`): NIH funding plus the shared who-filter facets (person type
- * / department-division / centers / institution, `type` + `unit` params,
- * `lib/edit/person-filter.ts`); each change navigates and the server recomputes.
- * Every number follows every filter, except that the person-type table always
- * lists every type. Each count of people in a tile opens that list in the Profiles
- * roster when one can equal it (`orcidCoverageRosterHref`).
- * Queue links (flag on + the viewer can open `/edit/orcid-queue`, the queue
- * page's own gate): a plain "Review suggested iDs" link under the intro, carrying
- * the page's `type` / `unit` filters (`orcidQueueFilterFromCoverage`), and a fourth
- * tile counting the people with a suggestion waiting (`countOrcidQueueWaiting`, the
- * queue's own predicate), left out under an NIH filter and on both campuses. The
- * count loads on its own: a failure logs and drops the tile, nothing else.
- * Coverage and facets load independently: no coverage → the "temporarily
- * unavailable" notice; no facets → the numbers still render (the URL's
- * filters still apply) and the bar becomes a one-line notice.
- * Campus (`?campus=`): absent = WCM; `ithaca` = Cornell Ithaca people (no eRA / NIH
- * columns or filters — nothing feeds them there); `all` = both, the tile groups
- * side by side (stacked on a phone), the person-type table under a heading row per
- * campus, a Campus column on the department table and in its CSV. A campus view and
- * a unit exclude each other.
- * No trend — there is no history table (a nightly snapshot row is the 10-line
- * ETL step if one is ever wanted).
+ * Nobody chose a person type → affiliated and emeritus faculty are left out
+ * (`defaultCoverageTypes`), and the page says how many that is, with a link to
+ * include them.
  *
- * Unit lens (`orcidUnitLens`, units on screen): the department table becomes a
- * breakdown by what those units are (divisions, class years, center programs,
- * Cornell Ithaca colleges, or one row per unit for several; none for another
- * institution or a single division), with its own intro, default sort,
- * definitions and "Suggested iD waiting" column. The lens is read from the facets
- * before coverage loads (a facet failure = `department`).
+ * Campus (`?campus=`): absent = WCM; `ithaca` = Cornell Ithaca, by college, no NIH
+ * numbers (nothing feeds them there); `all` = both, the four numbers once per campus.
+ * A campus view and a unit exclude each other.
  *
- * Client islands: `QueueIntro` (the "How we count" toggle), `./filter-bar`,
- * and `./coverage-tables` (Summary / All columns, department filter, sort and
- * the top-15 fold). Every number is computed here on the server.
+ * Coverage and facets load independently: no coverage → the "temporarily unavailable"
+ * notice; no facets → the numbers still render and the bar becomes a one-line notice.
+ * No trend: there is no history table.
+ *
+ * Client islands: `QueueIntro` (the "How we count" toggle) and `./filter-bar`.
  */
 import { redirect } from "next/navigation";
 
@@ -76,26 +53,24 @@ import {
   isOrcidLibrarianQueueEnabled,
   isOrcidQueueTabVisible,
   orcidQueueHref,
-  type OrcidQueueFilter,
   orcidQueueFilterFromCoverage,
 } from "@/lib/edit/orcid-queue";
-import { countOrcidQueueWaiting, orcidQueueScope } from "@/lib/edit/orcid-queue.server";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 import {
-  type CoverageCounts,
+  type CoverageRow,
   type InferenceSourceCounts,
   type OrcidCoverage,
+  type SelectionCounts,
+  type UrgentGroup,
   CAMPUS_LABELS,
-  NIH_FILTER_LABELS,
-  NIH_FILTERS,
   OPEN_AUTHORSHIP_MAX_AGE_HOURS,
   STRONG_MIN_ACCEPTED,
-  SUGGEST_MIN_ACCEPTED,
   lensUnits,
   loadOrcidCoverage,
+  loadStartWith,
   orcidCoverageQuery,
   orcidCoverageRosterHref,
   orcidUnitLens,
@@ -107,13 +82,14 @@ import {
 } from "@/lib/edit/orcid-coverage";
 import { orcidPeopleCapSentence } from "@/lib/edit/orcid-coverage-people";
 import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
-import { unitLabels } from "@/lib/edit/person-filter";
+import { PERSON_TYPE_ANY, unitLabels } from "@/lib/edit/person-filter";
+import { ORCID_TAB_URL } from "@/lib/edit/request-a-change";
 import { ITHACA_ROLES } from "@/lib/eligibility";
 import { formatRoleCategory } from "@/lib/role-display";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { cn } from "@/lib/utils";
 
-import { CoverageTables } from "./coverage-tables";
+import { Count, CoverageTable } from "./coverage-tables";
 import { CoverageFilterBar } from "./filter-bar";
 
 export const dynamic = "force-dynamic";
@@ -126,98 +102,190 @@ export const metadata = {
 /** The page's card surface — the same white, greige-edged panel as the mockups. */
 const cardClass = "border-apollo-border-strong bg-apollo-surface rounded-[13px] border";
 
-/** The headline: the people on screen under every filter, how many have an iD on
- *  file, how many confirmed it. Each count of people opens that list in the
- *  Profiles roster when one can equal it (`orcidCoverageRosterHref`). */
-function SelectionTiles({
+const linkClass = "text-apollo-slate underline underline-offset-2";
+
+/** The four numbers. The first three add up to everyone; the urgent group overlaps. */
+function FourNumbers({
   c,
-  who,
+  urgent,
+  elsewhere,
   hrefs,
-  queue = null,
 }: {
-  c: Pick<CoverageCounts, "people" | "orcid" | "confirmed">;
-  /** People with a suggestion waiting in the ORCID queue, and the queue under the same filters. */
-  queue?: { count: number; href: string } | null;
-  /** Whose people these are, as a sentence. */
-  who: string;
-  hrefs: { people: string | null; missing: string | null; unconfirmed: string | null };
+  c: SelectionCounts;
+  /** null = no urgent group for these people. */
+  urgent: UrgentGroup | null;
+  /** The rest of WCM under the same filters; absent = no comparison line. */
+  elsewhere?: { people: number; orcid: number };
+  hrefs: { people: string | null; ask: string | null; queue: string | null; urgent: string | null };
 }) {
-  const card = cn(cardClass, "flex flex-col gap-2.5 px-[18px] py-4");
-  const label = "text-muted-foreground text-xs font-medium tracking-[0.1em] uppercase";
-  const big = "text-[32px] leading-none font-semibold tracking-[-0.01em] tabular-nums";
-  const sub = "text-muted-foreground flex flex-col gap-0.5 text-[13px] tabular-nums";
-  const count = (n: number, text: string, href: string | null, testId: string) =>
-    href === null ? (
-      <span data-testid={testId}>
-        <span className="text-foreground font-medium">{n.toLocaleString()}</span> {text}
-      </span>
-    ) : (
-      <Link href={href} className="text-apollo-slate hover:underline" data-testid={testId}>
-        <span className="font-medium">{n.toLocaleString()}</span> {text}
-      </Link>
-    );
+  const cell =
+    "border-apollo-border flex flex-col gap-0.5 border-r border-b px-5 py-4 -mr-px -mb-px";
+  const big = "text-[32px] leading-[1.15] font-semibold tabular-nums";
+  const sub = "text-muted-foreground text-[13.5px]";
+  const review = c.review ?? 0;
+  const alsoQueued = (c.suggested ?? 0) - review;
   return (
-    <>
-      <div className={card} data-testid="orcid-coverage-unit-people">
-        <div className={label}>People</div>
-        <span className={big}>{c.people.toLocaleString()}</span>
-        <div className={sub}>
-          <span>{who}</span>
-          {hrefs.people === null ? null : (
-            <Link
-              href={hrefs.people}
-              className="text-apollo-slate hover:underline"
-              data-testid="orcid-coverage-unit-people-link"
-            >
-              Open these people in Profiles
-            </Link>
-          )}
-        </div>
-      </div>
-      <div className={card} data-testid="orcid-coverage-unit-orcid">
-        <div className={label}>With an ORCID iD</div>
+    <div
+      className={cn(
+        cardClass,
+        "grid overflow-hidden sm:grid-cols-2",
+        urgent ? "lg:grid-cols-4" : "lg:grid-cols-3",
+      )}
+    >
+      <div className={cell} data-testid="orcid-coverage-have">
         <span className={big}>{pct(c.orcid, c.people)}</span>
-        <div className={sub}>
-          <span>
-            <span className="text-foreground font-medium">{c.orcid.toLocaleString()}</span> of{" "}
-            {c.people.toLocaleString()} have an iD on file
+        <b className="font-semibold">Have an iD</b>
+        <span className={sub}>
+          {c.orcid.toLocaleString()} of <Count n={c.people} href={hrefs.people} />{" "}
+          {c.people === 1 ? "person" : "people"}
+        </span>
+        {elsewhere ? (
+          <span className={sub} data-testid="orcid-coverage-elsewhere">
+            Rest of Weill Cornell Medicine, same filters: {pct(elsewhere.orcid, elsewhere.people)}
           </span>
-          {count(c.people - c.orcid, "without an iD", hrefs.missing, "orcid-coverage-unit-missing")}
-        </div>
+        ) : null}
       </div>
-      <div className={card} data-testid="orcid-coverage-unit-confirmed">
-        <div className={label}>Confirmed</div>
-        <span className={big}>{pct(c.confirmed, c.people)}</span>
-        <div className={sub}>
-          <span>
-            <span className="text-foreground font-medium">{c.confirmed.toLocaleString()}</span> of{" "}
-            {c.people.toLocaleString()} confirmed their iD here
+      <div className={cell} data-testid="orcid-coverage-ask">
+        <span className={big}>{(c.ask ?? 0).toLocaleString()}</span>
+        <b className="font-semibold">Needs asking</b>
+        <span className={sub}>No iD, and we found no match</span>
+        {hrefs.ask && c.ask ? (
+          <Link href={hrefs.ask} className={cn(linkClass, "text-[13.5px]")}>
+            See them in Profiles
+          </Link>
+        ) : null}
+      </div>
+      <div className={cell} data-testid="orcid-coverage-review">
+        <span className={big}>{review.toLocaleString()}</span>
+        <b className="font-semibold">Suggestion to review</b>
+        <span className={sub}>No iD, but we found a likely one</span>
+        {hrefs.queue && review + alsoQueued > 0 ? (
+          <Link
+            href={hrefs.queue}
+            className={cn(linkClass, "text-[13.5px]")}
+            data-testid="orcid-coverage-queue-link"
+          >
+            {alsoQueued === 0
+              ? "Review in the queue"
+              : `Review ${(review + alsoQueued).toLocaleString()} in the queue`}
+          </Link>
+        ) : null}
+        {hrefs.queue && alsoQueued > 0 ? (
+          <span className={sub} data-testid="orcid-coverage-also-queued">
+            {alsoQueued.toLocaleString()} of them already{" "}
+            {alsoQueued === 1 ? "has" : "have"} an iD, with another suggested
           </span>
-          {count(
-            c.orcid - c.confirmed,
-            "on file, not yet confirmed",
-            hrefs.unconfirmed,
-            "orcid-coverage-unit-unconfirmed",
-          )}
-        </div>
+        ) : null}
       </div>
-      {queue === null ? null : (
-        <div className={card} data-testid="orcid-coverage-unit-queue">
-          <div className={label}>Suggested iDs waiting</div>
-          <span className={big}>{queue.count.toLocaleString()}</span>
-          <div className={sub}>
-            <Link
-              href={queue.href}
-              className="text-apollo-slate hover:underline"
-              data-testid="orcid-coverage-unit-queue-link"
-            >
-              <span className="font-medium">{queue.count.toLocaleString()}</span>{" "}
-              {queue.count === 1 ? "person has" : "people have"} a suggestion to review
+      {urgent ? (
+        <div className={cell} data-testid="orcid-coverage-urgent">
+          <span className={big}>{(c.urgent ?? 0).toLocaleString()}</span>
+          <b className="font-semibold">
+            {urgent.kind === "nih" ? "Current NIH award, no iD" : `Class of ${urgent.year}, no iD`}
+          </b>
+          <span className={sub}>
+            {urgent.kind === "nih" ? "The most urgent to reach" : "The next class to graduate"}
+          </span>
+          {hrefs.urgent && c.urgent ? (
+            <Link href={hrefs.urgent} className={cn(linkClass, "text-[13.5px]")}>
+              {urgent.kind === "nih" ? "See them in Profiles" : "First in the list below"}
             </Link>
-          </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type Start = Awaited<ReturnType<typeof loadStartWith>>;
+
+/** Up to ten names, the urgent group first. Everyone else is a link away. */
+function StartWith({
+  people,
+  urgent,
+  missing,
+  allHref,
+  canOpen,
+}: {
+  /** null = the names could not be read. */
+  people: Start | null;
+  urgent: UrgentGroup | null;
+  /** Everyone on screen without an iD. */
+  missing: number;
+  allHref: string | null;
+  /** Whether the viewer can open these people's pages. */
+  canOpen: boolean;
+}) {
+  const byClass = people?.some((p) => p.year !== null) ?? false;
+  const cols = ["Name", "Person type", byClass ? "Class of" : "Home unit", "Why", "Next step"];
+  const shown = canOpen ? cols : cols.slice(0, 4);
+  const td = "px-4 py-2.5 align-top";
+  return (
+    <section id="start" className="flex scroll-mt-40 flex-col gap-2.5" data-testid="orcid-coverage-start">
+      <h2 className="m-0 text-lg font-semibold">Start with these</h2>
+      {people === null ? (
+        <p className="text-muted-foreground m-0 text-sm">Names are unavailable right now.</p>
+      ) : people.length === 0 ? (
+        <p className="text-muted-foreground m-0 text-sm">Everyone in this selection has an iD.</p>
+      ) : (
+        <div className={cn(cardClass, "overflow-x-auto")}>
+          <table className="w-full min-w-[640px] border-collapse text-sm">
+            <thead className="bg-apollo-surface-2">
+              <tr>
+                {shown.map((h) => (
+                  <th
+                    key={h}
+                    scope="col"
+                    className="text-muted-foreground px-4 py-2.5 text-left text-[13px] font-semibold"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {people.map((p) => (
+                <tr key={p.cwid} className="border-apollo-border border-t">
+                  <th scope="row" className={cn(td, "text-left font-semibold")}>
+                    {p.name}{" "}
+                    <span className="text-muted-foreground font-mono text-[12.5px] font-normal">
+                      {p.cwid}
+                    </span>
+                  </th>
+                  <td className={td}>{formatRoleCategory(p.roleCategory) ?? "—"}</td>
+                  <td className={td}>{(byClass ? p.year : p.home) ?? "—"}</td>
+                  <td className={td}>
+                    {p.urgent && urgent?.kind === "nih"
+                      ? "Current NIH award"
+                      : p.urgent
+                        ? "Next class to graduate"
+                        : "No iD on file"}
+                  </td>
+                  {canOpen ? (
+                    <td className={td}>
+                      <Link
+                        href={ORCID_TAB_URL.replace("{cwid}", encodeURIComponent(p.cwid))}
+                        className={linkClass}
+                        aria-label={`${p.review ? "Review suggestion" : "Add iD"} for ${p.name}`}
+                      >
+                        {p.review ? "Review suggestion" : "Add iD"}
+                      </Link>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-    </>
+      {allHref && missing > 0 ? (
+        <p className="m-0 text-sm">
+          <Link href={allHref} className={linkClass} data-testid="orcid-coverage-see-all">
+            See all {missing.toLocaleString()} without an iD in Profiles
+          </Link>
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -326,71 +394,35 @@ function WaitingTile({
   );
 }
 
-function Definitions({ waiting, lens = null }: { waiting: boolean; lens?: OrcidUnitLens | null }) {
+function Definitions({ urgent, college }: { urgent: UrgentGroup | null; college: boolean }) {
   return (
     <div className={cn(cardClass, "grid gap-x-8 gap-y-4 px-[22px] py-[18px] md:grid-cols-2")}>
-      <Definition term="Asserted" swatch="bg-apollo-slate">
-        Confirmed by the person (or someone editing for them) in this console, on file in WCM
-        Identity, or entered by a Publication Manager administrator before that path was retired in
-        April 2026. An iD the person removed counts nowhere.
+      <Definition term="Have an iD">
+        An ORCID iD is on file: confirmed in this console, recorded by WCM Identity, or entered by a
+        Publication Manager administrator before April 2026. An iD the person removed does not count.
       </Definition>
-      <Definition term="Confirmed">
-        The subset of asserted iDs confirmed by the person in this console.
+      <Definition term="Needs asking">
+        No iD on file, and nothing in the ORCID queue for them. Someone has to ask.
       </Definition>
-      <Definition term="Inferred, strong" swatch="bg-apollo-slate/45">
-        Exactly one iD with strong support: a public WCM email on the registry record (orcid_email),{" "}
-        {STRONG_MIN_ACCEPTED}+ shared works (orcid_works), the same iD on {STRONG_MIN_ACCEPTED}+ of the
-        person&apos;s papers in Crossref (orcid_crossref), a record found by searching ORCID for the
-        person&apos;s own DOIs that lists {STRONG_MIN_ACCEPTED}+ of them (orcid_doi_search), Publication Manager inference with{" "}
-        {STRONG_MIN_ACCEPTED}+ accepted and no rejected articles, or both sources agreeing on the
-        same iD. A rejected article vetoes an iD.
+      <Definition term="Suggestion to review">
+        No iD on file, but the ORCID queue holds a likely one. The queue can list more people than
+        this, because it also has a different iD suggested for some who already have one.
       </Definition>
-      <Definition term="Inferred, weak" swatch="bg-apollo-slate/20">
-        No single strong candidate: a name-only registry match, thin support, a contradiction, or
-        two or more strong candidate iDs. Inferred iDs never appear on public profiles; they become
-        the person&rsquo;s iD only when someone confirms one in this console.
-      </Definition>
-      <Definition term="&ldquo;Confirm your ORCID iD&rdquo;">
-        The prompt in this console uses a lower bar than strong: {SUGGEST_MIN_ACCEPTED} accepted
-        article at the person&rsquo;s own byline, none rejected, no competing iD. The person
-        confirming it is the safeguard.
-      </Definition>
-      {lens === "college" ? null : (
-        <>
-          <Definition term="eRA account">
-            Inferred from NIH RePORTER, where every listed PI necessarily holds one. RePORTER lists
-            PIs only, so a Co-I or key person on someone else&rsquo;s award has an account we
-            can&rsquo;t see. &ldquo;NIH PI, no eRA&rdquo; is a miss in our resolver, not in their
-            account.
-          </Definition>
-          <Definition term="NIH-funded">
-            Any NIH award on file for the person, whatever its dates. People add or confirm their iD
-            in Scholars, under Identifiers &amp; profiles.
-          </Definition>
-        </>
-      )}
-      {lens === null ? null : (
-        <Definition term="Suggested iD waiting">
-          The ORCID queue holds a suggested iD for the person to confirm or dismiss, including a
-          different iD for someone who already has one on file. Same count as the queue.
+      {urgent?.kind === "nih" ? (
+        <Definition term="Current NIH award">
+          On an NIH award, in any role, that ends today or later. These people are also counted in
+          one of the other numbers.
         </Definition>
-      )}
-      {lens === "program" ? (
+      ) : null}
+      {urgent?.kind === "class" ? (
         <Definition term="Class of">
-          The student&rsquo;s expected graduation year in the program.
+          The student&rsquo;s expected graduation year. These students are also counted in one of the
+          other numbers.
         </Definition>
       ) : null}
-      {lens === "college" ? (
-        <Definition term="College">The college on the person&rsquo;s Cornell record.</Definition>
-      ) : null}
-      {waiting ? (
-        <Definition term="Open authorship rows waiting">
-          Publications from Scopus or OpenAlex that are still awaiting review in Publication
-          Manager, where the source lists an ORCID iD for the author and that iD is one we hold for
-          the person but nobody has confirmed. Once the iD is confirmed, those rows can be settled
-          quickly. A person whose iD is already confirmed counts zero. So does an iD that someone
-          else has confirmed. Each row is counted once, even when two people hold its iD. Copied
-          nightly; hidden when the copy is more than {OPEN_AUTHORSHIP_MAX_AGE_HOURS} hours old.
+      {college ? (
+        <Definition term="College">
+          The college on the person&rsquo;s Cornell record. Graduate students are not counted here.
         </Definition>
       ) : null}
     </div>
@@ -546,217 +578,253 @@ function InferenceSources({ s }: { s: InferenceSourceCounts }) {
   );
 }
 
-/** "A, B or C" — selection criteria in a caption. */
-const orList = (xs: string[]) =>
-  xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
+/** How the second table reads, per lens. */
+const GROUP_TEXT: Record<OrcidUnitLens, { title: string; header: string }> = {
+  division: { title: "By division", header: "Division" },
+  department: { title: "By department", header: "Department" },
+  program: { title: "By class year", header: "Class of" },
+  center: { title: "By center program", header: "Center program" },
+  college: { title: "By college", header: "College" },
+  unit: { title: "By unit", header: "Unit" },
+  role: { title: "", header: "" },
+};
+
+/** Units named under the title; more than this and the line gives their number. */
+const NAMED_UNITS = 8;
 
 function Body({
   data,
+  chosen,
   facets,
   ignoredLegacyDept,
-  droppedUnit = false,
-  view = null,
+  droppedUnit,
+  lens,
+  unitsShown,
+  own,
+  start,
   rosterLinks,
   library,
-  queueWaiting = null,
-  queueHref = null,
+  queue,
 }: {
-  /** The ORCID queue under the page's filters; null = the viewer cannot open it. */
-  queueHref?: string | null;
-  /** The queue's waiting count and its link, null when not shown. */
-  queueWaiting?: { count: number; href: string } | null;
-  /** A scoped viewer's `unit` in the URL was not one of theirs. */
-  droppedUnit?: boolean;
   data: OrcidCoverage;
-  /** null = the facet load failed: numbers render, the filter panel does not. */
+  /** The URL's filters, before the default person types were settled. */
+  chosen: OrcidCoverageParams;
+  /** null = the facet load failed: numbers render, the filter bar does not. */
   facets: DataQualityFacets | null;
   ignoredLegacyDept: boolean;
-  /** Set when units are on screen. `lens`: the department table's breakdown
-   *  (`orcidUnitLens`); `oneRow`: there is nothing to break it down by; `own`: a
-   *  scoped viewer's units (`facets` are then those units only). */
-  view?: { lens: OrcidUnitLens; oneRow: boolean; own: boolean } | null;
+  /** A scoped viewer's `unit` in the URL was not one of theirs. */
+  droppedUnit: boolean;
+  lens: OrcidUnitLens;
+  /** Units are on screen, picked or administered. */
+  unitsShown: boolean;
+  /** A scoped viewer: `facets` are their own units only. */
+  own: boolean;
+  start: Start | null;
   /** Whether Profiles shows this viewer the same people. */
   rosterLinks: boolean;
   /** The library's panel on how matching performs. */
   library: boolean;
-}) {  const { params } = data;
-  const ithaca = params.campus === "ithaca";
+  /** Whether the viewer can open the ORCID queue. */
+  queue: boolean;
+}) {
+  const { params, impact, selected } = data;
   const both = params.campus === "all";
-  const typeLabels = new Map((facets?.roleCategories ?? []).map((o) => [o.value, o.label]));
-  const units = facets ? unitLabels(facets) : new Map<string, string>();
-  const roleLabel =
-    params.types.length === 0
-      ? "all person types"
-      : orList(
-          params.types.map(
-            // The facet load is WCM's: a Cornell Ithaca type is named by its display label.
-            (t) => typeLabels.get(t) ?? ((ithaca || both ? formatRoleCategory(t) : null) ?? t),
-          ),
-        );
-  const RoleLabel = `${roleLabel[0].toUpperCase()}${roleLabel.slice(1)}`;
-  const unitText =
-    params.units.length > 0
-      ? ` in ${orList(params.units.map((u) => units.get(u) ?? u))}`
-      : view?.own
-        ? " in your units"
-        : "";
-  const yourUnits = facets
-    ? [...facets.departments, ...facets.centers, ...facets.institutions].map((o) => o.label)
-    : [];
-  const nihLabel = params.nih === "all" ? "" : ` · ${NIH_FILTER_LABELS[params.nih]}`;
-  // On both campuses the NIH filter narrows the WCM half only.
-  const wcmOnlyNote =
-    both && params.nih !== "all" ? ` The NIH funding filter narrows ${CAMPUS_LABELS.wcm} only.` : "";
-  const byPeople = ithaca || both || params.nih === "none";
-  // A unit brought Cornell Ithaca rows into the WCM view (`inst:Cornell`): all
-  // of them → no eRA / NIH columns; some → a Campus column, "—" in those cells.
-  const ithacaRows = data.byRole.filter((r) => r.campus === "ithaca").length;
-  const tableCampus =
-    ithaca || both
-      ? (params.campus as "ithaca" | "all")
-      : ithacaRows === 0
-        ? undefined
-        : ithacaRows === data.byRole.length
-          ? "ithaca"
-          : "all";
-  const { impact } = data;
-  const lens = view?.lens;
-  const who = `${params.types.length === 0 ? "Every person type" : RoleLabel}${unitText}${nihLabel}`;
-  // The college lens leaves Cornell Ithaca grad students out, so its lists must too.
-  const listed =
-    lens === "college" && params.types.length === 0
-      ? { ...params, types: ITHACA_ROLES.filter((t) => t !== "ithaca_student_grad") }
-      : params;
-  const roster = (orcid?: "missing" | "unconfirmed") =>
-    rosterLinks ? orcidCoverageRosterHref(listed, orcid) : null;
-  const deptCaption =
-    lens === "program"
-      ? `${RoleLabel}${unitText}${nihLabel}, by class year, earliest first.`
-      : lens === "center" || lens === "college" || lens === "unit"
-        ? `${RoleLabel}${unitText}${nihLabel}, sorted by people without an ORCID iD.`
-        : `${RoleLabel}${unitText}${nihLabel}, ${
-            byPeople
-              ? "sorted by people."
-              : "sorted by NIH-funded people without an asserted ORCID iD: the outreach list."
-          }${wcmOnlyNote}`;
-  const defaultSort =
-    lens === "program"
-      ? "name"
-      : lens === "center" || lens === "college" || lens === "unit"
-        ? "without"
-        : byPeople
-          ? "people"
-          : "nihNo";
+  const urgent = data.urgent ?? null;
+  const listed = listedParams(params, lens);
+  const roster = (p: OrcidCoverageParams, orcid?: "missing" | "ask") =>
+    rosterLinks ? orcidCoverageRosterHref(p, orcid) : null;
+  const queueHref = (p: OrcidCoverageParams) =>
+    queue && !both
+      ? orcidQueueHref(
+          "/edit/orcid-queue",
+          orcidQueueFilterFromCoverage(p, unitsShown || p.units.length > 0),
+        )
+      : null;
+  /** A row's lists: the page's filters, narrowed to the row. */
+  const rowHrefs = (narrow: (key: string) => Partial<OrcidCoverageParams> | null) => (r: CoverageRow) => {
+    const to = r.key === null || r.partial ? null : narrow(r.key);
+    if (to === null) return { ask: null, review: null };
+    const p = { ...listed, ...to };
+    return {
+      ask: roster(p, "ask"),
+      // The queue also lists people who hold an iD and have another suggested.
+      review: r.suggested === r.review ? queueHref(p) : null,
+    };
+  };
+  // One row would only repeat the numbers above.
+  const byType = data.byRole.length < 2 ? null : (
+    <CoverageTable
+      title="By person type"
+      header="Person type"
+      rows={data.byRole}
+      {...(both && data.campuses
+        ? {
+            groups: data.campuses.map((c) => ({
+              label: c.label,
+              rows: data.byRole.filter((r) => r.campus === c.campus),
+            })),
+          }
+        : {})}
+      hrefs={rowHrefs((key) => ({ types: [key] }))}
+      testId="orcid-coverage-by-role"
+    />
+  );
+  const perUnit = data.byDept.some((r) => r.key !== null && /^(dept|div|center|inst):/.test(r.key));
+  const overlap = perUnit && data.byDept.reduce((n, r) => n + r.people, 0) > selected.people;
+  // Both campuses: a department name they share is two rows.
+  const groupRows = data.byDept.map((r) =>
+    both && r.campus === "ithaca" ? { ...r, label: `${r.label} (Cornell Ithaca)` } : r,
+  );
+  const byGroup =
+    lens === "role" || groupRows.length < 2 ? null : (
+      <CoverageTable
+        title={GROUP_TEXT[lens].title}
+        header={GROUP_TEXT[lens].header}
+        {...(overlap
+          ? { note: "Someone in two of these counts in both, and once in the numbers above." }
+          : {})}
+        rows={groupRows}
+        hrefs={rowHrefs((key) =>
+          /^(dept|div|center|inst):/.test(key) ? { units: [key] } : null,
+        )}
+        testId="orcid-coverage-by-dept"
+      />
+    );
+  const missing = selected.people - selected.orcid;
   return (
     <>
-      {facets === null ? (
-        <p
-          className="text-muted-foreground m-0 text-xs"
-          data-testid="orcid-coverage-filters-unavailable"
-        >
-          Filters are unavailable right now.
-        </p>
-      ) : (
-        <CoverageFilterBar
-          facets={facets}
-          initial={params}
-          nihOptions={NIH_FILTERS.map((value) => ({ value, label: NIH_FILTER_LABELS[value] }))}
-          scoped={view?.own ?? false}
-          hideType={lens === "program"}
-          hideNih={lens === "college"}
-        />
-      )}
-
-      {ignoredLegacyDept && (
-        <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-legacy-dept">
-          A department filter from an older link was ignored — pick it under Department.
-        </p>
-      )}
-
-      {droppedUnit && (
-        <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-dropped-unit">
-          That unit is not one you administer, so this shows your own units.
-        </p>
-      )}
-
-      {both && data.campuses ? (
-        <div className="grid gap-x-3.5 gap-y-6 md:grid-cols-2" data-testid="orcid-coverage-tiles">
-          {data.campuses.map((c) => (
-            <section
-              key={c.campus}
-              className="flex min-w-0 flex-col gap-3.5"
-              aria-labelledby={`orcid-coverage-tiles-${c.campus}-heading`}
-              data-testid={`orcid-coverage-tiles-${c.campus}`}
+      <div className="flex flex-col gap-2.5">
+        {facets === null ? (
+          <p
+            className="text-muted-foreground m-0 text-xs"
+            data-testid="orcid-coverage-filters-unavailable"
+          >
+            Filters are unavailable right now.
+          </p>
+        ) : (
+          <CoverageFilterBar
+            // "Include them" is a link: remount, so the bar picks the change up.
+            key={String(chosen.defaultTypes !== true && chosen.types.length === 0)}
+            facets={facets}
+            initial={{
+              ...chosen,
+              types:
+                chosen.defaultTypes || chosen.types.length > 0 ? chosen.types : [PERSON_TYPE_ANY],
+            }}
+            scoped={own}
+            hideType={lens === "program"}
+            hideNih={lens === "college"}
+          />
+        )}
+        {data.leftOut && data.leftOut.length > 0 ? (
+          <p className="text-muted-foreground m-0 text-[13.5px]" data-testid="orcid-coverage-left-out">
+            Not counted:{" "}
+            {data.leftOut
+              .map((o) => `${o.people.toLocaleString()} ${o.label.toLowerCase()}`)
+              .join(" and ")}
+            .{" "}
+            <Link
+              href={`/edit/orcid-coverage${orcidCoverageQuery({ ...chosen, types: [], defaultTypes: undefined })}`}
+              className={linkClass}
             >
-              <h2
-                id={`orcid-coverage-tiles-${c.campus}-heading`}
-                className="m-0 text-[15px] font-semibold"
-              >
-                {c.label}
-              </h2>
-              <SelectionTiles
+              Include them
+            </Link>
+          </p>
+        ) : null}
+        {ignoredLegacyDept && (
+          <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-legacy-dept">
+            A department filter from an older link was ignored. Pick it under Department.
+          </p>
+        )}
+        {droppedUnit && (
+          <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-dropped-unit">
+            That unit is not one you administer, so this shows your own units.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-5" data-testid="orcid-coverage-numbers">
+        {both && data.campuses ? (
+          data.campuses.map((c) => (
+            <section key={c.campus} className="flex flex-col gap-2.5">
+              <h2 className="m-0 text-[15px] font-semibold">{c.label}</h2>
+              <FourNumbers
                 c={c.selected}
-                // The NIH filter narrows the WCM half only.
-                who={`${params.types.length === 0 ? "Every person type" : RoleLabel}${c.campus === "ithaca" ? "" : nihLabel}.`}
-                hrefs={{ people: null, missing: null, unconfirmed: null }}
+                urgent={c.campus === "ithaca" ? null : urgent}
+                hrefs={{ people: null, ask: null, queue: null, urgent: null }}
               />
             </section>
-          ))}
-        </div>
-      ) : (
-        <div
-          className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
-          data-testid="orcid-coverage-tiles"
-        >
-          <SelectionTiles
-            c={data.selected}
-            who={
-              view?.own && params.units.length === 0 && yourUnits.length > 0
-                ? `${who}: ${yourUnits.join(", ")}.`
-                : `${who}.`
-            }
+          ))
+        ) : (
+          <FourNumbers
+            c={selected}
+            urgent={urgent}
+            elsewhere={data.elsewhere}
             hrefs={{
-              people: roster(),
-              missing: roster("missing"),
-              unconfirmed: roster("unconfirmed"),
+              people: roster(listed),
+              ask: roster(listed, "ask"),
+              queue: queueHref(listed),
+              // Every current NIH award passes every funding choice but the two "no award"
+              // ones, where this number is zero and not linked.
+              urgent:
+                urgent?.kind === "class"
+                  ? "#start"
+                  : roster({ ...listed, nih: "current" }, "missing"),
             }}
-            queue={queueWaiting}
           />
-        </div>
+        )}
+      </div>
+
+      {unitsShown ? (
+        <>
+          {byType}
+          {byGroup}
+        </>
+      ) : (
+        <>
+          {byGroup}
+          {byType}
+        </>
       )}
 
-      <CoverageTables
-        byRole={data.byRole}
-        byDept={data.byDept}
-        roleCaption={
-          both
-            ? `Every person type${unitText}${nihLabel}, by campus.${wcmOnlyNote}`
-            : `Every person type${unitText}${nihLabel}.`
-        }
-        deptCaption={deptCaption}
-        deptScope={params.types.length === 0 ? "All person types" : `${RoleLabel} only`}
-        downloadHref={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
-        peopleHref={`/edit/orcid-coverage/export/people${orcidCoverageQuery(params)}`}
-        {...(data.people.length > DATA_QUALITY_EXPORT_CAP
-          ? { peopleCapNote: orcidPeopleCapSentence() }
-          : {})}
-        defaultSort={defaultSort}
-        {...(tableCampus ? { campus: tableCampus } : {})}
-        {...(both ? { campuses: data.campuses } : {})}
-        {...(lens === "role" || view?.oneRow ? { hideDept: true } : {})}
-        {...(lens === "college" ? { hideRole: true } : {})}
-        {...(lens && lens !== "role"
-          ? {
-              lens,
-              lensTotal: { key: null, label: "Total", ...data.selected },
-              totalHrefs: {
-                without: roster("missing"),
-                // The queue has no NIH filter.
-                suggested: params.nih === "all" ? queueHref : null,
-              },
-            }
-          : {})}
+      <StartWith
+        people={start}
+        urgent={urgent}
+        missing={missing}
+        allHref={roster(listed, "missing")}
+        canOpen={rosterLinks}
       />
+
+      <div className="text-muted-foreground flex flex-col gap-2 text-[13.5px]">
+        <p className="m-0 flex flex-wrap gap-x-5 gap-y-1">
+          {data.people.length > DATA_QUALITY_EXPORT_CAP ? (
+            <span data-testid="orcid-coverage-people-cap">{orcidPeopleCapSentence()}</span>
+          ) : (
+            <a
+              href={`/edit/orcid-coverage/export/people${orcidCoverageQuery(params)}`}
+              className={linkClass}
+              data-testid="orcid-coverage-download-people"
+            >
+              Download people (CSV)
+            </a>
+          )}
+          {lens === "department" ? (
+            <a
+              href={`/edit/orcid-coverage/export${orcidCoverageQuery(params)}`}
+              className={linkClass}
+              data-testid="orcid-coverage-download"
+            >
+              Download departments (CSV)
+            </a>
+          ) : null}
+        </p>
+        {lens === "college" ? null : (
+          <p className="m-0" data-testid="orcid-coverage-era-note">
+            An iD on file here does not show that it is linked to eRA Commons, which is what NIH
+            checks.
+          </p>
+        )}
+      </div>
 
       {library ? (
         <details data-testid="orcid-coverage-matching">
@@ -770,7 +838,7 @@ function Body({
                 rows={impact.rows}
                 people={impact.people}
                 refreshedAt={impact.refreshedAt}
-                scope={`${who}.${wcmOnlyNote}`}
+                scope={`Scopus and OpenAlex publications awaiting review that carry an iD one of the people on screen holds but nobody has confirmed. Hidden when the nightly copy is more than ${OPEN_AUTHORSHIP_MAX_AGE_HOURS} hours old.`}
                 testId="orcid-coverage-waiting"
               />
             ) : null}
@@ -782,32 +850,72 @@ function Body({
   );
 }
 
-/** The queue page's own gate (flag, then `isOrcidQueueTabVisible` with the viewer's
- *  grants, read fresh): null = the viewer cannot open it. Otherwise `count` is the
- *  people with a suggestion waiting under `filter` (null = no count asked for, or
- *  it failed: logged, and only the tile goes). */
-async function queueAccess(
+/** The people on screen, as another page's filter: the college lens leaves Cornell
+ *  Ithaca grad students out, so the lists it opens must too. */
+function listedParams(params: OrcidCoverageParams, lens: OrcidUnitLens): OrcidCoverageParams {
+  if (lens !== "college") return params;
+  const types = params.types.length > 0 ? params.types : [...ITHACA_ROLES];
+  return { ...params, types: types.filter((t) => t !== "ithaca_student_grad") };
+}
+
+/** The queue page's own gate: flag, then `isOrcidQueueTabVisible` with the viewer's
+ *  grants, read fresh. */
+async function canOpenQueue(
   session: NonNullable<Awaited<ReturnType<typeof getEffectiveEditSession>>>,
-  filter: OrcidQueueFilter | null,
-): Promise<{ count: number | null } | null> {
-  if (!isOrcidLibrarianQueueEnabled()) return null;
+): Promise<boolean> {
+  if (!isOrcidLibrarianQueueEnabled()) return false;
   const units = session.isSuperuser ? null : await loadManageableUnits(session.cwid, db.read);
-  if (!isOrcidQueueTabVisible(session, units !== null && adminsPeopleUnit(units))) return null;
-  if (filter === null) return { count: null };
-  try {
+  return isOrcidQueueTabVisible(session, units !== null && adminsPeopleUnit(units));
+}
+
+/** What the page shows for the units on screen. */
+type View = {
+  lens: OrcidUnitLens;
+  /** The units on screen, labelled. */
+  shown: { value: string; label: string }[];
+  /** The second table's rows, when they are units. */
+  rows: { value: string; label: string }[];
+  /** Every unit on screen is an educational program. */
+  students: boolean;
+};
+
+function viewOf(
+  params: OrcidCoverageParams,
+  facets: DataQualityFacets,
+  scope: DataQualityScope,
+): View {
+  if (scope.all && params.units.length === 0)
     return {
-      count: await countOrcidQueueWaiting(db.read, filter, orcidQueueScope(session, session.cwid)),
+      lens: params.campus === "ithaca" ? "college" : "department",
+      shown: [],
+      // Both campuses: a Cornell Ithaca department is a name, not a unit.
+      rows: params.campus === undefined ? facets.departments : [],
+      students: false,
     };
-  } catch (err) {
-    console.error(
-      JSON.stringify({
-        event: "orcid_coverage_queue_count_failed",
-        path: "/edit/orcid-coverage",
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
-    return { count: null };
-  }
+  const shown = unitsOnScreen(params, facets, scope);
+  const programs = programUnitValues(facets);
+  const lens = orcidUnitLens(shown.map((u) => u.value), programs);
+  return {
+    lens,
+    shown,
+    rows:
+      lens === "unit"
+        ? shown
+        : lens === "division"
+          ? (facets.departments.find((d) => d.value === shown[0].value)?.divisions ?? [])
+          : [],
+    students: shown.length > 0 && shown.every((u) => programs.has(u.value)),
+  };
+}
+
+function logFailure(event: string, err: unknown) {
+  console.error(
+    JSON.stringify({
+      event,
+      path: "/edit/orcid-coverage",
+      error: err instanceof Error ? err.message : String(err),
+    }),
+  );
 }
 
 export default async function EditOrcidCoveragePage({
@@ -852,69 +960,53 @@ export default async function EditOrcidCoveragePage({
   // Independent loads: a facet failure must not blank the numbers. Nothing here
   // is cached, so a degraded render never outlives this request.
   const unitsShown = !scope.all || params.units.length > 0;
-  const queueFilter = orcidQueueFilterFromCoverage(params, unitsShown);
-  const facetsP = loadDataQualityFacets(db.read, { ithacaRoles: true });
-  // The lens decides what coverage reads, so it comes from the facets first. A
-  // facet failure leaves the plain department table.
-  const viewP: Promise<{
-    lens: OrcidUnitLens;
-    units: { value: string; label: string }[];
-    allPrograms: boolean;
-  } | null> = unitsShown
-    ? facetsP.then(
-        (f) => {
-          const units = unitsOnScreen(params, f, scope);
-          const programs = programUnitValues(f);
-          const values = units.map((u) => u.value);
-          return {
-            lens: orcidUnitLens(values, programs),
-            units,
-            allPrograms: values.length > 0 && values.every((u) => programs.has(u)),
-          };
-        },
-        () => ({ lens: "department" as const, units: [], allPrograms: false }),
-      )
-    : Promise.resolve(null);
-  // The queue has no NIH filter, and one count cannot be split over two campuses.
-  const tileFilter = params.nih === "all" && params.campus !== "all" ? queueFilter : null;
+  const facetsP = loadDataQualityFacets(db.read, {
+    ithacaRoles: true,
+    selection: { types: params.types, unitValues: params.units, scope },
+  });
+  // The view decides what coverage reads, so it comes from the facets first. A facet
+  // failure leaves the plain department table.
+  const viewP: Promise<View> = facetsP.then(
+    (f) => viewOf(params, f, scope),
+    () => ({ lens: "department", shown: [], rows: [], students: false }),
+  );
+  // Site-wide figures stay off an institution administrator's page, and off the same
+  // institutions' page for anyone else.
+  const compare =
+    unitsShown &&
+    (scope.all || (scope.institutionCodes ?? []).length === 0) &&
+    !params.units.some((u) => u.startsWith("inst:"));
   const [coverageR, facetsR, queueR] = await Promise.allSettled([
-    viewP.then((v) =>
-      v === null
-        ? loadOrcidCoverage(db.read, params)
-        : loadOrcidCoverage(db.read, params, scope, v.lens, v.units),
-    ),
+    viewP.then(async (v) => {
+      const data = await loadOrcidCoverage(db.read, params, scope, v.lens, v.rows, {
+        students: v.students,
+        compare,
+      });
+      const start = await loadStartWith(db.read, data, v.students).catch((err: unknown) => {
+        logFailure("orcid_coverage_names_failed", err);
+        return null;
+      });
+      return { data, start };
+    }),
     facetsP,
-    queueAccess(session, tileFilter),
+    canOpenQueue(session),
   ]);
   const view = await viewP;
-  const lens = view?.lens ?? null;
-  const logFailure = (event: string, err: unknown) =>
-    console.error(
-      JSON.stringify({
-        event,
-        path: "/edit/orcid-coverage",
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
   if (coverageR.status === "rejected") logFailure("orcid_coverage_read_failed", coverageR.reason);
   if (facetsR.status === "rejected") logFailure("orcid_coverage_facets_failed", facetsR.reason);
   if (queueR.status === "rejected") logFailure("orcid_coverage_queue_gate_failed", queueR.reason);
-  // null = the viewer cannot open the queue (or the gate failed): no link, no tile.
-  const queue = queueR.status === "fulfilled" ? queueR.value : null;
-  const queueHref = orcidQueueHref("/edit/orcid-queue", queueFilter);
-  const queueWaiting =
-    queue && queue.count !== null && tileFilter
-      ? { count: queue.count, href: queueHref }
-      : null;
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
-  // The intro's NIH sentence is for units that hold faculty awards.
-  const noFacultyUnits =
-    lens === "center" ||
-    lens === "college" ||
-    lens === "role" ||
-    (lens === "unit" && view!.units.every((u) => !/^(dept|div):/.test(u.value)));
+  const onScreen = !unitsShown
+    ? params.campus === "all"
+      ? `${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`
+      : `Everyone at ${CAMPUS_LABELS[params.campus ?? "wcm"]}`
+    : view.shown.length === 0
+      ? "Your units"
+      : view.shown.length > NAMED_UNITS
+        ? `${view.shown.length} units`
+        : view.shown.map((u) => u.label).join(", ");
 
   return (
     <ConsoleShell
@@ -928,43 +1020,24 @@ export default async function EditOrcidCoveragePage({
           <h1 className="m-0 text-[30px] leading-tight font-semibold tracking-[-0.01em]">
             ORCID coverage
           </h1>
+          <p className="m-0" data-testid="orcid-coverage-scope">
+            {onScreen}
+          </p>
           <QueueIntro
             panelId="orcid-coverage-definitions"
             label="How we count"
             hideLabel="Hide how we count"
             toggleTestId="orcid-coverage-how-we-count"
             intro={
-              view?.allPrograms ? (
-                <>
-                  How many students have an ORCID iD on file, and how many more we can match. NIH
-                  requires an ORCID iD for anyone appointed on a training, fellowship or
-                  career-development award (NOT-OD-19-109), so students without one are your list.
-                </>
-              ) : noFacultyUnits ? (
-                <>
-                  How many people have an ORCID iD on file, and how many more we can match.
-                  {lens === "college" ? " College by college." : null}
-                </>
-              ) : (
-                <>
-                  How many people have an ORCID iD on file, and how many more we can infer. NIH
-                  requires an ORCID iD linked to eRA Commons for every SciENcv biosketch, so
-                  NIH-funded people without one are the outreach list.
-                </>
-              )
+              view.students
+                ? "NIH requires an ORCID iD for anyone appointed on a training, fellowship or career-development award (NOT-OD-19-109)."
+                : view.lens === "college"
+                  ? "Who has an ORCID iD on file, and who still needs one."
+                  : "NIH requires an ORCID iD, linked to eRA Commons, for every SciENcv biosketch."
             }
           >
-            <Definitions waiting={session.isSuperuser && coverage?.impact !== undefined} lens={lens} />
+            <Definitions urgent={coverage?.data.urgent ?? null} college={view.lens === "college"} />
           </QueueIntro>
-          {queue ? (
-            <Link
-              href={queueHref}
-              className="text-apollo-slate w-fit text-sm hover:underline"
-              data-testid="orcid-coverage-queue-link"
-            >
-              Review suggested iDs in the ORCID queue
-            </Link>
-          ) : null}
         </div>
         {coverage === null ? (
           <p className="text-muted-foreground m-0" data-testid="orcid-coverage-unavailable">
@@ -973,23 +1046,19 @@ export default async function EditOrcidCoveragePage({
           </p>
         ) : (
           <Body
-            data={coverage}
+            data={coverage.data}
+            chosen={params}
             facets={facets}
             ignoredLegacyDept={ignoredLegacyDept}
-            droppedUnit={droppedUnit}
-            view={
-              view && {
-                lens: view.lens,
-                // One division: its only row would repeat the tiles.
-                oneRow: view.lens === "unit" && view.units.length === 1,
-                own: !scope.all,
-              }
-            }
+            droppedUnit={droppedUnit ?? false}
+            lens={view.lens}
+            unitsShown={unitsShown}
+            own={!scope.all}
+            start={coverage.start}
             // An ad hoc grantee sees everyone here, but not in Profiles.
             rosterLinks={!scope.all || session.isSuperuser || session.isCommsSteward}
             library={session.isSuperuser}
-            queueWaiting={queueWaiting}
-            queueHref={queue ? queueHref : null}
+            queue={queueR.status === "fulfilled" && queueR.value}
           />
         )}
       </div>

@@ -321,7 +321,7 @@ export async function renderHighImpactPublicationsReport({
     stage: resolveSearchPubsTranslationalStageFacet(),
   });
   const [{ facets, atypes }, totals] = await Promise.all([
-    loadArticleCountChoices(),
+    loadArticleCountChoices({ types: params.types, unitValues: params.units }),
     loadHighImpactTotals(params),
   ]);
   // Both tabs read the list: the Scholars tab is its per-person roll-up.

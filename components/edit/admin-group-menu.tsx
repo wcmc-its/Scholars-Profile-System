@@ -16,7 +16,7 @@ export type GroupMenuMember = {
 };
 
 /**
- * A grouped console-nav entry (Queues / Registries / Insights / Tools). The group
+ * A grouped console-nav entry (Queues / Registries / Insights). The group
  * label sits in the tier-1 bar and reveals its member links in a HoverCard on hover
  * OR keyboard focus — replacing the old persistent tier-2 sub-bar
  * (`docs/2026-07-20-console-subnav-two-tier-spec.md`, hover-menu revision).

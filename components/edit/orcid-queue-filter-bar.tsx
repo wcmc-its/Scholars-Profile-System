@@ -33,6 +33,12 @@ import { FacetPopover, type FacetDef } from "@/components/edit/facet-popover";
 import { useCompareView } from "@/components/edit/orcid-queue/shared";
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import {
+  fundingApplies,
+  type FundingFilter,
+  fundingOptions,
+  parseFunding,
+} from "@/lib/edit/funding-filter";
+import {
   EMPTY_ORCID_QUEUE_FILTER,
   ORCID_CANDIDATE_SOURCES,
   ORCID_EVIDENCE_LABEL,
@@ -255,6 +261,17 @@ export function OrcidQueueFilterBar({
                 deptOptions.length + facets.centers.length + facets.institutions.length > 1),
         )
       : []),
+    ...(facets && fundingApplies(facets)
+      ? [
+          {
+            key: "funding",
+            label: "Funding",
+            single: true,
+            options: fundingOptions(sel.funding ?? "all").map((o) => ({ ...o, count: -1 })),
+            scope: SERVER_SCOPE,
+          },
+        ]
+      : []),
     {
       key: "source",
       label: "How discovered",
@@ -284,21 +301,29 @@ export function OrcidQueueFilterBar({
         ? sel.sources
         : d.key === "campus"
           ? sel.campuses
-          : sel.units.filter((u) => d.options.some((o) => o.value === u));
+          : d.key === "funding"
+            ? sel.funding
+              ? [sel.funding]
+              : []
+            : sel.units.filter((u) => d.options.some((o) => o.value === u));
   const flip = <T extends string>(xs: T[], v: T) =>
     (xs.includes(v) ? xs.filter((x) => x !== v) : [...xs, v]).sort();
+  const setFunding = (f: FundingFilter) =>
+    apply({ ...sel, funding: f === "all" ? undefined : f });
   const toggleServer = (d: FacetDef, value: string) => {
     if (d.key === "type") return apply({ ...sel, types: flip(sel.types, value) });
     if (d.key === "source")
       return apply({ ...sel, sources: flip(sel.sources, value as OrcidCandidateSource) });
     if (d.key === "campus")
       return apply({ ...sel, campuses: flip(sel.campuses, value as OrcidQueueCampus) });
+    if (d.key === "funding") return setFunding(parseFunding(value));
     apply({ ...sel, units: flip(sel.units, value) });
   };
   const clearServer = (d: FacetDef) => {
     if (d.key === "type") return apply({ ...sel, types: [] });
     if (d.key === "source") return apply({ ...sel, sources: [] });
     if (d.key === "campus") return apply({ ...sel, campuses: [] });
+    if (d.key === "funding") return setFunding("all");
     const mine = new Set(d.options.map((o) => o.value));
     apply({ ...sel, units: sel.units.filter((u) => !mine.has(u)) });
   };

@@ -580,7 +580,10 @@ export async function renderArticleCountReport({
   );
   const view = parseView(sp);
   const today = new Date().toISOString().slice(0, 10);
-  const [choices, { rows, total }] = await Promise.all([loadArticleCountChoices(), loadArticleCounts(params)]);
+  const [choices, { rows, total }] = await Promise.all([
+    loadArticleCountChoices({ types: params.types, unitValues: params.units }),
+    loadArticleCounts(params),
+  ]);
   const labels = unitLabels(choices.facets);
 
   const yearPick = view.year !== null && rows.some((r) => r.year === view.year) ? view.year : null;

@@ -23,6 +23,7 @@
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { loadEntitySuppressions } from "@/lib/api/manual-layer";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { fundingScholarWhere } from "@/lib/edit/funding-filter";
 import {
   decodeUnitValues,
   isCurrentCenterMembership,
@@ -315,7 +316,8 @@ async function matchPeople(
   cwids: string[],
   filter: OrcidQueueFilter,
 ): Promise<Set<string> | null> {
-  if (filter.types.length === 0 && filter.units.length === 0) return null;
+  const funding = fundingScholarWhere(filter.funding ?? "all");
+  if (filter.types.length === 0 && filter.units.length === 0 && !funding) return null;
   if (cwids.length === 0) return new Set();
   const roster = await loadSelectedDivisionRosterCwids(client, filter.units);
   const centers = unitCodes(decodeUnitValues(filter.units), "center");
@@ -336,7 +338,7 @@ async function matchPeople(
     where: {
       cwid: { in: cwids },
       ...(w.roleCategory ? { roleCategory: w.roleCategory } : {}),
-      ...(w.unit ? { AND: [w.unit] } : {}),
+      AND: [...(w.unit ? [w.unit] : []), ...(funding ? [funding] : [])],
     },
     select: { cwid: true },
   });
@@ -460,30 +462,6 @@ function pairInFilter(st: QueueState, cwid: string, orcid: string): boolean {
   if (st.filter.sources.length === 0) return true;
   const mine = st.sources.get(pairKey(cwid, orcid)) ?? [];
   return mine.some((x) => st.filter.sources.includes(x));
-}
-
-/**
- * How many scholars have at least one suggestion the queue lists under `filter`
- * for `scope`: the distinct scholars of `loadQueueState`'s open pairs that pass
- * `pairInFilter`, the same two steps `loadOrcidQueue` lists them by, less the
- * email-confirmed scholars (the Unassigned predicate). Skips the evidence,
- * byline and decision reads a full load makes.
- */
-export async function countOrcidQueueWaiting(
-  client: ReadClient,
-  filter: OrcidQueueFilter,
-  scope: OrcidQueueScope,
-): Promise<number> {
-  const [st, emailConfirmed] = await Promise.all([
-    loadQueueState(client, scope, filter),
-    loadAutoConfirmed(client),
-  ]);
-  // Email-confirmed scholars (even with a competing candidate) are not
-  // Unassigned, the queue's landing view, so they are not waiting.
-  const skip = new Set(emailConfirmed.map((a) => a.cwid));
-  return new Set(
-    st.open.filter((p) => !skip.has(p.cwid) && pairInFilter(st, p.cwid, p.orcid)).map((p) => p.cwid),
-  ).size;
 }
 
 export type WriteMeta = {

@@ -124,7 +124,7 @@ describe("ProfilesFilters — auto-apply", () => {
   it("the ORCID iD select navigates with ?orcid=, and an arriving filter survives another change", () => {
     const { unmount } = renderFilters();
     const select = screen.getByLabelText("ORCID iD") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(["all", "missing", "unconfirmed"]);
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["all", "missing", "ask", "unconfirmed"]);
     fireEvent.change(select, { target: { value: "missing" } });
     expect(lastUrl()).toContain("orcid=missing");
     unmount();
@@ -138,6 +138,16 @@ describe("ProfilesFilters — auto-apply", () => {
     fireEvent.click(screen.getByTestId("profiles-hidden-only"));
     expect(lastUrl()).toContain("visibility=hidden");
     expect(lastUrl()).not.toContain("visibility=visible");
+  });
+
+  it("the Funding select navigates with ?nih=, and an arriving filter survives another change", () => {
+    const { unmount } = renderFilters();
+    fireEvent.change(screen.getByLabelText("Funding"), { target: { value: "federal" } });
+    expect(lastUrl()).toContain("nih=federal");
+    unmount();
+    renderFilters({ funding: "current" });
+    fireEvent.click(screen.getByText("Full-time faculty"));
+    expect(lastUrl()).toContain("nih=current");
   });
 
   it("the Gap select offers exactly Any/Missing headshot/Missing overview — no COI option, ever", () => {

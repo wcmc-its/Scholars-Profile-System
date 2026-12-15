@@ -94,7 +94,9 @@ export default async function EditScholarsPage({
   // Strip "has-coi" — see the module doc comment.
   const gap = params.gap === "has-coi" ? "all" : params.gap;
 
-  const allFacets = await loadDataQualityFacets(db.read);
+  const allFacets = await loadDataQualityFacets(db.read, {
+    selection: { types: params.roleCategories, unitValues: params.unitValues, ranks: params.ranks, scope },
+  });
 
   // Narrow the org-unit filter dropdowns to the viewer's own scope. Without this
   // a curator is offered every department in the institution and any pick but
@@ -145,6 +147,7 @@ export default async function EditScholarsPage({
       hiddenOnly: params.hiddenOnly,
       visibleOnly: params.visibleOnly,
       orcid: params.orcid,
+      funding: params.funding,
       college: params.college,
       ranks: params.ranks,
       limit: PAGE_SIZE,
@@ -209,6 +212,7 @@ export default async function EditScholarsPage({
         hiddenOnly={params.hiddenOnly}
         visibleOnly={params.visibleOnly}
         orcid={params.orcid}
+        funding={params.funding}
         college={params.college}
         ranks={params.ranks}
         page={params.page}

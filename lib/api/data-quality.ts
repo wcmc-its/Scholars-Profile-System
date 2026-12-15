@@ -60,6 +60,12 @@ import {
 } from "@/lib/api/prominence";
 import { buildScholarNameClauses } from "@/lib/api/scholar-name-search";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
+import {
+  FUNDING_PARAM,
+  type FundingFilter,
+  fundingScholarWhere,
+  parseFunding,
+} from "@/lib/edit/funding-filter";
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { INVITED_ROLE_KEY } from "@/lib/org-unit-roles";
 import {
@@ -88,6 +94,13 @@ export type DataQualityClient = Pick<
   | "divisionMembership"
   | "overviewProvenance"
   | "orgUnitRoleAssignment"
+  // `orcid: "ask"` only: the ORCID queue's open suggestions.
+  | "orcidCandidate"
+  | "orcidCandidateEvidence"
+  | "orcidDismissal"
+  | "orcidPairSeen"
+  | "publicationAuthor"
+  | "unitAdmin"
 >;
 
 /** A single org-unit filter (department / division / center / institution);
@@ -214,9 +227,10 @@ export type DataQualityEntry = {
   editHref: string;
 };
 
-/** The Profiles roster's ORCID filter (`?orcid=`): no iD on file, or an iD on
- *  file that the person has not confirmed. Plain `scholar` columns. */
-export const ORCID_FILTERS = ["missing", "unconfirmed"] as const;
+/** The Profiles roster's ORCID filter (`?orcid=`): no iD on file; `ask`, no iD
+ *  and nothing in the ORCID queue to review either, so someone has to ask them; or
+ *  an iD on file that the person has not confirmed. */
+export const ORCID_FILTERS = ["missing", "ask", "unconfirmed"] as const;
 export type OrcidFilter = (typeof ORCID_FILTERS)[number];
 
 export type DataQualityOptions = {
@@ -247,6 +261,8 @@ export type DataQualityOptions = {
   visibleOnly?: boolean;
   /** ORCID filter (`OrcidFilter`). Profiles-only. */
   orcid?: OrcidFilter;
+  /** Awards (`lib/edit/funding-filter.ts`). Profiles-only. */
+  funding?: FundingFilter;
   /** Cornell college code (`scholar.collegeCode`). Only Cornell Ithaca rows have
    *  one, so it matches nothing unless those rows are admitted (`asksForIthaca`). */
   college?: string;
@@ -459,6 +475,8 @@ function buildWhere(
   filterCenterCwids: readonly string[],
   scopeRosterCwids: readonly string[],
   filterRosterCwids: readonly string[] = [],
+  /** `orcid: "ask"`: the people with an open suggestion in the ORCID queue. */
+  suggestedCwids: readonly string[] = [],
 ): Prisma.ScholarWhereInput {
   const and: Prisma.ScholarWhereInput[] = [];
   // WCM rows only, except when the request is about the Cornell University
@@ -502,10 +520,15 @@ function buildWhere(
   if (opts.visibleOnly) and.push(COUNTED_STATUS_WHERE);
   // Plain column predicates, so the DB-paged path counts and pages them.
   if (opts.orcid === "missing") where.orcid = null;
-  else if (opts.orcid === "unconfirmed") {
+  else if (opts.orcid === "ask") {
+    where.orcid = null;
+    and.push({ cwid: { notIn: [...suggestedCwids] } });
+  } else if (opts.orcid === "unconfirmed") {
     where.orcid = { not: null };
     where.orcidConfirmedAt = null;
   }
+  const funding = fundingScholarWhere(opts.funding ?? "all");
+  if (funding) and.push(funding);
   if (opts.college) where.collegeCode = opts.college;
   if (opts.ranks && opts.ranks.length > 0) and.push({ OR: opts.ranks.map((r) => RANK_WHERE[r]) });
 
@@ -536,7 +559,10 @@ function buildWhere(
  */
 export async function resolveCandidateWhere(
   opts: DataQualityOptions,
-  client: Pick<DataQualityClient, "division" | "divisionMembership" | "centerMembership">,
+  client: Omit<
+    DataQualityClient,
+    "department" | "center" | "grant" | "coiGapCandidate" | "fieldOverride" | "overviewProvenance" | "orgUnitRoleAssignment"
+  >,
 ): Promise<Prisma.ScholarWhereInput> {
   // Manual DIVISION-roster membership, viewer's granted divisions only. Amendment
   // 4 derives a scholar's editable units as deptCode ∪ divCode ∪ `DivisionMembership`
@@ -590,7 +616,24 @@ export async function resolveCandidateWhere(
   }
 
   const filterRosterCwids = await loadSelectedDivisionRosterCwids(client, opts.unitValues ?? []);
-  return buildWhere(opts, scopeCenterCwids, filterCenterCwids, scopeRosterCwids, filterRosterCwids);
+  // Loaded on demand: the queue module opens the app's own pool, and this file is
+  // reached from ETL entrypoints that must not (tests/unit/etl-disconnect-guard.test.ts).
+  const suggestedCwids =
+    opts.orcid === "ask"
+      ? [
+          ...(
+            await (await import("@/lib/edit/orcid-queue.server")).loadBestOpenSuggestions(client)
+          ).keys(),
+        ]
+      : [];
+  return buildWhere(
+    opts,
+    scopeCenterCwids,
+    filterCenterCwids,
+    scopeRosterCwids,
+    filterRosterCwids,
+    suggestedCwids,
+  );
 }
 
 /**
@@ -1227,8 +1270,10 @@ export type ParsedDataQualityParams = {
   hiddenOnly: boolean;
   /** Profiles roster: `?visibility=visible` leaves suppressed profiles out. */
   visibleOnly: boolean;
-  /** Profiles roster: `?orcid=missing|unconfirmed`; anything else = no filter. */
+  /** Profiles roster: `?orcid=missing|ask|unconfirmed`; anything else = no filter. */
   orcid?: OrcidFilter;
+  /** Profiles roster: `?nih=`, the funding filter. */
+  funding: FundingFilter;
   /** Profiles roster: `?college=<code>`, a Cornell college code. */
   college?: string;
   ranks: RankFilter[];
@@ -1268,6 +1313,7 @@ export function parseDataQualityParams(
     hiddenOnly: first("visibility") === "hidden",
     visibleOnly: first("visibility") === "visible",
     orcid: ORCID_FILTERS.find((o) => o === first("orcid")),
+    funding: parseFunding(first(FUNDING_PARAM)),
     college: /^[A-Za-z0-9]{1,16}$/.test(first("college") ?? "") ? first("college") : undefined,
     ranks: RANK_FILTERS.filter((r) => valuesOf("rank").includes(r)),
     page: Math.max(Number.parseInt(first("page") ?? "0", 10) || 0, 0),
@@ -1304,15 +1350,28 @@ export type DataQualityFacets = {
 
 const ACTIVE_WHERE = { deletedAt: null, status: "active" } as const;
 
+/** AND the non-empty clauses; one clause comes back as itself, so an
+ *  unfiltered facet query is the same `where` it always was. */
+function allOf(...ws: Prisma.ScholarWhereInput[]): Prisma.ScholarWhereInput {
+  const xs = ws.filter((w) => Object.keys(w).length > 0);
+  return xs.length === 0 ? {} : xs.length === 1 ? xs[0] : { AND: xs };
+}
+
 const byCountDesc = (a: DataQualityFacetOption, b: DataQualityFacetOption) =>
   b.count - a.count || a.label.localeCompare(b.label);
 
 
 /**
- * Load the filter-bar facets. Counts are STATIC (independent of the other current
- * filters) — meaningful as a baseline and cheap (a handful of grouped aggregates).
- * The option set is the full catalog, matching v1's global dropdowns; the query
- * (not the option list) remains the scope boundary.
+ * Load the filter-bar facets. The option set is the full catalog, matching v1's
+ * global dropdowns; the query (not the option list) remains the scope boundary.
+ *
+ * Counts are disjunctive when `selection` is passed (Paul, 12-15: Anesthesiology
+ * must not show 2,506 full-time faculty): each facet group is counted with the
+ * OTHER groups' selections applied, never its own, so its options stay pickable.
+ * The groups: person type; units (`unit`, one OR'd group,
+ * `lib/edit/person-filter.ts`, which on most pages includes `inst:`); and, on
+ * reports 26 / 27 only, a separate AND'd institution group (`insts`). Rank
+ * counts honor every group. No `selection` = static counts.
  *
  * Dept / division / role counts are active scholars (`ACTIVE_WHERE`). Center
  * counts are date-active MEMBERSHIPS (pending / expired excluded, matching the
@@ -1325,10 +1384,56 @@ export async function loadDataQualityFacets(
   /** Also offer Cornell Ithaca person types (`ithaca_*`). Ithaca rows are
    *  `status = 'external'`, so ACTIVE_WHERE never counts them; only the ORCID pages,
    *  which list Ithaca scholars, opt in. Every other facet stays WCM-only. */
-  opts: { ithacaRoles?: boolean } = {},
+  opts: {
+    ithacaRoles?: boolean;
+    /** The page's current person selection: raw `type` values (already
+     *  defaulted, `any` = none) and raw `unit` values. */
+    selection?: {
+      types?: readonly string[];
+      unitValues?: readonly string[];
+      /** Bare institution codes of a SEPARATE `inst` param (reports 26 / 27),
+       *  AND'd with `unitValues`. Leave undefined where `inst:` rides `unit`. */
+      insts?: readonly string[];
+      /** The Profiles roster's Rank facet (AND'd). */
+      ranks?: readonly RankFilter[];
+      /** The viewer's scope: every count stays inside it. */
+      scope?: DataQualityScope;
+    };
+  } = {},
 ): Promise<DataQualityFacets> {
   // Same UTC calendar day as the filter (isCurrentCenterMembership), so option counts match results.
   const today = new Date(utcToday());
+  const types = (opts.selection?.types ?? []).filter((t) => t !== "any");
+  const unitValues = [...(opts.selection?.unitValues ?? [])];
+  // Through the shared rule (`personFilterWhere`), never a hand-written who-filter.
+  const typeRule = personFilterWhere({ types, unitValues: [] }, []).roleCategory;
+  const byType: Prisma.ScholarWhereInput = typeRule ? { roleCategory: typeRule } : {};
+  // The shared unit rule (centers → current members, divisions + their rosters,
+  // undecodable values match nothing), via the roster's own where builder.
+  const byUnit: Prisma.ScholarWhereInput =
+    unitValues.length > 0 ? await resolveCandidateWhere({ scope: { all: true }, unitValues }, client) : {};
+  const selRanks = [...(opts.selection?.ranks ?? [])];
+  const byRank: Prisma.ScholarWhereInput =
+    selRanks.length > 0 ? { OR: selRanks.map((r) => RANK_WHERE[r]) } : {};
+  const scope = opts.selection?.scope;
+  const byScope: Prisma.ScholarWhereInput =
+    scope && !scope.all ? await resolveCandidateWhere({ scope }, client) : {};
+  const instGroup = opts.selection?.insts !== undefined;
+  const insts = [...(opts.selection?.insts ?? [])];
+  const byInst: Prisma.ScholarWhereInput =
+    personFilterWhere({ types: [], unitValues: insts.map((c) => `inst:${c}`) }, []).unit ?? {};
+  // What a unit (dept / division / center) count honors; institutions too
+  // unless they are a member of the unit group.
+  const forUnits = allOf(byType, byInst, byRank, byScope);
+  const forInsts = instGroup ? allOf(byType, byUnit, byRank, byScope) : allOf(byType, byRank, byScope);
+  // A center count is a membership count with no scholar relation to filter on,
+  // so the other groups narrow it by the matching people's CWIDs.
+  const memberCwids =
+    types.length > 0 || insts.length > 0 || selRanks.length > 0 || (scope && !scope.all)
+      ? (await client.scholar.findMany({ where: allOf(ACTIVE_WHERE, forUnits), select: { cwid: true } })).map(
+          (r) => r.cwid,
+        )
+      : null;
   const [deptRows, divRows, ctrRows, roleAgg, deptAgg, divAgg, instAgg, collegeAgg, ctrAgg] =
     await Promise.all([
       client.department.findMany({ select: { code: true, name: true }, orderBy: { name: "asc" } }),
@@ -1339,21 +1444,24 @@ export async function loadDataQualityFacets(
       client.center.findMany({ select: { code: true, name: true }, orderBy: { name: "asc" } }),
       client.scholar.groupBy({
         by: ["roleCategory"],
-        where: opts.ithacaRoles
-          ? { deletedAt: null, OR: [{ status: "active" }, { campus: "ithaca", status: "external" }] }
-          : ACTIVE_WHERE,
+        where: allOf(
+          opts.ithacaRoles
+            ? { deletedAt: null, OR: [{ status: "active" }, { campus: "ithaca", status: "external" }] }
+            : ACTIVE_WHERE,
+          byUnit,
+          byInst,
+          byRank,
+          byScope,
+        ),
         _count: { _all: true },
       }),
-      client.scholar.groupBy({ by: ["deptCode"], where: ACTIVE_WHERE, _count: { _all: true } }),
-      client.scholar.groupBy({ by: ["divCode"], where: ACTIVE_WHERE, _count: { _all: true } }),
+      client.scholar.groupBy({ by: ["deptCode"], where: allOf(ACTIVE_WHERE, forUnits), _count: { _all: true } }),
+      client.scholar.groupBy({ by: ["divCode"], where: allOf(ACTIVE_WHERE, forUnits), _count: { _all: true } }),
       // Cornell Ithaca rows are `external`, never `active`; they count toward
       // their institution (Cornell University), which is how the roster lists them.
       client.scholar.groupBy({
         by: ["primaryOrgCode"],
-        where: {
-          deletedAt: null,
-          OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
-        },
+        where: allOf({ deletedAt: null, OR: [{ status: "active" }, { campus: "ithaca", status: "external" }] }, forInsts),
         _count: { _all: true },
       }),
       client.scholar.groupBy({
@@ -1370,6 +1478,7 @@ export async function loadDataQualityFacets(
             // Invitees are not current members. Explicit null arm: Prisma
             // `not` never matches a NULL row in MySQL.
             { OR: [{ membershipRoleKey: null }, { membershipRoleKey: { not: INVITED_ROLE_KEY } }] },
+            ...(memberCwids ? [{ cwid: { in: memberCwids } }] : []),
           ],
         },
         _count: { _all: true },
@@ -1413,8 +1522,9 @@ export async function loadDataQualityFacets(
     divByDept.set(d.deptCode, arr);
   }
 
-  // Units and institutions list largest-first (counts are static, so the order
-  // never reshuffles under a click); the facet's search box covers finding one by name.
+  // Units and institutions list largest-first; a unit click never reshuffles
+  // them (their counts ignore the unit selection), a type click can. The
+  // facet's search box covers finding one by name.
   const departments = deptRows
     .map((dep) => ({
       value: `dept:${dep.code}`,
@@ -1447,13 +1557,15 @@ export async function loadDataQualityFacets(
     .sort(byCountDesc);
 
   const rankCounts = await Promise.all(
-    RANK_FILTERS.map((r) => client.scholar.count({ where: { ...ACTIVE_WHERE, ...RANK_WHERE[r] } })),
+    RANK_FILTERS.map((r) =>
+      client.scholar.count({ where: allOf({ ...ACTIVE_WHERE, ...RANK_WHERE[r] }, byType, byUnit, byInst, byScope) }),
+    ),
   );
   const ranks = RANK_FILTERS.map((value, i) => ({
     value,
     label: RANK_LABELS[value],
     count: rankCounts[i],
-  })).filter((r) => r.count > 0);
+  })).filter((r) => r.count > 0 || selRanks.includes(r.value));
 
   const colleges: DataQualityFacetOption[] = collegeAgg
     .flatMap((r) =>
