@@ -33,6 +33,9 @@
  * primary next to the PI's primary (what the filter read before), so the
  * change is visible before anything is written.
  *
+ * Runs nightly as `etl:nci2a-grant-disease` (etl/nci2a-grant-disease), which on
+ * a quiet night asks nothing and writes nothing. By hand:
+ *
  *   npx tsx scripts/backfills/2026-12-14-nci-2a-grant-disease.ts [--dry-run] [--limit=N] [--pi=Name1,Name2] [--concurrency=5]
  */
 import "dotenv/config";
@@ -243,7 +246,8 @@ function parseArgs(argv: string[]) {
 
 const jsonArray = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-async function main() {
+/** Returns rows written. Throws when every model call failed (an outage). */
+export async function main(): Promise<number> {
   const opts = parseArgs(process.argv.slice(2));
 
   const w = db.write;
@@ -472,6 +476,9 @@ async function main() {
     `\nDone${opts.dryRun ? " (dry run)" : ""}. one-area=${outcome.single} multiple=${outcome.multi} not-site-specific=${outcome.none} ` +
       `failed=${outcome.failed} title-only=${outcome.titleOnly} carried=${carried.length} subprojects-changed=${followed} written=${written}`,
   );
+  // Some failures retry next night; EVERY model call failing is an outage (IAM, Bedrock).
+  if (results.length > 0 && results.every((x) => !x.r)) throw new Error(`all ${results.length} grant disease calls failed`);
+  return written;
 }
 
 const invokedDirectly =

@@ -450,6 +450,12 @@ export const SOURCE_COPY: Readonly<Record<string, EtlSourceCopy>> = {
     origin: "external", // PubMed EFetch affiliations + Bedrock scoring
     subject: "cancer",
   },
+  Nci2aGrantDisease: {
+    label: "NCI Table 2A Grant Disease Areas",
+    description: "Suggests the disease areas each NCI Table 2A grant studies, from its own title and abstract.",
+    origin: "external", // Bedrock classification
+    subject: "cancer",
+  },
   CancerCenterDiseaseAssignment: {
     label: "Cancer Center Disease Assignments",
     description: "Proposes disease-area assignments for Cancer Center members to curate.",
