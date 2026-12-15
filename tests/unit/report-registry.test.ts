@@ -109,6 +109,8 @@ describe("unitKindsFor", () => {
       "26": [],
       "27": [],
       "28": [],
+      // Year in review: a unit's yearly numbers; not cores (no roster).
+      "29": ["center", "department", "division"],
     };
     for (const key of REPORT_KEYS) {
       expect(unitKindsFor(key)).toEqual(expected[key]);

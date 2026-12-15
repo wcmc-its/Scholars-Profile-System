@@ -82,6 +82,7 @@ export const REPORT_KEYS = [
   "26",
   "27",
   "28",
+  "29",
 ] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
@@ -330,6 +331,13 @@ export const REPORT_META_DEFAULTS: Record<
     name: "h-index",
     summary:
       "The h-index of each scholar in a list, a unit or a person type, highest first: the same number as the Bibliometrics tab, from ReCiter on NIH iCite citation counts. Open to everyone with a console role, for every unit; it opens on the units they administer.",
+    descriptionHtml: null,
+  },
+  "29": {
+    slug: "year-in-review",
+    name: "Year in review",
+    summary:
+      "A unit's numbers for a yearly infographic or newsletter: publications, journals, new grants and awards, NIH funding, sponsors, media mentions and WCM news stories, each with the list it counts and a sentence to copy. Full-time and part-time faculty; a center counts its members.",
     descriptionHtml: null,
   },
 };

@@ -98,7 +98,7 @@ describe("loadReportableUnitsForActor", () => {
   });
 
   it("reportNumbersForUnit: a program-less center gets only the general reports", () => {
-    expect(reportNumbersForUnit("center", false)).toEqual([3, 4, 5, 6, 21]);
+    expect(reportNumbersForUnit("center", false)).toEqual([3, 4, 5, 6, 21, 29]);
     expect(reportNumbersForUnit("center")).toEqual(REPORT_NUMBERS_BY_KIND.center);
     // hasPrograms only narrows centers.
     expect(reportNumbersForUnit("department", false)).toEqual(REPORT_NUMBERS_BY_KIND.department);
@@ -317,7 +317,7 @@ describe("loadReportLiveness", () => {
     });
     const result = await loadReportLiveness([{ code: "meyer", kind: "center" }], db as never);
     const meyer = result.get("meyer");
-    expect(meyer?.liveCount).toBe(10); // 1, 3, 4, 5, 6, 17, 18, 19, 20, 21 — not 2 (zero funding rows)
+    expect(meyer?.liveCount).toBe(11); // 1, 3, 4, 5, 6, 17, 18, 19, 20, 21, 29 — not 2 (zero funding rows)
     expect(meyer?.totalCount).toBe(REPORT_CATALOG_SIZE);
     expect(meyer?.lastRefreshedAt).toEqual(d1);
     expect(meyer?.perReport).toEqual([
@@ -332,6 +332,7 @@ describe("loadReportLiveness", () => {
       { n: 19, live: true, lastRefreshedAt: null },
       { n: 20, live: true, lastRefreshedAt: null },
       { n: 21, live: true, lastRefreshedAt: null },
+      { n: 29, live: true, lastRefreshedAt: null },
     ]);
   });
 
@@ -351,6 +352,7 @@ describe("loadReportLiveness", () => {
         { n: 19, live: false, lastRefreshedAt: null },
         { n: 20, live: false, lastRefreshedAt: null },
         { n: 21, live: false, lastRefreshedAt: null },
+        { n: 29, live: false, lastRefreshedAt: null },
       ],
       liveCount: 0,
       totalCount: REPORT_CATALOG_SIZE,
@@ -427,8 +429,9 @@ describe("loadReportLiveness", () => {
       perReport: [
         { n: 3, live: true, lastRefreshedAt: null },
         { n: 6, live: true, lastRefreshedAt: null },
+        { n: 29, live: true, lastRefreshedAt: null },
       ],
-      liveCount: 2,
+      liveCount: 3,
       totalCount: REPORT_NUMBERS_BY_KIND.department.length,
       lastRefreshedAt: null,
     });
@@ -442,8 +445,9 @@ describe("loadReportLiveness", () => {
     expect(result.get("n001")?.perReport).toEqual([
       { n: 3, live: false, lastRefreshedAt: null },
       { n: 6, live: false, lastRefreshedAt: null },
+      { n: 29, live: false, lastRefreshedAt: null },
     ]);
-    expect(result.get("n001")?.totalCount).toBe(2);
+    expect(result.get("n001")?.totalCount).toBe(3);
   });
 
   it("mixes center and department units in one batched call, each getting its own catalog size", async () => {
@@ -458,8 +462,8 @@ describe("loadReportLiveness", () => {
       ],
       db as never,
     );
-    expect(result.get("meyer")?.totalCount).toBe(11);
-    expect(result.get("surg")?.totalCount).toBe(2);
+    expect(result.get("meyer")?.totalCount).toBe(12);
+    expect(result.get("surg")?.totalCount).toBe(3);
   });
 });
 

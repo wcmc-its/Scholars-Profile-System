@@ -75,7 +75,7 @@ export const JOURNAL_FAMILIES: readonly JournalFamily[] = [
 // non-Nature journal ever shows up in the list.
 const NOT_NATURE = ["Nat Prod Rep", "Nat Prod Res", "Nat Prod Commun", "Nat Sci Sleep"];
 
-function journalSql(keys: readonly string[]): Prisma.Sql {
+export function journalSql(keys: readonly string[]): Prisma.Sql {
   const clauses = JOURNAL_FAMILIES.filter((f) => keys.includes(f.key)).map((f) => {
     const parts = [Prisma.sql`p.journal_abbrev IN (${Prisma.join(f.abbrevs)})`];
     if (f.prefix) {

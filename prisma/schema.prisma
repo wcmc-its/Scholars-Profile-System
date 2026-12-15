@@ -1486,6 +1486,38 @@ model PersonNihProfile {
   @@map("person_nih_profile")
 }
 
+/// One fiscal year of one NIH award, as RePORTER lists it (`appl_id`), written
+/// by `etl/reporter-grants` for every award it fetches for a scholar's NIH
+/// profile ids. Report 29 (Year in review) sums `award_amount` per federal
+/// fiscal year. Kept apart from `grant` because the Grant row folds every
+/// fiscal year into one award and carries no dollars, and because the ETL only
+/// writes Grant rows for awards InfoEd lacks. Upsert-only: a row whose PI
+/// profile is later unlinked stops matching, since the report joins through
+/// `person_nih_profile`.
+model NihAwardYear {
+  applId          Int       @id @map("appl_id")
+  coreProjectNum  String?   @map("core_project_num") @db.VarChar(64)
+  projectNum      String?   @map("project_num") @db.VarChar(64)
+  fiscalYear      Int?      @map("fiscal_year")
+  /// Total cost for the fiscal year, dollars. Null when RePORTER omits it.
+  awardAmount     Int?      @map("award_amount")
+  /// "1" new, "2" competing renewal, "3" supplement, "5" non-competing, ...
+  awardType       String?   @map("award_type") @db.VarChar(8)
+  activityCode    String?   @map("activity_code") @db.VarChar(8)
+  awardNoticeDate DateTime? @map("award_notice_date") @db.Date
+  orgName         String?   @map("org_name") @db.VarChar(255)
+  /// `isWcmOrg(orgName)` at write time. Report 29 counts only WCM award-years:
+  /// the guard against name-matched profile links to someone elsewhere.
+  isWcm           Boolean   @map("is_wcm")
+  /// Every PI's NIH profile_id on this award-year, as a JSON array of ints.
+  piProfileIds    Json      @map("pi_profile_ids")
+  title           String?   @db.Text
+  refreshedAt     DateTime  @default(now()) @updatedAt @map("refreshed_at")
+
+  @@index([fiscalYear, isWcm])
+  @@map("nih_award_year")
+}
+
 /// A candidate NIH eRA `profile_id` proposed for a scholar by the v2 PMID-overlap
 /// matcher (`etl/reporter-grants` v2 branch), surfaced in /edit as an "Is this
 /// you?" confirm card. Distinct from `person_nih_profile`, which is the *resolved*

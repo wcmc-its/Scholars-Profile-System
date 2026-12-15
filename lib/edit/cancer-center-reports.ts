@@ -569,7 +569,7 @@ async function loadLedCandidates(
   });
 }
 
-export type ReportNumber = 1 | 2 | 3 | 4 | 5 | 6 | 11 | 12 | 13 | 17 | 18 | 19 | 20 | 21;
+export type ReportNumber = 1 | 2 | 3 | 4 | 5 | 6 | 11 | 12 | 13 | 17 | 18 | 19 | 20 | 21 | 29;
 
 /**
  * Which numbered reports apply to a unit of this kind — the single source of
@@ -590,9 +590,10 @@ export const REPORT_NUMBERS_BY_KIND: Record<ReportableUnitKind, readonly ReportN
   // 19 Collaborative publication matrix: center-only, read 17's decisions.
   // 20 Shared resource usage: center-only, iLab core charges by program.
   // 21 F and K awards: center-only, members' and their trainees' awards.
-  center: [1, 2, 3, 4, 5, 6, 17, 18, 19, 20, 21],
-  department: [3, 6],
-  division: [3, 6],
+  // 29 Year in review: a unit's yearly numbers (not cores: no roster).
+  center: [1, 2, 3, 4, 5, 6, 17, 18, 19, 20, 21, 29],
+  department: [3, 6, 29],
+  division: [3, 6, 29],
   // 11 Core users, 12 Output over time, 13 Grants citing the core: core-only,
   // all read the same confirmed-usage set as 3/6 (`loadConfirmedCorePmidsByCore`).
   core: [3, 6, 11, 12, 13],
@@ -836,7 +837,7 @@ export async function loadReportLiveness(
           reportingCycle: funding?.latestCycle ?? null,
           toReview: funding?.toReview ?? 0,
         };
-      // 3, 4, 5, 6, 17, 18, 19, 20, 21 — proxied by active-membership existence (center/dept/div)
+      // 3, 4, 5, 6, 17, 18, 19, 20, 21, 29 — proxied by active-membership existence (center/dept/div)
       // or by real confirmed-usage presence (core). 11–13 are core-only and
       // read that same confirmed-usage set, so the same bit is exact for them
       // (13 a proxy like 6: a core with no grant-linked paper renders empty).
