@@ -191,8 +191,8 @@ export default async function GrantAttributionQueuePage({
           server={{
             params,
             matched: decided.matched,
-            byCounts: { curator: decided.counts[tab].curator, auto: decided.counts[tab].auto },
-            changed: decided.changed[tab],
+            byCounts: decided.facets.by,
+            changed: decided.facets.changed,
           }}
         />
       )}

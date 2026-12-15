@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
       unproven: { all: 4, curator: 0, auto: 4 },
     },
     changed: { confirmed: 0, rejected: 0, unproven: 0 },
+    facets: { by: { curator: 1, auto: 320 }, changed: 0 },
     matched: 0,
     rows: [],
     unprovenIds: ["reporter:zzb0002:R21YY000002"],
@@ -659,6 +660,13 @@ describe("the review", () => {
     // Both were first seen before the previous run ended.
     fireEvent.click(screen.getByTestId("grant-attribution-changed"));
     expect(screen.getByText("Nothing matches these filters.")).toBeTruthy();
+  });
+
+  it("'Changed this run' counts under every other filter", () => {
+    queue(false, [ITEM, COAUTHOR], null);
+    expect(screen.getByText(/Changed this run/).textContent).toBe("Changed this run (2)");
+    fireEvent.change(screen.getByLabelText(/Evidence/), { target: { value: "mixed" } });
+    expect(screen.getByText(/Changed this run/).textContent).toBe("Changed this run (1)");
   });
 
   it("moves with J and K, and C confirms the focused award", async () => {

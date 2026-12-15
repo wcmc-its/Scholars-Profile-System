@@ -231,6 +231,17 @@ describe("Titles queue body", () => {
     expect(q.getByTestId("display-titles-count").textContent).toBe("2 of 4 scholars");
   });
 
+  it("tab counts apply every filter but the tab and the reason chip", async () => {
+    const q = await renderBody(SUPER, { tab: "all", pinned: "yes", reason: "leadership" });
+    const tab = (t: string) => q.getByTestId(`display-titles-tab-${t}`).textContent;
+    expect(tab("review")).toBe("Needs review1");
+    expect(tab("pinned")).toBe("Pinned1");
+    expect(tab("fyi")).toBe("Leadership, no issues0");
+    expect(tab("all")).toBe("All2");
+    // The in-tab total stays the tab's unfiltered size.
+    expect(q.getByTestId("display-titles-count").textContent).toBe("2 of 4 scholars");
+  });
+
   it("reason chips count within the tab and toggle ?reason=", async () => {
     const q = await renderBody(SUPER, { tab: "all" });
     const leadership = q.getByTestId("display-titles-reason-leadership");

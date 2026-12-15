@@ -240,6 +240,9 @@ export type DecidedPage = {
   counts: Record<DecidedTab, { all: number; curator: number; auto: number }>;
   /** Per tab, the rows the latest weekly check moved there on its own. */
   changed: Record<DecidedTab, number>;
+  /** The params' tab, each filter's counts under every OTHER filter: the
+   *  "Decided by" options and the "Changed this run" toggle. */
+  facets: { by: { curator: number; auto: number }; changed: number };
   /** Rows matching the filters, before paging. */
   matched: number;
   rows: DecidedRow[];
