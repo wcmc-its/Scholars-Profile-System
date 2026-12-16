@@ -31,7 +31,10 @@ import {
 } from "@/lib/edit/dashboard-access";
 import {
   DEFAULT_DATE_FROM,
+  LIST_BIS,
   LIST_COUNTRY,
+  LIST_COUNTRY_ADDITIONAL,
+  LIST_DESIGNATED,
   LIST_HOUSE,
   LIST_USUAL,
   campusName,
@@ -315,12 +318,19 @@ describe("a category that the selected list does not have", () => {
 });
 
 describe("the list filter keeps country of concern in its own tier", () => {
-  it("the default reads the two entity lists and never the country list", () => {
-    expect(listCodesFor("entities")).toEqual([LIST_HOUSE, LIST_USUAL]);
+  it("the default reads the four institution lists and never a country list", () => {
+    expect(listCodesFor("entities")).toEqual([LIST_DESIGNATED, LIST_BIS, LIST_HOUSE, LIST_USUAL]);
   });
 
-  it("country of concern is read only when it is the list selected, and alone", () => {
+  it("each country list is read only when it is the list selected, and alone", () => {
     expect(listCodesFor(LIST_COUNTRY)).toEqual([LIST_COUNTRY]);
+    expect(listCodesFor(LIST_COUNTRY_ADDITIONAL)).toEqual([LIST_COUNTRY_ADDITIONAL]);
     expect(listCodesFor(LIST_HOUSE)).toEqual([LIST_HOUSE]);
+  });
+
+  it("the additional countries are a country tier of their own", () => {
+    const f = parseResearchSecurityParams({ list: LIST_COUNTRY_ADDITIONAL, entity: "Pakistan" }).filters;
+    expect(f.list).toBe(LIST_COUNTRY_ADDITIONAL);
+    expect(filterChips(f).map((c) => c.text)).toContain("Country: Pakistan");
   });
 });

@@ -22,7 +22,7 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client";
 import {
   CONSORTIUM_AUTHORS,
-  LIST_COUNTRY,
+  isCountryList,
   listCodesFor,
   defaultSortDir,
   type CampusFilter,
@@ -465,10 +465,20 @@ export function countUnattributedPapers(rows: readonly UnattributedRow[]): numbe
 
 // ----- By entity -------------------------------------------------------------
 
+export type Listing = { listCode: string; category: string; listNo: number | null };
+
+/** Each list and category the matches give, once, in list then category order. */
+function listingsOf(matches: readonly MatchFact[]): Listing[] {
+  return [...group(matches, (m) => `${m.listCode}\u0000${m.category}`).values()]
+    .map(([m]) => ({ listCode: m.listCode, category: m.category, listNo: m.listNo }))
+    .sort((a, b) => a.listCode.localeCompare(b.listCode) || a.category.localeCompare(b.category));
+}
+
 export type EntityRow = {
-  listCode: string;
-  category: string;
-  listNo: number | null;
+  /** Every list (and its category and number) the entity is on. The lists
+   *  spell a shared institution the same way, so one name is one row however
+   *  many lists name it: a row per list would count it once per list. */
+  listings: Listing[];
   entity: string;
   /** Confirmed co-publications. */
   papers: number;
@@ -495,7 +505,9 @@ export function buildEntityRows(facts: ResearchSecurityFacts, campus: CampusFilt
   }
 
   const rows: EntityRow[] = [];
-  for (const matches of group(facts.matches, (m) => `${m.listCode}\u0000${m.entity}`).values()) {
+  // One row per name within a tier: a country never merges with an institution.
+  const key = (m: MatchFact) => `${isCountryList(m.listCode) ? "country" : "entity"}\u0000${m.entity}`;
+  for (const matches of group(facts.matches, key).values()) {
     const head = matches[0];
     const articleIds = [...new Set(matches.map((m) => m.articleId))];
     const confirmedIds = articleIds.filter((id) => ix.confirmed.has(id));
@@ -510,9 +522,7 @@ export function buildEntityRows(facts: ResearchSecurityFacts, campus: CampusFilt
     );
     const has = (id: string, c: Campus) => ix.confirmed.get(id)!.some((p) => p.campus === c);
     rows.push({
-      listCode: head.listCode,
-      category: head.category,
-      listNo: head.listNo,
+      listings: listingsOf(matches),
       entity: head.entity,
       papers: confirmedIds.length,
       papersWcm: confirmedIds.filter((id) => has(id, "wcm")).length,
@@ -531,7 +541,7 @@ export function buildEntityRows(facts: ResearchSecurityFacts, campus: CampusFilt
       b.papers - a.papers ||
       b.unattributedPapers - a.unattributedPapers ||
       a.entity.localeCompare(b.entity) ||
-      a.listCode.localeCompare(b.listCode),
+      a.listings[0].listCode.localeCompare(b.listings[0].listCode),
   );
 }
 
@@ -686,7 +696,7 @@ export function buildSummary(
 ): ResearchSecuritySummary {
   const papers = buildPaperRows(facts, f.campus);
   return {
-    tier: f.list === LIST_COUNTRY ? "country" : "entity",
+    tier: isCountryList(f.list) ? "country" : "entity",
     coPublications: papers.length,
     coPublicationsExcludingConsortia: papers.filter((p) => !p.consortium).length,
     people: buildPersonRows(facts, f.campus).length,
@@ -857,7 +867,7 @@ export function buildPersonProfile(
 export type EntityProfile = {
   entity: string;
   /** The list(s) it is on, with the category and number each gives it. */
-  listings: Array<{ listCode: string; category: string; listNo: number | null }>;
+  listings: Listing[];
   /** Confirmed co-publications under the filters. */
   confirmedPapers: number;
   papersWcm: number;
@@ -972,9 +982,7 @@ export function buildEntityProfile(
 
   return {
     entity,
-    listings: [...group(mine, (m) => `${m.listCode}\u0000${m.category}`).values()]
-      .map(([m]) => ({ listCode: m.listCode, category: m.category, listNo: m.listNo }))
-      .sort((a, b) => a.listCode.localeCompare(b.listCode) || a.category.localeCompare(b.category)),
+    listings: listingsOf(mine),
     confirmedPapers: confirmedIds.length,
     papersWcm: confirmedIds.filter((id) => has(id, "wcm")).length,
     papersIthaca: confirmedIds.filter((id) => has(id, "ithaca")).length,
@@ -1106,7 +1114,7 @@ const articleText = (a: ArticleFact): Text[] => [a.title, a.journal, a.pmid, a.a
 const personText = (p: PersonFact): Text[] => [p.displayName, p.cwid, p.department];
 
 export function arrangeEntityRows(rows: readonly EntityRow[], a: ResearchSecurityArrange): EntityRow[] {
-  return arrange(rows, a, "papers", (r) => [r.entity, r.category], {
+  return arrange(rows, a, "papers", (r) => [r.entity, ...r.listings.map((l) => l.category)], {
     entity: (r) => r.entity,
     people: (r) => r.people,
     unattributed: (r) => r.unattributedPapers,

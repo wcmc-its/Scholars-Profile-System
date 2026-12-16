@@ -79,9 +79,7 @@ function props(over: Partial<ResearchSecurityDashboardProps> = {}): ResearchSecu
       view: "entity",
       rows: [
         {
-          listCode: "house-1286-nominations",
-          category: "SASTIND university",
-          listNo: 32,
+          listings: [{ listCode: "house-1286-nominations", category: "SASTIND university", listNo: 32 }],
           entity: "Shanghai Jiao Tong University",
           papers: 357,
           papersWcm: 254,
@@ -118,7 +116,7 @@ describe("ResearchSecurityDashboard", () => {
     // The tile and the By paper tab both show the confirmed count.
     expect(screen.getAllByText("1,799")).toHaveLength(2);
     expect(screen.getByText(/Papers awaiting review · not in any confirmed count/)).toBeTruthy();
-    expect(screen.getByText(/country-of-concern matches are a separate tier/)).toBeTruthy();
+    expect(screen.getByText(/country matches are a separate tier/)).toBeTruthy();
   });
 
   it("labels the country tier as its own when that list is selected", () => {

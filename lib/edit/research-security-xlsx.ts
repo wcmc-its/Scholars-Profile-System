@@ -20,7 +20,7 @@ import {
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
 import {
   CAMPUS_LABEL,
-  LIST_COUNTRY,
+  isCountryList,
   LIST_FILTER_LABEL,
   VIEW_LABEL,
   campusName,
@@ -52,9 +52,9 @@ export function entitySheet(rows: readonly EntityRow[]): Sheet {
       "Not yet attributed, priority 1-2",
     ],
     rows: rows.map((r) => [
-      r.listCode,
-      r.category,
-      r.listNo ?? "",
+      r.listings.map((l) => l.listCode).join("; "),
+      r.listings.map((l) => l.category).join("; "),
+      r.listings.map((l) => l.listNo ?? "").join("; "),
       r.entity,
       r.papers,
       r.papersWcm,
@@ -240,7 +240,7 @@ export function researchSecurityCriteria(
     ["List", view === "funding" ? "Not applicable (funding flags)" : LIST_FILTER_LABEL[f.list]],
     ["Category", view === "funding" ? "Not applicable (funding flags)" : (f.category ?? "All")],
     [
-      f.list === LIST_COUNTRY ? "Country" : "Entity",
+      isCountryList(f.list) ? "Country" : "Entity",
       view === "funding" ? "Not applicable (funding flags)" : (f.entity ?? "All"),
     ],
     ["Person (cwid)", f.person ?? "All"],

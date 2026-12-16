@@ -19,40 +19,79 @@ export function isResearchSecurityDashboardEnabled(): boolean {
 
 export const LIST_HOUSE = "house-1286-nominations";
 export const LIST_USUAL = "usual-suspects";
+export const LIST_DESIGNATED = "section-1286-designated";
+export const LIST_BIS = "bis-entity-list-academic";
 export const LIST_COUNTRY = "country-of-concern";
+export const LIST_COUNTRY_ADDITIONAL = "country-additional";
+
+/** The institution lists `entities` reads, in display order. */
+const ENTITY_LISTS = [LIST_DESIGNATED, LIST_BIS, LIST_HOUSE, LIST_USUAL];
 
 /**
- * The list filter is single-choice ON PURPOSE. Country of concern is a far
- * broader net than the entity lists, so it is its own tier: it is counted only
- * when it is the list selected, and never in the same total as an entity list.
- * `entities` (the default) is the two entity lists together.
+ * The list filter is single-choice ON PURPOSE. A country list is a far broader
+ * net than the entity lists, so each is its own tier: it is counted only when
+ * it is the list selected, and never in the same total as an entity list or
+ * the other country list. `entities` (the default) is the four institution
+ * lists together, each institution counted once however many lists name it.
  */
-export const LIST_FILTERS = ["entities", LIST_HOUSE, LIST_USUAL, LIST_COUNTRY] as const;
+export const LIST_FILTERS = [
+  "entities",
+  LIST_DESIGNATED,
+  LIST_BIS,
+  LIST_HOUSE,
+  LIST_USUAL,
+  LIST_COUNTRY,
+  LIST_COUNTRY_ADDITIONAL,
+] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
+
+/** Whether a list's entity is a country (the broader tier), not an institution. */
+export function isCountryList(list: string): boolean {
+  return list === LIST_COUNTRY || list === LIST_COUNTRY_ADDITIONAL;
+}
 
 export const LIST_FILTER_LABEL: Record<ListFilter, string> = {
   entities: "All listed entities",
+  [LIST_DESIGNATED]: "Section 1286 designated (FY2025)",
+  [LIST_BIS]: "BIS Entity List, academic (Dec 2026)",
   [LIST_HOUSE]: "House Select Committee nominations (Oct 2026)",
   [LIST_USUAL]: "Defense-affiliated institutions (curated)",
   [LIST_COUNTRY]: "Country of concern (broader tier)",
+  [LIST_COUNTRY_ADDITIONAL]: "Additional countries (broader tier)",
+};
+
+/** A list's name on a chip beside a category, where the full label is too long. */
+export const LIST_SHORT_LABEL: Record<string, string> = {
+  [LIST_DESIGNATED]: "1286 designated",
+  [LIST_BIS]: "BIS Entity List",
+  [LIST_HOUSE]: "House nomination",
+  [LIST_USUAL]: "Curated",
+  [LIST_COUNTRY]: "Country of concern",
+  [LIST_COUNTRY_ADDITIONAL]: "Additional country",
 };
 
 /** One line under the filter bar saying what the selected list is, so nobody
  *  has to scroll to Methods to read a count. */
 export const LIST_FILTER_DESCRIPTION: Record<ListFilter, string> = {
   entities:
-    "Both entity lists together: the House Select Committee nominations and the curated defense-affiliated institutions.",
+    "The four institution lists together: the Section 1286 designations, the BIS Entity List (academic entries), the House Select Committee nominations and the curated defense-affiliated institutions. An institution on several lists is counted once.",
+  [LIST_DESIGNATED]:
+    "The institutions the Department of Defense designated in Table 1 of its FY2025 Section 1286 list. The Chinese Academy of Sciences counts only through the affiliates the list names.",
+  [LIST_BIS]:
+    "The universities, institutes, academies and colleges on the Commerce Department's BIS Entity List (eCFR as of 2026-12-10). Companies, industrial-group institutes and people at an institute's address are left out.",
   [LIST_HOUSE]:
     "The 134 entities the House Select Committee on the CCP nominated for the Section 1286 List in its letter of 2026-10-01. Nominations, not designations.",
   [LIST_USUAL]:
     "A short curated list: the Seven Sons of National Defence, defence universities and research academies, PLA medical universities and hospitals.",
   [LIST_COUNTRY]:
     "Any co-author affiliation in China (including Hong Kong and Macau), Russia, Iran, North Korea, Cuba or Venezuela. A far wider net than the entity lists; never added to an entity total.",
+  [LIST_COUNTRY_ADDITIONAL]:
+    "Any co-author affiliation in Belarus, Burma (Myanmar), Eritrea, Nicaragua, Pakistan, Saudi Arabia, Tajikistan or Turkmenistan. A configured set of countries, not one published list; never added to an entity total or to the country-of-concern count.",
 };
 
 /** The `list_code` values a list filter reads. */
 export function listCodesFor(list: ListFilter): string[] {
-  return list === "entities" ? [LIST_HOUSE, LIST_USUAL] : [list];
+  return list === "entities" ? ENTITY_LISTS : [list];
 }
 
 export const CAMPUS_FILTERS = ["both", "wcm", "ithaca"] as const;
@@ -236,7 +275,7 @@ export function filterChips(f: ResearchSecurityFilters, personLabel?: string): F
   if (f.category) chips.push({ text: `Category: ${f.category}`, without: { ...f, category: undefined } });
   if (f.entity)
     chips.push({
-      text: `${f.list === LIST_COUNTRY ? "Country" : "Entity"}: ${f.entity}`,
+      text: `${isCountryList(f.list) ? "Country" : "Entity"}: ${f.entity}`,
       without: { ...f, entity: undefined },
     });
   if (f.person)
