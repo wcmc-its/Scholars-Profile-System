@@ -273,7 +273,7 @@ describe("highImpactDownloadNote", () => {
   it("above the scholar export cap the People sheet is withheld, and the note says why", () => {
     const n = highImpactDownloadNote({ articles: 86, scholars: SCHOLAR_EXPORT_CAP + 19 });
     expect(n.text).toBe("Includes the Criteria and Publications sheets.");
-    expect(n.warning).toBe(`People sheet left out (${SCHOLAR_EXPORT_CAP + 19} people, over ${SCHOLAR_EXPORT_CAP}). Narrow the filters to include it.`);
+    expect(n.warning).toBe(`People sheet left out (${SCHOLAR_EXPORT_CAP + 19} people, over ${SCHOLAR_EXPORT_CAP}). Narrow filters to include it.`);
   });
 
   it("above the list cap only the Criteria sheet is left", () => {

@@ -265,7 +265,7 @@ describe("report 8 body — results card", () => {
     expect(body.getByTestId("article-count-download-note").textContent).toBe("Includes the Criteria sheet.");
     const warning = body.getByTestId("article-count-download-warning");
     expect(warning.className).toContain("text-apollo-amber");
-    expect(warning.textContent).toBe("Article list left out (over 5,000 articles). Narrow the filters to include it.");
+    expect(warning.textContent).toBe("Article list left out (over 5,000). Narrow filters to include it.");
   });
 
   it("a year pick narrows the list, and the download note says the download still covers every year", async () => {

@@ -263,7 +263,7 @@ export function ReportDownload({
     <>
       <div className="flex items-center gap-2.5">
         {note && (
-          <ClickTip body={note} side="bottom" className={TIP_DOT}>
+          <ClickTip body={note} side="left" className={TIP_DOT}>
             <span aria-hidden>i</span>
             {/* The trigger's accessible name, and what tests read: the tip itself mounts only when open. */}
             <span className="sr-only" data-testid={`${testId}-download-note`}>

@@ -707,7 +707,7 @@ export async function renderArticleCountReport({
         }
         warning={
           downloadOver
-            ? `Article list left out (over ${ARTICLE_LIST_CAP.toLocaleString()} articles). Narrow the filters to include it.`
+            ? `Article list left out (over ${ARTICLE_LIST_CAP.toLocaleString()}). Narrow filters to include it.`
             : undefined
         }
         testId="article-count"
