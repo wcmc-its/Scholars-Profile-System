@@ -1075,18 +1075,8 @@ export async function renderDownstreamReachReport({
         // The open tab's search rides along, so the file is what is on screen (the Criteria sheet names it).
         href={`/api/edit/reports/downstream-reach?${reachQueryString(params, { showReviews: true })}`}
         testId={TEST}
-        warn={downloadNotes.length > 0}
-        note={
-          <>
-            Publications, Citing documents, People and Criteria sheets
-            {downloadNotes.length > 0 && (
-              <>
-                {" · "}
-                <span data-testid={`${TEST}-download-warning`}>{downloadNotes.join(" ")}</span>
-              </>
-            )}
-          </>
-        }
+        note="Publications, Citing documents, People and Criteria sheets"
+        warning={downloadNotes.length > 0 ? downloadNotes.join(" ") : undefined}
       />
     ),
     main: (

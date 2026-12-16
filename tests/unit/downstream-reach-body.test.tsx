@@ -1650,12 +1650,12 @@ describe("report 27 page", () => {
     expect([q.getAll("ctype"), q.get("own"), q.get("q"), q.get("show"), q.get("rev")]).toEqual([["patent"], "in", "kinase", "all", "1"]);
     // The header's download, labelled as on every report (report header standard, 2026-12-02).
     expect(view.getByTestId("downstream-reach-download").textContent).toBe("Download .xlsx");
-    // One muted line under the button lists the sheets. Nothing is cut here, so no warning.
+    // The sheets sit in the "i" tip beside the button. Nothing is cut here, so no warning.
     const note = within(view.getByTestId("aside")).getByTestId("downstream-reach-download-note");
     expect(note.textContent).toBe("Publications, Citing documents, People and Criteria sheets");
-    expect(note.className).toContain("text-muted-foreground");
+    expect(note.className).toContain("sr-only");
     expect(view.getByTestId("aside").textContent).toBe(
-      "Download .xlsxPublications, Citing documents, People and Criteria sheets",
+      "iPublications, Citing documents, People and Criteria sheetsDownload .xlsx",
     );
     expect(view.queryByTestId("downstream-reach-download-warning")).toBeNull();
     // No ⋯ menu, and no second download in the body.
@@ -1678,7 +1678,7 @@ describe("report 27 page", () => {
     expect([docs.get("view"), docs.get("q")]).toEqual(["documents", "NCT01234567"]);
   });
 
-  it("a download that will be cut says so in the note under the button, in amber", async () => {
+  it("a download that will be cut says so in a line under the button, in amber", async () => {
     // Under the limits: nothing beside the button.
     expect((await page({ basis: "cy" })).queryByTestId("downstream-reach-download-warning")).toBeNull();
     cleanup();
@@ -1688,12 +1688,11 @@ describe("report 27 page", () => {
     const warning = cut.getByTestId("downstream-reach-download-warning");
     // The sheet unfolds the reviews-only group, so it is the 6,200, not the 5,000 the folded page lists.
     expect(warning.textContent).toBe("The Publications sheet lists the first 5,000 of these 6,200 papers.");
-    // The whole note turns amber: the file is not what the page counts.
-    const cutNote = within(cut.getByTestId("aside")).getByTestId("downstream-reach-download-note");
-    expect(cutNote.className).toContain("text-apollo-amber");
-    expect(within(cutNote).getByTestId("downstream-reach-download-warning")).toBe(warning);
+    // The warning stays on screen in amber, the file not being what the page counts; the sheets stay in the tip.
+    expect(warning.className).toContain("text-apollo-amber");
+    expect(within(cut.getByTestId("aside")).getByTestId("downstream-reach-download-warning")).toBe(warning);
     expect(cut.getByTestId("downstream-reach-download-note").textContent).toBe(
-      "Publications, Citing documents, People and Criteria sheets · The Publications sheet lists the first 5,000 of these 6,200 papers.",
+      "Publications, Citing documents, People and Criteria sheets",
     );
     cleanup();
     // Under a search the sheet is the matches: 40 of them is not cut, whatever the selection holds.
@@ -1712,10 +1711,7 @@ describe("report 27 page", () => {
       const bounded = await page({ view, basis: "cy" });
       const note = "The Citing documents sheet holds at most 20,000 rows, and this selection may have more.";
       expect(bounded.getByTestId("downstream-reach-download-warning").textContent, view).toBe(note);
-      expect(bounded.getByTestId("downstream-reach-download-note").className).toContain("text-apollo-amber");
-      expect(bounded.getByTestId("downstream-reach-download-note").textContent, view).toBe(
-        `Publications, Citing documents, People and Criteria sheets · ${note}`,
-      );
+      expect(bounded.getByTestId("downstream-reach-download-warning").className).toContain("text-apollo-amber");
       cleanup();
       // At the limit the sheet is whole.
       h.reach.mockResolvedValue(data({ docsAtMost: 20_000, people: [PERSON], peopleTotal: 1, peopleByType: { policy: 1, trial: 0, clinical: 1, patent: 1, review: 1 } }));

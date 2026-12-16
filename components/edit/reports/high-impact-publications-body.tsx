@@ -363,7 +363,7 @@ export async function renderHighImpactPublicationsReport({
       <ReportDownload
         href={`/api/edit/reports/high-impact-publications?${highImpactQueryString(params)}`}
         note={note.text}
-        warn={note.withheld}
+        warning={note.warning}
         testId="high-impact"
       />
     ),

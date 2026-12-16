@@ -186,7 +186,8 @@ describe("report 9 body", () => {
     const q = await renderBody({ pos: "first", unit: "dept:MED" });
     const aside = within(q.getByTestId("header-aside"));
     expect(aside.getByTestId("high-impact-download").textContent).toBe("Download .xlsx");
-    expect(aside.getByTestId("high-impact-download-note").className).toContain("text-muted-foreground");
+    expect(aside.getByTestId("high-impact-download-note").className).toContain("sr-only");
+    expect(aside.queryByTestId("high-impact-download-warning")).toBeNull();
     const main = within(q.getByTestId("main"));
     expect(main.queryByTestId("high-impact-download")).toBeNull();
     expect(main.queryByTestId("high-impact-download-note")).toBeNull();
@@ -209,9 +210,10 @@ describe("report 9 body", () => {
   it("above the scholar export cap the note warns the People sheet is withheld", async () => {
     h.totals.mockResolvedValue({ articles: 86, scholars: SCHOLAR_EXPORT_CAP + 19 });
     const q = await renderBody();
-    const note = q.getByTestId("high-impact-download-note");
-    expect(note.textContent).toContain(`left out above ${SCHOLAR_EXPORT_CAP} people`);
-    expect(note.className).toContain("text-apollo-amber");
+    expect(q.getByTestId("high-impact-download-note").textContent).toBe("Includes the Criteria and Publications sheets.");
+    const warning = q.getByTestId("high-impact-download-warning");
+    expect(warning.textContent).toBe(`People sheet left out (${SCHOLAR_EXPORT_CAP + 19} people, over ${SCHOLAR_EXPORT_CAP}). Narrow the filters to include it.`);
+    expect(warning.className).toContain("text-apollo-amber");
   });
 
   it("above the list cap the list is not loaded and the tab says to narrow", async () => {
