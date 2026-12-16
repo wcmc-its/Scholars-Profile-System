@@ -200,7 +200,7 @@ exports[`DataStack prod matches the snapshot 1`] = `
         "MasterUsername": "scholars_admin",
         "PreferredBackupWindow": "03:00-04:00",
         "ServerlessV2ScalingConfiguration": {
-          "MaxCapacity": 8,
+          "MaxCapacity": 16,
           "MinCapacity": 1,
         },
         "StorageEncrypted": true,
