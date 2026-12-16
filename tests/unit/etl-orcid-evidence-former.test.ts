@@ -1,0 +1,123 @@
+/**
+ * `etl/orcid-evidence/former` — how pairs of people with no profile are rated:
+ * the WCM line rule (unit and dates from one line and one stint), the bands,
+ * what holds a clear pair back, and which ties settle. Invented people only.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db", () => ({ db: { write: {} } }));
+vi.mock("@/lib/sources/reciterdb", () => ({ withReciterConnection: vi.fn() }));
+
+import {
+  bandPeople,
+  bestWcmLine,
+  settledTies,
+  type PersonPaper,
+  type Stint,
+  type WcmLine,
+} from "@/etl/orcid-evidence/former";
+import type { OrcidAffiliation } from "@/etl/orcid-evidence/institution-match";
+
+const ID_A = "0000-0002-1825-0097";
+const ID_B = "0000-0001-5109-3700";
+const org = (over: Partial<OrcidAffiliation> = {}): OrcidAffiliation => ({
+  name: "Weill Cornell Medicine",
+  ror: null,
+  kind: "employment",
+  start: 2021,
+  end: 2024,
+  title: "Postdoctoral Associate",
+  department: "Gastroenterology and Hepatology",
+  ...over,
+});
+const gi: Stint = { unit: "Gastroenterology & Hepatology", start: 2021, end: 2024 };
+const facts = (l: WcmLine | null) => l && [l.unitMatches, l.datesMatch];
+
+describe("bestWcmLine", () => {
+  it("matches a unit and dates within a year", () => {
+    expect(facts(bestWcmLine([org({ start: 2022, end: null })], [gi]))).toEqual([true, true]);
+    expect(facts(bestWcmLine([org({ start: 2023, end: 2026 })], [gi]))).toEqual([true, false]);
+  });
+
+  it("never joins one stint's unit to another's dates", () => {
+    const line = bestWcmLine([org({ start: 2010, end: 2012 })], [gi, { unit: "Surgery", start: 2010, end: 2012 }]);
+    expect(facts(line)).not.toEqual([true, true]);
+  });
+
+  it("does not match on words every unit shares", () => {
+    const line = bestWcmLine([org({ department: "Department of Medicine" })], [{ ...gi, unit: "Emergency Medicine" }]);
+    expect(facts(line)).toEqual([false, true]);
+    const plain = bestWcmLine([org({ department: "Department of Medicine" })], [{ ...gi, unit: "Medicine" }]);
+    expect(facts(plain)).toEqual([true, true]);
+  });
+
+  it("reads only lines that name WCM or Cornell", () => {
+    expect(bestWcmLine([org({ name: "Example University" })], [gi])).toBeNull();
+  });
+});
+
+const papers = (n: number): PersonPaper[] =>
+  Array.from({ length: n }, (_, i) => ({ pmid: String(i + 1), title: null, year: null, journal: null }));
+const line: WcmLine = {
+  org: "Weill Cornell Medicine",
+  department: null,
+  title: null,
+  start: 2021,
+  end: 2024,
+  unitMatches: true,
+  datesMatch: true,
+};
+const pair = (over: Partial<Parameters<typeof bandPeople>[0][number]> = {}) => ({
+  cwid: "gon1003",
+  orcid: ID_A,
+  personKind: "former_scholar",
+  givenAgrees: "full",
+  tie: false,
+  shared: [] as PersonPaper[],
+  line: null as WcmLine | null,
+  ...over,
+});
+const bandOf = (p: ReturnType<typeof pair>) => bandPeople([p])[0]!.band;
+
+describe("bandPeople", () => {
+  it("is strong on three papers, or on one line's unit and dates", () => {
+    expect(bandOf(pair({ shared: papers(3) }))).toBe("strong");
+    expect(bandOf(pair({ line }))).toBe("strong");
+  });
+
+  it("is moderate on part of that, and weak on the name only", () => {
+    expect(bandOf(pair({ shared: papers(2) }))).toBe("moderate");
+    expect(bandOf(pair({ line: { ...line, unitMatches: false } }))).toBe("moderate");
+    expect(bandOf(pair({ line: { ...line, unitMatches: false, datesMatch: false } }))).toBe("weak");
+    expect(bandOf(pair())).toBe("weak");
+  });
+
+  it("is never strong on initials", () => {
+    const [r] = bandPeople([pair({ givenAgrees: "initial", shared: papers(5) })]);
+    expect([r!.band, r!.detail.heldBack]).toEqual(["moderate", "initial_only"]);
+  });
+
+  it("holds back both sides when one iD fits two people, or one person has two iDs", () => {
+    for (const other of [{ cwid: "gon1004" }, { orcid: ID_B }]) {
+      const rows = bandPeople([pair({ shared: papers(3) }), pair({ ...other, line })]);
+      expect(rows.map((r) => [r.band, r.detail.heldBack])).toEqual([
+        ["moderate", "rival"],
+        ["moderate", "rival"],
+      ]);
+    }
+  });
+});
+
+describe("settledTies", () => {
+  it("settles a tie only when exactly one person is strong", () => {
+    const one = [pair({ tie: true, shared: papers(3) }), pair({ tie: true, cwid: "gon1004", shared: papers(1) })];
+    expect(settledTies(one, bandPeople(one)).map((p) => p.cwid)).toEqual(["gon1003"]);
+    const both = [pair({ tie: true, shared: papers(3) }), pair({ tie: true, cwid: "gon1004", line })];
+    expect(settledTies(both, bandPeople(both))).toEqual([]);
+  });
+
+  it("leaves a pair that was never a tie alone", () => {
+    const p = [pair({ shared: papers(3) })];
+    expect(settledTies(p, bandPeople(p))).toEqual([]);
+  });
+});

@@ -1213,6 +1213,7 @@ model PersonOrcidCandidate {
   /// reciter_person (sent from Publication Manager, `person_orcid_proposal`)
   personKind   String   @map("person_kind") @db.VarChar(32)
   /// registry_name: a swept registry record whose name matches this one person.
+  /// registry_tie: the name fits several people and the evidence settled on this one.
   /// rpm_proposal: a Publication Manager curator sent the pair (etl/orcid-candidates).
   source       String   @db.VarChar(32)
   /// full: a whole given name in common. initial: initials only.
@@ -1226,6 +1227,41 @@ model PersonOrcidCandidate {
   @@index([orcid])
   @@index([source])
   @@map("person_orcid_candidate")
+}
+
+/// How strong each `person_orcid_candidate` / `person_orcid_tie` pair is, rated
+/// weekly by etl:orcid-evidence (`former.ts`) from the public ORCID record, the
+/// person's accepted papers in reciterdb and their WCM dates. Replaced whole per
+/// run. No FK, never public.
+model PersonOrcidEvidence {
+  cwid       String   @db.VarChar(32)
+  orcid      String   @db.VarChar(19)
+  /// strong | moderate | weak
+  band       String   @db.VarChar(16)
+  /// Accepted papers of the person that the record also lists.
+  shared     Int
+  /// `PersonEvidenceDetail`: those papers, and the WCM line that matched.
+  detail     Json
+  computedAt DateTime @default(now()) @map("computed_at")
+
+  @@id([cwid, orcid])
+  @@index([orcid])
+  @@map("person_orcid_evidence")
+}
+
+/// Pairs whose ORCID name fits several people without a Scholars profile. Never
+/// listed from here: etl:orcid-evidence copies a pair to `person_orcid_candidate`
+/// (source `registry_tie`) when exactly one of the people rates Strong. Replaced
+/// whole by each registry sweep.
+model PersonOrcidTie {
+  cwid        String   @db.VarChar(32)
+  orcid       String   @db.VarChar(19)
+  personKind  String   @map("person_kind") @db.VarChar(32)
+  givenAgrees String   @map("given_agrees") @db.VarChar(16)
+  computedAt  DateTime @default(now()) @map("computed_at")
+
+  @@id([cwid, orcid])
+  @@map("person_orcid_tie")
 }
 
 /// RPM byline ORCID -> Not in Scholars (`ORCID_RPM_PROPOSAL`): a mirror of

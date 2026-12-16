@@ -3,8 +3,8 @@
  * the flag gate (exactly "on"; off reads and writes nothing), the stored shape of a
  * swept record (no email address), which records count as having no live scholar,
  * the alumni pool (no live row, one kind per person), the exactly-one name rule with
- * full vs initial given-name agreement, the several-match drop, former scholars as
- * the lower-priority pool, upsert-and-never-delete for registry records, and the
+ * full vs initial given-name agreement, ties when a name fits several people, people
+ * whose appointments have all ended, upsert-and-never-delete for registry records, and the
  * refuse-empty guard on the candidate replace. Invented people and ids only.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ const dbMock = vi.hoisted(() => {
   const upsert = vi.fn((args: unknown) => args);
   const tx = {
     personOrcidCandidate: { deleteMany: vi.fn(), createMany: vi.fn() },
+    personOrcidTie: { deleteMany: vi.fn(), createMany: vi.fn() },
   };
   return {
     upsert,
@@ -31,7 +32,9 @@ vi.mock("../../lib/db", () => ({ db: { write: dbMock.write } }));
 import {
   assertNotEmptied,
   buildAlumni,
+  formerAppointees,
   formerScholars,
+  MAX_TIE,
   matchPeople,
   maxCopubs,
   prismaStore,
@@ -188,7 +191,6 @@ describe("matchPeople", () => {
     const { pairs, counts } = matchPeople(
       [rec()],
       [person("alu2001", "Marisol Quenby"), person("alu2002", "Tobias Wrenfield")],
-      [],
     );
     expect(pairs).toEqual([{ cwid: "alu2001", orcid: ID_A, personKind: "phd_alumnus", givenAgrees: "full" }]);
     expect(counts.kept.phd_alumnus).toBe(1);
@@ -199,7 +201,6 @@ describe("matchPeople", () => {
     const { pairs, counts } = matchPeople(
       [rec({ "given-names": "M", "orcid-id": ID_B })],
       [person("alu2001", "Marisol Quenby", "md_alumnus")],
-      [],
     );
     expect(pairs).toEqual([{ cwid: "alu2001", orcid: ID_B, personKind: "md_alumnus", givenAgrees: "initial" }]);
     expect(counts.fullGiven).toBe(0);
@@ -209,50 +210,41 @@ describe("matchPeople", () => {
     const { pairs } = matchPeople(
       [rec({ "given-names": "Zoë", "family-names": "Brandão", "other-name": ["Zoe Halloran"] })],
       [person("alu2005", "Zoe Halloran", "postdoc_alumnus")],
-      [],
     );
     expect(pairs.map((p) => [p.cwid, p.givenAgrees])).toEqual([["alu2005", "full"]]);
   });
 
-  it("keeps nothing when the record fits several alumni, and counts it", () => {
-    const { pairs, counts } = matchPeople(
-      [rec({ "given-names": "M" })],
-      [person("alu2001", "Marisol Quenby"), person("alu2006", "Matthias Quenby", "postdoc_alumnus")],
-      [person("gon1003", "Miriam Quenby", "former_scholar")],
+  it("stores a tie, and keeps nothing, when the name fits several people of any kind", () => {
+    const { pairs, ties, counts } = matchPeople(
+      [rec()],
+      [person("alu2001", "Marisol Quenby"), person("gon1003", "Marisol Quenby", "former_scholar")],
     );
     expect(pairs).toEqual([]);
-    expect(counts.ambiguousAlumni).toBe(1);
+    expect(ties.map((t) => [t.cwid, t.personKind, t.givenAgrees])).toEqual([
+      ["alu2001", "phd_alumnus", "full"],
+      ["gon1003", "former_scholar", "full"],
+    ]);
+    expect(counts.ties).toBe(1);
     expect(counts.kept).toEqual({ phd_alumnus: 0, postdoc_alumnus: 0, md_alumnus: 0, former_scholar: 0 });
   });
 
-  it("prefers the alumnus when a former scholar fits the same record", () => {
-    const { pairs, counts } = matchPeople(
+  it("keeps the only full given name over people who fit by initial", () => {
+    const { pairs, ties } = matchPeople(
       [rec()],
-      [person("alu2001", "Marisol Quenby", "postdoc_alumnus")],
-      [person("gon1003", "Marisol Quenby", "former_scholar")],
+      [person("alu2001", "M Quenby"), person("gon1003", "Marisol Quenby", "former_scholar")],
     );
-    expect(pairs.map((p) => [p.cwid, p.personKind])).toEqual([["alu2001", "postdoc_alumnus"]]);
-    expect(counts.kept.former_scholar).toBe(0);
+    expect(pairs.map((p) => [p.cwid, p.givenAgrees])).toEqual([["gon1003", "full"]]);
+    expect(ties).toEqual([]);
   });
 
-  it("falls back to exactly one former scholar when no alumnus fits", () => {
-    const former = [person("gon1003", "Marisol Quenby", "former_scholar")];
-    const one = matchPeople([rec()], [person("alu2002", "Tobias Wrenfield")], former);
-    expect(one.pairs).toEqual([
-      { cwid: "gon1003", orcid: ID_A, personKind: "former_scholar", givenAgrees: "full" },
-    ]);
-
-    const several = matchPeople(
-      [rec({ "given-names": "M" })],
-      [],
-      [...former, person("gon1004", "Miriam Quenby", "former_scholar")],
-    );
-    expect(several.pairs).toEqual([]);
-    expect(several.counts.ambiguousFormer).toBe(1);
+  it("drops a name that fits more than MAX_TIE people", () => {
+    const crowd = Array.from({ length: MAX_TIE + 1 }, (_, i) => person(`alu30${i}`, "Marisol Quenby"));
+    const { pairs, ties, counts } = matchPeople([rec()], crowd);
+    expect([pairs, ties, counts.tooMany]).toEqual([[], [], 1]);
   });
 
   it("counts a record that fits nobody", () => {
-    const { pairs, counts } = matchPeople([rec()], [person("alu2002", "Tobias Wrenfield")], []);
+    const { pairs, counts } = matchPeople([rec()], [person("alu2002", "Tobias Wrenfield")]);
     expect(pairs).toEqual([]);
     expect(counts.nobody).toBe(1);
   });
@@ -271,6 +263,26 @@ describe("formerScholars", () => {
         },
       ]),
     ).toEqual([{ cwid: "gon1003", kind: "former_scholar", names: ["Marisol A Quenby", "Marisol Quenby"] }]);
+  });
+});
+
+describe("formerAppointees", () => {
+  it("takes people whose every appointment has ended, once, with every name", () => {
+    const row = (cwid: string, givenName: string | null, isCurrent: boolean, surname: string | null = "Quenby") => ({
+      cwid,
+      givenName,
+      surname,
+      isCurrent,
+    });
+    expect(
+      formerAppointees([
+        row("gon1003", "Marisol", false),
+        row("GON1003", "Mari", false),
+        row("cur1004", "Petra", false),
+        row("cur1004", "Petra", true),
+        row("gon1005", "Idris", false, null),
+      ]),
+    ).toEqual([{ cwid: "gon1003", kind: "former_scholar", names: ["Marisol Quenby", "Mari Quenby"] }]);
   });
 });
 
@@ -298,6 +310,10 @@ describe("runRegistryKeep", () => {
   const fakeStore = (sources: AlumniSources = noSources(), existing = 0) => {
     const store = {
       loadAlumniSources: vi.fn(async () => sources),
+      loadAppointees: vi.fn(async () => [
+        // A live scholar's ended appointment never makes them a former person.
+        { cwid: "LIV1001", givenName: "Marisol", surname: "Quenby", isCurrent: false },
+      ]),
       loadCopubs: vi.fn(async () => [{ menteeCwid: "alu2001", count: 4 }]),
       upsertRegistryRecords: vi.fn(async () => undefined),
       countPersonCandidates: vi.fn(async () => existing),
@@ -397,10 +413,11 @@ describe("prismaStore", () => {
     const now = new Date("2026-12-10T08:00:00Z");
     await prismaStore.replacePersonCandidates(
       [{ cwid: "alu2001", orcid: ID_A, personKind: "former_scholar", givenAgrees: "full", mentorCopubs: 0 }],
+      [],
       now,
     );
     expect(dbMock.tx.personOrcidCandidate.deleteMany).toHaveBeenCalledWith({
-      where: { source: "rpm_proposal", OR: [{ cwid: "alu2001", orcid: ID_A }] },
+      where: { source: { in: ["rpm_proposal", "registry_tie"] }, OR: [{ cwid: "alu2001", orcid: ID_A }] },
     });
     // The take-over runs before the insert, so the alumni row is never skipped as a duplicate.
     const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder;
@@ -413,6 +430,7 @@ describe("prismaStore", () => {
     const now = new Date("2026-12-06T08:00:00Z");
     await prismaStore.replacePersonCandidates(
       [{ cwid: "alu2001", orcid: ID_A, personKind: "phd_alumnus", givenAgrees: "full", mentorCopubs: 4 }],
+      [{ cwid: "gon1003", orcid: ID_B, personKind: "former_scholar", givenAgrees: "full" }],
       now,
     );
     expect(dbMock.tx.personOrcidCandidate.deleteMany).toHaveBeenCalledWith({ where: { source: "registry_name" } });

@@ -13,7 +13,8 @@
  * them from, by kind: `phd_mentor_relationship` then `student_phd_program`
  * (name, program, conferral or end year), `postdoc_mentor_relationship` (name,
  * the mentor's department, end year), `aoc_mentee` (name, graduation year), and
- * the soft-deleted `scholar` row for a former scholar (name, department).
+ * the soft-deleted `scholar` row for a former scholar (name, department), else
+ * their latest `wcm_appointment` (name, division or department, end year).
  *
  * SENT FROM PUBLICATION MANAGER (`ORCID_RPM_PROPOSAL`): every row is joined to
  * `person_orcid_proposal` for the RPM line (curator, PMID), whatever its kind;
@@ -50,6 +51,8 @@ type Client = Pick<
   PrismaClient,
   | "$queryRaw"
   | "aocMentee"
+  | "department"
+  | "division"
   | "menteeCopublication"
   | "orcidRegistryRecord"
   | "personOrcidCandidate"
@@ -60,6 +63,7 @@ type Client = Pick<
   | "postdocMentorRelationship"
   | "scholar"
   | "studentPhdProgram"
+  | "wcmAppointment"
 >;
 
 const key = (cwid: string) => cwid.trim().toLowerCase();
@@ -235,7 +239,7 @@ export async function loadOrcidNotInScholars(
   }
   const mentors = [...new Set([...best.values()].map((c) => c.mentorCwid))];
 
-  const [scholars, paperRows] = await Promise.all([
+  const [scholars, appointments, depts, divs, paperRows] = await Promise.all([
     client.scholar.findMany({
       where: { cwid: { in: [...cwids, ...mentors] } },
       select: {
@@ -247,6 +251,12 @@ export async function loadOrcidNotInScholars(
         primaryDepartment: true,
       },
     }),
+    client.wcmAppointment.findMany({
+      where: { cwid: { in: cwids } },
+      select: { cwid: true, givenName: true, surname: true, deptCode: true, divCode: true, endDate: true },
+    }),
+    client.department.findMany({ select: { code: true, name: true } }),
+    client.division.findMany({ select: { code: true, name: true } }),
     best.size === 0
       ? ([] as PaperRow[])
       : client.$queryRaw<PaperRow[]>`
@@ -267,6 +277,13 @@ export async function loadOrcidNotInScholars(
   const programOf = new Map(programs.map((r) => [key(r.cwid), r]));
   const postdocOf = latestBy(postdoc, (r) => r.endDate?.getTime() ?? Infinity);
   const aocOf = latestBy(aoc, (r) => r.graduationYear ?? 0);
+  const appointmentOf = latestBy(
+    appointments.map((r) => ({ ...r, menteeCwid: r.cwid })),
+    // The latest to end; of two that ended together, the one that names a division.
+    (r) => (r.endDate?.getTime() ?? Infinity) + (r.divCode ? 1 : 0),
+  );
+  const deptName = new Map(depts.map((d) => [d.code, d.name]));
+  const divName = new Map(divs.map((d) => [d.code, d.name]));
   const published = (cwid: string) => {
     const s = scholarOf.get(key(cwid));
     const name = s?.preferredName ?? s?.fullName;
@@ -306,12 +323,13 @@ export async function loadOrcidNotInScholars(
     const k = key(pair.cwid);
     const kind = pair.personKind as OrcidPersonKind;
     const proposal = proposalOf.get(`${k}|${pair.orcid}`);
-    const [p, sp, pd, a, s] = [
+    const [p, sp, pd, a, s, ap] = [
       phdOf.get(k),
       programOf.get(k),
       postdocOf.get(k),
       aocOf.get(k),
       scholarOf.get(k),
+      appointmentOf.get(k),
     ];
     const names = {
       phd: full(p?.menteeFirstName, p?.menteeLastName) ?? full(sp?.firstName, sp?.lastName),
@@ -348,7 +366,15 @@ export async function loadOrcidNotInScholars(
                       .join(" · ") || null,
                   year: null,
                 }
-              : { name: published(pair.cwid), program: s?.primaryDepartment ?? null, year: null };
+              : {
+                  name: published(pair.cwid) ?? full(ap?.givenName, ap?.surname),
+                  program:
+                    divName.get(ap?.divCode ?? "") ??
+                    s?.primaryDepartment ??
+                    deptName.get(ap?.deptCode ?? "") ??
+                    null,
+                  year: ap?.endDate?.getUTCFullYear() ?? null,
+                };
     const record = recordOf.get(pair.orcid);
     const copub = best.get(k);
     return {

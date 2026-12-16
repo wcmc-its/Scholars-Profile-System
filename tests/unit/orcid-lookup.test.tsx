@@ -185,6 +185,9 @@ function fakeClient(scholars = SCHOLARS) {
     ]),
     personOrcid: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => null) },
     personOrcidDismissal: table([]),
+    wcmAppointment: table([]),
+    department: table([]),
+    division: table([]),
     personOrcidCandidate: table([
       { cwid: "ngo2031", orcid: ID_NIS, personKind: "phd_alumnus", givenAgrees: "full", mentorCopubs: 0 },
     ]),
