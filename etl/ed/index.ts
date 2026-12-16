@@ -30,6 +30,7 @@ import {
 } from "../../lib/non-academic-units";
 import { resolveScholarTitles } from "./title-resolution";
 import { refreshWcmNamesakes } from "./namesakes";
+import { refreshWcmAppointments } from "./wcm-appointments";
 import { syncVolunteerMentors } from "./volunteers";
 import {
   loadUnitOverridesForETL,
@@ -917,6 +918,18 @@ async function main() {
         { timeout: 120_000, maxWait: 10_000 },
       );
       console.log(`former_faculty_role rewritten: ${rows.length} CWIDs.`);
+    }
+
+    // wcm_appointment — current and past appointments since 2020, for unit
+    // reports and the ORCID queue (people who have left). Best-effort like the
+    // historical fetch above: on a failed or short read the old rows stay.
+    try {
+      const n = await refreshWcmAppointments(client, db.write);
+      console.log(`wcm_appointment rewritten: ${n} appointments.`);
+    } catch (err) {
+      console.error(
+        `[ED] wcm_appointment NOT refreshed, old rows kept: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
 
     // Phase 4 — employee SOR for the manager graph. Used by:

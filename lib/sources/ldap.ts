@@ -1137,7 +1137,7 @@ export function collapseEmployeeRecordsByCwid(
 /** LDAP generalizedTime is `YYYYMMDDhhmmssZ` (e.g. "19930301050000Z"). The
  *  SOR uses `20990630050000Z` as a sentinel for "no end date / open-ended".
  *  Anything in 2050+ is treated as null so the UI can render it as "active". */
-function parseLdapGeneralizedTime(s: string | null | undefined): Date | null {
+export function parseLdapGeneralizedTime(s: string | null | undefined): Date | null {
   if (!s) return null;
   const m = s.match(/^(\d{4})(\d{2})(\d{2})/);
   if (!m) return null;
@@ -1311,7 +1311,7 @@ export function normalizeClinicalProfileUrl(raw: string | null): string | null {
   return null;
 }
 
-function firstString(v: unknown): string | null {
+export function firstString(v: unknown): string | null {
   if (Array.isArray(v)) {
     const first = v.find((x) => typeof x === "string");
     return typeof first === "string" ? first : null;
