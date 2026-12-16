@@ -105,4 +105,26 @@ describe("loadDataQualityFacets selection", () => {
     expect(inst).toContain("N1140");
     expect(inst).not.toContain("WCMC");
   });
+
+  it("an option with no one under the other filters stays listed, at 0", async () => {
+    const { client, groupBy } = clientWithDivisions();
+    // Filtered query (has a where beyond the base) finds only full-time faculty.
+    groupBy.mockImplementation(async (args: { by: string[]; where: unknown }) =>
+      args.by[0] !== "roleCategory"
+        ? []
+        : JSON.stringify(args.where).includes("N1140")
+          ? [{ roleCategory: "full_time_faculty", _count: { _all: 3 } }]
+          : [
+              { roleCategory: "full_time_faculty", _count: { _all: 9 } },
+              { roleCategory: "doctoral_student", _count: { _all: 5 } },
+            ],
+    );
+    const f = await loadDataQualityFacets(client, { selection: { unitValues: ["dept:N1140"] } });
+    expect(f.roleCategories.map((o) => [o.value, o.count])).toEqual(
+      expect.arrayContaining([
+        ["full_time_faculty", 3],
+        ["doctoral_student", 0],
+      ]),
+    );
+  });
 });

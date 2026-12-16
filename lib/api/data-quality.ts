@@ -1435,6 +1435,11 @@ export async function loadDataQualityFacets(
   const forInsts = allOf(byType, byUnit, byRank, byScope);
   // A center count is a membership count with no scholar relation to filter on,
   // so the other groups narrow it by the matching people's CWIDs.
+  const WITH_ITHACA: Prisma.ScholarWhereInput = {
+    deletedAt: null,
+    OR: [{ status: "active" }, { campus: "ithaca", status: "external" }],
+  };
+  const roleBase = opts.ithacaRoles ? WITH_ITHACA : ACTIVE_WHERE;
   const memberCwids =
     types.length > 0 || insts.length > 0 || selRanks.length > 0 || (scope && !scope.all)
       ? (await client.scholar.findMany({ where: allOf(ACTIVE_WHERE, forUnits), select: { cwid: true } })).map(
@@ -1452,9 +1457,7 @@ export async function loadDataQualityFacets(
       client.scholar.groupBy({
         by: ["roleCategory"],
         where: allOf(
-          opts.ithacaRoles
-            ? { deletedAt: null, OR: [{ status: "active" }, { campus: "ithaca", status: "external" }] }
-            : ACTIVE_WHERE,
+          roleBase,
           byUnit,
           byInst,
           byRank,
@@ -1468,7 +1471,7 @@ export async function loadDataQualityFacets(
       // their institution (Cornell University), which is how the roster lists them.
       client.scholar.groupBy({
         by: ["primaryOrgCode"],
-        where: allOf({ deletedAt: null, OR: [{ status: "active" }, { campus: "ithaca", status: "external" }] }, forInsts),
+        where: allOf(WITH_ITHACA, forInsts),
         _count: { _all: true },
       }),
       client.scholar.groupBy({
@@ -1492,6 +1495,21 @@ export async function loadDataQualityFacets(
       }),
     ]);
 
+  // A selection narrows the counts, never the option list: a type or
+  // institution with no one under the other filters still shows, at 0
+  // (Doctoral student under Anesthesiology, 12-15).
+  const narrowsRoles = Object.keys(allOf(byUnit, byInst, byRank, byScope)).length > 0;
+  const narrowsInsts = Object.keys(forInsts).length > 0;
+  const [roleList, instList] = await Promise.all([
+    narrowsRoles
+      ? client.scholar.groupBy({ by: ["roleCategory"], where: roleBase, _count: { _all: true } })
+      : roleAgg,
+    narrowsInsts
+      ? client.scholar.groupBy({ by: ["primaryOrgCode"], where: WITH_ITHACA, _count: { _all: true } })
+      : instAgg,
+  ]);
+  const instCount = new Map(instAgg.map((r) => [r.primaryOrgCode ?? "", r._count._all] as const));
+
   const roleCount = new Map(
     roleAgg.map((r) => [r.roleCategory ?? "", r._count._all] as const),
   );
@@ -1499,7 +1517,7 @@ export async function loadDataQualityFacets(
   const divCount = new Map(divAgg.map((r) => [r.divCode ?? "", r._count._all] as const));
   const ctrCount = new Map(ctrAgg.map((r) => [r.centerCode, r._count._all] as const));
 
-  const roleCategories: DataQualityFacetOption[] = roleAgg
+  const roleCategories: DataQualityFacetOption[] = roleList
     .map((r) => r.roleCategory)
     .filter((v): v is string => Boolean(v))
     // The `instructor` / `lecturer` person types hold only the handful whose sole
@@ -1549,14 +1567,14 @@ export async function loadDataQualityFacets(
     }))
     .sort(byCountDesc);
 
-  const institutions: DataQualityFacetOption[] = instAgg
+  const institutions: DataQualityFacetOption[] = instList
     .flatMap((r) =>
       r.primaryOrgCode
         ? [
             {
               value: `inst:${r.primaryOrgCode}`,
               label: institutionDisplayName(r.primaryOrgCode),
-              count: r._count._all,
+              count: instCount.get(r.primaryOrgCode) ?? 0,
             },
           ]
         : [],
@@ -1568,11 +1586,16 @@ export async function loadDataQualityFacets(
       client.scholar.count({ where: allOf({ ...ACTIVE_WHERE, ...RANK_WHERE[r] }, byType, byUnit, byInst, byScope) }),
     ),
   );
+  // A rank nobody holds stays hidden; one that only the other filters empty shows at 0.
+  const narrowsRanks = Object.keys(allOf(byType, byUnit, byInst, byScope)).length > 0;
+  const rankExists = narrowsRanks
+    ? await Promise.all(RANK_FILTERS.map((r) => client.scholar.count({ where: { ...ACTIVE_WHERE, ...RANK_WHERE[r] } })))
+    : rankCounts;
   const ranks = RANK_FILTERS.map((value, i) => ({
     value,
     label: RANK_LABELS[value],
     count: rankCounts[i],
-  })).filter((r) => r.count > 0 || selRanks.includes(r.value));
+  })).filter((r, i) => rankExists[i] > 0 || selRanks.includes(r.value));
 
   const colleges: DataQualityFacetOption[] = collegeAgg
     .flatMap((r) =>
