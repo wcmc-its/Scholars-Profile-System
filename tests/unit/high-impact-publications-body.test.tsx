@@ -212,8 +212,8 @@ describe("report 9 body", () => {
     const q = await renderBody();
     expect(q.getByTestId("high-impact-download-note").textContent).toBe("Includes the Criteria and Publications sheets.");
     const warning = q.getByTestId("high-impact-download-warning");
-    expect(warning.textContent).toBe(`People sheet left out (${SCHOLAR_EXPORT_CAP + 19} people, over ${SCHOLAR_EXPORT_CAP}). Narrow the filters to include it.`);
-    expect(warning.className).toContain("text-apollo-amber");
+    expect(warning.textContent).toBe(`People sheet not included (${SCHOLAR_EXPORT_CAP + 19} people, over ${SCHOLAR_EXPORT_CAP}). Narrow filters to add it.`);
+    expect(warning.className).toContain("text-muted-foreground");
   });
 
   it("above the list cap the list is not loaded and the tab says to narrow", async () => {

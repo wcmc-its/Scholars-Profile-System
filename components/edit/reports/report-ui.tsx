@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import Link from "next/link";
-import { Download, X } from "lucide-react";
+import { Download, Info, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -230,7 +230,7 @@ export function ReportLayout({
 /** The header's download (`ReportRender.aside`), the same on every report.
  *  With a file: the button, with `note` (what the file holds: its sheets,
  *  its scope) behind a dark "i" tip beside it, and `warning` as one short
- *  amber line under it, only when the file is not what the page counts (a
+ *  muted line with an info icon under it, only when the file is not what the page counts (a
  *  sheet left out over a cap). The note is reference; the warning must stay
  *  on screen, or a user finds a sheet missing with no reason why.
  *  `href` null (a refused export): `note` alone as the line, amber when `warn`. */
@@ -263,7 +263,7 @@ export function ReportDownload({
     <>
       <div className="flex items-center gap-2.5">
         {note && (
-          <ClickTip body={note} side="bottom" className={TIP_DOT}>
+          <ClickTip body={note} side="left" className={TIP_DOT}>
             <span aria-hidden>i</span>
             {/* The trigger's accessible name, and what tests read: the tip itself mounts only when open. */}
             <span className="sr-only" data-testid={`${testId}-download-note`}>
@@ -279,8 +279,12 @@ export function ReportDownload({
         </Button>
       </div>
       {warning && (
-        <p className="text-apollo-amber m-0 text-[13px]" data-testid={`${testId}-download-warning`}>
-          {warning}
+        <p
+          className="text-muted-foreground m-0 flex items-start gap-1.5 text-[12px] leading-[1.45]"
+          data-testid={`${testId}-download-warning`}
+        >
+          <Info className="mt-0.5 size-3.5 flex-none" aria-hidden />
+          <span>{warning}</span>
         </p>
       )}
     </>

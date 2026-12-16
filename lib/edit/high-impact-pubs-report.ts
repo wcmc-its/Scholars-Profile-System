@@ -589,13 +589,13 @@ export function highImpactDownloadNote(totals: HighImpactTotals): { text: string
   if (totals.articles > HIGH_IMPACT_LIST_CAP) {
     return {
       text: "Includes the Criteria sheet only.",
-      warning: `People and Publications sheets left out (${totals.articles.toLocaleString()} articles, over ${HIGH_IMPACT_LIST_CAP.toLocaleString()}). Narrow the filters to include them.`,
+      warning: `People and Publications sheets not included (${totals.articles.toLocaleString()} articles, over ${HIGH_IMPACT_LIST_CAP.toLocaleString()}). Narrow filters to add them.`,
     };
   }
   if (totals.scholars > SCHOLAR_EXPORT_CAP) {
     return {
       text: "Includes the Criteria and Publications sheets.",
-      warning: `People sheet left out (${totals.scholars.toLocaleString()} people, over ${SCHOLAR_EXPORT_CAP}). Narrow the filters to include it.`,
+      warning: `People sheet not included (${totals.scholars.toLocaleString()} people, over ${SCHOLAR_EXPORT_CAP}). Narrow filters to add it.`,
     };
   }
   return { text: "Includes the Criteria, People and Publications sheets.", warning: null };

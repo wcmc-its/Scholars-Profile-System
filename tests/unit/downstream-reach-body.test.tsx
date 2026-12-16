@@ -1678,7 +1678,7 @@ describe("report 27 page", () => {
     expect([docs.get("view"), docs.get("q")]).toEqual(["documents", "NCT01234567"]);
   });
 
-  it("a download that will be cut says so in a line under the button, in amber", async () => {
+  it("a download that will be cut says so in a line under the button", async () => {
     // Under the limits: nothing beside the button.
     expect((await page({ basis: "cy" })).queryByTestId("downstream-reach-download-warning")).toBeNull();
     cleanup();
@@ -1688,8 +1688,8 @@ describe("report 27 page", () => {
     const warning = cut.getByTestId("downstream-reach-download-warning");
     // The sheet unfolds the reviews-only group, so it is the 6,200, not the 5,000 the folded page lists.
     expect(warning.textContent).toBe("The Publications sheet lists the first 5,000 of these 6,200 papers.");
-    // The warning stays on screen in amber, the file not being what the page counts; the sheets stay in the tip.
-    expect(warning.className).toContain("text-apollo-amber");
+    // The warning stays on screen, the file not being what the page counts; the sheets stay in the tip.
+    expect(warning.className).toContain("text-muted-foreground");
     expect(within(cut.getByTestId("aside")).getByTestId("downstream-reach-download-warning")).toBe(warning);
     expect(cut.getByTestId("downstream-reach-download-note").textContent).toBe(
       "Publications, Citing documents, People and Criteria sheets",
@@ -1711,7 +1711,7 @@ describe("report 27 page", () => {
       const bounded = await page({ view, basis: "cy" });
       const note = "The Citing documents sheet holds at most 20,000 rows, and this selection may have more.";
       expect(bounded.getByTestId("downstream-reach-download-warning").textContent, view).toBe(note);
-      expect(bounded.getByTestId("downstream-reach-download-warning").className).toContain("text-apollo-amber");
+      expect(bounded.getByTestId("downstream-reach-download-warning").className).toContain("text-muted-foreground");
       cleanup();
       // At the limit the sheet is whole.
       h.reach.mockResolvedValue(data({ docsAtMost: 20_000, people: [PERSON], peopleTotal: 1, peopleByType: { policy: 1, trial: 0, clinical: 1, patent: 1, review: 1 } }));
