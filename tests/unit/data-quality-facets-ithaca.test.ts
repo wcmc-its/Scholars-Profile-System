@@ -126,6 +126,5 @@ describe("loadDataQualityFacets selection", () => {
         ["doctoral_student", 0],
       ]),
     );
-    expect(f.ranks).toHaveLength(4);
   });
 });

@@ -1586,11 +1586,16 @@ export async function loadDataQualityFacets(
       client.scholar.count({ where: allOf({ ...ACTIVE_WHERE, ...RANK_WHERE[r] }, byType, byUnit, byInst, byScope) }),
     ),
   );
+  // A rank nobody holds stays hidden; one that only the other filters empty shows at 0.
+  const narrowsRanks = Object.keys(allOf(byType, byUnit, byInst, byScope)).length > 0;
+  const rankExists = narrowsRanks
+    ? await Promise.all(RANK_FILTERS.map((r) => client.scholar.count({ where: { ...ACTIVE_WHERE, ...RANK_WHERE[r] } })))
+    : rankCounts;
   const ranks = RANK_FILTERS.map((value, i) => ({
     value,
     label: RANK_LABELS[value],
     count: rankCounts[i],
-  }));
+  })).filter((r, i) => rankExists[i] > 0 || selRanks.includes(r.value));
 
   const colleges: DataQualityFacetOption[] = collegeAgg
     .flatMap((r) =>
