@@ -1,7 +1,8 @@
 /**
  * ORCID registry sweep, second half: keep every swept record, and name-match the
  * ones that fit no live scholar row against people we hold a CWID for but no
- * live row (alumni mentees, PhD program rows, hidden former scholars).
+ * live row (alumni mentees, PhD program rows, hidden former scholars, and
+ * everyone whose WCM appointments ended in 2020 or later, `wcm_appointment`).
  *
  *   - `orcid_registry_record`  — one row per swept iD (names and institution names
  *                                as expanded-search returns them, and whether the
@@ -9,10 +10,11 @@
  *                                is never stored). Upserted per run, NEVER deleted.
  *   - `person_orcid_candidate` — (cwid, orcid) pairs, source `registry_name`. A
  *                                pair is kept only when the record's name matches
- *                                exactly ONE alumnus; several → none, counted. A
- *                                record that matches no alumnus is tried against
- *                                soft-deleted WCM scholar rows the same way
- *                                (`former_scholar`). Full replace per run for this
+ *                                exactly ONE person, alumni and former people
+ *                                alike; one full given name beats initials. Several
+ *                                → `person_orcid_tie`, which no screen lists:
+ *                                etl:orcid-evidence settles those from papers and
+ *                                dates. Full replace per run for this
  *                                source; an empty set is refused when the table
  *                                holds rows from an earlier run. Alumni evidence
  *                                wins the row: a pair that is also an RPM proposal
@@ -37,8 +39,12 @@ import type { ExpandedResult } from "./orcid-api";
 const BATCH = 500;
 const NAME_MAX = 255;
 export const PERSON_SOURCE = "registry_name";
+/** A name that fits more people than this says nothing: no tie is stored. */
+export const MAX_TIE = 10;
 /** etl/orcid-candidates' source on this table: alumni evidence takes its rows over. */
 export const RPM_PROPOSAL_SOURCE = "rpm_proposal";
+/** etl/orcid-evidence/former.ts: a tie settled in an earlier week, now this one person's. */
+const TIE_SOURCE = "registry_tie";
 
 /** Alumni kinds in the order one is chosen for a person who is in several tables. */
 export const ALUMNI_KINDS = ["phd_alumnus", "postdoc_alumnus", "md_alumnus"] as const;
@@ -140,6 +146,25 @@ export function formerScholars(
     }));
 }
 
+/** People whose every kept WCM appointment has ended, by the name the directory held.
+ *  Pure. */
+export function formerAppointees(
+  rows: Array<{ cwid: string; givenName: string | null; surname: string | null; isCurrent: boolean }>,
+): Person[] {
+  const current = new Set(rows.filter((r) => r.isCurrent).map((r) => key(r.cwid)));
+  const out = new Map<string, Person>();
+  for (const r of rows) {
+    const k = key(r.cwid);
+    const last = r.surname?.trim();
+    if (current.has(k) || !last) continue;
+    const name = `${r.givenName?.trim() ?? ""} ${last}`.trim();
+    const p = out.get(k);
+    if (!p) out.set(k, { cwid: r.cwid.trim(), kind: "former_scholar", names: [name] });
+    else if (!p.names.includes(name)) p.names.push(name);
+  }
+  return [...out.values()];
+}
+
 function indexPeople(people: Person[]): Map<string, Person[]> {
   const idx = new Map<string, Person[]>();
   for (const p of people) {
@@ -174,59 +199,61 @@ export type MatchCounts = {
   kept: Record<PersonKind, number>;
   /** Kept pairs with a full given name in common. */
   fullGiven: number;
-  /** Records whose name fits several alumni: none kept. */
-  ambiguousAlumni: number;
-  /** Records that fit no alumnus and several former scholars: none kept. */
-  ambiguousFormer: number;
+  /** Records whose name fits several people: stored as ties, not kept. */
+  ties: number;
+  /** Records whose name fits more than MAX_TIE people: dropped. */
+  tooMany: number;
   /** Records that fit nobody. */
   nobody: number;
 };
 
-/** Each record → at most one person. Alumni first: exactly one alumnus keeps the pair,
- *  several keep nothing (the record is not then tried against former scholars: it
- *  already has more owners than can be told apart). No alumnus → the same rule against
- *  former scholars. `givenAgrees` is `full` when a whole given name is shared, else
- *  `initial` (an initial, or a short form such as Ben / Benjamin). Pure. */
+/** Each record → at most one person. When the name fits several, the only one sharing a
+ *  full given name keeps the pair ("John Smith" is John, not J.); otherwise every fit is
+ *  a tie. `givenAgrees` is `full` when a whole given name is shared, else `initial` (an
+ *  initial, or a short form such as Ben / Benjamin). Pure. */
 export function matchPeople(
   records: ExpandedResult[],
-  alumni: Person[],
-  former: Person[],
-): { pairs: PersonMatch[]; counts: MatchCounts } {
-  const alumniIdx = indexPeople(alumni);
-  const formerIdx = indexPeople(former);
+  people: Person[],
+): { pairs: PersonMatch[]; ties: PersonMatch[]; counts: MatchCounts } {
+  const idx = indexPeople(people);
   const counts: MatchCounts = {
     kept: { phd_alumnus: 0, postdoc_alumnus: 0, md_alumnus: 0, former_scholar: 0 },
     fullGiven: 0,
-    ambiguousAlumni: 0,
-    ambiguousFormer: 0,
+    ties: 0,
+    tooMany: 0,
     nobody: 0,
   };
   const pairs: PersonMatch[] = [];
+  const ties: PersonMatch[] = [];
   for (const r of records) {
     const names = candidateNames(r);
-    let hits = matchesFor(names, alumniIdx);
-    if (hits.length > 1) {
-      counts.ambiguousAlumni++;
-      continue;
-    }
-    if (hits.length === 0) {
-      hits = matchesFor(names, formerIdx);
-      if (hits.length > 1) {
-        counts.ambiguousFormer++;
-        continue;
+    const hits = matchesFor(names, idx).map((p): PersonMatch => ({
+      cwid: p.cwid,
+      orcid: r["orcid-id"],
+      personKind: p.kind,
+      givenAgrees: p.names.some((n) =>
+        givenNamesAgree(names, { cwid: p.cwid, fullName: n, preferredName: n }),
+      )
+        ? "full"
+        : "initial",
+    }));
+    const full = hits.filter((h) => h.givenAgrees === "full");
+    const one = hits.length === 1 ? hits[0] : full.length === 1 ? full[0] : null;
+    if (one) {
+      counts.kept[one.personKind]++;
+      if (one.givenAgrees === "full") counts.fullGiven++;
+      pairs.push(one);
+    } else if (hits.length === 0) counts.nobody++;
+    else {
+      const tied = full.length > 0 ? full : hits;
+      if (tied.length > MAX_TIE) counts.tooMany++;
+      else {
+        counts.ties++;
+        ties.push(...tied);
       }
     }
-    const p = hits[0];
-    if (!p) {
-      counts.nobody++;
-      continue;
-    }
-    const full = p.names.some((n) => givenNamesAgree(names, { cwid: p.cwid, fullName: n, preferredName: n }));
-    counts.kept[p.kind]++;
-    if (full) counts.fullGiven++;
-    pairs.push({ cwid: p.cwid, orcid: r["orcid-id"], personKind: p.kind, givenAgrees: full ? "full" : "initial" });
   }
-  return { pairs, counts };
+  return { pairs, ties, counts };
 }
 
 /** mentee cwid → the largest co-publication count they have with any one mentor. Pure. */
@@ -252,10 +279,11 @@ export type PersonCandidateRow = PersonMatch & { mentorCopubs: number };
 /** Everything the pass reads and writes, so the tests can stand in for the database. */
 export type KeepStore = {
   loadAlumniSources(): Promise<AlumniSources>;
+  loadAppointees(): Promise<Parameters<typeof formerAppointees>[0]>;
   loadCopubs(cwids: string[]): Promise<Array<{ menteeCwid: string; count: number }>>;
   upsertRegistryRecords(rows: RegistryRecordRow[], now: Date): Promise<void>;
   countPersonCandidates(): Promise<number>;
-  replacePersonCandidates(rows: PersonCandidateRow[], now: Date): Promise<void>;
+  replacePersonCandidates(rows: PersonCandidateRow[], ties: PersonMatch[], now: Date): Promise<void>;
 };
 
 const chunk = <T>(xs: T[], n: number): T[][] =>
@@ -286,6 +314,12 @@ export const prismaStore: KeepStore = {
       postdoc_alumnus: postdoc.map(mentee),
       md_alumnus: aoc.map((r) => ({ cwid: r.menteeCwid, first: r.firstName, last: r.lastName })),
     };
+  },
+
+  loadAppointees() {
+    return db.write.wcmAppointment.findMany({
+      select: { cwid: true, givenName: true, surname: true, isCurrent: true },
+    });
   },
 
   async loadCopubs(cwids) {
@@ -321,17 +355,17 @@ export const prismaStore: KeepStore = {
     return db.write.personOrcidCandidate.count({ where: { source: PERSON_SOURCE } });
   },
 
-  async replacePersonCandidates(rows, now) {
+  async replacePersonCandidates(rows, ties, now) {
     await db.write.$transaction(
       async (tx) => {
         await tx.personOrcidCandidate.deleteMany({ where: { source: PERSON_SOURCE } });
-        // Take over an RPM proposal's row for the same pair (the key is the pair),
+        // Take over an RPM proposal's or a settled tie's row for the same pair (the key is the pair),
         // instead of skipping our row as a duplicate. Decisions are keyed on the
         // pair in their own tables, so they stand.
         for (const batch of chunk(rows, BATCH)) {
           await tx.personOrcidCandidate.deleteMany({
             where: {
-              source: RPM_PROPOSAL_SOURCE,
+              source: { in: [RPM_PROPOSAL_SOURCE, TIE_SOURCE] },
               OR: batch.map((r) => ({ cwid: r.cwid, orcid: r.orcid })),
             },
           });
@@ -341,6 +375,10 @@ export const prismaStore: KeepStore = {
             data: batch.map((r) => ({ ...r, source: PERSON_SOURCE, computedAt: now })),
             skipDuplicates: true,
           });
+        }
+        await tx.personOrcidTie.deleteMany({});
+        for (const batch of chunk(ties, BATCH)) {
+          await tx.personOrcidTie.createMany({ data: batch.map((r) => ({ ...r, computedAt: now })) });
         }
       },
       { timeout: 120_000, maxWait: 10_000 },
@@ -368,25 +406,30 @@ export async function runRegistryKeep(
   const now = new Date();
 
   const unclaimed = recordsWithoutLiveScholar(records, input.emailRows, input.nameMatched, scholars);
-  const { people: alumni, nameless } = buildAlumni(
-    await store.loadAlumniSources(),
-    new Set(scholars.filter((s) => !s.deletedAt).map((s) => s.cwid)),
-  );
-  const alumniCwids = new Set(alumni.map((p) => key(p.cwid)));
-  // A hidden scholar row who is also an alumnus is matched as the alumnus.
-  const former = formerScholars(scholars).filter((p) => !alumniCwids.has(key(p.cwid)));
-  const { pairs, counts } = matchPeople(unclaimed, alumni, former);
+  const live = new Set(scholars.filter((s) => !s.deletedAt).map((s) => key(s.cwid)));
+  const { people: alumni, nameless } = buildAlumni(await store.loadAlumniSources(), live);
+  // One person per CWID: the alumnus first, then the hidden scholar row, then the appointments.
+  const byCwid = new Map(alumni.map((p) => [key(p.cwid), p]));
+  for (const p of [...formerScholars(scholars), ...formerAppointees(await store.loadAppointees())]) {
+    const k = key(p.cwid);
+    const held = byCwid.get(k);
+    if (live.has(k)) continue;
+    if (!held) byCwid.set(k, p);
+    else for (const n of p.names) if (!held.names.includes(n)) held.names.push(n);
+  }
+  const former = byCwid.size - alumni.length;
+  const { pairs, ties, counts } = matchPeople(unclaimed, [...byCwid.values()]);
   const copubs = maxCopubs(await store.loadCopubs([...new Set(pairs.map((p) => p.cwid))]));
   const rows: PersonCandidateRow[] = pairs.map((p) => ({ ...p, mentorCopubs: copubs.get(key(p.cwid)) ?? 0 }));
 
   console.log(
     `Registry keep: ${records.length} records, ${unclaimed.length} with no live scholar; ` +
-      `${alumni.length} alumni to match (${nameless} more have no name), ${former.length} former scholars`,
+      `${alumni.length} alumni to match (${nameless} more have no name), ${former} former people`,
   );
   console.log(
     `Registry keep: ${rows.length} pairs ${JSON.stringify(counts.kept)}, ${counts.fullGiven} on a full given name, ` +
       `${rows.filter((r) => r.mentorCopubs > 0).length} with mentor co-publications; ` +
-      `dropped: ${counts.ambiguousAlumni} fit several alumni, ${counts.ambiguousFormer} fit several former scholars; ` +
+      `${counts.ties} records fit several people (${ties.length} tied pairs), ${counts.tooMany} fit more than ${MAX_TIE}; ` +
       `${counts.nobody} fit nobody`,
   );
   if (dryRun) {
@@ -397,7 +440,7 @@ export async function runRegistryKeep(
   await store.upsertRegistryRecords(records.map(toRegistryRow), now);
   console.log(`orcid_registry_record: ${records.length} records upserted.`);
   assertNotEmptied(rows.length, await store.countPersonCandidates());
-  await store.replacePersonCandidates(rows, now);
+  await store.replacePersonCandidates(rows, ties, now);
   console.log(`person_orcid_candidate (${PERSON_SOURCE}) replaced: ${rows.length} rows.`);
   return { records: records.length, pairs: rows.length };
 }

@@ -165,6 +165,7 @@ import {
   historyMatches,
   type HistoryInstitution,
 } from "./institution-match";
+import { ratePeople } from "./former";
 import { createPmidResolver, normalizeDoi } from "./pubmed-resolve";
 import { titleDetailOf } from "./title-match";
 import {
@@ -1469,6 +1470,15 @@ const dryRun =
   process.env.ORCID_EVIDENCE_DRY_RUN === "1" ||
   maxRecords > 0;
 
+/** Rating people with no profile never fails the scholars' run: last week's stand. */
+async function ratePeopleStep(known: ReadonlyMap<string, RecordFacts>): Promise<void> {
+  try {
+    await ratePeople({ known, dryRun });
+  } catch (err) {
+    console.warn(`person_orcid_evidence NOT refreshed, old rows kept: ${(err as Error).message}`);
+  }
+}
+
 async function main(): Promise<number> {
   await initOrcidAuth();
 
@@ -1800,6 +1810,7 @@ async function main(): Promise<number> {
   );
   if (dryRun) {
     await autoConfirmStep(db.write, plan, { enabled: isEmailAutoconfirmEnabled(), dryRun });
+    await ratePeopleStep(facts);
     console.log("--dry-run: nothing written.");
     return rows.length;
   }
@@ -1858,6 +1869,9 @@ async function main(): Promise<number> {
 
   // 7. Email auto-confirm, after the evidence write.
   await autoConfirmStep(db.write, plan, { enabled: isEmailAutoconfirmEnabled(), dryRun, now });
+
+  // 8. Alumni and people who have left.
+  await ratePeopleStep(facts);
   return rows.length;
 }
 

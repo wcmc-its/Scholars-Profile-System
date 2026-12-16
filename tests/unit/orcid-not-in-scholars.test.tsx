@@ -61,6 +61,9 @@ function fakeClient(pairs = PAIRS) {
     personOrcidCandidate: many(pairs),
     personOrcid: many([]),
     personOrcidDismissal: many([]),
+    wcmAppointment: many([]),
+    department: many([{ code: "N1", name: "Medicine" }]),
+    division: many([{ code: "N2", name: "Nephrology" }]),
     orcidRegistryRecord: many([
       {
         orcid: ID_1,
@@ -246,6 +249,19 @@ describe("loadOrcidNotInScholars", () => {
       orcidName: null,
       institutions: [],
     });
+  });
+
+  it("names someone who left, with no scholar row, from their latest appointment", async () => {
+    const client = fakeClient([
+      { cwid: "gon7001", orcid: ID_4, personKind: "former_scholar", givenAgrees: "full", mentorCopubs: 0 },
+    ]);
+    const held = { cwid: "gon7001", givenName: "Odile", surname: "Farrow", deptCode: "N1" };
+    client.wcmAppointment.findMany.mockResolvedValueOnce([
+      { ...held, divCode: null, endDate: new Date("2021-06-30T00:00:00Z") },
+      { ...held, divCode: "N2", endDate: new Date("2024-06-30T00:00:00Z") },
+    ]);
+    const { rows } = await loadOrcidNotInScholars(client as never);
+    expect(rows[0]).toMatchObject({ name: "Odile Farrow", program: "Nephrology", year: 2024 });
   });
 
   it("an MD alum on the MD-PhD program office's list reads MD-PhD alum", async () => {
