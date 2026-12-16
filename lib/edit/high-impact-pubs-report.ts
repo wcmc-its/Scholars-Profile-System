@@ -583,20 +583,20 @@ export function highImpactChips(
   return chips;
 }
 
-/** The note under the Download button: which sheets the workbook carries,
- *  and why one is left out. `withheld` → the page shows it as a warning. */
-export function highImpactDownloadNote(totals: HighImpactTotals): { text: string; withheld: boolean } {
+/** The Download button's note (which sheets the workbook carries, in the
+ *  tip) and, when one is left out over a cap, the short warning under it. */
+export function highImpactDownloadNote(totals: HighImpactTotals): { text: string; warning: string | null } {
   if (totals.articles > HIGH_IMPACT_LIST_CAP) {
     return {
-      text: `Includes the Criteria sheet only: ${totals.articles.toLocaleString()} articles is more than ${HIGH_IMPACT_LIST_CAP.toLocaleString()}. Narrow the filters to include the People and Publications sheets.`,
-      withheld: true,
+      text: "Includes the Criteria sheet only.",
+      warning: `People and Publications sheets left out (${totals.articles.toLocaleString()} articles, over ${HIGH_IMPACT_LIST_CAP.toLocaleString()}). Narrow the filters to include them.`,
     };
   }
   if (totals.scholars > SCHOLAR_EXPORT_CAP) {
     return {
-      text: `Includes the Criteria and Publications sheets. The People sheet is left out above ${SCHOLAR_EXPORT_CAP} people (${totals.scholars.toLocaleString()} match); narrow the filters to include it.`,
-      withheld: true,
+      text: "Includes the Criteria and Publications sheets.",
+      warning: `People sheet left out (${totals.scholars.toLocaleString()} people, over ${SCHOLAR_EXPORT_CAP}). Narrow the filters to include it.`,
     };
   }
-  return { text: "Includes the Criteria, People and Publications sheets.", withheld: false };
+  return { text: "Includes the Criteria, People and Publications sheets.", warning: null };
 }

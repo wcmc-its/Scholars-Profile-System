@@ -127,6 +127,7 @@ vi.mock("@/lib/db", () => ({
 
 import EditReportPage from "@/app/edit/reports/[report]/page";
 import { FilterChips } from "@/components/edit/reports/report-ui";
+import { ClickTip } from "@/components/ui/click-tip";
 import { resolveSuspense } from "@/tests/util/resolve-suspense";
 
 /** The dynamic page at report 7's default slug — the same call shape the
@@ -177,7 +178,8 @@ const asEl = (v: unknown) => v as El;
 function childrenOf(el: El): unknown[] {
   if (Array.isArray(el)) return (el as unknown[]).flat(Infinity);
   if (el.type === h.mockFiltersSheet) return [];
-  if (typeof el.type === "function" && !("mock" in el.type)) {
+  // A client component with hooks: not callable here, so only its children are walked.
+  if (typeof el.type === "function" && !("mock" in el.type) && el.type !== ClickTip) {
     const out = (el.type as (p: unknown) => unknown)(el.props);
     if (!(out instanceof Promise)) return [out];
   }

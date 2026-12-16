@@ -261,9 +261,11 @@ describe("report 8 body — results card", () => {
     expect([a.searchParams.get("pos"), a.searchParams.get("jif"), a.searchParams.get("tab")]).toEqual(["either", "10", "articles"]);
     const b = hrefOf(within(panel).getByRole("link", { name: "Full-time faculty, last author" }));
     expect([b.searchParams.getAll("type"), b.searchParams.get("pos")]).toEqual([["full_time_faculty"], "last"]);
-    const note = body.getByTestId("article-count-download-note");
-    expect(note.className).toContain("text-apollo-amber");
-    expect(note.textContent).toContain("left out above 5,000 articles");
+    // The sheets go in the tip; the cap is the short amber line that stays on screen.
+    expect(body.getByTestId("article-count-download-note").textContent).toBe("Includes the Criteria sheet.");
+    const warning = body.getByTestId("article-count-download-warning");
+    expect(warning.className).toContain("text-apollo-amber");
+    expect(warning.textContent).toBe("Article list left out (over 5,000 articles). Narrow the filters to include it.");
   });
 
   it("a year pick narrows the list, and the download note says the download still covers every year", async () => {
@@ -281,7 +283,8 @@ describe("report 8 body — results card", () => {
     const aside = body.getByTestId("header-aside");
     const dl = within(aside).getByTestId("article-count-download");
     expect(dl.textContent).toBe("Download .xlsx");
-    expect(within(aside).getByTestId("article-count-download-note").className).toContain("text-muted-foreground");
+    expect(within(aside).getByTestId("article-count-download-note").className).toContain("sr-only");
+    expect(within(aside).queryByTestId("article-count-download-warning")).toBeNull();
     const main = within(body.getByTestId("main"));
     expect(main.queryByTestId("article-count-download")).toBeNull();
     expect(main.queryByTestId("article-count-download-note")).toBeNull();

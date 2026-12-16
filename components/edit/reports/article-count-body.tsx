@@ -696,15 +696,19 @@ export async function renderArticleCountReport({
     aside: (
       <ReportDownload
         href={`/api/edit/reports/article-count?${qs}&${ARTICLE_COUNT_SUBMITTED}=1`}
-        warn={downloadOver}
         note={
           <>
             {downloadOver
-              ? `Includes the Criteria sheet. The article list is left out above ${ARTICLE_LIST_CAP.toLocaleString()} articles; narrow the filters to include it.`
+              ? "Includes the Criteria sheet."
               : "Includes the Criteria sheet and the article list with matching scholars."}
             {yearPick !== null &&
               ` The download covers every year in the window, not just ${yearLabel(params, yearPick)}.`}
           </>
+        }
+        warning={
+          downloadOver
+            ? `Article list left out (over ${ARTICLE_LIST_CAP.toLocaleString()} articles). Narrow the filters to include it.`
+            : undefined
         }
         testId="article-count"
       />

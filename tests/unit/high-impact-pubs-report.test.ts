@@ -266,20 +266,20 @@ describe("highImpactDownloadNote", () => {
   it("all three sheets within the caps", () => {
     expect(highImpactDownloadNote({ articles: 10, scholars: SCHOLAR_EXPORT_CAP })).toEqual({
       text: "Includes the Criteria, People and Publications sheets.",
-      withheld: false,
+      warning: null,
     });
   });
 
   it("above the scholar export cap the People sheet is withheld, and the note says why", () => {
     const n = highImpactDownloadNote({ articles: 86, scholars: SCHOLAR_EXPORT_CAP + 19 });
-    expect(n.withheld).toBe(true);
-    expect(n.text).toContain(`left out above ${SCHOLAR_EXPORT_CAP} people (${SCHOLAR_EXPORT_CAP + 19} match)`);
+    expect(n.text).toBe("Includes the Criteria and Publications sheets.");
+    expect(n.warning).toBe(`People sheet left out (${SCHOLAR_EXPORT_CAP + 19} people, over ${SCHOLAR_EXPORT_CAP}). Narrow the filters to include it.`);
   });
 
   it("above the list cap only the Criteria sheet is left", () => {
     const n = highImpactDownloadNote({ articles: HIGH_IMPACT_LIST_CAP + 1, scholars: 3 });
-    expect(n.withheld).toBe(true);
-    expect(n.text).toMatch(/^Includes the Criteria sheet only/);
+    expect(n.text).toBe("Includes the Criteria sheet only.");
+    expect(n.warning).toMatch(/^People and Publications sheets left out/);
   });
 });
 

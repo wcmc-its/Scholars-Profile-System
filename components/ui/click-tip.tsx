@@ -31,7 +31,9 @@ export function ClickTip({
   className,
   children,
 }: {
-  text: string;
+  /** The tip's words, and the trigger's description. Optional only with `body`, when the
+   *  trigger's own content already says it (e.g. an sr-only copy of the body). */
+  text?: string;
   /** Richer content in place of `text` on screen; `text` stays the trigger's description. */
   body?: React.ReactNode;
   /** A light card (surface, border, shadow) in place of the dark tip, for longer content. */
@@ -50,7 +52,7 @@ export function ClickTip({
       <PopoverPrimitive.Trigger
         type="button"
         aria-label={label}
-        aria-describedby={open ? id : undefined}
+        aria-describedby={open && text ? id : undefined}
         className={cn("cursor-help", className)}
         // Default-prevented so Radix does not toggle: a click on a tip the pointer already
         // opened would otherwise close it.
@@ -85,9 +87,11 @@ export function ClickTip({
         >
           {body ? (
             <>
-              <span id={id} className="sr-only">
-                {text}
-              </span>
+              {text && (
+                <span id={id} className="sr-only">
+                  {text}
+                </span>
+              )}
               {body}
             </>
           ) : (

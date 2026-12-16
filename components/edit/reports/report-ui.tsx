@@ -18,6 +18,7 @@ import { Download, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Caret } from "@/components/ui/caret";
+import { ClickTip, TIP_DOT } from "@/components/ui/click-tip";
 
 /** The rail around a body's filters: "Filters", the reset link, a help line,
  *  then the sections. `resetHref` null → the reset link renders disabled
@@ -226,39 +227,60 @@ export function ReportLayout({
   );
 }
 
-/** The header's download (`ReportRender.aside`), the same on every report:
- *  the button, then one muted line on what the file holds (its sheets, a row
- *  cap). `warn` turns the line amber: the file is not what the page counts.
- *  `href` null (a refused export): the line alone. */
+/** The header's download (`ReportRender.aside`), the same on every report.
+ *  With a file: the button, with `note` (what the file holds: its sheets,
+ *  its scope) behind a dark "i" tip beside it, and `warning` as one short
+ *  amber line under it, only when the file is not what the page counts (a
+ *  sheet left out over a cap). The note is reference; the warning must stay
+ *  on screen, or a user finds a sheet missing with no reason why.
+ *  `href` null (a refused export): `note` alone as the line, amber when `warn`. */
 export function ReportDownload({
   href,
   note,
+  warning,
   warn = false,
   format = "xlsx",
   testId,
 }: {
   href: string | null;
   note?: React.ReactNode;
+  warning?: React.ReactNode;
   warn?: boolean;
   format?: "xlsx" | "csv";
   testId: string;
 }) {
+  if (!href) {
+    return note ? (
+      <p
+        className={cn("m-0 text-[13px]", warn ? "text-apollo-amber" : "text-muted-foreground")}
+        data-testid={`${testId}-download-note`}
+      >
+        {note}
+      </p>
+    ) : null;
+  }
   return (
     <>
-      {href && (
+      <div className="flex items-center gap-2.5">
+        {note && (
+          <ClickTip body={note} side="bottom" className={TIP_DOT}>
+            <span aria-hidden>i</span>
+            {/* The trigger's accessible name, and what tests read: the tip itself mounts only when open. */}
+            <span className="sr-only" data-testid={`${testId}-download-note`}>
+              {note}
+            </span>
+          </ClickTip>
+        )}
         <Button asChild variant="apollo">
           <a href={href} data-testid={`${testId}-download`}>
             <Download className="size-4" aria-hidden />
             Download .{format}
           </a>
         </Button>
-      )}
-      {note && (
-        <p
-          className={cn("m-0 text-[13px]", warn ? "text-apollo-amber" : "text-muted-foreground")}
-          data-testid={`${testId}-download-note`}
-        >
-          {note}
+      </div>
+      {warning && (
+        <p className="text-apollo-amber m-0 text-[13px]" data-testid={`${testId}-download-warning`}>
+          {warning}
         </p>
       )}
     </>
