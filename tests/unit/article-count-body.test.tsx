@@ -264,8 +264,8 @@ describe("report 8 body — results card", () => {
     // The sheets go in the tip; the cap is the short amber line that stays on screen.
     expect(body.getByTestId("article-count-download-note").textContent).toBe("Includes the Criteria sheet.");
     const warning = body.getByTestId("article-count-download-warning");
-    expect(warning.className).toContain("text-apollo-amber");
-    expect(warning.textContent).toBe("Article list left out (over 5,000). Narrow filters to include it.");
+    expect(warning.className).toContain("text-muted-foreground");
+    expect(warning.textContent).toBe("Article list not included (over 5,000). Narrow filters to add it.");
   });
 
   it("a year pick narrows the list, and the download note says the download still covers every year", async () => {

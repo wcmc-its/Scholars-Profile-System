@@ -206,7 +206,7 @@ describe("ReportHeader", () => {
     expect(fallback.getByTestId("report-header-rendered").textContent).toBe(META.summary);
   });
 
-  it("aside → the body's download in the title row, at the right; none → no wrapper", async () => {
+  it("aside → the body's download in its own right column beside title and definition; none → no wrapper", async () => {
     const q = await renderHeader({
       n: "3",
       session: PLAIN,
@@ -216,9 +216,14 @@ describe("ReportHeader", () => {
     const aside = q.getByTestId("report-header-aside");
     const h1 = q.getByRole("heading", { level: 1 });
     expect(aside.contains(q.getByTestId("export"))).toBe(true);
-    expect(aside.parentElement).toBe(h1.parentElement!.parentElement);
-    expect(h1.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(aside.compareDocumentPosition(q.getByTestId("subtitle")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A column of the header grid, beside the one holding the title and the definition,
+    // so the download's note never pushes the definition down.
+    const header = q.getByTestId("report-header");
+    expect(aside.parentElement).toBe(header);
+    expect(header.className).toContain("sm:grid-cols-[minmax(0,1fr)_auto]");
+    const left = h1.closest("[data-testid=report-header] > div")!;
+    expect(left.contains(q.getByTestId("subtitle"))).toBe(true);
+    expect(left.contains(aside)).toBe(false);
     // The file is not part of a printed report.
     expect(aside.className).toContain("print:hidden");
 

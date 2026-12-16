@@ -108,9 +108,11 @@ export async function ReportHeader({
   );
   const eyebrowEl = <span className={EYEBROW}>{eyebrow ?? `Report ${n}`}</span>;
   return (
-    <div data-testid="report-header">
-      {!underCoreHeader && <div className="mb-1.5">{eyebrowEl}</div>}
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    // Two columns: the download sits in its own right column beside the eyebrow, title,
+    // definition and About row, so its note never pushes the definition down.
+    <div data-testid="report-header" className="grid items-start gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0">
+        {!underCoreHeader && <div className="mb-1.5">{eyebrowEl}</div>}
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           {underCoreHeader ? (
             <>
@@ -123,37 +125,40 @@ export async function ReportHeader({
           {badge}
           {sheet}
         </div>
-        {aside && (
-          <div className="ml-auto flex max-w-[360px] flex-col items-end gap-1.5 text-right print:hidden" data-testid="report-header-aside">
-            {aside}
-          </div>
-        )}
+        <div
+          className="text-muted-foreground mt-2 max-w-[720px] text-[15px] [&_p]:m-0 [&_p]:text-[15px]"
+          data-testid="report-header-rendered"
+        >
+          {children ?? meta.summary}
+        </div>
+        {below}
+        <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 text-sm">
+          <ReportAboutSheet title={meta.name}>
+            <section>
+              <h3 className={ABOUT_H}>What it shows</h3>
+              <p className="text-muted-foreground m-0">{meta.summary}</p>
+            </section>
+            {meta.descriptionHtml !== null && (
+              <div
+                className={OVERVIEW_HTML_CLASS}
+                dangerouslySetInnerHTML={{ __html: sanitizeOverviewHtml(meta.descriptionHtml) }}
+              />
+            )}
+            {about}
+          </ReportAboutSheet>
+          {asOf}
+        </div>
+        {/* A closed drawer prints nothing: the PDF gets the body's definitions. */}
+        {about && <div className="hidden text-[12px] print:block">{about}</div>}
       </div>
-      <div
-        className="text-muted-foreground mt-2 max-w-[720px] text-[15px] [&_p]:m-0 [&_p]:text-[15px]"
-        data-testid="report-header-rendered"
-      >
-        {children ?? meta.summary}
-      </div>
-      {below}
-      <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 text-sm">
-        <ReportAboutSheet title={meta.name}>
-          <section>
-            <h3 className={ABOUT_H}>What it shows</h3>
-            <p className="text-muted-foreground m-0">{meta.summary}</p>
-          </section>
-          {meta.descriptionHtml !== null && (
-            <div
-              className={OVERVIEW_HTML_CLASS}
-              dangerouslySetInnerHTML={{ __html: sanitizeOverviewHtml(meta.descriptionHtml) }}
-            />
-          )}
-          {about}
-        </ReportAboutSheet>
-        {asOf}
-      </div>
-      {/* A closed drawer prints nothing: the PDF gets the body's definitions. */}
-      {about && <div className="hidden text-[12px] print:block">{about}</div>}
+      {aside && (
+        <div
+          className="flex max-w-[300px] flex-col items-start gap-2 sm:items-end sm:text-right print:hidden"
+          data-testid="report-header-aside"
+        >
+          {aside}
+        </div>
+      )}
     </div>
   );
 }
