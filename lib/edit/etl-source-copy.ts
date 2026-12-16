@@ -719,3 +719,57 @@ export function sourceSystem(source: string): EtlSourceSystem {
 export function sourceSubject(source: string): EtlSourceSubject | null {
   return SOURCE_COPY[source]?.subject ?? null;
 }
+
+/**
+ * What each step of the ReCiterDB nightly (`run_all.py` in ReCiterDB) does, for
+ * the hover on its name under Running now. Keys are the `job_run.step` values.
+ * A step with no entry shows its name and no hover.
+ */
+export const STEP_COPY: Readonly<Record<string, string>> = {
+  externalArticles:
+    "Loads publications added from outside ReCiter (for example, ones entered by hand) so tonight's rebuild includes them.",
+  externalAbstractImport: "Fetches abstracts for those outside publications.",
+  articleEnrichment:
+    "Fills in journal details, page numbers, PMCIDs and citation counts for publications added from outside ReCiter.",
+  executeFeatureGenerator:
+    "Asks ReCiter to look for new publications for people queued for an extra search.",
+  retrieveArticles:
+    "Copies every person's accepted and suggested publications out of ReCiter into the reporting database.",
+  retrieveNIH:
+    "Loads NIH citation metrics (iCite: Relative Citation Ratio, citation counts) for every publication. If it fails, yesterday's metrics stay.",
+  retrieveReporter:
+    "Loads WCM's NIH grants from NIH RePORTER and the publications each grant reports.",
+  nightlyIndexing:
+    "Rebuilds the reporting tables that Scholars, Publication Manager and reports read from.",
+  abstractImport: "Fetches abstracts for publications that do not have one yet.",
+  conflictsImport: "Loads the conflict-of-interest statements printed on publications.",
+  conflictsRefresh:
+    "Sundays: re-checks publications whose conflict-of-interest statement was empty, in case PubMed has since added one.",
+  venueInfer: "Assigns a research field to journals and venues seen for the first time.",
+  aarScopusLane:
+    "Sundays: searches Scopus for WCM papers that ReCiter has not suggested to anyone, for authorship review.",
+  aarScopusLaneIthaca: "Sundays: the same Scopus search for Cornell Ithaca papers.",
+  aarOpenalexLane:
+    "Sundays: searches OpenAlex for WCM conference abstracts and preprints, for authorship review.",
+  aarPubmedLane:
+    "Searches PubMed for WCM papers that ReCiter has not suggested to anyone, for authorship review.",
+  articleOrcids: "Reads the ORCID iDs printed on each paper's author list (from Crossref).",
+  orcidSuggestions: "Suggests ORCID iDs for people from the papers they have accepted.",
+  authorIdSuggestions: "Suggests Scopus and OpenAlex author IDs for people.",
+  importHarvest: "Measures how many publications each outside source would add. Statistics only.",
+  orcidAutoAccept:
+    "Accepts suggested papers that carry the person's confirmed ORCID iD and score highly.",
+  aarEmitConfirmedOrcid:
+    "Lists suggested papers that carry a person's confirmed ORCID iD but were not accepted automatically, for review.",
+  aarReconcileOpenClassA:
+    "Closes authorship-review items whose paper is already on the right person's profile.",
+  aarDismissBylineOwner:
+    "Closes authorship-review items whose paper the actual author already has.",
+  aarReconcileDrift: "Refreshes open authorship-review items whose evidence has changed.",
+  externalSupersedeSweep:
+    "Retires an accepted publication added from outside ReCiter once the same person has the PubMed version.",
+  externalRecordFlags:
+    "Flags likely duplicates for Publication Manager's \"Manually added publications\" report.",
+  researchSecurity:
+    "Screens co-author affiliations and grant funders on WCM and Cornell papers against research-security watch lists.",
+};

@@ -804,6 +804,8 @@ describe("/edit/etl-status triage layout", () => {
         step: null,
         typicalMs: 15 * HOUR,
         basedOn: 3,
+        steps: null,
+        expectedEndAt: new Date(NOW + 10 * HOUR),
       },
       {
         source: "ReCiterDB-nightly",
@@ -811,8 +813,18 @@ describe("/edit/etl-status triage layout", () => {
         step: "retrieveNIH",
         typicalMs: 3 * HOUR,
         basedOn: 2,
+        steps: null,
+        expectedEndAt: new Date(NOW - HOUR),
       },
-      { source: "ReCiterDB-identity", startedAt: new Date(NOW - HOUR), step: null, typicalMs: null, basedOn: 0 },
+      {
+        source: "ReCiterDB-identity",
+        startedAt: new Date(NOW - HOUR),
+        step: null,
+        typicalMs: null,
+        basedOn: 0,
+        steps: null,
+        expectedEndAt: null,
+      },
     ]);
     render(await Page({}));
 
@@ -836,6 +848,51 @@ describe("/edit/etl-status triage layout", () => {
     const identity = screen.getByTestId("etl-status-running-ReCiterDB-identity");
     expect(within(identity).queryByTestId("etl-status-running-bar")).toBeNull();
     expect(identity.textContent).toContain("No earlier runs to estimate a finish time from.");
+  });
+
+  it("breaks a job that records steps into its steps, with what each does on hover", async () => {
+    fixtures = allHealthy();
+    const MIN = 60_000;
+    mockRunning.mockResolvedValue([
+      {
+        source: "ReCiterDB-nightly",
+        startedAt: new Date(NOW - 4 * HOUR),
+        step: "retrieveNIH",
+        typicalMs: 3 * HOUR,
+        basedOn: 2,
+        expectedEndAt: new Date(NOW + 30 * MIN),
+        steps: [
+          { name: "retrieveArticles", state: "done", startedAt: new Date(NOW - 4 * HOUR), durationMs: 55 * MIN, typicalMs: 54 * MIN },
+          { name: "retrieveNIH", state: "running", startedAt: new Date(NOW - 80 * MIN), durationMs: null, typicalMs: 65 * MIN },
+          { name: "nightlyIndexing", state: "upcoming", startedAt: null, durationMs: null, typicalMs: 29 * MIN },
+        ],
+      },
+    ]);
+    render(await Page({}));
+
+    const nightly = screen.getByTestId("etl-status-running-ReCiterDB-nightly");
+    // Past its usual 3 hours, but the steps left still give a finish time.
+    expect(nightly.textContent).toContain("Running longer than usual");
+    expect(nightly.textContent).toContain("Expected to finish around");
+    // 4 hours in, 30 minutes left: the bar is 8/9 full.
+    expect(
+      parseFloat(within(nightly).getByTestId("etl-status-running-bar").style.width),
+    ).toBeCloseTo((240 / 270) * 100, 2);
+
+    const steps = within(nightly).getByTestId("etl-status-steps");
+    expect(steps.tagName).toBe("DETAILS");
+    expect(steps.hasAttribute("open")).toBe(false);
+    expect(steps.textContent).toContain("1 of 3 steps done");
+    expect(within(steps).getByTestId("etl-status-step-retrieveArticles").textContent).toContain(
+      "55 min (usually 54 min)",
+    );
+    const nih = within(steps).getByTestId("etl-status-step-retrieveNIH");
+    expect(nih.textContent).toContain("running 1 hr 20 min, usually 1 hr 5 min");
+    expect(within(steps).getByTestId("etl-status-step-nightlyIndexing").textContent).toContain(
+      "usually 29 min",
+    );
+    // The step name is a keyboard-reachable hover trigger.
+    expect(within(nih).getByText("retrieveNIH").closest("[tabindex='0']")).toBeTruthy();
   });
 
   it("shows no Running now section when nothing is in flight", async () => {
