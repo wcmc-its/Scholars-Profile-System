@@ -347,3 +347,16 @@ describe("CenterPage — research-area previews", () => {
     await pagePromise;
   });
 });
+
+describe("CenterPage — Publications page cap (MAX_UNIT_PUB_PAGES)", () => {
+  it("404s past the cap without querying, and still serves the last allowed page", async () => {
+    mockGetCenter.mockResolvedValue(baseDetail([]));
+    await expect(
+      CenterPage({ centerSlug: "meyer-cancer-center", tab: "publications", page: 51 }),
+    ).rejects.toThrow();
+    expect(mockGetCenterPublicationsList).not.toHaveBeenCalled();
+
+    await CenterPage({ centerSlug: "meyer-cancer-center", tab: "publications", page: 50 });
+    expect(mockGetCenterPublicationsList).toHaveBeenCalledTimes(1);
+  });
+});

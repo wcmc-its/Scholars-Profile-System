@@ -1,5 +1,6 @@
 import { renderInlineLinks, stripInlineLinks } from "@/lib/inline-links";
 import { notFound } from "next/navigation";
+import { MAX_UNIT_PUB_PAGES } from "@/lib/unit-pub-pages";
 import { buildOrganizationJsonLd, serializeJsonLd } from "@/lib/seo/jsonld";
 import {
   centerHasPrograms,
@@ -66,6 +67,7 @@ export async function CenterPage({
 }) {
   const detail = await getCenter(centerSlug);
   if (!detail) notFound();
+  if (tab === "publications" && page > MAX_UNIT_PUB_PAGES) notFound();
 
   const basePath = `/centers/${detail.slug}`;
   const pubSort = (sort === "most_cited" ? "most_cited" : "newest") as PubSort;

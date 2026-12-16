@@ -7,6 +7,7 @@
  * surface; Scholars / Publications tabs driven by URL state.
  */
 import { notFound } from "next/navigation";
+import { MAX_UNIT_PUB_PAGES } from "@/lib/unit-pub-pages";
 import {
   getDivision,
   getDivisionFaculty,
@@ -61,6 +62,7 @@ export async function DivisionPage({
 }) {
   const detail = await getDivision(deptSlug, divSlug);
   if (!detail) notFound();
+  if (tab === "publications" && page > MAX_UNIT_PUB_PAGES) notFound();
 
   const basePath = `/departments/${detail.parentDept.slug}/divisions/${detail.division.slug}`;
   // Spotlight + the active tab's list are mutually independent — fetch in one
