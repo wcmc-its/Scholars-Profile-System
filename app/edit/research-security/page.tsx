@@ -51,7 +51,7 @@ import { db } from "@/lib/db";
 import { canViewDashboard } from "@/lib/edit/dashboard-access";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
 import {
-  LIST_COUNTRY,
+  isCountryList,
   PAGE_SIZE,
   parseResearchSecurityParams,
   withKnownCategory,
@@ -144,7 +144,7 @@ async function ResearchSecurityBody({ ui: requested }: { ui: ResearchSecurityUiP
   // where free-text strings under one country do not repeat.
   const entityProfile = buildEntityProfile(facts, f.campus, f.entity);
   const entityAffiliations =
-    entityProfile && f.list !== LIST_COUNTRY
+    entityProfile && !isCountryList(f.list)
       ? topAffiliations(
           await loadMatchedStrings(
             db.read,

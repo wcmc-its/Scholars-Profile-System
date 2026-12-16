@@ -45,6 +45,8 @@ import {
   LIST_FILTERS,
   LIST_FILTER_DESCRIPTION,
   LIST_FILTER_LABEL,
+  LIST_SHORT_LABEL,
+  isCountryList,
   RESEARCH_SECURITY_VIEWS,
   SORT_KEYS,
   VIEW_LABEL,
@@ -376,7 +378,7 @@ function FilterBar({
   entities: string[];
 }) {
   const f = ui.filters;
-  const country = f.list === LIST_COUNTRY;
+  const country = isCountryList(f.list);
   return (
     <form
       method="get"
@@ -598,7 +600,9 @@ const pendingCell = "bg-apollo-amber-tint/60";
 function EntityTable({ rows, ui }: { rows: EntityRow[]; ui: ResearchSecurityUiParams }) {
   const max = Math.max(1, ...rows.map((r) => r.papers));
   const to = linkBuilder(ui.filters);
-  const noun = ui.filters.list === LIST_COUNTRY ? "Country" : "Entity";
+  const noun = isCountryList(ui.filters.list) ? "Country" : "Entity";
+  // Several lists in one table: each chip names its list.
+  const combined = ui.filters.list === "entities";
   return (
     <table className="w-full min-w-[980px] text-sm">
       <thead className={theadClass}>
@@ -606,7 +610,7 @@ function EntityTable({ rows, ui }: { rows: EntityRow[]; ui: ResearchSecurityUiPa
           <th className={thClass}>
             <SortLink ui={ui} k="entity">{noun}</SortLink>
           </th>
-          <th className={thClass}>Category</th>
+          <th className={thClass}>{ui.filters.list === "entities" ? "Lists" : "Category"}</th>
           <th className={cn(thClass, "text-right")}>
             <SortLink ui={ui} k="papers">Co-publications</SortLink>
           </th>
@@ -643,7 +647,7 @@ function EntityTable({ rows, ui }: { rows: EntityRow[]; ui: ResearchSecurityUiPa
         {rows.map((r) => {
           const over = { entity: r.entity };
           return (
-            <tr key={`${r.listCode}|${r.entity}`} className={rowClass}>
+            <tr key={r.entity} className={rowClass}>
               <td className={cn(tdClass, "font-medium")}>
                 <Link
                   href={to("paper", over)}
@@ -652,12 +656,17 @@ function EntityTable({ rows, ui }: { rows: EntityRow[]; ui: ResearchSecurityUiPa
                 >
                   {r.entity}
                 </Link>
-                {r.listNo != null && (
-                  <span className="text-muted-foreground font-normal"> · no. {r.listNo}</span>
-                )}
               </td>
               <td className={tdClass}>
-                <Chip>{r.category}</Chip>
+                <div className="flex flex-wrap gap-1">
+                  {r.listings.map((l) => (
+                    <Chip key={`${l.listCode}|${l.category}`}>
+                      {combined ? `${LIST_SHORT_LABEL[l.listCode] ?? l.listCode} · ` : ""}
+                      {l.category}
+                      {l.listNo != null ? ` · no. ${l.listNo}` : ""}
+                    </Chip>
+                  ))}
+                </div>
               </td>
               <td className={tdClass}>
                 <BarCell value={r.papers} max={max} href={to("paper", over)} />
@@ -724,7 +733,7 @@ function PersonTable({ rows, ui }: { rows: PersonRow[]; ui: ResearchSecurityUiPa
             Excl. consortia
           </th>
           <th className={thClass}>
-            {ui.filters.list === LIST_COUNTRY ? "Countries" : "Entities"}
+            {isCountryList(ui.filters.list) ? "Countries" : "Entities"}
           </th>
         </tr>
       </thead>
@@ -1197,7 +1206,7 @@ function PersonCard({
 }) {
   const f = ui.filters;
   const to = linkBuilder(f);
-  const country = f.list === LIST_COUNTRY;
+  const country = isCountryList(f.list);
   const years =
     profile.firstYear == null
       ? null
@@ -1453,7 +1462,7 @@ function EntityCard({
   ui: ResearchSecurityUiParams;
 }) {
   const to = linkBuilder(ui.filters);
-  const country = ui.filters.list === LIST_COUNTRY;
+  const country = isCountryList(ui.filters.list);
   const maxYear = Math.max(1, ...profile.byYear.map((y) => y.papers));
   const maxPeople = Math.max(1, ...profile.topPeople.map((p) => p.papers));
   const maxDept = Math.max(1, ...profile.departments.map((d) => d.papers));
@@ -1778,7 +1787,7 @@ export function ResearchSecurityDashboard({
             <p className="text-muted-foreground text-[12.5px]">
               Data as of {isoDay(dataAsOf)}
               {summary.tier === "entity"
-                ? " · country-of-concern matches are a separate tier and are not in these counts; select that list to see them"
+                ? " · country matches are a separate tier and are not in these counts; select a country list to see them"
                 : " · a far wider net than the entity lists; never added to an entity total"}
               {f.person ? " · every count covers this person's papers only" : ""}
             </p>

@@ -8,7 +8,8 @@
  *
  * Do not soften when editing:
  * - "Screening results, not determinations" leads the document.
- * - Country of concern is a separate tier, never added to an entity total.
+ * - Each country list is a separate tier, never added to an entity total.
+ * - Nominations are not designations.
  * - Not-yet-attributed rows are never part of a confirmed count.
  * - The known limits (affiliation coverage, grant metadata, non-PubMed
  *   coverage, ReCiter attribution errors) stay listed.
@@ -43,17 +44,33 @@ export function buildResearchSecurityMethodsDoc(): ResearchSecurityMethodsDoc {
       {
         heading: "Lists",
         body:
+          "Section 1286 designated (FY2025): the institutions in Table 1 of the Department of Defense's " +
+          "FY2025 list of foreign institutions under Section 1286 of the FY2019 NDAA. These are designations. " +
+          "The Chinese Academy of Sciences counts only through the affiliates the list names, not as a whole.\n" +
+          "BIS Entity List, academic: the universities, institutes, academies and colleges on the Commerce " +
+          "Department's Entity List (15 CFR part 744, Supplement 4), as published in the eCFR on 2026-12-10. " +
+          "Companies, the institutes of state industrial groups, and people or firms at an institute's " +
+          "address are left out.\n" +
           "House Select Committee nominations: the 134 entities in the House Select Committee on the CCP's " +
           "letter of 2026-10-01 recommending additions to the Section 1286 List (14 CAS institutes, 62 " +
           "defense and national laboratories with duplicate names merged, 58 SASTIND universities). These " +
-          "are nominations, not designations.\n" +
+          "are nominations, not designations: an entity here is not on the Section 1286 list unless that " +
+          "list also names it.\n" +
           "Defense-affiliated institutions (curated): a short list of entities of concern regardless of any one letter " +
           "(the Seven Sons of National Defence, defence universities and research academies, PLA medical " +
           "universities and hospitals).\n" +
+          "All listed entities (the default) is these four lists together. An institution on several lists " +
+          "is one entity, counted once, with each list it is on shown beside it.\n" +
           "Country of concern: any co-author affiliation in China (including Hong Kong and Macau), Russia, " +
           "Iran, North Korea, Cuba or Venezuela. This is a far wider net than the entity lists, so it is its " +
           "own tier: it is shown only when that list is selected and is never added to an entity total.\n" +
-          "Funding flags: the China Scholarship Council and named talent programs in a paper's grant metadata.",
+          "Additional countries: any co-author affiliation in Belarus, Burma (Myanmar), Eritrea, Nicaragua, " +
+          "Pakistan, Saudi Arabia, Tajikistan or Turkmenistan. A configured set of countries, not one " +
+          "published list. A tier of its own like country of concern: never added to an entity total or to " +
+          "the country-of-concern count.\n" +
+          "Funding flags: the China Scholarship Council and named talent programs in a paper's grant metadata, " +
+          "including the six the FY2025 Section 1286 list names (Changjiang Scholar, Hundred Talents, Pearl " +
+          "River Talent, Project 5-100, River Talents, Thousand Talents).",
       },
       {
         heading: "Publications screened",

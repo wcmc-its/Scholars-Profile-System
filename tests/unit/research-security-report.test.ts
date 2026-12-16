@@ -45,7 +45,10 @@ import {
   type ResearchSecurityFacts,
 } from "@/lib/api/research-security-report";
 import {
+  LIST_BIS,
   LIST_COUNTRY,
+  LIST_COUNTRY_ADDITIONAL,
+  LIST_DESIGNATED,
   LIST_HOUSE,
   LIST_USUAL,
   parseResearchSecurityParams,
@@ -242,7 +245,7 @@ describe("rule 2: country of concern is its own tier", () => {
     const client = fakeClient();
     await loadResearchSecurityFacts(client, parseResearchSecurityParams({}).filters);
     const where = client.researchSecurityMatch.findMany.mock.calls[0][0].where;
-    expect(where.listCode).toEqual({ in: [LIST_HOUSE, LIST_USUAL] });
+    expect(where.listCode).toEqual({ in: [LIST_DESIGNATED, LIST_BIS, LIST_HOUSE, LIST_USUAL] });
   });
 
   it("the loader asks for the country list alone when it is selected", async () => {
@@ -267,6 +270,43 @@ describe("rule 2: country of concern is its own tier", () => {
     expect(s.entities).toBe(2);
   });
 
+  it("an institution on three lists is one entity, one row and one paper", () => {
+    const f = facts({
+      articles: [article("1"), article("2")],
+      people: [person("1", "w1"), person("2", "w2")],
+      matches: [
+        match("1", "Tianjin University", { listCode: LIST_HOUSE, category: "SASTIND university", listNo: 7 }),
+        match("1", "Tianjin University", { listCode: LIST_DESIGNATED, category: "China", listNo: null }),
+        match("1", "Tianjin University", { listCode: LIST_BIS, category: "China", listNo: null }),
+        match("2", "Beihang University", { listCode: LIST_USUAL, category: "Seven Sons of National Defence" }),
+      ],
+    });
+    const s = buildSummary(f, { campus: "both", list: "entities" });
+    expect(s.tier).toBe("entity");
+    expect(s.entities).toBe(2);
+    expect(s.coPublications).toBe(2);
+    const rows = buildEntityRows(f, "both");
+    expect(rows.map((r) => r.entity).sort()).toEqual(["Beihang University", "Tianjin University"]);
+    const tianjin = rows.find((r) => r.entity === "Tianjin University")!;
+    expect(tianjin.papers).toBe(1);
+    expect(tianjin.listings).toEqual([
+      { listCode: LIST_BIS, category: "China", listNo: null },
+      { listCode: LIST_HOUSE, category: "SASTIND university", listNo: 7 },
+      { listCode: LIST_DESIGNATED, category: "China", listNo: null },
+    ]);
+  });
+
+  it("the additional countries count as a country tier", () => {
+    const f = facts({
+      articles: [article("1")],
+      people: [person("1", "w1")],
+      matches: [match("1", "Pakistan", { listCode: LIST_COUNTRY_ADDITIONAL, category: "Country", listNo: null })],
+    });
+    const s = buildSummary(f, { campus: "both", list: LIST_COUNTRY_ADDITIONAL });
+    expect(s.tier).toBe("country");
+    expect(s.entities).toBe(1);
+  });
+
   it("an entity and a country sharing a name stay separate rows", () => {
     const f = facts({
       articles: [article("1")],
@@ -274,7 +314,7 @@ describe("rule 2: country of concern is its own tier", () => {
       matches: [match("1", "China"), match("1", "China", { listCode: LIST_COUNTRY, category: "Country" })],
     });
     // Tied on every count and on the name: list code is the last tie-breaker.
-    expect(buildEntityRows(f, "both").map((r) => [r.listCode, r.papers])).toEqual([
+    expect(buildEntityRows(f, "both").map((r) => [r.listings[0].listCode, r.papers])).toEqual([
       [LIST_COUNTRY, 1],
       [LIST_HOUSE, 1],
     ]);
@@ -312,7 +352,7 @@ describe("the loader narrows in SQL", () => {
     await loadMatchedStrings(client, ["1", "2"], f);
     expect(client.researchSecurityMatch.findMany.mock.calls[0][0].where).toMatchObject({
       articleId: { in: ["1", "2"] },
-      listCode: { in: [LIST_HOUSE, LIST_USUAL] },
+      listCode: { in: [LIST_DESIGNATED, LIST_BIS, LIST_HOUSE, LIST_USUAL] },
     });
   });
 });
@@ -538,12 +578,14 @@ describe("every sort is total, so a page boundary never repeats or drops a row",
     expect(build(shuffled(people))).toEqual(["a1", "b2"]);
   });
 
-  it("by entity: one name on two lists", () => {
+  it("by entity: one name on two lists is one row naming both", () => {
     const matches = [match("1", "China", { listCode: LIST_USUAL }), match("1", "China")];
     const build = (m: MatchFact[]) =>
-      buildEntityRows(facts({ articles: [article("1")], people: [person("1", "w1")], matches: m }), "both").map((r) => r.listCode);
-    expect(build(matches)).toEqual([LIST_HOUSE, LIST_USUAL]);
-    expect(build(shuffled(matches))).toEqual([LIST_HOUSE, LIST_USUAL]);
+      buildEntityRows(facts({ articles: [article("1")], people: [person("1", "w1")], matches: m }), "both").map((r) =>
+        r.listings.map((l) => l.listCode),
+      );
+    expect(build(matches)).toEqual([[LIST_HOUSE, LIST_USUAL]]);
+    expect(build(shuffled(matches))).toEqual([[LIST_HOUSE, LIST_USUAL]]);
   });
 
   it("the loader reads people and matches in id order", async () => {
