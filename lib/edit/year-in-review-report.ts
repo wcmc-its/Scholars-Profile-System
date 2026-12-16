@@ -11,7 +11,8 @@
  *
  * Tiles:
  *   - Publications: distinct papers of the year with a confirmed in-scope
- *     author, less preprints, conference papers, errata and retractions.
+ *     author, less preprints, conference abstracts and papers, books, book
+ *     chapters, errata and retractions.
  *   - Journals: top journals by count, and the papers in report 9's top-tier
  *     journal families (`JOURNAL_FAMILIES`).
  *   - New grants and awards: one per award an in-scope faculty member leads
@@ -38,7 +39,17 @@ import { Prisma } from "@/lib/generated/prisma/client";
 /** The faculty a non-center unit counts (Paul, 2026-12-15). */
 export const YEAR_IN_REVIEW_PERSON_TYPES = ["full_time_faculty", "part_time_faculty"] as const;
 /** Not papers for this count. ReCiter has no book or chapter types. */
-export const EXCLUDED_PUBLICATION_TYPES = ["Preprint", "Conference Paper", "Erratum", "Retraction"] as const;
+// Matched case-insensitively by the column collation, so "preprint" is caught too.
+// "conference-abstract" is the stored spelling, not "Conference Abstract".
+export const EXCLUDED_PUBLICATION_TYPES = [
+  "Preprint",
+  "conference-abstract",
+  "Conference Paper",
+  "Book",
+  "Book Chapter",
+  "Erratum",
+  "Retraction",
+] as const;
 /** Grant roles that "lead" an award. */
 export const LEAD_ROLES = ["PI", "PI-Subaward", "Co-PI"] as const;
 /** NIH award type for a competing renewal. */

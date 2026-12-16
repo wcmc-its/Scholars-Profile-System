@@ -8,7 +8,6 @@ import { CopyButton } from "@/components/publication/copy-button";
 import { PubJournal, PubTitle } from "@/components/publication/pub-html";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 import {
-  EXCLUDED_PUBLICATION_TYPES,
   fiscalYearLabel,
   loadYearInReview,
   parseYear,
@@ -138,7 +137,7 @@ export async function renderYearInReviewReport({
               id="publications"
               label="Publications"
               value={r.publications.length.toLocaleString("en-US")}
-              rule={`Distinct papers published in ${year} with at least one confirmed author counted here. Leaves out ${EXCLUDED_PUBLICATION_TYPES.join(", ").toLowerCase()}.`}
+              rule={`Distinct papers published in ${year} with at least one confirmed author counted here. Leaves out preprints, conference abstracts and papers, books, book chapters, errata and retractions.`}
               sentence={say.publications}
             >
               <ul className="space-y-1">
