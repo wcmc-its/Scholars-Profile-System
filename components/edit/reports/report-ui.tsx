@@ -284,7 +284,8 @@ export function ReportDownload({
           data-testid={`${testId}-download-warning`}
         >
           <Info className="mt-0.5 size-3.5 flex-none" aria-hidden />
-          <span>{warning}</span>
+          {/* Left-aligned, so the icon stays beside the first word when the line wraps. */}
+          <span className="text-left">{warning}</span>
         </p>
       )}
     </>

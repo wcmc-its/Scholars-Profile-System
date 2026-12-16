@@ -108,11 +108,12 @@ export async function ReportHeader({
   );
   const eyebrowEl = <span className={EYEBROW}>{eyebrow ?? `Report ${n}`}</span>;
   return (
-    // Two columns: the download sits in its own right column beside the eyebrow, title,
-    // definition and About row, so its note never pushes the definition down.
-    <div data-testid="report-header" className="grid items-start gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+    // Two columns under the eyebrow: the download sits in its own right column beside the
+    // title, definition and About row, its top level with the title's, so its note never
+    // pushes the definition down.
+    <div data-testid="report-header" className="grid items-start gap-x-8 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+      {!underCoreHeader && <div className="sm:col-span-2">{eyebrowEl}</div>}
       <div className="min-w-0">
-        {!underCoreHeader && <div className="mb-1.5">{eyebrowEl}</div>}
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           {underCoreHeader ? (
             <>
@@ -153,7 +154,7 @@ export async function ReportHeader({
       </div>
       {aside && (
         <div
-          className="flex max-w-[300px] flex-col items-start gap-2 sm:items-end sm:text-right print:hidden"
+          className="mt-1.5 flex max-w-[360px] flex-col items-start gap-2 sm:mt-0 sm:items-end sm:text-right print:hidden"
           data-testid="report-header-aside"
         >
           {aside}
