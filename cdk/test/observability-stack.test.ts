@@ -148,8 +148,8 @@ describe("SpsObservabilityStack", () => {
       expect(template.toJSON()).toMatchSnapshot();
     });
 
-    it("creates exactly 28 CloudWatch alarms (13 platform + 1 B27 relay-errors + 5 edge + 3 ETL heartbeat warns + 1 /search surge + 1 fingerprint block + 4 app task crash)", () => {
-      template.resourceCountIs("AWS::CloudWatch::Alarm", 28);
+    it("creates exactly 29 CloudWatch alarms (14 platform + 1 B27 relay-errors + 5 edge + 3 ETL heartbeat warns + 1 /search surge + 1 fingerprint block + 4 app task crash)", () => {
+      template.resourceCountIs("AWS::CloudWatch::Alarm", 29);
     });
 
     it("every alarm name contains the prod env literal (Footgun #4)", () => {
@@ -157,7 +157,7 @@ describe("SpsObservabilityStack", () => {
       const names = Object.values(alarms)
         .map((r) => r.Properties?.AlarmName as string | undefined)
         .filter((n): n is string => typeof n === "string");
-      expect(names).toHaveLength(28);
+      expect(names).toHaveLength(29);
       for (const name of names) {
         expect(name).toMatch(/-prod$/);
       }
@@ -179,6 +179,7 @@ describe("SpsObservabilityStack", () => {
           "sps-app-memory-high-prod",
           "sps-app-task-crash-prod",
           "sps-aurora-acu-prod",
+          "sps-aurora-reader-acu-prod",
           "sps-aurora-connections-prod",
           "sps-aurora-cpu-prod",
           "sps-db-pool-timeout-prod",
@@ -363,6 +364,7 @@ describe("SpsObservabilityStack", () => {
         // Serverless v2 ceiling indicator. prod-only by design — staging is
         // permanently at its MaxCapacity, so the alarm would be born in ALARM.
         "sps-aurora-acu-prod": warnId,
+        "sps-aurora-reader-acu-prod": warnId,
         "sps-aurora-connections-prod": warnId,
         "sps-db-pool-timeout-prod": pageId,
         "sps-opensearch-jvm-pressure-prod": warnId,
@@ -420,7 +422,7 @@ describe("SpsObservabilityStack", () => {
         }
       }
       // 27 in prod; staging is 26 — it gets no ACU alarm (see the note above).
-      expect(seen).toBe(28);
+      expect(seen).toBe(29);
     });
 
     it("creates the app-unavailable composite that pages on the serving cascade", () => {
