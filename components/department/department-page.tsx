@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { MAX_UNIT_PUB_PAGES } from "@/lib/unit-pub-pages";
 import { buildOrganizationJsonLd, serializeJsonLd } from "@/lib/seo/jsonld";
 import { getDepartment, getDepartmentFaculty } from "@/lib/api/departments";
 import { getSpotlightCardsForDepartment } from "@/lib/api/spotlight";
@@ -60,6 +61,7 @@ export async function DepartmentPage({
 }) {
   const detail = await getDepartment(deptSlug);
   if (!detail) notFound();
+  if (tab === "publications" && page > MAX_UNIT_PUB_PAGES) notFound();
 
   // Single base path for tab links. Division navigation is handled by
   // the chip-row in the hero, which links to first-class division pages.

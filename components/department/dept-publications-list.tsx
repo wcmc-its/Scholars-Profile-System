@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import { MAX_UNIT_PUB_PAGES } from "@/lib/unit-pub-pages";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Select,
@@ -101,7 +102,8 @@ function DeptPublicationsListInner({
     return qs ? `${listPath}?${qs}` : listPath;
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // Pages past the cap 404 (see lib/unit-pub-pages.ts), so never link to them.
+  const totalPages = Math.min(MAX_UNIT_PUB_PAGES, Math.max(1, Math.ceil(total / pageSize)));
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
 
