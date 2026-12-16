@@ -154,11 +154,11 @@ describe("DataStack", () => {
         });
       });
 
-      it("configures Serverless v2 capacity from env config (prod 1–8 ACU)", () => {
+      it("configures Serverless v2 capacity from env config (prod 1–16 ACU)", () => {
         template.hasResourceProperties("AWS::RDS::DBCluster", {
           ServerlessV2ScalingConfiguration: {
             MinCapacity: 1,
-            MaxCapacity: 8,
+            MaxCapacity: 16,
           },
         });
       });

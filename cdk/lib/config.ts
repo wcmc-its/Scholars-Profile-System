@@ -789,7 +789,15 @@ const ENV_CONFIG: Record<EnvName, SpsEnvConfig> = {
     // to 2 post-launch.
     natGateways: 1,
     auroraMinCapacity: 1,
-    auroraMaxCapacity: 8,
+    // Raised 8 -> 16 on 2026-12-16. The prod READER sat at the 8.0 ceiling and
+    // ~100% CPU from about 12:10 to 13:10 local during ordinary console report
+    // use (translational portfolio, a large department), so every app task's
+    // 15-connection read pool filled, requests waited 10 s, and CloudFront
+    // served the origin-down page. The writer stayed light throughout. Serverless v2 bills
+    // ACUs consumed, not MaxCapacity, so the higher ceiling only costs money in
+    // the hours that were already clipped. Applies to the writer and reader alike
+    // (one cluster-level scaling config).
+    auroraMaxCapacity: 16,
     auroraReaderCount: 1,
     auroraBackupRetentionDays: 14,
     opensearchDataNodes: 2,
