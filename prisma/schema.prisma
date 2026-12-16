@@ -639,6 +639,34 @@ model FormerFacultyRole {
   @@map("former_faculty_role")
 }
 
+/// Every WCM academic appointment, current and past, that ran into 2020 or
+/// later, from the ED faculty SOR (etl/ed/wcm-appointments.ts, nightly full
+/// replace). Holds people who have LEFT, so there is no FK to scholar. Console
+/// reporting only: never read it from a public page, index or API.
+/// `personType` uses `scholar.role_category`'s vocabulary, derived per
+/// appointment (ED drops type codes on departure). `divCode` is null on older
+/// rows that carry only a department.
+model WcmAppointment {
+  sorId      String    @id @map("sor_id") @db.VarChar(64)
+  cwid       String    @db.VarChar(32)
+  givenName  String?   @map("given_name") @db.VarChar(255)
+  surname    String?   @db.VarChar(255)
+  title      String    @db.VarChar(255)
+  personType String    @map("person_type") @db.VarChar(32)
+  deptCode   String?   @map("dept_code") @db.VarChar(64)
+  divCode    String?   @map("div_code") @db.VarChar(64)
+  startDate  DateTime? @map("start_date") @db.Date
+  /// Null = open-ended.
+  endDate    DateTime? @map("end_date") @db.Date
+  isCurrent  Boolean   @map("is_current")
+  updatedAt  DateTime  @default(now()) @map("updated_at")
+
+  @@index([cwid])
+  @@index([deptCode])
+  @@index([divCode])
+  @@map("wcm_appointment")
+}
+
 /// Faculty Review Tool self-reported mentees (etl/frt, weekly). FRT names
 /// mentees in free text with no CWID; `menteeCwid` is set only on a unique
 /// first+last match (lib/frt/mentee-name.ts) for an internal mentee. One row per
