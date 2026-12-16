@@ -280,7 +280,7 @@ export function ReportDownload({
       </div>
       {warning && (
         <p
-          className="text-muted-foreground m-0 flex items-start gap-1.5 text-[12px] leading-[1.45]"
+          className="text-muted-foreground m-0 flex items-start gap-1.5 text-[12px] leading-[1.45] sm:justify-end"
           data-testid={`${testId}-download-warning`}
         >
           <Info className="mt-0.5 size-3.5 flex-none" aria-hidden />
