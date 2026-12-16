@@ -40,11 +40,18 @@ import {
   sourceOrigin,
   sourceSubject,
   sourceSystem,
+  STEP_COPY,
 } from "@/lib/edit/etl-source-copy";
 import type { Cadence } from "@/lib/etl/freshness-policy";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { countPendingHonors, isHonorsQueueTabVisible } from "@/lib/edit/honor-queue";
-import { loadRunningImports, loadRunningJobs, type RunningJob } from "@/lib/api/job-run-live";
+import {
+  loadRunningImports,
+  loadRunningJobs,
+  type RunningJob,
+  type RunningStep,
+} from "@/lib/api/job-run-live";
+import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { cn } from "@/lib/utils";
 
 import {
@@ -565,6 +572,54 @@ function SummaryBar({ segments }: { segments: Segment[] }) {
   );
 }
 
+const ms = (n: number) => formatDuration(new Date(0), new Date(n));
+
+/** One step under a job in flight: what it is (on hover), and its time against its usual. */
+function StepLine({ step, now }: { step: RunningStep; now: Date }) {
+  const elapsed = step.startedAt === null ? 0 : now.getTime() - step.startedAt.getTime();
+  const over = step.state === "running" && step.typicalMs !== null && elapsed > step.typicalMs;
+  const usual = step.typicalMs === null ? null : `usually ${ms(step.typicalMs)}`;
+  const timing =
+    step.state === "running"
+      ? `running ${ms(elapsed)}${usual === null ? "" : `, ${usual}`}`
+      : step.state === "upcoming"
+        ? (usual ?? "no earlier timing")
+        : `${ms(step.durationMs ?? 0)}${usual === null ? "" : ` (${usual})`}`;
+  const mark = { done: "✓", failed: "✗", running: "●", upcoming: "○" }[step.state];
+  const about = STEP_COPY[step.name];
+  const name = <span className="font-mono">{step.name}</span>;
+  return (
+    <li
+      className={cn(
+        "flex items-baseline gap-2",
+        step.state === "upcoming" && "text-muted-foreground",
+        step.state === "running" && "font-semibold",
+      )}
+      data-testid={`etl-status-step-${step.name}`}
+      data-state={step.state}
+    >
+      <span
+        aria-label={step.state}
+        className={cn("w-3 shrink-0", step.state === "failed" && "text-apollo-maroon")}
+      >
+        {mark}
+      </span>
+      {about === undefined ? (
+        name
+      ) : (
+        <HoverTooltip text={about} wide>
+          <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-2">
+            {name}
+          </span>
+        </HoverTooltip>
+      )}
+      <span className={cn("font-normal", over ? "text-apollo-amber" : "text-muted-foreground")}>
+        {timing}
+      </span>
+    </li>
+  );
+}
+
 /** One job in flight: how far along it is against its usual length, and when to expect it. */
 function RunningNow({ jobs, now }: { jobs: RunningJob[]; now: Date }) {
   if (jobs.length === 0) return null;
@@ -579,12 +634,20 @@ function RunningNow({ jobs, now }: { jobs: RunningJob[]; now: Date }) {
       <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
         {jobs.map((job) => {
           const elapsed = Math.max(0, now.getTime() - job.startedAt.getTime());
-          const fraction = job.typicalMs === null ? null : elapsed / job.typicalMs;
-          const over = fraction !== null && fraction > 1;
+          const end = job.expectedEndAt;
+          // With steps, the bar is time so far against time so far plus the steps left;
+          // without, against the job's usual length.
+          const fraction =
+            end === null ? null : elapsed / Math.max(1, end.getTime() - job.startedAt.getTime());
+          const over = job.typicalMs !== null && elapsed > job.typicalMs;
+          // A job that records steps still has an honest finish time once it runs long.
+          const showEnd = end !== null && (job.steps !== null || !over);
           const usual =
             job.typicalMs === null
               ? null
-              : `usually takes ${formatDuration(new Date(0), new Date(job.typicalMs))}, from ${job.basedOn} earlier run${job.basedOn === 1 ? "" : "s"}`;
+              : `usually takes ${ms(job.typicalMs)}, from ${job.basedOn} earlier run${job.basedOn === 1 ? "" : "s"}`;
+          const finished =
+            job.steps?.filter((s) => s.state === "done" || s.state === "failed").length ?? 0;
           return (
             <li
               key={job.source}
@@ -620,22 +683,39 @@ function RunningNow({ jobs, now }: { jobs: RunningJob[]; now: Date }) {
                 Started <span className="whitespace-nowrap">{formatShort(job.startedAt, now)}</span>
                 , running for {formatDuration(job.startedAt, now)}
                 {job.step === null ? "" : `, now on step ${job.step}`}.{" "}
-                {fraction === null ? (
+                {end === null ? (
                   "No earlier runs to estimate a finish time from."
-                ) : over ? (
-                  <span className="text-foreground">Running longer than usual ({usual}).</span>
                 ) : (
                   <>
-                    <span className="text-foreground">
-                      Expected to finish around{" "}
-                      <span className="whitespace-nowrap">
-                        {formatShort(new Date(job.startedAt.getTime() + job.typicalMs!), now)}
+                    {over ? (
+                      <span className="text-foreground">
+                        Running longer than usual{showEnd ? ". " : ` (${usual}).`}
                       </span>
-                    </span>{" "}
-                    ({usual}).
+                    ) : null}
+                    {showEnd ? (
+                      <>
+                        <span className="text-foreground">
+                          Expected to finish around{" "}
+                          <span className="whitespace-nowrap">{formatShort(end, now)}</span>
+                        </span>
+                        {usual === null ? "." : ` (${usual}).`}
+                      </>
+                    ) : null}
                   </>
                 )}
               </p>
+              {job.steps === null || job.steps.length === 0 ? null : (
+                <details className="text-[13px]" data-testid="etl-status-steps">
+                  <summary className="text-muted-foreground cursor-pointer select-none">
+                    {finished} of {job.steps.length} steps done
+                  </summary>
+                  <ol className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
+                    {job.steps.map((step) => (
+                      <StepLine key={step.name} step={step} now={now} />
+                    ))}
+                  </ol>
+                </details>
+              )}
             </li>
           );
         })}
