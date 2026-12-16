@@ -464,6 +464,37 @@ exports[`SpsObservabilityStack prod matches the snapshot 1`] = `
       },
       "Type": "AWS::CloudWatch::Alarm",
     },
+    "AuroraReaderAcuAlarm11104339": {
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "WarnTopicFEEED862",
+          },
+        ],
+        "AlarmDescription": "Aurora Serverless v2 READER ACUUtilization > 80% sustained for 15m (prod) -- the reader serving app reads (db.read) is near its MaxCapacity ceiling; app read pools will start timing out. Next: find what it is running (a read-only probe can SELECT information_schema.PROCESSLIST as app_ro), check WAF logs for a scraper on the matching route, and only then consider raising MaxCapacity.",
+        "AlarmName": "sps-aurora-reader-acu-prod",
+        "ComparisonOperator": "GreaterThanThreshold",
+        "DatapointsToAlarm": 3,
+        "Dimensions": [
+          {
+            "Name": "DBClusterIdentifier",
+            "Value": "sps-data-prod-auroraclusterfromsnapshot7b6a45d8-ylbuldcja7bm",
+          },
+          {
+            "Name": "Role",
+            "Value": "READER",
+          },
+        ],
+        "EvaluationPeriods": 3,
+        "MetricName": "ACUUtilization",
+        "Namespace": "AWS/RDS",
+        "Period": 300,
+        "Statistic": "Average",
+        "Threshold": 80,
+        "TreatMissingData": "notBreaching",
+      },
+      "Type": "AWS::CloudWatch::Alarm",
+    },
     "DbPoolTimeoutAlarm06C9E04F": {
       "Properties": {
         "AlarmActions": [

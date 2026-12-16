@@ -1055,6 +1055,29 @@ export class SpsObservabilityStack extends Stack {
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       });
       auroraAcuAlarm.addAlarmAction(warnAction); // P2 -- capacity leading indicator
+
+      // (5b-reader) The same shape for the READER. App reads (db.read) go to the
+      // cluster-ro endpoint, so the reader saturates on its own while the writer
+      // idles. On 2026-12-16 a scraper deep-paging unit Publications tabs pinned
+      // the reader at its ceiling for hours, and the writer-only alarm above
+      // stayed silent. Baseline over the prior 7 days (5-minute Averages,
+      // n=2016): p50 25.8, p95 58.0, p99 99.0. Every 3x5m run over 80 was
+      // inside that incident (5 trips, all 12-16), with none on the other six days.
+      const auroraReaderAcuAlarm = new cloudwatch.Alarm(this, "AuroraReaderAcuAlarm", {
+        alarmName: `sps-aurora-reader-acu-${env}`,
+        alarmDescription: `Aurora Serverless v2 READER ACUUtilization > 80% sustained for 15m (${env}) -- the reader serving app reads (db.read) is near its MaxCapacity ceiling; app read pools will start timing out. Next: find what it is running (a read-only probe can SELECT information_schema.PROCESSLIST as app_ro), check WAF logs for a scraper on the matching route, and only then consider raising MaxCapacity.`,
+        metric: dbMetric("ACUUtilization", "Average", {
+          period: Duration.minutes(5),
+          dimensions: { Role: "READER" },
+        }),
+        threshold: 80,
+        evaluationPeriods: 3,
+        datapointsToAlarm: 3,
+        comparisonOperator:
+          cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      auroraReaderAcuAlarm.addAlarmAction(warnAction); // P2 -- read-capacity leading indicator
     }
 
     // (6) Connection count -- catches connection-pool exhaustion before the app
