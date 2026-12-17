@@ -112,7 +112,6 @@ function unwrap(href: string): string {
 /** An email's HTML as lines, each link written `[[text]]<url>`. */
 export function limitedLines(html: string): string[] {
   const marked = html
-    .replace(/<!--[\s\S]*?-->/g, "")
     // htmlToLines breaks a line where a block ends; a block can also start mid-line.
     .replace(/<(?=(?:p|div|li|tr|td|h[1-4]|ul|ol|table)\b)/gi, "<br><")
     .replace(/<a\b(?=[^>]*\bhref)/gi, "[[$&");
