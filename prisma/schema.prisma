@@ -685,6 +685,35 @@ model FormerFacultyPublication {
   @@map("former_faculty_publication")
 }
 
+/// InfoEd awards led by the same people (etl/infoed/former-faculty.ts, nightly,
+/// replaced whole). Read by report 29 and by the weekly RePORTER run. Not in
+/// `grant`, so no public page reads them.
+model FormerFacultyGrant {
+  /// `grant.external_id`'s key, so a hide on the award still holds.
+  externalId  String   @id @map("external_id") @db.VarChar(128)
+  cwid        String   @db.VarChar(32)
+  role        String   @db.VarChar(64)
+  title       String   @db.Text
+  awardNumber String?  @map("award_number") @db.VarChar(128)
+  sponsor     String   @db.VarChar(255)
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+
+  @@index([cwid])
+  @@map("former_faculty_grant")
+}
+
+/// Their NIH RePORTER profile ids, found on those awards
+/// (etl/reporter-grants/former-faculty.ts, weekly, replaced whole). Joins to
+/// `nih_award_year.pi_profile_ids`. Read by report 29 only.
+model FormerFacultyNihProfile {
+  cwid         String @db.VarChar(32)
+  nihProfileId Int    @map("nih_profile_id")
+
+  @@id([cwid, nihProfileId])
+  @@map("former_faculty_nih_profile")
+}
+
 /// Faculty Review Tool self-reported mentees (etl/frt, weekly). FRT names
 /// mentees in free text with no CWID; `menteeCwid` is set only on a unique
 /// first+last match (lib/frt/mentee-name.ts) for an internal mentee. One row per

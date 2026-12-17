@@ -46,6 +46,7 @@ import { classifyByExternalId } from "@/lib/etl/reconcile";
 import { reflectGrantSuppressions } from "@/lib/edit/search-suppression";
 import { isConfidentialTitle } from "@/lib/grant-confidentiality";
 import { fetchProjectPeriodsByCoreProjectNums } from "../nih-profile/fetcher";
+import { syncFormerFacultyGrants } from "./former-faculty";
 import {
   type GapStatus,
   missingField,
@@ -1002,6 +1003,20 @@ async function main() {
       );
     } catch (err) {
       console.error("[InfoEd] infoed_fin_account NOT refreshed; keeping the previous map:", err);
+    }
+
+    // Best-effort: only report 29 and the weekly RePORTER run read it.
+    try {
+      await syncFormerFacultyGrants((isFormer) =>
+        rows
+          .filter((r) => r.CWID && r.begin_date && r.end_date && isFormer(r.CWID))
+          .map((row) => toGrantInsert({ row, datesSource: "infoed" })),
+      );
+    } catch (err) {
+      console.error(
+        "[former-faculty-grants] failed (non-fatal):",
+        err instanceof Error ? err.message : err,
+      );
     }
 
     await db.write.etlRun.update({

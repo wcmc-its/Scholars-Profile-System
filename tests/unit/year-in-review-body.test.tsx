@@ -29,7 +29,7 @@ const page = (o: object = {}) => ({
   count: "then",
   hasSwitch: true,
   undated: 0,
-  formerPapersMissing: false,
+  formerMissing: [],
   byYear: [Y - 1, Y].map((year) => ({
     year,
     faculty: 2,
@@ -97,25 +97,32 @@ describe("Year in review page", () => {
     expect([...t.querySelectorAll("li a")].map((a) => a.getAttribute("href"))).toEqual([
       "https://pubmed.ncbi.nlm.nih.gov/1/",
     ]);
-    expect(screen.getByTestId("yir-awards").textContent).toContain("missing here");
+    expect(t.textContent).toContain("Paper 1, J");
     expect(screen.getByTestId("yir-who").textContent).toContain(
       "the 1 whose appointment ended the year before",
     );
   });
 
   it("says what is missing: papers not loaded, people without dates, a division's leavers", async () => {
-    await show(page({ undated: 2, formerPapersMissing: true }), {}, "division");
-    expect(screen.getByTestId("yir-former-missing")).toBeTruthy();
+    await show(page({ undated: 2, formerMissing: ["papers", "NIH funding"] }), {}, "division");
+    expect(screen.getByTestId("yir-former-missing").textContent).toContain("left: papers, NIH funding.");
     expect(screen.getByTestId("yir-undated-people").textContent).toContain(
       "2 on today’s roster have",
     );
     expect(screen.getByTestId("yir-division-note")).toBeTruthy();
   });
 
+  it("a title that ends its own sentence takes no comma before the journal", async () => {
+    const p = page();
+    p.selected.publications = [{ ...paper("3", [ada]), title: "A full stop." }];
+    await show(p);
+    expect(screen.getByTestId("yir-publications").textContent).toContain("A full stop. J");
+  });
+
   it("current faculty carries no note about people who left; a unit with no dates has no switch", async () => {
     await show(page({ count: "now", hasSwitch: false }), { count: "now" });
     expect(screen.queryByTestId("yir-count")).toBeNull();
-    expect(screen.getByTestId("yir-awards").textContent).not.toContain("missing here");
+    expect(screen.getByTestId("yir-press").textContent).not.toContain("have left");
     expect(screen.getByTestId("yir-who").textContent).toContain(
       "current full-time and part-time faculty",
     );
