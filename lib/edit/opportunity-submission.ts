@@ -105,6 +105,29 @@ export function normalizeOpportunityUrl(raw: string): NormalizeUrlResult {
  */
 export type SubmissionStatus = "pending" | "processed" | "rejected" | "suppressed";
 
+/**
+ * What a WCM funding email already says about one program, stored on the queue item as a
+ * `details` map. ReciterAI builds the grant from it and reads the page only to fill blanks
+ * (contract: ReciterAI `docs/opportunity-url-submissions-runbook.md`). Snake case because
+ * these are the stored names. Dates are `YYYY-MM-DD`; "" or null = the email did not say.
+ */
+export interface SubmissionDetails {
+  title: string;
+  sponsor: string;
+  description: string;
+  eligibility: string;
+  budget: string;
+  limit: string;
+  shared_with_ithaca: boolean | null;
+  internal_deadline: string;
+  sponsor_deadline: string;
+  anticipated: boolean;
+  email_date: string;
+  wcm_page: string;
+  /** Read the page as usual, and use these facts only when it cannot be read. */
+  page_first: boolean;
+}
+
 /** The `SUBMISSION` item contract shared with ReciterAI's drain (spec §5/§6). */
 export interface OpportunitySubmission {
   /** The sort key — doubles as the submission id everywhere (audit, API, UI). */
@@ -118,6 +141,8 @@ export interface OpportunitySubmission {
   processedAt: string | null;
   producedOpportunityIds: string[];
   rejectReason: string | null;
+  /** Which program and round an emailed item was for; absent on a person's submission. */
+  round?: { title: string; internalDeadline: string };
 }
 
 /** The minimal `.send()` surface this module uses; injectable for tests. */
@@ -145,7 +170,13 @@ function defaultDdb(): SubmissionDdbClient {
  * silent overwrite. Throws on any DynamoDB failure — the route maps it to 500.
  */
 export async function putSubmission(
-  input: { url: string; normalizedUrl: string; note: string | null; submittedBy: string },
+  input: {
+    url: string;
+    normalizedUrl: string;
+    note: string | null;
+    submittedBy: string;
+    details?: SubmissionDetails | null;
+  },
   opts: { ddb?: SubmissionDdbClient; now?: Date } = {},
 ): Promise<OpportunitySubmission> {
   const ddb = opts.ddb ?? defaultDdb();
@@ -163,6 +194,7 @@ export async function putSubmission(
         submitted_by: input.submittedBy,
         submitted_at: now.toISOString(),
         status: "pending",
+        ...(input.details ? { details: input.details } : {}),
       },
       ConditionExpression: "attribute_not_exists(SK)",
     }),
@@ -189,6 +221,8 @@ function asString(value: unknown): string | null {
 /** Defensive read-side mapping — one raw `SUBMISSION` item → the contract shape. */
 function mapSubmissionItem(item: Record<string, unknown>): OpportunitySubmission {
   const status = item.status;
+  const details = item.details as Partial<SubmissionDetails> | null | undefined;
+  const title = asString(details?.title);
   return {
     submissionId: asString(item.SK) ?? "",
     url: asString(item.url) ?? "",
@@ -205,6 +239,7 @@ function mapSubmissionItem(item: Record<string, unknown>): OpportunitySubmission
       ? item.produced_opportunity_ids.filter((id): id is string => typeof id === "string")
       : [],
     rejectReason: asString(item.reject_reason),
+    ...(title ? { round: { title, internalDeadline: asString(details?.internal_deadline) ?? "" } } : {}),
   };
 }
 

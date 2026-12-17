@@ -9,10 +9,14 @@ import { sesAuthVerdict } from "@/etl/news/clips";
 import {
   bucketAuthPasses,
   digestNote,
+  digestQueueItem,
+  limitedQueueItem,
+  mergeItems,
   newSubmissions,
   parseDigestLines,
   parseFundingDigest,
 } from "@/etl/opportunities/funding-digest";
+import type { LimitedProgram } from "@/etl/opportunities/limited-submissions";
 
 const safe = (u: string) =>
   `https://nam12.safelinks.protection.outlook.com/?url=${encodeURIComponent(u)}&data=05%7Cx&reserved=0`;
@@ -109,7 +113,7 @@ describe("parseFundingDigest", () => {
 });
 
 describe("newSubmissions", () => {
-  const items = parseDigestLines(PLAIN);
+  const items = parseDigestLines(PLAIN).map((i) => digestQueueItem(i, "2026-08-17"));
 
   it("skips a url already in the corpus (raw corpus url is normalized first)", () => {
     const fresh = newSubmissions(items, ["https://Fellowships.example.org/apply/"], []);
@@ -129,6 +133,77 @@ describe("newSubmissions", () => {
 
   it("submits a link once even when two digests carry it", () => {
     expect(newSubmissions([...items, ...items], [], [])).toHaveLength(items.length);
+  });
+});
+
+describe("digestQueueItem", () => {
+  const items = parseDigestLines(PLAIN).map((i) => digestQueueItem(i, "2026-08-17"));
+
+  it("sends the email's facts as a fallback, but not a sentence as a title", () => {
+    expect(items[0].details).toMatchObject({
+      title: "Example Research Fellowship", limit: "3 per Department", sponsor_deadline: "2026-09-15", internal_deadline: "",
+      page_first: true,
+    });
+    const line = { ...parseDigestLines(PLAIN)[0], title: "Have questions regarding data? Visit the library" };
+    expect(digestQueueItem(line, "2026-08-17").details).toBeNull();
+  });
+
+  it("drops a deadline years away: it is the notice's expiry, not the next due date", () => {
+    const far = { ...parseDigestLines(PLAIN)[1], deadline: "May 25, 2029" };
+    expect(digestQueueItem(far, "2026-08-17").details?.sponsor_deadline).toBe("");
+  });
+});
+
+describe("limited-submission rounds", () => {
+  const program: LimitedProgram = {
+    title: "Acme Scholars", description: "d", eligibility: "", budget: "", limit: "1", sharedWithIthaca: false,
+    internalDeadline: "2027-01-13", sponsorDeadline: "", anticipated: false, wcmPage: "", funderUrl: "http://acme.example.org/scholars", flags: [],
+  };
+  const item = (over: Partial<LimitedProgram> = {}) => limitedQueueItem({ ...program, ...over }, "2026-12-01")!;
+  const queued = (over: { title?: string; internalDeadline?: string; status?: string; url?: string } = {}) => ({
+    normalizedUrl: over.url ?? "https://acme.example.org/scholars", status: over.status ?? "processed",
+    round: { title: over.title ?? "Acme Scholars", internalDeadline: over.internalDeadline ?? "2027-01-13" },
+  });
+
+  it("upgrades http, falls back to the WCM page, and gives up without a link", () => {
+    expect(item().url).toBe("https://acme.example.org/scholars");
+    const wcmPage = "https://research.weill.cornell.edu/funding/funding-opportunities/acme";
+    expect(item({ funderUrl: "", wcmPage }).url).toBe(wcmPage);
+    expect(limitedQueueItem({ ...program, funderUrl: "" }, "2026-12-01")).toBeNull();
+  });
+
+  it("submits a returning program although last year's link is in the corpus and the queue", () => {
+    const last = queued({ internalDeadline: "2026-01-14" });
+    expect(newSubmissions([item()], ["https://acme.example.org/scholars"], [last])).toHaveLength(1);
+  });
+
+  it("submits a round once, and again when its deadline is extended", () => {
+    expect(newSubmissions([item(), item()], [], [])).toHaveLength(1);
+    expect(newSubmissions([item()], [], [queued()])).toEqual([]);
+    expect(newSubmissions([item({ internalDeadline: "2027-01-20" })], [], [queued()])).toHaveLength(1);
+  });
+
+  it("never resubmits a suppressed program, even for a new round or a new title", () => {
+    const old = { internalDeadline: "2026-01-14", status: "suppressed" };
+    expect(newSubmissions([item()], [], [queued(old)])).toEqual([]);
+    expect(newSubmissions([item()], [], [queued({ ...old, title: "Acme Fellows" })])).toEqual([]);
+    expect(newSubmissions([item()], [], [{ normalizedUrl: "https://acme.example.org/scholars", status: "suppressed" }])).toEqual([]);
+  });
+
+  it("keeps programs apart on a portal where every link normalizes to the root", () => {
+    const url = "https://portal.example.org/";
+    const b = item({ title: "B", funderUrl: `${url}#competitionDetail/2` });
+    expect(b.url).toContain("#competitionDetail/2");
+    expect(newSubmissions([item({ title: "A", funderUrl: `${url}#competitionDetail/1` }), b], [], [])).toHaveLength(2);
+    expect(newSubmissions([b], [], [queued({ url, title: "A", status: "suppressed" })])).toHaveLength(1);
+  });
+
+  it("keeps the limited reading of a program that a digest also lists", () => {
+    const digest = parseDigestLines(PLAIN).map((i) => digestQueueItem(i, "2026-08-17"));
+    const limited = item({ title: "Example Research Fellowship" });
+    const merged = mergeItems([limited], digest);
+    expect(merged).toHaveLength(digest.length);
+    expect(merged.filter((i) => i.title === "Example Research Fellowship")).toEqual([limited]);
   });
 });
 

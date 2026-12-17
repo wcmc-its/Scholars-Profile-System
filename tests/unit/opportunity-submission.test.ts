@@ -177,6 +177,23 @@ describe("putSubmission", () => {
     expect(result.status).toBe("pending");
   });
 
+  it("stores an email's details and reads back its round; a person's submission has neither", async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const base = { url: "https://x.org", normalizedUrl: "https://x.org", note: null, submittedBy: "digest:2026-12-01" };
+    const details = {
+      title: "Acme Scholars", sponsor: "", description: "", eligibility: "", budget: "", limit: "1", shared_with_ithaca: null,
+      internal_deadline: "2027-01-13", sponsor_deadline: "", anticipated: false, email_date: "2026-12-01", wcm_page: "", page_first: false,
+    };
+    await putSubmission({ ...base, details }, { ddb: { send } });
+    await putSubmission(base, { ddb: { send } });
+    const [emailed, typed] = send.mock.calls.map((c) => c[0].input.Item);
+    expect(emailed.details).toEqual(details);
+    expect(typed).not.toHaveProperty("details");
+    const [first, second] = await listSubmissions({ ddb: { send: vi.fn().mockResolvedValue({ Items: [emailed, typed] }) } });
+    expect(first.round).toEqual({ title: "Acme Scholars", internalDeadline: "2027-01-13" });
+    expect(second).not.toHaveProperty("round");
+  });
+
   it("propagates a DynamoDB failure (the route maps it to 500)", async () => {
     const send = vi.fn().mockRejectedValue(new Error("denied"));
     await expect(
