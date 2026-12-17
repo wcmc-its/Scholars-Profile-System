@@ -2151,19 +2151,30 @@ function ScholarRow({
             );
           })}
         </span>
-        {/* The four stages spread under the bar; a label never wraps away from its count. */}
-        <span className="mt-1 flex justify-between gap-x-2">
+        {/* One chip per stage, all four always shown (a zero stage is a muted dashed
+            chip, so rows line up); the dot repeats the stage's bar mark. */}
+        <span className="mt-1 flex flex-wrap gap-1.5">
           {TRANSLATIONAL_STAGES.map((k) => {
             const n = s.counts[k];
             const body = (
-              <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap">
+              <span
+                className={cn(
+                  "inline-flex min-h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs whitespace-nowrap",
+                  n > 0 ? "bg-apollo-surface-2 group-hover:border-apollo-slate border-transparent" : "border-apollo-border-strong border-dashed",
+                )}
+              >
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full"
+                  style={n > 0 ? stageMark(k, hasSel && !stages.includes(k)) : { boxShadow: "inset 0 0 0 1px var(--apollo-border-strong)" }}
+                />
                 <span className="text-muted-foreground">{code(k)}</span>
-                <span className={cn("tabular-nums", n > 0 ? "text-foreground font-medium" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
+                <span className={cn("tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
               </span>
             );
             return portfolioHref && n > 0 ? (
               <HoverTooltip key={k} text={`${s.name}: ${n} ${code(k)} publications`} body={tip("Click for the list", `${stageName(k)}: ${n.toLocaleString()} publications`)}>
-                <PanelCount n={n} label={`${s.name}: ${n} ${code(k)} publications`} spec={stageSpec(k)} className="no-underline hover:underline">
+                <PanelCount n={n} label={`${s.name}: ${n} ${code(k)} publications`} spec={stageSpec(k)} className="group rounded-full no-underline">
                   {body}
                 </PanelCount>
               </HoverTooltip>
