@@ -30,13 +30,13 @@
  * the iDs already on file for rechecking: `orcid-queue/confirmed.tsx`, which
  * loads its own list and has its own filters.
  *
- * A fourth, "Not in Scholars" (`notInScholars`, flag `ORCID_NOT_IN_SCHOLARS_VIEW`,
+ * A fourth, "Former and alumni" (`notInScholars`, flag `ORCID_NOT_IN_SCHOLARS_VIEW`,
  * never for a unit administrator), is a read-only table of records matched to
  * people with no Scholars profile: `orcid-queue/not-in-scholars.tsx`.
  *
  * `tabs` (flag `ORCID_IDS_TABS`) groups the same four modes into three tabs:
  * To review (One at a time and Bulk review, a toggle inside the tab), On file
- * (the Confirmed mode) and Not in Scholars. Layout only: every mode is offered
+ * (the Confirmed mode) and Former and alumni. Layout only: every mode is offered
  * to exactly the viewers it is offered to without it.
  *
  * `compare` (flag `ORCID_COMPARE_VIEW`) names match evidence on four labels
@@ -159,7 +159,7 @@ export function OrcidQueue({
   /** `ORCID_IDS_TABS` is on: three tabs in place of the Review mode toggle. */
   tabs?: boolean;
   /** `ORCID_NOT_IN_SCHOLARS_VIEW` is on and the viewer is unscoped: offer the
-   *  read-only Not in Scholars mode, with this many rows. null = no mode. */
+   *  Former and alumni mode, with this many rows. null = no mode. */
   notInScholars?: number | null;
   /** `ORCID_NOT_IN_SCHOLARS_DECIDE` is on: Confirm and Not them on that mode. */
   nisDecide?: boolean;
@@ -204,7 +204,7 @@ export function OrcidQueue({
   const [undo, setUndo] = useState<{ items: UndoItem[]; select?: string } | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [mode, setMode] = useState<Mode>("one");
-  /** Not in Scholars loads when first opened and stays mounted. */
+  /** Former and alumni loads when first opened and stays mounted. */
   const [nisOpened, setNisOpened] = useState(false);
   /** The Confirmed view stays mounted once opened, so its list and place survive
    *  a look at another mode. */
@@ -283,7 +283,7 @@ export function OrcidQueue({
   }, [flushLookupChanges, router]);
   /** The server filter a look-up row dropped from the URL (see `openFromLookup`). */
   const [dropped, setDropped] = useState<OrcidQueueFilter | null>(null);
-  /** The person a look-up row asked the On file or Not in Scholars tab to show. */
+  /** The person a look-up row asked the On file or Former and alumni tab to show. */
   const [confirmedFocus, setConfirmedFocus] = useState<{ cwid: string } | null>(null);
   const [nisFocus, setNisFocus] = useState<{ cwid: string } | null>(null);
   const openFromLookup = (dest: "review" | "onfile" | "nis", cwid: string) => {
@@ -702,7 +702,7 @@ export function OrcidQueue({
                 [
                   ["review", "To review"],
                   ...(confirmedView ? ([["confirmed", "On file"]] as const) : []),
-                  ...(notInScholars !== null ? ([["nis", "Not in Scholars"]] as const) : []),
+                  ...(notInScholars !== null ? ([["nis", "Former and alumni"]] as const) : []),
                 ] as ReadonlyArray<readonly ["review" | "confirmed" | "nis", string]>
               ).map(([k, label]) => {
                 const selected = !looking && (k === "review" ? !ownList(mode) : mode === k);
@@ -823,7 +823,7 @@ export function OrcidQueue({
               // A unit administrator has no Bulk review.
               ...(scoped ? [] : ([["bulk", "Bulk review"]] as const)),
               ...(confirmedView ? ([["confirmed", "Confirmed"]] as const) : []),
-              ...(notInScholars !== null ? ([["nis", "Not in Scholars"]] as const) : []),
+              ...(notInScholars !== null ? ([["nis", "Former and alumni"]] as const) : []),
             ] as ReadonlyArray<readonly [Mode, string]>
           ).map(([k, label]) => (
             <button

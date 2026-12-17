@@ -1031,3 +1031,15 @@ A librarian sees "On file, not in Scholars · confirmed by a librarian · <date>
 A department grant covers its divisions. On staging (12-09) the rule reaches 623 of 696 people; the rest stay with librarians.
 
 A unit administrator sees open pairs only, and a mentor by name only (no CWID). Confirm and Not them follow `ORCID_NOT_IN_SCHOLARS_DECIDE`; the write route re-derives the reach (403 `not_in_scope` otherwise), records method `unit_admin`, and the audit row names the unit (the granted one, or the mentor's). There is no Flag for the library here.
+
+## Former and alumni: the rated tab (2026-12-17)
+
+The Not in Scholars tab is now "Former and alumni". Files, flags, routes and the `nis` mode keep their names, and the look-up still groups people as "Not in Scholars". This replaces the table described in the 2026-12-04 section.
+
+- **Rating**: each pair shows its weekly rating from `person_orcid_evidence` (Strong, Moderate or Weak; the rule is in `etl/orcid-evidence/former.ts`). A pair matched since the last run reads "Not rated yet".
+- **Evidence** replaces the Papers with a mentor, Institutions and full name / initial only columns. It says which of department and dates agree with the record's WCM line, opens the shared papers, and says when only an initial agrees or when the evidence fits someone else, or another iD, just as well.
+- **Also rated Strong for**: an active profile the queue itself rates Strong for the same iD (often one person with a CWID and a NetID). A unit administrator sees that name without its CWID.
+- **Filters**: Rating and Who. The Given name filter is gone, and initial-only matches are no longer hidden: they are never Strong, so they sort lower.
+- **Who**: "Former scholars" reads "Faculty and staff who left", and a row reads "Left 2024 · Nephrology". Someone with a current appointment and no profile reads "No longer in Scholars".
+- **Counts** are of open matches (one person with one iD), on the tab and in the table. They were of people.
+- **Not here yet**: confirming Strong matches in bulk.

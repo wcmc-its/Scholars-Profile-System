@@ -2602,7 +2602,7 @@ describe("client: the Confirmed mode", () => {
       expect(tabs()).toEqual([
         ["To review0", "true"],
         ["On file", "false"],
-        ["Not in Scholars713", "false"],
+        ["Former and alumni713", "false"],
       ]);
       // The two review modes are a toggle inside the tab, not tabs.
       const toggle = screen.getByTestId("orcid-queue-mode");
@@ -2683,7 +2683,7 @@ describe("client: the Confirmed mode", () => {
       await mount({ tabs: true, confirmedView: false, notInScholars: 5 });
       expect(tabs()).toEqual([
         ["To review0", "true"],
-        ["Not in Scholars5", "false"],
+        ["Former and alumni5", "false"],
       ]);
       expect(screen.getByTestId("orcid-queue-mode-bulk")).toBeTruthy();
     });

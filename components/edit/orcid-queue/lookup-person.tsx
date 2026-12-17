@@ -71,7 +71,7 @@ import { cn } from "@/lib/utils";
 const DEST_LABEL = {
   review: "Open in To review",
   onfile: "Open in On file",
-  nis: "Open in Not in Scholars",
+  nis: "Open in Former and alumni",
 } as const;
 
 const HERE_LABEL = {
