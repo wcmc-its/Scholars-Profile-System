@@ -642,3 +642,58 @@ describe("grant stages on the scholar page", () => {
     expect(item.textContent).toContain("T1");
   });
 });
+
+describe("the T0 split (staff only)", () => {
+  // 2021's two T0 papers: one Animal models, one Mechanism and discovery.
+  const SPLIT: ScholarPortfolio = {
+    ...DATA,
+    papers: PAPERS.map((x) => (x.stage === "T0" ? { ...x, part: x.pmid === "90003" ? ("animal" as const) : ("mech" as const) } : { ...x, part: null })),
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is off without the flag: the loader is asked for no parts and the page shows none", async () => {
+    const c = await open();
+    expect(h.data.mock.calls[0][2]).toBe(false);
+    expect(within(c).queryByTestId("scholar-portfolio-t0-parts")).toBeNull();
+  });
+
+  it("is never shown to a partner sign-in, even with the flag on", async () => {
+    vi.stubEnv("REPORT_T0_SUBSTAGE", "on");
+    h.access.mockResolvedValue({ kind: "ok", session: { cwid: "abc1@cornell.edu", isSuperuser: false }, scholar: SCHOLAR });
+    const c = await open();
+    expect(h.data.mock.calls[0][2]).toBe(false);
+    expect(within(c).queryByTestId("scholar-portfolio-t0-parts")).toBeNull();
+  });
+
+  it("counts T0's two parts under the strip, each opening its list, and tags each T0 paper with its part", async () => {
+    vi.stubEnv("REPORT_T0_SUBSTAGE", "on");
+    h.data.mockResolvedValue(SPLIT);
+    const c = await open();
+    expect(h.data.mock.calls[0][2]).toBe(true);
+    const mech = within(c).getByTestId("scholar-portfolio-t0-part-mech");
+    const animal = within(c).getByTestId("scholar-portfolio-t0-part-animal");
+    expect(mech.textContent).toBe("T0Mechanism and discovery1");
+    expect(animal.textContent).toBe("T0Animal models1");
+    const qs = new URLSearchParams(animal.getAttribute("href")!.split("?")[1].split("#")[0]);
+    expect(qs.getAll("stage")).toEqual(["T0"]);
+    expect(qs.get("part")).toBe("animal");
+    expect([...within(c).getByTestId("scholar-portfolio-strip").querySelectorAll("[data-part]")].map((e) => e.getAttribute("data-part"))).toEqual(["mech", "animal"]);
+    expect(within(c).getAllByTestId("t0-part-tag").map((e) => e.textContent)).toEqual(["Animal models", "Mechanism and discovery"]);
+  });
+
+  it("narrows the list to one part", async () => {
+    vi.stubEnv("REPORT_T0_SUBSTAGE", "on");
+    h.data.mockResolvedValue(SPLIT);
+    const c = await open({ from: "2021", to: "2022", stage: "T0", part: "animal" });
+    const rows = within(c).getAllByTestId("scholar-portfolio-paper");
+    expect(rows.map((li) => li.textContent?.match(/Example paper \d/)?.[0])).toEqual(["Example paper 3"]);
+    expect(within(c).getByTestId("scholar-portfolio-range").textContent).toContain("(T0 · Animal models)");
+  });
+
+  it("keeps `part` only while the selection is exactly T0", () => {
+    expect(parseScholarPortfolioParams(new URLSearchParams("stage=T0&part=animal")).part).toBe("animal");
+    expect(parseScholarPortfolioParams(new URLSearchParams("stage=T0&stage=T1&part=animal")).part).toBeNull();
+    expect(parseScholarPortfolioParams(new URLSearchParams("part=animal")).part).toBeNull();
+    expect(parseScholarPortfolioParams(new URLSearchParams("stage=T0&part=bogus")).part).toBeNull();
+  });
+});

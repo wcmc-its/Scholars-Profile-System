@@ -51,6 +51,7 @@ import type { ReachCounts } from "@/lib/edit/downstream-reach-report";
 import { authorizeCvExport } from "@/lib/edit/overview-authz";
 import { type ProxyLookup } from "@/lib/edit/proxy-authz";
 import { addCriteriaSheet, boldRow, workbookBuffer } from "@/lib/edit/report-xlsx";
+import { T0_SUBSTAGES, t0PartOf, type T0Part, type T0Substage } from "@/lib/edit/t0-substage";
 import {
   ACTIVITY_AREA_RULE,
   GRANT_RULE,
@@ -110,6 +111,9 @@ export type ScholarPortfolioParams = ScholarScope & {
   middle: boolean;
   /** The stage key's selection, in `STAGE_BUCKETS` order; empty = every paper. */
   stages: ListStage[];
+  /** One part of T0 (`part=mech|animal`), only with the selection exactly T0
+   *  and only honoured for a viewer who can see the T0 split. */
+  part?: T0Substage | null;
   page: number;
   /** The report's own query string (`r`), canonical, for the link back. Kept
    *  apart from the page's scope so a filter picked here never leaks into the
@@ -140,6 +144,7 @@ export function parseScholarPortfolioParams(sp: URLSearchParams): ScholarPortfol
     areas: own.areas,
     middle: sp.get("authorship") === "all",
     stages: picked.length === STAGE_BUCKETS.length ? [] : picked,
+    part: picked.length === 1 && picked[0] === "T0" ? (T0_SUBSTAGES.find((k) => k === sp.get("part")) ?? null) : null,
     page: Number.isFinite(page) ? Math.min(10_000, Math.max(1, page)) : 1,
     // No `r` (a link from before it): the report under the report filters this
     // URL carries, never the page's own list filters (`stage`, `page`).
@@ -159,6 +164,7 @@ export function scholarPortfolioQueryString(p: ScholarPortfolioParams): string {
   for (const a of p.areas) q.append("area", a);
   if (p.middle) q.set("authorship", "all");
   for (const k of p.stages) q.append("stage", k);
+  if (p.part && p.stages.length === 1 && p.stages[0] === "T0") q.set("part", p.part);
   if (p.page > 1) q.set("page", String(p.page));
   q.set("r", p.back);
   return q.toString();
@@ -308,6 +314,8 @@ export type ScholarPaper = {
   year: number;
   role: AuthorRole;
   stage: TranslationalStage | null;
+  /** T0's part, only for a viewer who can see the T0 split (INTERNAL ONLY); else absent. */
+  part?: T0Part | null;
   /** Research area ids at or over the score floor, highest score first. */
   areas: string[];
   /** Citing documents per report 27 type, off the rollups (Report 27's count chips). */
@@ -376,6 +384,7 @@ const stageCase = () =>
 export function scholarPapersSql(
   cwid: string,
   p: Pick<ScholarPortfolioParams, "from" | "to" | "middle">,
+  split = false,
 ): Prisma.Sql {
   const { fromWhere } = scopeSql(scholarScope(p), Prisma.sql`AND pa.cwid = ${cwid}`);
   return Prisma.sql`SELECT p.pmid, p.title, p.journal, p.year AS y,
@@ -383,7 +392,7 @@ export function scholarPapersSql(
            p.authority_count AS authorityCount, p.guideline_count AS guidelineCount,
            p.consensus_count AS consensusCount, p.review_count AS reviewCount,
            p.patent_family_count AS patentFamilyCount, p.clinical_cite_count AS clinicalCiteCount,
-           p.trial_count AS trialCount
+           p.trial_count AS trialCount${split ? Prisma.sql`, p.in_vivo AS iv` : Prisma.empty}
       ${fromWhere}
      GROUP BY p.pmid
      ORDER BY y DESC, p.pmid DESC`;
@@ -402,9 +411,11 @@ type ReachRollup = (typeof REACH_ROLLUPS)[number];
 
 const flag = (v: unknown) => v === true || Number(v) === 1;
 
+/** `split`: the caller's `canSeeT0Substage(session)`; only then are T0's parts read. */
 export async function loadScholarPortfolio(
   cwid: string,
   p: ScholarPortfolioParams,
+  split = false,
 ): Promise<ScholarPortfolio> {
   const activityScope = { from: p.from, to: p.to, units: [], insts: [], areas: p.areas, cwid };
   const [raw, grants, trials] = await Promise.all([
@@ -417,8 +428,9 @@ export async function loadScholarPortfolio(
       f: unknown;
       l: unknown;
       st: string | null;
+      iv?: unknown;
     } & Record<ReachRollup, unknown>)[]
-  >(scholarPapersSql(cwid, p)),
+  >(scholarPapersSql(cwid, p, split)),
     loadPortfolioGrants(activityScope),
     loadPortfolioTrials(activityScope),
   ]);
@@ -448,6 +460,7 @@ export async function loadScholarPortfolio(
     year: Number(r.y),
     role: flag(r.f) ? "First" : flag(r.l) ? "Senior" : "Middle",
     stage: isTranslationalStage(r.st) ? r.st : null,
+    ...(split ? { part: t0PartOf(r.st, r.iv === null || r.iv === undefined ? null : flag(r.iv)) } : {}),
     areas: areasOf.get(r.pmid) ?? [],
     reach: reachCountsOf(
       Object.fromEntries(REACH_ROLLUPS.map((k) => [k, hidden(r.pmid) ? 0 : Number(r[k] ?? 0)])) as Record<ReachRollup, number>,
@@ -517,6 +530,19 @@ export function papersByYear(
   for (let y = from; y <= to; y++)
     out.push({ year: y, counts: stageCountsOf(papers.filter((x) => x.year === y)) });
   return out;
+}
+
+/** T0 papers by part; T0 papers with no label are counted with Mechanism and discovery. */
+export function t0PartCountsOf(papers: readonly ScholarPaper[]): { mech: number; animal: number } {
+  const c = { mech: 0, animal: 0 };
+  for (const x of papers) if (x.stage === "T0") c[x.part === "animal" ? "animal" : "mech"] += 1;
+  return c;
+}
+
+/** One part of T0 (Mechanism and discovery includes T0 papers with no label). */
+export function filterByPart(papers: readonly ScholarPaper[], part: T0Substage | null | undefined): ScholarPaper[] {
+  if (!part) return [...papers];
+  return papers.filter((x) => x.stage === "T0" && (x.part === "animal") === (part === "animal"));
 }
 
 export function filterByStage(

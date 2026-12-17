@@ -47,6 +47,10 @@ import {
   StageKey,
   StageSwatch,
   StageTag,
+  stageTagEdge,
+  STAGE_FILL,
+  SubstageTags,
+  t0PartMark,
   selectionLabel,
   stageName,
   TipBody,
@@ -67,6 +71,7 @@ import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { TOPIC_ACTIVITY_SCORE_FLOOR } from "@/lib/api/topic-activity";
 import { NO_STAGE_LABEL } from "@/lib/edit/article-count-report";
 import { loadPortfolioReachTile } from "@/lib/edit/downstream-reach-entry";
+import { canSeeT0Substage, T0_SUBSTAGE_DEFINITIONS, T0_SUBSTAGE_LABELS, T0_SUBSTAGES, type T0Part } from "@/lib/edit/t0-substage";
 import { REACH_TYPE_ORDER, reachPhrase, reachTypeCount } from "@/lib/edit/downstream-reach-report";
 import { COUNTING_RULE, defaultYears, grantItemRow, parsePortfolioParams, trialItemRow } from "@/lib/edit/translational-portfolio-report";
 import {
@@ -79,6 +84,7 @@ import {
 import {
   AUTHORSHIP_RULE_ALL,
   AUTHORSHIP_RULE_DEFAULT,
+  filterByPart,
   filterByStage,
   loadScholarPortfolio,
   MIN_SCHOLAR_AREA_PAPERS,
@@ -90,6 +96,7 @@ import {
   scholarPortfolioQueryString,
   scholarPortfolioScopeItems,
   stageCountsOf,
+  t0PartCountsOf,
   type AuthorRole,
   type PortfolioScholarHead,
   type ScholarPaper,
@@ -200,8 +207,9 @@ export function ScholarPortfolioHeader({
 
 /** One square per paper, coloured by stage (No stage outlined); `faded` when
  *  the stage key has other stages selected. */
-function Square({ k, faded = false }: { k: StageBucket; faded?: boolean }) {
-  return <span className="block shrink-0 rounded-[3px]" style={{ width: SQUARE, height: SQUARE, ...stageMark(k, faded) }} />;
+function Square({ k, faded = false, part }: { k: StageBucket; faded?: boolean; part?: T0Part | null }) {
+  const mark = k === "T0" && part === "animal" ? t0PartMark("animal", faded) : stageMark(k, faded);
+  return <span className="block shrink-0 rounded-[3px]" style={{ width: SQUARE, height: SQUARE, ...mark }} />;
 }
 
 const ariaCounts = (c: StageCounts) => STAGE_BUCKETS.map((k) => `${code(k)} ${c[k]}`).join(", ");
@@ -217,8 +225,10 @@ export async function ScholarPortfolioBody({
   session: Parameters<typeof loadPortfolioReachTile>[1];
 }) {
   const p = parseScholarPortfolioParams(toSearchParams(searchParams));
+  /** T0 in two parts (INTERNAL ONLY): the flag on and a WCM sign-in. */
+  const split = canSeeT0Substage(session);
   const [data, reach] = await Promise.all([
-    loadScholarPortfolio(scholar.cwid, p),
+    loadScholarPortfolio(scholar.cwid, p, split),
     // ponytail: first or senior author only (report 27's person filter); with
     // every author position on, the line would count fewer papers than the page.
     p.middle
@@ -247,7 +257,9 @@ export async function ScholarPortfolioBody({
   const papersIn = (y: number) =>
     data.papers.filter((x) => x.year === y).sort((a, b) => STAGE_BUCKETS.indexOf(a.stage ?? "none") - STAGE_BUCKETS.indexOf(b.stage ?? "none"));
 
-  const listed = filterByStage(data.papers, p.stages);
+  const part = split ? (p.part ?? null) : null;
+  const listed = filterByPart(filterByStage(data.papers, p.stages), part);
+  const t0Parts = split ? t0PartCountsOf(data.papers) : null;
   /** A stage the key's selection leaves out: its squares and segments fade. */
   const dim = (k: StageBucket) => p.stages.length > 0 && !p.stages.includes(k);
   const areaRow = (a: (typeof data.areas)[number]) => (
@@ -520,12 +532,47 @@ export async function ScholarPortfolioBody({
                 className="-mt-4 flex h-2.5 gap-px overflow-hidden rounded-[3px]"
                 data-testid="scholar-portfolio-strip"
               >
-                {STAGE_BUCKETS.filter((k) => counts[k] > 0).map((k) => (
-                  <span
-                    key={k}
-                    style={{ flexGrow: counts[k], ...stageMark(k, dim(k)) }}
-                  />
-                ))}
+                {STAGE_BUCKETS.filter((k) => counts[k] > 0).flatMap((k) =>
+                  k === "T0" && t0Parts
+                    ? T0_SUBSTAGES.filter((q) => t0Parts[q] > 0).map((q) => (
+                        <span key={`T0-${q}`} style={{ flexGrow: t0Parts[q], ...t0PartMark(q, dim(k)) }} data-part={q} />
+                      ))
+                    : [<span key={k} style={{ flexGrow: counts[k], ...stageMark(k, dim(k)) }} />],
+                )}
+              </span>
+            )}
+            {/* T0's two parts (staff only), each opening its list: the code on T0's
+                colour, the count on white; Animal models leads with a hatched block. */}
+            {t0Parts && counts.T0 > 0 && (
+              <span className="-mt-3 flex flex-wrap gap-1.5" data-testid="scholar-portfolio-t0-parts">
+                {T0_SUBSTAGES.map((q) => {
+                  const n = t0Parts[q];
+                  const name = `T0 · ${T0_SUBSTAGE_LABELS[q]}`;
+                  return (
+                    <HoverTooltip
+                      key={q}
+                      wide
+                      text={`${name}: ${n} papers`}
+                      body={<TipBody title={name} lines={[`${n.toLocaleString()} ${n === 1 ? "paper" : "papers"}`, T0_SUBSTAGE_DEFINITIONS[q]]} action={n > 0 ? "Click for the list" : undefined} />}
+                    >
+                      <Link
+                        href={href({ stages: ["T0"], part: q }, "#p-pubs")}
+                        aria-label={`${name}: ${n} papers. Show only these.`}
+                        aria-current={part === q ? "true" : undefined}
+                        className="group inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal whitespace-nowrap"
+                        style={{ borderColor: stageTagEdge("T0") }}
+                        data-testid={`scholar-portfolio-t0-part-${q}`}
+                      >
+                        {q === "animal" && <span aria-hidden className="w-3" style={{ ...t0PartMark("animal"), borderRight: `1px solid ${stageTagEdge("T0")}` }} />}
+                        <span className="px-2 py-px font-semibold" style={{ background: STAGE_FILL.T0.bg, color: STAGE_FILL.T0.ink }}>
+                          T0
+                        </span>
+                        <span className="text-apollo-ink-2 bg-white px-2 py-px">{T0_SUBSTAGE_LABELS[q]}</span>
+                        <span className="text-foreground bg-white pr-2 py-px font-semibold tabular-nums group-hover:underline">{n.toLocaleString()}</span>
+                      </Link>
+                    </HoverTooltip>
+                  );
+                })}
               </span>
             )}
           </section>
@@ -655,7 +702,7 @@ export async function ScholarPortfolioBody({
                 <h2 className={H2}>Publications</h2>
                 <span className="text-muted-foreground text-[13px]" data-testid="scholar-portfolio-range">
                   Newest first.{" "}
-                  {p.stages.length > 0 && `${listed.length.toLocaleString()} of ${total.toLocaleString()} with the current focus (${selectionLabel(p.stages)}). `}
+                  {p.stages.length > 0 && `${listed.length.toLocaleString()} of ${total.toLocaleString()} with the current focus (${selectionLabel(p.stages)}${part ? ` · ${T0_SUBSTAGE_LABELS[part]}` : ""}). `}
                   {listed.length === 0
                     ? "No publications match."
                     : `${fromN.toLocaleString()} to ${toN.toLocaleString()} of ${listed.length.toLocaleString()}.`}
@@ -858,10 +905,11 @@ function PaperSquare({ w, faded }: { w: ScholarPaper; faded: boolean }) {
   const k = w.stage ?? "none";
   const title = pubTitleAccessibleName(w.title).replace(/\.+$/, "");
   const meta = [w.journal, String(w.year)].filter(Boolean).join(" · ");
+  const stage = w.part && w.part !== "unlabelled" ? `${stageName(k)} · ${T0_SUBSTAGE_LABELS[w.part]}` : stageName(k);
   return (
-    <HoverTooltip text={`${title}. ${meta}. ${stageName(k)}`} body={<TipBody title={title} lines={[meta, stageName(k)]} action="Click to open the publication" />} wide>
-      <PaperSquareButton pmid={w.pmid} label={`${title} (${w.year}, ${stageName(k)}). Opens the publication.`}>
-        <Square k={k} faded={faded} />
+    <HoverTooltip text={`${title}. ${meta}. ${stage}`} body={<TipBody title={title} lines={[meta, stage]} action="Click to open the publication" />} wide>
+      <PaperSquareButton pmid={w.pmid} label={`${title} (${w.year}, ${stage}). Opens the publication.`}>
+        <Square k={k} faded={faded} part={w.part} />
       </PaperSquareButton>
     </HoverTooltip>
   );
@@ -926,6 +974,7 @@ function PaperRow({
             <NoStageTag />
           )}
         </Link>
+        <SubstageTags part={w.part} />
         <PaperAreas areas={areas} />
       </span>
       {chips.length > 0 && (

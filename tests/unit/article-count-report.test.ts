@@ -681,6 +681,25 @@ describe("translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET)", () => {
     expect(total).toBe(20);
   });
 
+  it("T0 split (staff only): asked for, also groups by in_vivo and counts T0's Animal models per year; never otherwise", async () => {
+    h.queryRaw.mockResolvedValue([
+      { y: 2024, st: "T0", iv: 1, n: 2 },
+      { y: 2024, st: "T0", iv: 0, n: 3n },
+      { y: 2024, st: "T0", iv: null, n: 1 },
+      { y: 2024, st: "T1", iv: 1, n: 4 },
+    ]);
+    const { rows } = await loadArticleCounts(parse("type=any&from=2024&to=2024"), { t0Split: true });
+    const { text } = lastSql();
+    expect(text).toContain("AS st, p.in_vivo AS iv, COUNT(DISTINCT pa.pmid) AS n");
+    expect(text).toContain("GROUP BY y, st, iv");
+    // Only T0 in a living animal; T1's in_vivo is not T0's part, the unlabelled T0 stays with Mechanism.
+    expect(rows).toEqual([{ year: 2024, count: 10, byStage: { T0: 6, T1: 4, T2: 0, "T3-4": 0, none: 0 }, t0Animal: 2 }]);
+    h.queryRaw.mockClear();
+    const off = await loadArticleCounts(parse("type=any&from=2024&to=2024"));
+    expect(lastSql().text).not.toContain("in_vivo");
+    expect(off.rows[0]).not.toHaveProperty("t0Animal");
+  });
+
   it("article list: the stage is the displayed one (low confidence and NA hidden, no confidence shown)", async () => {
     const row = (pmid: string, translational_stage: string | null, translational_stage_confidence: string | null) => ({
       pmid, y: 2025, title: "T", journal: "J", year: 2025, volume: null, issue: null, pages: null,

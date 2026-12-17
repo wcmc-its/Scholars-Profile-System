@@ -34,7 +34,8 @@ import { ArticleCitationList, type CitationRow } from "@/components/edit/reports
 import { CwidListField, type AppliedCwidList } from "@/components/edit/reports/cwid-list-field";
 import { JifField } from "@/components/edit/reports/jif-field";
 import { ReportFacetList, type ReportFacetOption } from "@/components/edit/reports/report-facet-list";
-import { stageMark } from "@/components/edit/reports/translational-portfolio-parts";
+import { stageMark, t0PartMark } from "@/components/edit/reports/translational-portfolio-parts";
+import { canSeeT0Substage, T0_SUBSTAGE_LABELS } from "@/lib/edit/t0-substage";
 import {
   FilterChips,
   RailSection,
@@ -509,10 +510,22 @@ function ByYear({
                   {r.byStage ? (
                     // Stacked by stage in report 26's palette; the parts sum to r.count.
                     <span className="flex h-full overflow-hidden rounded-sm" style={{ width: `${(r.count / max) * 100}%` }}>
-                      {[...TRANSLATIONAL_STAGES, "none" as const].map((s) =>
-                        r.byStage![s] > 0 ? (
-                          <span key={s} className="block h-full" data-testid={`article-count-stage-seg-${s}`} style={{ ...stageMark(s), flexGrow: r.byStage![s] }} />
-                        ) : null,
+                      {[...TRANSLATIONAL_STAGES, "none" as const].flatMap((s) =>
+                        r.byStage![s] === 0
+                          ? []
+                          : s === "T0" && r.t0Animal !== undefined
+                            ? // T0 in two parts (staff only): Mechanism and discovery, then Animal models, hatched.
+                              (
+                                [
+                                  ["mech", r.byStage!.T0 - r.t0Animal],
+                                  ["animal", r.t0Animal],
+                                ] as const
+                              )
+                                .filter(([, n]) => n > 0)
+                                .map(([q, n]) => (
+                                  <span key={`T0-${q}`} className="block h-full" data-testid={`article-count-stage-seg-T0-${q}`} style={{ ...t0PartMark(q), flexGrow: n }} />
+                                ))
+                            : [<span key={s} className="block h-full" data-testid={`article-count-stage-seg-${s}`} style={{ ...stageMark(s), flexGrow: r.byStage![s] }} />],
                       )}
                     </span>
                   ) : (
@@ -533,13 +546,22 @@ function ByYear({
                     className="text-muted-foreground col-span-2 col-start-2 -mt-2 text-[13px]"
                     data-testid="article-count-stage-split"
                   >
-                    {[...TRANSLATIONAL_STAGES, "none" as const].map((s, i) => (
-                      <span key={s} className="whitespace-nowrap">
-                        {i > 0 && " · "}
-                        <span className="mr-1 inline-block size-2.5 rounded-[2px] align-[-1px]" style={stageMark(s)} aria-hidden />
-                        {s === "none" ? NO_STAGE_LABEL : s.replace("-", "–")} {r.byStage![s].toLocaleString()}
-                      </span>
-                    ))}
+                    {[...TRANSLATIONAL_STAGES, "none" as const]
+                      .flatMap((s): { key: string; mark: React.CSSProperties; label: string; n: number }[] =>
+                        s === "T0" && r.t0Animal !== undefined
+                          ? [
+                              { key: "T0-mech", mark: t0PartMark("mech"), label: `T0 ${T0_SUBSTAGE_LABELS.mech}`, n: r.byStage!.T0 - r.t0Animal },
+                              { key: "T0-animal", mark: t0PartMark("animal"), label: `T0 ${T0_SUBSTAGE_LABELS.animal}`, n: r.t0Animal },
+                            ]
+                          : [{ key: s, mark: stageMark(s), label: s === "none" ? NO_STAGE_LABEL : s.replace("-", "–"), n: r.byStage![s] }],
+                      )
+                      .map((e, i) => (
+                        <span key={e.key} className="whitespace-nowrap">
+                          {i > 0 && " · "}
+                          <span className="mr-1 inline-block size-2.5 rounded-[2px] align-[-1px]" style={e.mark} aria-hidden />
+                          {e.label} {e.n.toLocaleString()}
+                        </span>
+                      ))}
                   </span>
                 )}
               </Link>
@@ -560,6 +582,8 @@ function ByYear({
           Under each year, its articles by translational stage: {TRANSLATIONAL_STAGES.map(translationalStageDisplay).join(", ")}.
           Articles with no stage, or a low-confidence one, are under {NO_STAGE_LABEL}, so the parts add up to the
           year&rsquo;s count.
+          {rows.some((r) => r.t0Animal !== undefined) &&
+            ` For staff, T0 is shown in two parts: ${T0_SUBSTAGE_LABELS.mech} and ${T0_SUBSTAGE_LABELS.animal} (hatched; work that includes an experiment in a living animal). T0 articles with no label count under ${T0_SUBSTAGE_LABELS.mech}.`}
         </p>
       )}
       <p className="text-muted-foreground mt-2 text-[13px]">Select a year to see its articles.</p>
@@ -582,7 +606,7 @@ export async function renderArticleCountReport({
   const today = new Date().toISOString().slice(0, 10);
   const [choices, { rows, total }] = await Promise.all([
     loadArticleCountChoices({ types: params.types, unitValues: params.units }),
-    loadArticleCounts(params),
+    loadArticleCounts(params, { t0Split: canSeeT0Substage(session) }),
   ]);
   const labels = unitLabels(choices.facets);
 

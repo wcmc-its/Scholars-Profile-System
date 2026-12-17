@@ -55,6 +55,7 @@ import { KeepScroll, PortfolioDownloadMenu, RowWorks, RowWorksPanel, RowWorksTog
 import {
   STAGE_FILL,
   stageMark,
+  stageTagEdge,
   StageDefinitions,
   StageKey,
   StageSwatch,
@@ -2160,7 +2161,7 @@ function ScholarRow({
             const f = STAGE_FILL[k];
             const body =
               n > 0 ? (
-                <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal whitespace-nowrap" style={{ borderColor: f.bg }}>
+                <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal whitespace-nowrap" style={{ borderColor: stageTagEdge(k) }}>
                   <span className="px-2 py-px font-semibold" style={{ background: f.bg, color: f.ink }}>
                     {code(k)}
                   </span>
