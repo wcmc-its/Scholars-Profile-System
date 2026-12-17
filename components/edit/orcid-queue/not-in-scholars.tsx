@@ -9,6 +9,10 @@
  * (`POST /api/edit/orcid-queue/not-in-scholars/decide`). A row decided before
  * this visit is not listed; one decided during it stays, with its Undo.
  *
+ * With `bulk` (a librarian), rows ready for it (`bulkReadyNotInScholars`) have a
+ * tick box, and the bar above the table confirms the ticked ones together
+ * (`POST …/not-in-scholars/bulk-confirm`, in chunks), with one Undo for them all.
+ *
  * Every row loads once (`GET /api/edit/orcid-queue/not-in-scholars`); the Rating
  * and Who filters, the sort (Strong first, then most shared papers) and the
  * grouping of one person's several iDs run here. Every count is of matches, one
@@ -17,10 +21,13 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { postBatch } from "@/components/edit/orcid-queue-api";
 import { CARD, CHIP, EYEBROW, fmt, LINK, MONO } from "@/components/edit/orcid-queue/shared";
 import { PubTitle } from "@/components/publication/pub-html";
 import { ORCID_URL_PREFIX } from "@/lib/edit/orcid";
+import { ORCID_BULK_MAX } from "@/lib/edit/orcid-queue";
 import {
+  bulkReadyNotInScholars,
   compareNotInScholars,
   matchesNotInScholarsFilter,
   notInScholarsWhoLine,
@@ -57,6 +64,7 @@ const REFUSED: Record<string, string> = {
   dismissed: "This iD was already ruled out for this person.",
   not_in_queue: "This pair is no longer on the list. Reload the page.",
   undo_expired: "Too late to undo here.",
+  not_bulk_eligible: "This can't be confirmed in bulk any more. Decide it here.",
 };
 
 type Kind = OrcidNotInScholarsDecided["kind"];
@@ -199,6 +207,7 @@ function Evidence({ r, grouped }: { r: OrcidNotInScholarsRow; grouped: boolean }
 export function OrcidNotInScholarsView({
   focus = null,
   decide = false,
+  bulk = false,
   readOnly = false,
 }: {
   /** The look-up (`ORCID_LOOKUP`) asks for one person: show only their rows,
@@ -206,6 +215,8 @@ export function OrcidNotInScholarsView({
   focus?: { cwid: string } | null;
   /** Confirm and Not them (`ORCID_NOT_IN_SCHOLARS_DECIDE`, not View as): a librarian, or a unit administrator for the people their units reach. */
   decide?: boolean;
+  /** Confirm the ticked Strong matches together: superusers only, as the route is. */
+  bulk?: boolean;
   /** View as: the queue's own note already says nothing can be decided here. */
   readOnly?: boolean;
 } = {}) {
@@ -217,8 +228,19 @@ export function OrcidNotInScholarsView({
   const [filter, setFilter] = useState<OrcidNotInScholarsFilter>({ kind: null, band: null });
   /** The one person shown; null = everyone. */
   const [person, setPerson] = useState<string | null>(null);
+  /** Pairs ticked for the bulk confirm. Cleared when the filters change. */
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  /** The bar's line while a bulk confirm runs and after it. */
+  const [bulkNote, setBulkNote] = useState<string | null>(null);
+  /** What the last bulk confirm saved, for its Undo. */
+  const [bulkDone, setBulkDone] = useState<OrcidNotInScholarsRow[]>([]);
+  const pickFilter = (f: Partial<OrcidNotInScholarsFilter>) => {
+    setFilter((x) => ({ ...x, ...f }));
+    setTicked(new Set());
+  };
   useEffect(() => {
     if (!focus) return;
+    setTicked(new Set());
     setFilter({ kind: null, band: null });
     setPerson(focus.cwid);
   }, [focus]);
@@ -277,6 +299,61 @@ export function OrcidNotInScholarsView({
       setBusy(null);
     }
   }
+  async function sendBulk(targets: OrcidNotInScholarsRow[], undo: boolean) {
+    setBusy("bulk");
+    setBulkDone([]);
+    const saved: OrcidNotInScholarsRow[] = [];
+    let refusals = 0;
+    let stopped: string | null = null;
+    for (let i = 0; i < targets.length && !stopped; i += ORCID_BULK_MAX) {
+      const chunk = targets.slice(i, i + ORCID_BULK_MAX);
+      setBulkNote(
+        `${undo ? "Undoing" : "Confirming"} ${fmt(i + chunk.length)} of ${fmt(targets.length)}…`,
+      );
+      const res = await postBatch<{ cwid: string; orcid: string; ok: boolean; code?: string }>(
+        "/api/edit/orcid-queue/not-in-scholars/bulk-confirm",
+        {
+          pairs: chunk.map((r) => ({ cwid: r.cwid, orcid: r.orcid })),
+          ...(undo ? { undo: true } : {}),
+        },
+      );
+      if (!res.ok) {
+        stopped = "It stopped partway. Reload the page to see what was saved.";
+        break;
+      }
+      const resultOf = new Map(res.results.map((x) => [`${x.cwid}|${x.orcid}`, x]));
+      const ok = chunk.filter((r) => resultOf.get(pk(r))?.ok);
+      const not = chunk.filter((r) => !resultOf.get(pk(r))?.ok);
+      saved.push(...ok);
+      refusals += not.length;
+      setMine((m) => ({
+        ...m,
+        ...Object.fromEntries(ok.map((r) => [pk(r), undo ? null : ("confirmed" as const)])),
+      }));
+      setRefused((x) => ({
+        ...x,
+        ...Object.fromEntries([
+          ...ok.map((r) => [pk(r), ""]),
+          ...not.map((r) => [
+            pk(r),
+            REFUSED[resultOf.get(pk(r))?.code ?? ""] ?? "That didn't save. Try again.",
+          ]),
+        ]),
+      }));
+    }
+    setTicked(new Set());
+    setBulkDone(undo ? [] : saved);
+    setBulkNote(
+      [
+        `${fmt(saved.length)} ${undo ? "undone" : "confirmed"}.`,
+        refusals > 0 ? `${fmt(refusals)} not saved: each row says why.` : null,
+        stopped,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    setBusy(null);
+  }
   /** How many iDs each person has in the whole list, whatever the filters show. */
   const idsOf = useMemo(() => {
     const m = new Map<string, number>();
@@ -297,6 +374,14 @@ export function OrcidNotInScholarsView({
   const count = (f: OrcidNotInScholarsFilter) =>
     rows.filter((r) => matchesNotInScholarsFilter(r, f)).length;
   const shown = groups.reduce((n, g) => n + g.length, 0);
+  const tickable = bulk
+    ? groups
+        .flat()
+        .filter((r) => now(r) === null && openOf.get(r.cwid) === 1 && bulkReadyNotInScholars(r))
+    : [];
+  const tickableKeys = new Set(tickable.map(pk));
+  const picked = tickable.filter((r) => ticked.has(pk(r)));
+  const cols = 3 + (decide ? 1 : 0) + (bulk ? 1 : 0);
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="orcid-nis">
@@ -322,7 +407,7 @@ export function OrcidNotInScholarsView({
           label="Rating"
           testId="orcid-nis-band"
           value={filter.band}
-          onPick={(band) => setFilter((f) => ({ ...f, band }))}
+          onPick={(band) => pickFilter({ band })}
           options={[null, ...ORCID_PERSON_BANDS].map((band) => ({
             key: band,
             label: band ? ORCID_PERSON_BAND_LABEL[band] : "All",
@@ -333,7 +418,7 @@ export function OrcidNotInScholarsView({
           label="Who"
           testId="orcid-nis-who"
           value={filter.kind}
-          onPick={(kind) => setFilter((f) => ({ ...f, kind }))}
+          onPick={(kind) => pickFilter({ kind })}
           options={[null, ...ORCID_PERSON_KINDS]
             // Sent from Publication Manager: a pill only when the list has such a row.
             .filter((k) => k !== RECITER_PERSON_KIND || rows.some((r) => r.kind === k))
@@ -352,7 +437,10 @@ export function OrcidNotInScholarsView({
           {" · "}
           <button
             type="button"
-            onClick={() => setPerson(null)}
+            onClick={() => {
+              setPerson(null);
+              setTicked(new Set());
+            }}
             className={LINK}
             data-testid="orcid-nis-person-clear"
           >
@@ -362,9 +450,74 @@ export function OrcidNotInScholarsView({
       ) : null}
 
       <div className={cn(CARD, "overflow-x-auto")}>
+        {bulk && rows.length > 0 ? (
+          <div
+            className="border-apollo-border bg-apollo-rail flex flex-wrap items-center gap-3 border-b px-4 py-2 text-[13px]"
+            role="status"
+            data-testid="orcid-nis-bulk"
+          >
+            {busy === "bulk" ? (
+              <span>{bulkNote}</span>
+            ) : picked.length > 0 ? (
+              <>
+                <span className="font-semibold">
+                  {fmt(picked.length)} Strong {picked.length === 1 ? "match" : "matches"} selected
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={() => sendBulk(picked, false)}
+                  className="bg-apollo-maroon hover:bg-apollo-maroon-press text-[13px] text-white"
+                  data-testid="orcid-nis-bulk-confirm"
+                >
+                  Confirm {fmt(picked.length)}
+                </Button>
+                <button type="button" onClick={() => setTicked(new Set())} className={LINK}>
+                  Clear
+                </button>
+              </>
+            ) : (
+              <>
+                {bulkNote ? <span>{bulkNote}</span> : null}
+                {bulkDone.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => sendBulk(bulkDone, true)}
+                    className={LINK}
+                    data-testid="orcid-nis-bulk-undo"
+                  >
+                    Undo all {fmt(bulkDone.length)}
+                  </button>
+                ) : null}
+                <span className="text-muted-foreground">
+                  {tickable.length > 0
+                    ? `${fmt(tickable.length)} Strong ${tickable.length === 1 ? "match" : "matches"} can be confirmed in bulk. Tick the box at the top to select them all.`
+                    : "Only Strong matches can be confirmed in bulk."}
+                </span>
+              </>
+            )}
+          </div>
+        ) : null}
         <table className="w-full border-collapse text-[13px]" aria-label="Former and alumni">
           <thead className="bg-apollo-rail">
             <tr>
+              {bulk ? (
+                <th scope="col" className={cn(TH, "w-9")}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select every Strong match shown"
+                    disabled={busy !== null || tickable.length === 0}
+                    checked={tickable.length > 0 && picked.length === tickable.length}
+                    ref={(el) => {
+                      if (el) el.indeterminate = picked.length > 0 && picked.length < tickable.length;
+                    }}
+                    onChange={(e) => setTicked(new Set(e.target.checked ? tickableKeys : []))}
+                    data-testid="orcid-nis-tick-all"
+                  />
+                </th>
+              ) : null}
               <th scope="col" className={cn(TH, "w-[27%]")}>
                 Person
               </th>
@@ -391,7 +544,7 @@ export function OrcidNotInScholarsView({
                       className="border-apollo-amber-tint-border bg-apollo-amber-tint border-t"
                       data-testid="orcid-nis-group"
                     >
-                      <td colSpan={decide ? 4 : 3} className="px-4 py-1.5">
+                      <td colSpan={cols} className="px-4 py-1.5">
                         <span className="font-semibold">
                           {COUNT_WORD[ids] ?? fmt(ids)} iDs fit{" "}
                           {g[0].name ?? (
@@ -415,6 +568,25 @@ export function OrcidNotInScholarsView({
                         )}
                         data-testid="orcid-nis-row"
                       >
+                        {bulk ? (
+                          <td className={TD}>
+                            {tickableKeys.has(pk(r)) ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${r.name ?? r.cwid}`}
+                                disabled={busy !== null}
+                                checked={ticked.has(pk(r))}
+                                onChange={(e) => {
+                                  const next = new Set(ticked);
+                                  if (e.target.checked) next.add(pk(r));
+                                  else next.delete(pk(r));
+                                  setTicked(next);
+                                }}
+                                data-testid="orcid-nis-tick"
+                              />
+                            ) : null}
+                          </td>
+                        ) : null}
                         <td className={TD}>
                           {i === 0 ? (
                             <>

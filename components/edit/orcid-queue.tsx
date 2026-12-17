@@ -1015,7 +1015,12 @@ export function OrcidQueue({
 
       {notInScholars !== null && nisOpened ? (
         <div className={cn((mode !== "nis" || looking) && "hidden")}>
-          <OrcidNotInScholarsView focus={nisFocus} decide={nisDecide && !readOnly} readOnly={readOnly} />
+          <OrcidNotInScholarsView
+            focus={nisFocus}
+            decide={nisDecide && !readOnly}
+            bulk={nisDecide && !readOnly && !scoped}
+            readOnly={readOnly}
+          />
         </div>
       ) : null}
 

@@ -49,6 +49,8 @@ const h = vi.hoisted(() => {
     personOrcid: table(),
     personOrcidCandidate: table(),
     personOrcidDismissal: table(),
+    personOrcidEvidence: table(),
+    orcidCandidateEvidence: table(),
   };
   return { tx, table, appendAuditRow: vi.fn(), readEditRequest: vi.fn() };
 });
@@ -63,6 +65,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { POST } from "@/app/api/edit/orcid-queue/not-in-scholars/decide/route";
+import { POST as BULK } from "@/app/api/edit/orcid-queue/not-in-scholars/bulk-confirm/route";
 import { assertOrcidFree } from "@/lib/edit/orcid-queue.server";
 import { decidePersonOrcid } from "@/lib/edit/person-orcid.server";
 
@@ -242,5 +245,85 @@ describe("POST …/not-in-scholars/decide", () => {
     const ok = await POST(req({ cwid: "alm2002", orcid: ID_B, decision: "confirm" }));
     expect(ok.status).toBe(200);
     expect(h.tx.personOrcid.rows).toHaveLength(1);
+  });
+});
+
+describe("POST …/not-in-scholars/bulk-confirm", () => {
+  const ID_C = "0000-0000-0000-0327";
+  const bulk = async (body: Row, isSuperuser = true, viewAs: string | null = null) => {
+    h.readEditRequest.mockResolvedValue({
+      ok: true,
+      ctx: { session: { isSuperuser }, realCwid: "lib0001", impersonatedCwid: viewAs, body, requestId: "r" },
+    });
+    const res = await BULK(new Request("http://x", { method: "POST" }) as never);
+    const data = (await res.json().catch(() => null)) as { results?: Row[] } | null;
+    return { status: res.status, codes: data?.results?.map((r) => (r.ok ? "ok" : r.code)) };
+  };
+  const A = { cwid: "alm3003", orcid: ID_A };
+  const C = { cwid: "alm4004", orcid: ID_C };
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.tx.personOrcidCandidate.rows = [
+      { ...A, personKind: "former_scholar" },
+      { ...C, personKind: "phd_alumnus" },
+    ];
+    h.tx.personOrcidEvidence.rows = [
+      { ...A, band: "strong" },
+      { ...C, band: "strong" },
+    ];
+  });
+
+  it("404 with the flag off; 403 under View as and for a unit administrator; nothing written", async () => {
+    process.env.ORCID_NOT_IN_SCHOLARS_DECIDE = "off";
+    expect((await bulk({ pairs: [A] })).status).toBe(404);
+    process.env.ORCID_NOT_IN_SCHOLARS_DECIDE = "on";
+    expect((await bulk({ pairs: [A] }, true, "vas0001")).status).toBe(403);
+    expect((await bulk({ pairs: [A] }, false)).status).toBe(403);
+    expect(h.tx.personOrcid.rows).toEqual([]);
+  });
+
+  it("400 for no pairs, too many, a bad iD, or one person twice", async () => {
+    const many = Array.from({ length: 101 }, (_, i) => ({ cwid: `a${i}`, orcid: ID_A }));
+    for (const pairs of [[], many, [{ ...A, orcid: "nope" }], [A, { ...A, cwid: "ALM3003" }], [null]])
+      expect((await bulk({ pairs })).status).toBe(400);
+  });
+
+  it("confirms Strong pairs, marks the audit rows bulk, and undoes them together", async () => {
+    expect((await bulk({ pairs: [A, C] })).codes).toEqual(["ok", "ok"]);
+    expect(h.tx.personOrcid.rows).toMatchObject([A, C]);
+    expect(h.appendAuditRow.mock.calls[0]![1].afterValues).toEqual({
+      orcid: ID_A,
+      method: "librarian",
+      bulk: true,
+    });
+    expect((await bulk({ pairs: [A, C], undo: true })).codes).toEqual(["ok", "ok"]);
+    expect(h.tx.personOrcid.rows).toEqual([]);
+  });
+
+  it.each([
+    ["Moderate", () => (h.tx.personOrcidEvidence.rows[0]!.band = "moderate")],
+    ["not rated", () => h.tx.personOrcidEvidence.rows.shift()],
+    ["sent from Publication Manager", () => (h.tx.personOrcidCandidate.rows[0]!.personKind = "reciter_person")],
+    [
+      "Strong for an active profile too",
+      () => h.tx.orcidCandidateEvidence.rows.push({ cwid: "act5005", orcid: ID_A, band: "strong", scholar: { deletedAt: null } }),
+    ],
+  ])("refuses a pair that is %s, and still saves the others", async (_, change) => {
+    change();
+    // The fake matches flat fields only; the live-profile filter is Prisma's.
+    const count = h.tx.orcidCandidateEvidence.count;
+    count.mockImplementation(async (a?: { where?: Row }) => {
+      const w = a!.where!;
+      expect(w.scholar).toEqual({ deletedAt: null });
+      return h.tx.orcidCandidateEvidence.rows.filter((r) => r.orcid === w.orcid).length;
+    });
+    expect((await bulk({ pairs: [A, C] })).codes).toEqual(["not_bulk_eligible", "ok"]);
+    expect(h.tx.personOrcid.rows).toMatchObject([C]);
+  });
+
+  it("keeps a single Confirm's own refusals", async () => {
+    h.tx.personOrcidCandidate.rows.push({ cwid: A.cwid, orcid: ID_B, personKind: "former_scholar" });
+    h.tx.scholar.rows = [{ cwid: "sch3003", orcid: ID_C, deletedAt: null }];
+    expect((await bulk({ pairs: [A, C] })).codes).toEqual(["competing", "held_by_other"]);
   });
 });

@@ -232,6 +232,14 @@ export function matchesNotInScholarsFilter(
   return (!f.kind || r.kind === f.kind) && (!f.band || r.rating?.band === f.band);
 }
 
+/** Can go in a bulk confirm, as far as the row itself says: rated Strong, not sent
+ *  from Publication Manager, and no active profile fits the iD as well. The page
+ *  also needs the pair open with no other iD competing. The server checks again
+ *  (`assertPersonBulkConfirmable`). */
+export const bulkReadyNotInScholars = (
+  r: Pick<OrcidNotInScholarsRow, "kind" | "rating" | "alsoFor">,
+) => r.rating?.band === "strong" && r.kind !== RECITER_PERSON_KIND && r.alsoFor.length === 0;
+
 const bandRank = (r: OrcidNotInScholarsRow) =>
   r.rating ? ORCID_PERSON_BANDS.indexOf(r.rating.band) : ORCID_PERSON_BANDS.length;
 

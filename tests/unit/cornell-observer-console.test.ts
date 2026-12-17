@@ -118,6 +118,9 @@ describe("proxy", () => {
     for (const p of writes) expect((await proxy(await req(p, "POST"))).status, p).not.toBe(403);
     for (const p of writes) expect((await proxy(await req(p, "DELETE"))).status, p).toBe(403);
     expect((await proxy(await req("/api/edit/orcid-queue/bulk-confirm", "POST"))).status).toBe(403);
+    expect(
+      (await proxy(await req("/api/edit/orcid-queue/not-in-scholars/bulk-confirm", "POST"))).status,
+    ).toBe(403);
     vi.mocked(registryAdmitsObserver).mockResolvedValue(false);
     for (const p of writes) expect((await proxy(await req(p, "POST"))).status, p).toBe(403);
   });
