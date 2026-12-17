@@ -2151,27 +2151,27 @@ function ScholarRow({
             );
           })}
         </span>
-        {/* One chip per stage, all four always shown (a zero stage is a muted dashed
-            chip, so rows line up); the dot repeats the stage's bar mark. */}
+        {/* One chip per stage, all four always shown, drawn as the drawer's stage tag
+            (`StageTag`): the code on the stage's colour, the count on white. A zero
+            stage is a muted outline, so rows line up. */}
         <span className="mt-1 flex flex-wrap gap-1.5">
           {TRANSLATIONAL_STAGES.map((k) => {
             const n = s.counts[k];
-            const body = (
-              <span
-                className={cn(
-                  "inline-flex min-h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs whitespace-nowrap",
-                  n > 0 ? "bg-apollo-surface-2 group-hover:border-apollo-slate border-transparent" : "border-apollo-border-strong border-dashed",
-                )}
-              >
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full"
-                  style={n > 0 ? stageMark(k, hasSel && !stages.includes(k)) : { boxShadow: "inset 0 0 0 1px var(--apollo-border-strong)" }}
-                />
-                <span className="text-muted-foreground">{code(k)}</span>
-                <span className={cn("tabular-nums", n > 0 ? "text-foreground font-semibold" : "text-[#6f6a5e]")}>{n > 0 ? n.toLocaleString() : "–"}</span>
-              </span>
-            );
+            const f = STAGE_FILL[k];
+            const body =
+              n > 0 ? (
+                <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal whitespace-nowrap" style={{ borderColor: f.bg }}>
+                  <span className="px-2 py-px font-semibold" style={{ background: f.bg, color: f.ink }}>
+                    {code(k)}
+                  </span>
+                  <span className="text-foreground bg-white px-2 py-px font-semibold tabular-nums group-hover:underline">{n.toLocaleString()}</span>
+                </span>
+              ) : (
+                <span className="border-apollo-border-strong inline-flex gap-1.5 rounded-full border border-dashed bg-white px-2 py-px text-xs leading-normal whitespace-nowrap text-[#6f6a5e]">
+                  <span>{code(k)}</span>
+                  <span>–</span>
+                </span>
+              );
             return portfolioHref && n > 0 ? (
               <HoverTooltip key={k} text={`${s.name}: ${n} ${code(k)} publications`} body={tip("Click for the list", `${stageName(k)}: ${n.toLocaleString()} publications`)}>
                 <PanelCount n={n} label={`${s.name}: ${n} ${code(k)} publications`} spec={stageSpec(k)} className="group rounded-full no-underline">
