@@ -59,16 +59,19 @@ const readUrl = process.env.DATABASE_URL_RO
   : writeUrl;
 const splitEnabled = readUrl !== writeUrl;
 
-// Reuse clients across dev hot-reloads to avoid exhausting the pool.
+// One client pair per PROCESS, in every environment -- not just across dev
+// hot-reloads. The production Turbopack build inlines this module into several
+// server chunks (4 on 12-16: three RSC + one SSR), and each copy runs this file
+// on its own. With the cache gated to dev, every copy opened its own 15-wide
+// pools: 39 idle reader connections per app task, ~156 on the prod reader, and
+// sps-aurora-connections-prod stuck in ALARM from 11-18 (Turbopack, #3372).
 const writeClient = globalThis.__prismaWrite ?? createPrismaClient(writeUrl);
 const readClient = splitEnabled
   ? (globalThis.__prismaRead ?? createPrismaClient(readUrl))
   : writeClient;
 
-if (process.env.NODE_ENV !== "production") {
-  globalThis.__prismaWrite = writeClient;
-  globalThis.__prismaRead = readClient;
-}
+globalThis.__prismaWrite = writeClient;
+globalThis.__prismaRead = readClient;
 
 /**
  * Reader/writer-split Prisma access (B16 / #115).
