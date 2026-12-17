@@ -962,7 +962,7 @@ describe("SpsObservabilityStack", () => {
         FunctionName: "sps-oncall-relay-prod",
         Runtime: "nodejs24.x",
         MemorySize: 256,
-        Timeout: 10,
+        Timeout: 30,
         Handler: "index.handler",
         Environment: {
           Variables: {
@@ -1652,7 +1652,7 @@ describe("SpsObservabilityStack", () => {
         FunctionName: "sps-oncall-relay-staging",
         Runtime: "nodejs24.x",
         MemorySize: 256,
-        Timeout: 10,
+        Timeout: 30,
       });
       // #1934 -- the edge probe exists in staging too, pointed at STAGING's own
       // VIP. Getting this wrong would have staging's alarm silently reporting

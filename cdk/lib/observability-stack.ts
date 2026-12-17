@@ -1563,7 +1563,10 @@ export class SpsObservabilityStack extends Stack {
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       memorySize: 256,
-      timeout: Duration.seconds(10),
+      // Two delivery attempts (warn, then page) at up to 10 s each plus the
+      // secret fetch. At 10 s total, one hung Teams POST used the whole budget,
+      // so the page fallback never ran (12-13: one CVE card lost to the DLQ).
+      timeout: Duration.seconds(30),
       logGroup: relayLogGroup,
       environment: {
         TEAMS_WEBHOOK_SECRET_ARN: teamsWebhookSecret.secretArn,
