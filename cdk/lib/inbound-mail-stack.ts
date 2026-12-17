@@ -92,7 +92,9 @@ export class InboundMailStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       // The ETL re-reads a 30-day window; the upsert keeps what it matched.
-      lifecycleRules: [{ expiration: Duration.days(90) }],
+      // Clips expire. Funding digests are kept: they are the only record of past
+      // announcements (deadlines, internal deadlines, award amounts).
+      lifecycleRules: [{ prefix: CLIPS_PREFIX, expiration: Duration.days(90) }],
       // Object Created events go to EventBridge, where each env's EtlStack
       // starts scholars-funding-digest-<env> as soon as a digest lands.
       eventBridgeEnabled: true,
