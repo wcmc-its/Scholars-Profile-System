@@ -39,12 +39,12 @@
  * `GET /api/edit/orcid-queue/confirmed` when opened: nothing is loaded here.
  *
  * With `ORCID_NOT_IN_SCHOLARS_VIEW` on an unscoped viewer (never a unit
- * administrator) is also offered the read-only "Not in Scholars" mode: only its
- * people count is read here; the rows load from
+ * administrator) is also offered the "Former and alumni" mode: only its
+ * count of open matches is read here; the rows load from
  * `GET /api/edit/orcid-queue/not-in-scholars` when the mode is opened.
  *
  * With `ORCID_IDS_TABS` on the page is titled "ORCID iDs" and the client groups
- * the same modes into three tabs (To review, On file, Not in Scholars). Nothing
+ * the same modes into three tabs (To review, On file, Former and alumni). Nothing
  * else is read here and no view changes.
  *
  * With `ORCID_LOOKUP` on as well, the client gets a look-up box beside the title
@@ -200,9 +200,9 @@ export default async function OrcidQueuePage({
       );
       return null;
     }),
-    // Not in Scholars' people count (a person may have several iDs), the view's
-    // "of M". A unit administrator (`ORCID_NOT_IN_SCHOLARS_UNIT`) counts the
-    // people their units reach who are not confirmed yet.
+    // The Former and alumni count: the open pairs the tab lists. A unit
+    // administrator (`ORCID_NOT_IN_SCHOLARS_UNIT`) counts those of the people
+    // their units reach.
     isOrcidNotInScholarsViewEnabled() && (scope.all || isOrcidNotInScholarsUnitEnabled())
       ? db.read.personOrcidCandidate
           .findMany({
@@ -211,18 +211,27 @@ export default async function OrcidQueuePage({
               scope.all && isOrcidRpmProposalEnabled()
                 ? {}
                 : { personKind: { not: RECITER_PERSON_KIND } },
-            distinct: ["cwid"],
-            select: { cwid: true },
+            select: { cwid: true, orcid: true },
           })
-          .then(async (r) => {
-            if (scope.all) return r.length;
-            const reached = await notInScholarsScopedCwids(db.read, session.cwid, r.map((x) => x.cwid));
+          .then(async (pairs) => {
+            const cwids = [...new Set(pairs.map((p) => p.cwid))];
+            const decisions = {
+              where: { cwid: { in: cwids } },
+              select: { cwid: true, orcid: true },
+            } as const;
+            const [confirmed, dismissed] = await Promise.all([
+              db.read.personOrcid.findMany(decisions),
+              db.read.personOrcidDismissal.findMany(decisions),
+            ]);
+            const key = (cwid: string) => cwid.trim().toLowerCase();
+            const decided = new Set(
+              [...confirmed, ...dismissed].map((d) => `${key(d.cwid)}|${d.orcid}`),
+            );
+            const open = pairs.filter((p) => !decided.has(`${key(p.cwid)}|${p.orcid}`));
+            if (scope.all) return open.length;
+            const reached = await notInScholarsScopedCwids(db.read, session.cwid, cwids);
             if (reached.size === 0) return null;
-            const confirmed = await db.read.personOrcid.findMany({
-              where: { cwid: { in: [...reached.keys()] } },
-              select: { cwid: true },
-            });
-            return reached.size - confirmed.length;
+            return open.filter((p) => reached.has(key(p.cwid))).length;
           })
       : Promise.resolve(null),
     // Independent of the queue: a failure only drops the link.

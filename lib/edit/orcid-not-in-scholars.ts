@@ -1,13 +1,16 @@
 /**
- * ORCID queue, Not in Scholars view (`/edit/orcid-queue`, mode "Not in
- * Scholars"): the registry records name-matched to one former trainee or former
- * scholar who has no Scholars profile (`person_orcid_candidate`). The flags, the
- * row type and the pure filter and sort.
+ * ORCID queue, the "Former and alumni" tab (`/edit/orcid-queue`, mode `nis`,
+ * first called "Not in Scholars", as the files and flags still are): the registry
+ * records name-matched to one former trainee or someone who left, with no
+ * Scholars profile (`person_orcid_candidate`), each with its weekly rating
+ * (`person_orcid_evidence`). The flags, the row type and the pure filter and sort.
  *
  * 🔴 CLIENT-BUNDLED: `components/edit/orcid-queue/not-in-scholars.tsx` imports
  * this at runtime. Never import `@/lib/db` or anything that builds a Prisma
  * client here. The loader is in `orcid-not-in-scholars.server.ts`.
  */
+
+import type { PersonBand, PersonEvidenceDetail } from "@/etl/orcid-evidence/former";
 
 /** `ORCID_NOT_IN_SCHOLARS_VIEW`: exactly "on" shows the mode and opens its route. */
 export function isOrcidNotInScholarsViewEnabled(): boolean {
@@ -64,7 +67,7 @@ export const ORCID_PERSON_KIND_GROUP_LABEL: Record<OrcidPersonKind, string> = {
   phd_alumnus: "PhD alumni",
   postdoc_alumnus: "Postdoc alumni",
   md_alumnus: "MD alumni",
-  former_scholar: "Former scholars",
+  former_scholar: "Faculty and staff who left",
   reciter_person: "From Publication Manager",
 };
 
@@ -73,18 +76,32 @@ export const ORCID_PERSON_KIND_LABEL: Record<OrcidPersonKind, string> = {
   phd_alumnus: "PhD alum",
   postdoc_alumnus: "Postdoc alum",
   md_alumnus: "MD alum",
-  former_scholar: "Former scholar",
+  former_scholar: "No longer in Scholars",
   reciter_person: "From Publication Manager",
 };
 
 export type OrcidGivenAgrees = "full" | "initial";
 
-export type OrcidMentorPaper = {
-  /** The SPS publication key: digits for PubMed, `SCOPUS:…` otherwise. */
-  pmid: string;
-  title: string;
-  journal: string | null;
-  year: number | null;
+/** The rating filter's order, best first. */
+export const ORCID_PERSON_BANDS = ["strong", "moderate", "weak"] as const satisfies readonly PersonBand[];
+export const ORCID_PERSON_BAND_LABEL: Record<PersonBand, string> = {
+  strong: "Strong",
+  moderate: "Moderate",
+  weak: "Weak",
+};
+
+/** The weekly rating of one pair (`etl/orcid-evidence/former.ts`). */
+export type OrcidPersonRating = {
+  band: PersonBand;
+  /** Accepted papers of the person that the record also lists. */
+  shared: number;
+  /** Those papers, at most 100. */
+  papers: PersonEvidenceDetail["papers"];
+  /** The record's WCM line that agrees best with ours; null when it lists none. */
+  line: PersonEvidenceDetail["line"];
+  /** What else the same evidence fits, when that kept the pair from Strong:
+   *  `person` another person for this iD, `id` another iD for this person. */
+  rival: "person" | "id" | null;
 };
 
 export type OrcidNotInScholarsRow = {
@@ -92,7 +109,7 @@ export type OrcidNotInScholarsRow = {
   /** The person's name as our tables hold it; null when none does. */
   name: string | null;
   kind: OrcidPersonKind;
-  /** PhD program, a postdoc's department, a former scholar's department. */
+  /** PhD program, a postdoc's department, the division or department someone left. */
   program: string | null;
   /** Conferral, graduation or end year. */
   year: number | null;
@@ -100,13 +117,10 @@ export type OrcidNotInScholarsRow = {
   /** The name on the ORCID record, as the registry sweep kept it. */
   orcidName: string | null;
   givenAgrees: OrcidGivenAgrees;
-  institutions: string[];
-  /** Papers on file with the one mentor they share the most with. */
-  copubs: number;
-  mentor: { cwid: string; name: string | null } | null;
-  /** Those papers, newest first: all of them when the full list is on file,
-   *  else the most recent few, else none. */
-  papers: OrcidMentorPaper[];
+  /** null: matched since the last weekly rating. */
+  rating: OrcidPersonRating | null;
+  /** People with an active profile whom the queue rates Strong for the same iD. */
+  alsoFor: { cwid: string; name: string | null }[];
   /** null: still open. */
   decided: OrcidNotInScholarsDecided | null;
   /** A Publication Manager curator sent this pair (`person_orcid_proposal`),
@@ -137,24 +151,54 @@ export const isMdPhdProgramType = (v: string | null | undefined) =>
   (v ?? "").toLowerCase().replace(/[^a-z]/g, "") === "mdphd";
 export const isMdPhdProgramCode = (v: string | null | undefined) => /^(MDPHD|MP)/i.test(v ?? "");
 
-/** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018",
- *  and an MD-PhD alum reads "MD-PhD alum". */
-export const notInScholarsWhoLine = (r: Pick<OrcidNotInScholarsRow, "kind" | "program" | "year">) =>
-  [
-    r.kind === "md_alumnus" && r.program === MD_PHD_PROGRAM
-      ? "MD-PhD alum"
-      : (ORCID_PERSON_KIND_LABEL[r.kind] ?? r.kind),
-    r.kind === "md_alumnus" && r.program === MD_PHD_PROGRAM ? null : r.program,
-    r.year === null ? null : r.kind === "md_alumnus" ? `Class of ${r.year}` : String(r.year),
+/** "PhD alum · Neuroscience · 2019"; an MD alum's year reads "Class of 2018", an
+ *  MD-PhD alum reads "MD-PhD alum", and someone who left "Left 2024 · Nephrology". */
+export const notInScholarsWhoLine = (r: Pick<OrcidNotInScholarsRow, "kind" | "program" | "year">) => {
+  const mdPhd = r.kind === "md_alumnus" && r.program === MD_PHD_PROGRAM;
+  const left = r.kind === "former_scholar" && r.year !== null;
+  return [
+    left ? `Left ${r.year}` : mdPhd ? "MD-PhD alum" : (ORCID_PERSON_KIND_LABEL[r.kind] ?? r.kind),
+    mdPhd ? null : r.program,
+    left || r.year === null ? null : r.kind === "md_alumnus" ? `Class of ${r.year}` : String(r.year),
   ]
     .filter(Boolean)
     .join(" · ");
+};
+
+/** Why a pair has its rating, from its WCM line: one sentence, or null when the
+ *  line agrees on nothing. Pure. */
+export function ratingLine(line: OrcidPersonRating["line"]): string | null {
+  if (!line || (!line.unitMatches && !line.datesMatch)) return null;
+  const { start, end, department, org } = line;
+  const years =
+    start !== null && end !== null
+      ? start === end
+        ? String(start)
+        : `${start} to ${end}`
+      : start !== null
+        ? `from ${start}`
+        : end !== null
+          ? `until ${end}`
+          : null;
+  const what =
+    line.unitMatches && line.datesMatch
+      ? "Same department and dates"
+      : line.unitMatches
+        ? years
+          ? "Same department, different dates"
+          : "Same department, no dates listed"
+        : department
+          ? "Same dates, different department"
+          : "Same dates, no department listed";
+  // A title can carry the unit when the record names no department.
+  return `${what}: ${[department ?? line.title ?? org, years].filter(Boolean).join(", ")}`;
+}
 
 export type OrcidNotInScholarsList = { rows: OrcidNotInScholarsRow[] };
 
 /** A unit administrator's list (PR 3): only the people their units reach, only
- *  open pairs (a decided row carries the decider's CWID), and a mentor by name
- *  only: an unnamed mentor's CWID may be outside their units. */
+ *  open pairs (a decided row carries the decider's CWID), and an active profile
+ *  that also fits by name only: that CWID may be outside their units. */
 export function narrowNotInScholarsForUnit(
   list: OrcidNotInScholarsList,
   inScope: ReadonlySet<string>,
@@ -170,7 +214,7 @@ export function narrowNotInScholarsForUnit(
       )
       .map((r) => ({
         ...r,
-        mentor: r.mentor?.name ? { cwid: "", name: r.mentor.name } : null,
+        alsoFor: r.alsoFor.map((a) => ({ cwid: "", name: a.name })),
         rpm: null,
       })),
   };
@@ -178,22 +222,25 @@ export function narrowNotInScholarsForUnit(
 
 export type OrcidNotInScholarsFilter = {
   kind: OrcidPersonKind | null;
-  given: OrcidGivenAgrees | null;
+  band: PersonBand | null;
 };
 
 export function matchesNotInScholarsFilter(
-  r: Pick<OrcidNotInScholarsRow, "kind" | "givenAgrees">,
+  r: Pick<OrcidNotInScholarsRow, "kind" | "rating">,
   f: OrcidNotInScholarsFilter,
 ): boolean {
-  return (!f.kind || r.kind === f.kind) && (!f.given || r.givenAgrees === f.given);
+  return (!f.kind || r.kind === f.kind) && (!f.band || r.rating?.band === f.band);
 }
 
-/** Most papers with a mentor first, then a full given name, then by name. */
+const bandRank = (r: OrcidNotInScholarsRow) =>
+  r.rating ? ORCID_PERSON_BANDS.indexOf(r.rating.band) : ORCID_PERSON_BANDS.length;
+
+/** Strong first and unrated last, then most shared papers, then by name. */
 export function compareNotInScholars(a: OrcidNotInScholarsRow, b: OrcidNotInScholarsRow): number {
   return (
-    b.copubs - a.copubs ||
-    Number(b.givenAgrees === "full") - Number(a.givenAgrees === "full") ||
-    (a.name ?? "￿").localeCompare(b.name ?? "￿") ||
+    bandRank(a) - bandRank(b) ||
+    (b.rating?.shared ?? 0) - (a.rating?.shared ?? 0) ||
+    (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff") ||
     a.cwid.localeCompare(b.cwid) ||
     a.orcid.localeCompare(b.orcid)
   );

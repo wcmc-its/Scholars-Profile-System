@@ -210,7 +210,7 @@ function fakeClient(scholars = SCHOLARS) {
     studentPhdProgram: table([]),
     postdocMentorRelationship: table([]),
     aocMentee: table([]),
-    menteeCopublication: table([]),
+    personOrcidEvidence: table([{ cwid: "ngo2031", orcid: ID_NIS, band: "strong", shared: 4 }]),
     $queryRaw: vi.fn(async () => []),
   };
 }
@@ -479,7 +479,7 @@ describe("look-up by iD", () => {
         cwid: "ngo2031",
         name: "Ngozi Okafor",
         sub: "PhD alum · Neuroscience · 2019",
-        status: "Name only · full given name agrees",
+        status: "Rated Strong",
         dest: "nis",
       },
     ]);
@@ -656,8 +656,8 @@ describe("the page", () => {
       if (url === "/api/edit/orcid-queue/not-in-scholars")
         return Response.json({
           rows: [
-            { cwid: "ngo2031", name: "Ngozi Okafor", kind: "phd_alumnus", program: "Neuroscience", year: 2019, orcid: ID_NIS, orcidName: "N. Okafor", givenAgrees: "initial", institutions: [], copubs: 0, mentor: null, papers: [] },
-            { cwid: "bra2009", name: "Bram Aldana", kind: "phd_alumnus", program: "Pharmacology", year: 2016, orcid: ID_UNKNOWN, orcidName: "Bram Aldana", givenAgrees: "full", institutions: [], copubs: 0, mentor: null, papers: [] },
+            { cwid: "ngo2031", name: "Ngozi Okafor", kind: "phd_alumnus", program: "Neuroscience", year: 2019, orcid: ID_NIS, orcidName: "N. Okafor", givenAgrees: "initial", rating: null, alsoFor: [] },
+            { cwid: "bra2009", name: "Bram Aldana", kind: "phd_alumnus", program: "Pharmacology", year: 2016, orcid: ID_UNKNOWN, orcidName: "Bram Aldana", givenAgrees: "full", rating: null, alsoFor: [] },
           ],
         });
       return new Response(null, { status: 404 });
@@ -901,12 +901,12 @@ describe("the page", () => {
     expect(await screen.findByTestId("orcid-confirmed-item-cho2077")).toBeTruthy();
   });
 
-  it("Not in Scholars: opens the tab on that person, initial-only matches included", async () => {
+  it("Former and alumni: opens the tab on that person", async () => {
     stubFetch();
     mount();
     await lookUp("okafor");
     const row = screen.getByTestId("orcid-lookup-person-ngo2031");
-    expect((within(row).getByRole("button")).textContent).toContain("Open in Not in Scholars");
+    expect((within(row).getByRole("button")).textContent).toContain("Open in Former and alumni");
     fireEvent.click(within(row).getByRole("button"));
     expect(screen.queryByTestId("orcid-lookup")).toBeNull();
     expect(selected("nis")).toBe("true");
@@ -914,7 +914,6 @@ describe("the page", () => {
     const bar = screen.getByTestId("orcid-nis-person");
     expect((bar).textContent).toContain("Showing Ngozi Okafor ngo2031");
     expect((within(bar).getByText("ngo2031")).className).toContain("font-mono");
-    expect((screen.getByTestId("orcid-nis-given") as HTMLInputElement).value).toBe("");
     fireEvent.click(screen.getByTestId("orcid-nis-person-clear"));
     expect(screen.getAllByTestId("orcid-nis-row")).toHaveLength(2);
   });
@@ -1036,7 +1035,7 @@ describe("the page", () => {
         on: "Jun 2, 2026",
       },
     ],
-    fitsNotInScholars: [person("ngo2031", "Ngozi Okafor", "Name only · initial only", "nis")],
+    fitsNotInScholars: [person("ngo2031", "Ngozi Okafor", "Rated Moderate", "nis")],
   };
 
   it("an iD shows who it is a candidate for, ruled out for, and fits", async () => {
@@ -1059,7 +1058,7 @@ describe("the page", () => {
     const out = screen.getByTestId("orcid-lookup-id-ruled-out");
     expect((out).textContent).toContain("Not this person · by Lena K. Hartmann lha0001 · Jun 2, 2026");
     expect((within(out).getByText("lha0001")).className).toContain("font-mono");
-    expect((screen.getByTestId("orcid-lookup-id-nis")).textContent).toContain("Name only · initial only");
+    expect((screen.getByTestId("orcid-lookup-id-nis")).textContent).toContain("Rated Moderate");
     // Each line goes to where that person is handled.
     fireEvent.click(within(screen.getByTestId("orcid-lookup-id-nis")).getByRole("button"));
     expect(selected("nis")).toBe("true");

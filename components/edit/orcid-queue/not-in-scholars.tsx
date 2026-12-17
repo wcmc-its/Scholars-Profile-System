@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * The ORCID queue's Not in Scholars view (mode "Not in Scholars"): ORCID records
- * name-matched to one former trainee or former scholar who has no Scholars
- * profile. With `decide` (`ORCID_NOT_IN_SCHOLARS_DECIDE`, a librarian or unit admin), each row
- * has Confirm and Not them, and Undo for 15 minutes after
+ * The ORCID queue's "Former and alumni" tab (mode `nis`): ORCID records
+ * name-matched to one former trainee or someone who left, with no Scholars
+ * profile, each with its weekly rating and the facts behind it. With `decide`
+ * (`ORCID_NOT_IN_SCHOLARS_DECIDE`, a librarian or unit admin), each row has
+ * Confirm and Not them, and Undo for 15 minutes after
  * (`POST /api/edit/orcid-queue/not-in-scholars/decide`). A row decided before
  * this visit is not listed; one decided during it stays, with its Undo.
  *
- * Every row loads once (`GET /api/edit/orcid-queue/not-in-scholars`, a few
- * hundred); the Who and Given name filters, the sort (most papers with a mentor
- * first) and the grouping of one person's several iDs run here. Initial-only
- * matches are hidden until asked for. Imports only the pure
- * `@/lib/edit/orcid-not-in-scholars`.
+ * Every row loads once (`GET /api/edit/orcid-queue/not-in-scholars`); the Rating
+ * and Who filters, the sort (Strong first, then most shared papers) and the
+ * grouping of one person's several iDs run here. Every count is of matches, one
+ * person with one iD. Imports only the pure `@/lib/edit/orcid-not-in-scholars`.
  */
 import { Fragment, useEffect, useMemo, useState } from "react";
 
@@ -24,30 +24,27 @@ import {
   compareNotInScholars,
   matchesNotInScholarsFilter,
   notInScholarsWhoLine,
+  ORCID_PERSON_BAND_LABEL,
+  ORCID_PERSON_BANDS,
   ORCID_PERSON_KIND_GROUP_LABEL,
   ORCID_PERSON_KINDS,
   RECITER_PERSON_KIND,
+  ratingLine,
   rpmProposalLine,
-  type OrcidGivenAgrees,
+  type OrcidNotInScholarsFilter,
   type OrcidNotInScholarsDecided,
   type OrcidNotInScholarsList,
   type OrcidNotInScholarsRow,
-  type OrcidPersonKind,
 } from "@/lib/edit/orcid-not-in-scholars";
 import { cn } from "@/lib/utils";
 
 const TH = cn(EYEBROW, "px-3 py-2 text-left text-[11px] font-medium first:pl-4 last:pr-4");
 const TD = "px-3 py-2.5 align-top first:pl-4 last:pr-4";
 
-const GIVEN_TAG: Record<OrcidGivenAgrees, { label: string; tone: string }> = {
-  full: {
-    label: "full name",
-    tone: "border-apollo-slate-tint-border bg-apollo-slate-tint text-apollo-slate",
-  },
-  initial: {
-    label: "initial only",
-    tone: "border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber",
-  },
+const BAND_TONE: Record<(typeof ORCID_PERSON_BANDS)[number], string> = {
+  strong: "border-apollo-green-tint-border bg-apollo-green-tint text-apollo-green-foreground",
+  moderate: "border-apollo-amber-tint-border bg-apollo-amber-tint text-apollo-amber",
+  weak: "border-apollo-border-strong bg-apollo-rail text-muted-foreground",
 };
 
 /** The route's refusals, in the librarian's words. */
@@ -68,59 +65,134 @@ type Kind = OrcidNotInScholarsDecided["kind"];
 const COUNT_WORD = ["", "", "Two", "Three", "Four", "Five", "Six"];
 const ORDINAL = ["", "second", "third", "fourth", "fifth", "sixth"];
 
-function MentorPapers({ r }: { r: OrcidNotInScholarsRow }) {
-  if (r.copubs === 0) return <span className="text-muted-foreground">None</span>;
-  const mentor = r.mentor ? (
-    <>
-      {" with "}
-      {r.mentor.name ?? (
-        <>
-          a mentor (<span className={MONO}>{r.mentor.cwid}</span>, no name on file)
-        </>
-      )}
-    </>
-  ) : null;
-  // No list on file for this pair: the count stands alone.
-  if (r.papers.length === 0)
-    return (
-      <span>
-        <span className="font-semibold tabular-nums">{fmt(r.copubs)}</span>
-        {mentor}
-      </span>
-    );
+function Pills<K extends string>({
+  label,
+  options,
+  value,
+  onPick,
+  testId,
+}: {
+  label: string;
+  options: ReadonlyArray<{ key: K | null; label: string; n: number }>;
+  value: K | null;
+  onPick: (k: K | null) => void;
+  testId: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
+      <span className={cn(EYEBROW, "min-w-[52px] text-[11px] font-medium")}>{label}</span>
+      {options.map((o) => (
+        <button
+          key={o.key ?? "all"}
+          type="button"
+          aria-pressed={value === o.key}
+          onClick={() => onPick(o.key)}
+          className={cn(
+            "bg-apollo-surface inline-flex gap-1.5 rounded-full border px-3 py-1 text-[12.5px]",
+            value === o.key ? "border-foreground font-medium" : "border-apollo-border-strong",
+          )}
+          data-testid={`${testId}-${o.key ?? "all"}`}
+        >
+          {o.label}
+          <span className="text-muted-foreground font-normal tabular-nums">{fmt(o.n)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SharedPapers({ rating }: { rating: NonNullable<OrcidNotInScholarsRow["rating"]> }) {
+  const { shared, papers } = rating;
   return (
     <details data-testid="orcid-nis-papers">
       <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <span className={cn(LINK, "font-semibold tabular-nums")} title="Show the papers">
-          {fmt(r.copubs)}
+        <span className={cn(LINK, "tabular-nums")}>
+          {fmt(shared)} shared {shared === 1 ? "paper" : "papers"}
         </span>
-        {mentor}
       </summary>
       <ol className="text-muted-foreground m-0 mt-1.5 flex list-none flex-col gap-1.5 p-0 text-[12px]">
-        {r.papers.map((p) => (
+        {papers.map((p) => (
           <li key={p.pmid}>
-            {/^\d+$/.test(p.pmid) ? (
-              <a
-                href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`}
-                target="_blank"
-                rel="noreferrer"
-                className={LINK}
-              >
-                <PubTitle value={p.title} />
-              </a>
-            ) : (
-              <span className="text-foreground">
-                <PubTitle value={p.title} />
-              </span>
-            )}
+            <a
+              href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`}
+              target="_blank"
+              rel="noreferrer"
+              className={LINK}
+            >
+              {p.title ? <PubTitle value={p.title} /> : `PMID ${p.pmid}`}
+            </a>
             {[p.journal, p.year].filter(Boolean).map((x) => ` · ${x}`).join("")}
           </li>
         ))}
-        {r.papers.length < r.copubs ? (
-          <li>Only the {fmt(r.papers.length)} most recent are on file here.</li>
+        {papers.length < shared ? (
+          <li>
+            The first {fmt(papers.length)} of {fmt(shared)} are kept here.
+          </li>
         ) : null}
       </ol>
     </details>
+  );
+}
+
+/** The rating, and what it rests on. `grouped`: the heading above already says
+ *  the person's iDs compete. */
+function Evidence({ r, grouped }: { r: OrcidNotInScholarsRow; grouped: boolean }) {
+  const { rating } = r;
+  const line = rating ? ratingLine(rating.line) : null;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {rating ? (
+        <span
+          className={cn(CHIP, "border text-[11px]", BAND_TONE[rating.band])}
+          data-testid="orcid-nis-band"
+        >
+          {ORCID_PERSON_BAND_LABEL[rating.band]}
+        </span>
+      ) : (
+        <>
+          <span className={cn(CHIP, "border text-[11px]", BAND_TONE.weak)}>
+            {r.kind === RECITER_PERSON_KIND ? "From Publication Manager" : "Not rated yet"}
+          </span>
+          {r.kind === RECITER_PERSON_KIND ? null : (
+            <span className="text-muted-foreground text-[12px]">
+              Matched by name. The next weekly run rates it.
+            </span>
+          )}
+        </>
+      )}
+      {r.rpm ? (
+        <span className="text-[12px]" data-testid="orcid-nis-rpm">
+          {rpmProposalLine(r.rpm)}
+        </span>
+      ) : null}
+      {line ? <span>{line}</span> : null}
+      {rating && rating.shared > 0 ? <SharedPapers rating={rating} /> : null}
+      {rating && !line && rating.shared === 0 ? (
+        <span>Name only. No shared papers, and no matching department or dates.</span>
+      ) : null}
+      {r.givenAgrees === "initial" && r.kind !== RECITER_PERSON_KIND ? (
+        <span className="text-apollo-amber text-[12px]">Only an initial agrees with our name.</span>
+      ) : null}
+      {rating?.rival && !(grouped && rating.rival === "id") ? (
+        <span className="text-apollo-amber text-[12px]">
+          {rating.rival === "person"
+            ? "This iD fits another former person just as well."
+            : "Another iD fits this person just as well."}
+        </span>
+      ) : null}
+      {r.alsoFor.map((a, i) => (
+        <span key={i} className="text-apollo-amber text-[12px]" data-testid="orcid-nis-also">
+          Also rated Strong for {a.name ?? "someone"}
+          {a.cwid ? (
+            <>
+              {" "}
+              <span className={MONO}>{a.cwid}</span>
+            </>
+          ) : null}
+          , who has an active profile.
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -142,16 +214,12 @@ export function OrcidNotInScholarsView({
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<Record<string, string>>({});
   const [list, setList] = useState<OrcidNotInScholarsList | "error" | null>(null);
-  const [kind, setKind] = useState<OrcidPersonKind | null>(null);
-  // Null is "Any". Initial-only matches start hidden.
-  const [given, setGiven] = useState<OrcidGivenAgrees | null>("full");
+  const [filter, setFilter] = useState<OrcidNotInScholarsFilter>({ kind: null, band: null });
   /** The one person shown; null = everyone. */
   const [person, setPerson] = useState<string | null>(null);
   useEffect(() => {
     if (!focus) return;
-    setKind(null);
-    // An initial-only match would otherwise open to an empty table.
-    setGiven(null);
+    setFilter({ kind: null, band: null });
     setPerson(focus.cwid);
   }, [focus]);
 
@@ -220,28 +288,22 @@ export function OrcidNotInScholarsView({
     const m = new Map<string, OrcidNotInScholarsRow[]>();
     for (const r of rows
       .filter((r) => !person || r.cwid === person)
-      .filter((r) => matchesNotInScholarsFilter(r, { kind, given }))
+      .filter((r) => matchesNotInScholarsFilter(r, filter))
       .sort(compareNotInScholars))
       m.set(r.cwid, [...(m.get(r.cwid) ?? []), r]);
     return [...m.values()];
-  }, [rows, kind, given, person]);
-  /** People the Given name filter lets through, for one Who pill or for all. */
-  const people = (k: OrcidPersonKind | null) =>
-    new Set(
-      rows
-        .filter((r) => matchesNotInScholarsFilter(r, { kind: k, given }))
-        .map((r) => r.cwid),
-    ).size;
-  const hiddenInitial =
-    given === "full"
-      ? rows.filter((r) => matchesNotInScholarsFilter(r, { kind, given: "initial" })).length
-      : 0;
+  }, [rows, filter, person]);
+  /** Matches under these picks: what a pill would show. */
+  const count = (f: OrcidNotInScholarsFilter) =>
+    rows.filter((r) => matchesNotInScholarsFilter(r, f)).length;
+  const shown = groups.reduce((n, g) => n + g.length, 0);
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="orcid-nis">
       <p className="text-muted-foreground m-0 max-w-[86ch] text-[13.5px]">
-        ORCID records that name Weill Cornell and fit one former trainee or former scholar who has
-        no Scholars profile. Each was matched by name alone
+        People who have left Weill Cornell, and alumni, who have no Scholars profile. Each ORCID
+        record fits the person by name, then is rated on shared papers and on the department and
+        dates it lists
         {rows.some((r) => r.kind === RECITER_PERSON_KIND)
           ? ", except those a Publication Manager curator sent from a paper's byline"
           : ""}
@@ -255,45 +317,32 @@ export function OrcidNotInScholarsView({
         )}
       </p>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={cn(EYEBROW, "text-[11px] font-medium")}>Who</span>
-        {([null, ...ORCID_PERSON_KINDS] as const)
-          // Sent from Publication Manager: a pill only when the list has such a row.
-          .filter((k) => k !== RECITER_PERSON_KIND || rows.some((r) => r.kind === k))
-          .map((k) => (
-          <button
-            key={k ?? "all"}
-            type="button"
-            aria-pressed={kind === k}
-            onClick={() => setKind(k)}
-            className={cn(
-              "bg-apollo-surface inline-flex gap-1.5 rounded-full border px-3 py-1 text-[12.5px]",
-              kind === k ? "border-foreground font-medium" : "border-apollo-border-strong",
-            )}
-            data-testid={`orcid-nis-who-${k ?? "all"}`}
-          >
-            {k ? ORCID_PERSON_KIND_GROUP_LABEL[k] : "Everyone"}
-            <span className="text-muted-foreground font-normal tabular-nums">
-              {fmt(people(k))}
-            </span>
-          </button>
-        ))}
-        <span aria-hidden className="bg-apollo-border-strong mx-1 h-[22px] w-px" />
-        <label className="inline-flex items-center gap-1.5 text-[13px]">
-          Given name
-          <select
-            value={given ?? ""}
-            onChange={(e) => setGiven((e.target.value || null) as OrcidGivenAgrees | null)}
-            className="border-apollo-border-strong bg-apollo-surface rounded-lg border px-2 py-1 text-[13px]"
-            data-testid="orcid-nis-given"
-          >
-            <option value="full">Full name</option>
-            <option value="initial">Initial only</option>
-            <option value="">Any</option>
-          </select>
-        </label>
-        <span className="flex-1" />
-        <span className="text-muted-foreground text-[13px]">Sort: most papers with a mentor</span>
+      <div className="flex flex-col gap-2">
+        <Pills
+          label="Rating"
+          testId="orcid-nis-band"
+          value={filter.band}
+          onPick={(band) => setFilter((f) => ({ ...f, band }))}
+          options={[null, ...ORCID_PERSON_BANDS].map((band) => ({
+            key: band,
+            label: band ? ORCID_PERSON_BAND_LABEL[band] : "All",
+            n: count({ ...filter, band }),
+          }))}
+        />
+        <Pills
+          label="Who"
+          testId="orcid-nis-who"
+          value={filter.kind}
+          onPick={(kind) => setFilter((f) => ({ ...f, kind }))}
+          options={[null, ...ORCID_PERSON_KINDS]
+            // Sent from Publication Manager: a pill only when the list has such a row.
+            .filter((k) => k !== RECITER_PERSON_KIND || rows.some((r) => r.kind === k))
+            .map((kind) => ({
+              key: kind,
+              label: kind ? ORCID_PERSON_KIND_GROUP_LABEL[kind] : "Everyone",
+              n: count({ ...filter, kind }),
+            }))}
+        />
       </div>
 
       {person ? (
@@ -313,26 +362,20 @@ export function OrcidNotInScholarsView({
       ) : null}
 
       <div className={cn(CARD, "overflow-x-auto")}>
-        <table className="w-full border-collapse text-[13px]" aria-label="People not in Scholars">
+        <table className="w-full border-collapse text-[13px]" aria-label="Former and alumni">
           <thead className="bg-apollo-rail">
             <tr>
-              <th scope="col" className={cn(TH, "w-[23%]")}>
+              <th scope="col" className={cn(TH, "w-[27%]")}>
                 Person
               </th>
-              <th scope="col" className={cn(TH, "w-[20%]")}>
-                Papers with a mentor
-              </th>
-              <th scope="col" className={cn(TH, "w-[21%]")}>
-                ORCID record
-              </th>
               <th scope="col" className={TH}>
-                Institutions on the record
-              </th>
-              <th scope="col" className={cn(TH, "w-[17%]")}>
                 Evidence
               </th>
+              <th scope="col" className={cn(TH, "w-[22%]")}>
+                ORCID record
+              </th>
               {decide ? (
-                <th scope="col" className={cn(TH, "w-[13%]")}>
+                <th scope="col" className={cn(TH, "w-[16%]")}>
                   Decision
                 </th>
               ) : null}
@@ -348,7 +391,7 @@ export function OrcidNotInScholarsView({
                       className="border-apollo-amber-tint-border bg-apollo-amber-tint border-t"
                       data-testid="orcid-nis-group"
                     >
-                      <td colSpan={decide ? 6 : 5} className="px-4 py-1.5">
+                      <td colSpan={decide ? 4 : 3} className="px-4 py-1.5">
                         <span className="font-semibold">
                           {COUNT_WORD[ids] ?? fmt(ids)} iDs fit{" "}
                           {g[0].name ?? (
@@ -390,7 +433,7 @@ export function OrcidNotInScholarsView({
                           )}
                         </td>
                         <td className={TD}>
-                          <MentorPapers r={r} />
+                          <Evidence r={r} grouped={ids > 1} />
                         </td>
                         <td className={TD}>
                           <span className="block whitespace-nowrap">
@@ -406,52 +449,9 @@ export function OrcidNotInScholarsView({
                             </a>
                           </span>
                           <span className="block text-[12px]">
-                            {r.orcidName ? (
-                              <>
-                                {r.orcidName}{" "}
-                                {/* A curator sent it: matched by hand, so no name-match tag. */}
-                                {r.kind === RECITER_PERSON_KIND ? null : (
-                                  <span
-                                    className={cn(CHIP, "border text-[11px]", GIVEN_TAG[r.givenAgrees].tone)}
-                                  >
-                                    {GIVEN_TAG[r.givenAgrees].label}
-                                  </span>
-                                )}
-                              </>
-                            ) : (
-                              // No kept name to show, so no tag about how it matched either.
+                            {r.orcidName ?? (
                               <span className="text-muted-foreground">No name on the record</span>
                             )}
-                          </span>
-                        </td>
-                        <td className={cn(TD, "text-[12.5px]")}>
-                          {r.institutions.length > 0 ? (
-                            <>
-                              {r.institutions.slice(0, 3).join("; ")}
-                              {r.institutions.length > 3 ? (
-                                <details className="mt-0.5">
-                                  <summary className={cn(LINK, "cursor-pointer")}>
-                                    {fmt(r.institutions.length - 3)} more
-                                  </summary>
-                                  {r.institutions.slice(3).join("; ")}
-                                </details>
-                              ) : null}
-                            </>
-                          ) : (
-                            <span className="text-muted-foreground">None listed</span>
-                          )}
-                        </td>
-                        <td className={TD}>
-                          <span className={cn(CHIP, "border-apollo-border bg-apollo-rail border text-[11px]")}>
-                            {r.kind === RECITER_PERSON_KIND ? "From Publication Manager" : "Name only"}
-                          </span>
-                          {r.rpm ? (
-                            <span className="mt-0.5 block text-[12px]" data-testid="orcid-nis-rpm">
-                              {rpmProposalLine(r.rpm)}
-                            </span>
-                          ) : null}
-                          <span className="text-muted-foreground mt-0.5 block text-[12px]">
-                            Not rated until its works are read.
                           </span>
                         </td>
                         {decide ? (
@@ -529,25 +529,9 @@ export function OrcidNotInScholarsView({
                 ? "No records yet. The weekly registry sweep fills this list."
                 : (
                     <>
-                      {fmt(groups.length)} {groups.length === 1 ? "person" : "people"} of{" "}
-                      {fmt(idsOf.size)} shown
-                      {hiddenInitial > 0 ? (
-                        <>
-                          {" · "}
-                          {fmt(hiddenInitial)}{" "}
-                          {hiddenInitial === 1
-                            ? "initial-only match is hidden."
-                            : "initial-only matches are hidden."}{" "}
-                          <button
-                            type="button"
-                            onClick={() => setGiven(null)}
-                            className={LINK}
-                            data-testid="orcid-nis-show-initial"
-                          >
-                            Show them
-                          </button>
-                        </>
-                      ) : null}
+                      {fmt(shown)} {shown === 1 ? "match" : "matches"}
+                      {shown < rows.length ? ` of ${fmt(rows.length)}` : ""}, Strong first, then most
+                      shared papers
                     </>
                   )}
         </div>

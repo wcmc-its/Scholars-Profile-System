@@ -206,16 +206,14 @@ const row = (cwid: string, extra: Partial<OrcidNotInScholarsRow> = {}): OrcidNot
   orcid: ID,
   orcidName: "Pat Example",
   givenAgrees: "full",
-  institutions: [],
-  copubs: 2,
-  mentor: { cwid: "fa00001", name: "Sam Mentor" },
-  papers: [],
+  rating: null,
+  alsoFor: [{ cwid: "fa00001", name: "Sam Active" }],
   decided: null,
   ...extra,
 });
 
 describe("narrowNotInScholarsForUnit", () => {
-  it("keeps open pairs in scope; a mentor by name only, never a CWID", () => {
+  it("keeps open pairs in scope; another holder by name only, never a CWID", () => {
     const out = narrowNotInScholarsForUnit(
       {
         rows: [
@@ -224,14 +222,14 @@ describe("narrowNotInScholarsForUnit", () => {
           row("aa00003", {
             decided: { kind: "dismissed", at: "2026-12-08T00:00:00Z", by: "lib0001" },
           }),
-          row("aa00004", { mentor: { cwid: "fa00009", name: null } }),
+          row("aa00004", { alsoFor: [{ cwid: "fa00009", name: null }] }),
         ],
       },
       new Set(["aa00001", "aa00003", "aa00004"]),
     );
     expect(out.rows.map((r) => r.cwid)).toEqual(["AA00001", "aa00004"]);
-    expect(out.rows[0]!.mentor).toEqual({ cwid: "", name: "Sam Mentor" });
-    expect(out.rows[1]!.mentor).toBeNull();
+    expect(out.rows[0]!.alsoFor).toEqual([{ cwid: "", name: "Sam Active" }]);
+    expect(out.rows[1]!.alsoFor).toEqual([{ cwid: "", name: null }]);
     expect(JSON.stringify(out)).not.toMatch(/fa0000|lib0001/);
   });
 });
@@ -351,10 +349,8 @@ describe("narrowNotInScholarsForUnit: pairs sent from Publication Manager", () =
       year: null,
       orcidName: null,
       givenAgrees: "full" as const,
-      institutions: [],
-      copubs: 0,
-      mentor: null,
-      papers: [],
+      rating: null,
+      alsoFor: [],
       decided: null,
     };
     const rpm = { by: "cur0001", pmid: "39000001", at: "2026-12-10T15:00:00.000Z" };

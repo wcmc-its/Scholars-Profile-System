@@ -30,7 +30,7 @@ import {
   type OrcidLookupPerson,
   type OrcidLookupResult,
 } from "./orcid-lookup";
-import { notInScholarsWhoLine, type OrcidNotInScholarsRow } from "./orcid-not-in-scholars";
+import { notInScholarsWhoLine, ORCID_PERSON_BAND_LABEL, type OrcidNotInScholarsRow } from "./orcid-not-in-scholars";
 import { loadOrcidNotInScholars } from "./orcid-not-in-scholars.server";
 import {
   EMPTY_ORCID_QUEUE_FILTER,
@@ -344,7 +344,7 @@ async function lookupId(
           cwid: r.cwid,
           name: r.name,
           sub: notInScholarsWhoLine(r),
-          status: `Name only · ${r.givenAgrees === "full" ? "full given name agrees" : "initial only"}`,
+          status: r.rating ? `Rated ${ORCID_PERSON_BAND_LABEL[r.rating.band]}` : "Not rated yet",
           dest: "nis",
         }),
       )

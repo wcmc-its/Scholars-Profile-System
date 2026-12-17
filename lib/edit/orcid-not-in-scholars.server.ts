@@ -1,13 +1,12 @@
 /**
- * ORCID queue, Not in Scholars view: the loader `GET
+ * ORCID queue, "Former and alumni" tab (mode `nis`): the loader `GET
  * /api/edit/orcid-queue/not-in-scholars` reads. Server-only and read-only; the
  * client imports the pure sibling `orcid-not-in-scholars.ts`. Each row carries
  * the decision made on it (`person_orcid`, `person_orcid_dismissal`), if any;
  * the writes are in `person-orcid.server.ts`.
  *
- * One row per `person_orcid_candidate` pair, all of them (a few hundred): the
- * page filters and sorts. The record's names and institutions are the kept
- * registry record's (`orcid_registry_record`); nothing is fetched from ORCID.
+ * One row per `person_orcid_candidate` pair, all of them (about a thousand): the
+ * page filters and sorts. The record's name is the kept registry record's (`orcid_registry_record`); nothing is fetched from ORCID.
  *
  * WHO THE PERSON IS comes from the tables etl/orcid-registry/alumni.ts matched
  * them from, by kind: `phd_mentor_relationship` then `student_phd_program`
@@ -23,21 +22,20 @@
  * department); nothing is read from `identity`. Flag off: those rows are not
  * listed and no row carries the RPM line.
  *
- * PAPERS WITH A MENTOR is the person's largest `mentee_copublication` row, the
- * one `mentor_copubs` was computed from, read fresh; the stored count stands in
- * when the row is gone. The papers are the pair's `mentee_copublication_pub`
- * rows (title, journal and year only), else the row's own preview of the most
- * recent few. Suppression is not re-applied: this is a librarian-only view.
+ * THE RATING is the pair's `person_orcid_evidence` row, written weekly by
+ * etl/orcid-evidence; none for a pair matched since. `alsoFor` is every active
+ * profile the queue itself rates Strong for the same iD (`orcid_candidate_evidence`).
  */
-import { Prisma, type PrismaClient } from "@/lib/generated/prisma/client";
+import type { PrismaClient } from "@/lib/generated/prisma/client";
+import type { PersonEvidenceDetail } from "@/etl/orcid-evidence/former";
 import { formatPublishedName } from "@/lib/postnominal";
 
 import type {
-  OrcidMentorPaper,
   OrcidNotInScholarsDecided,
   OrcidNotInScholarsList,
   OrcidNotInScholarsRow,
   OrcidPersonKind,
+  OrcidPersonRating,
 } from "./orcid-not-in-scholars";
 import {
   isMdPhdProgramCode,
@@ -49,15 +47,15 @@ import {
 
 type Client = Pick<
   PrismaClient,
-  | "$queryRaw"
   | "aocMentee"
   | "department"
   | "division"
-  | "menteeCopublication"
+  | "orcidCandidateEvidence"
   | "orcidRegistryRecord"
   | "personOrcidCandidate"
   | "personOrcid"
   | "personOrcidDismissal"
+  | "personOrcidEvidence"
   | "personOrcidProposal"
   | "phdMentorRelationship"
   | "postdocMentorRelationship"
@@ -69,11 +67,6 @@ type Client = Pick<
 const key = (cwid: string) => cwid.trim().toLowerCase();
 const full = (first: string | null | undefined, last: string | null | undefined) =>
   last?.trim() ? `${first?.trim() ?? ""} ${last.trim()}`.trim() : null;
-const text = (v: unknown) => (typeof v === "string" && v.trim() && v !== "null" ? v.trim() : null);
-const int = (v: unknown) => {
-  const n = Number(v);
-  return v != null && v !== "null" && Number.isFinite(n) ? n : null;
-};
 /** JSON columns come back parsed (MySQL) or as text (MariaDB's JSON alias). */
 function asArray(v: unknown): unknown[] {
   if (typeof v !== "string") return Array.isArray(v) ? v : [];
@@ -99,17 +92,8 @@ function latestBy<T extends { menteeCwid: string }>(
   return out;
 }
 
-type PaperRow = {
-  mentorCwid: string;
-  menteeCwid: string;
-  pmid: string;
-  year: unknown;
-  title: unknown;
-  journal: unknown;
-};
-
-/** `orcid`: only the pairs of that iD. `light`: skip the papers-with-a-mentor
- *  reads (the look-up shows none of them). Both default to the whole list. */
+/** `orcid`: only the pairs of that iD. `light`: the band without its papers and
+ *  line (the look-up shows neither). Both default to the whole list. */
 export async function loadOrcidNotInScholars(
   client: Client,
   { orcid, light = false }: { orcid?: string; light?: boolean } = {},
@@ -120,23 +104,22 @@ export async function loadOrcidNotInScholars(
       ...(orcid ? { orcid } : {}),
       ...(rpmOn ? {} : { personKind: { not: RECITER_PERSON_KIND } }),
     },
-    select: { cwid: true, orcid: true, personKind: true, givenAgrees: true, mentorCopubs: true },
+    select: { cwid: true, orcid: true, personKind: true, givenAgrees: true },
   });
   if (pairs.length === 0) return { rows: [] };
   const cwids = [...new Set(pairs.map((p) => p.cwid))];
   const mentee = { menteeCwid: { in: cwids } };
-  const mentorName = { mentorCwid: true, mentorFirstName: true, mentorLastName: true } as const;
+  const iDs = [...new Set(pairs.map((p) => p.orcid))];
 
-  const [records, phd, programs, postdoc, aoc, copubs, confirmed, dismissed, proposals] = await Promise.all([
+  const [records, phd, programs, postdoc, aoc, evidence, active, confirmed, dismissed, proposals] = await Promise.all([
     client.orcidRegistryRecord.findMany({
-      where: { orcid: { in: [...new Set(pairs.map((p) => p.orcid))] } },
+      where: { orcid: { in: iDs } },
       select: {
         orcid: true,
         givenNames: true,
         familyNames: true,
         creditName: true,
         otherNames: true,
-        institutionNames: true,
       },
     }),
     client.phdMentorRelationship.findMany({
@@ -147,7 +130,6 @@ export async function loadOrcidNotInScholars(
         menteeLastName: true,
         majorDesc: true,
         conferralYear: true,
-        ...mentorName,
       },
     }),
     client.studentPhdProgram.findMany({
@@ -169,7 +151,6 @@ export async function loadOrcidNotInScholars(
         menteeLastName: true,
         mentorDepartment: true,
         endDate: true,
-        ...mentorName,
       },
     }),
     client.aocMentee.findMany({
@@ -180,14 +161,27 @@ export async function loadOrcidNotInScholars(
         lastName: true,
         graduationYear: true,
         programType: true,
-        ...mentorName,
       },
+    }),
+    client.personOrcidEvidence.findMany({
+      where: { orcid: { in: iDs } },
+      select: { cwid: true, orcid: true, band: true, shared: true, detail: !light },
     }),
     light
       ? []
-      : client.menteeCopublication.findMany({
-          where: { ...mentee, count: { gt: 0 } },
-          select: { mentorCwid: true, menteeCwid: true, count: true, preview: true },
+      : client.orcidCandidateEvidence.findMany({
+          where: {
+            orcid: { in: iDs },
+            band: { in: ["strong", "email_verified"] },
+            scholar: { deletedAt: null },
+          },
+          select: {
+            cwid: true,
+            orcid: true,
+            scholar: {
+              select: { preferredName: true, fullName: true, postnominal: true, roleCategory: true },
+            },
+          },
         }),
     // Step 7: what was decided. The weekly sweep keeps writing these pairs.
     client.personOrcid.findMany({
@@ -226,22 +220,32 @@ export async function loadOrcidNotInScholars(
     ] as const),
   ]);
 
-  // The mentor each person shares the most papers with (ties: by CWID).
-  const best = new Map<string, (typeof copubs)[number]>();
-  for (const c of copubs) {
-    const held = best.get(key(c.menteeCwid));
-    if (
-      !held ||
-      c.count > held.count ||
-      (c.count === held.count && c.mentorCwid < held.mentorCwid)
-    )
-      best.set(key(c.menteeCwid), c);
-  }
-  const mentors = [...new Set([...best.values()].map((c) => c.mentorCwid))];
-
-  const [scholars, appointments, depts, divs, paperRows] = await Promise.all([
+  const rated = evidence.map((e) => ({
+    ...e,
+    detail: ((typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail) ??
+      {}) as Partial<PersonEvidenceDetail>,
+  }));
+  // The people whose evidence fits an iD as well as someone else's does, tied
+  // people no row lists included. One person there: the rival is their other iD.
+  const rivalsOf = new Map<string, number>();
+  for (const e of rated)
+    if (e.detail.heldBack === "rival") rivalsOf.set(e.orcid, (rivalsOf.get(e.orcid) ?? 0) + 1);
+  const ratingOf = new Map<string, OrcidPersonRating>(
+    rated.map((e) => [
+      `${key(e.cwid)}|${e.orcid}`,
+      {
+        band: e.band as OrcidPersonRating["band"],
+        shared: e.shared,
+        papers: e.detail.papers ?? [],
+        line: e.detail.line ?? null,
+        rival:
+          e.detail.heldBack !== "rival" ? null : rivalsOf.get(e.orcid)! > 1 ? "person" : "id",
+      },
+    ]),
+  );
+  const [scholars, appointments, depts, divs] = await Promise.all([
     client.scholar.findMany({
-      where: { cwid: { in: [...cwids, ...mentors] } },
+      where: { cwid: { in: cwids } },
       select: {
         cwid: true,
         preferredName: true,
@@ -253,22 +257,18 @@ export async function loadOrcidNotInScholars(
     }),
     client.wcmAppointment.findMany({
       where: { cwid: { in: cwids } },
-      select: { cwid: true, givenName: true, surname: true, deptCode: true, divCode: true, endDate: true },
+      select: {
+        cwid: true,
+        givenName: true,
+        surname: true,
+        deptCode: true,
+        divCode: true,
+        endDate: true,
+        isCurrent: true,
+      },
     }),
     client.department.findMany({ select: { code: true, name: true } }),
     client.division.findMany({ select: { code: true, name: true } }),
-    best.size === 0
-      ? ([] as PaperRow[])
-      : client.$queryRaw<PaperRow[]>`
-          SELECT mentor_cwid AS mentorCwid, mentee_cwid AS menteeCwid, pmid, pub_year AS year,
-                 JSON_UNQUOTE(JSON_EXTRACT(pub, '$.title'))   AS title,
-                 JSON_UNQUOTE(JSON_EXTRACT(pub, '$.journal')) AS journal
-            FROM mentee_copublication_pub
-           WHERE (mentor_cwid, mentee_cwid) IN (${Prisma.join(
-             // Only the shown pairs: the table's keys all lead with the mentor.
-             [...best.values()].map((c) => Prisma.sql`(${c.mentorCwid}, ${c.menteeCwid})`),
-           )})
-           ORDER BY pub_year DESC, pmid DESC`,
   ]);
 
   const recordOf = new Map(records.map((r) => [r.orcid, r]));
@@ -284,34 +284,15 @@ export async function loadOrcidNotInScholars(
   );
   const deptName = new Map(depts.map((d) => [d.code, d.name]));
   const divName = new Map(divs.map((d) => [d.code, d.name]));
-  const published = (cwid: string) => {
-    const s = scholarOf.get(key(cwid));
+  const nameOf = (
+    s:
+      | Pick<(typeof scholars)[number], "preferredName" | "fullName" | "postnominal" | "roleCategory">
+      | undefined,
+  ) => {
     const name = s?.preferredName ?? s?.fullName;
     return s && name ? formatPublishedName(name, s.postnominal, s.roleCategory) : null;
   };
-  // A mentor with no scholar row: their name as the mentoring tables carry it.
-  const rosterMentor = new Map<string, string>();
-  for (const r of [...phd, ...postdoc, ...aoc]) {
-    const name = full(r.mentorFirstName, r.mentorLastName);
-    if (name && !rosterMentor.has(key(r.mentorCwid))) rosterMentor.set(key(r.mentorCwid), name);
-  }
-  const papersOf = new Map<string, OrcidMentorPaper[]>();
-  for (const p of paperRows) {
-    const title = text(p.title);
-    if (!title) continue;
-    const k = `${key(p.mentorCwid)}|${key(p.menteeCwid)}`;
-    papersOf.set(k, [
-      ...(papersOf.get(k) ?? []),
-      { pmid: p.pmid, title, journal: text(p.journal), year: int(p.year) },
-    ]);
-  }
-  const preview = (v: unknown): OrcidMentorPaper[] =>
-    asArray(v).flatMap((x) => {
-      const p = (x ?? {}) as Record<string, unknown>;
-      const title = text(p.title);
-      const pmid = text(p.id) ?? (int(p.pmid) !== null ? String(p.pmid) : null);
-      return title && pmid ? [{ pmid, title, journal: text(p.journal), year: int(p.year) }] : [];
-    });
+  const published = (cwid: string) => nameOf(scholarOf.get(key(cwid)));
 
   // MD-PhD, from any AOC-sheet row or the program table's code.
   const mdPhd = new Set([
@@ -373,10 +354,10 @@ export async function loadOrcidNotInScholars(
                     s?.primaryDepartment ??
                     deptName.get(ap?.deptCode ?? "") ??
                     null,
-                  year: ap?.endDate?.getUTCFullYear() ?? null,
+                  // Still here without a profile: not someone who left.
+                  year: ap && !ap.isCurrent ? (ap.endDate?.getUTCFullYear() ?? null) : null,
                 };
     const record = recordOf.get(pair.orcid);
-    const copub = best.get(k);
     return {
       cwid: pair.cwid,
       // The kind's own table first, then any table that names them.
@@ -394,19 +375,10 @@ export async function loadOrcidNotInScholars(
           null
         : null,
       givenAgrees: pair.givenAgrees === "full" ? "full" : "initial",
-      institutions: asArray(record?.institutionNames).filter(
-        (x): x is string => typeof x === "string",
-      ),
-      copubs: copub?.count ?? pair.mentorCopubs,
-      mentor: copub
-        ? {
-            cwid: copub.mentorCwid,
-            name: published(copub.mentorCwid) ?? rosterMentor.get(key(copub.mentorCwid)) ?? null,
-          }
-        : null,
-      papers: copub
-        ? (papersOf.get(`${key(copub.mentorCwid)}|${k}`) ?? preview(copub.preview))
-        : [],
+      rating: ratingOf.get(`${k}|${pair.orcid}`) ?? null,
+      alsoFor: active
+        .filter((a) => a.orcid === pair.orcid && key(a.cwid) !== k)
+        .map((a) => ({ cwid: a.cwid, name: nameOf(a.scholar) })),
       decided: decidedOf.get(`${k}|${pair.orcid}`) ?? null,
       rpm: proposal
         ? {
