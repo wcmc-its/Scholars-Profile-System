@@ -275,6 +275,9 @@ export const handler: SNSHandler = async (event: SNSEvent): Promise<void> => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(card),
+          // A hung POST must fail this attempt, not the whole invocation, so
+          // the next channel still gets its turn.
+          signal: AbortSignal.timeout(10_000),
         });
         if (response.status >= 200 && response.status < 300) {
           logOutcome(label, "delivered", {

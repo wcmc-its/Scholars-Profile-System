@@ -513,6 +513,30 @@ describe("oncall-relay handler", () => {
     expect(delivered).toContain('"channel":"page"');
   });
 
+  // 12-13: a hung Teams POST ate the whole Lambda budget, so the page fallback
+  // never ran and the card went to the DLQ. Each attempt now carries its own
+  // abort signal, and a timed-out warn attempt falls through like any failure.
+  it("a hung warn webhook is aborted and the page channel still delivers", async () => {
+    process.env.TEAMS_WARN_WEBHOOK_SECRET_ARN = WARN_SECRET_ARN;
+    sendMock.mockImplementation(async (cmd: { input: { SecretId: string } }) => ({
+      SecretString: cmd.input.SecretId === WARN_SECRET_ARN ? WARN_URL : WEBHOOK_URL,
+    }));
+    fetchMock
+      .mockRejectedValueOnce(new DOMException("The operation was aborted due to timeout", "TimeoutError"))
+      .mockResolvedValueOnce(new Response("ok", { status: 202 }));
+
+    await handler(snsEvent(undefined, WARN_TOPIC_ARN), {} as never, () => undefined);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      expect((call[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+    }
+    const delivered = consoleLogSpy.mock.calls
+      .map((c) => String(c[0]))
+      .find((l) => l.includes('"outcome":"delivered"'));
+    expect(delivered).toContain('"channel":"page"');
+  });
+
   it("a warn webhook returning a non-2xx also falls back to the page channel", async () => {
     process.env.TEAMS_WARN_WEBHOOK_SECRET_ARN = WARN_SECRET_ARN;
     sendMock.mockImplementation(async (cmd: { input: { SecretId: string } }) => ({

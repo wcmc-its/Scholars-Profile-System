@@ -1335,7 +1335,7 @@ exports[`SpsObservabilityStack prod matches the snapshot 1`] = `
       "Properties": {
         "Code": {
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-us-east-1",
-          "S3Key": "81d448b12e08416c6bf940a469a2120f8e842869fb4f40451f8aa0066dc2a82f.zip",
+          "S3Key": "30cd91e40d0a63afaef2b72ee85c1fe2b2dbc33bc3799ebcca7705e0fb172678.zip",
         },
         "DeadLetterConfig": {
           "TargetArn": {
@@ -1388,7 +1388,7 @@ exports[`SpsObservabilityStack prod matches the snapshot 1`] = `
           ],
         },
         "Runtime": "nodejs24.x",
-        "Timeout": 10,
+        "Timeout": 30,
       },
       "Type": "AWS::Lambda::Function",
     },
@@ -3244,7 +3244,7 @@ exports[`SpsObservabilityStack staging matches the snapshot 1`] = `
       "Properties": {
         "Code": {
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-us-east-1",
-          "S3Key": "81d448b12e08416c6bf940a469a2120f8e842869fb4f40451f8aa0066dc2a82f.zip",
+          "S3Key": "30cd91e40d0a63afaef2b72ee85c1fe2b2dbc33bc3799ebcca7705e0fb172678.zip",
         },
         "DeadLetterConfig": {
           "TargetArn": {
@@ -3297,7 +3297,7 @@ exports[`SpsObservabilityStack staging matches the snapshot 1`] = `
           ],
         },
         "Runtime": "nodejs24.x",
-        "Timeout": 10,
+        "Timeout": 30,
       },
       "Type": "AWS::Lambda::Function",
     },
