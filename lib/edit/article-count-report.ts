@@ -420,6 +420,11 @@ export type ArticleCountRow = {
   count: number;
   /** Present only while the stage feature is on (`ArticleCountParams.stages`). */
   byStage?: StageSplit;
+  /** The year's T0 articles with an experiment in a living animal (T0's Animal
+   *  models part; the rest of T0 is Mechanism and discovery, unlabelled included).
+   *  INTERNAL ONLY: present only when the caller passed `t0Split`
+   *  (`canSeeT0Substage(session)`), never on the workbook. */
+  t0Animal?: number;
 };
 
 export { STAGE_NOT_LOW };
@@ -481,30 +486,36 @@ export function scopeSql(
  *  displayable stage falls under `none`. Report 8 only. */
 export async function loadArticleCounts(
   p: ArticleCountParams,
+  opts: { t0Split?: boolean } = {},
 ): Promise<{ rows: ArticleCountRow[]; total: number }> {
   const { yearExpr, fromWhere } = scopeSql(p);
   const split = p.stages !== undefined;
+  // T0's parts ride the same grouping: an article has one in_vivo value, so the groups stay disjoint.
+  const t0 = split && opts.t0Split === true;
   const stageCol = split
     ? Prisma.sql`, CASE WHEN p.translational_stage IN (${Prisma.join([...TRANSLATIONAL_STAGES])}) AND ${STAGE_NOT_LOW} THEN p.translational_stage END AS st`
     : Prisma.empty;
-  const raw = await db.read.$queryRaw<{ y: number | null; st?: string | null; n: bigint | number }[]>`
-    SELECT ${yearExpr} AS y${stageCol}, COUNT(DISTINCT pa.pmid) AS n
+  const ivCol = t0 ? Prisma.sql`, p.in_vivo AS iv` : Prisma.empty;
+  const raw = await db.read.$queryRaw<{ y: number | null; st?: string | null; iv?: unknown; n: bigint | number }[]>`
+    SELECT ${yearExpr} AS y${stageCol}${ivCol}, COUNT(DISTINCT pa.pmid) AS n
     ${fromWhere}
-     GROUP BY y${split ? Prisma.sql`, st` : Prisma.empty}
+     GROUP BY y${split ? Prisma.sql`, st` : Prisma.empty}${t0 ? Prisma.sql`, iv` : Prisma.empty}
      ORDER BY y`;
 
   const zero = (): StageSplit => ({ T0: 0, T1: 0, T2: 0, "T3-4": 0, none: 0 });
   const byYear = new Map<number, StageSplit>();
+  const animal = new Map<number, number>();
   for (const r of raw) {
     const s = byYear.get(Number(r.y)) ?? zero();
     s[isTranslationalStage(r.st) ? r.st : "none"] += Number(r.n);
     byYear.set(Number(r.y), s);
+    if (t0 && r.st === "T0" && (r.iv === true || Number(r.iv) === 1)) animal.set(Number(r.y), (animal.get(Number(r.y)) ?? 0) + Number(r.n));
   }
   const rows: ArticleCountRow[] = [];
   for (let y = p.from; y <= p.to; y++) {
     const byStage = byYear.get(y) ?? zero();
     const count = Object.values(byStage).reduce((s, n) => s + n, 0);
-    rows.push(split ? { year: y, count, byStage } : { year: y, count });
+    rows.push(split ? { year: y, count, byStage, ...(t0 ? { t0Animal: animal.get(y) ?? 0 } : {}) } : { year: y, count });
   }
   return { rows, total: rows.reduce((s, r) => s + r.count, 0) };
 }

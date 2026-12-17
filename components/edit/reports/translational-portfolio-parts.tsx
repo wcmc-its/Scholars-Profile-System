@@ -63,8 +63,13 @@ export function stageMark(k: StageBucket, unselected = false): React.CSSProperti
   return k === "none" ? { background: "#ffffff", boxShadow: `inset 0 0 0 1px ${edge}` } : { background: edge };
 }
 
-/** The hatch lines that mark T0's Animal models part, over T0's own colour. */
-export const T0_HATCH = "#7fa5bd";
+/** The hatch lines that mark T0's Animal models part, over T0's own colour:
+ *  3.9:1 against it, so the two parts tell apart (non-text 3:1). No text sits on it. */
+export const T0_HATCH = "#3b5d75";
+
+/** A stage tag's outline: the stage's colour, except T0's, which is too light
+ *  against white (1.8:1); its edge is a darker T0 that holds 3:1. */
+export const stageTagEdge = (k: keyof typeof STAGE_FILL) => (k === "T0" ? "#6b8ea6" : STAGE_FILL[k].bg);
 
 /**
  * How a part of T0 is painted (report 26's T0 split, staff only): Mechanism
@@ -170,7 +175,7 @@ export function StageSwatch({ k, className, unselected }: { k: StageBucket; clas
 export function StageTag({ stage }: { stage: Exclude<StageBucket, "none"> }) {
   const f = STAGE_FILL[stage];
   return (
-    <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal" style={{ borderColor: f.bg }}>
+    <span className="inline-flex items-stretch overflow-hidden rounded-full border text-xs leading-normal" style={{ borderColor: stageTagEdge(stage) }}>
       <span className="px-2 py-px font-semibold" style={{ background: f.bg, color: f.ink }}>
         {stageCode(stage)}
       </span>

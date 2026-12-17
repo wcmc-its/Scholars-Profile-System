@@ -9,7 +9,7 @@
  * mocked at the module boundary; assertions are scoped to the rendered body
  * and the sheet dialog, never `document.body`.
  */
-import { fireEvent, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ choices: vi.fn(), counts: vi.fn(), list: vi.fn(), units: vi.fn(), cwidList: vi.fn() }));
@@ -323,7 +323,7 @@ describe("report 8 body — unit default, date added, CWID list", () => {
       total: 2,
     });
     const bare = await renderBody({}, UNIT_ADMIN);
-    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["div:CARD"] }));
+    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["div:CARD"] }), { t0Split: false });
     const chip = within(bare.body.getByTestId("article-count-chips")).getByRole("link", {
       name: "Remove Department / division: Cardiology (Medicine)",
     });
@@ -337,7 +337,7 @@ describe("report 8 body — unit default, date added, CWID list", () => {
     bare.unmount();
 
     const cleared = await renderBody({ f: "1" }, UNIT_ADMIN);
-    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: [] }));
+    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: [] }), { t0Split: false });
     expect(cleared.body.queryByTestId("article-count-default-note")).toBeNull();
   });
 
@@ -410,7 +410,7 @@ describe("report 8 body — unit default, date added, CWID list", () => {
       total: 1,
     });
     const { body } = await renderBody({}, UNIT_ADMIN);
-    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["center:CC"], types: [] }));
+    expect(h.counts).toHaveBeenLastCalledWith(expect.objectContaining({ units: ["center:CC"], types: [] }), { t0Split: false });
     expect(body.getByTestId("article-count-chips").textContent).not.toContain("Person type");
     expect(body.getByTestId("article-count-filters-sheet-trigger").textContent).toBe("Filters (1)");
     // The page's links say every person type, so they keep the same people.
@@ -500,5 +500,28 @@ describe("report 8 body — translational stage (SEARCH_PUBS_TRANSLATIONAL_STAGE
     expect(body.queryByTestId("article-count-stage-seg-T1")).toBeNull();
     expect(body.getByTestId("article-count-stage-seg-T2").style.flexGrow).toBe("2");
     expect(body.getByTestId("article-count-stage-note").textContent).toMatch(/under No stage, so the parts add up/);
+  });
+
+  it("T0 split: asked of the loader only for a WCM sign-in with REPORT_T0_SUBSTAGE on; drawn in two parts when the rows carry it", async () => {
+    vi.stubEnv("SEARCH_PUBS_TRANSLATIONAL_STAGE_FACET", "on");
+    await renderBody({ f: "1", from: "2024", to: "2024" });
+    expect(h.counts.mock.calls[0][1]).toEqual({ t0Split: false });
+    vi.stubEnv("REPORT_T0_SUBSTAGE", "on");
+    h.counts.mockClear();
+    cleanup();
+    await renderBody({ f: "1", from: "2024", to: "2024" }, { ...SUPERUSER, cwid: "abc1@cornell.edu" });
+    expect(h.counts.mock.calls[0][1]).toEqual({ t0Split: false });
+    h.counts.mockClear();
+    cleanup();
+    h.counts.mockResolvedValue({ rows: [{ year: 2024, count: 7, byStage: { T0: 3, T1: 0, T2: 2, "T3-4": 1, none: 1 }, t0Animal: 1 }], total: 7 });
+    const { body } = await renderBody({ f: "1", from: "2024", to: "2024" });
+    expect(h.counts.mock.calls[0][1]).toEqual({ t0Split: true });
+    expect(body.getByTestId("article-count-stage-split").textContent).toBe(
+      "T0 Mechanism and discovery 2 · T0 Animal models 1 · T1 0 · T2 2 · T3–4 1 · No stage 1",
+    );
+    expect(body.getByTestId("article-count-stage-seg-T0-mech").style.flexGrow).toBe("2");
+    expect(body.getByTestId("article-count-stage-seg-T0-animal").style.flexGrow).toBe("1");
+    expect(body.queryByTestId("article-count-stage-seg-T0")).toBeNull();
+    expect(body.getByTestId("article-count-stage-note").textContent).toMatch(/T0 is shown in two parts/);
   });
 });

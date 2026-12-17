@@ -25,6 +25,10 @@ const ALLOWED = new Set([
   // Report 26 (console, signed in): raw SQL, and only when `canSeeT0Substage(session)`.
   "lib/edit/translational-portfolio-activities.ts",
   "lib/edit/translational-portfolio-report.ts",
+  // Report 26's scholar page (console, signed in): raw SQL, only when `canSeeT0Substage(session)`.
+  "lib/edit/translational-portfolio-scholar.ts",
+  // Report 8 (console, signed in): the by-year split, raw SQL, only when the page passes `canSeeT0Substage(session)`; never the workbook.
+  "lib/edit/article-count-report.ts",
   // Report 27 (console only): the columns in raw SQL, for a viewer who can see the split.
   "lib/edit/downstream-reach-report.ts",
 ]);
