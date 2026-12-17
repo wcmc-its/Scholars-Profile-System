@@ -96,12 +96,16 @@ export function combineScore(axes: MatchAxes, weights: MatchWeights = DEFAULT_WE
   );
 }
 
+/** Statuses a scholar can still act on. `posted` is the grants.gov word for open
+ *  (ReciterAI `pipeline_grants/normalize.py`); the other sources write `open`. */
+export const OPEN_OPPORTUNITY_STATUSES = ["open", "posted", "forecasted", "continuous"];
+
 /** Hard filters for the candidate-retrieval query. Pure, so the honorific gate
  *  is assertable without an OpenSearch client. */
 export function candidateQueryFilters(stage: CareerStage, now: Date): unknown[] {
   const nowIso = now.toISOString();
   const filters: unknown[] = [
-    { terms: { status: ["open", "forecasted", "continuous"] } },
+    { terms: { status: OPEN_OPPORTUNITY_STATUSES } },
     {
       bool: {
         should: [

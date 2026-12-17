@@ -10,7 +10,7 @@
  * The pure `rankResearchers` core carries the unit coverage; the async
  * `rankResearchersForOpportunity` wrapper is integration-gated (MySQL).
  */
-import { topicAffinity } from "@/lib/api/match-opportunities";
+import { OPEN_OPPORTUNITY_STATUSES, topicAffinity } from "@/lib/api/match-opportunities";
 import {
   careerStageBucket,
   DEGREE_EARLY_MAX_YEARS,
@@ -646,9 +646,6 @@ export async function rankResearchersForOpportunity(
 
 const CROSSREF_TOP_N = 10;
 
-/** The forward matcher's hard candidate gate: open/forecasted/continuous, not past due. */
-const OPEN_OPPORTUNITY_STATUSES = ["open", "forecasted", "continuous"];
-
 /** Build a topic_id→weight map from an opportunity's stored topic_vector JSON. */
 function vectorFromTopicScores(v: OpportunityTopicScore[]): Map<string, number> {
   const m = new Map<string, number>();
@@ -667,7 +664,7 @@ function vectorFromTopicScores(v: OpportunityTopicScore[]): Map<string, number> 
  * (scripts/funding-crossref-compare.ts).
  *
  * The candidate corpus is gated to the SAME status/deadline the real forward
- * matcher requires (open/forecasted/continuous, not past due), so a closed or
+ * matcher requires (OPEN_OPPORTUNITY_STATUSES, not past due), so a closed or
  * past-due viewed opportunity — reachable via the unfiltered browse list — can
  * never be claimed as "in their Grants for me".
  * ponytail: topic-only top-N over the open corpus. topicAffinity dominates the

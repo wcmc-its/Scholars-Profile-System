@@ -256,6 +256,11 @@ describe("candidateQueryFilters — honorific gate (§2.9)", () => {
     expect(has(filters, (s) => s.includes('"must_not"') && s.includes('"isHonorific":true'))).toBe(true);
   });
 
+  it("accepts grants.gov's word for open, not just the curated sources' word", () => {
+    const filters = candidateQueryFilters("mid", NOW);
+    expect(filters).toContainEqual({ terms: { status: expect.arrayContaining(["open", "posted"]) } });
+  });
+
   it("keeps student-only opportunities out of non-grad stages", () => {
     const grad = candidateQueryFilters("grad", new Date("2026-07-10T00:00:00Z"));
     const mid = candidateQueryFilters("mid", new Date("2026-07-10T00:00:00Z"));
