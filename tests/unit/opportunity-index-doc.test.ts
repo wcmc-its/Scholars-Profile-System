@@ -36,6 +36,7 @@ function row(over: Partial<OpportunityIndexRow> = {}): OpportunityIndexRow {
     isHonorific: null,
     awardCeiling: 500000n,
     numberOfAwards: 6,
+    wcmInternalDeadline: null,
     ...over,
   };
 }
@@ -43,6 +44,12 @@ function row(over: Partial<OpportunityIndexRow> = {}): OpportunityIndexRow {
 describe("buildOpportunityDoc", () => {
   it("uses opportunityId as the doc id", () => {
     expect(buildOpportunityDoc(row()).id).toBe("grants_gov:359855");
+  });
+
+  it("indexes WCM's internal deadline, the only WCM limit the matcher filters on", () => {
+    const { doc } = buildOpportunityDoc(row({ wcmInternalDeadline: new Date("2027-01-13") }));
+    expect(doc.wcmInternalDeadline).toBe("2027-01-13T00:00:00.000Z");
+    expect(buildOpportunityDoc(row()).doc.wcmInternalDeadline).toBeUndefined();
   });
 
   it("gates topicIds to scores ≥ threshold", () => {

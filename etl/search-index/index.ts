@@ -752,6 +752,7 @@ async function indexOpportunities(concreteIndex: string) {
       isHonorific: true,
       awardCeiling: true,
       numberOfAwards: true,
+      wcmInternalDeadline: true,
     },
   })) as unknown as OpportunityIndexRow[];
 

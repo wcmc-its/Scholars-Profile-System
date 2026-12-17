@@ -49,6 +49,11 @@ export type GrantRecordInput = {
   is_honorific?: boolean;
   taxonomy_version?: string;
   ingested_at?: string; // ISO
+  // WCM's limited-submission rules (ReciterAI `wcm_attrs`); null = the email did not say.
+  wcm_internal_deadline?: string | null; // ISO
+  wcm_sponsor_deadline?: string | null; // ISO
+  wcm_application_limit?: string | null;
+  wcm_shared_with_ithaca?: boolean | null;
   [key: string]: unknown;
 };
 
@@ -84,6 +89,10 @@ export type OpportunityWrite = {
   isHonorific: boolean | null;
   taxonomyVersion: string;
   ingestedAt: Date;
+  wcmInternalDeadline: Date | null;
+  wcmSponsorDeadline: Date | null;
+  wcmApplicationLimit: string | null;
+  wcmSharedWithIthaca: boolean | null;
 };
 
 export type BuildOpportunityResult = {
@@ -301,6 +310,11 @@ export function buildOpportunityWrites(items: GrantRecordInput[]): BuildOpportun
       isHonorific: typeof it.is_honorific === "boolean" ? it.is_honorific : null,
       taxonomyVersion: trimStr(it.taxonomy_version),
       ingestedAt: parseIsoDate(it.ingested_at) ?? new Date(0),
+      wcmInternalDeadline: parseIsoDate(it.wcm_internal_deadline),
+      wcmSponsorDeadline: parseIsoDate(it.wcm_sponsor_deadline),
+      wcmApplicationLimit: trimStr(it.wcm_application_limit) || null,
+      wcmSharedWithIthaca:
+        typeof it.wcm_shared_with_ithaca === "boolean" ? it.wcm_shared_with_ithaca : null,
     });
   }
 

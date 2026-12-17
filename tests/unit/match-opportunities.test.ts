@@ -261,6 +261,13 @@ describe("candidateQueryFilters — honorific gate (§2.9)", () => {
     expect(filters).toContainEqual({ terms: { status: expect.arrayContaining(["open", "posted"]) } });
   });
 
+  it("stops at WCM's internal deadline, by day, so the deadline day still counts", () => {
+    const filters = candidateQueryFilters("mid", new Date("2027-01-13T15:00:00Z"));
+    expect(filters).toContainEqual({
+      bool: { must_not: { range: { wcmInternalDeadline: { lt: "2027-01-13" } } } },
+    });
+  });
+
   it("keeps student-only opportunities out of non-grad stages", () => {
     const grad = candidateQueryFilters("grad", new Date("2026-07-10T00:00:00Z"));
     const mid = candidateQueryFilters("mid", new Date("2026-07-10T00:00:00Z"));

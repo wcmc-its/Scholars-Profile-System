@@ -55,6 +55,8 @@ describe("projectGrantOpportunities", () => {
     const firstArg = upsert.mock.calls[0][0] as { where: { opportunityId: string }; create: Record<string, unknown> };
     expect(firstArg.where).toEqual({ opportunityId: "grants_gov:1" });
     expect(firstArg.create.lastRefreshedAt).toBe(NOW);
+    // Written as null when absent, so a row whose limit is withdrawn does not keep the old one.
+    expect(firstArg.create).toMatchObject({ wcmInternalDeadline: null, wcmApplicationLimit: null });
   });
 
   it("skips non-research items and does not upsert them", async () => {

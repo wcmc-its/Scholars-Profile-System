@@ -104,6 +104,10 @@ export async function projectGrantOpportunities(
           matchQuery: w.matchQuery,
           matchRel: w.matchRel,
           ingestedAt: w.ingestedAt,
+          wcmInternalDeadline: w.wcmInternalDeadline,
+          wcmSponsorDeadline: w.wcmSponsorDeadline,
+          wcmApplicationLimit: w.wcmApplicationLimit,
+          wcmSharedWithIthaca: w.wcmSharedWithIthaca,
           lastRefreshedAt: now,
         };
         return writer.opportunity.upsert({

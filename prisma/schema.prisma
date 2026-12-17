@@ -1107,6 +1107,13 @@ model Opportunity {
   suppressedAt   DateTime? @map("suppressed_at")
   suppressedBy   String?   @map("suppressed_by") @db.VarChar(64)
   suppressReason String?   @map("suppress_reason") @db.VarChar(255)
+  /// WCM's own rules for a limited submission, from the funding emails. Null for most
+  /// grants. 🔴 For signed-in WCM people only: never return these from a public route.
+  /// Recommendations stop once `wcmInternalDeadline` has passed.
+  wcmInternalDeadline DateTime? @map("wcm_internal_deadline") @db.Date
+  wcmSponsorDeadline  DateTime? @map("wcm_sponsor_deadline") @db.Date
+  wcmApplicationLimit String?   @map("wcm_application_limit") @db.Text
+  wcmSharedWithIthaca Boolean?  @map("wcm_shared_with_ithaca")
 
   @@index([status])
   @@index([dueDate])
