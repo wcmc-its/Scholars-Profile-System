@@ -1,6 +1,7 @@
 import { App } from "aws-cdk-lib";
 import { Annotations, Match, Template } from "aws-cdk-lib/assertions";
 import {
+  CLIPS_PREFIX,
   CVICHE_INBOUND_BUCKET_PARAM,
   CVICHE_INBOUND_PREFIX,
   InboundMailStack,
@@ -24,6 +25,14 @@ describe("InboundMailStack", () => {
   it("sends the bucket's events to EventBridge, so a funding digest starts its import on arrival", () => {
     synth().template.hasResourceProperties("Custom::S3BucketNotifications", {
       NotificationConfiguration: { EventBridgeConfiguration: {} },
+    });
+  });
+
+  it("expires clips after 90 days and keeps funding digests", () => {
+    synth().template.hasResourceProperties("AWS::S3::Bucket", {
+      LifecycleConfiguration: {
+        Rules: [Match.objectEquals({ ExpirationInDays: 90, Prefix: CLIPS_PREFIX, Status: "Enabled" })],
+      },
     });
   });
 
