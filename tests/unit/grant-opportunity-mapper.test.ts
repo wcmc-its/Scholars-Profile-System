@@ -66,6 +66,26 @@ describe("buildOpportunityWrites", () => {
     expect(w.dueDate).toBeNull();
   });
 
+  it("maps WCM's own limits, and leaves them null when the email did not say", () => {
+    const [w] = buildOpportunityWrites([
+      grantItem({
+        wcm_internal_deadline: "2027-01-13",
+        wcm_sponsor_deadline: "2027-03-01",
+        wcm_application_limit: "1 application",
+        wcm_shared_with_ithaca: false,
+      }),
+    ]).writes;
+    expect(w.wcmInternalDeadline?.toISOString().slice(0, 10)).toBe("2027-01-13");
+    expect(w.wcmSponsorDeadline?.toISOString().slice(0, 10)).toBe("2027-03-01");
+    expect(w.wcmApplicationLimit).toBe("1 application");
+    expect(w.wcmSharedWithIthaca).toBe(false);
+    for (const item of [grantItem(), grantItem({ wcm_internal_deadline: null, wcm_shared_with_ithaca: null })]) {
+      expect(buildOpportunityWrites([item]).writes[0]).toMatchObject({
+        wcmInternalDeadline: null, wcmSponsorDeadline: null, wcmApplicationLimit: null, wcmSharedWithIthaca: null,
+      });
+    }
+  });
+
   it("coerces award amounts to BigInt and null-missing", () => {
     const [w] = buildOpportunityWrites([
       grantItem({ award_ceiling: 500000, award_floor: null, number_of_awards: 6 }),

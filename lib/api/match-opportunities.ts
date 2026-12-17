@@ -116,6 +116,9 @@ export function candidateQueryFilters(stage: CareerStage, now: Date): unknown[] 
         minimum_should_match: 1,
       },
     },
+    // WCM's own deadline comes before the sponsor's. Once it passes, a WCM person can no
+    // longer apply. Compared by day, so the deadline day itself still counts.
+    { bool: { must_not: { range: { wcmInternalDeadline: { lt: nowIso.slice(0, 10) } } } } },
     { term: { eligibilityFlags: "us_eligible" } },
     { term: { eligibilityFlags: requiredEligibilityFlag(stage) } },
     // Honorific gate (GRANT# contract v2): never recommend nomination-based prizes

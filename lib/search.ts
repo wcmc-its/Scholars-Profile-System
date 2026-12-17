@@ -1495,6 +1495,8 @@ export const opportunitiesIndexMapping = {
       cfdaList: { type: "keyword" },
       openDate: { type: "date" },
       dueDate: { type: "date" },
+      // Filter only, and WCM-internal: never put it in a public response.
+      wcmInternalDeadline: { type: "date" },
 
       // Topic retrieval — coarse candidate gate. `topicIds` = the opportunity's
       // topics with score ≥ threshold (see buildOpportunityDoc); same field-name
@@ -1551,6 +1553,7 @@ export type OpportunityIndexRow = {
   isHonorific: boolean | null;
   awardCeiling: bigint | null;
   numberOfAwards: number | null;
+  wcmInternalDeadline: Date | null;
 };
 
 function asStringArray(v: unknown): string[] {
@@ -1583,6 +1586,7 @@ export function buildOpportunityDoc(
     cfdaList: asStringArray(row.cfdaList),
     openDate: row.openDate ? row.openDate.toISOString() : undefined,
     dueDate: row.dueDate ? row.dueDate.toISOString() : undefined,
+    wcmInternalDeadline: row.wcmInternalDeadline?.toISOString(),
     primaryTopicId: row.primaryTopicId ?? undefined,
     topicIds,
     meshDescriptorUi: asStringArray(row.meshDescriptorUi),

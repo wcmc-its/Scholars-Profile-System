@@ -35,6 +35,11 @@ export async function GET(
     suppressedAt: undefined,
     suppressedBy: undefined,
     suppressReason: undefined,
+    // WCM's own deadline and limits are for signed-in WCM people only.
+    wcmInternalDeadline: undefined,
+    wcmSponsorDeadline: undefined,
+    wcmApplicationLimit: undefined,
+    wcmSharedWithIthaca: undefined,
   };
 
   return NextResponse.json(json, {

@@ -201,6 +201,18 @@ describe("GET /api/opportunities/[opportunityId] (detail)", () => {
     expect(body).not.toHaveProperty("suppressedBy");
     expect(body).not.toHaveProperty("suppressReason");
   });
+
+  it("never serializes WCM's own deadline or limits on the public wire", async () => {
+    findUnique.mockResolvedValue({
+      opportunityId: "g:1", title: "T", awardCeiling: null, awardFloor: null, estimatedFunding: null, suppressedAt: null,
+      wcmInternalDeadline: new Date("2027-01-13"), wcmSponsorDeadline: new Date("2027-03-01"),
+      wcmApplicationLimit: "1 application", wcmSharedWithIthaca: false,
+    });
+    const resp = await detailGET(req("/api/opportunities/g:1"), { params: p({ opportunityId: "g:1" }) });
+    const body = await resp.json();
+    expect(body.title).toBe("T");
+    expect(Object.keys(body).filter((k) => k.startsWith("wcm"))).toEqual([]);
+  });
 });
 
 describe("GET /api/opportunities (browse list, admin-gated, curated-first)", () => {
