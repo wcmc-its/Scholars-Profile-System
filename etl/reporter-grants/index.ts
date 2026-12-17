@@ -52,6 +52,7 @@ import {
 } from "../nih-profile/fetcher";
 import { reporterPiName } from "../nih-profile/resolver";
 import { writeNihAwardYears } from "./award-years";
+import { syncFormerFacultyNih } from "./former-faculty";
 import {
   SYSTEM_RESCORED,
   attributionGate,
@@ -1251,6 +1252,15 @@ async function main() {
   }
 
   await writeNihAwardYears([...awardYears.values()]);
+  // Best-effort: only report 29 reads it, and it says so when the table is empty.
+  try {
+    await syncFormerFacultyNih();
+  } catch (err) {
+    console.error(
+      "[former-faculty-nih] failed (non-fatal):",
+      err instanceof Error ? err.message : err,
+    );
+  }
 
   // 4. Reconcile (ADR-005). Delete RePORTER rows no longer returned — a
   //    profile_id was unlinked, or a grant aged out of fetch. Suppressions are

@@ -661,6 +661,26 @@ export async function fetchGrantProjectsByProfileIds(
   profileIds: number[],
 ): Promise<ReporterGrantProject[]> {
   if (profileIds.length === 0) return [];
+  return fetchGrantProjects({ pi_profile_ids: profileIds });
+}
+
+/** The same rows, for awards: every fiscal year of each core project number,
+ *  subprojects included. */
+export async function fetchGrantProjectsByCoreProjectNums(
+  coreNums: readonly string[],
+): Promise<ReporterGrantProject[]> {
+  const cores = [...new Set(coreNums)];
+  const out: ReporterGrantProject[] = [];
+  for (let i = 0; i < cores.length; i += CORE_NUMS_BATCH) {
+    if (i > 0) await sleep(REQ_DELAY_MS);
+    out.push(...(await fetchGrantProjects({ project_nums: cores.slice(i, i + CORE_NUMS_BATCH) })));
+  }
+  return out;
+}
+
+async function fetchGrantProjects(
+  criteria: { pi_profile_ids: number[] } | { project_nums: string[] },
+): Promise<ReporterGrantProject[]> {
   const out: ReporterGrantProject[] = [];
   let offset = 0;
   let total: number | null = null;
@@ -669,7 +689,7 @@ export async function fetchGrantProjectsByProfileIds(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        criteria: { pi_profile_ids: profileIds },
+        criteria,
         include_fields: [
           "ApplId",
           "CoreProjectNum",
@@ -692,8 +712,8 @@ export async function fetchGrantProjectsByProfileIds(
     });
     if (!resp.ok) {
       throw new Error(
-        `NIH RePORTER pi_profile_ids grant search failed: HTTP ${resp.status} ` +
-          `(${profileIds.length} ids, offset ${offset})`,
+        `NIH RePORTER grant search failed: HTTP ${resp.status} ` +
+          `(${JSON.stringify(criteria).slice(0, 200)}, offset ${offset})`,
       );
     }
     const data = (await resp.json()) as {
@@ -737,7 +757,7 @@ export async function fetchGrantProjectsByProfileIds(
     if (results.length < PAGE_LIMIT || offset >= total) break;
     if (offset >= 9999) {
       throw new Error(
-        `profile_ids [${profileIds.join(",")}] exceed the 9,999-offset cap ` +
+        `${JSON.stringify(criteria).slice(0, 200)} exceeds the 9,999-offset cap ` +
           `(total ${total}). Sub-partition before fetching further.`,
       );
     }

@@ -56,6 +56,9 @@ function People({ people }: { people: readonly Person[] }) {
   );
 }
 
+/** No comma after a title that ends its own sentence, as PubMed's do. */
+const separatorAfter = (p: Paper) => (/[.?!]$/.test(p.title.trim()) ? " " : ", ");
+
 function PaperList({ papers }: { papers: readonly Paper[] }) {
   if (papers.length === 0) return <p className="text-muted-foreground">None.</p>;
   return (
@@ -76,7 +79,8 @@ function PaperList({ papers }: { papers: readonly Paper[] }) {
           )}
           {p.journal ? (
             <span className="text-muted-foreground">
-              , <PubJournal as="span" className="not-italic" value={p.journal} />
+              {separatorAfter(p)}
+              <PubJournal as="span" className="not-italic" value={p.journal} />
             </span>
           ) : null}
           <br />
@@ -217,9 +221,6 @@ export async function renderYearInReviewReport({
   const byLeavers = then ? r.publications.filter((p) => p.people.every((x) => x.left)) : [];
   const others =
     byLeavers.length > 0 ? r.publications.filter((p) => !byLeavers.includes(p)) : r.publications;
-  const noGrants = then
-    ? " Grants led by people who have left are not in Scholars, so they are missing here."
-    : "";
   const noStories = then ? " People who have left have no stories here." : "";
 
   return {
@@ -267,9 +268,10 @@ export async function renderYearInReviewReport({
             are missing here.
           </p>
         ) : null}
-        {page.formerPapersMissing ? (
+        {page.formerMissing.length > 0 ? (
           <p className="text-apollo-amber max-w-[88ch] text-sm" data-testid="yir-former-missing">
-            Papers by people who have left have not loaded yet. They load with the nightly import.
+            Not loaded yet for people who have left: {page.formerMissing.join(", ")}. Papers and
+            grants load with the nightly import, NIH funding with the weekly one.
           </p>
         ) : null}
 
@@ -392,7 +394,7 @@ export async function renderYearInReviewReport({
                 open={open}
                 label="New grants and awards"
                 value={r.awards.length.toLocaleString("en-US")}
-                rule={`One per award led by someone counted here (PI, subaward PI or co-PI) that starts in ${year}, plus NIH competing renewals awarded in ${year}. Hidden grants are left out. Foundation and internal awards may be missing.${noGrants}`}
+                rule={`One per award led by someone counted here (PI, subaward PI or co-PI) that starts in ${year}, plus NIH competing renewals awarded in ${year}. Hidden grants are left out. Foundation and internal awards may be missing.`}
                 sentence={say.awards}
               >
                 <ul className="space-y-2">
@@ -422,7 +424,7 @@ export async function renderYearInReviewReport({
                 value={r.nih.loaded ? usd(r.nih.total) : "Not loaded yet"}
                 rule={
                   r.nih.loaded
-                    ? `NIH RePORTER award amounts for federal fiscal year ${r.nih.fiscalYear}, for awards held at Weill Cornell Medicine by a principal investigator counted here, matched by person, not by NIH's department label. ${r.nih.awards.length} award${r.nih.awards.length === 1 ? "" : "s"}.${noGrants}`
+                    ? `NIH RePORTER award amounts for federal fiscal year ${r.nih.fiscalYear}, for awards held at Weill Cornell Medicine by a principal investigator counted here, matched by person, not by NIH's department label. ${r.nih.awards.length} award${r.nih.awards.length === 1 ? "" : "s"}.`
                     : "The NIH amounts load with the weekly RePORTER grants run. Check back after it has run."
                 }
                 sentence={r.nih.loaded ? say.nih : undefined}

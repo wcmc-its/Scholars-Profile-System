@@ -8,9 +8,9 @@
  *   - "then", the default (Paul, 2026-12-16): full-time and part-time faculty
  *     whose appointment in the unit (`wcm_appointment`) ran in the year, or ended
  *     the year before (`APPOINTMENT_TAIL`). People who have left count, by their
- *     papers (`former_faculty_publication`); their grants and news stories are not
- *     in Scholars, and the page says so. Someone on today's roster with no
- *     appointment on file counts in every year.
+ *     papers, led grants and NIH ids (the `former_faculty_*` tables); they have no
+ *     news stories in Scholars, and the page says so. Someone on today's roster
+ *     with no appointment on file counts in every year.
  *   - "now": today's roster, for every year.
  * A center (its current members, of any person type) and a unit with no
  * appointments on file (the Library, Cornell colleges) have "now" only.
@@ -298,15 +298,16 @@ export type YearCounts = {
   newsroom: number;
 };
 
+export type FormerData = "papers" | "grants" | "NIH funding";
+
 export type YearInReviewPage = {
   /** What the page counts: "now" when the unit has no switch, whatever was asked. */
   count: CountMode;
   hasSwitch: boolean;
   /** People on today's roster with no appointment on file, counted every year ("then"). */
   undated: number;
-  /** "then" only: `former_faculty_publication` is empty, so the papers of people
-   *  who have left are missing. */
-  formerPapersMissing: boolean;
+  /** "then" only: what has not loaded yet for people who have left. */
+  formerMissing: FormerData[];
   selected: YearInReview;
   byYear: YearCounts[];
 };
@@ -448,19 +449,8 @@ export function buildYear(
   };
 }
 
-const NO_ROWS: YearInReviewRows = {
-  authors: [],
-  grants: [],
-  profiles: [],
-  nih: [],
-  renewals: [],
-  nihLoaded: true,
-  mentions: [],
-  pending: [],
-};
-
 /** `active`: people with an active profile. `former`: everyone else counted, whose
- *  papers are in their own table and who have nothing else in Scholars. */
+ *  papers, grants and NIH ids are in the `former_faculty_*` tables. */
 async function loadRows(
   active: readonly string[],
   former: readonly string[],
@@ -478,8 +468,12 @@ async function loadRows(
           SELECT p.pmid, p.year, p.cwid, ${hi}
             FROM former_faculty_publication p
            WHERE p.cwid IN (${Prisma.join([...former])}) AND ${counts}`;
-  if (active.length === 0) return { ...NO_ROWS, authors: formerAuthors };
-  const inCohort = Prisma.join([...active]);
+  // An empty list is a SQL error; no one's CWID is blank.
+  const inCohort = Prisma.join(active.length > 0 ? [...active] : [""]);
+  const inFormer = Prisma.join(former.length > 0 ? [...former] : [""]);
+  const shown = (externalId: Prisma.Sql) => Prisma.sql`NOT EXISTS (
+    SELECT 1 FROM suppression su
+     WHERE su.entity_type = 'grant' AND su.entity_id = ${externalId} AND su.revoked_at IS NULL)`;
 
   const [authors, grants, profiles, nih, nihAny, renewals, mentions, pending] = await Promise.all([
     db.read.$queryRaw<AuthorRow[]>`
@@ -493,10 +487,17 @@ async function loadRows(
         FROM \`grant\` g
        WHERE g.cwid IN (${inCohort}) AND g.role IN (${Prisma.join([...LEAD_ROLES])})
          AND g.start_date >= ${day(from)} AND g.start_date < ${day(to + 1)}
-         AND NOT EXISTS (SELECT 1 FROM suppression su
-                          WHERE su.entity_type = 'grant' AND su.entity_id = g.external_id AND su.revoked_at IS NULL)`,
+         AND ${shown(Prisma.sql`g.external_id`)}
+      UNION ALL
+      SELECT f.cwid, f.external_id, f.award_number, f.title, f.sponsor, f.start_date
+        FROM former_faculty_grant f
+       WHERE f.cwid IN (${inFormer})
+         AND f.start_date >= ${day(from)} AND f.start_date < ${day(to + 1)}
+         AND ${shown(Prisma.sql`f.external_id`)}`,
     db.read.$queryRaw<Array<{ cwid: string; nih_profile_id: number }>>`
-      SELECT cwid, nih_profile_id FROM person_nih_profile WHERE cwid IN (${inCohort})`,
+      SELECT cwid, nih_profile_id FROM person_nih_profile WHERE cwid IN (${inCohort})
+      UNION ALL
+      SELECT cwid, nih_profile_id FROM former_faculty_nih_profile WHERE cwid IN (${inFormer})`,
     db.read.$queryRaw<NihYearRow[]>`
       SELECT appl_id, core_project_num, project_num, title, award_amount, pi_profile_ids, fiscal_year
         FROM nih_award_year WHERE fiscal_year BETWEEN ${from} AND ${to} AND is_wcm = 1`,
@@ -636,16 +637,22 @@ export async function loadYearInReview(
   const bare = new Map(years.map((y) => [y, build(y, new Map())]));
   const selected = build(year, await loadPapers(bare.get(year)!.publications.map((p) => p.pmid)));
 
-  const formerPapersMissing =
-    former.length > 0 &&
-    !rows.authors.some((a) => !active.has(a.cwid)) &&
-    num((await db.read.$queryRaw<Array<{ n: bigint }>>`SELECT COUNT(*) AS n FROM former_faculty_publication`)[0]?.n ?? 0) === 0;
+  const formerMissing: FormerData[] = [];
+  if (former.length > 0) {
+    const [has] = await db.read.$queryRaw<Array<{ papers: number; grants: number; nih: number }>>`
+      SELECT EXISTS (SELECT 1 FROM former_faculty_publication) AS papers,
+             EXISTS (SELECT 1 FROM former_faculty_grant) AS \`grants\`,
+             EXISTS (SELECT 1 FROM former_faculty_nih_profile) AS nih`;
+    if (num(has.papers) === 0) formerMissing.push("papers");
+    if (num(has.grants) === 0) formerMissing.push("grants");
+    if (num(has.nih) === 0) formerMissing.push("NIH funding");
+  }
 
   return {
     count,
     hasSwitch,
     undated: undated.length,
-    formerPapersMissing,
+    formerMissing,
     selected,
     byYear: [...bare.values()].map((r) => ({
       year: r.year,

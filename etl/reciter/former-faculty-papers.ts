@@ -13,6 +13,7 @@
 import { APPOINTMENT_CUTOFF } from "@/etl/ed/wcm-appointments";
 import { db } from "@/lib/db";
 import { assertSourceVolume } from "@/lib/etl-guard";
+import { loadFormerFaculty } from "@/lib/etl/former-faculty";
 import { pubKey } from "@/lib/pub-key";
 import { withReciterConnection } from "@/lib/sources/reciterdb";
 import { repairEncoding } from "@/lib/text/repair-encoding";
@@ -53,20 +54,7 @@ export function formerPaperRows(
 }
 
 export async function syncFormerFacultyPapers(): Promise<void> {
-  const faculty = await db.write.wcmAppointment.findMany({
-    where: { personType: { in: ["full_time_faculty", "part_time_faculty"] } },
-    select: { cwid: true },
-    distinct: ["cwid"],
-  });
-  const active = new Set(
-    (
-      await db.write.scholar.findMany({
-        where: { deletedAt: null, status: "active" },
-        select: { cwid: true },
-      })
-    ).map((s) => s.cwid.toLowerCase()),
-  );
-  const cwids = faculty.map((f) => f.cwid).filter((c) => !active.has(c.toLowerCase()));
+  const cwids = [...(await loadFormerFaculty()).keys()];
 
   const source: FormerPaperSource[] = [];
   const abbrevs = new Map<number, string>();
