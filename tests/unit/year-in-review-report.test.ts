@@ -9,15 +9,22 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 
 import { toNihAwardYearRow } from "@/etl/reporter-grants/award-years";
+import { formerPaperRows, type FormerPaperSource } from "@/etl/reciter/former-faculty-papers";
 import {
+  buildYear,
+  facultyOf,
   fiscalYearLabel,
   mergeStories,
+  parseCount,
   parseYear,
   personTypesFor,
   sumNih,
   topCounts,
+  unitAppointments,
+  yearChoices,
   yearInReviewSentences,
   type MentionRow,
+  type UnitAppointment,
   type YearInReview,
 } from "@/lib/edit/year-in-review-report";
 
@@ -94,7 +101,8 @@ describe("parseYear / fiscalYearLabel / personTypesFor / topCounts", () => {
   it("takes a year in the picker's range, else the current year", () => {
     expect(parseYear("2025", now)).toBe(2025);
     expect(parseYear("2022", now)).toBe(2022);
-    expect(parseYear("2021", now)).toBe(2026);
+    expect(parseYear("2021", now)).toBe(2021);
+    expect(parseYear("2020", now)).toBe(2026);
     expect(parseYear("2027", now)).toBe(2026);
     expect(parseYear("x", now)).toBe(2026);
     expect(parseYear(undefined, now)).toBe(2026);
@@ -122,8 +130,9 @@ describe("yearInReviewSentences", () => {
   it("never mentions the review backlog", () => {
     const r = {
       year: 2026,
-      facultyCount: 3,
-      publications: [{ pmid: "1", title: "t", journal: "J" }],
+      faculty: [],
+      leftYearBefore: 0,
+      publications: [{ pmid: "1", title: "t", journal: "J", people: [] }],
       topJournals: [{ journal: "J", count: 1 }],
       highImpact: [],
       awards: [],
@@ -175,5 +184,130 @@ describe("toNihAwardYearRow", () => {
     });
     expect(r.isWcm).toBe(false);
     expect(r.awardAmount).toBeNull();
+  });
+});
+
+const appt = (cwid: string, start: string | null, end: string | null, div: string | null = null): UnitAppointment => ({
+  cwid,
+  given_name: "Ada",
+  surname: "Lovelace",
+  dept_code: "D1",
+  div_code: div,
+  start_date: start ? new Date(`${start}T00:00:00Z`) : null,
+  end_date: end ? new Date(`${end}T00:00:00Z`) : null,
+});
+
+describe("facultyOf", () => {
+  it("holds a year the appointment touches, and counts one year past its end", () => {
+    const rows = [appt("aaa1001", "2021-09-01", "2023-02-01")];
+    const at = (y: number) => {
+      const f = facultyOf(y, rows);
+      return [f.held.size, f.counted.size];
+    };
+    expect([2020, 2021, 2023, 2024, 2025].map(at)).toEqual([[0, 0], [1, 1], [1, 1], [0, 1], [0, 0]]);
+  });
+
+  it("an open end runs on, a missing start counts from the first year, a future start not yet", () => {
+    expect(facultyOf(2026, [appt("a", "2020-01-01", null)]).held.size).toBe(1);
+    expect(facultyOf(2021, [appt("a", null, "2022-01-01")]).held.size).toBe(1);
+    expect(facultyOf(2026, [appt("a", "2027-02-01", "2028-01-31")]).counted.size).toBe(0);
+  });
+});
+
+describe("unitAppointments", () => {
+  it("a division takes its own rows, and a row with no division when the person has only this one", () => {
+    const rows = [
+      appt("one", "2015-01-01", "2022-06-30"),
+      appt("one", "2022-07-01", null, "V1"),
+      appt("two", "2015-01-01", "2019-06-30"),
+      appt("two", "2019-07-01", "2021-06-30", "V1"),
+      appt("two", "2021-07-01", null, "V2"),
+      appt("none", "2015-01-01", "2022-06-30"),
+    ];
+    expect(unitAppointments(rows, "division", "V1")).toEqual([rows[0], rows[1], rows[3]]);
+    expect(unitAppointments(rows, "department", "D1")).toHaveLength(6);
+  });
+});
+
+describe("buildYear", () => {
+  const ada = { cwid: "aaa1001", name: "Ada Lovelace" };
+  const grace = { cwid: "bbb2002", name: "Grace Hopper", left: 2024 };
+  const grant = { external_id: "G1", award_number: null, title: "Grant", sponsor: "Foundation" };
+  const rows = {
+    authors: [
+      { pmid: "1", year: 2025, cwid: "aaa1001", hi: 0 },
+      { pmid: "1", year: 2025, cwid: "bbb2002", hi: 0 },
+      { pmid: "2", year: 2025, cwid: "bbb2002", hi: 1n },
+      { pmid: "3", year: 2024, cwid: "aaa1001", hi: 1 },
+      { pmid: "4", year: 2025, cwid: "ccc3003", hi: 1 },
+    ],
+    grants: [
+      { ...grant, cwid: "aaa1001", start_date: new Date("2025-03-01T00:00:00Z") },
+      { ...grant, external_id: "G2", cwid: "ccc3003", start_date: new Date("2025-03-01T00:00:00Z") },
+    ],
+    profiles: [{ cwid: "aaa1001", nih_profile_id: 11 }],
+    nih: [2024, 2025].map((fiscal_year) => ({
+      appl_id: fiscal_year,
+      core_project_num: "R01",
+      project_num: null,
+      title: "T",
+      award_amount: fiscal_year,
+      pi_profile_ids: [11],
+      fiscal_year,
+    })),
+    renewals: [],
+    nihLoaded: true,
+    mentions: [row({ published_at: new Date("2025-01-02T00:00:00Z") }), row({ cwid: "ccc3003", url: "u3" })],
+    pending: [
+      { cwid: "aaa1001", n: 2n },
+      { cwid: "ccc3003", n: 5 },
+    ],
+  };
+  const counted = new Map([ada, grace].map((p) => [p.cwid, p]));
+  const r = buildYear(2025, [ada], counted, rows, new Map([["1", { title: "One", journal: "J" }]]));
+
+  it("counts one paper per pmid, with every counted author named, for this year and these people only", () => {
+    expect(r.publications).toEqual([
+      { pmid: "2", title: "2", journal: null, people: [grace] },
+      { pmid: "1", title: "One", journal: "J", people: [ada, grace] },
+    ]);
+    expect(r.highImpact.map((p) => p.pmid)).toEqual(["2"]);
+  });
+
+  it("keeps grants, NIH dollars, stories and the backlog to the year and the people counted", () => {
+    expect(r.awards.map((a) => a.key)).toEqual(["G1"]);
+    expect(r.nih.total).toBe(2025);
+    expect(r.press).toHaveLength(1);
+    expect(r.pendingMentions).toBe(2);
+  });
+});
+
+describe("parseCount / yearChoices", () => {
+  it("defaults to the faculty of the time; offers six years, oldest first", () => {
+    expect([undefined, "then", "x", "now"].map(parseCount)).toEqual(["then", "then", "then", "now"]);
+    expect(yearChoices(new Date("2026-12-15T00:00:00Z"))).toEqual([2021, 2022, 2023, 2024, 2025, 2026]);
+  });
+});
+
+describe("formerPaperRows", () => {
+  const src = (o: Partial<FormerPaperSource>): FormerPaperSource => ({
+    personIdentifier: "BBB2002",
+    pmid: 5,
+    article_id: null,
+    articleTitle: "Title",
+    journalTitleVerbose: "Journal",
+    articleYear: 2022,
+    publicationTypeCanonical: "Review",
+    ...o,
+  });
+  it("keys an external record on its article id, a pmid on itself, one row per person and paper", () => {
+    const out = formerPaperRows(
+      [src({}), src({}), src({ pmid: -9, article_id: "SCOPUS:123", articleTitle: " " })],
+      new Map([[5, "J Abbr"]]),
+    );
+    expect(out).toEqual([
+      { cwid: "bbb2002", pmid: "5", year: 2022, title: "Title", journal: "Journal", journalAbbrev: "J Abbr", publicationType: "Review" },
+      { cwid: "bbb2002", pmid: "SCOPUS:123", year: 2022, title: "(untitled, pmid -9)", journal: "Journal", journalAbbrev: null, publicationType: "Review" },
+    ]);
   });
 });

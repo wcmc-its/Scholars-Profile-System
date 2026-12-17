@@ -337,7 +337,7 @@ export const REPORT_META_DEFAULTS: Record<
     slug: "year-in-review",
     name: "Year in review",
     summary:
-      "A unit's numbers for a yearly infographic or newsletter: publications, journals, new grants and awards, NIH funding, sponsors, media mentions and WCM news stories, each with the list it counts and a sentence to copy. Full-time and part-time faculty; a center counts its members.",
+      "A unit's numbers for a yearly infographic or newsletter: publications, journals, new grants and awards, NIH funding, sponsors, media mentions and WCM news stories, each with the list it counts and a sentence to copy. Counts the full-time and part-time faculty of the time, or today's, year by year; a center counts its members.",
     descriptionHtml: null,
   },
 };

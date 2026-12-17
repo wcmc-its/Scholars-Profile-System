@@ -56,6 +56,7 @@ import { buildMenteeSuggestions } from "./mentee-suggestions";
 import { fetchPubmedTitles, isBlankTitle } from "./pubmed-titles";
 import { syncPendingMyncbiPmids, syncRejectedPmids } from "./rejected-pmids";
 import { closeReciterPool, withReciterConnection } from "@/lib/sources/reciterdb";
+import { syncFormerFacultyPapers } from "./former-faculty-papers";
 import { externalKey } from "@/lib/pub-key";
 import {
   RESEARCH_TYPE_YEARS,
@@ -1306,6 +1307,15 @@ async function main() {
     } catch (err) {
       console.error(
         "[rejected-pmids] failed (non-fatal):",
+        err instanceof Error ? err.message : err,
+      );
+    }
+    // Best-effort: only report 29 reads it, and it says so when the table is empty.
+    try {
+      await syncFormerFacultyPapers();
+    } catch (err) {
+      console.error(
+        "[former-faculty-papers] failed (non-fatal):",
         err instanceof Error ? err.message : err,
       );
     }
