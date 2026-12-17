@@ -688,3 +688,82 @@ describe("client: Confirm and Not them (ORCID_NOT_IN_SCHOLARS_DECIDE)", () => {
     expect(within(rowOf(ID_1)).getByTestId("orcid-nis-confirm")).toBeTruthy();
   });
 });
+
+describe("client: bulk confirm", () => {
+  const PATH = "/api/edit/orcid-queue/not-in-scholars/bulk-confirm";
+  type Body = { pairs: { cwid: string; orcid: string }[]; undo?: boolean };
+  async function mount(results: (b: Body) => object[], change?: (l: OrcidNotInScholarsList) => void) {
+    const list = await load();
+    change?.(list);
+    const posts: Body[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!init) return Response.json(list);
+        expect(url).toBe(PATH);
+        const body = JSON.parse(String(init.body)) as Body;
+        posts.push(body);
+        return Response.json({ ok: true, results: results(body) });
+      }),
+    );
+    render(<OrcidNotInScholarsView decide bulk />);
+    await waitFor(() => expect(screen.getAllByTestId("orcid-nis-row")).toHaveLength(list.rows.length));
+    return posts;
+  }
+  const allOk = (b: Body) => b.pairs.map((p) => ({ ...p, ok: true }));
+  const bar = () => screen.getByTestId("orcid-nis-bulk").textContent;
+
+  it("no boxes without bulk", async () => {
+    const list = await load();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(list)));
+    render(<OrcidNotInScholarsView decide />);
+    await waitFor(() => expect(screen.getAllByTestId("orcid-nis-row")).toHaveLength(5));
+    expect(screen.queryByTestId("orcid-nis-bulk")).toBeNull();
+    expect(screen.queryAllByTestId("orcid-nis-tick")).toHaveLength(0);
+  });
+
+  it("only Strong rows have a box; the top box confirms them all, and Undo takes them back", async () => {
+    const posts = await mount(allOk);
+    expect(screen.getAllByTestId("orcid-nis-tick")).toHaveLength(2);
+    expect(bar()).toMatch(/^2 Strong matches can be confirmed in bulk/);
+    fireEvent.click(screen.getByTestId("orcid-nis-tick-all"));
+    expect(bar()).toContain("2 Strong matches selected");
+    fireEvent.click(screen.getByTestId("orcid-nis-bulk-confirm"));
+    await waitFor(() => expect(bar()).toContain("2 confirmed."));
+    const pairs = [
+      { cwid: "mso2031", orcid: ID_1 },
+      { cwid: "gwh4055", orcid: ID_3 },
+    ];
+    expect(posts).toEqual([{ pairs }]);
+    expect(screen.queryAllByTestId("orcid-nis-tick")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("orcid-nis-bulk-undo"));
+    await waitFor(() => expect(bar()).toContain("2 undone."));
+    expect(posts[1]).toEqual({ pairs, undo: true });
+    expect(screen.getAllByTestId("orcid-nis-tick")).toHaveLength(2);
+  });
+
+  it("no box when an active profile is Strong for the iD, or the person has another open iD", async () => {
+    await mount(allOk, (l) => {
+      l.rows.find((r) => r.cwid === "mso2031")!.alsoFor = [{ cwid: "act5005", name: "Mira Solberg" }];
+      const greta = l.rows.find((r) => r.cwid === "gwh4055")!;
+      l.rows.push({ ...greta, orcid: ID_6, rating: null });
+    });
+    expect(screen.queryAllByTestId("orcid-nis-tick")).toHaveLength(0);
+    expect(bar()).toBe("Only Strong matches can be confirmed in bulk.");
+  });
+
+  it("a refused pair says why on its row and stays open; a filter change clears the ticks", async () => {
+    await mount((b) =>
+      b.pairs.map((p) => (p.orcid === ID_1 ? { ...p, ok: false, code: "held_by_other" } : { ...p, ok: true })),
+    );
+    fireEvent.click(screen.getByTestId("orcid-nis-tick-all"));
+    fireEvent.click(screen.getByTestId("orcid-nis-who-phd_alumnus"));
+    expect(bar()).toMatch(/^1 Strong match can be confirmed/);
+    fireEvent.click(screen.getByTestId("orcid-nis-who-all"));
+    fireEvent.click(screen.getByTestId("orcid-nis-tick-all"));
+    fireEvent.click(screen.getByTestId("orcid-nis-bulk-confirm"));
+    await waitFor(() => expect(bar()).toContain("1 confirmed. 1 not saved: each row says why."));
+    expect(screen.getByRole("alert").textContent).toMatch(/on file for someone else/);
+    expect(screen.getAllByTestId("orcid-nis-tick")).toHaveLength(1);
+  });
+});

@@ -8,13 +8,17 @@
  */
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { appendAuditRow } from "@/lib/edit/audit";
+import { RECITER_PERSON_KIND } from "@/lib/edit/orcid-not-in-scholars";
 import { ORCID_UNDO_WINDOW_MS } from "@/lib/edit/orcid-queue";
 import { assertOrcidFree, OrcidQueueRefused, viaAudit, type WriteMeta } from "@/lib/edit/orcid-queue.server";
 
 type Tx = Prisma.TransactionClient;
 type Pair = { cwid: string; orcid: string };
 /** `via`: a unit administrator's write (PR 3), method `unit_admin`. */
-type Meta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via">;
+type Meta = Pick<WriteMeta, "actor" | "impersonatedCwid" | "requestId" | "ts" | "via"> & {
+  /** One of many confirmed (or undone) together: said on the audit row. */
+  bulk?: boolean;
+};
 
 export type PersonOrcidDecision = "confirm" | "dismiss" | "undo_confirm" | "undo_dismiss";
 
@@ -33,7 +37,7 @@ const audit = (
     action,
     fieldsChanged: ["orcid"],
     beforeValues: null,
-    afterValues: { orcid: pair.orcid, ...after, ...viaAudit(meta) },
+    afterValues: { orcid: pair.orcid, ...after, ...(meta.bulk ? { bulk: true } : {}), ...viaAudit(meta) },
     ts: meta.ts,
     requestId: meta.requestId,
   });
@@ -49,6 +53,27 @@ async function readPair(tx: Tx, pair: Pair) {
   if (dismissed) throw new OrcidQueueRefused(409, "dismissed");
   if (held?.orcid === pair.orcid) throw new OrcidQueueRefused(409, "already_on_file");
   return held;
+}
+
+/** What a bulk confirm needs on top of `decidePersonOrcid`'s own refusals, the
+ *  server's side of `bulkReadyNotInScholars`: rated Strong, not sent from
+ *  Publication Manager, and no active profile the queue rates Strong for the iD. */
+export async function assertPersonBulkConfirmable(tx: Tx, pair: Pair): Promise<void> {
+  const [candidate, rating, alsoFor] = await Promise.all([
+    tx.personOrcidCandidate.findUnique({ where: { cwid_orcid: pair }, select: { personKind: true } }),
+    tx.personOrcidEvidence.findUnique({ where: { cwid_orcid: pair }, select: { band: true } }),
+    tx.orcidCandidateEvidence.count({
+      where: {
+        orcid: pair.orcid,
+        cwid: { not: pair.cwid },
+        band: { in: ["strong", "email_verified"] },
+        scholar: { deletedAt: null },
+      },
+    }),
+  ]);
+  if (!candidate) throw new OrcidQueueRefused(404, "not_in_queue");
+  if (candidate.personKind === RECITER_PERSON_KIND || rating?.band !== "strong" || alsoFor > 0)
+    throw new OrcidQueueRefused(409, "not_bulk_eligible");
 }
 
 export async function decidePersonOrcid(
