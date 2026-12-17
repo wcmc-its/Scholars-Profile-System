@@ -667,6 +667,24 @@ model WcmAppointment {
   @@map("wcm_appointment")
 }
 
+/// Accepted papers, 2020 on, of full-time and part-time faculty who have no active
+/// profile (etl/reciter/former-faculty-papers.ts, nightly, replaced whole). Read by
+/// report 29 only. Never join it into a public page: that is why these rows are not
+/// in `publication_author`.
+model FormerFacultyPublication {
+  cwid            String  @db.VarChar(32)
+  /// `publication.pmid`'s key: a pmid, or an external record's article id.
+  pmid            String  @db.VarChar(32)
+  year            Int
+  title           String  @db.Text
+  journal         String? @db.VarChar(512)
+  journalAbbrev   String? @map("journal_abbrev") @db.VarChar(255)
+  publicationType String? @map("publication_type") @db.VarChar(128)
+
+  @@id([cwid, pmid])
+  @@map("former_faculty_publication")
+}
+
 /// Faculty Review Tool self-reported mentees (etl/frt, weekly). FRT names
 /// mentees in free text with no CWID; `menteeCwid` is set only on a unique
 /// first+last match (lib/frt/mentee-name.ts) for an internal mentee. One row per
