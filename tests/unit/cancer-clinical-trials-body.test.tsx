@@ -70,7 +70,12 @@ async function show(sp: Record<string, string> = {}, o: { kind?: string; session
     searchParams: sp,
     basePath: BASE,
   } as never);
-  render(<>{r.main}</>);
+  render(
+    <>
+      {r.aside}
+      {r.main}
+    </>,
+  );
 }
 
 beforeEach(() => {
@@ -100,25 +105,34 @@ describe("Cancer clinical trials page — who gets it", () => {
   });
 
   it("opens for the unit gate's viewer with the flag on", async () => {
-    await show();
+    await show({ view: "openings" });
     expect(h.load).toHaveBeenCalledWith("department", "D1");
     expect(screen.getByTestId("cancer-trials-years")).toBeTruthy();
   });
 });
 
 describe("Cancer clinical trials page — tabs", () => {
-  it("five tabs that keep the unit; Openings is the default", async () => {
+  it("five tabs that keep the unit; Summary is the default", async () => {
     await show();
+    expect(h.summary).toHaveBeenCalled();
+    expect(h.load).not.toHaveBeenCalled();
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.textContent?.trim())).toEqual(["Summary", "Accrual", "Physicians", "Open trials", "Openings"]);
-    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "false", "false", "false", "true"]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false"]);
+    // The default tab has the Download button; Openings does not.
+    expect(screen.getByTestId("cancer-trials-download-note")).toBeTruthy();
+    cleanup();
+    await show({ view: "openings" });
+    expect(screen.queryByTestId("cancer-trials-download-note")).toBeNull();
+    cleanup();
+    await show();
     expect(screen.getByTestId("cancer-trials-tab-accrual").getAttribute("href")).toBe(
       `${BASE}?center=D1&kind=department&view=accrual`,
     );
   });
 
   it("a center's links carry no kind", async () => {
-    await show({}, { kind: "center" });
+    await show({ view: "openings" }, { kind: "center" });
     expect(h.load).toHaveBeenCalledWith("center", "D1");
     expect(screen.getByTestId("cancer-trials-tab-summary").getAttribute("href")).toBe(`${BASE}?center=D1&view=summary`);
   });
@@ -150,7 +164,7 @@ describe("Cancer clinical trials page — Openings", () => {
   const OPEN = `${BASE}?center=D1&kind=department&view=openings&open=`;
 
   it("each count is a link to its list; a zero is not", async () => {
-    await show();
+    await show({ view: "openings" });
     expect(screen.getByLabelText("All trials: 3").getAttribute("href")).toBe(`${OPEN}all#cancer-trials-list`);
     expect(screen.getByLabelText("Trials opened in 2024: 1").getAttribute("href")).toBe(`${OPEN}2024#cancer-trials-list`);
     expect(screen.getByLabelText("Trials with no opening date on file: 1").getAttribute("href")).toBe(
@@ -175,7 +189,7 @@ describe("Cancer clinical trials page — Openings", () => {
   });
 
   it("an opened count lists its trials, the PI by name and never by CWID", async () => {
-    await show({ open: "all~sponsor~industry" });
+    await show({ view: "openings", open: "all~sponsor~industry" });
     const list = within(screen.getByTestId("cancer-trials-list"));
     expect(list.getByRole("heading").textContent).toContain("All years, Industry: 2 trials");
     const rows = list.getAllByTestId("cancer-trials-list-row");
@@ -192,14 +206,14 @@ describe("Cancer clinical trials page — Openings", () => {
   });
 
   it("a trial with no registration is not a link", async () => {
-    await show({ open: "2022" });
+    await show({ view: "openings", open: "2022" });
     const list = within(screen.getByTestId("cancer-trials-list"));
     expect(list.getByText("B study").closest("a")).toBeNull();
   });
 
   it("no trials: one line, no chart", async () => {
     h.load.mockResolvedValue([]);
-    await show();
+    await show({ view: "openings" });
     expect(screen.getByTestId("cancer-trials-no-data")).toBeTruthy();
     expect(screen.queryByTestId("cancer-trials-years")).toBeNull();
   });

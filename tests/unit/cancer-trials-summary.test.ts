@@ -73,6 +73,19 @@ describe("qualifying awards", () => {
       ["R01CA111111", "bbb2002", false],
     ]);
   });
+  it("leaves out NSF GRFP fellowships, but not other NSF or DoD awards", () => {
+    const out = qualifyingAwards(
+      [
+        row({ projectNumber: "NSF 100001-01", sponsor: "National Science Foundation", title: "Pat Doe - Awarded NSF GRFP" }),
+        row({ projectNumber: "NSF 100002-01", sponsor: "National Science Foundation", title: "Graduate Research Fellowship Program" }),
+        row({ projectNumber: "NSF 100003-01", sponsor: "National Science Foundation", title: "CAREER: Fellowship of the rings" }),
+        row({ projectNumber: "HT9425-24-1-0001", sponsor: "United States Department of Defense", title: "GRFP-like pathway in tumors" }),
+      ],
+      "2026-12-14",
+      FAC,
+    );
+    expect(out.map((a) => a.core).sort()).toEqual(["HT9425-24-1-0001", "NSF 100003-01"]);
+  });
   it("repairs a placeholder title from another row, and takes the latest end year", () => {
     const [a] = qualifyingAwards(
       [

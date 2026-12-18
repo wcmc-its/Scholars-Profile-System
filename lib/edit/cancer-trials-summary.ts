@@ -13,7 +13,7 @@
  *   - Awards: the leader's department or division, current full-time faculty
  *     only (`cancer_center_funding_award`, the Table 2A review, so cancer
  *     center members only), active today, reviewed cancer-relevant share above
- *     0%, federal by `federalKind`, training and center core grants left out.
+ *     0%, federal by `federalKind`, training, NSF GRFP and center core grants left out.
  *
  * Server-only (`@/lib/db`) for the loader; the rest is pure.
  */
@@ -54,6 +54,12 @@ const OTHER_FEDERAL_SPONSOR =
 const VIA_NUMBER = /^(HT9425|W81XWH|75N9|HHSN)/;
 /** Training, CTSA hub and center core mechanisms: left out. */
 const LEFT_OUT = new Set("UL1 KL2 TL1 T32 T35 T90 R25 K12 P30 C06 U2C D43 R13 R38".split(" "));
+/** Non-NIH fellowships, left out with the training codes (Paul, 12-18). The award
+ *  file carries NSF GRFP under an internal number, so the program name in the
+ *  title is the only mark; a bare "fellowship" title word is not used. */
+const nonNihFellowship = (r: AwardFileRow) =>
+  /National Science Foundation/i.test(r.sponsor) &&
+  /\bGRFP\b|Graduate Research Fellowship/i.test(r.title);
 
 /** The award's core number ("R01CA123456") and activity code, or the number as written. */
 export function awardCore(projectNumber: string): { mech: string; core: string } {
@@ -107,7 +113,7 @@ export type Award = {
 };
 
 /** One row per award and leader: active on `asOf`, share above 0%, federal,
- *  not training or core, led by one of `faculty`. */
+ *  not training, core or a non-NIH fellowship, led by one of `faculty`. */
 export function qualifyingAwards(
   rows: readonly AwardFileRow[],
   asOf: string,
@@ -122,6 +128,7 @@ export function qualifyingAwards(
     const { mech, core } = awardCore(r.projectNumber);
     // CTSA hub components carry no award number, only the sponsor.
     if (LEFT_OUT.has(mech) || (!mech && /Advancing Translational/.test(r.sponsor))) continue;
+    if (nonNihFellowship(r)) continue;
     const kind = federalKind(r.sponsor, r.projectNumber);
     if (!kind || r.pct === null || r.pct <= 0 || r.start > asOf || r.end < asOf) continue;
     const mine = all.get(key(r))!;

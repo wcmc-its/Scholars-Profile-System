@@ -47,7 +47,7 @@ export const CANCER_TRIALS_VIEWS = [
 export type CancerTrialsView = (typeof CANCER_TRIALS_VIEWS)[number]["key"];
 
 /** The tab a bare URL opens: the only one with data so far. */
-export const CANCER_TRIALS_DEFAULT_VIEW: CancerTrialsView = "openings";
+export const CANCER_TRIALS_DEFAULT_VIEW: CancerTrialsView = "summary";
 
 /** Which count's list is open: a year (or the trials with no date, or every
  *  year), optionally one sponsor type or one phase within it. */
