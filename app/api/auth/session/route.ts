@@ -113,59 +113,18 @@ function withSignedInHint(res: NextResponse, session: SessionData | null): NextR
   return res;
 }
 
-export async function GET(): Promise<NextResponse> {
-  const session = await getSession().catch(() => null);
-  const noStore = { "cache-control": "no-store" };
-
-  if (!session) {
-    const res = NextResponse.json(
-      {
-        authenticated: false,
-        scholar: null,
-        displayName: null,
-        impersonating: null,
-        canImpersonate: false,
-        canAccessFundingMatcher: false,
-        consoleLinks: [],
-      },
-      { headers: noStore },
-    );
-    return withSignedInHint(res, null);
-  }
-
-  // The real signed-in scholar (always the real `cwid`, never the effective
-  // one — the banner's "You are <real>" line and the switcher gate both read
-  // the human, per spec §2/§3).
-  const scholar = await db.read.scholar
-    .findUnique({
-      where: { cwid: session.cwid },
-      select: { slug: true, preferredName: true },
-    })
-    .catch(() => null);
-
-  // A signed-in viewer with no `Scholar` row (a profile-less comms_steward,
-  // e.g. dwd2001, or a unit admin) still deserves a real name in the header
-  // trigger instead of the bare "Account" fallback. `stewardDirectory` is the
-  // same ED-name bridge the impersonation-target branch below already reads
-  // (comms-steward-profile-editing-spec.md §5); looked up by the REAL cwid,
-  // same `.catch(() => null)` resilience as the scholar lookup above, and
-  // skipped entirely once a real `scholar` row exists — this is a fallback,
-  // never a second source of truth for the Edit/View-profile rows, which stay
-  // keyed on `scholar` alone.
-  const displayName = scholar
-    ? null
-    : (
-        await db.read.stewardDirectory
-          .findUnique({ where: { cwid: session.cwid }, select: { displayName: true } })
-          .catch(() => null)
-      )?.displayName ?? (await directoryName(session.cwid));
-
+/**
+ * Every role verdict + the console rows for ONE cwid. Run for the real
+ * signed-in cwid, and again for the View-as target so the account menu shows
+ * exactly what the target sees (never the impersonator's admin rows).
+ */
+async function resolveRoles(cwid: string) {
   // External Affairs Communications opens Matcha only while MATCHA_PURPOSES is on (no registry
   // read otherwise). Started first so it runs alongside the lookups below.
   const communicationsP = isMatchaPurposesEnabled()
-    ? isCommunications(session.cwid)
+    ? isCommunications(cwid)
     : Promise.resolve(false);
-  const coreDirectorP = isCoreDirector(session.cwid).catch(() => false);
+  const coreDirectorP = isCoreDirector(cwid).catch(() => false);
   // CONSOLE_OWN_TABS — the "Admin console" row for EVERY console role holder
   // needs the roles this probe never read before. Started now so they run
   // alongside the lookups below; skipped entirely with the flag off.
@@ -173,7 +132,7 @@ export async function GET(): Promise<NextResponse> {
   const narrowRolesP = ownTabs
     ? Promise.all(
         [isHonorsCurator, isDataSharingViewer, isResearchSecurityViewer, isProgramRosterEditor, isCoiOffice].map(
-          (check) => check(session.cwid).catch(() => false),
+          (check) => check(cwid).catch(() => false),
         ),
       )
     : null;
@@ -187,23 +146,23 @@ export async function GET(): Promise<NextResponse> {
   // latency cost. All are fail-closed: a directory hiccup just hides a surface.
   const [superuser, developerRaw, contentEditorRaw, observer, commsStewardRaw, manageable, proxyFor] =
     await Promise.all([
-      isSuperuser(session.cwid).catch(() => false),
+      isSuperuser(cwid).catch(() => false),
       // isDeveloper is self-gated by DEVELOPMENT_ENABLED.
-      isDeveloper(session.cwid).catch(() => false),
-      isContentEditor(session.cwid).catch(() => false),
-      isObserver(session.cwid).catch(() => false),
+      isDeveloper(cwid).catch(() => false),
+      isContentEditor(cwid).catch(() => false),
+      isObserver(cwid).catch(() => false),
       // Flag-gated: no directory call when `COMMS_STEWARD_ENABLED` is off.
-      isCommsSteward(session.cwid).catch(() => false),
+      isCommsSteward(cwid).catch(() => false),
       // A Cores director (flag-gated, fail-closed) manages every core.
       coreDirectorP
-        .then((cd) => loadManageableUnits(session.cwid, db.read, { allCores: cd }))
+        .then((cd) => loadManageableUnits(cwid, db.read, { allCores: cd }))
         .catch(() => null),
       // Scholars this cwid serves as an assigned proxy (#779) — one indexed
       // lookup on `scholar_proxy.proxy_cwid`, then live scholar names.
       Promise.resolve()
         .then(() =>
           db.read.scholarProxy.findMany({
-            where: { proxyCwid: session.cwid },
+            where: { proxyCwid: cwid },
             select: { scholarCwid: true },
           }),
         )
@@ -264,7 +223,7 @@ export async function GET(): Promise<NextResponse> {
     let home: string | null | undefined;
     if (narrowRolesP) {
       const [hc, dsv, rsv, pre, coi] = await narrowRolesP;
-      const editSession = composeEditSession(session.cwid, {
+      const editSession = composeEditSession(cwid, {
         isSuperuser: false,
         isCommsSteward: commsStewardRaw,
         isDeveloper: developerRaw,
@@ -302,6 +261,70 @@ export async function GET(): Promise<NextResponse> {
       proxyFor,
     });
   }
+
+  return { superuser, contentEditor, observerRole, canImpersonate, canAccessFundingMatcher, consoleLinks };
+}
+
+export async function GET(): Promise<NextResponse> {
+  const session = await getSession().catch(() => null);
+  const noStore = { "cache-control": "no-store" };
+
+  if (!session) {
+    const res = NextResponse.json(
+      {
+        authenticated: false,
+        scholar: null,
+        displayName: null,
+        impersonating: null,
+        canImpersonate: false,
+        canAccessFundingMatcher: false,
+        consoleLinks: [],
+      },
+      { headers: noStore },
+    );
+    return withSignedInHint(res, null);
+  }
+
+  // The real signed-in scholar (always the real `cwid`, never the effective
+  // one — the banner's "You are <real>" line and the switcher gate both read
+  // the human, per spec §2/§3).
+  const scholar = await db.read.scholar
+    .findUnique({
+      where: { cwid: session.cwid },
+      select: { slug: true, preferredName: true },
+    })
+    .catch(() => null);
+
+  // A signed-in viewer with no `Scholar` row (a profile-less comms_steward,
+  // e.g. dwd2001, or a unit admin) still deserves a real name in the header
+  // trigger instead of the bare "Account" fallback. `stewardDirectory` is the
+  // same ED-name bridge the impersonation-target branch below already reads
+  // (comms-steward-profile-editing-spec.md §5); looked up by the REAL cwid,
+  // same `.catch(() => null)` resilience as the scholar lookup above, and
+  // skipped entirely once a real `scholar` row exists — this is a fallback,
+  // never a second source of truth for the Edit/View-profile rows, which stay
+  // keyed on `scholar` alone.
+  const displayName = scholar
+    ? null
+    : (
+        await db.read.stewardDirectory
+          .findUnique({ where: { cwid: session.cwid }, select: { displayName: true } })
+          .catch(() => null)
+      )?.displayName ?? (await directoryName(session.cwid));
+
+  // View as: the menu's console rows come from the TARGET's roles, so the
+  // impersonator sees exactly the target's menu. The real cwid still decides who
+  // the human is (identity, canImpersonate, read-only View as).
+  const viewAsCwid =
+    impersonationActive(session, Math.floor(Date.now() / 1000)) && session.impersonating
+      ? session.impersonating.targetCwid
+      : null;
+  const [real, viewed] = await Promise.all([
+    resolveRoles(session.cwid),
+    viewAsCwid ? resolveRoles(viewAsCwid) : null,
+  ]);
+  const { superuser, contentEditor, observerRole, canImpersonate } = real;
+  const { canAccessFundingMatcher, consoleLinks } = viewed ?? real;
 
   // The live overlay's target, if any. `impersonationActive` already folds in
   // the flag and the read-time TTL, so a stale or flag-off overlay yields null.
