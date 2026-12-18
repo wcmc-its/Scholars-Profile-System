@@ -60,11 +60,17 @@ import {
 const PATH = "/api/edit/grant";
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const req = await readEditRequest(request);
+  const req = await readEditRequest(request, { allowPartner: true });
   if (!req.ok) return req.response;
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
   const { entityType, entityId, cwid, role, action } = body;
+  // A NetID actor (a Cornell college Owner) manages access on a college only;
+  // every other unit's access stays with CWID holders. `canGrant` below still
+  // needs them to own that college, and a NetID grantee needs a superuser.
+  if (session.cwid.includes("@") && entityType !== "college") {
+    return editError(403, "partner_readonly");
+  }
 
   if (
     entityType !== "department" &&

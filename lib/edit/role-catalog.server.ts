@@ -44,7 +44,8 @@ async function tableRoleCwids(client: CountClient): Promise<Map<string, string[]
     ...new Set(rows.map((r) => r.cwid.toLowerCase())),
   ];
   if (admins) {
-    const units = admins.filter((a) => a.entityType !== "institution");
+    // A college grant opens ORCID work on Ithaca people only: not a unit owner/curator.
+    const units = admins.filter((a) => a.entityType !== "institution" && a.entityType !== "college");
     out.set("unit_owner", distinct(units.filter((a) => a.role === "owner")));
     out.set("unit_curator", distinct(units.filter((a) => a.role === "curator")));
     out.set("institution_admin", distinct(admins.filter((a) => a.entityType === "institution")));

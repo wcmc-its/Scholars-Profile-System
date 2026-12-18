@@ -90,6 +90,12 @@ describe("ManageableUnitsIndex", () => {
     expect(screen.queryByTestId("units-add-center-N1280")).toBeNull();
   });
 
+  it("a college-only admin sees their colleges, not the empty state (colleges sit outside total)", () => {
+    const college: ManageableUnit = { kind: "college", code: "CVM", name: "Veterinary Medicine", role: "curator", href: "/edit/college/CVM" };
+    render(<ManageableUnitsIndex units={{ ...mkUnits([]), colleges: [college] }} isSuperuser={false} />);
+    expect(href(screen.getByTestId("units-edit-college-CVM"))).toBe("/edit/college/CVM");
+  });
+
   it("non-superuser with no grants shows the empty state", () => {
     render(<ManageableUnitsIndex units={mkUnits([])} isSuperuser={false} />);
     expect(screen.getByTestId("units-empty")).toBeTruthy();

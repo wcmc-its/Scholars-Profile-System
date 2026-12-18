@@ -79,12 +79,13 @@ export type ImpersonationDisplayClient = Pick<
 
 /** Tie-break only: which unit kind wins when a CWID holds equal-role grants. */
 const KIND_RANK: Record<ImpersonationUnitKind, number> = {
-  college: 6,
   institution: 5,
   core: 4,
   center: 3,
   division: 2,
   department: 1,
+  // The narrowest reach (ORCID only, Ithaca people): never the label over a WCM unit.
+  college: 0,
 };
 
 function isUnitKind(value: string): value is ImpersonationUnitKind {

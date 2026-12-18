@@ -126,6 +126,9 @@ const PARTNER_CONSOLE_WRITES: ReadonlySet<string> = new Set([
   "/api/edit/orcid-queue/undo",
   "/api/edit/orcid-queue/recheck",
   "/api/edit/orcid-queue/not-in-scholars/decide",
+  // A NetID college Owner adds WCM (CWID) people to their college; the route
+  // refuses a NetID actor on any other unit kind, and a NetID grantee.
+  "/api/edit/grant",
 ]);
 
 /** A center's edit page (`/edit/center/<code>`, not its `/history`): a partner

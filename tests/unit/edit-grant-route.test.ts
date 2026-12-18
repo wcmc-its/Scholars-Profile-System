@@ -62,6 +62,11 @@ vi.mock("@/lib/auth/session-server", () => ({
     const s = await mockGetEditSession();
     return s ? { cwid: s.cwid, iat: 0, exp: 0 } : null;
   }),
+  // A NetID session (`netid@cornell.edu`) signs in through the partner path.
+  getPartnerNetid: vi.fn(async () => {
+    const s = await mockGetEditSession();
+    return s?.cwid.endsWith("@cornell.edu") ? s.cwid.slice(0, -"@cornell.edu".length) : null;
+  }),
 }));
 vi.mock("@/lib/db", () => ({
   db: {
@@ -687,6 +692,18 @@ describe("/api/edit/grant — entityType: college", () => {
     const res = await POST(grant("EN"));
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ ok: false, error: "scope_violation" });
+  });
+
+  it("a NetID college Owner adds a CWID holder, but never a NetID and never on another unit kind", async () => {
+    vi.stubEnv("ITHACA_LOGIN", "on");
+    const NETID_OWNER = { cwid: "ab12@cornell.edu", isSuperuser: false };
+    mockGetEditSession.mockResolvedValue(NETID_OWNER);
+    mockUnitAdminFindUnique.mockResolvedValueOnce({ role: "owner" }).mockResolvedValueOnce(null);
+    expect((await POST(grant("CVM"))).status).toBe(200);
+    expect((await POST(grant("CVM", "cd34@cornell.edu"))).status).toBe(403);
+    const res = await POST(post({ entityType: "center", entityId: "MEYER", cwid: "mam001", role: "curator", action: "grant" }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "partner_readonly" });
   });
 
   it("only a college that folds to itself: SC Johnson is JCB, never GM, AEM or SHA; never NONE", async () => {

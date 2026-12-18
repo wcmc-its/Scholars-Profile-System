@@ -150,7 +150,10 @@ export default async function EditUnitsPage({
           </Link>
         </div>
       )}
-      {kind && units.total === 0 && allUnits.total > 0 && !canSeeAllUnitsDirectory ? (
+      {kind &&
+      units.total + units.colleges.length === 0 &&
+      allUnits.total + allUnits.colleges.length > 0 &&
+      !canSeeAllUnitsDirectory ? (
         // The actor manages units, just none of this kind — say so rather than
         // falling through to the index's "you don't manage any units" state.
         <span className="text-muted-foreground text-sm" data-testid="units-kind-filter-empty">
