@@ -226,7 +226,7 @@
     "sax": "^1.6.1",
     "stemmer": "^2.0.1",
     "tailwind-merge": "^3.7.3",
-    "unpdf": "2.2.3",
+    "unpdf": "3.0.0",
     "vis-data": "^8.0.6",
     "vis-network": "^10.1.5",
     "zod": "^4.6.7"
