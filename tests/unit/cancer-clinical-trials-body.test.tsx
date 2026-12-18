@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ load: vi.fn() }));
+const h = vi.hoisted(() => ({ load: vi.fn(), portfolio: vi.fn() }));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("__NOT_FOUND__");
@@ -17,6 +17,10 @@ vi.mock("@/lib/db", () => ({ db: { read: {}, write: {} } }));
 vi.mock("@/lib/edit/cancer-clinical-trials-report", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/cancer-clinical-trials-report")>()),
   loadTrialOpenings: h.load,
+}));
+vi.mock("@/lib/edit/cancer-open-trials", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/cancer-open-trials")>()),
+  loadOpenTrials: h.portfolio,
 }));
 
 import { renderCancerClinicalTrialsReport } from "@/components/edit/reports/cancer-clinical-trials-body";
@@ -63,6 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("REPORT_CANCER_TRIALS", "on");
   h.load.mockResolvedValue(TRIALS);
+  h.portfolio.mockResolvedValue(null);
 });
 afterEach(() => {
   cleanup();
@@ -171,5 +176,44 @@ describe("Cancer clinical trials page — Openings", () => {
     await show();
     expect(screen.getByTestId("cancer-trials-no-data")).toBeTruthy();
     expect(screen.queryByTestId("cancer-trials-years")).toBeNull();
+  });
+});
+
+describe("Cancer clinical trials page — Open trials", () => {
+  const base = { nctId: null, sponsorType: "Industry", div: null, target: null, total: 0, m12: 0, m6: 0, m1: 0 };
+  const PORTFOLIO = {
+    dataDate: "2026-10-14",
+    trials: [
+      { ...base, protocolNumber: "T-1", title: "Alpha", type: "Treatment", team: "Breast", dept: "Alchemy", div: "Potions",
+        pi: { name: "Ada Anders", cwid: "aaa1001" }, opened: "2021-02-01", target: 10, total: 9, m12: 4, m6: 2, m1: 1 },
+      { ...base, protocolNumber: "T-2", title: "Beta", type: "Treatment", team: "Lymphoma", dept: "Alchemy",
+        pi: { name: "Bo Brandt", cwid: null }, opened: "2026-03-01" },
+      { ...base, protocolNumber: "T-3", title: "Gamma", type: "Basic Science", team: "Breast", dept: "Alchemy",
+        pi: null, opened: "2019-05-05", m12: 7 },
+      { ...base, protocolNumber: "T-4", title: "Delta", type: "Treatment", team: "Breast", dept: "Astronomy",
+        pi: null, opened: "2020-01-01", m12: 50 },
+    ],
+  };
+
+  it("a department sees its own trials, Treatment by default, each count a link", async () => {
+    h.portfolio.mockResolvedValue(PORTFOLIO);
+    await show({ view: "open-trials" });
+    const rows = screen.getAllByTestId("open-trials-row");
+    expect(rows.map((r) => r.querySelector("td span")?.textContent)).toEqual(["Alpha", "Beta"]);
+    expect(rows[0].textContent).toContain("at or near target");
+    expect(rows[0].textContent).not.toContain("aaa1001");
+    expect(rows[1].textContent).toContain("Bo Brandt");
+    expect(screen.getByLabelText("Subjects, last 12 months: 4").getAttribute("href")).toBe(
+      `${BASE}?center=D1&kind=department&view=open-trials#open-trials-list`,
+    );
+    expect(screen.getByLabelText("At or near target: 1").getAttribute("href")).toBe(
+      `${BASE}?center=D1&kind=department&view=open-trials&flag=near#open-trials-list`,
+    );
+    expect(screen.getByTestId("open-trials-data-date").textContent).toContain("October 14, 2026");
+  });
+
+  it("no portfolio load: says so", async () => {
+    await show({ view: "open-trials" });
+    expect(screen.getByTestId("cancer-trials-not-loaded")).toBeTruthy();
   });
 });

@@ -14,6 +14,7 @@ import { notFound } from "next/navigation";
 
 import { ReportCard } from "@/components/edit/reports/report-ui";
 import { StatTabs } from "@/components/edit/reports/stat-tabs";
+import { OpenTrialsTab } from "@/components/edit/reports/cancer-open-trials-tab";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { isCancerTrialsReportEnabled } from "@/lib/edit/cancer-center-reports";
 import {
@@ -29,6 +30,7 @@ import {
   type OpeningsSelection,
   type OpeningsSplitRow,
 } from "@/lib/edit/cancer-clinical-trials-report";
+import { loadOpenTrials, parseOpenTrialsParams } from "@/lib/edit/cancer-open-trials";
 import { phaseLabel, sponsorTypeLabel, trialStatusLabel } from "@/lib/edit/clinical-trials-report";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 
@@ -177,7 +179,8 @@ export async function renderCancerClinicalTrialsReport({
 }: UnitReportProps): Promise<ReportRender> {
   if (!isCancerTrialsReportEnabled() || session.sensitiveDashboardsBlocked === true) notFound();
 
-  const { view, open } = parseCancerClinicalTrialsParams(toSearchParams(searchParams));
+  const sp = toSearchParams(searchParams);
+  const { view, open } = parseCancerClinicalTrialsParams(sp);
   const unitQuery = `center=${encodeURIComponent(code)}${kind === "center" ? "" : `&kind=${kind}`}`;
   const viewHref = (v: CancerTrialsView) => `${basePath}?${unitQuery}&view=${v}`;
   const openHref = (s: OpeningsSelection) =>
@@ -188,11 +191,14 @@ export async function renderCancerClinicalTrialsReport({
   const years = summary.years.map((y) => y.year);
   const max = Math.max(1, ...summary.years.map((y) => y.count));
   const listed = open ? selectOpenings(trials, open) : [];
+  const portfolio = view === "open-trials" ? await loadOpenTrials() : null;
 
   return {
     subtitle: (
       <p>
-        Clinical trials led from {ctx.unit.name}: a trial counts for the unit of its Principal Investigator.
+        {view === "open-trials"
+          ? `Open cancer center protocols of ${ctx.unit.name}: a trial counts for the department and division the portfolio records.`
+          : `Clinical trials led from ${ctx.unit.name}: a trial counts for the unit of its Principal Investigator.`}
       </p>
     ),
     main: (
@@ -211,7 +217,16 @@ export async function renderCancerClinicalTrialsReport({
           }))}
         />
         <ReportCard id={PANEL} role="tabpanel" aria-labelledby={`${PANEL}-tab-${view}`}>
-          {view !== "openings" ? (
+          {view === "open-trials" && portfolio ? (
+            <OpenTrialsTab
+              data={portfolio}
+              params={parseOpenTrialsParams(sp)}
+              kind={kind}
+              unitName={ctx.unit.name}
+              basePath={basePath}
+              unitQuery={unitQuery}
+            />
+          ) : view !== "openings" ? (
             <p className="text-muted-foreground text-sm" data-testid="cancer-trials-not-loaded">
               {NOT_LOADED[view]}
             </p>
