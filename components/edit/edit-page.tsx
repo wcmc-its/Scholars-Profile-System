@@ -834,10 +834,11 @@ export function EditPage({
   // The loader already gates the array on AVAILABLE_TECHNOLOGIES_SECTION, so a
   // non-empty array here means the flag is on and the scholar has inventions.
   const hasTechnologies = ctx.technologies.length > 0;
-  // News mentions — same gate: the loader populates `ctx.news` only when
-  // NEWS_MENTIONS_SECTION is on AND there is ≥1 published mention.
-  const hasNews = ctx.news.length > 0;
-  const hasMediaHighlights = ctx.mediaHighlights.length > 0;
+  // News mentions / Media highlights — shown whenever the section is on, even with
+  // no stories, so one can be added ("Add a story"); older fixtures without
+  // `newsSectionsOn` keep the ≥1-mention rule.
+  const hasNews = (ctx.news.length > 0 || !!ctx.newsSectionsOn?.news);
+  const hasMediaHighlights = (ctx.mediaHighlights.length > 0 || !!ctx.newsSectionsOn?.clips);
   // Datasets — present whenever the scholar has ≥1 deposit (not flag-gated in
   // /edit; the public section's state shows in HiddenSectionBanner).
   const hasDatasets = ctx.datasets.length > 0;

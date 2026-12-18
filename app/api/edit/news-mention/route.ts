@@ -7,6 +7,10 @@
  *       - `hide`   — drop the mention from the public profile (showOnProfile=false)
  *       - `show`   — restore it (showOnProfile=true)
  *       - `reject` — "not me": mark the mention rejected (terminal, hidden)
+ *   POST { action: "add", cwid, url, title, date, outlet? } — "Add a story": a
+ *       story the feeds missed (a department newsletter item), published at once
+ *       with no review (Paul, 2026-12-18). `outlet` set = Media highlights (press),
+ *       absent = News mentions (a Weill Cornell story). `source: "CURATOR"`.
  *
  * Authorization rides the SAME `authorizeOverviewWrite` predicate as the bio /
  * honors / self-asserted-appointment surfaces (self OR superuser OR comms_steward
@@ -27,6 +31,7 @@ import { appendAuditRow } from "@/lib/edit/audit";
 import { logEditDenial } from "@/lib/edit/authz";
 import { CLEARED_DECISION_STAMP, invalidateDecisions } from "@/lib/edit/news-decision";
 import { authorizeOverviewWrite } from "@/lib/edit/overview-authz";
+import { type EditSession } from "@/lib/auth/superuser";
 import { type ProxyLookup } from "@/lib/edit/proxy-authz";
 import { type UnitScholarLookup } from "@/lib/edit/unit-scholar-authz";
 import {
@@ -117,6 +122,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const { session, realCwid, impersonatedCwid, body, requestId } = req.ctx;
 
   const { action } = body;
+  if (action === "add") return addStory(body, req.ctx);
   if (typeof action !== "string" || !isWriteAction(action)) {
     return editError(400, "invalid_action", "action");
   }
@@ -197,3 +203,100 @@ async function reflectOwnerProfile(cwid: string): Promise<void> {
   const affected = await resolveAffectedProfiles("scholar", cwid, null);
   await reflectVisibilityChange(affected.map((a) => a.slug));
 }
+
+type AddCtx = { session: EditSession; realCwid: string; impersonatedCwid: string | null; requestId: string };
+
+/** Body → the row to create, or the field that is wrong. Pure; exported for tests. */
+export function parseAddBody(
+  body: Record<string, unknown>,
+): { ok: true; cwid: string; url: string; title: string; outlet: string | null; date: Date } | { ok: false; field: string } {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const cwid = str(body.cwid).toLowerCase();
+  if (!cwid) return { ok: false, field: "cwid" };
+  const url = str(body.url);
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || !/^https?:$/.test(parsed.protocol) || url.length > 512) return { ok: false, field: "url" };
+  const title = str(body.title);
+  if (!title || title.length > 1000) return { ok: false, field: "title" };
+  const outlet = str(body.outlet) || null;
+  if (outlet && outlet.length > 255) return { ok: false, field: "outlet" };
+  const d = str(body.date);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T00:00:00Z`) : null;
+  if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== d) return { ok: false, field: "date" };
+  return { ok: true, cwid, url, title, outlet, date };
+}
+
+async function addStory(body: Record<string, unknown>, ctx: AddCtx): Promise<NextResponse> {
+  const { session, realCwid, impersonatedCwid, requestId } = ctx;
+  const p = parseAddBody(body);
+  if (!p.ok) return editError(400, `invalid_${p.field}`, p.field);
+
+  const authz = await authorizeOverviewWrite({
+    session,
+    realCwid,
+    impersonatedCwid,
+    entityId: p.cwid,
+    proxyDb: db.read as unknown as ProxyLookup,
+    unitDb: db.read as unknown as UnitScholarLookup,
+  });
+  if (!authz.ok) {
+    logEditDenial({ actorCwid: session.cwid, targetCwid: p.cwid, path: PATH, reason: authz.reason });
+    return editError(403, authz.reason);
+  }
+
+  let created: StoredRow;
+  try {
+    created = await db.write.$transaction(async (tx) => {
+      // Unique on (cwid, url): a story already on file — published, hidden,
+      // pending or "not me" — is never overwritten from here.
+      const existing = await tx.newsMention.findUnique({
+        where: { cwid_url: { cwid: p.cwid, url: p.url } },
+        select: { status: true },
+      });
+      if (existing) throw new AddRefused(existing.status === "rejected" ? "story_rejected" : "story_exists");
+      const row = await tx.newsMention.create({
+        data: {
+          cwid: p.cwid,
+          url: p.url,
+          title: p.title,
+          outlet: p.outlet,
+          publishedAt: p.date,
+          status: "published",
+          showOnProfile: true,
+          source: "CURATOR",
+          // Human-touched: the news jobs never change or remove it.
+          enteredByCwid: realCwid,
+        },
+      });
+      // Same action the queue's "Add person" uses when it creates a CURATOR row
+      // (lib/edit/news-credit.ts), so no audit ENUM change.
+      await appendAuditRow(tx, {
+        actorCwid: realCwid,
+        impersonatedCwid,
+        targetEntityType: "news_mention",
+        targetEntityId: row.id,
+        action: "news_mention_update",
+        fieldsChanged: ["created"],
+        beforeValues: null,
+        afterValues: { url: p.url, title: p.title, outlet: p.outlet, publishedAt: body.date, source: "CURATOR" },
+        ts: new Date(),
+        requestId,
+      });
+      return row as StoredRow;
+    });
+  } catch (err) {
+    if (err instanceof AddRefused) return editError(409, err.message);
+    logEditFailure(PATH, err);
+    return editError(500, "write_failed");
+  }
+
+  await reflectOwnerProfile(p.cwid);
+  return editOk({ action: "add", news: serialize(created) });
+}
+
+class AddRefused extends Error {}
