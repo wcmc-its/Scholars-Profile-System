@@ -1988,17 +1988,21 @@ describe("unit lens", () => {
       cu("jb3", "ithaca_faculty", "SHA", "Hotel"),
       cu("jb4", "ithaca_faculty", "GM", "Johnson Graduate School"),
       cu("cv1", "ithaca_faculty", "CVM", "Microbiology"),
+      cu("nc1", "ithaca_faculty", null, "Library"),
     ];
     const r = await loadOrcidCoverage(
       client(rows).db,
-      { ...ALL_TYPES, units: ["college:JCB", "college:CVM"] },
+      { ...ALL_TYPES, units: ["college:JCB", "college:CVM", "college:NONE"] },
       { all: true },
       "college",
     );
     expect(r.byDept.map((x) => [x.label, x.people])).toEqual([
       ["Johnson College of Business", 4],
       ["College of Veterinary Medicine", 1],
+      ["No college on file", 1],
     ]);
+    // Keyed by the College filter's label, so the page links the row to college:NONE.
+    expect(r.byDept.at(-1)?.key).toBe("No college on file");
   });
 
   it("loader: a college beside other units is its own row, folded, and No college on file is one", async () => {
