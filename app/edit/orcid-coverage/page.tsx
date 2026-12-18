@@ -198,6 +198,16 @@ function FourNumbers({
   );
 }
 
+/** "4,896 affiliated faculty, 824 Cornell Ithaca emeritus and 177 faculty emeritus".
+ *  A type's label is lowercased mid-sentence unless it starts with a name. Pure. */
+export function leftOutSentence(out: { label: string; people: number }[]): string {
+  const parts = out.map(
+    (o) =>
+      `${o.people.toLocaleString()} ${/^(Cornell|[A-Z]{2})/.test(o.label) ? o.label : o.label.toLowerCase()}`,
+  );
+  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
 type Start = Awaited<ReturnType<typeof loadStartWith>>;
 
 /** Up to ten names, strongest evidence first. Everyone else is a link away. */
@@ -274,7 +284,7 @@ function StartWith({
                         // viewer without queue rights to the ORCID tab instead.
                         href={
                           p.review
-                            ? `/edit/orcid-queue?${new URLSearchParams({ q: p.cwid, lookup: p.cwid })}`
+                            ? `/edit/orcid-queue?${new URLSearchParams({ q: p.cwid, lookup: p.cwid, open: p.cwid })}`
                             : ORCID_TAB_URL.replace("{cwid}", encodeURIComponent(p.cwid))
                         }
                         className={linkClass}
@@ -734,11 +744,7 @@ function Body({
         )}
         {data.leftOut && data.leftOut.length > 0 ? (
           <p className="text-muted-foreground m-0 text-[13.5px]" data-testid="orcid-coverage-left-out">
-            Not counted:{" "}
-            {data.leftOut
-              .map((o) => `${o.people.toLocaleString()} ${o.label.toLowerCase()}`)
-              .join(" and ")}
-            .{" "}
+            Not counted: {leftOutSentence(data.leftOut)}.{" "}
             <Link
               href={`/edit/orcid-coverage${orcidCoverageQuery({ ...chosen, types: [], defaultTypes: undefined })}`}
               className={linkClass}

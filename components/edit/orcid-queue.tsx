@@ -143,11 +143,15 @@ export function OrcidQueue({
   lookup: lookupOn = false,
   lookupSearch = false,
   initialLookup = null,
+  initialOpen = null,
 }: {
   /** `ORCID_LOOKUP` is on (with `tabs`): the look-up box and its panel. */
   lookup?: boolean;
   /** `?lookup=` (the Profiles list's ORCID iD cell): open the look-up on this text. */
   initialLookup?: string | null;
+  /** `?open=` (ORCID coverage's Start with these): open this person's evidence in To
+   *  review when they are listed there; else `initialLookup` stays open on them. */
+  initialOpen?: string | null;
   /** `ORCID_LOOKUP_SEARCH` is on (with `lookup`): the look-up's person card. */
   lookupSearch?: boolean;
   /** `ORCID_UNIT_ADMIN_FLAG` is on: a unit administrator gets "Flag for the
@@ -325,6 +329,12 @@ export function OrcidQueue({
    *  its list, else the look-up, which says where they are. */
   const openScholar = (cwid: string) =>
     summaries.some((s) => s.cwid === cwid) ? openFromLookup("review", cwid) : runLookup(cwid);
+  // Once, on arrival: the deep link names someone To review lists.
+  useEffect(() => {
+    if (initialOpen && summaries.some((s) => s.cwid === initialOpen))
+      openFromLookup("review", initialOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!looking) return;
     const onKey = (e: KeyboardEvent) => {

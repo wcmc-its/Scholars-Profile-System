@@ -810,6 +810,9 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     ith("if2", "ithaca_faculty", "Dept A"),
   ];
   const WCM = SCHOLARS.map((r) => ({ ...r, campus: "wcm" }));
+  // What coverage counts at Cornell Ithaca, in its own view and in Both: no grad
+  // students (plan decision 7).
+  const ITHACA_COUNTED = ITHACA.filter((r) => r.roleCategory !== "ithaca_student_grad");
   // An Ithaca cwid string on a grant and an eRA row: nothing WCM-only may count it.
   const NIH_X = [...NIH, { cwid: "if1", pi: true }];
   const ERA_X = [...ERA, "if1"];
@@ -933,13 +936,13 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
 
   it("both: each half is exactly its one-campus fold, and the totals are WCM + Ithaca", () => {
     const wcm = fold(WCM, {});
-    const ithaca = fold(ITHACA, { campus: "ithaca" });
+    const ithaca = fold(ITHACA_COUNTED, { campus: "ithaca" });
     const all = fold([...ITHACA, ...WCM], { campus: "all" });
     expect(all.campuses).toEqual([
       { campus: "wcm", label: "Weill Cornell Medicine", selected: wcm.selected },
       { campus: "ithaca", label: "Cornell Ithaca", selected: ithaca.selected },
     ]);
-    expect(all.selected.people).toBe(WCM.length + ITHACA.length);
+    expect(all.selected.people).toBe(WCM.length + ITHACA_COUNTED.length);
     // Person types: WCM's rows then Ithaca's, each tagged.
     expect(all.byRole.map((r) => r.campus)).toEqual([
       ...wcm.byRole.map(() => "wcm"),
@@ -959,10 +962,10 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
   it("both: one department list, people desc, a same-named department once per campus", () => {
     const all = fold([...WCM, ...ITHACA], { campus: "all" });
     expect(all.byDept.map((r) => [r.campus, r.label, r.people])).toEqual([
-      ["ithaca", "Physics", 5],
       ["wcm", "Dept A", 3],
-      ["ithaca", "Dept A", 3],
       ["wcm", "Dept B", 3],
+      ["ithaca", "Physics", 3],
+      ["ithaca", "Dept A", 2],
       ["wcm", "Dept C", 2],
       ["wcm", "No department", 1],
       ["ithaca", "No department", 1],
@@ -973,17 +976,17 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     const all = fold([...WCM, ...ITHACA], { campus: "all", nih: "current" }, new Set(["f2", "f5", "ig1"]));
     const [w, i] = all.campuses!;
     expect(all.byRole.filter((r) => r.campus === "ithaca").map((r) => r.people)).toEqual([
-      2, 1, 1, 1, 1, 3,
+      2, 1, 1, 1, 1,
     ]);
-    // f2 + f5: current AND in the unit. Ithaca untouched.
-    expect([w.selected.people, i.selected.people]).toEqual([2, 9]);
+    // f2 + f5: current AND in the unit. Ithaca untouched (grad students never count).
+    expect([w.selected.people, i.selected.people]).toEqual([2, 6]);
   });
 
   it("both CSV: a leading Campus column; Ithaca rows leave the eRA and NIH cells blank", () => {
     const all = fold([...WCM, ...ITHACA], { campus: "all" });
     const lines = orcidCoverageCsv(all.byDept, true).trimEnd().split("\r\n");
     expect(lines[0]).toBe(`Campus,${orcidCoverageCsv([]).trimEnd()}`);
-    expect(lines).toContain("Cornell Ithaca,Physics,5,2,2,40.0,0,0,,,,,,,,,");
+    expect(lines).toContain("Cornell Ithaca,Physics,3,2,2,66.7,0,0,,,,,,,,,");
     expect(lines).toContain("Weill Cornell Medicine,Dept A,3,2,1,66.7,0,0,1,1,1,1,1,0,0,1,1");
     expect(lines).toHaveLength(1 + all.byDept.length);
     expect(lines.join("\n")).not.toMatch(/if1|ig1|0000-0002/);
@@ -1028,7 +1031,7 @@ describe("campus: WCM (default), Cornell Ithaca, both", () => {
     });
     expect(findMany).toHaveBeenCalledTimes(3);
     // The default leaves out u1 (no person type) and ie1 (emeritus).
-    expect(r.campuses!.map((c) => c.selected.people)).toEqual([8, 8]);
+    expect(r.campuses!.map((c) => c.selected.people)).toEqual([8, 5]);
     expect(r.leftOut).toEqual([
       { label: "Unclassified", people: 1 },
       { label: "Cornell Ithaca emeritus", people: 1 },

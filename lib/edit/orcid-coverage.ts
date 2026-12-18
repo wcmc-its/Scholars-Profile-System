@@ -1009,10 +1009,10 @@ export function buildOrcidCoverage(
   /** Unit lens: `byDept` groups on it and every row gains `LensCounts`; null = as site-wide. */
   lens: OrcidLensInput | null = null,
 ): OrcidCoverage {
-  // Cornell Ithaca grad students stay out of the college lens's population for now
-  // (plan decision 7).
+  // Cornell Ithaca grad students stay out of coverage's population for now (plan
+  // decision 7): the college lens and the Both view alike.
   const scholars =
-    lens?.kind === "college"
+    lens?.kind === "college" || params.campus === "all"
       ? allScholars.filter((s) => s.roleCategory !== "ithaca_student_grad")
       : allScholars;
   const liveCandidates = withoutDismissed(candidates, dismissals);

@@ -50,6 +50,7 @@ const ITHACA_TYPE_OPTIONS = ITHACA_ROLES.map((value) => ({
  *  reads (Cornell Ithaca rows only when shown). Cornell Ithaca lists all six roles
  *  but graduate students, whom the college view leaves out (plan decision 7). Pure. */
 export function typeOptions(roles: DataQualityFacets["roleCategories"], campus?: CampusView) {
+  if (campus === "all") return roles.filter((r) => r.value !== "ithaca_student_grad");
   if (campus !== "ithaca") return roles;
   const count = new Map(roles.map((r) => [r.value, r.count]));
   return ITHACA_TYPE_OPTIONS.filter((o) => o.value !== "ithaca_student_grad").map((o) => ({
