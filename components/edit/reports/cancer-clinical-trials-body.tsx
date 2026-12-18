@@ -12,13 +12,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ReportCard } from "@/components/edit/reports/report-ui";
+import { ReportCard, ReportDownload } from "@/components/edit/reports/report-ui";
 import { StatTabs } from "@/components/edit/reports/stat-tabs";
 import { OpenTrialsTab } from "@/components/edit/reports/cancer-open-trials-tab";
 import { SummaryTab } from "@/components/edit/reports/cancer-trials-summary-tab";
 import { AccrualTab } from "@/components/edit/reports/cancer-trials-accrual-tab";
 import { PhysiciansTab } from "@/components/edit/reports/cancer-trials-physicians-tab";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
+import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import { isCancerTrialsReportEnabled } from "@/lib/edit/cancer-center-reports";
 import {
   CANCER_TRIALS_VIEWS,
@@ -201,6 +202,11 @@ export async function renderCancerClinicalTrialsReport({
   const summaryData = view === "summary" ? await loadSummaryData() : null;
   const accrualData = view === "accrual" || view === "physicians" ? await loadAccrualData() : null;
   const tabProps = { kind, code, unitName: ctx.unit.name, basePath, unitQuery };
+  const download = new URLSearchParams(sp);
+  download.delete("open");
+  download.set("center", code);
+  if (kind === "center") download.delete("kind");
+  else download.set("kind", kind);
 
   return {
     subtitle: (
@@ -216,6 +222,15 @@ export async function renderCancerClinicalTrialsReport({
           : `Clinical trials led from ${ctx.unit.name}: a trial counts for the unit of its Principal Investigator.`}
       </p>
     ),
+    // The workbook is the Open trials, Summary, Accrual and Physicians tabs; Openings is report 5's shape.
+    aside:
+      view === "openings" ? undefined : (
+        <ReportDownload
+          href={`/api/edit/reports/cancer-clinical-trials?${download.toString()}`}
+          note={`Open trials, unit totals, departments and accrual by disease team, with a Criteria sheet that names each table's unit.${physiciansOn ? ` Named physicians only for ${SCHOLAR_EXPORT_CAP} or fewer.` : ""}`}
+          testId="cancer-trials"
+        />
+      ),
     main: (
       <div className="mt-7">
         <StatTabs

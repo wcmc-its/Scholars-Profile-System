@@ -1,6 +1,6 @@
 /**
  * `.xlsx` downloads for the unit reports 3 (Publications), 4 (Grants) and
- * 6 (NIH-funded publications): one gate shared by the three routes, and one
+ * 6 (NIH-funded publications): one gate shared by their routes and report 30's, and one
  * workbook builder each. Every workbook holds the page's rows and a Criteria
  * sheet naming the unit and every filter.
  *
@@ -10,10 +10,12 @@
  *
  * No standalone people sheet, so `SCHOLAR_EXPORT_CAP` does not apply: names
  * appear only as a row's authors / investigator, like report 5's Trials sheet.
+ * Report 30's builder (`cancer-trials-xlsx.ts`) has a people sheet and applies it.
  */
 import ExcelJS from "exceljs";
 import type { NextResponse } from "next/server";
 
+import type { EditSession } from "@/lib/auth/superuser";
 import { db } from "@/lib/db";
 import { logEditDenial } from "@/lib/edit/authz";
 import type { CenterActiveGrant } from "@/lib/edit/cancer-center-grants-report";
@@ -35,10 +37,10 @@ import { htmlToPlainText } from "@/lib/utils";
 
 export async function gateUnitReportDownload(
   sp: URLSearchParams,
-  n: 3 | 4 | 6,
+  n: 3 | 4 | 6 | 30,
   path: string,
 ): Promise<
-  | { ok: true; code: string; kind: ReportableUnitKind; ctx: ReportsContext }
+  | { ok: true; code: string; kind: ReportableUnitKind; ctx: ReportsContext; session: EditSession }
   | { ok: false; response: NextResponse }
 > {
   const identity = await resolveEditIdentity();
@@ -61,7 +63,7 @@ export async function gateUnitReportDownload(
     });
     return { ok: false, response: editError(403, "not_curator") };
   }
-  return { ok: true, code, kind, ctx };
+  return { ok: true, code, kind, ctx, session: identity.session };
 }
 
 /** `<Report> <unit> <yyyy-mm-dd>.xlsx` */
