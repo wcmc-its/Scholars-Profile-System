@@ -17,6 +17,7 @@ import {
 } from "@/components/edit/reports/cancer-trials-accrual-tab";
 import { longDate, N, Pill } from "@/components/edit/reports/cancer-open-trials-tab";
 import { Tile } from "@/components/edit/reports/cancer-trials-summary-tab";
+import { SCHOLAR_EXPORT_CAP } from "@/lib/api/export-scholars";
 import type { ReportableUnitKind } from "@/lib/edit/cancer-center-reports";
 import {
   facultyRows,
@@ -215,6 +216,11 @@ export function PhysiciansTab({
           today&rsquo;s appointment, or the last one for people who left. A departure shows timing,
           not cause. The numbers in a row do not open a list: the source file holds a count per
           physician per year, not the subjects.
+        </p>
+        <p className="text-muted-foreground mb-3 text-[13px]" data-testid="physicians-export-note">
+          Export: a sheet of named physicians is withheld above {SCHOLAR_EXPORT_CAP} people, never cut
+          short. This unit names {all.length}, so the sheet is{" "}
+          {all.length > SCHOLAR_EXPORT_CAP ? "withheld and the names read on screen only" : "included"}.
         </p>
         <div className="border-apollo-border overflow-x-auto rounded-lg border">
           <table className="w-full text-sm" data-testid="physicians-table">
