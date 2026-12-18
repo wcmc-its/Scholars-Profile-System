@@ -673,6 +673,8 @@ describe("the page", () => {
     summaries = [] as OrcidQueueSummary[],
     scoped = false,
     filter = EMPTY_ORCID_QUEUE_FILTER,
+    initialLookup = null as string | null,
+    initialOpen = null as string | null,
   } = {}) {
     render(
       <OrcidQueue
@@ -687,6 +689,8 @@ describe("the page", () => {
         confirmedView
         notInScholars={scoped ? null : 2}
         lookup={lookup}
+        initialLookup={initialLookup}
+        initialOpen={initialOpen}
       />,
     );
   }
@@ -786,6 +790,21 @@ describe("the page", () => {
     // In the loaded list already: no re-read.
     expect(h.router.refresh).not.toHaveBeenCalled();
     expect(h.router.replace).not.toHaveBeenCalled();
+  });
+
+  it("?open= (ORCID coverage) lands on a listed person's evidence in To review", () => {
+    stubFetch();
+    mount({ summaries: [SUMMARY], initialLookup: "eok3001", initialOpen: "eok3001" });
+    expect(screen.queryByTestId("orcid-lookup")).toBeNull();
+    expect(selected("review")).toBe("true");
+    expect(screen.getByTestId("orcid-queue-item-eok3001")).toBeTruthy();
+  });
+
+  it("?open= for someone To review does not list keeps the look-up open on them", async () => {
+    const f = stubFetch();
+    mount({ initialLookup: "eok3001", initialOpen: "eok3001" });
+    await waitFor(() => expect(lookups(f)).toEqual(["/api/edit/orcid-queue/lookup?q=eok3001"]));
+    expect(screen.getByTestId("orcid-lookup")).toBeTruthy();
   });
 
   it("To review: re-reads the list when the person is not in it", async () => {

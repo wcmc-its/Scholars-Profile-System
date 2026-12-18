@@ -290,10 +290,22 @@ describe("/edit/orcid-coverage", () => {
     expect(links(start).map(([, href]) => href)).toEqual([
       "/edit/scholar/abc0002?attr=identifiers-profiles",
       // A suggestion opens in the queue (Paul, 12-18).
-      "/edit/orcid-queue?q=abc0003&lookup=abc0003",
+      "/edit/orcid-queue?q=abc0003&lookup=abc0003&open=abc0003",
       `/edit/profiles?orcid=missing&${NO_UNIT}`,
     ]);
     expect(page.getByTestId("orcid-coverage-see-all").textContent).toBe("See all 2 without an iD in Profiles");
+  });
+
+  it("Not counted reads as a sentence and keeps names capitalised", async () => {
+    const { leftOutSentence } = await import("@/app/edit/orcid-coverage/page");
+    expect(
+      leftOutSentence([
+        { label: "Affiliated faculty", people: 4896 },
+        { label: "Cornell Ithaca emeritus", people: 824 },
+        { label: "Faculty emeritus", people: 177 },
+      ]),
+    ).toBe("4,896 affiliated faculty, 824 Cornell Ithaca emeritus and 177 faculty emeritus");
+    expect(leftOutSentence([{ label: "Faculty emeritus", people: 9 }])).toBe("9 faculty emeritus");
   });
 
   it("a failed name read loses only the names", async () => {
