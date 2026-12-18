@@ -144,6 +144,7 @@ export function OrcidQueue({
   lookupSearch = false,
   initialLookup = null,
   initialOpen = null,
+  initialTab = null,
 }: {
   /** `ORCID_LOOKUP` is on (with `tabs`): the look-up box and its panel. */
   lookup?: boolean;
@@ -152,6 +153,8 @@ export function OrcidQueue({
   /** `?open=` (ORCID coverage's Start with these): open this person's evidence in To
    *  review when they are listed there; else `initialLookup` stays open on them. */
   initialOpen?: string | null;
+  /** `?tab=nis` (ORCID coverage's people who left): open on Former and alumni. */
+  initialTab?: "nis" | null;
   /** `ORCID_LOOKUP_SEARCH` is on (with `lookup`): the look-up's person card. */
   lookupSearch?: boolean;
   /** `ORCID_UNIT_ADMIN_FLAG` is on: a unit administrator gets "Flag for the
@@ -207,9 +210,10 @@ export function OrcidQueue({
   /** The last decision's undo, while its toast is up. */
   const [undo, setUndo] = useState<{ items: UndoItem[]; select?: string } | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const [mode, setMode] = useState<Mode>("one");
+  const startOnNis = initialTab === "nis" && notInScholars !== null;
+  const [mode, setMode] = useState<Mode>(startOnNis ? "nis" : "one");
   /** Former and alumni loads when first opened and stays mounted. */
-  const [nisOpened, setNisOpened] = useState(false);
+  const [nisOpened, setNisOpened] = useState(startOnNis);
   /** The Confirmed view stays mounted once opened, so its list and place survive
    *  a look at another mode. */
   const [confirmedOpened, setConfirmedOpened] = useState(false);
