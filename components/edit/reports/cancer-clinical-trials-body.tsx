@@ -15,6 +15,7 @@ import { notFound } from "next/navigation";
 import { ReportCard } from "@/components/edit/reports/report-ui";
 import { StatTabs } from "@/components/edit/reports/stat-tabs";
 import { OpenTrialsTab } from "@/components/edit/reports/cancer-open-trials-tab";
+import { SummaryTab } from "@/components/edit/reports/cancer-trials-summary-tab";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { isCancerTrialsReportEnabled } from "@/lib/edit/cancer-center-reports";
 import {
@@ -31,6 +32,7 @@ import {
   type OpeningsSplitRow,
 } from "@/lib/edit/cancer-clinical-trials-report";
 import { loadOpenTrials, parseOpenTrialsParams } from "@/lib/edit/cancer-open-trials";
+import { loadSummaryData, parseSummaryParams } from "@/lib/edit/cancer-trials-summary";
 import { phaseLabel, sponsorTypeLabel, trialStatusLabel } from "@/lib/edit/clinical-trials-report";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 
@@ -38,8 +40,7 @@ const PANEL = "cancer-trials-panel";
 const LIST = "cancer-trials-list";
 const fmt = (v: number) => v.toLocaleString("en-US");
 
-const NOT_LOADED: Record<Exclude<CancerTrialsView, "openings">, string> = {
-  summary: "The summary is not loaded yet.",
+const NOT_LOADED: Record<Exclude<CancerTrialsView, "openings" | "summary">, string> = {
   accrual: "Accrual data is not loaded yet.",
   physicians: "Treating physician data is not loaded yet.",
   "open-trials": "The open trial portfolio is not loaded yet.",
@@ -192,11 +193,14 @@ export async function renderCancerClinicalTrialsReport({
   const max = Math.max(1, ...summary.years.map((y) => y.count));
   const listed = open ? selectOpenings(trials, open) : [];
   const portfolio = view === "open-trials" ? await loadOpenTrials() : null;
+  const summaryData = view === "summary" ? await loadSummaryData() : null;
 
   return {
     subtitle: (
       <p>
-        {view === "open-trials"
+        {view === "summary"
+          ? `Cancer trials and federal cancer awards of ${ctx.unit.name}. Each table says whose unit it counts by.`
+          : view === "open-trials"
           ? `Open cancer center protocols of ${ctx.unit.name}: a trial counts for the department and division the portfolio records.`
           : `Clinical trials led from ${ctx.unit.name}: a trial counts for the unit of its Principal Investigator.`}
       </p>
@@ -217,7 +221,17 @@ export async function renderCancerClinicalTrialsReport({
           }))}
         />
         <ReportCard id={PANEL} role="tabpanel" aria-labelledby={`${PANEL}-tab-${view}`}>
-          {view === "open-trials" && portfolio ? (
+          {summaryData ? (
+            <SummaryTab
+              data={summaryData}
+              params={parseSummaryParams(sp)}
+              kind={kind}
+              code={code}
+              unitName={ctx.unit.name}
+              basePath={basePath}
+              unitQuery={unitQuery}
+            />
+          ) : view === "open-trials" && portfolio ? (
             <OpenTrialsTab
               data={portfolio}
               params={parseOpenTrialsParams(sp)}
@@ -226,7 +240,7 @@ export async function renderCancerClinicalTrialsReport({
               basePath={basePath}
               unitQuery={unitQuery}
             />
-          ) : view !== "openings" ? (
+          ) : view !== "openings" && view !== "summary" ? (
             <p className="text-muted-foreground text-sm" data-testid="cancer-trials-not-loaded">
               {NOT_LOADED[view]}
             </p>
