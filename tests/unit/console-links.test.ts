@@ -159,4 +159,17 @@ describe("buildConsoleLinks", () => {
     });
     expect(links).toEqual([{ id: "proxy", label: "Profiles I edit", href: "/edit" }]);
   });
+
+  it("CONSOLE_OWN_TABS on: a Matcha-eligible unit curator gets Admin console + proxy, no Matcha row", () => {
+    const links = buildConsoleLinks({
+      home: "/edit/data-sharing",
+      isSuperuser: false,
+      isCommsSteward: false,
+      managesUnits: true,
+      isDeveloper: false,
+      isMatchaUnitAdmin: true,
+      proxyFor: [{ cwid: "tc001", name: "Thomas Campion" }],
+    });
+    expect(links.map((l) => l.id)).toEqual(["manage-profiles", "proxy"]);
+  });
 });

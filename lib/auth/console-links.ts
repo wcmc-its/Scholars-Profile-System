@@ -138,10 +138,12 @@ export function buildConsoleLinks(v: ConsoleLinkVerdicts): ConsoleLink[] {
     }
   }
 
+  // Flag-off path only. With CONSOLE_OWN_TABS on (`home` defined), Matcha is a
+  // console tab like Reports or Usage, reached from "Admin console".
   if (
     (v.isDeveloper || v.isCommunications === true || v.isMatchaUnitAdmin === true) &&
     !v.isSuperuser &&
-    v.home !== "/edit/matcha"
+    v.home === undefined
   ) {
     links.push({ id: "matcha", label: "Matcha: Open search", href: "/edit/matcha" });
   }
