@@ -252,7 +252,7 @@ export default async function EditSelfPage({
     ctx.technologies.length > 0,
     // News mentions is valid only when the scholar has ≥1 published mention (the
     // loader gates the array on NEWS_MENTIONS_SECTION).
-    ctx.news.length > 0,
+    (ctx.news.length > 0 || !!ctx.newsSectionsOn?.news),
     // Datasets is valid only when the scholar has ≥1 deposit (the loader gates
     // the array on DATA_SHARING_SECTION).
     ctx.datasets.length > 0,
@@ -265,7 +265,7 @@ export default async function EditSelfPage({
     isProfileLinksEnabled(),
     // Media highlights is valid only when the scholar has ≥1 approved clip (the
     // loader gates the array on MEDIA_HIGHLIGHTS_SECTION). Last positional arg.
-    ctx.mediaHighlights.length > 0,
+    (ctx.mediaHighlights.length > 0 || !!ctx.newsSectionsOn?.clips),
     // EDIT_BIBLIOMETRICS — the "Bibliometrics" Tools item. Last positional arg.
     isBibliometricsEnabled(),
   );

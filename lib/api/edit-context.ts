@@ -760,6 +760,10 @@ export type EditContext = {
    * News mentions. Empty unless `MEDIA_HIGHLIGHTS_SECTION` is on.
    */
   mediaHighlights: ReadonlyArray<EditContextNews>;
+  /** Which news panels are switched on (NEWS_MENTIONS_SECTION /
+   *  MEDIA_HIGHLIGHTS_SECTION). An on panel shows even when empty, so a story can
+   *  be added to a scholar who has none yet. Absent = both off. */
+  newsSectionsOn?: { news: boolean; clips: boolean };
   /**
    * The scholar's dataset deposits for the interactive /edit "Datasets" card
    * (data-sharing spec, #2348). All author positions (display scope). Empty
@@ -2204,6 +2208,7 @@ export async function loadEditContext(
       technologies,
       news,
       mediaHighlights,
+      newsSectionsOn: { news: newsOn, clips: clipsOn },
       datasets,
       mentees,
       manualMentees: manualMenteeRows,
@@ -2396,6 +2401,7 @@ export async function loadEditContext(
     technologies,
     news,
     mediaHighlights,
+    newsSectionsOn: { news: newsOn, clips: clipsOn },
     datasets,
     mentees,
     manualMentees: manualMenteeRows,

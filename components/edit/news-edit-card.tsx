@@ -18,12 +18,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { EditPanel } from "@/components/edit/edit-panel";
 import type { EditContextNews } from "@/lib/api/edit-context";
 
 export type NewsEditCardProps = {
-  /** Accepted for call-site parity with the other cards; the route derives the
-   *  owner from the row, so it is not needed here. */
+  /** The scholar a story is added to ("Add a story"); hide/show/Not me derive
+   *  the owner from the row. */
   cwid: string;
   mode: "self" | "superuser";
   scholarName: string;
@@ -51,7 +52,7 @@ function formatDate(iso: string | null): string | null {
   });
 }
 
-export function NewsEditCard({ mode, scholarName, news, variant = "news" }: NewsEditCardProps) {
+export function NewsEditCard({ cwid, mode, scholarName, news, variant = "news" }: NewsEditCardProps) {
   const clips = variant === "clips";
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -88,8 +89,8 @@ export function NewsEditCard({ mode, scholarName, news, variant = "news" }: News
       heading={clips ? "Media highlights" : "News mentions"}
       description={
         clips
-          ? `Press coverage that mentions ${who}, from External Affairs' "WCM in the News" digest and reviewed before it appears. Hide one you'd rather not show on the profile, or use "Not me" to remove a wrong attribution.`
-          : `WCM Research news articles that mention ${who}, scraped from the newsroom. Hide one you'd rather not show on the profile, or use "Not me" to remove a wrong attribution.`
+          ? `Press coverage that mentions ${who}, from External Affairs' "WCM in the News" digest and reviewed before it appears, plus stories added here. Hide one you'd rather not show on the profile, or use "Not me" to remove a wrong attribution.`
+          : `WCM Research news articles that mention ${who}, from the newsroom, plus stories added here. Hide one you'd rather not show on the profile, or use "Not me" to remove a wrong attribution.`
       }
     >
       {news.length === 0 ? (
@@ -154,6 +155,104 @@ export function NewsEditCard({ mode, scholarName, news, variant = "news" }: News
           {error}
         </p>
       )}
+      <AddStoryForm cwid={cwid} clips={clips} onAdded={() => startTransition(() => router.refresh())} />
     </EditPanel>
+  );
+}
+
+const ADD_ERRORS: Record<string, string> = {
+  story_exists: "This link is already on the profile.",
+  story_rejected: "This link was marked \u201cNot me\u201d for this person, so it can't be added back here.",
+  invalid_url: "Enter the full link, starting with https://.",
+  invalid_title: "Enter the story's title.",
+  invalid_date: "Enter the date the story ran.",
+  invalid_outlet: "Enter the outlet name.",
+};
+
+/** "Add a story": a story the feeds missed (a newsletter item), published at once.
+ *  The panel decides the kind: Media highlights adds press (outlet required),
+ *  News mentions adds a Weill Cornell story (no outlet). */
+function AddStoryForm({ cwid, clips, onAdded }: { cwid: string; clips: boolean; onAdded: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [f, setF] = useState({ url: "", title: "", outlet: "", date: "" });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  if (!open) {
+    return (
+      <div className="pt-3">
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          Add a story
+        </Button>
+      </div>
+    );
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/edit/news-mention", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "add", cwid, ...f, outlet: clips ? f.outlet : undefined }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(ADD_ERRORS[j?.error ?? ""] ?? "We couldn't add this story. Please try again.");
+        return;
+      }
+      setF({ url: "", title: "", outlet: "", date: "" });
+      setOpen(false);
+      onAdded();
+    } catch {
+      setError("We couldn't add this story. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const field = "grid gap-1 text-sm";
+  return (
+    <form onSubmit={save} className="border-apollo-border mt-3 grid gap-3 border-t pt-3" data-slot="add-story">
+      <p className="text-muted-foreground text-xs">
+        {clips
+          ? "Press coverage the digest missed. It appears on the profile right away."
+          : "A Weill Cornell story the newsroom feed missed, such as a blog post, podcast or newsletter item. It appears on the profile right away."}
+      </p>
+      <label className={field}>
+        Link
+        <Input type="url" required value={f.url} onChange={set("url")} placeholder="https://" />
+      </label>
+      <label className={field}>
+        Title
+        <Input required value={f.title} onChange={set("title")} />
+      </label>
+      {clips && (
+        <label className={field}>
+          Outlet
+          <Input required value={f.outlet} onChange={set("outlet")} placeholder="e.g. CBC Radio" />
+        </label>
+      )}
+      <label className={field}>
+        Date
+        <Input type="date" required value={f.date} onChange={set("date")} className="w-44" />
+      </label>
+      {error && (
+        <p className="text-destructive text-sm" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={saving}>
+          {saving ? "Adding\u2026" : "Add story"}
+        </Button>
+        <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
