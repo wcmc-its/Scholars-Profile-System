@@ -1980,12 +1980,13 @@ describe("unit lens", () => {
     expect(r.urgent).toBeNull();
   });
 
-  it("loader: several colleges, one row each; SC Johnson takes in Dyson and the Hotel School", async () => {
+  it("loader: several colleges, one row each; SC Johnson takes in the Johnson Graduate School (GM), Dyson and the Hotel School", async () => {
     q.best.mockResolvedValue(new Map());
     const rows = [
       cu("jb1", "ithaca_faculty", "JCB", "Accounting"),
       cu("jb2", "ithaca_faculty", "AEM", "Dyson"),
       cu("jb3", "ithaca_faculty", "SHA", "Hotel"),
+      cu("jb4", "ithaca_faculty", "GM", "Johnson Graduate School"),
       cu("cv1", "ithaca_faculty", "CVM", "Microbiology"),
     ];
     const r = await loadOrcidCoverage(
@@ -1995,7 +1996,7 @@ describe("unit lens", () => {
       "college",
     );
     expect(r.byDept.map((x) => [x.label, x.people])).toEqual([
-      ["Johnson College of Business", 3],
+      ["Johnson College of Business", 4],
       ["College of Veterinary Medicine", 1],
     ]);
   });

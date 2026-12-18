@@ -12,11 +12,11 @@ import { isUnitScopeKey } from "@/lib/edit/report-access";
 
 describe("college units in the shared filter", () => {
   it("SC Johnson also matches Dyson and the Hotel School; colleges add together", () => {
-    expect(collegeCodesFor(["JCB", "CVM", "NONE"])).toEqual(["JCB", "AEM", "SHA", "CVM"]);
+    expect(collegeCodesFor(["JCB", "CVM", "NONE"])).toEqual(["JCB", "GM", "AEM", "SHA", "CVM"]);
     expect(
       personFilterWhere({ types: [], unitValues: ["college:JCB", "college:CVM"] }, []).unit,
     ).toEqual({
-      OR: [{ collegeCode: { in: ["JCB", "AEM", "SHA", "CVM"] } }],
+      OR: [{ collegeCode: { in: ["JCB", "GM", "AEM", "SHA", "CVM"] } }],
     });
   });
 
@@ -29,9 +29,9 @@ describe("college units in the shared filter", () => {
       { scholar: "s" },
     );
     expect(sql.sql.replace(/\s+/g, " ").trim()).toBe(
-      "AND (s.college_code IN (?,?,?) OR (s.campus = 'ithaca' AND s.college_code IS NULL))",
+      "AND (s.college_code IN (?,?,?,?) OR (s.campus = 'ithaca' AND s.college_code IS NULL))",
     );
-    expect(sql.values).toEqual(["JCB", "AEM", "SHA"]);
+    expect(sql.values).toEqual(["JCB", "GM", "AEM", "SHA"]);
   });
 
   it("a college ORs with departments, as the other units do", () => {
@@ -88,6 +88,7 @@ describe("loadDataQualityFacets colleges", () => {
             { collegeCode: "JCB", _count: { _all: 5 } },
             { collegeCode: "AEM", _count: { _all: 4 } },
             { collegeCode: "SHA", _count: { _all: 3 } },
+            { collegeCode: "GM", _count: { _all: 6 } },
             { collegeCode: "CVM", _count: { _all: 10 } },
             { collegeCode: "LIBR", _count: { _all: 7 } },
             { collegeCode: null, _count: { _all: 2 } },
@@ -104,7 +105,7 @@ describe("loadDataQualityFacets colleges", () => {
     };
     const f = await loadDataQualityFacets(client as never);
     expect(f.colleges).toEqual([
-      { value: "college:JCB", label: "Johnson College of Business", count: 12 },
+      { value: "college:JCB", label: "Johnson College of Business", count: 18 },
       { value: "college:CVM", label: "College of Veterinary Medicine", count: 10 },
       { value: "college:NONE", label: "No college on file", count: 2 },
     ]);
