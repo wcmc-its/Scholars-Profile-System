@@ -8,9 +8,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { InstitutionEditSections } from "@/components/edit/institution-edit-sections";
+import { FlatUnitEditSections } from "@/components/edit/flat-unit-edit-sections";
 
 const base = {
+  kind: "institution" as const,
   code: "HMC",
   name: "Hamad Medical Corporation",
   scholarCount: 447,
@@ -29,9 +30,9 @@ const row = {
   grantedAt: new Date("2026-11-22T00:00:00Z"),
 };
 
-describe("InstitutionEditSections", () => {
+describe("FlatUnitEditSections", () => {
   it("links the scholars into Profiles and lists who has access", () => {
-    render(<InstitutionEditSections {...base} access={[row]} />);
+    render(<FlatUnitEditSections {...base} access={[row]} />);
     expect(screen.getByTestId("institution-profiles-link").getAttribute("href")).toBe(
       "/edit/profiles?unit=inst%3AHMC",
     );
@@ -40,18 +41,38 @@ describe("InstitutionEditSections", () => {
   });
 
   it("links to ORCID coverage for the institution, for a viewer who may open it", () => {
-    const { unmount } = render(<InstitutionEditSections {...base} access={null} />);
+    const { unmount } = render(<FlatUnitEditSections {...base} access={null} />);
     expect(screen.queryByTestId("institution-orcid-coverage-link")).toBeNull();
     unmount();
-    render(<InstitutionEditSections {...base} access={null} orcidCoverageVisible />);
+    render(<FlatUnitEditSections {...base} access={null} orcidCoverageVisible />);
     expect(screen.getByTestId("institution-orcid-coverage-link").getAttribute("href")).toBe(
       "/edit/orcid-coverage?unit=inst%3AHMC&nih=all",
     );
   });
 
   it("omits the Access section for a viewer who cannot manage access", () => {
-    render(<InstitutionEditSections {...base} actorRole="curator" access={null} />);
+    render(<FlatUnitEditSections {...base} actorRole="curator" access={null} />);
     expect(screen.queryByText("Pat Example")).toBeNull();
     expect(document.getElementById("access-heading")).toBeNull();
+  });
+
+  it("a college links Profiles and coverage by college:CODE and reads College", () => {
+    render(
+      <FlatUnitEditSections
+        {...base}
+        kind="college"
+        code="CVM"
+        name="College of Veterinary Medicine"
+        access={null}
+        orcidCoverageVisible
+      />,
+    );
+    expect(screen.getByTestId("college-profiles-link").getAttribute("href")).toBe(
+      "/edit/profiles?unit=college%3ACVM",
+    );
+    expect(screen.getByTestId("college-orcid-coverage-link").getAttribute("href")).toBe(
+      "/edit/orcid-coverage?unit=college%3ACVM&nih=all",
+    );
+    expect(screen.getByText(/College · CVM/)).toBeTruthy();
   });
 });

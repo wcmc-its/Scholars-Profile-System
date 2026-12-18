@@ -218,6 +218,7 @@ beforeEach(() => {
     centers: [],
     cores: [],
     institutions: [],
+    colleges: [],
     total: 0,
   });
   mockListUnitAdminEditors.mockResolvedValue([]);
@@ -284,7 +285,7 @@ describe("/edit (self) — profile-less landing = consoleHome (console wayfindin
     href: `/edit/${kind}/${code}`,
   });
   const units = (over: Record<string, unknown[]>) => {
-    const u = { departments: [], divisions: [], centers: [], cores: [], institutions: [], ...over };
+    const u = { departments: [], divisions: [], centers: [], cores: [], institutions: [], colleges: [], ...over };
     return { ...u, total: Object.values(u).flat().length };
   };
 

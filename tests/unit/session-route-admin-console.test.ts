@@ -39,7 +39,7 @@ vi.mock("@/lib/auth/global-roles", async (orig) => ({
   resolveGlobalRole: async () => null,
 }));
 vi.mock("@/lib/edit/manageable-units", () => ({
-  loadManageableUnits: async () => ({ departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 }),
+  loadManageableUnits: async () => ({ departments: [], divisions: [], centers: [], cores: [], institutions: [], colleges: [], total: 0 }),
 }));
 vi.mock("@/lib/edit/console-tabs.server", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/console-tabs.server")>()),

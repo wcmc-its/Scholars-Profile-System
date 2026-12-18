@@ -8,9 +8,17 @@ import type { ManageableUnits, UnitPageKind } from "@/lib/edit/manageable-units"
 /** A list section: a unit page kind, or "program" — the educational programs
  *  (student program units), which are stored as departments and divisions but
  *  listed apart from them. */
-export type UnitSectionKind = UnitPageKind | "program" | "institution";
+export type UnitSectionKind = UnitPageKind | "program" | "institution" | "college";
 
-const KINDS: ReadonlyArray<UnitSectionKind> = ["department", "division", "program", "center", "core", "institution"];
+const KINDS: ReadonlyArray<UnitSectionKind> = [
+  "department",
+  "division",
+  "program",
+  "center",
+  "core",
+  "institution",
+  "college",
+];
 
 /** The section a unit is listed under. */
 export function unitSectionKind<K extends string>(u: {
@@ -24,6 +32,7 @@ export function unitSectionKind<K extends string>(u: {
 export const UNIT_KIND_PLURAL_LOWER: Record<UnitSectionKind, string> = {
   program: "educational programs",
   institution: "institutions",
+  college: "colleges",
   department: "departments",
   division: "divisions",
   center: "centers",
@@ -51,6 +60,7 @@ export function filterManageableUnitsByKind(
     centers: kind === "center" ? units.centers : [],
     cores: kind === "core" ? units.cores : [],
     institutions: kind === "institution" ? units.institutions : [],
+    colleges: kind === "college" ? units.colleges : [],
   };
   return {
     ...keep,

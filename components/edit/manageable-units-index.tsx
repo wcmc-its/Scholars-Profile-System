@@ -36,7 +36,8 @@ export function ManageableUnitsIndex({
   isSuperuser,
   canFindAnyUnit = isSuperuser,
 }: ManageableUnitsIndexProps) {
-  const hasGrants = units.total > 0;
+  // Colleges sit outside `total` (they open no WCM-wide pages) but are still listed.
+  const hasGrants = units.total + units.colleges.length > 0;
   // Educational programs are stored as departments and divisions but listed in
   // their own section: the parent programs first, then their programs.
   const programs = [...units.departments, ...units.divisions].filter((u) => u.educational);
@@ -59,6 +60,7 @@ export function ManageableUnitsIndex({
           <UnitGroup title="Centers" units={units.centers} showAddCenter={false} />
           <UnitGroup title="Cores" units={units.cores} showAddCenter={false} />
           <UnitGroup title="Institutions" units={units.institutions} showAddCenter={false} />
+          <UnitGroup title="Colleges" units={units.colleges} showAddCenter={false} />
         </>
       ) : (
         !canFindAnyUnit && <EmptyState />

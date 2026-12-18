@@ -50,7 +50,7 @@ import type {
 } from "@/lib/edit/functional-roles";
 import type { DirectoryPerson } from "@/lib/sources/ldap";
 import { cn } from "@/lib/utils";
-import { INSTITUTIONS } from "@/lib/institutions";
+import { CORNELL_COLLEGES, GRANTABLE_COLLEGES, INSTITUTIONS } from "@/lib/institutions";
 import { ROLE_CATALOG, type RoleHolderCounts, type RoleMembers } from "@/lib/edit/role-catalog";
 import { RolesCatalog } from "@/components/edit/roles-catalog";
 
@@ -93,6 +93,7 @@ const KIND_LABEL: Record<AdminRosterGrant["entityType"], string> = {
   center: "Center",
   core: "Core",
   institution: "Institution",
+  college: "College",
 };
 
 /** Rail + summary order for unit kinds. */
@@ -102,6 +103,7 @@ const KIND_ORDER: ReadonlyArray<AdminRosterGrant["entityType"]> = [
   "center",
   "core",
   "institution",
+  "college",
 ];
 
 /** One segment of a white-on-surface-2 segmented control (the role toggle and
@@ -1320,6 +1322,11 @@ function unitOptions(
       unitName: name,
       label: `${name} · Institution`,
     });
+  }
+  for (const code of GRANTABLE_COLLEGES) {
+    const value = `college:${code}`;
+    const name = CORNELL_COLLEGES[code];
+    seen.set(value, { value, entityType: "college", entityId: code, unitName: name, label: `${name} · College` });
   }
   for (const c of allCores) {
     const value = `core:${c.id}`;

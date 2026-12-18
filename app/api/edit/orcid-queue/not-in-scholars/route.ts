@@ -43,7 +43,8 @@ export async function GET(): Promise<NextResponse> {
   const unitAdmin =
     !session.isSuperuser &&
     isOrcidNotInScholarsUnitEnabled() &&
-    adminsPeopleUnit(await loadManageableUnits(session.cwid, db.read));
+    // WCM people with no profile: never a college admin's (their reach is Ithaca only).
+    adminsPeopleUnit({ ...(await loadManageableUnits(session.cwid, db.read)), colleges: [] });
   if (!isOrcidQueueTabVisible(session, unitAdmin)) {
     logEditDenial({
       actorCwid: session.cwid,

@@ -869,7 +869,10 @@ describe("POST /api/edit/matcha (route)", () => {
 
     it("admits a unit administrator under General, own rows only, never Industry", async () => {
       expect((await POST(postRequest(unitCtx, { description: "x", purpose: "general" }))).status).toBe(200);
-      expect(mockUnitAdminFindFirst).toHaveBeenCalledWith({ where: { cwid: "ua1" }, select: { cwid: true } });
+      expect(mockUnitAdminFindFirst).toHaveBeenCalledWith({
+        where: { cwid: "ua1", entityType: { not: "college" } },
+        select: { cwid: true },
+      });
       expect(mockSubmissionCreate.mock.calls[0][0].data.purpose).toBe("general");
       const industry = await POST(postRequest(unitCtx, { description: "x", purpose: "industry" }));
       expect(industry.status).toBe(400);

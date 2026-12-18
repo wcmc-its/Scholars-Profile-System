@@ -479,7 +479,7 @@ export type CoreOwnerLookup = {
 /** Unit kinds with no cascade — one composite-key `UnitAdmin` lookup answers
  *  the role. `core` = a core facility; `institution` = an ED primary-
  *  organization code (lib/institutions.ts). */
-export type FlatUnitKind = "core" | "institution";
+export type FlatUnitKind = "core" | "institution" | "college";
 
 /**
  * The actor's role on a flat unit: `UnitAdmin(entityType, entityId)` and

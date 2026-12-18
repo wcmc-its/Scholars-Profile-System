@@ -98,6 +98,7 @@ describe("loadManageableUnits", () => {
       centers: [],
       cores: [],
       institutions: [],
+      colleges: [],
       total: 0,
     });
     expect(spies.dept).not.toHaveBeenCalled();

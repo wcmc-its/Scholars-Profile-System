@@ -62,6 +62,11 @@ vi.mock("@/lib/auth/session-server", () => ({
     const s = await mockGetEditSession();
     return s ? { cwid: s.cwid, iat: 0, exp: 0 } : null;
   }),
+  // A NetID session (`netid@cornell.edu`) signs in through the partner path.
+  getPartnerNetid: vi.fn(async () => {
+    const s = await mockGetEditSession();
+    return s?.cwid.endsWith("@cornell.edu") ? s.cwid.slice(0, -"@cornell.edu".length) : null;
+  }),
 }));
 vi.mock("@/lib/db", () => ({
   db: {
@@ -659,6 +664,59 @@ describe("/api/edit/grant", () => {
   });
 });
 
+describe("/api/edit/grant — entityType: college", () => {
+  const grant = (entityId: string, cwid = "mam001") =>
+    post({ entityType: "college", entityId, cwid, role: "curator", action: "grant" });
+
+  it("a superuser grants a college; no reflection", async () => {
+    mockGetEditSession.mockResolvedValue(SUPERUSER);
+    mockUnitAdminFindUnique.mockResolvedValue(null);
+    expect((await POST(grant("CVM"))).status).toBe(200);
+    expect(mockTxUnitAdminUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ entityType: "college", entityId: "CVM", cwid: "mam001" }),
+      }),
+    );
+    expect(mockReflectUnitChange).not.toHaveBeenCalled();
+  });
+
+  it("a college Owner adds a WCM (CWID) person to their college", async () => {
+    mockGetEditSession.mockResolvedValue(OWNER);
+    mockUnitAdminFindUnique.mockResolvedValueOnce({ role: "owner" }).mockResolvedValue(null);
+    expect((await POST(grant("CVM"))).status).toBe(200);
+  });
+
+  it("an Owner of another college is refused", async () => {
+    mockGetEditSession.mockResolvedValue(OWNER);
+    mockUnitAdminFindUnique.mockResolvedValue(null);
+    const res = await POST(grant("EN"));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ ok: false, error: "scope_violation" });
+  });
+
+  it("a NetID college Owner adds a CWID holder, but never a NetID and never on another unit kind", async () => {
+    vi.stubEnv("ITHACA_LOGIN", "on");
+    const NETID_OWNER = { cwid: "ab12@cornell.edu", isSuperuser: false };
+    mockGetEditSession.mockResolvedValue(NETID_OWNER);
+    mockUnitAdminFindUnique.mockResolvedValueOnce({ role: "owner" }).mockResolvedValueOnce(null);
+    expect((await POST(grant("CVM"))).status).toBe(200);
+    expect((await POST(grant("CVM", "cd34@cornell.edu"))).status).toBe(403);
+    const res = await POST(post({ entityType: "center", entityId: "MEYER", cwid: "mam001", role: "curator", action: "grant" }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "partner_readonly" });
+  });
+
+  it("only a college that folds to itself: SC Johnson is JCB, never GM, AEM or SHA; never NONE", async () => {
+    mockGetEditSession.mockResolvedValue(SUPERUSER);
+    for (const code of ["SHA", "AEM", "GM", "NONE", "WCMC"]) {
+      const res = await POST(grant(code));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, error: "unit_not_found" });
+    }
+    expect(mockTxUnitAdminUpsert).not.toHaveBeenCalled();
+  });
+});
+
 describe("/api/edit/grant — Cornell Ithaca NetID grantee (login step 4)", () => {
   const EPPN = "zq99@cornell.edu";
   const base = { entityType: "center", entityId: "MEYER", cwid: EPPN, role: "curator", action: "grant" };
@@ -693,12 +751,23 @@ describe("/api/edit/grant — Cornell Ithaca NetID grantee (login step 4)", () =
     );
   });
 
-  it("never on a unit that lists learners (FERPA): institutions, student-program departments", async () => {
-    expect((await POST(post({ ...base, entityType: "institution", entityId: "WCM" }))).status).toBe(400);
+  it("on units that list learners too (Paul, 2026-12-16): institutions, student programs, colleges", async () => {
+    mockUnitAdminFindUnique.mockResolvedValue(null);
+    expect((await POST(post({ ...base, entityType: "institution", entityId: "HMC" }))).status).toBe(200);
     mockDepartmentFindUnique.mockResolvedValue({ code: "MDP", slug: "md-phd", name: "MD-PhD Program" });
-    const res = await POST(post({ ...base, entityType: "department", entityId: "MDP" }));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: "partner_no_learner_units" });
+    expect((await POST(post({ ...base, entityType: "department", entityId: "MDP" }))).status).toBe(200);
+    expect((await POST(post({ ...base, entityType: "college", entityId: "CVM" }))).status).toBe(200);
+    expect(mockTxUnitAdminUpsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ entityType: "college", entityId: "CVM", cwid: EPPN }),
+      }),
+    );
+  });
+
+  it("a college owner who is not a superuser or steward can't grant one", async () => {
+    mockGetEditSession.mockResolvedValue(OWNER);
+    mockUnitAdminFindUnique.mockResolvedValue({ role: "owner" });
+    expect((await POST(post({ ...base, entityType: "college", entityId: "CVM" }))).status).toBe(403);
     expect(mockTxUnitAdminUpsert).not.toHaveBeenCalled();
   });
 

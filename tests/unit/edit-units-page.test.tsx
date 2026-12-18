@@ -35,6 +35,7 @@ vi.mock("@/lib/edit/manageable-units", () => ({
   // Stand-in: one row per facet option (the real one lists the whole catalog).
   institutionDirectoryEntries: (counts: Array<{ value: string }>) =>
     counts.map((c) => ({ kind: "institution", code: c.value.slice(5) })),
+  collegeDirectoryEntries: () => [],
 }));
 vi.mock("@/lib/edit/slug-request", () => ({
   isSlugRequestEnabled: () => false,
@@ -58,6 +59,7 @@ const EMPTY_UNITS = {
   centers: [],
   cores: [],
   institutions: [],
+  colleges: [],
   total: 0,
 };
 const OWNER = { cwid: "own01", isSuperuser: false, isCommsSteward: false };
@@ -163,6 +165,7 @@ describe("/edit/units — ?kind= filter (unit editor kind crumb)", () => {
     centers: [unit("center", "C1")],
     cores: [],
     institutions: [],
+    colleges: [],
     total: 2,
   };
   const DIRECTORY = [

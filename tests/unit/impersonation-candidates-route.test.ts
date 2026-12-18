@@ -52,7 +52,7 @@ describe("candidates route — unit scope", () => {
     await get("kind=unit&q=a");
 
     expect(unitAdminFindMany.mock.calls[0][0].where).toEqual({
-      entityType: { in: ["department", "division", "center", "core", "institution"] },
+      entityType: { in: ["department", "division", "center", "core", "institution", "college"] },
     });
     expect(scholarFindMany.mock.calls[0][0].where.cwid).toEqual({ in: ["own001", "cur002"] });
   });

@@ -57,6 +57,7 @@ function mkUnits(list: ManageableUnit[]): ManageableUnits {
     centers: list.filter((u) => u.kind === "center"),
     cores: list.filter((u) => u.kind === "core"),
     institutions: list.filter((u) => u.kind === "institution"),
+    colleges: [],
     total: list.length,
   };
 }
@@ -87,6 +88,12 @@ describe("ManageableUnitsIndex", () => {
     const deptCurator = { ...deptOwner, role: "curator" as const };
     render(<ManageableUnitsIndex units={mkUnits([deptCurator])} isSuperuser={false} />);
     expect(screen.queryByTestId("units-add-center-N1280")).toBeNull();
+  });
+
+  it("a college-only admin sees their colleges, not the empty state (colleges sit outside total)", () => {
+    const college: ManageableUnit = { kind: "college", code: "CVM", name: "Veterinary Medicine", role: "curator", href: "/edit/college/CVM" };
+    render(<ManageableUnitsIndex units={{ ...mkUnits([]), colleges: [college] }} isSuperuser={false} />);
+    expect(href(screen.getByTestId("units-edit-college-CVM"))).toBe("/edit/college/CVM");
   });
 
   it("non-superuser with no grants shows the empty state", () => {

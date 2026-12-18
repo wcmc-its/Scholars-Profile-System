@@ -240,7 +240,10 @@ export async function loadReportScopesForCwid(
     select: { scopeKey: true },
   });
   const scopes = new Set(rows.map((r) => r.scopeKey));
-  if (reportKey === MENTORED_PUBS_REPORT) {
+  // FERPA: a NetID never inherits report 7 scopes from a unit grant, now that
+  // NetIDs may hold student-program grants (Paul, 2026-12-16). Defense in depth
+  // beside `getReportScopes`' own refusal.
+  if (reportKey === MENTORED_PUBS_REPORT && !cwid.includes("@")) {
     for (const s of await unitRoleScopes(cwid)) scopes.add(s);
   }
   // Additive: the scopes a Reporting grant in the functional-roles registry

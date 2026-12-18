@@ -52,6 +52,10 @@ export type DataQualityScope =
        *  entityType `institution`, lib/institutions.ts) — matched against
        *  `Scholar.primaryOrgCode`. Optional so older scope literals still type. */
       institutionCodes?: string[];
+      /** Cornell college codes the viewer administers (`unit_admin` entityType
+       *  `college`): their Cornell Ithaca people, never WCM ones, never the
+       *  no-college rows. Optional like `institutionCodes`. */
+      collegeCodes?: string[];
     };
 
 /** The narrow Prisma surface the scope resolver reads. */
@@ -78,6 +82,7 @@ export async function loadDataQualityScope(
   const unitCodes = new Set<string>();
   const centerCodes = new Set<string>();
   const institutionCodes = new Set<string>();
+  const collegeCodes = new Set<string>();
   const deptCodes: string[] = [];
   for (const g of grants) {
     if (g.entityType === "department") {
@@ -89,6 +94,8 @@ export async function loadDataQualityScope(
       centerCodes.add(g.entityId);
     } else if (g.entityType === "institution") {
       institutionCodes.add(g.entityId);
+    } else if (g.entityType === "college") {
+      collegeCodes.add(g.entityId);
     }
   }
 
@@ -106,6 +113,7 @@ export async function loadDataQualityScope(
     unitCodes: [...unitCodes],
     centerCodes: [...centerCodes],
     institutionCodes: [...institutionCodes],
+    collegeCodes: [...collegeCodes],
   };
 }
 
@@ -115,6 +123,7 @@ export function isEmptyScope(scope: DataQualityScope): boolean {
     scope.all === false &&
     scope.unitCodes.length === 0 &&
     scope.centerCodes.length === 0 &&
-    (scope.institutionCodes ?? []).length === 0
+    (scope.institutionCodes ?? []).length === 0 &&
+    (scope.collegeCodes ?? []).length === 0
   );
 }

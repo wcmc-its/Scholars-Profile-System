@@ -56,6 +56,7 @@ const KIND_ORDER: ReadonlyArray<{ kind: UnitSectionKind; title: string }> = [
   { kind: "center", title: "Centers" },
   { kind: "core", title: "Cores" },
   { kind: "institution", title: "Institutions" },
+  { kind: "college", title: "Colleges" },
 ];
 
 /** Unit · Code · Scholars · Leader · Desc. · chevron — a section header spans them all. */
@@ -116,8 +117,9 @@ function hasNoDescription(u: UnitDirectoryEntry): boolean {
 
 /** An institution has no description and no leader, and an educational
  *  program has no leader: a field a unit cannot hold is never a gap. */
-const takesDescription = (u: UnitDirectoryEntry) => u.kind !== "institution";
-const takesLeader = (u: UnitDirectoryEntry) => u.kind !== "institution" && !u.educational;
+const takesDescription = (u: UnitDirectoryEntry) => u.kind !== "institution" && u.kind !== "college";
+const takesLeader = (u: UnitDirectoryEntry) =>
+  u.kind !== "institution" && u.kind !== "college" && !u.educational;
 
 const GAP_TEST: Record<Gap, (u: UnitDirectoryEntry) => boolean> = {
   any: () => true,

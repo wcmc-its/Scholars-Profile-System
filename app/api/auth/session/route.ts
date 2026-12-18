@@ -244,6 +244,7 @@ async function resolveRoles(cwid: string) {
             ...manageable.centers,
             ...manageable.cores,
             ...manageable.institutions,
+            ...manageable.colleges,
           ]
         : [];
       home = await loadConsoleGrants(editSession, db.read)

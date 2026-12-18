@@ -84,7 +84,7 @@ const ROLE_LABEL: Record<SubjectRole, string> = {
  */
 export function subjectDescriptor(im: {
   role: SubjectRole;
-  unitKind: "department" | "division" | "center" | "core" | "institution" | null;
+  unitKind: "department" | "division" | "center" | "core" | "institution" | "college" | null;
   unit: string | null;
 }): string {
   // Only owner/curator carry an administered unit — every other role (a plain

@@ -69,6 +69,7 @@ describe("loadOrcidCoverageScope", () => {
       unitCodes: ["N1000", "N1001"],
       centerCodes: [],
       institutionCodes: [],
+      collegeCodes: [],
     });
   });
 
@@ -79,6 +80,7 @@ describe("loadOrcidCoverageScope", () => {
       unitCodes: ["N2001"],
       centerCodes: ["C1"],
       institutionCodes: ["HMC"],
+      collegeCodes: [],
     });
   });
 
@@ -89,6 +91,7 @@ describe("loadOrcidCoverageScope", () => {
       unitCodes: [],
       centerCodes: [],
       institutionCodes: [],
+      collegeCodes: [],
     });
     h.grants = [grant("core", "7"), grant("center", "C1")];
     expect(await loadOrcidCoverageScope(session())).toMatchObject({ all: false, centerCodes: ["C1"] });
@@ -100,6 +103,20 @@ describe("loadOrcidCoverageScope", () => {
       unitCodes: [],
       centerCodes: [],
       institutionCodes: [],
+      collegeCodes: [],
+    });
+  });
+});
+
+describe("loadOrcidCoverageScope — college admins", () => {
+  it("a college grant is its own scope list, never an institution", async () => {
+    h.grants = [grant("college", "CVM")];
+    expect(await loadOrcidCoverageScope(session())).toEqual({
+      all: false,
+      unitCodes: [],
+      centerCodes: [],
+      institutionCodes: [],
+      collegeCodes: ["CVM"],
     });
   });
 });

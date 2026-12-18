@@ -260,7 +260,13 @@ export default async function OrcidQueuePage({
   );
   const scopeLine = units
     ? orcidScopeLine(
-        [...units.departments, ...units.divisions, ...units.centers, ...units.institutions],
+        [
+          ...units.departments,
+          ...units.divisions,
+          ...units.centers,
+          ...units.institutions,
+          ...units.colleges,
+        ],
         filter.units.flatMap((u) => unitLabel.get(u) ?? []),
       )
     : null;

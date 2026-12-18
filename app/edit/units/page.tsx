@@ -29,6 +29,7 @@ import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import {
+  collegeDirectoryEntries,
   institutionDirectoryEntries,
   loadAllUnitsDirectory,
   loadManageableUnits,
@@ -71,10 +72,12 @@ export default async function EditUnitsPage({
   const canSeeAllUnitsDirectory = session.isSuperuser || session.isCommsSteward;
   // Institutions have no unit row, so they join the directory as their own
   // section, counted by the Profiles roster's Institution facet.
-  const allDirectoryUnits = canSeeAllUnitsDirectory
+  const facets = canSeeAllUnitsDirectory ? await loadDataQualityFacets(db.read) : null;
+  const allDirectoryUnits = facets
     ? [
         ...(await loadAllUnitsDirectory(db.read, { includeRetired: session.isSuperuser })),
-        ...institutionDirectoryEntries((await loadDataQualityFacets(db.read)).institutions),
+        ...institutionDirectoryEntries(facets.institutions),
+        ...collegeDirectoryEntries(facets.colleges ?? []),
       ]
     : [];
 
@@ -147,7 +150,10 @@ export default async function EditUnitsPage({
           </Link>
         </div>
       )}
-      {kind && units.total === 0 && allUnits.total > 0 && !canSeeAllUnitsDirectory ? (
+      {kind &&
+      units.total + units.colleges.length === 0 &&
+      allUnits.total + allUnits.colleges.length > 0 &&
+      !canSeeAllUnitsDirectory ? (
         // The actor manages units, just none of this kind — say so rather than
         // falling through to the index's "you don't manage any units" state.
         <span className="text-muted-foreground text-sm" data-testid="units-kind-filter-empty">

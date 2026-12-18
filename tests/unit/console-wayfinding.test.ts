@@ -107,6 +107,7 @@ describe("console wayfinding: every grant has a home", () => {
     viewerAdminsScopedUnit: null,
     viewerAdminsPeopleUnit: null,
     viewerAdminsInstitution: null,
+        collegeCount: null,
   };
   for (const key of Object.keys(ALONE) as (keyof ConsoleGrants)[]) {
     const grants = ALONE[key];

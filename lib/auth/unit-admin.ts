@@ -1,5 +1,6 @@
 /**
- * Whether a cwid holds any `unit_admin` grant: either role (owner, curator), any unit kind, any
+ * Whether a cwid holds any `unit_admin` grant: either role (owner, curator), any unit kind but a
+ * Cornell college (a college grant opens its own people's pages only, never Matcha), any
  * source (manual or `ED:*`). One indexed read. Today it admits a unit administrator to Matcha
  * (`MATCHA_UNIT_ADMINS`, `lib/edit/matcha-access.ts`).
  *
@@ -13,7 +14,10 @@ export const holdsUnitAdminGrant = cache(async (cwid: string): Promise<boolean> 
   if (!cwid) return false;
   try {
     const { db } = await import("@/lib/db");
-    const row = await db.read.unitAdmin.findFirst({ where: { cwid }, select: { cwid: true } });
+    const row = await db.read.unitAdmin.findFirst({
+      where: { cwid, entityType: { not: "college" } },
+      select: { cwid: true },
+    });
     return row !== null;
   } catch (err) {
     console.warn(

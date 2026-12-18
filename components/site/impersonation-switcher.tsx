@@ -71,7 +71,7 @@ type GlobalRoleKey =
   | "core_director"
   | "observer";
 type CandidateRole = "owner" | "curator" | "scholar" | "comms_steward" | "proxy" | GlobalRoleKey;
-type UnitKind = "department" | "division" | "center" | "core" | "institution";
+type UnitKind = "department" | "division" | "center" | "core" | "institution" | "college";
 
 /** A row from `/api/impersonation/candidates` (§7). */
 export type Candidate = {
@@ -116,6 +116,7 @@ const KIND_SHORT: Record<UnitKind, string> = {
   center: "Center",
   core: "Core",
   institution: "Institution",
+  college: "College",
 };
 
 /** `Owner · Cardiology (Dept)` for a unit role; the plain role label
