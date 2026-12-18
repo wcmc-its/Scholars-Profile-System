@@ -91,8 +91,9 @@ export const CORNELL_COLLEGES: Readonly<Record<string, string>> = {
   TECH: "Cornell Tech",
 };
 
-/** Dyson and the Hotel School count under the SC Johnson College of Business. */
-const COLLEGE_FOLD: Readonly<Record<string, string>> = { AEM: "JCB", SHA: "JCB" };
+/** The Johnson Graduate School (`GM`, how the roster files it), Dyson and the Hotel
+ *  School count under the SC Johnson College of Business. */
+const COLLEGE_FOLD: Readonly<Record<string, string>> = { GM: "JCB", AEM: "JCB", SHA: "JCB" };
 /** The college a code counts under (Dyson and the Hotel School → JCB). */
 export const foldCollege = (code: string): string => COLLEGE_FOLD[code] ?? code;
 /** `unit=college:NONE`: Cornell Ithaca people with no college on file. */
