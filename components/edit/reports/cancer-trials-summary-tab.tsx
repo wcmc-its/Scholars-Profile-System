@@ -594,7 +594,7 @@ export function SummaryTab({
   );
 }
 
-function Tile({ big, title, sub }: { big: ReactNode; title: string; sub: ReactNode }) {
+export function Tile({ big, title, sub }: { big: ReactNode; title: string; sub: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-3xl font-semibold tabular-nums">{big}</span>

@@ -1,7 +1,7 @@
 /**
  * Report 30 — "Cancer clinical trials" (`lib/edit/cancer-clinical-trials-report.ts`).
- * Five tabs on `?view=`; only Openings has data so far, the others say so in
- * one line. Server-rendered: every count is a link (`?open=`) to the list it
+ * Five tabs on `?view=`; a tab whose data is not loaded says so in one line.
+ * Physicians shows only while REPORT_CANCER_TRIALS_PHYSICIANS is on. Server-rendered: every count is a link (`?open=`) to the list it
  * counts, shown under the tables.
  *
  * Not found while REPORT_CANCER_TRIALS is off, and for a "View as" session a
@@ -16,6 +16,8 @@ import { ReportCard } from "@/components/edit/reports/report-ui";
 import { StatTabs } from "@/components/edit/reports/stat-tabs";
 import { OpenTrialsTab } from "@/components/edit/reports/cancer-open-trials-tab";
 import { SummaryTab } from "@/components/edit/reports/cancer-trials-summary-tab";
+import { AccrualTab } from "@/components/edit/reports/cancer-trials-accrual-tab";
+import { PhysiciansTab } from "@/components/edit/reports/cancer-trials-physicians-tab";
 import { ScholarHoverCard } from "@/components/edit/scholar-hover-card";
 import { isCancerTrialsReportEnabled } from "@/lib/edit/cancer-center-reports";
 import {
@@ -33,6 +35,12 @@ import {
 } from "@/lib/edit/cancer-clinical-trials-report";
 import { loadOpenTrials, parseOpenTrialsParams } from "@/lib/edit/cancer-open-trials";
 import { loadSummaryData, parseSummaryParams } from "@/lib/edit/cancer-trials-summary";
+import {
+  isCancerTrialsPhysiciansEnabled,
+  loadAccrualData,
+  parseAccrualParams,
+  parsePhysiciansParams,
+} from "@/lib/edit/cancer-trials-accrual";
 import { phaseLabel, sponsorTypeLabel, trialStatusLabel } from "@/lib/edit/clinical-trials-report";
 import type { ReportRender, UnitReportProps } from "@/lib/edit/report-registry";
 
@@ -40,11 +48,6 @@ const PANEL = "cancer-trials-panel";
 const LIST = "cancer-trials-list";
 const fmt = (v: number) => v.toLocaleString("en-US");
 
-const NOT_LOADED: Record<Exclude<CancerTrialsView, "openings" | "summary">, string> = {
-  accrual: "Accrual data is not loaded yet.",
-  physicians: "Treating physician data is not loaded yet.",
-  "open-trials": "The open trial portfolio is not loaded yet.",
-};
 
 function toSearchParams(sp: UnitReportProps["searchParams"]): URLSearchParams {
   const out = new URLSearchParams();
@@ -182,6 +185,8 @@ export async function renderCancerClinicalTrialsReport({
 
   const sp = toSearchParams(searchParams);
   const { view, open } = parseCancerClinicalTrialsParams(sp);
+  const physiciansOn = isCancerTrialsPhysiciansEnabled();
+  if (view === "physicians" && !physiciansOn) notFound();
   const unitQuery = `center=${encodeURIComponent(code)}${kind === "center" ? "" : `&kind=${kind}`}`;
   const viewHref = (v: CancerTrialsView) => `${basePath}?${unitQuery}&view=${v}`;
   const openHref = (s: OpeningsSelection) =>
@@ -194,12 +199,18 @@ export async function renderCancerClinicalTrialsReport({
   const listed = open ? selectOpenings(trials, open) : [];
   const portfolio = view === "open-trials" ? await loadOpenTrials() : null;
   const summaryData = view === "summary" ? await loadSummaryData() : null;
+  const accrualData = view === "accrual" || view === "physicians" ? await loadAccrualData() : null;
+  const tabProps = { kind, code, unitName: ctx.unit.name, basePath, unitQuery };
 
   return {
     subtitle: (
       <p>
         {view === "summary"
           ? `Cancer trials and federal cancer awards of ${ctx.unit.name}. Each table says whose unit it counts by.`
+          : view === "accrual"
+          ? `Subjects on treatment trials by the subject's disease team, for the treating physicians of ${ctx.unit.name}.`
+          : view === "physicians"
+          ? `Treating physicians of ${ctx.unit.name} and their subjects on treatment trials, by year.`
           : view === "open-trials"
           ? `Open cancer center protocols of ${ctx.unit.name}: a trial counts for the department and division the portfolio records.`
           : `Clinical trials led from ${ctx.unit.name}: a trial counts for the unit of its Principal Investigator.`}
@@ -210,7 +221,7 @@ export async function renderCancerClinicalTrialsReport({
         <StatTabs
           panelId={PANEL}
           label="Cancer clinical trials views"
-          tabs={CANCER_TRIALS_VIEWS.map((v) => ({
+          tabs={CANCER_TRIALS_VIEWS.filter((v) => physiciansOn || v.key !== "physicians").map((v) => ({
             key: v.key,
             label: v.label,
             // No count on a tab: a tab is not a list, and a count must open one.
@@ -240,9 +251,13 @@ export async function renderCancerClinicalTrialsReport({
               basePath={basePath}
               unitQuery={unitQuery}
             />
-          ) : view !== "openings" && view !== "summary" ? (
+          ) : accrualData && view === "accrual" ? (
+            <AccrualTab data={accrualData} params={parseAccrualParams(sp)} {...tabProps} />
+          ) : accrualData ? (
+            <PhysiciansTab data={accrualData} params={parsePhysiciansParams(sp)} {...tabProps} />
+          ) : view === "open-trials" ? (
             <p className="text-muted-foreground text-sm" data-testid="cancer-trials-not-loaded">
-              {NOT_LOADED[view]}
+              The open trial portfolio is not loaded yet.
             </p>
           ) : trials.length === 0 ? (
             <p className="text-muted-foreground text-sm" data-testid="cancer-trials-no-data">
