@@ -81,6 +81,7 @@
 import type * as React from "react";
 
 import { renderArticleCountReport } from "@/components/edit/reports/article-count-body";
+import { renderCancerClinicalTrialsReport } from "@/components/edit/reports/cancer-clinical-trials-body";
 import { renderClinicalTrialsReport } from "@/components/edit/reports/clinical-trials-body";
 import { renderYearInReviewReport } from "@/components/edit/reports/year-in-review-body";
 import { renderCoreGrantsReport } from "@/components/edit/reports/core-grants-body";
@@ -350,6 +351,9 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     render: renderHIndexReport,
   },
   "29": { n: "29", gate: "unit", render: renderYearInReviewReport },
+  // Cancer clinical trials. The unit gate; the body 404s while
+  // REPORT_CANCER_TRIALS is off, and for a "View as" a non-superuser started.
+  "30": { n: "30", gate: "unit", render: renderCancerClinicalTrialsReport },
 };
 
 /** The longest landing query string a viewer is redirected to. The edge

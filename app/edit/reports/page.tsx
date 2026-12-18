@@ -170,7 +170,7 @@ function catalogEntry<N extends ReportsIndexReport["n"]>(
 
 function buildCatalog(meta: Map<ReportKey, ReportMeta>): ReportCatalog {
   // Reports 1–6 and the core-only 11–13 are unit-gated: the Owner/Curator rule.
-  const all: readonly ReportDef[] = ([1, 2, 3, 4, 5, 6, 11, 12, 13, 17, 18, 19, 20, 21, 29] as const).map((n) =>
+  const all: readonly ReportDef[] = ([1, 2, 3, 4, 5, 6, 11, 12, 13, 17, 18, 19, 20, 21, 29, 30] as const).map((n) =>
     catalogEntry(meta, n, unitReportAccess()),
   );
   return {
@@ -360,7 +360,8 @@ export default async function EditReportsIndexPage({
   );
   const toUnit = (u: (typeof baseUnits)[number]): ReportsIndexUnit => {
     // `reports` stays the kind's full list: the group's picker filters it per
-    // unit through `onlyReports` (a program-less center's general reports).
+    // unit through `onlyReports` (a program-less center's general reports, and
+    // report 30 for every unit while REPORT_CANCER_TRIALS is off).
     const reports = catalog.byKind[u.kind];
     const allowed = reportNumbersForUnit(u.kind, u.hasPrograms);
     const onlyReports =

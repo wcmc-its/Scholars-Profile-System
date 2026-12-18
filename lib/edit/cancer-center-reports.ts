@@ -569,7 +569,7 @@ async function loadLedCandidates(
   });
 }
 
-export type ReportNumber = 1 | 2 | 3 | 4 | 5 | 6 | 11 | 12 | 13 | 17 | 18 | 19 | 20 | 21 | 29;
+export type ReportNumber = 1 | 2 | 3 | 4 | 5 | 6 | 11 | 12 | 13 | 17 | 18 | 19 | 20 | 21 | 29 | 30;
 
 /**
  * Which numbered reports apply to a unit of this kind — the single source of
@@ -591,9 +591,11 @@ export const REPORT_NUMBERS_BY_KIND: Record<ReportableUnitKind, readonly ReportN
   // 20 Shared resource usage: center-only, iLab core charges by program.
   // 21 F and K awards: center-only, members' and their trainees' awards.
   // 29 Year in review: a unit's yearly numbers (not cores: no roster).
-  center: [1, 2, 3, 4, 5, 6, 17, 18, 19, 20, 21, 29],
-  department: [3, 6, 29],
-  division: [3, 6, 29],
+  // 30 Cancer clinical trials: trials by the PI's unit (not cores). Listed
+  // here always; `reportNumbersForUnit` drops it while REPORT_CANCER_TRIALS is off.
+  center: [1, 2, 3, 4, 5, 6, 17, 18, 19, 20, 21, 29, 30],
+  department: [3, 6, 29, 30],
+  division: [3, 6, 29, 30],
   // 11 Core users, 12 Output over time, 13 Grants citing the core: core-only,
   // all read the same confirmed-usage set as 3/6 (`loadConfirmedCorePmidsByCore`).
   core: [3, 6, 11, 12, 13],
@@ -612,10 +614,22 @@ export const REPORT_CATALOG_SIZE = REPORT_NUMBERS_BY_KIND.center.length;
  *  every member of a program-less center, `loadFkAwards`). */
 export const PROGRAM_TAXONOMY_REPORTS: readonly ReportNumber[] = [1, 2, 17, 18, 19, 20];
 
+/** Report 30, "Cancer clinical trials". */
+export const CANCER_TRIALS_REPORT_NUMBER = 30 satisfies ReportNumber;
+
+/** REPORT_CANCER_TRIALS === "on". Off: report 30 is not found, and no unit's
+ *  report list (`reportNumbersForUnit`: the index cards, the live counts)
+ *  carries it. */
+export function isCancerTrialsReportEnabled(): boolean {
+  return process.env.REPORT_CANCER_TRIALS === "on";
+}
+
 /** The numbered reports one unit gets: its kind's list, minus the taxonomy
- *  reports for a center that has no program taxonomy. */
+ *  reports for a center that has no program taxonomy, and minus report 30
+ *  while its flag is off. */
 export function reportNumbersForUnit(kind: ReportableUnitKind, hasPrograms = true): readonly ReportNumber[] {
-  const numbers = REPORT_NUMBERS_BY_KIND[kind];
+  const listed = REPORT_NUMBERS_BY_KIND[kind];
+  const numbers = isCancerTrialsReportEnabled() ? listed : listed.filter((n) => n !== CANCER_TRIALS_REPORT_NUMBER);
   return kind === "center" && !hasPrograms ? numbers.filter((n) => !PROGRAM_TAXONOMY_REPORTS.includes(n)) : numbers;
 }
 
@@ -837,7 +851,7 @@ export async function loadReportLiveness(
           reportingCycle: funding?.latestCycle ?? null,
           toReview: funding?.toReview ?? 0,
         };
-      // 3, 4, 5, 6, 17, 18, 19, 20, 21, 29 — proxied by active-membership existence (center/dept/div)
+      // 3, 4, 5, 6, 17, 18, 19, 20, 21, 29, 30 — proxied by active-membership existence (center/dept/div)
       // or by real confirmed-usage presence (core). 11–13 are core-only and
       // read that same confirmed-usage set, so the same bit is exact for them
       // (13 a proxy like 6: a core with no grant-linked paper renders empty).
