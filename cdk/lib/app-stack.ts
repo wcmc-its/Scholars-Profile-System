@@ -2321,6 +2321,12 @@ export class AppStack extends Stack {
         // owner releases it to prod.
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         REPORT_CANCER_TRIALS: envConfig.envName === "staging" ? "on" : "off",
+        // REPORT_CANCER_TRIALS_PHYSICIANS -- report 30's Physicians tab (per-
+        // physician subject counts), read via isCancerTrialsPhysiciansEnabled()
+        // (=== "on"); off = no tab and ?view=physicians is not found. Staging
+        // only: prod waits for an answer on who may see per-physician counts.
+        // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        REPORT_CANCER_TRIALS_PHYSICIANS: envConfig.envName === "staging" ? "on" : "off",
         SCHOLARS_PROGRAM_ROSTER_EDITOR_GROUP_CN: "ITS:Library:Scholars/program-roster-editor-role",
         // `observer` role (2026-09-30) -- read-only view of the whole /edit
         // console (steward parity) plus read-only "View as", for trusted staff

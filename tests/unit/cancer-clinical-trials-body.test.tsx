@@ -1,13 +1,13 @@
 /**
  * Report 30's page: not found while its flag is off or under a "View as" a
- * non-superuser started; five tabs, only Openings with data; every count a
+ * non-superuser started; five tabs (Physicians behind its own switch); every count a
  * link to its list; people by name, never by CWID. Every person, trial and
  * count here is invented.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ load: vi.fn(), portfolio: vi.fn(), summary: vi.fn() }));
+const h = vi.hoisted(() => ({ load: vi.fn(), portfolio: vi.fn(), summary: vi.fn(), accrual: vi.fn() }));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("__NOT_FOUND__");
@@ -26,6 +26,11 @@ vi.mock("@/lib/edit/cancer-open-trials", async (orig) => ({
 vi.mock("@/lib/edit/cancer-trials-summary", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/cancer-trials-summary")>()),
   loadSummaryData: h.summary,
+}));
+
+vi.mock("@/lib/edit/cancer-trials-accrual", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/cancer-trials-accrual")>()),
+  loadAccrualData: h.accrual,
 }));
 
 import { renderCancerClinicalTrialsReport } from "@/components/edit/reports/cancer-clinical-trials-body";
@@ -71,6 +76,7 @@ async function show(sp: Record<string, string> = {}, o: { kind?: string; session
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("REPORT_CANCER_TRIALS", "on");
+  vi.stubEnv("REPORT_CANCER_TRIALS_PHYSICIANS", "on");
   h.load.mockResolvedValue(TRIALS);
   h.portfolio.mockResolvedValue(null);
 });
@@ -117,11 +123,26 @@ describe("Cancer clinical trials page — tabs", () => {
     expect(screen.getByTestId("cancer-trials-tab-summary").getAttribute("href")).toBe(`${BASE}?center=D1&view=summary`);
   });
 
-  it.each(["accrual", "physicians", "open-trials"])("%s says its data is not loaded, and reads nothing", async (view) => {
-    await show({ view });
+  it("open-trials says its data is not loaded, and reads no openings", async () => {
+    await show({ view: "open-trials" });
     expect(screen.getByTestId("cancer-trials-not-loaded").textContent).toMatch(/not loaded yet\.$/);
     expect(screen.queryByTestId("cancer-trials-years")).toBeNull();
     expect(h.load).not.toHaveBeenCalled();
+  });
+
+  it.each(["accrual", "physicians"])("%s with nothing loaded says so", async (view) => {
+    h.accrual.mockResolvedValue({ accrual: null, team: null, faculty: [], people: new Map(), facts: new Map() });
+    await show({ view });
+    expect(screen.getByRole("tabpanel").textContent).toMatch(/not loaded yet\.$/);
+  });
+
+  it.each(["off", ""])("REPORT_CANCER_TRIALS_PHYSICIANS %j: no Physicians tab, and the view is not found before any read", async (flag) => {
+    vi.stubEnv("REPORT_CANCER_TRIALS_PHYSICIANS", flag);
+    await show();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["Summary", "Accrual", "Open trials", "Openings"]);
+    cleanup();
+    await expect(show({ view: "physicians" })).rejects.toThrow("__NOT_FOUND__");
+    expect(h.accrual).not.toHaveBeenCalled();
   });
 });
 
@@ -268,5 +289,93 @@ describe("Cancer clinical trials page — Summary", () => {
     await show({ view: "summary" });
     expect(screen.getByTestId("summary-accrual").textContent).toContain("not loaded yet");
     expect(screen.getByTestId("summary-tiles").textContent).toContain("portfolio not loaded");
+  });
+});
+
+describe("Cancer clinical trials page — Accrual and Physicians", () => {
+  const ada = { cwid: "aaa1001", name: "Ada Anders", deptName: "Alchemy", deptCode: "D1", divCode: null };
+  const bo = { cwid: "bbb2002", name: "Bo Brandt", deptName: "Alchemy", deptCode: "D1", divCode: null };
+  const cy = { cwid: "ccc3003", name: "Cy Coll", deptName: "Astronomy", deptCode: "D2", divCode: null };
+  const fact = (o: object) => ({ arrived: 2010, md: true, title: "Professor", divName: null, left: null, ended: null, ...o });
+  const DATA = {
+    portfolio: null,
+    awards: null,
+    accrual: {
+      dataDate: "2026-11-30",
+      rows: [
+        { cwid: "aaa1001", name: null, year: 2025, subjects: 7 },
+        { cwid: "aaa1001", name: null, year: 2010, subjects: 1 },
+        { cwid: "ccc3003", name: null, year: 2026, subjects: 2 },
+        { cwid: null, name: "Doe, Dee", year: 2025, subjects: 1 },
+        { cwid: null, name: null, year: 2025, subjects: 9 },
+      ],
+    },
+    team: {
+      dataDate: "2026-11-30",
+      rows: [
+        { team: "BREAST", cwid: "aaa1001", name: null, year: 2025, subjects: 5 },
+        { team: "GU", cwid: "ccc3003", name: null, year: 2026, subjects: 2 },
+      ],
+    },
+    faculty: [ada, bo],
+    people: new Map([["aaa1001", ada], ["bbb2002", bo], ["ccc3003", cy]]),
+    facts: new Map([
+      ["aaa1001", fact({})],
+      ["bbb2002", fact({ arrived: 2026 })],
+      ["ccc3003", fact({ left: "2026-06" })],
+    ]),
+  };
+  const D = `${BASE}?center=D1&kind=department`;
+
+  it("Accrual, a department: its physicians only; the rest of the all-treatment count is its own row; counts open physician rows", async () => {
+    h.accrual.mockResolvedValue(DATA);
+    await show({ view: "accrual", lt: "none" });
+    const table = screen.getByTestId("accrual-by-team");
+    expect(table.textContent).toContain("Breast");
+    expect(table.textContent).not.toContain("Genitourinary");
+    expect(screen.getByLabelText("Subjects in no team table: 2").getAttribute("href")).toBe(
+      `${D}&view=accrual&lt=none#accrual-list`,
+    );
+    expect(screen.getByTestId("accrual-no-team").textContent).toContain("no gynecologic oncology table");
+    const list = screen.getByTestId("accrual-list");
+    expect(list.textContent).toContain("Ada Anders");
+    expect(list.textContent).toContain("2 subjects in 1 row");
+    expect(list.textContent).not.toContain("aaa1001");
+    expect(screen.getAllByLabelText("All disease teams, 2025: 7")[0].getAttribute("href")).toBe(
+      `${D}&view=accrual&lt=all&ly=2025#accrual-list`,
+    );
+  });
+
+  it("Accrual, leave out: a second figure without the physician", async () => {
+    h.accrual.mockResolvedValue(DATA);
+    await show({ view: "accrual", leave: "aaa1001" }, { kind: "center" });
+    expect(screen.getAllByLabelText("All disease teams, 2025, leaving out Ada Anders: 1")[0].getAttribute("href")).toContain("&lw=1");
+  });
+
+  it("Physicians, a department: rows by name, never-enrolled shares, other departments' totals do not link", async () => {
+    h.accrual.mockResolvedValue(DATA);
+    await show({ view: "physicians", names: "ever~any" });
+    const rows = screen.getByTestId("physicians-table").textContent!;
+    expect(rows).toContain("Ada Anders");
+    expect(rows).not.toContain("Cy Coll");
+    expect(rows).not.toContain("aaa1001");
+    expect(screen.getByLabelText("No enrollment ever: 1").getAttribute("href")).toBe(
+      `${D}&view=physicians&names=ever%7Eany#physicians-names`,
+    );
+    expect(screen.getByTestId("physicians-names").textContent).toContain("Bo Brandt");
+    const all = screen.getByTestId("physicians-all-departments");
+    const [astronomy] = within(all).getAllByRole("row").filter((r) => r.textContent?.includes("Astronomy"));
+    expect(astronomy.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("Physicians, the center: unmatched names and leavers are marked, no never-enrolled shares until a department is picked", async () => {
+    h.accrual.mockResolvedValue(DATA);
+    await show({ view: "physicians" }, { kind: "center" });
+    const rows = screen.getByTestId("physicians-table").textContent!;
+    expect(rows).toContain("Dee Doe");
+    expect(rows).toContain("name not matched");
+    expect(rows).toContain("full-time appointment ended Jun 2026");
+    expect(screen.getByTestId("physicians-never-pick")).toBeTruthy();
+    expect(screen.queryByTestId("physicians-never")).toBeNull();
   });
 });
