@@ -250,6 +250,18 @@ export function OrcidQueueFilterBar({
             search: `Search ${facets.institutions.length} institutions`,
             scope: SERVER_SCOPE,
           },
+          // ponytail: colleges for site-wide viewers only until per-college access (plan Step 2).
+          ...(!scoped && (facets.colleges?.length ?? 0) > 0
+            ? [
+                {
+                  key: "college",
+                  label: "College",
+                  options: facets.colleges ?? [],
+                  scope: SERVER_SCOPE,
+                  wide: true,
+                },
+              ]
+            : []),
           // A unit administrator with no unit of a kind has nothing to pick there,
           // and one with a single unit has nothing to pick at all.
         ].filter(

@@ -166,11 +166,11 @@ export function isMentoredPubsScopeKey(value: unknown): value is MentoredPubsSco
 }
 
 /** Whether `value` is a unit scope key: a `unit` value naming a department,
- *  division or center. Never an institution (`inst:`) — far too wide for a
- *  list of student names. */
+ *  division or center. Never an institution (`inst:`) or a Cornell college —
+ *  far too wide for a list of student names. */
 export function isUnitScopeKey(value: string): boolean {
   const u = parseUnitValue(value);
-  return u !== null && u.kind !== "institution";
+  return u !== null && u.kind !== "institution" && u.kind !== "college";
 }
 
 /** Whether `scopeKey` may be granted on `reportKey`: one of its options, or —

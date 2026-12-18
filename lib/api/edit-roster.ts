@@ -13,4 +13,6 @@ export type EditRosterUnitFilter =
   | { kind: "department"; code: string }
   | { kind: "division"; code: string }
   | { kind: "center"; code: string }
-  | { kind: "institution"; code: string };
+  | { kind: "institution"; code: string }
+  /** A Cornell college (`scholar.collegeCode`); `NONE` = no college on file. */
+  | { kind: "college"; code: string };

@@ -91,6 +91,26 @@ export const CORNELL_COLLEGES: Readonly<Record<string, string>> = {
   TECH: "Cornell Tech",
 };
 
+/** Dyson and the Hotel School count under the SC Johnson College of Business. */
+const COLLEGE_FOLD: Readonly<Record<string, string>> = { AEM: "JCB", SHA: "JCB" };
+/** The college a code counts under (Dyson and the Hotel School → JCB). */
+export const foldCollege = (code: string): string => COLLEGE_FOLD[code] ?? code;
+/** `unit=college:NONE`: Cornell Ithaca people with no college on file. */
+export const NO_COLLEGE = "NONE";
+export const NO_COLLEGE_LABEL = "No college on file";
+/** The `collegeCode` values picked colleges match: each code, plus the codes that
+ *  fold into it (JCB also matches AEM and SHA). `NONE` is not a code; callers
+ *  handle it apart. */
+export function collegeCodesFor(codes: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const c of codes) {
+    if (c === NO_COLLEGE) continue;
+    out.add(c);
+    for (const [from, to] of Object.entries(COLLEGE_FOLD)) if (to === c) out.add(from);
+  }
+  return [...out];
+}
+
 /** Name for a college code; the bare code when the map has none. */
 export function cornellCollegeName(code: string): string {
   return CORNELL_COLLEGES[code] ?? code;

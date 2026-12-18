@@ -44,7 +44,7 @@ import type {
   RankFilter,
 } from "@/lib/api/data-quality";
 import { FUNDING_PARAM, type FundingFilter } from "@/lib/edit/funding-filter";
-import { cornellCollegeName } from "@/lib/institutions";
+import { cornellCollegeName, foldCollege } from "@/lib/institutions";
 
 export type ProfilesRosterProps = {
   entries: ReadonlyArray<DataQualityEntry>;
@@ -70,8 +70,6 @@ export type ProfilesRosterProps = {
   orcid?: OrcidFilter;
   /** `?nih=`: the funding filter. */
   funding?: FundingFilter;
-  /** `?college=`: a Cornell college code. */
-  college?: string;
   ranks: RankFilter[];
   page: number;
   pageSize: number;
@@ -101,7 +99,6 @@ type FilterState = {
   visibleOnly: boolean;
   orcid: OrcidFilter | undefined;
   funding: FundingFilter;
-  college: string | undefined;
   ranks: RankFilter[];
 };
 
@@ -120,7 +117,6 @@ function filterParams(f: FilterState): URLSearchParams {
   else if (f.visibleOnly) p.set("visibility", "visible");
   if (f.orcid) p.set("orcid", f.orcid);
   if (f.funding !== "all") p.set(FUNDING_PARAM, f.funding);
-  if (f.college) p.set("college", f.college);
   return p;
 }
 
@@ -176,7 +172,6 @@ export function ProfilesRoster({
   visibleOnly = false,
   orcid,
   funding = "all",
-  college,
   ranks,
   page,
   pageSize,
@@ -198,7 +193,6 @@ export function ProfilesRoster({
     visibleOnly,
     orcid,
     funding,
-    college,
     ranks,
   };
   const start = total === 0 ? 0 : page * pageSize + 1;
@@ -218,7 +212,6 @@ export function ProfilesRoster({
     visibleOnly,
     orcid,
     funding,
-    college,
     ranks,
   };
   // Rail filters only (search sits above the table); the default "hide students"
@@ -232,8 +225,7 @@ export function ProfilesRoster({
     (includeStudents !== studentsDefault ? 1 : 0) +
     (hiddenOnly || visibleOnly ? 1 : 0) +
     (orcid ? 1 : 0) +
-    (funding !== "all" ? 1 : 0) +
-    (college ? 1 : 0);
+    (funding !== "all" ? 1 : 0);
   // Only a list that includes Cornell Ithaca people has colleges to show.
   const showCollege = (facets.colleges?.length ?? 0) > 0;
   const gapHref = (g: DataQualityGapFilter) => pageHref({ ...filters, gap: g }, 0);
@@ -329,7 +321,7 @@ export function ProfilesRoster({
                       <td className="px-3 py-2 whitespace-nowrap">{formatRoleCategory(e.roleCategory) ?? "—"}</td>
                       {showCollege && (
                         <td className="px-3 py-2" data-testid={`roster-college-${e.cwid}`}>
-                          {e.collegeCode ? cornellCollegeName(e.collegeCode) : "—"}
+                          {e.collegeCode ? cornellCollegeName(foldCollege(e.collegeCode)) : "—"}
                         </td>
                       )}
                       <td className="px-3 py-2 text-center">{e.hasOverview ? <Yes /> : <Gap />}</td>

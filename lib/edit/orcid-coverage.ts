@@ -175,7 +175,12 @@ import {
 } from "@/lib/edit/person-filter";
 import { ITHACA_ROLES, isEnrolledDoctoralStudent } from "@/lib/eligibility";
 import { PI_ROLES } from "@/lib/funding-roles";
-import { ITHACA_INSTITUTION_CODE, cornellCollegeName } from "@/lib/institutions";
+import {
+  ITHACA_INSTITUTION_CODE,
+  NO_COLLEGE,
+  cornellCollegeName,
+  foldCollege,
+} from "@/lib/institutions";
 import { lastNameKey } from "@/lib/last-name-key";
 import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
 
@@ -352,6 +357,8 @@ export function unitInScope(value: string, scope: DataQualityScope): boolean {
   if (u === null) return false;
   if (u.kind === "center") return scope.centerCodes.includes(u.code);
   if (u.kind === "institution") return (scope.institutionCodes ?? []).includes(u.code);
+  // A college is Cornell University's: its administrators hold every college.
+  if (u.kind === "college") return (scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE);
   return scope.unitCodes.includes(u.code);
 }
 
@@ -433,8 +440,10 @@ export function orcidCoverageHrefFromQueue(
 ): string {
   const one = filter.campuses.length === 1 ? filter.campuses[0] : "all";
   const units = filter.units.filter((u) => unitInScope(u, scope));
+  // Colleges are Cornell Ithaca units: the Ithaca view would drop them, the WCM view reads them.
+  const colleges = units.length > 0 && units.every((u) => u.startsWith("college:"));
   const campus: CampusView | undefined =
-    !scope.all || one === "wcm" || (one === "all" && units.length > 0) ? undefined : one;
+    !scope.all || one === "wcm" || (one === "all" && units.length > 0) || colleges ? undefined : one;
   return `/edit/orcid-coverage${orcidCoverageQuery({
     types: filter.types,
     units,
@@ -580,6 +589,8 @@ export function orcidUnitLens(
 ): OrcidUnitLens {
   if (units.length === 0) return "department";
   const [one] = units;
+  // Colleges alone: one row per college, or one college by Cornell department.
+  if (units.every((u) => u.startsWith("college:"))) return "college";
   if (units.length > 1) return "unit";
   if (programs.has(one)) return "program";
   if (one.startsWith("center:")) return "center";
@@ -591,6 +602,8 @@ export function orcidUnitLens(
 /** What the fold needs for a unit lens with a breakdown table. */
 export type OrcidLensInput = {
   kind: Exclude<OrcidUnitLens, "role">;
+  /** The row for people with no key, when not the lens's own (`LENS_EMPTY_LABEL`). */
+  emptyLabel?: string;
   /** The breakdown row label per cwid; absent = the lens's empty-key row. Unused by
    *  `department`, which groups on `primaryDepartment` as site-wide does, and by `unit`. */
   keyOf: ReadonlyMap<string, string>;
@@ -646,11 +659,9 @@ export function isSuggestionWaiting(
   return hasSuggestion && !emailConfirmed;
 }
 
-/** Dyson and the Hotel School count under the SC Johnson College of Business. */
-const COLLEGE_FOLD: Record<string, string> = { AEM: "JCB", SHA: "JCB" };
 /** A Cornell college as the college lens and the people CSV name it (Dyson and the
  *  Hotel School folded into Johnson, plan decision 8). */
-export const lensCollegeName = (code: string) => cornellCollegeName(COLLEGE_FOLD[code] ?? code);
+export const lensCollegeName = (code: string) => cornellCollegeName(foldCollege(code));
 
 /** Each `unit` value's people among `scholars`, by the Profiles roster's unit rule
  *  (`personFilterWhere`): the scholar column, plus a manual division's hand-added
@@ -705,7 +716,11 @@ async function loadLensGroups(
   return (scholars) =>
     units.map(({ value, label }) => {
       const u = parseUnitValue(value);
-      const column = u === null ? null : UNIT_KINDS[u.kind].prisma;
+      const column = u === null || u.kind === "college" ? null : UNIT_KINDS[u.kind].prisma;
+      const inCollege = (s: ScholarRow) =>
+        u?.kind === "college" &&
+        s.campus === "ithaca" &&
+        (s.collegeCode ? foldCollege(s.collegeCode) === u.code : u.code === NO_COLLEGE);
       return {
         value,
         label,
@@ -713,7 +728,9 @@ async function loadLensGroups(
           scholars
             .filter(
               (s) =>
-                (column !== null && s[column] === u?.code) || listed.get(value)?.has(s.cwid) === true,
+                (column !== null && s[column] === u?.code) ||
+                inCollege(s) ||
+                listed.get(value)?.has(s.cwid) === true,
             )
             .map((s) => s.cwid),
         ),
@@ -1332,7 +1349,7 @@ export function buildOrcidCoverage(
             ...group(
               deptPeople.filter((s) => !groups.some((g) => g.cwids.has(s.cwid))),
               () => null,
-              () => LENS_EMPTY_LABEL[kind],
+              () => lens?.emptyLabel ?? LENS_EMPTY_LABEL[kind],
             ),
           ]
         : group(
@@ -1340,7 +1357,7 @@ export function buildOrcidCoverage(
             lens === null || kind === "department"
               ? (s) => s.primaryDepartment
               : (s) => lens.keyOf.get(s.cwid) ?? null,
-            (k) => k ?? LENS_EMPTY_LABEL[kind],
+            (k) => k ?? lens?.emptyLabel ?? LENS_EMPTY_LABEL[kind],
           )
     ).sort(
       kind === "program"
@@ -1503,6 +1520,9 @@ export async function loadOrcidCoverage(
   const kind = lens === undefined ? null : lens === "role" ? "department" : lens;
   const byClass = students || kind === "program";
   const grouped = units.length > 0 && (kind === "unit" || kind === "division" || kind === "department");
+  /** One college picked: its rows are Cornell departments (by name; they have no code). */
+  const oneCollege =
+    kind === "college" && params.units.length === 1 && params.units[0].startsWith("college:");
   const [readScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads, fundedRows, nihNow] = await Promise.all([
     // Same population the Identity ETL writes to (`etl/identity/index.ts`),
     // narrowed to status=active like every other console aggregate.
@@ -1529,7 +1549,7 @@ export async function loadOrcidCoverage(
         ...(kind === null ? {} : { orcidConfirmMethod: true }),
         ...(kind === "division" || grouped ? { divCode: true } : {}),
         ...(grouped ? { deptCode: true, primaryOrgCode: true } : {}),
-        ...(kind === "college" ? { collegeCode: true } : {}),
+        ...(kind === "college" || grouped ? { collegeCode: true } : {}),
       },
     }),
     db.grant.groupBy({
@@ -1624,9 +1644,11 @@ export async function loadOrcidCoverage(
             ? (divName.get(s.divCode) ?? s.divCode)
             : null
           : kind === "college"
-            ? s.collegeCode
-              ? lensCollegeName(s.collegeCode)
-              : null
+            ? oneCollege
+              ? s.primaryDepartment
+              : s.collegeCode
+                ? lensCollegeName(s.collegeCode)
+                : null
             : kind === "program"
               ? // The people CSV's rule: an active program row, enrolled doctoral students only.
                 year === null
@@ -1640,6 +1662,7 @@ export async function loadOrcidCoverage(
     lensInput = {
       kind,
       keyOf,
+      ...(oneCollege ? { emptyLabel: LENS_EMPTY_LABEL.department } : {}),
       suggestions: new Set(suggestions.keys()),
       ...(groupsOf
         ? {

@@ -72,8 +72,6 @@ export type ProfilesFiltersProps = {
   orcid?: OrcidFilter;
   /** Awards (`?nih=`). */
   funding?: FundingFilter;
-  /** Cornell college code (`?college=`). */
-  college?: string;
   /** Currently-applied ranks (`?rank=`). */
   ranks: RankFilter[];
 };
@@ -91,8 +89,6 @@ type FilterState = {
   visibility: "all" | "hidden" | "visible";
   orcid: OrcidFilter | "all";
   funding: FundingFilter;
-  /** "" = any college. */
-  college: string;
 };
 
 function hrefFor(s: FilterState): string {
@@ -108,7 +104,6 @@ function hrefFor(s: FilterState): string {
   if (s.visibility !== "all") p.set("visibility", s.visibility);
   if (s.orcid !== "all") p.set("orcid", s.orcid);
   if (s.funding !== "all") p.set(FUNDING_PARAM, s.funding);
-  if (s.college) p.set("college", s.college);
   // No `page` → any filter change resets to the first page.
   const qs = p.toString();
   return qs ? `${BASE}?${qs}` : BASE;
@@ -127,7 +122,6 @@ export function ProfilesFilters({
   visibleOnly = false,
   orcid,
   funding = "all",
-  college,
   ranks,
 }: ProfilesFiltersProps) {
   const router = useRouter();
@@ -147,7 +141,6 @@ export function ProfilesFilters({
   );
   const [orcidVal, setOrcidVal] = useState<FilterState["orcid"]>(orcid ?? "all");
   const [fundingVal, setFundingVal] = useState<FundingFilter>(funding);
-  const [collegeVal, setCollegeVal] = useState(college ?? "");
 
   // The search box lives above the table; `q` arrives fresh on every soft nav.
   const current = (): FilterState => ({
@@ -162,7 +155,6 @@ export function ProfilesFilters({
     visibility,
     orcid: orcidVal,
     funding: fundingVal,
-    college: collegeVal,
   });
 
   const apply = (over: Partial<FilterState>) => {
@@ -202,7 +194,6 @@ export function ProfilesFilters({
     setVisibility("all");
     setOrcidVal("all");
     setFundingVal("all");
-    setCollegeVal("");
     startTransition(() => router.replace(BASE, { scroll: false }));
   };
 
@@ -343,28 +334,13 @@ export function ProfilesFilters({
       )}
 
       {(facets.colleges?.length ?? 0) > 0 && (
-        <div className="mb-4 flex flex-col gap-1">
-          <label htmlFor={`${id}-college`} className="text-apollo-ink-2 text-xs">
-            Cornell college
-          </label>
-          <select
-            id={`${id}-college`}
-            value={collegeVal}
-            onChange={(e) => {
-              setCollegeVal(e.target.value);
-              apply({ college: e.target.value });
-            }}
-            className="border-input bg-background h-9 rounded-md border px-3 text-sm"
-            data-testid="profiles-college-filter"
-          >
-            <option value="">Any</option>
-            {(facets.colleges ?? []).map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label} ({c.count.toLocaleString("en-US")})
-              </option>
-            ))}
-          </select>
-        </div>
+        <RosterFacet
+          title="Cornell college"
+          options={facets.colleges ?? []}
+          selected={selUnits}
+          onToggle={toggleUnit}
+          collapseAfter={10}
+        />
       )}
 
       <RosterFacet
