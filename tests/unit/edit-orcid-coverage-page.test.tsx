@@ -776,6 +776,7 @@ describe("/edit/orcid-coverage — Cornell college filter (plan Step 1)", () => 
   const COLLEGES = [
     { value: "college:CVM", label: "College of Veterinary Medicine", count: 2 },
     { value: "college:JCB", label: "Johnson College of Business", count: 1 },
+    { value: "college:NONE", label: "No college on file", count: 1 },
   ];
   it("a WCM unit administrator is not offered colleges (none is theirs)", async () => {
     h.mockFacets.mockResolvedValue({ ...FACETS, colleges: COLLEGES });
@@ -786,21 +787,23 @@ describe("/edit/orcid-coverage — Cornell college filter (plan Step 1)", () => 
   it("a College facet, and several colleges give one row each, linked to their own list", async () => {
     h.mockFacets.mockResolvedValue({ ...FACETS, colleges: COLLEGES });
     const ith = (cwid: string) => row(cwid, "ithaca_faculty", { campus: "ithaca" });
-    lensLoad([ith("cv1"), ith("cv2"), ith("jb1")], {
+    lensLoad([ith("cv1"), ith("cv2"), ith("jb1"), ith("nc1")], {
       kind: "college",
       keyOf: new Map([
         ["cv1", "College of Veterinary Medicine"],
         ["cv2", "College of Veterinary Medicine"],
         ["jb1", "Johnson College of Business"],
+        ["nc1", "No college on file"],
       ]),
       suggestions: new Set(),
     });
-    const page = await open({ unit: ["college:CVM", "college:JCB"], nih: "all" });
+    const page = await open({ unit: ["college:CVM", "college:JCB", "college:NONE"], nih: "all" });
     expect(page.getByTestId("orcid-coverage-filter-college")).toBeTruthy();
     const table = page.getByTestId("orcid-coverage-by-dept");
     expect(table.textContent).toMatch(/^College/);
     const hrefs = links(table).map(([, href]) => href ?? "");
     expect(hrefs.some((u) => u.includes("unit=college%3ACVM") && !u.includes("JCB"))).toBe(true);
     expect(hrefs.some((u) => u.includes("unit=college%3AJCB") && !u.includes("CVM"))).toBe(true);
+    expect(hrefs.some((u) => u.includes("unit=college%3ANONE") && !u.includes("CVM"))).toBe(true);
   });
 });

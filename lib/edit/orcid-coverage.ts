@@ -178,6 +178,7 @@ import { PI_ROLES } from "@/lib/funding-roles";
 import {
   ITHACA_INSTITUTION_CODE,
   NO_COLLEGE,
+  NO_COLLEGE_LABEL,
   cornellCollegeName,
   foldCollege,
 } from "@/lib/institutions";
@@ -1648,7 +1649,10 @@ export async function loadOrcidCoverage(
               ? s.primaryDepartment
               : s.collegeCode
                 ? lensCollegeName(s.collegeCode)
-                : null
+                : // Its own row, named as the College filter names it, so it links to `college:NONE`.
+                  s.campus === "ithaca"
+                  ? NO_COLLEGE_LABEL
+                  : null
             : kind === "program"
               ? // The people CSV's rule: an active program row, enrolled doctoral students only.
                 year === null
