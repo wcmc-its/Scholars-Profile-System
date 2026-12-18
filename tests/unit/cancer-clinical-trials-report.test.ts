@@ -10,9 +10,10 @@ const h = vi.hoisted(() => ({
   centerRows: vi.fn(),
   queryRaw: vi.fn(),
   trialFindMany: vi.fn(),
+  memberFindMany: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({
-  db: { read: { $queryRaw: h.queryRaw, clinicalTrial: { findMany: h.trialFindMany } }, write: {} },
+  db: { read: { $queryRaw: h.queryRaw, clinicalTrial: { findMany: h.trialFindMany }, centerMembership: { findMany: h.memberFindMany } }, write: {} },
 }));
 vi.mock("@/lib/center-collaboration/clinical-trials-report", () => ({
   loadClinicalTrialsReport: h.centerRows,
@@ -191,8 +192,14 @@ const RAW = {
 describe("loadTrialOpenings — whose trials", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("a department: PI links of active scholars in the department", async () => {
-    h.queryRaw.mockResolvedValue([RAW]);
+  const MEMBER = { cwid: "aaa1001", startDate: null, endDate: null, membershipRoleKey: null };
+
+  it("a department: PI links of active scholars in the department who are current cancer center members", async () => {
+    h.queryRaw.mockResolvedValue([RAW, { ...RAW, cwid: "bbb2002", preferred_name: "Bo Berg", protocol_number: "P-2" }]);
+    h.memberFindMany.mockResolvedValue([
+      MEMBER,
+      { ...MEMBER, cwid: "bbb2002", endDate: new Date("2020-01-01T00:00:00Z") }, // membership ended
+    ]);
     const trials = await loadTrialOpenings("department", "D1");
     const q = lastQuery();
     expect(q.sql).toContain("FROM person_clinical_trial pct JOIN scholar s ON s.cwid = pct.cwid");
@@ -216,6 +223,16 @@ describe("loadTrialOpenings — whose trials", () => {
       },
     ]);
     expect(h.centerRows).not.toHaveBeenCalled();
+    expect(h.memberFindMany.mock.calls[0][0].where).toEqual({
+      centerCode: "meyer_cancer_center",
+      cwid: { in: ["aaa1001", "bbb2002"] },
+    });
+  });
+
+  it("a department whose PIs are not cancer center members: no trials", async () => {
+    h.queryRaw.mockResolvedValue([RAW]);
+    h.memberFindMany.mockResolvedValue([]);
+    expect(await loadTrialOpenings("department", "D1")).toEqual([]);
   });
 
   it("a division: its directory members or, for a hand-kept one, its roster", async () => {

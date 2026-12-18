@@ -8,7 +8,10 @@
  * Whose trials (a trial belongs to the unit of its PI):
  *   - department / division: `person_clinical_trial` joined to active scholars
  *     in the unit, through `personFilterSql` (so a hand-kept division counts
- *     its hand-added members), any person type.
+ *     its hand-added members), any person type, and then only those who are
+ *     current cancer center members. Scholars has no cancer flag on a trial
+ *     yet, so membership stands in for it, as on report 5; the protocol table
+ *     (disease teams) replaces this.
  *   - center: the trials of its current members, from report 5's own loader
  *     (`loadClinicalTrialsReport`), so the two reports agree on who a member is.
  * The weekly trials step lists the current PI only, and only PIs who are in
@@ -19,6 +22,7 @@
  * Gate: the unit gate, then the body's own flag and "View as" checks.
  * Server-only (`@/lib/db`).
  */
+import { isCenterMembershipActive, todayIso } from "@/lib/api/center-member-count";
 import { loadClinicalTrialsReport } from "@/lib/center-collaboration/clinical-trials-report";
 import { db } from "@/lib/db";
 import type { ReportableUnitKind } from "@/lib/edit/cancer-center-reports";
@@ -60,6 +64,10 @@ export type CancerClinicalTrialsParams = {
 };
 
 const PI_ROLE = "principal investigator";
+
+/** The center whose membership stands in for "a cancer trial" in a department
+ *  or division view, until trials carry a disease team. */
+export const CANCER_CENTER_CODE = "meyer_cancer_center";
 
 /** `2024`, `undated`, `all`, then optionally `~sponsor~industry` or `~phase~1/2`. */
 function parseOpen(raw: string | null): OpeningsSelection | null {
@@ -278,8 +286,20 @@ export async function loadTrialOpenings(kind: ReportableUnitKind, code: string):
       JOIN clinical_trial t ON t.protocol_number = pct.protocol_number
      WHERE s.deleted_at IS NULL AND s.status = 'active'
        AND LOWER(pct.role) = ${PI_ROLE} ${inUnit}`;
+  if (rows.length === 0) return [];
+  const today = todayIso();
+  const members = new Set(
+    (
+      await db.read.centerMembership.findMany({
+        where: { centerCode: CANCER_CENTER_CODE, cwid: { in: [...new Set(rows.map((r) => r.cwid))] } },
+        select: { cwid: true, startDate: true, endDate: true, membershipRoleKey: true },
+      })
+    )
+      .filter((m) => isCenterMembershipActive(m, today))
+      .map((m) => m.cwid),
+  );
   return groupOpenings(
-    rows.map((r) => ({
+    rows.filter((r) => members.has(r.cwid)).map((r) => ({
       cwid: r.cwid,
       name: r.preferred_name,
       protocolNumber: r.protocol_number,

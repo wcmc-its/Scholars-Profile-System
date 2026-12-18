@@ -223,7 +223,8 @@ export async function renderCancerClinicalTrialsReport({
             <div className="space-y-8">
               <p className="max-w-[88ch] text-sm" data-testid="cancer-trials-total">
                 <Count n={summary.total} href={openHref({ year: "all", by: null, key: null })} label="All trials" />{" "}
-                {summary.total === 1 ? "trial" : "trials"} with a Principal Investigator in this unit, by the year
+                {summary.total === 1 ? "trial" : "trials"} with a Principal Investigator{" "}
+                {kind === "center" ? "in this unit" : "in this unit who is a current cancer center member"}, by the year
                 each first opened to accrual. Click a number to see the trials it counts.
               </p>
 
@@ -294,6 +295,9 @@ export async function renderCancerClinicalTrialsReport({
                 Trials come from the WCM clinical trials management system, matched to people by CWID. Each trial
                 is listed under its current Principal Investigator only, and only when that person has a Scholars
                 profile. The &ldquo;All&rdquo; column includes trials with no opening date on file.
+                {kind === "center"
+                  ? ""
+                  : " Trials do not yet carry a disease team, so cancer center membership of the Principal Investigator stands in for a cancer trial: a member's trial outside cancer is counted, and a cancer trial led by someone who is not a member is not."}
               </p>
             </div>
           )}
