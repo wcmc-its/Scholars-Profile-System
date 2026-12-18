@@ -587,7 +587,7 @@ export function SummaryTab({
         , cancer-relevant share above 0%; a share the cancer center has not reviewed is marked.
         Federal means paid by NIH, DoD, AHRQ, CDC, NSF, ARPA-H or the Administration for Community
         Living, or an NIH or DoD award that reaches Weill Cornell through another institution.
-        Training and center core grants are left out. A cancer grant held by a faculty member who is
+        Training grants, NSF graduate fellowships and center core grants are left out. A cancer grant held by a faculty member who is
         not a cancer center member is not counted.
       </p>
     </div>

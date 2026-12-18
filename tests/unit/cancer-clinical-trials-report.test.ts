@@ -59,10 +59,11 @@ const LINKS: OpeningsLink[] = [
 ];
 
 describe("parseCancerClinicalTrialsParams", () => {
-  it("opens on Openings; an unknown tab is the default", () => {
-    expect(CANCER_TRIALS_DEFAULT_VIEW).toBe("openings");
-    expect(parse("")).toEqual({ view: "openings", open: null });
-    expect(parse("view=nonsense").view).toBe("openings");
+  it("opens on Summary; an unknown tab is the default", () => {
+    expect(CANCER_TRIALS_DEFAULT_VIEW).toBe("summary");
+    expect(parse("")).toEqual({ view: "summary", open: null });
+    expect(parse("view=nonsense").view).toBe("summary");
+    expect(parse("open=2024").open).toBeNull(); // `open` belongs to Openings only
     for (const v of ["summary", "accrual", "physicians", "open-trials", "openings"]) {
       expect(parse(`view=${v}`).view).toBe(v);
     }
@@ -78,7 +79,7 @@ describe("parseCancerClinicalTrialsParams", () => {
       { year: 2023, by: "phase", key: "nr" },
     ] as const;
     for (const s of cases) {
-      const sp = new URLSearchParams({ open: openingsOpenValue(s) });
+      const sp = new URLSearchParams({ view: "openings", open: openingsOpenValue(s) });
       expect(parseCancerClinicalTrialsParams(sp).open).toEqual(s);
     }
   });
