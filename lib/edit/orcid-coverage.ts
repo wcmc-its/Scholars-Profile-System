@@ -440,8 +440,10 @@ export function orcidCoverageHrefFromQueue(
 ): string {
   const one = filter.campuses.length === 1 ? filter.campuses[0] : "all";
   const units = filter.units.filter((u) => unitInScope(u, scope));
+  // Colleges are Cornell Ithaca units: the Ithaca view would drop them, the WCM view reads them.
+  const colleges = units.length > 0 && units.every((u) => u.startsWith("college:"));
   const campus: CampusView | undefined =
-    !scope.all || one === "wcm" || (one === "all" && units.length > 0) ? undefined : one;
+    !scope.all || one === "wcm" || (one === "all" && units.length > 0) || colleges ? undefined : one;
   return `/edit/orcid-coverage${orcidCoverageQuery({
     types: filter.types,
     units,
@@ -1123,11 +1125,9 @@ export function buildOrcidCoverage(
   lens: OrcidLensInput | null = null,
 ): OrcidCoverage {
   // Cornell Ithaca grad students stay out of coverage's population for now (plan
-  // decision 7): the college lens, a college pick and the Both view alike.
+  // decision 7): the college lens and the Both view alike.
   const scholars =
-    lens?.kind === "college" ||
-    params.campus === "all" ||
-    params.units.some((u) => u.startsWith("college:"))
+    lens?.kind === "college" || params.campus === "all"
       ? allScholars.filter((s) => s.roleCategory !== "ithaca_student_grad")
       : allScholars;
   const liveCandidates = withoutDismissed(candidates, dismissals);

@@ -5,7 +5,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 
 import { asksForIthaca, loadDataQualityFacets } from "@/lib/api/data-quality";
 import { collegeCodesFor } from "@/lib/institutions";
-import { unitInScope } from "@/lib/edit/orcid-coverage";
+import { orcidCoverageHrefFromQueue, unitInScope } from "@/lib/edit/orcid-coverage";
 import { parseOrcidQueueFilter } from "@/lib/edit/orcid-queue";
 import { personFilterSql, personFilterWhere } from "@/lib/edit/person-filter";
 import { isUnitScopeKey } from "@/lib/edit/report-access";
@@ -61,6 +61,15 @@ describe("college units in the shared filter", () => {
   it("never a Mentored publications scope (a list of student names)", () => {
     expect(isUnitScopeKey("college:CVM")).toBe(false);
     expect(isUnitScopeKey("dept:N1")).toBe(true);
+  });
+
+  it("the queue's coverage link keeps a college picked on the Cornell Ithaca campus", () => {
+    const href = orcidCoverageHrefFromQueue(
+      { types: [], units: ["college:JCB"], campuses: ["ithaca"] },
+      { all: true },
+    );
+    expect(href).toContain("unit=college%3AJCB");
+    expect(href).not.toContain("campus=");
   });
 
   it("the ORCID queue keeps a college from the URL", () => {

@@ -400,6 +400,7 @@ function scopeFacets(f: DataQualityFacets, scope: DataQualityScope): DataQuality
     ],
     centers: f.centers.filter(mine),
     institutions: f.institutions.filter(mine),
+    colleges: f.colleges?.filter(mine),
   };
 }
 

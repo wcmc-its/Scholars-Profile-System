@@ -777,6 +777,12 @@ describe("/edit/orcid-coverage — Cornell college filter (plan Step 1)", () => 
     { value: "college:CVM", label: "College of Veterinary Medicine", count: 2 },
     { value: "college:JCB", label: "Johnson College of Business", count: 1 },
   ];
+  it("a WCM unit administrator is not offered colleges (none is theirs)", async () => {
+    h.mockFacets.mockResolvedValue({ ...FACETS, colleges: COLLEGES });
+    const page = await unitPage(OWN);
+    expect(page.queryByTestId("orcid-coverage-filter-college")).toBeNull();
+  });
+
   it("a College facet, and several colleges give one row each, linked to their own list", async () => {
     h.mockFacets.mockResolvedValue({ ...FACETS, colleges: COLLEGES });
     const ith = (cwid: string) => row(cwid, "ithaca_faculty", { campus: "ithaca" });
