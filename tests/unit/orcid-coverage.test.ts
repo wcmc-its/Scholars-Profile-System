@@ -12,6 +12,7 @@ vi.mock("@/lib/edit/orcid-queue.server", () => ({ loadBestOpenSuggestions: q.bes
 import {
   orcidCoverageHrefFromQueue,
   buildOrcidCoverage,
+  byEvidence,
   inferenceSourceCounts,
   isSuggestionWaiting,
   loadOrcidCoverage,
@@ -42,6 +43,7 @@ import {
   type CandidateRow,
   type OrcidCoverageClient,
   type OrcidLensInput,
+  type OrcidTier,
   type ScholarRow,
 } from "@/lib/edit/orcid-coverage";
 import { orcidEvidenceLine } from "@/lib/edit/orcid";
@@ -2052,7 +2054,7 @@ describe("unit lens", () => {
     // abc0005 is in the queue but not "to review"; abc0001 is urgent but has an iD.
     expect(r.selected).toMatchObject({ people: 6, orcid: 3, ask: 1, review: 2, suggested: 3, urgent: 2 });
     for (const x of [...r.byRole, ...r.byDept]) expect(x.orcid + x.ask! + x.review!).toBe(x.people);
-    expect(r.missing).toEqual([
+    expect(r.missing?.map(({ cwid, urgent, review }) => ({ cwid, urgent, review }))).toEqual([
       { cwid: "abc0002", urgent: false, review: true },
       { cwid: "abc0003", urgent: true, review: true },
       { cwid: "abc0006", urgent: true, review: false },
@@ -2168,15 +2170,92 @@ describe("defaults and names", () => {
         ]),
       },
     } as unknown as Parameters<typeof loadStartWith>[0];
-    const missing = people.map((p) => ({ cwid: p.cwid, urgent: p.cwid === "ab1", review: p.cwid === "ab2" }));
+    const missing = people.map((p) => ({
+      cwid: p.cwid,
+      urgent: p.cwid === "ab1",
+      review: p.cwid === "ab2",
+      tier: (p.cwid === "ab2" ? "strong" : "none") as OrcidTier,
+      sources: p.cwid === "ab2" ? 2 : 0,
+      accepted: 0,
+    }));
     const r = await loadStartWith(db, { missing }, true);
     expect(r).toHaveLength(10);
+    // Evidence first; the urgent group (next class) only breaks ties.
     expect(r.slice(0, 4).map((p) => [p.cwid, p.year, p.urgent, p.review])).toEqual([
+      ["ab2", 2029, false, true],
       ["ab1", 2027, true, false],
       ["ab3", 2028, false, false],
-      ["ab2", 2029, false, true],
       ["zz0", null, false, false],
     ]);
     expect(await loadStartWith(db, { missing: [] })).toEqual([]);
+  });
+});
+
+// Paul, 12-18: "Start with these" ranks on the queue's evidence.
+describe("byEvidence", () => {
+  const m = (tier: OrcidTier, sources = 0, accepted = 0, urgent = false) => ({ tier, sources, accepted, urgent });
+  it("strong, then more sources, then more accepted articles, then NIH / next class", () => {
+    const list = [
+      m("none", 0, 0, true),
+      m("weak", 1, 9),
+      m("strong", 1, 3),
+      m("strong", 2, 0),
+      m("strong", 1, 3, true),
+    ];
+    expect([...list].sort(byEvidence)).toEqual([
+      m("strong", 2, 0),
+      m("strong", 1, 3, true),
+      m("strong", 1, 3),
+      m("weak", 1, 9),
+      m("none", 0, 0, true),
+    ]);
+  });
+});
+
+describe("buildOrcidCoverage missing evidence", () => {
+  it("carries tier, sources agreeing on one iD and accepted articles; a unit admin flag is not evidence", () => {
+    const r = buildOrcidCoverage(
+      [s("a1", "full_time_faculty", "D"), s("a2", "full_time_faculty", "D"), s("a3", "full_time_faculty", "D")],
+      [],
+      [],
+      ALL,
+      null,
+      [
+        cand("a1", "rpm_admin", 4),
+        cand("a1", "orcid_works", 2),
+        cand("a1", "orcid_name", 0, 0, "iD-b"),
+        cand("a3", "unit_admin_flag"),
+      ],
+      [],
+      null,
+      null,
+      { kind: "department", keyOf: new Map(), suggestions: new Set(["a1"]), urgent: null },
+    );
+    const by = new Map((r.missing ?? []).map((x) => [x.cwid, x]));
+    expect(by.get("a1")).toMatchObject({ tier: "strong", sources: 2, accepted: 4, review: true });
+    expect(by.get("a2")).toMatchObject({ tier: "none", sources: 0, accepted: 0 });
+    expect(by.get("a3")).toMatchObject({ sources: 0 });
+  });
+});
+
+describe("loadOrcidCoverage rank types", () => {
+  it("counts instructor and lecturer as full-time faculty, in the total and the person-type table", async () => {
+    const fake = {
+      scholar: {
+        findMany: vi.fn().mockResolvedValue([
+          s("f1", "full_time_faculty", "D"),
+          s("i1", "instructor", "D"),
+          s("l1", "lecturer", "D"),
+        ]),
+      },
+      grant: { groupBy: vi.fn().mockResolvedValue([]) },
+      personNihProfile: { findMany: vi.fn().mockResolvedValue([]) },
+      orcidCandidate: { findMany: vi.fn().mockResolvedValue([]) },
+      orcidDismissal: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const picked = parseOrcidCoverageParams({ type: "full_time_faculty" });
+    const r = await loadOrcidCoverage(fake as unknown as OrcidCoverageClient, picked);
+    expect(r.selected.people).toBe(3);
+    expect(r.byRole.map((x) => [x.key, x.people])).toEqual([["full_time_faculty", 3]]);
   });
 });

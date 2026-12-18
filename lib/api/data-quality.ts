@@ -303,6 +303,15 @@ const RANK_LABELS: Record<RankFilter, string> = {
 /** Person types the Rank facet supersedes (hidden from the Person type facet). */
 const RANK_SUBSUMED_TYPES = ["instructor", "lecturer"] as const;
 
+/** Where a page has no Rank facet (`/edit/orcid-coverage`), the hidden
+ *  instructor / lecturer types count as full-time faculty, so the Person type
+ *  options add up to the page's total (Paul, 2026-12-18). */
+export function foldRankType(roleCategory: string | null): string | null {
+  return roleCategory !== null && (RANK_SUBSUMED_TYPES as readonly string[]).includes(roleCategory)
+    ? "full_time_faculty"
+    : roleCategory;
+}
+
 const titleContainsAny = (words: readonly string[]): Prisma.ScholarWhereInput => ({
   professorialRank: null,
   OR: words.flatMap((w) => [
@@ -1386,6 +1395,8 @@ export async function loadDataQualityFacets(
    *  which list Ithaca scholars, opt in. Every other facet stays WCM-only. */
   opts: {
     ithacaRoles?: boolean;
+    /** Count instructor / lecturer under full-time faculty (`foldRankType`). */
+    foldRankTypes?: boolean;
     /** The page's current person selection: raw `type` values (already
      *  defaulted, `any` = none) and raw `unit` values. */
     selection?: {
@@ -1403,7 +1414,11 @@ export async function loadDataQualityFacets(
 ): Promise<DataQualityFacets> {
   // Same UTC calendar day as the filter (isCurrentCenterMembership), so option counts match results.
   const today = new Date(utcToday());
-  const types = (opts.selection?.types ?? []).filter((t) => t !== "any");
+  const picked = (opts.selection?.types ?? []).filter((t) => t !== "any");
+  const types =
+    opts.foldRankTypes && picked.includes("full_time_faculty")
+      ? [...picked, ...RANK_SUBSUMED_TYPES]
+      : picked;
   // Institutions are their own AND'd group (`personFilterWhere`), whether they
   // ride `unit` as `inst:` or a report's separate `insts`.
   const rawUnits = opts.selection?.unitValues ?? [];
@@ -1510,9 +1525,11 @@ export async function loadDataQualityFacets(
   ]);
   const instCount = new Map(instAgg.map((r) => [r.primaryOrgCode ?? "", r._count._all] as const));
 
-  const roleCount = new Map(
-    roleAgg.map((r) => [r.roleCategory ?? "", r._count._all] as const),
-  );
+  const roleCount = new Map<string, number>();
+  for (const r of roleAgg) {
+    const k = (opts.foldRankTypes ? foldRankType(r.roleCategory) : r.roleCategory) ?? "";
+    roleCount.set(k, (roleCount.get(k) ?? 0) + r._count._all);
+  }
   const deptCount = new Map(deptAgg.map((r) => [r.deptCode ?? "", r._count._all] as const));
   const divCount = new Map(divAgg.map((r) => [r.divCode ?? "", r._count._all] as const));
   const ctrCount = new Map(ctrAgg.map((r) => [r.centerCode, r._count._all] as const));

@@ -55,7 +55,11 @@ vi.mock("@/lib/edit/slug-request", () => ({
 }));
 vi.mock("@/lib/edit/authz", () => ({ logEditDenial: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: { read: { unitAdmin: { findFirst: h.mockGrant } }, write: {} } }));
-vi.mock("@/lib/api/data-quality", () => ({ DATA_QUALITY_EXPORT_CAP: 5000, loadDataQualityFacets: h.mockFacets }));
+vi.mock("@/lib/api/data-quality", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/data-quality")>()),
+  DATA_QUALITY_EXPORT_CAP: 5000,
+  loadDataQualityFacets: h.mockFacets,
+}));
 
 import { campusSwitch, pickUnits } from "@/app/edit/orcid-coverage/filter-bar";
 import EditOrcidCoveragePage from "@/app/edit/orcid-coverage/page";
@@ -271,18 +275,22 @@ describe("/edit/orcid-coverage", () => {
 
   it("start with these: name, CWID, reason, one next step; then the rest in Profiles", async () => {
     h.mockStart.mockResolvedValue([
-      { cwid: "abc0002", name: "Example Person", roleCategory: "full_time_faculty", home: "Div X", year: null, urgent: true, review: false },
-      { cwid: "abc0003", name: "Sample Person", roleCategory: "postdoc", home: null, year: null, urgent: false, review: true },
+      { cwid: "abc0002", name: "Example Person", roleCategory: "full_time_faculty", home: "Div X", year: null, urgent: true, review: false, tier: "none", sources: 0, accepted: 0 },
+      { cwid: "abc0003", name: "Sample Person", roleCategory: "postdoc", home: null, year: null, urgent: false, review: true, tier: "strong", sources: 2, accepted: 5 },
     ]);
     const page = await open();
+    // No campus picked: Weill Cornell Medicine shows as chosen, with no removable chip.
+    expect(page.getByTestId("orcid-coverage-filters").textContent).toContain("Weill Cornell Medicine");
+    expect(page.queryByLabelText("Remove Campus: Weill Cornell Medicine")).toBeNull();
     const start = page.getByTestId("orcid-coverage-start");
     expect([...start.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((c) => c.textContent))).toEqual([
       ["Example Person abc0002", "Full-time faculty", "Div X", "Current NIH award", "Add iD"],
-      ["Sample Person abc0003", "Postdoc", "—", "No iD on file", "Review suggestion"],
+      ["Sample Person abc0003", "Postdoc", "—", "Strong match", "Review suggestion"],
     ]);
     expect(links(start).map(([, href]) => href)).toEqual([
       "/edit/scholar/abc0002?attr=identifiers-profiles",
-      "/edit/scholar/abc0003?attr=identifiers-profiles",
+      // A suggestion opens in the queue (Paul, 12-18).
+      "/edit/orcid-queue?q=abc0003&lookup=abc0003",
       `/edit/profiles?orcid=missing&${NO_UNIT}`,
     ]);
     expect(page.getByTestId("orcid-coverage-see-all").textContent).toBe("See all 2 without an iD in Profiles");

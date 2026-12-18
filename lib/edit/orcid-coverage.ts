@@ -147,6 +147,7 @@
 import {
   COUNTED_STATUS_WHERE,
   asksForIthaca,
+  foldRankType,
   resolveCandidateWhere,
 } from "@/lib/api/data-quality";
 import type { PrismaClient } from "@/lib/generated/prisma/client";
@@ -902,7 +903,17 @@ export type OrcidCoverage = {
   /** Lens only: the group to reach first; null = none here. */
   urgent?: UrgentGroup | null;
   /** Lens only: the people without an iD, and which of them are in that group. */
-  missing?: { cwid: string; urgent: boolean; review: boolean }[];
+  missing?: {
+    cwid: string;
+    urgent: boolean;
+    review: boolean;
+    /** The queue's evidence (`orcidTiers`): what "Start with these" ranks on. */
+    tier: OrcidTier;
+    /** Most sources naming one iD for this person. */
+    sources: number;
+    /** Most accepted articles on any of their candidate rows. */
+    accepted: number;
+  }[];
   /** The rest of WCM under the same person types and funding. Absent = not shown. */
   elsewhere?: { people: number; orcid: number };
   /** Set by the loader: what the default person types leave out. */
@@ -1006,6 +1017,17 @@ export function buildOrcidCoverage(
       : allScholars;
   const liveCandidates = withoutDismissed(candidates, dismissals);
   const tiers = orcidTiers(liveCandidates);
+  const rowsOf = new Map<string, CandidateRow[]>();
+  for (const c of liveCandidates) rowsOf.set(c.cwid, [...(rowsOf.get(c.cwid) ?? []), c]);
+  const evidenceOf = (cwid: string) => {
+    const rows = (rowsOf.get(cwid) ?? []).filter((r) => r.source !== "unit_admin_flag");
+    const perId = new Map<string, Set<string>>();
+    for (const r of rows) perId.set(r.orcid, (perId.get(r.orcid) ?? new Set()).add(r.source));
+    return {
+      sources: Math.max(0, ...[...perId.values()].map((x) => x.size)),
+      accepted: Math.max(0, ...rows.map((r) => r.articlesAccepted)),
+    };
+  };
   // `scholar.orcid` counts unless the person dismissed that very iD.
   const heldOrcid = new Set(
     withoutDismissed(
@@ -1256,6 +1278,8 @@ export function buildOrcidCoverage(
               cwid,
               urgent: lens.urgent?.cwids.has(cwid) ?? false,
               review: lens.suggestions.has(cwid),
+              tier: tiers.get(cwid) ?? "none",
+              ...evidenceOf(cwid),
             })),
         }),
     ...(elsewhere && elsewhere.length > 0
@@ -1381,7 +1405,7 @@ export async function loadOrcidCoverage(
   const kind = lens === undefined ? null : lens === "role" ? "department" : lens;
   const byClass = students || kind === "program";
   const grouped = units.length > 0 && (kind === "unit" || kind === "division" || kind === "department");
-  const [allScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads, fundedRows, nihNow] = await Promise.all([
+  const [readScholars, nih, era, candidates, dismissals, unitRows, openAuthorship, lensReads, fundedRows, nihNow] = await Promise.all([
     // Same population the Identity ETL writes to (`etl/identity/index.ts`),
     // narrowed to status=active like every other console aggregate.
     db.scholar.findMany({
@@ -1467,6 +1491,8 @@ export async function loadOrcidCoverage(
           select: { cwid: true },
         }),
   ]);
+  // No Rank facet here: instructor / lecturer count as full-time faculty (Paul, 12-18).
+  const allScholars = readScholars.map((s) => ({ ...s, roleCategory: foldRankType(s.roleCategory) }));
   const unitMatch = unitRows === null ? null : new Set(unitRows.map((r) => r.cwid));
   // Nothing outside the scope and the units reaches the fold, so no tile, table or
   // source count can be site-wide.
@@ -1564,8 +1590,24 @@ export async function loadOrcidCoverage(
 /** How many names "Start with these" lists. */
 export const START_WITH = 10;
 
-/** The first people to reach: the urgent group, then everyone else without an iD, each
- *  by surname (students: by class year first). */
+const TIER_RANK: Record<OrcidTier, number> = { asserted: 0, strong: 0, weak: 1, none: 2 };
+
+/** Strongest evidence first (the queue's tier, then sources agreeing on one iD, then
+ *  accepted articles); the urgent group only breaks ties (Paul's call pending, 12-18). */
+export function byEvidence(
+  a: Pick<NonNullable<OrcidCoverage["missing"]>[number], "tier" | "sources" | "accepted" | "urgent">,
+  b: typeof a,
+): number {
+  return (
+    TIER_RANK[a.tier] - TIER_RANK[b.tier] ||
+    b.sources - a.sources ||
+    b.accepted - a.accepted ||
+    Number(b.urgent) - Number(a.urgent)
+  );
+}
+
+/** The first people to reach: strongest evidence first (`byEvidence`), then class
+ *  year (students), then surname. */
 export async function loadStartWith(
   db: Pick<PrismaClient, "scholar" | "studentPhdProgram">,
   data: Pick<OrcidCoverage, "missing" | "urgent">,
@@ -1579,11 +1621,14 @@ export async function loadStartWith(
     year: number | null;
     urgent: boolean;
     review: boolean;
+    tier: OrcidTier;
+    sources: number;
+    accepted: number;
   }[]
 > {
   const missing = data.missing ?? [];
-  const first = missing.filter((m) => m.urgent);
-  const pool = new Map((first.length >= START_WITH ? first : missing).map((m) => [m.cwid, m]));
+  // ponytail: names read for the top 30 only; more than 30 tied at the cut breaks ties by read order.
+  const pool = new Map([...missing].sort(byEvidence).slice(0, START_WITH * 3).map((m) => [m.cwid, m]));
   if (pool.size === 0) return [];
   const cwids = [...pool.keys()];
   const [people, years] = await Promise.all([
@@ -1607,17 +1652,15 @@ export async function loadStartWith(
   const yearOf = new Map(years.map((y) => [y.cwid, y.expectedGradYear]));
   return people
     .map((p) => ({
-      cwid: p.cwid,
+      ...pool.get(p.cwid)!,
       name: p.preferredName,
       roleCategory: p.roleCategory,
       home: p.division?.name ?? p.primaryDepartment,
       year: isEnrolledDoctoralStudent(p.roleCategory) ? (yearOf.get(p.cwid) ?? null) : null,
-      urgent: pool.get(p.cwid)!.urgent,
-      review: pool.get(p.cwid)!.review,
     }))
     .sort(
       (a, b) =>
-        Number(b.urgent) - Number(a.urgent) ||
+        byEvidence(a, b) ||
         (a.year ?? Infinity) - (b.year ?? Infinity) ||
         lastNameKey(a.name).localeCompare(lastNameKey(b.name)) ||
         a.name.localeCompare(b.name),
