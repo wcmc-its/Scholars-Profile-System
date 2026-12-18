@@ -84,6 +84,10 @@ export type OpenTrial = {
 export type OpenTrialsData = { dataDate: string; trials: OpenTrial[] };
 
 export const TREATMENT = "Treatment";
+/** `?protocol=other`: every type but Treatment. */
+export const OTHER_TYPES = "other";
+export const typeMatches = (type: string, t: OpenTrial) =>
+  !type || (type === OTHER_TYPES ? t.type !== TREATMENT : t.type === type);
 export const SORTS = ["m12", "m6", "m1", "total", "target", "opened"] as const;
 export type OpenTrialsSort = (typeof SORTS)[number];
 export const FLAGS = ["near", "stall", "old"] as const;
@@ -197,7 +201,7 @@ export function buildOpenTrialsView(
   const uniq = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b));
 
   const U = scoped.filter((t) => !unitOf || !p.unit || unitOf(t) === p.unit);
-  const T = U.filter((t) => !p.type || t.type === p.type);
+  const T = U.filter((t) => typeMatches(p.type, t));
   const B = T.filter((t) => !p.team || t.team === p.team);
   const By = B.filter(Y);
   const list = By.filter(F);

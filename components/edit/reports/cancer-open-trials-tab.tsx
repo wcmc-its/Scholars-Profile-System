@@ -15,6 +15,7 @@ import {
   openTrialsQuery,
   openYearCut,
   scopeTrials,
+  OTHER_TYPES,
   TREATMENT,
   type OpenTrialsData,
   type OpenTrialsParams,
@@ -25,7 +26,7 @@ const LIST = "open-trials-list";
 const SELECT =
   "border-apollo-border-strong bg-apollo-surface h-[34px] min-w-0 rounded-md border px-2 text-sm";
 const fmt = (v: number) => v.toLocaleString("en-US");
-const longDate = (iso: string) =>
+export const longDate = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", {
     month: "long",
     day: "numeric",
@@ -33,7 +34,7 @@ const longDate = (iso: string) =>
     timeZone: "UTC",
   });
 
-function N({ n, href, label }: { n: number; href: string; label: string }) {
+export function N({ n, href, label }: { n: number; href: string; label: string }) {
   return (
     <Link
       href={href}
@@ -68,7 +69,7 @@ export function OpenTrialsTab({
     return `${basePath}?${unitQuery}&view=open-trials${q ? `&${q}` : ""}${anchor ? `#${LIST}` : ""}`;
   };
   const sortHref = (sort: OpenTrialsSort) => href({ sort });
-  const what = p.type === TREATMENT ? "treatment trials" : p.type ? `${p.type} trials` : "trials";
+  const what = p.type === TREATMENT ? "treatment trials" : p.type === OTHER_TYPES ? "trials other than treatment" : p.type ? `${p.type} trials` : "trials";
   const flagText =
     p.flag === "near"
       ? "at or near target"
@@ -130,6 +131,7 @@ export function OpenTrialsTab({
           <select name="protocol" defaultValue={p.type || "all"} className={SELECT}>
             <option value={TREATMENT}>Treatment</option>
             <option value="all">All protocol types</option>
+            <option value={OTHER_TYPES}>All but treatment</option>
             {v.typeOptions.map((o) => (
               <option key={o}>{o}</option>
             ))}
@@ -360,7 +362,9 @@ export function OpenTrialsTab({
         <h2 className="text-sm font-semibold">
           {p.type === TREATMENT
             ? "Open treatment trials"
-            : p.type
+            : p.type === OTHER_TYPES
+              ? "Open trials other than treatment"
+              : p.type
               ? `Open trials: ${p.type}`
               : "All open trials"}
           {p.team ? `, ${p.team}` : ""}
@@ -516,7 +520,7 @@ export function OpenTrialsTab({
   );
 }
 
-function Pill({ children }: { children: ReactNode }) {
+export function Pill({ children }: { children: ReactNode }) {
   return (
     <span className="border-apollo-border text-muted-foreground ml-1 inline-block rounded-full border px-2 text-xs whitespace-nowrap">
       {children}

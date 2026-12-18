@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ load: vi.fn(), portfolio: vi.fn() }));
+const h = vi.hoisted(() => ({ load: vi.fn(), portfolio: vi.fn(), summary: vi.fn() }));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("__NOT_FOUND__");
@@ -21,6 +21,11 @@ vi.mock("@/lib/edit/cancer-clinical-trials-report", async (orig) => ({
 vi.mock("@/lib/edit/cancer-open-trials", async (orig) => ({
   ...(await orig<typeof import("@/lib/edit/cancer-open-trials")>()),
   loadOpenTrials: h.portfolio,
+}));
+
+vi.mock("@/lib/edit/cancer-trials-summary", async (orig) => ({
+  ...(await orig<typeof import("@/lib/edit/cancer-trials-summary")>()),
+  loadSummaryData: h.summary,
 }));
 
 import { renderCancerClinicalTrialsReport } from "@/components/edit/reports/cancer-clinical-trials-body";
@@ -112,7 +117,7 @@ describe("Cancer clinical trials page — tabs", () => {
     expect(screen.getByTestId("cancer-trials-tab-summary").getAttribute("href")).toBe(`${BASE}?center=D1&view=summary`);
   });
 
-  it.each(["summary", "accrual", "physicians", "open-trials"])("%s says its data is not loaded, and reads nothing", async (view) => {
+  it.each(["accrual", "physicians", "open-trials"])("%s says its data is not loaded, and reads nothing", async (view) => {
     await show({ view });
     expect(screen.getByTestId("cancer-trials-not-loaded").textContent).toMatch(/not loaded yet\.$/);
     expect(screen.queryByTestId("cancer-trials-years")).toBeNull();
@@ -215,5 +220,53 @@ describe("Cancer clinical trials page — Open trials", () => {
   it("no portfolio load: says so", async () => {
     await show({ view: "open-trials" });
     expect(screen.getByTestId("cancer-trials-not-loaded")).toBeTruthy();
+  });
+});
+
+describe("Cancer clinical trials page — Summary", () => {
+  const ot = { nctId: null, sponsorType: null, team: "Breast", pi: null, target: null, total: 0, m6: 0, m1: 0 };
+  const alchemy = { cwid: "aaa1001", name: "Ada Anders", deptName: "Alchemy", deptCode: "D1", divCode: null };
+  const astro = { cwid: "bbb2002", name: "Bo Brandt", deptName: "Astronomy", deptCode: "D2", divCode: null };
+  const award = { core: "R01CA111111", sponsor: "National Cancer Institute", kind: "nih", pct: 40, reviewed: false, title: "Lanterns", endYear: "2028" };
+  const DATA = {
+    portfolio: {
+      dataDate: "2026-10-14",
+      trials: [
+        { ...ot, protocolNumber: "T-1", title: "Alpha", type: "Treatment", dept: "Alchemy", div: null, opened: "2019-01-01", m12: 0 },
+        { ...ot, protocolNumber: "T-2", title: "Beta", type: "Supportive Care", dept: "Alchemy", div: null, opened: "2026-01-01", m12: 6 },
+        { ...ot, protocolNumber: "T-3", title: "Gamma", type: "Treatment", dept: "Astronomy", div: null, opened: "2022-01-01", m12: 9 },
+      ],
+    },
+    accrual: { dataDate: "2026-11-30", rows: [{ cwid: "aaa1001", name: null, year: 2024, subjects: 5 }] },
+    awards: { cycle: "c1", asOf: "2026-12-14", list: [{ ...award, cwid: "aaa1001" }, { ...award, core: "R01CA222222", cwid: "bbb2002" }] },
+    faculty: [alchemy, astro],
+    people: new Map([["aaa1001", alchemy], ["bbb2002", astro]]),
+  };
+
+  it("a department: its tiles link to Open trials; awards by name; other departments' totals do not link", async () => {
+    h.summary.mockResolvedValue(DATA);
+    await show({ view: "summary" });
+    const D = `${BASE}?center=D1&kind=department`;
+    expect(screen.getByLabelText("Open cancer trials: 2").getAttribute("href")).toBe(`${D}&view=open-trials&protocol=all#open-trials-list`);
+    expect(screen.getByLabelText("Other trials: 1").getAttribute("href")).toBe(`${D}&view=open-trials&protocol=other#open-trials-list`);
+    expect(screen.getByLabelText("Stalled treatment trials: 1").getAttribute("href")).toBe(`${D}&view=open-trials&flag=stall#open-trials-list`);
+    const awards = screen.getAllByTestId("summary-award-row");
+    expect(awards).toHaveLength(1);
+    expect(awards[0].textContent).toContain("Ada Anders");
+    expect(awards[0].textContent).not.toContain("aaa1001");
+    expect(awards[0].textContent).toContain("not yet reviewed");
+    const [mine, other] = screen.getAllByTestId("summary-department-row");
+    expect(mine.textContent).toContain("Alchemy");
+    expect(mine.querySelectorAll("a").length).toBeGreaterThan(0);
+    expect(other.textContent).toContain("Astronomy");
+    expect(other.querySelectorAll("a")).toHaveLength(0);
+    expect(screen.getByTestId("summary-accrual").textContent).toContain("2026 through November 30, 2026");
+  });
+
+  it("nothing loaded: says so per section", async () => {
+    h.summary.mockResolvedValue({ portfolio: null, accrual: null, awards: null, faculty: [], people: new Map() });
+    await show({ view: "summary" });
+    expect(screen.getByTestId("summary-accrual").textContent).toContain("not loaded yet");
+    expect(screen.getByTestId("summary-tiles").textContent).toContain("portfolio not loaded");
   });
 });
