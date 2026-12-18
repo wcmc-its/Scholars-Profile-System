@@ -129,9 +129,13 @@ export interface ConsoleGrants {
    *  the units that cover PEOPLE (a core-only grant does not). Feeds
    *  `orcidQueue` (the unit-scoped view). */
   viewerAdminsPeopleUnit: boolean;
-  /** Holds an institution grant, either role. Feeds `orcidCoverage` (scoped to
-   *  that institution). */
+  /** Holds an institution or college grant, either role. Feeds `orcidCoverage`
+   *  (scoped to that institution or college). */
   viewerAdminsInstitution?: boolean;
+  /** Cornell college grants (`ManageableUnits.colleges`), either role. Opens
+   *  Profiles, Org units, the ORCID queue and ORCID coverage for that college's
+   *  people only; never a console role (no Reports, no Matcha). */
+  collegeCount?: number;
   /** 1 when this cwid holds any `report_access` row (reports 7–9), else 0
    *  — the non-unit report grants. A holder with a Scholar
    *  row lands on their own profile editor, so without this the Reports tab
@@ -199,6 +203,9 @@ export const CONSOLE_GRANT: Record<keyof ConsoleGrants, ((g: ConsoleGrants) => b
   viewerAdminsScopedUnit: null,
   viewerAdminsPeopleUnit: null,
   viewerAdminsInstitution: null,
+  // Not a console role: a college admin gets their own people's pages only,
+  // never the WCM-wide Everyone reports (`isConsoleRoleHolder`).
+  collegeCount: null,
 };
 
 /** Each role's page, as the tab that gates it, in `resolveGlobalRole`'s order
@@ -230,7 +237,14 @@ export function consoleHome(
   g: ConsoleGrants,
   units: { href: string }[],
 ): string | null {
-  if (!isConsoleRoleHolder(s, g)) return null;
+  // A college admin holds no console role, but lands on their college.
+  if (!isConsoleRoleHolder(s, g)) {
+    return (g.collegeCount ?? 0) > 0 && units.length > 0
+      ? units.length === 1
+        ? units[0].href
+        : "/edit/units"
+      : null;
+  }
   if (s.isSuperuser) return "/edit/profiles";
   for (const [role, tab, href] of ROLE_HOME) {
     if (s[role] === true && TAB_PREDICATES[tab](s, g)) return href;
@@ -257,8 +271,10 @@ export function consoleHome(
 // ---------------------------------------------------------------------------
 
 export const TAB_PREDICATES: Record<ConsoleTabId, TabPredicate> = {
-  profiles: (s, g) => s.isSuperuser || s.isCommsSteward || g.manageableUnitCount > 0,
-  units: (s, g) => s.isSuperuser || s.isCommsSteward || g.manageableUnitCount > 0,
+  profiles: (s, g) =>
+    s.isSuperuser || s.isCommsSteward || g.manageableUnitCount > 0 || (g.collegeCount ?? 0) > 0,
+  units: (s, g) =>
+    s.isSuperuser || s.isCommsSteward || g.manageableUnitCount > 0 || (g.collegeCount ?? 0) > 0,
 
   // Observers and content editors see the Profile URLs page read-only
   // (decision 2026-10-01).
@@ -391,7 +407,8 @@ export const loadConsoleGrants = cache(
       viewerAdminsScopedUnit:
         units.departments.length + units.divisions.length + units.centers.length > 0,
       viewerAdminsPeopleUnit: adminsPeopleUnit(units),
-      viewerAdminsInstitution: units.institutions.length > 0,
+      viewerAdminsInstitution: units.institutions.length + units.colleges.length > 0,
+      collegeCount: units.colleges.length,
       reportAccessCount: reportAccess ? 1 : 0,
       dashboards,
     };

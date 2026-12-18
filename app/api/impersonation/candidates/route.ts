@@ -63,7 +63,7 @@ import {
 } from "@/lib/edit/impersonation-display";
 import { buildScholarNameClauses } from "@/lib/api/scholar-name-search";
 import { db } from "@/lib/db";
-import { INSTITUTIONS } from "@/lib/institutions";
+import { CORNELL_COLLEGES, INSTITUTIONS } from "@/lib/institutions";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +127,7 @@ function parseKind(value: string | null): KindFilter {
     value === "center" ||
     value === "core" ||
     value === "institution" ||
+    value === "college" ||
     value === "scholar" ||
     value === "unit"
     ? value
@@ -188,7 +189,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             where: {
               entityType:
                 kindFilter === "unit"
-                  ? { in: ["department", "division", "center", "core", "institution"] }
+                  ? { in: ["department", "division", "center", "core", "institution", "college"] }
                   : kindFilter,
             },
             select: { cwid: true },
@@ -269,6 +270,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     center: new Set(),
     core: new Set(),
     institution: new Set(),
+    college: new Set(),
   };
   for (const top of topByCwid.values()) {
     if (top) codesByKind[top.entityType].add(top.entityId);
@@ -314,6 +316,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     core: coreNames,
     // No table — the static catalog (lib/institutions.ts) names every code.
     institution: new Map(Object.entries(INSTITUTIONS)),
+    college: new Map(Object.entries(CORNELL_COLLEGES)),
   };
 
   // R2 pre-filter — drop any candidate who is themselves a superuser. The check
@@ -486,6 +489,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         center: new Set(),
         core: new Set(),
         institution: new Set(), // already fully named in `nameMaps` — nothing to fetch
+        college: new Set(), // likewise
       };
       for (const s of subjects) {
         const top = s.top!; // non-null: filtered above

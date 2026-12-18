@@ -137,7 +137,7 @@ export const ROLE_LINKS: Record<SubjectRole, ReadonlyArray<{ label: string; href
  */
 export function subjectDescriptor(im: {
   role: SubjectRole;
-  unitKind: "department" | "division" | "center" | "core" | "institution" | null;
+  unitKind: "department" | "division" | "center" | "core" | "institution" | "college" | null;
   unit: string | null;
 }): string {
   // Only owner/curator carry an administered unit — every other role (a plain

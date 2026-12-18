@@ -564,7 +564,11 @@ export type AuditEntityType =
    *  (`person_orcid`, `person_orcid_dismissal`); `targetEntityId` is their cwid.
    *  Used by `orcid_librarian_confirm` / `_dismiss` / `_undo`. ENUM extended in
    *  scripts/sql/audit-log.sql. */
-  | "person_orcid";
+  | "person_orcid"
+  /** a `unit_admin` grant/revoke on a Cornell college; `targetEntityId` is the
+   *  college code (`CORNELL_COLLEGES`). Requires `college` in the scholars_audit
+   *  target_entity_type ENUM (scripts/sql/audit-log.sql, both sites). */
+  | "college";
 
 /** One audit row, before the DB assigns its `id`. */
 export interface AuditRow {

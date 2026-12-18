@@ -131,7 +131,7 @@ const SUPER = { cwid: "lib0001", isSuperuser: true };
 const STEWARD = { cwid: "cs00001", isSuperuser: false, isCommsSteward: true };
 /** An org-unit administrator: no role flag, only `unit_admin` grants. */
 const UNIT_ADMIN = { cwid: "ua00001", isSuperuser: false };
-const NO_UNITS = { departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 };
+const NO_UNITS = { departments: [], divisions: [], centers: [], cores: [], institutions: [], colleges: [], total: 0 };
 const unit = (kind: string, code: string, name: string) => ({
   kind,
   code,
@@ -355,6 +355,7 @@ beforeEach(() => {
     departments: [],
     centers: [],
     institutions: [],
+    colleges: [],
   });
 });
 
@@ -599,7 +600,7 @@ describe("scholar route", () => {
     h.loadCard.mockResolvedValue(CARD());
     const res = await get();
     expect(res.status).toBe(200);
-    expect(h.resolveUnit).toHaveBeenCalledWith("ua00001", "jd0001", {});
+    expect(h.resolveUnit).toHaveBeenCalledWith("ua00001", "jd0001", {}, { colleges: true });
     expect(h.loadCard).toHaveBeenLastCalledWith({}, "jd0001", { all: false, actor: "ua00001" });
     h.loadCard.mockClear();
     // Out of scope, unknown, or no cwid at all: the same 403, and no card read.

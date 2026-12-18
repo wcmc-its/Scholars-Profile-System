@@ -22,6 +22,7 @@ const units: ManageableUnits = {
   centers: [],
   cores: [],
   institutions: [],
+  colleges: [],
   total: 4,
 };
 

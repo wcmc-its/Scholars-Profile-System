@@ -23,6 +23,7 @@
  * presence on a page that never shows a COI column at all — the same class of
  * leak the superuser-only gate on `/edit/coi` exists to prevent.
  */
+import { ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
 import { redirect } from "next/navigation";
 
 import { ConsoleShell } from "@/components/edit/console-shell";
@@ -109,7 +110,12 @@ export default async function EditScholarsPage({
   const codeOf = (value: string) => value.slice(value.indexOf(":") + 1);
   // Colleges belong to Cornell Ithaca rows, which the roster lists only through
   // the Cornell University institution; anywhere else the filter would match nothing.
-  const colleges = asksForIthaca(scope, params.unitValues) ? allFacets.colleges : [];
+  // A college admin is offered their own colleges only (never "No college on file").
+  const colleges = asksForIthaca(scope, params.unitValues)
+    ? scope.all === false && !(scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE)
+      ? allFacets.colleges?.filter((c) => (scope.collegeCodes ?? []).includes(codeOf(c.value)))
+      : allFacets.colleges
+    : [];
   const scopedFacets =
     scope.all === false
       ? {

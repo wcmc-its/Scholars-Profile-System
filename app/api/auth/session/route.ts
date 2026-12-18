@@ -285,6 +285,7 @@ export async function GET(): Promise<NextResponse> {
             ...manageable.centers,
             ...manageable.cores,
             ...manageable.institutions,
+            ...manageable.colleges,
           ]
         : [];
       home = await loadConsoleGrants(editSession, db.read)

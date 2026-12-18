@@ -4752,6 +4752,12 @@ enum EntityType {
   // code→name map is lib/institutions.ts. Never a field_override or
   // suppression target.
   institution
+  // + college administrators: a Cornell college code (`Scholar.collegeCode` on
+  // Cornell Ithaca rows), folded (`foldCollege`: JCB covers GM, AEM and SHA).
+  // Used ONLY as a `unit_admin` target. No unit table: the code→name map is
+  // `CORNELL_COLLEGES` in lib/institutions.ts. Never a field_override,
+  // suppression or method_service target.
+  college
 }
 
 /// Per-unit administrator role (ADR-005 Amendment 1 § A1.2 / #540). One row

@@ -35,6 +35,7 @@ import {
 import {
   resolveEditableUnitViaUnitAdmin,
   scholarsEditableViaUnitAdmin,
+  type CollegeUnit,
   type EditableUnit,
   type UnitScholarBatchLookup,
   type UnitScholarLookup,
@@ -144,6 +145,10 @@ export function orcidQueueScope(
   return session.isSuperuser ? ORCID_QUEUE_ALL : { all: false, actor };
 }
 
+/** The unit that lets a non-superuser decide a person: a profile-edit unit, or
+ *  their college (ORCID-only reach). */
+export type QueueVia = EditableUnit | CollegeUnit;
+
 /** The scholars among `cwids` inside `scope`; null = no narrowing (a superuser). */
 export async function scopedCwids(
   client: unknown,
@@ -151,7 +156,9 @@ export async function scopedCwids(
   cwids: readonly string[],
 ): Promise<Set<string> | null> {
   if (scope.all) return null;
-  return scholarsEditableViaUnitAdmin(scope.actor, cwids, client as UnitScholarBatchLookup);
+  return scholarsEditableViaUnitAdmin(scope.actor, cwids, client as UnitScholarBatchLookup, {
+    colleges: true,
+  });
 }
 
 /**
@@ -163,12 +170,13 @@ export async function queueWriteAccess(
   client: unknown,
   scope: OrcidQueueScope,
   cwid: string,
-): Promise<{ ok: true; via?: EditableUnit } | { ok: false }> {
+): Promise<{ ok: true; via?: QueueVia } | { ok: false }> {
   if (scope.all) return { ok: true };
   const via = await resolveEditableUnitViaUnitAdmin(
     scope.actor,
     cwid,
     client as UnitScholarLookup,
+    { colleges: true },
   );
   return via ? { ok: true, via } : { ok: false };
 }
@@ -482,9 +490,9 @@ export type WriteMeta = {
   bulkRule?: Record<string, number | boolean | string>;
   /** The actor is an org-unit administrator, not a superuser: the unit that
    *  gives them this scholar (`queueWriteAccess`). */
-  via?: EditableUnit;
+  via?: QueueVia;
   /** `decideSharedId` and `moveOnFile`: the unit that gives them the OTHER scholar. */
-  viaOther?: EditableUnit;
+  viaOther?: QueueVia;
   /** `moveOnFile`: the confirm (or its Undo) is one half of a Move from this
    *  scholar. Recorded on the audit row, with the Move's time. */
   movedFrom?: string;

@@ -57,6 +57,7 @@ function mkUnits(list: ManageableUnit[]): ManageableUnits {
     centers: list.filter((u) => u.kind === "center"),
     cores: list.filter((u) => u.kind === "core"),
     institutions: list.filter((u) => u.kind === "institution"),
+    colleges: [],
     total: list.length,
   };
 }

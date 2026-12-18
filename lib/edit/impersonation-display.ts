@@ -37,7 +37,7 @@
  * unit tests can load it without a stub, matching `unit-edit-context.ts`.
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { institutionName } from "@/lib/institutions";
+import { cornellCollegeName, institutionName } from "@/lib/institutions";
 
 /** The role half of the display label — the two `UnitRole`s plus the `scholar` floor. */
 export type ImpersonationDisplayRole = "owner" | "curator" | "scholar";
@@ -45,7 +45,14 @@ export type ImpersonationDisplayRole = "owner" | "curator" | "scholar";
 /** The unit-kind half — the org-unit `EntityType`s a grant can target.
  *  `institution` (#2695) is an ED primary-organization code with no unit
  *  table; lib/institutions.ts names it. */
-export type ImpersonationUnitKind = "department" | "division" | "center" | "core" | "institution";
+export type ImpersonationUnitKind =
+  | "department"
+  | "division"
+  | "center"
+  | "core"
+  | "institution"
+  /** A Cornell college (`CORNELL_COLLEGES`), named by the catalog like an institution. */
+  | "college";
 
 /** What the banner / switcher render per subject (§7 probe + candidates shape). */
 export type ImpersonationDisplay = {
@@ -72,6 +79,7 @@ export type ImpersonationDisplayClient = Pick<
 
 /** Tie-break only: which unit kind wins when a CWID holds equal-role grants. */
 const KIND_RANK: Record<ImpersonationUnitKind, number> = {
+  college: 6,
   institution: 5,
   core: 4,
   center: 3,
@@ -85,7 +93,8 @@ function isUnitKind(value: string): value is ImpersonationUnitKind {
     value === "division" ||
     value === "center" ||
     value === "core" ||
-    value === "institution"
+    value === "institution" ||
+    value === "college"
   );
 }
 
@@ -178,6 +187,7 @@ async function resolveUnitName(
   const select = { name: true } as const;
   // No table for an institution — the static catalog names it.
   if (kind === "institution") return institutionName(code);
+  if (kind === "college") return cornellCollegeName(code);
   if (kind === "department") {
     return (await client.department.findUnique({ where: { code }, select }))?.name ?? null;
   }

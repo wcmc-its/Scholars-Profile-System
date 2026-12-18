@@ -415,13 +415,20 @@ function programUnitValues(f: DataQualityFacets): Set<string> {
 }
 
 /** The units on screen: the selection, else every unit the (scoped) facets offer. */
-function shownUnits(params: OrcidCoverageParams, facets: DataQualityFacets | null): string[] {
+function shownUnits(
+  params: OrcidCoverageParams,
+  facets: DataQualityFacets | null,
+  collegeCodes: readonly string[] = [],
+): string[] {
   return params.units.length > 0 || !facets
     ? params.units
     : [
         ...facets.departments.flatMap((d) => [d, ...d.divisions]),
         ...facets.centers,
         ...facets.institutions,
+        // The colleges granted directly; a Cornell institution admin keeps the
+        // institution's own view rather than one row per college.
+        ...(facets.colleges ?? []).filter((c) => collegeCodes.includes(c.value.slice("college:".length))),
       ].map((o) => o.value);
 }
 
@@ -437,7 +444,7 @@ function unitsOnScreen(
 ): { value: string; label: string }[] {
   const labels = unitLabels(all);
   return lensUnits(
-    shownUnits(params, scope.all ? null : scopeFacets(all, scope)),
+    shownUnits(params, scope.all ? null : scopeFacets(all, scope), scope.all ? [] : (scope.collegeCodes ?? [])),
     programUnitValues(all),
     new Map(all.departments.flatMap((d) => d.divisions.map((v) => [v.value, d.value] as const))),
     new Set(all.departments.filter((d) => d.label === GRADUATE_SCHOOL).map((d) => d.value)),
@@ -1100,7 +1107,8 @@ export default async function EditOrcidCoveragePage({
   // institutions' page for anyone else.
   const compare =
     unitsShown &&
-    (scope.all || (scope.institutionCodes ?? []).length === 0) &&
+    (scope.all ||
+      ((scope.institutionCodes ?? []).length === 0 && (scope.collegeCodes ?? []).length === 0)) &&
     !params.units.some((u) => u.startsWith("inst:") || u.startsWith("college:"));
   const [coverageR, facetsR, queueR, leftR] = await Promise.allSettled([
     viewP.then(async (v) => {

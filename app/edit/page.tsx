@@ -161,6 +161,7 @@ export default async function EditSelfPage({
         ...units.centers,
         ...units.cores,
         ...units.institutions,
+        ...units.colleges,
       ]);
       if (home) redirect(home);
     }
@@ -350,6 +351,7 @@ export default async function EditSelfPage({
     ...units.divisions,
     ...units.centers,
     ...units.institutions,
+    ...units.colleges,
   ];
   const proxyEditors = proxyEditorRows.map((r) => ({
     proxyCwid: r.proxyCwid,

@@ -29,6 +29,7 @@ import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { db } from "@/lib/db";
 import { loadDataQualityFacets } from "@/lib/api/data-quality";
 import {
+  collegeDirectoryEntries,
   institutionDirectoryEntries,
   loadAllUnitsDirectory,
   loadManageableUnits,
@@ -71,10 +72,12 @@ export default async function EditUnitsPage({
   const canSeeAllUnitsDirectory = session.isSuperuser || session.isCommsSteward;
   // Institutions have no unit row, so they join the directory as their own
   // section, counted by the Profiles roster's Institution facet.
-  const allDirectoryUnits = canSeeAllUnitsDirectory
+  const facets = canSeeAllUnitsDirectory ? await loadDataQualityFacets(db.read) : null;
+  const allDirectoryUnits = facets
     ? [
         ...(await loadAllUnitsDirectory(db.read, { includeRetired: session.isSuperuser })),
-        ...institutionDirectoryEntries((await loadDataQualityFacets(db.read)).institutions),
+        ...institutionDirectoryEntries(facets.institutions),
+        ...collegeDirectoryEntries(facets.colleges ?? []),
       ]
     : [];
 

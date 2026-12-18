@@ -59,6 +59,7 @@ export function ManageableUnitsIndex({
           <UnitGroup title="Centers" units={units.centers} showAddCenter={false} />
           <UnitGroup title="Cores" units={units.cores} showAddCenter={false} />
           <UnitGroup title="Institutions" units={units.institutions} showAddCenter={false} />
+          <UnitGroup title="Colleges" units={units.colleges} showAddCenter={false} />
         </>
       ) : (
         !canFindAnyUnit && <EmptyState />

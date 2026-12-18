@@ -90,7 +90,7 @@ import {
   type CoreOwnerLookup,
   type UnitAdminLookup,
 } from "@/lib/edit/authz";
-import { institutionName } from "@/lib/institutions";
+import { ITHACA_INSTITUTION_CODE, foldCollege, institutionName } from "@/lib/institutions";
 import { isCenterMembershipActive } from "@/lib/api/centers";
 import { isUnitAdminCenterProxyEnabled } from "@/lib/edit/unit-admin-center-proxy";
 
@@ -106,12 +106,21 @@ export type UnitScholarLookup = UnitAdminLookup &
   scholar: {
     findUnique: (args: {
       where: { cwid: string };
-      select: { deptCode: true; divCode: true; primaryOrgCode: true; deletedAt: true };
+      select: {
+        deptCode: true;
+        divCode: true;
+        primaryOrgCode: true;
+        deletedAt: true;
+        campus: true;
+        collegeCode: true;
+      };
     }) => Promise<{
       deptCode: string | null;
       divCode: string | null;
       primaryOrgCode: string | null;
       deletedAt: Date | null;
+      campus?: string | null;
+      collegeCode?: string | null;
     } | null>;
   };
   divisionMembership: {
@@ -151,6 +160,27 @@ export type UnitScholarLookup = UnitAdminLookup &
  * resolves the display name). `kind` is `center` only when the flag is on (D1
  * revised by #1104; centers stay excluded while the flag is off).
  */
+/** A Cornell college that gives an ORCID-queue reach (`{ colleges: true }`):
+ *  never returned to a profile-edit caller. */
+export type CollegeUnit = { kind: "college"; code: string };
+
+/** `colleges`: also reach a Cornell Ithaca person through their college
+ *  (`unit_admin` entityType `college`). The ORCID queue's reach only: a college
+ *  grant confers no profile edit, so every other caller leaves it off. */
+export type ReachOptions = { colleges?: boolean };
+
+/** The college a reach-by-college grant names for a scholar row, or null: a
+ *  Cornell Ithaca row with a college on file, folded (JCB). */
+function collegeOf(s: {
+  campus?: string | null;
+  primaryOrgCode: string | null;
+  collegeCode?: string | null;
+}): string | null {
+  return s.campus === "ithaca" && s.primaryOrgCode === ITHACA_INSTITUTION_CODE && s.collegeCode
+    ? foldCollege(s.collegeCode)
+    : null;
+}
+
 export type EditableUnit = {
   kind: "department" | "division" | "center" | "institution";
   code: string;
@@ -181,14 +211,33 @@ export async function resolveEditableUnitViaUnitAdmin(
   adminCwid: string,
   scholarCwid: string,
   db: UnitScholarLookup,
-): Promise<EditableUnit | null> {
+): Promise<EditableUnit | null>;
+export async function resolveEditableUnitViaUnitAdmin(
+  adminCwid: string,
+  scholarCwid: string,
+  db: UnitScholarLookup,
+  opts: ReachOptions,
+): Promise<EditableUnit | CollegeUnit | null>;
+export async function resolveEditableUnitViaUnitAdmin(
+  adminCwid: string,
+  scholarCwid: string,
+  db: UnitScholarLookup,
+  opts: ReachOptions = {},
+): Promise<EditableUnit | CollegeUnit | null> {
   if (!adminCwid || !scholarCwid) return null;
 
   // S's home units come from the LDAP-authoritative `Scholar` columns; a
   // missing or soft-deleted scholar has no editable profile (fail-closed).
   const scholar = await db.scholar.findUnique({
     where: { cwid: scholarCwid },
-    select: { deptCode: true, divCode: true, primaryOrgCode: true, deletedAt: true },
+    select: {
+      deptCode: true,
+      divCode: true,
+      primaryOrgCode: true,
+      deletedAt: true,
+      campus: true,
+      collegeCode: true,
+    },
   });
   if (!scholar || scholar.deletedAt !== null) return null;
 
@@ -297,6 +346,13 @@ export async function resolveEditableUnitViaUnitAdmin(
     }
   }
 
+  // College (opt-in, ORCID queue only). Never through the institution branch.
+  const college = opts.colleges ? collegeOf(scholar) : null;
+  if (college) {
+    const role = await getFlatUnitRole(session, "college", college, db);
+    if (role === "owner" || role === "curator") return { kind: "college", code: college };
+  }
+
   return null;
 }
 
@@ -329,9 +385,23 @@ export type UnitScholarBatchLookup = {
   scholar: {
     findMany: (args: {
       where: { cwid: { in: string[] }; deletedAt: null };
-      select: { cwid: true; deptCode: true; divCode: true; primaryOrgCode: true };
+      select: {
+        cwid: true;
+        deptCode: true;
+        divCode: true;
+        primaryOrgCode: true;
+        campus: true;
+        collegeCode: true;
+      };
     }) => Promise<
-      Array<{ cwid: string; deptCode: string | null; divCode: string | null; primaryOrgCode: string | null }>
+      Array<{
+        cwid: string;
+        deptCode: string | null;
+        divCode: string | null;
+        primaryOrgCode: string | null;
+        campus?: string | null;
+        collegeCode?: string | null;
+      }>
     >;
   };
   divisionMembership: {
@@ -380,6 +450,7 @@ export async function scholarsEditableViaUnitAdmin(
   adminCwid: string,
   scholarCwids: readonly string[],
   db: UnitScholarBatchLookup,
+  opts: ReachOptions = {},
 ): Promise<Set<string>> {
   const out = new Set<string>();
   const cwids = [...new Set(scholarCwids)].filter(Boolean);
@@ -390,7 +461,7 @@ export async function scholarsEditableViaUnitAdmin(
     select: { entityType: true, entityId: true },
   });
   const granted = new Set(grants.map((g) => `${g.entityType}:${g.entityId}`));
-  const has = (kind: EditableUnit["kind"], code: string | null | undefined) =>
+  const has = (kind: EditableUnit["kind"] | "college", code: string | null | undefined) =>
     !!code && granted.has(`${kind}:${code}`);
   if (granted.size === 0) return out;
 
@@ -398,7 +469,14 @@ export async function scholarsEditableViaUnitAdmin(
   const [scholars, roster, centerRows] = await Promise.all([
     db.scholar.findMany({
       where: { cwid: { in: cwids }, deletedAt: null },
-      select: { cwid: true, deptCode: true, divCode: true, primaryOrgCode: true },
+      select: {
+        cwid: true,
+        deptCode: true,
+        divCode: true,
+        primaryOrgCode: true,
+        campus: true,
+        collegeCode: true,
+      },
     }),
     db.divisionMembership.findMany({ where: { cwid: { in: cwids } }, select: { cwid: true, divisionCode: true } }),
     centersOn
@@ -438,7 +516,8 @@ export async function scholarsEditableViaUnitAdmin(
       has("department", s.deptCode) ||
       viaDivision ||
       centerMembers.has(s.cwid) ||
-      has("institution", s.primaryOrgCode)
+      has("institution", s.primaryOrgCode) ||
+      (opts.colleges === true && has("college", collegeOf(s)))
     ) {
       out.add(s.cwid);
     }

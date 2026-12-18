@@ -80,6 +80,7 @@ import {
 } from "@/lib/edit/person-filter";
 import {
   CORNELL_COLLEGES,
+  collegeCodesFor,
   cornellCollegeName,
   foldCollege,
   institutionDisplayName,
@@ -473,6 +474,7 @@ export async function loadScholarCard(
 export function asksForIthaca(scope: DataQualityScope, unitValues: readonly string[] = []): boolean {
   return (
     (scope.all === false && (scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE)) ||
+    (scope.all === false && (scope.collegeCodes ?? []).length > 0) ||
     unitValues.includes(`inst:${ITHACA_INSTITUTION_CODE}`) ||
     unitValues.some((u) => u.startsWith("college:"))
   );
@@ -557,6 +559,16 @@ function buildWhere(
     // Institution scope is a scholar column (ED primary organization), no expansion.
     const institutionCodes = opts.scope.institutionCodes ?? [];
     if (institutionCodes.length > 0) scopeOr.push({ primaryOrgCode: { in: institutionCodes } });
+    // College scope: that college's Cornell Ithaca rows only. The campus guard is
+    // the point (a WCM row never matches), and no-college rows are never in it.
+    const collegeCodes = opts.scope.collegeCodes ?? [];
+    if (collegeCodes.length > 0) {
+      scopeOr.push({
+        campus: "ithaca",
+        primaryOrgCode: ITHACA_INSTITUTION_CODE,
+        collegeCode: { in: collegeCodesFor(collegeCodes) },
+      });
+    }
     // Empty scope → match nothing (the route forbids this case before we get here,
     // but be safe rather than returning everyone).
     and.push(scopeOr.length > 0 ? { OR: scopeOr } : { cwid: { in: [] } });

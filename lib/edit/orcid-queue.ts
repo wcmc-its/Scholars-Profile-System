@@ -76,12 +76,15 @@ export function adminsPeopleUnit(units: {
   divisions: unknown[];
   centers: unknown[];
   institutions: unknown[];
+  /** Cornell colleges: their people, ORCID-only (`collegeReach`). */
+  colleges?: unknown[];
 }): boolean {
   return (
     units.departments.length +
       units.divisions.length +
       units.centers.length +
-      units.institutions.length >
+      units.institutions.length +
+      (units.colleges?.length ?? 0) >
     0
   );
 }

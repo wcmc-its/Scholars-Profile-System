@@ -11,7 +11,7 @@
  * `canGrant`). A Superuser grants any role on any unit; per the 2026-08-26
  * policy widening (decision #3, `comms-steward-profile-editing-spec.md` §11)
  * a comms_steward does too — full access-management parity on every unit
- * kind (department/division/center/core/institution), uniformly, regardless of any
+ * kind (department/division/center/core/institution/college), uniformly, regardless of any
  * `unit_admin` row the steward personally holds.
  *
  * Revoke uses the same predicate — by SPEC line 218 ("clearing is gated
@@ -48,9 +48,8 @@ import {
 } from "@/lib/edit/authz";
 import { editError, editOk, logEditFailure, readEditRequest } from "@/lib/edit/request";
 import { PARTNER_GRANTEE_PATTERN } from "@/lib/edit/report-access";
-import { STUDENT_PROGRAM_DEPT_NAMES } from "@/lib/non-academic-units";
 import { reflectUnitChange } from "@/lib/edit/revalidation";
-import { INSTITUTIONS } from "@/lib/institutions";
+import { INSTITUTIONS, isGrantableCollege } from "@/lib/institutions";
 import {
   CWID_PATTERN,
   findUnit,
@@ -72,39 +71,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     entityType !== "division" &&
     entityType !== "center" &&
     entityType !== "core" &&
-    entityType !== "institution"
+    entityType !== "institution" &&
+    entityType !== "college"
   ) {
     return editError(400, "invalid_entity_type", "entityType");
   }
   if (typeof entityId !== "string" || entityId.length === 0) {
     return editError(400, "invalid_entity_id", "entityId");
   }
-  // A Cornell Ithaca NetID grantee (`netid@cornell.edu`): any role on any unit
-  // that lists no learners, granted by a superuser or comms steward, and a new
-  // grant needs ITHACA_LOGIN. Revoke always works.
+  // A Cornell Ithaca NetID grantee (`netid@cornell.edu`): any role on any unit,
+  // students included (Paul, 2026-12-16: colleges, institutions and student
+  // programs too), granted by a superuser or comms steward only, and a new grant
+  // needs ITHACA_LOGIN. Revoke always works. Report 7 stays closed to NetIDs on
+  // its own rule (`getReportScopes`).
   const partnerGrantee = typeof cwid === "string" && PARTNER_GRANTEE_PATTERN.test(cwid);
   if (typeof cwid !== "string" || (!CWID_PATTERN.test(cwid) && !partnerGrantee)) {
     return editError(400, "invalid_cwid", "cwid");
   }
   if (partnerGrantee) {
     if (action === "grant") {
-      // Learner rosters stay off NetIDs, as report 7 does (FERPA): no
-      // institution and no student-program department or division.
-      if (entityType === "institution") return editError(400, "partner_no_learner_units", "entityType");
-      if (entityType === "department" || entityType === "division") {
-        const deptName =
-          entityType === "department"
-            ? (await db.read.department.findUnique({ where: { code: entityId }, select: { name: true } }))?.name
-            : (
-                await db.read.division.findUnique({
-                  where: { code: entityId },
-                  select: { department: { select: { name: true } } },
-                })
-              )?.department.name;
-        if (STUDENT_PROGRAM_DEPT_NAMES.has(deptName ?? "")) {
-          return editError(400, "partner_no_learner_units", "entityId");
-        }
-      }
       if (process.env.ITHACA_LOGIN !== "on") return editError(400, "invalid_cwid", "cwid");
       if (!session.isSuperuser && !session.isCommsSteward) {
         return editError(403, "partner_grant_requires_superuser");
@@ -145,14 +130,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // revalidation (`reflect`, built below). Cores and institutions are flat and
   // have no public owner/curator listing, so they get their own existence
   // check + role lookup and `reflect` stays null for them (see the post-commit
-  // section). An institution exists iff lib/institutions.ts names it.
+  // section). An institution exists iff lib/institutions.ts names it; a college
+  // iff it is a grantable college (`isGrantableCollege`: JCB, never GM/AEM/SHA).
   let effective: EffectiveUnitRole;
   let reflect: { unitKind: UnitKind; unitSlug: string; parentDeptSlug?: string } | null = null;
-  if (entityType === "core" || entityType === "institution") {
+  if (entityType === "core" || entityType === "institution" || entityType === "college") {
     const exists =
       entityType === "core"
         ? (await db.read.core.findUnique({ where: { id: entityId }, select: { id: true } })) !== null
-        : entityId in INSTITUTIONS;
+        : entityType === "college"
+          ? isGrantableCollege(entityId)
+          : Object.hasOwn(INSTITUTIONS, entityId);
     if (!exists) return editError(400, "unit_not_found", "entityId");
     // Authz: Owner of the flat unit (Superuser also allowed via `canGrant`
     // below). No dept→division cascade to build a `UnitRef` for.
@@ -226,6 +214,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (
     entityType !== "core" &&
     entityType !== "institution" &&
+    entityType !== "college" &&
     existing &&
     existing.source.startsWith("ED:")
   ) {

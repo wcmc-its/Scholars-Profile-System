@@ -20,7 +20,7 @@
  * loads under vitest with a fake client, matching `edit-roster.ts`.
  */
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { institutionName } from "@/lib/institutions";
+import { cornellCollegeName, institutionName } from "@/lib/institutions";
 import { resolveDirectoryNames } from "@/lib/edit/directory-names";
 
 /** The Prisma surface this loader reads — a client or `db.read` satisfies it. */
@@ -31,7 +31,7 @@ export type AdminRosterClient = Pick<
 
 /** One unit-scope grant a person holds. */
 export type AdminRosterGrant = {
-  entityType: "department" | "division" | "center" | "core" | "institution";
+  entityType: "department" | "division" | "center" | "core" | "institution" | "college";
   /** The unit code (`UnitAdmin.entityId`). */
   entityId: string;
   /** The unit display name, falling back to the bare code if the unit row is gone. */
@@ -116,6 +116,8 @@ export async function loadUnitAdministratorRoster(
     else if (r.entityType === "core") coreCodes.add(r.entityId);
     else if (r.entityType === "institution")
       unitName.set(`institution:${r.entityId}`, institutionName(r.entityId));
+    else if (r.entityType === "college")
+      unitName.set(`college:${r.entityId}`, cornellCollegeName(r.entityId));
     else centerCodes.add(r.entityId);
   }
 

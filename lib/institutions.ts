@@ -112,6 +112,16 @@ export function collegeCodesFor(codes: readonly string[]): string[] {
   return [...out];
 }
 
+/** Whether a code names a college a `unit_admin` grant can be on: a college in
+ *  `CORNELL_COLLEGES` that folds to itself (JCB, never GM, AEM or SHA, so SC
+ *  Johnson is one grant), never `NONE` or an office. */
+export function isGrantableCollege(code: string): boolean {
+  return Object.hasOwn(CORNELL_COLLEGES, code) && foldCollege(code) === code;
+}
+/** The grantable colleges' codes, in `CORNELL_COLLEGES` order. */
+export const GRANTABLE_COLLEGES: readonly string[] =
+  Object.keys(CORNELL_COLLEGES).filter(isGrantableCollege);
+
 /** Name for a college code; the bare code when the map has none. */
 export function cornellCollegeName(code: string): string {
   return CORNELL_COLLEGES[code] ?? code;

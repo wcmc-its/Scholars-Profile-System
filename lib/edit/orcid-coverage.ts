@@ -358,8 +358,14 @@ export function unitInScope(value: string, scope: DataQualityScope): boolean {
   if (u === null) return false;
   if (u.kind === "center") return scope.centerCodes.includes(u.code);
   if (u.kind === "institution") return (scope.institutionCodes ?? []).includes(u.code);
-  // A college is Cornell University's: its administrators hold every college.
-  if (u.kind === "college") return (scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE);
+  // A college is Cornell University's: its administrators hold every college. A
+  // college administrator holds their own college, never "No college on file".
+  if (u.kind === "college") {
+    return (
+      (scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE) ||
+      (u.code !== NO_COLLEGE && (scope.collegeCodes ?? []).includes(foldCollege(u.code)))
+    );
+  }
   return scope.unitCodes.includes(u.code);
 }
 

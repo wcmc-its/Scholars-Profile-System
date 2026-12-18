@@ -394,6 +394,7 @@ vi.mock("@/lib/db", () => ({
                 surnameRule: "exact",
               },
               institutions: [],
+              colleges: [],
               shared: [],
               email: "jd0001@med.cornell.edu",
             },
@@ -1527,7 +1528,7 @@ describe("org-unit administrator: the scholars their units cover, and no one els
       req({ cwid: "jd0001", orcid: ORCID, decision: "confirm" }, UNIT_ADMIN),
     );
     expect(res.status).toBe(200);
-    expect(h.resolveUnit).toHaveBeenCalledWith("ua00001", "jd0001", expect.anything());
+    expect(h.resolveUnit).toHaveBeenCalledWith("ua00001", "jd0001", expect.anything(), { colleges: true });
     expect(h.state.scholars.get("jd0001")).toMatchObject({
       orcid: ORCID,
       orcidConfirmMethod: "unit_admin",
@@ -1592,7 +1593,7 @@ describe("org-unit administrator: the scholars their units cover, and no one els
     h.appendAuditRow.mockClear();
     const res = await undo(req({ items: [{ cwid: "jd0001", confirmed: ORCID }] }, UNIT_ADMIN));
     expect((await res.json()).results).toEqual([{ cwid: "jd0001", ok: true }]);
-    expect(h.reachMany).toHaveBeenCalledWith("ua00001", ["jd0001"], expect.anything());
+    expect(h.reachMany).toHaveBeenCalledWith("ua00001", ["jd0001"], expect.anything(), { colleges: true });
     expect(h.state.scholars.get("jd0001")).toMatchObject({ orcid: null, orcidConfirmMethod: null });
     expect(audits()).toEqual([
       expect.objectContaining({

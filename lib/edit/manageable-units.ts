@@ -37,16 +37,29 @@ import {
   DIVISION_CHIEF_ROLE_KEY,
 } from "@/lib/org-unit-roles";
 import { compactUnitName, officialUnitName } from "@/lib/org-unit-names";
-import { HOME_INSTITUTION_CODE, INSTITUTIONS, institutionDisplayName } from "@/lib/institutions";
+import {
+  CORNELL_COLLEGES,
+  GRANTABLE_COLLEGES,
+  HOME_INSTITUTION_CODE,
+  INSTITUTIONS,
+  institutionDisplayName,
+} from "@/lib/institutions";
 
 /** The org-unit `EntityType`s a `unit_admin` grant can target. `institution`
  *  is an ED primary-organization code (lib/institutions.ts) with no unit page
  *  of its own — its entry links to the scope-filtered Profiles roster. */
-export type ManageableUnitKind = "department" | "division" | "center" | "core" | "institution";
+export type ManageableUnitKind =
+  | "department"
+  | "division"
+  | "center"
+  | "core"
+  | "institution"
+  /** A Cornell college (`CORNELL_COLLEGES`): grant-only, like an institution. */
+  | "college";
 
 /** The kinds that have a unit ROW (and a public/edit page) — everything the
  *  directory/finder enumerates. Institutions are grant-only and never listed. */
-export type UnitPageKind = Exclude<ManageableUnitKind, "institution">;
+export type UnitPageKind = Exclude<ManageableUnitKind, "institution" | "college">;
 
 /** The two `UnitRole`s a grant carries. */
 export type ManageableUnitRole = "owner" | "curator";
@@ -70,7 +83,11 @@ export type ManageableUnits = {
   centers: ManageableUnit[];
   cores: ManageableUnit[];
   institutions: ManageableUnit[];
-  /** Total across all groups — drives the "self-hide when zero" gate. */
+  /** Cornell colleges. NOT in `total`: a college grant opens only its own
+   *  people's pages, never the WCM-wide ones a unit grant opens (Reports,
+   *  Matcha). Each gate that should open for it reads `colleges` itself. */
+  colleges: ManageableUnit[];
+  /** Total across the WCM groups (not colleges) — drives the "self-hide when zero" gate. */
   total: number;
 };
 
@@ -94,7 +111,8 @@ function isManageableKind(value: string): value is ManageableUnitKind {
     value === "division" ||
     value === "center" ||
     value === "core" ||
-    value === "institution"
+    value === "institution" ||
+    value === "college"
   );
 }
 
@@ -112,6 +130,7 @@ const KIND_LABEL: Record<ManageableUnitKind, string> = {
   center: "Center",
   core: "Core",
   institution: "Institution",
+  college: "College",
 };
 
 /** Display label for a unit kind ("Department" | "Division" | "Center").
@@ -172,7 +191,15 @@ export async function loadManageableUnits(
     best.set(`core:${c.id}`, { kind: "core", code: c.id, role: "owner" });
   }
   if (best.size === 0) {
-    return { departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 };
+    return {
+      departments: [],
+      divisions: [],
+      centers: [],
+      cores: [],
+      institutions: [],
+      colleges: [],
+      total: 0,
+    };
   }
 
   // Collect codes per kind for one batched name lookup each.
@@ -182,6 +209,7 @@ export async function loadManageableUnits(
     center: [],
     core: [],
     institution: [],
+    college: [],
   };
   for (const u of best.values()) codes[u.kind].push(u.code);
 
@@ -220,6 +248,8 @@ export async function loadManageableUnits(
     // No table — the static catalog names it; an unmapped code is dropped like
     // a pruned unit row.
     institution: new Map(Object.entries(INSTITUTIONS)),
+    // Grantable colleges only (SC Johnson once, never GM/AEM/SHA or an office).
+    college: new Map(GRANTABLE_COLLEGES.map((c) => [c, CORNELL_COLLEGES[c]])),
   };
 
   const groups: Record<ManageableUnitKind, ManageableUnit[]> = {
@@ -228,6 +258,7 @@ export async function loadManageableUnits(
     center: [],
     core: [],
     institution: [],
+    college: [],
   };
   const educational = new Set([
     ...deptRows.filter((r) => STUDENT_PROGRAM_DEPT_NAMES.has(r.name)).map((r) => `department:${r.code}`),
@@ -252,6 +283,7 @@ export async function loadManageableUnits(
   groups.center.sort(byName);
   groups.core.sort(byName);
   groups.institution.sort(byName);
+  groups.college.sort(byName);
 
   return {
     departments: groups.department,
@@ -259,6 +291,7 @@ export async function loadManageableUnits(
     centers: groups.center,
     cores: groups.core,
     institutions: groups.institution,
+    colleges: groups.college,
     total:
       groups.department.length +
       groups.division.length +
@@ -360,7 +393,7 @@ export type UnitDirectoryEntry = {
 /** A row of the `/edit/units` directory: a unit, or an institution
  *  (`institutionDirectoryEntries`), which has no unit table behind it. */
 export type UnitDirectoryRow = Omit<UnitDirectoryEntry, "kind"> & {
-  kind: UnitPageKind | "institution";
+  kind: UnitPageKind | "institution" | "college";
 };
 
 /**
@@ -406,6 +439,39 @@ export function institutionDirectoryEntries(
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Every grantable Cornell college as a directory row, opening its access page
+ *  (`/edit/college/<code>`). `counts` is the Profiles roster's college facet
+ *  (`college:<code>` → count, already folded). */
+export function collegeDirectoryEntries(
+  counts: ReadonlyArray<{ value: string; count: number }>,
+): UnitDirectoryRow[] {
+  const countOf = new Map(counts.map((c) => [c.value, c.count]));
+  return GRANTABLE_COLLEGES.map(
+    (code): UnitDirectoryRow => ({
+      kind: "college",
+      code,
+      name: CORNELL_COLLEGES[code],
+      officialName: CORNELL_COLLEGES[code],
+      compactName: CORNELL_COLLEGES[code],
+      description: null,
+      slug: code,
+      kindLabel: unitKindLabel("college"),
+      category: null,
+      centerType: null,
+      leaderCwid: null,
+      leaderName: null,
+      leaderInterim: false,
+      scholarCount: countOf.get(`college:${code}`) ?? 0,
+      source: "Cornell",
+      parentDeptCode: null,
+      parentDeptName: null,
+      sortOrder: null,
+      retired: false,
+      href: unitEditHref("college", code),
+    }),
+  ).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The narrow Prisma surface `loadAllUnitsDirectory` reads — `db.read` satisfies it. */

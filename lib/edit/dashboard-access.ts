@@ -76,13 +76,14 @@ export function dashboardBlocked(s: DashboardViewer, d: Dashboard): boolean {
 const SCOPED_GRANT_KINDS = ["department", "division", "center"] as const;
 
 /** True if `cwid` holds a department / division / center `UnitAdmin` grant
- *  (owner OR curator), or an institution one when `institution` is set. */
+ *  (owner OR curator), or an institution or college one when `institution` is
+ *  set (ORCID coverage only). */
 export async function adminsScopedUnit(
   cwid: string,
   client: Pick<PrismaClient, "unitAdmin">,
   institution = false,
 ): Promise<boolean> {
-  const kinds = [...SCOPED_GRANT_KINDS, ...(institution ? (["institution"] as const) : [])];
+  const kinds = [...SCOPED_GRANT_KINDS, ...(institution ? (["institution", "college"] as const) : [])];
   const grant = await client.unitAdmin.findFirst({
     where: { cwid, entityType: { in: kinds } },
     select: { cwid: true },

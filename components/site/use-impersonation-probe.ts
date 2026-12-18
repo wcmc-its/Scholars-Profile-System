@@ -48,7 +48,7 @@ export type ProbeImpersonating = {
     | "coi_office"
     | "development";
   /** The administered unit's kind, or `null` for a plain scholar / any global role. */
-  unitKind: "department" | "division" | "center" | "core" | "institution" | null;
+  unitKind: "department" | "division" | "center" | "core" | "institution" | "college" | null;
   unit: string | null;
   startedAt: number;
 };

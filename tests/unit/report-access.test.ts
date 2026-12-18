@@ -230,6 +230,12 @@ describe("getReportScopes — unit Owners and Curators inherit their unit", () =
     expect(scopes.has("center:meyer_cancer_center")).toBe(true);
   });
 
+  it("never to a NetID, now that one may hold a student-program grant (FERPA)", async () => {
+    const scopes = await loadReportScopesForCwid("zq99@cornell.edu", MENTORED_PUBS_REPORT);
+    expect([...scopes]).toEqual([]);
+    expect(hoisted.mockReadUnitAdminFindMany).not.toHaveBeenCalled();
+  });
+
   it("never applies to another report", async () => {
     expect((await getReportScopes(PLAIN, ARTICLE_COUNT_REPORT)).size).toBe(0);
     expect(hoisted.mockReadUnitAdminFindMany).not.toHaveBeenCalled();
