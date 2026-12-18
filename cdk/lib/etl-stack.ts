@@ -602,6 +602,9 @@ export class EtlStack extends Stack {
             // MCC shared-resource report: etl:ilab:import reads the quarterly iLab
             // core charges export (ilab/charges.xlsx) from here.
             "arn:aws:s3:::wcmc-reciterai-artifacts/ilab/*",
+            // Report 30: etl:cancer-trials:import reads the cancer center's hand
+            // files (portfolio, accrual exports, reviewed names) from here.
+            "arn:aws:s3:::wcmc-reciterai-artifacts/cancer-trials/*",
             // #2618 — etl:dynamodb reads grants/latest/manifest.json for its
             // `generated_at`, which is the only liveness trace
             // reciterai-grants-daily leaves (that pipeline writes no STAGE#

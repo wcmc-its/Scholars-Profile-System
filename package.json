@@ -70,6 +70,7 @@
     "etl:infoed": "tsx etl/infoed/index.ts",
     "etl:infoed-biosketch": "tsx etl/infoed-biosketch/index.ts",
     "etl:ilab:import": "tsx etl/ilab/import.ts",
+    "etl:cancer-trials:import": "tsx etl/cancer-trials/import.ts",
     "etl:myncbi": "tsx etl/myncbi/index.ts",
     "report:grant-date-gaps": "tsx scripts/report-grant-date-gaps.ts",
     "etl:jenzabar:probe": "tsx etl/jenzabar/probe.ts",

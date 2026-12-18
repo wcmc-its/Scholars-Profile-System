@@ -634,6 +634,7 @@ export const UNSCHEDULED: Readonly<Record<string, string>> = {
   "HonorsSeed-Import": "hand-run seed (etl:honors:import-seed)",
   MeSH: "hand-run descriptor load (etl:mesh)",
   "iLab-Import": "hand-run quarterly import (etl:ilab:import)",
+  "CancerTrials-Import": "hand-run load of the cancer center's trial files (etl:cancer-trials:import)",
   "RCR-Import": "hand-run bridge import (etl:reciter-rcr:import)",
   ReciterRefresh: "operator-run scanner; see etl/reciter-refresh/index.ts",
   FamilyReview: "hand-run (etl:family-review)",
