@@ -30,7 +30,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { db } from "../../lib/db";
-import { assertSourceVolume } from "../../lib/etl-guard";
+import { assertSourceVolume, bypassed } from "../../lib/etl-guard";
 import {
   LOAD_KINDS,
   type LoadKind,
@@ -74,6 +74,8 @@ async function main() {
   const dataDateArg = one("--data-date") ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dataDateArg)) throw new Error("--data-date YYYY-MM-DD is required");
   const dataDate = new Date(`${dataDateArg}T00:00:00Z`);
+  if (Number.isNaN(dataDate.getTime()) || dataDate.toISOString().slice(0, 10) !== dataDateArg)
+    throw new Error(`--data-date ${dataDateArg} is not a real date`);
   const namesPath = one("--names");
   if (!namesPath) throw new Error("--names <reviewed name-to-CWID JSON> is required");
   const loadedBy = one("--loaded-by") ?? process.env.USER ?? "unknown";
@@ -121,6 +123,22 @@ async function main() {
         : await db.write.trialAccrualCount.count({ where: { load: { kind } } }),
     maxDropPct: MAX_DROP_PCT,
   });
+
+  if (kind === "team_accrual") {
+    // A team missing from this load would lose its rows below the volume guard's reach.
+    const incomingTeams = new Set(accrual.map((r) => r.subjectDiseaseTeam));
+    const loaded = await db.write.trialAccrualCount.findMany({
+      where: { load: { kind } },
+      distinct: ["subjectDiseaseTeam"],
+      select: { subjectDiseaseTeam: true },
+    });
+    const dropped = loaded.map((r) => r.subjectDiseaseTeam).filter((t) => !incomingTeams.has(t));
+    if (dropped.length && !bypassed("cancer-trials:team_accrual"))
+      throw new Error(
+        `Refusing: this load has no file for team(s) ${dropped.join(", ")}, which the last load had. ` +
+          'Pass every team file, or set ETL_GUARD_BYPASS="cancer-trials:team_accrual" to drop them.',
+      );
+  }
 
   const runRow = await db.write.etlRun.create({
     data: { source: "CancerTrials-Import", status: "running" },

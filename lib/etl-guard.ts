@@ -28,7 +28,7 @@ export class EtlGuardError extends Error {
   }
 }
 
-function bypassed(guard: string): boolean {
+export function bypassed(guard: string): boolean {
   const raw = process.env.ETL_GUARD_BYPASS;
   if (!raw) return false;
   const list = raw.split(",").map((s) => s.trim().toLowerCase());

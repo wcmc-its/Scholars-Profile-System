@@ -111,10 +111,20 @@ function text(v: unknown): string | null {
   return s === "" || s === "#" || s === "NA" ? null : s;
 }
 
-function int(v: unknown): number | null {
-  if (v === null || v === undefined || v === "") return null;
+/** A whole number, null for a blank cell; throws on anything else so no count is lost unseen. */
+function int(v: unknown, where: string): number | null {
+  if (v === null || v === undefined || String(v).trim() === "" || String(v).trim() === "#") return null;
   const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, "").trim());
-  return Number.isInteger(n) ? n : null;
+  if (!Number.isInteger(n)) throw new Error(`${where}: not a whole number: ${JSON.stringify(v)}`);
+  return n;
+}
+
+/** {@link day}, but a non-blank cell that is not a date throws. */
+function strictDay(v: unknown, where: string): Date | null {
+  if (text(v) === null) return null;
+  const d = day(v);
+  if (!d) throw new Error(`${where}: not a date (MM/DD/YYYY): ${JSON.stringify(v)}`);
+  return d;
 }
 
 /** A date cell or "MM/DD/YYYY" text as a UTC midnight Date, or null. */
@@ -191,7 +201,12 @@ export function parsePortfolio(sheets: Sheet[], names: NameMap): PortfolioResult
       const row = { protocolNumber: pn } as Record<string, unknown>;
       for (const [col, field] of Object.entries(PORTFOLIO_COLS)) {
         const v = r[header.indexOf(col)];
-        row[field] = DATE_FIELDS.has(field) ? day(v) : INT_FIELDS.has(field) ? int(v) : text(v);
+        const where = `portfolio sheet "${sheet.name}" ${pn} "${col}"`;
+        row[field] = DATE_FIELDS.has(field)
+          ? strictDay(v, where)
+          : INT_FIELDS.has(field)
+            ? int(v, where)
+            : text(v);
       }
       const pi = row.piName as string | null;
       row.piCwid = pi ? (names.get(normName(pi)) ?? null) : null;
@@ -234,25 +249,33 @@ export function parseAccrualFile(sheet: Sheet, names: NameMap): AccrualFileResul
     return y && y >= 1990 && y <= 2100 ? y : null;
   });
   if (!years.some(Boolean)) throw new Error(`sheet "${sheet.name}": no year columns in the first row`);
+  const totalCol = (sheet.rows[0] ?? []).findIndex((c) => String(c ?? "").trim() === "Total");
 
   const sums = new Map<string, AccrualRow>();
   const unmatched: string[] = [];
   for (const r of sheet.rows.slice(1)) {
-    const name = typeof r[0] === "string" ? r[0].trim() : "";
-    if (name !== "#" && !name.includes(",")) continue; // sub-header, blank, footer
+    const name = r[0] === null || r[0] === undefined ? "" : String(r[0]).trim();
+    if (name === "" || name === "Treating Physician" || name.startsWith("Applied filters")) continue;
+    if (name !== "#" && !name.includes(","))
+      throw new Error(`sheet "${sheet.name}": row "${name}" is not "Surname, Given" or "#"`);
     const cwid = name === "#" ? null : (names.get(normName(name)) ?? null);
     const raw = name === "#" || cwid ? null : name;
+    let rowSum = 0;
     years.forEach((year, i) => {
       if (!year) return;
-      const n = int(r[i]);
+      const n = int(r[i], `sheet "${sheet.name}" "${name}" ${year}`);
       if (n === null || n === 0) return;
+      rowSum += n;
       if (n < 0) throw new Error(`sheet "${sheet.name}": negative count for "${name}" in ${year}`);
       if (raw && !unmatched.includes(raw)) unmatched.push(raw);
-      const k = `${cwid ?? raw ?? "#"}|${year}`;
+      const k = `${cwid ?? (raw ? normName(raw) : "#")}|${year}`;
       const cur = sums.get(k);
       if (cur) cur.subjects += n;
       else sums.set(k, { physicianCwid: cwid, physicianName: raw, subjectDiseaseTeam: team, year, subjects: n });
     });
+    const total = totalCol >= 0 ? int(r[totalCol], `sheet "${sheet.name}" "${name}" Total`) : null;
+    if (total !== null && total !== rowSum)
+      throw new Error(`sheet "${sheet.name}": "${name}" years add to ${rowSum}, its Total says ${total}`);
   }
   return { rows: [...sums.values()], team, filters, unmatched };
 }

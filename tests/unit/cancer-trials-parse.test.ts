@@ -91,6 +91,17 @@ describe("parseAccrualFile", () => {
     expect(res.rows.every((r) => r.subjectDiseaseTeam === "BREAST")).toBe(true);
   });
 
+  it("refuses a count that is not a whole number, a row that is not a name, and a wrong Total", () => {
+    const bad = (edit: (rows: unknown[][]) => void) => {
+      const sh = accrualSheet();
+      edit(sh.rows);
+      return () => parseAccrualFile(sh, names);
+    };
+    expect(bad((rows) => (rows[1][2] = "N/A"))).toThrow(/not a whole number/);
+    expect(bad((rows) => (rows[1][0] = "Unknown"))).toThrow(/not "Surname, Given"/);
+    expect(bad((rows) => (rows[1][5] = 8))).toThrow(/Total says 8/);
+  });
+
   it("refuses a sheet with no footer", () => {
     expect(() => parseAccrualFile({ name: "x", rows: [["Year", "2019"], ["Doe, Jane", 1]] }, names)).toThrow(
       /Applied filters/,
@@ -224,6 +235,16 @@ describe("parsePortfolio", () => {
       accrualTotal: 40,
     });
     expect(res.protocols[1].piCwid).toBeNull();
+  });
+
+  it("refuses a date or count cell that does not parse", () => {
+    const withCell = (i: number, v: unknown) => {
+      const r: unknown[] = protocol("99-1", "Doe, Jane");
+      r[i] = v;
+      return () => parsePortfolio([{ name: "GU", rows: [PORTFOLIO_HEADER, r] }], names);
+    };
+    expect(withCell(PORTFOLIO_HEADER.indexOf("First Open To Accrual Date"), "2026-06-18")).toThrow(/not a date/);
+    expect(withCell(PORTFOLIO_HEADER.indexOf("Target Accrual"), 12.5)).toThrow(/whole number/);
   });
 
   it("refuses a sheet missing a column", () => {
