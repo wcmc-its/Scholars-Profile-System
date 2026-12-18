@@ -67,6 +67,7 @@ import {
   type SelectionCounts,
   type UrgentGroup,
   CAMPUS_LABELS,
+  whoThisCounts,
   OPEN_AUTHORSHIP_MAX_AGE_HOURS,
   STRONG_MIN_ACCEPTED,
   lensUnits,
@@ -627,6 +628,7 @@ function Body({
   lens,
   unitsShown,
   own,
+  ownUnits,
   start,
   rosterLinks,
   library,
@@ -645,6 +647,8 @@ function Body({
   unitsShown: boolean;
   /** A scoped viewer: `facets` are their own units only. */
   own: boolean;
+  /** A scoped viewer's own units on screen, shown as chosen when none is picked. */
+  ownUnits: string[];
   start: Start | null;
   /** Whether Profiles shows this viewer the same people. */
   rosterLinks: boolean;
@@ -738,21 +742,11 @@ function Body({
                 chosen.defaultTypes || chosen.types.length > 0 ? chosen.types : [PERSON_TYPE_ANY],
             }}
             scoped={own}
+            ownUnits={ownUnits}
             hideType={lens === "program"}
             hideNih={lens === "college"}
           />
         )}
-        {data.leftOut && data.leftOut.length > 0 ? (
-          <p className="text-muted-foreground m-0 text-[13.5px]" data-testid="orcid-coverage-left-out">
-            Not counted: {leftOutSentence(data.leftOut)}.{" "}
-            <Link
-              href={`/edit/orcid-coverage${orcidCoverageQuery({ ...chosen, types: [], defaultTypes: undefined })}`}
-              className={linkClass}
-            >
-              Include them
-            </Link>
-          </p>
-        ) : null}
         {ignoredLegacyDept && (
           <p className="text-muted-foreground m-0 text-xs" data-testid="orcid-coverage-legacy-dept">
             A department filter from an older link was ignored. Pick it under Department.
@@ -1023,7 +1017,19 @@ export default async function EditOrcidCoveragePage({
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
-  const onScreen = !unitsShown
+  const where = !unitsShown
+    ? null
+    : view.shown.length === 0
+      ? ["your units"]
+      : view.shown.map((u) => u.label);
+  const onScreen = coverage
+    ? whoThisCounts({
+        types: coverage.data.params.types,
+        campus: params.campus,
+        where,
+        nih: params.nih,
+      })
+    : !unitsShown
     ? params.campus === "all"
       ? `${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`
       : `Everyone at ${CAMPUS_LABELS[params.campus ?? "wcm"]}`
@@ -1045,9 +1051,28 @@ export default async function EditOrcidCoveragePage({
           <h1 className="m-0 text-[30px] leading-tight font-semibold tracking-[-0.01em]">
             ORCID coverage
           </h1>
-          <p className="m-0" data-testid="orcid-coverage-scope">
+          <p className="m-0 font-semibold" data-testid="orcid-coverage-scope">
             {onScreen}
           </p>
+          {coverage?.data.leftOut && coverage.data.leftOut.length > 0 ? (
+            <p className="text-muted-foreground m-0 text-[13.5px]" data-testid="orcid-coverage-left-out">
+              Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
+              <Link
+                href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
+                className={linkClass}
+              >
+                Include them
+              </Link>
+            </p>
+          ) : null}
+          {scope.all ? null : (
+            <p
+              className="text-muted-foreground m-0 text-[13.5px]"
+              data-testid="orcid-coverage-access"
+            >
+              This page shows only the units you administer.
+            </p>
+          )}
           <QueueIntro
             panelId="orcid-coverage-definitions"
             label="How we count"
@@ -1079,6 +1104,7 @@ export default async function EditOrcidCoveragePage({
             lens={view.lens}
             unitsShown={unitsShown}
             own={!scope.all}
+            ownUnits={scope.all ? [] : view.shown.map((u) => u.value)}
             start={coverage.start}
             // An ad hoc grantee sees everyone here, but not in Profiles.
             rosterLinks={!scope.all || session.isSuperuser || session.isCommsSteward}

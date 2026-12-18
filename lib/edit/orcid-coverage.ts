@@ -177,7 +177,7 @@ import { ITHACA_ROLES, isEnrolledDoctoralStudent } from "@/lib/eligibility";
 import { PI_ROLES } from "@/lib/funding-roles";
 import { ITHACA_INSTITUTION_CODE, cornellCollegeName } from "@/lib/institutions";
 import { lastNameKey } from "@/lib/last-name-key";
-import { formatRoleCategory } from "@/lib/role-display";
+import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
 
 /** `defaultCoverageTypes` leaves these out. Both spellings of emeritus are stored. */
 const LEFT_OUT_BY_DEFAULT: ReadonlySet<string> = new Set([
@@ -196,6 +196,92 @@ export const CAMPUS_LABELS: Record<Campus, string> = {
   wcm: "Weill Cornell Medicine",
   ithaca: "Cornell Ithaca",
 };
+
+/** A person type as a plural noun mid-sentence. Labels a sentence cannot simply
+ *  pluralise are listed; anything else is lowercased as is. */
+const TYPE_PLURALS: Record<string, string> = {
+  "Faculty emeritus": "emeritus faculty",
+  "Non-faculty academic": "non-faculty academics",
+  "Non-academic": "non-academic staff",
+  "Research staff": "research staff",
+  "Affiliate alumni": "affiliate alumni",
+  "Cornell Ithaca faculty": "faculty",
+  "Cornell Ithaca RTE faculty": "RTE faculty",
+  "Cornell Ithaca emeritus": "emeriti",
+  "Cornell Ithaca postdoc": "postdocs",
+  "Cornell Ithaca research staff": "research staff",
+  "Cornell Ithaca grad student": "graduate students",
+};
+const FUNDING_PHRASES: Record<FundingFilter, string | null> = {
+  all: null,
+  federal: "with a current federal award",
+  current: "with a current NIH award",
+  ever: "with any NIH award, past or current",
+  any: "with any current award",
+  unfunded: "with no current award",
+  none: "with no NIH award on file",
+};
+const listed = (xs: string[]) =>
+  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+
+/**
+ * Who the page counts, in one sentence (Paul, 12-18): the person types, where, the
+ * funding choice, and that people who left are not in it. `types` are the settled
+ * ones (empty = every type); `where` is the units on screen, or null for a whole
+ * campus view. Pure.
+ */
+export function whoThisCounts({
+  types,
+  campus,
+  where,
+  nih,
+}: {
+  types: string[];
+  campus?: CampusView;
+  where: string[] | null;
+  nih: FundingFilter;
+}): string {
+  const labels = types
+    // Never counted (plan decision 7), so never named.
+    .filter((t) => t !== "any" && t !== "ithaca_student_grad")
+    .map((t) => ({ t, label: formatRoleCategory(t) ?? t }))
+    // WCM types by career stage, then Cornell Ithaca's in roster order.
+    .sort((a, b) => {
+      const ia = (ITHACA_ROLES as readonly string[]).indexOf(a.t);
+      const ib = (ITHACA_ROLES as readonly string[]).indexOf(b.t);
+      return ia === -1 && ib === -1 ? byCareerStage(a, b) : ia - ib;
+    })
+    .map((o) => o.label);
+  const plural = (l: string) => {
+    // One campus: its own name says Cornell Ithaca, so its types need not.
+    if (l.startsWith("Cornell Ithaca ")) {
+      const noun = TYPE_PLURALS[l] ?? l.slice("Cornell Ithaca ".length);
+      return campus === "all" ? `Cornell Ithaca ${noun}` : noun;
+    }
+    return (
+      TYPE_PLURALS[l] ??
+      (/^[A-Z]{2}/.test(l) ? `${l}s` : `${l.charAt(0).toLowerCase()}${l.slice(1)}s`)
+    );
+  };
+  // "Full-time and part-time faculty": the WCM faculty types share their noun.
+  const faculty = labels.filter((l) => / faculty$/.test(l) && !l.startsWith("Cornell Ithaca"));
+  const parts = [
+    ...(faculty.length > 0
+      ? [`${listed(faculty.map((l) => l.toLowerCase().replace(/ faculty$/, "")))} faculty`]
+      : []),
+    ...labels.filter((l) => !faculty.includes(l)).map(plural),
+  ];
+  let who = parts.length === 0 ? "Everyone" : listed(parts);
+  who = who.charAt(0).toUpperCase() + who.slice(1);
+  const at =
+    where && where.length > 0
+      ? `in ${where.length > 8 ? `${where.length} units` : listed(where)}`
+      : campus === "all"
+        ? `at ${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`
+        : `at ${CAMPUS_LABELS[campus ?? "wcm"]}`;
+  const funding = campus === "ithaca" ? null : FUNDING_PHRASES[nih];
+  return `${[who, at, funding].filter(Boolean).join(" ")}, current people only.`;
+}
 
 export type OrcidCoverageParams = {
   /** Raw roleCategory values (`type`); empty = every person type. */
