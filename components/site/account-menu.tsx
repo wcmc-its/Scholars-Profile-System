@@ -21,7 +21,6 @@ import {
   ImpersonationSwitcher,
   ViewAsConfirmDialog,
 } from "@/components/site/impersonation-switcher";
-import { ROLE_LINKS, subjectDescriptor } from "@/components/site/impersonation-banner";
 import type { ConsoleLink } from "@/lib/auth/console-links";
 import { identityImageEndpoint } from "@/lib/headshot";
 import { profilePath } from "@/lib/profile-url";
@@ -59,9 +58,9 @@ import { profilePath } from "@/lib/profile-url";
  * **Identity + Admin label (Front page tweaks mockup, 2026-09-30).** A
  * superuser / observer sees a header row naming who they are and the role that
  * puts the admin rows in the menu; the console rows sit under an "Admin" label.
- * While viewing as someone, the trigger and header row name the TARGET (the
- * banner says whose edits they are), and a "{First} can access" section links
- * the target's own destinations (`ROLE_LINKS`, moved here from the banner).
+ * While viewing as someone, the trigger names the TARGET and the menu is
+ * exactly the target's own (their console rows, from the probe; no identity
+ * row, no "View as…"): the banner says who and holds the exit.
  * The menu and the switcher share one width, so swapping views never jumps.
  * Picking a target closes the popover and opens `ViewAsConfirmDialog`.
  *
@@ -194,7 +193,8 @@ export function AccountMenu({
   const consoleRows = isConsole
     ? consoleLinks.filter((link) => link.id !== "manage-profiles")
     : consoleLinks;
-  const showConsoleSection = isConsole || consoleLinks.length > 0 || canImpersonate;
+  const showViewAs = canImpersonate && !impersonating;
+  const showConsoleSection = isConsole || consoleLinks.length > 0 || showViewAs;
 
   // Reset to the menu whenever the popover closes so it reopens on the rows.
   function onOpenChange(next: boolean) {
@@ -207,15 +207,9 @@ export function AccountMenu({
     setPending(c);
   }
 
-  const identityRow = impersonating ? (
-    <div className="flex flex-col gap-0.5 px-3 pt-2 pb-1.5" data-testid="account-menu-identity">
-      <span className="text-sm font-medium">
-        {impersonating.targetName}{" "}
-        <span className="font-mono text-xs font-normal text-muted-foreground">{impersonating.targetCwid}</span>
-      </span>
-      <span className="text-xs text-muted-foreground">{subjectDescriptor(impersonating)}</span>
-    </div>
-  ) : adminRole && realName ? (
+  // Under View as the menu is exactly the target's own menu: no identity row,
+  // no View-as entry (the banner names them and holds "Return to my view").
+  const identityRow = impersonating ? null : adminRole && realName ? (
     <div className="flex flex-col gap-0.5 px-3 pt-2 pb-1.5" data-testid="account-menu-identity">
       <span className="text-sm font-medium">{realName}</span>
       <span className="text-xs text-muted-foreground">
@@ -314,24 +308,6 @@ export function AccountMenu({
                   <Separator className="my-1" />
                 </>
               ) : null}
-              {impersonating ? (
-                <>
-                  <p className={SECTION_LABEL_CLASS}>
-                    {impersonating.targetName.split(/\s+/)[0]} can access
-                  </p>
-                  {ROLE_LINKS[impersonating.role].map((link) => (
-                    <Link
-                      key={link.href}
-                      href={link.href}
-                      className={ROW_CLASS}
-                      data-testid="account-menu-target-link"
-                    >
-                      {link.label}
-                    </Link>
-                  ))}
-                  <Separator className="my-1" />
-                </>
-              ) : null}
               {profileSlug ? (
                 <>
                   {viewRow}
@@ -372,7 +348,7 @@ export function AccountMenu({
                       </Link>
                     );
                   })}
-                  {canImpersonate ? (
+                  {showViewAs ? (
                     <button
                       type="button"
                       onClick={() => setView("switcher")}

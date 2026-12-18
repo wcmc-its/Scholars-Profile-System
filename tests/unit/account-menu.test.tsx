@@ -234,8 +234,6 @@ describe("AccountMenu — identity and View as", () => {
     startedAt: 0,
     ...over,
   });
-  const targetLinks = () =>
-    screen.getAllByTestId("account-menu-target-link").map((el) => [el.textContent, el.getAttribute("href")]);
 
   it("View as someone with no profile: no View / Edit profile rows, though the real viewer has one", () => {
     viewing(target({ role: "development", unitKind: null, unit: null }));
@@ -299,39 +297,26 @@ describe("AccountMenu — identity and View as", () => {
     expect(screen.getByLabelText("Account menu").textContent).not.toContain("Paul Albert");
   });
 
-  it("unit owner target → Profiles + Org units under '{First} can access'", () => {
-    viewing(target({}));
+  it("while viewing as, the menu is the target's own: their console rows, no identity row, no View as", () => {
+    // The probe computes consoleLinks from the TARGET's roles under View as.
+    mockProbe({
+      scholar: paul,
+      canImpersonate: true,
+      isSuperuser: true,
+      impersonating: target({ targetName: "Terrie Rose Wheeler", role: "curator", targetSlug: "terrie-wheeler" }),
+      consoleLinks: [
+        { id: "manage-profiles", label: "Admin console", href: "/edit/units" },
+        { id: "matcha", label: "Matcha: Open search", href: "/edit/matcha" },
+        { id: "proxy", label: "Edit Thomas Campion's profile", href: "/edit/scholar/tac001" },
+      ],
+    });
     render(<AccountMenu scholar={paul} />);
     fireEvent.click(screen.getByLabelText("Account menu"));
-    expect(screen.getByText("Jane can access")).toBeTruthy();
-    expect(targetLinks()).toEqual([
-      ["Profiles", "/edit/profiles"],
-      ["Org units", "/edit/units"],
-    ]);
-  });
-
-  it("search-blind global role (development) → Matcha first, then Grant Matcha", () => {
-    viewing(target({ targetName: "lmp2006", role: "development", unitKind: null, unit: null }));
-    render(<AccountMenu scholar={paul} />);
-    fireEvent.click(screen.getByLabelText("Account menu"));
-    expect(targetLinks()).toEqual([
-      ["Matcha: Open search", "/edit/matcha"],
-      ["Matcha: Grants", "/edit/grant-matcha"],
-    ]);
-  });
-
-  it("comms_steward → the Admin console (the #2521 collapse)", () => {
-    viewing(target({ targetName: "Dan Dickinson", role: "comms_steward", unitKind: null, unit: null }));
-    render(<AccountMenu scholar={paul} />);
-    fireEvent.click(screen.getByLabelText("Account menu"));
-    expect(targetLinks()).toEqual([["Admin console", "/edit/profiles"]]);
-  });
-
-  it("plain scholar target → their own self-edit surface", () => {
-    viewing(target({ targetName: "Jane Scholar", role: "scholar", unitKind: null, unit: null }));
-    render(<AccountMenu scholar={paul} />);
-    fireEvent.click(screen.getByLabelText("Account menu"));
-    expect(targetLinks()).toEqual([["Their profile", "/edit"]]);
+    expect(screen.queryByTestId("account-menu-identity")).toBeNull();
+    expect(screen.queryByTestId("account-menu-view-as")).toBeNull();
+    expect(screen.queryByText(/can access/)).toBeNull();
+    expect(screen.getByTestId("account-menu-console-matcha")).toBeTruthy();
+    expect(screen.getByTestId("account-menu-console-proxy").textContent).toContain("Thomas Campion");
   });
 });
 

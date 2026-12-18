@@ -40,11 +40,8 @@ import { invalidateSessionProbe } from "@/components/site/session-probe";
  * overlay's `startedAt`; it is advisory — the authoritative expiry is the server
  * seam (`lib/auth/effective-identity.ts`).
  *
- * The target's own destination(s) (`ROLE_LINKS` below) render in the account
- * menu, not here. Without them, a superuser previewing a narrower role has no
- * way to know where that role's own console page lives — the four global roles
- * aren't even searchable in the switcher, and reloading on whatever `/edit/*`
- * page they started from just as likely 403s.
+ * The target's own console rows render in the account menu, computed from the
+ * target's roles by `/api/auth/session`, so the menu matches what they see.
  */
 
 export type SubjectRole =
@@ -78,56 +75,6 @@ const ROLE_LABEL: Record<SubjectRole, string> = {
   content_editor: "Content Editor",
   core_director: "Cores director",
   observer: "Observer",
-};
-
-/**
- * Where the target's own role actually goes (2026-08-19 — a superuser
- * impersonating a search-blind global role, e.g. `development`, otherwise has
- * no way to find the one page it unlocks: the switcher can't enumerate them
- * (`impersonation-switcher.tsx`'s exact-CWID-fallback docblock), and reloading
- * on whatever `/edit/*` page the superuser started from just as likely lands
- * on `ForbiddenEditPage` for the target's real, narrower permissions). Static,
- * not probe-fetched — every one of these roles has a FIXED destination (each
- * global role's own doc comment calls out its single entry point; `owner`/
- * `curator` get the same two links `lib/auth/console-links.ts` gives a
- * non-superuser unit admin), so no extra round trip is needed. `Record<SubjectRole,
- * …>` mirrors `ROLE_LABEL` above — a role added to the union fails to compile
- * here until it's placed.
- */
-export const ROLE_LINKS: Record<SubjectRole, ReadonlyArray<{ label: string; href: string }>> = {
-  scholar: [{ label: "Their profile", href: "/edit" }],
-  owner: [
-    { label: "Profiles", href: "/edit/profiles" },
-    { label: "Org units", href: "/edit/units" },
-  ],
-  curator: [
-    { label: "Profiles", href: "/edit/profiles" },
-    { label: "Org units", href: "/edit/units" },
-  ],
-  // Mirrors `buildConsoleLinks`' steward collapse (#2521): one "Admin console"
-  // door; the steward's own AdminSubnav fans out to Method families and the
-  // rest from there (incl. cores + access management since #2522).
-  comms_steward: [{ label: "Admin console", href: "/edit/profiles" }],
-  // `/edit` routes a proxy to the scholar they edit (one grant) or a list (several).
-  proxy: [{ label: "Profiles they edit", href: "/edit" }],
-  honors_curator: [{ label: "Honors queue", href: "/edit/honors-queue" }],
-  data_sharing_viewer: [{ label: "Data sharing", href: "/edit/data-sharing" }],
-  research_security_viewer: [{ label: "Research security", href: "/edit/research-security" }],
-  program_roster_editor: [{ label: "Program roster", href: "/edit/center/meyer_cancer_center/program-roster" }],
-  coi_office: [{ label: "COI", href: "/edit/coi" }],
-  development: [
-    { label: "Matcha: Open search", href: "/edit/matcha" },
-    { label: "Matcha: Grants", href: "/edit/grant-matcha" },
-  ],
-  content_editor: [
-    { label: "Profiles", href: "/edit/profiles" },
-    { label: "Org units", href: "/edit/units" },
-  ],
-  core_director: [{ label: "Cores", href: "/edit/core" }],
-  observer: [
-    { label: "Profiles", href: "/edit/profiles" },
-    { label: "Org units", href: "/edit/units" },
-  ],
 };
 
 /**
