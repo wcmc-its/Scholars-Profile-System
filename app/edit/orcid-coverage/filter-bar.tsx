@@ -83,6 +83,9 @@ export function campusSwitch(sel: Sel, campus: CampusView): Sel {
 /** The selection with `units`. The first unit leaves the two-campus view. Pure. */
 export function pickUnits(sel: Sel, units: string[]): Sel {
   if (units.length === 0 || sel.units.length > 0) return { ...sel, units };
+  // A college picked on the Cornell Ithaca view keeps its person types.
+  if (sel.campus === "ithaca" && units.every((u) => u.startsWith("college:")))
+    return { ...sel, campus: "wcm", units };
   return { ...campusSwitch(sel, "wcm"), units };
 }
 
@@ -193,6 +196,13 @@ export function CoverageFilterBar({
       search: `Search ${facets.institutions.length} institutions`,
       scope: BOTH,
     },
+    {
+      key: "college",
+      label: "College",
+      options: facets.colleges ?? [],
+      scope: "Cornell Ithaca people by college. SC Johnson includes Dyson and the Hotel School.",
+      wide: true,
+    },
   ];
   // NIH awards and WCM org units do not exist for Cornell Ithaca people.
   const defs = allDefs.filter(
@@ -200,7 +210,8 @@ export function CoverageFilterBar({
       !(scoped && d.key === "campus") &&
       // No record of who left Cornell Ithaca.
       !(sel.campus !== undefined && sel.campus !== "wcm" && d.key === "status") &&
-      !(ithaca && d.key !== "campus" && d.key !== "type") &&
+      !(ithaca && d.key !== "campus" && d.key !== "type" && d.key !== "college") &&
+      !(d.key === "college" && d.options.length === 0) &&
       !(hideType && d.key === "type" && sel.types.length === 0) &&
       !(hideNih && d.key === "nih" && sel.nih === "all"),
   );

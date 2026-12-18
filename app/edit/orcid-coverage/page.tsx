@@ -760,7 +760,7 @@ function Body({
   // no record of who left, so its row gets a dash, not a zero.
   const leftOf = left
     ? (r: CoverageRow): LeftCounts | null =>
-        r.key !== null && /^(center|inst):/.test(r.key)
+        r.key !== null && /^(center|inst|college):/.test(r.key)
           ? null
           : (r.key !== null && left.byKey.get(r.key)) || { people: 0, orcid: 0, review: 0 }
     : undefined;
@@ -783,7 +783,16 @@ function Body({
       left={leftOf}
     />
   );
-  const perUnit = data.byDept.some((r) => r.key !== null && /^(dept|div|center|inst):/.test(r.key));
+  const perUnit = data.byDept.some(
+    (r) => r.key !== null && /^(dept|div|center|inst|college):/.test(r.key),
+  );
+  // College rows are keyed by the college's name: link each to its `college:` unit.
+  const collegeUnit = new Map((facets?.colleges ?? []).map((c) => [c.label, c.value]));
+  // One college picked: its rows are Cornell departments.
+  const groupText =
+    lens === "college" && params.units.length === 1 && params.units[0].startsWith("college:")
+      ? GROUP_TEXT.department
+      : GROUP_TEXT[lens];
   const overlap = perUnit && data.byDept.reduce((n, r) => n + r.people, 0) > selected.people;
   // Both campuses: a department name they share is two rows.
   const groupRows = data.byDept.map((r) =>
@@ -792,14 +801,18 @@ function Body({
   const byGroup =
     lens === "role" || groupRows.length < 2 ? null : (
       <CoverageTable
-        title={GROUP_TEXT[lens].title}
-        header={GROUP_TEXT[lens].header}
+        title={groupText.title}
+        header={groupText.header}
         {...(overlap
           ? { note: "Someone in two of these counts in both, and once in the numbers above." }
           : {})}
         rows={groupRows}
         hrefs={rowHrefs((key) =>
-          /^(dept|div|center|inst):/.test(key) ? { units: [key] } : null,
+          /^(dept|div|center|inst|college):/.test(key)
+            ? { units: [key] }
+            : collegeUnit.has(key)
+              ? { units: [collegeUnit.get(key)!] }
+              : null,
         )}
         testId="orcid-coverage-by-dept"
         left={lens === "department" || lens === "division" || lens === "unit" ? leftOf : undefined}
@@ -1087,7 +1100,7 @@ export default async function EditOrcidCoveragePage({
   const compare =
     unitsShown &&
     (scope.all || (scope.institutionCodes ?? []).length === 0) &&
-    !params.units.some((u) => u.startsWith("inst:"));
+    !params.units.some((u) => u.startsWith("inst:") || u.startsWith("college:"));
   const [coverageR, facetsR, queueR, leftR] = await Promise.allSettled([
     viewP.then(async (v) => {
       const data = await loadOrcidCoverage(db.read, params, scope, v.lens, v.rows, {

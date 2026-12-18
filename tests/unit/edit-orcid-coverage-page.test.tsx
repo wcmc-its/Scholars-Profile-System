@@ -771,3 +771,30 @@ describe("/edit/orcid-coverage — Status: people who left since 2020 (Paul, 12-
     });
   });
 });
+
+describe("/edit/orcid-coverage — Cornell college filter (plan Step 1)", () => {
+  const COLLEGES = [
+    { value: "college:CVM", label: "College of Veterinary Medicine", count: 2 },
+    { value: "college:JCB", label: "Johnson College of Business", count: 1 },
+  ];
+  it("a College facet, and several colleges give one row each, linked to their own list", async () => {
+    h.mockFacets.mockResolvedValue({ ...FACETS, colleges: COLLEGES });
+    const ith = (cwid: string) => row(cwid, "ithaca_faculty", { campus: "ithaca" });
+    lensLoad([ith("cv1"), ith("cv2"), ith("jb1")], {
+      kind: "college",
+      keyOf: new Map([
+        ["cv1", "College of Veterinary Medicine"],
+        ["cv2", "College of Veterinary Medicine"],
+        ["jb1", "Johnson College of Business"],
+      ]),
+      suggestions: new Set(),
+    });
+    const page = await open({ unit: ["college:CVM", "college:JCB"], nih: "all" });
+    expect(page.getByTestId("orcid-coverage-filter-college")).toBeTruthy();
+    const table = page.getByTestId("orcid-coverage-by-dept");
+    expect(table.textContent).toMatch(/^College/);
+    const hrefs = links(table).map(([, href]) => href ?? "");
+    expect(hrefs.some((u) => u.includes("unit=college%3ACVM") && !u.includes("JCB"))).toBe(true);
+    expect(hrefs.some((u) => u.includes("unit=college%3AJCB") && !u.includes("CVM"))).toBe(true);
+  });
+});

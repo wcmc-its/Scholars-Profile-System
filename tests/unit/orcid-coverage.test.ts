@@ -1687,6 +1687,7 @@ describe("unit lens", () => {
     expect(lens(["dept:GS1", "div:GS2"])[0]).toBe("program");
     expect(lens(["center:CC1"])[0]).toBe("center");
     expect(lens(["inst:Cornell"])[0]).toBe("college");
+    expect(lens(["college:CVM"])[0]).toBe("college");
     expect(lens(["inst:II1"])[0]).toBe("role");
     expect(lens(["dept:AA1"])[0]).toBe("division");
     // A department's own divisions are in it, not beside it.
@@ -1705,8 +1706,11 @@ describe("unit lens", () => {
       ["inst:II1", "inst:II2"],
       ["inst:Cornell", "inst:II1"],
       ["dept:AA1", "center:CC1"],
+      ["college:CVM", "dept:AA1"],
     ])
       expect(lens(shown)).toEqual(["unit", shown]);
+    // Colleges alone: one row per college.
+    expect(lens(["college:CVM", "college:JCB"])[0]).toBe("college");
     expect(lens(["dept:AA1", "div:AA2", "div:BB2"])).toEqual(["unit", ["dept:AA1", "div:BB2"]]);
   });
 
@@ -1948,6 +1952,74 @@ describe("unit lens", () => {
     const own = await loadOrcidCoverage(client(LROWS).db, picked, SCOPE, "division");
     expect(site).toEqual(own);
     expect(site.byDept.map((x) => x.label)).toContain("Div X");
+  });
+
+  const cu = (cwid: string, role: string, collegeCode: string | null, dept: string | null): ScholarRow => ({
+    ...row(cwid, role, { collegeCode, primaryDepartment: dept }),
+    campus: "ithaca",
+  });
+
+  it("loader: one college breaks down by Cornell department, without grad students", async () => {
+    q.best.mockResolvedValue(new Map());
+    const rows = [
+      cu("cv1", "ithaca_faculty", "CVM", "Clinical Sciences"),
+      cu("cv2", "ithaca_postdoc", "CVM", "Clinical Sciences"),
+      cu("cv3", "ithaca_faculty", "CVM", "Microbiology"),
+      cu("cv4", "ithaca_faculty", "CVM", null),
+      cu("cv5", "ithaca_student_grad", "CVM", "Microbiology"),
+    ];
+    const c = client(rows);
+    const r = await loadOrcidCoverage(c.db, { ...ALL_TYPES, units: ["college:CVM"] }, { all: true }, "college");
+    expect(c.scholarFind.mock.calls[0][0].select).toMatchObject({ collegeCode: true, campus: true });
+    expect(r.byDept.map((x) => [x.label, x.people])).toEqual([
+      ["Clinical Sciences", 2],
+      ["Microbiology", 1],
+      ["No department", 1],
+    ]);
+    expect(r.selected.people).toBe(4);
+    expect(r.urgent).toBeNull();
+  });
+
+  it("loader: several colleges, one row each; SC Johnson takes in Dyson and the Hotel School", async () => {
+    q.best.mockResolvedValue(new Map());
+    const rows = [
+      cu("jb1", "ithaca_faculty", "JCB", "Accounting"),
+      cu("jb2", "ithaca_faculty", "AEM", "Dyson"),
+      cu("jb3", "ithaca_faculty", "SHA", "Hotel"),
+      cu("cv1", "ithaca_faculty", "CVM", "Microbiology"),
+    ];
+    const r = await loadOrcidCoverage(
+      client(rows).db,
+      { ...ALL_TYPES, units: ["college:JCB", "college:CVM"] },
+      { all: true },
+      "college",
+    );
+    expect(r.byDept.map((x) => [x.label, x.people])).toEqual([
+      ["Johnson College of Business", 3],
+      ["College of Veterinary Medicine", 1],
+    ]);
+  });
+
+  it("loader: a college beside other units is its own row, folded, and No college on file is one", async () => {
+    q.best.mockResolvedValue(new Map());
+    const rows = [
+      cu("jb2", "ithaca_faculty", "AEM", "Dyson"),
+      cu("nc1", "ithaca_faculty", null, "Library"),
+      row("abc0003", "postdoc", { deptCode: "BB1" }),
+    ];
+    const units = ["college:JCB", "college:NONE", "dept:BB1"];
+    const r = await loadOrcidCoverage(
+      client(rows).db,
+      { ...ALL_TYPES, units },
+      { all: true },
+      "unit",
+      units.map((value) => ({ value, label: value })),
+    );
+    expect(Object.fromEntries(r.byDept.map((x) => [x.key, x.people]))).toEqual({
+      "college:JCB": 1,
+      "college:NONE": 1,
+      "dept:BB1": 1,
+    });
   });
 
   it("loader: the unit lens's rows are the roster's people for each unit", async () => {

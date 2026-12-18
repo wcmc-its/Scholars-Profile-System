@@ -35,6 +35,7 @@
 import type { DataQualityFacets } from "@/lib/api/data-quality";
 import type { EditRosterUnitFilter } from "@/lib/api/edit-roster";
 import { Prisma, type PrismaClient } from "@/lib/generated/prisma/client";
+import { collegeCodesFor, NO_COLLEGE } from "@/lib/institutions";
 import { INVITED_ROLE_KEY } from "@/lib/org-unit-roles";
 
 /** Reserved URL param names. A report must not reuse them for anything else. */
@@ -59,6 +60,9 @@ export const UNIT_KINDS = {
   division: { prefix: "div", sql: "div_code", prisma: "divCode", roster: true },
   institution: { prefix: "inst", sql: "primary_org_code", prisma: "primaryOrgCode", roster: false },
   center: { prefix: "center", sql: null, prisma: null, roster: false },
+  // A Cornell college: JCB also matches Dyson and the Hotel School, and `NONE`
+  // matches Cornell Ithaca people with no college (`collegeCodesFor`).
+  college: { prefix: "college", sql: "college_code", prisma: "collegeCode", roster: false },
 } as const satisfies Record<
   UnitKind,
   { prefix: string; sql: string | null; prisma: keyof Prisma.ScholarWhereInput | null; roster: boolean }
@@ -234,6 +238,7 @@ export function unitLabels(facets: DataQualityFacets): Map<string, string> {
     ...facets.departments.flatMap((d) => [d, ...d.divisions]),
     ...facets.centers,
     ...facets.institutions,
+    ...(facets.colleges ?? []),
   ];
   return new Map(opts.map((o) => [o.value, o.label]));
 }
@@ -315,7 +320,13 @@ export function personFilterSql(
       const codes = unitCodes(units, kind);
       if (codes.length === 0) continue;
       const column = UNIT_KINDS[kind].sql;
-      if (column && UNIT_KINDS[kind].roster) {
+      if (kind === "college") {
+        const folded = collegeCodesFor(codes);
+        if (folded.length > 0) ors.push(Prisma.sql`${col(column!)} IN (${Prisma.join(folded)})`);
+        if (codes.includes(NO_COLLEGE)) {
+          ors.push(Prisma.sql`(${col("campus")} = 'ithaca' AND ${col(column!)} IS NULL)`);
+        }
+      } else if (column && UNIT_KINDS[kind].roster) {
         // The column OR the hand-added roster of a manual division.
         ors.push(Prisma.sql`(${col(column)} IN (${Prisma.join(codes)}) OR ${col("cwid")} IN (SELECT pf_dm.cwid FROM division_membership pf_dm
          JOIN division pf_d ON pf_d.code = pf_dm.division_code
@@ -374,7 +385,11 @@ export function personFilterWhere(
       const field = UNIT_KINDS[kind].prisma;
       const codes = unitCodes(units, kind);
       if (codes.length > 0) unitSelected = true;
-      if (field) {
+      if (kind === "college") {
+        const folded = collegeCodesFor(codes);
+        if (folded.length > 0) ors.push({ collegeCode: { in: folded } });
+        if (codes.includes(NO_COLLEGE)) ors.push({ campus: "ithaca", collegeCode: null });
+      } else if (field) {
         if (codes.length > 0) ors.push({ [field]: { in: codes } });
         if (codes.length > 0 && UNIT_KINDS[kind].roster && divisionRosterCwids.length > 0) {
           ors.push({ cwid: { in: [...divisionRosterCwids] } });

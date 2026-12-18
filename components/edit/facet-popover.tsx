@@ -22,6 +22,8 @@ export type FacetDef = {
   single?: boolean;
   search?: string;
   scope: string;
+  /** Long option names (Cornell colleges): a wider list (Paul, 12-18). */
+  wide?: boolean;
 };
 
 export function FacetPopover({
@@ -81,7 +83,7 @@ export function FacetPopover({
       <PopoverContent
         align="start"
         sideOffset={6}
-        className="border-apollo-border-strong bg-apollo-surface flex w-[min(340px,calc(100vw-32px))] flex-col rounded-[10px] p-0"
+        className={`border-apollo-border-strong bg-apollo-surface flex ${def.wide ? "w-[min(460px,calc(100vw-32px))]" : "w-[min(340px,calc(100vw-32px))]"} flex-col rounded-[10px] p-0`}
       >
         {def.search ? (
           <div className="px-2.5 pt-2.5 pb-1.5">

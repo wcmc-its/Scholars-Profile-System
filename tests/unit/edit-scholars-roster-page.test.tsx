@@ -486,16 +486,19 @@ describe("ProfilesRoster — row name links to the editor", () => {
     expect(screen.queryByTestId(`roster-orcid-lookup-${ROW.cwid}`)).toBeNull();
   });
 
-  it("Cornell college column: only when colleges are offered; the name, or the bare code, and paging keeps the filter", async () => {
+  it("Cornell college column: only when colleges are offered; the name (Dyson under SC Johnson), or the bare code, and paging keeps the filter", async () => {
     await renderRoster();
     expect(screen.queryByTestId(`roster-college-${ROW.cwid}`)).toBeNull();
     cleanup();
-    const colleges = [{ value: "CVM", label: "College of Veterinary Medicine", count: 615 }];
+    const colleges = [{ value: "college:CVM", label: "College of Veterinary Medicine", count: 615 }];
     const facets = { roleCategories: [], departments: [], centers: [], institutions: [], colleges };
-    await renderRoster({ facets, total: 250, college: "CVM", entries: [{ ...ROW, collegeCode: "CVM" }] });
+    await renderRoster({ facets, total: 250, units: ["college:CVM"], entries: [{ ...ROW, collegeCode: "CVM" }] });
     expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("College of Veterinary Medicine");
-    expect(screen.getByTestId("roster-next").getAttribute("href")).toContain("college=CVM");
-    expect(screen.getByTestId("profiles-export-link").getAttribute("href")).toContain("college=CVM");
+    expect(screen.getByTestId("roster-next").getAttribute("href")).toContain("unit=college%3ACVM");
+    expect(screen.getByTestId("profiles-export-link").getAttribute("href")).toContain("unit=college%3ACVM");
+    cleanup();
+    await renderRoster({ facets, entries: [{ ...ROW, collegeCode: "AEM" }] });
+    expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("Johnson College of Business");
     cleanup();
     await renderRoster({ facets, entries: [{ ...ROW, collegeCode: "LIBR" }] });
     expect(screen.getByTestId(`roster-college-${ROW.cwid}`).textContent).toBe("LIBR");

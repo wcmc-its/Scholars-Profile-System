@@ -44,11 +44,15 @@ describe("parseDataQualityParams — dual source + multi-value", () => {
     });
   });
 
-  it("college: a bare code passes through, anything else is no filter", () => {
-    expect(parseDataQualityParams({ college: "CVM" }).college).toBe("CVM");
-    expect(parseDataQualityParams(new URLSearchParams("college=TECH")).college).toBe("TECH");
-    expect(parseDataQualityParams({ college: "CVM' OR 1" }).college).toBeUndefined();
-    expect(parseDataQualityParams({}).college).toBeUndefined();
+  it("an old ?college=CODE link is the unit college:CODE; anything else is no filter", () => {
+    expect(parseDataQualityParams({ college: "CVM" }).unitValues).toEqual(["college:CVM"]);
+    expect(parseDataQualityParams({ college: "CVM" }).units).toEqual([{ kind: "college", code: "CVM" }]);
+    expect(parseDataQualityParams(new URLSearchParams("unit=dept:N1&college=TECH")).unitValues).toEqual([
+      "dept:N1",
+      "college:TECH",
+    ]);
+    expect(parseDataQualityParams({ unit: "college:CVM", college: "CVM" }).unitValues).toEqual(["college:CVM"]);
+    expect(parseDataQualityParams({ college: "CVM' OR 1" }).unitValues).toEqual([]);
   });
 
   it("nih: the funding filter, older links included; anything else is everyone", () => {

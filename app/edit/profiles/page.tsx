@@ -148,7 +148,6 @@ export default async function EditScholarsPage({
       visibleOnly: params.visibleOnly,
       orcid: params.orcid,
       funding: params.funding,
-      college: params.college,
       ranks: params.ranks,
       limit: PAGE_SIZE,
       offset: params.page * PAGE_SIZE,
@@ -213,7 +212,6 @@ export default async function EditScholarsPage({
         visibleOnly={params.visibleOnly}
         orcid={params.orcid}
         funding={params.funding}
-        college={params.college}
         ranks={params.ranks}
         page={params.page}
         pageSize={PAGE_SIZE}

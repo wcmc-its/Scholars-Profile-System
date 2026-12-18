@@ -78,7 +78,15 @@ import {
   unitCodes,
   utcToday,
 } from "@/lib/edit/person-filter";
-import { cornellCollegeName, institutionDisplayName, ITHACA_INSTITUTION_CODE } from "@/lib/institutions";
+import {
+  CORNELL_COLLEGES,
+  cornellCollegeName,
+  foldCollege,
+  institutionDisplayName,
+  ITHACA_INSTITUTION_CODE,
+  NO_COLLEGE,
+  NO_COLLEGE_LABEL,
+} from "@/lib/institutions";
 
 /** The Prisma surface this loader reads — a `db.read` client satisfies it. */
 export type DataQualityClient = Pick<
@@ -263,9 +271,6 @@ export type DataQualityOptions = {
   orcid?: OrcidFilter;
   /** Awards (`lib/edit/funding-filter.ts`). Profiles-only. */
   funding?: FundingFilter;
-  /** Cornell college code (`scholar.collegeCode`). Only Cornell Ithaca rows have
-   *  one, so it matches nothing unless those rows are admitted (`asksForIthaca`). */
-  college?: string;
   /** Rank multi-select (ORed); see `RANK_WHERE`. Empty = no filter. */
   ranks?: readonly RankFilter[];
   /** Page size (default 50, capped at 200). */
@@ -468,7 +473,8 @@ export async function loadScholarCard(
 export function asksForIthaca(scope: DataQualityScope, unitValues: readonly string[] = []): boolean {
   return (
     (scope.all === false && (scope.institutionCodes ?? []).includes(ITHACA_INSTITUTION_CODE)) ||
-    unitValues.includes(`inst:${ITHACA_INSTITUTION_CODE}`)
+    unitValues.includes(`inst:${ITHACA_INSTITUTION_CODE}`) ||
+    unitValues.some((u) => u.startsWith("college:"))
   );
 }
 
@@ -538,7 +544,6 @@ function buildWhere(
   }
   const funding = fundingScholarWhere(opts.funding ?? "all");
   if (funding) and.push(funding);
-  if (opts.college) where.collegeCode = opts.college;
   if (opts.ranks && opts.ranks.length > 0) and.push({ OR: opts.ranks.map((r) => RANK_WHERE[r]) });
 
   if (opts.scope.all === false) {
@@ -1283,8 +1288,6 @@ export type ParsedDataQualityParams = {
   orcid?: OrcidFilter;
   /** Profiles roster: `?nih=`, the funding filter. */
   funding: FundingFilter;
-  /** Profiles roster: `?college=<code>`, a Cornell college code. */
-  college?: string;
   ranks: RankFilter[];
   page: number;
 };
@@ -1306,7 +1309,16 @@ export function parseDataQualityParams(
   const first = (key: string): string | undefined => valuesOf(key)[0];
 
   const q = (first("q") ?? "").trim();
-  const { types: roleCategories, unitValues, units } = parsePersonFilter(source);
+  const person = parsePersonFilter(source);
+  const { types: roleCategories } = person;
+  // An old Profiles link's `?college=CODE` is the unit `college:CODE`.
+  const code = first("college") ?? "";
+  const legacy = /^[A-Za-z0-9]{1,16}$/.test(code) ? `college:${code}` : null;
+  const unitValues =
+    legacy && !person.unitValues.includes(legacy)
+      ? [...person.unitValues, legacy]
+      : person.unitValues;
+  const units = unitValues === person.unitValues ? person.units : decodeUnitValues(unitValues);
   const hidden = first("hidden");
 
   return {
@@ -1323,7 +1335,6 @@ export function parseDataQualityParams(
     visibleOnly: first("visibility") === "visible",
     orcid: ORCID_FILTERS.find((o) => o === first("orcid")),
     funding: parseFunding(first(FUNDING_PARAM)),
-    college: /^[A-Za-z0-9]{1,16}$/.test(first("college") ?? "") ? first("college") : undefined,
     ranks: RANK_FILTERS.filter((r) => valuesOf("rank").includes(r)),
     page: Math.max(Number.parseInt(first("page") ?? "0", 10) || 0, 0),
   };
@@ -1349,8 +1360,9 @@ export type DataQualityFacets = {
    *  label `institutionDisplayName`). No null bucket: a scholar with no
    *  `primaryOrgCode` (pre-backfill rows) is simply not selectable here. */
   institutions: DataQualityFacetOption[];
-  /** Cornell college codes on Cornell Ithaca rows (value = the code, label
-   *  `cornellCollegeName`), largest first. A page offers these only where it
+  /** Cornell colleges on Cornell Ithaca rows (value `college:CODE`, label
+   *  `cornellCollegeName`; Dyson and the Hotel School under SC Johnson), largest
+   *  first, then `college:NONE`. A page offers these only where it
    *  admits those rows (`asksForIthaca`). */
   colleges?: DataQualityFacetOption[];
   /** Rank (value = `RankFilter`), highest first, zero-count ranks dropped. */
@@ -1491,7 +1503,7 @@ export async function loadDataQualityFacets(
       }),
       client.scholar.groupBy({
         by: ["collegeCode"],
-        where: { deletedAt: null, campus: "ithaca", status: "external", collegeCode: { not: null } },
+        where: { deletedAt: null, campus: "ithaca", status: "external" },
         _count: { _all: true },
       }),
       client.centerMembership.groupBy({
@@ -1614,13 +1626,20 @@ export async function loadDataQualityFacets(
     count: rankCounts[i],
   })).filter((r, i) => rankExists[i] > 0 || selRanks.includes(r.value));
 
-  const colleges: DataQualityFacetOption[] = collegeAgg
-    .flatMap((r) =>
-      r.collegeCode
-        ? [{ value: r.collegeCode, label: cornellCollegeName(r.collegeCode), count: r._count._all }]
-        : [],
-    )
+  // Colleges only (Dyson and the Hotel School under SC Johnson), then the people
+  // with none. Offices (library, research division) are not colleges: not offered.
+  const collegeCounts = new Map<string, number>();
+  for (const r of collegeAgg) {
+    const code = r.collegeCode === null ? NO_COLLEGE : foldCollege(r.collegeCode);
+    if (code !== NO_COLLEGE && !(code in CORNELL_COLLEGES)) continue;
+    collegeCounts.set(code, (collegeCounts.get(code) ?? 0) + r._count._all);
+  }
+  const colleges: DataQualityFacetOption[] = [...collegeCounts]
+    .filter(([code]) => code !== NO_COLLEGE)
+    .map(([code, count]) => ({ value: `college:${code}`, label: cornellCollegeName(code), count }))
     .sort(byCountDesc);
+  const none = collegeCounts.get(NO_COLLEGE);
+  if (none) colleges.push({ value: `college:${NO_COLLEGE}`, label: NO_COLLEGE_LABEL, count: none });
 
   return { roleCategories, departments, centers, institutions, colleges, ranks };
 }

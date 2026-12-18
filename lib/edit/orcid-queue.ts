@@ -580,7 +580,7 @@ export const EMPTY_ORCID_QUEUE_FILTER: OrcidQueueFilter = {
 };
 
 /** Unit kinds the queue's filter takes. */
-const QUEUE_UNIT = /^(dept|div|center|inst):[^\s]{1,64}$/;
+const QUEUE_UNIT = /^(dept|div|center|inst|college):[^\s]{1,64}$/;
 const MAX_FILTER_VALUES = 50;
 
 /** `type=…&unit=…&source=…`, sorted: "" for no filter. Pure. */
