@@ -91,6 +91,13 @@ import { formatRoleCategory } from "@/lib/role-display";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
 import { cn } from "@/lib/utils";
 
+import {
+  foldLeft,
+  loadLeftPeople,
+  type LeftCounts,
+  type LeftCoverage,
+} from "@/lib/edit/orcid-coverage-left";
+
 import { Count, CoverageTable } from "./coverage-tables";
 import { CoverageFilterBar } from "./filter-bar";
 
@@ -207,6 +214,69 @@ export function leftOutSentence(out: { label: string; people: number }[]): strin
       `${o.people.toLocaleString()} ${/^(Cornell|[A-Z]{2})/.test(o.label) ? o.label : o.label.toLowerCase()}`,
   );
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+/** Status "Left since 2020": people who left, counted apart from every number above
+ *  (Paul, 12-18, decision 4). `left` null = the read failed. */
+function LeftBand({
+  left,
+  funding,
+  queueHref,
+}: {
+  left: LeftCoverage | null;
+  funding: boolean;
+  queueHref: string | null;
+}) {
+  const n = (x: number) => (
+    <b className="mr-1 text-[22px] font-semibold tabular-nums">{x.toLocaleString()}</b>
+  );
+  return (
+    <section
+      className="border-apollo-border-strong bg-apollo-page flex flex-col gap-2 rounded-[13px] border border-dashed px-5 py-3.5"
+      data-testid="orcid-coverage-left"
+    >
+      <h2 className="m-0 text-[15px] font-semibold">
+        People who left since 2020: not in the percentages above
+      </h2>
+      {left === null ? (
+        <p className="text-muted-foreground m-0 text-[13.5px]">
+          Counts of people who left are unavailable right now.
+        </p>
+      ) : (
+        <>
+          <p className="m-0 flex flex-wrap items-baseline gap-x-8 gap-y-1 text-[14px]">
+            <span>
+              {n(left.people)}
+              left
+            </span>
+            <span>
+              {n(left.orcid)}
+              have an iD on file
+            </span>
+            <span>
+              {n(left.review)}
+              {queueHref && left.review > 0 ? (
+                <Link href={queueHref} className={linkClass}>
+                  suggestions to review in Former and alumni
+                </Link>
+              ) : (
+                "suggestions to review"
+              )}
+            </span>
+            <span>
+              {n(left.people - left.orcid - left.review)}
+              no iD and no match
+            </span>
+          </p>
+          <p className="text-muted-foreground m-0 text-[13px]">
+            Counted by their last WCM appointment: its person type, department and division.
+            {funding ? " Funding does not narrow them." : ""} Centers and institutions keep no
+            record of who left.
+          </p>
+        </>
+      )}
+    </section>
+  );
 }
 
 type Start = Awaited<ReturnType<typeof loadStartWith>>;
@@ -633,6 +703,8 @@ function Body({
   rosterLinks,
   library,
   queue,
+  leftAsked,
+  left,
 }: {
   data: OrcidCoverage;
   /** The URL's filters, before the default person types were settled. */
@@ -656,6 +728,9 @@ function Body({
   library: boolean;
   /** Whether the viewer can open the ORCID queue. */
   queue: boolean;
+  /** Status "Left since 2020" was asked for; `left` null then = the read failed. */
+  leftAsked: boolean;
+  left: LeftCoverage | null;
 }) {
   const { params, impact, selected } = data;
   const both = params.campus === "all";
@@ -681,6 +756,14 @@ function Body({
       review: r.suggested === r.review ? queueHref(p) : null,
     };
   };
+  // Status "Left since 2020": a row's people who left. A center or institution keeps
+  // no record of who left, so its row gets a dash, not a zero.
+  const leftOf = left
+    ? (r: CoverageRow): LeftCounts | null =>
+        r.key !== null && /^(center|inst):/.test(r.key)
+          ? null
+          : (r.key !== null && left.byKey.get(r.key)) || { people: 0, orcid: 0, review: 0 }
+    : undefined;
   // One row would only repeat the numbers above.
   const byType = data.byRole.length < 2 ? null : (
     <CoverageTable
@@ -697,6 +780,7 @@ function Body({
         : {})}
       hrefs={rowHrefs((key) => ({ types: [key] }))}
       testId="orcid-coverage-by-role"
+      left={leftOf}
     />
   );
   const perUnit = data.byDept.some((r) => r.key !== null && /^(dept|div|center|inst):/.test(r.key));
@@ -718,6 +802,7 @@ function Body({
           /^(dept|div|center|inst):/.test(key) ? { units: [key] } : null,
         )}
         testId="orcid-coverage-by-dept"
+        left={lens === "department" || lens === "division" || lens === "unit" ? leftOf : undefined}
       />
     );
   const missing = selected.people - selected.orcid;
@@ -790,6 +875,14 @@ function Body({
           />
         )}
       </div>
+
+      {leftAsked ? (
+        <LeftBand
+          left={left}
+          funding={params.nih !== "all"}
+          queueHref={queue ? "/edit/orcid-queue?tab=nis" : null}
+        />
+      ) : null}
 
       {unitsShown ? (
         <>
@@ -995,7 +1088,7 @@ export default async function EditOrcidCoveragePage({
     unitsShown &&
     (scope.all || (scope.institutionCodes ?? []).length === 0) &&
     !params.units.some((u) => u.startsWith("inst:"));
-  const [coverageR, facetsR, queueR] = await Promise.allSettled([
+  const [coverageR, facetsR, queueR, leftR] = await Promise.allSettled([
     viewP.then(async (v) => {
       const data = await loadOrcidCoverage(db.read, params, scope, v.lens, v.rows, {
         students: v.students,
@@ -1009,12 +1102,19 @@ export default async function EditOrcidCoveragePage({
     }),
     facetsP,
     canOpenQueue(session),
+    params.left ? loadLeftPeople(db.read) : Promise.resolve(null),
   ]);
   const view = await viewP;
+  if (leftR.status === "rejected") logFailure("orcid_coverage_left_failed", leftR.reason);
   if (coverageR.status === "rejected") logFailure("orcid_coverage_read_failed", coverageR.reason);
   if (facetsR.status === "rejected") logFailure("orcid_coverage_facets_failed", facetsR.reason);
   if (queueR.status === "rejected") logFailure("orcid_coverage_queue_gate_failed", queueR.reason);
   const coverage = coverageR.status === "fulfilled" ? coverageR.value : null;
+  // Under the page's settled person types, units and the viewer's scope.
+  const left =
+    coverage && leftR.status === "fulfilled" && leftR.value
+      ? foldLeft(leftR.value, { types: coverage.data.params.types, units: params.units, scope })
+      : null;
   const allFacets = facetsR.status === "fulfilled" ? facetsR.value : null;
   const facets = allFacets && !scope.all ? scopeFacets(allFacets, scope) : allFacets;
   const where = !unitsShown
@@ -1028,6 +1128,7 @@ export default async function EditOrcidCoveragePage({
         campus: params.campus,
         where,
         nih: params.nih,
+        left: params.left === true,
       })
     : !unitsShown
     ? params.campus === "all"
@@ -1055,7 +1156,10 @@ export default async function EditOrcidCoveragePage({
             {onScreen}
           </p>
           {coverage?.data.leftOut && coverage.data.leftOut.length > 0 ? (
-            <p className="text-muted-foreground m-0 text-[13.5px]" data-testid="orcid-coverage-left-out">
+            <p
+              className="text-muted-foreground m-0 text-[13.5px]"
+              data-testid="orcid-coverage-left-out"
+            >
               Not counted: {leftOutSentence(coverage.data.leftOut)}.{" "}
               <Link
                 href={`/edit/orcid-coverage${orcidCoverageQuery({ ...params, types: [], defaultTypes: undefined })}`}
@@ -1110,6 +1214,8 @@ export default async function EditOrcidCoveragePage({
             rosterLinks={!scope.all || session.isSuperuser || session.isCommsSteward}
             library={session.isSuperuser}
             queue={queueR.status === "fulfilled" && queueR.value}
+            leftAsked={params.left === true}
+            left={left}
           />
         )}
       </div>

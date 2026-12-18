@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   mockScope: vi.fn(),
   mockFacets: vi.fn(),
   mockStart: vi.fn(),
+  mockLeft: vi.fn(),
   mockUnits: vi.fn(),
   mockReplace: vi.fn(),
   mockRedirect: vi.fn((url: string) => {
@@ -34,6 +35,10 @@ vi.mock("@/lib/edit/orcid-coverage", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/orcid-coverage")>()),
   loadOrcidCoverage: h.mockLoad,
   loadStartWith: h.mockStart,
+}));
+vi.mock("@/lib/edit/orcid-coverage-left", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/edit/orcid-coverage-left")>()),
+  loadLeftPeople: h.mockLeft,
 }));
 vi.mock("@/lib/edit/manageable-units", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/edit/manageable-units")>()),
@@ -96,6 +101,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
   h.mockStart.mockResolvedValue([]);
+  h.mockLeft.mockResolvedValue([]);
   h.mockUnits.mockResolvedValue({ departments: [], divisions: [], centers: [], cores: [], institutions: [], total: 0 });
   h.mockFacets.mockResolvedValue(FACETS);
   h.mockGetEditSession.mockResolvedValue(ADMIN);
@@ -696,5 +702,72 @@ describe("/edit/orcid-coverage — units on screen", () => {
     expect(document.body.textContent).toContain("Div X (Dept A)");
     fireEvent.click(bar.getByTestId("orcid-coverage-filter-inst"));
     expect(document.body.textContent).not.toContain("Inst Z");
+  });
+});
+
+describe("/edit/orcid-coverage — Status: people who left since 2020 (Paul, 12-18)", () => {
+  const leaver = (cwid: string, over: object = {}) => ({
+    cwid,
+    type: "full_time_faculty",
+    deptCode: "AA1",
+    divCode: null,
+    deptName: "Dept A",
+    divName: null,
+    orcid: false,
+    review: false,
+    ...over,
+  });
+  it("off by default: nothing read, no band, no extra columns", async () => {
+    const page = await open();
+    expect(h.mockLeft).not.toHaveBeenCalled();
+    expect(page.queryByTestId("orcid-coverage-left")).toBeNull();
+    expect(page.queryByTestId("orcid-coverage-by-role-left-note")).toBeNull();
+  });
+  it("left=1: a band apart from the numbers, two columns per table, the percentages unchanged", async () => {
+    vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
+    h.mockLeft.mockResolvedValue([
+      leaver("x1", { orcid: true }),
+      leaver("x2", { review: true }),
+      leaver("x3", { type: "postdoc", deptCode: "BB1", deptName: "Dept B" }),
+    ]);
+    const page = await open({ left: "1" });
+    expect(page.getByTestId("orcid-coverage-have").textContent).toBe("50.0%Have an iD2 of 4 people");
+    const band = page.getByTestId("orcid-coverage-left");
+    expect(band.textContent).toContain("People who left since 2020: not in the percentages above");
+    expect(band.textContent).toContain("3left");
+    expect(band.textContent).toContain("1have an iD on file");
+    expect(links(band)).toEqual([
+      ["suggestions to review in Former and alumni", "/edit/orcid-queue?tab=nis"],
+    ]);
+    expect(body(page, "orcid-coverage-by-role")).toEqual([
+      ["Full-time faculty", "2", "50.0%", "1", "0", "2", "50.0%"],
+      ["Postdoc", "2", "50.0%", "0", "1", "1", "0.0%"],
+    ]);
+    expect(body(page, "orcid-coverage-by-dept").map((r) => r.slice(-2))).toEqual([
+      ["2", "50.0%"],
+      ["1", "0.0%"],
+    ]);
+    expect(page.getByTestId("orcid-coverage-scope").textContent).toBe(
+      "Everyone at Weill Cornell Medicine, current people, with people who left since 2020 counted apart.",
+    );
+  });
+  it("a failed read says so in the band; the rest of the page stands", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.mockLeft.mockRejectedValue(new Error("down"));
+    const page = await open({ left: "1" });
+    expect(page.getByTestId("orcid-coverage-left").textContent).toContain("unavailable right now");
+    expect(page.getByTestId("orcid-coverage-have")).toBeTruthy();
+  });
+  it("the Status filter turns it on and off; Current cannot be unticked", async () => {
+    const page = await open();
+    fireEvent.click(page.getByTestId("orcid-coverage-filter-status"));
+    const option = (t: string) =>
+      [...document.body.querySelectorAll('[role="checkbox"]')].find((o) => o.textContent?.includes(t))!;
+    fireEvent.click(option("Current"));
+    expect(h.mockReplace).not.toHaveBeenCalled();
+    fireEvent.click(option("Left since 2020"));
+    expect(h.mockReplace).toHaveBeenLastCalledWith("/edit/orcid-coverage?nih=all&left=1", {
+      scroll: false,
+    });
   });
 });

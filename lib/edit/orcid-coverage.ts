@@ -235,11 +235,14 @@ export function whoThisCounts({
   campus,
   where,
   nih,
+  left = false,
 }: {
   types: string[];
   campus?: CampusView;
   where: string[] | null;
   nih: FundingFilter;
+  /** Status "Left since 2020" is on: they are counted, apart. */
+  left?: boolean;
 }): string {
   const labels = types
     // Never counted (plan decision 7), so never named.
@@ -280,7 +283,10 @@ export function whoThisCounts({
         ? `at ${CAMPUS_LABELS.wcm} and ${CAMPUS_LABELS.ithaca}`
         : `at ${CAMPUS_LABELS[campus ?? "wcm"]}`;
   const funding = campus === "ithaca" ? null : FUNDING_PHRASES[nih];
-  return `${[who, at, funding].filter(Boolean).join(" ")}, current people only.`;
+  const status = left
+    ? "current people, with people who left since 2020 counted apart"
+    : "current people only";
+  return `${[who, at, funding].filter(Boolean).join(" ")}, ${status}.`;
 }
 
 export type OrcidCoverageParams = {
@@ -295,6 +301,9 @@ export type OrcidCoverageParams = {
   nih: FundingFilter;
   /** `scholar.campus`: WCM (absent = WCM), Cornell Ithaca, or `all` = both. */
   campus?: CampusView;
+  /** `left=1`: also count people who left since 2020, beside the numbers and never
+   *  in them (`lib/edit/orcid-coverage-left.ts`). WCM only. */
+  left?: true;
 };
 
 /** `type` / `unit` via `parsePersonFilter`; an unknown `nih` falls back to `all`.
@@ -329,6 +338,8 @@ export function parseOrcidCoverageParams(
     units,
     nih: wcmFilters ? parseFunding(first("nih")) : "all",
     ...(view ? { campus: view } : {}),
+    // No record of who left Cornell Ithaca.
+    ...(view === undefined && first("left") === "1" ? { left: true as const } : {}),
     ignoredLegacyDept: first("dept") !== undefined,
   };
 }
@@ -441,6 +452,7 @@ export function orcidCoverageQuery(params: OrcidCoverageParams): string {
   for (const u of params.units) q.append("unit", u);
   q.set("nih", params.nih);
   if (params.campus === "ithaca" || params.campus === "all") q.set("campus", params.campus);
+  if (params.left) q.set("left", "1");
   return `?${q.toString()}`;
 }
 

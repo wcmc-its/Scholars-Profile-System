@@ -9,6 +9,7 @@ import Link from "next/link";
 import * as React from "react";
 
 import { type CoverageRow, pct } from "@/lib/edit/orcid-coverage";
+import type { LeftCounts } from "@/lib/edit/orcid-coverage-left";
 import { cn } from "@/lib/utils";
 
 export type RowHrefs = { ask: string | null; review: string | null };
@@ -35,6 +36,7 @@ export function CoverageTable({
   groups,
   hrefs,
   testId,
+  left,
 }: {
   title: string;
   header: string;
@@ -43,7 +45,12 @@ export function CoverageTable({
   groups?: { label: string; rows: CoverageRow[] }[];
   hrefs: (r: CoverageRow) => RowHrefs;
   testId: string;
+  /** Status "Left since 2020": a row's people who left, in two columns of their own,
+   *  never in People or Have an iD. Absent = no such columns. */
+  left?: (r: CoverageRow) => LeftCounts | null;
 }) {
+  const cols = left ? 7 : 5;
+  const leftCell = cn(num, "bg-apollo-page border-apollo-border border-l");
   const body = (r: CoverageRow) => {
     const to = hrefs(r);
     return (
@@ -62,6 +69,18 @@ export function CoverageTable({
         <td className={num}>
           <Count n={r.review ?? 0} href={to.review} />
         </td>
+        {left
+          ? (() => {
+              // null: the row is a unit that keeps no record of who left (a center).
+              const l = left(r);
+              return (
+                <>
+                  <td className={leftCell}>{l ? l.people.toLocaleString() : "—"}</td>
+                  <td className={cn(num, "bg-apollo-page")}>{l ? pct(l.orcid, l.people) : "—"}</td>
+                </>
+              );
+            })()
+          : null}
       </tr>
     );
   };
@@ -88,12 +107,25 @@ export function CoverageTable({
                   {h}
                 </th>
               ))}
+              {left ? (
+                <>
+                  <th
+                    scope="col"
+                    className={cn(th, "bg-apollo-page border-apollo-border border-l text-right")}
+                  >
+                    Left since 2020
+                  </th>
+                  <th scope="col" className={cn(th, "bg-apollo-page text-right")}>
+                    Left, have an iD
+                  </th>
+                </>
+              ) : null}
             </tr>
           </thead>
           {rows.length === 0 ? (
             <tbody>
               <tr>
-                <td className="text-muted-foreground px-4 py-3" colSpan={5}>
+                <td className="text-muted-foreground px-4 py-3" colSpan={cols}>
                   No one matches these filters.
                 </td>
               </tr>
@@ -102,7 +134,7 @@ export function CoverageTable({
             groups.map((g) => (
               <tbody key={g.label}>
                 <tr className="bg-apollo-page border-apollo-border border-t">
-                  <th scope="rowgroup" colSpan={5} className="px-4 py-2 text-left font-semibold">
+                  <th scope="rowgroup" colSpan={cols} className="px-4 py-2 text-left font-semibold">
                     {g.label}
                   </th>
                 </tr>
@@ -114,6 +146,11 @@ export function CoverageTable({
           )}
         </table>
       </div>
+      {left ? (
+        <p className="text-muted-foreground m-0 text-[13px]" data-testid={`${testId}-left-note`}>
+          The last two columns are people who left. They are not in People or Have an iD.
+        </p>
+      ) : null}
     </section>
   );
 }

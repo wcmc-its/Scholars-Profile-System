@@ -675,6 +675,7 @@ describe("the page", () => {
     filter = EMPTY_ORCID_QUEUE_FILTER,
     initialLookup = null as string | null,
     initialOpen = null as string | null,
+    initialTab = null as "nis" | null,
   } = {}) {
     render(
       <OrcidQueue
@@ -691,6 +692,7 @@ describe("the page", () => {
         lookup={lookup}
         initialLookup={initialLookup}
         initialOpen={initialOpen}
+        initialTab={initialTab}
       />,
     );
   }
@@ -798,6 +800,13 @@ describe("the page", () => {
     expect(screen.queryByTestId("orcid-lookup")).toBeNull();
     expect(selected("review")).toBe("true");
     expect(screen.getByTestId("orcid-queue-item-eok3001")).toBeTruthy();
+  });
+
+  it("?tab=nis (ORCID coverage's people who left) opens on Former and alumni", () => {
+    stubFetch();
+    mount({ initialTab: "nis" });
+    expect(selected("nis")).toBe("true");
+    expect(selected("review")).toBe("false");
   });
 
   it("?open= for someone To review does not list keeps the look-up open on them", async () => {
