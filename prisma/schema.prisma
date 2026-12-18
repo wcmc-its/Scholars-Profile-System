@@ -6075,3 +6075,101 @@ model OrcidCampaignOptout {
 
   @@map("orcid_campaign_optout")
 }
+
+/// Report 30 (Cancer clinical trials): one row per load of the cancer center's
+/// hand files (`etl/cancer-trials/import.ts`), later per feed delivery. Kept as
+/// history; the report reads the latest row of each kind for its data date.
+model TrialDataLoad {
+  id           Int                 @id @default(autoincrement())
+  /// portfolio | physician_accrual | team_accrual.
+  kind         String              @db.VarChar(32)
+  fileNames    String              @map("file_names") @db.Text
+  /// The date the file's data runs through, given by whoever loads it.
+  dataDate     DateTime            @map("data_date") @db.Date
+  /// The export's "Applied filters" lines (accrual files), team line excluded.
+  filters      String?             @db.Text
+  loadedBy     String              @map("loaded_by") @db.VarChar(64)
+  loadedAt     DateTime            @default(now()) @map("loaded_at")
+  protocolRows Int                 @map("protocol_rows")
+  accrualRows  Int                 @map("accrual_rows")
+  protocols    TrialProtocol[]
+  accrual      TrialAccrualCount[]
+
+  @@index([kind, loadedAt])
+  @@map("trial_data_load")
+}
+
+/// Report 30: one cancer protocol, from the active portfolio workbook (the
+/// feed's table 1 later). Keyed by protocol number with no link to
+/// `clinical_trial`, which the weekly trials step deletes and rebuilds.
+/// Full-replaced on each portfolio load.
+model TrialProtocol {
+  protocolNumber     String        @id @map("protocol_number") @db.VarChar(64)
+  loadId             Int           @map("load_id")
+  nctId              String?       @map("nct_id") @db.VarChar(32)
+  title              String?       @db.Text
+  shortTitle         String?       @map("short_title") @db.VarChar(512)
+  /// OnCore protocol type: Treatment, Screening/Early Detection, ...
+  protocolType       String?       @map("protocol_type") @db.VarChar(64)
+  /// Interventional, Observational, Ancillary or Correlative.
+  dt4ReportType      String?       @map("dt4_report_type") @db.VarChar(64)
+  /// Not in the portfolio workbook; the feed fills it.
+  phase              String?       @db.VarChar(64)
+  /// As the export writes it (capitals); the report maps it to mixed case.
+  primaryDiseaseTeam String?       @map("primary_disease_team") @db.VarChar(128)
+  /// As OnCore records it, often "Department-Division" in one string.
+  department         String?       @db.VarChar(255)
+  division           String?       @db.VarChar(255)
+  /// Raw "Surname, Given"; `piCwid` only when the reviewed names file has it.
+  piName             String?       @map("pi_name") @db.VarChar(255)
+  piCwid             String?       @map("pi_cwid") @db.VarChar(32)
+  sponsor            String?       @db.VarChar(512)
+  /// Industry, National, Externally Peer-Reviewed, Institutional. Not Scholars' sponsor class.
+  dt4SponsorType     String?       @map("dt4_sponsor_type") @db.VarChar(64)
+  networkGroup       String?       @map("network_group") @db.VarChar(64)
+  status             String?       @db.VarChar(64)
+  statusDate         DateTime?     @map("status_date") @db.Date
+  statusWcm          String?       @map("status_wcm") @db.VarChar(64)
+  statusBrooklyn     String?       @map("status_brooklyn") @db.VarChar(64)
+  statusQueens       String?       @map("status_queens") @db.VarChar(64)
+  firstOpenDate      DateTime?     @map("first_open_date") @db.Date
+  closedDate         DateTime?     @map("closed_date") @db.Date
+  targetAccrual      Int?          @map("target_accrual")
+  /// The workbook's "RC Total Accrual Goal (Lower)".
+  accrualGoalLower   Int?          @map("accrual_goal_lower")
+  multiSite          Boolean?      @map("multi_site")
+  accrual12m         Int?          @map("accrual_12m")
+  accrual6m          Int?          @map("accrual_6m")
+  accrual1m          Int?          @map("accrual_1m")
+  accrualTotal       Int?          @map("accrual_total")
+  load               TrialDataLoad @relation(fields: [loadId], references: [id])
+
+  @@index([piCwid])
+  @@index([loadId])
+  @@map("trial_protocol")
+}
+
+/// Report 30: subjects put on study, by treating physician and year (the
+/// feed's table 2 later, which adds protocol, campus and month). Each load
+/// replaces the rows of its own kind; physician_accrual and team_accrual
+/// overlap and are never summed together.
+model TrialAccrualCount {
+  id                 Int           @id @default(autoincrement())
+  loadId             Int           @map("load_id")
+  protocolNumber     String?       @map("protocol_number") @db.VarChar(64)
+  /// Null with a null `physicianName`: no physician recorded (the export's "#").
+  physicianCwid      String?       @map("physician_cwid") @db.VarChar(32)
+  /// Raw name, only when it is not in the reviewed names file.
+  physicianName      String?       @map("physician_name") @db.VarChar(255)
+  campus             String?       @db.VarChar(64)
+  /// The subject's disease team, as the export writes it. Null on physician_accrual.
+  subjectDiseaseTeam String?       @map("subject_disease_team") @db.VarChar(128)
+  year               Int
+  month              Int?
+  subjects           Int
+  load               TrialDataLoad @relation(fields: [loadId], references: [id])
+
+  @@index([loadId])
+  @@index([physicianCwid])
+  @@map("trial_accrual_count")
+}
