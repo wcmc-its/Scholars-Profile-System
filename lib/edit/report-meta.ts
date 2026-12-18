@@ -83,6 +83,7 @@ export const REPORT_KEYS = [
   "27",
   "28",
   "29",
+  "30",
 ] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
@@ -338,6 +339,13 @@ export const REPORT_META_DEFAULTS: Record<
     name: "Year in review",
     summary:
       "A unit's numbers for a yearly infographic or newsletter: publications, journals, new grants and awards, NIH funding, sponsors, media mentions and WCM news stories, each with the list it counts and a sentence to copy. Counts the full-time and part-time faculty of the time, or today's, year by year; a center counts its members.",
+    descriptionHtml: null,
+  },
+  "30": {
+    slug: "cancer-clinical-trials",
+    name: "Cancer clinical trials",
+    summary:
+      "Clinical trials led from a department, division or center: trials opened per year by sponsor type and phase, each count with the list it counts. Accrual, treating physicians and the open trial portfolio follow as their data is loaded.",
     descriptionHtml: null,
   },
 };

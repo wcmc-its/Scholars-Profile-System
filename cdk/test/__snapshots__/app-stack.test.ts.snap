@@ -1075,6 +1075,10 @@ exports[`AppStack prod matches the snapshot 1`] = `
                 "Value": "on",
               },
               {
+                "Name": "REPORT_CANCER_TRIALS",
+                "Value": "off",
+              },
+              {
                 "Name": "SCHOLARS_PROGRAM_ROSTER_EDITOR_GROUP_CN",
                 "Value": "ITS:Library:Scholars/program-roster-editor-role",
               },
@@ -6496,6 +6500,10 @@ exports[`AppStack staging matches the snapshot 1`] = `
               },
               {
                 "Name": "REPORT_T0_SUBSTAGE",
+                "Value": "on",
+              },
+              {
+                "Name": "REPORT_CANCER_TRIALS",
                 "Value": "on",
               },
               {

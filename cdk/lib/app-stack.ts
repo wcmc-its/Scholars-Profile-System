@@ -2314,6 +2314,13 @@ export class AppStack extends Stack {
         // session (canSeeT0Substage). On in both envs (owner decision, 2026-12-14).
         // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
         REPORT_T0_SUBSTAGE: "on",
+        // REPORT_CANCER_TRIALS -- report 30, "Cancer clinical trials" (a unit
+        // report for centers, departments and divisions), read via
+        // isCancerTrialsReportEnabled() (=== "on"); off = the report is not
+        // found and no reports index shows its card. Staging only until the
+        // owner releases it to prod.
+        // Takes effect ONLY on a manual `cdk deploy --exclusively Sps-App-<env>`.
+        REPORT_CANCER_TRIALS: envConfig.envName === "staging" ? "on" : "off",
         SCHOLARS_PROGRAM_ROSTER_EDITOR_GROUP_CN: "ITS:Library:Scholars/program-roster-editor-role",
         // `observer` role (2026-09-30) -- read-only view of the whole /edit
         // console (steward parity) plus read-only "View as", for trusted staff
