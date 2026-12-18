@@ -22,7 +22,7 @@
  *
  * Usage:
  *   npm run etl:cancer-trials:import -- --kind portfolio --file portfolio.xlsx \
- *     --names names.json --data-date 2026-10-14 [--dry-run]
+ *     --names names.json --data-date 2026-10-14 --loaded-by <cwid> [--dry-run]
  *   npm run etl:cancer-trials:import -- --kind physician_accrual --file all.xlsx ...
  *   npm run etl:cancer-trials:import -- --kind team_accrual --file a.xlsx --file b.xlsx ...
  */
@@ -78,7 +78,8 @@ async function main() {
     throw new Error(`--data-date ${dataDateArg} is not a real date`);
   const namesPath = one("--names");
   if (!namesPath) throw new Error("--names <reviewed name-to-CWID JSON> is required");
-  const loadedBy = one("--loaded-by") ?? process.env.USER ?? "unknown";
+  const loadedBy = one("--loaded-by");
+  if (!loadedBy) throw new Error("--loaded-by <cwid> is required (recorded on trial_data_load)");
 
   const names = parseNames(Buffer.from(await bytes(namesPath)).toString("utf-8"));
   const sheetsPerFile = await Promise.all(files.map(async (f) => readSheets(await bytes(f))));
