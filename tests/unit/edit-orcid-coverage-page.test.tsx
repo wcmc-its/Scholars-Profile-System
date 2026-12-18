@@ -197,7 +197,10 @@ describe("/edit/orcid-coverage", () => {
   it("four numbers: the first three add up, the queue's larger count is explained, each opens its list", async () => {
     vi.stubEnv("ORCID_LIBRARIAN_QUEUE", "on");
     const page = await open();
-    expect(page.getByTestId("orcid-coverage-scope").textContent).toBe("Everyone at Weill Cornell Medicine");
+    expect(page.getByTestId("orcid-coverage-scope").textContent).toBe(
+      "Everyone at Weill Cornell Medicine, current people only.",
+    );
+    expect(page.queryByTestId("orcid-coverage-access")).toBeNull();
     const tile = (k: string) => page.getByTestId(`orcid-coverage-${k}`);
     expect(tile("have").textContent).toBe("50.0%Have an iD2 of 4 people");
     expect(links(tile("have"))).toEqual([["4", `/edit/profiles?${NO_UNIT}`]]);
@@ -538,7 +541,12 @@ describe("/edit/orcid-coverage — units on screen", () => {
     expect(other.getByTestId("orcid-coverage-dropped-unit").textContent).toBe(
       "That unit is not one you administer, so this shows your own units.",
     );
-    expect(other.getByTestId("orcid-coverage-scope").textContent).toBe("Dept A, Center Q");
+    expect(other.getByTestId("orcid-coverage-scope").textContent).toBe(
+      "Everyone in Dept A and Center Q, current people only.",
+    );
+    expect(other.getByTestId("orcid-coverage-access").textContent).toBe(
+      "This page shows only the units you administer.",
+    );
     cleanup();
     const own = await unitPage(OWN, { unit: "div:AA2" });
     expect(h.mockLoad).toHaveBeenLastCalledWith(
@@ -650,6 +658,8 @@ describe("/edit/orcid-coverage — units on screen", () => {
       el.querySelector('[data-testid="orcid-coverage-matching"]')?.remove();
       // The filter bar differs on purpose: it offers each viewer what they can pick.
       el.querySelector('[data-testid="orcid-coverage-filters"]')?.remove();
+      // So does the line naming the viewer's access (Paul, 12-18).
+      el.querySelector('[data-testid="orcid-coverage-access"]')?.remove();
       const html = el.innerHTML;
       cleanup();
       return html;
@@ -657,6 +667,20 @@ describe("/edit/orcid-coverage — units on screen", () => {
     const site = await seenBy(ADMIN, { all: true });
     expect(site).toBe(await seenBy(CURATOR, OWN));
     expect(site).toContain("By unit");
+  });
+
+  it("a unit administrator's own units show as chosen, not as removable chips", async () => {
+    const page = await unitPage(OWN);
+    const bar = within(page.getByTestId("orcid-coverage-filters"));
+    expect(bar.getByTestId("orcid-coverage-filter-dept").textContent).toContain("Dept A");
+    expect(bar.getByTestId("orcid-coverage-filter-center").textContent).toContain("Center Q");
+    expect(bar.queryByTestId("orcid-coverage-chips")).toBeNull();
+    // Unticking one keeps the others.
+    fireEvent.click(bar.getByTestId("orcid-coverage-filter-center"));
+    fireEvent.click(
+      [...document.body.querySelectorAll('[role="checkbox"]')].find((o) => o.textContent?.includes("Center Q"))!,
+    );
+    expect(h.mockReplace).toHaveBeenLastCalledWith("/edit/orcid-coverage?unit=dept%3AAA1&nih=all", { scroll: false });
   });
 
   it("the filter bar offers only their units, no campus choice, and no site-wide headcounts", async () => {

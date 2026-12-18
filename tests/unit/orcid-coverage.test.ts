@@ -28,6 +28,7 @@ import {
   orcidCoverageExportCsv,
   orcidCoverageFilename,
   defaultCoverageTypes,
+  whoThisCounts,
   loadStartWith,
   nextClassYear,
   orcidCoverageQuery,
@@ -2260,5 +2261,38 @@ describe("loadOrcidCoverage rank types", () => {
     const r = await loadOrcidCoverage(fake as unknown as OrcidCoverageClient, picked);
     expect(r.selected.people).toBe(3);
     expect(r.byRole.map((x) => [x.key, x.people])).toEqual([["full_time_faculty", 3]]);
+  });
+});
+
+describe("whoThisCounts: the page says who it counts (Paul, 12-18)", () => {
+  const WCM_DEFAULT = ["doctoral_student", "doctoral_student_md", "fellow", "full_time_faculty", "part_time_faculty", "postdoc"];
+  it("names the types in career order, sharing the faculty noun, with where and status", () => {
+    expect(whoThisCounts({ types: WCM_DEFAULT, where: null, nih: "all" })).toBe(
+      "Full-time and part-time faculty, postdocs, fellows, doctoral students and MD students at Weill Cornell Medicine, current people only.",
+    );
+  });
+  it("every type is Everyone; units name themselves; funding narrows the sentence", () => {
+    expect(whoThisCounts({ types: [], where: ["Anesthesiology"], nih: "federal" })).toBe(
+      "Everyone in Anesthesiology with a current federal award, current people only.",
+    );
+    expect(whoThisCounts({ types: ["any"], where: null, nih: "all", campus: "all" })).toBe(
+      "Everyone at Weill Cornell Medicine and Cornell Ithaca, current people only.",
+    );
+    expect(whoThisCounts({ types: [], where: Array.from({ length: 9 }, (_, i) => `U${i}`), nih: "all" })).toBe(
+      "Everyone in 9 units, current people only.",
+    );
+  });
+  it("Cornell Ithaca: no campus prefix on its own page, no funding, never grad students", () => {
+    expect(
+      whoThisCounts({
+        types: ["ithaca_faculty", "ithaca_postdoc", "ithaca_researcher", "ithaca_rte_faculty", "ithaca_student_grad"],
+        where: null,
+        nih: "current",
+        campus: "ithaca",
+      }),
+    ).toBe("Faculty, RTE faculty, postdocs and research staff at Cornell Ithaca, current people only.");
+    expect(whoThisCounts({ types: ["full_time_faculty", "ithaca_faculty"], where: null, nih: "all", campus: "all" })).toBe(
+      "Full-time faculty and Cornell Ithaca faculty at Weill Cornell Medicine and Cornell Ithaca, current people only.",
+    );
   });
 });

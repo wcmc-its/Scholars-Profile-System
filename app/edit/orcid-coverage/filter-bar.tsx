@@ -94,7 +94,11 @@ export function CoverageFilterBar({
   scoped = false,
   hideType = false,
   hideNih = false,
+  ownUnits = [],
 }: {
+  /** A scoped viewer's own units, shown as chosen when none is picked, the way the
+   *  default campus is (Paul, 12-18). Not removable: they are what the page counts. */
+  ownUnits?: string[];
   /** Cornell Ithaca colleges: no NIH data, so no NIH filter unless one is already on. */
   hideNih?: boolean;
   /** An educational program: all students, so no person-type filter unless one is
@@ -181,6 +185,8 @@ export function CoverageFilterBar({
       !(hideNih && d.key === "nih" && sel.nih === "all"),
   );
 
+  // Nothing picked: the viewer's own units are what the page counts.
+  const shownUnits = sel.units.length > 0 ? sel.units : ownUnits;
   const selected = (d: FacetDef): string[] =>
     d.key === "campus"
       ? sel.campus === "ithaca"
@@ -194,13 +200,19 @@ export function CoverageFilterBar({
           : [sel.nih]
         : d.key === "type"
           ? sel.types
-          : sel.units.filter((u) => d.options.some((o) => o.value === u));
+          : shownUnits.filter((u) => d.options.some((o) => o.value === u));
   const toCampus = (campus: CampusView): Sel => campusSwitch(sel, campus);
   const toggle = (d: FacetDef, value: string) => {
     if (d.key === "campus")
       return apply(toCampus(value === "ithaca" ? "ithaca" : value === "both" ? "all" : "wcm"));
     if (d.key === "nih") return apply({ ...sel, nih: value as FundingFilter });
-    const list = d.key === "type" ? sel.types : sel.units;
+    // Unticking one of the viewer's own units keeps the rest.
+    const list =
+      d.key === "type"
+        ? sel.types
+        : sel.units.length === 0 && ownUnits.includes(value)
+          ? ownUnits
+          : sel.units;
     const next = list.includes(value)
       ? list.filter((v) => v !== value)
       : [...list.filter((v) => v !== ANY), value];
@@ -219,7 +231,10 @@ export function CoverageFilterBar({
   // The default campus is shown on its button, not as a removable chip.
   const chips = defs.flatMap((d) =>
     selected(d)
-      .filter((v) => !(d.key === "campus" && v === "wcm"))
+      .filter(
+        (v) =>
+          !(d.key === "campus" && v === "wcm") && !(sel.units.length === 0 && ownUnits.includes(v)),
+      )
       .map((v) => ({ d, v, label: labelOf(d, v) })),
   );
 
