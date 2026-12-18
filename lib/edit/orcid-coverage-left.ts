@@ -17,6 +17,7 @@ import type { PrismaClient } from "@/lib/generated/prisma/client";
 import { foldRankType } from "@/lib/api/data-quality";
 import type { DataQualityScope } from "@/lib/edit/data-quality";
 import { parseUnitValue } from "@/lib/edit/person-filter";
+import { byCareerStage, formatRoleCategory } from "@/lib/role-display";
 
 /** Appointments ending before this are not counted. */
 export const LEFT_SINCE = new Date("2020-01-01T00:00:00Z");
@@ -122,14 +123,19 @@ export async function loadLeftPeople(db: Client): Promise<LeftPerson[]> {
   const latest = new Map<string, (typeof appointments)[number]>();
   for (const [cwid, rows] of byCwid) {
     if (stillHere.has(cwid) || rows.some((r) => r.isCurrent)) continue;
-    // The latest to end; of two that ended together, the one that names a division
-    // (the Former and alumni tab's rule).
-    const last = rows.reduce((a, b) =>
-      (b.endDate?.getTime() ?? 0) + (b.divCode ? 1 : 0) >
-      (a.endDate?.getTime() ?? 0) + (a.divCode ? 1 : 0)
-        ? b
-        : a,
-    );
+    // The latest to end. Of two that ended the same day, the more senior person type
+    // (full-time over affiliated faculty), then the one that names a division.
+    const label = (r: (typeof rows)[number]) => ({
+      label: formatRoleCategory(foldRankType(r.personType)) ?? r.personType,
+    });
+    const last = rows.reduce((a, b) => {
+      // > 0: b wins.
+      const by =
+        (b.endDate?.getTime() ?? 0) - (a.endDate?.getTime() ?? 0) ||
+        byCareerStage(label(a), label(b)) ||
+        Number(!!b.divCode) - Number(!!a.divCode);
+      return by > 0 ? b : a;
+    });
     if (last.endDate !== null && last.endDate >= LEFT_SINCE) latest.set(cwid, last);
   }
   const cwids = [...latest.keys()];

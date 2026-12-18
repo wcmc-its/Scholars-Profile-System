@@ -72,6 +72,9 @@ describe("loadLeftPeople: report 29's rule over every person type", () => {
           appt("inst1", "2021-01-01", { personType: "instructor" }),
           appt("dec1", "2024-01-01"),
           appt("sug1", "2024-01-01"),
+          // Two ending the same day: the more senior type counts, whichever row comes first.
+          appt("tie1", "2022-06-30", { personType: "affiliated_faculty" }),
+          appt("tie1", "2022-06-30"),
         ]),
       },
       scholar: {
@@ -92,7 +95,8 @@ describe("loadLeftPeople: report 29's rule over every person type", () => {
     };
     const out = await loadLeftPeople(db as never);
     const by = new Map(out.map((p) => [p.cwid, p]));
-    expect([...by.keys()].sort()).toEqual(["dec1", "inst1", "left1", "sug1"]);
+    expect([...by.keys()].sort()).toEqual(["dec1", "inst1", "left1", "sug1", "tie1"]);
+    expect(by.get("tie1")?.type).toBe("full_time_faculty");
     // The latest appointment names the type; rank types fold into full-time faculty.
     expect(by.get("left1")).toMatchObject({
       type: "full_time_faculty",
