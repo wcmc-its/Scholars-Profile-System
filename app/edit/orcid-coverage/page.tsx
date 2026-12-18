@@ -42,6 +42,7 @@ import Link from "next/link";
 
 import {
   DATA_QUALITY_EXPORT_CAP,
+  asksForIthaca,
   loadDataQualityFacets,
   type DataQualityFacets,
 } from "@/lib/api/data-quality";
@@ -199,7 +200,7 @@ function FourNumbers({
 
 type Start = Awaited<ReturnType<typeof loadStartWith>>;
 
-/** Up to ten names, the urgent group first. Everyone else is a link away. */
+/** Up to ten names, strongest evidence first. Everyone else is a link away. */
 function StartWith({
   people,
   urgent,
@@ -255,16 +256,27 @@ function StartWith({
                   <td className={td}>{formatRoleCategory(p.roleCategory) ?? "—"}</td>
                   <td className={td}>{(byClass ? p.year : p.home) ?? "—"}</td>
                   <td className={td}>
-                    {p.urgent && urgent?.kind === "nih"
-                      ? "Current NIH award"
-                      : p.urgent
-                        ? "Next class to graduate"
-                        : "No iD on file"}
+                    {[
+                      p.tier === "strong" ? "Strong match" : p.tier === "weak" ? "Possible match" : null,
+                      p.urgent && urgent?.kind === "nih"
+                        ? "Current NIH award"
+                        : p.urgent
+                          ? "Next class to graduate"
+                          : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "No iD on file"}
                   </td>
                   {canOpen ? (
                     <td className={td}>
                       <Link
-                        href={ORCID_TAB_URL.replace("{cwid}", encodeURIComponent(p.cwid))}
+                        // A suggestion opens in the queue, evidence shown; `q` sends a
+                        // viewer without queue rights to the ORCID tab instead.
+                        href={
+                          p.review
+                            ? `/edit/orcid-queue?${new URLSearchParams({ q: p.cwid, lookup: p.cwid })}`
+                            : ORCID_TAB_URL.replace("{cwid}", encodeURIComponent(p.cwid))
+                        }
                         className={linkClass}
                         aria-label={`${p.review ? "Review suggestion" : "Add iD"} for ${p.name}`}
                       >
@@ -965,7 +977,10 @@ export default async function EditOrcidCoveragePage({
   // is cached, so a degraded render never outlives this request.
   const unitsShown = !scope.all || params.units.length > 0;
   const facetsP = loadDataQualityFacets(db.read, {
-    ithacaRoles: true,
+    // Person-type counts read exactly the population the total does: Cornell Ithaca
+    // rows only when the view includes them (`loadOrcidCoverage`).
+    ithacaRoles: params.campus !== undefined || asksForIthaca(scope, params.units),
+    foldRankTypes: true,
     selection: { types: params.types, unitValues: params.units, scope },
   });
   // The view decides what coverage reads, so it comes from the facets first. A facet

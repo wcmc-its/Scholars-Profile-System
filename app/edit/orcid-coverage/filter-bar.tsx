@@ -38,12 +38,25 @@ const BOTH = "Narrows every number on the page.";
 const WCM_HALF = "Narrows Weill Cornell Medicine only.";
 
 const isIthacaRole = (t: string) => (ITHACA_ROLES as readonly string[]).includes(t);
-/** The Cornell Ithaca person types, in roster order. No counts: the facet load is WCM's. */
+/** The Cornell Ithaca person types, in roster order. */
 const ITHACA_TYPE_OPTIONS = ITHACA_ROLES.map((value) => ({
   value,
   label: formatRoleCategory(value) ?? value,
   count: -1,
 }));
+
+/** The Person type options for a campus view. They count the page's population, so
+ *  they add up to its total: the facet load already holds exactly the rows the view
+ *  reads (Cornell Ithaca rows only when shown). Cornell Ithaca lists all six roles
+ *  but graduate students, whom the college view leaves out (plan decision 7). Pure. */
+export function typeOptions(roles: DataQualityFacets["roleCategories"], campus?: CampusView) {
+  if (campus !== "ithaca") return roles;
+  const count = new Map(roles.map((r) => [r.value, r.count]));
+  return ITHACA_TYPE_OPTIONS.filter((o) => o.value !== "ithaca_student_grad").map((o) => ({
+    ...o,
+    count: count.get(o.value) ?? 0,
+  }));
+}
 
 /** `PERSON_TYPE_ANY` in lib/edit/person-filter: every type, the default's left-out ones too. */
 const ANY = "any";
@@ -132,11 +145,7 @@ export function CoverageFilterBar({
     {
       key: "type",
       label: "Person type",
-      options: ithaca
-        ? ITHACA_TYPE_OPTIONS
-        : sel.campus === "all"
-          ? [...facets.roleCategories, ...ITHACA_TYPE_OPTIONS]
-          : facets.roleCategories,
+      options: typeOptions(facets.roleCategories, sel.campus),
       scope: BOTH,
     },
     {
@@ -177,7 +186,7 @@ export function CoverageFilterBar({
         ? ["ithaca"]
         : sel.campus === "all"
           ? ["both"]
-          : []
+          : ["wcm"] // The default, shown as chosen (Paul, 12-18).
       : d.key === "nih"
         ? sel.nih === "all"
           ? []
@@ -206,7 +215,12 @@ export function CoverageFilterBar({
 
   const labelOf = (d: FacetDef, v: string) =>
     d.key === "type" && v === ANY ? "Everyone" : d.options.find((o) => o.value === v)?.label ?? v;
-  const chips = defs.flatMap((d) => selected(d).map((v) => ({ d, v, label: labelOf(d, v) })));
+  // The default campus is shown on its button, not as a removable chip.
+  const chips = defs.flatMap((d) =>
+    selected(d)
+      .filter((v) => !(d.key === "campus" && v === "wcm"))
+      .map((v) => ({ d, v, label: labelOf(d, v) })),
+  );
 
   return (
     <div
