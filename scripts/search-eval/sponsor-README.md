@@ -15,6 +15,8 @@ ranker even return the judged people).
   the real sponsor descriptions, hand-rank scholars with grades 0–3. This is the human input.
 - `sponsor-score.jq` — pure scorer: one prompt's graded ideal vs the ranker's actual order.
 - `sponsor-eval.sh` — orchestrator + `--selftest`.
+- `sponsor-draws.ts` — scores repeated extraction draws, one arm or two: nDCG, grade-2+ and grade-3
+  people in the top ten, the top-ten blocking rule, and the list of ungraded people to judge first.
 
 ## Workflow
 
@@ -34,6 +36,22 @@ ACTUAL=run.json ./sponsor-eval.sh sponsor-fixtures.json
 ACTUAL=before.json ./sponsor-eval.sh > before.txt
 ACTUAL=after.json  ./sponsor-eval.sh > after.txt
 diff before.txt after.txt
+```
+
+### Which model reads the paste
+
+`spine-eval-extract.ts` uses Sonnet 4.5 unless told otherwise. Production moved to Sonnet 5.5 in
+#3196, so a run without the override does not measure production. Sonnet 5.5 also samples, so take
+several draws:
+
+```bash
+for i in 01 02 03 04 05 06 07 08 09 10; do
+  EVAL_EXTRACT_MODEL=us.anthropic.claude-sonnet-5-5 npx tsx spine-eval-extract.ts pastes.json > draw$i.json
+done
+# dispatch each draw (spine-eval-dispatch.sh), collect <arm>/<draw>.json, then:
+UNJUDGED_OUT=todo.json npx tsx sponsor-draws.ts gold.json base/ new/   # judge todo.json, merge, re-run
+NI_OUT=. npx tsx sponsor-draws.ts union-gold.json base/ new/
+npx tsx sponsor-ni-test.ts base.json new.json
 ```
 
 Live-fetch mode (`--fetch`) POSTs each paste to `$HOST/api/edit/matcha` with `fresh: true`, so

@@ -10,19 +10,29 @@
 // string. `MATCHA_EXTRACT_MODEL` is pinned on BOTH sides because it enters that key and the
 // default is a module-private const.
 //
-// Run: AWS_REGION=us-east-1 npx tsx gloss-ab-extract.ts <pastes.json> > extractions.json
+// Run: AWS_REGION=us-east-1 [EVAL_EXTRACT_MODEL=<id>] npx tsx spine-eval-extract.ts <pastes.json> > extractions.json
 //   pastes.json = [{id, paste}]
 import { readFileSync } from "node:fs";
 import { extractMatchaConcepts } from "@/lib/api/matcha-extract";
 import { normalizeDescription } from "@/lib/api/matcha";
 
+/** The default. NOT the model production runs: the app moved to Sonnet 5.5 in #3196 and this pin
+ *  stayed, so every gold-set number measured without the override below is a Sonnet 4.5 number. */
 export const PINNED_MODEL = "us.anthropic.claude-sonnet-4-5-20250929-v1:0";
+
+/** `EVAL_EXTRACT_MODEL` picks the extractor; pass the app's default (`DEFAULT_EXTRACT_MODEL` in
+ *  lib/llm/models.ts) to measure what production runs. The draw file records the id it used. */
+export function evalModel(env: Record<string, string | undefined> = process.env): string {
+  return env.EVAL_EXTRACT_MODEL?.trim() || PINNED_MODEL;
+}
 
 async function main() {
   // The AI SDK prints a compatibility warning to STDOUT, which is where the JSON artifact goes —
   // it corrupts the file the dispatcher uploads. Silence it rather than grepping it back out.
   (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
-  process.env.MATCHA_EXTRACT_MODEL = PINNED_MODEL;
+  const modelId = evalModel();
+  process.env.MATCHA_EXTRACT_MODEL = modelId;
+  console.error(`model=${modelId}`);
   const pastes: { id: string; paste: string }[] = JSON.parse(readFileSync(process.argv[2], "utf8"));
 
   const fixtures: unknown[] = [];
@@ -45,7 +55,7 @@ async function main() {
   }
 
   if (fixtures.length === 0) throw new Error("every fixture came back empty — refusing to emit");
-  console.log(JSON.stringify({ modelId: PINNED_MODEL, fixtures }, null, 2));
+  console.log(JSON.stringify({ modelId, fixtures }, null, 2));
 }
 
 // Only extract when invoked directly — the self-check imports PINNED_MODEL from here, and the
