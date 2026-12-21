@@ -103,3 +103,24 @@ describe("DirectoryPeopleTypeahead — selected state", () => {
     expect(onChange).toHaveBeenCalledWith(null);
   });
 });
+
+describe("DirectoryPeopleTypeahead — activeOnly", () => {
+  const LEFT = { ...PERSON, cwid: "zzz999", name: "Grace Hopper", active: false };
+
+  it("leaves out people the directory marks inactive", async () => {
+    stubOk([PERSON, LEFT]);
+    render(<DirectoryPeopleTypeahead value={null} onChange={vi.fn()} activeOnly />);
+    fireEvent.change(screen.getByTestId("directory-input"), { target: { value: "a" + "d" } });
+    await settle();
+    expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByText("Grace Hopper")).toBeNull();
+  });
+
+  it("still lists them without the option", async () => {
+    stubOk([PERSON, LEFT]);
+    render(<DirectoryPeopleTypeahead value={null} onChange={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("directory-input"), { target: { value: "ad" } });
+    await settle();
+    expect(screen.getByText("Grace Hopper")).toBeTruthy();
+  });
+});

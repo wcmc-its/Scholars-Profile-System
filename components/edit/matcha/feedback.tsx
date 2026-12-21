@@ -870,6 +870,8 @@ export function VerdictBar({
                   <DirectoryPeopleTypeahead
                     value={null}
                     idPrefix="matcha-missing"
+                    // Someone who has left WCM cannot be a missing match.
+                    activeOnly
                     placeholder={
                       search.missing.length > 0 ? "Add another person" : "Find a person by name"
                     }

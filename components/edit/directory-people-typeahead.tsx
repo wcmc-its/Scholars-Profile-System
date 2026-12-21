@@ -84,6 +84,8 @@ export type DirectoryPeopleTypeaheadProps = {
   scholarsOnly?: boolean;
   /** Show each CWID, for pickers where two people may share a name. */
   showCwid?: boolean;
+  /** Leave out people the WCM directory marks inactive (left WCM). */
+  activeOnly?: boolean;
 };
 
 const DEBOUNCE_MS = 300;
@@ -98,6 +100,7 @@ export function DirectoryPeopleTypeahead({
   source = "wcm",
   scholarsOnly = false,
   showCwid = false,
+  activeOnly = false,
 }: DirectoryPeopleTypeaheadProps) {
   const reactId = React.useId();
   const listboxId = `${idPrefix}-${reactId}-listbox`;
@@ -145,7 +148,7 @@ export function DirectoryPeopleTypeahead({
           setResults(
             source === "cornell"
               ? (data.people as CornellApiPerson[]).map(fromCornellApiPerson)
-              : (data.people as DirectoryResult[]),
+              : (data.people as DirectoryResult[]).filter((p) => !activeOnly || p.active !== false),
           );
           setError(false);
         }
@@ -161,7 +164,7 @@ export function DirectoryPeopleTypeahead({
       }
     }, DEBOUNCE_MS);
     return () => clearTimeout(handle);
-  }, [query, value, source, scholarsOnly]);
+  }, [query, value, source, scholarsOnly, activeOnly]);
 
   function select(result: DirectoryResult) {
     onChange(
