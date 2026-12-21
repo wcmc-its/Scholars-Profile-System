@@ -864,7 +864,8 @@ export function VerdictBar({
                 );
               })}
               {search.missing.length < FEEDBACK_MISSING_MAX ? (
-                <span className="w-64 max-w-full">
+                // relative z-20: the dropdown must sit above the results list's sticky header (z-10).
+                <span className="relative z-20 w-64 max-w-full">
                   {/* The whole WCM directory: a missing person may have no Scholars profile. */}
                   <DirectoryPeopleTypeahead
                     value={null}
