@@ -11,7 +11,8 @@ import { strict as assert } from "node:assert";
 import { cachedReasonAgg } from "@/lib/api/reason-agg-cache";
 import { extractMatchaConcepts, type MatchaExtraction } from "@/lib/api/matcha-extract";
 import { normalizeDescription } from "@/lib/api/matcha";
-import { PINNED_MODEL } from "./spine-eval-extract";
+import { DEFAULT_EXTRACT_MODEL } from "@/lib/llm/models";
+import { evalModel, PINNED_MODEL } from "./spine-eval-extract";
 import { clinicalClosureArmEnv, depthArmEnv, glossArmEnv } from "./spine-eval-arm";
 
 // A term no extractor would ever emit — if we get it back, the value came from OUR seed and
@@ -40,6 +41,17 @@ async function main() {
   assert.equal(got.concepts[0]?.term, SENTINEL, "SEED MISSED — key derivation disagrees");
   assert.equal(got.concepts.length, 2);
   console.log("✓ seed lands: extractMatchaConcepts served the seeded extraction, no Bedrock call");
+
+  // 2b. The model override. Falling back silently would measure Sonnet 4.5 under a 5.5 label; the
+  // seed must also land under the app's own default, whose id enters the memo key.
+  assert.equal(evalModel({}), PINNED_MODEL);
+  assert.equal(evalModel({ EVAL_EXTRACT_MODEL: " " }), PINNED_MODEL);
+  assert.equal(evalModel({ EVAL_EXTRACT_MODEL: DEFAULT_EXTRACT_MODEL }), DEFAULT_EXTRACT_MODEL);
+  process.env.MATCHA_EXTRACT_MODEL = DEFAULT_EXTRACT_MODEL;
+  const prodKey = key.replace(PINNED_MODEL, DEFAULT_EXTRACT_MODEL);
+  await cachedReasonAgg<MatchaExtraction>(prodKey, async () => seeded, () => true);
+  assert.equal((await extractMatchaConcepts(text)).concepts[0]?.term, SENTINEL);
+  console.log("✓ EVAL_EXTRACT_MODEL: default pinned, override honored, seed lands under the app's model");
 
   // 3. Arm → env mapping. A wrong mapping ⇒ a base arm and a gloss arm produce IDENTICAL rankings
   // and the sweep reads as "λ had no effect" — a false-negative kill, invisible to the seed guard.
