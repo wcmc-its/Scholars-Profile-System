@@ -123,6 +123,7 @@
  * remove every row the sample did not cover).
  */
 import { db } from "../../lib/db";
+import { Prisma } from "@/lib/generated/prisma/client";
 import { appendAuditRow } from "@/lib/edit/audit";
 import { withEtlRun } from "@/lib/etl-run";
 import {
@@ -1251,13 +1252,53 @@ export async function autoConfirmStep(
 const chunk = <T>(xs: T[], n: number): T[][] =>
   Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
+/** A "not in PubMed" answer is asked again after this many days (papers reach
+ *  PubMed late); a PMID found is kept. */
+const MISS_RECHECK_DAYS = 30;
+const DOI_KEEP_BATCH = 1000;
+
+/** Answers kept by earlier runs. Empty when the table cannot be read: the run
+ *  then looks every DOI up, as before the table existed. */
+async function loadKeptPmids(): Promise<Map<string, string | null>> {
+  const since = new Date(Date.now() - MISS_RECHECK_DAYS * 86_400_000);
+  try {
+    const rows = await db.write.doiPmidLookup.findMany({
+      where: { OR: [{ pmid: { not: null } }, { checkedAt: { gte: since } }] },
+      select: { doi: true, pmid: true },
+    });
+    return new Map(rows.map((r) => [r.doi, r.pmid]));
+  } catch (err) {
+    console.warn(`doi_pmid_lookup not read, every DOI looked up: ${(err as Error).message}`);
+    return new Map();
+  }
+}
+
+/** Keeps this run's answers. A failed write costs only next week's lookups. */
+async function keepPmids(fresh: ReadonlyMap<string, string | null>): Promise<void> {
+  const rows = [...fresh].filter(([doi]) => doi.length <= 255);
+  try {
+    for (const part of chunk(rows, DOI_KEEP_BATCH)) {
+      const values = Prisma.join(part.map(([doi, pmid]) => Prisma.sql`(${doi}, ${pmid}, NOW(3))`));
+      await db.write
+        .$executeRaw`INSERT INTO doi_pmid_lookup (doi, pmid, checked_at) VALUES ${values}
+        ON DUPLICATE KEY UPDATE pmid = VALUES(pmid), checked_at = VALUES(checked_at)`;
+    }
+  } catch (err) {
+    console.warn(`doi_pmid_lookup not written: ${(err as Error).message}`);
+  }
+}
+
 /** The run's DOI → PMID lookup over every DOI-only work. Never throws: an NCBI
- *  outage logs its counts and returns what was answered (possibly nothing). */
+ *  outage logs its counts and returns what was answered (possibly nothing).
+ *  Only DOIs no earlier run answered are looked up. */
 async function resolveWorkPmids(
   facts: Map<string, RecordFacts>,
 ): Promise<Map<string, string | null>> {
   const dois = doisToResolve(facts.values());
-  const resolver = createPmidResolver({ apiKey: process.env.NCBI_API_KEY });
+  const resolver = createPmidResolver({
+    apiKey: process.env.NCBI_API_KEY,
+    seed: await loadKeptPmids(),
+  });
   let resolved = new Map<string, string | null>();
   try {
     resolved = await resolver.resolve(dois);
@@ -1265,9 +1306,10 @@ async function resolveWorkPmids(
     // The resolver does not throw; belt and braces, so a bug here never blocks the write.
     console.warn(`DOI → PMID lookup failed: ${(err as Error).message}`);
   }
+  if (!dryRun) await keepPmids(resolver.fresh());
   const st = resolver.stats;
   console.log(
-    `DOI → PMID: ${dois.length} DOI-only DOIs, ${[...resolved.values()].filter(Boolean).length} resolved (${st.byIdconv} PMC ID converter, ${st.byAid} PubMed [aid]), ${st.unresolved} unresolved (${dois.length - resolved.size} never answered: status unknown), ${st.failedBatches} failed batches${st.gaveUp ? " (NCBI unreachable: stopped early, the rest stay unknown)" : ""}`,
+    `DOI → PMID: ${dois.length} DOI-only DOIs, ${st.cached} answered by earlier runs, ${[...resolved.values()].filter(Boolean).length} resolved (${st.byIdconv} PMC ID converter, ${st.byAid} PubMed [aid]), ${st.unresolved} unresolved (${dois.length - resolved.size} never answered: status unknown), ${st.failedBatches} failed batches${st.gaveUp ? " (NCBI unreachable: stopped early, the rest stay unknown)" : ""}`,
   );
   return resolved;
 }
@@ -1470,6 +1512,15 @@ const dryRun =
   process.env.ORCID_EVIDENCE_DRY_RUN === "1" ||
   maxRecords > 0;
 
+/** `--people-only`: rate the people with no profile and nothing else, a few
+ *  minutes instead of the whole run. Throws (non-zero exit) when the rating
+ *  cannot be written; no EtlRun row, so freshness still waits for a full run. */
+const peopleOnly = process.argv.includes("--people-only");
+async function peopleOnlyMain(): Promise<number> {
+  await initOrcidAuth();
+  return (await ratePeople({ known: new Map(), dryRun })).length;
+}
+
 /** Rating people with no profile never fails the scholars' run: last week's stand. */
 async function ratePeopleStep(known: ReadonlyMap<string, RecordFacts>): Promise<void> {
   try {
@@ -1554,6 +1605,12 @@ async function main(): Promise<number> {
   const facts = new Map<string, ReturnType<typeof recordFacts>>();
   const deprecated = new Map<string, string | null>();
   let failed = 0;
+  // Past this many failures the run refuses to mirror, so the fetch stops there.
+  const maxFailed = Math.max(RECORD_FAIL_FLOOR, Math.ceil(RECORD_FAIL_SHARE * ids.length));
+  const outage = () =>
+    new Error(
+      `${failed} of ${ids.length} /record fetches failed after retries (> ${maxFailed}) — an ORCID outage, refusing to mirror`,
+    );
   const fetchAll = async (list: string[]) => {
     for (const orcid of list) {
       if (facts.has(orcid) || deprecated.has(orcid)) continue;
@@ -1577,6 +1634,7 @@ async function main(): Promise<number> {
         failed++;
         if (failed <= 3)
           console.warn(`record fetch failed for ${orcid}: ${(err as Error).message}`);
+        if (failed > maxFailed) throw outage();
       }
     }
   };
@@ -1611,12 +1669,6 @@ async function main(): Promise<number> {
   console.log(
     `${onFile.size} pairs already on file${scoreOnFile ? ` (ORCID_EVIDENCE_ON_FILE on: scored, ${onFileOnly.size} of them named by no candidate row)` : ""}`,
   );
-  const maxFailed = Math.max(RECORD_FAIL_FLOOR, Math.ceil(RECORD_FAIL_SHARE * ids.length));
-  if (failed > maxFailed) {
-    throw new Error(
-      `${failed} of ${ids.length} /record fetches failed after retries (> ${maxFailed}) — an ORCID outage, refusing to mirror`,
-    );
-  }
 
   // 2b. DOI → PMID for works with a DOI and no PMID (v2.1 item 2). Never throws:
   //     a DOI the lookup never answered (an NCBI outage) gets status unknown,
@@ -1883,7 +1935,11 @@ const isDirectInvocation =
   import.meta.url === `file://${process.argv[1]}`;
 if (isDirectInvocation) {
   // A dry run must not leave a green EtlRun row behind (freshness would read it as a real pass).
-  (dryRun ? main().then(() => undefined) : withEtlRun("ORCID-evidence", main))
+  (peopleOnly
+    ? peopleOnlyMain().then((n) => console.log(`--people-only: ${n} rows rated.`))
+    : dryRun
+      ? main().then(() => undefined)
+      : withEtlRun("ORCID-evidence", main))
     .catch((err) => {
       console.error(err);
       process.exit(1);

@@ -175,8 +175,13 @@ export async function initOrcidAuth(): Promise<void> {
       scope: "/read-public",
     }),
   });
-  if (!resp.ok) throw new Error(`ORCID token request failed: HTTP ${resp.status}`);
+  // A refused token must not stop the run: anonymous is slower, not wrong.
+  if (!resp.ok) {
+    console.warn(`ORCID token request failed (HTTP ${resp.status}) — querying anonymously.`);
+    return;
+  }
   token = ((await resp.json()) as { access_token: string }).access_token;
+  console.log("ORCID: querying with a /read-public token (own rate limit).");
 }
 
 function retryAfterMs(resp: Response): number | null {
