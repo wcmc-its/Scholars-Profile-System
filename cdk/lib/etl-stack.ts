@@ -1417,6 +1417,26 @@ export class EtlStack extends Stack {
       container: etlContainer,
     };
     const sourcesUnit = makeEtlTaskUnit("Sources", "sources", SOURCES_SECRET_IDS);
+    // ORCID /read-public token for etl:orcid-evidence (initOrcidAuth): the app's
+    // ORCID Connect client (scholars/<env>/orcid-api, see app-stack.ts), so the
+    // weekly run gets its own ORCID rate limit instead of the shared anonymous
+    // one (2026-12-20: 553 of 1,206 fetches failed late in an anonymous run). A
+    // refused token falls back to anonymous; staging holds a sandbox client,
+    // which pub.orcid.org refuses, so staging stays anonymous. addSecret grants
+    // the sources execution role read on this secret only.
+    const orcidApiSecret = secretsmanager.Secret.fromSecretNameV2(
+      this,
+      "EtlOrcidApiSecret",
+      `scholars/${env}/orcid-api`,
+    );
+    sourcesUnit.container.addSecret(
+      "ORCID_CLIENT_ID",
+      ecs.Secret.fromSecretsManager(orcidApiSecret, "ORCID_CONNECT_CLIENT_ID"),
+    );
+    sourcesUnit.container.addSecret(
+      "ORCID_CLIENT_SECRET",
+      ecs.Secret.fromSecretsManager(orcidApiSecret, "ORCID_CONNECT_CLIENT_SECRET"),
+    );
     // ASMS_TLS_VERIFY -- verify the ASMS SQL Server certificate (Amazon RDS for
     // SQL Server, chains to the RDS CA bundle in the image) instead of
     // trustServerCertificate:true (lib/sources/mssql-asms.ts). Only etl:asms

@@ -29,6 +29,8 @@
  * PMC articles only.
  *
  * Cached per resolver instance (one per run), so a DOI is looked up once.
+ * `seed` preloads answers kept from earlier runs (table doi_pmid_lookup), and
+ * `fresh()` returns what this run looked up, for the caller to keep.
  * The mapping is pure and exported; the fetcher is injectable for tests.
  */
 
@@ -56,10 +58,14 @@ export type ResolverOptions = {
   timeoutMs?: number;
   /** Retry backoff base; tests pass 0. */
   retryBaseMs?: number;
+  /** Answers from earlier runs (DOI → PMID, or null = not in PubMed): never looked up again. */
+  seed?: ReadonlyMap<string, string | null>;
 };
 
 export type ResolveStats = {
   requested: number;
+  /** DOIs answered from `seed`, not looked up. */
+  cached: number;
   byIdconv: number;
   byAid: number;
   unresolved: number;
@@ -153,9 +159,12 @@ export function createPmidResolver(opts: ResolverOptions = {}) {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retryBaseMs = opts.retryBaseMs ?? RETRY_BASE_MS;
   /** DOI → PMID, or null when looked up and not found. */
-  const cache = new Map<string, string | null>();
+  const cache = new Map<string, string | null>(opts.seed ?? []);
+  /** What this run looked up and a working lookup answered. */
+  const fresh = new Map<string, string | null>();
   const stats: ResolveStats = {
     requested: 0,
+    cached: 0,
     byIdconv: 0,
     byAid: 0,
     unresolved: 0,
@@ -218,9 +227,9 @@ export function createPmidResolver(opts: ResolverOptions = {}) {
   /** Normalized DOI → PMID, or null = looked up and not in PubMed; a DOI no
    *  lookup answered is absent. */
   async function resolve(raw: Iterable<string>): Promise<Map<string, string | null>> {
-    const wanted = [...new Set([...raw].map(normalizeDoi).filter((d): d is string => !!d))].filter(
-      (d) => !cache.has(d),
-    );
+    const all = [...new Set([...raw].map(normalizeDoi).filter((d): d is string => !!d))];
+    const wanted = all.filter((d) => !cache.has(d));
+    stats.cached += all.length - wanted.length;
     stats.requested += wanted.length;
     const found = new Map<string, string>();
     /** DOIs a working [aid] search was asked about. */
@@ -275,10 +284,15 @@ export function createPmidResolver(opts: ResolverOptions = {}) {
     // Cache only what a working lookup answered: a DOI a failed batch skipped
     // is not cached as "not found" (it stays unknown for this run).
     for (const d of wanted) {
-      if (found.has(d)) cache.set(d, found.get(d)!);
-      else {
+      if (found.has(d)) {
+        cache.set(d, found.get(d)!);
+        fresh.set(d, found.get(d)!);
+      } else {
         stats.unresolved++;
-        if (answered.has(d)) cache.set(d, null);
+        if (answered.has(d)) {
+          cache.set(d, null);
+          fresh.set(d, null);
+        }
       }
     }
     const out = new Map<string, string | null>();
@@ -286,5 +300,5 @@ export function createPmidResolver(opts: ResolverOptions = {}) {
     return out;
   }
 
-  return { resolve, stats };
+  return { resolve, stats, fresh: () => fresh };
 }

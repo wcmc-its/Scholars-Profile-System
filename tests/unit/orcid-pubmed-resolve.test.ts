@@ -187,6 +187,27 @@ describe("createPmidResolver", () => {
     ]);
   });
 
+  it("a seed from earlier runs is never looked up; fresh() holds only this run's answers", async () => {
+    const { fn, calls } = fakeNcbi({ pmc: { "10.1/c": "3" } });
+    const seed = new Map<string, string | null>([
+      ["10.1/a", "1"],
+      ["10.1/b", null],
+    ]);
+    const r = createPmidResolver({ fetchFn: fn, ...fast, seed });
+    const out = await r.resolve(["10.1/a", "10.1/B", "10.1/c", "10.1/d"]);
+    const asked = calls
+      .flatMap((u) => (u.searchParams.get("ids") ?? "").split(","))
+      .filter(Boolean);
+    expect(asked).toEqual(["10.1/c", "10.1/d"]);
+    expect(out.get("10.1/a")).toBe("1");
+    expect(out.get("10.1/b")).toBeNull();
+    expect(r.stats.cached).toBe(2);
+    expect([...r.fresh()]).toEqual([
+      ["10.1/c", "3"],
+      ["10.1/d", null],
+    ]);
+  });
+
   it("sends the api key when configured, and never without one", async () => {
     const a = fakeNcbi({});
     await createPmidResolver({ fetchFn: a.fn, apiKey: "k123", ...fast }).resolve(["10.1/a"]);

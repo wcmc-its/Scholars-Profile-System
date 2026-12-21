@@ -1303,6 +1303,18 @@ model PersonOrcidEvidence {
   @@map("person_orcid_evidence")
 }
 
+/// DOI → PMID answers kept between weekly etl:orcid-evidence runs, so each DOI
+/// is asked of NCBI once (a PMID found is kept; "not in PubMed" is asked again
+/// after `MISS_RECHECK_DAYS`). Holds only public identifiers.
+model DoiPmidLookup {
+  doi       String   @id @db.VarChar(255)
+  /// Null: a working lookup found no PubMed record.
+  pmid      String?  @db.VarChar(16)
+  checkedAt DateTime @default(now()) @map("checked_at")
+
+  @@map("doi_pmid_lookup")
+}
+
 /// Pairs whose ORCID name fits several people without a Scholars profile. Never
 /// listed from here: etl:orcid-evidence copies a pair to `person_orcid_candidate`
 /// (source `registry_tie`) when exactly one of the people rates Strong. Replaced

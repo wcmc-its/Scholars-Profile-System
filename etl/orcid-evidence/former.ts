@@ -265,6 +265,9 @@ export async function ratePeople(opts: {
   const ids = [...new Set(pairs.map((p) => p.orcid))];
   const facts = new Map<string, RecordFacts>();
   let failed = 0;
+  // Past this many failures the step writes nothing, so it stops there rather
+  // than retrying the rest (2 h 21 min on 2026-12-20 for a result it threw away).
+  const maxFailed = Math.max(FAIL_FLOOR, Math.ceil(FAIL_SHARE * ids.length));
   for (const orcid of ids) {
     const have = opts.known.get(orcid);
     if (have) {
@@ -278,10 +281,13 @@ export async function ratePeople(opts: {
       if (err instanceof OrcidDeprecatedError) continue;
       if (err instanceof OrcidHttpError && (err.status === 401 || err.status === 403)) throw err;
       failed++;
+      if (failed <= 3) console.warn(`record fetch failed for ${orcid}: ${(err as Error).message}`);
+      if (failed > maxFailed)
+        throw new Error(
+          `${failed} /record fetches failed (> ${maxFailed} of ${ids.length}), stopped early: ORCID unreachable or rate-limited`,
+        );
     }
   }
-  if (failed > Math.max(FAIL_FLOOR, Math.ceil(FAIL_SHARE * ids.length)))
-    throw new Error(`${failed} of ${ids.length} /record fetches failed, an ORCID outage`);
 
   const rows = bandPeople(
     pairs.flatMap((p) => {
