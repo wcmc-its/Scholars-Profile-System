@@ -213,7 +213,7 @@ describe("POST (draft)", () => {
   it("scopes the submission lookup like Recent (an officer only reaches their own)", async () => {
     const superuser = { cwid: "su", isSuperuser: true, isDeveloper: false };
     await POST(req(superuser, { submissionId: "s1", cwids: ["a"] }));
-    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1" });
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", deletedAt: null });
     mockSubFindUnique.mockResolvedValue(null);
     expect((await POST(req(devSession, { submissionId: "s1", cwids: ["a"] }))).status).toBe(404);
   });
@@ -313,7 +313,7 @@ describe("GET", () => {
     const again = await (await GET({ nextUrl: new URL("http://x/?submissionId=s1") } as unknown as NextRequest)).json();
     expect(again.briefs[0].generated.topics[0].sources).toEqual([pubSrc]);
     expect(body.canEdit).toBe(false); // an observer reads, never drafts or edits
-    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs1" });
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "obs1", deletedAt: null });
   });
 });
 
@@ -332,7 +332,7 @@ describe("External Affairs Communications and brief style", () => {
     const read = await get();
     expect(read.status).toBe(200);
     expect((await read.json()).canEdit).toBe(true);
-    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "com1" });
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "s1", submittedBy: "com1", deletedAt: null });
 
     const drafted = await POST(req(comms, { submissionId: "s1", cwids: ["a"] }));
     expect(drafted.status).toBe(200);

@@ -10,7 +10,7 @@
  * as fit its width (fewer while the detail panel is open beside it) and none below `lg`. The
  * columns that do not fit are counted in the "+N more" column with the rest.
  */
-import { useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { ChevronRight, FileText, TriangleAlert } from "lucide-react";
 
 import {
@@ -25,6 +25,7 @@ import {
   researcherTypeReason,
   showsResearcherType,
 } from "@/components/edit/matcha-panel";
+import { MARK_LABEL, MarkGlyph } from "@/components/edit/matcha/feedback";
 import { HeadshotAvatar } from "@/components/scholar/headshot-avatar";
 import { ClickTip, TIP_TEXT } from "@/components/ui/click-tip";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -34,6 +35,7 @@ import {
   type MatchaCandidate,
   type MatchaConcept,
 } from "@/lib/api/matcha-contract";
+import type { FeedbackMarkVerdict } from "@/lib/edit/matcha-feedback";
 import { personFlags, type MatchaPersonFacts } from "@/lib/edit/matcha-person-facts";
 
 export const WEAK_MATCH_LABEL = "Weak concept match";
@@ -71,6 +73,10 @@ const NARROW = "lg:hidden";
 const COL_RANK = "w-6 shrink-0";
 /** Method labels shown on a Technical row before "+N". */
 const ROW_METHODS = 3;
+/** The user's own feedback mark, beside the rank; only while feedback is on. */
+const COL_MARK = "w-3.5 shrink-0";
+const MARK_PX = 22;
+const TOP_LINE_AFTER = 10;
 const COL_AVATAR = "w-8 shrink-0";
 const COL_FIT = "w-14 shrink-0";
 const COL_CONCEPT = "w-[72px] shrink-0";
@@ -148,6 +154,7 @@ function Row({
   ticked,
   onTick,
   briefed,
+  mark,
   facts,
   methods,
   open,
@@ -166,6 +173,8 @@ function Row({
   ticked: boolean;
   onTick: () => void;
   briefed: boolean;
+  /** Feedback on: the user's own answer on this person, null for none. Absent: no column. */
+  mark?: FeedbackMarkVerdict | null;
   /** The purpose's per-person facts for this person, shown as flags; absent shows none. */
   facts?: MatchaPersonFacts;
   /** Technical, with a drafted brief: its methods for the request, in place of the type and
@@ -220,6 +229,15 @@ function Row({
         <span className={`${COL_RANK} text-muted-foreground text-right text-xs tabular-nums`}>
           {showRank ? position : null}
         </span>
+        {mark !== undefined ? (
+          <span
+            data-slot="matcha-row-mark"
+            title={mark ? MARK_LABEL[mark] : undefined}
+            className={`${COL_MARK} inline-flex`}
+          >
+            {mark ? <MarkGlyph verdict={mark} /> : null}
+          </span>
+        ) : null}
         <HeadshotAvatar
           size="roster"
           className="size-8"
@@ -365,6 +383,8 @@ export function ResultsList({
   ticked,
   onTick,
   briefed,
+  marks = null,
+  topLine = false,
   facts = null,
   methods = null,
   detailCwid,
@@ -390,6 +410,11 @@ export function ResultsList({
   onTick: (cwid: string) => void;
   /** The people with a drafted brief; null when briefs are off. */
   briefed: ReadonlySet<string> | null;
+  /** Feedback on: the user's own answers by CWID, shown in a column beside the rank. Null: no
+   *  column. */
+  marks?: ReadonlyMap<string, { verdict: FeedbackMarkVerdict }> | null;
+  /** Draws "Top 10 above this line" under the tenth row. Only under Fit order. */
+  topLine?: boolean;
   /** The purpose's per-person facts, shown as flags on each row; null shows none. */
   facts?: ReadonlyMap<string, MatchaPersonFacts> | null;
   /** Technical: each drafted person's methods for the request, shown on their row; null
@@ -419,14 +444,15 @@ export function ResultsList({
   const cols = fittingColumns(
     gridColumnCount(gridConcepts.length),
     gridConcepts.length,
-    width,
+    width && marks ? width - MARK_PX : width,
     purposeCfg.showFit,
   );
   const others = gridConcepts.length - cols;
   // Numbered by position among the rows shown, so the numbers never skip under a filter.
-  const row = (r: ListRow, position: number) => (
+  // `head`: a row above the fold. The top-ten line is never drawn inside the fold.
+  const row = (r: ListRow, position: number, head = true) => (
+    <Fragment key={r.c.cwid}>
     <Row
-      key={r.c.cwid}
       row={r}
       position={position}
       concepts={concepts}
@@ -436,12 +462,22 @@ export function ResultsList({
       ticked={ticked.has(r.c.cwid)}
       onTick={() => onTick(r.c.cwid)}
       briefed={briefed?.has(r.c.cwid) ?? false}
+      {...(marks ? { mark: marks.get(r.c.cwid)?.verdict ?? null } : {})}
       {...(facts?.has(r.c.cwid) ? { facts: facts.get(r.c.cwid) } : {})}
       {...(methods?.has(r.c.cwid) ? { methods: methods.get(r.c.cwid) } : {})}
       open={detailCwid === r.c.cwid}
       panelOpen={detailCwid != null}
       onOpen={() => onOpen(r.c.cwid)}
     />
+    {topLine && head && position === TOP_LINE_AFTER ? (
+      <li
+        data-slot="matcha-top10-line"
+        className="border-apollo-border border-t-apollo-border-strong bg-apollo-surface-2 text-muted-foreground border-t-2 border-b px-3 py-px text-[11px]"
+      >
+        Top 10 above this line
+      </li>
+    ) : null}
+    </Fragment>
   );
   return (
     <section
@@ -458,6 +494,7 @@ export function ResultsList({
         <span className="w-3.5 shrink-0" aria-hidden="true" />
         <span className="flex min-w-0 flex-1 items-end gap-2">
           <span className={`${COL_RANK} text-right`}>{showRank ? "#" : null}</span>
+          {marks ? <span className={COL_MARK} aria-hidden="true" /> : null}
           <span className={COL_AVATAR} aria-hidden="true" />
           <span className="min-w-0 flex-1">Person</span>
           {purposeCfg.showFit ? <span className={`${COL_FIT} text-center`}>Fit</span> : null}
@@ -545,7 +582,7 @@ export function ResultsList({
         >
           <ul className="border-apollo-border border-t">
             {/* The fold carries on from the last row above it. */}
-            {weakRows.map((r, i) => row(r, rows.length + i + 1))}
+            {weakRows.map((r, i) => row(r, rows.length + i + 1, false))}
           </ul>
         </Fold>
       ) : null}

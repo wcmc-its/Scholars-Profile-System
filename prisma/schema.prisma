@@ -5863,6 +5863,11 @@ model SponsorMatchSubmission {
   /// only alongside a non-null `result`; the lookup filters on it and needs no JSON-null test.
   resultKey String? @map("result_key") @db.VarChar(200)
 
+  /// Set when an enrolled feedback-study participant deletes the search (`MatchaFeedbackParticipant`):
+  /// the row is hidden, not erased, so its feedback can still be analysed. EVERY read filters
+  /// `deletedAt: null`; a hidden row is never returned to anyone. Everyone else's delete erases.
+  deletedAt DateTime? @map("deleted_at")
+
   @@index([createdAt]) // the list view: newest first
   @@index([submittedBy])
   @@index([descriptionHash])
@@ -5896,6 +5901,79 @@ model MatchaBrief {
 
   @@unique([descriptionHash, cwid, style])
   @@map("matcha_brief")
+}
+
+/// Matcha feedback: one user's answer to "Would you contact this person for this request?" for
+/// one person on one paste under one purpose (`app/api/edit/matcha/feedback/route.ts`). Keyed on
+/// the paste like `MatchaBrief`, so it survives replays and Re-runs. Private: read only by its
+/// author (`markedBy`, the REAL signed-in cwid, never a View-as target). Not audited.
+/// `purpose` is never NULL here: a search stored before purposes reads as "industry"
+/// (`toMatchaPurpose`), and a NULL would not be unique in the key.
+model MatchaFeedbackMark {
+  id              String   @id @default(uuid()) @db.VarChar(64)
+  descriptionHash String   @map("description_hash") @db.VarChar(64)
+  purpose         String   @db.VarChar(16)
+  markedBy        String   @map("marked_by") @db.VarChar(32)
+  cwid            String   @db.VarChar(32)
+  /// "yes" | "maybe" | "no".
+  verdict         String   @db.VarChar(8)
+  /// After No: "topic" | "partial" | "person" | "data" | "other". NULL = none given.
+  reason          String?  @db.VarChar(16)
+  /// After Yes or Maybe: "knew_fit" | "knew_person" | "new_person". NULL = not answered.
+  familiarity     String?  @db.VarChar(16)
+  note            String?  @db.VarChar(300)
+  /// The run the answer was given on, and what that run showed: the person's place under Fit
+  /// order, the fit tier label above the question, and the slider values. Rewritten only when
+  /// the answer itself changes.
+  submissionId    String   @map("submission_id") @db.VarChar(64)
+  fitPosition     Int      @map("fit_position")
+  tierShown       String   @map("tier_shown") @db.VarChar(32)
+  weights         Json
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([descriptionHash, purpose, markedBy, cwid])
+  @@map("matcha_feedback_mark")
+}
+
+/// Matcha feedback: one user's answers about one search (paste + purpose). Created at their
+/// first mark or first search-level answer, whichever comes first; `submissionId`, `top10Shown`
+/// and `weights` are written then and never overwritten (the denominator for the marking rate).
+model MatchaFeedbackSearch {
+  id              String    @id @default(uuid()) @db.VarChar(64)
+  descriptionHash String    @map("description_hash") @db.VarChar(64)
+  purpose         String    @db.VarChar(16)
+  markedBy        String    @map("marked_by") @db.VarChar(32)
+  /// "yes" | "partly" | "no". NULL until answered.
+  verdict         String?   @db.VarChar(8)
+  /// When `verdict` last changed (`updatedAt` also moves for a comment or a missing person).
+  verdictAt       DateTime? @map("verdict_at")
+  realRequest     Boolean?  @map("real_request")
+  /// CWIDs picked under "Anyone missing?".
+  missing         Json
+  comment         String?   @db.VarChar(500)
+  submissionId    String    @map("submission_id") @db.VarChar(64)
+  /// The first ten CWIDs under Fit order as shown.
+  top10Shown      Json      @map("top10_shown")
+  weights         Json
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([descriptionHash, purpose, markedBy])
+  @@map("matcha_feedback_search")
+}
+
+/// One enrolled person in the Matcha feedback study. Rows are added by hand in the database,
+/// never in the repo. Enrolled and not withdrawn: feedback is on by default, and deleting a
+/// search hides it (`SponsorMatchSubmission.deletedAt`) instead of erasing it.
+model MatchaFeedbackParticipant {
+  cwid        String    @id @db.VarChar(32)
+  /// The ID the analysis uses in place of the CWID.
+  studyId     String    @unique @map("study_id") @db.VarChar(32)
+  enrolledAt  DateTime  @default(now()) @map("enrolled_at")
+  withdrawnAt DateTime? @map("withdrawn_at")
+
+  @@map("matcha_feedback_participant")
 }
 
 /// Matcha report v2: the stored concepts of one paste grouped into at most six labelled themes

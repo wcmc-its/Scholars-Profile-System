@@ -165,7 +165,7 @@ describe("POST /api/edit/matcha/pitch", () => {
     mockSubFindUnique.mockResolvedValue(null);
     const r = await POST(req(devSession, { submissionId: "other" }));
     expect(r.status).toBe(404);
-    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "other" });
+    expect(mockSubFindUnique.mock.calls[0][0].where).toEqual({ id: "other", deletedAt: null });
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 

@@ -207,6 +207,7 @@ import {
 } from "@/lib/edit/matcha-email";
 import { TargetedEmailDialog, type TargetedPerson } from "@/components/edit/matcha-targeted-dialog";
 import { DetailPanel } from "@/components/edit/matcha/detail-panel";
+import { VerdictBar, useFeedbackKeys, useMatchaFeedback } from "@/components/edit/matcha/feedback";
 import { RequestStrip, topicTitle } from "@/components/edit/matcha/request-strip";
 import { ResultsList } from "@/components/edit/matcha/results-list";
 import { ResultsRail } from "@/components/edit/matcha/results-rail";
@@ -1150,6 +1151,7 @@ export function MatchaPanel({
   sourceUrl,
   matchaBrief = false,
   purposes,
+  feedbackUser,
 }: {
   /** Grant Matcha — seed the ask from an opportunity's title + synopsis so the officer lands on
    *  the extracted concepts + ranked researchers instead of a blank textarea. */
@@ -1182,6 +1184,10 @@ export function MatchaPanel({
    *  on the server from `MATCHA_PURPOSES`; the data route re-checks). Absent, or one purpose:
    *  no picker, and the panel renders exactly as before. */
   purposes?: MatchaPurposeAccess;
+  /** Matcha feedback: who the on/off choice is remembered for. Server-computed, present only
+   *  while `MATCHA_FEEDBACK` is not off (the feedback route re-checks it and says whether this
+   *  person is offered it). Absent: the panel renders exactly as before. */
+  feedbackUser?: string;
 } = {}) {
   const [purpose, setPurpose] = useState<MatchaPurpose>(
     purposes?.opensOn ?? DEFAULT_MATCHA_PURPOSE,
@@ -3932,6 +3938,61 @@ export function MatchaPanel({
   const listRows = useMemo(() => [...primaryRows, ...collapsedWeak], [primaryRows, collapsedWeak]);
   /** The open person's row; undefined once they leave the list, which closes the panel. */
   const detailRow = detailCwid ? listRows.find(({ c }) => c.cwid === detailCwid) : undefined;
+
+  // ── Feedback (MATCHA_FEEDBACK) ──
+  /** The rows the list shows under Fit order, whatever the sort, each with the fit label shown
+   *  for it. A mark stores the person's place here, never their A to Z place. */
+  const feedbackRows = useMemo(() => {
+    if (!feedbackUser || !revised) return [];
+    let rows = listRows;
+    // Where the head ends and the "Weaker matches" fold begins, under Fit order.
+    let head = primaryRows.length;
+    if (sort !== "fit") {
+      const weak = ({ c }: (typeof listRows)[number]) => candidateFitTier(c, topScore) === "weak";
+      const above = eligibleRows.slice(0, RESULT_MAX).filter((r) => !weak(r));
+      const below = eligibleRows.filter(weak);
+      rows = above.length > 0 ? [...above, ...below] : below.slice(0, RESULT_MAX);
+      head = above.length > 0 ? above.length : rows.length;
+    }
+    return rows.map(({ c }, i) => ({
+      cwid: c.cwid,
+      tier: purposeCfg.showFit ? TIER_LABEL[candidateFitTier(c, topScore)] : "none",
+      folded: i >= head,
+    }));
+  }, [feedbackUser, revised, listRows, primaryRows, sort, eligibleRows, topScore, purposeCfg]);
+  const feedback = useMatchaFeedback({
+    user: revised ? feedbackUser : undefined,
+    submissionId,
+    purpose,
+    weights: {
+      centrality: Object.fromEntries(concepts.map((c) => [c.term, c.centrality])),
+      recency,
+    },
+    fitRows: feedbackRows,
+  });
+  const feedbackOn = feedback?.on ? feedback : null;
+  /** Everyone this search ranked, for "in results at rank N" on a person named as missing. */
+  const rankedByCwid = useMemo(
+    () => new Map(rankedRows.map((r) => [r.c.cwid, { rank: r.rank, name: r.c.name }])),
+    [rankedRows],
+  );
+  useFeedbackKeys(feedbackOn != null, (k) => {
+    const i = detailRow ? listRows.indexOf(detailRow) : -1;
+    if (k === "j" || k === "k") {
+      const next = listRows[k === "j" ? i + 1 : i - 1];
+      if (next) requestDetail(next.c.cwid);
+    } else if (detailRow) {
+      feedbackOn?.answer(detailRow.c.cwid, k === "y" ? "yes" : k === "m" ? "maybe" : "no");
+    }
+  });
+  /** "Next unmarked": the next person down the list without an answer, wrapping at the end. */
+  function openNextUnmarked() {
+    const i = detailRow ? listRows.indexOf(detailRow) : -1;
+    for (let d = 1; d <= listRows.length; d++) {
+      const r = listRows[(i + d) % listRows.length];
+      if (!feedback?.marks.has(r.c.cwid)) return requestDetail(r.c.cwid);
+    }
+  }
   /** The open person after a filter, sort or purpose change took them out of the list while
    *  their brief or note has unsaved edits: the panel stays until the edit is saved or dropped. */
   const heldRaw =
@@ -5421,7 +5482,18 @@ export function MatchaPanel({
                           : null
                       }
                       draftButton={draftBriefsButton}
+                      {...(feedback
+                        ? { feedback: { on: feedback.on, onToggle: feedback.toggle } }
+                        : {})}
                     />
+                    {feedbackOn ? (
+                      <VerdictBar
+                        key={feedbackOn.key}
+                        feedback={feedbackOn}
+                        openCwid={detailRow?.c.cwid ?? null}
+                        inResults={(cwid) => rankedByCwid.get(cwid)}
+                      />
+                    ) : null}
                     <SelectionBar
                       count={shortlistRows.length}
                       {...(contactOn
@@ -5844,6 +5916,8 @@ export function MatchaPanel({
                       ticked={shortlist}
                       onTick={(cwid) => setShortlist((prev) => toggled(prev, cwid))}
                       briefed={briefsOn ? briefedCwids : null}
+                      marks={feedbackOn ? feedbackOn.marks : null}
+                      topLine={feedbackOn != null && sort === "fit"}
                       methods={briefsOn ? rowMethods : null}
                       facts={factParts ? personFacts : null}
                       detailCwid={detailRow?.c.cwid ?? null}
@@ -5901,6 +5975,9 @@ export function MatchaPanel({
                                   ? detailFacts.facts
                                   : personFacts?.get(detailCandidate.cwid)) ?? null,
                             }
+                          : {})}
+                        {...(feedbackOn && detailRow
+                          ? { feedback: { state: feedbackOn, onNext: openNextUnmarked } }
                           : {})}
                         onClose={() => requestDetail(null)}
                         onDirtyChange={onDetailDirty}

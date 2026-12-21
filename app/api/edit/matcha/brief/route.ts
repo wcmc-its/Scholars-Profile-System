@@ -84,7 +84,7 @@ async function resolveSubmission(
   session: Pick<EditSession, "cwid" | "isSuperuser" | "isDeveloper">,
 ) {
   const sub = await db.write.sponsorMatchSubmission.findUnique({
-    where: { id: submissionId, ...matchaSubmissionScope(session) },
+    where: { id: submissionId, ...matchaSubmissionScope(session), deletedAt: null },
     select: { descriptionHash: true, title: true, titleOverride: true, purpose: true },
   });
   return sub ? { ...sub, style: briefStyle(sub.purpose) } : null;

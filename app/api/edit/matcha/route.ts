@@ -450,14 +450,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           // (as `loadStoredResult`).
           await db.read.sponsorMatchSubmission
             .findFirst({
-              where: { descriptionHash: engineInputHash, resultKey: cacheKey },
+              where: { descriptionHash: engineInputHash, resultKey: cacheKey, deletedAt: null },
               orderBy: { createdAt: "desc" },
               select: { id: true },
             })
             .then((hit) =>
               hit
                 ? db.read.sponsorMatchSubmission.findUnique({
-                    where: { id: hit.id },
+                    where: { id: hit.id, deletedAt: null },
                     select: { result: true, createdAt: true },
                   })
                 : null,
@@ -525,6 +525,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             descriptionHash: engineInputHash,
             titleOverride: { not: null },
             submittedBy: session.cwid,
+            deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
           select: { titleOverride: true },
@@ -540,6 +541,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             descriptionHash: engineInputHash,
             requesterOverride: { not: null },
             submittedBy: session.cwid,
+            deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
           select: { requesterOverride: true },
@@ -664,8 +666,8 @@ export async function GET(): Promise<NextResponse> {
   }
   try {
     const rows = await db.read.sponsorMatchSubmission.findMany({
-      // Superuser or developer ⇒ everyone's. Anyone else ⇒ their own.
-      where: submissionScope(session),
+      // Superuser or developer ⇒ everyone's. Anyone else ⇒ their own. Never a hidden search.
+      where: { ...submissionScope(session), deletedAt: null },
       orderBy: { createdAt: "desc" },
       take: SUBMISSION_SCAN_MAX,
       select: {
@@ -781,6 +783,10 @@ export async function GET(): Promise<NextResponse> {
  *
  * The result cache holds no verbatim paste text by construction (see the module doc), so with
  * every row gone, nothing of the sponsor's prose survives this call. Now the sentence is true.
+ *
+ * ONE EXCEPTION, the feedback study: an enrolled participant's delete hides their runs instead
+ * (see the transaction). They are told so at enrollment. The paste's feedback rows are erased
+ * with the runs for everyone else.
  */
 export async function DELETE(request: NextRequest): Promise<NextResponse> {
   if (!isMatchaEnabled()) return new NextResponse(null, { status: 404 });
@@ -807,7 +813,7 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
     // The clicked row names the PASTE; every run of it is what gets erased.
     const scope = submissionScope(session);
     const row = await db.read.sponsorMatchSubmission.findUnique({
-      where: { id: submissionId, ...scope },
+      where: { id: submissionId, ...scope, deletedAt: null },
       select: { descriptionHash: true },
     });
     // Already gone is the SUCCESS case for the caller's intent but the 404 the client expects
@@ -819,19 +825,50 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
     // the paste's Matcha briefs — keyed on the PASTE and shared by every officer who ran it — go
     // only when the LAST run does, so a scoped officer erasing their own runs doesn't take a
     // colleague's briefs (and notes). The count must see the delete: never ask the replica.
+    //
+    // Feedback study: the runs of an enrolled, not-withdrawn participant are HIDDEN
+    // (`deletedAt`), not erased, and their feedback on the paste is kept for the analysis.
+    // Everyone else's runs are erased as before, and their feedback with them. The participant
+    // table alone decides this, never `MATCHA_FEEDBACK`: turning the flag off after the study
+    // window must not let a later delete erase study data.
     const count = await db.write.$transaction(async (tx) => {
+      const hash = row.descriptionHash;
+      const kept = (
+        await tx.matchaFeedbackParticipant.findMany({
+          where: { withdrawnAt: null, ...(scope ? { cwid: scope.submittedBy } : {}) },
+          select: { cwid: true },
+        })
+      ).map((p) => p.cwid);
+      const hidden =
+        kept.length > 0
+          ? (
+              await tx.sponsorMatchSubmission.updateMany({
+                where: { descriptionHash: hash, submittedBy: { in: kept }, deletedAt: null },
+                data: { deletedAt: new Date() },
+              })
+            ).count
+          : 0;
+      const notKept = kept.length > 0 ? { NOT: { submittedBy: { in: kept } } } : {};
       const { count: deleted } = await tx.sponsorMatchSubmission.deleteMany({
-        where: { descriptionHash: row.descriptionHash, ...scope },
+        where: { descriptionHash: hash, ...scope, ...notKept },
       });
-      if (deleted > 0) {
+      const theirFeedback = {
+        descriptionHash: hash,
+        ...(scope ? { markedBy: scope.submittedBy } : {}),
+        ...(kept.length > 0 ? { NOT: { markedBy: { in: kept } } } : {}),
+      };
+      await tx.matchaFeedbackMark.deleteMany({ where: theirFeedback });
+      await tx.matchaFeedbackSearch.deleteMany({ where: theirFeedback });
+      if (deleted + hidden > 0) {
+        // A hidden run no longer counts: when nobody can see the paste, its briefs go.
         const remaining = await tx.sponsorMatchSubmission.count({
-          where: { descriptionHash: row.descriptionHash },
+          where: { descriptionHash: hash, deletedAt: null },
         });
         if (remaining === 0) {
-          await tx.matchaBrief.deleteMany({ where: { descriptionHash: row.descriptionHash } });
+          await tx.matchaBrief.deleteMany({ where: { descriptionHash: hash } });
         }
       }
-      return deleted;
+      return deleted + hidden;
     });
     if (count === 0) return editError(404, "not_found");
     return editOk({ deleted: submissionId, count });
@@ -927,7 +964,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   try {
     const scope = submissionScope(session);
     const row = await db.read.sponsorMatchSubmission.findUnique({
-      where: { id: submissionId, ...scope },
+      where: { id: submissionId, ...scope, deletedAt: null },
       select: { descriptionHash: true, title: true, requesterOverride: true },
     });
     if (!row) return editError(404, "not_found");
@@ -942,7 +979,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       titleOverride = composed === row.title ? null : composed;
     }
     await db.write.sponsorMatchSubmission.updateMany({
-      where: { descriptionHash: row.descriptionHash, ...scope },
+      where: { descriptionHash: row.descriptionHash, ...scope, deletedAt: null },
       data: { titleOverride },
     });
     return editOk({ submissionId, title: titleOverride ?? row.title, titleOverride });
@@ -967,12 +1004,12 @@ async function patchPurpose(
   try {
     const scope = submissionScope(session);
     const row = await db.read.sponsorMatchSubmission.findUnique({
-      where: { id: submissionId, ...scope },
+      where: { id: submissionId, ...scope, deletedAt: null },
       select: { descriptionHash: true },
     });
     if (!row) return editError(404, "not_found");
     await db.write.sponsorMatchSubmission.updateMany({
-      where: { descriptionHash: row.descriptionHash, ...scope },
+      where: { descriptionHash: row.descriptionHash, ...scope, deletedAt: null },
       data: { purpose },
     });
     return editOk({ submissionId, purpose });
@@ -998,7 +1035,7 @@ async function patchRequester(
   try {
     const scope = submissionScope(session);
     const row = await db.read.sponsorMatchSubmission.findUnique({
-      where: { id: submissionId, ...scope },
+      where: { id: submissionId, ...scope, deletedAt: null },
       select: {
         descriptionHash: true,
         title: true,
@@ -1030,7 +1067,7 @@ async function patchRequester(
       : row.titleOverride;
 
     await db.write.sponsorMatchSubmission.updateMany({
-      where: { descriptionHash: row.descriptionHash, ...scope },
+      where: { descriptionHash: row.descriptionHash, ...scope, deletedAt: null },
       data: { requesterOverride, titleOverride },
     });
     return editOk({

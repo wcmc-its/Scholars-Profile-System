@@ -22,6 +22,7 @@ import { getEffectiveEditSession } from "@/lib/auth/effective-identity";
 import { isMatchaEnabled } from "@/lib/api/matcha";
 import { isMatchaBriefEnabled } from "@/lib/api/matcha-brief";
 import { matchaAccessFor, withMatchaVerdicts } from "@/lib/edit/matcha-access";
+import { matchaFeedbackMode } from "@/lib/edit/matcha-feedback";
 import { canOpenMatcha } from "@/lib/edit/matcha-purposes";
 import { logEditDenial } from "@/lib/edit/authz";
 import { countPendingSlugRequests, isSlugRequestEnabled } from "@/lib/edit/slug-request";
@@ -76,7 +77,12 @@ export default async function MatchaPage() {
     >
       {/* MATCHA_BRIEF — per-PI briefs + search Rename; the brief route re-checks the flag.
           `matchaAccessFor` = the export route's verdict (observer asked of the directory). */}
-      <MatchaPanel matchaBrief={isMatchaBriefEnabled()} purposes={await matchaAccessFor(session)} />
+      {/* MATCHA_FEEDBACK — the feedback route is the gate; this only says whether to ask it. */}
+      <MatchaPanel
+        matchaBrief={isMatchaBriefEnabled()}
+        purposes={await matchaAccessFor(session)}
+        {...(matchaFeedbackMode() !== "off" ? { feedbackUser: session.cwid } : {})}
+      />
     </ConsoleShell>
   );
 }
