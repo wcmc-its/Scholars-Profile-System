@@ -21,8 +21,9 @@
  *   - Publications: distinct papers of the year with a confirmed in-scope
  *     author, less preprints, conference abstracts and papers, books, book
  *     chapters, errata and retractions.
- *   - Journals: top journals by count, and the papers in report 9's top-tier
- *     journal families (`JOURNAL_FAMILIES`).
+ *   - Top-tier journal papers: those in report 9's journal families
+ *     (`JOURNAL_FAMILIES`).
+ *   - Journals published in: every journal by count, whatever its impact.
  *   - New grants and awards: one per award an in-scope faculty member leads
  *     (PI, PI-Subaward, Co-PI) that starts in the year, not hidden; plus NIH
  *     competing renewals noticed in the year, which keep their original start.
@@ -137,6 +138,7 @@ export type YearInReview = {
   /** "then" only: people whose appointment ended the year before, counted too. */
   leftYearBefore: number;
   publications: Paper[];
+  /** Every journal with a paper in `publications`, most papers first. */
   topJournals: Array<{ journal: string; count: number }>;
   highImpact: Paper[];
   awards: Award[];
@@ -228,10 +230,8 @@ export function yearInReviewSentences(unitName: string, r: YearInReview): Record
   const usd = (v: number) => `$${Math.round(v).toLocaleString("en-US")}`;
   return {
     publications: `In ${r.year}, ${unitName} faculty published ${n(r.publications.length, "paper", "papers")}.`,
-    journals:
-      r.highImpact.length > 0
-        ? `Their work appeared in journals including ${list([...new Set(r.highImpact.map((p) => p.journal ?? ""))].filter(Boolean).slice(0, 4))}.`
-        : `Their work appeared most often in ${list(r.topJournals.slice(0, 3).map((j) => j.journal))}.`,
+    journals: `Their work appeared in journals including ${list([...new Set(r.highImpact.map((p) => p.journal ?? ""))].filter(Boolean).slice(0, 4))}.`,
+    allJournals: `Their work appeared most often in ${list(r.topJournals.slice(0, 3).map((j) => `${j.journal} (${n(j.count, "paper", "papers")})`))}.`,
     awards: `${unitName} faculty received ${n(r.awards.length, "new grant or award", "new grants and awards")} in ${r.year}.`,
     nih: `In federal fiscal year ${r.nih.fiscalYear}, NIH awarded ${unitName} faculty ${usd(r.nih.total)} across ${n(r.nih.awards.length, "award", "awards")}.`,
     sponsors: `Sponsors include ${list(r.sponsors.slice(0, 4).map((s) => s.name))}.`,
@@ -427,7 +427,7 @@ export function buildYear(
     publications,
     topJournals: topCounts(
       publications.map((p) => p.journal).filter((j): j is string => !!j),
-      10,
+      Infinity,
     ).map(({ name, count }) => ({ journal: name, count })),
     highImpact: publications.filter((p) => highImpact.has(p.pmid)),
     awards: awardList,
